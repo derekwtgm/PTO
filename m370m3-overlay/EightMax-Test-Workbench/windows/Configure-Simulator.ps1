@@ -89,7 +89,7 @@ $isCash={ $formats[$fbox.SelectedIndex][0] -like 'cash-*' }
 $setNote={
  $n=$formats[$fbox.SelectedIndex][2]; $c=& $isCash
  $cash.Enabled=$c
- if($c){ $note.Text="$n seats, cash game: busted players rebuy or leave (never eliminated); rake, straddle, buy-ins, rebuys and each seat's profit are shown on the table. No payouts or ICM. Values are simulated." ; if($fields['Individual ante (BB)'].Value -eq 0.1){$fields['Individual ante (BB)'].Value=0}; if($fields['Starting stack (BB)'].Value -eq 25){$fields['Starting stack (BB)'].Value=100} }
+ if($c){ $note.Text="$n seats, cash game: busted players rebuy or leave (never eliminated); rake, straddle, buy-ins, rebuys and the profit of each seat are shown on the table. No payouts or ICM. Values are simulated." ; if($fields['Individual ante (BB)'].Value -eq 0.1){$fields['Individual ante (BB)'].Value=0}; if($fields['Starting stack (BB)'].Value -eq 25){$fields['Starting stack (BB)'].Value=100} }
  else { $note.Text="$n players. Positions are shown at every seat (BTN, SB, BB...). Stacks persist; eliminated players sit out. Starting opens new tournaments. Stop automation before replacing tables." }
 }
 & $setNote

@@ -35,7 +35,7 @@ const APP = path.resolve(__dirname, '..');
 const RELEASE_FILE = 'release-0370-m3.json';
 const CASH = ['tests/sim-cash-0370m3.test.cjs', 'tests/sim-window-0370m3.test.cjs'];
 const WORKBENCH = ['tests/workbench-cash-0370m3.test.cjs', ...M2.WORKBENCH];
-const REGRESSION = [...M2.GAMEPLAY, ...M2.REGRESSION.filter((f) => !M2.GAMEPLAY.includes(f)), 'tests/release-0370m2.test.cjs', 'tests/release-0370m3.test.cjs'].filter((f, i, a) => a.indexOf(f) === i);
+const REGRESSION = [...M2.GAMEPLAY, ...M2.REGRESSION.filter((f) => !M2.GAMEPLAY.includes(f)), 'tests/release-0370m2.test.cjs', 'tests/release-0370m3.test.cjs', 'tests/windows-release.test.cjs', 'tests/simulator-ui-0362m3.test.cjs'].filter((f, i, a) => a.indexOf(f) === i);
 const MODES = { startup: ['startup'], cash: ['cash'], workbench: ['workbench'], regression: ['regression'], windows: ['windows'],
   all: ['startup', 'cash', 'workbench', 'regression', 'windows'] };   // windows is reported NOT RUN off Windows
 const LABEL = { cash: 'Cash-game simulator (six-max and eight-max, offline)', workbench: 'Workbench on cash and tournament tables (fake host)', regression: 'Milestone 2, Milestone 1 and Milestone 4.0 regression' };

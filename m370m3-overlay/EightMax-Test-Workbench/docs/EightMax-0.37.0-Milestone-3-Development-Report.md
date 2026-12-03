@@ -135,6 +135,18 @@ Each defect was found by a new test, repaired, and covered by a regression asser
    * The cash group now sits in a right-hand column (960 x 470). Tab order follows creation order, so the tournament fields
      and their tab order are unchanged.
 
+6. **Found by Windows CI (first package, run 47197922955): the cash gameplay suite was stopped by an outer time limit.**
+   * `gameplay-acceptance-0362m3.cjs` gave `--suite cash` the fixed 15-minute scenario limit of the other suites, below the
+     session's own `--max-minutes` budget (40 in CI). Both two-table cash jobs were stopped at 15 minutes with no metrics.
+   * The cash suite now gets the campaign rule: an outer limit of `--max-minutes` + 10 minutes, a safety net above the
+     session's own budget.
+7. **Found by Windows CI (same run): a PowerShell lint failure.**
+   * The structural lint of the regression suite (`tests/windows-release.test.cjs`) reported `Configure-Simulator.ps1` as
+     unbalanced. The cause was the apostrophe in "each seat's" inside a double-quoted string; the real PowerShell parser
+     accepted the script, and all four dialog jobs passed.
+   * The text was reworded; the lint is unchanged. That suite is now part of the Milestone 3 regression list
+     (`tools/m3-0370-tests.cjs`).
+
 ## 5. Changed files
 
 **New**

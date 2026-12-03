@@ -553,7 +553,7 @@ async function main() {
     for (const [id, [name, fn]] of Object.entries(SCEN)) {
       if (ONLY.length && !ONLY.includes(id) && !ONLY.includes(id.split('#')[0])) continue; const ts = mono(); console.log('--- ' + id + ': ' + name);
       const scope = new Scope(id); M2.setScope(scope); const work = Promise.resolve().then(() => fn(env)); let r, timedOut = false;
-      const limit = SUITE === 'campaign' ? (Number(arg('max-minutes', FAKE ? '40' : '30')) + 10) * 60000 : SUITE === 'stability' || SUITE === 'sustained' ? (Number(arg('seconds', SUITE === 'sustained' ? '1800' : '90')) + 600) * 1000 : (FAKE ? 300000 : 900000);
+      const limit = SUITE === 'campaign' ? (Number(arg('max-minutes', FAKE ? '40' : '30')) + 10) * 60000 : SUITE === 'cash' ? (Number(arg('max-minutes', FAKE ? '4' : '20')) + 10) * 60000 /* 0.37.0 M3: the cash session's own budget is --max-minutes; this is only the safety net above it */ : SUITE === 'stability' || SUITE === 'sustained' ? (Number(arg('seconds', SUITE === 'sustained' ? '1800' : '90')) + 600) * 1000 : (FAKE ? 300000 : 900000);
       try { r = await withTimeout(work, limit, 'scenario ' + id + ' time limit'); }
       catch (e) { timedOut = e.code === 'ETIMEOUT'; r = { checks: [{ name: timedOut ? 'scenario finished within its time limit' : 'scenario ran to completion', pass: false, detail: e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : String(e) }] }; }
       if (timedOut) scope.aborted = true; await scope.cleanup(timedOut ? 'time limit' : 'finished'); if (timedOut) await settleWithin(work, 30000); M2.setScope(null);
