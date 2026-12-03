@@ -1,0 +1,291 @@
+name: EightMax Test Workbench 0.37.0 Milestone 1 - package verification, Linux suites, Windows launcher, startup and full acceptance (with the Milestone 4.0 baseline)
+# Validates the COMMITTED release ZIP EightMax-Test-Workbench-0.37.0-Milestone-1.zip (SHA-256 checked against the .sha256 file) on real
+# Windows (GitHub-hosted windows-latest) and Linux. Which jobs run comes from ci-request-0370m1.json (committed with each request).
+#   package     SHA-256 check, strict verification from a fresh extraction (tools/make-release-0370m1.py verify)
+#   linux       the complete Node regression suite from the extracted 0.37.0 ZIP and, on the same machine, from the Milestone 4.0 ZIP
+#               (baseline comparison); the Milestone 1 runner in mode "all"
+#   launcher    RUN-0370-MILESTONE1-TESTS.cmd F, non-interactive, on Windows; one machine per display scaling (100 %, 125 %); checks that
+#               no EightMax engine process (mwcli / EightMax) ran during the tests
+#   startup     RUN-0362-MILESTONE3.1-TESTS.cmd B: the desktop host of the 0.37.0 ZIP starts, answers and stops on Windows
+#   full        RUN-0362-MILESTONE3.1-TESTS.cmd C (complete regression suite, lifecycle A-K, gameplay T1-T6 + T5P, multi-table) on the
+#               0.37.0 ZIP and, on a second machine, on the Milestone 4.0 ZIP (the verified baseline), for comparison
+# Results: job logs, artifacts and the branches m1-0370-results/<run id>-<job>.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-1]
+    paths: ['ci-request-0370m1.json']
+permissions:
+  contents: write
+env:
+  M1_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-1.zip
+  M40_ZIP: EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip
+  M40_SHA256: ab85ee9215daedd5ad72d9bb4e10f1924b82dd719d8e6caf76f8dcf5d6b22f0e
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      req: ${{ steps.p.outputs.req }}
+      launcher_matrix: ${{ steps.p.outputs.launcher_matrix }}
+      full_matrix: ${{ steps.p.outputs.full_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open('ci-request-0370m1.json'))
+          print('req=' + json.dumps({k: d.get(k) for k in ['linux', 'startup', 'stabilitySeconds']}, separators=(',', ':')))
+          print('launcher_matrix=' + json.dumps({'include': [{'scale': s} for s in (d.get('launcherScales') or [])] or [{'scale': 0}]}, separators=(',', ':')))
+          print('full_matrix=' + json.dumps({'include': [{'zip': z} for z in (d.get('full') or [])] or [{'zip': 'none'}]}, separators=(',', ':')))
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+  package:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      zip_sha256: ${{ steps.pkg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check the committed ZIP against its SHA-256 file and verify it from a fresh extraction
+        id: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=$(cut -d' ' -f1 "$M1_ZIP.sha256"); have=$(sha256sum "$M1_ZIP" | cut -d' ' -f1); echo "zip sha256 $have (expected $want)"; [ "$have" = "$want" ]
+          have40=$(sha256sum "$M40_ZIP" | cut -d' ' -f1); [ "$have40" = "$M40_SHA256" ]
+          mkdir -p out tree && cp "$M1_ZIP" "$M40_ZIP" out/
+          python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$M1_ZIP" tree
+          EIGHTMAX_NODE=node python3 -I tree/EightMax-Test-Workbench/tools/make-release-0370m1.py verify "out/$M1_ZIP" out/zip-verification.json
+          echo "sha=$have" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m1-0370-zips
+          path: out/
+          retention-days: 14
+      - name: Push the verification to branch m1-0370-results/<run id>-package
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp out/zip-verification.json "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","job":"package"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m1-0370-results/$GITHUB_RUN_ID-package" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 1 package verification, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m1-0370-results/$GITHUB_RUN_ID-package" && break; sleep $((i * 5)); done
+
+  linux:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1-0370-zips
+          path: zipdir
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Mono, Xvfb and a window manager (the driver, host and launcher tests that need them run instead of being skipped)
+        shell: bash
+        run: sudo apt-get update -q && sudo apt-get install -y -q mono-devel xvfb openbox > /dev/null && mono --version | head -1
+      - name: Complete Node regression suite - 0.37.0 Milestone 1 ZIP, then the Milestone 4.0 ZIP on the same machine
+        id: suite
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          o="$RUNNER_TEMP/m1-linux"; mkdir -p "$o"
+          [ "$(sha256sum "zipdir/$M1_ZIP" | cut -d' ' -f1)" = "${{ needs.package.outputs.zip_sha256 }}" ]
+          { node --version; mono --version | head -1; uname -a; nproc; } > "$o/environment.txt"
+          for z in M1 M40; do
+            f="zipdir/$([ $z = M1 ] && echo "$M1_ZIP" || echo "$M40_ZIP")"; base="$RUNNER_TEMP/EightMax CI ($z)"; mkdir -p "$base"
+            python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$f" "$base"
+            (cd "$base/EightMax-Test-Workbench" && find tests/fixtures -name '*.sh' -exec chmod +x {} + ; node --test --test-reporter=tap --test-concurrency=4 --test-timeout=600000 tests/*.test.cjs > "$o/suite-$z.tap" 2> "$o/suite-$z.err" || true)
+            echo "== $z"; tail -9 "$o/suite-$z.tap"
+            awk '/^ *not ok /{p=1} p{print} p && /^ *\.\.\.$/{p=0}' "$o/suite-$z.tap" > "$o/failures-$z.txt"; head -200 "$o/failures-$z.txt"
+          done
+          (cd "$RUNNER_TEMP/EightMax CI (M1)/EightMax-Test-Workbench" && node tools/m1-0370-tests.cjs --mode all --out "$o/runner" | tee "$o/runner.log")
+          grep -q '^# fail 0$' "$o/suite-M1.tap"
+      - name: Push the results to branch m1-0370-results/<run id>-linux
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp -r "$RUNNER_TEMP/m1-linux/." "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"linux","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.suite.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m1-0370-results/$GITHUB_RUN_ID-linux" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 1 Linux suites, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m1-0370-results/$GITHUB_RUN_ID-linux" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.suite.outcome }}" = "success" ]'
+
+  launcher:
+    needs: [plan, package]
+    if: needs.plan.outputs.launcher_matrix != '{"include":[{"scale":0}]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.launcher_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ci-request-0370m1.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked) into a new folder (spaces, parentheses, non-ASCII)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M1_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs from the committed one' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M1 launcher) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop at ${{ matrix.scale }} % display scaling
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent ${{ matrix.scale }} -Out (Join-Path $env:RUNNER_TEMP 'display.json'); Get-Content (Join-Path $env:RUNNER_TEMP 'display.json') -ErrorAction SilentlyContinue; exit 0
+      - name: "RUN-0370-MILESTONE1-TESTS.cmd F (non-interactive), watching for engine processes"
+        id: m1
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm1-launcher'; $log = Join-Path $env:RUNNER_TEMP 'm1-launcher.log'; $err = Join-Path $env:RUNNER_TEMP 'm1-launcher.err.log'; $watch = Join-Path $env:RUNNER_TEMP 'engine-processes.txt'
+          $before = @(Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
+          $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; Add-Content -LiteralPath $f -Value $k } }; Start-Sleep -Milliseconds 200 } } -ArgumentList $watch
+          $t0 = Get-Date
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0370-MILESTONE1-TESTS.cmd') + '" F "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Stop-Job $job; Remove-Job $job -Force
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
+          $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
+          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) $($engines -join ', ')"
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone0.37.0-M1-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== SUMMARY.txt'; Get-Content (Join-Path $d.FullName 'SUMMARY.txt'); "ZIP: $(Test-Path ($d.FullName + '.zip'))" }
+          $inApp = @(Get-ChildItem -LiteralPath $env:APP -Recurse -File | Where-Object { $_.LastWriteTime -gt $t0 })
+          "files written inside the application folder during the run: $($inApp.Count)"; $inApp | ForEach-Object { $_.FullName }
+          if ($p.ExitCode -ne 0 -or $engines.Count -gt 0 -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
+      - name: Push the results to branch m1-0370-results/<run id>-launcher-<scale>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m1-0370-results/$GITHUB_RUN_ID-launcher-${{ matrix.scale }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/m1-launcher"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/m1-launcher.log" "$RUNNER_TEMP/m1-launcher.err.log" "$RUNNER_TEMP/display.json" "$RUNNER_TEMP/engine-processes.txt" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"launcher","scale":%s,"outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ matrix.scale }}" "${{ steps.m1.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 1 launcher, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.m1.outcome }}" = "success" ]'
+
+  startup:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).startup
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M1_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP 'EightMax CI (M1 startup)'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: "Application startup: RUN-0362-MILESTONE3.1-TESTS.cmd B (environment, integrity, dependencies, desktop host start and stop)"
+        id: st
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm1-startup'; $log = Join-Path $env:RUNNER_TEMP 'm1-startup.log'; $err = Join-Path $env:RUNNER_TEMP 'm1-startup.err.log'
+          $env:EIGHTMAX_NONINTERACTIVE = '1'
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0362-MILESTONE3.1-TESTS.cmd') + '" B "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone3.1-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== milestone3-results.txt'; Get-Content (Join-Path $d.FullName 'milestone3-results.txt') }
+          "launcher exit $($p.ExitCode)"; exit $p.ExitCode
+      - name: Push the results to branch m1-0370-results/<run id>-startup
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m1-0370-results/$GITHUB_RUN_ID-startup"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/m1-startup"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M ! -name '*.zip' -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/m1-startup.log" "$RUNNER_TEMP/m1-startup.err.log" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"startup","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.st.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 1 startup, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.st.outcome }}" = "success" ]'
+
+  full:
+    needs: [plan, package]
+    if: needs.plan.outputs.full_matrix != '{"include":[{"zip":"none"}]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.full_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1-0370-zips
+          path: zipdir
+      - name: Extract the ${{ matrix.zip }} ZIP (SHA-256 checked) into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $name = if ('${{ matrix.zip }}' -eq 'm40') { $env:M40_ZIP } else { $env:M1_ZIP }; $want = if ('${{ matrix.zip }}' -eq 'm40') { $env:M40_SHA256 } else { '${{ needs.package.outputs.zip_sha256 }}' }
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $name); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne $want) { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (full ${{ matrix.zip }}) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop 1920x1080
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
+      - name: "Full acceptance: RUN-0362-MILESTONE3.1-TESTS.cmd C (${{ matrix.zip }})"
+        id: full
+        continue-on-error: true
+        timeout-minutes: 180
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'full'; $log = Join-Path $env:RUNNER_TEMP 'full.log'; $err = Join-Path $env:RUNNER_TEMP 'full.err.log'
+          $env:EIGHTMAX_NONINTERACTIVE = '1'; $env:EIGHTMAX_PIPELINE = 'optimized'; $env:EIGHTMAX_M31_ARGS = '-FullSuite -StabilitySeconds ${{ fromJSON(needs.plan.outputs.req).stabilitySeconds || 60 }}'
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0362-MILESTONE3.1-TESTS.cmd') + '" C "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone3.1-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== milestone3-results.txt'; Get-Content (Join-Path $d.FullName 'milestone3-results.txt') }
+          "launcher exit $($p.ExitCode)"; exit $p.ExitCode
+      - name: Push the results to branch m1-0370-results/<run id>-full-<zip>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m1-0370-results/$GITHUB_RUN_ID-full-${{ matrix.zip }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/full"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M ! -name '*.zip' -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/full.log" "$RUNNER_TEMP/full.err.log" "$RUNNER_TEMP/display.json" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zip":"%s","job":"full","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ matrix.zip }}" "${{ steps.full.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 1 full acceptance (${{ matrix.zip }}), run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.full.outcome }}" = "success" ]'

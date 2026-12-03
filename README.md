@@ -1,3 +1,24 @@
+# EightMax Test Workbench 0.37.0 - Milestone 1 (dynamic game-format architecture: configurable player counts, tournament and cash profiles, position mapping, versioned game state, version-independent solver adapter boundary)
+
+Development branch `workbench-0370-milestone-1`, created from `milestone-4.0-0362` (commit `ff04ca5`, preserved unchanged). Not merged into `main`.
+
+| File | Contents |
+|---|---|
+| `EightMax-Test-Workbench-0.37.0-Milestone-1.zip` | the complete release (1,507 entries: application, bundled runtime, source, launchers, documents); SHA-256 in `EightMax-Test-Workbench-0.37.0-Milestone-1.zip.sha256` |
+| `EightMax-0.37.0-Milestone-1-Development-Report.md` | baseline, eight-seat architecture audit, changes, modified files, architecture, position mapping, schemas, limitations, deferred items, known defects |
+| `EightMax-5.24-Workbench-Compatibility-Report.md` | EightMax 5.24 (build `78d3759b04b55a3b`): version, source, formats, player counts, positions, configuration, protocol, checkpoints, requirements, unsupported features, confirmation of disconnection |
+| `EightMax-0.37.0-Milestone-1-Validation.md` | tests executed / passed / failed / skipped, baseline comparison, Windows CI evidence, new regressions, remaining work |
+| `READ-ME-MILESTONE-0.37.0-M1-TESTS.txt` | how to run `RUN-0370-MILESTONE1-TESTS.cmd` on your own PC (also inside the ZIP) |
+| `BUILD-IDENTITY-0.37.0-Milestone-1.json`, `ZIP-VERIFICATION-0.37.0-Milestone-1.json`, `DELIVERABLES-0.37.0-Milestone-1.sha256` | build identity (executables identical to Milestone 4.0), strict verification of the ZIP from a fresh extraction, SHA-256 of every deliverable |
+| `m370-overlay/EightMax-Test-Workbench/` | every file Milestone 1 adds or changes relative to the Milestone 4.0 ZIP, byte-identical to the same files in the ZIP; `m370-overlay/DELETED.txt`: none removed |
+| `m370-evidence/` | the Linux suite TAP of the Milestone 4.0 baseline and of the first 0.37.0 run, and the diagnostic ZIP of the Milestone 1 runner (mode all) |
+| `.github/workflows/windows-0370-m1.yml`, `ci-request-0370m1.json` | Windows CI of the committed ZIP; results on the branches `m1-0370-results/<run id>-*` |
+
+EightMax 5.24 is described, not shipped and not connected; native decision execution is disabled; the embedded EightMax 5.1 engine and all seven
+executables are byte-identical to Milestone 4.0. Only the eight-max tournament is played by the simulator. The target PC has not run this release yet.
+
+---
+
 # EightMax Test Workbench 0.36.2 - Milestone 4.0 (multi-table input performance, mouse speed control, recognition at display scaling, input-confirmation reliability, extended tests, ten-table feasibility)
 
 | File | Contents |
