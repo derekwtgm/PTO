@@ -190,6 +190,20 @@ Milestone 2 therefore adds no second poker engine. It adds:
 | A Milestone 4.0 dealer test compared the window picture with a reference rendered without position labels | Milestone 4.0 regression | the reference is rendered with the same labels (validation report, section 3) |
 | The first mutation test for "button skips a seat" injected nothing when the skipped seat was already empty (the engine moves to the next funded seat), and another fired after the tournament had ended | review of the mutation tests | every injected defect records that it fired (a test whose defect never fires fails), and the button moves two players on |
 
+### 4.1 Defects found by Windows CI (repository copy)
+
+| Defect | Found by | Fix |
+|---|---|---|
+| The workflow did not start: duplicated `M2_ZIP` key | run 47171331569 | workflow |
+| The Windows gameplay jobs passed every check but could not write their result file: in PowerShell `@('--out', '"' + path + '"')` binds the comma first, so the path arrived split | run 47171746515 | workflow |
+| The setup-dialog CI helper looked controls up by name and found the label instead of the format list; then, by control type, found nothing, because the managed UI Automation client exposes every WinForms control of the dialog as a plain pane | runs 47171746515 and 47180260899 | `tests\windows\M2-Setup-Dialog.ps1` records the UI Automation tree and, when no list is exposed, fills the focused dialog with the keyboard in tab order. The simulator command line proves what was launched. Second and third packages. |
+
+No product defect was found on Windows. The final package passed every job of run 47181183788 (validation report).
+
+The helper's header comment and the deferred-tests list inside the ZIP still say the dialog is driven "through UI
+Automation". UI Automation finds and focuses the dialog, and the keyboard fills it. The repository copies give the
+exact method.
+
 ## 5. Limitations
 
 * **Cash games are not played.** They are configuration only, as in Milestone 1.
@@ -200,6 +214,8 @@ Milestone 2 therefore adds no second poker engine. It adds:
 * **The scripted policy is a test policy.** The Milestone 4.0 bot is unchanged and still used for `--hero-seats`.
 * **The Workbench needs the format** chosen in Simulator controls. It does not detect it from the picture, and a
   mismatch is refused as an unrecognised layout.
+* **Accessibility of the setup dialog.** UI Automation clients such as screen readers see its fields only as unnamed
+  panes (Windows CI finding, 4.1).
 * **The legacy eight-seat code** listed in the Milestone 1 report, section 2.1, is unchanged where Milestone 2 did not
   need it. One example is the structured test feed in `capture-manager.js`, which still requires eight seats and is not
   used by the simulator.
@@ -228,4 +244,5 @@ These defects are carried from Milestone 4.0:
 
 Milestone 2 does not change the input driver, scheduler, capture or lifecycle code where they occur. None of them is
 claimed repaired. The Windows full-acceptance comparison with Milestone 1 on the same runner type shows whether
-Milestone 2 changed their frequency (validation report).
+Milestone 2 changed their frequency. In runs 47171746515 and 47181183788, deadline misses and unconfirmed input occurred
+in both trees at similar counts (validation report, section 5.1). They are not repaired.
