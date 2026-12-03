@@ -14,6 +14,8 @@ $res = [ordered]@{ format = $Format; steps = @(); ok = $false }
 function Step($name, $ok, $detail) { $script:res.steps += [ordered]@{ name = $name; ok = [bool]$ok; detail = "$detail" }; Write-Host (($(if ($ok) { 'PASS ' } else { 'FAIL ' })) + $name + ' - ' + $detail) }
 $AE = [System.Windows.Automation.AutomationElement]; $TS = [System.Windows.Automation.TreeScope]
 function Find($root, $name, $scope) { $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name); return $root.FindFirst($scope, $c) }
+$CT = [System.Windows.Automation.ControlType]
+function FindT($root, $type, $name, $scope) { $c = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $type); if ($name) { $c = New-Object System.Windows.Automation.AndCondition($c, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name))) }; return $root.FindFirst($scope, $c) }
 function Shot($file) { try { $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size); $bmp.Save((Join-Path $Out $file), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose() } catch { Write-Host ('screenshot failed: ' + $_) } }
 $since = Get-Date
 $cmd = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $App 'START-POKER-SIMULATOR.cmd') + '""') -WorkingDirectory $App -PassThru
@@ -23,24 +25,30 @@ try {
   Step 'the setup dialog opened' ($null -ne $dlg) ('after ' + [int]((Get-Date) - $t0).TotalSeconds + ' s')
   if (-not $dlg) { throw 'no dialog' }
   Shot 'dialog-opened.png'
-  $combo = Find $dlg 'Table format' $TS::Descendants
+  # find by control type: a label with the same text precedes the combo box
+  $combo = FindT $dlg $CT::ComboBox 'Table format' $TS::Descendants
+  if (-not $combo) { $combo = FindT $dlg $CT::ComboBox $null $TS::Descendants }
   $label = if ($Format -eq 'tournament-6max') { 'Six-max tournament (6 seats)' } else { 'Eight-max tournament (8 seats)' }
   $ok = $false
   if ($combo) {
     try { $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 300 } catch {}
-    $item = Find $combo $label $TS::Descendants
-    if (-not $item) { $item = Find $AE::RootElement $label $TS::Descendants }
-    if ($item) { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $ok = $true }
+    $item = FindT $combo $CT::ListItem $label $TS::Descendants
+    if ($item) { try { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch { Write-Host ('select pattern: ' + $_) } }
     try { $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch {}
     Start-Sleep -Milliseconds 300
-    $sel = $null; try { $sel = @($combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection())[0].Current.Name } catch {}
-    if ($sel) { $ok = $ok -and ($sel -eq $label) }
+    function SelName { $v = $null; try { $v = $combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}; if (-not $v) { try { $v = @($combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection())[0].Current.Name } catch {} }; return $v }
+    $sel = SelName
+    # keyboard fallback, sent only to the focused combo box of this dialog
+    for ($k = 0; $k -lt 4 -and $sel -ne $label; $k++) { $combo.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 300; $sel = SelName }
+    $ok = ($sel -eq $label)
     Step ('table format chosen: ' + $label) $ok ('selected now: ' + $sel)
   } else { Step 'table format combo box found' $false 'not found' }
-  $auto = Find $dlg 'Autoplay' $TS::Descendants
+  $auto = FindT $dlg $CT::CheckBox 'Autoplay' $TS::Descendants
+  if (-not $auto) { $auto = FindT $dlg $CT::CheckBox $null $TS::Descendants }
   if ($auto) { $tp = $auto.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne 'On') { $tp.Toggle() }; Step 'autoplay ticked' ($tp.Current.ToggleState -eq 'On') $tp.Current.ToggleState } else { Step 'autoplay check box found' $false 'not found' }
   Shot 'dialog-filled.png'
-  $start = Find $dlg 'Start simulator' $TS::Descendants
+  $start = FindT $dlg $CT::Button 'Start simulator' $TS::Descendants
+  if (-not $start) { throw 'Start simulator button not found' }
   $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Step 'Start simulator pressed' $true ''
   # the simulator: a node.exe running tools\test-table-035.cjs with --format, and its table window(s)

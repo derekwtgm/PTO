@@ -385,7 +385,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'm2-gameplay'; New-Item -ItemType Directory -Force -Path $out | Out-Null
           $node = Join-Path $env:APP 'runtime\node\node.exe'; $tool = Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs'; $env:EIGHTMAX_PIPELINE = 'optimized'
           $hands = '${{ fromJSON(needs.plan.outputs.req).gameplayHands || 60 }}'; $secs = '${{ fromJSON(needs.plan.outputs.req).gameplaySeconds || 180 }}'
-          function Run($name, $a) { $log = Join-Path $out ($name + '.log'); $err = Join-Path $out ($name + '.err.log'); $q = @('"' + $tool + '"') + $a + @('--out', '"' + (Join-Path $out ($name + '.json')) + '"')
+          function Run($name, $a) { $log = Join-Path $out ($name + '.log'); $err = Join-Path $out ($name + '.err.log'); $q = @('"' + $tool + '"') + $a + @('--out', ('"' + (Join-Path $out ($name + '.json')) + '"'))
             $p = Start-Process -FilePath $node -ArgumentList ($q -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
             Get-Content $log | Write-Host; if ((Get-Item $err).Length -gt 0) { Write-Host '--- stderr ---'; Get-Content $err | Write-Host }; return [int]$p.ExitCode }
           $rc1 = Run 'campaign' @('--suite', 'campaign', '--format', '${{ matrix.format }}', '--hands', $hands, '--max-minutes', '35')
