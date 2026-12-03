@@ -25,6 +25,9 @@ try {
   Step 'the setup dialog opened' ($null -ne $dlg) ('after ' + [int]((Get-Date) - $t0).TotalSeconds + ' s')
   if (-not $dlg) { throw 'no dialog' }
   Shot 'dialog-opened.png'
+  # diagnostic: what UI Automation exposes inside the dialog (name, control type, class)
+  $res.uiaTree = @(); try { foreach ($e in $dlg.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $res.uiaTree += ('' + $e.Current.ControlType.ProgrammaticName + ' | ' + $e.Current.Name + ' | ' + $e.Current.ClassName) } } catch { $res.uiaTree += ('tree failed: ' + $_) }
+  $res.path = 'ui-automation patterns'
   # find by control type: a label with the same text precedes the combo box
   $combo = FindT $dlg $CT::ComboBox 'Table format' $TS::Descendants
   if (-not $combo) { $combo = FindT $dlg $CT::ComboBox $null $TS::Descendants }
@@ -42,7 +45,30 @@ try {
     for ($k = 0; $k -lt 4 -and $sel -ne $label; $k++) { $combo.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 300; $sel = SelName }
     $ok = ($sel -eq $label)
     Step ('table format chosen: ' + $label) $ok ('selected now: ' + $sel)
-  } else { Step 'table format combo box found' $false 'not found' }
+  } else {
+    # The managed UI Automation client may not expose the WinForms controls with their control types. Fall back to the keyboard, sent only to
+    # this dialog after it is activated: the format list has the focus when the dialog opens (tab order: format, five number fields, autoplay,
+    # Start; Start is the dialog's accept button). The simulator command line checked below proves what the dialog launched.
+    $res.path = 'keyboard (tab order)'
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    try { [Microsoft.VisualBasic.Interaction]::AppActivate('EightMax controlled tournament setup') } catch {}
+    try { $dlg.SetFocus() } catch {}
+    Start-Sleep -Milliseconds 500
+    $fg = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $inDlg = $false; try { $w = [System.Windows.Automation.TreeWalker]::ControlViewWalker; $e = $fg; while ($e -and -not $inDlg) { if ($e.Current.Name -eq 'EightMax controlled tournament setup') { $inDlg = $true }; $e = $w.GetParent($e) } } catch {}
+    Step 'the setup dialog has the keyboard focus' $inDlg ('focused: ' + $(try { $fg.Current.ControlType.ProgrammaticName + ' ' + $fg.Current.Name } catch { '?' }))
+    if (-not $inDlg) { throw 'the setup dialog does not have the keyboard focus; no key is sent' }
+    $SK = [System.Windows.Forms.SendKeys]
+    $SK::SendWait('{HOME}'); Start-Sleep -Milliseconds 200
+    if ($Format -eq 'tournament-6max') { $SK::SendWait('{DOWN}'); Start-Sleep -Milliseconds 200 }
+    for ($k = 0; $k -lt 6; $k++) { $SK::SendWait('{TAB}'); Start-Sleep -Milliseconds 150 }
+    $SK::SendWait(' '); Start-Sleep -Milliseconds 300
+    Step ('keys sent to the dialog: format ' + $label + ', autoplay, Start (the result is checked through the simulator command line)') $true ''
+    Shot 'dialog-filled.png'
+    $SK::SendWait('{ENTER}')
+    $script:keyboardStarted = $true
+  }
+  if (-not $script:keyboardStarted) {
   $auto = FindT $dlg $CT::CheckBox 'Autoplay' $TS::Descendants
   if (-not $auto) { $auto = FindT $dlg $CT::CheckBox $null $TS::Descendants }
   if ($auto) { $tp = $auto.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne 'On') { $tp.Toggle() }; Step 'autoplay ticked' ($tp.Current.ToggleState -eq 'On') $tp.Current.ToggleState } else { Step 'autoplay check box found' $false 'not found' }
@@ -50,6 +76,7 @@ try {
   $start = FindT $dlg $CT::Button 'Start simulator' $TS::Descendants
   if (-not $start) { throw 'Start simulator button not found' }
   $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  }
   Step 'Start simulator pressed' $true ''
   # the simulator: a node.exe running tools\test-table-035.cjs with --format, and its table window(s)
   $dealer = $null; $t0 = Get-Date
