@@ -382,8 +382,12 @@ async function playSlots(env, n, o) {
   try {
     for (const sl of slots) await start(sl);
     const t0 = mono(), endAt = t0 + o.seconds * 1000; let nextFault = t0 + (o.faultEveryMs || Infinity), faultNo = 0;
-    while (mono() < endAt && !(o.targetHands && completedHands >= o.targetHands)) {
+    // 0.37.0 M3: a cash table never finishes, so its hands are only counted when the run ends; the hand target is checked against the
+    // dealer's live hand count (completed hands of the tables still open) every 2 s instead
+    let liveHands = 0, liveAt = 0;
+    while (mono() < endAt && !(o.targetHands && completedHands + liveHands >= o.targetHands)) {
       await sleep(250);
+      if (CASHFMT && o.targetHands && mono() - liveAt > 2000) { liveAt = mono(); const list = await fx.oracle(false); liveHands = slots.reduce((a, sl) => { const orc = oracleFor(list, sl.w); return a + (orc ? Math.max(0, orc.hands - (orc.state.status === 'playing' ? 1 : 0)) : 0); }, 0); }
       for (const sl of slots) {
         const t = sl.t; if (!t) continue;
         if (t.m.confirmed !== sl.lastConfirmed) { sl.lastConfirmed = t.m.confirmed; sl.lastProgress = mono(); }
@@ -520,7 +524,7 @@ const CAMPAIGN = { C: ['Long campaign: tournaments played to the end one after a
 
 // 0.37.0 M3: CASH sessions. No tournament ends here: a busted player rebuys, players come and go; the table keeps playing until the target.
 const CASHSUITE = { ['CASH-' + (FORMAT || '')]: ['Cash sessions (' + FORMAT + '): ' + arg('tables', '1') + ' table(s), straddle, rake, rebuys, top-ups, players joining / leaving / sitting out, until ' + arg('hands', '60') + ' hands', async (env) => {
-  const { checks, ck } = M2.checker(), target = Number(arg('hands', '60')), maxMin = Number(arg('max-minutes', FAKE ? '20' : '30')), n = Number(arg('tables', '1'));
+  const { checks, ck } = M2.checker(), target = Number(arg('hands', '60')), maxMin = Number(arg('max-minutes', FAKE ? '4' : '20')), n = Number(arg('tables', '1'));
   const res = await playSlots(env, n, { seconds: maxMin * 60, targetHands: target, ...layoutOpts() }), s = summarise(res), gens = res.slots.flatMap((sl) => sl.tournaments);
   const cash = gens.map((x) => x.cash).filter(Boolean), aud = gens.map((x) => x.audit).filter(Boolean), sum = (f) => aud.reduce((a, x) => a + ((x.stats && f(x.stats)) || 0), 0), cnt = (k) => cash.reduce((a, x) => a + ((x.counts && x.counts[k]) || 0), 0);
   ck('at least ' + target + ' cash hands completed', s.completedHands >= target, s.completedHands);

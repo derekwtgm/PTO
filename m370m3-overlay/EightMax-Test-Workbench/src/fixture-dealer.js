@@ -100,7 +100,8 @@
      *  seats get a new player at the maximum buy-in and funded players sitting out come back; after three waits the session ends. */
     startCash() {
       if (this.t.status === 'playing' || this.session.stopped) return false;
-      let ok = false; try { ok = this.session.nextHand(); } catch (e) { this.record({ kind: 'session-error', error: e.message }); this.session.stop('error'); return false; }
+      let ok = false; const J = this.session.journal, last = J[J.length - 1]; try { ok = this.session.nextHand(); } catch (e) { this.record({ kind: 'session-error', error: e.message }); this.session.stop('error'); return false; }
+      const evs = J.slice(last ? J.lastIndexOf(last) + 1 : 0); if (evs.length) this.record({ kind: 'cash-events', events: evs });   // joins, leaves, rebuys, top-ups, sitting out / in
       this.auditCheck();
       if (!ok) {
         if (++this.cashWaits > 3) { this.session.stop('insufficient-players'); this.record({ kind: 'session-complete', reason: 'insufficient-players', state: this.snapshot(), report: this.session.report(), audit: this.audit ? this.audit.summary() : null }); return false; }

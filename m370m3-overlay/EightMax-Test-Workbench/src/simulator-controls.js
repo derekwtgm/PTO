@@ -248,7 +248,7 @@
       // 0.36.2 M3: gameplay condition (one at a time), per-condition step counts and episode counts, last seating event, completion
       this.gameplay = { code: 'starting', since: Date.now(), detail: null, counts: {}, episodes: { starting: 1 }, lastEvent: null }; this.completed = null;
     }
-    _freshEngine() { const e = new HS.HandStateEngine(this.id, { track: true, seats: this.seats || 8, expectedLayout: 'eightmax-' + (this.seats || 8) + 'max-v2', tournament: this.tournamentRules || 'auto', ...(this.stakes || {}), ...(this.cashRules ? { straddle: this.cashRules.straddle || undefined, rake: this.cashRules.rake || undefined } : {}) }); this._lastEventSeq = 0; this._recoveriesSeen = 0; return e; }
+    _freshEngine() { const e = new HS.HandStateEngine(this.id, { track: true, seats: this.seats || 8, expectedLayout: 'eightmax-' + (this.seats || 8) + 'max-v2', tournament: this.tournamentRules || 'auto', ...(this.stakes || {}), ...(this.cashRules ? { cash: true, straddle: this.cashRules.straddle || undefined, rake: this.cashRules.rake || undefined } : {}) }); this._lastEventSeq = 0; this._recoveriesSeen = 0; return e; }
     /** 0.36.2 M3: set the table's gameplay condition; a CHANGE is written once to the diagnostics, repeats only increment counters. */
     _condition(code, detail) {
       const g = this.gameplay; g.counts[code] = (g.counts[code] || 0) + 1;

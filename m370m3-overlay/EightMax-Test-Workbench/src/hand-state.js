@@ -106,6 +106,10 @@
       if (!['auto', 'strict', 'off'].includes(this.opt.tournament)) throw new Error('tournament must be auto, strict or off');
       // 0.37.0 M3: cash games - optional straddle {amount} (live UTG) and rake {percent, cap, capsByPlayers, noFlopNoDrop} are handed to the
       // rules engine (hand-ledger.js) for every hand; with neither, every result is unchanged. Cash tables run with tournament 'off'.
+      // 0.37.0 M3: cash = true (a cash table; requires tournament 'off'): a player without chips is NOT eliminated and one player holding
+      // every chip is NOT the end of anything - busted players rebuy or leave and others sit down between hands. Such seats are recorded as
+      // 'not-dealt-in' / 'busted' seating events instead of eliminations, and no tournament end is ever reported.
+      if (this.opt.cash && this.opt.tournament !== 'off') throw new Error('A cash table needs tournament rules off');
       if (this.opt.straddle && !(Number.isSafeInteger(this.opt.straddle.amount) && this.opt.straddle.amount > 0)) throw new Error('straddle needs an amount in chips');
       // 0.27: seat count is configurable from 2 to 8 (default 8). With a seat count and no explicit layout list, the engine accepts exactly the
       // layouts of that seat count; an observation for any other seat count is rejected as an unrecognized layout, never adapted.
@@ -293,7 +297,7 @@
         ut.frames++;
         // 0.36.2 M3: a finished tournament can be RECOGNISED on an untracked hand's final screen (one seat holds every chip). This is
         // only a reading for the status display (automation stops); it never becomes an accepted state and never leads to input.
-        if (complete) { const funded = obs.seats.filter((r) => r.stack > 0); if (funded.length === 1 && obs.seats.every((r) => r.bet === 0)) this.tour.observedEnd = { hand: obs.hand, winner: funded[0].seat, source: 'final screen of an untracked hand (settlement not verified)' }; }
+        if (complete && !this.opt.cash) { const funded = obs.seats.filter((r) => r.stack > 0); if (funded.length === 1 && obs.seats.every((r) => r.bet === 0)) this.tour.observedEnd = { hand: obs.hand, winner: funded[0].seat, source: 'final screen of an untracked hand (settlement not verified)' }; }
         return bad('untracked-hand', 'Hand ' + obs.hand + ' is not tracked (' + ut.code + ': ' + ut.reason + '). Automated input is paused until the opening of a later hand is verified.');
       }
       if (!this.tr.led || this.tr.hand !== obs.hand) {
@@ -469,6 +473,7 @@
           const s = T.seats[i];
           if (p.participants.includes(i)) { s.status = 'in-play'; s.eliminatedAfterHand = null; }
           else if (p.sittingOut.includes(i)) s.status = SEAT_STATUS.SITTING_OUT;
+          else if (this.opt.cash) { if (s.status !== 'not-dealt-in') { s.status = 'not-dealt-in'; ev({ kind: 'not-dealt-in', hand: p.hand, seat: i, detail: 'seat ' + i + ' is not dealt in to hand ' + p.hand + ' (empty, sitting out or without chips; cash game: not an elimination)' }); } }
           else if (s.status !== SEAT_STATUS.ELIMINATED) {
             const after = T.lastSettled && T.lastSettled.hand === p.hand - 1 ? T.lastSettled.hand : null;
             s.status = SEAT_STATUS.ELIMINATED; s.eliminatedAfterHand = after; s.lastStack = 0;
@@ -483,6 +488,7 @@
       }
       if (trk.settlement && (!T.lastSettled || T.lastSettled.hand !== trk.hand)) {
         const stacks = state.seats.map((q) => q.stack); T.lastSettled = { hand: trk.hand, stacks }; T.handsSettled++;
+        if (this.opt.cash) { for (const i of trk.settlement.eliminated) ev({ kind: 'busted', hand: trk.hand, seat: i, detail: 'seat ' + i + ' has no chips after hand ' + trk.hand + ' (cash game: may rebuy; not an elimination)' }); stacks.forEach((v, i) => { if (v > 0) T.seats[i].lastStack = v; }); return; }
         for (const i of trk.settlement.eliminated) {
           const s = T.seats[i]; if (s.status === SEAT_STATUS.ELIMINATED) continue;
           s.status = SEAT_STATUS.ELIMINATED; s.eliminatedAfterHand = trk.hand; s.lastStack = 0;
