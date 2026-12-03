@@ -45,7 +45,7 @@ jobs:
           python3 -I - <<'EOF' >> "$GITHUB_OUTPUT"
           import json
           d = json.load(open('ci-request-0370m3.json'))
-          print('req=' + json.dumps({k: d.get(k) for k in ['linux', 'startup', 'stabilitySeconds', 'dialog', 'gameplayHands', 'gameplaySeconds', 'cashHands', 'windowsHands']}, separators=(',', ':')))
+          print('req=' + json.dumps({k: d.get(k) for k in ['linux', 'startup', 'stabilitySeconds', 'dialog', 'gameplayHands', 'gameplaySeconds', 'cashHands', 'cashMinutes', 'windowsHands']}, separators=(',', ':')))
           print('dialog_matrix=' + json.dumps({'include': [{'format': f} for f in (d.get('dialogFormats') or [])] or [{'format': 'none'}]}, separators=(',', ':')))
           print('gameplay_matrix=' + json.dumps({'include': [{'format': g['format'], 'suite': g['suite']} for g in (d.get('gameplay') or [])] or [{'format': 'none', 'suite': 'none'}]}, separators=(',', ':')))
           print('launcher_matrix=' + json.dumps({'include': [{'desk': x['name'], 'w': x['w'], 'h': x['h'], 'scale': x['scale']} for x in (d.get('launcherDesktops') or [])] or [{'desk': 'none', 'w': 0, 'h': 0, 'scale': 0}]}, separators=(',', ':')))
@@ -363,7 +363,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.gameplay_matrix) }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -382,7 +382,7 @@ jobs:
       - name: "Workbench gameplay with real windows, capture and input on ${{ matrix.format }} tables (${{ matrix.suite }})"
         id: gp
         continue-on-error: true
-        timeout-minutes: 100
+        timeout-minutes: 150
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'm3-gameplay'; New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -394,7 +394,8 @@ jobs:
           if ('${{ matrix.suite }}' -eq 'cash') {
             # cash sessions: the Workbench plays the hero seats of two cash tables with real capture and input until the hand target (total over both tables)
             $ch = '${{ fromJSON(needs.plan.outputs.req).cashHands || 120 }}'
-            $rc1 = Run 'cash' @('--suite', 'cash', '--format', '${{ matrix.format }}', '--tables', '2', '--hands', $ch, '--max-minutes', '40')
+            $cm = '${{ fromJSON(needs.plan.outputs.req).cashMinutes || 40 }}'
+            $rc1 = Run 'cash' @('--suite', 'cash', '--format', '${{ matrix.format }}', '--tables', '2', '--hands', $ch, '--max-minutes', $cm)
             "cash exit $rc1"; if ($rc1 -ne 0) { exit 1 }
           } else {
             $rc1 = Run 'campaign' @('--suite', 'campaign', '--format', '${{ matrix.format }}', '--hands', $hands, '--max-minutes', '35')
