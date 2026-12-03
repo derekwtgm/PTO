@@ -395,7 +395,7 @@ jobs:
             # cash sessions: the Workbench plays the hero seats of two cash tables with real capture and input until the hand target (total over both tables)
             $ch = '${{ fromJSON(needs.plan.outputs.req).cashHands || 120 }}'
             $cm = '${{ fromJSON(needs.plan.outputs.req).cashMinutes || 40 }}'
-            $rc1 = Run 'cash' @('--suite', 'cash', '--format', '${{ matrix.format }}', '--tables', '2', '--hands', $ch, '--max-minutes', $cm)
+            $rc1 = Run 'cash' @('--suite', 'cash', '--format', '${{ matrix.format }}', '--tables', '2', '--hands', $ch, '--max-minutes', $cm, '--work', ('"' + (Join-Path $out 'work') + '"'))
             "cash exit $rc1"; if ($rc1 -ne 0) { exit 1 }
           } else {
             $rc1 = Run 'campaign' @('--suite', 'campaign', '--format', '${{ matrix.format }}', '--hands', $hands, '--max-minutes', '35')

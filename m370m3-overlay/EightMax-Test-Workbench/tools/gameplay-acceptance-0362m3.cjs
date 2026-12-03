@@ -356,6 +356,10 @@ async function t5Scenario(env, o) {
 }
 
 /* ---------------- stability (N tables) and campaign: tournaments one after another, with faults ---------------- */
+/* 0.37.0 M3: the authorization lasts as long as the run's own budget plus 15 minutes, in whole hours (1 hour for every run of
+ * 45 minutes or less, so every earlier suite is unchanged; at most 8 hours). A run of 61 minutes previously met the 1-hour expiry, which
+ * (correctly) emergency-stopped the tables. */
+function authHoursFor(seconds) { return Math.min(8, Math.max(1, Math.ceil(((Number(seconds) || 0) + 900) / 3600))); }
 async function playSlots(env, n, o) {
   // 0.36.2 M4.0: o.width / o.layout / o.stackChips / o.heroSeats + o.botThinkMs + o.actionTimeout (the one-player-per-table workload); the
   // defaults are exactly the Milestone 3.2 stability workload (800 px, grid up to 4 tables, cascade above, every seat played through the window)
@@ -369,7 +373,7 @@ async function playSlots(env, n, o) {
   let stopAll = false, completedHands = 0;
   // 0.36.2 M4.0: every unconfirmed input of a multi-table run keeps its evidence (the table's record + the window's own events around it)
   const unconfirmed = [];
-  const start = async (sl) => { const r = await M2.register(env, sl.w); const t = M2.table(env, sl.w, r, sched, rec, { options: { ...tableOpts, ...(o.tableOptions || {}) }, timelines, ...(FORMAT ? { format: FORMAT } : {}) }); t.onUnconfirmed = (u) => { if (unconfirmed.length < 40) unconfirmed.push({ rec: u, at: Date.now(), hwnd: sl.w.hwnd, table: sl.w.table, generation: sl.generation }); }; const op = await t.capture.open(); if (!op || op.ok !== true) throw new Error('capture refused'); const facts = new Map(); sl.facts.push(facts); observeHands(t, facts); sl.t = sc.table(t); if (outer) outer.watch(t); sl.run = sc.run(t.run(Infinity)); sl.startedAt = mono(); sl.lastConfirmed = 0; sl.lastProgress = mono(); sl.heroOutHand = undefined; sl.heroCheckAt = 0; };
+  const start = async (sl) => { const r = await M2.register(env, sl.w, { authHours: authHoursFor(o.seconds) }); const t = M2.table(env, sl.w, r, sched, rec, { options: { ...tableOpts, ...(o.tableOptions || {}) }, timelines, ...(FORMAT ? { format: FORMAT } : {}) }); t.onUnconfirmed = (u) => { if (unconfirmed.length < 40) unconfirmed.push({ rec: u, at: Date.now(), hwnd: sl.w.hwnd, table: sl.w.table, generation: sl.generation }); }; const op = await t.capture.open(); if (!op || op.ok !== true) throw new Error('capture refused'); const facts = new Map(); sl.facts.push(facts); observeHands(t, facts); sl.t = sc.table(t); if (outer) outer.watch(t); sl.run = sc.run(t.run(Infinity)); sl.startedAt = mono(); sl.lastConfirmed = 0; sl.lastProgress = mono(); sl.heroOutHand = undefined; sl.heroCheckAt = 0; };
   const finish = async (sl, why) => {   // record the tournament, retire the table window, open a fresh one (new tournament, new registration)
     const t = sl.t, stopAt = Date.now(); t.stop(why); await settleWithin(sl.run, 15000); sl.byTestStop = (sl.byTestStop || 0) + stoppedByTest(t, stopAt); t.dispose(); collect(sl, t); const list = await fx.oracle(true), orc = oracleFor(list, sl.w), x = crossCheck(t, orc);
     const hands = orc ? orc.hands - (orc.state.status === 'playing' ? 1 : 0) : 0; completedHands += Math.max(0, hands);

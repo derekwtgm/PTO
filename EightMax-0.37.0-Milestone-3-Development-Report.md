@@ -146,6 +146,16 @@ Each defect was found by a new test, repaired, and covered by a regression asser
      accepted the script, and all four dialog jobs passed.
    * The text was reworded; the lint is unchanged. That suite is now part of the Milestone 3 regression list
      (`tools/m3-0370-tests.cjs`).
+8. **Found by Windows CI (run 47212488885): long acceptance runs met the expiry of their own authorization.**
+   * The acceptance tool registers each simulator table with an authorization. It always asked for a 1-hour authorization
+     (`tools/lifecycle-acceptance-0362m2.cjs`).
+   * The cash run had a 120-minute budget, so after about 60 minutes the executor's safety check emergency-stopped the
+     tables ("QA authorization expired"). The safety check was right.
+   * The tool now asks for an authorization that covers the run's own budget plus 15 minutes, in whole hours. That is 1 hour
+     for every run of 45 minutes or less, so the earlier suites are unchanged, and the executor and the driver still refuse
+     anything above 8 hours.
+   * The CI now also uploads the work folder of the cash run (diagnostics and the evidence of every unconfirmed input).
+   * Test: "acceptance tool: the authorization covers the run".
 
 ## 5. Changed files
 

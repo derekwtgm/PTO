@@ -159,7 +159,7 @@ async function fakeEnv() {
 
 /* ---------------- shared helpers ---------------- */
 async function register(env, w, o = {}) {
-  const auth = SC.authorizations({ environment: 'controlled-test-table', approvedBy: 'Milestone 2 lifecycle acceptance (bundled fixture)', exeFileName: 'EightMaxTestTable.exe', exeSha256: env.exeSha, hours: 1 });
+  const auth = SC.authorizations({ environment: 'controlled-test-table', approvedBy: 'Milestone 2 lifecycle acceptance (bundled fixture)', exeFileName: 'EightMaxTestTable.exe', exeSha256: env.exeSha, hours: o.authHours || 1 });   // 0.37.0 M3: o.authHours lets a run longer than an hour hold an authorization that covers it (at most 8 hours, enforced by the executor and the driver)
   const reg = await env.session.request('register-target', { hwnd: w.hwnd, authorization: auth.simulator, label: 'table ' + w.table }); if (!reg.ok) throw new Error('registration refused: ' + reg.error);
   return { auth, reg, identity: LC.identityOf({ ...(reg.window || {}), hwnd: w.hwnd, pid: (reg.window && reg.window.pid) || w.pid, client: (reg.window && reg.window.client) || w.client }, { exeSha256: env.exeSha }) };
 }

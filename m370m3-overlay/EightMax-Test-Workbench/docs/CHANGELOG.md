@@ -18,6 +18,10 @@ Baseline: EightMax Test Workbench 0.37.0 Milestone 2 (`EightMax-Test-Workbench-0
   - (2) Two all-ins below the small blind with the small blind folded: the shared settlement threw for a pot level holding only folded money. The cash settlement handles it; the tournament engine is unchanged, a documented pre-existing edge case.
   - (3) The Workbench hand tracker (`hand-state.js`) treated a cash table as a tournament. A player busting heads-up would have ended the "tournament" and stopped automation. It now has an explicit cash mode: seats not dealt in are `not-dealt-in`, busts are `busted`, and there is never a tournament end.
   - (4) The acceptance tool counted cash hands only when a table finished, so a cash run could never reach its hand target. It now counts hands live from the oracle.
+- **Found by Windows CI and repaired** (development report, defects 6-8):
+  - (6) The cash gameplay suite had the fixed 15-minute outer limit of the other suites; it now gets `--max-minutes` + 10 minutes.
+  - (7) A PowerShell lint failure (an apostrophe inside a double-quoted string in `Configure-Simulator.ps1`); the text was reworded, the lint is unchanged.
+  - (8) The acceptance tool registered tables with a 1-hour authorization, so runs longer than an hour were (correctly) emergency-stopped when it expired. It now asks for the run's budget plus 15 minutes, in whole hours (1 hour for runs of 45 minutes or less; still at most 8 hours).
 - **Simulator windows** (`fixture-dealer.js`, `sim-display.js`, `tools/test-table-035.cjs`):
   - `--format cash-6max|cash-8max` with the options for stakes, buy-ins, straddle, rake, no-flop-no-drop, rebuys, top-ups, sitting out and `--cash-events`.
   - `--check-setup` reports every cash field.

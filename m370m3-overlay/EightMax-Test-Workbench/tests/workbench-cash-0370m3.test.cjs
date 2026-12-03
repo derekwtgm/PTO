@@ -59,3 +59,25 @@ test('--suite cash needs a cash format; cash formats are refused by the tourname
     assert.equal(r.status, 2, a.join(' ') + ' ' + r.stderr); assert.match(r.stderr, /format|cash/);
   }
 });
+
+// 0.37.0 Milestone 3, found by Windows CI (run 47212488885): the acceptance tool registered every table with a 1-hour authorization, so a
+// cash run with a 120-minute budget was emergency-stopped ('QA authorization expired') after about 60 minutes. The safety check itself
+// was right; the tool now asks for an authorization that covers the run (at most 8 hours, still enforced by the executor and the driver).
+test('acceptance tool: the authorization covers the run, 1 hour for runs of 45 minutes or less, never more than 8 hours', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'gameplay-acceptance-0362m3.cjs'), 'utf8');
+  const m = src.match(/function authHoursFor\(seconds\) \{[^\n]*\}/); assert.ok(m, 'authHoursFor present');
+  const authHoursFor = new Function(m[0] + '; return authHoursFor;')();
+  assert.equal(authHoursFor(90), 1); assert.equal(authHoursFor(1800), 1); assert.equal(authHoursFor(45 * 60), 1);
+  assert.equal(authHoursFor(40 * 60), 1); assert.equal(authHoursFor(120 * 60), 3); assert.equal(authHoursFor(100 * 3600), 8);
+  assert.match(src, /M2\.register\(env, sl\.w, \{ authHours: authHoursFor\(o\.seconds\) \}\)/, 'the slots of the stability, campaign and cash suites use it');
+  const M2 = require('../tools/lifecycle-acceptance-0362m2.cjs'), TE = require('../src/test-executor.js');
+  const env = await M2.fakeEnv(), fx = env.fixture(1, { format: 'cash-6max' }), [w] = await fx.ready();
+  try {
+    for (const [hours, expectMin] of [[undefined, 59], [3, 179]]) {
+      const r = await M2.register(env, w, hours ? { authHours: hours } : {}), left = (r.auth.qa.expiresAt - Date.now()) / 60000;
+      assert.ok(left > expectMin - 1 && left <= expectMin + 0.1, 'expiry ' + left.toFixed(1) + ' min'); assert.equal(TE.validateAuthorization(r.auth.qa, Date.now()).valid, true);
+      assert.equal(TE.validateAuthorization(r.auth.qa, r.auth.qa.expiresAt + 1).valid, false, 'still expires');
+      assert.equal(r.auth.simulator.expiresAtUnixMs, r.auth.qa.expiresAt);
+    }
+  } finally { await fx.stop(); await env.stop(); }
+});
