@@ -14,6 +14,11 @@ Development branch `workbench-0370-milestone-1`, created from `milestone-4.0-036
 | `m370-evidence/` | the Linux suite TAP of the Milestone 4.0 baseline and of the first 0.37.0 run, and the diagnostic ZIP of the Milestone 1 runner (mode all) |
 | `.github/workflows/windows-0370-m1.yml`, `ci-request-0370m1.json` | Windows CI of the committed ZIP; results on the branches `m1-0370-results/<run id>-*` |
 
+Windows validation of this exact ZIP (SHA-256 `3db310e0979aafdd8e794589d6203515b485c30dac4b2a4cd347becba4042d8b`) on GitHub-hosted runners, run
+[47154649614](https://github.com/derekwtgm/PTO/actions/runs/47154649614): `RUN-0370-MILESTONE1-TESTS.cmd F` PASS at 100 % and 125 % (startup 6/6,
+architecture 40/40, compatibility 192/192; no engine process other than the bundled 5.1 `native\mwcli.exe`; nothing written in the application folder);
+startup PASS; full acceptance **143 / 0 / 0 / 5**, identical to the Milestone 4.0 ZIP on the same run. Linux: intermittent host/driver test failures occur in
+both the 0.37.0 and the 4.0 tree and pass when run alone (run [47158393195](https://github.com/derekwtgm/PTO/actions/runs/47158393195)); see the validation report.
 EightMax 5.24 is described, not shipped and not connected; native decision execution is disabled; the embedded EightMax 5.1 engine and all seven
 executables are byte-identical to Milestone 4.0. Only the eight-max tournament is played by the simulator. The target PC has not run this release yet.
 
