@@ -41,7 +41,7 @@ test('runner: positions mode writes SUMMARY.txt, results.json, TAP files and a r
     const r = cp.spawnSync(process.execPath, [path.join(ROOT, 'tools', 'm1-0370-tests.cjs'), '--mode', 'positions', '--out', out], { encoding: 'utf8', env: (({ NODE_TEST_CONTEXT, ...e }) => e)(process.env) });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const [dir, zip, result] = fs.readFileSync(path.join(out, 'last-0370m1-run.txt'), 'utf8').trim().split(/\r?\n/);
-    assert.equal(result, 'PASS'); assert.ok(path.relative(ROOT, dir).startsWith('..'), 'results are outside the application folder');
+    assert.equal(result, 'PASS'); const rel = path.relative(ROOT, dir); assert.ok(rel.startsWith('..') || path.isAbsolute(rel), 'results are outside the application folder (on Windows they may be on another drive: then the relative path is absolute)');
     for (const f of ['SUMMARY.txt', 'results.json', 'environment.txt', 'progress.log', 'tap-game-format-0370m1.tap', 'tap-positions-0370m1.tap']) assert.ok(fs.existsSync(path.join(dir, f)), f);
     assert.match(fs.readFileSync(path.join(dir, 'SUMMARY.txt'), 'utf8'), /RESULT: PASS/);
     const res = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8')); assert.equal(res.parts.positions.fail, 0); assert.ok(res.parts.positions.pass >= 20);

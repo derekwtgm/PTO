@@ -36,7 +36,19 @@ The one failure in the first full run was the new test "runner: positions mode w
 * **What was not changed:** no test expectation was changed. The test now passes.
 * **Effect on the Windows launcher:** none. The launcher never sets this variable, so it was not affected.
 
-### 1.2 Skipped tests
+### 1.2 Windows CI run 47153209422 (first package) and its fix
+
+On Windows, the same test failed in a different way. `os.tmpdir()` is on drive C: and the extracted application was on
+drive D:.
+
+* `path.relative` across drives returns an absolute path, not one starting with `..`. The test's "outside the
+  application folder" assertion was therefore false, although the results **were** outside.
+* The runner itself already treated a cross-drive path correctly.
+* The assertion now also accepts an absolute relative path, which means another drive. Its meaning is unchanged: the
+  results must not be inside the application folder.
+* The ZIP was rebuilt with this one change and validated again (repository copy of this report).
+
+### 1.3 Skipped tests
 
 The 97 skipped tests are exactly the same tests that are skipped on the Milestone 4.0 baseline on the same machine.
 The lists were compared by name and are identical. They need Windows, .NET or Mono, or a display. The one skipped

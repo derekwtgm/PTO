@@ -5,7 +5,7 @@ name: EightMax Test Workbench 0.37.0 Milestone 1 - package verification, Linux s
 #   linux       the complete Node regression suite from the extracted 0.37.0 ZIP and, on the same machine, from the Milestone 4.0 ZIP
 #               (baseline comparison); the Milestone 1 runner in mode "all"
 #   launcher    RUN-0370-MILESTONE1-TESTS.cmd F, non-interactive, on Windows; one machine per display scaling (100 %, 125 %); checks that
-#               no EightMax engine process (mwcli / EightMax) ran during the tests
+#               no engine process other than the bundled EightMax 5.1 native\mwcli.exe (used by the unchanged 4.0 suites) ran
 #   startup     RUN-0362-MILESTONE3.1-TESTS.cmd B: the desktop host of the 0.37.0 ZIP starts, answers and stops on Windows
 #   full        RUN-0362-MILESTONE3.1-TESTS.cmd C (complete regression suite, lifecycle A-K, gameplay T1-T6 + T5P, multi-table) on the
 #               0.37.0 ZIP and, on a second machine, on the Milestone 4.0 ZIP (the verified baseline), for comparison
@@ -164,19 +164,24 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'm1-launcher'; $log = Join-Path $env:RUNNER_TEMP 'm1-launcher.log'; $err = Join-Path $env:RUNNER_TEMP 'm1-launcher.err.log'; $watch = Join-Path $env:RUNNER_TEMP 'engine-processes.txt'
           $before = @(Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
-          $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; Add-Content -LiteralPath $f -Value $k } }; Start-Sleep -Milliseconds 200 } } -ArgumentList $watch
+          $snap = @{}; Get-ChildItem -LiteralPath $env:APP -Recurse -File | ForEach-Object { $snap[$_.FullName] = '' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }
+          $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $pp = $_.Path; if (-not $pp) { try { $pp = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.Id)).ExecutablePath } catch {} }; $h = ''; if ($pp) { try { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() } catch {} }; Add-Content -LiteralPath $f -Value ($k + "`t" + $pp + "`t" + $h) } }; Start-Sleep -Milliseconds 100 } } -ArgumentList $watch
           $t0 = Get-Date
           $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0370-MILESTONE1-TESTS.cmd') + '" F "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
           Stop-Job $job; Remove-Job $job -Force
           Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
           "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
           $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
-          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) $($engines -join ', ')"
+          # The unchanged Milestone 4.0 regression suites (solver-tree) train with the bundled EightMax 5.1 CLI native\mwcli.exe; that is the
+          # legacy engine and is allowed. Any other engine process (another path or hash, e.g. EightMax 5.24) fails this job.
+          $legacy = (Join-Path $env:APP 'native\mwcli.exe'); $mw51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72'
+          $other = @($engines | Where-Object { $c = $_ -split "`t"; -not ($c.Count -ge 3 -and $c[1] -eq $legacy -and $c[2] -eq $mw51) })
+          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) (bundled EightMax 5.1 native\mwcli.exe: $($engines.Count - $other.Count); any other: $($other.Count))"; $engines
           $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone0.37.0-M1-*' } | Sort-Object LastWriteTime -Descending)[0]
           if ($d) { '===== SUMMARY.txt'; Get-Content (Join-Path $d.FullName 'SUMMARY.txt'); "ZIP: $(Test-Path ($d.FullName + '.zip'))" }
-          $inApp = @(Get-ChildItem -LiteralPath $env:APP -Recurse -File | Where-Object { $_.LastWriteTime -gt $t0 })
-          "files written inside the application folder during the run: $($inApp.Count)"; $inApp | ForEach-Object { $_.FullName }
-          if ($p.ExitCode -ne 0 -or $engines.Count -gt 0 -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
+          $inApp = @(Get-ChildItem -LiteralPath $env:APP -Recurse -File | Where-Object { $snap[$_.FullName] -ne ('' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks) })
+          "files created or changed inside the application folder during the run: $($inApp.Count)"; $inApp | ForEach-Object { $_.FullName }
+          if ($p.ExitCode -ne 0 -or $other.Count -gt 0 -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
       - name: Push the results to branch m1-0370-results/<run id>-launcher-<scale>
         if: always()
         shell: bash
