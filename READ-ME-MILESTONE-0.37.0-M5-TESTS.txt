@@ -1,0 +1,46 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 5 - HOW TO TEST THIS RELEASE ON YOUR COMPUTER
+
+What you need: Windows 11 (64-bit). Nothing to install: the tests use the Node.js bundled in runtime\node\.
+No engine is started by these tests and decision execution stays disabled. Only choices F and G open windows (simulator
+tables that play by themselves). No test moves the mouse.
+
+1. Extract EightMax-Test-Workbench-0.37.0-Milestone-5.zip into a NEW folder (right-click the ZIP, "Extract All").
+   Do not run anything from inside the ZIP.
+2. Open the extracted folder EightMax-Test-Workbench and double-click RUN-0370-MILESTONE5-TESTS.cmd.
+   If Windows SmartScreen asks, choose "More info" and "Run anyway" (the scripts are not code-signed).
+3. Press G ("Everything", about 30-50 minutes). The other choices run one part:
+     A  startup verification (about 1 minute)
+     B  tournament rules: blind levels by time and by hands, breaks, antes (none, individual, big-blind), payouts,
+        finishing places, pause / resume / restart / save / load, hand tracking across levels (about 2 minutes)
+     C  the offline ICM calculator against exact reference cases (under a minute)
+     D  1000 complete tournaments per format (six-max and eight-max), every hand audited (1-3 minutes)
+     E  regression: Milestones 4, 3, 2, 1 and 4.0 (about 10-15 minutes)
+     F  simulator windows: a tournament in a real window for six-max and eight-max (rising blinds, big-blind ante, 3 paid
+        places; paused, resumed, saved, then continued in a NEW simulator process from the save and played to the end),
+        then the Milestone 3 simulator windows (15-30 minutes). Windows open and close by themselves.
+4. At the end the window says PASSED or FAILED and opens the folder that holds the diagnostic ZIP:
+     %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M5-<date>-<time>-<mode>.zip
+   Please send that ZIP back. SUMMARY.txt inside it explains every result in plain language. A part that could not run is
+   shown as NOT RUN, never as passed.
+
+Exit codes (for scripts): 0 PASS, 1 FAIL (a test failed: SUMMARY.txt names it), 2 the test runner itself failed,
+5 the launcher could not start (a missing file; it writes a diagnostic file to %TEMP%).
+Advanced (no menu): RUN-0370-MILESTONE5-TESTS.cmd G "D:\some results folder"
+
+TO TRY THE TOURNAMENTS YOURSELF
+1. Double-click START-POKER-SIMULATOR.cmd, choose a tournament format and, in "Tournament structure", a blind structure
+   (for example "Turbo by hands: 8 hands a level, BB ante"), an ante type and payouts. Tick autoplay to watch.
+2. The table shows the level, blinds and ante, the time or hands left in the level, players left, the average stack and
+   each seat's stack in big blinds, then each player's finishing place and prize (simulated units).
+3. In the black console window, type pause, resume, save or restart and press Enter.
+4. In START.html, "Tournament structure and ICM" shows the levels, exports and loads presets, shows payouts and computes
+   ICM equities offline. ICM is never used by the simulator or the Workbench to make a decision.
+Details: docs\USER-GUIDE-0.37.0-Milestone-5.md and docs\TOURNAMENT-RULES-0.37.0-M5.md.
+
+QUESTIONS TO LOOK AT ON YOUR SCREEN (not testable on the CI machines, see EightMax-0.37.0-Milestone-5-Deferred-Tests.md):
+  - Is the "Tournament structure" group of the setup dialog readable at 125 % on 3840 x 2160?
+  - Is the tournament information beside the table readable at 125 % on 3840 x 2160?
+  - Does choice F pass on your PC?
+
+The Milestone 4 tests (RUN-0370-MILESTONE4-TESTS.cmd), the Milestone 3, 2 and 1 tests, the Milestone 4.0 tests and every
+earlier launcher still work.
