@@ -49,6 +49,7 @@ The rules are in `docs/TOURNAMENT-RULES-0.37.0-M5.md`. The ICM validation is in 
 
 ### Changed
 
+- `windows/M31-Lib.ps1`: the cleanup never stops a Windows system process or a process of another Windows session (section 3, defect 8).
 - `src/sim-tournament.js`: `TournamentTable` (extends the unchanged engine table) and `TournamentSession`. The existing exports are kept.
 - `src/sim-audit.js`, `src/hand-ledger.js`: the independent audit derives levels, breaks, the big-blind ante, places and prizes on its own, and continues across a save and load.
 - `src/hand-state.js`, `src/simulator-controls.js`: level inference and big-blind antes in the hand tracker.
@@ -86,6 +87,15 @@ These were defects of the test tools, not of the Workbench or the simulator. The
      - requires the save to be taken while two or more players have chips;
      - requires at least one hand after the restart, both in the report and in the independent audit.
    - Headless, about 3 % of such saves still land after the deciding hand. In that case the first process is repeated with the next seed, up to 3 seeds, and every attempt is kept in the report.
+
+### Found by Windows CI (run 47354159804) and repaired: the cleanup stopped Windows system processes
+
+8. **The Milestone 3.1 runner's cleanup stopped another session's Windows processes.**
+   - **Symptom.** In the startup job (`RUN-0362-MILESTONE3.1-TESTS.cmd B`, unchanged since Milestone 3.1), every check passed. The final cleanup then reported "stopped: csrss, winlogon, fontdrvhost, dwm", and the runner could not start its next step (exit code 0xC0000142).
+   - **Cause.** The runner finds "its" processes as descendants of the processes it started, by parent process id. That includes processes that have already exited, and Windows reuses the id of an exited process. A Windows session created during the run had such an id as its parent. On a real PC, stopping `csrss` or `winlogon` crashes Windows or ends the user's session.
+   - **Repair** (`windows/M31-Lib.ps1`, which only narrows the set): a process of another Windows session, or a Windows system process (a fixed list: `csrss`, `winlogon`, `smss`, `services`, `lsass`, `svchost`, `dwm`, `explorer` and others), is never counted as a process of the run. The stop step skips system processes a second time.
+   - **Test:** `release-0370m5`, "the Milestone 3.1 runner never stops a Windows system process ...".
+   - **Not observed before.** This did not happen in the Milestone 3.1 to 4 CI runs, nor in run 47343820342 of this milestone. It depends on the id reuse, so it is intermittent.
 
 ## 4. Carried defects: review
 

@@ -135,7 +135,7 @@ jobs:
           (cd "$RUNNER_TEMP/EightMax CI (M5)/EightMax-Test-Workbench" && node tools/m5-0370-tests.cjs --mode all --out "$o/runner" | tee "$o/runner.log")
           # Timing-sensitive desktop-host / driver tests fail intermittently under --test-concurrency=4 on hosted runners (documented in Milestone 4.0).
           # Every file with a failure in EITHER tree is run again ALONE, three times, in BOTH trees; alone.txt records each result.
-          files=$(cat "$o/failures-M5.txt" "$o/failures-M4.txt" | grep -o "location: '[^']*'" | sed -E "s#.*/EightMax-Test-Workbench/(tests/[^:]+):.*#\1#" | sort -u)
+          files=$(cat "$o/failures-M5.txt" "$o/failures-M4.txt" | grep -o "location: '[^']*'" | sed -E "s#.*/EightMax-Test-Workbench/(tests/[^:]+):.*#\1#" | sort -u || true)   # no failure: grep finds nothing (exit 1), which must not end the step
           : > "$o/alone.txt"
           for f in $files; do for z in M5 M4; do for k in 1 2 3; do
             (cd "$RUNNER_TEMP/EightMax CI ($z)/EightMax-Test-Workbench" && node --test --test-reporter=tap --test-timeout=600000 "$f" > "$o/alone-$z-$k-$(basename "$f").tap" 2>&1 || true)
@@ -185,7 +185,7 @@ jobs:
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width ${{ matrix.w }} -Height ${{ matrix.h }} -ScalePercent ${{ matrix.scale }} -Out (Join-Path $env:RUNNER_TEMP 'display.json'); Get-Content (Join-Path $env:RUNNER_TEMP 'display.json') -ErrorAction SilentlyContinue; exit 0
       - name: "RUN-0370-MILESTONE5-TESTS.cmd G (non-interactive), watching for engine processes"
-        id: m4
+        id: m5
         continue-on-error: true
         shell: powershell
         run: |

@@ -102,3 +102,14 @@ test('documents: tournament rules, ICM validation, user guide, deferred tests an
   const rules = read('docs/TOURNAMENT-RULES-0.37.0-M5.md'); for (const re of [/big-blind ante/i, /simultaneous elimination/i, /odd chip/i, /break/i]) assert.match(rules, re);
   assert.match(read('READ-ME-FIRST.txt'), /0\.37\.0 Milestone 5/i);
 });
+
+test('the Milestone 3.1 runner never stops a Windows system process or a process of another Windows session (CI run 47354159804)', () => {
+  // Descendants are found by parent process id and Windows reuses ids: a new session's csrss / winlogon / dwm were once stopped at cleanup.
+  const lib = read('windows/M31-Lib.ps1');
+  const names = /\$script:M31SystemProcessNames = @\(([^)]*)\)/.exec(lib); assert.ok(names, 'the list of Windows system processes exists');
+  for (const n of ['smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'svchost', 'dwm', 'fontdrvhost', 'explorer']) assert.ok(names[1].includes("'" + n + "'"), n);
+  const sess = lib.slice(lib.indexOf('function Get-M31SessionPids'), lib.indexOf('function Test-M31SessionOwned'));
+  assert.match(sess, /M31SystemProcessNames -contains/, 'session processes leave out system processes'); assert.match(sess, /SessionId -ne \$mySession/, 'and processes of other Windows sessions');
+  const stop = lib.slice(lib.indexOf('function Stop-M31SessionProcesses'), lib.indexOf('function Start-M31Process'));
+  assert.match(stop, /M31SystemProcessNames -contains[^;]*\{ \$p\.Dispose\(\); continue \}/, 'and the stop step skips them again');
+});
