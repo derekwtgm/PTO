@@ -25,7 +25,7 @@ All tests were run in a Linux container and on GitHub-hosted Windows runners (Wi
 | 15 | one-table runs with `--faults all` never closed and reopened the window, and a fast cash run could reach its hand target before every fault was injected (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs`, `tools/m6-0370-tests.cjs` (test tools) | yes | yes | fake-window one-table run with close + reopen |
 | 16 | under heavy load (5 and 8 real tables on a 4-vCPU runner) about 1 press in 300 to 2,500 never reached the table's button; the Workbench classified each one `rejected` (correctly) and safety-paused the table, which fails the sustained workload (found on Windows CI) | press delivery under load (driver / Windows / simulator thread) | **no** | **no** (handled safely: nothing applied, nothing repeated) | A/B baseline comparison in Windows CI run 47418151385 |
 | 17 | in a time-based tournament with 180-second scheduled breaks, the harness's 120-second stall check and 60-second fault-recovery limit ran out during a break (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes (harness); the Workbench and simulator needed no change | fake-window time-based tournament with 70-second breaks, run with and without the repair |
-| 18 | one incorrect action reported by the oracle cross-check in a 30-minute five-table cash workload; the result kept only the count (found on Windows CI) | not established | **no** | **no**; the evidence gap in the harness is repaired | the next sustained run keeps every incorrect action's details |
+| 18 | an action the table applied was counted as incorrect after the emergency-stop fault latched during its press: the log entry had no action, only the intended one (found on Windows CI, twice) | `tools/cross-check-0370m6.cjs` (test tool) | yes | yes (harness); the Workbench classified it correctly | `tests/cross-check-0370m6.test.cjs` with both CI cases |
 | 19 | memory slope over the second half of a run above 2 MB/min in the **test harness's own** node process (twice); every Workbench, simulator, input-driver and host process stayed flat or shrank (found on Windows CI) | test tool (`tools/gameplay-acceptance-0362m3.cjs`) memory profile | partly | **no**; the criterion is kept, and both attempts are recorded as failures | repeat of the workloads |
 
 Defects found by the Windows CI runs of this milestone are added in the section "Defects found on Windows CI" below as they are analysed.
@@ -146,7 +146,12 @@ Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual dis
 - **Cause.** Not established. The evidence points to the press being lost between Windows' input routing and the simulator's GUI thread while that thread was busy. It does not show where. It was not reproduced in the Linux container, which cannot run real windows.
 - **Not done.** The check was not relaxed, and the pause is not resumed automatically. A real operator would have to look at the table, and the acceptance criteria count such a pause as a failure.
 - **Seen again after the third package.** Windows CI run 47416311301, `t6-8x30`: 1 press of the "never received" kind (table 7, hand 17, turn check; `capturedByControl: false`, `drained: false`, no simulator record before the window closed 4.95 s later; no fault window open). Classified `rejected`, not applied, not repeated. The 1- and 2-table workloads of that run passed.
-- **Baseline comparison.** Windows CI run 47418151385 runs the same workload (eight-max, 5 and 8 tables, 30 minutes, the Milestone 5 fault rotation) on the Milestone 5 and the Milestone 6 ZIP, to see whether this behaviour is new in Milestone 6. The result is in the sustained-testing report.
+- **Baseline comparison (Windows CI run 47418151385).** The same workload (eight-max, stability suite, 5 and 8 tables, 30 minutes, the Milestone 5 fault rotation) ran on the Milestone 5 and the Milestone 6 ZIP, each on its own hosted runner. **The Milestone 5 baseline fails the same way.**
+  - `ab-m5-t8-8x30`: one press of the "never received" kind (table 1, hand 36, river call; the button never took the capture, the simulator recorded no press, and the window closed 0.26 s later). The Milestone 5 Workbench classified it as "no change" and safety-paused the table.
+  - `ab-m5-t8-5x30`: one press refused as misdirected (the target window was no longer under the cursor when the button went down).
+  - `ab-m6-t8-5x30`: two presses of the "never received" kind.
+
+  The behaviour is therefore **not new in Milestone 6**. Its cause is still not established and it is not repaired.
 
 ### 17. Scheduled breaks counted as stalls
 
@@ -156,20 +161,17 @@ Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual dis
 - **Repair.** In tournaments with breaks, the harness asks the simulator's live state (`tournamentInfo.onBreak` in the oracle summary) when a table has had no confirmed action for 30 s. Only while the simulator itself says the table is on a break does the time stop counting toward the 120-second stall limit and the 60-second recovery limit. Every break the harness skipped is recorded in the result (`breaksNotCountedAsStalls`, with table, start and end), as is the break time during each recovery (`breakMsDuringRecovery`). Outside breaks both limits are unchanged, and runs without breaks behave exactly as before.
 - **Test.** A fake-window time-based tournament with 70-second breaks (longer than the fake runs' 45-second stall limit and 20-second recovery limit), with all faults. Results are in the validation report: it passes with the repair and fails without it.
 
-### 18. An incorrect action whose details were not kept (cause not established)
+### 18. An applied action counted as incorrect after an emergency stop latched during the press
 
-- **Found by.** Windows CI run 47416311301, workload `c8-5x30` (cash, eight-max, 5 tables, 30 minutes): "no incorrect action, no invalid wager (oracle)" failed with 1 incorrect action (`wrongActions` 1, no incorrect click of any kind, no invalid wager), against 2,453 confirmed actions.
-- **What was checked offline, from the simulator's own record** (every table, every generation):
-  - none of the 5 `rejected` presses was applied: each window closed 4.7–5.5 s later with no action by that seat;
-  - the one `planned-interruption` (an emergency stop latched while the press was in progress) was applied as the same action, a call;
-  - the two `invalid-target` operations (the minimise fault) were applied as the same action;
-  - no press landed on one control and produced another control's action;
-  - every typed wager matches the amount the table applied.
-
-  None of these explains the reported action.
-- **Gap.** The harness's result kept the count but not the cross-check's list of the action itself (what the Workbench sent, what the table applied). The cash path did not copy it into the violations either.
-- **Repair (evidence only).** Every incorrect action is now kept in the result (`incorrectActionDetails`, per table and generation). Each entry records hand, seat, street, time, how it was matched (in order or against a flagged entry), what the Workbench sent and what the table applied (type, amount, street, revision, position). The check is unchanged.
-- **Status.** Open. It is reported as an incorrect action, and the workload is repeated in the next run.
+- **Found by.** Windows CI run 47416311301, workload `c8-5x30` (cash, eight-max, 5 tables, 30 minutes), and A/B run 47418151385, workload `ab-m6-t8-5x30`. Each reported 1 incorrect action ("no incorrect action, no invalid wager (oracle)"), with no incorrect click of any kind and no invalid wager.
+- **Evidence.** In the A/B run, the tournament path printed the cross-check: `wrong: [{hand 18, seat 4, workbench: null, dealer: check, flagged: uncertain}]`. The Workbench's evidence record of that operation (table 2) says: river check, `planned-interruption`; "Click failed: emergency-stop: Emergency stop is latched (dashboard emergency stop)". The simulator applied that check (oracle reconciliation `oracleApplied: true`, the same type). `c8-5x30` has exactly one operation of this kind (table 3, hand 7, preflop call, applied as a call). Offline, every other flagged operation of that run was checked against the simulator's record and none could produce a wrong action.
+- **Cause (test defect).** When the injected emergency stop latches while a press is in progress, the click "failed after it may have happened". The Workbench's log entry then has no `action`, only the intended action. Its evidence record already falls back to the intended action. The cross-check (`tools/cross-check-0370m6.cjs`, root cause 13 repair) did not: it compared null with the applied check and counted a wrong action. A second gap: dealer entries after the last matched one (the end of the log) were offset against the number of flagged entries **without comparing types**, a behaviour older than Milestone 6.
+- **The Workbench.** Its classification was correct: `planned-interruption`, evidence kept, nothing repeated. The action the simulator applied is the one the Workbench intended.
+- **Repair (test tool).**
+  - The cross-check takes the entry's action and, when there is none, its intended action, as the evidence record does. An entry with neither is still a wrong action.
+  - Entries at the end of the log go through the same hand, seat and street pairing, so a wrong type there is now caught. This is stricter than before.
+  - The result keeps every incorrect action's details (`incorrectActionDetails`).
+- **Test.** `tests/cross-check-0370m6.test.cjs`: both CI cases, with null action and intended action, give 0 wrong actions. An intended action that differs from what the table applied is a wrong action, also at the end of the log. An entry with no action at all is never excused.
 
 ### 19. Memory slope of the test harness
 
