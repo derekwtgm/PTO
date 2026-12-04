@@ -18,7 +18,7 @@ function crossCheck(t, o) {
     const k = acc.findIndex((a, i) => i >= j && a.hand === e.hand && a.seat === e.seat && sameStreet(a, e));
     if (k < 0) { const ck = clock.find((x) => x.hand === e.hand && x.seat === e.seat && sameStreet(x, e) && e.action && (x.type === e.action.type)); if (ck) byClock.push({ hand: e.hand, seat: e.seat, street: e.street, type: ck.type }); else missing.push({ hand: e.hand, seat: e.seat, action: e.action }); continue; }
     const a = acc[k], ty = e.action && e.action.type, want = ty === 'bet' ? 'raise' : ty === 'allin' ? a.type : ty;
-    if (want !== a.type || ((a.type === 'raise') && e.action && e.action.amount !== undefined && e.action.amount !== a.amount && ty !== 'allin')) wrong.push({ hand: e.hand, seat: e.seat, workbench: e.action, dealer: { type: a.type, amount: a.amount, control: a.control } });
+    if (want !== a.type || ((a.type === 'raise') && e.action && e.action.amount !== undefined && e.action.amount !== a.amount && ty !== 'allin')) wrong.push({ hand: e.hand, seat: e.seat, street: e.street, at: e.t, matchedBy: 'in order', workbench: e.action, dealer: { type: a.type, amount: a.amount, control: a.control, street: a.street, rev: a.rev, index: k } });
     for (let i = j; i < k; i++) missing.push({ hand: acc[i].hand, seat: acc[i].seat, street: acc[i].street, dealerOnly: acc[i].type });
     j = k + 1;
   }
@@ -27,13 +27,22 @@ function crossCheck(t, o) {
   // entry used once); a flagged action of another type than the one applied is a wrong action
   const appliedFlagged = [], wrongFlagged = [];
   // first pass: same type as applied; second pass: any remaining flagged entry of that hand, seat and street (then a WRONG action)
-  const typeOf = (fe, applied) => { const ty = fe.action && fe.action.type; return ty === 'bet' ? 'raise' : ty === 'allin' ? applied : ty; };
+  // root cause 18 (Windows CI runs 47416311301 c8-5x30, 47418151385 ab-m6-t8-5x30): an emergency stop that latched DURING the press leaves
+  // the log entry without `action` (the click failed after it may have happened); the Workbench's evidence record takes the intended action
+  // then, and so does this: entry.action, else entry.intended. An entry with neither is still a wrong action.
+  const sentOf = (fe) => fe.action || (fe.intended ? { type: fe.intended.type, amount: fe.intended.amount } : null);
+  const typeOf = (fe, applied) => { const a = sentOf(fe), ty = a && a.type; return ty === 'bet' ? 'raise' : ty === 'allin' ? applied : ty; };
+  // the dealer entries after the last matched one (the end of the log) take part in the same pairing (root cause 18: a wrong type there was
+  // never compared); those left unpaired are offset against the unused flagged entries as before
+  const trailing = []; for (let i = j; i < acc.length; i++) trailing.push({ hand: acc[i].hand, seat: acc[i].seat, street: acc[i].street, dealerOnly: acc[i].type, trailing: true });
+  missing.push(...trailing);
   for (const sameType of [true, false]) for (let i = 0; i < missing.length; i++) { const m = missing[i]; if (!m.dealerOnly) continue;
     const f = flagged.findIndex((e, q) => !used.has(q) && e.hand === m.hand && e.seat === m.seat && sameStreet(m, e) && (!sameType || typeOf(e, m.dealerOnly) === m.dealerOnly)); if (f < 0) continue;
     used.add(f); missing.splice(i--, 1); const fe = flagged[f];
-    if (typeOf(fe, m.dealerOnly) !== m.dealerOnly) wrongFlagged.push({ hand: m.hand, seat: m.seat, workbench: fe.action, dealer: { type: m.dealerOnly }, flagged: fe.status }); else appliedFlagged.push({ hand: m.hand, seat: m.seat, street: m.street, type: m.dealerOnly, status: fe.status }); }
-  const rest = uncertain - used.size;
-  const unexplained = acc.length - j > rest ? acc.length - j - rest : 0;   // applied by the table, not confirmed and not flagged
+    if (typeOf(fe, m.dealerOnly) !== m.dealerOnly) wrongFlagged.push({ hand: m.hand, seat: m.seat, street: m.street, at: fe.t, matchedBy: 'flagged', workbench: sentOf(fe), dealer: { type: m.dealerOnly }, flagged: fe.status, outcome: fe.outcome }); else appliedFlagged.push({ hand: m.hand, seat: m.seat, street: m.street, type: m.dealerOnly, status: fe.status }); }
+  const rest = uncertain - used.size, trailingLeft = missing.filter((m) => m.trailing).length;
+  for (let i = missing.length - 1; i >= 0; i--) if (missing[i].trailing) missing.splice(i, 1);
+  const unexplained = trailingLeft > rest ? trailingLeft - rest : 0;   // applied by the table, not confirmed and not flagged
   return { confirmed: conf.length, dealerAccepted: acc.length, matchedInOrder: conf.length - missing.filter((m) => !m.dealerOnly).length - wrong.length, wrongActions: wrong.length + wrongFlagged.length, wrong: wrong.concat(wrongFlagged).slice(0, 5), notApplied: missing.filter((m) => !m.dealerOnly).slice(0, 5).map((m) => { const e = conf.find((x) => x.hand === m.hand && x.seat === m.seat); return { ...m, street: e && e.street, at: e && e.at, stoppedDuring: !!(e && e.trace && e.trace.stoppedDuring), confirmedBy: e && e.trace && e.trace.final && e.trace.final.reason }; }),
     confirmedByTableClock: byClock.length, confirmedNotApplied: missing.filter((m) => !m.dealerOnly).length, appliedNotConfirmed: missing.filter((m) => m.dealerOnly).length + unexplained, appliedFlagged: appliedFlagged.length, uncertainOrUnconfirmed: uncertain,
     incorrectClicks: (c.downOutsideControls || 0) + (c.downOnDisabled || 0) + (c.doubleClicks || 0) + (c.staleClicks || 0) + (c.illegal || 0), invalidWagers: c.wagerRejected || 0, timeoutActions: c.timeoutActions || 0, downOutsideControls: c.downOutsideControls || 0, releasesWithoutAction: c.releasesWithoutAction || 0,

@@ -152,10 +152,16 @@ function statePart(dir, log, o) {
   const t = suitesList('state', STATE, dir, log, o);
   log('  oracle matrix (tools/state-oracle-0370m6.cjs --quick: 120 cases, four formats, five sampling modes) ...');
   const m = toolPart('state-oracle', [process.execPath, path.join(APP, 'tools', 'state-oracle-0370m6.cjs'), '--quick', '--out', path.join(dir, 'state-oracle-0370m6.json')], dir, log, o, () => true);
-  let sum = null; try { sum = JSON.parse(fs.readFileSync(path.join(dir, 'state-oracle-0370m6.json'), 'utf8')).summary; } catch (e) { /* none */ }
-  // the matrix judges silent contradictions (must be 0) and untracked hands whose opening WAS read (must be 0); untracked hands under
+  let sum = null, bys = null; try { const rep = JSON.parse(fs.readFileSync(path.join(dir, 'state-oracle-0370m6.json'), 'utf8')); sum = rep.summary; bys = rep.bySampling; } catch (e) { /* none */ }
+  // the matrix judges silent contradictions (must be 0), untracked hands whose opening WAS read (must be 0) and - 0.37.0 M6 - persistent
+  // stalls when every frame or late frames are read (must be 0: no opening is missed there); untracked hands under
   // missed frames are reported (the tracker refuses instead of guessing), as are the persistent stalls they cause
-  const ok = !!sum && sum.silentContradictions === 0 && sum.untrackedDespiteOpening === 0 && sum.oracleAuditProblems === 0;
+  const fullView = Object.entries(bys || {}).filter(([k]) => /:(every|late)$/.test(k)).reduce((n, [, v]) => n + v.persistentStalls, 0);   // every frame read, or late frames: no hand opening is missed
+  const ok = !m.timedOut && !!sum && !!bys && sum.silentContradictions === 0 && sum.untrackedDespiteOpening === 0 && sum.oracleAuditProblems === 0 && fullView === 0;
+  // 0.37.0 M6: the tool's own exit code also counts persistent stalls (3+ untracked hands in a row), which deliberately dropped frames
+  // cause (the tracker refuses a hand whose opening it never saw). Say so next to the tool's 'FAIL (exit 1)' line, with where they occurred,
+  // so the report never shows an unexplained FAIL above a PASS verdict.
+  if (sum && m.exitCode !== 0) log('      the tool exit ' + m.exitCode + ' counts persistent stalls: ' + sum.persistentStalls + ' (' + Object.entries(bys || {}).filter(([, v]) => v.persistentStalls).map(([k, v]) => k + ' ' + v.persistentStalls).join(', ') + '); with every frame or late frames read (judged: must be 0): ' + fullView + '; under deliberately dropped frames: reported, not judged (see the Milestone 6 validation report)');
   if (sum) log('      silent contradictions ' + sum.silentContradictions + ', untracked although the opening was read ' + sum.untrackedDespiteOpening + ', untracked hands (missed openings) ' + sum.untrackedHands + ' of ' + sum.hands + ', audit problems ' + sum.oracleAuditProblems);
   return { ok: t.ok && ok, ...t, oracle: { ok, summary: sum, exitCode: m.exitCode } };
 }

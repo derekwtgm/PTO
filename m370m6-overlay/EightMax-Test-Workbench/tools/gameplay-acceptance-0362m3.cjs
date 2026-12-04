@@ -405,6 +405,11 @@ async function playSlots(env, n, o) {
   // and safety-paused the table without repeating anything). Such a pause is the fault's effect, not a stall - but ONLY when the press lies
   // inside a fault window of another table and the simulator's own record agrees with the classification; otherwise it stays a violation.
   const faultWindows = [], faultEffects = [];
+  // 0.37.0 M6 (root cause 17, Windows CI run 47412019320, t6-time-2x40): a scheduled tournament break (180 s there) deals no hand, so the
+  // 120 s stall check and the 60 s fault-recovery limit ran out during it. A break is a planned pause (criteria C): its time does not
+  // count - but ONLY while the simulator's own live state says the table is on a break (tournamentInfo.onBreak); the time is recorded.
+  const BREAKS = !!(STRUCTURE && STRUCT_OPTS && STRUCT_OPTS.breakEvery > 0), breakLog = [];
+  const onBreak = async (sl) => { if (!BREAKS || !sl.w) return false; try { const orc = oracleFor(await fx.oracle(false), sl.w); return !!(orc && orc.tournamentInfo && orc.tournamentInfo.onBreak); } catch (e) { return false; } };
   const faultCaused = async (sl) => {
     const t = sl.t, cause = t.lc.cause && t.lc.cause.kind; if (cause !== 'input-rejected' && cause !== 'unconfirmed-input') return null;
     const u = unconfirmed.slice().reverse().find((x) => x.table === sl.w.table && x.generation === sl.generation); const p = u ? pressAtOf(u) : null; if (p === null) return null;
@@ -441,7 +446,10 @@ async function playSlots(env, n, o) {
       // unconfirmed and the table SAFETY_PAUSED - correctly. The operator looks at the table and resumes it after the fault ends (recorded);
       // never automatically, and the unconfirmed action is never repeated.
       if (kind !== 'host-outage' && t.lc.is(LS.SAFETY_PAUSED) && t.lc.cause.kind !== 'emergency-stop') { await sleep(FAKE ? 300 : 1500); rec.safetyPausedByFault = { cause: t.lc.cause.kind, reason: String(t.lc.cause.reason || '').slice(0, 200) }; if (!t.resume()) violations.push('table ' + tb + ': operator resume refused after the ' + kind + ' fault'); sl.lastProgress = mono(); }
-      const conf0 = t.m.confirmed; await until(() => t.m.confirmed > conf0 || !!t.completed || t.lc.terminal, FAKE ? 20000 : 60000);
+      const conf0 = t.m.confirmed, done = () => t.m.confirmed > conf0 || !!t.completed || t.lc.terminal;
+      if (!BREAKS) await until(done, FAKE ? 20000 : 60000);
+      else { let budget = FAKE ? 20000 : 60000, last = mono(); rec.breakMsDuringRecovery = 0;   // the limit's clock stops only while the simulator reports a break
+        while (!done() && budget > 0) { await sleep(500); const now = mono(), dt = now - last; last = now; if (await onBreak(sl)) rec.breakMsDuringRecovery += dt; else budget -= dt; } }
       rec.recovered = t.m.confirmed > conf0 || !!t.completed; rec.recoveryMs = Math.round(mono() - t0f); rec.stateAfter = t.lc.state;
       if (!rec.recovered && !t.lc.terminal) violations.push('table ' + tb + ': not playing again within 60 s after the ' + kind + ' fault (' + t.lc.state + ', ' + (t.gameplay && t.gameplay.code) + ': ' + JSON.stringify(t.paused || (t.gameplay && t.gameplay.detail) || null).slice(0, 300) + ')');
       if (t.lc.terminal && kind !== 'host-outage') violations.push('table ' + tb + ': registration lost after the ' + kind + ' fault (' + (t.lost && t.lost.reason) + ')');
@@ -469,6 +477,8 @@ async function playSlots(env, n, o) {
           if (st && Array.isArray(st.stacks) && o.heroSeats.every((h) => st.stacks[h] === 0)) { if (sl.heroOutHand === undefined) sl.heroOutHand = st.hand; else if (st.hand > sl.heroOutHand) { sl.heroEliminations = (sl.heroEliminations || 0) + 1; await finish(sl, 'hero eliminated'); continue; } } else sl.heroOutHand = undefined;
         }
         if (t.lc.terminal && !sl.closing) { violations.push('table ' + sl.w.table + ' lost unexpectedly: ' + (t.lost && t.lost.reason)); await finish(sl, 'target lost'); continue; }
+        if (BREAKS && mono() - sl.lastProgress > 30000 && !t.lc.is(LS.SAFETY_PAUSED) && (!sl.breakCheckAt || mono() - sl.breakCheckAt > 2000)) { sl.breakCheckAt = mono(); if (await onBreak(sl)) { const now = mono(); sl.breakMs = (sl.breakMs || 0) + (now - sl.lastProgress); if (!sl.inBreak) { sl.inBreak = { table: sl.w.table, generation: sl.generation, from: Date.now(), confirmedAtStart: t.m.confirmed }; breakLog.push(sl.inBreak); } sl.lastProgress = now; continue; } else if (sl.inBreak) { sl.inBreak.to = Date.now(); sl.inBreak.endedBy = 'simulator no longer on break'; sl.inBreak = null; } }
+        if (sl.inBreak && t.m.confirmed > sl.inBreak.confirmedAtStart) { sl.inBreak.to = Date.now(); sl.inBreak.endedBy = 'next confirmed action'; sl.inBreak = null; }
         if (mono() - sl.lastProgress > (FAKE ? 45000 : 120000) && !t.lc.is(LS.SAFETY_PAUSED)) { violations.push('table ' + sl.w.table + ' generation ' + sl.generation + ': no confirmed action for ' + Math.round((mono() - sl.lastProgress) / 1000) + ' s (gameplay ' + t.gameplay.code + ': ' + (t.gameplay.detail || '') + ')'); await finish(sl, 'stalled'); continue; }
         if (t.lc.is(LS.SAFETY_PAUSED) && t.lc.cause.kind !== 'emergency-stop' && faultWindows.length) { const eff = await faultCaused(sl); if (eff) { await sleep(FAKE ? 300 : 1500); eff.resumed = t.resume(); if (!eff.resumed) violations.push('table ' + sl.w.table + ': operator resume refused after a fault on table ' + eff.faultTable); sl.lastProgress = mono(); continue; } }
         if (t.lc.is(LS.SAFETY_PAUSED) && t.lc.cause.kind !== 'emergency-stop') { violations.push('table ' + sl.w.table + ' safety-paused: ' + t.lc.cause.kind + ' ' + (t.lc.cause.reason || '')); await finish(sl, 'safety-paused'); continue; }
@@ -499,7 +509,7 @@ async function playSlots(env, n, o) {
     await env.session.request('disarm');
     const resources = await sampler.stop(), memoryGrowth = RS.growthReport(sampler.raw(), mono() - samplerAt);   // 0.37.0 M6: criteria C
     const evidence = saveSlotEvidence(unconfirmed, fx.oracleDir, runTag, reconciliation);
-    return { evidence, reconciliation, runTag, faultLog, faultWindows, faultEffects, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
+    return { evidence, reconciliation, runTag, faultLog, faultWindows, faultEffects, breakLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
       workload: { tables: n, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), heroSeats: o.heroSeats || null, botThinkMs: o.heroSeats ? (o.botThinkMs || 800) : null, actionTimeoutMs: o.actionTimeout || null, faultEveryMs: o.faultEveryMs || null, stacks: o.stacks || null, stackChips: o.stackChips || null } };
   } finally { stopAll = true; try { await sampler.stop(); } catch (e) { /* stopped */ } await sc.cleanup('end of run'); }
 }
@@ -513,13 +523,15 @@ function summarise(res) { const s = summariseRaw(res);
 function summariseRaw(res) {
   const tours = res.slots.flatMap((s) => s.tournaments), sum = (f) => tours.reduce((a, x) => a + (f(x) || 0), 0);
   return { tables: res.slots.length, seconds: res.seconds, completedHands: res.completedHands, tournamentsStarted: tours.length, tournamentsCompleted: tours.filter((x) => x.completed).length, winnersMatchDealer: tours.filter((x) => x.completed).every((x) => x.winnerOk),
+    // 0.37.0 M6: every incorrect action is kept with what the Workbench sent and what the table applied (Windows CI run 47416311301, c8-5x30, kept only the count)
+    incorrectActionDetails: tours.filter((x) => x.crossCheck && (x.crossCheck.wrongActions || x.crossCheck.incorrectClicks)).map((x) => ({ table: x.table, generation: x.generation, why: x.why, wrong: x.crossCheck.wrong, clickKinds: x.crossCheck.clickKinds })),
     actionsAttempted: sum((x) => x.stats.attempted), actionsConfirmed: sum((x) => x.stats.confirmed), incorrectActions: sum((x) => x.crossCheck.wrongActions + x.crossCheck.incorrectClicks), invalidWagers: sum((x) => x.crossCheck.invalidWagers),
     missedStateTransitions: sum((x) => x.crossCheck.appliedNotConfirmed), confirmedButNotApplied: sum((x) => x.crossCheck.confirmedNotApplied), confirmedByTableClock: sum((x) => x.crossCheck.confirmedByTableClock), wrongActions: sum((x) => x.crossCheck.wrongActions), incorrectClickKinds: ['outsideControls', 'onDisabled', 'doubleClicks', 'lateOnOldFrame', 'notAvailable'].reduce((o, k) => { o[k] = sum((x) => (x.crossCheck.clickKinds || {})[k]); return o; }, {}), refusedReadings: sum((x) => x.stats.refusedReadings), reconstructionFailures: sum((x) => x.stats.reconstructionFailures),
     untrackedHands: sum((x) => x.stats.untrackedHands), untrackedHandsWithoutDecision: sum((x) => x.stats.untrackedHandsWithoutDecision), untrackedHandsNeedingInput: sum((x) => x.stats.untrackedHandsNeedingInput), recoveryEvents: sum((x) => x.stats.recoveries), lifecycleRecoveries: tours.reduce((a, x) => a + ((x.stats.gameplayEpisodes || {}).verifying || 0), 0), eliminationsSeen: sum((x) => x.stats.eliminationsSeen),
     // 0.37.0 M6: the outcome classes (acceptance criteria B) and the oracle's verdict on every action that was not confirmed
     outcomes: tours.reduce((o, x) => { for (const [k, v] of Object.entries((x.stats && x.stats.outcomes) || {})) o[k] = (o[k] || 0) + v; return o; }, {}),
     unconfirmedReconciliation: (res.reconciliation || []).reduce((o, r) => { const k = (r.outcome || r.inputStatus || 'unknown') + ':' + (r.oracleApplied ? 'applied' : 'not-applied'); o[k] = (o[k] || 0) + 1; return o; }, {}),
-    hostCommunicationFailures: (res.hostErrors || []).length, faultsInjected: res.faults || null, faultRecoveries: (res.faultLog || []).filter((f) => f.recovered).length, faultEffectsOnOtherTables: res.faultEffects || [], faultLog: (res.faultLog || []).slice(0, 60),
+    hostCommunicationFailures: (res.hostErrors || []).length, faultsInjected: res.faults || null, faultRecoveries: (res.faultLog || []).filter((f) => f.recovered).length, faultEffectsOnOtherTables: res.faultEffects || [], breaksNotCountedAsStalls: res.breakLog || [], faultLog: (res.faultLog || []).slice(0, 60),
     uncertainOrUnconfirmed: sum((x) => x.crossCheck.uncertainOrUnconfirmed), uncertainByTestStop: res.slots.reduce((a, sl) => a + (sl.byTestStop || 0), 0), deadlineMisses: sum((x) => x.stats.deadlineMisses), misdirectedPresses: sum((x) => x.stats.misdirectedPresses), strayPressesOutsideControls: sum((x) => x.crossCheck.downOutsideControls), heroEliminations: res.slots.reduce((a, sl) => a + (sl.heroEliminations || 0), 0), heroTimeouts: sum((x) => x.stats.heroTimeouts), heroTimeoutsInUntrackedHands: sum((x) => x.stats.heroTimeoutsInUntrackedHands), heroTimeoutsInTrackedHands: sum((x) => x.stats.heroTimeoutsInTrackedHands), releasesWithoutAction: sum((x) => x.crossCheck.releasesWithoutAction), botActions: sum((x) => x.stats.botActions), cleanRefusals: sum((x) => x.stats.rejected), unexpectedPauses: res.violations.filter((v) => /stalled|safety-paused|no confirmed action/.test(v)).length,
     finalPlayerCounts: tours.filter((x) => x.completed).map((x) => x.finalPlayers), hands: handSummary(res.slots.flatMap((s) => s.facts.flatMap((m) => [...m.values()]))), faults: res.faults, violations: res.violations,
     // 0.36.2 M3.2: multi-table measurements (brief section 9) - observation only, nothing was tuned or sped up to produce them

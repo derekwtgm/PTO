@@ -134,11 +134,14 @@ The system-process and other-session exclusions are checked statically by `tests
 
 **Setup-dialog test (found on Windows CI run 47412019320).** The new dialog test could not find the resume controls. The managed UI Automation client exposes these WinForms controls as panes named after their window text, not by their accessible names. Its failure then left the dialog open, and the Milestone 5 dialog test that followed failed on that leftover window. The test now reads the accessible names and description through MSAA (what a screen reader is given), with the same requirements. It also stops the descendants of the processes it started, but only those created after their parent and after the test began. The dialog itself was not changed.
 
-**Gameplay harness (found on Windows CI run 47412019320).** Four defects in the test tool, none in the Workbench:
+**Gameplay harness (found on Windows CI run 47412019320).** Five defects in the test tool, none in the Workbench:
 - the cross-check counted an action the Workbench had itself flagged (`unconfirmed` / `invalid-target`, evidence kept) as a missed state transition when it lay in the middle of the log; repaired in `tools/cross-check-0370m6.cjs` with `tests/cross-check-0370m6.test.cjs`, and a flagged action of the wrong type now counts as a wrong action;
 - a press on table 1 lost its click because table 2's window was restored between its mouse-down and mouse-up (the end of the minimise fault). The Workbench classified it `rejected`, safety-paused and repeated nothing, which is correct, but the harness called the pause a violation. It is now the fault's effect only when the press lies inside the fault's time window and the simulator's record agrees;
 - the oracle reconciliation took an earlier street's action as proof that a rejected press had been applied; it now needs the same street and a time after the press, and a new check fails any `rejected` press that the simulator applied;
-- one-table runs never injected close + reopen, and the fast fake cash run could end before every fault had happened.
+- one-table runs never injected close + reopen, and the fast fake cash run could end before every fault had happened;
+- in a time-based tournament with 180-second breaks, the 120-second stall limit and the 60-second fault-recovery limit ran out during a scheduled break (no hand is dealt then). The time now stops counting only while the simulator's live state says the table is on a break, and every such break is recorded in the result (root cause 17).
+
+An incorrect action was reported twice on Windows CI (root cause 18). Each time the emergency-stop fault had latched during a press. The Workbench classified it `planned-interruption` and kept its evidence, and the simulator applied exactly the intended action. But the log entry had no `action`, only the intended one, and the cross-check compared null with the applied action. The cross-check now falls back to the intended action, as the evidence record does. Entries at the end of the log are now type-checked too (stricter), and the result keeps every incorrect action's details.
 
 ### Intermittent failures investigated
 

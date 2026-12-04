@@ -80,3 +80,23 @@ test('a pause on another table is the fault\'s effect only when the press lies i
   const u = faultEffect({ table: 1, rec: { ...riverCheck, outcome: 'unconfirmed', status: 'unconfirmed' }, pressAt: T + 24920, faultWindows: fw, accepted: accepted.concat([{ hand: 4, seat: 3, street: 'river', type: 'check' }]), log });
   assert.equal(u.excused, true); assert.equal(u.oracleApplied, true);
 });
+
+// Root cause 18 (Windows CI runs 47416311301 c8-5x30 and 47418151385 ab-m6-t8-5x30): the emergency-stop fault latched while a press was in
+// progress; the click "failed after it may have happened", the log entry kept action null and only its intended action, and the table
+// applied exactly that action. The cross-check compared null with the applied action and reported a wrong action.
+test('a flagged entry without a recorded action is judged by its intended action (the emergency stop latched during the press)', () => {
+  const flaggedNoAction = (hand, seat, street, type) => ({ status: 'uncertain', hand, seat, street, action: null, intended: { type, amount: 0 } });
+  // ab-m6-t8-5x30, table 2: hand 18, seat 4, river, check (applied as check)
+  let x = run([ent('confirmed', 18, 3, 'river', 'check'), flaggedNoAction(18, 4, 'river', 'check'), ent('confirmed', 19, 0, 'preflop', 'fold')],
+    [acc(18, 3, 'river', 'check'), acc(18, 4, 'river', 'check'), acc(19, 0, 'preflop', 'fold')]);
+  assert.equal(x.wrongActions, 0); assert.equal(x.appliedFlagged, 1); assert.equal(x.appliedNotConfirmed, 0);
+  // c8-5x30, table 3: hand 7, seat 0, preflop, call (applied as call)
+  x = run([flaggedNoAction(7, 0, 'preflop', 'call'), ent('confirmed', 7, 1, 'preflop', 'check')], [acc(7, 0, 'preflop', 'call'), acc(7, 1, 'preflop', 'check')]);
+  assert.equal(x.wrongActions, 0); assert.equal(x.appliedFlagged, 1);
+  // the intended action differs from what the table applied: still a wrong action
+  x = run([flaggedNoAction(7, 0, 'preflop', 'fold')], [acc(7, 0, 'preflop', 'call')]);
+  assert.equal(x.wrongActions, 1); assert.equal(x.wrong[0].workbench.type, 'fold');
+  // neither an action nor an intended action recorded: never excused, still a wrong action
+  x = run([{ status: 'uncertain', hand: 7, seat: 0, street: 'preflop', action: null }], [acc(7, 0, 'preflop', 'call')]);
+  assert.equal(x.wrongActions, 1);
+});
