@@ -5,8 +5,9 @@ These tests need your own computer or your own judgement:
 * Windows 11 Home x64, i7-13700F, 16 GB RAM, RTX 4060 Ti 8 GB;
 * 3840 x 2160 at 125 % display scaling.
 
-They were **not** run on your computer, and none of them is claimed as passed. For each test the table gives what was
-tested instead and where.
+**Status (repository copy).** Test 1 has been run on your computer: **PASS** on 2026-12-03, at 125 % scaling (the resolution was not
+recorded). See section 6 of the validation report. Tests 2 to 8 have **not** been run on your computer, and none of them is claimed as
+passed. For each test the table gives what was tested instead and where.
 
 | # | Test | Why it needs your computer | What was tested instead |
 |---|---|---|---|

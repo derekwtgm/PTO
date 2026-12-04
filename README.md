@@ -23,7 +23,8 @@ defect; every action correct) and the Milestone 2 comparison job lost its runner
 [47238995867](https://github.com/derekwtgm/PTO/actions/runs/47238995867) both ZIPs passed **143 / 0 / 0 / 5**. Headless: 10,000 audited cash hands per format plus a
 20,000-hand session, 0 problems. **3840 x 2160 could not be set on the hosted runners** (the job ran at 1024 x 768 / 125 %), so 4K is untested. The known
 Milestone 4.0 defects are not repaired. All amounts are simulated chips; no payouts or ICM. The solver is not connected and EightMax 5.24 is not shipped or used.
-The target PC has not run this release yet.
+On the target PC, `RUN-0370-MILESTONE3-TESTS.cmd F` **passed** (2026-12-03, 125 % scaling, resolution not recorded; validation report section 6); the other
+deferred tests, including the Workbench playing cash tables with real mouse input there, are still open.
 
 ---
 

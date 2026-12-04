@@ -3,9 +3,9 @@
 Release validated: `EightMax-Test-Workbench-0.37.0-Milestone-3.zip`, SHA-256
 `2624134513b9f77c11b65841d50b3cabaf800efc617bd76e3e140a1c6ebeae2a` (1,538 entries).
 
-**Where the tests ran.** Linux development containers, and GitHub-hosted runners: `windows-latest` (Windows Server 2025 Datacenter,
-2 cores / 4 threads, 16 GiB, one virtual display) and `ubuntu-latest`. **Nothing was run on your computer.** The tests that need it are
-listed in `EightMax-0.37.0-Milestone-3-Deferred-Tests.md`.
+**Where the tests ran.** Linux development containers, GitHub-hosted runners (`windows-latest`: Windows Server 2025 Datacenter,
+2 cores / 4 threads, 16 GiB, one virtual display; `ubuntu-latest`), and, for `RUN-0370-MILESTONE3-TESTS.cmd F` only, **your computer**
+(section 6). The other tests that need your computer are listed in `EightMax-0.37.0-Milestone-3-Deferred-Tests.md`.
 
 **Display configurations actually achieved on Windows CI:**
 * 1920 x 1080 at 100 %: achieved.
@@ -239,3 +239,32 @@ no reconstruction failures, no missed transitions and no incorrect actions.
 Listed in the development report, section 6. No test was disabled and no acceptance limit was lowered. The cash hand target of
 the CI request stayed at 120; only the time allowed was raised, and the acceptance tool's QA authorization now covers the run
 (still at most 8 hours).
+
+## 6. `RUN-0370-MILESTONE3-TESTS.cmd F` on your computer (deferred test 1)
+
+You ran the launcher on 2026-12-03 at 19:49 (local time) and sent back `Milestone0.37.0-M3-20261203-194958-all.zip`. A copy without
+your user name in the paths is in `m370m3-evidence/target-pc-20261203-194958/`.
+
+| | Result |
+|---|---|
+| Machine reported | Windows 10.0.26300 x64 (Windows 11), 13th Gen Intel Core i7-13700F (24 logical processors), 15.8 GiB |
+| Display scaling | **125 %** (every simulator window reported DPI 120) |
+| Resolution | **not recorded** by the launcher; it was not measured, so 3840 x 2160 is not confirmed by this run |
+| Overall | **PASS** in 16 min 23 s, no part skipped |
+| A startup | 7 of 7 checks; package integrity 1,537 of 1,537 files; the 500-hand audited cash session per format passed |
+| B cash simulator | 29 passed, 0 failed |
+| C Workbench (fake host) | 10 passed, 0 failed |
+| D regression | 307 passed, 0 failed, 4 skipped, in 33 suites |
+| E real simulator windows (autoplay) | cash-6max [158, 151], cash-8max [150, 162], tournament-6max [22, 2], tournament-8max [34, 5] hands per table |
+
+I also read the eight oracle files in the ZIP myself:
+* no `audit-problem` line on any table;
+* every cash `hand-complete` line has `reconciled: true`;
+* the final totals add up on all four cash tables (for example, six-max table 1: 297,140 on the table + 36,566 rake + 1,231,028
+  taken away = 1,564,734 bought in).
+
+The hand counts are identical to the CI launcher job at 1920 x 1080 / 125 %, as expected: the deal is seeded.
+
+**What this run does not cover.** Part E plays with the simulator's autoplay; the Workbench does not read the tables or move the
+mouse in it. The Workbench playing cash tables with real mouse input on your monitor (deferred test 4) and the readability checks
+(tests 2 and 3) are still open.
