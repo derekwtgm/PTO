@@ -1,3 +1,40 @@
+# EightMax Test Workbench 0.37.0 - Milestone 5 (advanced tournament functionality)
+
+Development branch `workbench-0370-milestone-5`, created from `workbench-0370-milestone-4` (commit `f468198`, unchanged). Not merged into `main`.
+
+- The solver repository was read only and not modified.
+- No solver is connected. Native decision execution stays disabled.
+- ICM is an offline calculator. It is never used by gameplay, capture, input or decisions.
+- The rules engine `src/engine.js`, the embedded EightMax 5.1 and the Windows executables are byte-identical to Milestone 4.
+
+| File | Contents |
+|---|---|
+| `EightMax-Test-Workbench-0.37.0-Milestone-5.zip` | the complete release (1,675 entries); SHA-256 `db524a4be0f8734bfb2ef7ebcd24e68350348f0c75d17629e990b9beb78de829` in `EightMax-Test-Workbench-0.37.0-Milestone-5.zip.sha256` |
+| `RUN-0370-MILESTONE5-TESTS.cmd`, `READ-ME-MILESTONE-0.37.0-M5-TESTS.txt` | the Milestone 5 test launcher and how to run it on your PC (both also inside the ZIP). Choices: A startup, B tournament rules, C ICM, D 1,000 tournaments per format, E regression, F simulator windows, G all. Diagnostics go under `%LOCALAPPDATA%`, never into the application folder. |
+| `EightMax-0.37.0-Milestone-5-Development-Report.md` | features, files, defects found and repaired (including those found by Windows CI), the review of the carried defects, solver separation, limitations |
+| `EightMax-0.37.0-Milestone-5-Validation.md` | Linux tests, the 1,000-tournament campaigns, Windows CI evidence of this ZIP, the counters of the carried defects, display and scaling achieved |
+| `TOURNAMENT-RULES-0.37.0-M5.md` | the tournament rules: levels, breaks, antes (with the big-blind-ante payment order), eliminations, payouts, save and load |
+| `EightMax-0.37.0-Milestone-5-ICM-Validation.md` | the ICM calculator against an exact rational reference: 12 cases |
+| `EightMax-0.37.0-Milestone-5-Deferred-Tests.md` | the tests that need your computer, with what was tested instead (none is reported as passed) |
+| `USER-GUIDE-0.37.0-Milestone-5.md`, `TEST-EXPECTATION-CHANGES-0.37.0-M5.md` | the user guide; the justified changes to earlier tests (also inside the ZIP under `docs/`) |
+| `WINDOWS-VALIDATION-0.37.0-M5.json`, `BUILD-IDENTITY-0.37.0-Milestone-5.json`, `ZIP-VERIFICATION-0.37.0-Milestone-5.json`, `DELIVERABLES-0.37.0-Milestone-5.sha256` | CI evidence record, build identity, strict verification from a fresh extraction, SHA-256 of every deliverable |
+| `m370m5-overlay/EightMax-Test-Workbench/` | every file Milestone 5 adds or changes relative to the Milestone 4 ZIP, byte-identical to the ZIP; `CHANGED.txt` lists them; `DELETED.txt`: none removed |
+| `m370m5-evidence/` | the headless campaign (1,000 tournaments per format), fake-window gameplay runs, the Windows CI results of run 47359422143 and the failures of the two earlier runs |
+| `.github/workflows/windows-0370-m5.yml`, `ci-request-0370m5.json` | Windows CI of the committed ZIP; results on the branches `m5-0370-results/<run id>-*` |
+
+**Windows CI of this exact ZIP:** run [47359422143](https://github.com/derekwtgm/PTO/actions/runs/47359422143). Every job of the Milestone 5 ZIP passed:
+
+- the launcher G at 1920 x 1080 / 100 % and 125 %. 3840 x 2160 could not be set; that job ran at 1024 x 768 / 125 %, so 4K is untested;
+- tournament sessions in real windows (pause, resume, save, resume in a new process, refused damaged saves);
+- the setup dialog's tournament group;
+- progressive-blind gameplay with real windows, capture and input, in six-max and eight-max;
+- the regressions;
+- full acceptance: 143 / 0 / 0 / 5.
+
+The Milestone 4 baseline's full acceptance gave no result in that run, because the runner was lost (validation report, section 5). One Linux timing test (`http-029`) failed once and passed alone 3 of 3. Nothing was run on your PC.
+
+---
+
 # EightMax Test Workbench 0.37.0 - Milestone 4 (version-independent solver compatibility and offline strategy validation)
 
 Development branch `workbench-0370-milestone-4`, created from `workbench-0370-milestone-3` (commit `870c8af`, unchanged). Not merged into `main`. The solver
