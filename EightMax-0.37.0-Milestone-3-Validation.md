@@ -1,15 +1,15 @@
 # EightMax Test Workbench 0.37.0 Milestone 3 - Validation report
 
 Release validated: `EightMax-Test-Workbench-0.37.0-Milestone-3.zip`, SHA-256
-`b6096cf19ce278c953d29d2b79ea9c55c59df7e42bf640c7d47b55ea90fd264d` (1,538 entries).
+`2624134513b9f77c11b65841d50b3cabaf800efc617bd76e3e140a1c6ebeae2a` (1,538 entries).
 
-**Where the tests ran.** Linux development containers, and GitHub-hosted runners: `windows-latest` (Windows Server 2025, 4 vCPU
-Xeon 8370C, 16 GiB, one virtual display) and `ubuntu-latest`. **Nothing was run on your computer.** The tests that need it are
+**Where the tests ran.** Linux development containers, and GitHub-hosted runners: `windows-latest` (Windows Server 2025 Datacenter,
+2 cores / 4 threads, 16 GiB, one virtual display) and `ubuntu-latest`. **Nothing was run on your computer.** The tests that need it are
 listed in `EightMax-0.37.0-Milestone-3-Deferred-Tests.md`.
 
 **Display configurations actually achieved on Windows CI:**
 * 1920 x 1080 at 100 %: achieved.
-* 1920 x 1080 at 125 %: achieved.
+* 1920 x 1080 at 125 %: achieved (monitor DPI 120).
 * 3840 x 2160 at 125 % was requested but **could not be set**. The virtual display refused the mode
   (`DISP_CHANGE_BADMODE`), so that job ran at **1024 x 768 at 125 %**. **4K is untested.**
 * The full acceptance, dialog and gameplay jobs ran at 1920 x 1080 at 100 %.
@@ -40,60 +40,69 @@ The suite passed on Linux and on every Windows launcher job: 29 passed, 0 failed
 
 | Test | Result |
 |---|---|
-| Runner `tools/m3-0370-tests.cjs all`, CI job `linux` (run 47204899646) | startup 7/7; cash 29/0/0; workbench 9/0/0; regression **309 passed, 0 failed, 2 skipped (33 suites)**; windows part NOT RUN (needs Windows) |
-| Complete `node --test` suite of the release, Milestone 3 ZIP | 1,205 tests: 1,146 passed, **1 failed**, 58 skipped |
-| Complete `node --test` suite of the Milestone 2 ZIP, same job | 1,162 tests: 1,103 passed, **1 failed**, 58 skipped |
-| Each failing file alone, 3 times, both ZIPs | `http-029` and `input-driver-035`: 12 of 12 runs passed |
+| Runner `tools/m3-0370-tests.cjs all`, CI job `linux` (run 47226292434) | startup 7/7; cash 29/0/0; workbench 10/0/0; regression **309 passed, 0 failed, 2 skipped (33 suites)**; windows part NOT RUN (needs Windows) |
+| Complete `node --test` suite of the release, Milestone 3 ZIP | 1,206 tests: 1,146 passed, **2 failed**, 58 skipped |
+| Complete `node --test` suite of the Milestone 2 ZIP, same job | 1,162 tests: 1,104 passed, 0 failed, 58 skipped |
+| The failing file alone, 3 times, both ZIPs | `windows-repairs-028`: 6 of 6 runs passed |
 
-**The single failures are intermittent and are not regressions.**
-* Milestone 3 failed `input-driver-035` (an emergency-stop timing test reported `busy`).
-* Milestone 2 failed `http-029` (`abort_thre...` is not valid JSON).
-* Both are host or driver timing tests of the unchanged Milestone 4.0 code. Both pass alone in both ZIPs, and the same files
-  failed in both ZIPs in the previous run.
+**The two failures are intermittent and are not regressions.**
+* Both are in `windows-repairs-028`, a Mono protocol harness of the unchanged Milestone 4.0 desktop host. The first failed with
+  `SocketException: Address already in use` when it bound its port; the second, the shutdown test, ran after it in the same
+  file.
+* The file passes alone 3 times out of 3 in both ZIPs.
+* In the earlier runs, other host and driver timing tests failed in the same way: `input-driver-035` (Milestone 3 ZIP) and
+  `http-029` (Milestone 2 ZIP) in run 47204899646. Each passed alone.
 
-Development tree: 1,205 tests; 1,108 passed, 0 failed, 97 skipped. More tests are skipped there than in CI because tests that
-need the bundled Windows or Linux runtime do not run in the container.
+Development tree: 1,206 tests; 0 failed. More tests are skipped there than in CI, because tests that need the bundled Windows or
+Linux runtime do not run in the container.
 
 ## 3. Windows CI
 
-Runs on the committed ZIP:
-* [47204899646](https://github.com/derekwtgm/PTO/actions/runs/47204899646), commit `0df2db7`: all jobs.
-* [47212488885](https://github.com/derekwtgm/PTO/actions/runs/47212488885), commit `b66181f`: the cash gameplay jobs with a longer
-  time budget. The ZIP is unchanged.
+Runs:
+* [47226292434](https://github.com/derekwtgm/PTO/actions/runs/47226292434), commit `ac9fdc6`, **this ZIP**: all jobs. **Primary
+  evidence.**
+* FULLRUN_LINE
+* Earlier packages (history; their defects are repaired in this ZIP, see the development report, section 5):
+  * [47204899646](https://github.com/derekwtgm/PTO/actions/runs/47204899646), commit `0df2db7`, ZIP `b6096cf1...`: all jobs. The
+    cash gameplay failed on its hand count only (40-minute budget: 78 and 61 hands of the 120 required).
+  * [47212488885](https://github.com/derekwtgm/PTO/actions/runs/47212488885), commit `b66181f`, same ZIP: the cash gameplay with a
+    120-minute budget. Both runs were emergency-stopped after about 61 minutes by the expiry of the acceptance tool's 1-hour QA
+    authorization (six-max at 119 hands; eight-max at 92 hands, after both tables had also been safety-paused once for
+    unconfirmed input). The tool now requests an authorization that covers the run; the 8-hour limit is unchanged.
 
-Results branches: `m3-0370-results/<run>-<job>`. Copies are in `m370m3-evidence/windows-ci-47204899646/`.
+Results branches: `m3-0370-results/<run>-<job>`. Copies are in `m370m3-evidence/windows-ci-<run>/`.
 
-| Job | Result |
+| Job (run 47226292434) | Result |
 |---|---|
 | package (ZIP SHA-256, extraction, integrity) | success |
 | linux | success (section 2) |
-| startup (`RUN-MILESTONE3-TESTS` startup checks on the extracted ZIP) | success: 114 passed, 5 skipped (build-only cases start no host) |
-| full acceptance, Milestone 3 ZIP | **PASS: 143 passed, 0 failed, 0 warnings, 5 skipped** |
-| full acceptance, Milestone 2 ZIP, same run | PASS: 143 / 0 / 0 / 5 (identical) |
-| launcher 1920x1080-100 | PASS (see below) |
+| startup (`RUN-MILESTONE3-TESTS` startup checks on the extracted ZIP) | success: 114 passed, 0 failed, 5 skipped (build-only cases start no host) |
+| launcher 1920x1080-100 | PASS (section 3.1) |
 | launcher 1920x1080-125 | PASS |
 | launcher "3840x2160-125" | PASS, **at 1024 x 768 / 125 %** |
 | dialog tournament-6max, tournament-8max | success: 9 of 9 steps each |
 | dialog cash-6max, cash-8max | success: 14 of 14 steps each |
 | gameplay tournament-6max (campaign + stability) | success |
 | gameplay tournament-8max (campaign + stability) | success |
-| gameplay cash-6max, cash-8max | run 47204899646: **failure on the hand count only**; run 47212488885: see section 3.4 |
+| **gameplay cash-6max, cash-8max** | **success: 120 hands each, every check passed (section 3.4)** |
+| full acceptance, Milestone 3 ZIP | **FAIL: 142 passed, 1 failed, 0 warnings, 5 skipped** (section 3.5) |
+| full acceptance, Milestone 2 ZIP | **no result**: the hosted runner lost communication with GitHub after 66 minutes (no log, no results) |
 
 ### 3.1 `RUN-0370-MILESTONE3-TESTS.cmd F` (launcher jobs)
 
 On each of the three desktops, the launcher was started the way you would start it. It ran parts A to E and passed:
 * startup: 7 of 7 checks;
 * cash: 29 passed, 0 failed;
-* workbench: 9 passed, 0 failed;
+* workbench: 10 passed, 0 failed;
 * regression: 307 passed, 0 failed, 4 skipped, in 33 suites.
 
 In part E, real simulator windows played with autoplay:
 
 | Desktop achieved | cash-6max hands per table | cash-8max hands per table | tournament-6max | tournament-8max |
 |---|---|---|---|---|
-| 1920 x 1080 / 100 % | 158, 151 | 150, 162 | 22, 2 | 34, 5 |
+| 1920 x 1080 / 100 % | 158, 151 | 150, 161 | 22, 2 | 34, 5 |
 | 1920 x 1080 / 125 % | 158, 151 | 150, 162 | 22, 2 | 34, 5 |
-| 1024 x 768 / 125 % (4K requested) | 158, 150 | 150, 162 | 22, 2 | 34, 5 |
+| 1024 x 768 / 125 % (4K requested) | 158, 151 | 150, 162 | 22, 2 | 34, 5 |
 
 On every cash table, part E checked:
 * the audit: 0 problems;
@@ -127,66 +136,82 @@ Screenshots: `dialog-opened.png`, `dialog-filled.png`, `simulator-playing.png` f
   | Automatic rebuys | 4 | 8 |
   | Top-ups | 3 | 2 |
 
-  On both tables the accounting reconciled, there was no tournament end, and no window was left after the stop.
+  On both tables the accounting reconciled (for example, six-max: 115,258 on the table + 1,346 rake + 9,700 taken away = 126,304
+  bought in), there was no tournament end, and no window was left after the stop.
 * **Tournament formats.** They behaved as in Milestone 2; the cash group's values are not passed.
 
-### 3.3 Workbench gameplay with real windows, capture and mouse input (tournaments)
+### 3.3 Workbench gameplay with real windows, capture and mouse input (tournaments, Milestone 2 regression)
 
 | | tournament-6max | tournament-8max |
 |---|---|---|
 | Campaign | PASS: 63 hands (60 required), audit 64 hands / 0 problems | PASS: 66 hands, audit 67 / 0 |
-| Two-table stability (closure, reopen, emergency stop) | PASS, audit 12 / 0 | PASS, audit 11 / 0 |
+| Two-table stability (closure, reopen, emergency stop) | PASS, audit 12 / 0 | PASS, audit 12 / 0 |
+
+The hand counts are the same as for the Milestone 2 ZIP in its own CI.
 
 ### 3.4 Workbench gameplay on cash tables (`--suite cash`, 2 tables, real windows, capture and mouse input)
 
-**Run 47204899646** (40-minute budget, 120 hands required): **FAIL on the hand count only.** Every correctness check passed:
+Run 47226292434, 120 hands required, 120-minute budget: **PASS on both formats, 10 of 10 checks each.**
 
 | Check | cash-6max | cash-8max |
 |---|---|---|
-| Cash hands completed (120 required) | **78** | **61** |
-| Confirmed actions per table | 702, 702 | 707, 708 |
+| Cash hands completed (120 required) | **120** (in 60 min) | **120** (in 79 min) |
+| Confirmed actions per table | 1,048, 1,048 | 1,375, 1,376 |
 | Incorrect actions / invalid wagers (oracle) | 0 / 0 | 0 / 0 |
 | Missed state transitions | 0 | 0 |
-| Reconstruction failures, untracked hands needing a decision | 0, 0 | 0, 0 |
-| Stalls; tournament end on a cash table | none; 0 | none; 0 |
-| Session accounting reconciles on both tables | yes (rake 8,774 and 8,558 chips) | yes (rake 8,683 and 7,805) |
-| Straddles / straddle options / raked hands / capped / no-flop-no-drop / side-pot hands | 77 / 35 / 77 / 44 / 1 / 20 | 63 / 19 / 60 / 50 / 1 / 28 |
-| Joins / leaves / sit-outs / sit-ins / automatic rebuys / top-ups | 6 / 8 / 5 / 4 / 39 / 22 | 5 / 7 / 8 / 7 / 52 / 27 |
-| Independent audit | 80 hands, 0 problems | 63 hands, 0 problems |
+| Reconstruction failures, untracked hands, untracked hands needing a decision | 0, 0, 0 | 0, 0, 0 |
+| Stalls, unexpected pauses, safety pauses; tournament end on a cash table | none; 0 | none; 0 |
+| Session accounting reconciles on both tables | yes (rake 13,766 and 14,112 chips) | yes (rake 17,433 and 16,400) |
+| Straddles / straddle options / raked hands / capped / no-flop-no-drop / side-pot hands | 115 / 53 / 119 / 73 / 1 / 27 | 122 / 35 / 119 / 105 / 1 / 57 |
+| Joins / leaves / sit-outs / sit-ins / automatic rebuys / top-ups | 11 / 11 / 9 / 7 / 50 / 32 | 11 / 14 / 10 / 9 / 122 / 49 |
+| Independent audit | 122 hands, 0 problems | 122 hands, 0 problems |
+| Unconfirmed input; deadline misses; refused readings | 2, both caused by the test's own stop at the end (counted as `uncertainByTestStop`); 0; 0 | 0; 0; 0 (2 clean refusals) |
 
-The Workbench on the 4 vCPU hosted runner, with the real input pacing (mouse movement of at least 140 ms per action) made
-about two hands per minute. The 120-hand requirement was **not lowered**. Instead, the time budget was raised to 120 minutes
-in run 47212488885, with the same ZIP:
+The pacing on the hosted runner is about two hands per minute with the real input pacing (mouse movement of at least 140 ms per
+action, about 3.2 s per input operation including scheduling). The hand target was **not lowered**.
 
-**Result pending:** run 47212488885 was still running when this version of the report was committed. The final commit of this branch replaces this paragraph with its result.
+The safety pauses for unconfirmed input that ended run 47212488885's eight-max tables (section 3) did **not** recur in this run.
+They are the carried Milestone 4.0 defect (section 4), which is intermittent; nothing found points to a cause specific to cash
+tables. The CI now uploads the evidence files of any such event (`unconfirmed-*.json` with before and after screenshots).
+
+### 3.5 Full acceptance (`RUN-0362-MILESTONE3.1-TESTS.cmd C`)
+
+**Run 47226292434, Milestone 3 ZIP: FAIL, 142 passed, 1 failed.** Every other part passed: the complete regression suite (1,157
+passed, 0 failed, 49 skipped), lifecycle A-K, gameplay T1-T3, T5, T5P and T6, and the multi-table stability M1, M2, M5 and M8.
+
+The failed check is in scenario **T4** (think-time holds: one seat acting on consecutive streets with every control hidden), a
+tournament scenario of Milestone 4.0:
+* `no controls-disagree refusal`: **failed**, with one `controls-disagree` refusal of a reading;
+* every other T4 check passed: 15 of 15 actions confirmed, every one matching the dealer; no incorrect click; no safety pause;
+  no unconfirmed input; no deadline miss.
+
+A refused reading is one of the carried Milestone 4.0 defects (section 4). T4 passed in the three Milestone 4.0 CI runs, in run
+47204899646 on the Milestone 3 code with the same reader, and FULLRUN_T4. Milestone 3 changes nothing in the reader or in tournament tables.
+**It is reported as a failure, not as a pass.**
+
+FULLRUN_DETAIL
 
 ## 4. Known defects carried from Milestone 4.0 (not repaired)
 
 The full acceptance gameplay runs the same scenarios on both ZIPs, on the same runner type and in the same run. The counters
 below are summed over all scenarios of each suite.
 
-| Counter | M3 acceptance | M2 acceptance | M3 stability | M2 stability |
-|---|---|---|---|---|
-| Deadline misses | 0 | 0 | 3 | 3 |
-| Uncertain or unconfirmed input | 0 | 0 | 9 | 9 |
-| Refused readings | 10 | 9 | 0 | 0 |
-| Untracked hands (of which needing input) | 4 (1) | 4 (1) | 0 | 0 |
-| Missed state transitions | - | - | 1 | 1 |
-| Clean refusals | - | - | 32 | 30 |
+FULLRUN_COUNTERS
 
 Milestone 3 behaves like Milestone 2. Deadline misses and unconfirmed input still occur in the stability suite, which runs
 under deliberate load; they are within the suite's limits, and the suite passes. Milestone 3 does not claim to have repaired:
 * seat-state contradictions;
-* refusals of untracked hands;
-* unconfirmed input;
+* refused readings (including `controls-disagree`, section 3.5) and refusals of untracked hands;
+* unconfirmed input (it safety-paused both eight-max cash tables once in run 47212488885);
 * the cross-window mouse press;
 * deadline misses;
 * the intermittent input-driver and host test failures (section 2).
 
-On the cash tables (section 3.4), none of these blocked correct play. There were no untracked hands that needed a decision, no
-reconstruction failures, no missed transitions and no incorrect actions.
+In the passing cash runs (section 3.4), none of these blocked correct play. There were no untracked hands that needed a decision,
+no reconstruction failures, no missed transitions and no incorrect actions.
 
 ## 5. Changed test expectations
 
 Listed in the development report, section 6. No test was disabled and no acceptance limit was lowered. The cash hand target of
-the CI request stayed at 120; only the time allowed was raised.
+the CI request stayed at 120; only the time allowed was raised, and the acceptance tool's QA authorization now covers the run
+(still at most 8 hours).
