@@ -61,7 +61,8 @@ Linux runtime do not run in the container.
 Runs:
 * [47226292434](https://github.com/derekwtgm/PTO/actions/runs/47226292434), commit `ac9fdc6`, **this ZIP**: all jobs. **Primary
   evidence.**
-* FULLRUN_LINE
+* [47238995867](https://github.com/derekwtgm/PTO/actions/runs/47238995867), commit `80494f5`, **this ZIP**: the full acceptance of both ZIPs
+  repeated (started by hand on the branch, because GitHub did not start a run for the push). Nothing in the release changed.
 * Earlier packages (history; their defects are repaired in this ZIP, see the development report, section 5):
   * [47204899646](https://github.com/derekwtgm/PTO/actions/runs/47204899646), commit `0df2db7`, ZIP `b6096cf1...`: all jobs. The
     cash gameplay failed on its hand count only (40-minute budget: 78 and 61 hands of the 120 required).
@@ -87,6 +88,8 @@ Results branches: `m3-0370-results/<run>-<job>`. Copies are in `m370m3-evidence/
 | **gameplay cash-6max, cash-8max** | **success: 120 hands each, every check passed (section 3.4)** |
 | full acceptance, Milestone 3 ZIP | **FAIL: 142 passed, 1 failed, 0 warnings, 5 skipped** (section 3.5) |
 | full acceptance, Milestone 2 ZIP | **no result**: the hosted runner lost communication with GitHub after 66 minutes (no log, no results) |
+| *repeat run 47238995867:* full acceptance, Milestone 3 ZIP | **PASS: 143 / 0 / 0 / 5** |
+| *repeat run 47238995867:* full acceptance, Milestone 2 ZIP | PASS: 143 / 0 / 0 / 5 (identical) |
 
 ### 3.1 `RUN-0370-MILESTONE3-TESTS.cmd F` (launcher jobs)
 
@@ -186,17 +189,38 @@ tournament scenario of Milestone 4.0:
   no unconfirmed input; no deadline miss.
 
 A refused reading is one of the carried Milestone 4.0 defects (section 4). T4 passed in the three Milestone 4.0 CI runs, in run
-47204899646 on the Milestone 3 code with the same reader, and FULLRUN_T4. Milestone 3 changes nothing in the reader or in tournament tables.
+47204899646 on the Milestone 3 code with the same reader, and again in the repeat run 47238995867 on this ZIP (no refusal at all in T4). Milestone 3 changes nothing in the reader or in tournament tables.
 **It is reported as a failure, not as a pass.**
 
-FULLRUN_DETAIL
+**Repeat run 47238995867, same ZIP and runner type, both ZIPs: PASS.**
+
+| | Milestone 3 ZIP | Milestone 2 ZIP |
+|---|---|---|
+| Checks | **143 passed, 0 failed, 0 warnings, 5 skipped** | 143 passed, 0 failed, 0 warnings, 5 skipped |
+| Gameplay acceptance T1-T6, T5P | 7 of 7 scenarios, 68 checks | 7 of 7, 68 checks |
+| Multi-table stability M1, M2, M5, M8 | 4 of 4, 20 checks | 4 of 4, 20 checks |
+
+So the full acceptance of this ZIP failed once (run 47226292434) and passed once (run 47238995867). Both results are reported.
+The T4 failure is consistent with the intermittent refused readings of Milestone 4.0; it is not shown to be repaired.
 
 ## 4. Known defects carried from Milestone 4.0 (not repaired)
 
 The full acceptance gameplay runs the same scenarios on both ZIPs, on the same runner type and in the same run. The counters
 below are summed over all scenarios of each suite.
 
-FULLRUN_COUNTERS
+| Counter | M3, run 47226292434 | M3, run 47238995867 | M2, run 47238995867 | M3 (old ZIP), run 47204899646 | M2, run 47204899646 |
+|---|---|---|---|---|---|
+| Acceptance: refused readings | 9 (1 of them `controls-disagree` in T4) | 7 | 7 | 8 | 7 |
+| Acceptance: untracked hands (needing input) | 1 (0) | 1 (0) | 1 (0) | 1 (0) | 1 (0) |
+| Acceptance: deadline misses | 0 | 0 | 0 | 0 | 0 |
+| Stability: deadline misses | 1 | 1 | 1 | 1 | 1 |
+| Stability: uncertain or unconfirmed input | 9 | 8 | 6 | 9 | 9 |
+| Stability: missed state transitions | 0 | 1 | 0 | 1 | 1 |
+| Stability: clean refusals | 31 | 31 | 30 | 32 | 30 |
+
+The counters are summed over the scenarios of each suite, from `gameplay-acceptance.json` and `gameplay-stability.json` (copies in
+`m370m3-evidence/windows-ci-<run>/full-<zip>/`). They are computed the same way for every column. They replace the table of the
+previous version of this report, which summed the per-table values differently.
 
 Milestone 3 behaves like Milestone 2. Deadline misses and unconfirmed input still occur in the stability suite, which runs
 under deliberate load; they are within the suite's limits, and the suite passes. Milestone 3 does not claim to have repaired:

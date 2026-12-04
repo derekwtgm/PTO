@@ -1,3 +1,32 @@
+# EightMax Test Workbench 0.37.0 - Milestone 3 (six-max and eight-max cash games)
+
+Development branch `workbench-0370-milestone-3`, created from `workbench-0370-milestone-2` (commit `0da74f5`, unchanged). Not merged into `main`.
+
+| File | Contents |
+|---|---|
+| `EightMax-Test-Workbench-0.37.0-Milestone-3.zip` | the complete release (1,538 entries: application, bundled runtime, source, launchers, documents, user guide `docs/USER-GUIDE-0.37.0-Milestone-3.md`); SHA-256 in `EightMax-Test-Workbench-0.37.0-Milestone-3.zip.sha256` |
+| `RUN-0370-MILESTONE3-TESTS.cmd`, `READ-ME-MILESTONE-0.37.0-M3-TESTS.txt` | the Milestone 3 test launcher (A startup, B cash simulator, C Workbench, D regression, E real windows, F all; diagnostics under `%LOCALAPPDATA%`, never in the application folder) and how to run it on your PC (both also inside the ZIP) |
+| `EightMax-0.37.0-Milestone-3-Development-Report.md` | baseline, design, cash rules and rake allocation, files, defects found and repaired (including those found by Windows CI), limitations, known defects |
+| `EightMax-0.37.0-Milestone-3-Validation.md` | headless cash audit, Linux tests, Windows CI evidence of the released ZIP, Milestone 3 vs Milestone 2 comparison, known Milestone 4.0 defect counters |
+| `EightMax-0.37.0-Milestone-3-Deferred-Tests.md` | the 8 tests that need your computer, with what was tested instead |
+| `WINDOWS-VALIDATION-0.37.0-M3.json`, `BUILD-IDENTITY-0.37.0-Milestone-3.json`, `ZIP-VERIFICATION-0.37.0-Milestone-3.json`, `DELIVERABLES-0.37.0-Milestone-3.sha256` | CI evidence record, build identity, strict verification from a fresh extraction, SHA-256 of every deliverable |
+| `m370m3-overlay/EightMax-Test-Workbench/` | every file Milestone 3 adds or changes relative to the Milestone 2 ZIP, byte-identical to the same files in the ZIP; `m370m3-overlay/DELETED.txt`: none removed |
+| `m370m3-evidence/` | headless cash coverage, Linux logs, and curated Windows CI results of runs 47204899646, 47212488885, 47226292434 and 47238995867 |
+| `.github/workflows/windows-0370-m3.yml`, `ci-request-0370m3.json` | Windows CI of the committed ZIP; results on the branches `m3-0370-results/<run id>-*` |
+
+Windows validation of this exact ZIP (SHA-256 `2624134513b9f77c11b65841d50b3cabaf800efc617bd76e3e140a1c6ebeae2a`) on GitHub-hosted runners, run
+[47226292434](https://github.com/derekwtgm/PTO/actions/runs/47226292434): the Workbench played six-max and eight-max **cash** tables with real windows, capture and
+mouse input, **120 hands each** (2 tables), no incorrect action, no invalid wager, no pause, session accounting reconciled, independent audit 0 problems; the real
+setup dialog started all four formats; `RUN-0370-MILESTONE3-TESTS.cmd F` PASS at 1920 x 1080 / 100 % and 125 %; tournament campaigns as in Milestone 2; startup
+and Linux PASS. The **full acceptance of the Milestone 3 ZIP failed one check** in that run (T4: one `controls-disagree` refused reading, a carried Milestone 4.0
+defect; every action correct) and the Milestone 2 comparison job lost its runner; in the repeat run
+[47238995867](https://github.com/derekwtgm/PTO/actions/runs/47238995867) both ZIPs passed **143 / 0 / 0 / 5**. Headless: 10,000 audited cash hands per format plus a
+20,000-hand session, 0 problems. **3840 x 2160 could not be set on the hosted runners** (the job ran at 1024 x 768 / 125 %), so 4K is untested. The known
+Milestone 4.0 defects are not repaired. All amounts are simulated chips; no payouts or ICM. The solver is not connected and EightMax 5.24 is not shipped or used.
+The target PC has not run this release yet.
+
+---
+
 # EightMax Test Workbench 0.37.0 - Milestone 2 (six-max and eight-max tournament simulator modes)
 
 Development branch `workbench-0370-milestone-2`, created from `workbench-0370-milestone-1` (commit `70d44a8`, unchanged). Not merged into `main`.
