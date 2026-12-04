@@ -554,6 +554,22 @@ function m40Measurements(res, sm, status) {
 // 0.37.0 M6: --faults all = the extended fault rotation (close + reopen, i.e. the simulator process restarted; emergency stop; minimise and
 // restore; move + resize; focus taken by another table; a host-communication outage). Without --faults: the Milestone 5 rotation.
 const FAULT_KINDS = arg('faults', '') === 'all' ? ['close-reopen', 'estop', 'minimize', 'move-resize', 'focus-loss', 'host-outage'] : arg('faults', '') ? arg('faults', '').split(',') : null;
+/** 0.37.0 Milestone 6 checks, the same in every suite that runs real play (acceptance criteria A-C):
+ *  - every requested fault kind was injected (close + reopen and focus loss need two tables) and the table played again after each
+ *  - every operation has exactly one outcome class; each 'unconfirmed' one kept its evidence and its oracle reconciliation
+ *  - bounded memory of the long-lived processes (judged only for runs of 10 minutes or more; shorter runs record the numbers) */
+function ckM6(ck, res, n) {
+  if (FAULT_KINDS) {
+    const need = FAULT_KINDS.filter((k) => n > 1 || (k !== 'close-reopen' && k !== 'focus-loss')), got = (k) => (k === 'close-reopen' ? res.faults.closeReopen : res.faults[k]) || 0;
+    ck('faults exercised: ' + need.join(', '), need.every((k) => got(k) >= 1), res.faults);
+    ck('the table played again after every injected fault (minimise, move / resize, focus loss, host outage)', (res.faultLog || []).every((f) => f.recovered || (f.error === undefined && f.stateAfter === 'TARGET_LOST')), (res.faultLog || []).map((f) => f.kind + ':' + (f.recovered ? f.recoveryMs + 'ms' : 'NOT RECOVERED ' + (f.stateAfter || f.error))));
+  }
+  const oc = {}; for (const sl of res.slots) for (const x of sl.tournaments) for (const [k, v] of Object.entries((x.stats && x.stats.outcomes) || {})) oc[k] = (oc[k] || 0) + v;
+  const unconfirmedN = oc.unconfirmed || 0, evidenceN = (res.evidence || []).filter((e) => typeof e === 'string' && e.endsWith('.json')).length, unexplained = Math.max(0, unconfirmedN - evidenceN);
+  ck('every operation classified (confirmed / rejected / planned-interruption / safety-refusal / invalid-target / unconfirmed); every unconfirmed one kept its evidence', Object.keys(oc).every((k) => ['confirmed', 'rejected', 'planned-interruption', 'safety-refusal', 'invalid-target', 'unconfirmed'].includes(k)) && unexplained === 0, { outcomes: oc, evidenceFiles: evidenceN, unconfirmed: unconfirmedN });
+  const mg = res.memoryGrowth;
+  if (mg && (mg.judgedProcesses > 0 || mg.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', mg.ok, { failing: mg.failing, judged: mg.judgedProcesses, harnessNode: mg.harnessNodeRss, minutes: mg.runMinutes });
+}
 const STABILITY = {};
 for (const n of (arg('tables', SUITE === 'campaign' ? '1' : '1,2,5,8')).split(',').map(Number)) STABILITY['M' + n] = [n + ' table(s): short-stack tournaments with eliminations, a window closed and reopened, emergency stops, finished tournaments replaced', async (env) => {
   const { checks, ck } = M2.checker(), secs = Number(arg('seconds', FAKE ? '45' : '90'));
@@ -562,15 +578,11 @@ for (const n of (arg('tables', SUITE === 'campaign' ? '1' : '1,2,5,8')).split(',
   ck('no incorrect action, no invalid wager (oracle)', s.incorrectActionsUnexplained === 0 && s.invalidWagers === 0, [s.incorrectActions, s.invalidWagers, { excusedMisdirectedPresses: s.incorrectExplainedByMisdirectedPress }]);
   ck('no confirmed action the table did not apply', s.confirmedButNotApplied === 0, s.confirmedButNotApplied);
   ck('no stall, no unexpected pause, no violation', res.violations.length === 0, res.violations.slice(0, 5));
-  if (res.memoryGrowth && (res.memoryGrowth.judgedProcesses > 0 || res.memoryGrowth.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', res.memoryGrowth.ok, { failing: res.memoryGrowth.failing, judged: res.memoryGrowth.judgedProcesses, harnessNode: res.memoryGrowth.harnessNodeRss, minutes: res.memoryGrowth.runMinutes });
   if (s.misdirectedPresses) { ck('a press that reached another window (its target closed at that instant) was released off that control: no action there, not repeated', true, { misdirectedPresses: s.misdirectedPresses, strayPressesOutsideControls: s.strayPressesOutsideControls }); checks[checks.length - 1].pass = false; checks[checks.length - 1].warning = true; }
   if (s.releasesWithoutAction) { ck('every press and release on an enabled button raised its click (a lost click is never taken as an action and never repeated)', false, { releasesWithoutAction: s.releasesWithoutAction }); checks[checks.length - 1].warning = true; }   // 0.36.2 M4.0
   if (!FAULT_KINDS) ck('faults exercised (closure + reopen' + (n > 1 ? '' : ' n/a') + ', emergency stop)', res.faults.estop >= 1 && (n === 1 || res.faults.closeReopen >= 1), res.faults);
-  else {   // 0.37.0 M6: every requested fault kind was injected (close + reopen and focus loss need two tables) and every injected fault was recovered from
-    const need = FAULT_KINDS.filter((k) => n > 1 || (k !== 'close-reopen' && k !== 'focus-loss')), got = (k) => (k === 'close-reopen' ? res.faults.closeReopen : res.faults[k]) || 0;
-    ck('faults exercised: ' + need.join(', '), need.every((k) => got(k) >= 1), res.faults);
-    ck('the table played again after every injected fault (minimise, move / resize, focus loss, host outage)', (res.faultLog || []).every((f) => f.recovered || f.error === undefined && f.stateAfter === 'TARGET_LOST'), (res.faultLog || []).map((f) => f.kind + ':' + (f.recovered ? f.recoveryMs + 'ms' : 'NOT RECOVERED ' + (f.stateAfter || f.error))));
-  }
+  ckM6(ck, res, n);
+
   ckAudit(ck, res); ckLevels(ck, res);
   return { checks, metrics: s };
 }];
@@ -589,14 +601,13 @@ for (const n of (arg('tables', '1,2,5,8')).split(',').map(Number)) SUSTAINED['S'
   ck('no incorrect action, no invalid wager (oracle)', s.incorrectActionsUnexplained === 0 && s.invalidWagers === 0, [s.incorrectActions, s.invalidWagers, { excusedMisdirectedPresses: s.incorrectExplainedByMisdirectedPress }]);
   ck('no confirmed action the table did not apply', s.confirmedButNotApplied === 0, s.confirmedButNotApplied);
   ck('no stall, no unexpected pause, no violation', res.violations.length === 0, res.violations.slice(0, 5));
-  if (res.memoryGrowth && (res.memoryGrowth.judgedProcesses > 0 || res.memoryGrowth.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', res.memoryGrowth.ok, { failing: res.memoryGrowth.failing, judged: res.memoryGrowth.judgedProcesses, harnessNode: res.memoryGrowth.harnessNodeRss, minutes: res.memoryGrowth.runMinutes });
   if (s.misdirectedPresses) warn('a press that reached another window (its target closed at that instant) was released off that control: no action there, not repeated', false, { misdirectedPresses: s.misdirectedPresses, strayPressesOutsideControls: s.strayPressesOutsideControls });
   ck('hands were completed', s.completedHands > 0, s.completedHands);
   if (hero.heroSeats && s.confirmedByTableClock) warn('an action the table\'s own clock took was seen as the intended one (the hero was too late; same action on the screen)', false, { confirmedByTableClock: s.confirmedByTableClock });
   if (hero.heroSeats) warn('every hero decision in a tracked hand was made before the table\'s action clock ran out (capacity: a decision the clock took is a missed deadline, never an unsafe input; in a hand not seen from its opening the Workbench never acts, so the clock decides there by design)', s.heroTimeoutsInTrackedHands === 0, { heroTimeoutsInTrackedHands: s.heroTimeoutsInTrackedHands, heroTimeoutsInUntrackedHands: s.heroTimeoutsInUntrackedHands, heroTimeouts: s.heroTimeouts, untrackedHands: s.untrackedHands, deadlineMisses: s.deadlineMisses, botActions: s.botActions });
   if (s.releasesWithoutAction) warn('every press and release on an enabled button raised its click (a lost click is never taken as an action and never repeated)', false, { releasesWithoutAction: s.releasesWithoutAction });
   warn('every action that was sent was confirmed (an action interrupted by the harness stopping its table is uncertain by design and counted apart)', s.uncertainOrUnconfirmed - s.uncertainByTestStop <= 0, { uncertainOrUnconfirmed: s.uncertainOrUnconfirmed, causedByTheHarnessStop: s.uncertainByTestStop });
-  ckAudit(ck, res); ckLevels(ck, res);
+  ckM6(ck, res, n); ckAudit(ck, res); ckLevels(ck, res);
   return { checks, metrics: s };
 }];
 const CAMPAIGN = { C: ['Long campaign: tournaments played to the end one after another until ' + arg('hands', '120') + ' hands are completed', async (env) => {
@@ -607,7 +618,7 @@ const CAMPAIGN = { C: ['Long campaign: tournaments played to the end one after a
   ck('no missed state transition (every action the table applied was confirmed or flagged)', s.missedStateTransitions === 0 && s.confirmedButNotApplied === 0, [s.missedStateTransitions, s.confirmedButNotApplied]);
   ck('no hand-reconstruction failure; no untracked hand that needed a decision (a hand nobody acted in may be first seen finished)', s.reconstructionFailures === 0 && s.untrackedHandsNeedingInput === 0, { reconstructionFailures: s.reconstructionFailures, untrackedHands: s.untrackedHands, withoutDecision: s.untrackedHandsWithoutDecision, needingInput: s.untrackedHandsNeedingInput });
   ck('no stall or unexpected pause', res.violations.length === 0, res.violations.slice(0, 5)); ck('eliminations recognised', s.eliminationsSeen > 0, s.eliminationsSeen);
-  ckAudit(ck, res); ckLevels(ck, res);
+  ckM6(ck, res, n); ckAudit(ck, res); ckLevels(ck, res);
   return { checks, metrics: s };
 }] };
 
@@ -626,7 +637,7 @@ const CASHSUITE = { ['CASH-' + (FORMAT || '')]: ['Cash sessions (' + FORMAT + ')
   ck('cash rules were exercised: straddles posted, rake collected (capped and no-flop-no-drop hands)', sum((x) => x.straddles) > 0 && sum((x) => x.rakedHands) > 0, { straddles: sum((x) => x.straddles), straddleOptions: sum((x) => x.straddleOptionsUsed), rakedHands: sum((x) => x.rakedHands), rakeCapped: sum((x) => x.rakeCapped), noFlopNoDrop: sum((x) => x.noFlopNoDrop), rakeChips: sum((x) => x.rakeChips), sidePotHands: sum((x) => x.sidePotHands) });
   const seatChanges = { joins: cnt('joins'), leaves: cnt('leaves'), sitOuts: cnt('sitOuts'), sitIns: cnt('sitIns'), rebuysAuto: cnt('rebuysAuto'), topUps: cnt('topUps') };
   ck('seat changes between hands recorded (joins, leaves, sitting out, rebuys, top-ups) - informational; their counts depend on the hands played', true, seatChanges);
-  ckAudit(ck, res); ckLevels(ck, res);
+  ckM6(ck, res, n); ckAudit(ck, res); ckLevels(ck, res);
   return { checks, metrics: { ...s, cash: { seatChanges, sessions: cash } } };
 }] };
 
