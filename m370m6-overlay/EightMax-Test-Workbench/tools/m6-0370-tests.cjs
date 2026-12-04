@@ -39,14 +39,15 @@ const RELEASE_FILE = 'release-0370-m6.json';
 const MW51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72';
 const SAFETY = ['tests/input-safety-0370m6.test.cjs', 'tests/outcome-classes-0370m6.test.cjs', 'tests/http-029.test.cjs', 'tests/input-driver-035.test.cjs', 'tests/input-driver-0362m40.test.cjs', 'tests/windows-findings-0362m3.test.cjs',
   'tests/paused-window-0362m32.test.cjs', 'tests/paused-window-optimized-0362m40.test.cjs', 'tests/lifecycle-0362m2.test.cjs', 'tests/recovery-0362m3.test.cjs', 'tests/simulator-controls-035.test.cjs'];
-const STATE = ['tests/state-oracle-0370m6.test.cjs', 'tests/ocr-cache-0370m6.test.cjs'];
+const STATE = ['tests/state-oracle-0370m6.test.cjs', 'tests/ocr-cache-0370m6.test.cjs', 'tests/late-frame-0370m6.test.cjs', 'tests/negative-0362m3.test.cjs'];
 const PERFORMANCE = ['tests/memory-growth-0370m6.test.cjs'];
 const RELEASE_TESTS = ['tests/release-0370m6.test.cjs'];
 const M6_SUITES = [...SAFETY, ...STATE, ...PERFORMANCE, ...RELEASE_TESTS];
-const REGRESSION = [...M5.TOURNAMENT, ...M5.ICM, ...M5.REGRESSION].filter((f, i, a) => a.indexOf(f) === i && !M6_SUITES.includes(f));
+// the regression part also runs the Milestone 6 release test (version, rebuilt executables, launcher, documents)
+const REGRESSION = [...RELEASE_TESTS, ...[...M5.TOURNAMENT, ...M5.ICM, ...M5.REGRESSION].filter((f, i, a) => a.indexOf(f) === i && !M6_SUITES.includes(f))];
 const MODES = { startup: ['startup'], safety: ['safety'], state: ['state'], faults: ['faults'], performance: ['performance'], regression: ['regression'], windows: ['windows'], sustained: ['sustained'],
   all: ['startup', 'safety', 'state', 'faults', 'performance', 'regression', 'windows'] };
-const LABEL = { safety: 'Input safety, outcome classes, window lifecycle, recovery', state: 'Hand-state reconstruction against the simulator oracle', performance: 'Performance profile and memory growth', regression: 'Milestone 5, 4, 3, 2, 1 and 4.0 regression' };
+const LABEL = { safety: 'Input safety, outcome classes, window lifecycle, recovery', state: 'Hand-state reconstruction against the simulator oracle', performance: 'Performance profile and memory growth', regression: 'Milestone 6 release and the Milestone 5, 4, 3, 2, 1 and 4.0 regression' };
 const LISTS = { safety: SAFETY, state: STATE, performance: PERFORMANCE, regression: REGRESSION };
 
 function args() {
@@ -57,6 +58,16 @@ function args() {
     else if (k === '--tables') o.tables = v(); else if (k === '--minutes') o.minutes = Number(v()); else if (k === '--table-format') o.tableFormat = v(); else if (k === '--part-timeout-min') o.partTimeoutMin = Number(v());
     else { console.error('Unknown option ' + k); process.exit(2); }
   }
+  // The launcher passes the operator's mouse-speed choice in EIGHTMAX_MOUSE_SPEED (normal, fast or a whole number 400-2800 = custom); an
+  // explicit --mouse-speed / --speed wins. The text is only parsed here, never run.
+  const envSpeed = process.env.EIGHTMAX_MOUSE_SPEED;
+  if (!a.includes('--mouse-speed') && !a.includes('--speed') && envSpeed !== undefined && String(envSpeed).trim() !== '') {
+    const t = String(envSpeed).trim().toLowerCase();
+    if (t === 'normal' || t === 'fast') o.mouse = t;
+    else if (/^\d{3,4}$/.test(t)) { o.mouse = 'custom'; o.speed = Number(t); }
+    else { console.error('Mouse speed: "' + String(envSpeed).slice(0, 40).replace(/[^\x20-\x7e]/g, '?') + '" is not normal, fast or a whole number of pixels per second (400-2800). Nothing was run.'); process.exit(2); }
+  }
+  if (o.mouse !== 'custom' && o.speed !== null && a.includes('--speed') && !a.includes('--mouse-speed')) o.mouse = 'custom';
   if (!MODES[o.mode]) { console.error('Unknown mode ' + o.mode + ' (' + Object.keys(MODES).join(', ') + ')'); process.exit(2); }
   const P = require(path.join(APP, 'src', 'input-presets.js'));
   if (o.mouse === 'custom') { const acc = Math.min(30000, Math.max(2000, Math.round((o.speed || 0) * 7.5))), v = P.validate(o.speed, acc); if (!v.ok) { console.error('Mouse speed (custom): ' + v.reason + '. Nothing was run.'); process.exit(2); } o.mouseInfo = { preset: 'custom', name: 'Custom', maxSpeed: o.speed, maxAccel: acc }; }
@@ -97,7 +108,8 @@ function startupChecks(o) {
   check('application files present', () => { const need = ['START.html', 'dashboard.html', 'SHA256SUMS.txt', 'release-integrity-policy.json', RELEASE_FILE, 'src/hand-state.js', 'src/vision-ocr.js', 'src/simulator-controls.js', 'src/input-presets.js', 'tools/state-oracle-0370m6.cjs', 'tools/profile-0370m6.cjs', 'tools/gameplay-acceptance-0362m3.cjs', 'tools/resource-sampler-040.cjs', 'windows/Configure-Simulator.ps1', 'windows/M31-Lib.ps1', 'tests/windows/M6-Process-Ownership.ps1', 'desktop/bin/EightMaxInput.exe', 'desktop/bin/EightMaxTestTable.exe', 'native/mwcli.exe']; const miss = need.filter((f) => !fs.existsSync(path.join(APP, f))); must(!miss.length, 'missing: ' + miss.join(', ')); return need.length + ' files'; });
   check('package integrity (SHA256SUMS.txt, tools/release-integrity.cjs)', () => { const r = cp.spawnSync(process.execPath, [path.join(APP, 'tools', 'release-integrity.cjs'), '--root', APP], { encoding: 'utf8' }); must(r.status === 0, 'release-integrity exit ' + r.status + ': ' + (r.stdout + r.stderr).slice(-600)); return (r.stdout || '').trim().split('\n').slice(-1)[0]; });
   check('bundled Node.js runtime', () => { const n = path.join(APP, 'runtime', 'node', 'node.exe'); must(fs.existsSync(n), 'runtime\\node\\node.exe missing'); return 'this run uses Node ' + process.version; });
-  check('one application version: 0.37.0 everywhere', () => { const v = require(path.join(APP, 'src', 'engine.js')).VERSION, cv = JSON.parse(fs.readFileSync(path.join(APP, 'desktop', 'COMPONENT-VERSIONS.json'), 'utf8')).appVersion, rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')); must(v === '0.37.0' && cv === '0.37.0' && rel.version === '0.37.0', 'engine ' + v + ', components ' + cv + ', release ' + rel.version); return v + ' (' + rel.milestone + ')'; });
+  check('one application version: 0.37.0 everywhere', () => { const v = require(path.join(APP, 'src', 'engine.js')).VERSION, cv = JSON.parse(fs.readFileSync(path.join(APP, 'desktop', 'COMPONENT-VERSIONS.json'), 'utf8')).appVersion, rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')); must(v === '0.37.0' && cv === '0.37.0' && rel.applicationVersionString === '0.37.0', 'engine ' + v + ', components ' + cv + ', release ' + rel.applicationVersionString); return v + ' (' + rel.release + ')'; });
+  check('every executable is the one recorded (Milestone 5, or rebuilt on Windows for Milestone 6 with its CI build)', () => { const rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')), bad = []; for (const [f, v] of Object.entries(rel.executables)) { const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(APP, f))).digest('hex'); if (h !== v.sha256) bad.push(f); } must(!bad.length, 'differs from the release record: ' + bad.join(', ')); const rb = Object.keys(rel.rebuiltExecutables || {}); return Object.keys(rel.executables).length + ' executables; rebuilt on Windows (CI run ' + (rel.windowsBuild || {}).ciRun + '): ' + rb.map((f) => path.basename(f)).join(', '); });
   check('the input driver source has the press interlock and refuses any program but the bundled simulator', () => { const d = fs.readFileSync(path.join(APP, 'desktop', 'input', 'Driver.cs'), 'utf8'); for (const k of ['press-interlock', 'not-bundled-simulator', 'pressInterlock', 'BundledSimulatorSha']) must(d.includes(k), k + ' missing'); return 'press interlock, bundled simulator only'; });
   check('mouse speed for this run is inside the validated limits (400-2800 px/s)', () => { const P = require(path.join(APP, 'src', 'input-presets.js')); const v = P.validate(o.mouseInfo.maxSpeed, o.mouseInfo.maxAccel); must(v.ok, v.reason); return o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s'; });
   check('the Milestone 6 modules load (hand state, OCR with its exact cache, oracle, profiler)', () => { const HS = require(path.join(APP, 'src', 'hand-state.js')); must(HS.SEAT_STATUS.NOT_DEALT_IN === 'not-dealt-in', 'hand state'); const OCR = require(path.join(APP, 'src', 'vision-ocr.js')); must(OCR.TemplateSet.cache === true, 'OCR cache'); require(path.join(APP, 'tools', 'state-oracle-0370m6.cjs')); require(path.join(APP, 'tools', 'profile-0370m6.cjs')); return 'loaded'; });
@@ -183,7 +195,8 @@ process.on('SIGINT', () => { INTERRUPTED = true; if (LOG) try { LOG('INTERRUPTED
 
 async function main() {
   const o = args(); const root = o.out || defaultRoot();
-  const dir = path.join(root, 'Milestone0.37.0-M6-' + stampNow() + '-' + o.mode); fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(root, 'Milestone0.37.0-M6-' + stampNow() + '-' + o.mode); let dir = base; for (let n = 2; fs.existsSync(dir); n++) dir = base + '-' + n;   // never reuse a folder
+  fs.mkdirSync(dir, { recursive: true });
   const rel = path.relative(APP, dir); if (!rel.startsWith('..') && !path.isAbsolute(rel)) { console.error('Refusing to write results inside the application folder: ' + dir); process.exit(2); }
   const res = { format: 'eightmax-0370m6-test-results', version: 1, release: '0.37.0 Milestone 6', mode: o.mode, started: new Date().toISOString(), app: APP, platform: process.platform + ' ' + os.release() + ' ' + process.arch, node: process.version, cpus: os.cpus().length, cpu: (os.cpus()[0] || {}).model, memoryGiB: +(os.totalmem() / 2 ** 30).toFixed(1), mouseSpeed: o.mouseInfo, options: { tables: o.tables, minutes: o.minutes, tableFormat: o.tableFormat, partTimeoutMin: o.partTimeoutMin }, parts: {} };
   fs.writeFileSync(path.join(dir, 'environment.txt'), ['application ' + APP, 'platform ' + res.platform, 'node ' + process.execPath + ' ' + process.version, 'cpus ' + res.cpus + ' (' + res.cpu + ')', 'memory ' + res.memoryGiB + ' GiB', 'mode ' + o.mode, 'mouse speed ' + o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s (simulator test operations only)', ''].join('\r\n'));
@@ -232,4 +245,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
-module.exports = { SAFETY, STATE, PERFORMANCE, REGRESSION, MODES, startupChecks, RELEASE_FILE };
+module.exports = { SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, MODES, startupChecks, RELEASE_FILE };

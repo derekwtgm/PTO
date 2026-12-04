@@ -1,0 +1,55 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6 - HOW TO TEST THIS RELEASE ON YOUR COMPUTER
+
+What you need: Windows 11 (64-bit). Nothing to install: the tests use the Node.js bundled in runtime\node\.
+No engine is started by these tests and decision execution stays disabled. Choices A to F open no window and never move
+the mouse. Choices G, H and I open simulator tables that the Workbench plays: THE MOUSE MOVES BY ITSELF. While they run,
+do not use the computer. Pressing Ctrl+Alt+Shift+F12, or moving the mouse yourself, stops all input at once.
+
+1. Extract EightMax-Test-Workbench-0.37.0-Milestone-6.zip into a NEW folder (right-click the ZIP, "Extract All").
+   Do not run anything from inside the ZIP.
+2. Open the extracted folder EightMax-Test-Workbench and double-click RUN-0370-MILESTONE6-TESTS.cmd.
+   If Windows SmartScreen asks, choose "More info" and "Run anyway" (the scripts are not code-signed).
+3. Press I ("Everything", about 40-70 minutes). The other choices run one part:
+     A  startup verification: files and checksums, version 0.37.0 everywhere, the rebuilt executables, the mouse-speed
+        setting, no solver connected (about 1 minute)
+     B  input safety: input only to registered bundled simulator windows, the press interlock, emergency stop, outcome
+        classes, window lifecycle and recovery (about 5 minutes)
+     C  hand-state reconstruction checked against the simulator's own truth in four formats (5-10 minutes)
+     D  fault injection without windows: close and reopen, move and resize, minimise, focus loss, host outage, emergency
+        stop, tournament and cash (about 10 minutes)
+     E  performance: per-frame profile on offline fixtures and the memory-growth judgement (about 2 minutes)
+     F  regression: the Milestone 6 release test and Milestones 5, 4, 3, 2, 1 and 4.0 (about 15 minutes)
+     G  simulator windows: process ownership, then two real tables played with every fault (5-10 minutes)
+     H  sustained simulator windows: 1 table and 2 tables for 10 minutes each with every fault (25-35 minutes)
+     I  everything: A to G (H is separate because it is long)
+4. Then choose the mouse speed for the simulator test operations:
+     N  Normal - 1200 pixels per second (the default, and the speed of every earlier benchmark)
+     F  Fast   - 2000 pixels per second
+     C  Custom - type a whole number from 400 to 2800 pixels per second; anything else is refused before a test starts
+   The speed applies only to the bundled simulator windows of these tests. It is written in SUMMARY.txt, results.json
+   and every gameplay report.
+5. At the end the window says PASSED or FAILED and opens the folder that holds the diagnostic ZIP:
+     %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M6-<date>-<time>-<mode>.zip
+   Please send that ZIP back. SUMMARY.txt inside it explains every result. A part that could not run is shown as NOT
+   RUN, never as passed. A part that runs longer than its time limit is stopped and shown as TIMED OUT. If you press
+   Ctrl+C, the run stops and still writes SUMMARY.txt and the ZIP (INTERRUPTED).
+
+Exit codes (for scripts): 0 PASS, 1 FAIL (SUMMARY.txt names the failed test), 2 the runner failed, was interrupted or
+refused a setting, 5 the launcher could not start (a missing file; it writes a diagnostic file to %TEMP%).
+Advanced (no menu): RUN-0370-MILESTONE6-TESTS.cmd I "D:\some results folder" fast
+                    RUN-0370-MILESTONE6-TESTS.cmd H "D:\some results folder" 1600
+
+TO TRY THE NEW SETUP-DIALOG FIELD YOURSELF
+1. Double-click START-POKER-SIMULATOR.cmd and start a tournament. In the black console window type save and press Enter:
+   the console shows where the file was saved.
+2. Close the simulator. Start START-POKER-SIMULATOR.cmd again. In "Tournament structure", type the saved file in
+   "Resume saved tournament (file)" or press "Browse...", then press "Start simulator". Table 1 continues the saved
+   tournament at the next hand. A file that does not exist is refused before anything starts.
+Details: docs\USER-GUIDE-0.37.0-Milestone-6.md.
+
+QUESTIONS TO LOOK AT ON YOUR SCREEN (not testable on the CI machines, see docs\EightMax-0.37.0-Milestone-6-Deferred-Tests.md):
+  - Do choices G and H pass on your PC (Windows 11 Home, 3840 x 2160 at 125 %)?
+  - Is the "Resume saved tournament (file)" row of the setup dialog readable at 125 % on 3840 x 2160?
+  - Does Windows Narrator read the names of the new controls (Resume saved tournament file, Browse, Start, Cancel)?
+
+The Milestone 5 tests (RUN-0370-MILESTONE5-TESTS.cmd) and every earlier launcher still work.

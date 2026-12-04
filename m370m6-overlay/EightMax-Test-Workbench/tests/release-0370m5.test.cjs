@@ -13,9 +13,20 @@ test('release record: no executable rebuilt (identical to Milestone 4), 5.1 and 
   const r = JSON.parse(read('release-0370-m5.json')), m4 = JSON.parse(read('release-0370-m4.json'));
   assert.equal(r.release, '0.37.0 Milestone 5'); assert.equal(r.windowsBinariesRebuilt, false); assert.equal(r.applicationVersionString, '0.36.2-dev');
   assert.equal(Object.keys(r.executables).length, 7);
-  for (const [k, v] of Object.entries(r.executables)) { assert.equal(v.sha256, sha(k), k); assert.equal(v.sha256, m4.executables[k].sha256, k); assert.equal(v.sha256, v.milestone40Sha256, k); assert.equal(v.rebuiltForMilestone5, false); }
+  // 0.37.0 Milestone 6 (justified expectation change): Milestone 6 rebuilt three executables on Windows (release-0370-m6.json
+  // rebuiltExecutables, with the CI build run). For those, the rebuild must replace exactly the binary Milestone 5 shipped and the file on
+  // disk is checked by tests/release-0370m6.test.cjs; every other executable must still be the Milestone 5 binary.
+  const later = require('./release-chain.cjs').laterRebuilds('release-0370-m5.json');
+  for (const [k, v] of Object.entries(r.executables)) {
+    assert.equal(v.sha256, m4.executables[k].sha256, k); assert.equal(v.sha256, v.milestone40Sha256, k); assert.equal(v.rebuiltForMilestone5, false);
+    if (later[k]) { assert.equal(later[k].replaces, v.sha256, k + ': the later rebuild (' + later[k].milestone + ') replaced the Milestone 5 binary'); continue; }
+    assert.equal(v.sha256, sha(k), k);
+  }
   assert.equal(r.nativeEngine.sha256, sha('native/mwcli.exe')); assert.equal(r.nativeEngine.changed, false); assert.equal(r.nativeDecisionExecution, false);
-  assert.equal(sha('src/engine.js'), ENGINE_JS_M4, 'src/engine.js unchanged since Milestone 4');
+  // 0.37.0 Milestone 6: the rules engine is unchanged; only its VERSION line moved to the new application version. With the Milestone 4
+  // VERSION line put back, the file must be byte-identical to Milestone 4 (so no rule changed).
+  const eng = fs.readFileSync(path.join(ROOT, 'src/engine.js'), 'utf8'), vl = eng.match(/^const VERSION='[^']*';$/m);
+  assert.ok(vl, 'one VERSION line'); assert.equal(crypto.createHash('sha256').update(eng.replace(vl[0], "const VERSION='0.36.2-dev';")).digest('hex'), ENGINE_JS_M4, 'src/engine.js rules unchanged since Milestone 4');
   assert.equal(r.previousMilestone.sha256, '5f962acb1f82810a4a4163491e9435a616f3c374b87b6c0453b285489624ab5d'); assert.equal(r.previousMilestone.branch, 'workbench-0370-milestone-4');
   assert.deepEqual(r.solverConnection, { simulatorUsesSolver: false, importedStrategiesConnectedToGameplay: false, newerEnginesConnected: false, nativeDecisionExecution: false, icmUsedInDecisions: false });
   assert.equal(r.icm.analyticalOnly, true); assert.equal(r.icm.connectedToGameplay, false);

@@ -43,7 +43,7 @@ if (FORMAT !== null && !['tournament-6max', 'tournament-8max', 'cash-6max', 'cas
 if (FORMAT !== null && !CASHFMT && !['stability', 'sustained', 'campaign'].includes(SUITE)) { console.error('--format tournament-* applies to the stability, sustained and campaign suites (the acceptance scenarios are eight-seat situations)'); process.exit(2); }
 if (CASHFMT !== (SUITE === 'cash')) { console.error(SUITE === 'cash' ? 'The cash suite needs --format cash-6max or cash-8max' : 'Invalid --format: cash formats are played by --suite cash'); process.exit(2); }
 // 0.37.0 M2: the dealer's independent rules audit (src/sim-audit.js) of every hand the table played: problems found (null = no audit)
-const auditOf = (orc) => (orc && orc.audit ? { problems: orc.audit.problems, hands: orc.audit.stats && orc.audit.stats.hands, first: (orc.audit.firstProblems || []).slice(0, 3), ...(orc.audit.cash ? { cash: true, stats: orc.audit.stats, rakeTotal: orc.audit.rakeTotal } : {}), ...(orc.audit.stats && orc.audit.stats.levelsChecked !== undefined ? { levels: { levelsChecked: orc.audit.stats.levelsChecked, levelChanges: orc.audit.stats.levelChanges, maxLevel: orc.audit.stats.maxLevel, bbAnteHands: orc.audit.stats.bbAnteHands, bbAnteShort: orc.audit.stats.bbAnteShort, placesChecked: orc.audit.stats.placesChecked } } : {}) } : null);
+const auditOf = (orc) => (orc && orc.audit ? { problems: orc.audit.problems, hands: orc.audit.stats && orc.audit.stats.hands, first: (orc.audit.firstProblems || []).slice(0, 3), ...(orc.audit.cash ? { cash: true, stats: orc.audit.stats, rakeTotal: orc.audit.rakeTotal } : {}), ...(orc.audit.stats && orc.audit.stats.levelsChecked !== undefined ? { levels: { levelsChecked: orc.audit.stats.levelsChecked, levelChanges: orc.audit.stats.levelChanges, maxLevel: orc.audit.stats.maxLevel, bbAnteHands: orc.audit.stats.bbAnteHands, bbAnteShort: orc.audit.stats.bbAnteShort, placesChecked: orc.audit.stats.placesChecked, breaksChecked: orc.audit.stats.breaksChecked || 0 } } : {}) } : null);
 // 0.37.0 M3: the dealer's cash session at the end of a table generation (accounting, seat changes)
 const cashOf = (orc) => (orc && orc.session ? { reconciled: orc.session.report.reconciled, totals: orc.session.report.totals, counts: orc.session.report.counts, endReason: orc.session.endReason } : null);
 const ckAudit = (ck, res) => { if (!FORMAT) return; const a = res.slots.flatMap((sl) => sl.tournaments).map((x) => x.audit).filter(Boolean);
@@ -53,13 +53,16 @@ const ckAudit = (ck, res) => { if (!FORMAT) return; const a = res.slots.flatMap(
 // Workbench table is told every level's stakes and the ante type; the dealer's audit checks every level and the big-blind ante.
 const TSTRUCT = require(path.join(ROOT, 'src', 'tournament-structure.js')), STRUCT = arg('structure', null);
 if (STRUCT !== null && (!FORMAT || CASHFMT)) { console.error('--structure needs --format tournament-6max or tournament-8max'); process.exit(2); }
-const STRUCT_OPTS = STRUCT === null ? null : { preset: STRUCT, ...(arg('ante-type', null) ? { anteType: arg('ante-type') } : {}), ...(arg('level-hands', null) ? { progression: 'hands', levelHands: Number(arg('level-hands')) } : {}), breakEvery: Number(arg('break-every', '0')), breakSeconds: Number(arg('break-seconds', '0')) };
+const STRUCT_OPTS = STRUCT === null ? null : { preset: STRUCT, ...(arg('ante-type', null) ? { anteType: arg('ante-type') } : {}), ...(arg('level-hands', null) ? { progression: 'hands', levelHands: Number(arg('level-hands')) } : {}), ...(arg('level-seconds', null) ? { progression: 'time', levelSeconds: Number(arg('level-seconds')) } : {}) /* 0.37.0 M6 */, breakEvery: Number(arg('break-every', '0')), breakSeconds: Number(arg('break-seconds', '0')) };
 const STRUCTURE = STRUCT_OPTS ? TSTRUCT.structureFromOptions(STRUCT_OPTS) : null;
-const structSimArgs = () => (STRUCTURE ? ['--structure', STRUCT, ...(STRUCT_OPTS.anteType ? ['--ante-type', STRUCT_OPTS.anteType] : []), ...(STRUCT_OPTS.levelHands ? ['--progression', 'hands', '--level-hands', String(STRUCT_OPTS.levelHands)] : []), '--break-every', String(STRUCT_OPTS.breakEvery), '--break-seconds', String(STRUCT_OPTS.breakSeconds)] : []);
+const structSimArgs = () => (STRUCTURE ? ['--structure', STRUCT, ...(STRUCT_OPTS.anteType ? ['--ante-type', STRUCT_OPTS.anteType] : []), ...(STRUCT_OPTS.levelHands ? ['--progression', 'hands', '--level-hands', String(STRUCT_OPTS.levelHands)] : []), ...(STRUCT_OPTS.levelSeconds ? ['--progression', 'time', '--level-seconds', String(STRUCT_OPTS.levelSeconds)] : []), '--break-every', String(STRUCT_OPTS.breakEvery), '--break-seconds', String(STRUCT_OPTS.breakSeconds)] : []);
 // 0.37.0 M5: with --structure, the levels the dealer's audit checked independently: blinds raised during play, big-blind antes
 const ckLevels = (ck, res) => { if (!STRUCTURE) return; const a = res.slots.flatMap((sl) => sl.tournaments).map((x) => x.audit && x.audit.levels).filter(Boolean), sum = (k) => a.reduce((n, x) => n + (x[k] || 0), 0);
-  const d = { tournaments: a.length, levelsChecked: sum('levelsChecked'), levelChanges: sum('levelChanges'), maxLevel: Math.max(0, ...a.map((x) => x.maxLevel || 0)), bbAnteHands: sum('bbAnteHands'), bbAnteShort: sum('bbAnteShort'), placesChecked: sum('placesChecked') };
-  ck('progressive blinds (' + STRUCT + ', ' + STRUCTURE.anteType + ' ante): the blinds went up during play, every hand\'s level was checked independently and the Workbench tracked the hands at every level', a.length > 0 && d.levelChanges > 0 && d.levelsChecked > 0 && (STRUCTURE.anteType !== 'big-blind' || d.bbAnteHands > 0), d); };
+  const d = { tournaments: a.length, levelsChecked: sum('levelsChecked'), levelChanges: sum('levelChanges'), maxLevel: Math.max(0, ...a.map((x) => x.maxLevel || 0)), bbAnteHands: sum('bbAnteHands'), bbAnteShort: sum('bbAnteShort'), placesChecked: sum('placesChecked'), breaksChecked: sum('breaksChecked') };
+  ck('progressive blinds (' + STRUCT + ', ' + STRUCTURE.anteType + ' ante): the blinds went up during play, every hand\'s level was checked independently and the Workbench tracked the hands at every level', a.length > 0 && d.levelChanges > 0 && d.levelsChecked > 0 && (STRUCTURE.anteType !== 'big-blind' || d.bbAnteHands > 0), d);
+  // 0.37.0 M6: --expect-breaks (long time-based sustained tournaments): at least one break was taken and checked by the audit (no hand
+  // dealt during it), and play went on at a later level after it
+  if (process.argv.includes('--expect-breaks')) ck('tournament breaks: at least one break taken, no hand dealt during a break, play resumed at the next level afterwards', d.breaksChecked > 0 && d.levelChanges > 0, d); };
 const fitSeats = (a) => (a && FORMAT ? a.slice(0, SEATN) : a);
 
 /* ---------------- oracle cross-check ---------------- */
@@ -570,6 +573,8 @@ function ckM6(ck, res, n) {
   const mg = res.memoryGrowth;
   if (mg && (mg.judgedProcesses > 0 || mg.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', mg.ok, { failing: mg.failing, judged: mg.judgedProcesses, harnessNode: mg.harnessNodeRss, minutes: mg.runMinutes });
 }
+// 0.37.0 M6: without --fault-every-s every requested fault kind is spread over the run (as the stability suite does), so each one is injected
+const spreadFaults = (secs) => Math.max(10, Math.round(secs / ((FAULT_KINDS ? FAULT_KINDS.length : 0) + 1)));
 const STABILITY = {};
 for (const n of (arg('tables', SUITE === 'campaign' ? '1' : '1,2,5,8')).split(',').map(Number)) STABILITY['M' + n] = [n + ' table(s): short-stack tournaments with eliminations, a window closed and reopened, emergency stops, finished tournaments replaced', async (env) => {
   const { checks, ck } = M2.checker(), secs = Number(arg('seconds', FAKE ? '45' : '90'));
@@ -591,9 +596,9 @@ for (const n of (arg('tables', SUITE === 'campaign' ? '1' : '1,2,5,8')).split(',
 const SUSTAINED = {};
 const heroOpts = () => (arg('hero-seats', '') ? { heroSeats: arg('hero-seats', '0').split(',').map(Number), botThinkMs: Number(arg('bot-think-ms', '800')), actionTimeout: Number(arg('action-timeout', '8000')) } : {});
 const layoutOpts = () => ({ ...(arg('width', '') ? { width: Number(arg('width', '800')) } : {}), ...(arg('layout', '') ? { layout: arg('layout', 'grid') } : {}) });
-for (const n of (arg('tables', '1,2,5,8')).split(',').map(Number)) SUSTAINED['S' + n] = [n + ' table(s): sustained tournament play, no injected faults', async (env) => {
+for (const n of (arg('tables', '1,2,5,8')).split(',').map(Number)) SUSTAINED['S' + n] = [n + ' table(s): sustained tournament play, ' + (FAULT_KINDS ? 'faults injected: ' + FAULT_KINDS.join(', ') : 'no injected faults'), async (env) => {
   const { checks, ck } = M2.checker(), secs = Number(arg('seconds', FAKE ? '60' : '1800')), hero = heroOpts(), warn = (name, pass, detail) => { const r = ck(name, pass, detail); checks[checks.length - 1].warning = true; return r; };
-  const res = await playSlots(env, n, { tag: 'S' + n, ...(FAULT_KINDS ? { faultKinds: FAULT_KINDS, faultEveryMs: 1000 * Number(arg('fault-every-s', '120')) } : {}), stacks: arg('stacks', '') ? arg('stacks', '').split(',').map(Number) : undefined, stackChips: hero.heroSeats ? Number(arg('stack-chips', '20000')) : Number(arg('stack-chips', '1500')), seconds: secs, ...hero, ...layoutOpts(),
+  const res = await playSlots(env, n, { tag: 'S' + n, ...(FAULT_KINDS ? { faultKinds: FAULT_KINDS, faultEveryMs: 1000 * Number(arg('fault-every-s', String(spreadFaults(secs)))) } : {}), stacks: arg('stacks', '') ? arg('stacks', '').split(',').map(Number) : undefined, stackChips: hero.heroSeats ? Number(arg('stack-chips', '20000')) : Number(arg('stack-chips', '1500')), seconds: secs, ...hero, ...layoutOpts(),
     // 0.36.2 M4.0: the shipped decision deadline (deadlineAnchor 'frame'); --deadline-anchor change is an experiment only (Windows CI run
     // 45432528536: with an 8 s clock its refusals paused tables - four refusals in a row pause gameplay)
     tableOptions: hero.heroSeats ? { decisionWindowMs: Math.max(1000, Number(arg('action-timeout', '8000')) - 1500), ...(arg('deadline-anchor', '') ? { deadlineAnchor: arg('deadline-anchor', '') } : {}) } : {} }), s = summarise(res);
@@ -622,10 +627,13 @@ const CAMPAIGN = { C: ['Long campaign: tournaments played to the end one after a
   return { checks, metrics: s };
 }] };
 
+// 0.37.0 M6: --full-duration (sustained cash workloads) plays the WHOLE --max-minutes; --hands is then the minimum the session must reach
+// (the check below is unchanged), instead of the point at which play stops.
+const FULL_DURATION = process.argv.includes('--full-duration');
 // 0.37.0 M3: CASH sessions. No tournament ends here: a busted player rebuys, players come and go; the table keeps playing until the target.
-const CASHSUITE = { ['CASH-' + (FORMAT || '')]: ['Cash sessions (' + FORMAT + '): ' + arg('tables', '1') + ' table(s), straddle, rake, rebuys, top-ups, players joining / leaving / sitting out, until ' + arg('hands', '60') + ' hands', async (env) => {
+const CASHSUITE = { ['CASH-' + (FORMAT || '')]: ['Cash sessions (' + FORMAT + '): ' + arg('tables', '1') + ' table(s), straddle, rake, rebuys, top-ups, players joining / leaving / sitting out, until ' + arg('hands', '60') + ' hands' + (FULL_DURATION ? ' (at least; the whole ' + arg('max-minutes', '20') + ' minutes are played)' : ''), async (env) => {
   const { checks, ck } = M2.checker(), target = Number(arg('hands', '60')), maxMin = Number(arg('max-minutes', FAKE ? '4' : '20')), n = Number(arg('tables', '1'));
-  const res = await playSlots(env, n, { tag: 'CASH', ...(FAULT_KINDS ? { faultKinds: FAULT_KINDS, faultEveryMs: 1000 * Number(arg('fault-every-s', '120')) } : {}), seconds: maxMin * 60, targetHands: target, ...layoutOpts() }), s = summarise(res), gens = res.slots.flatMap((sl) => sl.tournaments);
+  const res = await playSlots(env, n, { tag: 'CASH', ...(FAULT_KINDS ? { faultKinds: FAULT_KINDS, faultEveryMs: 1000 * Number(arg('fault-every-s', String(spreadFaults(maxMin * 60)))) } : {}), seconds: maxMin * 60, targetHands: FULL_DURATION ? 0 : target, ...layoutOpts() }), s = summarise(res), gens = res.slots.flatMap((sl) => sl.tournaments);
   const cash = gens.map((x) => x.cash).filter(Boolean), aud = gens.map((x) => x.audit).filter(Boolean), sum = (f) => aud.reduce((a, x) => a + ((x.stats && f(x.stats)) || 0), 0), cnt = (k) => cash.reduce((a, x) => a + ((x.counts && x.counts[k]) || 0), 0);
   ck('at least ' + target + ' cash hands completed', s.completedHands >= target, s.completedHands);
   ck('every table played (confirmed actions on every table)', res.slots.every((sl) => sl.tournaments.some((x) => x.stats.confirmed > 0)), res.slots.map((sl) => sl.tournaments.reduce((a, x) => a + x.stats.confirmed, 0)));

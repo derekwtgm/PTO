@@ -67,6 +67,11 @@
   }
   const seatList = (a) => (a.length === 1 ? 'seat ' + a[0] : 'seats ' + a.join(', '));
 
+  /** 0.37.0 M6: content key of a RAW observation (everything the screen showed; not its sequence number, capture time or confidence). */
+  function readingKey(o) {
+    return JSON.stringify([o.table, o.hand, o.status, o.street, o.board, o.button, o.actor, o.pot, o.heroSeat, o.controls, o.callAmount, o.minRaiseTo, o.layout && o.layout.inHand,
+      (o.seats || []).map((p) => [p.stack, p.bet, p.total, p.folded, p.allInMarker, p.cards, p.status]), o.seatStates, o.actions]);
+  }
   /** Stable content key: any change of board, bets, stacks, actor or folds produces a new key. */
   function stateKey(s) {
     return [s.table, s.hand, s.street, s.board.join('.'), s.actor, s.pot, s.currentBet,
@@ -161,7 +166,7 @@
       if (!c || c.format !== 'eightmax-handstate-checkpoint' || (c.version !== 1 && c.version !== 2) || c.table !== this.table) throw new Error('Checkpoint is not for this table');
       const led = c.tr && c.tr.led ? LG.HandLedger.fromJSON(c.tr.led) : null;
       this.reset(); this.revision = c.revision; this.lastSeq = -1; this.bankroll = c.bankroll;
-      this.tr = { ...this.tr, hand: c.tr.hand, led, untracked: null, lastValidHand: c.version === 2 ? (c.tr.lastValidHand === undefined ? null : c.tr.lastValidHand) : c.tr.hand, recoveries: c.version === 2 ? c.tr.recoveries || 0 : 0, untrackedHands: c.version === 2 ? c.tr.untrackedHands || 0 : 0 };
+      this.tr = { ...this.tr, seenReadings: null, hand: c.tr.hand, led, untracked: null, lastValidHand: c.version === 2 ? (c.tr.lastValidHand === undefined ? null : c.tr.lastValidHand) : c.tr.hand, recoveries: c.version === 2 ? c.tr.recoveries || 0 : 0, untrackedHands: c.version === 2 ? c.tr.untrackedHands || 0 : 0 };
       if (c.version === 2 && c.tour && Array.isArray(c.tour.seats) && c.tour.seats.length === this.seats) this.tour = { ...this._freshTour(), ...JSON.parse(JSON.stringify(c.tour)), mode: this.opt.tournament };
       this.last = c.last;
       this.paused = true; this.pauseReason = 'Restored from checkpoint; waiting for consistent readings'; this.goodStreak = 0; // never resumes without fresh agreement with the screen
@@ -172,7 +177,13 @@
 
     ingest(obs) {
       const issues = [];
-      let state = null, trk = null;
+      let state = null, trk = null, raw = null;
+      // 0.37.0 M6: the content key of every reading ACCEPTED in the current hand. A later reading with exactly the same content as one of
+      // them, that is now refused, is an OLDER FRAME SERVED AGAIN (a hand never returns to an earlier screen state: pot, bets and actions
+      // only move forward). It is refused as 'late-frame' - no state, no input - but it does not count towards 'persistent-contradiction',
+      // so a capture that serves late frames for a while does not make the hand untracked (Milestone 6: with the faster recogniser a
+      // 600 ms burst of late frames was read 25+ times and abandoned the hand, tests/negative-0362m3.test.cjs). Nothing else changes.
+      if (this.opt.track && obs && typeof obs === 'object' && isInt(obs.hand)) { try { raw = readingKey(obs); } catch (e) { raw = null; } }
       try {
         if (this.opt.track) { trk = this._track(obs, issues); if (trk) obs = trk.obs; }
         if (!issues.length) state = this._build(obs, issues);
@@ -180,6 +191,11 @@
       if (state && !issues.length) this._continuity(state, issues);
       if (state && trk && !issues.length) this._decorate(state, trk);
       if (issues.length) {
+        const seen = this.tr && this.tr.seenReadings;
+        if (raw !== null && seen && seen.hand === obs.hand && seen.keys.has(raw) && !['stale-observation', 'wrong-table', 'unsupported-format', 'untracked-hand'].includes(issues[0].code) && !UNREADABLE_CODES.includes(issues[0].code)) {
+          this.tr.lateFrames = (this.tr.lateFrames || 0) + 1;
+          issues.splice(0, issues.length, { code: 'late-frame', detail: 'The reading is identical to an earlier accepted reading of hand ' + obs.hand + ' (an older frame served again); it is refused and not acted on (' + issues[0].code + ': ' + issues[0].detail + ')' });
+        }
         this.rejected++; this.goodStreak = 0;
         this.paused = true; this.pauseReason = issues[0].code + ': ' + issues[0].detail;
         this.rejections.push({ seq: obs && obs.seq, issues });
@@ -192,6 +208,7 @@
       if (this.bankroll === null && this._pendingBankroll !== undefined) this.bankroll = this._pendingBankroll;
       state.revision = this.revision; state.key = stateKey(state);
       this.last = state; this.accepted++; this.lastSeq = obs.seq;
+      if (raw !== null) { let seen = this.tr.seenReadings; if (!seen || seen.hand !== obs.hand) seen = this.tr.seenReadings = { hand: obs.hand, keys: new Set() }; if (!seen.keys.has(raw)) { seen.keys.add(raw); if (seen.keys.size > 512) seen.keys.delete(seen.keys.values().next().value); } }
       if (trk) {
         if (trk.opening && this.tr.untracked && this.tr.untracked.hand < trk.hand) { this.tr.recoveries++; this.tr.lastRecovery = { fromHand: this.tr.untracked.hand, toHand: trk.hand, cause: this.tr.untracked.code, at: obs.seq }; }
         this.tr.led = trk.led; this.tr.hand = trk.hand; this.tr.untracked = null; this.tr.contradiction = null; this.tr.lastValidHand = trk.hand;
@@ -516,7 +533,7 @@
     /** A contradiction that persists frame after frame within one hand makes that hand untracked: the table then waits for the next verified opening. */
     _noteContradiction(obs, issues) {
       const code = issues[0].code; if (code === 'untracked-hand' || UNTRACKED_CODES.includes(code) || !obs || !isInt(obs.hand)) { this.tr.contradiction = null; return; }
-      if (code === 'stale-observation' || code === 'wrong-table' || code === 'unsupported-format') return;
+      if (code === 'stale-observation' || code === 'wrong-table' || code === 'unsupported-format' || code === 'late-frame') return;
       // An UNREADABLE frame (low confidence, missing or impossible fields) says nothing against the reconstructed hand: it is refused,
       // input stays blocked, but it never turns the hand untracked - the hand resumes as soon as the screen reads reliably again
       // (Windows CI run 45203097931: 25 low-confidence readings of one turn card had escalated to 'persistent-contradiction').
@@ -690,5 +707,5 @@
     return obs;
   }
 
-  return { SEATS, SB, BB, ANTE, START_POT, STREETS, BOARD_LEN, DEFAULTS, SEAT_STATUS, UNTRACKED_CODES, UNREADABLE_CODES, HandStateEngine, observeSimulator, stateKey, legalFrom, cardToString, cardFromString, screenSeatStatus };
+  return { SEATS, SB, BB, ANTE, START_POT, STREETS, BOARD_LEN, DEFAULTS, SEAT_STATUS, UNTRACKED_CODES, UNREADABLE_CODES, HandStateEngine, observeSimulator, stateKey, readingKey, legalFrom, cardToString, cardFromString, screenSeatStatus };
 });

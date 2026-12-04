@@ -1,0 +1,475 @@
+name: EightMax Test Workbench 0.37.0 Milestone 6 - package, Linux suites, Windows launcher, setup dialog, startup, full acceptance, profile and SUSTAINED real-window workloads
+# Validates the COMMITTED release ZIP EightMax-Test-Workbench-0.37.0-Milestone-6.zip (SHA-256 checked against the .sha256 file) on real
+# Windows (GitHub-hosted windows-latest) and Linux. Which jobs run comes from ci-request-0370m6.json (committed with each request).
+#   package     SHA-256 check, strict verification from a fresh extraction (tools/make-release-0370m6.py verify); the Milestone 5 baseline
+#               ZIP is checked against its recorded SHA-256
+#   linux       the complete Node regression suite (with Playwright, Mono, Xvfb) from the extracted Milestone 6 ZIP and, on the same
+#               machine, from the Milestone 5 ZIP (baseline comparison); the Milestone 6 runner in mode "all"; the per-frame profile of
+#               BOTH ZIPs on the same machine (offline fixtures only)
+#   launcher    RUN-0370-MILESTONE6-TESTS.cmd I (all), non-interactive, on Windows, one machine per desktop and mouse speed (Normal,
+#               Fast, Custom); engine-process and app-folder watch: no engine other than the bundled EightMax 5.1 may start and nothing
+#               inside the application folder may change
+#   dialog      the real setup dialog (START-POKER-SIMULATOR.cmd): resume a saved tournament (Milestone 6 field, accessible names,
+#               missing-file message) and, as a regression, the Milestone 5 tournament-structure group
+#   startup     RUN-0362-MILESTONE3.1-TESTS.cmd B: the desktop host starts, answers and stops on Windows
+#   full        RUN-0362-MILESTONE3.1-TESTS.cmd C on the Milestone 6 ZIP and, on a second machine, the Milestone 5 ZIP (baseline)
+#   profile     tools/profile-0370m6.cjs on the Milestone 6 ZIP and (--root) the Milestone 5 ZIP on the SAME Windows runner
+#   sustained   the Workbench plays REAL simulator windows with capture and input for 10 minutes (1 and 2 tables) and 30 minutes (5 and
+#               8 tables), tournament and cash, six-max and eight-max, with EVERY fault injected (close + reopen, emergency stop,
+#               minimise, move / resize, focus loss, host outage), plus long time-based tournaments with breaks. Every workload is one
+#               job; every attempt is kept on its results branch (a repeated workload is a new run, never an overwrite).
+# Results: job logs, artifacts and the branches m6-0370-results/<run id>-<job>.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6]
+    paths: ['ci-request-0370m6.json']
+permissions:
+  contents: write
+env:
+  M6_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.zip
+  M5_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-5.zip
+  M5_SHA256: db524a4be0f8734bfb2ef7ebcd24e68350348f0c75d17629e990b9beb78de829
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      req: ${{ steps.p.outputs.req }}
+      launcher_matrix: ${{ steps.p.outputs.launcher_matrix }}
+      full_matrix: ${{ steps.p.outputs.full_matrix }}
+      sustained_matrix: ${{ steps.p.outputs.sustained_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ci-request-0370m6.json
+          sparse-checkout-cone-mode: false
+      - id: p
+        shell: python
+        run: |
+          import json, os
+          d = json.load(open('ci-request-0370m6.json'))
+          none = lambda keys: [{k: 'none' for k in keys}]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('req=' + json.dumps(d, separators=(',', ':')) + '\n')
+              o.write('launcher_matrix=' + json.dumps({'include': [{'desk': x['name'], 'w': x['w'], 'h': x['h'], 'scale': x['scale'], 'speed': x.get('speed', 'normal')} for x in (d.get('launcherDesktops') or [])] or none(['desk', 'w', 'h', 'scale', 'speed'])}, separators=(',', ':')) + '\n')
+              o.write('full_matrix=' + json.dumps({'include': [{'zip': z} for z in (d.get('full') or [])] or none(['zip'])}, separators=(',', ':')) + '\n')
+              keys = ['id', 'format', 'suite', 'tables', 'minutes', 'faults', 'structure', 'levelSeconds', 'breakEvery', 'breakSeconds', 'stackChips', 'hands', 'speed']
+              sus = [{k: str(w.get(k, '')) for k in keys} for w in (d.get('sustained') or [])]
+              o.write('sustained_matrix=' + json.dumps({'include': sus or none(keys)}, separators=(',', ':')) + '\n')
+
+  package:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      zip_sha256: ${{ steps.pkg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check the committed ZIPs against their SHA-256 and verify the Milestone 6 ZIP from a fresh extraction
+        id: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=$(cut -d' ' -f1 "$M6_ZIP.sha256"); have=$(sha256sum "$M6_ZIP" | cut -d' ' -f1); echo "zip sha256 $have (expected $want)"; [ "$have" = "$want" ]
+          have5=$(sha256sum "$M5_ZIP" | cut -d' ' -f1); [ "$have5" = "$M5_SHA256" ]
+          mkdir -p out tree && cp "$M6_ZIP" "$M5_ZIP" out/
+          python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$M6_ZIP" tree
+          EIGHTMAX_NODE=node python3 -I tree/EightMax-Test-Workbench/tools/make-release-0370m6.py verify "out/$M6_ZIP" out/zip-verification.json
+          echo "sha=$have" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: out/
+          retention-days: 14
+      - name: Push the verification to branch m6-0370-results/<run id>-package
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp out/zip-verification.json "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","job":"package"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m6-0370-results/$GITHUB_RUN_ID-package" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 package verification, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m6-0370-results/$GITHUB_RUN_ID-package" && break; sleep $((i * 5)); done
+
+  linux:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Mono, Xvfb and a window manager (the driver, host and launcher tests that need them run instead of being skipped)
+        shell: bash
+        run: sudo apt-get update -q && sudo apt-get install -y -q mono-devel xvfb openbox > /dev/null && mono --version | head -1
+      - name: Playwright with Chromium (the dashboard tests run instead of being skipped)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm install --no-audit --no-fund playwright@1 > /dev/null && npx playwright install --with-deps chromium > /dev/null
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"; node -e "console.log('playwright', require(process.argv[1]).version)" "$RUNNER_TEMP/pw/node_modules/playwright/package.json"
+      - name: Complete Node regression suite - Milestone 6 ZIP, then the Milestone 5 ZIP on the same machine; M6 runner; profile of both
+        id: suite
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          o="$RUNNER_TEMP/m6-linux"; mkdir -p "$o"
+          [ "$(sha256sum "zipdir/$M6_ZIP" | cut -d' ' -f1)" = "${{ needs.package.outputs.zip_sha256 }}" ]
+          { node --version; mono --version | head -1; uname -a; nproc; grep -m1 'model name' /proc/cpuinfo || true; } > "$o/environment.txt"
+          for z in M6 M5; do
+            f="zipdir/$([ $z = M6 ] && echo "$M6_ZIP" || echo "$M5_ZIP")"; base="$RUNNER_TEMP/EightMax CI ($z)"; mkdir -p "$base"
+            python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$f" "$base"
+            (cd "$base/EightMax-Test-Workbench" && find tests/fixtures -name '*.sh' -exec chmod +x {} + ; node --test --test-reporter=tap --test-concurrency=4 --test-timeout=600000 tests/*.test.cjs > "$o/suite-$z.tap" 2> "$o/suite-$z.err" || true)
+            echo "== $z"; tail -9 "$o/suite-$z.tap"
+            awk '/^ *not ok /{p=1} p{print} p && /^ *\.\.\.$/{p=0}' "$o/suite-$z.tap" > "$o/failures-$z.txt"; head -200 "$o/failures-$z.txt"
+          done
+          m6="$RUNNER_TEMP/EightMax CI (M6)/EightMax-Test-Workbench"; m5="$RUNNER_TEMP/EightMax CI (M5)/EightMax-Test-Workbench"
+          (cd "$m6" && node tools/m6-0370-tests.cjs --mode all --out "$o/runner" | tee "$o/runner.log") || echo "runner exit $?" | tee -a "$o/runner.log"
+          # performance: the SAME profiler (fixtures and timing code of the M6 ZIP) on the code of each ZIP, alternated, three rounds
+          for k in 1 2 3; do for z in M6 M5; do r=$([ $z = M6 ] && echo "$m6" || echo "$m5"); (cd "$m6" && node tools/profile-0370m6.cjs --root "$r" --frames 800 --out "$o/profile-$z-$k.json" | tee -a "$o/profile.log"); done; done
+          # Timing-sensitive desktop-host / driver tests fail intermittently under --test-concurrency=4 on hosted runners (documented in Milestone 4.0).
+          # Every file with a failure in EITHER tree is run again ALONE, three times, in BOTH trees; alone.txt records each result.
+          files=$(cat "$o/failures-M6.txt" "$o/failures-M5.txt" | grep -o "location: '[^']*'" | sed -E "s#.*/EightMax-Test-Workbench/(tests/[^:]+):.*#\1#" | sort -u || true)
+          : > "$o/alone.txt"
+          for f in $files; do for z in M6 M5; do for k in 1 2 3; do
+            (cd "$RUNNER_TEMP/EightMax CI ($z)/EightMax-Test-Workbench" && [ -f "$f" ] && node --test --test-reporter=tap --test-timeout=600000 "$f" > "$o/alone-$z-$k-$(basename "$f").tap" 2>&1 || true)
+            r=$(grep -q '^# fail 0$' "$o/alone-$z-$k-$(basename "$f").tap" 2>/dev/null && echo pass || echo fail); echo "$z $f run $k $r" | tee -a "$o/alone.txt"
+          done; done; done
+          grep -q 'RESULT: PASS' "$o/runner.log"
+          grep -q '^# fail 0$' "$o/suite-M6.tap" || { [ -s "$o/alone.txt" ] && ! grep -q '^M6 .* fail$' "$o/alone.txt"; }
+      - name: Push the results to branch m6-0370-results/<run id>-linux
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp -r "$RUNNER_TEMP/m6-linux/." "$dest/" 2>/dev/null || true
+          find "$dest" -name '*.zip' -size +8M -delete 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"linux","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.suite.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m6-0370-results/$GITHUB_RUN_ID-linux" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 Linux suites, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m6-0370-results/$GITHUB_RUN_ID-linux" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.suite.outcome }}" = "success" ]'
+
+  launcher:
+    needs: [plan, package]
+    if: needs.plan.outputs.launcher_matrix != '{"include":[{"desk":"none","w":"none","h":"none","scale":"none","speed":"none"}]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.launcher_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked) into a new folder (spaces, parentheses, non-ASCII)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs from the committed one' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6 launcher) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop ${{ matrix.w }}x${{ matrix.h }} at ${{ matrix.scale }} % display scaling
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width ${{ matrix.w }} -Height ${{ matrix.h }} -ScalePercent ${{ matrix.scale }} -Out (Join-Path $env:RUNNER_TEMP 'display.json'); Get-Content (Join-Path $env:RUNNER_TEMP 'display.json') -ErrorAction SilentlyContinue; exit 0
+      - name: "RUN-0370-MILESTONE6-TESTS.cmd I (non-interactive, mouse speed ${{ matrix.speed }}), watching for engine processes and the application folder"
+        id: m6
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm6-launcher'; $log = Join-Path $env:RUNNER_TEMP 'm6-launcher.log'; $err = Join-Path $env:RUNNER_TEMP 'm6-launcher.err.log'; $watch = Join-Path $env:RUNNER_TEMP 'engine-processes.txt'
+          $env:EIGHTMAX_NONINTERACTIVE = '1'; $env:EIGHTMAX_MOUSE_SPEED = '${{ matrix.speed }}'
+          $before = @(Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
+          $snap = @{}; Get-ChildItem -LiteralPath $env:APP -Recurse -File | ForEach-Object { $snap[$_.FullName] = '' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }
+          $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $pp = $_.Path; if (-not $pp) { try { $pp = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.Id)).ExecutablePath } catch {} }; $h = ''; if ($pp) { try { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() } catch {} }; Add-Content -LiteralPath $f -Value ($k + "`t" + $pp + "`t" + $h) } }; Start-Sleep -Milliseconds 100 } } -ArgumentList $watch
+          $t0 = Get-Date
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0370-MILESTONE6-TESTS.cmd') + '" I "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Stop-Job $job; Remove-Job $job -Force
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
+          $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
+          # The unchanged Milestone 4.0 regression suites (solver-tree) train with the bundled EightMax 5.1 CLI native\mwcli.exe; that is the
+          # legacy engine and is allowed. Any other engine process (another path or hash, e.g. EightMax 5.24 or 5.25) fails this job.
+          $legacy = (Join-Path $env:APP 'native\mwcli.exe'); $mw51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72'
+          $other = @($engines | Where-Object { $c = $_ -split "`t"; -not ($c.Count -ge 3 -and $c[1] -eq $legacy -and $c[2] -eq $mw51) })
+          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) (bundled EightMax 5.1 native\mwcli.exe: $($engines.Count - $other.Count); any other: $($other.Count))"; $engines
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone0.37.0-M6-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== SUMMARY.txt'; Get-Content (Join-Path $d.FullName 'SUMMARY.txt'); "ZIP: $(Test-Path ($d.FullName + '.zip'))" }
+          $inApp = @(Get-ChildItem -LiteralPath $env:APP -Recurse -File | Where-Object { $snap[$_.FullName] -ne ('' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks) })
+          "files created or changed inside the application folder during the run: $($inApp.Count)"; $inApp | ForEach-Object { $_.FullName }
+          if ($p.ExitCode -ne 0 -or $other.Count -gt 0 -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
+      - name: Push the results to branch m6-0370-results/<run id>-launcher-<desktop>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-launcher-${{ matrix.desk }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/m6-launcher"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/m6-launcher.log" "$RUNNER_TEMP/m6-launcher.err.log" "$RUNNER_TEMP/display.json" "$RUNNER_TEMP/engine-processes.txt" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"launcher","desktop":"%s","mouseSpeed":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ matrix.desk }}" "${{ matrix.speed }}" "${{ steps.m6.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 launcher, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.m6.outcome }}" = "success" ]'
+
+  dialog:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).dialog
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP 'EightMax CI (M6 dialog)'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: "Setup dialog: resume a saved tournament (accessible names, missing-file message, resume + autoplay) and the Milestone 5 structure group (regression)"
+        id: dlg
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $errs = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:APP 'windows\Configure-Simulator.ps1'), [ref]$null, [ref]$errs); "parse errors: $($errs.Count)"; $errs | ForEach-Object { $_.ToString() }
+          if ($errs.Count) { exit 1 }
+          $out = Join-Path $env:RUNNER_TEMP 'm6-dialog'
+          & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M6-Setup-Dialog.ps1') -App $env:APP -Seconds 120 -Out $out
+          $rc6 = $LASTEXITCODE; Get-Content (Join-Path $out 'setup-dialog-m6.json') -ErrorAction SilentlyContinue; "M6 dialog exit $rc6"
+          & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M5-Setup-Dialog.ps1') -App $env:APP -Format 'tournament-8max' -Seconds 180 -Out (Join-Path $out 'm5')
+          $rc5 = $LASTEXITCODE; Get-Content (Join-Path $out 'm5\setup-dialog.json') -ErrorAction SilentlyContinue; "M5 dialog (regression) exit $rc5"
+          if ($rc6 -ne 0 -or $rc5 -ne 0) { exit 1 }
+      - name: Push the results to branch m6-0370-results/<run id>-dialog
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-dialog"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          cp -r "$RUNNER_TEMP/m6-dialog/." "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"dialog","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.dlg.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 setup dialog, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.dlg.outcome }}" = "success" ]'
+
+  startup:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).startup
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP 'EightMax CI (M6 startup)'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: "Application startup: RUN-0362-MILESTONE3.1-TESTS.cmd B (environment, integrity, dependencies, desktop host start and stop)"
+        id: st
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm6-startup'; $log = Join-Path $env:RUNNER_TEMP 'm6-startup.log'; $err = Join-Path $env:RUNNER_TEMP 'm6-startup.err.log'
+          $env:EIGHTMAX_NONINTERACTIVE = '1'
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0362-MILESTONE3.1-TESTS.cmd') + '" B "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone3.1-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== milestone3-results.txt'; Get-Content (Join-Path $d.FullName 'milestone3-results.txt') }
+          "launcher exit $($p.ExitCode)"; exit $p.ExitCode
+      - name: Push the results to branch m6-0370-results/<run id>-startup
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-startup"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/m6-startup"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M ! -name '*.zip' -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/m6-startup.log" "$RUNNER_TEMP/m6-startup.err.log" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"startup","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.st.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 startup, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.st.outcome }}" = "success" ]'
+
+  full:
+    needs: [plan, package]
+    if: needs.plan.outputs.full_matrix != '{"include":[{"zip":"none"}]}'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.full_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: Extract the ${{ matrix.zip }} ZIP (SHA-256 checked) into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $name = if ('${{ matrix.zip }}' -eq 'm5') { $env:M5_ZIP } else { $env:M6_ZIP }; $want = if ('${{ matrix.zip }}' -eq 'm5') { $env:M5_SHA256 } else { '${{ needs.package.outputs.zip_sha256 }}' }
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $name); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne $want) { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (full ${{ matrix.zip }}) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop 1920x1080
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
+      - name: "Full acceptance: RUN-0362-MILESTONE3.1-TESTS.cmd C (${{ matrix.zip }})"
+        id: full
+        continue-on-error: true
+        timeout-minutes: 180
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'full'; $log = Join-Path $env:RUNNER_TEMP 'full.log'; $err = Join-Path $env:RUNNER_TEMP 'full.err.log'
+          $env:EIGHTMAX_NONINTERACTIVE = '1'; $env:EIGHTMAX_PIPELINE = 'optimized'; $env:EIGHTMAX_M31_ARGS = '-FullSuite -StabilitySeconds ${{ fromJSON(needs.plan.outputs.req).stabilitySeconds || 60 }}'
+          $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0362-MILESTONE3.1-TESTS.cmd') + '" C "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone3.1-*' } | Sort-Object LastWriteTime -Descending)[0]
+          if ($d) { '===== milestone3-results.txt'; Get-Content (Join-Path $d.FullName 'milestone3-results.txt') }
+          "launcher exit $($p.ExitCode)"; exit $p.ExitCode
+      - name: Push the results to branch m6-0370-results/<run id>-full-<zip>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-full-${{ matrix.zip }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest/results"
+          res="$RUNNER_TEMP/full"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M ! -name '*.zip' -print0 | xargs -0 -I{} cp --parents {} "$dest/results/"); fi
+          cp "$RUNNER_TEMP/full.log" "$RUNNER_TEMP/full.err.log" "$RUNNER_TEMP/display.json" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zip":"%s","job":"full","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ matrix.zip }}" "${{ steps.full.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 full acceptance (${{ matrix.zip }}), run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.full.outcome }}" = "success" ]'
+
+  profile:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).profile
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: "Per-frame profile on offline fixtures: Milestone 6 and Milestone 5 code, same runner, same fixtures, alternated, three rounds"
+        id: prof
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm6-profile'; New-Item -ItemType Directory -Force -Path $out | Out-Null; Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z6 = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $z5 = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M5_ZIP)
+          if ((Get-FileHash -LiteralPath $z6 -Algorithm SHA256).Hash.ToLowerInvariant() -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the M6 ZIP differs' }
+          if ((Get-FileHash -LiteralPath $z5 -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:M5_SHA256) { throw 'the M5 ZIP differs' }
+          $b6 = Join-Path $env:RUNNER_TEMP 'p6'; $b5 = Join-Path $env:RUNNER_TEMP 'p5'; [IO.Compression.ZipFile]::ExtractToDirectory($z6, $b6); [IO.Compression.ZipFile]::ExtractToDirectory($z5, $b5)
+          $a6 = Join-Path $b6 'EightMax-Test-Workbench'; $a5 = Join-Path $b5 'EightMax-Test-Workbench'; $node = Join-Path $a6 'runtime\node\node.exe'; $tool = Join-Path $a6 'tools\profile-0370m6.cjs'
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1); $os = (Get-CimInstance Win32_OperatingSystem)
+          ("{0}; {1} cores / {2} logical; {3} GB RAM; {4} {5}" -f $cpu.Name, $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors, [math]::Round($os.TotalVisibleMemorySize / 1MB, 1), $os.Caption, $os.Version) | Tee-Object -FilePath (Join-Path $out 'machine.txt')
+          $rc = 0
+          foreach ($k in 1, 2, 3) { foreach ($z in 'M6', 'M5') { $root = if ($z -eq 'M6') { $a6 } else { $a5 }
+            & $node $tool --root $root --frames 800 --out (Join-Path $out ("profile-$z-$k.json")) | Tee-Object -Append -FilePath (Join-Path $out 'profile.log'); if ($LASTEXITCODE -ne 0) { $rc = 1 } } }
+          exit $rc
+      - name: Push the results to branch m6-0370-results/<run id>-profile
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-profile"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          cp -r "$RUNNER_TEMP/m6-profile/." "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","zipSha256":"%s","job":"profile","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ steps.prof.outcome }}" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 profile, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.prof.outcome }}" = "success" ]'
+
+  sustained:
+    needs: [plan, package]
+    if: needs.plan.outputs.sustained_matrix != '{"include":[{"id":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","structure":"none","levelSeconds":"none","breakEvery":"none","breakSeconds":"none","stackChips":"none","hands":"none","speed":"none"}]}'
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.plan.outputs.sustained_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m6-0370-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked) into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6 sustained) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop 1920x1080
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
+      - name: "Sustained ${{ matrix.id }}: ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, structure ${{ matrix.structure }}, mouse ${{ matrix.speed }}"
+        id: sus
+        continue-on-error: true
+        timeout-minutes: 130
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm6-sustained'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; $tool = Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs'; $env:EIGHTMAX_PIPELINE = 'optimized'
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1); $os = (Get-CimInstance Win32_OperatingSystem)
+          ("{0}; {1} cores / {2} logical; {3} GB RAM; {4} {5}" -f $cpu.Name, $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors, [math]::Round($os.TotalVisibleMemorySize / 1MB, 1), $os.Caption, $os.Version) | Tee-Object -FilePath (Join-Path $out 'machine.txt')
+          $suite = '${{ matrix.suite }}'; $min = [int]'${{ matrix.minutes }}'; $a = @('--suite', $suite, '--format', '${{ matrix.format }}', '--tables', '${{ matrix.tables }}')
+          if ($suite -eq 'cash') { $a += @('--hands', '${{ matrix.hands }}', '--max-minutes', "$min", '--full-duration') } else { $a += @('--seconds', ("" + ($min * 60))) }
+          if ('${{ matrix.faults }}' -ne '') { $a += @('--faults', '${{ matrix.faults }}') }
+          if ('${{ matrix.structure }}' -ne '') { $a += @('--structure', '${{ matrix.structure }}'); if ('${{ matrix.levelSeconds }}' -ne '') { $a += @('--level-seconds', '${{ matrix.levelSeconds }}') }; if ('${{ matrix.breakEvery }}' -ne '') { $a += @('--break-every', '${{ matrix.breakEvery }}', '--break-seconds', '${{ matrix.breakSeconds }}', '--expect-breaks') } }
+          if ('${{ matrix.stackChips }}' -ne '') { $a += @('--stack-chips', '${{ matrix.stackChips }}') }
+          $sp = '${{ matrix.speed }}'; if ($sp -match '^[0-9]+$') { $a += @('--mouse-speed', 'custom', '--speed', $sp) } elseif ($sp -ne '') { $a += @('--mouse-speed', $sp) }
+          $a += @('--work', ('"' + (Join-Path $out 'work') + '"'), '--out', ('"' + (Join-Path $out 'sustained.json') + '"'))
+          $log = Join-Path $out 'sustained.log'; $err = Join-Path $out 'sustained.err.log'
+          "node gameplay-acceptance-0362m3.cjs $($a -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
+          $t0 = Get-Date
+          $p = Start-Process -FilePath $node -ArgumentList ((@('"' + $tool + '"') + $a) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          "exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalMinutes) min"; exit $p.ExitCode
+      - name: Push the results to branch m6-0370-results/<run id>-sustained-<id>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m6-0370-results/$GITHUB_RUN_ID-sustained-${{ matrix.id }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          res="$RUNNER_TEMP/m6-sustained"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          cp "$RUNNER_TEMP/display.json" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","attempt":"%s","sha":"%s","zipSha256":"%s","job":"sustained","id":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","structure":"%s","mouseSpeed":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ matrix.id }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.structure }}" "${{ matrix.speed }}" "${{ steps.sus.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 sustained ${{ matrix.id }}, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.sus.outcome }}" = "success" ]'
