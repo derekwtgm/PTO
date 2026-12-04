@@ -8,6 +8,10 @@
      4. the saved file is typed in, autoplay ticked, Start pressed: the simulator must start with --resume-from <that file>, and table 1
         must continue the saved tournament (its first hand is the hand after the saved one, with the saved players), audited without a
         problem.
+   UI Automation's managed client exposes these WinForms controls as generic panes named after their window text (Windows CI run
+   47412019320, uiaTree), not with the accessible names the dialog sets. The accessible names and description are therefore read through
+   MSAA (oleacc AccessibleObjectFromWindow: what a screen reader is given); text is set with WM_SETTEXT, buttons are pressed with a posted
+   BM_CLICK and the check box is read with BM_GETCHECK, each sent to the control's own window in this application's dialog.
    Every process stopped at the end is one this script saw start AFTER it began, identified by process id AND creation time (checked again
    right before it is stopped). Input goes only to the setup dialog of this application, through UI Automation patterns; no mouse movement.
    Used only by .github/workflows/windows-0370-m6.yml on a disposable GitHub-hosted runner.
@@ -23,11 +27,48 @@ $AE = [System.Windows.Automation.AutomationElement]; $TS = [System.Windows.Autom
 function FindN($root, $name, $scope) { $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name); return $root.FindFirst($scope, $c) }
 function FindT($root, $type, $name, $scope) { $c = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $type); if ($name) { $c = New-Object System.Windows.Automation.AndCondition($c, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name))) }; return $root.FindFirst($scope, $c) }
 function Shot($file) { try { $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size); $bmp.Save((Join-Path $Out $file), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose() } catch { Write-Host ('screenshot ' + $file + ': ' + $_) } }
-function SetText($el, $text) { $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -Milliseconds 200; return $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
-function Invoke($el) { $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+if (-not ('EmAcc' -as [type])) {
+  Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class EmAcc {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object o);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder b, int n);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  public static string Text(IntPtr h) { var b = new StringBuilder(2048); GetWindowText(h, b, b.Capacity); return b.ToString(); }
+  public static string[] NameDesc(IntPtr h) {
+    Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o;
+    if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out o) != 0 || o == null) return new string[] { null, null };
+    var a = (Accessibility.IAccessible)o; string n = null, d = null;
+    try { n = a.get_accName(0); } catch { } try { d = a.get_accDescription(0); } catch { }
+    return new string[] { n, d };
+  }
+}
+'@
+}
+function Hwnd($el) { return [IntPtr][int]$el.Current.NativeWindowHandle }
+# the control whose MSAA accessible name is $name (what a screen reader announces); $null if none
+function FindAcc($root, $name) { foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $h = $e.Current.NativeWindowHandle; if ($h -ne 0) { $nd = [EmAcc]::NameDesc([IntPtr][int]$h); if ($nd[0] -eq $name) { return $e } } }; return $null }
+function AccDesc($el) { if (-not $el) { return '' }; return [string]([EmAcc]::NameDesc((Hwnd $el))[1]) }
+function SetText($el, $text) {
+  $vp = $null; try { $vp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) } catch {}
+  if ($vp) { $vp.SetValue($text) } else { [void][EmAcc]::SendMessage((Hwnd $el), 0x000C, [IntPtr]::Zero, $text) }   # WM_SETTEXT to the dialog's own edit box
+  Start-Sleep -Milliseconds 200; return [EmAcc]::Text((Hwnd $el))
+}
+function Invoke($el) {
+  $ip = $null; try { $ip = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern) } catch {}
+  if ($ip) { $ip.Invoke() } else { [void][EmAcc]::PostMessage((Hwnd $el), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }   # BM_CLICK, posted: Start may open a modal message box
+}
+function Checked($el) { return ([int][EmAcc]::SendMessage((Hwnd $el), 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero)) -eq 1 }   # BM_GETCHECK
 # processes of THIS run: id + creation time, recorded when first seen; stopped only if both still match
 $owned = @{}
 function Own($p) { if ($p -and -not $owned.ContainsKey([int]$p.ProcessId)) { $owned[[int]$p.ProcessId] = [ordered]@{ pid = [int]$p.ProcessId; created = $p.CreationDate; name = $p.Name; cmd = $p.CommandLine } } }
+# descendants of an owned process that started AFTER it (an older 'child' means its parent id was reused) and after this script began
+function OwnTree {
+  for ($pass = 0; $pass -lt 4; $pass++) { foreach ($k in @($owned.Keys)) { $o = $owned[$k]
+    foreach ($c in @(Get-CimInstance Win32_Process -Filter ('ParentProcessId=' + $o.pid) -ErrorAction SilentlyContinue)) { if ($c.CreationDate -ge $o.created -and $c.CreationDate -ge $since) { Own $c } } } }
+}
 function StopOwned {
   foreach ($k in @($owned.Keys)) {
     $o = $owned[$k]; $now = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $o.pid) -ErrorAction SilentlyContinue
@@ -50,13 +91,15 @@ try {
   if (-not $dlg) { throw 'no dialog' }
   Shot 'dialog-opened.png'
   $res.uiaTree = @(); try { foreach ($e in $dlg.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $res.uiaTree += ('' + $e.Current.ControlType.ProgrammaticName + ' | ' + $e.Current.Name + ' | ' + $e.Current.ClassName) } } catch { $res.uiaTree += ('tree failed: ' + $_) }
-  $field = FindN $dlg 'Resume saved tournament file' $TS::Descendants
-  $browse = FindN $dlg 'Browse for a saved tournament' $TS::Descendants
-  $start = FindN $dlg 'Start simulator' $TS::Descendants
-  $cancel = FindN $dlg 'Cancel' $TS::Descendants
-  $desc = ''; try { $desc = $field.GetCurrentPropertyValue($AE::HelpTextProperty) } catch {}
-  Step 'accessible names: resume field, Browse, Start simulator, Cancel' ($field -and $browse -and $start -and $cancel) ('field ' + [bool]$field + ', browse ' + [bool]$browse + ', start ' + [bool]$start + ', cancel ' + [bool]$cancel)
-  Step 'the resume field has an accessible description' ([string]$desc -like '*saved*') ('"' + $desc + '"')
+  OwnTree
+  $field = FindAcc $dlg 'Resume saved tournament file'
+  $browse = FindAcc $dlg 'Browse for a saved tournament'
+  $start = FindAcc $dlg 'Start simulator'
+  $cancel = FindAcc $dlg 'Cancel'
+  $desc = AccDesc $field
+  $res.accessibleNames = @(); foreach ($e in $dlg.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $h = $e.Current.NativeWindowHandle; if ($h -ne 0) { $nd = [EmAcc]::NameDesc([IntPtr][int]$h); $res.accessibleNames += ('' + $nd[0] + ' | ' + $nd[1]) } }
+  Step 'accessible names (MSAA): resume field, Browse, Start simulator, Cancel' ($field -and $browse -and $start -and $cancel) ('field ' + [bool]$field + ', browse ' + [bool]$browse + ', start ' + [bool]$start + ', cancel ' + [bool]$cancel)
+  Step 'the resume field has an accessible description (MSAA)' ([string]$desc -like '*saved*') ('"' + $desc + '"')
   if (-not ($field -and $start)) { throw 'controls not found' }
   # 3. a missing file: warned, nothing started, the dialog stays open
   $missing = Join-Path $Out 'no-such-saved-tournament.json'
@@ -67,16 +110,15 @@ try {
   $btext = ''; if ($box) { try { foreach ($t in $box.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Text)))) { $btext += $t.Current.Name + ' ' } } catch {} }
   Shot 'dialog-missing-file.png'
   Step 'a missing saved file is refused with a warning that names it' ($box -and $btext -like '*was not found*' -and $btext -like '*no-such-saved-tournament.json*') $btext.Trim()
-  if ($box) { $ok = FindT $box $CT::Button 'OK' $TS::Descendants; if ($ok) { Invoke $ok }; Start-Sleep -Milliseconds 500 }
+  if ($box) { $ok = FindT $box $CT::Button 'OK' $TS::Descendants; if (-not $ok) { $ok = FindN $box 'OK' $TS::Descendants }; if ($ok) { Invoke $ok }; Start-Sleep -Milliseconds 500 }
   $early = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*test-table-035.cjs*' -and $_.CommandLine -notlike '*--check-setup*' -and $_.CreationDate -ge $since })
   foreach ($p in $early) { Own $p }
   Step 'nothing was started for the missing file and the dialog is still open' ($early.Count -eq 0 -and $null -ne (FindN $AE::RootElement 'EightMax controlled tournament setup' $TS::Children)) ('simulator processes ' + $early.Count)
   # 4. the saved file: the simulator resumes it
   $v = SetText $field $save
   Step 'the saved file was entered in the resume field' ($v -eq $save) $v
-  $auto = FindT $dlg $CT::CheckBox $null $TS::Descendants
-  foreach ($c in $dlg.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::CheckBox)))) { if ($c.Current.Name -like 'Autoplay*') { $auto = $c } }
-  if ($auto) { $tp = $auto.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($tp.Current.ToggleState -ne 'On') { $tp.Toggle() }; Step 'autoplay ticked' ($tp.Current.ToggleState -eq 'On') $tp.Current.ToggleState } else { Step 'autoplay check box found' $false 'not found' }
+  $auto = $null; foreach ($c in $dlg.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($c.Current.ClassName -like '*BUTTON*' -and $c.Current.Name -like 'Play every seat automatically*') { $auto = $c } }
+  if ($auto) { if (-not (Checked $auto)) { Invoke $auto; Start-Sleep -Milliseconds 300 }; Step 'autoplay ticked' (Checked $auto) ('checked ' + (Checked $auto)) } else { Step 'autoplay check box found' $false 'not found' }
   Shot 'dialog-filled.png'
   Invoke $start
   Step 'Start simulator pressed' $true ''
@@ -103,6 +145,7 @@ try {
   Step 'the independent audit found no problem' ($starts.Count -ge 1 -and $probs.Count -eq 0) ('' + $probs.Count + ' audit problems in ' + $starts.Count + ' hands')
 } catch { Step 'dialog automation' $false $_.Exception.Message }
 finally {
+  OwnTree
   StopOwned
   Start-Sleep -Seconds 2
   $res.ownedProcesses = @($owned.Values)

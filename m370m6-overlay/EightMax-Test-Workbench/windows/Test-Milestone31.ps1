@@ -210,7 +210,7 @@ try {
         else { [void](Add-M31Check 'integrity' 'release files match SHA256SUMS.txt (runtime output excluded by release-integrity-policy.json)' 'FAIL' ($sum + ': ' + ((@($ri.failures | Select-Object -First 6 | ForEach-Object { $_.message })) -join '; ') + '. Extract the complete ZIP again into a new, empty folder.') 'environment' @('release-integrity.json')) }
         foreach ($w in @($ri.warnings | Select-Object -First 10)) { [void](Add-M31Check 'integrity' 'release folder note' 'WARNING' $w.message) }
         Set-M31Gate 'release-integrity' ([bool]$ri.ok) $(if ($ri.ok) { 'verified' } else { 'the release files failed verification' })
-        $rel = $null; foreach ($rr in @('release-0362-m40.json', 'release-0362-m32.json', 'release-0362-m31.json')) { if (-not $rel -and (Test-Path -LiteralPath (Join-Path $root $rr))) { try { $rel = Read-M31JsonFile (Join-Path $root $rr) } catch {} } }   # 0.36.2 M3.2/M4.0: the newest release record
+        $rel = $null; foreach ($rr in @('release-0370-m6.json', 'release-0362-m40.json', 'release-0362-m32.json', 'release-0362-m31.json')) { if (-not $rel -and (Test-Path -LiteralPath (Join-Path $root $rr))) { try { $rel = Read-M31JsonFile (Join-Path $root $rr) } catch {} } }   # 0.36.2 M3.2/M4.0: the newest release record (0.37.0 M6: Milestone 6 rebuilt three executables on Windows CI, so its record comes first)
         $missingExe = 0
         foreach ($x in @('desktop\bin\EightMaxWorkbench.exe', 'desktop\bin\EightMaxInput.exe', 'desktop\bin\EightMaxTestTable.exe', 'desktop\bin\EightMaxCapture.exe', 'desktop\bin\EightMaxWgc.exe', 'native\mwcli.exe', 'runtime\node\node.exe')) {
             $pth = Join-Path $root $x

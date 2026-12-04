@@ -129,3 +129,14 @@ test('documents: user guide, reports, deferred tests and test-expectation change
   for (const f of ['docs/USER-GUIDE-0.37.0-Milestone-6.md', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.md', 'docs/EightMax-0.37.0-Milestone-6-Development-Report.md', 'docs/EightMax-0.37.0-Milestone-6-Deferred-Tests.md', 'docs/EightMax-0.37.0-Milestone-6-Acceptance-Criteria.md', 'READ-ME-MILESTONE-0.37.0-M6-TESTS.txt']) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
   assert.match(read('READ-ME-MILESTONE-0.37.0-M6-TESTS.txt'), /RUN-0370-MILESTONE6-TESTS\.cmd/);
 });
+
+test('Milestone 3.1 runner: the executable identity check reads the Milestone 6 release record first, and that record matches every file on disk', () => {
+  // Windows CI run 47412019320 (job startup): the runner compared the three executables Milestone 6 rebuilt with the Milestone 4.0 record
+  const t = read('windows/Test-Milestone31.ps1'), m = t.match(/foreach \(\$rr in @\(([^)]*)\)\)/); assert.ok(m, 'release record list');
+  const list = m[1].split(',').map((x) => x.trim().replace(/'/g, '')); assert.equal(list[0], 'release-0370-m6.json');
+  const rel = JSON.parse(read('release-0370-m6.json'));
+  for (const x of ['desktop/bin/EightMaxWorkbench.exe', 'desktop/bin/EightMaxInput.exe', 'desktop/bin/EightMaxTestTable.exe', 'desktop/bin/EightMaxCapture.exe', 'desktop/bin/EightMaxWgc.exe', 'native/mwcli.exe', 'runtime/node/node.exe']) {
+    assert.ok(rel.executables[x], x + ' recorded');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, x))).digest('hex'), rel.executables[x].sha256, x);
+  }
+});

@@ -126,6 +126,14 @@ The system-process and other-session exclusions are checked statically by `tests
 
 **Interrupted runs.** The Milestone 6 runner (`tools/m6-0370-tests.cjs`) puts a time limit on every child it runs. A child that exceeds it is stopped and reported TIMED OUT. Ctrl+C writes SUMMARY.txt, results.json and the diagnostic ZIP and reports INTERRUPTED. Neither is ever reported as a pass.
 
+**Defect found on Windows CI and repaired: the Milestone 3.1 runner checked the rebuilt executables against the Milestone 4.0 record.** In Windows CI run 47412019320 (first Milestone 6 package, job `startup`), `RUN-0362-MILESTONE3.1-TESTS.cmd B` reported "environment problem": `EightMaxWorkbench.exe`, `EightMaxInput.exe` and `EightMaxTestTable.exe` "differ from the release record". Release integrity itself passed (1,700 of 1,700 files).
+
+- *Cause.* `windows/Test-Milestone31.ps1` takes the newest release record from a fixed list that ended at `release-0362-m40.json`. Until Milestone 6 no executable had been rebuilt since Milestone 4.0, so the list was never extended.
+- *Repair.* `release-0370-m6.json` is first in the list. It records all seven executables; the three rebuilt ones with their Windows CI build.
+- *Test.* `tests/release-0370m6.test.cjs` checks that the runner reads the Milestone 6 record first and that the record matches every executable on disk.
+
+**Setup-dialog test (found on Windows CI run 47412019320).** The new dialog test could not find the resume controls. The managed UI Automation client exposes these WinForms controls as panes named after their window text, not by their accessible names. Its failure then left the dialog open, and the Milestone 5 dialog test that followed failed on that leftover window. The test now reads the accessible names and description through MSAA (what a screen reader is given), with the same requirements. It also stops the descendants of the processes it started, but only those created after their parent and after the test began. The dialog itself was not changed.
+
 ### Intermittent failures investigated
 
 **`input-driver-035`, "cancel ... emergency stop latches until reset".**
