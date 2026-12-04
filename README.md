@@ -18,7 +18,7 @@ execution stays disabled; EightMax 5.24 and 5.25 programs are not shipped; the e
 | `m370m4-evidence/` | structural validation reports of the 113 real 5.25 databases, deep inspection of the real 5.25 folder, Linux full suite and runner results, Windows CI results |
 | `.github/workflows/windows-0370-m4.yml`, `ci-request-0370m4.json` | Windows CI of the committed ZIP; results on the branches `m4-0370-results/<run id>-*` |
 
-Structural validation is not a measure of accuracy, and no imported strategy is claimed to be GTO. The Windows CI results are summarised in the validation report.
+Structural validation is not a measure of accuracy, and no imported strategy is claimed to be GTO. Windows CI of this exact ZIP, run [47262300569](https://github.com/derekwtgm/PTO/actions/runs/47262300569), succeeded on every job: the launcher G passed at 1920 x 1080 / 100 % and 125 % (3840 x 2160 could not be set; that job ran at 1024 x 768 / 125 %, so 4K is untested); the Engine management section passed in Chromium on Windows and Ubuntu; full acceptance 143 / 0 / 0 / 5 for both the Milestone 4 and Milestone 3 ZIPs; six-max cash and eight-max tournament gameplay with real windows, capture and input passed. One Linux timing test (`http-029`) failed once and passed alone 3 of 3. Nothing was run on your PC.
 
 ---
 
