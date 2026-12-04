@@ -103,6 +103,22 @@ Defects found by the Windows CI runs of this milestone are added in the section 
 - **Cause (test defect, not a dialog defect).** The test looked for the resume field, Browse and Start by their UI Automation names. The managed UI Automation client exposes these WinForms controls as generic panes named after their window text, not by the accessible names the dialog sets. Its own control-tree dump shows every control was present: the label "Resume saved tournament (file)", the empty edit box, "Browse...", Start and Cancel. The test then threw before closing the dialog. Its clean-up stopped only `cmd.exe`, so the PowerShell dialog stayed open. The Milestone 5 test found that leftover dialog ("opened after 0 s") and failed on it: a cascade, not a second defect.
 - **Repair.** The test reads the accessible name and description through MSAA (`AccessibleObjectFromWindow`, which is what a screen reader is given), and it requires exactly the same names and description as before. It sets the text with `WM_SETTEXT` when there is no value pattern and presses buttons with `BM_CLICK`, always on the dialog's own windows. Clean-up now also stops descendants of the processes the test started, but only those created after their parent and after the test began; any other process is never touched.
 - **Not changed.** The dialog itself, and every requirement of both tests.
+- **Second round (Windows CI run 47413773310, 2nd package, job `dialog`).** With the names now read, three steps of the repaired test still failed: "a missing saved file is refused with a warning that names it" (empty detail), "the saved file was entered in the resume field" and "autoplay ticked" (checked False). The same run shows the dialog behaved correctly:
+  - nothing was started for the missing file, and the dialog stayed open;
+  - Start launched the simulator with `--autoplay --resume-from <the saved file>`;
+  - the table continued at hand 7 after the save at hand 6, with the saved players and 0 audit problems.
+
+  The test could not read what it checked:
+  - the warning is a standard message box that the UI Automation search did not find;
+  - `GetWindowText` does not return another process's edit text;
+  - this WinForms check box does not keep `BM_GETCHECK`.
+
+  Repair (3rd package, test only):
+  - the warning box is found by Win32 among the dialog's own process windows, by its title and class `#32770`, and read with `WM_GETTEXT`; its OK button is pressed with `BM_CLICK`;
+  - the edit text is read with `WM_GETTEXT`;
+  - the check state is read through MSAA `STATE_SYSTEM_CHECKED`, which is what a screen reader announces.
+
+  The requirements were unchanged. The dialog job passed in every later run (47416311301, 47426575611, 47435354153).
 
 ### 13. A flagged action counted as a missed state transition
 
