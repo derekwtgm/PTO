@@ -31,7 +31,7 @@ Development branch `workbench-0370-milestone-5`, created from `workbench-0370-mi
 - the regressions;
 - full acceptance: 143 / 0 / 0 / 5.
 
-The Milestone 4 baseline's full acceptance gave no result in that run, because the runner was lost (validation report, section 5). One Linux timing test (`http-029`) failed once and passed alone 3 of 3. Nothing was run on your PC.
+The Milestone 4 baseline's full acceptance lost its runner on the first attempt; the re-run of that job passed 143 / 0 / 0 / 5 (validation report, section 5). One Linux timing test (`http-029`) failed once and passed alone 3 of 3. Nothing was run on your PC.
 
 ---
 

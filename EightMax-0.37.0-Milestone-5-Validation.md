@@ -9,7 +9,7 @@
 
 **Nothing ran on your computer.** The tests that need it are listed in `EightMax-0.37.0-Milestone-5-Deferred-Tests.md`. None of them is reported as passed.
 
-**Windows CI run of the final package:** [47359422143](https://github.com/derekwtgm/PTO/actions/runs/47359422143).
+**Windows CI run of the final package:** [47359422143](https://github.com/derekwtgm/PTO/actions/runs/47359422143), conclusion **success** (attempt 2: only the Milestone 4 baseline's full acceptance was re-run, after its runner was lost).
 
 - The results are on the branches `m5-0370-results/47359422143-*`.
 - Curated copies are in `m370m5-evidence/windows-ci-47359422143/`, without the raw oracle logs (`*.jsonl`), which stay on the branches.
@@ -31,7 +31,7 @@ Two earlier packages were tested in runs [47343820342](https://github.com/derekw
 | dashboard section "Tournament structure and ICM" and the Milestone 5 suites, Windows and Ubuntu | PASS on both: 31 passed, 0 failed, 0 skipped |
 | startup checks of the extracted ZIP on Windows | PASS: 114 passed, 0 failed, 0 warnings, 5 skipped; cleanup stopped nothing |
 | full acceptance (`RUN-0362-MILESTONE3.1-TESTS.cmd C`), Milestone 5 ZIP | PASS: 143 passed, 0 failed, 0 warnings, 5 skipped |
-| full acceptance, Milestone 4 ZIP (baseline) | **no result**: the hosted runner lost contact with GitHub after 74 minutes (section 5); re-run requested |
+| full acceptance, Milestone 4 ZIP (baseline) | PASS: 143 / 0 / 0 / 5 in the re-run of that job. Its first attempt gave no result: the hosted runner lost contact with GitHub after 74 minutes (section 5). |
 | gameplay with real windows: **progressive blinds**, six-max, turbo by hands (3 hands a level), big-blind ante | PASS: campaign of 72 hands (6 tournaments, 20 level changes, up to level 6) and 2-table stability |
 | the same, eight-max | PASS: 67 hands (6 tournaments, 20 level changes, up to level 6) and 2-table stability |
 | gameplay with real windows, fixed blinds (regression): eight-max tournament | PASS: 66 hands, stability |
@@ -117,23 +117,23 @@ Screenshots of the dialog and the table are in `m370m5-evidence/windows-ci-47359
 |---|---|---|
 | 47343820342 (first package) | PASS 143 / 0 / 0 / 5 | **FAIL 137 / 6 / 0 / 5**: in the multi-table stage, the desktop host stopped answering (`fetch failed`) and the stage timed out after 7,200 s |
 | 47354159804 (second package) | PASS 143 / 0 / 0 / 5 | PASS 143 / 0 / 0 / 5 |
-| 47359422143 (final package) | PASS 143 / 0 / 0 / 5 | no result: "The hosted runner lost communication with the server" after 74 minutes |
+| 47359422143 (final package) | PASS 143 / 0 / 0 / 5 | first attempt: no result ("The hosted runner lost communication with the server" after 74 minutes); re-run of that job (attempt 2): **PASS 143 / 0 / 0 / 5** |
 
-The two baseline problems happened with the **unchanged Milestone 4 ZIP**. The same ZIP passed in run 47354159804, and it passed in the Milestone 4 CI.
+The two baseline problems happened with the **unchanged Milestone 4 ZIP**. The same ZIP passed in run 47354159804, in the re-run of 47359422143 and in the Milestone 4 CI. The Milestone 5 ZIP passed all three of its full acceptance runs.
 
 **Possible cause, not proven.** The Milestone 4 ZIP still has the cleanup defect repaired in this milestone (development report, defect 8). That defect can stop the Windows session processes the runner itself needs. The job left no log, so this cannot be confirmed.
 
 **Counters of the carried defects.** These are sums over the stability scenarios M1, M2, M5 and M8 of the full acceptance:
 
-| counter | run 47343820342 M5 | run 47354159804 M5 / M4 | run 47359422143 M5 |
+| counter | run 47343820342 M5 | run 47354159804 M5 / M4 | run 47359422143 M5 / M4 (re-run) |
 |---|---|---|---|
-| deadline misses | 1 | 2 / 1 | 2 |
-| uncertain or unconfirmed input | 8 | 4 / 11 | 8 |
-| refused readings | 0 | 1 / 0 | 0 |
-| clean refusals | 31 | 32 / 28 | 32 |
-| untracked hands; misdirected (cross-window) presses | 0 / 0 | 0 / 0 and 0 / 0 | 0 / 0 |
+| deadline misses | 1 | 2 / 1 | 2 / 1 |
+| uncertain or unconfirmed input | 8 | 4 / 11 | 8 / 7 |
+| refused readings | 0 | 1 / 0 | 0 / 0 |
+| clean refusals | 31 | 32 / 28 | 32 / 33 |
+| untracked hands; misdirected (cross-window) presses | 0 / 0 | 0 / 0 and 0 / 0 | 0 / 0 and 0 / 0 |
 
-- These are the same kinds and ranges as in Milestones 1 to 4. The stability scenarios accept flagged, unconfirmed or refused actions as long as no wrong action is applied.
+- These are the same kinds and ranges as in Milestones 1 to 4, and the Milestone 5 and Milestone 4 ZIPs are within the same range of each other. The stability scenarios accept flagged, unconfirmed or refused actions as long as no wrong action is applied.
 - **None of the carried defects is repaired.** Deadline misses and unconfirmed input still occur on hosted Windows.
 - The seat-state contradictions and the cross-window press were not observed. The CI does not run the long 30-minute multi-table workloads in which Milestone 4.0 observed them, so this is not evidence that they are repaired.
 - The carried defect "Pot has no eligible player" **is** repaired on the simulator side. The evidence is the constructed test in `tournament-session-0370m5` and the independent audit (development report, 4.1).
