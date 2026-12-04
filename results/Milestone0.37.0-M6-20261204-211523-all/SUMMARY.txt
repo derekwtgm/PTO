@@ -1,0 +1,55 @@
+EightMax Test Workbench 0.37.0 Milestone 6 - test results (all)
+
+RESULT: PASS
+Mouse speed: Normal, 1200 px/s (the baseline speed) - simulator test operations only
+Machine: win32 10.0.26100 x64, 4 cores (AMD EPYC 9V74 80-Core Processor                ), 16 GiB
+
+Startup verification: PASS
+  PASS application files present
+  PASS package integrity (SHA256SUMS.txt, tools/release-integrity.cjs)
+  PASS bundled Node.js runtime
+  PASS one application version: 0.37.0 everywhere
+  PASS every executable is the one recorded (Milestone 5, or rebuilt on Windows for Milestone 6 with its CI build)
+  PASS the input driver source has the press interlock and refuses any program but the bundled simulator
+  PASS mouse speed for this run is inside the validated limits (400-2800 px/s)
+  PASS the Milestone 6 modules load (hand state, OCR with its exact cache, oracle, profiler)
+  PASS no solver connected, decision execution disabled, the embedded EightMax 5.1 unchanged
+
+Input safety, outcome classes, window lifecycle, recovery: PASS - 118 passed, 0 failed, 1 skipped in 11 suites
+
+Hand-state reconstruction against the simulator oracle: PASS - 28 passed, 0 failed, 0 skipped in 5 suites
+  oracle matrix: PASS - silent contradictions 0, untracked although the opening was read 0
+
+faults: PASS (in-process simulator fixture (fake desktop host): fault handling logic; the same faults run with real windows in the windows / sustained parts)
+  PASS faults-tournament-2-tables (exit 0, 92 s)
+  PASS faults-tournament-6max-1-table (exit 0, 64 s)
+  PASS faults-cash-6max-2-tables (exit 0, 124 s)
+
+Performance profile and memory growth: PASS - 2 passed, 0 failed, 0 skipped in 1 suites
+  profile: written (profile-0370m6.json)
+
+Milestone 6 release and the Milestone 5, 4, 3, 2, 1 and 4.0 regression: PASS - 400 passed, 0 failed, 11 skipped in 48 suites
+
+windows: PASS
+  PASS process-ownership (exit 0, 3 s)
+  PASS windows-faults-2-tables (exit 0, 186 s)
+
+Skipped tests (not passed):
+  tests/http-029.test.cjs: every corpus request gets its expected status and structured code from the real host (Mono not installed)
+  tests/release-0370m6.test.cjs: runner: the real-window parts are reported NOT RUN off Windows - never as passed (runs the real windows on Windows)
+  tests/tournament-ui-0370m5.test.cjs: Tournament structure and ICM: presets, levels, payouts, preset files, ICM equities; offline (needs Playwright and START.html)
+  tests/release-0370m5.test.cjs: runner: the windows part is reported NOT RUN off Windows - never as passed (runs the real windows on Windows)
+  tests/release-0370m5.test.cjs: the real-window session tool reports NOT RUN off Windows and never a pass (runs for real on Windows)
+  tests/engine-inspector-0370m4.test.cjs: a real unpacked EightMax 5.25 release folder (EIGHTMAX_525_DIR) is verified by static inspection (EIGHTMAX_525_DIR does not name an unpacked 5.25 release folder here (the release is not part of the Workbench package))
+  tests/engine-management-ui-0370m4.test.cjs: Engine management: inspect, register several versions, select for study inspection, validate strategies, check a format, remove; nothing executes (needs Playwright and START.html)
+  tests/release-0370m2.test.cjs: runner: the windows part is reported NOT RUN off Windows - never as passed (runs the real windows on Windows)
+  tests/release-0370m3.test.cjs: runner: the windows part is reported NOT RUN off Windows - never as passed (runs the real windows on Windows)
+  tests/windows-release.test.cjs: C\# sources compile (Mono mcs, x64): host + capture service and the stand-alone capture tool (Mono mcs not installed: C\# compilation NOT verified in this run)
+  tests/simulator-ui-0362m3.test.cjs: M3 dashboard: a hand that starts with eliminated players is tracked; strict mode pauses as "Strategy unavailable" with no input; gameplay / tracking / tournament lines shown (needs Playwright and START.html)
+  tests/release-0370m4.test.cjs: runner: the windows part is reported NOT RUN off Windows - never as passed (runs the real windows on Windows)
+
+What this tested: input only to registered bundled simulator windows (press interlock, emergency stop, refusals), one outcome class
+per operation, process ownership, hand-state reconstruction against the simulator oracle, fault injection and recovery, the per-frame
+profile and memory growth, and the Milestone 5 / 4 / 3 / 2 / 1 / 4.0 regression. Decisions are scripted test decisions: no solver is
+connected. Results folder:
+  D:\a\_temp\m6-launcher\Milestone0.37.0-M6-20261204-211523-all
