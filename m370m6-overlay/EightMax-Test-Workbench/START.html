@@ -14122,7 +14122,10 @@ window.cancelWorkspaceChecks=()=>{const active=!!(checkQueue||checkLease);checkG
   }
 
   /** 0.35: driver refusals that happen BEFORE any button is pressed (nothing reached the simulator). Anything else may have clicked. */
-  const BEFORE_INPUT = new Set(['layout-changed', 'outside-region', 'outside-window', 'target-covered', 'window-minimized', 'window-hidden', 'window-gone', 'identity-changed', 'target-not-registered', 'authorization-expired', 'not-armed', 'focus-denied', 'focus-lost', 'move-too-long', 'deadline', 'bad-request', 'bad-motion', 'unexpected-control', 'queue-full', 'expired', 'field-not-focused', 'field-unreadable', 'field-unexpected', 'clear-failed', 'verify-mismatch', 'manual-mode', 'wager-invalid', 'paused', 'stale', 'table-busy', 'no-deadline', 'double-click-not-authorized',
+  // 0.37.0 M6 (root cause 20, Windows CI run 47426575611): 'host-busy' is the desktop host's 503 for a connection it refused BEFORE reading the
+  // request (all 8 connection slots in use, DesktopHost.cs ServerLoop); the command never reached the input driver, so nothing was pressed.
+  // ('host-error' - e.g. fetch failed - is NOT here: the connection may break after the host received the command.)
+  const BEFORE_INPUT = new Set(['host-busy', 'layout-changed', 'outside-region', 'outside-window', 'target-covered', 'window-minimized', 'window-hidden', 'window-gone', 'identity-changed', 'target-not-registered', 'authorization-expired', 'not-armed', 'focus-denied', 'focus-lost', 'move-too-long', 'deadline', 'bad-request', 'bad-motion', 'unexpected-control', 'queue-full', 'expired', 'field-not-focused', 'field-unreadable', 'field-unexpected', 'clear-failed', 'verify-mismatch', 'manual-mode', 'wager-invalid', 'paused', 'stale', 'table-busy', 'no-deadline', 'double-click-not-authorized',
     // 0.36.2 M2: lifecycle refusals that are always raised before any button or key goes down
     'target-lost', 'lease-invalid', 'lifecycle-blocked', 'cancelled-before-input',
     // 0.37.0 M6: the press interlock refuses at the instant before the button goes down; registration of a non-bundled program is refused

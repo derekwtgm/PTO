@@ -162,6 +162,7 @@ Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual dis
 - **Evidence.** The simulator's oracle records break events of about 163–179 s at those moments: no hand was dealt, so no action could be confirmed. The rules audit found no hand dealt during a break. The eight-max time-based workload (90-second breaks) passed because its breaks were shorter than both limits.
 - **Cause (test defect).** The harness's stall clock and fault-recovery clock did not know about breaks. A break is a planned pause, which acceptance criterion C excludes.
 - **Repair.** In tournaments with breaks, the harness asks the simulator's live state (`tournamentInfo.onBreak` in the oracle summary) when a table has had no confirmed action for 30 s. Only while the simulator itself says the table is on a break does the time stop counting toward the 120-second stall limit and the 60-second recovery limit. Every break the harness skipped is recorded in the result (`breaksNotCountedAsStalls`, with table, start and end), as is the break time during each recovery (`breakMsDuringRecovery`). Outside breaks both limits are unchanged, and runs without breaks behave exactly as before.
+- **On Windows after the repair.** CI run 47426575611 (fourth package): `t6-time-2x40` and `t8-time-2x40` passed. In `t6-time-2x40` five breaks were recorded, each ended by the next confirmed action. Their spans in the harness were 113–146 s.
 - **Test.** A fake-window time-based tournament with 70-second breaks (longer than the fake runs' 45-second stall limit and 20-second recovery limit), with all faults. Results are in the validation report: it passes with the repair and fails without it.
 
 ### 18. An applied action counted as incorrect after an emergency stop latched during the press
@@ -174,6 +175,7 @@ Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual dis
   - The cross-check takes the entry's action and, when there is none, its intended action, as the evidence record does. An entry with neither is still a wrong action.
   - Entries at the end of the log go through the same hand, seat and street pairing, so a wrong type there is now caught. This is stricter than before.
   - The result keeps every incorrect action's details (`incorrectActionDetails`).
+- **On Windows after the repair.** CI run 47426575611: 0 incorrect actions in all 20 sustained workloads, including `c8-5x30` (passed).
 - **Test.** `tests/cross-check-0370m6.test.cjs`: both CI cases, with null action and intended action, give 0 wrong actions. An intended action that differs from what the table applied is a wrong action, also at the end of the log. An entry with no action at all is never excused.
 
 ### 19. Memory slope of the test harness

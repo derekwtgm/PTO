@@ -143,6 +143,11 @@ The system-process and other-session exclusions are checked statically by `tests
 
 An incorrect action was reported twice on Windows CI (root cause 18). Each time the emergency-stop fault had latched during a press. The Workbench classified it `planned-interruption` and kept its evidence, and the simulator applied exactly the intended action. But the log entry had no `action`, only the intended one, and the cross-check compared null with the applied action. The cross-check now falls back to the intended action, as the evidence record does. Entries at the end of the log are now type-checked too (stricter), and the result keeps every incorrect action's details.
 
+**Click refused by the busy desktop host (found on Windows CI run 47426575611, root cause 20).** With 8 tables, a click met the desktop host's limit of 8 concurrent connections. The host answered `host-busy`, which it sends from its accept loop **before** reading the request, so the command never reached the input driver. The adapter did not list `host-busy` among the refusals before input, so the click was classified "possibly delivered" and the table was safety-paused.
+- *Repair* (`src/execution-adapters.js`). `host-busy` is a refusal before input. The click is not re-sent: the next attempt follows a fresh reading of the screen. `host-error` (for example "fetch failed") stays "possibly delivered", because a broken connection may have delivered the command.
+- *Test.* `tests/input-safety-0370m6.test.cjs`; it fails without the repair.
+- *Not changed.* The host's limit of 8 connections.
+
 ### Intermittent failures investigated
 
 **`input-driver-035`, "cancel ... emergency stop latches until reset".**

@@ -43,6 +43,8 @@ The fixture `tests/fixtures/m31/fake-desktop-host.cjs` (a stand-in for the deskt
 - `tests/release-0370m5.test.cjs`, Milestone 3.1 runner: Milestone 5 required the stop step itself to skip Windows system processes. In Milestone 6 every stop goes through `Stop-M31OwnedProcess`, which skips system processes and other Windows sessions **and** requires the recorded process identity (id and start time). The test checks that the stop step goes through it and that it keeps both skips.
 - `tests/windows-findings-0362m3.test.cjs` (test 106): the input driver now sends a failure reply after the operation is cleared (section 5), so the static pattern was updated to the new place of the same code. A second assertion checks that the failure reply still carries the failure code.
 
+- Classification of `host-busy` (root cause 20): a click that the desktop host refused with `host-busy` is now a refusal before input (outcome `safety-refusal`), no longer `unconfirmed` with a safety pause. The host sends `host-busy` before reading the request, so nothing can have been pressed. No existing test expected the old classification. `host-error` keeps the old, conservative classification.
+
 ## 5. Harness defects behind intermittent failures
 
 - `tests/http-029.test.cjs` and `tests/mono/HttpCorpusReplay.cs`: the Mono replay program returned from `Main` while its accept loop was blocked. Under load the Mono runtime then printed `abort_threads: Failed aborting id ...` on standard output, a non-JSON line that broke the test's parser. The replay program now stops its listener and exits at once. The test reports any non-JSON runtime line instead of parsing it. Every expected corpus case must still be present and every assertion is unchanged.

@@ -104,3 +104,16 @@ test('M6 driver: reset-estop right after an emergency-stop reply is never refuse
     }
   } finally { await x.close(); }
 });
+
+// Root cause 20 (Windows CI run 47426575611, t6-8x30 and t8-8x30): with 8 tables the desktop host's 8 connection slots were all in use and the
+// host answered a click with 503 host-busy, which it sends BEFORE reading the request; the simulator confirms nothing was applied. The click
+// was classified "possibly delivered" (unconfirmed) and the table safety-paused. A host-busy refusal is now a refusal before input. A
+// transport failure after the request may have been received (host-error, e.g. "fetch failed") still counts as possibly delivered.
+test('M6 adapter: host-busy (the host refused the connection before reading it) is no input sent; host-error stays "may have happened"', async () => {
+  const busy = adapter(async () => ({ ok: false, code: 'host-busy', reason: 'Eight requests are already in progress; retry shortly.' }));
+  const out = await busy.submit({ type: 'call', key: 'hb1', table: 1 });
+  assert.equal(out.accepted, false); assert.equal(out.code, 'host-busy'); assert.equal(out.noInputSent, true); assert.equal(out.inputMayHaveHappened, false);
+  const lost = adapter(async () => ({ ok: false, code: 'host-error', reason: 'fetch failed' }));
+  const out2 = await lost.submit({ type: 'call', key: 'he1', table: 1 });
+  assert.equal(out2.accepted, false); assert.equal(out2.noInputSent, false); assert.equal(out2.inputMayHaveHappened, true, 'a broken connection may have delivered the click');
+});
