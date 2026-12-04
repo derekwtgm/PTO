@@ -68,6 +68,25 @@ Each was found by a new test or by the campaign, and is covered by a test.
 3. **Audit statistics across a save.** After a save and load, the campaign returned only the audit summary of the hands after the load. The two parts are now merged, so every hand is counted.
 4. **ICM place probabilities.** `placeProbabilities` reused `equities` with one-hot prize vectors, which the non-increasing prize check refused. It now calls the internal computation directly, without the public prize check.
 
+### Found by Windows CI (run 47343820342) and repaired
+
+These were defects of the test tools, not of the Workbench or the simulator. The setup dialog and the tournament sessions themselves behaved correctly in that run.
+
+5. **Setup-dialog CI helper.** UI Automation exposes the dialog's WinForms combo boxes as panes, and `SetFocus` on them did nothing. The keys meant for the blind-structure and payout lists reached the table-format list, so the simulator was started as a cash game, and the job correctly failed.
+   - `tests/windows/M5-Setup-Dialog.ps1` now clicks the combo box, checks that it has the keyboard focus, and sends no key when it does not.
+6. **Tournament session tool: wrong reference for the resume check.**
+   - The tool compared the resumed table with a summary taken *after* the save, while autoplay was still dealing.
+   - The resumed table correctly started the hand after the save at the next level (the save followed the last hand of level 2, and levels change between hands). The check reported a failure on both six-max launcher runs.
+   - The check now compares with the save file itself: the hand, the level of the next hand by the documented rule, and the players left.
+   - The rule was cross-checked headless on 360 saves of the real session code, with 0 mismatches.
+7. **Tournament session tool: a resume that played nothing passed.**
+   - In the eight-max run, the save came after the hand that decided the tournament, with one player left. The resumed process had no hand to play, and the checks still passed.
+   - Now the tool:
+     - starts at 100 BB, not 30 BB;
+     - requires the save to be taken while two or more players have chips;
+     - requires at least one hand after the restart, both in the report and in the independent audit.
+   - Headless, about 3 % of such saves still land after the deciding hand. In that case the first process is repeated with the next seed, up to 3 seeds, and every attempt is kept in the report.
+
 ## 4. Carried defects: review
 
 The task asks to repair the carried defects that block tournament functionality and to document the others for Milestone 6.

@@ -23,14 +23,22 @@ function Shot($file) { try { $b = [System.Windows.Forms.SystemInformation]::Virt
 
 # 0.37.0 M5: the tournament group. UI Automation exposes the WinForms combo boxes as panes named after their selected item (Windows CI run
 # 47226292434, uiaTree); each is focused through UI Automation and set with keys sent to it, then read back.
+# UI Automation exposes these WinForms combo boxes as panes, whose SetFocus does nothing (CI run 47343820342: the keys reached the
+# format list instead). So the combo box is clicked with the mouse, the focus is CHECKED to be on it, and only then are keys sent.
+if (-not ('EM5.M5Mouse' -as [type])) { Add-Type -Namespace 'EM5' -Name 'M5Mouse' -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.UIntPtr e);' }
 function SetCombo($current, $downs, $want) {
   $e = $null; foreach ($x in $dlg.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { if ($x.Current.ClassName -like '*COMBOBOX*' -and $x.Current.Name -eq $current) { $e = $x; break } }
   if (-not $e) { Step ('tournament setting ' + $want) $false ('combo box showing "' + $current + '" not found'); return }
-  try { $e.SetFocus() } catch {}
-  Start-Sleep -Milliseconds 300
+  $r = $e.Current.BoundingRectangle; $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
+  [EM5.M5Mouse]::SetCursorPos($cx, $cy) | Out-Null; Start-Sleep -Milliseconds 150
+  [EM5.M5Mouse]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [EM5.M5Mouse]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 500
+  $fh = 0; try { $fh = [System.Windows.Automation.AutomationElement]::FocusedElement.Current.NativeWindowHandle } catch {}
+  if ($fh -ne $e.Current.NativeWindowHandle) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Step ('tournament setting chosen: ' + $want) $false ('the combo box did not take the focus (focused window ' + $fh + '); no key sent'); return }
+  # the click opened the list: HOME, DOWN x n, ENTER closes it with the selection (ENTER is taken by the open list, not by Start)
   [System.Windows.Forms.SendKeys]::SendWait('{HOME}'); Start-Sleep -Milliseconds 200
   for ($k = 0; $k -lt $downs; $k++) { [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 200 }
-  Start-Sleep -Milliseconds 300
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 400
   $now = ''; try { $now = $e.Current.Name } catch {}
   Step ('tournament setting chosen: ' + $want) ($now -eq $want) ('shows now: ' + $now)
 }
