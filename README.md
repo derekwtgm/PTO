@@ -1,3 +1,27 @@
+# EightMax Test Workbench 0.37.0 - Milestone 4 (version-independent solver compatibility and offline strategy validation)
+
+Development branch `workbench-0370-milestone-4`, created from `workbench-0370-milestone-3` (commit `870c8af`, unchanged). Not merged into `main`. The solver
+repository was read only and not modified. No engine or imported strategy is connected to gameplay, an external poker application or mouse input; native decision
+execution stays disabled; EightMax 5.24 and 5.25 programs are not shipped; the embedded EightMax 5.1 is byte-identical.
+
+| File | Contents |
+|---|---|
+| `EightMax-Test-Workbench-0.37.0-Milestone-4.zip` | the complete release (1,649 entries), SHA-256 `5f962acb1f82810a4a4163491e9435a616f3c374b87b6c0453b285489624ab5d` in `EightMax-Test-Workbench-0.37.0-Milestone-4.zip.sha256` |
+| `RUN-0370-MILESTONE4-TESTS.cmd`, `READ-ME-MILESTONE-0.37.0-M4-TESTS.txt` | the Milestone 4 test launcher (A startup, B engine compatibility, C strategy import and validation, D solver interface, E regression, F engine folder, G all) and how to run it on your PC (both also inside the ZIP) |
+| `EightMax-0.37.0-Milestone-4-Development-Report.md` | what was built, files, defects found and repaired, justified test expectation changes, limitations and unresolved items |
+| `EightMax-0.37.0-Milestone-4-Engine-Compatibility-Report.md` | EightMax 5.25 (newest), 5.24 and the embedded 5.1: identification, capabilities beside what the Workbench represents, protocols and strategy formats, validation of all 113 strategy databases of the real 5.25 release, backward compatibility, known issues |
+| `EightMax-0.37.0-Milestone-4-Validation.md` | Linux tests, Windows CI evidence of this ZIP, Milestone 4 vs Milestone 3 comparison |
+| `EightMax-0.37.0-Milestone-4-Deferred-Tests.md` | the tests that need your computer, with what was tested instead (none is reported as passed) |
+| `ENGINE-ADAPTER-INTERFACE-0.37.0-M4.md`, `STRATEGY-IMPORT-FORMATS-0.37.0-M4.md`, `SOLVER-INTERFACE-0.37.0-M4.md`, `USER-GUIDE-0.37.0-Milestone-4.md` | adapter interface, strategy import formats, the future solver interface 1.0, user guide (also inside the ZIP under `docs/`) |
+| `WINDOWS-VALIDATION-0.37.0-M4.json`, `BUILD-IDENTITY-0.37.0-Milestone-4.json`, `ZIP-VERIFICATION-0.37.0-Milestone-4.json`, `DELIVERABLES-0.37.0-Milestone-4.sha256` | CI evidence record, build identity, strict verification from a fresh extraction, SHA-256 of every deliverable |
+| `m370m4-overlay/EightMax-Test-Workbench/` | every file Milestone 4 adds (111) or changes (12) relative to the Milestone 3 ZIP, byte-identical to the ZIP; `CHANGED.txt` lists them; `DELETED.txt`: none removed |
+| `m370m4-evidence/` | structural validation reports of the 113 real 5.25 databases, deep inspection of the real 5.25 folder, Linux full suite and runner results, Windows CI results |
+| `.github/workflows/windows-0370-m4.yml`, `ci-request-0370m4.json` | Windows CI of the committed ZIP; results on the branches `m4-0370-results/<run id>-*` |
+
+Structural validation is not a measure of accuracy, and no imported strategy is claimed to be GTO. The Windows CI results are summarised in the validation report.
+
+---
+
 # EightMax Test Workbench 0.37.0 - Milestone 3 (six-max and eight-max cash games)
 
 Development branch `workbench-0370-milestone-3`, created from `workbench-0370-milestone-2` (commit `0da74f5`, unchanged). Not merged into `main`.
