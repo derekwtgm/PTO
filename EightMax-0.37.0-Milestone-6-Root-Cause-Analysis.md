@@ -25,6 +25,8 @@ All tests were run in a Linux container and on GitHub-hosted Windows runners (Wi
 | 15 | one-table runs with `--faults all` never closed and reopened the window, and a fast cash run could reach its hand target before every fault was injected (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs`, `tools/m6-0370-tests.cjs` (test tools) | yes | yes | fake-window one-table run with close + reopen |
 | 16 | under heavy load (5 and 8 real tables on a 4-vCPU runner) about 1 press in 300 to 2,500 never reached the table's button; the Workbench classified each one `rejected` (correctly) and safety-paused the table, which fails the sustained workload (found on Windows CI) | press delivery under load (driver / Windows / simulator thread) | **no** | **no** (handled safely: nothing applied, nothing repeated) | A/B baseline comparison in Windows CI run 47418151385 |
 | 17 | in a time-based tournament with 180-second scheduled breaks, the harness's 120-second stall check and 60-second fault-recovery limit ran out during a break (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes (harness); the Workbench and simulator needed no change | fake-window time-based tournament with 70-second breaks, run with and without the repair |
+| 18 | one incorrect action reported by the oracle cross-check in a 30-minute five-table cash workload; the result kept only the count (found on Windows CI) | not established | **no** | **no**; the evidence gap in the harness is repaired | the next sustained run keeps every incorrect action's details |
+| 19 | memory slope over the second half of a run above 2 MB/min in the **test harness's own** node process (twice); every Workbench, simulator, input-driver and host process stayed flat or shrank (found on Windows CI) | test tool (`tools/gameplay-acceptance-0362m3.cjs`) memory profile | partly | **no**; the criterion is kept, and both attempts are recorded as failures | repeat of the workloads |
 
 Defects found by the Windows CI runs of this milestone are added in the section "Defects found on Windows CI" below as they are analysed.
 
@@ -153,4 +155,26 @@ Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual dis
 - **Cause (test defect).** The harness's stall clock and fault-recovery clock did not know about breaks. A break is a planned pause, which acceptance criterion C excludes.
 - **Repair.** In tournaments with breaks, the harness asks the simulator's live state (`tournamentInfo.onBreak` in the oracle summary) when a table has had no confirmed action for 30 s. Only while the simulator itself says the table is on a break does the time stop counting toward the 120-second stall limit and the 60-second recovery limit. Every break the harness skipped is recorded in the result (`breaksNotCountedAsStalls`, with table, start and end), as is the break time during each recovery (`breakMsDuringRecovery`). Outside breaks both limits are unchanged, and runs without breaks behave exactly as before.
 - **Test.** A fake-window time-based tournament with 70-second breaks (longer than the fake runs' 45-second stall limit and 20-second recovery limit), with all faults. Results are in the validation report: it passes with the repair and fails without it.
+
+### 18. An incorrect action whose details were not kept (cause not established)
+
+- **Found by.** Windows CI run 47416311301, workload `c8-5x30` (cash, eight-max, 5 tables, 30 minutes): "no incorrect action, no invalid wager (oracle)" failed with 1 incorrect action (`wrongActions` 1, no incorrect click of any kind, no invalid wager), against 2,453 confirmed actions.
+- **What was checked offline, from the simulator's own record** (every table, every generation):
+  - none of the 5 `rejected` presses was applied: each window closed 4.7–5.5 s later with no action by that seat;
+  - the one `planned-interruption` (an emergency stop latched while the press was in progress) was applied as the same action, a call;
+  - the two `invalid-target` operations (the minimise fault) were applied as the same action;
+  - no press landed on one control and produced another control's action;
+  - every typed wager matches the amount the table applied.
+
+  None of these explains the reported action.
+- **Gap.** The harness's result kept the count but not the cross-check's list of the action itself (what the Workbench sent, what the table applied). The cash path did not copy it into the violations either.
+- **Repair (evidence only).** Every incorrect action is now kept in the result (`incorrectActionDetails`, per table and generation). Each entry records hand, seat, street, time, how it was matched (in order or against a flagged entry), what the Workbench sent and what the table applied (type, amount, street, revision, position). The check is unchanged.
+- **Status.** Open. It is reported as an incorrect action, and the workload is repeated in the next run.
+
+### 19. Memory slope of the test harness
+
+- **Found by.** Windows CI run 47416311301, `t6-1x10` (harness node: overall growth -18.7 MB, slope over the second half 2.451 MB/min) and `t8-5x30` (the same harness process seen by the operating-system sampler: +12.9 MB over 30 minutes, allowed 93.1 MB, slope over the second half 2.092 MB/min; the harness's own measurement was 1.994).
+- **Product processes.** In both runs, every judged Workbench, input-driver, desktop-host and simulator-table process had zero or negative growth, with slopes between -0.11 and +0.34 MB/min.
+- **Reading.** The harness keeps every table's action log, the timelines and the oracle data in memory for the end-of-run cross-check, so it grows with the work done. Its garbage-collected heap moves in a saw-tooth. On a 10-minute run, a regression over only the second half can exceed 2 MB/min even when memory fell overall.
+- **Not done.** Acceptance criterion C applies to every long-lived process, and the harness process is judged like the others. The limit was not changed and no process was excluded. Both attempts are recorded as failures in the sustained-testing report.
 
