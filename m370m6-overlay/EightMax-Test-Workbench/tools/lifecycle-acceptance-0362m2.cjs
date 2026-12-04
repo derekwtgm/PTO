@@ -32,7 +32,21 @@ const ROOT = path.join(__dirname, '..'), src = (m) => require(path.join(ROOT, 's
 const SC = src('simulator-controls.js'), SP = src('simulator-profiles.js'), SCH = src('input-scheduler.js'), XA = src('execution-adapters.js'), LC = src('window-lifecycle.js'), M = src('input-motion.js'), EM = src('engine.js'), TL = src('action-timeline.js');
 const LS = LC.STATES, arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 && i + 1 < process.argv.length ? process.argv[i + 1] : d; }, has = (k) => process.argv.includes('--' + k);
 const FAKE = has('fake'), OUT = arg('out', path.join(ROOT, 'reports', '0.36.2-m2-lifecycle-acceptance' + (FAKE ? '-fake' : '') + '.json')), ONLY = (arg('only', '') || '').split(',').filter(Boolean);
-const SPEED = Number(arg('speed', '1200')), MOTION = M.profile({ maxSpeed: SPEED, ...(arg('accel', '') ? { maxAccel: Number(arg('accel', '9000')) } : {}), arc: 0.12, maxDeviationPx: 240 }), WORK = arg('work', path.join(os.tmpdir(), 'em0362m2-' + Date.now()));
+// 0.37.0 M6: the simulator test launcher's MOUSE SPEED (applies only to these simulator test operations; recorded in every report):
+//   --mouse-speed normal (1200 px/s, the baseline of every earlier CI run) | fast (2000 px/s) | custom (--speed N, 400-2800 px/s, and
+//   optionally --accel, 2000-30000 px/s^2; default: Normal's acceleration scaled to the speed). Anything outside the validated limits of
+//   src/input-presets.js is refused before a test starts. --speed alone (no --mouse-speed) keeps its Milestone 2-5 meaning, validated.
+const MOUSE = (() => {
+  const P = src('input-presets.js'), want = String(arg('mouse-speed', arg('speed', '') ? 'custom' : 'normal')).toLowerCase();
+  let preset, maxSpeed, maxAccel;
+  if (want === 'normal' || want === 'fast') { preset = want; maxSpeed = P.PRESETS[want].maxSpeed; maxAccel = P.PRESETS[want].maxAccel; }
+  else if (want === 'custom') { preset = 'custom'; maxSpeed = Number(arg('speed', '')); maxAccel = arg('accel', '') ? Number(arg('accel', '')) : Math.min(P.LIMITS.maxAccel[1], Math.max(P.LIMITS.maxAccel[0], Math.round(maxSpeed * 7.5))); }
+  else { console.error('Mouse speed: unknown setting "' + want + '" - use normal, fast or custom (with --speed 400-2800).'); process.exit(2); }
+  const v = P.validate(maxSpeed, maxAccel); if (!v.ok) { console.error('Mouse speed (' + want + '): ' + v.reason + '. Nothing was run.'); process.exit(2); }
+  if (preset === 'custom' && P.presetOf({ maxSpeed, maxAccel }) !== 'custom') preset = P.presetOf({ maxSpeed, maxAccel });
+  return { preset, name: preset === 'custom' ? 'Custom' : P.PRESETS[preset].label, maxSpeed, maxAccel, baseline: preset === 'normal', scope: 'bundled simulator test operations only' };
+})();
+const SPEED = MOUSE.maxSpeed, MOTION = M.profile({ maxSpeed: SPEED, maxAccel: MOUSE.maxAccel, arc: 0.12, maxDeviationPx: 240 }), WORK = arg('work', path.join(os.tmpdir(), 'em0362m2-' + Date.now()));
 // 0.36.2 M4.0: the input pipeline (default: the release default, 'optimized'; 'compat-3.2' = exactly Milestone 3.2) and the scheduling policy
 // of every table these tools run (--pipeline / EIGHTMAX_PIPELINE, --policy / EIGHTMAX_POLICY); one timeline aggregator for all tables
 const PIPELINE = arg('pipeline', process.env.EIGHTMAX_PIPELINE || 'optimized'), POLICY = arg('policy', process.env.EIGHTMAX_POLICY || 'edf');
@@ -350,7 +364,7 @@ const RUN_T0 = mono();
 // per-scenario time limit; --scenario-limit-ms exists to TEST that a genuine timeout is still reported as a failure (exit code 1)
 const LIMIT = Number(arg('scenario-limit-ms', FAKE ? '120000' : '480000'));
 async function main() {
-  const env = FAKE ? await fakeEnv() : await windowsEnv(), out = { format: 'eightmax-m2-lifecycle-acceptance', version: 1, app: EM.VERSION, milestone: '0.36.2-milestone-2', environment: env.kind, at: new Date().toISOString(),
+  const env = FAKE ? await fakeEnv() : await windowsEnv(), out = { format: 'eightmax-m2-lifecycle-acceptance', version: 1, mouseSpeed: MOUSE, app: EM.VERSION, milestone: '0.36.2-milestone-2', environment: env.kind, at: new Date().toISOString(),
     machine: { platform: process.platform, release: os.release(), node: process.version, cpus: os.cpus().length, cpu: os.cpus()[0] && os.cpus()[0].model, ramGiB: +(os.totalmem() / 2 ** 30).toFixed(1) }, host: env.facts, motion: { maxSpeed: SPEED }, scenarios: [] };
   try {
     for (const [id, [name, fn]] of Object.entries(SCENARIOS)) {
@@ -390,6 +404,6 @@ async function main() {
   process.exitCode = out.overall === 'PASS' ? 0 : 1;
 }
 // 0.36.2 M3: importable (tools/gameplay-acceptance-0362m3.cjs reuses the environments, registration and scenario helpers)
-module.exports = { windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, withTimeout, settleWithin, Scope, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
+module.exports = { MOUSE, windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, withTimeout, settleWithin, Scope, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
   PIPELINE, POLICY, TIMELINES, schedulerOptions, M40_CAPS };   // 0.36.2 M4.0
 if (require.main === module) main().catch((e) => { console.error(e.stack); process.exitCode = 1; });

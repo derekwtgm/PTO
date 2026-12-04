@@ -53,7 +53,8 @@ function truth(d, i) {
 function runCase(c) {
   const { d, eng, seats, tick } = makeCase(c), pol = new ST.ScriptedPolicy(c.seed, c.style), rnd = rng(c.seed * 7919 + 17), reader = SC.tableReader(1, seats, 800);
   const m = { case: c, frames: 0, read: 0, accepted: 0, refused: 0, ocrFailures: 0, refusalCodes: {}, silent: [], chipsButEliminated: 0, missedEliminations: 0, staleStacks: 0, occupancy: 0, handMismatch: 0, buttonMismatch: 0, hands: 0, untrackedHands: 0, maxConsecutiveUntracked: 0, persistentStalls: 0, recoveries: 0, oracleAudit: 0 };
-  let actions = 0, gap = 0, untrackedRun = 0; const seenUntracked = new Set();
+  let actions = 0, gap = 0, untrackedRun = 0, handActs = 0, openingRead = false, handCodes = {}; const seenUntracked = new Set();
+  m.untrackedDespiteOpening = 0; m.untrackedDespiteOpeningExamples = [];
   const note = (k, detail) => { if (m.silent.length < 40) m.silent.push({ hand: d.t.hand, kind: k, detail }); };
   const look = () => {
     m.frames++;
@@ -62,16 +63,19 @@ function runCase(c) {
     if (c.sampling === 'gaps') { if (gap > 0) { gap--; return; } if (rnd() < 0.04) { gap = 3 + Math.floor(rnd() * 10); return; } }
     m.read++;
     const r = reader.observe(d.frame(), { heroSeat: d.view, capturedAt: 0 }); if (!r.ok) { m.ocrFailures++; return; }
+    if (handActs === 0 && d.t.status === 'playing') openingRead = true;   // 0.37.0 M6: the hand's opening position (forced bets only) was read
     const x = eng.ingest(r.observation);
-    if (!x.accepted) { m.refused++; for (const i of x.issues) m.refusalCodes[i.code] = (m.refusalCodes[i.code] || 0) + 1; return; }
+    if (!x.accepted) { m.refused++; for (const i of x.issues) handCodes[i.code] = (handCodes[i.code] || 0) + 1; for (const i of x.issues) m.refusalCodes[i.code] = (m.refusalCodes[i.code] || 0) + 1; return; }
     m.accepted++; const s = x.state;
     if (s.hand !== d.t.hand) { m.handMismatch++; note('hand', 'tracker ' + s.hand + ' simulator ' + d.t.hand); }
     if (s.button !== d.t.dealer) { m.buttonMismatch++; note('button', 'tracker ' + s.button + ' simulator ' + d.t.dealer); }
     for (let i = 0; i < seats; i++) {
       const tr = truth(d, i), sv = s.seats[i], ts = eng.tour && eng.tour.seats ? eng.tour.seats[i] : null;
-      if (sv.stack !== tr.stack) { m.staleStacks++; note('stack', 'seat ' + i + ' tracker ' + sv.stack + ' simulator ' + tr.stack); }
+      if (sv.stackKnown === false && tr.dealtIn) { m.staleStacks++; note('stack', 'seat ' + i + ' is dealt in but the tracker says its stack was not read'); }
+      if (sv.stackKnown !== false && sv.stack !== tr.stack) { m.staleStacks++; note('stack', 'seat ' + i + ' tracker ' + sv.stack + ' simulator ' + tr.stack + ' screen ' + (r.observation.seats[i] && r.observation.seats[i].stack) + ' seat state ' + (d.t.seatState ? d.t.seatState[i] : '-') + ' hand status ' + d.t.status + ' tracker status ' + sv.status + ' tracked ' + (s.tracking && s.tracking.status)); }
       const engElim = sv.status === 'eliminated' || (ts && ts.status === 'eliminated');
-      if (engElim && (tr.stack > 0 || tr.dealtIn)) { m.chipsButEliminated++; note('eliminated-with-chips', 'seat ' + i + ' stack ' + tr.stack + ' dealt in ' + tr.dealtIn + ' (screen ' + sv.status + ', seating ' + (ts && ts.status) + ')'); }
+      if (engElim && (tr.stack > 0 || (tr.dealtIn && d.t.status !== 'complete')))   // 0.37.0 M6: a busted all-in player still SHOWS cards when the hand is complete - that is an elimination, not a contradiction
+       { m.chipsButEliminated++; note('eliminated-with-chips', 'seat ' + i + ' stack ' + tr.stack + ' dealt in ' + tr.dealtIn + ' (screen ' + sv.status + ', seating ' + (ts && ts.status) + ')'); }
       if (!d.cash && tr.eliminated && ts && ts.status === 'in-play' && s.status !== 'complete' && s.hand > 1) { m.missedEliminations++; note('missed-elimination', 'seat ' + i + ' has no chips and is not dealt in; seating says in-play'); }
       if (d.cash && engElim) { m.occupancy++; note('occupancy', 'cash seat ' + i + ' (' + tr.occupancy + ') classified eliminated'); }
       const inHand = sv.status === 'active' || sv.status === 'all-in' || (sv.status === 'folded' && (sv.total || 0) > 0) || sv.inHand === true;
@@ -81,11 +85,12 @@ function runCase(c) {
   d.start();
   for (let g = 0; g < (c.maxSteps || 40000); g++) {
     look();
-    if (d.t.status === 'playing') { const a = pol.decide(d.t); d.t.execute(d.t.request(a.type, a.amount, 1), 1); actions++; tick(c.actionMs || 6000); }
+    if (d.t.status === 'playing') { const a = pol.decide(d.t); d.t.execute(d.t.request(a.type, a.amount, 1), 1); actions++; handActs++; tick(c.actionMs || 6000); }
     else {
       look(); tick(12000); m.hands = d.t.hand;
       const ts = eng.trackingStatus(); const ut = ts.untrackedHands || 0;
-      if (ut > m.untrackedHands) { untrackedRun += ut - m.untrackedHands; m.untrackedHands = ut; } else untrackedRun = 0;
+      if (ut > m.untrackedHands) { untrackedRun += ut - m.untrackedHands; m.untrackedHands = ut; if (openingRead) { m.untrackedDespiteOpening++; if (m.untrackedDespiteOpeningExamples.length < 5) m.untrackedDespiteOpeningExamples.push({ hand: d.t.hand, codes: handCodes, lastIssue: eng.tr && eng.tr.lastIssue || null }); } } else untrackedRun = 0;
+      handActs = 0; openingRead = false; handCodes = {};
       m.maxConsecutiveUntracked = Math.max(m.maxConsecutiveUntracked, untrackedRun); if (untrackedRun === 3) m.persistentStalls++;
       if (c.hands && d.t.hand >= c.hands) break;
       if (d.start() === false && (d.ts ? d.ts.complete : d.session && d.session.stopped)) { look(); break; }
@@ -113,12 +118,12 @@ function main() {
   const sum = (k) => results.reduce((s, r) => s + (r[k] || 0), 0);
   const codes = {}; for (const r of results) for (const [k, v] of Object.entries(r.refusalCodes)) codes[k] = (codes[k] || 0) + v;
   const summary = { cases: results.length, frames: sum('frames'), readings: sum('read'), accepted: sum('accepted'), refused: sum('refused'), ocrFailures: sum('ocrFailures'), hands: sum('hands'), untrackedHands: sum('untrackedHands'), recoveries: sum('recoveries'), persistentStalls: sum('persistentStalls'),
-    silentContradictions: sum('silentContradictions'), chipsButEliminated: sum('chipsButEliminated'), missedEliminations: sum('missedEliminations'), staleStacks: sum('staleStacks'), occupancy: sum('occupancy'), handMismatch: sum('handMismatch'), buttonMismatch: sum('buttonMismatch'), oracleAuditProblems: sum('oracleAudit'), refusalCodes: codes };
-  const bySampling = {}; for (const r of results) { const k = r.case.format.split('-')[0] + ':' + r.case.sampling + (r.case.miss ? '@' + r.case.miss : ''); const b = bySampling[k] || (bySampling[k] = { cases: 0, hands: 0, untrackedHands: 0, persistentStalls: 0, silent: 0, refused: 0, accepted: 0 }); b.cases++; b.hands += r.hands; b.untrackedHands += r.untrackedHands; b.persistentStalls += r.persistentStalls; b.silent += r.silentContradictions; b.refused += r.refused; b.accepted += r.accepted; }
-  const rep = { format: 'eightmax-state-oracle', version: 1, tool: 'tools/state-oracle-0370m6.cjs', quick, at: new Date().toISOString(), durationMs: Date.now() - t0, summary, bySampling, failures: results.filter((r) => r.silentContradictions || r.persistentStalls || r.oracleAudit).map((r) => ({ case: r.case, silentContradictions: r.silentContradictions, persistentStalls: r.persistentStalls, maxConsecutiveUntracked: r.maxConsecutiveUntracked, examples: r.silent.slice(0, 6), refusalCodes: r.refusalCodes })) };
+    silentContradictions: sum('silentContradictions'), chipsButEliminated: sum('chipsButEliminated'), missedEliminations: sum('missedEliminations'), untrackedDespiteOpening: sum('untrackedDespiteOpening'), staleStacks: sum('staleStacks'), occupancy: sum('occupancy'), handMismatch: sum('handMismatch'), buttonMismatch: sum('buttonMismatch'), oracleAuditProblems: sum('oracleAudit'), refusalCodes: codes };
+  const bySampling = {}; for (const r of results) { const k = r.case.format.split('-')[0] + ':' + r.case.sampling + (r.case.miss ? '@' + r.case.miss : ''); const b = bySampling[k] || (bySampling[k] = { cases: 0, hands: 0, untrackedHands: 0, untrackedDespiteOpening: 0, persistentStalls: 0, silent: 0, refused: 0, accepted: 0 }); b.cases++; b.untrackedDespiteOpening += r.untrackedDespiteOpening; b.hands += r.hands; b.untrackedHands += r.untrackedHands; b.persistentStalls += r.persistentStalls; b.silent += r.silentContradictions; b.refused += r.refused; b.accepted += r.accepted; }
+  const rep = { format: 'eightmax-state-oracle', version: 1, tool: 'tools/state-oracle-0370m6.cjs', quick, at: new Date().toISOString(), durationMs: Date.now() - t0, summary, bySampling, failures: results.filter((r) => r.silentContradictions || r.persistentStalls || r.oracleAudit).map((r) => ({ case: r.case, silentContradictions: r.silentContradictions, persistentStalls: r.persistentStalls, maxConsecutiveUntracked: r.maxConsecutiveUntracked, untrackedDespiteOpening: r.untrackedDespiteOpening, untrackedDespiteOpeningExamples: r.untrackedDespiteOpeningExamples, examples: r.silent.slice(0, 6), refusalCodes: r.refusalCodes })) };
   if (out) fs.writeFileSync(out, JSON.stringify(rep, null, 1));
   console.log(JSON.stringify({ summary, bySampling }, null, 1));
   process.exitCode = summary.silentContradictions === 0 && summary.persistentStalls === 0 && summary.oracleAuditProblems === 0 ? 0 : 1;
 }
 if (require.main === module) main();
-module.exports = { runCase, matrix, truth };
+module.exports = { runCase, matrix, truth, makeCase };

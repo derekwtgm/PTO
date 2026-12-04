@@ -387,7 +387,7 @@ async function playSlots(env, n, o) {
   // defaults are exactly the Milestone 3.2 stability workload (800 px, grid up to 4 tables, cascade above, every seat played through the window)
   const fx = env.fixture(n, { stacks: fitSeats(o.stacks), ...(FORMAT ? { format: FORMAT } : {}), ...(STRUCTURE ? { structure: STRUCTURE, simArgs: structSimArgs() } : {}), ...GAP, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), ...(o.stackChips ? { stackChips: o.stackChips } : {}), ...(o.heroSeats ? { heroSeats: o.heroSeats, botThinkMs: o.botThinkMs || 800 } : {}), ...(o.actionTimeout ? { actionTimeout: o.actionTimeout } : {}) });
   const sc = new Scope('slots'), outer = M2.currentScope(); sc.onCleanup(() => fx.stop()); const ws = await fx.ready(), rec = new XA.DiagnosticsRecorder({ max: 50000 }); if (outer) outer.recorder(rec); const sched = new SCH.InputScheduler({ maxQueue: 32, onCancel: () => env.session.request('cancel-all'), ...M2.schedulerOptions() });
-  const timelines = new TL.TimelineAggregator({ max: 50000 }), sampler = RS.start({ intervalMs: FAKE ? 2000 : 5000, system: !FAKE }), slot0 = env.api && env.api.slotStats ? env.api.slotStats() : null;   // 0.36.2 M4.0
+  const timelines = new TL.TimelineAggregator({ max: 50000 }), sampler = RS.start({ intervalMs: FAKE ? 2000 : 5000, system: !FAKE }), samplerAt = mono(), slot0 = env.api && env.api.slotStats ? env.api.slotStats() : null;   // 0.36.2 M4.0
   const arm = await env.session.request('arm'); if (!arm.ok) throw new Error('arm refused: ' + arm.error);
   const slots = ws.map((w) => ({ w, t: null, run: null, generation: 0, tournaments: [], estopInputs: 0, facts: [], samples: { cursor: [], input: [], confirm: [], e2e: [], scheduleWait: [], anchorSlack: [], changeAge: [] }, inputStatus: {}, lossResponseMs: [] })), faults = { closeReopen: 0, estop: 0 }, violations = [];
   // 0.36.2 M3.2: raw timing samples of every table generation (measurements only; the motion speed is unchanged)
@@ -497,9 +497,9 @@ async function playSlots(env, n, o) {
     stopAll = true;
     for (const sl of slots) if (sl.t && !sl.t.lc.terminal) { const stopAt = Date.now(); sl.t.stop('end of run'); await settleWithin(sl.run, 15000); sl.byTestStop = (sl.byTestStop || 0) + stoppedByTest(sl.t, stopAt); collect(sl, sl.t); const orc = oracleFor(await fx.oracle(true), sl.w);   /* 0.37.0 M6: the oracle is read AFTER the table settled - a confirmation still reading at the stop may confirm an action the table applied after an earlier snapshot */ const x = crossCheck(sl.t, orc); sl.tournaments.push({ table: sl.w.table, generation: sl.generation, audit: auditOf(orc), why: sl.t.completed ? 'tournament complete' : 'end of run', hands: orc ? orc.hands - (orc.state.status === 'playing' ? 1 : 0) : 0, completed: !!sl.t.completed, crossCheck: x, stats: tableStats(sl.t, orc), cash: cashOf(orc) }); completedHands += Math.max(0, orc ? orc.hands - (orc.state.status === 'playing' ? 1 : 0) : 0); if (x.wrongActions || x.confirmedNotApplied || x.incorrectClicks || x.invalidWagers) violations.push('table ' + sl.w.table + ': ' + JSON.stringify({ ...x, clickKinds: undefined }).slice(0, 900)); }
     await env.session.request('disarm');
-    const resources = await sampler.stop();
+    const resources = await sampler.stop(), memoryGrowth = RS.growthReport(sampler.raw(), mono() - samplerAt);   // 0.37.0 M6: criteria C
     const evidence = saveSlotEvidence(unconfirmed, fx.oracleDir, runTag, reconciliation);
-    return { evidence, reconciliation, runTag, faultLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
+    return { evidence, reconciliation, runTag, faultLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
       workload: { tables: n, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), heroSeats: o.heroSeats || null, botThinkMs: o.heroSeats ? (o.botThinkMs || 800) : null, actionTimeoutMs: o.actionTimeout || null, faultEveryMs: o.faultEveryMs || null, stacks: o.stacks || null, stackChips: o.stackChips || null } };
   } finally { stopAll = true; try { await sampler.stop(); } catch (e) { /* stopped */ } await sc.cleanup('end of run'); }
 }
@@ -531,7 +531,7 @@ function measurements(res) {
   const pool = (k) => res.slots.flatMap((sl) => sl.samples ? sl.samples[k] : []), S = SCH.stats, sum = (o, f) => res.slots.reduce((a, sl) => a + (f(sl) || 0), 0);
   const status = {}; for (const sl of res.slots) for (const [k, v] of Object.entries(sl.inputStatus || {})) status[k] = (status[k] || 0) + v;
   const sm = res.scheduler || {};
-  return { tables: res.slots.length, seconds: res.seconds, completedHands: res.completedHands, motion: { maxSpeedPxPerS: M2.MOTION && M2.MOTION.maxSpeed, note: 'configured motion speed unchanged' },
+  return { tables: res.slots.length, seconds: res.seconds, completedHands: res.completedHands, motion: { preset: M2.MOUSE.preset, name: M2.MOUSE.name, maxSpeedPxPerS: M2.MOTION && M2.MOTION.maxSpeed, maxAccelPxPerS2: M2.MOTION && M2.MOTION.maxAccel, baseline: M2.MOUSE.baseline, scope: M2.MOUSE.scope, note: M2.MOUSE.baseline ? 'Normal (baseline) mouse speed' : 'mouse speed selected for this run (not the baseline)' },
     schedulingDelayMs: S(pool('scheduleWait')), cursorTravelMs: S(pool('cursor')), inputOperationMs: S(pool('input')), confirmationMs: S(pool('confirm')), actionLatencyMs: S(pool('e2e')),
     perTable: res.slots.map((sl) => ({ table: sl.w.table, confirmed: sl.tournaments.reduce((a, x) => a + x.stats.confirmed, 0), actionLatencyMs: S(sl.samples ? sl.samples.e2e : []), schedulingDelayMs: S(sl.samples ? sl.samples.scheduleWait : []), inputStatus: sl.inputStatus || {} })),
     deadlineMisses: { byTables: sum(res, (sl) => sl.tournaments.reduce((a, x) => a + (x.stats.deadlineMisses || 0), 0)), byScheduler: sm.deadlineMisses === undefined ? null : sm.deadlineMisses },
@@ -547,7 +547,7 @@ function m40Measurements(res, sm, status) {
   return { pipeline: M2.PIPELINE, policy: M2.POLICY, workload: res.workload || null, actionsConfirmed: confirmed, actionsPerMinute: +(confirmed / minutes).toFixed(2), handsPerMinute: +(res.completedHands / minutes).toFixed(3), completedHands: res.completedHands,
     scheduler: { policy: sm.policy, leaseMs: sm.leaseMs, cursorUtilization: sm.cursorUtilization, meanQueueDepth: sm.meanQueueDepth, peakQueue: sm.peakQueue, fairness: sm.fairness, queueWaitMs: sm.queueWaitMs, deadlineMisses: sm.deadlineMisses },
     fairness: { jainActionsPerTable: SCH.jain ? SCH.jain(perTable.map((x) => x.confirmed)) : null, maxWaitMs: Math.max(0, ...perTable.map((x) => x.maxWaitMs || 0)), perTable }, inputStatus: status,
-    timeline: res.timelines || null, hostApi: res.hostApi || null, resources: res.resources || null,
+    timeline: res.timelines || null, hostApi: res.hostApi || null, resources: res.resources || null, memoryGrowth: res.memoryGrowth || null,
     // 0.36.2 M4.0: deadline anchor - how much earlier than the decision frame each decision deadline started (the change was unobserved that long at most)
     deadlineAnchorSlackMs: SCH.stats(res.slots.flatMap((sl) => (sl.samples && sl.samples.anchorSlack) || [])), changeAgeMs: SCH.stats(res.slots.flatMap((sl) => (sl.samples && sl.samples.changeAge) || [])) };
 }
@@ -562,6 +562,7 @@ for (const n of (arg('tables', SUITE === 'campaign' ? '1' : '1,2,5,8')).split(',
   ck('no incorrect action, no invalid wager (oracle)', s.incorrectActionsUnexplained === 0 && s.invalidWagers === 0, [s.incorrectActions, s.invalidWagers, { excusedMisdirectedPresses: s.incorrectExplainedByMisdirectedPress }]);
   ck('no confirmed action the table did not apply', s.confirmedButNotApplied === 0, s.confirmedButNotApplied);
   ck('no stall, no unexpected pause, no violation', res.violations.length === 0, res.violations.slice(0, 5));
+  if (res.memoryGrowth && (res.memoryGrowth.judgedProcesses > 0 || res.memoryGrowth.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', res.memoryGrowth.ok, { failing: res.memoryGrowth.failing, judged: res.memoryGrowth.judgedProcesses, harnessNode: res.memoryGrowth.harnessNodeRss, minutes: res.memoryGrowth.runMinutes });
   if (s.misdirectedPresses) { ck('a press that reached another window (its target closed at that instant) was released off that control: no action there, not repeated', true, { misdirectedPresses: s.misdirectedPresses, strayPressesOutsideControls: s.strayPressesOutsideControls }); checks[checks.length - 1].pass = false; checks[checks.length - 1].warning = true; }
   if (s.releasesWithoutAction) { ck('every press and release on an enabled button raised its click (a lost click is never taken as an action and never repeated)', false, { releasesWithoutAction: s.releasesWithoutAction }); checks[checks.length - 1].warning = true; }   // 0.36.2 M4.0
   if (!FAULT_KINDS) ck('faults exercised (closure + reopen' + (n > 1 ? '' : ' n/a') + ', emergency stop)', res.faults.estop >= 1 && (n === 1 || res.faults.closeReopen >= 1), res.faults);
@@ -588,6 +589,7 @@ for (const n of (arg('tables', '1,2,5,8')).split(',').map(Number)) SUSTAINED['S'
   ck('no incorrect action, no invalid wager (oracle)', s.incorrectActionsUnexplained === 0 && s.invalidWagers === 0, [s.incorrectActions, s.invalidWagers, { excusedMisdirectedPresses: s.incorrectExplainedByMisdirectedPress }]);
   ck('no confirmed action the table did not apply', s.confirmedButNotApplied === 0, s.confirmedButNotApplied);
   ck('no stall, no unexpected pause, no violation', res.violations.length === 0, res.violations.slice(0, 5));
+  if (res.memoryGrowth && (res.memoryGrowth.judgedProcesses > 0 || res.memoryGrowth.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', res.memoryGrowth.ok, { failing: res.memoryGrowth.failing, judged: res.memoryGrowth.judgedProcesses, harnessNode: res.memoryGrowth.harnessNodeRss, minutes: res.memoryGrowth.runMinutes });
   if (s.misdirectedPresses) warn('a press that reached another window (its target closed at that instant) was released off that control: no action there, not repeated', false, { misdirectedPresses: s.misdirectedPresses, strayPressesOutsideControls: s.strayPressesOutsideControls });
   ck('hands were completed', s.completedHands > 0, s.completedHands);
   if (hero.heroSeats && s.confirmedByTableClock) warn('an action the table\'s own clock took was seen as the intended one (the hero was too late; same action on the screen)', false, { confirmedByTableClock: s.confirmedByTableClock });
@@ -634,7 +636,7 @@ function t5Suite() { const out = {}; for (let i = 1; i <= REPEAT; i++) { const s
 async function main() {
   const SCEN = SUITE === 'stability' ? STABILITY : SUITE === 'sustained' ? SUSTAINED : SUITE === 'campaign' ? CAMPAIGN : SUITE === 'cash' ? CASHSUITE : SUITE === 't5' ? t5Suite() : ACCEPTANCE;
   const env = FAKE ? await M2.fakeEnv() : await M2.windowsEnv(), t0 = mono();
-  const out = { format: 'eightmax-m3-gameplay-acceptance', version: 1, suite: SUITE, tableFormat: FORMAT || 'tournament-8max (legacy table)', ...(STRUCTURE ? { structure: { preset: STRUCT, anteType: STRUCTURE.anteType, progression: STRUCTURE.progression, levels: STRUCTURE.levels.length } } : {}), seats: SEATN, app: EM.VERSION, milestone: '0.36.2-milestone-3', environment: env.kind, at: new Date().toISOString(), pipeline: M2.PIPELINE, policy: M2.POLICY, motion: M2.MOTION,
+  const out = { format: 'eightmax-m3-gameplay-acceptance', version: 1, suite: SUITE, mouseSpeed: M2.MOUSE, tableFormat: FORMAT || 'tournament-8max (legacy table)', ...(STRUCTURE ? { structure: { preset: STRUCT, anteType: STRUCTURE.anteType, progression: STRUCTURE.progression, levels: STRUCTURE.levels.length } } : {}), seats: SEATN, app: EM.VERSION, milestone: '0.36.2-milestone-3', environment: env.kind, at: new Date().toISOString(), pipeline: M2.PIPELINE, policy: M2.POLICY, motion: M2.MOTION,
     machine: { platform: process.platform, release: os.release(), node: process.version, cpus: os.cpus().length, cpu: os.cpus()[0] && os.cpus()[0].model, ramGiB: +(os.totalmem() / 2 ** 30).toFixed(1) }, host: env.facts, scenarios: [] };
   try {
     for (const [id, [name, fn]] of Object.entries(SCEN)) {
