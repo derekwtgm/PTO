@@ -23,6 +23,7 @@ All tests were run in a Linux container and on GitHub-hosted Windows runners (Wi
 | 13 | the harness counted an action the Workbench had itself flagged as a "missed state transition" when it lay in the middle of the log (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes | `tests/cross-check-0370m6.test.cjs` |
 | 14 | a press on one table lost its click when another table's window was restored during it; the Workbench classified it correctly, but the harness called the pause a violation and its reconciliation matched an earlier street (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes (harness); the Workbench needed no change | `tests/cross-check-0370m6.test.cjs` (with the timings of the CI run); new harness checks |
 | 15 | one-table runs with `--faults all` never closed and reopened the window, and a fast cash run could reach its hand target before every fault was injected (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs`, `tools/m6-0370-tests.cjs` (test tools) | yes | yes | fake-window one-table run with close + reopen |
+| 16 | under heavy load (5 and 8 real tables on a 4-vCPU runner) about 1 press in 300 to 2,500 never reached the table's button; the Workbench classified each one `rejected` (correctly) and safety-paused the table, which fails the sustained workload (found on Windows CI) | press delivery under load (driver / Windows / simulator thread) | **no** | **no** (handled safely: nothing applied, nothing repeated) | A/B baseline comparison in Windows CI run 47418151385 |
 
 Defects found by the Windows CI runs of this milestone are added in the section "Defects found on Windows CI" below as they are analysed.
 
@@ -123,4 +124,23 @@ Defects found by the Windows CI runs of this milestone are added in the section 
 ### Not a defect: the 3840 × 2160 launcher desktop
 
 Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual display refused it (`DISP_CHANGE_BADMODE`); the job ran at **1024 × 768 at 125 %** (about 819 logical pixels wide). The second 800-pixel table window lay off the desktop. The Workbench refused every press to it before any input (`path-outside-desktop`, 10 safety refusals), which is correct. **4K was not tested**; it is listed as a deferred physical test.
+
+### 16. Presses lost under heavy load (cause not established, not repaired)
+
+- **Found by.** Windows CI run 47412019320: all four 30-minute tournament workloads with 5 and 8 tables failed the check "no stall, no unexpected pause, no violation"; one 10-minute cash workload had one such case too.
+- **Numbers.** 15 presses were classified `rejected` across these runs, against 2,385–2,474 confirmed actions per 30-minute workload:
+  - t6-5x30: 8;
+  - t6-8x30: 2;
+  - t8-5x30: 3;
+  - t8-8x30: 1;
+  - c6-2x10: 1.
+
+  By the simulator's own record (reconciled with the repaired rule of root cause 14), **none of the 15 was applied**. Every one was classified correctly. No input reached any other window, and nothing was repeated.
+- **Two kinds.**
+  - **2 of 15: a click lost after the press.** The button took the press and lost the click because another table's window moved or was restored in the same instant: the move/resize fault, about 15 ms before the reply, and the minimise fault's restore (root cause 14). These are fault effects and are now judged by the rule of root cause 14.
+  - **13 of 15: a press never received.** The driver's hook saw the press reach the right window and the right button (`root` and `child` match). But the button never took the mouse capture (`capturedByControl: false`), the window's message queue did not drain within 300 ms (`drained: false`), and the simulator, which records every press its thread retrieves, recorded none, even in the 4–5 s before the window was replaced. No other table recorded a press at that moment.
+- **Load.** These runs had mean scheduling delays of 2.4 s (5 tables) and 4.7 s (8 tables) on a 4-vCPU runner without a GPU. The 1- and 2-table tournament workloads of the same run passed.
+- **Cause.** Not established. The evidence points to the press being lost between Windows' input routing and the simulator's GUI thread while that thread was busy. It does not show where. It was not reproduced in the Linux container, which cannot run real windows.
+- **Not done.** The check was not relaxed, and the pause is not resumed automatically. A real operator would have to look at the table, and the acceptance criteria count such a pause as a failure.
+- **Baseline comparison.** Windows CI run 47418151385 runs the same workload (eight-max, 5 and 8 tables, 30 minutes, the Milestone 5 fault rotation) on the Milestone 5 and the Milestone 6 ZIP, to see whether this behaviour is new in Milestone 6. The result is in the sustained-testing report.
 
