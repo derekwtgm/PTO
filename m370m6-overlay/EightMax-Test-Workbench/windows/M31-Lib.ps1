@@ -31,7 +31,7 @@ $script:M31Version = '0.36.2-milestone-3.1'
 # 0.36.2 Milestone 3.2: the standalone T5 test (RUN-M3.2-T5-TEST.cmd) reuses this library with its own results-folder prefix and report title
 $script:M31RunPrefix = 'Milestone3.1'
 $script:M31ReportTitle = 'EightMax Test Workbench 0.36.2 - Milestone 3.1 Windows test results'
-$script:M31AppVersion = '0.36.2-dev'
+$script:M31AppVersion = '0.37.0'
 $script:M31IsWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
 $script:M31Utf8 = New-Object Text.UTF8Encoding($false)
 $script:M31 = $null

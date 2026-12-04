@@ -1,0 +1,78 @@
+name: EightMax 0.37.0 Milestone 6 - build the changed Windows executables ON WINDOWS
+# Milestone 6 changes the C# sources of three executables:
+#   desktop/DesktopHost.cs                 version 0.37.0 (assembly 0.37.0.6)                  -> EightMaxWorkbench.exe
+#   desktop/input/Driver.cs (+ input/*.cs)  outcome / ownership changes, version 0.37.0-m6       -> EightMaxInput.exe
+#   desktop/testtable/EightMaxTestTable.cs  version 0.37.0 (assembly 0.37.0.6)                  -> EightMaxTestTable.exe
+# This job compiles them ON WINDOWS with the .NET Framework 4.x compiler through the shipped windows\Build-Executables.ps1 (-SkipWgc: the
+# WGC helper's sources did not change), from the Milestone 5 package with the committed m370m6-overlay/ applied, and publishes the three
+# executables, the build script's own evidence record, the log and a summary to branch m6-0370-build/<run id>. EightMaxCapture.exe is
+# also compiled by the script but discarded: its sources did not change, so the Milestone 5 binary stays.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6]
+    paths: ['build-request-0370m6.json']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      M5_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-5.zip
+      M5_SHA256: db524a4be0f8734bfb2ef7ebcd24e68350348f0c75d17629e990b9beb78de829
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble the Milestone 6 sources (Milestone 5 ZIP + m370m6-overlay) and verify the Milestone 5 part
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m6-build"; mkdir -p "$out" work
+          have=$(sha256sum "$M5_ZIP" | cut -d' ' -f1); echo "m5 zip sha256 $have (expected $M5_SHA256)" | tee "$out/package.log"; [ "$have" = "$M5_SHA256" ]
+          python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2]); print('m5 entries', len(z.namelist()))" "$M5_ZIP" work | tee -a "$out/package.log"
+          (cd work/EightMax-Test-Workbench && python -I -c "import hashlib,pathlib,sys; r=pathlib.Path('.'); L=[l.split('  ',1) for l in pathlib.Path('SHA256SUMS.txt').read_text(encoding='utf-8').splitlines() if l.strip()]; bad=[f for h,f in L if hashlib.sha256((r/f).read_bytes()).hexdigest()!=h]; print('m5 manifest entries', len(L), 'mismatches', len(bad), bad[:5]); sys.exit(1 if bad else 0)") | tee -a "$out/package.log"
+          cp -a m370m6-overlay/EightMax-Test-Workbench/. work/EightMax-Test-Workbench/
+          if [ -f m370m6-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "work/EightMax-Test-Workbench/$f"; done < m370m6-overlay/DELETED.txt; fi
+          cd work/EightMax-Test-Workbench
+          sha256sum desktop/*.cs desktop/input/*.cs desktop/testtable/*.cs desktop/capture/*.cs | tee -a "$out/package.log"
+          echo "W=$(cygpath -w "$PWD")" >> "$GITHUB_ENV"
+      - name: Build with windows\Build-Executables.ps1 (-SkipWgc) and record the three executables
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $out = Join-Path $env:RUNNER_TEMP 'm6-build'; $bin = Join-Path $out 'bin'; [IO.Directory]::CreateDirectory($bin) | Out-Null
+          Set-Location $env:W; $log = Join-Path $out 'build.log'
+          $p = Start-Process -FilePath powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File windows\Build-Executables.ps1 -Root "' + $env:W + '" -OutDir "' + $bin + '" -SkipWgc') -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError (Join-Path $out 'build.err.log')
+          $null = $p.Handle; $p.WaitForExit(); Get-Content $log; Get-Content (Join-Path $out 'build.err.log') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw ('Build-Executables.ps1 exit ' + $p.ExitCode) }
+          Copy-Item (Join-Path $env:W 'evidence\build-evidence.json') (Join-Path $out 'build-evidence-ci.json')
+          Remove-Item -LiteralPath (Join-Path $bin 'EightMaxCapture.exe') -Force
+          $os = Get-CimInstance Win32_OperatingSystem; $sha = { param($f) (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $src = [ordered]@{}; foreach ($f in @('desktop\DesktopHost.cs', 'desktop\CaptureService.cs', 'desktop\InputBroker.cs', 'desktop\testtable\EightMaxTestTable.cs') + @(Get-ChildItem (Join-Path $env:W 'desktop\input') -Filter *.cs | Sort-Object Name | ForEach-Object { 'desktop\input\' + $_.Name })) { $src[$f.Replace('\', '/')] = & $sha (Join-Path $env:W $f) }
+          $exes = [ordered]@{}
+          foreach ($n in @('EightMaxWorkbench.exe', 'EightMaxInput.exe', 'EightMaxTestTable.exe')) {
+            $e = Join-Path $bin $n; $fv = (Get-Item $e).VersionInfo; $ver = $null
+            if ($n -ne 'EightMaxWorkbench.exe') { $ver = (& $e --version 2>&1 | Out-String).Trim() }
+            $exes['desktop/bin/' + $n] = [ordered]@{ sha256 = (& $sha $e); bytes = (Get-Item $e).Length; fileVersion = $fv.FileVersion; productVersion = $fv.ProductVersion; versionOutput = $ver }
+          }
+          $rec = [ordered]@{ format = 'eightmax-0370m6-build'; version = 1; executables = $exes
+            builtAt = [DateTime]::UtcNow.ToString('o'); buildHost = 'Windows: ' + $os.Caption + ' ' + $os.Version + ' build ' + $os.BuildNumber; script = 'windows\Build-Executables.ps1 -SkipWgc'
+            ci = [ordered]@{ runId = $env:GITHUB_RUN_ID; repository = $env:GITHUB_REPOSITORY; sha = $env:GITHUB_SHA }; sourceHashes = $src
+            shippedFromThisBuild = @('desktop/bin/EightMaxWorkbench.exe', 'desktop/bin/EightMaxInput.exe', 'desktop/bin/EightMaxTestTable.exe'); discarded = @('EightMaxCapture.exe (sources unchanged; the Milestone 5 binary stays)') }
+          $json = ConvertTo-Json -InputObject $rec -Depth 6; [IO.File]::WriteAllText((Join-Path $out 'm6-build.json'), $json, (New-Object Text.UTF8Encoding($false))); $json
+          $bad = @(); foreach ($k in $exes.Keys) { if ($exes[$k].fileVersion -ne '0.37.0.6') { $bad += ($k + ' file version ' + $exes[$k].fileVersion) } }
+          if ($exes['desktop/bin/EightMaxInput.exe'].versionOutput -notmatch 'EightMaxInput 0\.37\.0-m6') { $bad += ('input --version: ' + $exes['desktop/bin/EightMaxInput.exe'].versionOutput) }
+          if ($exes['desktop/bin/EightMaxTestTable.exe'].versionOutput -notmatch 'EightMaxTestTable 0\.37\.0 ') { $bad += ('test table --version: ' + $exes['desktop/bin/EightMaxTestTable.exe'].versionOutput) }
+          if ($bad.Count) { throw ('unexpected versions: ' + ($bad -join '; ')) }
+      - name: Push the build to branch m6-0370-build/<run id>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          src="$RUNNER_TEMP/m6-build"; dest="$RUNNER_TEMP/m6-build-branch"; mkdir -p "$dest/build"
+          [ -d "$src" ] && cp -r "$src/." "$dest/build/"
+          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m6-build"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m6-0370-build/$GITHUB_RUN_ID" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6 executables build, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m6-0370-build/$GITHUB_RUN_ID" && echo "build pushed to m6-0370-build/$GITHUB_RUN_ID"
