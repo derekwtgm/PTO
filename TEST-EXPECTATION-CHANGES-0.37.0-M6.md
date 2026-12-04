@@ -1,6 +1,6 @@
 # EightMax Test Workbench 0.37.0 Milestone 6: changed test expectations
 
-Milestone 6 changes the expectations of fourteen existing test files and the release-chain test helper, and changes two test fixtures. No test was disabled, skipped or removed, and no acceptance limit was lowered. Every change falls into one of four groups:
+Milestone 6 changes the expectations of fourteen existing test files and the release-chain test helper, changes two test fixtures, and repairs three checks of the real-window gameplay harness (section 6). No test was disabled, skipped or removed, and no acceptance limit was lowered. Every change falls into one of four groups:
 
 1. the application version is now 0.37.0 and three executables were rebuilt on Windows (sections 1 and 2);
 2. READ-ME-FIRST.txt and the changelog now open with Milestone 6 (section 3);
@@ -47,3 +47,13 @@ The fixture `tests/fixtures/m31/fake-desktop-host.cjs` (a stand-in for the deskt
 
 - `tests/http-029.test.cjs` and `tests/mono/HttpCorpusReplay.cs`: the Mono replay program returned from `Main` while its accept loop was blocked. Under load the Mono runtime then printed `abort_threads: Failed aborting id ...` on standard output, a non-JSON line that broke the test's parser. The replay program now stops its listener and exits at once. The test reports any non-JSON runtime line instead of parsing it. Every expected corpus case must still be present and every assertion is unchanged.
 - `tests/input-driver-035.test.cjs` is **unchanged**. Its intermittent "cancel ... emergency stop latches until reset" failure was a driver ordering defect: the failure reply was sent before the operation was cleared, so an immediate `reset-estop` could be refused as busy. The driver was repaired (`desktop/input/Driver.cs`); the test now passes as written.
+
+## 6. The real-window gameplay harness (found on Windows CI run 47412019320)
+
+`tools/gameplay-acceptance-0362m3.cjs` is a test tool. Three of its checks were wrong in ways that the first Milestone 6 sustained runs exposed; each repair is as strict as before or stricter.
+
+- **"no missed state transition (every action the table applied was confirmed or flagged)".** As its name says, an action the Workbench had itself flagged (`unconfirmed` / `uncertain`, evidence kept) was meant to be excluded. But only flagged actions at the very end of the log were set against the table's record; one in the middle was counted as missed. The cross-check moved unchanged to `tools/cross-check-0370m6.cjs`, with one repair. A dealer entry is excused only by a flagged entry of the **same hand, seat and street**, and each flagged entry only once. A flagged action of a different type from the one the table applied now counts as a **wrong action** (before, it was not checked at all). Everything else is still a missed state transition. Test: `tests/cross-check-0370m6.test.cjs`.
+- **Oracle reconciliation of recorded operations.** It took any action of the same hand and seat as "applied", including an earlier street's. It now needs the same street and an action recorded at or after the press. New check: "no operation classified rejected that the simulator applied" (Milestone 6 criteria B; before, nothing checked this).
+- **Pauses caused by a fault on another table.** A pause on the faulted table itself was already resumed by the operator after the fault. A pause on **another** table, whose press the fault disturbed (a window restored or opened changes the foreground window), counted as an unexpected pause. It is now recorded as the fault's effect and resumed by the operator, but **only** when the press lies inside that fault's time window and the simulator's own record agrees with the classification. Otherwise it is still a violation. New check: every such pause is listed with its evidence.
+- **Faults on one table.** With `--faults all`, close + reopen is now injected on one-table runs too (before, it was skipped and an extra emergency stop was injected instead). Focus loss still needs two tables: the only windows the harness may focus are its own registered test tables.
+

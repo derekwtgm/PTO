@@ -36,7 +36,22 @@ public static class EmAcc {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder b, int n);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  public static string Text(IntPtr h) { var b = new StringBuilder(2048); GetWindowText(h, b, b.Capacity); return b.ToString(); }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder b, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  // WM_GETTEXT works across processes (GetWindowText does not return another process's edit text)
+  public static string Text(IntPtr h) { var b = new StringBuilder(4096); SendMessage(h, 0x000D, (IntPtr)b.Capacity, b); return b.ToString(); }
+  public static string Cls(IntPtr h) { var b = new StringBuilder(256); GetClassName(h, b, b.Capacity); return b.ToString(); }
+  // a top-level standard dialog (#32770, e.g. a message box) of the given process with the given title; IntPtr.Zero if none
+  public static IntPtr FindBox(uint pid, string title) { IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && Cls(h) == "#32770" && Text(h) == title) { found = h; return false; } return true; }, IntPtr.Zero); return found; }
+  public static IntPtr[] Children(IntPtr parent) { var list = new System.Collections.Generic.List<IntPtr>(); EnumChildWindows(parent, (h, l) => { list.Add(h); return true; }, IntPtr.Zero); return list.ToArray(); }
+  public static bool IsChecked(IntPtr h) { Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o;
+    if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out o) != 0 || o == null) return false;
+    try { return (System.Convert.ToInt32(((Accessibility.IAccessible)o).get_accState(0)) & 0x10) != 0; } catch { return false; } }   // STATE_SYSTEM_CHECKED
   public static string[] NameDesc(IntPtr h) {
     Guid iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o;
     if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out o) != 0 || o == null) return new string[] { null, null };
@@ -60,7 +75,7 @@ function Invoke($el) {
   $ip = $null; try { $ip = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern) } catch {}
   if ($ip) { $ip.Invoke() } else { [void][EmAcc]::PostMessage((Hwnd $el), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }   # BM_CLICK, posted: Start may open a modal message box
 }
-function Checked($el) { return ([int][EmAcc]::SendMessage((Hwnd $el), 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero)) -eq 1 }   # BM_GETCHECK
+function Checked($el) { return [EmAcc]::IsChecked((Hwnd $el)) }   # MSAA STATE_SYSTEM_CHECKED (what a screen reader announces); BM_GETCHECK is not kept by this WinForms check box
 # processes of THIS run: id + creation time, recorded when first seen; stopped only if both still match
 $owned = @{}
 function Own($p) { if ($p -and -not $owned.ContainsKey([int]$p.ProcessId)) { $owned[[int]$p.ProcessId] = [ordered]@{ pid = [int]$p.ProcessId; created = $p.CreationDate; name = $p.Name; cmd = $p.CommandLine } } }
@@ -105,12 +120,15 @@ try {
   $missing = Join-Path $Out 'no-such-saved-tournament.json'
   $v = SetText $field $missing
   Invoke $start
-  $box = $null; $t0 = Get-Date
-  while (-not $box -and ((Get-Date) - $t0).TotalSeconds -lt 15) { Start-Sleep -Milliseconds 300; foreach ($w in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) { if ($w.Current.Name -eq 'EightMax simulator setup') { $box = $w } }; if (-not $box) { $box = FindN $dlg 'EightMax simulator setup' $TS::Descendants } }
-  $btext = ''; if ($box) { try { foreach ($t in $box.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Text)))) { $btext += $t.Current.Name + ' ' } } catch {} }
+  # the warning: a standard message box of the DIALOG'S OWN process titled 'EightMax simulator setup' (found by Win32, read with WM_GETTEXT)
+  $dpid = [uint32]$dlg.Current.ProcessId; $box = [IntPtr]::Zero; $t0 = Get-Date
+  while ($box -eq [IntPtr]::Zero -and ((Get-Date) - $t0).TotalSeconds -lt 15) { Start-Sleep -Milliseconds 300; $box = [EmAcc]::FindBox($dpid, 'EightMax simulator setup') }
+  $btext = ''; $okBtn = [IntPtr]::Zero
+  if ($box -ne [IntPtr]::Zero) { foreach ($c in [EmAcc]::Children($box)) { $cl = [EmAcc]::Cls($c); $tx = [EmAcc]::Text($c); if ($cl -eq 'Static') { $btext += $tx + ' ' }; if ($cl -eq 'Button' -and $tx -eq 'OK') { $okBtn = $c } } }
+  $res.warningBox = [ordered]@{ found = ($box -ne [IntPtr]::Zero); dialogPid = $dpid; text = $btext.Trim() }
   Shot 'dialog-missing-file.png'
-  Step 'a missing saved file is refused with a warning that names it' ($box -and $btext -like '*was not found*' -and $btext -like '*no-such-saved-tournament.json*') $btext.Trim()
-  if ($box) { $ok = FindT $box $CT::Button 'OK' $TS::Descendants; if (-not $ok) { $ok = FindN $box 'OK' $TS::Descendants }; if ($ok) { Invoke $ok }; Start-Sleep -Milliseconds 500 }
+  Step 'a missing saved file is refused with a warning that names it' ($box -ne [IntPtr]::Zero -and $btext -like '*was not found*' -and $btext -like '*no-such-saved-tournament.json*') $btext.Trim()
+  if ($okBtn -ne [IntPtr]::Zero) { [void][EmAcc]::PostMessage($okBtn, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 700 }   # BM_CLICK on the box's own OK
   $early = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*test-table-035.cjs*' -and $_.CommandLine -notlike '*--check-setup*' -and $_.CreationDate -ge $since })
   foreach ($p in $early) { Own $p }
   Step 'nothing was started for the missing file and the dialog is still open' ($early.Count -eq 0 -and $null -ne (FindN $AE::RootElement 'EightMax controlled tournament setup' $TS::Children)) ('simulator processes ' + $early.Count)

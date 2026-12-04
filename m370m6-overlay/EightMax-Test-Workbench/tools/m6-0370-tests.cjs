@@ -39,7 +39,7 @@ const RELEASE_FILE = 'release-0370-m6.json';
 const MW51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72';
 const SAFETY = ['tests/input-safety-0370m6.test.cjs', 'tests/outcome-classes-0370m6.test.cjs', 'tests/http-029.test.cjs', 'tests/input-driver-035.test.cjs', 'tests/input-driver-0362m40.test.cjs', 'tests/windows-findings-0362m3.test.cjs',
   'tests/paused-window-0362m32.test.cjs', 'tests/paused-window-optimized-0362m40.test.cjs', 'tests/lifecycle-0362m2.test.cjs', 'tests/recovery-0362m3.test.cjs', 'tests/simulator-controls-035.test.cjs'];
-const STATE = ['tests/state-oracle-0370m6.test.cjs', 'tests/ocr-cache-0370m6.test.cjs', 'tests/late-frame-0370m6.test.cjs', 'tests/negative-0362m3.test.cjs'];
+const STATE = ['tests/state-oracle-0370m6.test.cjs', 'tests/ocr-cache-0370m6.test.cjs', 'tests/late-frame-0370m6.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/negative-0362m3.test.cjs'];
 const PERFORMANCE = ['tests/memory-growth-0370m6.test.cjs'];
 const RELEASE_TESTS = ['tests/release-0370m6.test.cjs'];
 const M6_SUITES = [...SAFETY, ...STATE, ...PERFORMANCE, ...RELEASE_TESTS];
@@ -138,8 +138,8 @@ function gameplay(name, extra, dir, log, o, fake) {
 function faultsPart(dir, log, o) {
   const runs = [];
   runs.push(gameplay('faults-tournament-2-tables', ['--suite', 'stability', '--tables', '2', '--seconds', '90', '--faults', 'all', '--fault-every-s', '8'], dir, log, o, true));
-  runs.push(gameplay('faults-tournament-6max-1-table', ['--suite', 'stability', '--format', 'tournament-6max', '--tables', '1', '--seconds', '60', '--faults', 'estop,minimize,move-resize,host-outage', '--fault-every-s', '8'], dir, log, o, true));
-  runs.push(gameplay('faults-cash-6max-2-tables', ['--suite', 'cash', '--format', 'cash-6max', '--tables', '2', '--hands', '20', '--max-minutes', '4', '--faults', 'close-reopen,minimize,move-resize,focus-loss,host-outage', '--fault-every-s', '10'], dir, log, o, true));
+  runs.push(gameplay('faults-tournament-6max-1-table', ['--suite', 'stability', '--format', 'tournament-6max', '--tables', '1', '--seconds', '60', '--faults', 'close-reopen,estop,minimize,move-resize,host-outage', '--fault-every-s', '8'], dir, log, o, true));
+  runs.push(gameplay('faults-cash-6max-2-tables', ['--suite', 'cash', '--format', 'cash-6max', '--tables', '2', '--hands', '20', '--max-minutes', '2', '--full-duration', '--faults', 'close-reopen,minimize,move-resize,focus-loss,host-outage', '--fault-every-s', '10'], dir, log, o, true));
   return { ok: runs.every((r) => r.ok), runs, note: 'in-process simulator fixture (fake desktop host): fault handling logic; the same faults run with real windows in the windows / sustained parts' };
 }
 function performancePart(dir, log, o) {

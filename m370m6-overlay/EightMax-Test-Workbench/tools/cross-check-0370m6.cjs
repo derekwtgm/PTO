@@ -1,0 +1,62 @@
+'use strict';
+// 0.37.0 M6: the oracle cross-check of tools/gameplay-acceptance-0362m3.cjs, moved here unchanged except for ONE repair so it can be
+// tested on its own (tests/cross-check-0370m6.test.cjs).
+// Repair (Windows CI run 47412019320, root cause 13): an action the table applied that the Workbench had itself FLAGGED (status
+// uncertain / unconfirmed, evidence kept) was counted as a missed state transition when it lay in the middle of the log; only flagged
+// actions at the very end were set against it. A dealer-only entry now counts as flagged only when a flagged entry of the SAME hand, seat
+// and street exists that no other dealer entry used; if the flagged action's type differs from what the table applied it is a WRONG
+// action. Every other dealer-only entry is still a missed state transition; nothing else changed.
+/** In-order match of the table's confirmed actions against what the dealer accepted (hand, seat, type, wager). */
+function crossCheck(t, o) {
+  const conf = t.log.filter((e) => e.status === 'confirmed'), acc = (o && o.accepted) || [], c = (o && o.counts) || {}, clock = (o && o.timeouts) || [];
+  // 0.36.2 M4.0: actions are matched on hand, seat AND street when the table records the street (a hand in which the table's own clock
+  // acted for the seat shifted the in-order match across streets); an entry whose action the table's CLOCK took (same hand, seat, street,
+  // same type - the screen showed exactly the intended action) is counted apart, never as an action the table did not apply by mistake
+  const sameStreet = (a, e) => a.street === undefined || e.street === undefined || a.street === e.street, byClock = [];
+  let j = 0; const wrong = [], missing = [];
+  for (const e of conf) {
+    const k = acc.findIndex((a, i) => i >= j && a.hand === e.hand && a.seat === e.seat && sameStreet(a, e));
+    if (k < 0) { const ck = clock.find((x) => x.hand === e.hand && x.seat === e.seat && sameStreet(x, e) && e.action && (x.type === e.action.type)); if (ck) byClock.push({ hand: e.hand, seat: e.seat, street: e.street, type: ck.type }); else missing.push({ hand: e.hand, seat: e.seat, action: e.action }); continue; }
+    const a = acc[k], ty = e.action && e.action.type, want = ty === 'bet' ? 'raise' : ty === 'allin' ? a.type : ty;
+    if (want !== a.type || ((a.type === 'raise') && e.action && e.action.amount !== undefined && e.action.amount !== a.amount && ty !== 'allin')) wrong.push({ hand: e.hand, seat: e.seat, workbench: e.action, dealer: { type: a.type, amount: a.amount, control: a.control } });
+    for (let i = j; i < k; i++) missing.push({ hand: acc[i].hand, seat: acc[i].seat, street: acc[i].street, dealerOnly: acc[i].type });
+    j = k + 1;
+  }
+  const flagged = t.log.filter((e) => e.status === 'uncertain' || e.status === 'unconfirmed'), uncertain = flagged.length, used = new Set();
+  // 0.37.0 M6: a dealer-only entry IN THE MIDDLE of the log is set against a flagged entry of the same hand, seat and street (each flagged
+  // entry used once); a flagged action of another type than the one applied is a wrong action
+  const appliedFlagged = [], wrongFlagged = [];
+  // first pass: same type as applied; second pass: any remaining flagged entry of that hand, seat and street (then a WRONG action)
+  const typeOf = (fe, applied) => { const ty = fe.action && fe.action.type; return ty === 'bet' ? 'raise' : ty === 'allin' ? applied : ty; };
+  for (const sameType of [true, false]) for (let i = 0; i < missing.length; i++) { const m = missing[i]; if (!m.dealerOnly) continue;
+    const f = flagged.findIndex((e, q) => !used.has(q) && e.hand === m.hand && e.seat === m.seat && sameStreet(m, e) && (!sameType || typeOf(e, m.dealerOnly) === m.dealerOnly)); if (f < 0) continue;
+    used.add(f); missing.splice(i--, 1); const fe = flagged[f];
+    if (typeOf(fe, m.dealerOnly) !== m.dealerOnly) wrongFlagged.push({ hand: m.hand, seat: m.seat, workbench: fe.action, dealer: { type: m.dealerOnly }, flagged: fe.status }); else appliedFlagged.push({ hand: m.hand, seat: m.seat, street: m.street, type: m.dealerOnly, status: fe.status }); }
+  const rest = uncertain - used.size;
+  const unexplained = acc.length - j > rest ? acc.length - j - rest : 0;   // applied by the table, not confirmed and not flagged
+  return { confirmed: conf.length, dealerAccepted: acc.length, matchedInOrder: conf.length - missing.filter((m) => !m.dealerOnly).length - wrong.length, wrongActions: wrong.length + wrongFlagged.length, wrong: wrong.concat(wrongFlagged).slice(0, 5), notApplied: missing.filter((m) => !m.dealerOnly).slice(0, 5).map((m) => { const e = conf.find((x) => x.hand === m.hand && x.seat === m.seat); return { ...m, street: e && e.street, at: e && e.at, stoppedDuring: !!(e && e.trace && e.trace.stoppedDuring), confirmedBy: e && e.trace && e.trace.final && e.trace.final.reason }; }),
+    confirmedByTableClock: byClock.length, confirmedNotApplied: missing.filter((m) => !m.dealerOnly).length, appliedNotConfirmed: missing.filter((m) => m.dealerOnly).length + unexplained, appliedFlagged: appliedFlagged.length, uncertainOrUnconfirmed: uncertain,
+    incorrectClicks: (c.downOutsideControls || 0) + (c.downOnDisabled || 0) + (c.doubleClicks || 0) + (c.staleClicks || 0) + (c.illegal || 0), invalidWagers: c.wagerRejected || 0, timeoutActions: c.timeoutActions || 0, downOutsideControls: c.downOutsideControls || 0, releasesWithoutAction: c.releasesWithoutAction || 0,
+    // 0.36.2 M4.0: what the incorrect clicks were (each kind is still an incorrect click for the checks)
+    clickKinds: { outsideControls: c.downOutsideControls || 0, onDisabled: c.downOnDisabled || 0, doubleClicks: c.doubleClicks || 0, lateOnOldFrame: c.staleClicks || 0, notAvailable: c.illegal || 0 } };
+}
+
+/** 0.37.0 M6 (root cause 14): the simulator's 'action' event that a recorded press produced - same hand, seat and street, the same type,
+ *  recorded at or after the driver's reply to the press (an earlier street's action of the same seat is never taken for it). */
+function appliedEventFor(events, rec, pressAt) {
+  return events.find((e) => e.kind === 'action' && e.applied && e.applied.hand === rec.hand && e.applied.seat === rec.seat && (!rec.street || !e.applied.street || e.applied.street === rec.street) && (pressAt === null || pressAt === undefined || e.t >= pressAt - 50) && (!rec.action || !rec.action.type || e.applied.type === rec.action.type || (rec.action.type === 'bet' && e.applied.type === 'raise'))) || null;
+}
+/** 0.37.0 M6 (root cause 14): is a safety pause on table `table` the effect of a fault on ANOTHER table? Only when the press lies inside that
+ *  fault's window (250 ms before it starts to 1 s after it ends) and the simulator's record agrees with the classification: a 'rejected'
+ *  press must not have been applied (the simulator applied more actions of that hand, seat and street than the table confirmed).
+ *  Returns null (not excused: the pause stays a violation) or the effect record; a contradiction is returned with excused: false. */
+function faultEffect({ table, rec, pressAt, faultWindows, accepted, log }) {
+  if (pressAt === null || pressAt === undefined || !rec) return null;
+  const fw = (faultWindows || []).find((f) => f.table !== table && f.to !== null && f.to !== undefined && pressAt >= f.from - 250 && pressAt <= f.to + 1000); if (!fw) return null;
+  const same = (a) => a.hand === rec.hand && a.seat === rec.seat && (!a.street || !rec.street || a.street === rec.street);
+  const applied = (accepted || []).filter(same).length > (log || []).filter((e) => e.status === 'confirmed' && same(e)).length;
+  const eff = { table, outcome: rec.outcome || rec.status, hand: rec.hand, seat: rec.seat, street: rec.street, pressAt, fault: fw.kind, faultTable: fw.table, faultFrom: fw.from, faultTo: fw.to, oracleApplied: applied, excused: true };
+  if ((rec.outcome || rec.status) === 'rejected' && applied) { eff.excused = false; eff.contradiction = 'classified rejected, but the simulator applied it'; }
+  return eff;
+}
+module.exports = { crossCheck, appliedEventFor, faultEffect };

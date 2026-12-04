@@ -20,6 +20,9 @@ All tests were run in a Linux container and on GitHub-hosted Windows runners (Wi
 | 10 | a refusal by an already-latched emergency stop was classified "possibly delivered" | `src/execution-adapters.js`, driver | yes | yes (`pressed` flag) | `tests/input-safety-0370m6.test.cjs` |
 | 11 | the Milestone 3.1 runner checked the rebuilt executables against the Milestone 4.0 record (found on Windows CI) | `windows/Test-Milestone31.ps1` | yes | yes | `tests/release-0370m6.test.cjs` |
 | 12 | the new setup-dialog test could not find the resume controls, and its failure left the dialog open for the next test (found on Windows CI) | `tests/windows/M6-Setup-Dialog.ps1` (test) | yes | yes (test only; the dialog was not changed) | Windows CI job `dialog` |
+| 13 | the harness counted an action the Workbench had itself flagged as a "missed state transition" when it lay in the middle of the log (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes | `tests/cross-check-0370m6.test.cjs` |
+| 14 | a press on one table lost its click when another table's window was restored during it; the Workbench classified it correctly, but the harness called the pause a violation and its reconciliation matched an earlier street (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs` (test tool) | yes | yes (harness); the Workbench needed no change | `tests/cross-check-0370m6.test.cjs` (with the timings of the CI run); new harness checks |
+| 15 | one-table runs with `--faults all` never closed and reopened the window, and a fast cash run could reach its hand target before every fault was injected (found on Windows CI) | `tools/gameplay-acceptance-0362m3.cjs`, `tools/m6-0370-tests.cjs` (test tools) | yes | yes | fake-window one-table run with close + reopen |
 
 Defects found by the Windows CI runs of this milestone are added in the section "Defects found on Windows CI" below as they are analysed.
 
@@ -84,7 +87,7 @@ Defects found by the Windows CI runs of this milestone are added in the section 
 
 ### 11. Executable identity checked against an old release record
 
-- **Found by.** Windows CI run 47412019320, first Milestone 6 package (ZIP `986441b5...be2b`), job `startup`: `RUN-0362-MILESTONE3.1-TESTS.cmd B` reported an environment problem because the three rebuilt executables "differ from the release record". Release integrity itself passed (1,700 of 1,700 files).
+- **Found by.** Windows CI run 47412019320, first Milestone 6 package (ZIP `986441b5...be2b`), jobs `startup` and `full (m6)`: `RUN-0362-MILESTONE3.1-TESTS.cmd B` and `C` reported an environment problem (in `full (m6)` these three identity checks were the only failures) because the three rebuilt executables "differ from the release record". Release integrity itself passed (1,700 of 1,700 files).
 - **Cause.** `windows/Test-Milestone31.ps1` takes the newest release record from a fixed list ending at `release-0362-m40.json`. No executable had been rebuilt since Milestone 4.0, so the list had never been extended.
 - **Repair.** `release-0370-m6.json` (all seven executables, the three rebuilt ones with their Windows CI build) is first in the list.
 - **Test.** `tests/release-0370m6.test.cjs`: the runner reads the Milestone 6 record first; the record matches every executable on disk.
@@ -95,4 +98,29 @@ Defects found by the Windows CI runs of this milestone are added in the section 
 - **Cause (test defect, not a dialog defect).** The test looked for the resume field, Browse and Start by their UI Automation names. The managed UI Automation client exposes these WinForms controls as generic panes named after their window text, not by the accessible names the dialog sets. Its own control-tree dump shows every control was present: the label "Resume saved tournament (file)", the empty edit box, "Browse...", Start and Cancel. The test then threw before closing the dialog. Its clean-up stopped only `cmd.exe`, so the PowerShell dialog stayed open. The Milestone 5 test found that leftover dialog ("opened after 0 s") and failed on it: a cascade, not a second defect.
 - **Repair.** The test reads the accessible name and description through MSAA (`AccessibleObjectFromWindow`, which is what a screen reader is given), and it requires exactly the same names and description as before. It sets the text with `WM_SETTEXT` when there is no value pattern and presses buttons with `BM_CLICK`, always on the dialog's own windows. Clean-up now also stops descendants of the processes the test started, but only those created after their parent and after the test began; any other process is never touched.
 - **Not changed.** The dialog itself, and every requirement of both tests.
+
+### 13. A flagged action counted as a missed state transition
+
+- **Found by.** Windows CI run 47412019320, sustained workloads `c6-1x10` and `c8-2x10`: the check "no missed state transition (every action the table applied was confirmed or flagged)" failed with 1 each.
+- **Evidence.** `c6-1x10`: a river check during the injected host outage was classified `unconfirmed` (the hand moved on with no reading of the action); the simulator shows it applied, and it was correct. `c8-2x10`: a fold whose window the minimise fault hid during confirmation was classified `invalid-target`; the simulator applied it. Both had their evidence files.
+- **Cause.** The cross-check matched confirmed actions against the simulator's record in order. Flagged actions were set only against unmatched simulator actions at the **end** of the log; a flagged action in the middle became a "dealer-only" entry, counted as missed.
+- **Repair.** `tools/cross-check-0370m6.cjs` (the cross-check moved unchanged, with this one change). A simulator entry is excused only by a flagged entry of the same hand, seat and street, and each flagged entry only once. A flagged action of a different type from the one the simulator applied now counts as a wrong action. Everything else is still a missed state transition.
+- **Test.** `tests/cross-check-0370m6.test.cjs`: excused in the middle of the log; unflagged actions are still missed (middle and end); another seat, another street or a second action is not excused; a different type is a wrong action.
+
+### 14. A lost click caused by a fault on another table
+
+- **Found by.** Windows CI run 47412019320, workload `c6-2x10`: "table 1 safety-paused: input-rejected action not applied ... it is not repeated".
+- **Evidence (simulator record).** Table 1, hand 4, river, seat 3, check: mouse-down at …24848 and mouse-up at …24919, both on the enabled Check button, but no action followed. At …24884, **between** them, table 2's window was restored at the end of the injected minimise fault (`moved` 832,39). Activating another window cancelled the button's click; the simulator recorded a release without action when the window later closed. The Workbench saw no change for 4 s with the same player to act, classified the press `rejected`, safety-paused the table and repeated nothing. **That is the correct behaviour.**
+- **Harness defects.** (a) The harness resumed a pause only on the faulted table itself; a pause on another table that the fault disturbed was reported as an unexpected pause. (b) The oracle reconciliation matched any action of the same hand and seat. It took seat 3's **turn** check (10 s earlier) as proof that the river check was applied, and reported `rejected:applied`, which was false.
+- **Repair.** (a) Every fault records its time window. A pause on another table is the fault's effect only when the press lies inside a fault window of a different table **and** the simulator's own record agrees with the classification (a `rejected` press must not have been applied). It is then recorded and resumed by the operator; otherwise it stays a violation. (b) The reconciliation needs the same street and an action recorded at or after the press. New check: no operation classified `rejected` that the simulator applied.
+- **Not changed.** The Workbench. Its confirmation, classification and safety pause were right.
+
+### 15. Faults missing from one-table and fast runs
+
+- **Found by.** Windows CI run 47412019320, `c6-1x10` (close + reopen never injected: an extra emergency stop was injected in its place) and the launcher's fake cash fault run at custom speed 1,600 px/s and at 1,200 px/s (the 20-hand target was reached in 27–34 s, before the faults spaced 10 s apart had all happened).
+- **Repair.** With `--faults`, close + reopen is injected on one-table runs too. The runner's fake cash fault run plays its whole 2 minutes (`--full-duration`), with 20 hands as the minimum. The one-table fake tournament fault run now includes close + reopen. Focus loss still needs two tables (the harness may only focus its own registered test windows).
+
+### Not a defect: the 3840 × 2160 launcher desktop
+
+Run 47412019320 requested 3840 × 2160 at 125 %. The hosted runner's virtual display refused it (`DISP_CHANGE_BADMODE`); the job ran at **1024 × 768 at 125 %** (about 819 logical pixels wide). The second 800-pixel table window lay off the desktop. The Workbench refused every press to it before any input (`path-outside-desktop`, 10 safety refusals), which is correct. **4K was not tested**; it is listed as a deferred physical test.
 

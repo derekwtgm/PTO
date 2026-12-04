@@ -68,30 +68,8 @@ const fitSeats = (a) => (a && FORMAT ? a.slice(0, SEATN) : a);
 /* ---------------- oracle cross-check ---------------- */
 const norm = (h) => LC.normHwnd(h);
 function oracleFor(list, w) { const m = list.filter((o) => o.hwnd && norm(o.hwnd) === norm(w.hwnd)); return m.length ? m[m.length - 1] : list.find((o) => o.table === w.table && !o.closed) || null; }
-/** In-order match of the table's confirmed actions against what the dealer accepted (hand, seat, type, wager). */
-function crossCheck(t, o) {
-  const conf = t.log.filter((e) => e.status === 'confirmed'), acc = (o && o.accepted) || [], c = (o && o.counts) || {}, clock = (o && o.timeouts) || [];
-  // 0.36.2 M4.0: actions are matched on hand, seat AND street when the table records the street (a hand in which the table's own clock
-  // acted for the seat shifted the in-order match across streets); an entry whose action the table's CLOCK took (same hand, seat, street,
-  // same type - the screen showed exactly the intended action) is counted apart, never as an action the table did not apply by mistake
-  const sameStreet = (a, e) => a.street === undefined || e.street === undefined || a.street === e.street, byClock = [];
-  let j = 0; const wrong = [], missing = [];
-  for (const e of conf) {
-    const k = acc.findIndex((a, i) => i >= j && a.hand === e.hand && a.seat === e.seat && sameStreet(a, e));
-    if (k < 0) { const ck = clock.find((x) => x.hand === e.hand && x.seat === e.seat && sameStreet(x, e) && e.action && (x.type === e.action.type)); if (ck) byClock.push({ hand: e.hand, seat: e.seat, street: e.street, type: ck.type }); else missing.push({ hand: e.hand, seat: e.seat, action: e.action }); continue; }
-    const a = acc[k], ty = e.action && e.action.type, want = ty === 'bet' ? 'raise' : ty === 'allin' ? a.type : ty;
-    if (want !== a.type || ((a.type === 'raise') && e.action && e.action.amount !== undefined && e.action.amount !== a.amount && ty !== 'allin')) wrong.push({ hand: e.hand, seat: e.seat, workbench: e.action, dealer: { type: a.type, amount: a.amount, control: a.control } });
-    for (let i = j; i < k; i++) missing.push({ hand: acc[i].hand, seat: acc[i].seat, dealerOnly: acc[i].type });
-    j = k + 1;
-  }
-  const uncertain = t.log.filter((e) => e.status === 'uncertain' || e.status === 'unconfirmed').length;
-  const unexplained = acc.length - j > uncertain ? acc.length - j - uncertain : 0;   // applied by the table, not confirmed and not flagged
-  return { confirmed: conf.length, dealerAccepted: acc.length, matchedInOrder: conf.length - missing.filter((m) => !m.dealerOnly).length - wrong.length, wrongActions: wrong.length, wrong: wrong.slice(0, 5), notApplied: missing.filter((m) => !m.dealerOnly).slice(0, 5).map((m) => { const e = conf.find((x) => x.hand === m.hand && x.seat === m.seat); return { ...m, street: e && e.street, at: e && e.at, stoppedDuring: !!(e && e.trace && e.trace.stoppedDuring), confirmedBy: e && e.trace && e.trace.final && e.trace.final.reason }; }),
-    confirmedByTableClock: byClock.length, confirmedNotApplied: missing.filter((m) => !m.dealerOnly).length, appliedNotConfirmed: missing.filter((m) => m.dealerOnly).length + unexplained, uncertainOrUnconfirmed: uncertain,
-    incorrectClicks: (c.downOutsideControls || 0) + (c.downOnDisabled || 0) + (c.doubleClicks || 0) + (c.staleClicks || 0) + (c.illegal || 0), invalidWagers: c.wagerRejected || 0, timeoutActions: c.timeoutActions || 0, downOutsideControls: c.downOutsideControls || 0, releasesWithoutAction: c.releasesWithoutAction || 0,
-    // 0.36.2 M4.0: what the incorrect clicks were (each kind is still an incorrect click for the checks)
-    clickKinds: { outsideControls: c.downOutsideControls || 0, onDisabled: c.downOnDisabled || 0, doubleClicks: c.doubleClicks || 0, lateOnOldFrame: c.staleClicks || 0, notAvailable: c.illegal || 0 } };
-}
+// 0.37.0 M6: the in-order cross-check lives in tools/cross-check-0370m6.cjs (tested on its own; root cause 13)
+const { crossCheck, appliedEventFor, faultEffect } = require('./cross-check-0370m6.cjs');
 /** Per-hand facts from the tracker's ACCEPTED states (who was dealt in, heads-up, all-ins, side pots, eliminations at settlement). */
 function observeHands(t, facts) {
   const e = t.engine, orig = e.ingest.bind(e), un = t.untrackedHandSet || (t.untrackedHandSet = new Set());   // 0.36.2 M4.0
@@ -266,6 +244,7 @@ function saveUnconfirmed(id, list) {
 // generation and sequence number, so a later scenario's record overwrote an earlier one (CI run 47359422143: one of the three M5
 // stability records was replaced by the M8 scenario's record of the same table).
 let SLOT_RUN = 0;
+const pressAtOf = (u) => { const d = (u.rec && u.rec.driver) || {}; return Number.isFinite(d.repliedAtWallMs) ? d.repliedAtWallMs : null; };
 function saveSlotEvidence(list, oracleDir, runTag, reconciliation) {
   const files = [];
   // 0.36.2 M4.0: every oracle file is read once; per unconfirmed input the evidence holds the table's own events from 10 s before to 3 s
@@ -296,7 +275,9 @@ function saveSlotEvidence(list, oracleDir, runTag, reconciliation) {
     } catch (e) { events.push({ error: e.message }); }
     // 0.37.0 M6: the simulator's own record decides what happened to the action (never assumed): applied (an 'action' event of this
     // window for the same hand and seat, after the record's decision reading) or not applied
-    const appliedEv = events.find((e) => e.kind === 'action' && e.applied && e.applied.hand === u.rec.hand && e.applied.seat === u.rec.seat && (!u.rec.action || !u.rec.action.type || e.applied.type === u.rec.action.type || (u.rec.action.type === 'bet' && e.applied.type === 'raise')));
+    // (root cause 14, Windows CI run 47412019320: an earlier street's action of the same seat was taken for it) - same street, and only an
+    // action the simulator recorded at or after the driver's reply to this press
+    const appliedEv = appliedEventFor(events, u.rec, pressAtOf(u));
     const pressedOther = others.filter((e) => e.kind === 'mouse-down').length;
     const recon = { file: base + '.json', table: u.table, outcome: u.rec.outcome || null, inputStatus: u.rec.inputStatus, oracleApplied: !!appliedEv, appliedAction: appliedEv ? appliedEv.applied : null, pressesInOtherWindowsNearReply: pressedOther };
     if (reconciliation) reconciliation.push(recon);
@@ -418,9 +399,23 @@ async function playSlots(env, n, o) {
   // 0.37.0 M6 extra faults (--faults all). Each is applied to one live table; the table must refuse input while it cannot be used and must
   // be playing again (a new confirmed action) within 60 s, otherwise the run records a violation. Every fault is logged (faultLog).
   const faultLog = [];
+  // 0.37.0 M6 (root cause 14): when each fault acted (wall clock), and which OTHER tables it disturbed. Restoring, opening or focusing one
+  // table's window changes the foreground window; a press on another table that this lands on can lose its click (Windows CI run
+  // 47412019320: table 2 restored 36 ms after table 1's mouse-down - the simulator applied nothing, the Workbench classified it 'rejected'
+  // and safety-paused the table without repeating anything). Such a pause is the fault's effect, not a stall - but ONLY when the press lies
+  // inside a fault window of another table and the simulator's own record agrees with the classification; otherwise it stays a violation.
+  const faultWindows = [], faultEffects = [];
+  const faultCaused = async (sl) => {
+    const t = sl.t, cause = t.lc.cause && t.lc.cause.kind; if (cause !== 'input-rejected' && cause !== 'unconfirmed-input') return null;
+    const u = unconfirmed.slice().reverse().find((x) => x.table === sl.w.table && x.generation === sl.generation); const p = u ? pressAtOf(u) : null; if (p === null) return null;
+    if (!faultWindows.some((f) => f.table !== sl.w.table)) return null;
+    const orc = oracleFor(await fx.oracle(false), sl.w); if (!orc) return null;
+    const eff = faultEffect({ table: sl.w.table, rec: u.rec, pressAt: p, faultWindows, accepted: orc.accepted, log: t.log }); if (!eff) return null;
+    eff.generation = sl.generation; eff.cause = cause; faultEffects.push(eff); return eff.excused ? eff : null;
+  };
   const extraFault = async (kind, no) => {
     const live = slots.filter((x) => x.t && !x.t.lc.terminal && !x.t.completed); if (!live.length) return;
-    const sl = live[no % live.length], tb = sl.w.table, t = sl.t, t0f = mono(), rec = { kind, table: tb, generation: sl.generation }; faults[kind] = (faults[kind] || 0) + 1;
+    const sl = live[no % live.length], tb = sl.w.table, t = sl.t, t0f = mono(), rec = { kind, table: tb, generation: sl.generation }, fw = { kind, table: tb, from: Date.now(), to: null }; faults[kind] = (faults[kind] || 0) + 1; faultWindows.push(fw);
     try {
       if (kind === 'minimize') {
         await fx.minimize(tb); await until(() => !t.lc.is(LS.ACTIVE), 10000); rec.leftActiveMs = Math.round(mono() - t0f); rec.stateWhileMinimized = t.lc.state;
@@ -441,6 +436,7 @@ async function playSlots(env, n, o) {
         // gameplay (maxRefusalsInRow): the operator resumes that too, after the outage, and the pause reason is recorded
         for (const x of live) if (x.t && !x.t.lc.terminal && x.t.paused && !x.t.lc.is(LS.SAFETY_PAUSED)) { (rec.gameplayPauses = rec.gameplayPauses || []).push(String(x.t.paused).slice(0, 200)); if (!x.t.resume()) violations.push('table ' + x.w.table + ': operator resume refused after the host outage'); x.lastProgress = mono(); }
       }
+      fw.to = Date.now();
       // 0.37.0 M6: a fault that lands while an action is being confirmed (the window minimised before the next reading) leaves that action
       // unconfirmed and the table SAFETY_PAUSED - correctly. The operator looks at the table and resumes it after the fault ends (recorded);
       // never automatically, and the unconfirmed action is never repeated.
@@ -450,7 +446,7 @@ async function playSlots(env, n, o) {
       if (!rec.recovered && !t.lc.terminal) violations.push('table ' + tb + ': not playing again within 60 s after the ' + kind + ' fault (' + t.lc.state + ', ' + (t.gameplay && t.gameplay.code) + ': ' + JSON.stringify(t.paused || (t.gameplay && t.gameplay.detail) || null).slice(0, 300) + ')');
       if (t.lc.terminal && kind !== 'host-outage') violations.push('table ' + tb + ': registration lost after the ' + kind + ' fault (' + (t.lost && t.lost.reason) + ')');
     } catch (e) { rec.error = e.message; violations.push('fault ' + kind + ' on table ' + tb + ' failed: ' + e.message); }
-    sl.lastProgress = mono(); faultLog.push(rec);
+    if (fw.to === null) fw.to = Date.now(); sl.lastProgress = mono(); faultLog.push(rec);
   };
   try {
     for (const sl of slots) { const st = await retryHost('start table ' + sl.w.table, () => start(sl)); if (!st.ok) { sl.t = null; sl.retired = 'start failed'; violations.push('table ' + sl.w.table + ': could not be registered / opened at the start (host communication) - retired'); } }
@@ -474,6 +470,7 @@ async function playSlots(env, n, o) {
         }
         if (t.lc.terminal && !sl.closing) { violations.push('table ' + sl.w.table + ' lost unexpectedly: ' + (t.lost && t.lost.reason)); await finish(sl, 'target lost'); continue; }
         if (mono() - sl.lastProgress > (FAKE ? 45000 : 120000) && !t.lc.is(LS.SAFETY_PAUSED)) { violations.push('table ' + sl.w.table + ' generation ' + sl.generation + ': no confirmed action for ' + Math.round((mono() - sl.lastProgress) / 1000) + ' s (gameplay ' + t.gameplay.code + ': ' + (t.gameplay.detail || '') + ')'); await finish(sl, 'stalled'); continue; }
+        if (t.lc.is(LS.SAFETY_PAUSED) && t.lc.cause.kind !== 'emergency-stop' && faultWindows.length) { const eff = await faultCaused(sl); if (eff) { await sleep(FAKE ? 300 : 1500); eff.resumed = t.resume(); if (!eff.resumed) violations.push('table ' + sl.w.table + ': operator resume refused after a fault on table ' + eff.faultTable); sl.lastProgress = mono(); continue; } }
         if (t.lc.is(LS.SAFETY_PAUSED) && t.lc.cause.kind !== 'emergency-stop') { violations.push('table ' + sl.w.table + ' safety-paused: ' + t.lc.cause.kind + ' ' + (t.lc.cause.reason || '')); await finish(sl, 'safety-paused'); continue; }
       }
       if (mono() >= nextFault && o.faultEveryMs) {
@@ -482,13 +479,13 @@ async function playSlots(env, n, o) {
         // emergency stop alternating), so results stay comparable with the Milestone 5 baseline
         const kinds = o.faultKinds || null, kind = kinds ? kinds[(faultNo - 1) % kinds.length] : (faultNo % 2 === 1 && slots.length > 1 ? 'close-reopen' : 'estop');
         if (kinds && kind !== 'close-reopen' && kind !== 'estop') { await extraFault(kind, faultNo); continue; }
-        if (kind === 'close-reopen' && slots.length > 1) {   // close one table's window: terminal loss, then a fresh window and registration
-          const sl = slots[faultNo % slots.length]; if (!sl.t) continue; sl.closing = true; faults.closeReopen++; const tc = mono();
+        if (kind === 'close-reopen' && (slots.length > 1 || kinds)) {   // close one table's window: terminal loss, then a fresh window and registration (0.37.0 M6 --faults: also with one table)
+          const sl = slots[faultNo % slots.length]; if (!sl.t) continue; sl.closing = true; faults.closeReopen++; const tc = mono(), fwc = { kind: 'close-reopen', table: sl.w.table, from: Date.now(), to: null }; faultWindows.push(fwc);
           await fx.close(sl.w.table); await until(() => sl.t.lc.terminal, 15000); const tl = mono(); if (!sl.t.lc.terminal) violations.push('table ' + sl.w.table + ': close not detected'); await sleep(FAKE ? 200 : 1500);
           if (since(env.log, 'input', sl.w.hwnd, tl) > 0) violations.push('table ' + sl.w.table + ': input after its window closed');
           sl.t.stop('closed'); await settleWithin(sl.run, 15000); const orc = oracleFor(await fx.oracle(true), sl.w), x = crossCheck(sl.t, orc); sl.tournaments.push({ table: sl.w.table, generation: sl.generation, audit: auditOf(orc), why: 'window closed (fault)', hands: orc ? orc.hands - 1 : 0, completed: false, crossCheck: x, stats: tableStats(sl.t, orc), closeDetectMs: Math.round(tl - tc), lossSource: sl.t.lost && sl.t.lost.source }); completedHands += Math.max(0, orc ? orc.hands - 1 : 0); sl.lossResponseMs.push(Math.round(tl - tc)); sl.t.dispose(); collect(sl, sl.t);
-          const ro = await retryHost('reopen table ' + sl.w.table, () => fx.reopen(sl.w.table)); if (!ro.ok) { sl.t = null; sl.retired = 'reopen failed'; violations.push('table ' + sl.w.table + ': could not be reopened (host communication) - retired'); continue; }
-          sl.w = ro.value; sl.generation++; sl.closing = false; const st = await retryHost('start table ' + sl.w.table, () => start(sl)); if (!st.ok) { sl.t = null; sl.retired = 'start failed'; violations.push('table ' + sl.w.table + ': could not be registered after reopening (host communication) - retired'); }
+          const ro = await retryHost('reopen table ' + sl.w.table, () => fx.reopen(sl.w.table)); fwc.to = Date.now(); if (!ro.ok) { sl.t = null; sl.retired = 'reopen failed'; violations.push('table ' + sl.w.table + ': could not be reopened (host communication) - retired'); continue; }
+          sl.w = ro.value; sl.generation++; sl.closing = false; const st = await retryHost('start table ' + sl.w.table, () => start(sl)); fwc.to = Date.now(); if (!st.ok) { sl.t = null; sl.retired = 'start failed'; violations.push('table ' + sl.w.table + ': could not be registered after reopening (host communication) - retired'); }
         } else {                                       // emergency stop on every table, then an explicit operator reset and resume
           faults.estop++; const es = await retryHost('emergency stop', () => env.estop()); if (!es.ok) violations.push('emergency stop could not be sent to the host (host communication)'); sched.emergencyStop('stability test'); for (const sl of slots) if (sl.t) sl.t.safetyPause('emergency-stop', 'emergency stop (stability test)'); const te = mono();
           await sleep(FAKE ? 500 : 2500); for (const sl of slots) { if (!sl.t) continue; const n2 = since(env.log, 'input', sl.w.hwnd, te); sl.estopInputs += n2; if (n2) violations.push('table ' + sl.w.table + ': input during the emergency stop'); if (sl.t.lc.state !== LS.SAFETY_PAUSED && !sl.t.completed) violations.push('table ' + sl.w.table + ': not SAFETY_PAUSED during the stop (' + sl.t.lc.state + ')'); }
@@ -502,7 +499,7 @@ async function playSlots(env, n, o) {
     await env.session.request('disarm');
     const resources = await sampler.stop(), memoryGrowth = RS.growthReport(sampler.raw(), mono() - samplerAt);   // 0.37.0 M6: criteria C
     const evidence = saveSlotEvidence(unconfirmed, fx.oracleDir, runTag, reconciliation);
-    return { evidence, reconciliation, runTag, faultLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
+    return { evidence, reconciliation, runTag, faultLog, faultWindows, faultEffects, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
       workload: { tables: n, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), heroSeats: o.heroSeats || null, botThinkMs: o.heroSeats ? (o.botThinkMs || 800) : null, actionTimeoutMs: o.actionTimeout || null, faultEveryMs: o.faultEveryMs || null, stacks: o.stacks || null, stackChips: o.stackChips || null } };
   } finally { stopAll = true; try { await sampler.stop(); } catch (e) { /* stopped */ } await sc.cleanup('end of run'); }
 }
@@ -522,7 +519,7 @@ function summariseRaw(res) {
     // 0.37.0 M6: the outcome classes (acceptance criteria B) and the oracle's verdict on every action that was not confirmed
     outcomes: tours.reduce((o, x) => { for (const [k, v] of Object.entries((x.stats && x.stats.outcomes) || {})) o[k] = (o[k] || 0) + v; return o; }, {}),
     unconfirmedReconciliation: (res.reconciliation || []).reduce((o, r) => { const k = (r.outcome || r.inputStatus || 'unknown') + ':' + (r.oracleApplied ? 'applied' : 'not-applied'); o[k] = (o[k] || 0) + 1; return o; }, {}),
-    hostCommunicationFailures: (res.hostErrors || []).length, faultsInjected: res.faults || null, faultRecoveries: (res.faultLog || []).filter((f) => f.recovered).length, faultLog: (res.faultLog || []).slice(0, 60),
+    hostCommunicationFailures: (res.hostErrors || []).length, faultsInjected: res.faults || null, faultRecoveries: (res.faultLog || []).filter((f) => f.recovered).length, faultEffectsOnOtherTables: res.faultEffects || [], faultLog: (res.faultLog || []).slice(0, 60),
     uncertainOrUnconfirmed: sum((x) => x.crossCheck.uncertainOrUnconfirmed), uncertainByTestStop: res.slots.reduce((a, sl) => a + (sl.byTestStop || 0), 0), deadlineMisses: sum((x) => x.stats.deadlineMisses), misdirectedPresses: sum((x) => x.stats.misdirectedPresses), strayPressesOutsideControls: sum((x) => x.crossCheck.downOutsideControls), heroEliminations: res.slots.reduce((a, sl) => a + (sl.heroEliminations || 0), 0), heroTimeouts: sum((x) => x.stats.heroTimeouts), heroTimeoutsInUntrackedHands: sum((x) => x.stats.heroTimeoutsInUntrackedHands), heroTimeoutsInTrackedHands: sum((x) => x.stats.heroTimeoutsInTrackedHands), releasesWithoutAction: sum((x) => x.crossCheck.releasesWithoutAction), botActions: sum((x) => x.stats.botActions), cleanRefusals: sum((x) => x.stats.rejected), unexpectedPauses: res.violations.filter((v) => /stalled|safety-paused|no confirmed action/.test(v)).length,
     finalPlayerCounts: tours.filter((x) => x.completed).map((x) => x.finalPlayers), hands: handSummary(res.slots.flatMap((s) => s.facts.flatMap((m) => [...m.values()]))), faults: res.faults, violations: res.violations,
     // 0.36.2 M3.2: multi-table measurements (brief section 9) - observation only, nothing was tuned or sped up to produce them
@@ -558,18 +555,24 @@ function m40Measurements(res, sm, status) {
 // restore; move + resize; focus taken by another table; a host-communication outage). Without --faults: the Milestone 5 rotation.
 const FAULT_KINDS = arg('faults', '') === 'all' ? ['close-reopen', 'estop', 'minimize', 'move-resize', 'focus-loss', 'host-outage'] : arg('faults', '') ? arg('faults', '').split(',') : null;
 /** 0.37.0 Milestone 6 checks, the same in every suite that runs real play (acceptance criteria A-C):
- *  - every requested fault kind was injected (close + reopen and focus loss need two tables) and the table played again after each
+ *  - every requested fault kind was injected (focus loss needs two tables: with one there is no other test window to take the focus) and
+ *    the table played again after each; a pause a fault caused on ANOTHER table agrees with the simulator's own record
  *  - every operation has exactly one outcome class; each 'unconfirmed' one kept its evidence and its oracle reconciliation
  *  - bounded memory of the long-lived processes (judged only for runs of 10 minutes or more; shorter runs record the numbers) */
 function ckM6(ck, res, n) {
   if (FAULT_KINDS) {
-    const need = FAULT_KINDS.filter((k) => n > 1 || (k !== 'close-reopen' && k !== 'focus-loss')), got = (k) => (k === 'close-reopen' ? res.faults.closeReopen : res.faults[k]) || 0;
+    const need = FAULT_KINDS.filter((k) => n > 1 || k !== 'focus-loss'), got = (k) => (k === 'close-reopen' ? res.faults.closeReopen : res.faults[k]) || 0;
     ck('faults exercised: ' + need.join(', '), need.every((k) => got(k) >= 1), res.faults);
+    const fe = res.faultEffects || [];
+    ck('a safety pause that a fault caused on another table (its press inside the fault) was classified as the simulator\'s own record shows; the operator resumed it, nothing was repeated', fe.every((e) => !e.contradiction && e.resumed !== false), { pauses: fe.length, effects: fe.slice(0, 6) });
     ck('the table played again after every injected fault (minimise, move / resize, focus loss, host outage)', (res.faultLog || []).every((f) => f.recovered || (f.error === undefined && f.stateAfter === 'TARGET_LOST')), (res.faultLog || []).map((f) => f.kind + ':' + (f.recovered ? f.recoveryMs + 'ms' : 'NOT RECOVERED ' + (f.stateAfter || f.error))));
   }
   const oc = {}; for (const sl of res.slots) for (const x of sl.tournaments) for (const [k, v] of Object.entries((x.stats && x.stats.outcomes) || {})) oc[k] = (oc[k] || 0) + v;
   const unconfirmedN = oc.unconfirmed || 0, evidenceN = (res.evidence || []).filter((e) => typeof e === 'string' && e.endsWith('.json')).length, unexplained = Math.max(0, unconfirmedN - evidenceN);
   ck('every operation classified (confirmed / rejected / planned-interruption / safety-refusal / invalid-target / unconfirmed); every unconfirmed one kept its evidence', Object.keys(oc).every((k) => ['confirmed', 'rejected', 'planned-interruption', 'safety-refusal', 'invalid-target', 'unconfirmed'].includes(k)) && unexplained === 0, { outcomes: oc, evidenceFiles: evidenceN, unconfirmed: unconfirmedN });
+  // criteria B: 'rejected' only when the simulator agrees the action was not applied (reconciled on the same hand, seat and street, after the press)
+  const rejApplied = (res.reconciliation || []).filter((r) => r.outcome === 'rejected' && r.oracleApplied);
+  ck('no operation classified rejected that the simulator applied (oracle reconciliation of every recorded operation)', rejApplied.length === 0, { recorded: (res.reconciliation || []).length, rejectedButApplied: rejApplied.slice(0, 5) });
   const mg = res.memoryGrowth;
   if (mg && (mg.judgedProcesses > 0 || mg.harnessNodeRss.judged)) ck('bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)', mg.ok, { failing: mg.failing, judged: mg.judgedProcesses, harnessNode: mg.harnessNodeRss, minutes: mg.runMinutes });
 }
