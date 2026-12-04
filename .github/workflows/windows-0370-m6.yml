@@ -55,7 +55,7 @@ jobs:
               o.write('req=' + json.dumps(d, separators=(',', ':')) + '\n')
               o.write('launcher_matrix=' + json.dumps({'include': [{'desk': x['name'], 'w': x['w'], 'h': x['h'], 'scale': x['scale'], 'speed': x.get('speed', 'normal')} for x in (d.get('launcherDesktops') or [])] or none(['desk', 'w', 'h', 'scale', 'speed'])}, separators=(',', ':')) + '\n')
               o.write('full_matrix=' + json.dumps({'include': [{'zip': z} for z in (d.get('full') or [])] or none(['zip'])}, separators=(',', ':')) + '\n')
-              keys = ['id', 'format', 'suite', 'tables', 'minutes', 'faults', 'structure', 'levelSeconds', 'breakEvery', 'breakSeconds', 'stackChips', 'hands', 'speed']
+              keys = ['id', 'format', 'suite', 'tables', 'minutes', 'faults', 'structure', 'levelSeconds', 'breakEvery', 'breakSeconds', 'stackChips', 'hands', 'speed', 'zip']
               sus = [{k: str(w.get(k, '')) for k in keys} for w in (d.get('sustained') or [])]
               o.write('sustained_matrix=' + json.dumps({'include': sus or none(keys)}, separators=(',', ':')) + '\n')
 
@@ -412,7 +412,7 @@ jobs:
 
   sustained:
     needs: [plan, package]
-    if: needs.plan.outputs.sustained_matrix != '{"include":[{"id":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","structure":"none","levelSeconds":"none","breakEvery":"none","breakSeconds":"none","stackChips":"none","hands":"none","speed":"none"}]}'
+    if: needs.plan.outputs.sustained_matrix != '{"include":[{"id":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","structure":"none","levelSeconds":"none","breakEvery":"none","breakSeconds":"none","stackChips":"none","hands":"none","speed":"none","zip":"none"}]}'
     strategy:
       fail-fast: false
       max-parallel: 12
@@ -424,17 +424,18 @@ jobs:
         with:
           name: m6-0370-zips
           path: zipdir
-      - name: Extract the ZIP (SHA-256 checked) into a new folder (spaces, non-ASCII)
+      - name: Extract the ZIP (SHA-256 checked; Milestone 6 unless the workload names the Milestone 5 baseline) into a new folder (spaces, non-ASCII)
         shell: powershell
         run: |
-          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M6_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs' }
-          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6 sustained) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          $m5 = ('${{ matrix.zip }}' -eq 'm5'); $name = if ($m5) { $env:M5_ZIP } else { $env:M6_ZIP }; $want = if ($m5) { $env:M5_SHA256 } else { '${{ needs.package.outputs.zip_sha256 }}' }
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $name); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne $want) { throw 'the ZIP differs' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (sustained ' + $(if ($m5) { 'M5' } else { 'M6' }) + ') ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
           [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
       - name: Desktop 1920x1080
         shell: powershell
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
-      - name: "Sustained ${{ matrix.id }}: ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, structure ${{ matrix.structure }}, mouse ${{ matrix.speed }}"
+      - name: "Sustained ${{ matrix.id }} (${{ matrix.zip }} ZIP): ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, structure ${{ matrix.structure }}, mouse ${{ matrix.speed }}"
         id: sus
         continue-on-error: true
         timeout-minutes: 130
@@ -465,7 +466,8 @@ jobs:
           b="m6-0370-results/$GITHUB_RUN_ID-sustained-${{ matrix.id }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
           res="$RUNNER_TEMP/m6-sustained"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
           cp "$RUNNER_TEMP/display.json" "$dest/" 2>/dev/null || true
-          printf '{"run":"%s","attempt":"%s","sha":"%s","zipSha256":"%s","job":"sustained","id":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","structure":"%s","mouseSpeed":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.package.outputs.zip_sha256 }}" "${{ matrix.id }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.structure }}" "${{ matrix.speed }}" "${{ steps.sus.outcome }}" > "$dest/run.json"
+          ZS="${{ needs.package.outputs.zip_sha256 }}"; [ "${{ matrix.zip }}" = "m5" ] && ZS="$M5_SHA256"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","zipSha256":"%s","zip":"${{ matrix.zip }}","job":"sustained","id":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","structure":"%s","mouseSpeed":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$ZS" "${{ matrix.id }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.structure }}" "${{ matrix.speed }}" "${{ steps.sus.outcome }}" > "$dest/run.json"
           [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
           cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6 sustained ${{ matrix.id }}, run $GITHUB_RUN_ID"
           for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
