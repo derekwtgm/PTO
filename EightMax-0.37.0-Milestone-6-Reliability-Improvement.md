@@ -45,7 +45,7 @@ Runs record every process they start, with its start time. A process is stopped 
 |---|---|---|
 | `input-driver-035` (emergency-stop reset refused as busy) | intermittent | **repaired** in the driver: the reply now follows the clean-up; the test is unchanged and passes |
 | `http-029` (parse failure) | failed in the Milestone 5 suite on Linux CI run 47412019320 (the baseline tree) | **repaired** (the test program exits cleanly, and a stray runtime line is reported, not parsed); every case still required |
-| "fetch failed" (harness to local host) | ended a Milestone 4 scenario | cause **not established**. The harness now retries with back-off, and after that retires the table with a recorded violation; a click is never retried. **0 occurrences** in every Milestone 6 sustained run on Windows CI (runs 47412019320, 47416311301, 47418151385) |
+| "fetch failed" (harness to local host) | ended a Milestone 4 scenario | cause **not established**. The harness now retries with back-off, and after that retires the table with a recorded violation; a click is never retried. 0 occurrences in the Milestone 6 sustained runs of runs 47412019320, 47416311301 and 47418151385; **4 in one workload of run 47426575611** (`t8-8x30`, under contention for the host's 8 connections, root cause 20). The one on a click was classified "possibly delivered" and paused the table; the simulator shows the click was not applied |
 
 ## 6. Sustained operation (brief §10)
 
@@ -55,6 +55,7 @@ What the sustained runs found, and what became of it, is in the root cause analy
 - defects 11–15, 17 and 18 were test-tool or runner defects; they are repaired with tests;
 - **16** is open: presses never received under 5- and 8-table load. The A/B run shows the Milestone 5 baseline does the same. It is handled safely: classified `rejected`, never applied, never repeated, the table paused. Each one still fails the sustained workload;
 - **19** is open: the memory slope of the test harness's own process. The Workbench processes stayed flat.
+- **20**: a click refused by the busy desktop host (`host-busy`, before the host read it) was classified "possibly delivered". It is now classified as a refusal before input. The contention for the host's 8 connections under 8 tables is not removed.
 
 ## 7. What is not claimed
 
