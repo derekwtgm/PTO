@@ -1,0 +1,329 @@
+'use strict';
+/* EightMax Test Workbench 0.37.0 Milestone 6.1 - the test runner behind RUN-0370-MILESTONE6.1-TESTS.cmd (also runs on Linux for CI).
+ * Milestone 6.1 is a reliability release: this runner keeps every Milestone 6 part unchanged and adds the Milestone 6.1 parts.
+ *
+ *   node tools/m61-0370-tests.cjs --mode startup|safety|state|faults|performance|regression|targeted|windows|sustained|memory|heavy|all
+ *        [--out <results root>] [--mouse-speed normal|fast|custom] [--speed 400-2800] [--tables 1,2] [--minutes 10]
+ *        [--table-format tournament-8max|cash-6max|...] [--part-timeout-min 45]
+ *
+ *   startup ... windows   as Milestone 6 (tools/m6-0370-tests.cjs), with the Milestone 6.1 suites added to safety, state and regression.
+ *   targeted     the Milestone 6.1 regressions first: the corrected sustained invocation (cash: --full-duration and the Windows CI
+ *                minimum hand count), the fixture-timeout diagnosis and the run-abort record (the old option H invocation reproduced
+ *                with an injected fixture timeout on the in-process fixture), the press trace and raise settle, the trace events in the
+ *                simulator's record, the hand-boundary trace and the memory sampling by role. About 10 min. No windows.
+ *   sustained    Windows only: --tables (default 1,2) for --minutes (default 10) with every fault, tournament-8max and cash-6max (or
+ *                --table-format). Cash runs play the whole time (--full-duration) with the Windows CI minimum hand count (Milestone 6
+ *                asked for 1,000,000 hands without --full-duration: the corrected option H).
+ *   memory       Windows only: the two-table eight-max tournament for --minutes (default 20) with every fault, long enough that every
+ *                long-lived process - the harness and the in-process fixture included - is judged (growth <= 25 % + 64 MB and slope
+ *                < 2 MB/min, unchanged); every process is labelled by role and the raw samples are kept.
+ *   heavy        Windows only: the Milestone 6 CI failures under load - 5 tables six-max and 8 tables eight-max tournaments, --minutes
+ *                (default 30), every fault, the press trace on (or --tables / --table-format).
+ *   all          startup, safety, state, faults, performance, regression, targeted, windows (windows only on Windows; sustained, memory
+ *                and heavy are separate because they are long).
+ *
+ * Mouse speed, results folder (Milestone0.37.0-M6.1-<date>-<time>-<mode>), diagnostic ZIP, NOT RUN / TIMED OUT / INTERRUPTED and exit
+ * codes as in Milestone 6. environment.txt and display.json also record the display settings Windows reports (resolution of every
+ * monitor, scaling, the Windows pointer speed) - recorded as reported, never assumed.
+ */
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process'), crypto = require('node:crypto');
+const M1 = require('./m1-0370-tests.cjs'), M5 = require('./m5-0370-tests.cjs');
+
+const APP = path.resolve(__dirname, '..');
+const RELEASE_FILE = 'release-0370-m61.json';
+const MW51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72';
+const SAFETY = ['tests/input-safety-0370m6.test.cjs', 'tests/outcome-classes-0370m6.test.cjs', 'tests/http-029.test.cjs', 'tests/input-driver-035.test.cjs', 'tests/input-driver-0362m40.test.cjs', 'tests/windows-findings-0362m3.test.cjs',
+  'tests/paused-window-0362m32.test.cjs', 'tests/paused-window-optimized-0362m40.test.cjs', 'tests/lifecycle-0362m2.test.cjs', 'tests/recovery-0362m3.test.cjs', 'tests/simulator-controls-035.test.cjs'];
+const STATE = ['tests/state-oracle-0370m6.test.cjs', 'tests/ocr-cache-0370m6.test.cjs', 'tests/late-frame-0370m6.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/negative-0362m3.test.cjs'];
+const PERFORMANCE = ['tests/memory-growth-0370m6.test.cjs'];
+const RELEASE_TESTS = ['tests/release-0370m61.test.cjs', 'tests/release-0370m6.test.cjs'];
+// 0.37.0 M6.1: the Milestone 6.1 regressions (run first by mode targeted, and inside all)
+const TARGETED = ['tests/m61-runner-0370.test.cjs', 'tests/run-abort-0370m61.test.cjs', 'tests/press-trace-0370m61.test.cjs', 'tests/dealer-trace-0370m61.test.cjs', 'tests/boundary-trace-0370m61.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/host-trace-0370m61.test.cjs'];
+const M6_SUITES = [...SAFETY, ...STATE, ...PERFORMANCE, ...RELEASE_TESTS, ...TARGETED];
+// the regression part also runs the Milestone 6.1 and Milestone 6 release tests (version, rebuilt executables, launchers, documents)
+const REGRESSION = [...RELEASE_TESTS, ...[...M5.TOURNAMENT, ...M5.ICM, ...M5.REGRESSION].filter((f, i, a) => a.indexOf(f) === i && !M6_SUITES.includes(f))];
+const MODES = { startup: ['startup'], safety: ['safety'], state: ['state'], faults: ['faults'], performance: ['performance'], regression: ['regression'], targeted: ['targeted'], windows: ['windows'], sustained: ['sustained'],
+  memory: ['memory'], heavy: ['heavy'], all: ['startup', 'targeted', 'safety', 'state', 'faults', 'performance', 'regression', 'windows'] };
+const LABEL = { safety: 'Input safety, outcome classes, window lifecycle, recovery', state: 'Hand-state reconstruction against the simulator oracle', performance: 'Performance profile and memory growth', regression: 'Milestone 6.1 and 6 releases and the Milestone 5, 4, 3, 2, 1 and 4.0 regression', targeted: 'Milestone 6.1 regressions (option H invocation, fixture-timeout diagnosis and run abort, press trace, hand-boundary trace, memory roles, host trace)' };
+const LISTS = { safety: SAFETY, state: STATE, performance: PERFORMANCE, regression: REGRESSION, targeted: TARGETED };
+
+function args() {
+  const a = process.argv.slice(2), o = { mode: 'all', out: null, mouse: 'normal', speed: null, tables: null, minutes: null, tableFormat: null, partTimeoutMin: 45 };
+  for (let i = 0; i < a.length; i++) {
+    const k = a[i], v = () => a[++i];
+    if (k === '--mode') o.mode = v(); else if (k === '--out') o.out = v(); else if (k === '--mouse-speed') o.mouse = String(v()).toLowerCase(); else if (k === '--speed') o.speed = Number(v());
+    else if (k === '--tables') o.tables = v(); else if (k === '--minutes') o.minutes = Number(v()); else if (k === '--table-format') o.tableFormat = v(); else if (k === '--part-timeout-min') o.partTimeoutMin = Number(v());
+    else { console.error('Unknown option ' + k); process.exit(2); }
+  }
+  // The launcher passes the operator's mouse-speed choice in EIGHTMAX_MOUSE_SPEED (normal, fast or a whole number 400-2800 = custom); an
+  // explicit --mouse-speed / --speed wins. The text is only parsed here, never run.
+  const envSpeed = process.env.EIGHTMAX_MOUSE_SPEED;
+  if (!a.includes('--mouse-speed') && !a.includes('--speed') && envSpeed !== undefined && String(envSpeed).trim() !== '') {
+    const t = String(envSpeed).trim().toLowerCase();
+    if (t === 'normal' || t === 'fast') o.mouse = t;
+    else if (/^\d{3,4}$/.test(t)) { o.mouse = 'custom'; o.speed = Number(t); }
+    else { console.error('Mouse speed: "' + String(envSpeed).slice(0, 40).replace(/[^\x20-\x7e]/g, '?') + '" is not normal, fast or a whole number of pixels per second (400-2800). Nothing was run.'); process.exit(2); }
+  }
+  if (o.mouse !== 'custom' && o.speed !== null && a.includes('--speed') && !a.includes('--mouse-speed')) o.mouse = 'custom';
+  if (!MODES[o.mode]) { console.error('Unknown mode ' + o.mode + ' (' + Object.keys(MODES).join(', ') + ')'); process.exit(2); }
+  const P = require(path.join(APP, 'src', 'input-presets.js'));
+  if (o.mouse === 'custom') { const acc = Math.min(30000, Math.max(2000, Math.round((o.speed || 0) * 7.5))), v = P.validate(o.speed, acc); if (!v.ok) { console.error('Mouse speed (custom): ' + v.reason + '. Nothing was run.'); process.exit(2); } o.mouseInfo = { preset: 'custom', name: 'Custom', maxSpeed: o.speed, maxAccel: acc }; }
+  else if (o.mouse === 'normal' || o.mouse === 'fast') o.mouseInfo = { preset: o.mouse, name: P.PRESETS[o.mouse].label, maxSpeed: P.PRESETS[o.mouse].maxSpeed, maxAccel: P.PRESETS[o.mouse].maxAccel };
+  else { console.error('Mouse speed: unknown setting "' + o.mouse + '" - use normal, fast or custom (with --speed 400-2800). Nothing was run.'); process.exit(2); }
+  o.mouseInfo.baseline = o.mouseInfo.preset === 'normal'; o.mouseInfo.scope = 'bundled simulator test operations only';
+  if (o.tables !== null && !/^[1-8](,[1-8])*$/.test(o.tables)) { console.error('--tables must be a list of 1 to 8 (for example 1,2)'); process.exit(2); }
+  if (o.minutes !== null && !(o.minutes >= 1 && o.minutes <= 240)) { console.error('--minutes must be 1 to 240'); process.exit(2); }
+  if (o.tableFormat !== null && !['tournament-6max', 'tournament-8max', 'cash-6max', 'cash-8max'].includes(o.tableFormat)) { console.error('--table-format must be tournament-6max, tournament-8max, cash-6max or cash-8max'); process.exit(2); }
+  if (!(o.partTimeoutMin >= 1)) { console.error('--part-timeout-min must be 1 or more'); process.exit(2); }
+  return o;
+}
+function stampNow() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
+function defaultRoot() { return process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'EightMax-Test-Workbench', 'TestResults') : path.join(os.tmpdir(), 'EightMax-Test-Workbench', 'TestResults'); }
+function childEnv() { const e = { ...process.env, NODE_OPTIONS: '' }; delete e.NODE_TEST_CONTEXT; return e; }
+const mouseArgs = (o) => ['--mouse-speed', o.mouseInfo.preset === 'custom' ? 'custom' : o.mouseInfo.preset, ...(o.mouseInfo.preset === 'custom' ? ['--speed', String(o.mouseInfo.maxSpeed)] : [])];
+
+/** One child process with a time limit; a limit reached is TIMED OUT (the child is stopped - it is this run's own child), never a pass. */
+function runChild(argv, o, timeoutMs) {
+  const r = cp.spawnSync(argv[0], argv.slice(1), { cwd: APP, encoding: 'utf8', maxBuffer: 256 << 20, env: childEnv(), timeout: timeoutMs, killSignal: 'SIGTERM' });
+  const timedOut = !!(r.error && /ETIMEDOUT/.test(String(r.error.code || r.error))) || (r.signal === 'SIGTERM' && r.status === null);
+  return { ...r, timedOut };
+}
+function runSuite(file, dir, o) {
+  const t0 = Date.now(), name = path.basename(file).replace(/\.test\.cjs$/, '');
+  const r = runChild([process.execPath, '--test', '--test-reporter=tap', '--test-timeout=900000', file], o, o.partTimeoutMin * 60000);
+  const tap = (r.stdout || '') + (r.stderr ? '\n# stderr\n' + r.stderr.split('\n').map((l) => '# ' + l).join('\n') : '') + (r.timedOut ? '\n# TIMED OUT after ' + o.partTimeoutMin + ' min: stopped by the runner\n' : '');
+  fs.writeFileSync(path.join(dir, 'tap-' + name + '.tap'), tap);
+  const num = (k) => { const m = new RegExp('^# ' + k + ' (\\d+)$', 'm').exec(r.stdout || ''); return m ? Number(m[1]) : null; };
+  const failed = [...(r.stdout || '').matchAll(/^not ok \d+ - (.*)$/gm)].map((m) => m[1]);
+  const skippedTests = [...(r.stdout || '').matchAll(/^ok \d+ - (.*) # SKIP(.*)$/gm)].map((m) => m[1] + ' (' + m[2].trim() + ')');
+  return { file, tests: num('tests'), pass: num('pass'), fail: r.timedOut ? Math.max(1, num('fail') || 0) : num('fail'), skipped: num('skipped'), cancelled: num('cancelled'), exitCode: r.status, timedOut: r.timedOut, error: r.error ? String(r.error) : null, seconds: (Date.now() - t0) / 1000, failedTests: r.timedOut ? [...failed, 'TIMED OUT'] : failed, skippedTests };
+}
+
+function startupChecks(o) {
+  const checks = [], check = (name, fn) => { try { const d = fn(); checks.push({ name, ok: true, detail: d || '' }); } catch (e) { checks.push({ name, ok: false, detail: e.message }); } };
+  const must = (x, m) => { if (!x) throw new Error(m); };
+  check('application files present', () => { const need = ['START.html', 'dashboard.html', 'SHA256SUMS.txt', 'release-integrity-policy.json', RELEASE_FILE, 'src/hand-state.js', 'src/vision-ocr.js', 'src/simulator-controls.js', 'src/input-presets.js', 'tools/state-oracle-0370m6.cjs', 'tools/profile-0370m6.cjs', 'tools/gameplay-acceptance-0362m3.cjs', 'tools/resource-sampler-040.cjs', 'windows/Configure-Simulator.ps1', 'windows/M31-Lib.ps1', 'tests/windows/M6-Process-Ownership.ps1', 'desktop/bin/EightMaxInput.exe', 'desktop/bin/EightMaxTestTable.exe', 'native/mwcli.exe']; const miss = need.filter((f) => !fs.existsSync(path.join(APP, f))); must(!miss.length, 'missing: ' + miss.join(', ')); return need.length + ' files'; });
+  check('package integrity (SHA256SUMS.txt, tools/release-integrity.cjs)', () => { const r = cp.spawnSync(process.execPath, [path.join(APP, 'tools', 'release-integrity.cjs'), '--root', APP], { encoding: 'utf8' }); must(r.status === 0, 'release-integrity exit ' + r.status + ': ' + (r.stdout + r.stderr).slice(-600)); return (r.stdout || '').trim().split('\n').slice(-1)[0]; });
+  check('bundled Node.js runtime', () => { const n = path.join(APP, 'runtime', 'node', 'node.exe'); must(fs.existsSync(n), 'runtime\\node\\node.exe missing'); return 'this run uses Node ' + process.version; });
+  check('one application version: 0.37.0 everywhere', () => { const v = require(path.join(APP, 'src', 'engine.js')).VERSION, cv = JSON.parse(fs.readFileSync(path.join(APP, 'desktop', 'COMPONENT-VERSIONS.json'), 'utf8')).appVersion, rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')); must(v === '0.37.0' && cv === '0.37.0' && rel.applicationVersionString === '0.37.0', 'engine ' + v + ', components ' + cv + ', release ' + rel.applicationVersionString); return v + ' (' + rel.release + ')'; });
+  check('every executable is the one recorded (Milestone 6, or rebuilt on Windows for Milestone 6.1 with its CI build)', () => { const rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')), bad = []; for (const [f, v] of Object.entries(rel.executables)) { const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(APP, f))).digest('hex'); if (h !== v.sha256) bad.push(f); } must(!bad.length, 'differs from the release record: ' + bad.join(', ')); const rb = Object.keys(rel.rebuiltExecutables || {}); return Object.keys(rel.executables).length + ' executables; rebuilt on Windows (CI run ' + (rel.windowsBuild || {}).ciRun + '): ' + rb.map((f) => path.basename(f)).join(', '); });
+  check('the input driver source has the press interlock and refuses any program but the bundled simulator', () => { const d = fs.readFileSync(path.join(APP, 'desktop', 'input', 'Driver.cs'), 'utf8'); for (const k of ['press-interlock', 'not-bundled-simulator', 'pressInterlock', 'BundledSimulatorSha']) must(d.includes(k), k + ' missing'); return 'press interlock, bundled simulator only'; });
+  check('mouse speed for this run is inside the validated limits (400-2800 px/s)', () => { const P = require(path.join(APP, 'src', 'input-presets.js')); const v = P.validate(o.mouseInfo.maxSpeed, o.mouseInfo.maxAccel); must(v.ok, v.reason); return o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s'; });
+  check('the Milestone 6 modules load (hand state, OCR with its exact cache, oracle, profiler)', () => { const HS = require(path.join(APP, 'src', 'hand-state.js')); must(HS.SEAT_STATUS.NOT_DEALT_IN === 'not-dealt-in', 'hand state'); const OCR = require(path.join(APP, 'src', 'vision-ocr.js')); must(OCR.TemplateSet.cache === true, 'OCR cache'); require(path.join(APP, 'tools', 'state-oracle-0370m6.cjs')); require(path.join(APP, 'tools', 'profile-0370m6.cjs')); return 'loaded'; });
+  check('no solver connected, decision execution disabled, the embedded EightMax 5.1 unchanged', () => {
+    const rel = JSON.parse(fs.readFileSync(path.join(APP, RELEASE_FILE), 'utf8')); must(rel.nativeDecisionExecution === false, 'release record'); must(Object.values(rel.solverConnection).every((v) => v === false), 'solver connection ' + JSON.stringify(rel.solverConnection));
+    const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(APP, 'native', 'mwcli.exe'))).digest('hex'); must(h === MW51, 'native/mwcli.exe changed'); return 'EightMax 5.1 ' + h.slice(0, 16) + '...';
+  });
+  return checks;
+}
+
+/** 0.37.0 M6.1: a long tool (gameplay, oracle matrix, profile) writes its output straight into its log file. Milestone 6 collected it
+ *  in this runner's memory (spawnSync with a 256 MB buffer), so the runner's own Node process grew with the length of a sustained run and
+ *  was sampled as an unlabelled Node process next to the harness (local run of 6 December 2026: +23.5 MB, 2.975 MB/min). */
+function runChildToFile(argv, o, timeoutMs, file) {
+  const fd = fs.openSync(file, 'w');
+  try {
+    const r = cp.spawnSync(argv[0], argv.slice(1), { cwd: APP, stdio: ['ignore', fd, fd], env: childEnv(), timeout: timeoutMs, killSignal: 'SIGTERM' });
+    const timedOut = !!(r.error && /ETIMEDOUT/.test(String(r.error.code || r.error))) || (r.signal === 'SIGTERM' && r.status === null);
+    return { ...r, timedOut };
+  } finally { fs.closeSync(fd); }
+}
+function tailOf(file, bytes = 65536) { try { const st = fs.statSync(file), n = Math.min(bytes, st.size), b = Buffer.alloc(n), fd = fs.openSync(file, 'r'); try { fs.readSync(fd, b, 0, n, st.size - n); } finally { fs.closeSync(fd); } return b.toString('utf8'); } catch (e) { return ''; } }
+function toolPart(name, argv, dir, log, o, judge) {
+  const t0 = Date.now(), logFile = path.join(dir, name + '.log'), r = runChildToFile(argv, o, o.partTimeoutMin * 60000, logFile);
+  if (r.timedOut) fs.appendFileSync(logFile, '\nTIMED OUT after ' + o.partTimeoutMin + ' min: stopped by the runner\n');
+  const out = tailOf(logFile), ok = !r.timedOut && r.status === 0 && (!judge || judge()), tail = out.trim().split('\n').filter((l) => /PASS|FAIL|WARN|=>|RESULT/.test(l)).slice(-14);
+  log('      ' + (r.timedOut ? 'TIMED OUT' : ok ? 'PASS' : 'FAIL') + ' (exit ' + r.status + ', ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s)' + (tail.length ? '\n' + tail.map((l) => '        ' + l.trim().slice(0, 220)).join('\n') : ''));
+  return { name, ok, exitCode: r.status, timedOut: r.timedOut, seconds: (Date.now() - t0) / 1000 };
+}
+function gameplay(name, extra, dir, log, o, fake) {
+  const work = path.join(dir, 'work-' + name); fs.mkdirSync(work, { recursive: true });
+  log('  ' + name + ' ...');
+  const run = toolPart(name, [process.execPath, path.join(APP, 'tools', 'gameplay-acceptance-0362m3.cjs'), ...(fake ? ['--fake'] : []), ...extra, ...mouseArgs(o), '--out', path.join(dir, name + '.json'), '--work', work], dir, log, o);
+  let rep = null; try { rep = JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8')); } catch (e) { /* none */ }
+  run.mouseSpeed = rep && rep.mouseSpeed || null; run.report = name + '.json';
+  // 0.37.0 M6.1: an aborted run is named with its diagnosis (the abort record and the work folder are inside the results folder and its ZIP)
+  for (const sc of (rep && rep.scenarios) || []) { const ab = sc.metrics && sc.metrics.aborted; if (!ab) continue; run.aborted = { scenario: sc.id, error: ab.error, atRunS: ab.atRunS, awaiting: ab.fixture && ab.fixture.awaiting, activeFault: ab.activeFault }; log('      ABORTED after ' + ab.atRunS + ' s: ' + ab.error + (ab.activeFault ? ' (active fault: ' + ab.activeFault.kind + ' on table ' + ab.activeFault.table + ')' : '') + '; abort record in ' + path.relative(dir, work)); }
+  return run;
+}
+
+function faultsPart(dir, log, o) {
+  const runs = [];
+  runs.push(gameplay('faults-tournament-2-tables', ['--suite', 'stability', '--tables', '2', '--seconds', '90', '--faults', 'all', '--fault-every-s', '8'], dir, log, o, true));
+  runs.push(gameplay('faults-tournament-6max-1-table', ['--suite', 'stability', '--format', 'tournament-6max', '--tables', '1', '--seconds', '60', '--faults', 'close-reopen,estop,minimize,move-resize,host-outage', '--fault-every-s', '8'], dir, log, o, true));
+  runs.push(gameplay('faults-cash-6max-2-tables', ['--suite', 'cash', '--format', 'cash-6max', '--tables', '2', '--hands', '20', '--max-minutes', '2', '--full-duration', '--faults', 'close-reopen,minimize,move-resize,focus-loss,host-outage', '--fault-every-s', '10'], dir, log, o, true));
+  return { ok: runs.every((r) => r.ok), runs, note: 'in-process simulator fixture (fake desktop host): fault handling logic; the same faults run with real windows in the windows / sustained parts' };
+}
+function performancePart(dir, log, o) {
+  log('  per-frame profile on offline fixtures (tools/profile-0370m6.cjs) ...');
+  const prof = toolPart('profile', [process.execPath, path.join(APP, 'tools', 'profile-0370m6.cjs'), '--frames', '600', '--out', path.join(dir, 'profile-0370m6.json')], dir, log, o, () => fs.existsSync(path.join(dir, 'profile-0370m6.json')));
+  const t = suitesList('performance', PERFORMANCE, dir, log, o);
+  return { ok: prof.ok && t.ok, profile: prof, ...t };
+}
+function statePart(dir, log, o) {
+  const t = suitesList('state', STATE, dir, log, o);
+  log('  oracle matrix (tools/state-oracle-0370m6.cjs --quick: 120 cases, four formats, five sampling modes) ...');
+  const m = toolPart('state-oracle', [process.execPath, path.join(APP, 'tools', 'state-oracle-0370m6.cjs'), '--quick', '--out', path.join(dir, 'state-oracle-0370m6.json')], dir, log, o, () => true);
+  let sum = null, bys = null; try { const rep = JSON.parse(fs.readFileSync(path.join(dir, 'state-oracle-0370m6.json'), 'utf8')); sum = rep.summary; bys = rep.bySampling; } catch (e) { /* none */ }
+  // the matrix judges silent contradictions (must be 0), untracked hands whose opening WAS read (must be 0) and - 0.37.0 M6 - persistent
+  // stalls when every frame or late frames are read (must be 0: no opening is missed there); untracked hands under
+  // missed frames are reported (the tracker refuses instead of guessing), as are the persistent stalls they cause
+  const fullView = Object.entries(bys || {}).filter(([k]) => /:(every|late)$/.test(k)).reduce((n, [, v]) => n + v.persistentStalls, 0);   // every frame read, or late frames: no hand opening is missed
+  const ok = !m.timedOut && !!sum && !!bys && sum.silentContradictions === 0 && sum.untrackedDespiteOpening === 0 && sum.oracleAuditProblems === 0 && fullView === 0;
+  // 0.37.0 M6: the tool's own exit code also counts persistent stalls (3+ untracked hands in a row), which deliberately dropped frames
+  // cause (the tracker refuses a hand whose opening it never saw). Say so next to the tool's 'FAIL (exit 1)' line, with where they occurred,
+  // so the report never shows an unexplained FAIL above a PASS verdict.
+  if (sum && m.exitCode !== 0) log('      the tool exit ' + m.exitCode + ' counts persistent stalls: ' + sum.persistentStalls + ' (' + Object.entries(bys || {}).filter(([, v]) => v.persistentStalls).map(([k, v]) => k + ' ' + v.persistentStalls).join(', ') + '); with every frame or late frames read (judged: must be 0): ' + fullView + '; under deliberately dropped frames: reported, not judged (see the Milestone 6 validation report)');
+  if (sum) log('      silent contradictions ' + sum.silentContradictions + ', untracked although the opening was read ' + sum.untrackedDespiteOpening + ', untracked hands (missed openings) ' + sum.untrackedHands + ' of ' + sum.hands + ', audit problems ' + sum.oracleAuditProblems);
+  return { ok: t.ok && ok, ...t, oracle: { ok, summary: sum, exitCode: m.exitCode } };
+}
+function windowsPart(dir, log, o) {
+  const runs = [], ps = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  log('  process ownership with real processes (tests\\windows\\M6-Process-Ownership.ps1) ...');
+  runs.push(toolPart('process-ownership', [ps, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(APP, 'tests', 'windows', 'M6-Process-Ownership.ps1'), '-Root', APP, '-Out', path.join(dir, 'process-ownership')], dir, log, o));
+  const min = o.minutes || 3;
+  runs.push(gameplay('windows-faults-2-tables', ['--suite', 'stability', '--tables', '2', '--seconds', String(min * 60), '--faults', 'all', '--fault-every-s', '25'], dir, log, o, false));
+  return { ok: runs.every((r) => r.ok), runs };
+}
+// 0.37.0 M6.1 (local acceptance of 6 December 2026, option H): the sustained cash invocation asked for 1,000,000 hands WITHOUT
+// --full-duration, so the session ended at --max-minutes with its hand target missed (the one failed check of the one-table cash run), and
+// the harness polled the simulator's hand count every 2 s for a target it could never reach. Now it is exactly the Windows CI invocation:
+// --full-duration (the whole --max-minutes is played) and --hands = the CI matrix's MINIMUM for that table count (ci-request: 1 table 4,
+// 2 tables 8 in 10 minutes; 5 tables 30, 8 tables 40 in 30 minutes), scaled down only for a shorter run.
+const CASH_MIN_HANDS = Object.freeze({ 1: { hands: 4, minutes: 10 }, 2: { hands: 8, minutes: 10 }, 5: { hands: 30, minutes: 30 }, 8: { hands: 40, minutes: 30 } });
+function cashMinHands(tables, minutes) {
+  const ref = CASH_MIN_HANDS[tables] || { hands: 4 * tables, minutes: 10 };
+  return Math.max(1, Math.round(ref.hands * Math.min(1, minutes / ref.minutes)));
+}
+function sustainedArgs(format, tables, minutes) {
+  const every = String(Math.max(60, Math.round(minutes * 60 / 8)));
+  if (format.startsWith('cash')) return ['--suite', 'cash', '--format', format, '--tables', String(tables), '--hands', String(cashMinHands(tables, minutes)), '--max-minutes', String(minutes), '--full-duration', '--faults', 'all', '--fault-every-s', every];
+  return ['--suite', tables >= 5 ? 'sustained' : 'stability', '--format', format, '--tables', String(tables), '--seconds', String(minutes * 60), '--faults', 'all', '--fault-every-s', every];
+}
+// 0.37.0 M6.1 targeted: the suites, then the two option H cash invocations on the in-process fixture (no windows): the OLD one (1,000,000
+// hands, no --full-duration: the harness polls the simulator's hand count) with a fixture timeout injected at 50 s - the run must be kept as
+// a failed run with its diagnosis and abort record - and the CORRECTED one, which must reach its planned end.
+function targetedPart(dir, log, o) {
+  const t = suitesList('targeted', TARGETED, dir, log, o), runs = [];
+  const old = gameplay('targeted-old-option-h-cash-2-tables-injected-timeout', ['--suite', 'cash', '--format', 'cash-6max', '--tables', '2', '--hands', '1000000', '--max-minutes', '2', '--faults', 'all', '--fault-every-s', '20', '--inject-fixture-timeout-s', '50'], dir, log, o, true);
+  let rep = null; try { rep = JSON.parse(fs.readFileSync(path.join(dir, old.report), 'utf8')); } catch (e) { /* none */ }
+  const sc = rep && rep.scenarios && rep.scenarios[0], ab = sc && sc.metrics && sc.metrics.aborted, abortFile = fs.existsSync(path.join(dir, 'work-' + old.name)) && fs.readdirSync(path.join(dir, 'work-' + old.name)).some((f) => /^abort-.*\.json$/.test(f));
+  const keptOk = !!(ab && ab.code === 'EFIXTURETIMEOUT' && ab.fixture && ab.fixture.awaiting && sc.status === 'fail' && abortFile && sc.metrics.completedHands !== undefined);
+  log('      ' + (keptOk ? 'PASS' : 'FAIL') + ' the aborted run was kept as a FAILED run with its diagnosis (awaited event, tables, fixture output, active fault), its abort record and its metrics');
+  runs.push({ name: old.name, ok: keptOk, exitCode: old.exitCode, timedOut: old.timedOut, seconds: old.seconds, expectation: 'a failed run with its diagnosis (the injected timeout must NOT pass)' });
+  runs.push(gameplay('targeted-corrected-option-h-cash-2-tables', sustainedArgs('cash-6max', 2, 2), dir, log, o, true));
+  return { ok: t.ok && runs.every((r) => r.ok), ...t, runs };
+}
+// 0.37.0 M6.1 memory: the two-table eight-max tournament long enough to judge every long-lived process (Milestone 6 local run: the harness was
+// sampled for 9.9 min of a 10-minute run and was not judged; a second Node process reached 2.975 MB/min)
+function memoryPart(dir, log, o) {
+  const min = o.minutes || 20, runs = [gameplay('memory-tournament-8max-2-tables-' + min + 'min', sustainedArgs(o.tableFormat || 'tournament-8max', 2, min), dir, log, o, false)];
+  return { ok: runs.every((r) => r.ok), runs, note: 'every process labelled by role; raw samples kept; limits unchanged (growth <= 25 % + 64 MB, slope < 2 MB/min)' };
+}
+// 0.37.0 M6.1 heavy: the Milestone 6 CI failures under load (root cause 16), with the press trace in every click reply
+function heavyPart(dir, log, o) {
+  const min = o.minutes || 30, tables = (o.tables || '5,8').split(',').map(Number), runs = [];
+  for (const n of tables) { const f = o.tableFormat || (n >= 8 ? 'tournament-8max' : 'tournament-6max'); runs.push(gameplay('heavy-' + f + '-' + n + '-tables-' + min + 'min', sustainedArgs(f, n, min), dir, log, o, false)); }
+  return { ok: runs.every((r) => r.ok), runs, note: 'press trace on; a lost press is classified rejected, reconciled with the simulator, never repeated' };
+}
+function sustainedPart(dir, log, o) {
+  const runs = [], min = o.minutes || 10, tables = (o.tables || '1,2').split(',').map(Number), formats = o.tableFormat ? [o.tableFormat] : ['tournament-8max', 'cash-6max'];
+  for (const f of formats) for (const n of tables) runs.push(gameplay('sustained-' + f + '-' + n + '-tables-' + min + 'min', sustainedArgs(f, n, min), dir, log, o, false));
+  return { ok: runs.every((r) => r.ok), runs, note: 'cash runs play the whole --minutes (--full-duration) with the Windows CI minimum hand count; every Milestone 6 check applies' };
+}
+/** 0.37.0 M6.1: the display settings as Windows reports them (Windows only; read-only queries, nothing is changed): every monitor's
+ *  physical resolution and effective DPI (scaling = DPI / 96), the desktop's applied DPI, the Windows pointer speed. Written to display.json. */
+const DISPLAY_PS = [
+  "$ErrorActionPreference = 'SilentlyContinue'",
+  "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class EmDpi { [DllImport(\"user32.dll\")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v); [DllImport(\"user32.dll\")] public static extern uint GetDpiForSystem(); [DllImport(\"shcore.dll\")] public static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y); [DllImport(\"user32.dll\")] public static extern IntPtr MonitorFromPoint(System.Drawing.Point p, uint f); }' -ReferencedAssemblies System.Drawing",
+  "$null = [EmDpi]::SetProcessDpiAwarenessContext([IntPtr](-4))",
+  "Add-Type -AssemblyName System.Windows.Forms",
+  "$mons = @(); foreach ($s in [System.Windows.Forms.Screen]::AllScreens) { $x = 0; $y = 0; $h = [EmDpi]::MonitorFromPoint((New-Object System.Drawing.Point(($s.Bounds.X + 1), ($s.Bounds.Y + 1))), 2); $null = [EmDpi]::GetDpiForMonitor($h, 0, [ref]$x, [ref]$y); $mons += [ordered]@{ device = $s.DeviceName; primary = $s.Primary; width = $s.Bounds.Width; height = $s.Bounds.Height; x = $s.Bounds.X; y = $s.Bounds.Y; dpi = $x; scalePercent = [int][math]::Round($x * 100 / 96) } }",
+  "$m = Get-ItemProperty 'HKCU:\\Control Panel\\Mouse'; $d = Get-ItemProperty 'HKCU:\\Control Panel\\Desktop'; $wm = Get-ItemProperty 'HKCU:\\Control Panel\\Desktop\\WindowMetrics'",
+  "$o = [ordered]@{ monitors = $mons; systemDpi = [EmDpi]::GetDpiForSystem(); appliedDpi = $wm.AppliedDPI; logPixels = $d.LogPixels; pointerSpeed = $m.MouseSensitivity; enhancePointerPrecision = $m.MouseSpeed; video = @(Get-CimInstance Win32_VideoController | ForEach-Object { [ordered]@{ name = $_.Name; width = $_.CurrentHorizontalResolution; height = $_.CurrentVerticalResolution; refresh = $_.CurrentRefreshRate } }) }",
+  "ConvertTo-Json -InputObject $o -Depth 5 -Compress"].join('; ');
+function displaySettings(dir) {
+  if (process.platform !== 'win32') return { reported: false, reason: 'not Windows' };
+  try {
+    const ps = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const r = cp.spawnSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', DISPLAY_PS], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const d = JSON.parse(String(r.stdout || '').trim()); d.reported = true; fs.writeFileSync(path.join(dir, 'display.json'), JSON.stringify(d, null, 1) + '\n'); return d;
+  } catch (e) { return { reported: false, reason: 'the display query failed: ' + String(e.message || e).slice(0, 200) }; }
+}
+function displayLine(d) {
+  if (!d || !d.reported) return 'not reported (' + ((d && d.reason) || 'unknown') + ')';
+  const mons = [].concat(d.monitors || []).map((m) => m.width + ' x ' + m.height + ' at ' + m.scalePercent + ' %' + (m.primary ? ' (primary)' : '')).join('; ');
+  return mons + '; Windows pointer speed ' + d.pointerSpeed + (String(d.enhancePointerPrecision) === '1' ? ', enhance pointer precision on' : ', enhance pointer precision off');
+}
+let LOG = null;
+function suitesList(part, list, dir, log, o) {
+  log('[' + part + '] ' + (LABEL[part] || part) + ': ' + list.length + ' suites'); const suites = [];
+  for (let i = 0; i < list.length; i++) {
+    if (INTERRUPTED) break; const f = list[i];
+    if (!fs.existsSync(path.join(APP, f))) { suites.push({ file: f, missing: true, fail: 1 }); log('  (' + (i + 1) + '/' + list.length + ') MISSING ' + f); continue; }
+    log('  (' + (i + 1) + '/' + list.length + ') ' + f + ' ...'); const r = runSuite(f, dir, o); suites.push(r);
+    log('      ' + (r.timedOut ? 'TIMED OUT' : r.fail === 0 && r.exitCode === 0 ? 'PASS' : 'FAIL') + '  ' + r.pass + ' passed, ' + r.fail + ' failed, ' + r.skipped + ' skipped (' + r.seconds.toFixed(1) + ' s)' + (r.failedTests.length ? '\n      failed: ' + r.failedTests.join('\n      failed: ') : ''));
+  }
+  const sum = (k) => suites.reduce((a, s) => a + (s[k] || 0), 0);
+  return { ok: suites.length === list.length && suites.every((s) => !s.missing && !s.timedOut && s.fail === 0 && s.exitCode === 0), suites, tests: sum('tests'), pass: sum('pass'), fail: sum('fail'), skipped: sum('skipped') };
+}
+
+// Ctrl+C: the child running at that moment receives it too and ends; this process then stops after that step and still writes the report
+let INTERRUPTED = false;
+process.on('SIGINT', () => { INTERRUPTED = true; if (LOG) try { LOG('INTERRUPTED by Ctrl+C: finishing the report and the diagnostic ZIP ...'); } catch (e) { /* closing */ } });
+
+async function main() {
+  const o = args(); const root = o.out || defaultRoot();
+  const base = path.join(root, 'Milestone0.37.0-M6.1-' + stampNow() + '-' + o.mode); let dir = base; for (let n = 2; fs.existsSync(dir); n++) dir = base + '-' + n;   // never reuse a folder
+  fs.mkdirSync(dir, { recursive: true });
+  const rel = path.relative(APP, dir); if (!rel.startsWith('..') && !path.isAbsolute(rel)) { console.error('Refusing to write results inside the application folder: ' + dir); process.exit(2); }
+  const res = { format: 'eightmax-0370m61-test-results', version: 1, release: '0.37.0 Milestone 6.1', mode: o.mode, started: new Date().toISOString(), app: APP, platform: process.platform + ' ' + os.release() + ' ' + process.arch, node: process.version, cpus: os.cpus().length, cpu: (os.cpus()[0] || {}).model, memoryGiB: +(os.totalmem() / 2 ** 30).toFixed(1), mouseSpeed: o.mouseInfo, options: { tables: o.tables, minutes: o.minutes, tableFormat: o.tableFormat, partTimeoutMin: o.partTimeoutMin }, parts: {} };
+  fs.writeFileSync(path.join(dir, 'environment.txt'), ['application ' + APP, 'platform ' + res.platform, 'node ' + process.execPath + ' ' + process.version, 'cpus ' + res.cpus + ' (' + res.cpu + ')', 'memory ' + res.memoryGiB + ' GiB', 'mode ' + o.mode, 'mouse speed ' + o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s (simulator test operations only)', ''].join('\r\n'));
+  const log = LOG = (t) => { process.stdout.write(t + '\n'); fs.appendFileSync(path.join(dir, 'progress.log'), new Date().toISOString() + ' ' + t + '\n'); };
+  res.display = displaySettings(dir); fs.appendFileSync(path.join(dir, 'environment.txt'), 'display (as Windows reports it) ' + JSON.stringify(res.display) + '\n');
+  log('EightMax Test Workbench 0.37.0 Milestone 6.1 tests (' + o.mode + '); mouse speed ' + o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s; results: ' + dir);
+  const logChecks = (c) => { for (const x of c) log('  ' + (x.ok ? 'PASS ' : 'FAIL ') + x.name + (x.detail ? ' - ' + x.detail : '')); };
+  let runnerError = null;
+  try {
+    for (const part of MODES[o.mode]) {
+      if (INTERRUPTED) { res.parts[part] = { ok: false, notRun: true, reason: 'interrupted before this part' }; continue; }
+      if (part === 'startup') { log('[startup] Startup verification ...'); const c = startupChecks(o); res.parts.startup = { ok: c.every((x) => x.ok), checks: c }; logChecks(c); }
+      else if (part === 'state') res.parts.state = statePart(dir, log, o);
+      else if (part === 'faults') { log('[faults] Fault injection with the simulator fixture (tournament and cash) ...'); res.parts.faults = faultsPart(dir, log, o); }
+      else if (part === 'performance') { log('[performance] Profile on offline fixtures, memory growth ...'); res.parts.performance = performancePart(dir, log, o); }
+      else if (part === 'targeted') { log('[targeted] ' + LABEL.targeted + ' ...'); res.parts.targeted = targetedPart(dir, log, o); }
+      else if (part === 'windows' || part === 'sustained' || part === 'memory' || part === 'heavy') {
+        if (process.platform !== 'win32') { res.parts[part] = { ok: true, notRun: true, reason: 'needs Windows (real simulator windows)' }; log('[' + part + '] NOT RUN: needs Windows (real simulator windows). This is not a pass.'); continue; }
+        log('[' + part + '] REAL simulator windows: the mouse moves (' + o.mouseInfo.name + ' ' + o.mouseInfo.maxSpeed + ' px/s). Do not use the computer; Ctrl+Alt+Shift+F12 stops all input.');
+        res.parts[part] = part === 'windows' ? windowsPart(dir, log, o) : part === 'memory' ? memoryPart(dir, log, o) : part === 'heavy' ? heavyPart(dir, log, o) : sustainedPart(dir, log, o);
+      } else res.parts[part] = suitesList(part, LISTS[part], dir, log, o);
+    }
+  } catch (e) { runnerError = e.stack || String(e); log('RUNNER ERROR: ' + runnerError); }
+  res.finished = new Date().toISOString(); res.runnerError = runnerError; res.interrupted = INTERRUPTED;
+  res.result = runnerError ? 'ERROR' : INTERRUPTED ? 'INTERRUPTED' : Object.values(res.parts).every((p) => p.ok) ? 'PASS' : 'FAIL';
+  res.notRun = Object.entries(res.parts).filter(([, p]) => p.notRun).map(([k, p]) => k + ': ' + p.reason);
+  res.timedOut = Object.values(res.parts).flatMap((p) => [...(p.suites || []).filter((s) => s.timedOut).map((s) => s.file), ...(p.runs || []).filter((r) => r.timedOut).map((r) => r.name)]);
+  res.skipped = Object.values(res.parts).flatMap((p) => (p.suites || []).flatMap((s) => (s.skippedTests || []).map((t) => s.file + ': ' + t)));
+  fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify(res, null, 1) + '\n');
+  const lines = ['EightMax Test Workbench 0.37.0 Milestone 6.1 - test results (' + o.mode + ')', '', 'Display as Windows reports it: ' + displayLine(res.display), 'RESULT: ' + res.result + (res.notRun.length ? ' (parts not run here: ' + res.notRun.join('; ') + ')' : ''), 'Mouse speed: ' + o.mouseInfo.name + ', ' + o.mouseInfo.maxSpeed + ' px/s' + (o.mouseInfo.baseline ? ' (the baseline speed)' : ' (NOT the baseline speed of earlier runs)') + ' - simulator test operations only', 'Machine: ' + res.platform + ', ' + res.cpus + ' cores (' + res.cpu + '), ' + res.memoryGiB + ' GiB', ''];
+  if (res.timedOut.length) lines.push('TIMED OUT (stopped by the runner, not passed): ' + res.timedOut.join(', '), '');
+  for (const [k, p] of Object.entries(res.parts)) {
+    if (p.notRun) { lines.push(k + ': NOT RUN (' + p.reason + ')', ''); continue; }
+    if (k === 'startup') { lines.push('Startup verification: ' + (p.ok ? 'PASS' : 'FAIL')); for (const c of p.checks) lines.push('  ' + (c.ok ? 'PASS ' : 'FAIL ') + c.name + (c.ok ? '' : ': ' + c.detail)); }
+    else if (p.runs) { lines.push(k + ': ' + (p.ok ? 'PASS' : 'FAIL') + (p.note ? ' (' + p.note + ')' : '')); for (const r of p.runs) lines.push('  ' + (r.timedOut ? 'TIMED OUT ' : r.ok ? 'PASS ' : 'FAIL ') + r.name + ' (exit ' + r.exitCode + ', ' + Math.round(r.seconds) + ' s)'); }
+    else { lines.push((LABEL[k] || k) + ': ' + (p.ok ? 'PASS' : 'FAIL') + ' - ' + p.pass + ' passed, ' + p.fail + ' failed, ' + p.skipped + ' skipped in ' + p.suites.length + ' suites'); for (const s of p.suites.filter((x) => x.missing || x.fail || x.exitCode || x.timedOut)) lines.push('  FAIL ' + s.file + (s.missing ? ' (missing)' : s.timedOut ? ' (TIMED OUT)' : ': ' + (s.failedTests || []).join('; '))); if (p.oracle) lines.push('  oracle matrix: ' + (p.oracle.ok ? 'PASS' : 'FAIL') + (p.oracle.summary ? ' - silent contradictions ' + p.oracle.summary.silentContradictions + ', untracked although the opening was read ' + p.oracle.summary.untrackedDespiteOpening : '')); if (p.profile) lines.push('  profile: ' + (p.profile.ok ? 'written' : 'FAILED') + ' (profile-0370m6.json)'); }
+    lines.push('');
+  }
+  if (res.skipped.length) lines.push('Skipped tests (not passed):', ...res.skipped.map((s) => '  ' + s), '');
+  if (runnerError) lines.push('The test runner itself failed: ' + runnerError.split('\n')[0], '');
+  if (INTERRUPTED) lines.push('The run was INTERRUPTED (Ctrl+C). Parts after the interruption did not run; nothing here is a pass for them.', '');
+  lines.push('What this tested: input only to registered bundled simulator windows (press interlock, emergency stop, refusals), one outcome class', 'per operation, process ownership, hand-state reconstruction against the simulator oracle, fault injection and recovery, the per-frame', 'profile and memory growth, and the Milestone 5 / 4 / 3 / 2 / 1 / 4.0 regression. Decisions are scripted test decisions: no solver is', 'connected. Results folder:', '  ' + dir);
+  fs.writeFileSync(path.join(dir, 'SUMMARY.txt'), lines.join('\r\n') + '\r\n');
+  const zip = dir + '.zip'; try { M1.writeZip(zip, dir); log('Diagnostic ZIP: ' + zip); } catch (e) { log('The diagnostic ZIP could not be written: ' + e.message); }
+  fs.writeFileSync(path.join(root, 'last-0370m61-run.txt'), dir + '\r\n' + zip + '\r\n' + res.result + '\r\n');
+  log('RESULT: ' + res.result + (res.notRun.length ? ' (not run here: ' + res.notRun.join('; ') + ')' : ''));
+  process.exit(res.result === 'PASS' ? 0 : res.result === 'FAIL' ? 1 : 2);
+}
+
+if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
+module.exports = { SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, TARGETED, MODES, startupChecks, RELEASE_FILE, CASH_MIN_HANDS, cashMinHands, sustainedArgs, displayLine };
