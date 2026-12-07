@@ -102,3 +102,56 @@ test('M6.2 memory: a one-table self-check run lets go of every retired table (to
   assert.ok(m40.memoryGrowth && m40.memoryGrowth.harnessNodeAfterMajorGc && m40.memoryGrowth.harnessNodeAfterMajorGc.informational === true, 'the after-collection view is reported');
   assert.equal(m40.heapSnapshots, null, 'no heap snapshot unless a diagnosis run asks for one');
 });
+
+// ---- 0.37.0 M6.2, second round (Windows CI run 47751370319: the failing 10-minute one-table runs) ----
+const flatFrame = (w, h, seed) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (y * w + x) * 4, band = ((x >> 6) + (y >> 5) + seed) % 5; d[k] = 20 + band * 40; d[k + 1] = 90 + band * 20; d[k + 2] = 40 + band * 10; d[k + 3] = 255; } return { width: w, height: h, data: d }; };
+const withImages = (rec, images) => { Object.defineProperty(rec, 'images', { value: images, enumerable: false, writable: true }); return rec; };
+
+test('M6.2 memory: an unconfirmed input keeps its frames as PNG from the moment the record is made (lossless); the raw frames are let go; the evidence files are the same', () => {
+  const EF = require('../tools/evidence-frames-0370m62.cjs'), IC = require('../src/image-codec.js');
+  const before = flatFrame(800, 500, 1), after = flatFrame(800, 500, 2), rec = withImages({ table: 1, seq: 1 }, { before, after });
+  const e = EF.keepEvidenceFrames({ rec, table: 1, generation: 0 });
+  assert.equal(rec.images, null, 'the record no longer holds the raw frames (1.5 MB each at 800 x 500)');
+  for (const [k, img] of [['before', before], ['after', after]]) {
+    const png = EF.evidencePng(e, k); assert.ok(Buffer.isBuffer(png), k); assert.ok(png.length * 20 < img.data.length, k + ': ' + png.length + ' bytes kept');
+    assert.deepEqual(png, Buffer.from(IC.encodePng(img)), k + ': the same bytes the end-of-run writer always encoded');
+    const back = IC.decodePng(png); assert.equal(back.width, 800); assert.equal(back.height, 500); assert.equal(Buffer.compare(Buffer.from(back.data.buffer, back.data.byteOffset, back.data.byteLength), Buffer.from(img.data.buffer)), 0, k + ': lossless');
+  }
+  assert.ok(!('images' in JSON.parse(JSON.stringify(e.rec))), 'the record itself (written as JSON) is unchanged: images were never part of it');
+  const old = withImages({ table: 2 }, { before, after: null });   // a record without PNG bytes: encoded at the end, as before
+  assert.deepEqual(EF.evidencePng({ rec: old }, 'before'), Buffer.from(IC.encodePng(before))); assert.equal(EF.evidencePng({ rec: old }, 'after'), null);
+  const bad = { width: 10, height: 10, data: null }, kept = withImages({ table: 3 }, { before: bad });
+  EF.keepEvidenceFrames({ rec: kept }); assert.ok(kept.images && kept.images.before === bad, 'a frame that cannot be encoded keeps its raw copy (evidence first)');
+  assert.equal(EF.keepEvidenceFrames({ rec: { table: 4 } }).png, undefined, 'a record without frames is left as it is');
+  const ga = fs.readFileSync(path.join(__dirname, '..', 'tools', 'gameplay-acceptance-0362m3.cjs'), 'utf8');
+  assert.match(ga, /unconfirmed\.push\(EF\.keepEvidenceFrames\(\{ rec: u,/, 'the multi-table run encodes each record when it is made'); assert.match(ga, /const png = EF\.evidencePng\(u, k\)/, 'and writes those bytes at the end');
+});
+
+test('M6.2 memory: the multi-table diagnostics recorder keeps 2 000 events - every event the failure dump writes (its last 1 500) and every count are the same as with 50 000', () => {
+  const EF = require('../tools/evidence-frames-0370m62.cjs'); assert.equal(EF.DIAG_KEEP, 2000);
+  let tick = 0; const clock = () => tick, a = new XA.DiagnosticsRecorder({ max: EF.DIAG_KEEP, clock }), b = new XA.DiagnosticsRecorder({ max: 50000, clock });
+  for (let i = 0; i < 7800; i++) { tick = i * 154; const st = ['decision', 'execution', 'ack', 'state', 'gameplay'][i % 5]; for (const r of [a, b]) r.record(1 + (i % 2), st, { kind: 'k' + (i % 7), n: i }); }
+  assert.equal(b.events.length, 7800, 'a 20-minute run (6.5 events a second) kept every event'); assert.equal(a.events.length, 2000);
+  assert.deepEqual(a.events.slice(-1500), b.events.slice(-1500), 'the events the dump writes'); assert.deepEqual(a.counts, b.counts); assert.deepEqual(a.failureTotals, b.failureTotals);
+  const lc = fs.readFileSync(path.join(__dirname, '..', 'tools', 'lifecycle-acceptance-0362m2.cjs'), 'utf8'); assert.match(lc, /events: r\.events\.slice\(-1500\)/, 'the failure dump writes the last 1 500');
+  const ga = fs.readFileSync(path.join(__dirname, '..', 'tools', 'gameplay-acceptance-0362m3.cjs'), 'utf8'); assert.match(ga, /new XA\.DiagnosticsRecorder\(\{ max: EF\.DIAG_KEEP \}\)/);
+});
+
+test('M6.2 memory: the gameplay harness runs with its young generation pinned - a quiet period then no longer shrinks it (V8 default: 32 MB -> 1 MB); the flags are recorded with the samples', { timeout: 90000 }, () => {
+  const R = require('../tools/m62-0370-tests.cjs'); assert.deepEqual([...R.HARNESS_NODE_FLAGS], ['--min-semi-space-size=16', '--max-semi-space-size=16']);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'm62-0370-tests.cjs'), 'utf8');
+  assert.match(src, /\[process\.execPath, \.\.\.HARNESS_NODE_FLAGS, path\.join\(APP, 'tools', 'gameplay-acceptance-0362m3\.cjs'\)/, 'every gameplay part of the Milestone 6.2 runner');
+  // play (the young generation grows to its maximum), a quiet period longer than V8's 5 s allocation-rate window (a minimised one-table
+  // run: nothing is captured), then the first full collection - as in the failing runs at 225 s
+  const script = "const v8 = require('v8'), RS = require('./tools/resource-sampler-040.cjs'); const ns = () => Math.round(v8.getHeapSpaceStatistics().find((x) => x.space_name === 'new_space').space_size / 2 ** 20);" +
+    "const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let keep = [], sink = 0; const burst = () => { const a = []; for (let i = 0; i < 6000; i++) a.push({ i, v: [i] }); keep.push(a); if (keep.length > 6) keep.shift(); sink += a.length; };" +
+    "(async () => { const s = RS.start({ intervalMs: 1000, system: false }); for (let i = 0; i < 200; i++) { burst(); await sleep(5); } const grown = ns(); for (let i = 0; i < 65; i++) { sink += [i].length; await sleep(100); }" +
+    " global.gc({ type: 'major', execution: 'sync' }); const afterQuiet = ns(); const raw = s.raw(); await s.stop(); console.log(JSON.stringify({ grown, afterQuiet, runtime: raw.runtime })); })();";
+  const run = (flags) => JSON.parse(cp.execFileSync(process.execPath, ['--expose-gc', ...flags, '-e', script], { encoding: 'utf8', cwd: path.join(__dirname, '..'), timeout: 40000 }).trim().split('\n').pop());
+  const d = run([]), p = run([...R.HARNESS_NODE_FLAGS]);
+  assert.ok(d.grown >= 16 && d.afterQuiet < 16, 'V8 default (the cause): the young generation shrinks after a quiet period: ' + JSON.stringify(d));
+  assert.ok(p.grown >= 16 && p.afterQuiet >= 16, 'pinned: it keeps at least one 16 MB semi-space: ' + JSON.stringify(p));
+  assert.equal(p.runtime.youngGenerationPinned, true); assert.deepEqual(p.runtime.v8Flags, [...R.HARNESS_NODE_FLAGS]); assert.equal(d.runtime.youngGenerationPinned, false); assert.deepEqual(d.runtime.v8Flags, []);
+  const rs = fs.readFileSync(path.join(__dirname, '..', 'tools', 'resource-sampler-040.cjs'), 'utf8'); assert.match(rs, /harnessRuntime: raw\.runtime \|\| null/, 'the growth report names the configuration');
+  assert.match(rs, /allowedMB = .*first \* 0\.25 \+ 64|first \* 0\.25 \+ 64/, 'the limits are unchanged'); assert.match(rs, /slope < 2/, 'the slope limit is unchanged');
+});

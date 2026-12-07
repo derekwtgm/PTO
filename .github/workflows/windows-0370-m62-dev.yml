@@ -7,10 +7,13 @@ name: EightMax 0.37.0 Milestone 6.2 - development build ON WINDOWS, memory compa
 #              0.37.0.8 and published to branch m62-0370-build/<run id>; the assembled tree and the Milestone 6.1 ZIP go to the other jobs
 #   targeted   the Milestone 6.2 regression tests (and the suites they extend) with the Windows-built executables
 #   tear       tools/tear-probe-0370m62.cjs at 100 % and 125 % scaling: can one capture of a simulator window combine two frames?
-#   probe      host contention probe (Milestone 6.1 tool) on the Milestone 6.2 host WHILE a five-table workload runs on the same runner
+#   probe      host contention probe (Milestone 6.1 tool, Milestone 6.2 result format) on the Milestone 6.2 host while an eight-table
+#              simulator-only workload (--fake: no desktop host, no window, no input) loads the runner's CPU. The host is single-instance,
+#              so the probe starts its own host and cannot run beside a real workload's host (round 1 tried that: the host did not start)
 #   work       real-window workloads from dev-request-0370m62.json; each names its tree (m61 = the published Milestone 6.1 ZIP, the
-#              "before"; m62 = this development tree), display scaling, harness arguments and optional heap snapshots. Every attempt
-#              is kept on its own branch m62-0370-results/<run id>-work-<id>; heap snapshots are uploaded as an artifact.
+#              "before"; m62 = this development tree), display scaling, harness arguments, the harness's Node flags (node: pinned =
+#              --min-semi-space-size=16 --max-semi-space-size=16 as the Milestone 6.2 runner starts it; default = none) and optional
+#              heap snapshots. Every attempt is kept on its own branch m62-0370-results/<run id>-work-<id>, heap snapshots included.
 on:
   workflow_dispatch:
   push:
@@ -39,11 +42,12 @@ jobs:
           python3 -I - <<'PYEOF'
           import json, os, re
           d = json.load(open('dev-request-0370m62.json', encoding='utf-8'))
-          keys = ['id', 'tree', 'format', 'suite', 'tables', 'minutes', 'faults', 'hands', 'speed', 'scale', 'extra', 'heap']
+          keys = ['id', 'tree', 'format', 'suite', 'tables', 'minutes', 'faults', 'hands', 'speed', 'scale', 'extra', 'heap', 'node']
           work = [{k: str(w.get(k, '')) for k in keys} for w in d.get('work', [])]
           for w in work:
               assert w['tree'] in ('m61', 'm62'), w; assert w['scale'] in ('100', '125'), w; assert re.fullmatch(r'[a-z0-9-]+', w['id']), w
               assert w['heap'] == '' or re.fullmatch(r'[0-9]+(,[0-9]+)*', w['heap']), w
+              assert w['node'] in ('', 'pinned', 'default'), w
           tear = [{'scale': str(s)} for s in d.get('tear', [])]
           tests = [t for t in d.get('targetedTests', []) if re.fullmatch(r'tests/[a-z0-9.-]+\.test\.cjs', t)]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
@@ -248,27 +252,31 @@ jobs:
         shell: powershell
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
-      - name: Host contention probe while a five-table workload loads the runner
+      - name: Host contention probe while an eight-table simulator-only workload loads the CPU
         id: probe
         continue-on-error: true
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'm62-probe'; New-Item -ItemType Directory -Force -Path $out | Out-Null
           $node = Join-Path $env:APP 'runtime\node\node.exe'; $env:EIGHTMAX_PIPELINE = 'optimized'
-          $wa = @('"' + (Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs') + '"', '--suite', 'sustained', '--format', 'tournament-8max', '--tables', '5', '--seconds', '900', '--faults', 'all', '--work', ('"' + (Join-Path $out 'load-work') + '"'), '--out', ('"' + (Join-Path $out 'load-workload.json') + '"'))
+          # the load: the gameplay harness with --fake (its simulator, recognition and scheduling in one Node process; no desktop host, no window, no input)
+          $wa = @('"' + (Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs') + '"', '--fake', '--suite', 'sustained', '--format', 'tournament-8max', '--tables', '8', '--seconds', '780', '--faults', 'all', '--work', ('"' + (Join-Path $out 'load-work') + '"'), '--out', ('"' + (Join-Path $out 'load-workload.json') + '"'))
           $load = Start-Process -FilePath $node -ArgumentList ($wa -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $out 'load.log') -RedirectStandardError (Join-Path $out 'load.err.log') -NoNewWindow -PassThru; $null = $load.Handle
-          "load workload pid $($load.Id) started $(Get-Date -Format o)" | Tee-Object -FilePath (Join-Path $out 'timeline.txt')
-          Start-Sleep -Seconds 120
+          "load (simulator-only eight-table workload) pid $($load.Id) started $(Get-Date -Format o)" | Tee-Object -FilePath (Join-Path $out 'timeline.txt')
+          Start-Sleep -Seconds 60
           $tool = Join-Path $env:APP 'tools\host-contention-probe-0370m61.cjs'; $exe = Join-Path $env:APP 'desktop\bin\EightMaxWorkbench.exe'; $rc = 0
           foreach ($k in 1..3) {
             $cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
             "probe $k at $(Get-Date -Format o); cpu load $cpu %; load running: $(-not $load.HasExited)" | Tee-Object -FilePath (Join-Path $out 'timeline.txt') -Append
-            & $node $tool --exe $exe --root $env:APP --levels 4,6,7,8,9,12 --seconds 8 --out (Join-Path $out ("probe-under-load-$k.json")) | Select-Object -Last 30; if ($LASTEXITCODE -ne 0) { $rc = 1 }
-            Start-Sleep -Seconds 60
+            & $node $tool --exe $exe --root $env:APP --levels 4,6,7,8,9,12 --seconds 8 --load ("simulator-only 8-table workload running: " + (-not $load.HasExited)) --out (Join-Path $out ("probe-under-load-$k.json")) | Select-Object -Last 12
+            "probe $k exit $LASTEXITCODE" | Tee-Object -FilePath (Join-Path $out 'timeline.txt') -Append; if ($LASTEXITCODE -ne 0) { $rc = 1 }
+            Start-Sleep -Seconds 45
           }
           "probes done $(Get-Date -Format o); waiting for the load workload" | Tee-Object -FilePath (Join-Path $out 'timeline.txt') -Append
           $load.WaitForExit(); "load workload exit $($load.ExitCode) $(Get-Date -Format o)" | Tee-Object -FilePath (Join-Path $out 'timeline.txt') -Append
-          Get-Content (Join-Path $out 'load.log') | Select-Object -Last 30
+          $idle = & $node $tool --exe $exe --root $env:APP --levels 4,6,7,8,9,12 --seconds 8 --load 'none (after the load workload ended)' --out (Join-Path $out 'probe-idle.json') | Select-Object -Last 12
+          "idle probe exit $LASTEXITCODE" | Tee-Object -FilePath (Join-Path $out 'timeline.txt') -Append; if ($LASTEXITCODE -ne 0) { $rc = 1 }
+          Get-Content (Join-Path $out 'load.log') | Select-Object -Last 15
           exit $rc
       - name: Push the probe results to branch m62-0370-results/<run id>-probe
         if: always()
@@ -288,7 +296,7 @@ jobs:
 
   work:
     needs: [plan, build]
-    if: needs.plan.outputs.work_matrix != '{"include":[{"id":"none","tree":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","hands":"none","speed":"none","scale":"none","extra":"none","heap":"none"}]}'
+    if: needs.plan.outputs.work_matrix != '{"include":[{"id":"none","tree":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","hands":"none","speed":"none","scale":"none","extra":"none","heap":"none","node":"none"}]}'
     strategy:
       fail-fast: false
       max-parallel: 16
@@ -314,7 +322,7 @@ jobs:
         shell: powershell
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent ${{ matrix.scale }} -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
-      - name: "Workload ${{ matrix.id }} (${{ matrix.tree }}): ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, ${{ matrix.scale }} %, ${{ matrix.extra }}"
+      - name: "Workload ${{ matrix.id }} (${{ matrix.tree }}): ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, ${{ matrix.scale }} %, node ${{ matrix.node }}, ${{ matrix.extra }}"
         id: w
         continue-on-error: true
         timeout-minutes: 130
@@ -329,30 +337,24 @@ jobs:
           if ($suite -eq 'cash') { $a += @('--hands', '${{ matrix.hands }}', '--max-minutes', "$min", '--full-duration') } else { $a += @('--seconds', ("" + ($min * 60))) }
           if ('${{ matrix.faults }}' -ne '') { $a += @('--faults', '${{ matrix.faults }}') }
           $sp = '${{ matrix.speed }}'; if ($sp -match '^[0-9]+$') { $a += @('--mouse-speed', 'custom', '--speed', $sp) } elseif ($sp -ne '') { $a += @('--mouse-speed', $sp) }
-          $x = '${{ matrix.extra }}'; if ($x -ne '') { $a += @($x -split ' ' | Where-Object { $_ -match '^--[a-z-]+$|^[0-9]+$' }) }
+          $x = '${{ matrix.extra }}'; if ($x -ne '') { $a += @($x -split ' ' | Where-Object { $_ -match '^--[a-z-]+$|^[0-9]+$|^[a-z]+$' }) }
+          $nf = @(); if ('${{ matrix.node }}' -eq 'pinned') { $nf = @('--min-semi-space-size=16', '--max-semi-space-size=16') }   # the Milestone 6.2 runner's HARNESS_NODE_FLAGS
           $a += @('--work', ('"' + (Join-Path $out 'work') + '"'), '--out', ('"' + (Join-Path $out 'workload.json') + '"'))
           $log = Join-Path $out 'workload.log'; $err = Join-Path $out 'workload.err.log'
-          "node gameplay-acceptance-0362m3.cjs $($a -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
+          "node $($nf -join ' ') gameplay-acceptance-0362m3.cjs $($a -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
           $t0 = Get-Date
-          $p = Start-Process -FilePath $node -ArgumentList ((@('"' + $tool + '"') + $a) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          $p = Start-Process -FilePath $node -ArgumentList ((@($nf) + @('"' + $tool + '"') + $a) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
           Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
           "exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalMinutes) min"; exit $p.ExitCode
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.heap != ''
-        with:
-          name: m62-heap-${{ matrix.id }}
-          path: ${{ runner.temp }}/m62-work/work/*.heapsnapshot.gz
-          retention-days: 14
-          if-no-files-found: warn
       - name: Push the results to branch m62-0370-results/<run id>-work-<id>
         if: always()
         shell: bash
         run: |
           set -u
           b="m62-0370-results/$GITHUB_RUN_ID-work-${{ matrix.id }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
-          res="$RUNNER_TEMP/m62-work"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M ! -name '*.heapsnapshot.gz' -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          res="$RUNNER_TEMP/m62-work"; if [ -d "$res" ]; then (cd "$res" && find . -type f \( -size -8M -o \( -name '*.heapsnapshot.gz' -size -90M \) \) -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi   # heap snapshots on the branch (artifact downloads are not reachable from the analysis machine)
           cp "$RUNNER_TEMP/display.json" "$dest/" 2>/dev/null || true
-          printf '{"run":"%s","attempt":"%s","sha":"%s","treeSha256":"%s","job":"work","id":"%s","tree":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","mouseSpeed":"%s","scale":"%s","extra":"%s","heap":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.build.outputs.tree_sha256 }}" "${{ matrix.id }}" "${{ matrix.tree }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.speed }}" "${{ matrix.scale }}" "${{ matrix.extra }}" "${{ matrix.heap }}" "${{ steps.w.outcome }}" > "$dest/run.json"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","treeSha256":"%s","job":"work","id":"%s","tree":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","mouseSpeed":"%s","scale":"%s","extra":"%s","heap":"%s","node":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.build.outputs.tree_sha256 }}" "${{ matrix.id }}" "${{ matrix.tree }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.speed }}" "${{ matrix.scale }}" "${{ matrix.extra }}" "${{ matrix.heap }}" "${{ matrix.node }}" "${{ steps.w.outcome }}" > "$dest/run.json"
           [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
           cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.2 workload ${{ matrix.id }}, run $GITHUB_RUN_ID"
           for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done

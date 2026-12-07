@@ -36,7 +36,11 @@ const RAISE_SETTLE = process.argv.includes('--raise-settle');
 // 0.37.0 M6.2 candidate repairs for presses lost after a raise (A/B comparison; each off unless given; recorded in every report):
 //   --raise-await (one SetForegroundWindow, then wait until the window processed its activation; no fallback), --raise-stable-ms N
 //   (1-500: after a raise the target must stay foreground, active and on top at the point for N ms before the press), --raise-before-move
-const RAISE_OPTS = (() => { const o = {}; if (has('raise-await')) o.raiseMode = 'await'; const ms = arg('raise-stable-ms', null);
+// 0.37.0 M6.2: --raise-mode fallback|await chooses the raise explicitly (await is the driver's default since Milestone 6.2; fallback = the
+// Milestone 6.1 raise, kept for comparison runs); --raise-await is the same as --raise-mode await
+const RAISE_MODE_ARG = arg('raise-mode', null);
+if (RAISE_MODE_ARG !== null && RAISE_MODE_ARG !== 'fallback' && RAISE_MODE_ARG !== 'await') { console.error('--raise-mode must be fallback or await'); process.exit(2); }
+const RAISE_OPTS = (() => { const o = {}; if (has('raise-await')) o.raiseMode = 'await'; if (RAISE_MODE_ARG !== null) o.raiseMode = RAISE_MODE_ARG; const ms = arg('raise-stable-ms', null);
   if (ms !== null) { const n = Number(ms); if (!Number.isInteger(n) || n < 1 || n > 500) { console.error('--raise-stable-ms must be a whole number from 1 to 500'); process.exit(2); } o.raiseStableMs = n; }
   if (has('raise-before-move')) o.raiseBeforeMove = true; return Object.freeze(o); })();
 const INJECT_TIMEOUT_S = has('fake') ? Number(arg('inject-fixture-timeout-s', '0')) || 0 : 0;   // 0.37.0 M6.1: self-check of the run-abort path (fake only)

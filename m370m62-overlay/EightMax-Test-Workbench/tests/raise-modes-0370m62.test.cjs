@@ -44,7 +44,10 @@ test('M6.2 raise mode await: one call, then the driver waits for the activation 
     const r = await click(x, w1, 'fold', { raiseMode: 'await' });
     const h = r.trace.hits.find((k) => k.raised); assert.ok(h, 'raised: ' + JSON.stringify(r.trace.hits));
     assert.equal(h.raise.mode, 'await'); assert.equal(h.raise.first, true); assert.equal(h.raise.fgAfterFirst, '0x0', 'right after the call the activation is still pending');
-    assert.equal(h.raise.fallback, undefined, 'no BringWindowToTop / second call'); assert.equal(h.raise.result, true); assert.ok(h.raise.polls >= 5, 'waited for the activation: ' + JSON.stringify(h.raise));
+    assert.equal(h.raise.fallback, undefined, 'no BringWindowToTop / second call'); assert.equal(h.raise.result, true);
+    // the driver waited for the activation (25 ms lag): judged by the time waited, not the number of polls - Windows CI 47751370319 recorded
+    // 3 polls in 35 ms (Thread.Sleep(1) lasts one timer tick, up to 15.6 ms, there); Mono on Linux polls every millisecond
+    assert.ok(h.raise.awaitMs >= 20 && h.raise.polls >= 1, 'waited for the activation: ' + JSON.stringify(h.raise));
     assert.equal(r.trace.beforePress.fg, hex(w1)); assert.ok((await events(x)).includes('click fold'));
     const r2 = await click(x, w2, 'call');   // default mode, w2 now covered by w1
     const h2 = r2.trace.hits.find((k) => k.raised); assert.ok(h2); assert.equal(h2.raise.mode, 'fallback'); assert.equal(h2.raise.fallback, true, 'as recorded on Windows CI 6.1: first call, then the fallback'); assert.equal(h2.raise.result, true);
@@ -111,16 +114,22 @@ test('M6.2 malformed raise fields are refused before any input', { skip }, async
   } finally { await x.close(); }
 });
 
-test('M6.2 Workbench side: the raise options are sent only when chosen AND offered by the driver; invalid options are refused when the driver object is made', async () => {
+test('M6.2 Workbench side: raise mode await is the default (sent when the driver offers it); fallback and the other options only when chosen AND offered; invalid options are refused when the driver object is made', async () => {
   const sent = []; const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, client = { x: 0, y: 0, w: 800, h: 600 };
   const session = (caps) => ({ capabilities: caps, call: async (c, args) => { sent.push({ c, args }); return { ok: true, drained: true }; } });
   const mk = (o, caps) => new D.WindowsUiDriver({ session: session(caps), hwnd: '0x10', pipeline: 'optimized', expectClient: () => client, ...o });
   const all = { raiseModes: ['fallback', 'await'], raiseStable: true, raiseBeforeMove: true };
-  await mk({}, all).activate('fold', box); let a = sent.pop().args; assert.equal(a.raiseMode, undefined); assert.equal(a.raiseStableMs, undefined); assert.equal(a.raiseBeforeMove, undefined);
+  // 0.37.0 M6.2 (expectation changed, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md): the default raise mode is await - every press the
+  // simulator never received in the multi-table runs of Milestones 6.1 and 6.2 followed the fallback's second SetForegroundWindow
+  await mk({}, all).activate('fold', box); let a = sent.pop().args; assert.equal(a.raiseMode, 'await', 'await by default'); assert.equal(a.raiseStableMs, undefined); assert.equal(a.raiseBeforeMove, undefined);
+  await mk({ raiseMode: 'fallback' }, all).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, undefined, 'fallback = the driver\'s own Milestone 6.1 raise (no field, the 6.1 request)');
+  await mk({}, {}).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, undefined, 'a 6.1 driver (no raiseModes capability) is not sent the field: it raises as in 6.1');
   await mk({ raiseMode: 'await', raiseStableMs: 30, raiseBeforeMove: true }, all).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, 'await'); assert.equal(a.raiseStableMs, 30); assert.equal(a.raiseBeforeMove, true);
   await mk({ raiseMode: 'await', raiseStableMs: 30, raiseBeforeMove: true }, {}).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, undefined, 'a 6.1 driver is not sent fields it does not know'); assert.equal(a.raiseStableMs, undefined); assert.equal(a.raiseBeforeMove, undefined);
   assert.throws(() => mk({ raiseMode: 'force' }, all)); assert.throws(() => mk({ raiseStableMs: 900 }, all)); assert.throws(() => mk({ raiseStableMs: -1 }, all));
   const lc = fs.readFileSync(path.join(__dirname, '..', 'tools', 'lifecycle-acceptance-0362m2.cjs'), 'utf8');
   assert.match(lc, /if \(has\('raise-await'\)\) o\.raiseMode = 'await'/); assert.match(lc, /\.\.\.RAISE_OPTS,/);
+  assert.match(lc, /if \(RAISE_MODE_ARG !== null\) o\.raiseMode = RAISE_MODE_ARG/, '--raise-mode fallback|await chooses the raise explicitly (comparison runs)');
+  const ga = fs.readFileSync(path.join(__dirname, '..', 'tools', 'gameplay-acceptance-0362m3.cjs'), 'utf8'); assert.match(ga, /raiseMode: M2\.RAISE_OPTS\.raiseMode \|\| 'await',/, 'every report names the raise mode in effect');
   const sc = fs.readFileSync(path.join(__dirname, '..', 'src', 'simulator-controls.js'), 'utf8'); assert.match(sc, /raiseMode: o\.raiseMode, raiseStableMs: o\.raiseStableMs, raiseBeforeMove: o\.raiseBeforeMove === true/);
 });

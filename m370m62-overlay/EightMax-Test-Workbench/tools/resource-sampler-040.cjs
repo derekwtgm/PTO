@@ -24,7 +24,19 @@ const PS = [
   "  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush(); Start-Sleep -Milliseconds INTERVAL",
   "}"].join('\n');
 
+/**
+ * 0.37.0 M6.2: the V8 heap configuration of this process, recorded with its samples (measurement context only; nothing is judged on it):
+ * the heap-size flags it was started with and the size of its young generation when sampling began. The Milestone 6.2 runners start the
+ * gameplay harness with its young generation pinned at V8's default maximum (m62-0370-tests.cjs HARNESS_NODE_FLAGS), so a quiet fault
+ * period no longer shrinks it and the judged second half no longer sees it grow back.
+ */
+function runtimeInfo() {
+  const flags = process.execArgv.filter((x) => /^--(min-semi-space-size|max-semi-space-size|max-old-space-size)=/.test(x)); let ns = null;
+  try { const s = v8.getHeapSpaceStatistics().find((x) => x.space_name === 'new_space'); ns = s ? +(s.space_size / 2 ** 20).toFixed(1) : null; } catch (e) { /* not available */ }
+  return { node: process.version, v8Flags: flags, youngGenerationPinned: flags.some((f) => f.startsWith('--min-semi-space-size=')), newSpaceMBAtStart: ns };
+}
 function start(o = {}) {
+  const runtime = runtimeInfo();
   const intervalMs = Math.max(1000, o.intervalMs || 5000), samples = [], node = [], startedAt = new Date().toISOString(); let t0 = mono(), child = null, buf = '', stopped = false, lastCpu = process.cpuUsage(), lastT = mono();
   // 0.37.0 M6.2: the harness's own samples also say WHERE its memory is (measurement only; the judgement below still uses rssMB and heapMB
   // exactly as before): the V8 heap committed (heapTotalMB) and its spaces, memory outside the heap (externalMB, of it arrayBuffersMB: decoded
@@ -73,7 +85,7 @@ function start(o = {}) {
       machineCpuPct: st(samples.map((s) => Number(s.cpuPct))), machineUsedMemoryMB: st(samples.map((s) => s.totalMB - s.freeMB)), gpu3dPct: gpu.length ? st(gpu) : null, gpuNote: gpu.length ? 'GPU Engine 3D utilisation (sum over engines)' : 'no GPU Engine counters on this machine (not available - not zero)',
       processes: procs, node: { cpuPctOfOneCore: st(node.map((x) => x.cpuPct)), rssMB: st(node.map((x) => x.rssMB)), heapMB: st(node.map((x) => x.heapMB)) } };
   }
-  return { stop, summary, raw: () => ({ samples, node, intervalMs, startedAt, harnessPid: process.pid, harnessParentPid: process.ppid, gcFloor: floor.slice(), gcFloorStride: floorStride }) };
+  return { stop, summary, raw: () => ({ samples, node, intervalMs, startedAt, harnessPid: process.pid, harnessParentPid: process.ppid, gcFloor: floor.slice(), gcFloorStride: floorStride, runtime }) };
 }
 /**
  * 0.37.0 Milestone 6 (acceptance criteria C): memory growth of each LONG-LIVED process of a sustained run. series: [{t (ms), mb}].
@@ -120,7 +132,7 @@ function growthReport(raw, runMs, roles) {
     heapUsed: info2(growthOf(fseries('heapMB'), runMs)), heapTotal: info2(growthOf(fseries('heapTotalMB'), runMs)), arrayBuffers: info2(growthOf(fseries('arrayBuffersMB'), runMs)), external: info2(growthOf(fseries('externalMB'), runMs)), rss: info2(growthOf(fseries('rssMB'), runMs)) } : null;
   const judged = processes.filter((p) => p.judged);
   return { format: 'eightmax-m6-memory-growth', version: 2, criteria: 'growth <= 25 % of the first third + 64 MB, and slope over the second half < 2 MB/min', runMinutes: +(runMs / 60000).toFixed(1), runMs: Math.round(runMs),
-    intervalMs: raw.intervalMs || null, harnessPid: raw.harnessPid || null, processes, harnessNodeRss: node, harnessNodeHeap: heap, harnessNodeAfterMajorGc: floorView, judgedProcesses: judged.length,
+    intervalMs: raw.intervalMs || null, harnessPid: raw.harnessPid || null, processes, harnessNodeRss: node, harnessNodeHeap: heap, harnessNodeAfterMajorGc: floorView, harnessRuntime: raw.runtime || null, judgedProcesses: judged.length,
     notJudged: processes.filter((p) => !p.judged).map((p) => p.role + ' ' + p.id + ' (' + (p.reason || p.note || 'not judged') + ', span ' + p.spanMs + ' ms)'),
     failing: judged.filter((p) => !p.ok).map((p) => p.process + ' ' + p.id + ' [' + p.role + ']: +' + p.growthMB + ' MB (allowed ' + p.allowedMB + '), ' + p.slopeMBPerMin + ' MB/min over ' + p.spanMs + ' ms'),
     ok: judged.every((p) => p.ok) && (node.judged ? node.ok : true) };

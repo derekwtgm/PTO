@@ -1,17 +1,15 @@
 {
- "purpose": "0.37.0 Milestone 6.2 development build: build the three changed executables on Windows (file version 0.37.0.8); the Milestone 6.2 regression tests on Windows; the capture tear probe at 100 % and 125 %; the host contention probe while a five-table workload loads the runner; the one-table memory workloads exactly as option H ran them (10 minutes, fault every 75 s, normal mouse), Milestone 6.1 against 6.2, then 20 minutes, the passing two-table memory workload and one run with heap snapshots (not judged); the heavy-load input failures with the activation trace, two candidate driver repairs (A/B) and the fault variant with the Milestone 6.1 overlapping fault behaviour. Option H at the user's 125 % scaling is reproduced at 1920 x 1080 and 125 % (the hosted display refuses 3840 x 2160): 4K remains untested here.",
+ "purpose": "0.37.0 Milestone 6.2 development build, round 2 (verification of the repairs by repeated runs): the Milestone 6.2 regression tests on Windows; the host contention probe beside an eight-table simulator-only workload (the host is single-instance, so it cannot run beside a real workload's host); the one-table memory workloads exactly as option H ran them (10 minutes, fault every 75 s, normal mouse, 125 %), three times each with the harness started as the Milestone 6.2 runner starts it (node: pinned) and twice each without the Node flags (node: default) - both with the evidence-frame and recorder repairs - then 20 minutes, the two-table memory workload and one run with heap snapshots (kept on the result branch, not judged); the multi-table input workloads with the new default raise mode (await) twice at eight tables and once each at five tables (tournament, cash), one eight-table control with the Milestone 6.1 raise (--raise-mode fallback), the overlapping-fault control and a two-table run with a fault every 30 s. Option H at the user's 125 % scaling is reproduced at 1920 x 1080 and 125 % (the hosted display refuses 3840 x 2160): 4K remains untested here.",
  "probe": true,
  "targeted": true,
- "tear": [
-  100,
-  125
- ],
+ "tear": [],
  "targetedTests": [
   "tests/seating-replay-0370m62.test.cjs",
   "tests/memory-retention-0370m62.test.cjs",
   "tests/tear-probe-0370m62.test.cjs",
   "tests/raise-modes-0370m62.test.cjs",
   "tests/exclusive-window-0370m62.test.cjs",
+  "tests/host-probe-0370m62.test.cjs",
   "tests/hand-state.test.cjs",
   "tests/windows-findings-0362m3.test.cjs",
   "tests/input-driver-0362m40.test.cjs",
@@ -35,19 +33,7 @@
  ],
  "work": [
   {
-   "id": "m61-t8-1x10",
-   "tree": "m61",
-   "format": "tournament-8max",
-   "suite": "stability",
-   "tables": 1,
-   "minutes": 10,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 125,
-   "extra": "--fault-every-s 75"
-  },
-  {
-   "id": "m62-t8-1x10-a",
+   "id": "m62-t8-1x10-p1",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "stability",
@@ -56,10 +42,11 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 75"
   },
   {
-   "id": "m62-t8-1x10-b",
+   "id": "m62-t8-1x10-p2",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "stability",
@@ -68,23 +55,24 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 75"
   },
   {
-   "id": "m61-c6-1x10",
-   "tree": "m61",
-   "format": "cash-6max",
-   "suite": "cash",
+   "id": "m62-t8-1x10-p3",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "stability",
    "tables": 1,
    "minutes": 10,
    "faults": "all",
    "speed": "normal",
    "scale": 125,
-   "hands": 4,
+   "node": "pinned",
    "extra": "--fault-every-s 75"
   },
   {
-   "id": "m62-c6-1x10-a",
+   "id": "m62-c6-1x10-p1",
    "tree": "m62",
    "format": "cash-6max",
    "suite": "cash",
@@ -93,11 +81,12 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "hands": 4,
    "extra": "--fault-every-s 75"
   },
   {
-   "id": "m62-c6-1x10-b",
+   "id": "m62-c6-1x10-p2",
    "tree": "m62",
    "format": "cash-6max",
    "suite": "cash",
@@ -106,12 +95,81 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "hands": 4,
    "extra": "--fault-every-s 75"
   },
   {
-   "id": "m61-t8-1x20",
-   "tree": "m61",
+   "id": "m62-c6-1x10-p3",
+   "tree": "m62",
+   "format": "cash-6max",
+   "suite": "cash",
+   "tables": 1,
+   "minutes": 10,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "pinned",
+   "hands": 4,
+   "extra": "--fault-every-s 75"
+  },
+  {
+   "id": "m62-t8-1x10-d1",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "stability",
+   "tables": 1,
+   "minutes": 10,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "default",
+   "extra": "--fault-every-s 75"
+  },
+  {
+   "id": "m62-t8-1x10-d2",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "stability",
+   "tables": 1,
+   "minutes": 10,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "default",
+   "extra": "--fault-every-s 75"
+  },
+  {
+   "id": "m62-c6-1x10-d1",
+   "tree": "m62",
+   "format": "cash-6max",
+   "suite": "cash",
+   "tables": 1,
+   "minutes": 10,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "default",
+   "hands": 4,
+   "extra": "--fault-every-s 75"
+  },
+  {
+   "id": "m62-c6-1x10-d2",
+   "tree": "m62",
+   "format": "cash-6max",
+   "suite": "cash",
+   "tables": 1,
+   "minutes": 10,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "default",
+   "hands": 4,
+   "extra": "--fault-every-s 75"
+  },
+  {
+   "id": "m62-t8-1x20-p",
+   "tree": "m62",
    "format": "tournament-8max",
    "suite": "stability",
    "tables": 1,
@@ -119,23 +177,12 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 150"
   },
   {
-   "id": "m62-t8-1x20",
+   "id": "m62-c6-1x20-p",
    "tree": "m62",
-   "format": "tournament-8max",
-   "suite": "stability",
-   "tables": 1,
-   "minutes": 20,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 125,
-   "extra": "--fault-every-s 150"
-  },
-  {
-   "id": "m61-c6-1x20",
-   "tree": "m61",
    "format": "cash-6max",
    "suite": "cash",
    "tables": 1,
@@ -143,24 +190,12 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "hands": 8,
    "extra": "--fault-every-s 150"
   },
   {
-   "id": "m62-c6-1x20",
-   "tree": "m62",
-   "format": "cash-6max",
-   "suite": "cash",
-   "tables": 1,
-   "minutes": 20,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 125,
-   "hands": 8,
-   "extra": "--fault-every-s 150"
-  },
-  {
-   "id": "m62-t8-2x20",
+   "id": "m62-t8-2x20-p",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "stability",
@@ -169,6 +204,7 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 150"
   },
   {
@@ -181,22 +217,12 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 150",
    "heap": "300,900"
   },
   {
-   "id": "m62-t8-8x30",
-   "tree": "m62",
-   "format": "tournament-8max",
-   "suite": "sustained",
-   "tables": 8,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100
-  },
-  {
-   "id": "m62-t8-8x30-await-stable",
+   "id": "m62-t8-8x30-a1",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "sustained",
@@ -205,10 +231,10 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
-   "extra": "--raise-await --raise-stable-ms 30"
+   "node": "pinned"
   },
   {
-   "id": "m62-t8-8x30-await-premove",
+   "id": "m62-t8-8x30-a2",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "sustained",
@@ -217,10 +243,10 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
-   "extra": "--raise-await --raise-before-move"
+   "node": "pinned"
   },
   {
-   "id": "m62-t6-5x30",
+   "id": "m62-t6-5x30-a",
    "tree": "m62",
    "format": "tournament-6max",
    "suite": "sustained",
@@ -228,10 +254,11 @@
    "minutes": 30,
    "faults": "all",
    "speed": "normal",
-   "scale": 100
+   "scale": 100,
+   "node": "pinned"
   },
   {
-   "id": "m62-c6-5x30",
+   "id": "m62-c6-5x30-a",
    "tree": "m62",
    "format": "cash-6max",
    "suite": "cash",
@@ -240,7 +267,21 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
+   "node": "pinned",
    "hands": 30
+  },
+  {
+   "id": "m62-t8-8x30-fallback",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "sustained",
+   "tables": 8,
+   "minutes": 30,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 100,
+   "node": "pinned",
+   "extra": "--raise-mode fallback"
   },
   {
    "id": "m62-t8-2x20-overlap",
@@ -252,7 +293,22 @@
    "faults": "all",
    "speed": "normal",
    "scale": 125,
+   "node": "pinned",
    "extra": "--fault-every-s 150 --overlapping-faults"
+  },
+  {
+   "id": "m62-t8-2x20-f30",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "stability",
+   "tables": 2,
+   "minutes": 20,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 125,
+   "node": "pinned",
+   "extra": "--fault-every-s 30"
   }
- ]
+ ],
+ "round": 2
 }

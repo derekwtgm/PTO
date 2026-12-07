@@ -1,0 +1,54 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6.2 - HOW TO TEST THIS RELEASE ON YOUR COMPUTER
+
+What you need: Windows 11 (64-bit). Nothing to install: the tests use the Node.js bundled in runtime\node\.
+No engine is started by these tests and decision execution stays disabled. Choices A to F and T open no window and never
+move the mouse. Choices G to M open simulator tables that the Workbench plays: THE MOUSE MOVES BY ITSELF. While they run,
+do not use the computer. Pressing Ctrl+Alt+Shift+F12, or moving the mouse yourself, stops all input at once.
+
+1. Extract EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip into a NEW folder (right-click the ZIP, "Extract All").
+   Do not run anything from inside the ZIP.
+2. Open the extracted folder EightMax-Test-Workbench and double-click RUN-0370-MILESTONE6.2-TESTS.cmd.
+   If Windows SmartScreen asks, choose "More info" and "Run anyway" (the scripts are not code-signed).
+3. Choose what to run:
+     A  startup verification (about 1 minute)
+     B  input safety and outcome classes (about 5 minutes)
+     C  hand-state reconstruction against the simulator (5-10 minutes)
+     D  fault injection without windows (about 10 minutes)
+     E  performance profile and memory growth (about 2 minutes)
+     F  regression: the Milestone 6.2, 6.1 and 6 releases and Milestones 5, 4, 3, 2, 1 and 4.0 (about 15 minutes)
+     G  simulator windows with every fault (5-10 minutes)
+     H  sustained simulator windows: 1 table and 2 tables, tournament and cash, 10 minutes each, every fault (45-55 minutes)
+        - exactly the Milestone 6.1 option H
+     J  memory judgement: 2 tables, eight-max tournament, 20 minutes (25-30 minutes); every process is named by its role
+     K  heavy load: 5 tables (six-max tournament) and 8 tables (eight-max tournament), 30 minutes each (65-75 minutes),
+        with the press trace and the activation trace
+     L  one-table memory: the two one-table runs of H - eight-max tournament and six-max cash, 1 table, 10 minutes each,
+        every fault (25-30 minutes); judged exactly as in H
+     M  one-table memory for 20 minutes each (45-50 minutes): the diagnosis next to L; L stays the 10-minute judgement
+     T  the Milestone 6.2 regressions, no windows (about 12 minutes)
+     I  everything: A to G and T (45-75 minutes)
+4. Then choose the mouse speed: N Normal (1200 px/s, the default and the baseline), F Fast (2000 px/s) or C Custom
+   (400-2800 px/s). It applies only to the bundled simulator windows of these tests.
+5. At the end the window says PASSED or FAILED and opens the folder that holds the diagnostic ZIP:
+     %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M6.2-<date>-<time>-<mode>.zip
+   SUMMARY.txt in it lists every result; display.json the display settings Windows reports (resolution, scaling of each
+   monitor, pointer speed). A part that could not run is NOT RUN, never passed; a part that runs past its limit is TIMED
+   OUT; Ctrl+C stops the run and still writes the ZIP.
+
+Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted or refused a setting, 5 the launcher could not start.
+Advanced (no menu): RUN-0370-MILESTONE6.2-TESTS.cmd H "D:\some results folder" normal
+
+WHAT TO RUN ON YOUR PC (3840 x 2160, 125 %), IN THIS ORDER - the CI machines cannot show 3840 x 2160
+  1. H, Normal speed (45-55 minutes): the four option H workloads at 3840 x 2160 and 125 %.
+  2. L, Normal speed (25-30 minutes): the two one-table workloads that exceeded the harness memory slope limit in Milestone 6.1.
+  3. M, Normal speed (45-50 minutes): the same two workloads for 20 minutes each (diagnosis).
+  4. K, Normal speed (65-75 minutes): five and eight tables under load (input delivery under load).
+  5. G, Normal speed (5-10 minutes): two tables with every fault, including minimise / restore during play.
+  SUMMARY.txt opens with the display line ("Display as Windows reports it: 3840 x 2160 at 125 % ..."): that is what Windows reported
+  during the run, not what was assumed. If it is not 3840 x 2160 at 125 %, please say so when you report the result.
+
+ABOUT THE DIAGNOSTIC ZIPs: they contain machine-local details (folder paths, process identities, screen captures of the simulator
+tables). Keep them; please report the RESULT line, the display line and the failed checks of each SUMMARY.txt. If a trace file is
+needed for an exact replay, it will be requested through a private channel - do not post a diagnostic ZIP publicly.
+
+The Milestone 6.1 launcher (RUN-0370-MILESTONE6.1-TESTS.cmd) and every earlier launcher still work.
