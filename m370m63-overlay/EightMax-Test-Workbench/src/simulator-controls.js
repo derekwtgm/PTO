@@ -328,7 +328,7 @@
       this.health = new LC.WindowHealthMonitor({ lifecycle: this.lc, probe: () => this._probe('health-monitor'), onLoss: (cause) => { this.targetLost(cause); },
         gameplayHeld: () => (this.stopped || this.completed ? 'stopped' : !!this.paused), activeIntervalMs: this.opt.identityCheckMs, activeSlackMs: this.opt.activeIdentitySlackMs, pausedIntervalMs: this.opt.pausedIdentityCheckMs, stoppedIntervalMs: this.opt.stoppedIdentityCheckMs,
         onEvent: (kind, d) => { if (kind !== 'unknown' || (this.health && this.health.unknownInRow === 1)) this._diag('lifecycle', { kind: 'health-' + kind, ...(d || {}) }); } });
-      this.unconfirmed = []; this._lastImage = null; this.onUnconfirmed = o.onUnconfirmed || null; this.history = []; this.historyTotal = 0; this._journalExpect = null; this.stampSeen = false;
+      this.unconfirmed = []; this._lastImage = null; this.onUnconfirmed = o.onUnconfirmed || null; this.history = []; this.historyTotal = 0; this._journalExpect = null; this.stampSeen = false; this._lateCheck = null;
       // 0.36.2 M3.2: the scheduler knows this table's CURRENT registration (a replacement window is a new registration; a lost one stays refused)
       this.schedRegistration = this.sched && typeof this.sched.registerTable === 'function' ? this.sched.registerTable(o.id, this.registrationId) : null;
       const e = o.profile.execution || {}, controls = { ...(o.profile.layout.controls || {}), ...(e.controls || {}) }; this.controls = controls; this.amountField = e.amountField || null;
@@ -343,7 +343,7 @@
         captureFailuresByCode: {}, transientFailures: 0, lossSignals: 0, uncertain: 0, outcomes: {}, cancelledByLoss: 0, staleDiscarded: 0, recoveries: 0, backoffWaits: 0, probes: 0, manualOverrides: 0, emergencyStops: 0, strategyUnavailable: 0,
         verifyingSteps: 0, handRecoveries: 0, eliminationsSeen: 0, inputRejectedNoChange: 0, scheduleWait: [], unconfirmedEvidence: 0, deadlineAnchorSlackMs: [], changeAgeMs: [],
         // 0.37.0 M6.3: frame stamp and journal (torn / damaged / missing stamps; how confirmations were made; journal findings)
-        tornFrames: 0, stampDamaged: 0, stampMissing: 0, confirmedBy: {}, confirmedAfterHandEnd: 0, journalRefused: 0, journalMismatches: 0, journalDuplicates: 0, journalUnclear: 0, unaccountedInputs: 0, stateJournalDisagreements: 0 };
+        tornFrames: 0, stampDamaged: 0, stampMissing: 0, confirmedBy: {}, confirmedAfterHandEnd: 0, journalRefused: 0, journalMismatches: 0, journalDuplicates: 0, journalUnclear: 0, unaccountedInputs: 0, stateJournalDisagreements: 0, lateEvidence: {} };
       this.log = [];
       // 0.36.2 M3: gameplay condition (one at a time), per-condition step counts and episode counts, last seating event, completion
       this.gameplay = { code: 'starting', since: Date.now(), detail: null, counts: {}, episodes: { starting: 1 }, lastEvent: null }; this.completed = null;
@@ -571,6 +571,31 @@
       if (this.onUnconfirmed) { try { this.onUnconfirmed(rec, this); } catch (e) { /* tool hook */ } }
       return rec;
     }
+    /** 0.37.0 M6.3: an input that was (or may have been) sent and was not confirmed, and whose confirmation reached no journal verdict
+     *  (no frame in time: the window minimised, a host outage, a slow capture). The journal of the FIRST stamped frame of the same window
+     *  read afterwards - before any further input: the table is paused, and leaving the pause needs fresh readings first - shows whether
+     *  the table accepted it. That late evidence is added to the action's record and, if applied, to the action history (marked late).
+     *  It changes nothing else: the outcome class stays as it was, the table stays as the operator left it, nothing is repeated. */
+    _armLate(entry, rec, x, st, frame, confirmation) {
+      this._lateCheck = null;
+      if (this.opt.frameStamp === false || !frame || !frame.journal || (confirmation && confirmation.journal)) return;   // no stamp, or the journal already decided
+      const a = x.action || entry.intended || null; if (!a || !a.type) return;
+      this._lateCheck = { j0: { count: frame.journal.count, refused: frame.journal.refused, hand: frame.journal.hand, seat: frame.journal.seat, control: frame.journal.control, amount: frame.journal.amount }, sent: { seat: st.actor, type: a.type, amount: a.amount },
+        hand: st.hand, street: st.street, entry, rec: rec || null, registrationId: this.registrationId, hwnd: LC.normHwnd(this.win.hwnd), at: Date.now() };
+    }
+    _noteLate(frame) {
+      const lc = this._lateCheck; this._lateCheck = null;
+      const same = lc.registrationId === this.registrationId && lc.hwnd === LC.normHwnd(this.win.hwnd);
+      const jr = same ? FSTAMP.compare(lc.j0, frame.journal, lc.sent, lc.hand) : { status: 'window-replaced', reason: 'another window registration: its journal says nothing about this action' };
+      const status = jr.status === 'accepted' ? 'applied' : jr.status === 'none' ? 'not-applied' : jr.status;   // refused / duplicate / mismatch / unclear / window-replaced as they are
+      const ev = { status, reason: jr.reason, by: 'journal', journalBefore: { ...lc.j0 }, journal: { ...frame.journal }, frameId: frame.frameId === undefined ? null : frame.frameId, revision: frame.strip ? frame.strip.revision : null,
+        afterMs: Date.now() - lc.at, lifecycle: this.lc.state, note: 'late evidence, recorded only: the outcome class is unchanged, the table stays as the operator left it and nothing is repeated' };
+      lc.entry.lateEvidence = ev; if (lc.rec) lc.rec.lateEvidence = ev;
+      this.m.lateEvidence[status] = (this.m.lateEvidence[status] || 0) + 1;
+      if (status === 'applied') { this.history.push({ hand: lc.hand, street: lc.street, seat: lc.sent.seat, type: lc.sent.type, amount: lc.sent.amount === undefined ? null : lc.sent.amount, confirmedBy: 'journal-late', handEnded: null, late: true, journalCount: frame.journal.count, t: Date.now() }); if (this.history.length > 400) this.history.shift(); this.historyTotal = (this.historyTotal || 0) + 1; }
+      this._diag('ack', { kind: 'late-evidence', status, reason: jr.reason, hand: lc.hand, seat: lc.sent.seat, type: lc.sent.type, afterMs: ev.afterMs });
+      if (this.onLateEvidence) { try { this.onLateEvidence(ev, lc.rec, this); } catch (e) { /* tool hook */ } }
+    }
     /** Capture works and a reading was accepted: move REGISTERED / RECOVERY_PENDING towards ACTIVE (identity verified first). */
     async _promote(gen, client, dpiScale) {
       if (this.lc.is(LS.ACTIVE) || this.lc.terminal) return;
@@ -636,6 +661,7 @@
       // 0.37.0 M6.3: the frame stamp (top edge) must name the strip's revision; its journal goes with the frame (confirmation, duplicates)
       if (this.strip) { const bad = this._stamp(g, frame.strip, frame); if (bad) { this.m.rejectedFrames++; this._diag('recognition', { ok: false, reasons: [bad.reason], code: bad.code }); return { reject: bad.reason, code: bad.code }; }
         if (g.transport === 'raw') { const sr = STRIP.regionPx(g.image.width, g.image.height); if (sr) frame.stripSum = RAW.regionChecksum(g.image, sr); }
+        if (frame.journal && this._lateCheck) this._noteLate(frame);
         if (frame.journal && !this._journalExpect) this._journalExpect = { count: frame.journal.count, refused: frame.journal.refused }; }
       const r = this.reader.observe(g.image, { heroSeat: view, capturedAt: Date.now() }); tl.mark('recognition-end');
       if (!r.ok) { this.m.rejectedFrames++; this._bt('look', g, null, null, r.reasons[0]); this._diag('recognition', { ok: false, reasons: r.reasons.slice(0, 3) }); return { reject: 'recognition: ' + r.reasons.slice(0, 2).join('; ') }; }
@@ -895,7 +921,7 @@
       this.log.push(entry); if (this.log.length > 3000) this.log.shift();
       if (this.log.length > LOG_DETAIL_LIVE) packLogDetail(this.log[this.log.length - 1 - LOG_DETAIL_LIVE]);   // round 8: older entries as JSON text
       // 0.36.2 M3.2: every input that was (or may have been) sent and was not confirmed leaves a complete evidence record
-      if (entry.inputSent && x.status !== 'confirmed') await this._recordUnconfirmed({ entry, x, decision, st, frame, confirmation, tStart, beforeImage: this._decisionImage });
+      if (entry.inputSent && x.status !== 'confirmed') { const urec = await this._recordUnconfirmed({ entry, x, decision, st, frame, confirmation, tStart, beforeImage: this._decisionImage }); this._armLate(entry, urec, x, st, frame, confirmation); }
       if (this.lc.terminal) return { kind: 'lost', entry, reason: this.lost && this.lost.reason };
       if (x.status !== 'confirmed' && this.executor.pausedTables.has(this.id) && !this.paused) this.paused = this.executor.pausedTables.get(this.id);
       if (/manual-override|manual-mode/.test((x.code || '') + ' ' + (x.reason || ''))) this.safetyPause('manual-override', 'manual mouse/keyboard input took over: ' + (x.reason || ''));
@@ -952,7 +978,7 @@
         // journal findings, and the action history (every confirmed action with its hand, also when the hand ended before the confirmation)
         transport: { raw: this.capture.raw === true, rawFrames: this.capture.rawFrames || 0, rawFallback: this.capture.rawFallback || null, hostWaits: this.capture.waits ? { ...this.capture.waits } : null },
         frameStamp: { seen: !!this.stampSeen, tornFrames: this.m.tornFrames, damaged: this.m.stampDamaged, missing: this.m.stampMissing },
-        confirmation: { by: { ...this.m.confirmedBy }, afterHandEnd: this.m.confirmedAfterHandEnd, journalRefused: this.m.journalRefused, journalMismatches: this.m.journalMismatches, journalDuplicates: this.m.journalDuplicates, journalUnclear: this.m.journalUnclear, unaccountedInputs: this.m.unaccountedInputs, unaccountedRefusals: this.m.unaccountedRefusals || 0, stateJournalDisagreements: this.m.stateJournalDisagreements },
+        confirmation: { by: { ...this.m.confirmedBy }, afterHandEnd: this.m.confirmedAfterHandEnd, journalRefused: this.m.journalRefused, journalMismatches: this.m.journalMismatches, journalDuplicates: this.m.journalDuplicates, journalUnclear: this.m.journalUnclear, unaccountedInputs: this.m.unaccountedInputs, unaccountedRefusals: this.m.unaccountedRefusals || 0, stateJournalDisagreements: this.m.stateJournalDisagreements, lateEvidence: { ...this.m.lateEvidence } },
         actionHistory: { total: this.historyTotal, kept: this.history.length, last: this.history.slice(-20).map((h) => ({ ...h })) } };
     }
   }

@@ -130,3 +130,32 @@ test('M6.3 capture: the host waits for the strip to change and returns the frame
   const st = FP.shared.stats(); assert.ok(st.reused - st0.reused > 20, 'frame memory reused: ' + JSON.stringify(st)); assert.equal(st.extraUnref, 0, 'no frame released twice');
   assert.equal(st.outstanding, st0.outstanding, 'every frame of the disposed table went back to the pool');
 });
+
+test('M6.3 late evidence: an action left unconfirmed (no frame during its confirmation) is shown by the first later frame - applied or not - recorded only; paused until Resume, nothing repeated', async () => {
+  // no frame arrives during the confirmation (every capture fails, as while a window is minimised or the host is unreachable); the
+  // table pauses for review. After the operator's Resume the first stamped frame's journal shows what the table did with the press.
+  for (const applied of [true, false]) {
+    let arm = false, armed = false, failed = false;
+    const R = rig({ host: {
+      duringMove: async (tb, body) => { if (arm && !armed && body.cmd !== 'enter-text') { armed = true; if (!applied) tb.dealer.dropNextAction(1); } },
+      afterClick: async (tb) => { if (armed && !failed) { failed = true; tb.transient = 100000; tb.transientCode = 'capture-failed'; } } } });
+    const { t, w, host } = R, d = w.dealer; w.transient = 0; const run = t.run(Infinity);
+    try {
+      assert.ok(await until(() => t.m.confirmed >= 3, 30000)); arm = true;
+      assert.ok(await until(() => t.lc.is(LC.STATES.SAFETY_PAUSED), 30000), 'paused for review: ' + t.lc.state);
+      const e = t.log[t.log.length - 1], c0 = t.m.confirmed; assert.notEqual(e.status, 'confirmed'); assert.equal(e.lateEvidence, undefined, 'nothing known yet');
+      assert.equal(d.counts.accepted, applied ? c0 + 1 : c0, 'the table ' + (applied ? 'applied' : 'never applied') + ' the press');
+      const n = inputs(host, w.hwnd); await sleep(300); assert.equal(inputs(host, w.hwnd), n, 'nothing repeated while paused');
+      w.transient = 0; const h0 = t.historyTotal, outcome0 = e.outcome;
+      assert.equal(t.resume(), true);
+      assert.ok(await until(() => !!e.lateEvidence, 20000), 'late evidence recorded after Resume');
+      assert.equal(e.lateEvidence.status, applied ? 'applied' : 'not-applied', JSON.stringify(e.lateEvidence)); assert.equal(e.outcome, outcome0, 'the outcome class is unchanged');
+      assert.equal(t.m.lateEvidence[applied ? 'applied' : 'not-applied'], 1); assert.equal(inputs(host, w.hwnd), n, 'the late evidence came before any further input');
+      const rec = t.unconfirmed[t.unconfirmed.length - 1]; assert.equal(rec.lateEvidence, e.lateEvidence, 'the unconfirmed-input record carries it');
+      if (applied) { const h = t.history[t.history.length - 1]; assert.equal(t.historyTotal, h0 + 1); assert.deepEqual([h.late, h.confirmedBy, h.hand], [true, 'journal-late', e.hand]); }
+      else assert.equal(t.historyTotal, h0, 'an action the table never applied is not in the history');
+      assert.ok(await until(() => t.m.confirmed > c0, 20000), 'play continues after Resume'); assert.equal(t.m.unaccountedInputs, 0, 'the applied press is not taken for an unsent input');
+      assert.equal(d.counts.accepted, t.m.confirmed + (applied ? 1 : 0), 'every press applied once');
+    } finally { await finish(R, run); }
+  }
+});

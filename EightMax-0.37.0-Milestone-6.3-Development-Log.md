@@ -25,12 +25,12 @@ is the "before" of every comparison. The EightMax 5.1 engine (`native/mwcli.exe`
 | priority | change | state |
 |---|---|---|
 | P1 | Captured frames as raw pixels: a new host route returns the window's pixels (no PNG, no base64, no JSON), read by the Node client into a reusable buffer pool. Frames that are kept are reference-counted, and a released buffer is detached, so a stale reference fails loudly instead of reading another frame. | implemented; round 1 measures it |
-| P1 | The simulator reuses its render and PNG buffers. | planned |
+| P1 | The simulator reuses its render and PNG buffers. | implemented (checkpoint 1) |
 | P1 | Memory judgement: the same run window for every process and both samplers (judged when the run is at least 10 minutes), the sampler cadence corrected, signed growth figures, the slope's standard error and the trim reported. Limits unchanged. | implemented; replayed on the 6.2 samples (below) |
 | P1 | Working-set trim probe on the runner (CI only). | round 0 |
 | P2 | One request that waits on the host until the status strip changes, then returns the whole frame. An action journal drawn by the simulator (the last action accepted from the window: count, hand, type, amount) confirms a press after the hand has moved on and detects an input the Workbench did not account for. An outcome that is still uncertain keeps the safe pause. | implemented; tested on the simulated host; round 1 on Windows |
-| P3 | A second revision stamp at the top of the frame, so a frame combined from two renders is refused. Scenario tests for seat changes, hand transitions, eliminations, side pots and interrupted captures. | stamp implemented (with the journal); scenario tests planned |
-| P4 | 1, 2, 5, 8 and 10 tables; tournament and cash; six- and eight-max; CPU, RAM, latency and errors; endurance. | round 0: 10 tables on 6.2 |
+| P3 | A second revision stamp at the top of the frame, so a frame combined from two renders is refused. Scenario tests for seat changes, hand transitions, eliminations, side pots and interrupted captures. | implemented; scenario and raw-transport fault tests pass on Linux; round 2 runs them on Windows |
+| P4 | 1, 2, 5, 8 and 10 tables; tournament and cash; six- and eight-max; CPU, RAM, latency and errors; endurance. | round 0: 10 tables on 6.2; round 1: 10 tables on m63; round 2: the full sweep and endurance |
 | P5 | Regression suites, a 6.2 comparison, a 3840 × 2160 / 125 % attempt through a virtual display driver, the release, reports and checksums. | round 0: 4K attempt |
 
 ## Rounds
@@ -96,3 +96,49 @@ bytes are flat; the harness's private bytes grow 2–5 MB/min in 33 series, whic
 The m63 tree (6.2 ZIP + `m370m63-overlay/`, host rebuilt) beside rc2 on the same day: build; 35 targeted tests; one-table memory
 (four 10-minute runs per format on m63, two on rc2, one per format on m63 with the 6.2 PNG transport, 20 and 60 minutes on m63);
 10 tables for 30 minutes; 125 % at 1920 × 1080; the 4K attempt with the virtual display driver.
+
+#### Round 1 results so far (run 47888449702; the 20- and 60-minute runs, 10 tables, 125 % and the 4K attempt were still running)
+
+Build: `EightMaxWorkbench.exe` rebuilt (file version 0.37.0.9); the other executables unchanged. Targeted tests on Windows (m63 tree):
+257 tests, 254 passed, 0 failed, 3 skipped.
+
+One table, 10 minutes, every fault kind (memory judged with the 6.3 judgement for both trees, limits unchanged):
+
+| tree | runs | memory verdict | harness working-set slope (MB/min) | harness external memory p5–p95 (MB) | confirmation p95 (ms) | confirmed actions / min |
+|---|---|---|---|---|---|---|
+| m63 (raw frames) tournament 8-max | 4 | 4 pass | −0.38 … −0.16 | 23.5–25.8 | 52.8–54.5 | 53.9–54.3 |
+| m63 (raw frames) cash 6-max | 4 | 4 pass | −0.19 … 0.35 | 30.4–32.6 | 53.6–56.2 | 60.2–61.1 |
+| m63 with `--capture png` tournament 8-max | 1 | pass | −1.15 | 20.4–44.4 | 146 | 51.9 |
+| m63 with `--capture png` cash 6-max | 1 | **fail** (harness 2.57 MB/min) | 2.57 | 27.2–51.2 | 146 | 58.4 |
+| rc2 (6.2 ZIP) tournament 8-max | 2 | 1 pass, **1 fail** (harness 2.31, simulator fixture 2.33 MB/min) | −0.65, 2.31 | 20.4–48.2 | 140–146 | 51.5–52.6 |
+| rc2 (6.2 ZIP) cash 6-max | 2 | 2 pass | 0.55, 0.80 | 27.2–51.2 | 139–148 | 57.7–58.1 |
+
+- The failing rc2 run passed under the 6.2 judgement only because its samples spanned 598,277 ms (< 600,000 ms), so the 6.2 judgement
+  skipped every process: the inconsistent measurement of open item 2.
+- With the 6.2 transport (PNG) the 6.3 tree fails the same way as rc2, with raw frames none of eight runs fails: the slope came from the
+  captured frames in flight (external memory swinging by 24 MB between samples), which the raw route and the frame pool hold flat
+  (swing about 2 MB). Harness private bytes still rise 0.6–1.1 MB/min over 10 minutes (the 20- and 60-minute runs show whether they level).
+- Confirmations: 2 presses that ended a hand were confirmed from the journal after the next hand was on the screen (6.2 would have
+  paused the table). No state/journal disagreement, no unaccounted input, no torn or damaged stamp in any run. Every action that stayed
+  unconfirmed was caused by an injected fault (the window minimised during the confirmation, or the host outage cutting the click's
+  reply) and paused the table for review as before; the simulator's record shows the host-outage press applied.
+
+### Development checkpoint 2
+
+- `src/simulator-controls.js`: late journal evidence. An action left unconfirmed without a journal verdict (no frame in time) gets the
+  journal of the first stamped frame of the same window read afterwards (before any further input): applied or not applied (or
+  refused, duplicate, a different action, unclear, another window). It is added to the action's entry, its unconfirmed-input record and,
+  if applied, to the action history (marked late). The outcome class, the safety pause and the no-repeat rule are unchanged.
+- `tools/gameplay-acceptance-0362m3.cjs`: every run checks that every captured frame went back to the frame pool after the tables were
+  stopped; the late evidence is compared with the simulator's own record (a disagreement fails the run).
+- New tests: `tests/raw-transport-0370m63.test.cjs` (6: chunked replies, connections cut at every point, inconsistent replies,
+  refusals, aborts and timeouts, detached released frames), `tests/capture-scenarios-0370m63.test.cjs` (3 gameplay scenarios with every
+  fault: tournament 6-max eliminations, cash 8-max seat changes and side pots on two tables, the PNG transport) and a seventh
+  `confirmation-journal-0370m63` test (late evidence: applied and not applied). Linux: 90 of 90 in the ten related test files, 3 of 3
+  scenarios.
+
+### Round 2 (request `dev-request-0370m63.json`, round 2)
+
+The m63 tree with checkpoint 2: build; the round 1 targeted list plus the two new test files; capacity at 1, 2, 5, 8 and 10 tables for
+tournament 6-max, tournament 8-max, cash 6-max and cash 8-max (15 minutes each, every fault kind); endurance: one table for 120 minutes
+(tournament 8-max, cash 6-max) and five tables for 90 minutes (tournament 6-max, cash 8-max).

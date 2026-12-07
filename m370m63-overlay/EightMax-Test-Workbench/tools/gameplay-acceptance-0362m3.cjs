@@ -321,7 +321,11 @@ function saveSlotEvidence(list, oracleDir, runTag, reconciliation) {
     // action the simulator recorded at or after the driver's reply to this press
     const appliedEv = appliedEventFor(events, u.rec, pressAtOf(u));
     const pressedOther = others.filter((e) => e.kind === 'mouse-down').length;
-    const recon = { file: base + '.json', table: u.table, outcome: u.rec.outcome || null, inputStatus: u.rec.inputStatus, oracleApplied: !!appliedEv, appliedAction: appliedEv ? appliedEv.applied : null, pressesInOtherWindowsNearReply: pressedOther };
+    // 0.37.0 M6.3: the Workbench's own late evidence (the journal of the first stamped frame read after the action was left unconfirmed)
+    // beside the simulator's record; oracleAvailable says whether the simulator's record was there to compare with (not in a --fake run)
+    const late = u.rec.lateEvidence || null, oracleAvailable = (() => { try { const o = load(); return Array.isArray(o) && o.length > 0; } catch (e) { return false; } })();
+    const recon = { file: base + '.json', table: u.table, outcome: u.rec.outcome || null, inputStatus: u.rec.inputStatus, oracleApplied: !!appliedEv, appliedAction: appliedEv ? appliedEv.applied : null, pressesInOtherWindowsNearReply: pressedOther,
+      lateEvidence: late ? late.status : null, lateEvidenceAfterMs: late ? late.afterMs : null, oracleAvailable };
     if (reconciliation) reconciliation.push(recon);
     try { fs.writeFileSync(path.join(M2.WORK, base + '.json'), JSON.stringify({ ...JSON.parse(JSON.stringify({ ...u.rec, images: undefined })), recordedAt: u.at, oracleReconciliation: recon, windowEvents: events, otherWindowEvents: others }, null, 1)); files.push(base + '.json'); } catch (e) { files.push(base + '.json not written: ' + e.message); }
     // 0.37.0 M6.2: the PNG bytes made when the record was taken (keepEvidenceFrames); a record without them is encoded here as before
@@ -427,6 +431,9 @@ async function playSlots(env, n, o) {
   // 0.36.2 M3.2: raw timing samples of every table generation (measurements only; the motion speed is unchanged)
   const collect = (sl, t) => { if (!t || t._collected) return; t._collected = true; const add = (k, a) => { for (const v of a || []) if (Number.isFinite(v)) sl.samples[k].push(v); }; add('cursor', t.m.cursor); add('input', t.m.input); add('confirm', t.m.confirmMs); add('e2e', t.m.e2e); add('scheduleWait', t.m.scheduleWait); add('anchorSlack', t.m.deadlineAnchorSlackMs); add('changeAge', t.m.changeAgeMs); for (const e of t.log) { const k = e.inputClass || e.status; sl.inputStatus[k] = (sl.inputStatus[k] || 0) + 1; } };
   let stopAll = false, completedHands = 0; const runTag = (o.tag || 'run') + '-' + (++SLOT_RUN), reconciliation = [];
+  // 0.37.0 M6.3: the frame pool once every table of the run is stopped and disposed (filled in by the finally below: a captured frame that
+  // is still outstanding then is a frame something kept without giving it back - a leak, which the run reports)
+  const poolAfterCleanup = {};
   // 0.37.0 M6.1: an aborted run is recorded, not lost (see the catch around the run loop); the end-of-run reads of the simulator's own
   // record never throw: a reading that fails is recorded and counted as missing (the cross-check then reports what it could not compare)
   let aborted = null; const oracleReadErrors = [];
@@ -623,9 +630,9 @@ async function playSlots(env, n, o) {
       const file = 'host-trace-' + runTag + '.json'; try { fs.writeFileSync(path.join(M2.WORK, file), JSON.stringify({ ...t.evidence(), cumulativeForProcess: true, reconciliation: recon }, null, 1)); } catch (e) { /* evidence only */ }
       return { ...t.summary(), file, reconciliation: recon };
     })();
-    return { retiredTables: { ...retirement, scopeTables: sc.tables.length, scopeRuns: sc.runs.length, watched: outer ? outer.watched.length : null }, heapSnapshots: heapSnaps.length ? heapSnaps.slice() : null, windowChanges: { serialized: !OVERLAPPING_FAULTS, settleMs: WINDOW_SETTLE_MS, count: windowChanges.length, notApplied: windowChanges.filter((e) => e.applied === false).length, failed: windowChanges.filter((e) => !e.ok).length, log: windowChanges.slice(-120), scheduler: sched.metrics().exclusive }, hostTrace, aborted, oracleReadErrors, boundaryDumps, fixtureTimeouts: M2.FIXTURE_TIMEOUTS.slice(), lateFixtureReplies: M2.LATE_REPLIES.slice(), evidence, reconciliation, runTag, faultLog, faultWindows, faultEffects, breakLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, framePool: FP.shared.stats(), hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
+    return { retiredTables: { ...retirement, scopeTables: sc.tables.length, scopeRuns: sc.runs.length, watched: outer ? outer.watched.length : null }, heapSnapshots: heapSnaps.length ? heapSnaps.slice() : null, windowChanges: { serialized: !OVERLAPPING_FAULTS, settleMs: WINDOW_SETTLE_MS, count: windowChanges.length, notApplied: windowChanges.filter((e) => e.applied === false).length, failed: windowChanges.filter((e) => !e.ok).length, log: windowChanges.slice(-120), scheduler: sched.metrics().exclusive }, hostTrace, aborted, oracleReadErrors, boundaryDumps, fixtureTimeouts: M2.FIXTURE_TIMEOUTS.slice(), lateFixtureReplies: M2.LATE_REPLIES.slice(), evidence, reconciliation, runTag, faultLog, faultWindows, faultEffects, breakLog, hostErrors, slots, faults, violations, completedHands, seconds: Math.round((mono() - t0) / 1000), scheduler: sched.metrics(), timelines: timelines.summary(), resources, memoryGrowth, framePool: FP.shared.stats(), framePoolAfterCleanup: poolAfterCleanup, hostApi: env.api && env.api.slotStats ? env.api.slotStats() : null, hostApiBefore: slot0,
       workload: { tables: n, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), heroSeats: o.heroSeats || null, botThinkMs: o.heroSeats ? (o.botThinkMs || 800) : null, actionTimeoutMs: o.actionTimeout || null, faultEveryMs: o.faultEveryMs || null, stacks: o.stacks || null, stackChips: o.stackChips || null } };
-  } finally { stopAll = true; for (const tm of heapTimers) clearTimeout(tm); try { await sampler.stop(); } catch (e) { /* stopped */ } await sc.cleanup('end of run'); }
+  } finally { stopAll = true; for (const tm of heapTimers) clearTimeout(tm); try { await sampler.stop(); } catch (e) { /* stopped */ } await sc.cleanup('end of run'); Object.assign(poolAfterCleanup, FP.shared.stats()); }
 }
 /** 0.36.2 M4.0: actions whose confirmation was interrupted because the harness itself stopped the table (tournament replaced, end of the
  *  run): 'uncertain' by design (never repeated, reviewed) - caused by the test, not a confirmation problem. Entries are wall-clock stamped. */
@@ -646,7 +653,8 @@ function m63Of(tours) {
     unaccountedInputs: c('unaccountedInputs'), unaccountedRefusals: c('unaccountedRefusals'), stateJournalDisagreements: c('stateJournalDisagreements'),
     frameStamp: { seen: tours.some((x) => ((x.stats || {}).frameStamp || {}).seen), tornFrames: fsx('tornFrames'), damaged: fsx('damaged'), missing: fsx('missing') },
     transport: { raw: tours.length > 0 && tours.every((x) => ((x.stats || {}).transport || {}).raw), rawFrames: sum((x) => ((x.stats || {}).transport || {}).rawFrames), fallbacks: tours.filter((x) => ((x.stats || {}).transport || {}).rawFallback).map((x) => x.stats.transport.rawFallback).slice(0, 5), hostWaits: { requests: tr('requests'), changed: tr('changed'), polls: tr('polls') } },
-    actionHistory: sum((x) => ((x.stats || {}).actionHistory || {}).total) };
+    actionHistory: sum((x) => ((x.stats || {}).actionHistory || {}).total),
+    lateEvidence: tours.reduce((o, x) => { for (const [k, v] of Object.entries(((x.stats || {}).confirmation || {}).lateEvidence || {})) o[k] = (o[k] || 0) + v; return o; }, {}) };
 }
 function summariseRaw(res) {
   const tours = res.slots.flatMap((s) => s.tournaments), sum = (f) => tours.reduce((a, x) => a + (f(x) || 0), 0);
@@ -687,7 +695,7 @@ function m40Measurements(res, sm, status) {
   return { pipeline: M2.PIPELINE, raiseSettle: M2.RAISE_SETTLE, raiseOptions: M2.RAISE_OPTS, raiseMode: M2.RAISE_OPTS.raiseMode || 'await', raiseRearrive: M2.RAISE_OPTS.raiseRearrive === true, raiseBeforeMove: M2.RAISE_OPTS.raiseBeforeMove !== false, policy: M2.POLICY, workload: res.workload || null, actionsConfirmed: confirmed, actionsPerMinute: +(confirmed / minutes).toFixed(2), handsPerMinute: +(res.completedHands / minutes).toFixed(3), completedHands: res.completedHands,
     scheduler: { policy: sm.policy, leaseMs: sm.leaseMs, cursorUtilization: sm.cursorUtilization, meanQueueDepth: sm.meanQueueDepth, peakQueue: sm.peakQueue, fairness: sm.fairness, queueWaitMs: sm.queueWaitMs, deadlineMisses: sm.deadlineMisses },
     fairness: { jainActionsPerTable: SCH.jain ? SCH.jain(perTable.map((x) => x.confirmed)) : null, maxWaitMs: Math.max(0, ...perTable.map((x) => x.maxWaitMs || 0)), perTable }, inputStatus: status,
-    timeline: res.timelines || null, hostApi: res.hostApi || null, resources: res.resources || null, memoryGrowth: res.memoryGrowth || null, framePool: res.framePool || null, retiredTables: res.retiredTables || null, heapSnapshots: res.heapSnapshots || null, hostTrace: res.hostTrace || null,
+    timeline: res.timelines || null, hostApi: res.hostApi || null, resources: res.resources || null, memoryGrowth: res.memoryGrowth || null, framePool: res.framePool || null, framePoolAfterCleanup: res.framePoolAfterCleanup || null, retiredTables: res.retiredTables || null, heapSnapshots: res.heapSnapshots || null, hostTrace: res.hostTrace || null,
     // 0.36.2 M4.0: deadline anchor - how much earlier than the decision frame each decision deadline started (the change was unobserved that long at most)
     deadlineAnchorSlackMs: SCH.stats(res.slots.flatMap((sl) => (sl.samples && sl.samples.anchorSlack) || [])), changeAgeMs: SCH.stats(res.slots.flatMap((sl) => (sl.samples && sl.samples.changeAge) || [])) };
 }
@@ -709,6 +717,10 @@ function ckM6(ck, res, n, checks) {
   // 0.37.0 M6.1: a run loop that threw is a failed workload with its diagnosis (never a silent loss of the outcome)
   ck('the run reached its planned end (no exception aborted it; a fixture timeout is reported with the awaited event, table and process identity, recent fixture output and the active fault)', !res.aborted, res.aborted ? { aborted: res.aborted, fixtureTimeouts: (res.fixtureTimeouts || []).length } : { fixtureTimeouts: (res.fixtureTimeouts || []).length, lateFixtureReplies: (res.lateFixtureReplies || []).length });
   if ((res.oracleReadErrors || []).length) ck('every end-of-run read of the simulator\'s own record answered', false, res.oracleReadErrors.slice(0, 4));
+  // 0.37.0 M6.3: every captured frame went back to the frame pool once the run's tables were stopped and disposed. A frame still
+  // outstanding then was kept by something that never released it (a leak of about 1.6 MB per 800 x 500 frame); one unref too many
+  // is a bookkeeping error. Frames decoded from PNG (--capture png) are not pooled and count nothing here.
+  const pac = res.framePoolAfterCleanup; if (pac && Number.isFinite(pac.outstanding)) ck('every captured frame was returned to the frame pool when the tables were stopped (no frame kept without being released)', pac.outstanding === 0 && !pac.extraUnref, { outstanding: pac.outstanding, outstandingMB: pac.outstandingMB, acquired: pac.acquired, released: pac.released, allocated: pac.allocated, allocatedMB: pac.allocatedMB, reused: pac.reused, peakOutstanding: pac.peakOutstanding, peakOutstandingMB: pac.peakOutstandingMB, extraUnref: pac.extraUnref });
   if (FAULT_KINDS) {
     const need = FAULT_KINDS.filter((k) => n > 1 || k !== 'focus-loss'), got = (k) => (k === 'close-reopen' ? res.faults.closeReopen : res.faults[k]) || 0;
     ck('faults exercised: ' + need.join(', '), need.every((k) => got(k) >= 1), res.faults);
@@ -720,6 +732,9 @@ function ckM6(ck, res, n, checks) {
   const unconfirmedN = oc.unconfirmed || 0, evidenceN = (res.evidence || []).filter((e) => typeof e === 'string' && e.endsWith('.json')).length, unexplained = Math.max(0, unconfirmedN - evidenceN);
   ck('every operation classified (confirmed / rejected / planned-interruption / safety-refusal / invalid-target / unconfirmed); every unconfirmed one kept its evidence', Object.keys(oc).every((k) => ['confirmed', 'rejected', 'planned-interruption', 'safety-refusal', 'invalid-target', 'unconfirmed'].includes(k)) && unexplained === 0, { outcomes: oc, evidenceFiles: evidenceN, unconfirmed: unconfirmedN });
   // criteria B: 'rejected' only when the simulator agrees the action was not applied (reconciled on the same hand, seat and street, after the press)
+  // 0.37.0 M6.3: an action left unconfirmed whose late journal evidence (applied / not applied) the simulator's own record contradicts
+  const lateCmp = (res.reconciliation || []).filter((r) => r.oracleAvailable && (r.lateEvidence === 'applied' || r.lateEvidence === 'not-applied')), lateBad = lateCmp.filter((r) => (r.lateEvidence === 'applied') !== !!r.oracleApplied);
+  if ((res.reconciliation || []).some((r) => r.lateEvidence)) ck('the late journal evidence of every action left unconfirmed agrees with the simulator\'s own record (applied or not applied; recorded only - nothing was resumed or repeated because of it)', lateBad.length === 0, { compared: lateCmp.length, withEvidence: (res.reconciliation || []).filter((r) => r.lateEvidence).length, byStatus: (res.reconciliation || []).reduce((o, r) => { if (r.lateEvidence) o[r.lateEvidence] = (o[r.lateEvidence] || 0) + 1; return o; }, {}), disagreements: lateBad.slice(0, 5) });
   const rejApplied = (res.reconciliation || []).filter((r) => r.outcome === 'rejected' && r.oracleApplied);
   ck('no operation classified rejected that the simulator applied (oracle reconciliation of every recorded operation)', rejApplied.length === 0, { recorded: (res.reconciliation || []).length, rejectedButApplied: rejApplied.slice(0, 5) });
   const mg = res.memoryGrowth;
