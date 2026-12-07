@@ -216,12 +216,24 @@ One table (20 and 60 minutes): the harness uses 1.7–2.0 % of one core instead 
 2.2–3.4 %; confirmed actions per minute rise from 53.2–57.8 to 55.6–61.4 because each confirmation is about 80 ms faster (p50 110–122 ms
 in 6.2, 35–38 ms in 6.3).
 
-### 6.3 Endurance (round 2)
+### 6.3 Endurance
 
-In progress when this version of the report was written: one table for 120 minutes (tournament 8-max, cash 6-max) and five tables for
-90 minutes (tournament 6-max, cash 8-max). These runs use the round-2 tree, which does not have the harness repair of section 9.1: a
-window that logs more than 3,000 actions can fail "no missed state transition" there for the reason section 9.1 explains; the final run's
-option R and S runs use the repaired release.
+Round 2 (the development tree of round 2, which does not have the harness repair of section 9.1; a window that logs more than 3,000
+actions can fail "no missed state transition" there for the reason 9.1 explains), every fault kind spread over each run:
+
+| run | result | hands | actions confirmed / attempted | harness working set growth (MB) / slope (MB/min) | harness private bytes slope (MB/min) | table windows (peak at one moment) | lowest free RAM (MB of 16,379) |
+|---|---|---|---|---|---|---|---|
+| five tables, 90 min, tournament 6-max | pass, 1 warning | 1,089 | 7,557 / 7,573 | 7.6 / 0.208 | 0.228 | 233 MB (20 windows over the run, at most 5 at once) | 13,069 |
+| five tables, 90 min, cash 8-max | pass | 322 | 7,496 / 7,510 | 31.9 / 0.628 | 0.678 | 232 MB (7 windows, at most 5 at once) | 13,118 |
+| one table, 120 min, tournament 8-max | in progress | | | | | | |
+| one table, 120 min, cash 6-max | in progress | | | | | | |
+
+- Every judged process stayed within the unchanged limits over 90 minutes (8 and 9 judged); confirmation p95 52.6 and 54.4 ms, the same
+  as at 15 minutes; 0 host communication failures; every frame went back to the pool; 0 missed state transitions.
+- The warning of the tournament run: two presses into a window that the injected close / reopen fault took away (`invalid-target`);
+  both paused their table and neither was repeated.
+- The final run adds option R (tournament 8-max, one table, 120 minutes) and S (one table, 60 minutes, both formats) on the release
+  ZIP (section 7.1).
 
 ## 7. Priority 5: regression and the final run
 
