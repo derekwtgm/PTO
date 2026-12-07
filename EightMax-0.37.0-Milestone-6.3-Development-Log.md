@@ -161,9 +161,10 @@ Round 0 (the 6.2 ZIP, same runner image) for comparison: tournament 8-max 20 min
 
 - The harness's private bytes, which rose 0.6–1.1 MB/min over 10 minutes, level off: 0.09–0.55 MB/min over 20 minutes and −0.02 to
   0.37 MB/min over 60 minutes (limits unchanged: 2 MB/min). The working set slope is below 0.4 MB/min in every 20- and 60-minute run.
-- The warning of the ten-table tournament run (and of the 6.2 ten-table run in round 0): the injected close-and-reopen fault closed a
-  table window 0.3 s after a press was sent (`target-lost`). The action stayed unconfirmed, the table paused for review, nothing was
-  repeated, and the simulator's record shows the call applied. Expected by design; reported, not hidden.
+- The warning of the ten-table tournament run: the injected close-and-reopen fault closed a table window 0.3 s after a press was sent
+  (`target-lost`). The action stayed unconfirmed, the table paused for review, nothing was repeated, and the simulator's record shows
+  the call applied. Expected by design; reported, not hidden. (The warning of the 6.2 ten-table run in round 0 is the other kind: a press
+  that ended a hand, applied but not confirmable before the next hand, "hand changed (18 -> 19) with no record of the action".)
 - The 4K attempt (CI hosted runner with a virtual display driver; NOT the target PC): the Hyper-V display offers no 3840 × 2160 mode
   (`DISP_CHANGE_BADMODE`), the virtual display driver does (3840 × 2160 set, 125 % set, 120 DPI). On it: cash 6-max one table 10 min
   pass (628 confirmed), tournament 8-max two tables 10 min pass (360 confirmed). Two actions of the cash run stayed unconfirmed, both
@@ -171,35 +172,38 @@ Round 0 (the 6.2 ZIP, same runner image) for comparison: tournament 8-max 20 min
 
 #### Round 2 results: capacity (run 47893586525; 15 minutes each, every fault kind, m63 tree)
 
-| format | tables | verdict | confirmed actions | per table per min | confirmation p95 (ms) | action p95 (ms) | system CPU mean / p95 (%) | table windows working set (MB) | harness growth (MB) / slope (MB/min) | lowest free RAM (MB of 16,379) | safety refusals | unconfirmed |
+| format | tables | verdict | confirmed actions | per table per min | confirmation p95 (ms) | action p95 (ms) | system CPU mean / p95 (%) | peak working set, all table windows / harness (MB) | harness growth (MB) / slope (MB/min) | lowest free RAM (MB of 16,379) | safety refusals | unconfirmed |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| tournament 6-max | 1 | pass | 851 | 56.73 | 54.12 | 1904.69 | 6.9 / 26 | 647 | -20.7 / -1.478 | 13249 | 1 | 2 |
-| tournament 6-max | 2 | pass | 531 | 17.68 | 53.06 | 4515.49 | 7.6 / 22 | 176 | -21.9 / -0.899 | 13237 | 3 | 1 |
-| tournament 6-max | 5 | pass | 1268 | 16.87 | 52.78 | 5276.63 | 7.6 / 23 | 173 | -18.6 / 0.11 | 13130 | 9 | 0 |
-| tournament 6-max | 8 | pass | 1242 | 10.25 | 52.78 | 7672.86 | 9 / 25 | 248 | -15.8 / 0.334 | 12986 | 36 | 0 |
-| tournament 6-max | 10 | pass | 1254 | 8.26 | 54.48 | 8206.65 | 10.6 / 31 | 235 | -9.6 / 0.66 | 12985 | 98 | 0 |
-| tournament 8-max | 1 | pass | 831 | 55.34 | 51.72 | 1883.88 | 4.9 / 20 | 518 | -16.1 / -0.194 | 13240 | 0 | 3 |
-| tournament 8-max | 2 | pass | 520 | 17.31 | 53.65 | 4613.89 | 8.4 / 23 | 110 | -11.8 / -0.05 | 13262 | 2 | 2 |
-| tournament 8-max | 5 | pass with one warning | 1257 | 16.7 | 54.66 | 5230.78 | 11.1 / 29 | 197 | -10.4 / -0.093 | 13121 | 10 | 1 |
-| tournament 8-max | 8 | pass | 1234 | 10.22 | 54.19 | 7725.5 | 9.9 / 29 | 214 | -7.1 / 1.283 | 13058 | 30 | 0 |
-| tournament 8-max | 10 | pass | 1251 | 8.27 | 53.98 | 8184.54 | 9.4 / 29 | 236 | -7.4 / 0.657 | 13018 | 98 | 0 |
-| cash 6-max | 1 | pass | 921 | 61.4 | 53.7 | 1986.06 | 5.2 / 23 | 65 | -20.1 / -0.593 | 13318 | 0 | 2 |
-| cash 6-max | 2 | pass | 527 | 17.55 | 51.92 | 4538.09 | 6.7 / 19 | 86 | -22.6 / 0.182 | 12792 | 4 | 1 |
-| cash 6-max | 5 | pass | 1260 | 16.76 | 53.06 | 5992.97 | 7.4 / 22 | 152 | -15.6 / 0.978 | 13090 | 9 | 1 |
-| cash 6-max | 8 | pass | 1249 | 10.35 | 52.3 | 7697.64 | 7.7 / 25 | 208 | -14.1 / 0.773 | 12706 | 37 | 2 |
-| cash 6-max | 10 | pass | 1255 | 8.22 | 53.96 | 8225.26 | 10.9 / 26 | 234 | -11.1 / 0.993 | 12920 | 110 | 0 |
-| cash 8-max | 1 | pass | 931 | 62.07 | 54.71 | 1986.59 | 4.4 / 13 | 66 | -11.4 / 0.337 | 13303 | 1 | 1 |
-| cash 8-max | 2 | pass | 522 | 17.36 | 54.84 | 4653.56 | 7.6 / 20 | 86 | -13.8 / 0.532 | 13265 | 3 | 1 |
-| cash 8-max | 5 | pass | 1246 | 16.54 | 54.36 | 5332.92 | 8.3 / 18 | 151 | -9.4 / 0.722 | 13183 | 7 | 2 |
-| cash 8-max | 8 | pass | 1235 | 10.22 | 53.07 | 7766.26 | 8 / 25 | 213 | -4.8 / -0.411 | 13063 | 37 | 0 |
-| cash 8-max | 10 | pass | 1250 | 8.19 | 52.32 | 8178.32 | 7.5 / 26 | 234 | -5.5 / 0.969 | 13028 | 112 | 1 |
+| tournament 6-max | 1 | pass | 851 | 56.73 | 54.12 | 1904.69 | 6.9 / 26 | 52 / 157 | -20.7 / -1.478 | 13249 | 1 | 2 |
+| tournament 6-max | 2 | pass | 531 | 17.68 | 53.06 | 4515.49 | 7.6 / 22 | 93 / 138 | -21.9 / -0.899 | 13237 | 3 | 1 |
+| tournament 6-max | 5 | pass | 1268 | 16.87 | 52.78 | 5276.63 | 7.6 / 23 | 232 / 173 | -18.6 / 0.11 | 13130 | 9 | 0 |
+| tournament 6-max | 8 | pass | 1242 | 10.25 | 52.78 | 7672.86 | 9 / 25 | 359 / 201 | -15.8 / 0.334 | 12986 | 36 | 0 |
+| tournament 6-max | 10 | pass | 1254 | 8.26 | 54.48 | 8206.65 | 10.6 / 31 | 446 / 221 | -9.6 / 0.66 | 12985 | 98 | 0 |
+| tournament 8-max | 1 | pass | 831 | 55.34 | 51.72 | 1883.88 | 4.9 / 20 | 48 / 123 | -16.1 / -0.194 | 13240 | 0 | 3 |
+| tournament 8-max | 2 | pass | 520 | 17.31 | 53.65 | 4613.89 | 8.4 / 23 | 93 / 123 | -11.8 / -0.05 | 13262 | 2 | 2 |
+| tournament 8-max | 5 | pass with one warning | 1257 | 16.7 | 54.66 | 5230.78 | 11.1 / 29 | 234 / 159 | -10.4 / -0.093 | 13121 | 10 | 1 |
+| tournament 8-max | 8 | pass | 1234 | 10.22 | 54.19 | 7725.5 | 9.9 / 29 | 361 / 187 | -7.1 / 1.283 | 13058 | 30 | 0 |
+| tournament 8-max | 10 | pass | 1251 | 8.27 | 53.98 | 8184.54 | 9.4 / 29 | 440 / 204 | -7.4 / 0.657 | 13018 | 98 | 0 |
+| cash 6-max | 1 | pass | 921 | 61.4 | 53.7 | 1986.06 | 5.2 / 23 | 47 / 134 | -20.1 / -0.593 | 13318 | 0 | 2 |
+| cash 6-max | 2 | pass | 527 | 17.55 | 51.92 | 4538.09 | 6.7 / 19 | 93 / 140 | -22.6 / 0.182 | 12792 | 4 | 1 |
+| cash 6-max | 5 | pass | 1260 | 16.76 | 53.06 | 5992.97 | 7.4 / 22 | 233 / 172 | -15.6 / 0.978 | 13090 | 9 | 1 |
+| cash 6-max | 8 | pass | 1249 | 10.35 | 52.3 | 7697.64 | 7.7 / 25 | 358 / 199 | -14.1 / 0.773 | 12706 | 37 | 2 |
+| cash 6-max | 10 | pass | 1255 | 8.22 | 53.96 | 8225.26 | 10.9 / 26 | 445 / 218 | -11.1 / 0.993 | 12920 | 110 | 0 |
+| cash 8-max | 1 | pass | 931 | 62.07 | 54.71 | 1986.59 | 4.4 / 13 | 48 / 120 | -11.4 / 0.337 | 13303 | 1 | 1 |
+| cash 8-max | 2 | pass | 522 | 17.36 | 54.84 | 4653.56 | 7.6 / 20 | 93 / 126 | -13.8 / 0.532 | 13265 | 3 | 1 |
+| cash 8-max | 5 | pass | 1246 | 16.54 | 54.36 | 5332.92 | 8.3 / 18 | 233 / 158 | -9.4 / 0.722 | 13183 | 7 | 2 |
+| cash 8-max | 8 | pass | 1235 | 10.22 | 53.07 | 7766.26 | 8 / 25 | 358 / 181 | -4.8 / -0.411 | 13063 | 37 | 0 |
+| cash 8-max | 10 | pass | 1250 | 8.19 | 52.32 | 8178.32 | 7.5 / 26 | 443 / 204 | -5.5 / 0.969 | 13028 | 112 | 1 |
 
 - All 20 runs pass; one has a warning (tournament 8-max, five tables): the same close-and-reopen fault catching a press in flight as
   above (unconfirmed, paused, not repeated, applied according to the simulator).
 - Confirmation p95 is 52–55 ms at every table count (6.2: 134–154 ms). The time from decision to confirmed action grows with the table
   count because all tables share one mouse (5–8 s p95 at 8–10 tables, as in 6.2); confirmed actions per table per minute fall from
   55–62 (one table) to 8.2–8.3 (ten tables); throughput in total stays about 1,250 confirmed actions per 15 minutes from five tables up.
-- System CPU mean 4–11 % (p95 at most 31 %); lowest free memory 12.7 GB of 16 GB; harness memory within the limits in every run (slope
+- Memory by role (peak of all processes of the role together, from the raw samples): each table window about 44–52 MB (ten windows
+  440–446 MB), the harness 120–157 MB with one table and 204–221 MB with ten, the desktop host 38–39 MB, the input driver 35 MB and the simulator
+  fixture 49–79 MB.
+- System CPU mean 4–11 % (p95 at most 31 %); lowest free memory 12,706 MB of 16,379 MB; harness memory within the limits in every run (slope
   at most 1.28 MB/min); every captured frame went back to the frame pool after the tables stopped; no torn frame, no fallback from the raw
   route, no state/journal disagreement and no unaccounted input in any run.
 - Safety refusals grow with the table count (0–4 at one or two tables, 7–10 at five, 30–37 at eight, 98–112 at ten). A safety refusal

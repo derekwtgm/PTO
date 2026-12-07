@@ -1,0 +1,281 @@
+# EightMax Test Workbench 0.37.0 Milestone 6.3: validation report
+
+**Acceptance status: OPEN.** The final Windows run on the exact release ZIP
+([47904944269](https://github.com/derekwtgm/PTO/actions/runs/47904944269)) is in progress; section 7 is filled in when it ends. Nothing in
+this report was run on your PC. Every Windows result comes from GitHub-hosted `windows-latest` machines (Windows Server, 4 logical
+processors, 16 GB, no GPU, one virtual display). Their own display offers at most 1920 × 1080; the 3840 × 2160 runs of section 8 used a
+virtual display driver installed on the CI machine only, and are **not** a test of your PC. The runs that need your PC are in
+`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`.
+
+## 1. Release
+
+| | |
+|---|---|
+| ZIP | `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip`, 83,229,483 bytes, 1,771 entries |
+| SHA-256 | `3a093ce8c807a5ae45f9a5a74b5a80b179375bccc9b5ff6e855ff28b90fd0c6b` |
+| Replaces | the first 6.3 package `6017b9f1…6aea`, which never reached a Windows run (its two final-run attempts ended in a GitHub startup failure before any job ran, section 2) and lacked the harness repair of section 9 |
+| Branch | `workbench-0370-milestone-6.3`, created from the head of `workbench-0370-milestone-6.2` (`d8c0b91b`) |
+| Source | `m370m63-overlay/`: every file that differs from the Milestone 6.2 ZIP (56 files besides the two executables rebuilt on Windows; none deleted) |
+| Baseline | Milestone 6.2 ZIP (release candidate 2) `2cc00472…efed`, final run [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096); the same ZIP was run again beside the 6.3 code in development rounds 0 and 1 |
+| Version | application 0.37.0 (`src/engine.js` unchanged); desktop host assembly 0.37.0.9, `0.37.0-m6.3`; input driver `0.37.0-m6.2` (unchanged) |
+| Rebuilt on Windows | `EightMaxWorkbench.exe` `8c880ae4…543c` and `EightMaxCapture.exe` `9ed2256c…9fd2` (it compiles `desktop/CaptureService.cs`, which gained the raw frame route; its tool version 0.35.0.0 is unchanged), CI run [47896621050](https://github.com/derekwtgm/PTO/actions/runs/47896621050) |
+| Unchanged | EightMax 5.1 `native/mwcli.exe` `b3e675bf…2f72`, `EightMaxInput.exe`, `EightMaxTestTable.exe`, `EightMaxWgc.exe`, the Node.js runtime, `src/engine.js` |
+| Package check | `tools/make-release-0370m63.py verify` from a fresh extraction into a path with spaces: OK, 1,770 of 1,770 listed files (`ZIP-VERIFICATION-0.37.0-Milestone-6.3.json`) |
+| Launcher | `RUN-0370-MILESTONE6.3-TESTS.cmd` (choices A to M as in 6.2, and P capacity, R endurance, S 60-minute memory, V the 4K display check) |
+
+Unchanged and verified by tests: no solver is connected, native decision execution stays disabled, imported strategies are not connected
+to gameplay, input goes only to the bundled simulator windows, and no newer engine is in the package. The press interlock, the emergency
+stop, the process ownership checks and the rule that a rejected or uncertain press is never repeated are unchanged. The memory limits
+(growth ≤ 25 % of the first third + 64 MB; slope < 2 MB/min over the second half) and every acceptance check are unchanged.
+
+## 2. CI runs
+
+| run | what | result |
+|---|---|---|
+| [47875774403](https://github.com/derekwtgm/PTO/actions/runs/47875774403) | round 0, the 6.2 ZIP: one table 20 and 60 minutes, ten tables 30 minutes (tournament 8-max, cash 6-max); working-set trim probe; first 4K attempt | 6 of 6 gameplay runs passed (one with a warning). The trim probe gave its samples (3.2). The 4K attempt failed: the script's own success test was wrong, so the virtual display was never tried and the runs played at 1024 × 768 (section 8) |
+| [47888449702](https://github.com/derekwtgm/PTO/actions/runs/47888449702) | round 1, the 6.3 code beside the 6.2 ZIP: Windows build; 257 targeted tests; one table 10 minutes (4 runs per format on 6.3, 2 on 6.2, 1 per format on 6.3 with the 6.2 PNG transport); 20 and 60 minutes; ten tables; 125 %; the 4K attempt with the virtual display | 2 of the 22 gameplay jobs failed: the PNG control arm of cash (memory slope 2.567 MB/min, the 6.2 failure reproduced, 3.4) and the 60-minute cash run, through a harness defect (section 9). Targeted: 254 passed, 0 failed, 3 skipped. 4K: both runs passed at 3840 × 2160 and 125 % on the virtual display |
+| [47893586525](https://github.com/derekwtgm/PTO/actions/runs/47893586525) | round 2: capacity, 1, 2, 5, 8 and 10 tables in four formats, 15 minutes each, every fault; endurance: one table 120 minutes (tournament 8-max, cash 6-max), five tables 90 minutes (tournament 6-max, cash 8-max) | capacity: 20 of 20 passed, one with a warning (section 6). Endurance: section 6.3 |
+| [47896621050](https://github.com/derekwtgm/PTO/actions/runs/47896621050) | round 3: Windows build of the release executables; targeted tests | **success**: 289 targeted tests, 283 passed, 0 failed, 6 skipped |
+| [47900285715](https://github.com/derekwtgm/PTO/actions/runs/47900285715), [47900343089](https://github.com/derekwtgm/PTO/actions/runs/47900343089) | final validation of the first 6.3 ZIP (push, then a manual start) | `startup_failure` before any job ran, with GitHub's annotation "An unexpected error has occurred". The 6.2 workflow it was derived from started normally; the retry with a shorter workflow name (217 characters before, 92 now) started |
+| [47904944269](https://github.com/derekwtgm/PTO/actions/runs/47904944269) | **final**: the exact release ZIP: package, Linux suites, launcher I, H, J, K, L, M, P, R, S and V, dialog, startup, full acceptance (6.3 and 6.2), profile, host probe, the original 20-workload matrix and two same-run 6.2 baselines | in progress (section 7) |
+
+Development rounds run a tree assembled from the Milestone 6.2 ZIP and the overlay, with the executables built in the same run. The final
+run uses only the committed ZIP, checked against its SHA-256 in every job. Results of every run are kept on branches
+`m63-0370-results/<run>-<job>`; the development log (`EightMax-0.37.0-Milestone-6.3-Development-Log.md`) has each round in detail.
+
+## 3. Priority 1: memory stability
+
+### 3.1 What Milestone 6.2 left open
+
+- In both 6.2 final runs, 3 of the 10 one-table 10-minute runs failed the slope limit on the harness's own process (2.3–3.1 MB/min).
+- The measurement was inconsistent: the system sampler judged a process only if its samples happened to span 600,000 ms, so one run
+  judged six processes and another none; its two samplers gave 1.587 and 2.676 MB/min for the same minutes; negative growth was printed
+  as `+-29.8 MB`.
+
+### 3.2 Causes
+
+- **Captured frames in flight.** Each frame travelled as PNG → base64 → JSON and was decoded in the harness. The harness's external memory
+  swung by tens of MB between 5-second samples (p5–p95 20–51 MB at one table; 23–33 MB with the raw frames of 6.3). Where those swings fall in a 10-minute window decides the
+  slope. Round 1 reproduced it with the 6.3 code itself: with the 6.2 transport (`--capture png`) the cash run failed (2.567 MB/min),
+  with raw frames none of 8 runs failed.
+- **Windows trims working sets.** The trim probe of round 0 showed Windows trimming the untouched pages of every process gradually
+  between about minute 2 and minute 8, whatever the process's age. A process that touches its memory again refills, which gives a
+  positive second-half slope although the process does not grow. The working set is still what is judged (limits unchanged); the report
+  now shows the trim and the private bytes beside it.
+- **The inconsistent judgement** came from per-process windows: each process was judged over its own samples, and only if they spanned
+  600,000 ms.
+
+### 3.3 Repairs
+
+- **Raw frames** (`desktop/CaptureService.cs`, `desktop/DesktopHost.cs`, `src/raw-capture.js`): `POST /api/capture/raw` returns the
+  window's pixels in one binary frame (no PNG, no base64, no JSON); the host reuses its pixel buffers.
+- **Frame pool** (`src/frame-pool.js`): frames are read into reusable buffers; a frame that is kept is reference-counted, and a released
+  buffer is detached, so a stale reference fails loudly instead of reading another frame. Every gameplay run now checks after the tables
+  stop that every frame went back to the pool.
+- **The simulator reuses its render and PNG buffers** (`src/fixture-dealer.js`).
+- **One judgement for every process** (`tools/resource-sampler-040.cjs`): the system sampler keeps a fixed cadence, stamps each sample
+  with the time its processes were read, judges every process present through the run over the same run windows (time-weighted), judges
+  when the run lasts at least 10 minutes, treats a reused process id as a new process, prints growth with its sign and reports trims and
+  private bytes. Limits unchanged.
+
+### 3.4 One table, 10 minutes: the runs that failed in 6.2
+
+Round 1 ([47888449702](https://github.com/derekwtgm/PTO/actions/runs/47888449702)), same machine image and day, every fault kind, all
+judged with the 6.3 judgement:
+
+| code | runs | verdict | harness slope (MB/min) | harness external memory p5–p95 (MB) | confirmation p95 (ms) |
+|---|---|---|---|---|---|
+| 6.3, raw frames, tournament 8-max | 4 | 4 pass | −0.382, −0.313, −0.296, −0.160 | 23.5–25.8 | 52.8–54.5 |
+| 6.3, raw frames, cash 6-max | 4 | 4 pass | 0.348, 0.055, −0.189, 0.171 | 30.4–32.6 | 53.6–56.2 |
+| 6.3 with the 6.2 PNG transport, tournament | 1 | pass | −1.145 | 20.4–44.4 | 146 |
+| 6.3 with the 6.2 PNG transport, cash | 1 | **fail** | **2.567** | 27.2–51.2 | 146 |
+| 6.2 ZIP, tournament 8-max | 2 | 1 pass, **1 fail** | −0.652, **2.311** (and the simulator fixture 2.326) | 20.4–48.2 | 140–146 |
+| 6.2 ZIP, cash 6-max | 2 | 2 pass | 0.550, 0.802 | 27.2–51.2 | 139–148 |
+
+The failing 6.2 run would have passed under the 6.2 judgement only because its samples spanned 598,277 ms, less than 600,000 ms: the
+inconsistency of 3.1. In 6.3, 0 of 8 one-table 10-minute runs failed (and the one-table cash run at 125 % passed too, 3.5).
+
+### 3.5 10, 20 and 60 minutes
+
+Harness working set, growth (MB) / slope over the second half (MB/min); every run every fault kind, one table:
+
+| | 10 min, 6.2 | 10 min, 6.3 | 20 min, 6.2 | 20 min, 6.3 | 60 min, 6.2 | 60 min, 6.3 |
+|---|---|---|---|---|---|---|
+| tournament 8-max | −25.1 / −0.652; −24.6 / **2.311** | −22.1 … −18.7 / −0.382 … −0.160 (4 runs) | −12.4 / 0.696 | −10.9 / 0.314 | −0.3 / 0.076 | −1.3 / −0.085 |
+| cash 6-max | −23.8 / 0.550; −26.8 / 0.802 | −30.0 … −26.4 / −0.189 … 0.348 (4 runs) | −6.5 / 0.103 | −14.6 / −0.192 | 7.8 / 0.481 | 3.5 / 0.374 |
+| harness private bytes, slope | 0.60–1.80 | 0.60–1.10 | 0.17–0.66 | 0.09–0.55 | 0.21–0.34 | −0.02–0.37 |
+| confirmation p95 (ms) | 140–148 | 53–56 | 134–147 | 53 | 152–154 | 55 |
+
+- Over 60 minutes neither version grows: the 10-minute failures of 6.2 were swings of frames in flight and refills after a trim, not
+  retained memory. 6.3 removes the frame swings (external memory flat within about 2 MB), and its private bytes level off (60 minutes:
+  −0.02 to 0.37 MB/min).
+- 125 % (1920 × 1080): cash one table −0.097 MB/min and tournament two tables −0.033, both pass.
+- The final run adds launcher L (10 min), M (20 min) and S (60 min) and the 10-minute runs of the 20-workload matrix (section 7).
+
+### 3.6 The 6.3 judgement replayed on the 6.2 samples
+
+All 167 saved raw-sample files of 6.2 runs of at least 9 minutes were judged again with the 6.3 judgement: 1,095 judged process series
+instead of 776. Ten runs change from pass to fail and none from fail to pass: the 6.2 judgement had skipped processes whose samples did not
+happen to span 600,000 ms. Every working-set failure of a simulator or host process among them shows a Windows trim with flat private bytes.
+The harness's private bytes grew 2–5 MB/min in 33 series of 6.2; in 6.3 they grow 0.6–1.1 MB/min over 10 minutes and level off
+over 60 (3.5).
+
+## 4. Priority 2: confirming an action before the next hand begins
+
+### 4.1 Changes
+
+- **One request that waits for the change** (`waitChange` on the raw route): the host captures until the table's status strip changes,
+  then returns that whole frame, instead of the Workbench polling frame after frame.
+- **Frame stamp with an action journal** (`src/frame-stamp.js`, drawn by the simulator in `src/fixture-dealer.js`): it draws, at the top
+  edge, the frame's revision and a journal of the window actions it accepted and refused (count, hand, seat, control, amount). A press
+  that ends a hand is confirmed from the journal even when the next hand is already on the screen. A refused press, a duplicate, a
+  different action and a press that never arrived are told apart. An input the Workbench did not send pauses the table.
+- **Late journal evidence** (`src/simulator-controls.js`): an action left unconfirmed (no frame in time) gets the journal of the first
+  stamped frame of the same window read afterwards, before any further input: applied, not applied, refused, duplicate, a different
+  action, unclear or another window. It is recorded on the action, its evidence record and, if applied, in the action history (marked
+  late). The outcome class, the safety pause and the no-repeat rule are unchanged: late evidence never releases a paused table and never
+  triggers a repeat.
+- Tables narrower than 540 px carry no stamp and keep the 6.2 behaviour.
+
+### 4.2 Results (38 development runs on the 6.3 code, rounds 1 and 2)
+
+- 41,739 confirmed actions: 41,735 confirmed by the table state and the journal together, **4 by the journal after their hand had
+  ended**. In 6.2 these would have stayed unconfirmed and paused their table for review (open item 3 of 6.2; two such pauses failed
+  round-5 runs of 6.2).
+- 0 disagreements between the table state and the journal; 0 inputs the Workbench did not send; 0 presses the journal showed refused.
+- The simulator's own record (the oracle cross-check of every run) shows no action applied twice, none applied that the Workbench did not
+  confirm or flag, and no confirmed action the table did not apply (after the harness repair of section 9).
+- Every action that stayed unconfirmed fell inside an injected fault, paused its table for review, kept its evidence, was reconciled with
+  the simulator's record and was not repeated: presses into a window the close / reopen or minimise fault took away (`invalid-target`),
+  presses that the injected emergency stop interrupted (`planned-interruption`), and 7 clicks whose host request failed in the injected
+  host outage (`unconfirmed`; the simulator applied none of them, and in the round-2 runs the late journal evidence said "not applied" in
+  agreement). 0 unexpected pauses in every run.
+- On the same machines, the 6.2 ZIP left one press of the 6.2 kind unconfirmed in rounds 0 and 1 (ten tables, tournament: "hand
+  changed (18 -> 19) with no record of the action", applied by the simulator, table paused); the 6.3 runs left none.
+- The history across hand transitions: each confirmed action is recorded once, with its hand; actions confirmed late are marked as such.
+
+## 5. Priority 3: screen capture reliability
+
+- **Inconsistent frames are refused.** The stamp at the top edge carries the revision that the status strip at the bottom also carries;
+  a frame combined from two renders has two revisions and is refused as torn; a stamp that cannot be read is refused as damaged. In the
+  38 runs: 2 torn frames (60-minute cash run) and 1 damaged stamp (60-minute tournament run), all refused and never used; 0 missing
+  stamps; 0 `frame-mismatch` refusals and 0 reconstruction failures.
+- **Raw transport:** 147,451 raw frames in the 36 runs that used it, 0 fallbacks to PNG; every frame back in the pool after the tables
+  stopped in every run that checked it (20 of 20 in round 2).
+- **Game-state reconstruction** keeps every 6.2 check (frame identity, the seating re-check of a hand's opening frame, the 6.2 seating
+  replay). New Linux tests: `tests/raw-transport-0370m63.test.cjs` (chunked replies, connections cut at every point, inconsistent
+  replies, refusals, aborts and timeouts, released frames detached), `tests/capture-scenarios-0370m63.test.cjs` (tournament six-max with
+  eliminations; cash eight-max with seat changes and side pots on two tables; the PNG transport; every fault kind including interrupted
+  captures), `tests/confirmation-journal-0370m63.test.cjs` (7), `tests/memory-judgement-0370m63.test.cjs`.
+- On Windows the same situations occur in every gameplay run: tournaments eliminate players and restart tables, cash tables change seats
+  and build side pots, and every run injects close / reopen, minimise, move / resize, focus loss, host outage and an emergency stop.
+
+## 6. Priority 4: capacity and endurance
+
+### 6.1 Capacity (round 2, 15 minutes per run, every fault kind)
+
+| tables | runs (4 formats) | verdict | confirmed actions per table per minute | confirmation p95 (ms) | decision to confirmed action p95 (ms) | system CPU mean (%) | peak working set of all table windows (MB) | harness peak working set (MB) | lowest free RAM (MB of 16,379) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 4 | 4 pass | 55.3–62.1 | 51.7–54.7 | 1,884–1,987 | 4.4–6.9 | 47–52 | 120–157 | 13,240 |
+| 2 | 4 | 4 pass | 17.3–17.7 | 51.9–54.8 | 4,515–4,654 | 6.7–8.4 | 93 | 123–140 | 12,792 |
+| 5 | 4 | 3 pass, 1 pass with a warning | 16.5–16.9 | 52.8–54.7 | 5,231–5,993 | 7.4–11.1 | 232–234 | 158–173 | 13,090 |
+| 8 | 4 | 4 pass | 10.2–10.4 | 52.3–54.2 | 7,673–7,766 | 7.7–9.9 | 358–361 | 181–201 | 12,706 |
+| 10 | 4 | 4 pass | 8.2–8.3 | 52.3–54.5 | 8,178–8,225 | 7.5–10.9 | 440–446 | 204–221 | 12,920 |
+
+- All 20 runs passed; the warning (tournament 8-max, five tables) is one press that the injected close / reopen fault caught in flight:
+  its window closed 0.3 s after the press was sent; the table paused, nothing was repeated, and the simulator's record shows the call
+  applied. The 6.2 ten-table tournament run of round 0 also had one warning, of the other kind: a press that ended a hand, applied by
+  the simulator but not confirmable before the next hand ("hand changed (18 -> 19) with no record of the action"; section 4.2).
+- All tables share one mouse, so the time from a decision to its confirmed action grows with the table count; the confirmation itself
+  (press to confirmed) stays at 52–55 ms p95 at every count. Total confirmed actions per 15 minutes level at about 1,250 from five
+  tables up.
+- Harness memory was within the limits in every run (slope at most 1.28 MB/min); every frame went back to the pool; 0 host communication
+  failures besides the injected ones; 0 unexpected pauses.
+- Safety refusals (refused before anything was pressed; never repeated) grow with the table count: 0–4 per run at one or two tables,
+  7–10 at five, 30–37 at eight, 98–112 at ten, about the rate of 6.2 (section 6.2).
+- The per-run figures, per format, are in the development log (round 2).
+
+### 6.2 Ten tables for 30 minutes: 6.2 against 6.3 (rounds 0 and 1)
+
+| | 6.2 tournament 8-max | 6.3 tournament 8-max | 6.2 cash 6-max | 6.3 cash 6-max |
+|---|---|---|---|---|
+| verdict | pass with a warning | pass with a warning | pass | pass |
+| confirmed actions (per table per minute) | 2,515 (8.31) | 2,511 (8.31) | 2,482 (8.18) | 2,508 (8.28) |
+| confirmation p50 / p95 (ms) | 116 / 147 | 37 / 54 | 125 / 154 | 36 / 52 |
+| system CPU mean (%) | 10.9 | 8.9 | 12.4 | 7.1 |
+| harness CPU (% of one core) | 13.2 | 3.1 | 15.0 | 2.7 |
+| harness peak working set (MB) | 222 | 207 | 241 | 219 |
+| harness growth (MB) / slope (MB/min) | 4.1 / 0.729 | −0.8 / 0.220 | 1.7 / 0.648 | −0.9 / 0.548 |
+| safety refusals | 155 | 167 | 186 | 196 |
+
+One table (20 and 60 minutes): the harness uses 1.7–2.0 % of one core instead of 6.9–9.2 %, the desktop host 1.0–1.5 % instead of
+2.2–3.4 %; confirmed actions per minute rise from 53.2–57.8 to 55.6–61.4 because each confirmation is about 80 ms faster (p50 110–122 ms
+in 6.2, 35–38 ms in 6.3).
+
+### 6.3 Endurance (round 2)
+
+In progress when this version of the report was written: one table for 120 minutes (tournament 8-max, cash 6-max) and five tables for
+90 minutes (tournament 6-max, cash 8-max). These runs use the round-2 tree, which does not have the harness repair of section 9: a
+window that logs more than 3,000 actions can fail "no missed state transition" there for the reason section 9 explains; the final run's
+option R and S runs use the repaired release.
+
+## 7. Priority 5: regression and the final run
+
+In progress: run [47904944269](https://github.com/derekwtgm/PTO/actions/runs/47904944269) on the committed ZIP `3a093ce8…0c6b`.
+
+## 8. 3840 × 2160 and 125 %
+
+- The CI machine's own display (Microsoft Hyper-V Video) offers at most 1920 × 1080: 3840 × 2160 is refused (`DISP_CHANGE_BADMODE`).
+- Round 0: the 4K script's success test was wrong (a log line returned from a PowerShell function made the result look true), so it never
+  tried the virtual display driver and the two gameplay runs played at 1024 × 768 at 125 %. Those runs are not 4K evidence. Fixed.
+- Round 1: through a virtual display driver installed on the CI machine (Amyuni usbmmidd_v2; never part of the package), Windows reported
+  3840 × 2160 at 125 % (120 DPI). On that desktop: cash 6-max one table, 10 minutes: pass (628 confirmed actions, confirmation p95
+  24.5 ms); tournament 8-max two tables, 10 minutes: pass (360 confirmed, p95 18.0 ms). Two actions of the cash run stayed unconfirmed,
+  both inside injected faults (the close / reopen fault, and no reliable reading within 4 s after the reopen); both paused the table and
+  were not repeated.
+- What this shows: the Workbench, its capture and its input work at 3840 × 2160 with 125 % scaling on Windows. What it does not show:
+  your Windows 11, your GPU and driver, a physical 4K monitor, your mouse settings, or the memory and timing at 4K on your machine. The
+  final run repeats it through launcher option V (section 7); the PC runs are listed in the PC instructions.
+
+## 9. A harness defect found by the 60-minute cash run, and its repair
+
+The 60-minute cash run of round 1 failed one check, "no missed state transition", with `[126, 0]`: 126 actions applied by the table
+and not found confirmed or flagged. Every one of them had been confirmed. A simulator table keeps the newest 3,000 entries of its action
+log in memory (unchanged since before Milestone 5); the window of that run had logged 3,126 entries, and the acceptance cross-check
+read only the kept 3,000 (3,126 − 3,000 = 126). The tables were right; the harness was wrong for any window with more than 3,000 entries,
+which only an hour-long one-table run reaches.
+
+- `src/simulator-controls.js`: the bound and the table's behaviour are unchanged; the table now counts the entries it lets go (reported
+  as `actionLog`) and can hand each one to an observer.
+- `tools/cross-check-0370m6.cjs`, `tools/lifecycle-acceptance-0362m2.cjs`, `tools/gameplay-acceptance-0362m3.cjs`: the harness keeps a
+  compact copy of every entry a table lets go, and every check reads the whole log. An entry let go and not kept is a gap, and a gap is
+  counted as a missed transition exactly as before (never a pass).
+- `tests/action-log-0370m63.test.cjs` (8 tests): the 3,126-entry case gives 0 missed with the kept entries and exactly 126 without them;
+  unconfirmed, flagged and wrong-type entries among the kept ones are still found; a test option (`--log-keep`, 20 to 2,999) makes a
+  short run let entries go as an hour-long run does.
+- The check, its tolerance (0) and the memory limits are unchanged. `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md` records it.
+
+## 10. Local runs (Linux container)
+
+The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no window manager. Nothing here is Windows.
+
+- Complete Node suite on the release tree (`node --test tests/*.test.cjs`, files in parallel): 1,487 tests, 1,413 passed, 1 failed,
+  73 skipped. The failure is the host-shutdown test of `tests/windows-repairs-028.test.cjs`, which starts `openbox` (not installed here;
+  it runs in the CI `linux` job). The 73 skips are the Windows-only tests. The two browser tests need a short temporary path in this
+  container (Chromium's socket path limit) and pass with one.
+- The 19 release test files, the runner tests, `action-log-0370m63` and `cross-check-0370m6` on the committed release tree: 169 tests,
+  168 passed, 0 failed, 1 skipped (it needs the native EightMax CLI).
+- Package verification of the release ZIP from a fresh extraction into a path with spaces: OK.
+
+## 11. Open, and what needs your PC
+
+- **The final run** (section 7) is in progress.
+- **Your PC: not run.** 3840 × 2160 at 125 % on Windows 11 with the RTX 4060 Ti: V first, then L, H and K
+  (`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`).
+- **Safety refusals at 8 and 10 tables** remain frequent (30–37 and 98–112 per 15 minutes): presses refused before anything was pressed
+  because a raised window was not foreground and active in time. Nothing is pressed and nothing is repeated, so this costs throughput, not
+  safety. Not changed in 6.3.
+- **Throughput at many tables** is bounded by the one mouse: about 1,250 confirmed actions per 15 minutes whatever the table count from
+  five up.
+
+Acceptance stays open while any required check fails or remains unverified, including every run on the target PC.
