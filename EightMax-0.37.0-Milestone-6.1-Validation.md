@@ -2,7 +2,7 @@
 
 Milestone 6.1 is a focused reliability release. Its baseline is the Milestone 6 local acceptance (`EightMax-0.37.0-Milestone-6-Local-Acceptance.md`) and the final Milestone 6 Windows CI run [47435354153](https://github.com/derekwtgm/PTO/actions/runs/47435354153).
 
-**Acceptance status: OPEN.** Required workloads still fail, below and on CI, and the runs at 3840 × 2160 / 125 % on the target PC have not been done; see `EightMax-0.37.0-Milestone-6.1-PC-Test-Instructions.md`. Nothing in this report was run on the user's PC. Every Windows result comes from GitHub-hosted `windows-latest` (Windows Server 2025 Datacenter, 4 logical processors, 16 GB, one virtual display at 1920 × 1080). That display cannot show 3840 × 2160.
+**Acceptance status: OPEN.** Required workloads still fail on CI: 6 of the 20 sustained workloads, and both launcher H runs on their two-table tournament. In addition, the runs at 3840 × 2160 / 125 % on the target PC have not been done; see `EightMax-0.37.0-Milestone-6.1-PC-Test-Instructions.md`. Nothing in this report was run on the user's PC. Every Windows result comes from GitHub-hosted `windows-latest` (Windows Server 2025 Datacenter, 4 logical processors, 16 GB, one virtual display at 1920 × 1080). That display cannot show 3840 × 2160.
 
 ## 1. The release
 
@@ -24,7 +24,7 @@ Every run is listed; no attempt was discarded. Results branches: `m61-0370-resul
 | run | what | result |
 |---|---|---|
 | [47716995407](https://github.com/derekwtgm/PTO/actions/runs/47716995407) | development build on Windows, host contention probe, targeted reproductions, 13 workloads (dev tree = the release sources) | build and probe passed. Targeted: the old-invocation reproduction passed; the corrected 2-minute run failed (its fault spacing was 60 s, too wide to fit every fault into 2 minutes; spacing set to 15 s in the release). Workloads: 3 passed, 10 failed (sections 3.4–3.6) |
-| [47720783184](https://github.com/derekwtgm/PTO/actions/runs/47720783184) | **final**: the exact release ZIP: package, Linux suites, launcher I and H, dialog, startup, full acceptance (Milestone 6.1 and Milestone 6), profile, probe, the original 20-workload matrix | section 4 |
+| [47720783184](https://github.com/derekwtgm/PTO/actions/runs/47720783184) | **final**: the exact release ZIP: package, Linux suites, launcher I and H, dialog, startup, full acceptance (Milestone 6.1 and Milestone 6), profile, probe, the original 20-workload matrix | **failure**. Every non-sustained job passed except the two launcher H jobs; sustained 14 of 20 passed (section 4) |
 
 Linux container, release tree: complete suite 1,368 tests, 1,291 passed, 4 failed, 73 skipped.
 - Three failures were the component-metadata tests. They pass after `desktop/COMPONENT-VERSIONS.json` was regenerated from the new build evidence; the ZIP contains the regenerated file.
@@ -39,7 +39,11 @@ Linux container, release tree: complete suite 1,368 tests, 1,291 passed, 4 faile
 - Run 47716995407, same arguments:
   - one table (`c6-1x10`): played the whole 10 minutes, 30 hands, 589 confirmed actions. Its only failed check was the harness memory slope (3.4).
   - two tables (`c6-2x10`): **passed**, 18 hands, 352 confirmed.
-- Through the packaged launcher (option H, one and two cash tables): final run, launcher jobs `…-H` (section 4). On the target PC: instruction run 1.
+- **Through the packaged launcher** (final run 47720783184, `RUN-0370-MILESTONE6.1-TESTS.cmd H`, Normal speed):
+  - 1,920 × 1,080 at 100 %: one cash table **PASS** (28 hands), two cash tables **PASS** (17 hands);
+  - 1,920 × 1,080 at 125 %: one cash table **PASS** (28 hands), two cash tables **PASS** (17 hands).
+  - Both launcher jobs still failed, on the two-table eight-max tournament (sections 3.4 and 3.5).
+- At 3840 × 2160 / 125 % on the target PC: not run (instruction run 1).
 
 ### 3.2 Two-table cash fixture timeout at 350 s: DIAGNOSTICS ADDED AND VERIFIED; the timeout was NOT REPRODUCED
 
@@ -86,6 +90,13 @@ Run 47716995407:
 Findings:
 - In the 10-minute runs the slope failures come from a 95–130 MB resident-memory (RSS) sawtooth. In the same runs the harness's V8 heap grows 0.3–0.6 MB/min and levels off (20 → 30 MB over 20 minutes).
 - At 8 tables for 30 minutes the harness grows +20.7 MB (177 → 198 MB between the first and last thirds). That is within the growth allowance but above the slope limit. It is not excused.
+- **Final run 47720783184**:
+  - 19 of 20 sustained workloads passed the memory check. Every 30- and 40-minute run passed with all of its processes judged (4–12 each), including both eight-table runs: harness slope 0.81–1.52 MB/min.
+  - It failed in three places:
+    - `c6-1x10`: harness 5.44 MB/min, growth −26.4 MB;
+    - the launcher H two-table tournament at 100 %: 3.78 MB/min, −19.1 MB;
+    - the same run at 125 %: 4.74 MB/min, −13.8 MB.
+  - Every failure was a 10-minute harness slope with negative growth.
 - The Milestone 6 local failure (Node PID 33324, 2.975 MB/min) predates the role labels. The CI evidence points to the gameplay harness, not the simulator fixture. It is confirmed only when option J on the target PC labels it.
 
 ### 3.5 Lost clicks: REPRODUCED and traced to its first divergence; root cause OPEN; not fixed
@@ -99,10 +110,17 @@ Findings:
   2. **2–3 ms after mouse-down**, the window received `WM_ACTIVATE` (inactive, `other=0x0`). The foreground window stayed empty through the release.
   3. The window recorded **no** mouse-activation, button-down or button-up. The press never reached it. The simulator applied nothing.
 - How the existing safety handled it: each press was classified `rejected`, reconciled against the simulator record, never repeated, and its table safety-paused.
+- **Final run 47720783184**: all 10 rejected presses in the failed 5- and 8-table workloads have the same signature (deactivation 1.7–3.0 ms after mouse-down, no click received). That makes **21 of 21** across both runs.
 - **Comparison with the local warnings** (a release that produced no click near another table's minimize/restore fault):
+  - **Reproduced** in the final run, through the packaged launcher (option H), in two runs:
+    - the two-table eight-max tournament at 125 %;
+    - the two-table cash run at 100 %, which passed because the cash suite has no lost-click check.
+  - In both, table 1's button received mouse-down. 26–49 ms later table 1 got `WM_CANCELMODE`, lost capture and was deactivated. Within 1 ms, **table 2, which the minimize fault was restoring, became the active window**.
+  - The release then raised no click. Each press was rejected, reconciled with the simulator (not applied), never repeated and excused as an effect of the fault.
+  - In this variant the activation goes to the restored window. In the heavy-load variant it goes to no window. Both are the same failure: the target loses activation during the press.
   - In the eight-table run with raise settle, one press on table 6 during table 4's minimize received its button-down and button-up. 26 ms after the down the window got `WM_CANCELMODE`, lost capture and was deactivated with `other=0x0`. The release raised no click. This is the local signature.
   - Shared cause: the target loses activation to no window during the press. It happens after a raise. At one or two tables, raises are needed only after faults such as minimize/restore and close/reopen. At five or eight tables almost every press needs one: about 2,400 raises per 30-minute run.
-  - The local Milestone 6 runs had no trace, so the link to them is by signature only.
+  - The local Milestone 6 runs had no trace. The CI reproduction above matches their signature (a lost release next to another table's minimize/restore).
 - Frequency, from the window traces:
   - target deactivated after a raise and before its press: 6–18 times per 2,400 raises;
   - most of those were refused before input by the interlock (`safety-refusal`), as designed;
@@ -135,10 +153,53 @@ Findings:
   - In run 47716995407, the five-table six-max tournament made 16,746 host requests and the six heavy workloads about 99,000 in all: **0 `fetch failed`, 0 host-busy, 0 HTTP errors**. Every failure was one of the injected host-outage failures.
   - Peak open requests: 6 at five tables, 7 at eight.
   - Milestone 6 CI had recorded one `fetch failed` in the five-table six-max tournament.
+  - **Final run 47720783184**, all 20 sustained workloads plus both launcher H runs: 211,345 host requests, **0 `fetch failed`, 0 host-busy, 0 HTTP errors**. Only the 2,631 injected outage failures appear.
+  - The probe on the release ZIP repeated the result: Milestone 6 host 21–9,132 resets per level; Milestone 6.1 host 0 at every level from 4 to 9 clients in both runs, and 1 reset at 12 clients in one of them.
 
 ## 4. Final run against the exact ZIP
 
-(written when run [47720783184](https://github.com/derekwtgm/PTO/actions/runs/47720783184) has completed)
+Run [47720783184](https://github.com/derekwtgm/PTO/actions/runs/47720783184), ZIP `3fec6b61…b47c` (SHA-256 checked in every job). Results branches `m61-0370-results/47720783184-<job>`.
+
+| job | result | detail |
+|---|---|---|
+| package | PASS | strict verification from a fresh extraction; the Milestone 6 ZIP matches its recorded SHA-256 |
+| linux | PASS | Milestone 6.1 suite: 1,368 tests, 1,317 passed, **0 failed**, 51 skipped. Milestone 6 suite (baseline): 1,285 passed, 1 failed (`windows-repairs-028`, which then passed alone 3 of 3 in both trees). Milestone 6.1 runner `all`: PASS (its real-window part is NOT RUN on Linux) |
+| launcher I, 1,920 × 1,080 at 100 %, Normal | PASS | every part: startup, safety, state, faults, performance, regression, targeted (both Milestone 6.1 reproductions), windows (process ownership + 2 real tables with every fault) |
+| launcher I, 1,920 × 1,080 at 125 %, Normal | PASS | the same; Windows reported 125 % |
+| launcher H, 1,920 × 1,080 at 100 %, Normal | **FAIL** | tournament 1 table PASS; **tournament 2 tables FAIL** (harness memory slope 3.78 MB/min); cash 1 table PASS; cash 2 tables PASS (one lost release during a minimize fault on the other table, rejected and not repeated) |
+| launcher H, 1,920 × 1,080 at 125 %, Normal | **FAIL** | tournament 1 table PASS; **tournament 2 tables FAIL** (one lost release during a minimize fault on the other table, plus harness memory slope 4.74 MB/min); cash 1 and 2 tables PASS |
+| dialog | PASS | Milestone 6 setup dialog and the Milestone 5 structure group (regression) |
+| startup | PASS | 115 passed, 0 failed, 0 warnings, 5 skipped |
+| full acceptance, Milestone 6.1 | PASS | 144 passed, 0 failed, 0 warnings, 5 skipped; complete suite inside it 1,312 passed, 0 failed |
+| full acceptance, Milestone 6 (baseline) | PASS | 144 passed, 0 failed, 0 warnings, 5 skipped |
+| profile | PASS | offline per-frame profile, Milestone 6.1 and Milestone 6 code on the same runner |
+| probe | PASS | section 3.6 |
+
+**The original 20-workload sustained matrix** (Normal speed except its two mouse-speed workloads; every fault): **14 PASS, 0 warning, 6 FAIL, 0 skipped, 0 timed out.**
+
+| workload | result | failed checks / cause |
+|---|---|---|
+| t6-1x10, t6-2x10, t8-1x10, t8-2x10 | PASS | |
+| t6-5x30 | PASS | |
+| t6-8x30 | FAIL | table 7: 1 rejected press (lost click, 3.5); 1 uncertain operation (classified, not repeated) |
+| t8-5x30 | FAIL | tables 3 and 4: 2 rejected presses (3.5); 1 uncertain operation |
+| t8-8x30 | FAIL | table 4: 1 rejected press (3.5); table 1: 1 press **misdirected**, refused by the safety checks (the target was no longer under the cursor at the instant of the press, so the press reached another window and was released outside any control: no click); 2 uncertain operations |
+| c6-1x10 | FAIL | harness memory slope 5.44 MB/min over 10 min (growth −26.4 MB) (3.4); 30 hands, 584 confirmed |
+| c6-2x10, c8-1x10, c8-2x10 | PASS | |
+| c6-5x30 | PASS | |
+| c6-8x30 | FAIL | table 6: 1 rejected press (3.5) |
+| c8-5x30 | FAIL | tables 3 and 4: 3 rejected presses (3.5) |
+| c8-8x30 | PASS | |
+| t8-time-2x40, t6-time-2x40 | PASS | time-based levels and breaks checked by the audit |
+| t8-2x10-fast | PASS | Fast, 2,000 px/s |
+| c6-2x10-custom1600 | PASS | Custom 1,600 px/s |
+
+Across all 20 workloads:
+- 0 incorrect actions and 0 boundary dumps (no seating contradiction);
+- 0 `fetch failed` in 211,345 host requests;
+- every rejected or uncertain press was classified, kept its evidence and was never repeated.
+
+Compared with the final Milestone 6 run (13 PASS, 2 warnings, 5 FAIL): the same 5- and 8-table rejected-press failures remain (3.5), and one 10-minute memory failure appears (3.4). The memory failure is new because Milestone 6.1 now judges the harness at 10 minutes, where Milestone 6 left it unjudged.
 
 ## 5. Target-PC runs (3840 × 2160, 125 %, Normal speed)
 
