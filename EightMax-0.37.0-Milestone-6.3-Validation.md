@@ -310,12 +310,15 @@ its CPU rate over its own lifetime over all the processes of a role, so it count
 
 The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no window manager. Nothing here is Windows.
 
-- Complete Node suite on the release tree (`node --test tests/*.test.cjs`, files in parallel): 1,487 tests, 1,413 passed, 1 failed,
-  73 skipped. The failure is the host-shutdown test of `tests/windows-repairs-028.test.cjs`, which starts `openbox` (not installed here;
-  it runs in the CI `linux` job). The 73 skips are the Windows-only tests. The two browser tests need a short temporary path in this
-  container (Chromium's socket path limit) and pass with one.
-- The 19 release test files, the runner tests, `action-log-0370m63` and `cross-check-0370m6` on the committed release tree: 169 tests,
-  168 passed, 0 failed, 1 skipped (it needs the native EightMax CLI).
+- Complete Node suite on the release tree (`node --test tests/*.test.cjs`, files in parallel): 1,488 tests, 1,413 passed, 2 failed,
+  73 skipped. One failure is the host-shutdown test of `tests/windows-repairs-028.test.cjs`, which starts `openbox` (not installed here;
+  it runs in the CI `linux` job). The other is `tests/http-029.test.cjs`: it compiles the desktop host with Mono and replays the HTTP
+  corpus into it, and under the parallel suite the Mono step ran past its 110-second limit; run alone it passed, 3 of 3. The 73 skips
+  are the Windows-only tests. The two browser tests need a short temporary path in this container (Chromium's socket path limit) and
+  pass with one. (The previous package: 1,487 tests, 1,413 passed, 1 failed, the same `openbox` test.)
+- The 19 release test files, the runner tests, `action-log-0370m63` and `cross-check-0370m6` on the release tree of the previous
+  package: 169 tests, 168 passed, 0 failed, 1 skipped (it needs the native EightMax CLI); the release and runner tests again on the
+  release tree: 16 of 16 passed.
 - Package verification of the release ZIP from a fresh extraction into a path with spaces: OK.
 
 ## 11. Open, and what needs your PC

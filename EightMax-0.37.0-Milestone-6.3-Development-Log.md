@@ -285,3 +285,8 @@ lifetime over every process of a role, which counted windows that never ran toge
   identity and ZIP verification updated.
 - The run on ZIP 3a093ce8…0c6b was cancelled so that the final run validates the ZIP that is published; the final workflow runs again,
   every job, on ZIP eeab520f…27c6.
+- Linux, complete suite on the release tree (this container): 1,488 tests, 1,413 passed, 2 failed, 73 skipped. One failure is the
+  environment-only `windows-repairs-028` (`spawn openbox ENOENT`, as at checkpoint 5). The other is `http-029`, which compiles the
+  desktop host with Mono and replays the HTTP corpus into it: under the parallel suite the Mono step exceeded its 110-second limit
+  (`spawnSync mono ETIMEDOUT`); alone it passed, 3 of 3. The release tests and the runner tests (16 of 16) passed before packaging.
+- Final run [47913764494](https://github.com/derekwtgm/PTO/actions/runs/47913764494) started at 20:38 UTC.
