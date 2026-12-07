@@ -31,9 +31,9 @@ Corrections to NEW Milestone 6.2 tests (found by the Windows CI run 47759443354,
 
 | Test | First version | Corrected | Why |
 |---|---|---|---|
-| `tests/raise-modes-0370m62.test.cjs` (capabilities, statistics) | the driver offers raise modes, the stability check, raise before move and the activation trace; statistics `activationLost`, `raiseAwait`, `stableChecks`, `preRaises` | the same, plus `raiseRearrive` and the statistic `rearrivals` (all still checked) | the pointer re-arrival after a raise at the press point (below) |
-| `tests/raise-modes-0370m62.test.cjs` (client default) | a client without options asks for `await` when the driver offers it | it also asks for `raiseRearrive` when the driver offers it; `raiseRearrive: false` asks for none (comparison runs); a driver that does not offer it is not asked; a non-boolean value is refused when the client is made | the `await` default still lost one press in 9 821 (run 47759443354, five-table tournament) with the same signature; all 9 lost presses traced in runs 47751370319 and 47759443354 followed a raise made at the press point while the pointer rested there since before the raise, and the activation went to the thread of the window that had covered the point. The fallback control of the same run lost one more (8 in 9 840 with the 6.1 raise) |
-| `tests/m62-runner-0370.test.cjs`, `tools/m62-0370-tests.cjs` (repairs present) | the default raise mode is `await` | the default raise mode is `await` and the pointer re-arrival is on | as above |
+| `tests/raise-modes-0370m62.test.cjs` (capabilities, statistics) | the driver offers raise modes, the stability check, raise before move and the activation trace; statistics `activationLost`, `raiseAwait`, `stableChecks`, `preRaises` | the same, plus `raiseRearrive` and the statistic `rearrivals` (all still checked) | the pointer re-arrival after a raise at the press point (below; an option, off by default since round 5) |
+| `tests/raise-modes-0370m62.test.cjs` (client default) | a client without options asks for `await` when the driver offers it | it also asks for raise before the pointer moves (`raiseBeforeMove`) when the driver offers it; `raiseBeforeMove: false` gives the Milestone 6.1 order and `raiseRearrive: true` the pointer re-arrival (comparison runs only); a driver that does not offer an option is not asked; a non-boolean value is refused when the client is made | the `await` default still lost one press in 9 821 (run 47759443354, five-table tournament) with the same signature; all 9 lost presses traced in runs 47751370319 and 47759443354 followed a raise made at the press point while the pointer rested there since before the raise, and the activation went to the thread of the window that had covered the point. The pointer re-arrival (the round-3 default) did not reduce the losses (run 47769056464: `await` with re-arrival 4 in 19 648 actions, the 6.1 raise with re-arrival 4 in 9 808). Raising before the motion lost none in 24 924 actions (run 47775072739, about 19 900 raised presses; about 8.6 were expected at the earlier rates) |
+| `tests/m62-runner-0370.test.cjs`, `tools/m62-0370-tests.cjs` (repairs present) | the default raise mode is `await` | the default raise mode is `await`, the target is raised before the pointer moves, and the pointer re-arrival is off | as above |
 
 New checks (Milestone 6.2): the hand 22 -> 23 transition replayed through recognition and tracking, the combined frame refused and the
 next whole frame accepted (`tests/seating-replay-0370m62.test.cjs`); retired tables release their frames and the memory diagnostics
@@ -43,10 +43,21 @@ multi-table run keeps 2 000 events in memory (its dump writes the last 1 500); t
 after a quiet period, while the default shrinks it, and the run records which it had (`tests/memory-retention-0370m62.test.cjs`);
 the host contention probe's result is written when it cannot run, a running host is not started twice, each level records the machine's
 CPU use (`tests/host-probe-0370m62.test.cjs`);
+the desktop host releases a connection slot before it writes the request-log line, every slot has a holder record and every busy
+reply logs the holders it saw, the connection policy (8 slots, busy pool of 8, 250 ms wait, backlog 32) is unchanged, and the host's
+sources compile with Mono at C# 5; the host trace records a host-log read that the host refused as refused and reads the log once more,
+and counts a reply whose body the caller has not read apart from requests waiting for headers; the thread pool's minimum (32) is set
+before the host accepts connections and every handler's wait for a thread is recorded; the host itself, run under Mono on Linux with all
+eight slots held, refuses a ninth request host-busy after the 250 ms wait and within 2 s (2,941 ms without the raised minimum on a
+4-processor machine: that version fails this check), logs the eight holders and how long the busy handler waited for a thread, and
+releases the slots of closed connections (skipped on Windows, where the built host runs in the probe and the workloads, and when Mono
+or Xvfb is missing)
+(`tests/host-slots-0370m62.test.cjs`; the Milestone 6.1 checks of the host in `tests/host-trace-0370m61.test.cjs` are unchanged and pass);
 the capture tear probe's classification (`tests/tear-probe-0370m62.test.cjs`); the driver's raise modes, stability check, raise before
-move and activation trace, every refusal before any input, and the pointer re-arrival: on a virtual desktop that routes a press by where
-the pointer last moved (`staleRouting`, the Windows CI record) a press right after a raise at the point is lost without the re-arrival and
-reaches the target with it, the re-arrival stays inside the control, and no free adjacent point refuses the press before any input
+move (the default) and activation trace, every refusal before any input, and the pointer re-arrival (an option): on a virtual desktop
+that routes a press by where the pointer last moved (`staleRouting`, the round-3 hypothesis, which Windows CI did not confirm: the losses
+continued with the re-arrival) a press right after a raise at the point is lost without the re-arrival and reaches the target with it,
+the re-arrival stays inside the control, and no free adjacent point refuses the press before any input
 (`tests/raise-modes-0370m62.test.cjs`); a press that reaches a control spanning the screen (the desktop under a table that vanished at
 the press, Windows CI run 47751370319) is reported with the point where it was released, the driver's own release move is not read as
 manual input by the next operation, and a real manual move still is (`tests/raise-modes-0370m62.test.cjs`, press guard; the Milestone

@@ -1,7 +1,7 @@
 {
- "purpose": "0.37.0 Milestone 6.2 development round 5 (input delivery, raise family): round 3 (run 47769056464) showed that the pointer re-arrival does not prevent the lost press after a raise at the press point (await raise: 4 lost in about 15,700 raised presses; 6.1 raise: 4 in about 7,850; every one with the same signature as before). The two arms that left more time between the raise and the press had no loss in small samples (round 1: raise before the pointer moves, 0 in about 2,000; a 30 ms stability check, 0 in about 1,900). This round measures raise-before-move with the await raise and without re-arrival (the candidate default) on the round-4 build: every five-table workload twice and two eight-table workloads (30 minutes, every fault), and the 30 ms stability check twice. No build change, no targeted tests, no memory runs.",
- "probe": false,
- "targeted": false,
+ "purpose": "0.37.0 Milestone 6.2 development round 6 (release defaults; verification before the final build). Round 5 (run 47775072739): raising the target before the pointer moves lost no press in 24,924 actions (about 19,900 raised presses; about 8.6 were expected at the rates of rounds 1-3), so it is now the default (await raise, no re-arrival). Round 5 also retested the Milestone 6.1 host under load: 30 host-busy refusals in 4 of 12 runs while the harness had 1-4 requests waiting for headers. This build adds the host changes: the connection slot is released before the request-log write, every slot has a holder record, the thread-pool minimum is 32 (under Mono with the default minimum a ninth request waited 2.9 s for a thread), and each handler's wait for a thread is recorded; the host trace re-reads a refused host log and counts unread reply bodies. Eight 30-minute heavy runs at the release defaults (5 and 8 tables, tournament and cash, every fault), the host contention probe and the targeted tests.",
+ "probe": true,
+ "targeted": true,
  "tear": [],
  "targetedTests": [
   "tests/seating-replay-0370m62.test.cjs",
@@ -10,6 +10,7 @@
   "tests/raise-modes-0370m62.test.cjs",
   "tests/exclusive-window-0370m62.test.cjs",
   "tests/host-probe-0370m62.test.cjs",
+  "tests/host-slots-0370m62.test.cjs",
   "tests/hand-state.test.cjs",
   "tests/windows-findings-0362m3.test.cjs",
   "tests/input-driver-0362m40.test.cjs",
@@ -30,12 +31,13 @@
   "tests/state-oracle-0370m6.test.cjs",
   "tests/late-frame-0370m6.test.cjs",
   "tests/cross-check-0370m6.test.cjs",
-  "tests/m62-runner-0370.test.cjs"
+  "tests/m62-runner-0370.test.cjs",
+  "tests/release-0370m62.test.cjs"
  ],
- "round": 5,
+ "round": 6,
  "work": [
   {
-   "id": "m62-t6-5x30-pm1",
+   "id": "m62-t6-5x30-d6",
    "tree": "m62",
    "format": "tournament-6max",
    "suite": "sustained",
@@ -44,24 +46,10 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-before-move --raise-rearrive off"
+   "node": "pinned"
   },
   {
-   "id": "m62-t6-5x30-pm2",
-   "tree": "m62",
-   "format": "tournament-6max",
-   "suite": "sustained",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-before-move --raise-rearrive off"
-  },
-  {
-   "id": "m62-t8-5x30-pm1",
+   "id": "m62-t8-5x30-d6",
    "tree": "m62",
    "format": "tournament-8max",
    "suite": "sustained",
@@ -70,24 +58,10 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-before-move --raise-rearrive off"
+   "node": "pinned"
   },
   {
-   "id": "m62-t8-5x30-pm2",
-   "tree": "m62",
-   "format": "tournament-8max",
-   "suite": "sustained",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-before-move --raise-rearrive off"
-  },
-  {
-   "id": "m62-c6-5x30-pm1",
+   "id": "m62-c6-5x30-d6",
    "tree": "m62",
    "format": "cash-6max",
    "suite": "cash",
@@ -97,25 +71,10 @@
    "speed": "normal",
    "scale": 100,
    "node": "pinned",
-   "hands": 30,
-   "extra": "--raise-before-move --raise-rearrive off"
+   "hands": 30
   },
   {
-   "id": "m62-c6-5x30-pm2",
-   "tree": "m62",
-   "format": "cash-6max",
-   "suite": "cash",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "hands": 30,
-   "extra": "--raise-before-move --raise-rearrive off"
-  },
-  {
-   "id": "m62-c8-5x30-pm1",
+   "id": "m62-c8-5x30-d6",
    "tree": "m62",
    "format": "cash-8max",
    "suite": "cash",
@@ -125,25 +84,10 @@
    "speed": "normal",
    "scale": 100,
    "node": "pinned",
-   "hands": 30,
-   "extra": "--raise-before-move --raise-rearrive off"
+   "hands": 30
   },
   {
-   "id": "m62-c8-5x30-pm2",
-   "tree": "m62",
-   "format": "cash-8max",
-   "suite": "cash",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "hands": 30,
-   "extra": "--raise-before-move --raise-rearrive off"
-  },
-  {
-   "id": "m62-t6-8x30-pm",
+   "id": "m62-t6-8x30-d6",
    "tree": "m62",
    "format": "tournament-6max",
    "suite": "sustained",
@@ -152,11 +96,35 @@
    "faults": "all",
    "speed": "normal",
    "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-before-move --raise-rearrive off"
+   "node": "pinned"
   },
   {
-   "id": "m62-c8-8x30-pm",
+   "id": "m62-t8-8x30-d6",
+   "tree": "m62",
+   "format": "tournament-8max",
+   "suite": "sustained",
+   "tables": 8,
+   "minutes": 30,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 100,
+   "node": "pinned"
+  },
+  {
+   "id": "m62-c6-8x30-d6",
+   "tree": "m62",
+   "format": "cash-6max",
+   "suite": "cash",
+   "tables": 8,
+   "minutes": 30,
+   "faults": "all",
+   "speed": "normal",
+   "scale": 100,
+   "node": "pinned",
+   "hands": 40
+  },
+  {
+   "id": "m62-c8-8x30-d6",
    "tree": "m62",
    "format": "cash-8max",
    "suite": "cash",
@@ -166,35 +134,7 @@
    "speed": "normal",
    "scale": 100,
    "node": "pinned",
-   "hands": 40,
-   "extra": "--raise-before-move --raise-rearrive off"
-  },
-  {
-   "id": "m62-t6-5x30-st",
-   "tree": "m62",
-   "format": "tournament-6max",
-   "suite": "sustained",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "extra": "--raise-stable-ms 30 --raise-rearrive off"
-  },
-  {
-   "id": "m62-c6-5x30-st",
-   "tree": "m62",
-   "format": "cash-6max",
-   "suite": "cash",
-   "tables": 5,
-   "minutes": 30,
-   "faults": "all",
-   "speed": "normal",
-   "scale": 100,
-   "node": "pinned",
-   "hands": 30,
-   "extra": "--raise-stable-ms 30 --raise-rearrive off"
+   "hands": 40
   }
  ]
 }

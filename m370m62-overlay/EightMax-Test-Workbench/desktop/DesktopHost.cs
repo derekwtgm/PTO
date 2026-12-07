@@ -97,7 +97,7 @@ public sealed class DesktopHost {
             Button open=new Button();open.Text="Open workbench";open.SetBounds(18,100,145,32);open.Click+=delegate{OpenBrowser();};window.Controls.Add(open);
             Button stop=new Button();stop.Text="Stop native study";stop.SetBounds(175,100,145,32);stop.Click+=delegate{lock(gate){StopBatch("Stopped from desktop host.");}};window.Controls.Add(stop);
             window.FormClosed+=delegate{Stop();context.ExitThread();};window.Show();}
-        batchTimer=new System.Threading.Timer(BackgroundTick,null,200,200);serverThread=new Thread(ServerLoop);serverThread.IsBackground=true;serverThread.Start();
+        ConfigurePool();batchTimer=new System.Threading.Timer(BackgroundTick,null,200,200);serverThread=new Thread(ServerLoop);serverThread.IsBackground=true;serverThread.Start();
         if(!headless)OpenBrowser();
         try{Application.Run(context);}finally{Stop();requests.Note("host-exit","message loop ended; shutdownRequested="+shutdownRequested);requests.Flush();if(invoker!=null)try{invoker.Dispose();}catch{}}
     }
@@ -165,7 +165,7 @@ public sealed class DesktopHost {
     static string SafeName(string v){if(v==null)return "";StringBuilder b=new StringBuilder();foreach(char c in v){if(b.Length>=80)break;b.Append(c>=32&&c<127?c:'?');}return b.ToString();}
     static string Reason(int status){switch(status){case 100:return "Continue";case 200:return "OK";case 202:return "Accepted";case 400:return "Bad Request";case 403:return "Forbidden";case 404:return "Not Found";case 405:return "Method Not Allowed";case 408:return "Request Timeout";case 409:return "Conflict";case 411:return "Length Required";case 413:return "Payload Too Large";case 417:return "Expectation Failed";case 422:return "Unprocessable Entity";case 431:return "Request Header Fields Too Large";case 500:return "Internal Server Error";case 503:return "Service Unavailable";default:return "Error";}}
     [ThreadStatic] static int lastStatus;
-    void Reply(NetworkStream stream,int status,string type,byte[] body){lastStatus=status;string headers="HTTP/1.1 "+status+" "+Reason(status)+"\r\nContent-Type: "+type+"\r\nContent-Length: "+body.Length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src blob:; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";byte[] head=Encoding.ASCII.GetBytes(headers);stream.Write(head,0,head.Length);stream.Write(body,0,body.Length);}
+    void Reply(NetworkStream stream,int status,string type,byte[] body){lastStatus=status;SlotHolder holder=currentHolder;if(holder!=null)holder.Phase="write";string headers="HTTP/1.1 "+status+" "+Reason(status)+"\r\nContent-Type: "+type+"\r\nContent-Length: "+body.Length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src blob:; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";byte[] head=Encoding.ASCII.GetBytes(headers);stream.Write(head,0,head.Length);stream.Write(body,0,body.Length);}
     /// <summary>Structured error body: "error" (kept for the 0.2x dashboard client) plus code, status, method, path, step and request id.</summary>
     void Fail(NetworkStream stream,Request r,int status,string code,string message){lastCode=code;lastReason=message;JSON(stream,status,new{error=message,code=code,status=status,method=r==null?null:r.Method,path=r==null?null:r.Path,step=r==null?null:r.Step,requestId=r==null?null:r.Id,appVersion=Version});}
     [ThreadStatic] static string lastCode,lastReason;
@@ -251,37 +251,71 @@ public sealed class DesktopHost {
     // the occupancy counters are reported by GET /api/desktop/requests. The client's own limit (6 + 1 priority + the emergency stop) is unchanged.
     readonly Semaphore busySlots=new Semaphore(8,8);
     int inFlight,peakInFlight,busyReplies,busyClosed;long acceptedTotal;
-    object ConnectionStats(){return new{slots=8,inFlight=Thread.VolatileRead(ref inFlight),peakInFlight=Thread.VolatileRead(ref peakInFlight),accepted=Interlocked.Read(ref acceptedTotal),busyReplies=Thread.VolatileRead(ref busyReplies),busyClosedUnread=Thread.VolatileRead(ref busyClosed),waitedThenServed=Thread.VolatileRead(ref waitedThenServed),busyWaitMs=250,backlog=32};}
+    object ConnectionStats(){double logMax,qMax;int slowLog,qSlow;lock(holders){logMax=logMsMax;slowLog=slowLogWrites;qMax=queueMsMax;qSlow=queuedOver100Ms;}return new{slots=8,inFlight=Thread.VolatileRead(ref inFlight),peakInFlight=Thread.VolatileRead(ref peakInFlight),accepted=Interlocked.Read(ref acceptedTotal),busyReplies=Thread.VolatileRead(ref busyReplies),busyClosedUnread=Thread.VolatileRead(ref busyClosed),waitedThenServed=Thread.VolatileRead(ref waitedThenServed),busyWaitMs=250,backlog=32,holdersNow=HolderSummary(),requestLogMsMax=Math.Round(logMax,1),requestLogWritesOver100Ms=slowLog,poolMinThreads=poolMinWorker,poolMinIoThreads=poolMinIo,poolBusyThreads=PoolBusy(),handlerQueueMsMax=Math.Round(qMax,1),handlersQueuedOver100Ms=qSlow};}
+    // 0.37.0 M6.2 (Windows CI run 47769056464, round 3: 13 host-busy replies in two of twelve heavy runs, while the harness had 1-4 requests
+    // waiting for their reply headers and the machine was 3-36 % busy; the host's counters showed 8 in flight). What held the slots was not
+    // recorded. Two places keep a slot after the client has its reply headers: the reply body still being written, and the request-log
+    // line, which was written BEFORE the slot was released, under the log lock that appends to the log file every 20 lines and on every
+    // error. Now: (1) the slot is released before the log line is written; (2) every slot has a holder record (path, phase: queued, read,
+    // route, write, close; age), and every busy reply logs the holders at the moment it was refused; (3) the time spent writing a log line
+    // is measured (requestLogMsMax, requestLogWritesOver100Ms). The slot count, the busy pool and the 250 ms wait are unchanged.
+    sealed class SlotHolder{public volatile string Path="-";public volatile string Phase="queued";public long Since;}
+    readonly Dictionary<long,SlotHolder> holders=new Dictionary<long,SlotHolder>();long holderSeq;double logMsMax;int slowLogWrites;
+    [ThreadStatic] static SlotHolder currentHolder;
+    long Hold(out SlotHolder h){h=new SlotHolder();h.Since=Stopwatch.GetTimestamp();long key=Interlocked.Increment(ref holderSeq);lock(holders)holders[key]=h;return key;}
+    void Unhold(long key){lock(holders)holders.Remove(key);}
+    string HolderSummary(){List<string> parts=new List<string>();long now=Stopwatch.GetTimestamp();lock(holders){foreach(SlotHolder h in holders.Values){string path=h.Path??"-";if(path.StartsWith("/api/",StringComparison.Ordinal))path=path.Substring(5);parts.Add(path+":"+h.Phase+":"+((now-h.Since)*1000/Stopwatch.Frequency).ToString(CultureInfo.InvariantCulture));}}
+        parts.Sort(StringComparer.Ordinal);string text=string.Join(",",parts.ToArray());return text.Length>600?text.Substring(0,600):text;}
+    void NoteLogMs(double ms){lock(holders){if(ms>logMsMax)logMsMax=ms;if(ms>100)slowLogWrites++;}}
+    // 0.37.0 M6.2: request handlers run on the thread pool and block while they work (a capture, an input run of up to seconds). The pool's
+    // default minimum is one thread per processor (4 on the hosted CI machines); past it the pool adds threads slowly, and a handler waiting
+    // for a thread holds its connection slot (holder phase "queued"). Measured with the real host under Mono, all eight slots held: the busy
+    // reply to a ninth request came after 2,941 ms instead of the 250 ms wait (the busy handler itself waited for a thread). The minimum is
+    // raised to cover the 8 slots, the 8 busy handlers and the timers. Unchanged: 8 slots, the busy pool of 8, the 250 ms wait. The time
+    // each handler waited for its thread is recorded (handlerQueueMsMax, handlersQueuedOver100Ms, and on every busy line).
+    const int PoolMin=32;int poolMinWorker,poolMinIo;double queueMsMax;int queuedOver100Ms;
+    void ConfigurePool(){int w,io;ThreadPool.GetMinThreads(out w,out io);bool ok=ThreadPool.SetMinThreads(Math.Max(w,PoolMin),Math.Max(io,PoolMin));ThreadPool.GetMinThreads(out poolMinWorker,out poolMinIo);
+        requests.Note("thread-pool","minimum "+poolMinWorker+" worker / "+poolMinIo+" I/O threads"+(ok?" (default "+w+" / "+io+")":" (SetMinThreads refused; default kept)"));}
+    static int PoolBusy(){int mw,mio,aw,aio;ThreadPool.GetMaxThreads(out mw,out mio);ThreadPool.GetAvailableThreads(out aw,out aio);return mw-aw;}
+    static double MsSince(long ts){return (Stopwatch.GetTimestamp()-ts)*1000.0/Stopwatch.Frequency;}
+    void NoteQueueMs(double ms){lock(holders){if(ms>queueMsMax)queueMsMax=ms;if(ms>100)queuedOver100Ms++;}}
     void ServerLoop(){while(!closing){TcpClient client=null;try{client=listener.AcceptTcpClient();}catch{if(closing)return;continue;}NoInherit(client.Client);Interlocked.Increment(ref acceptedTotal);
         if(!connectionSlots.WaitOne(0)){
             int occupied=Thread.VolatileRead(ref inFlight);
-            if(busySlots.WaitOne(0)){TcpClient b=client;ThreadPool.QueueUserWorkItem(delegate{int freed=0;Action releaseBusy=delegate{if(Interlocked.Exchange(ref freed,1)==0)busySlots.Release();};try{ServeBusy(b,occupied,releaseBusy);}finally{releaseBusy();}});}
-            else{Interlocked.Increment(ref busyClosed);try{requests.Add(requests.NextId(),null,null,null,503,"host-busy","closed unread: "+occupied+" requests and 8 busy replies in progress",0);}catch{}try{using(client){NetworkStream busy=client.GetStream();Fail(busy,null,503,"host-busy","Eight requests are already in progress; retry shortly.");}}catch{}}
+            if(busySlots.WaitOne(0)){TcpClient b=client;long acceptedAt=Stopwatch.GetTimestamp();ThreadPool.QueueUserWorkItem(delegate{int freed=0;Action releaseBusy=delegate{if(Interlocked.Exchange(ref freed,1)==0)busySlots.Release();};try{ServeBusy(b,occupied,acceptedAt,releaseBusy);}finally{releaseBusy();}});}
+            else{Interlocked.Increment(ref busyClosed);try{requests.Add(requests.NextId(),null,null,null,503,"host-busy","closed unread: "+occupied+" requests and 8 busy replies in progress; holders="+HolderSummary(),0);}catch{}try{using(client){NetworkStream busy=client.GetStream();Fail(busy,null,503,"host-busy","Eight requests are already in progress; retry shortly.");}}catch{}}
             continue;}
-        TcpClient accepted=client;ThreadPool.QueueUserWorkItem(delegate{ServeHoldingSlot(accepted);});}}
+        TcpClient accepted=client;SlotHolder holder;long key=Hold(out holder);ThreadPool.QueueUserWorkItem(delegate{ServeHoldingSlot(accepted,key,holder);});}}
     // the caller holds one connection slot; it is released exactly once, when the reply has been sent (or the request failed)
-    void ServeHoldingSlot(TcpClient client){
-        int now=Interlocked.Increment(ref inFlight);int peak;while(now>(peak=Thread.VolatileRead(ref peakInFlight))&&Interlocked.CompareExchange(ref peakInFlight,now,peak)!=peak){}
-        int released=0;Action release=delegate{if(Interlocked.Exchange(ref released,1)==0){Interlocked.Decrement(ref inFlight);connectionSlots.Release();}};try{Serve(client,release);}finally{release();}}
+    void ServeHoldingSlot(TcpClient client,long key,SlotHolder holder){
+        NoteQueueMs(MsSince(holder.Since));int now=Interlocked.Increment(ref inFlight);int peak;while(now>(peak=Thread.VolatileRead(ref peakInFlight))&&Interlocked.CompareExchange(ref peakInFlight,now,peak)!=peak){}
+        int released=0;Action release=delegate{if(Interlocked.Exchange(ref released,1)==0){Interlocked.Decrement(ref inFlight);Unhold(key);connectionSlots.Release();}};holder.Phase="read";currentHolder=holder;try{Serve(client,release);}finally{currentHolder=null;release();}}
     int waitedThenServed;
-    void ServeBusy(TcpClient client,int occupied,Action releaseBusy){
+    void ServeBusy(TcpClient client,int occupied,long acceptedAt,Action releaseBusy){
+        double queued=MsSince(acceptedAt);NoteQueueMs(queued);
         // a slot that frees within 250 ms serves the request normally (a reply that was just sent may not have released its slot yet)
-        if(connectionSlots.WaitOne(250)){Interlocked.Increment(ref waitedThenServed);releaseBusy();ServeHoldingSlot(client);return;}
+        if(connectionSlots.WaitOne(250)){Interlocked.Increment(ref waitedThenServed);releaseBusy();SlotHolder holder;long key=Hold(out holder);ServeHoldingSlot(client,key,holder);return;}
+        string held=HolderSummary();
         using(client){Stopwatch watch=Stopwatch.StartNew();Request r=null;string id=requests.NextId();NetworkStream stream=null;Interlocked.Increment(ref busyReplies);
             try{stream=client.GetStream();client.Client.ReceiveTimeout=1000;try{r=ReadRequest(stream);}catch{}
                 Fail(stream,r,503,"host-busy","Eight requests are already in progress; retry shortly.");}catch{}
-            try{requests.Add(id,r==null?null:r.Method,r==null?null:r.Path,r==null?null:r.Step,503,"host-busy","in-flight="+occupied+" (request read, not executed)",watch.Elapsed.TotalMilliseconds);}catch{}
+            try{requests.Add(id,r==null?null:r.Method,r==null?null:r.Path,r==null?null:r.Step,503,"host-busy","in-flight="+occupied+" (request read, not executed); waited "+Math.Round(queued).ToString(CultureInfo.InvariantCulture)+" ms for a pool thread, pool busy "+PoolBusy()+"; holders="+held,watch.Elapsed.TotalMilliseconds);}catch{}
             try{if(stream!=null){stream.Flush();client.Client.Shutdown(SocketShutdown.Send);client.Client.ReceiveTimeout=500;byte[] sink=new byte[4096];int total=0;while(total<MaxJob){int n=client.Client.Receive(sink);if(n<=0)break;total+=n;}}}catch{}
         }
     }
     void Serve(TcpClient client,Action release){
         using(client){Stopwatch watch=Stopwatch.StartNew();Request r=null;string id=requests.NextId();lastStatus=0;lastCode=null;lastReason=null;NetworkStream stream=null;
-            try{stream=client.GetStream();r=ReadRequest(stream);r.Id=id;Route(stream,r);}
+            try{stream=client.GetStream();r=ReadRequest(stream);r.Id=id;SlotHolder h=currentHolder;if(h!=null){h.Path=r.Path;h.Phase="route";}Route(stream,r);}
             catch(RequestError e){if(r==null&&e.Method!=null)r=new Request{Method=e.Method,Path=e.Path,Id=id};try{Fail(stream,r,e.Status,e.Code,e.Message+(e.HeaderNames!=null?" [headers: "+e.HeaderNames+"]":""));}catch{}}
             catch(Exception e){bool validation=!(e is NullReferenceException||e is InvalidCastException||e is IndexOutOfRangeException||e is ObjectDisposedException||e is OutOfMemoryException);try{Fail(stream,r,validation?400:500,validation?"invalid-request":"internal-error",validation?e.Message:"Unexpected "+e.GetType().Name+" in the desktop host: "+e.Message);}catch{}}
             finally{
-                try{requests.Add(id,r==null?null:r.Method,r==null?null:r.Path,r==null?null:r.Step,lastStatus,lastStatus>=400?(lastCode??"error"):null,lastStatus>=400?lastReason:(r!=null&&r.ViaProxy?"via-proxy"+(r.AbsoluteForm?" absolute-form":""):null),watch.Elapsed.TotalMilliseconds);}catch{}
-                try{if(stream!=null){stream.Flush();client.Client.Shutdown(SocketShutdown.Send);release();client.Client.ReceiveTimeout=500;byte[] sink=new byte[4096];int total=0;while(total<MaxJob){int n=client.Client.Receive(sink);if(n<=0)break;total+=n;}}}catch{}
+                // 0.37.0 M6.2: the reply is complete here; the slot is released before the request-log line is written (see SlotHolder)
+                double ms=watch.Elapsed.TotalMilliseconds;int status=lastStatus;string code=lastCode,reason=lastReason;SlotHolder h=currentHolder;if(h!=null)h.Phase="close";
+                bool logged=false;Request req=r;Action log=delegate{if(logged)return;logged=true;Stopwatch logWatch=Stopwatch.StartNew();
+                    try{requests.Add(id,req==null?null:req.Method,req==null?null:req.Path,req==null?null:req.Step,status,status>=400?(code??"error"):null,status>=400?reason:(req!=null&&req.ViaProxy?"via-proxy"+(req.AbsoluteForm?" absolute-form":""):null),ms);}catch{}
+                    NoteLogMs(logWatch.Elapsed.TotalMilliseconds);};
+                try{if(stream!=null){stream.Flush();client.Client.Shutdown(SocketShutdown.Send);release();client.Client.ReceiveTimeout=500;log();byte[] sink=new byte[4096];int total=0;while(total<MaxJob){int n=client.Client.Receive(sink);if(n<=0)break;total+=n;}}}catch{}
+                release();log();
             }}
     }
     int exitStarted;

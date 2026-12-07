@@ -68,6 +68,7 @@ test('the repairs the record states are the ones in the code: raise mode await b
   assert.equal(r.inputDelivery.raiseModeDefault, 'await'); assert.equal(r.inputDelivery.raiseModeControl, 'fallback'); assert.equal(r.inputDelivery.windowChanges, 'exclusive');
   const D = require('../src/windows-input-driver.js'), drv = new D.WindowsUiDriver({ session: { request: async () => { throw new Error('not used'); } }, hwnd: '0x0', dryRun: true });
   assert.equal(drv.raiseMode, r.inputDelivery.raiseModeDefault, 'a driver client without options asks for the recorded default');
+  assert.equal(drv.raiseBeforeMove, r.inputDelivery.raiseBeforeMove, 'raise before the pointer moves: the recorded default'); assert.equal(drv.raiseRearrive, r.inputDelivery.raiseRearrive, 're-arrival: the recorded default');
   assert.equal(typeof require('../src/input-scheduler.js').InputScheduler.prototype.exclusive, 'function');
   assert.equal(r.inputDelivery.pressGuardReleaseCommanded, true); assert.ok(read('desktop/input/Driver.cs').includes('os.MoveAbsolute(ax, ay); os.GetCursor(out ax, out ay); cmdX = ax; cmdY = ay;'), 'the press guard records its own release move');
   assert.ok(read('src/hand-state.js').includes('frame-mismatch')); assert.equal(r.seating.refusal, 'frame-mismatch');

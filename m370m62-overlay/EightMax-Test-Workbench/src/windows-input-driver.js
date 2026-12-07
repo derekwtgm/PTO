@@ -111,23 +111,26 @@
       //   raiseMode 'await'  (DEFAULT since Milestone 6.2) one SetForegroundWindow, then wait until the window's own thread has processed
       //                      the activation; not activated in time: raise-unsettled, nothing pressed. 'fallback' = Milestone 6.1: when the
       //                      first call returns before the activation, BringWindowToTop and a second SetForegroundWindow.
+      //   raiseBeforeMove    (DEFAULT since Milestone 6.2, round 5) a covered or inactive target is raised before the pointer moves to the
+      //                      control, so the pointer travels to the press point over the raised window. Off only for comparison runs
+      //                      (raiseBeforeMove:false): the Milestone 6.1 order, raise at the press point after the motion.
       //   raiseStableMs N    after a raise the target must stay foreground, active and on top at the point for N ms before the press (off)
-      //   raiseBeforeMove    a covered or inactive target is raised before the pointer moves to the control (off)
-      //   raiseRearrive      (DEFAULT since Milestone 6.2, round 3) after a raise AT THE PRESS POINT the pointer moves to an adjacent pixel
-      //                      inside the control and back before the press. Windows CI: every press no window received after a raise
-      //                      (runs 47720783184, 47751370319, 47759443354: 8 with the fallback raise in 9 840 presses, 1 with the await
-      //                      raise in 9 821) followed a raise with the pointer resting at the point since before the raise; the activation
-      //                      went to the thread of the window that had covered the point. Off only for comparison runs (raiseRearrive:false).
+      //   raiseRearrive      after a raise AT THE PRESS POINT the pointer moves to an adjacent pixel inside the control and back before the
+      //                      press (off; default in round 3 only: it did not reduce the losses below).
+      // Windows CI record (1920 x 1080, 5 and 8 tables, 30 minutes, every fault; about 80 % of presses need a raise): a press right after a
+      // raise AT THE PRESS POINT was occasionally received by no window - about 2 ms after the button went down Windows deactivated the
+      // target and named the thread of the window that had covered the point (runs 47720783184, 47751370319, 47759443354, 47769056464):
+      // with the 6.1 raise 8 in about 7 900 raised presses, with the await raise 1 in about 7 900, await with re-arrival 4 in about
+      // 15 700, the 6.1 raise with re-arrival 4 in about 7 850. Raising before the motion leaves the whole motion between the raise and
+      // the press: none lost in about 19 900 raised presses (run 47775072739, ten 30-minute runs, 24 924 actions; at the rates above
+      // about 8.6 were expected) and none in about 2 000 (run 47751370319). The presses that ended unconfirmed in those runs were
+      // received and applied by the simulator (the hand ended before the confirmation read the window): a different class.
       // A refusal from any of them happens BEFORE ANY INPUT (raise-unsettled / focus-denied, pressed:false) and is never repeated.
-      // Why 'await' is the default: every press the simulator never received in the multi-table runs of Milestone 6.1 (Windows CI run
-      // 47720783184: 8 rejected presses with 5 and 8 tables) and of Milestone 6.2 (run 47751370319: 7 rejected presses) followed the
-      // fallback's second call - the target was the foreground window when the press began, and about 2-3 ms after the button went down
-      // Windows deactivated it with no successor (foreground NULL), so the button never received the press. With 'await' (two 30-minute
-      // eight-table runs of run 47751370319, 4 876 presses) no press was rejected.
       ok(o.raiseMode === undefined || o.raiseMode === 'fallback' || o.raiseMode === 'await', 'raiseMode must be fallback or await');
       ok(o.raiseStableMs === undefined || (Number.isInteger(o.raiseStableMs) && o.raiseStableMs >= 0 && o.raiseStableMs <= 500), 'raiseStableMs must be a whole number of milliseconds (0-500)');
       ok(o.raiseRearrive === undefined || typeof o.raiseRearrive === 'boolean', 'raiseRearrive must be true or false');
-      this.raiseMode = o.raiseMode || 'await'; this.raiseStableMs = o.raiseStableMs || 0; this.raiseBeforeMove = o.raiseBeforeMove === true; this.raiseRearrive = o.raiseRearrive !== false;
+      ok(o.raiseBeforeMove === undefined || typeof o.raiseBeforeMove === 'boolean', 'raiseBeforeMove must be true or false');
+      this.raiseMode = o.raiseMode || 'await'; this.raiseStableMs = o.raiseStableMs || 0; this.raiseBeforeMove = o.raiseBeforeMove !== false; this.raiseRearrive = o.raiseRearrive === true;
       // 0.36.2 M4.0: the input pipeline profile (default compat-3.2: a caller that does not choose keeps the Milestone 3.2 behaviour)
       this.profileName = o.pipeline || 'compat-3.2'; ok(PIPELINE_PROFILES[this.profileName], 'Unknown input pipeline profile ' + this.profileName); this.pipeline = PIPELINE_PROFILES[this.profileName];
       this.stats = { preflightSkipped: 0, preflightWindowInfo: 0, drained: 0, notDrained: 0, settleInside: 0, settleDeferred: 0 };

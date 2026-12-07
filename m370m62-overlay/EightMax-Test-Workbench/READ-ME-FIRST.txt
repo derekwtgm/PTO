@@ -11,12 +11,13 @@ Milestone 6.2 repairs what the Milestone 6.1 runs found:
     starts with a fixed young-generation size so that a quiet period (a minimised window) no longer shrinks and regrows it
     inside the judged half of a run. The memory limits are unchanged;
   - input delivery: window changes made by the test harness (restore, reopen, close) never overlap another table's press;
-    a covered window is raised with one request and the press waits until Windows reports the window active; after a
-    raise the pointer re-arrives at the control (one pixel aside and back) before the press, so that Windows routes the
-    press to the raised window; otherwise the press is refused before any input. A press that reaches the desktop because
+    a covered window is raised with one request before the pointer moves to it, and the press waits until Windows
+    reports the window active; otherwise the press is refused before any input. A press that reaches the desktop because
     a table vanished at that instant no longer makes the next action look like manual mouse movement (every table used to
     pause). Nothing rejected or uncertain is ever repeated automatically;
-  - the host contention probe records a result even when it cannot run and never starts a second host.
+  - the host contention probe records a result even when it cannot run and never starts a second host. The desktop host
+    releases a connection slot before writing its request log, keeps enough threads for every slot, and records what
+    holds each slot whenever it has to refuse a request.
 No solver is connected; decision execution stays disabled; input goes only to the bundled simulator windows.
 Test it on your computer: RUN-0370-MILESTONE6.2-TESTS.cmd. Instructions: READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt.
 Report: EightMax-0.37.0-Milestone-6.2-Validation.md (on the release branch). Acceptance of Milestone 6.2 stays open until the

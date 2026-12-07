@@ -19,7 +19,7 @@ test('M6.2 runner: modes (memory1 added), release record, Milestone 6.2 suites p
   assert.deepEqual(M62.MODES.all, ['startup', 'targeted', 'safety', 'state', 'faults', 'performance', 'regression', 'windows'], 'everything: the long Windows parts stay separate');
   assert.equal(M62.RELEASE_FILE, 'release-0370-m62.json');
   for (const f of [...M62.TARGETED, ...M62.RELEASE_TESTS]) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
-  for (const f of ['tests/seating-replay-0370m62.test.cjs', 'tests/memory-retention-0370m62.test.cjs', 'tests/tear-probe-0370m62.test.cjs', 'tests/raise-modes-0370m62.test.cjs', 'tests/exclusive-window-0370m62.test.cjs', 'tests/m62-runner-0370.test.cjs']) assert.ok(M62.TARGETED_M62.includes(f), f);
+  for (const f of ['tests/seating-replay-0370m62.test.cjs', 'tests/memory-retention-0370m62.test.cjs', 'tests/tear-probe-0370m62.test.cjs', 'tests/raise-modes-0370m62.test.cjs', 'tests/exclusive-window-0370m62.test.cjs', 'tests/host-slots-0370m62.test.cjs', 'tests/m62-runner-0370.test.cjs']) assert.ok(M62.TARGETED_M62.includes(f), f);
   for (const f of M61.TARGETED) assert.ok(M62.TARGETED.includes(f), 'the Milestone 6.1 regressions still run: ' + f);
   for (const f of ['tests/release-0370m62.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m6.test.cjs']) assert.ok(M62.REGRESSION.includes(f), f);
   const r = cp.spawnSync(process.execPath, [path.join(ROOT, 'tools', 'm62-0370-tests.cjs'), '--mode', 'bogus'], { encoding: 'utf8' }); assert.equal(r.status, 2); assert.match(r.stderr, /Unknown mode bogus/);
@@ -36,7 +36,7 @@ test('M6.2 runner: the startup check names the Milestone 6.2 repairs and the new
   const src = fs.readFileSync(path.join(ROOT, 'tools', 'm62-0370-tests.cjs'), 'utf8');
   assert.match(src, /the Milestone 6\.2 repairs are present/); for (const k of ['frame-mismatch', 'exclusive', 'raise-unsettled', 'activation-lost']) assert.ok(src.includes(k), k);
   // the memory and input repairs of round 2: the await default, the evidence-frame module and recorder bound, the harness Node flags
-  for (const k of ["drv.raiseMode === 'await'", 'drv.raiseRearrive === true', 'EF.DIAG_KEEP === 2000', "HARNESS_NODE_FLAGS.join(' ') === '--min-semi-space-size=16 --max-semi-space-size=16'"]) assert.ok(src.includes(k), k);
+  for (const k of ["drv.raiseMode === 'await'", 'drv.raiseBeforeMove === true && drv.raiseRearrive === false', 'EF.DIAG_KEEP === 2000', "HARNESS_NODE_FLAGS.join(' ') === '--min-semi-space-size=16 --max-semi-space-size=16'"]) assert.ok(src.includes(k), k);
   assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'hand-state.js'), 'utf8').includes('frame-mismatch'));
   assert.equal(typeof require('../src/input-scheduler.js').InputScheduler.prototype.exclusive, 'function');
 });

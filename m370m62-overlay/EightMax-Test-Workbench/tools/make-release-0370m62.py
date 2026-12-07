@@ -225,7 +225,7 @@ def verify(zip_path, json_out=None):
         newmods += ['tools/m62-0370-tests.cjs', 'RUN-0370-MILESTONE6.2-TESTS.cmd', 'READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt', RECORD, BUILD, 'evidence/0.37.0-m62/build/build-evidence-ci.json',
                     'tools/tear-probe-0370m62.cjs', 'tools/boundary-replay-0370m62.cjs', 'tools/make-release-0370m62.py', 'tests/release-0370m62.test.cjs', 'tests/m62-runner-0370.test.cjs',
                     'tests/seating-replay-0370m62.test.cjs', 'tests/memory-retention-0370m62.test.cjs', 'tests/tear-probe-0370m62.test.cjs', 'tests/raise-modes-0370m62.test.cjs', 'tests/exclusive-window-0370m62.test.cjs',
-                    'tests/host-probe-0370m62.test.cjs', 'tools/evidence-frames-0370m62.cjs', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']
+                    'tests/host-probe-0370m62.test.cjs', 'tests/host-slots-0370m62.test.cjs', 'tools/evidence-frames-0370m62.cjs', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']
         # Milestone 4 files: its release record's modules and data, its tools and its test suites (named from the record, so this packager
         # itself refers to no Milestone 4 module: tests/isolation-0370m4.test.cjs)
         rel4 = json.loads((root / 'release-0370-m4.json').read_text(encoding='utf-8'))
