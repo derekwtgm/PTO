@@ -30,7 +30,7 @@ const SCR = src('simulator-controls.js');
 /** 0.37.0 M6.2 (measurement only): the sizes of the stores the harness keeps, sampled with its memory - which of them grows with the run. */
 function retainedCounts(rec, timelines, slots) {
   const ht = M2.HOST_TRACE.trace, live = (slots || []).filter((sl) => sl.t), sum = (f) => live.reduce((a, sl) => { try { return a + (f(sl.t) || 0); } catch (e) { return a; } }, 0);
-  return { diagEvents: rec.events.length, diagEpisodes: rec.episodes.size, timelines: timelines.items.length, hostTraceRing: ht ? ht.ring.length : null, hostTraceDurations: ht ? Object.values(ht.byKind).reduce((a, v) => a + v.length, 0) : null, hostTraceSnapshots: ht ? ht.snapshots.length : null,
+  return { diagEvents: rec.events.length, diagEpisodes: rec.episodes.size, timelines: timelines.length !== undefined ? timelines.length : timelines.items.length, hostTraceRing: ht ? ht.ring.length : null, hostTraceDurations: ht ? Object.values(ht.byKind).reduce((a, v) => a + v.length, 0) : null, hostTraceSnapshots: ht ? ht.snapshots.length : null,
     readerCache: SCR.readerCacheStats().entries, tables: live.length, generations: (slots || []).reduce((a, sl) => a + (sl.generation || 0), 0), tournamentsKept: (slots || []).reduce((a, sl) => a + sl.tournaments.length, 0),
     boundaryEntries: sum((t) => t.btrace && t.btrace.entries.length), boundaryFrames: sum((t) => t.btrace && t.btrace.frames.length), boundaryDumps: sum((t) => t.btrace && t.btrace.dumps.length), engineRejections: sum((t) => t.engine.rejections.length), engineFrameIds: sum((t) => t.engine.tr.frames.size), tableLog: sum((t) => t.log.length), unconfirmedKept: sum((t) => t.unconfirmed && t.unconfirmed.length) };
 }
@@ -410,7 +410,7 @@ async function playSlots(env, n, o) {
   // defaults are exactly the Milestone 3.2 stability workload (800 px, grid up to 4 tables, cascade above, every seat played through the window)
   const fx = env.fixture(n, { ...(SEED ? { seed: SEED } : {}), stacks: fitSeats(o.stacks), ...(FORMAT ? { format: FORMAT } : {}), ...(STRUCTURE ? { structure: STRUCTURE, simArgs: structSimArgs() } : {}), ...GAP, width: o.width || 800, layout: o.layout || (n > 4 ? 'cascade' : 'grid'), ...(o.stackChips ? { stackChips: o.stackChips } : {}), ...(o.heroSeats ? { heroSeats: o.heroSeats, botThinkMs: o.botThinkMs || 800 } : {}), ...(o.actionTimeout ? { actionTimeout: o.actionTimeout } : {}) });
   const sc = new Scope('slots'), outer = M2.currentScope(); sc.onCleanup(() => fx.stop()); const ws = await fx.ready(), rec = new XA.DiagnosticsRecorder({ max: EF.DIAG_KEEP }); if (outer) outer.recorder(rec); const sched = new SCH.InputScheduler({ maxQueue: 32, onCancel: () => env.session.request('cancel-all'), ...M2.schedulerOptions() });
-  const kept = { slots: null }, timelines = new TL.TimelineAggregator({ max: 50000 }), sampler = RS.start({ intervalMs: FAKE ? 2000 : 5000, system: !FAKE, retained: () => retainedCounts(rec, timelines, kept.slots) }), samplerAt = mono(), slot0 = env.api && env.api.slotStats ? env.api.slotStats() : null;   // 0.36.2 M4.0
+  const kept = { slots: null }, timelines = new TL.TimelineAggregator({ max: 50000 }), sampler = RS.start({ intervalMs: FAKE ? 2000 : 5000, system: !FAKE, spillDir: M2.WORK, retained: () => retainedCounts(rec, timelines, kept.slots) }), samplerAt = mono(), slot0 = env.api && env.api.slotStats ? env.api.slotStats() : null;   // 0.36.2 M4.0
   // 0.37.0 M6.2 (memory diagnosis, opt-in): EIGHTMAX_DIAG_HEAP_SNAPSHOTS="180,540" writes a V8 heap snapshot of this process at those
   // seconds into the work folder (gzip-compressed). Taking one pauses the harness for seconds and allocates a lot, so a run that takes
   // them is a DIAGNOSIS run (heapSnapshots in the report); the workflows set it only in dedicated diagnosis jobs, never in judged runs.
@@ -609,7 +609,7 @@ async function playSlots(env, n, o) {
     await env.session.request('disarm');
     const resources = await sampler.stop(), memoryGrowth = RS.growthReport(sampler.raw(), mono() - samplerAt, M2.ROLES);
     // 0.37.0 M6.1: the raw samples are kept (every process with its role, parent and script name; the harness's own series)
-    try { fs.writeFileSync(path.join(M2.WORK, 'memory-samples-' + runTag + '.json'), JSON.stringify({ format: 'eightmax-m61-memory-samples', version: 1, roles: [...M2.ROLES.entries()], ...sampler.raw() }) + '\n'); memoryGrowth.rawSamplesFile = 'memory-samples-' + runTag + '.json'; } catch (e) { /* evidence only */ }   // 0.37.0 M6: criteria C
+    try { fs.writeFileSync(path.join(M2.WORK, 'memory-samples-' + runTag + '.json'), JSON.stringify({ format: 'eightmax-m61-memory-samples', version: 1, roles: [...M2.ROLES.entries()], ...sampler.raw() }) + '\n'); memoryGrowth.rawSamplesFile = 'memory-samples-' + runTag + '.json'; if (sampler.discardSpill) sampler.discardSpill(); } catch (e) { /* evidence only */ }   // 0.37.0 M6: criteria C
     const evidence = saveSlotEvidence(unconfirmed, fx.oracleDir, runTag, reconciliation);
     // 0.37.0 M6.1: the host request trace of this process (cumulative over its runs): occupancy, outcomes, network causes, every real
     // failure with the requests then open and the host's own log, and - for a failed press - what the target window itself recorded

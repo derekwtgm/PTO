@@ -197,6 +197,31 @@
   const CHIP_CODES = new Set(['inconsistent-pot', 'inconsistent-stacks', 'bad-settlement', 'inconsistent-start-pot', 'stack-continuity']);
 
   /**
+   * 0.37.0 M6.2 (round 8): a value kept as its JSON text. The table log keeps every action (up to 3,000); each entry held the driver's reply
+   * (with the press trace of Milestone 6.1: hit checks, window states, down / up times) and the action's timeline durations as objects -
+   * a few dozen small objects; an entry shaped like a Windows one takes about 3.8 KB. All but the newest LOG_DETAIL_LIVE entries now keep
+   * these two values as one string each (about 2.5 KB per entry). JSON.stringify of an entry (the diagnostics export) gives exactly the text it gave before; `value` parses it back.
+   * In memory only the newest entries' replies are read (the table view shows the last one); the evidence of an unconfirmed or rejected
+   * input is built from the reply itself when it happens.
+   */
+  class PackedJson {
+    constructor(json) { this.json = json; }
+    get value() { return JSON.parse(this.json); }
+    toJSON() { return JSON.parse(this.json); }
+  }
+  const LOG_DETAIL_LIVE = 20, LOG_PACKED_KEYS = Object.freeze(['input', 'timeline']);
+  /** Packs an entry's driver reply and timeline (in place); a value JSON cannot represent exactly as the export would is left as it is. */
+  function packLogDetail(e) {
+    if (!e || typeof e !== 'object') return e;
+    for (const k of LOG_PACKED_KEYS) {
+      const v = e[k]; if (!v || typeof v !== 'object' || v instanceof PackedJson) continue;
+      let json; try { json = JSON.stringify(v); } catch (err) { continue; }   // e.g. a cycle: the object stays (nothing is lost)
+      if (typeof json === 'string') e[k] = new PackedJson(json);
+    }
+    return e;
+  }
+
+  /**
    * One registered simulator window under automation.
    * o: id, window {hwnd,pid,title,client}, profile (platform profile), api, session, scheduler, authorization, recorder,
    *    decide(state) -> decision | null (EightMax), allowScripted, motion, timing, options,
@@ -677,12 +702,14 @@
       this._diag('decision', { source: decision.source, recommended: decision.recommended, label: decision.label, frameId: frame.frameId });
       const sentRef = {}; this.m.attempted++;
       // Extend the adapter submission with the deadline and the in-lease revalidation (the executor passes `act` through).
-      const origSubmit = this.adapter.submit.bind(this.adapter);
+      // 0.37.0 M6.2 (round 8): the finally block puts back exactly the function it replaced. It used to put back a bound copy of it, so
+      // every action left one more bound layer that every later submission went through (1 per action in a heap snapshot: unbounded).
+      const hadOwnSubmit = Object.prototype.hasOwnProperty.call(this.adapter, 'submit'), prevSubmit = this.adapter.submit, origSubmit = prevSubmit.bind(this.adapter);
       this.adapter.submit = (act) => { sentRef.act = act; act.deadline = deadline; act.registrationId = this.registrationId; act.revalidate = () => this._revalidate(st, frame, token); act.guard = () => this._inputGuard(token); act.timeline = tl; return origSubmit(act); };
       const tStart = mono(); let x; this._activeToken = token; this._decisionImage = this._lastImage;
       try {
         x = await this.executor.execute(decision, { allowScripted: decision.source === 'scripted-fallback', verify: async ({ action }) => { const sent = { seat: st.actor, type: action.type === 'raise' ? 'raise' : action.type, amount: action.amount }; const c = await this._confirm(sent, before, frame, deadline, tl); this._diag('ack', { status: c.status, reason: c.reason }); this._lastConfirm = c; return c; } });
-      } finally { this.adapter.submit = origSubmit; this._activeToken = null; }
+      } finally { if (hadOwnSubmit) this.adapter.submit = prevSubmit; else delete this.adapter.submit; this._activeToken = null; }
       // a driver refusal that names the window gone / changed is a loss signal, confirmed like any other
       if (x && (x.code === 'window-gone' || x.code === 'identity-changed' || /window-gone|identity-changed/.test(x.reason || '')) && !this.lc.terminal) { const p = await this._probe(); if (p.exists === false) this.targetLost({ kind: 'window-closed', code: 'target-lost', reason: 'The window was closed while an action was prepared.', source: 'driver' }); else if (p.exists === true && !p.matches) this.targetLost({ kind: 'identity-changed', code: 'identity-changed', reason: 'The window no longer matches the registered simulator: ' + p.problems.join('; '), source: 'driver' }); }
       const ms = mono() - tStart; const entry = { t: Date.now(), hand: st.hand, street: st.street, seat: st.actor, status: x.status, action: x.action || null, intended: decision.executable && decision.executable[decision.recommendedSlot], reason: x.reason || null, source: decision.source, decisionLabel: decision.label || null, fallbackReason: decision.fallbackReason || null, input: x.input || null, ms, lifecycle: this.lc.state, generation: token.generation };
@@ -719,6 +746,7 @@
       // 0.36.2 M4.0: the action's timeline is complete (measurement only; it does not influence what happens next)
       if (tl) { tl.mark('action-released'); tl.set('inputClass', entry.inputClass); const tr = this.timelines.add(tl, entry.inputClass); if (tr) entry.timeline = tr.d; }
       this.log.push(entry); if (this.log.length > 3000) this.log.shift();
+      if (this.log.length > LOG_DETAIL_LIVE) packLogDetail(this.log[this.log.length - 1 - LOG_DETAIL_LIVE]);   // round 8: older entries as JSON text
       // 0.36.2 M3.2: every input that was (or may have been) sent and was not confirmed leaves a complete evidence record
       if (entry.inputSent && x.status !== 'confirmed') await this._recordUnconfirmed({ entry, x, decision, st, frame, confirmation, tStart, beforeImage: this._decisionImage });
       if (this.lc.terminal) return { kind: 'lost', entry, reason: this.lost && this.lost.reason };
@@ -801,5 +829,5 @@
 
   /** 0.37.0 M6.2 (measurement only): what the calibrated-reader cache holds - one entry per seat count plus one per extra exact width. */
   const readerCacheStats = () => ({ entries: readerCache.size, keys: [...readerCache.keys()].map(String) });
-  return { HostApi, hostSession, HostWindowCapture, tableReader, readerCacheStats, SimulatorTable, authorizations, verifyRecognition, DEFAULTS, GAMEPLAY, Lifecycle: LC };
+  return { HostApi, hostSession, HostWindowCapture, tableReader, readerCacheStats, SimulatorTable, authorizations, verifyRecognition, DEFAULTS, GAMEPLAY, Lifecycle: LC, PackedJson, packLogDetail, LOG_DETAIL_LIVE };
 });

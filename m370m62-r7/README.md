@@ -1,4 +1,4 @@
-# Milestone 6.2 development round 7 (not part of the release candidate)
+# Milestone 6.2 development round 7 (adopted into release candidate 2)
 
 The files under `EightMax-Test-Workbench/` are copied over the release candidate ZIP
 (`EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip`, SHA-256 `8f22dd42...af59`) by the development workflow
@@ -14,3 +14,7 @@ The files under `EightMax-Test-Workbench/` are copied over the release candidate
 - `SHA256SUMS.txt`: the manifest of the patched tree.
 
 The memory judgement, its limits and the raw samples are unchanged.
+
+Result (run 47796892409): validation report, section 4.5. These files, with development round 8 (the table log and the
+per-action submit wrapper, section 4.7), are part of release candidate 2 (`m370m62-overlay/`); this folder is kept as the record of the
+round as it ran.

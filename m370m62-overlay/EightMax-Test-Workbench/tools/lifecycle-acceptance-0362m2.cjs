@@ -150,6 +150,44 @@ function stopLoopLag() { if (lagBeat) clearInterval(lagBeat); lagBeat = null; if
 function loopLag() { const recent = lagSamples.slice(-60); return { maxLagMsLast30s: recent.reduce((a, x) => Math.max(a, x.lagMs), 0), lastLagMs: recent.length ? recent[recent.length - 1].lagMs : null, histogramMaxMs: lagHist ? Math.round(lagHist.max / 1e6) : null, histogramP99Ms: lagHist ? Math.round(lagHist.percentile(99) / 1e6) : null }; }
 
 /* ---------------- request accounting (both environments) ---------------- */
+/**
+ * 0.37.0 M6.2 (round 7): the request log keeps numbers, not an object per request: one row per host request (time, kind, path, command,
+ * window, injected failure) in fixed-size typed-array chunks, the strings as indexes into one short list (a handful of paths, commands and
+ * windows). filter / some / at / iteration return the same entries as objects ({ at, kind, path, cmd, hwnd } and injectedFailure: true
+ * when it was one), so every check reads exactly what it read from the array; count() is since() without building them. A run keeps about
+ * 22 bytes per request instead of an object of about 190 bytes. The bound is unchanged: past 200,000 requests the oldest 50,000 go.
+ */
+const RL_CHUNK = 4096;
+class RequestLog {
+  constructor() { this._chunks = []; this._head = 0; this._n = 0; this._strings = [null]; this._index = new Map(); }
+  get length() { return this._n; }
+  _id(v) { if (v === null || v === undefined) return 0; let k = this._index.get(v); if (k === undefined) { k = this._strings.length; this._strings.push(v); this._index.set(v, k); } return k; }
+  _loc(i) { const p = this._head + i; return [this._chunks[(p / RL_CHUNK) | 0], p % RL_CHUNK]; }
+  push(e) {
+    const p = this._head + this._n, c = (p / RL_CHUNK) | 0;
+    if (c >= this._chunks.length) this._chunks.push({ at: new Float64Array(RL_CHUNK), ids: new Uint32Array(RL_CHUNK * 4), flags: new Uint8Array(RL_CHUNK) });
+    const k = this._chunks[c], o = p % RL_CHUNK; k.at[o] = e.at; k.ids[o * 4] = this._id(e.kind); k.ids[o * 4 + 1] = this._id(e.path); k.ids[o * 4 + 2] = this._id(e.cmd); k.ids[o * 4 + 3] = this._id(e.hwnd); k.flags[o] = e.injectedFailure ? 1 : 0;
+    return ++this._n;
+  }
+  /** Marks the newest entry as an injected failure (the request was refused after it was logged). */
+  markLastInjected() { if (!this._n) return; const [k, o] = this._loc(this._n - 1); k.flags[o] = 1; }
+  at(i) { if (i < 0) i += this._n; if (!(i >= 0 && i < this._n)) return undefined; const [k, o] = this._loc(i), S = this._strings, e = { at: k.at[o], kind: S[k.ids[o * 4]], path: S[k.ids[o * 4 + 1]], cmd: S[k.ids[o * 4 + 2]], hwnd: S[k.ids[o * 4 + 3]] }; if (k.flags[o]) e.injectedFailure = true; return e; }
+  *[Symbol.iterator]() { for (let i = 0; i < this._n; i++) yield this.at(i); }
+  filter(fn) { const out = []; for (let i = 0; i < this._n; i++) { const e = this.at(i); if (fn(e, i)) out.push(e); } return out; }
+  some(fn) { for (let i = 0; i < this._n; i++) if (fn(this.at(i), i)) return true; return false; }
+  /** Drops the oldest n entries (the only splice the harness makes: splice(0, n)). */
+  splice(start, n) {
+    if (start !== 0) throw new Error('RequestLog.splice: only the oldest entries can be removed');
+    n = Math.max(0, Math.min(n, this._n)); this._head += n; this._n -= n; while (this._head >= RL_CHUNK) { this._chunks.shift(); this._head -= RL_CHUNK; } return n;
+  }
+  /** The number of entries of this kind for this (normalised) window at or after t0 (and with this command when given): since(). */
+  count(kind, hwnd, t0, cmd) {
+    const K = this._index.get(kind), H = hwnd === null || hwnd === undefined ? 0 : this._index.get(hwnd), C = cmd ? this._index.get(cmd) : null;
+    if (K === undefined || H === undefined || C === undefined) return 0; let n = 0;
+    for (let i = 0; i < this._n; i++) { const [k, o] = this._loc(i); if (k.ids[o * 4] === K && k.ids[o * 4 + 3] === H && k.at[o] >= t0 && (C === null || k.ids[o * 4 + 2] === C)) n++; }
+    return n;
+  }
+}
 function counting(baseFetch, log, hooks) {
   return async (url, init) => {
     const p = String(url).replace(/^https?:\/\/[^/]+/, ''); let body = {}; try { body = init && init.body ? JSON.parse(init.body) : {}; } catch (e) { /* not json */ }
@@ -158,7 +196,7 @@ function counting(baseFetch, log, hooks) {
     if (hooks.onRequest) { try { hooks.onRequest(e, body); } catch (x) { /* hook */ } }
     // 0.37.0 M6 fault injection: a host-communication outage (every request fails as Node's fetch does when the host does not answer);
     // the request never reaches the host, so nothing is pressed - the Workbench cannot know that and must treat it like the real failure
-    if (hooks.failUntil && mono() < hooks.failUntil) { hooks.injectedFailures = (hooks.injectedFailures || 0) + 1; e.injectedFailure = true; const err = new TypeError('fetch failed'); err.injectedFailure = true; throw err; }
+    if (hooks.failUntil && mono() < hooks.failUntil) { hooks.injectedFailures = (hooks.injectedFailures || 0) + 1; e.injectedFailure = true; if (log.markLastInjected) log.markLastInjected(); const err = new TypeError('fetch failed'); err.injectedFailure = true; throw err; }
     return baseFetch(url, init);
   };
 }
@@ -167,7 +205,7 @@ function counting(baseFetch, log, hooks) {
 const HT = require(path.join(__dirname, 'host-trace-0370m61.cjs')), HOST_TRACE = { trace: null };
 const kindOf = (p, body) => p === '/api/capture/frame' ? 'capture' : p === '/api/input/command' ? (INPUT.has(body.cmd) ? 'input' : body.cmd === 'window-info' ? 'probe' : 'driver') : 'other';
 function traced(inner, hostFetch) { const t = HOST_TRACE.trace = new HT.HostTrace(); return t.wrap(inner, { hostFetch, classify: kindOf }); }
-const since = (log, kind, hwnd, t0, cmd) => log.filter((e) => e.kind === kind && e.hwnd === LC.normHwnd(hwnd) && e.at >= t0 && (!cmd || e.cmd === cmd)).length;
+const since = (log, kind, hwnd, t0, cmd) => (log.count ? log.count(kind, LC.normHwnd(hwnd), t0, cmd) : log.filter((e) => e.kind === kind && e.hwnd === LC.normHwnd(hwnd) && e.at >= t0 && (!cmd || e.cmd === cmd)).length);
 
 /* ---------------- environments ---------------- */
 async function windowsEnv() {
@@ -176,7 +214,7 @@ async function windowsEnv() {
   const host = cp.spawn(path.join(BIN, 'EightMaxWorkbench.exe'), ['--root', ROOT, '--ready', ready, '--headless'], { stdio: 'ignore' }), hostExit = track(host, 'desktop host'); setRole(host.pid, 'desktop host (EightMaxWorkbench.exe)'); startLoopLag();
   let info = null; const t0 = Date.now(); while (Date.now() - t0 < 60000) { try { info = JSON.parse(fs.readFileSync(ready, 'utf8')); if (info.token) break; } catch (e) { /* not yet */ } await sleep(250); }
   if (!info || !info.token) throw new Error('desktop host did not become ready');
-  const log = [], hooks = {}, f = traced(counting(fetch, log, hooks), fetch), api = new SC.HostApi({ token: info.token, fetch: f, maxConcurrent: 6, priorityLane: PIPELINE === 'optimized' }), session = SC.hostSession(api); HOOKS_REF.hooks = hooks;
+  const log = new RequestLog(), hooks = {}, f = traced(counting(fetch, log, hooks), fetch), api = new SC.HostApi({ token: info.token, fetch: f, maxConcurrent: 6, priorityLane: PIPELINE === 'optimized' }), session = SC.hostSession(api); HOOKS_REF.hooks = hooks;
   const exeSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(BIN, 'EightMaxTestTable.exe'))).digest('hex');
   let seq = 0;
   function fixture(n, o = {}) {
@@ -228,7 +266,7 @@ async function windowsEnv() {
 let fakeSeq = 0;
 async function fakeEnv() {
   const { lifecycleHost, TOKEN, SHA } = require(path.join(ROOT, 'tests', 'lifecycle-host-fixture.cjs'));
-  const log = [], hooks = {}; HOOKS_REF.hooks = hooks; startLoopLag(); let host = lifecycleHost(0); const f = traced(counting((u, i) => host.fetch(u, i), log, hooks), (u, i) => host.fetch(u, i)), api = new SC.HostApi({ token: TOKEN, fetch: f, priorityLane: PIPELINE === 'optimized' }), session = SC.hostSession(api); session.capabilities = { signedCurves: true, maxDeviationPx: true, singleClickGuardMaxMs: 540, ...(PIPELINE === 'optimized' ? M40_CAPS : {}) };
+  const log = new RequestLog(), hooks = {}; HOOKS_REF.hooks = hooks; startLoopLag(); let host = lifecycleHost(0); const f = traced(counting((u, i) => host.fetch(u, i), log, hooks), (u, i) => host.fetch(u, i)), api = new SC.HostApi({ token: TOKEN, fetch: f, priorityLane: PIPELINE === 'optimized' }), session = SC.hostSession(api); session.capabilities = { signedCurves: true, maxDeviationPx: true, singleClickGuardMaxMs: 540, ...(PIPELINE === 'optimized' ? M40_CAPS : {}) };
   function fixture(n, o = {}) {
     fakeSeq++;   // 0.36.2 M3: the Windows fixture's size (o.width || 800) and dealer seeds ((o.seed || run order) * 1000 + table), so this self-check deals the Windows run's hands
     const gens = {};   // reopened windows per table (the Windows fixture's generation: each one deals its own hands)
@@ -480,7 +518,7 @@ async function main() {
   process.exitCode = out.overall === 'PASS' ? 0 : 1;
 }
 // 0.36.2 M3: importable (tools/gameplay-acceptance-0362m3.cjs reuses the environments, registration and scenario helpers)
-module.exports = { RAISE_SETTLE, RAISE_OPTS, HOST_TRACE, MOUSE, windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, withTimeout, settleWithin, Scope, tableSummary, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
+module.exports = { RAISE_SETTLE, RAISE_OPTS, HOST_TRACE, MOUSE, windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, RequestLog, counting, withTimeout, settleWithin, Scope, tableSummary, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
   PIPELINE, POLICY, TIMELINES, schedulerOptions, M40_CAPS,   // 0.36.2 M4.0
   ROLES, setRole, FIXTURE_TIMEOUTS, LATE_REPLIES, loopLag };   // 0.37.0 M6.1
 if (require.main === module) main().catch((e) => { console.error(e.stack); process.exitCode = 1; });

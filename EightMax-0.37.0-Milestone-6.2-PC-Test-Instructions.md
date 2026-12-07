@@ -7,7 +7,7 @@ your PC. Milestone 6.2 acceptance stays open until they come back. Each run writ
 
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip` from the branch `workbench-0370-milestone-6.2` and check it:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip SHA256` must print
-   `8f22dd424a9c374875be023e3bb8196f988e793425ddd4e50584d6dfa720af59` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip.sha256`).
+   `2cc004723445d39b213f8c5c816a3f29ac9a0cc112e8aeca4366cc6be45aefed` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip.sha256`).
 2. Extract it into a new, empty folder (right-click, "Extract All"). Do not run anything from inside the ZIP.
 3. Display: 3840 × 2160, scaling 125 % (Settings > System > Display), mouse pointer speed as you normally use it. The runner records what
    Windows actually reports. You do not need to change anything for that.
@@ -48,9 +48,13 @@ At the end the window says PASSED or FAILED and opens the folder holding the dia
 A part that could not run is reported NOT RUN (never passed); a part that runs past its limit is TIMED OUT. Ctrl+C stops the run and still
 writes the ZIP. Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted or refused a setting, 5 the launcher could not start.
 
-A FAILED run is just as useful: please send its ZIP too. One known cause is not repaired in Milestone 6.2. A press can end a hand, and the
-simulator can show the next hand before the Workbench has read the frame that confirms the press. The table is then paused for review,
-and nothing is repeated. In a cash run this pause fails the stall check. The validation report explains it (section 5.3).
+A FAILED run is just as useful: please send its ZIP too. Two known causes are not repaired in Milestone 6.2:
+
+- The one-table harness memory slope. On CI a 10-minute one-table run can still exceed 2 MB/min, so H or L can fail on it (validation
+  report, sections 4.4 to 4.7). M runs the same two workloads for 20 minutes beside L.
+- A press can end a hand, and the simulator can show the next hand before the Workbench has read the frame that confirms the press.
+  The table is then paused for review, and nothing is repeated. In a cash run this pause fails the stall check. The validation report
+  explains it (section 5.3).
 
 ## The Milestone 6.1 seating trace (optional, private)
 

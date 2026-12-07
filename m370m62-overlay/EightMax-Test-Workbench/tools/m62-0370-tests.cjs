@@ -41,7 +41,8 @@ const PERFORMANCE = ['tests/memory-growth-0370m6.test.cjs'];
 const RELEASE_TESTS = ['tests/release-0370m62.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m6.test.cjs'];
 // 0.37.0 M6.2: the Milestone 6.2 regressions, then the Milestone 6.1 regressions (run first by mode targeted, and inside all)
 const TARGETED_M62 = ['tests/m62-runner-0370.test.cjs', 'tests/seating-replay-0370m62.test.cjs', 'tests/memory-retention-0370m62.test.cjs', 'tests/tear-probe-0370m62.test.cjs', 'tests/raise-modes-0370m62.test.cjs', 'tests/exclusive-window-0370m62.test.cjs',
-  'tests/host-probe-0370m62.test.cjs', 'tests/host-slots-0370m62.test.cjs', 'tests/hand-state.test.cjs', 'tests/windows-findings-0362m3.test.cjs'];
+  'tests/host-probe-0370m62.test.cjs', 'tests/host-slots-0370m62.test.cjs', 'tests/hand-state.test.cjs', 'tests/windows-findings-0362m3.test.cjs',
+  'tests/memory-compaction-0370m62.test.cjs', 'tests/log-compaction-0370m62.test.cjs'];
 const TARGETED = [...TARGETED_M62, 'tests/m61-runner-0370.test.cjs', 'tests/run-abort-0370m61.test.cjs', 'tests/press-trace-0370m61.test.cjs', 'tests/dealer-trace-0370m61.test.cjs', 'tests/boundary-trace-0370m61.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/host-trace-0370m61.test.cjs'];
 const M6_SUITES = [...SAFETY, ...STATE, ...PERFORMANCE, ...RELEASE_TESTS, ...TARGETED];
 // the regression part also runs the Milestone 6.2, 6.1 and 6 release tests (version, rebuilt executables, launchers, documents)

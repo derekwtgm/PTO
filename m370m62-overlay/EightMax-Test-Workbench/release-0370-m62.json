@@ -3,8 +3,16 @@
  "release": "0.37.0 Milestone 6.2",
  "applicationVersionString": "0.37.0",
  "applicationVersionNote": "Milestone 6.2 keeps the application version 0.37.0 (src/engine.js unchanged). The desktop host (assembly 0.37.0.8, \"0.37.0-m6.2\"), the input driver (0.37.0-m6.2) and the controlled test table were rebuilt ON WINDOWS (CI run 47781843071); EightMaxCapture.exe and EightMaxWgc.exe keep their own tool versions (0.35.0) and stay byte-identical.",
- "milestone": "0.37.0 Milestone 6.2: a focused reliability release - the hand 22 -> 23 seating contradiction (a capture that combined two rendered frames) is refused as frame-mismatch and the next whole frame accepted; the one-table harness memory slope (evidence frames kept as PNG, retired tables release their frames, a bounded diagnostics recorder, the harness young generation pinned; limits unchanged); input delivery (harness window changes exclusive and acknowledged, raise mode await by default with refusal before any input, the target raised before the pointer moves, the press guard's own release move no longer read as manual input, activation trace); the host releases a slot before writing its request-log line, names the slot holders in every busy reply and keeps at least 32 pool threads so a queued handler does not wait for a thread; the contention probe retested beside a load. No solver connected; decision execution disabled; input only to the bundled simulator.",
+ "milestone": "0.37.0 Milestone 6.2: a focused reliability release - the hand 22 -> 23 seating contradiction (a capture that combined two rendered frames) is refused as frame-mismatch and the next whole frame accepted; the one-table harness memory slope (evidence frames kept as PNG, retired tables release their frames, a bounded diagnostics recorder, the harness young generation pinned; limits unchanged); input delivery (harness window changes exclusive and acknowledged, raise mode await by default with refusal before any input, the target raised before the pointer moves, the press guard's own release move no longer read as manual input, activation trace); the host releases a slot before writing its request-log line, names the slot holders in every busy reply and keeps at least 32 pool threads so a queued handler does not wait for a thread; the contention probe retested beside a load. Release candidate 2: the harness keeps its whole-run stores as numbers (timelines, request log), writes resource samples to the work folder as they are taken, keeps older table-log replies and timelines as JSON text and no longer adds a bound layer to adapter.submit per action (limits unchanged). No solver connected; decision execution disabled; input only to the bundled simulator.",
  "status": "milestone-6.2 development: see EightMax-0.37.0-Milestone-6.2-Validation.md; acceptance open until every required check passes, including the target-PC runs (3840 x 2160, 125 %)",
+ "releaseCandidate": {
+  "number": 2,
+  "replaces": {
+   "sha256": "8f22dd424a9c374875be023e3bb8196f988e793425ddd4e50584d6dfa720af59",
+   "finalRun": "https://github.com/derekwtgm/PTO/actions/runs/47787250955"
+  },
+  "why": "the final run of release candidate 1 failed the harness memory slope in 3 of its 10 one-table 10-minute runs; release candidate 2 adds development rounds 7 (run 47796892409) and 8 (what a run keeps per action); the Windows executables are those of release candidate 1"
+ },
  "baseline": {
   "archive": "EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip",
   "sha256": "ab85ee9215daedd5ad72d9bb4e10f1924b82dd719d8e6caf76f8dcf5d6b22f0e",
@@ -76,6 +84,7 @@
   "src/hand-state.js",
   "src/boundary-trace.js",
   "src/simulator-controls.js",
+  "src/action-timeline.js",
   "src/input-scheduler.js",
   "src/windows-input-driver.js",
   "desktop/DesktopHost.cs",
@@ -298,7 +307,14 @@
   "evidenceFrames": "png",
   "diagnosticsRecorderKeep": 2000,
   "retiredTablesReleaseFrames": true,
-  "limits": "unchanged: growth <= 25 % of the first third + 64 MB, slope < 2 MB/min over the second half, judged from 10 minutes"
+  "limits": "unchanged: growth <= 25 % of the first third + 64 MB, slope < 2 MB/min over the second half, judged from 10 minutes",
+  "compactStores": {
+   "actionTimelines": "one row of numbers per action (summary unchanged)",
+   "hostRequestLog": "one row of numbers per request (every check reads the same entries)",
+   "resourceSamples": "written to the work folder as they are taken (raw samples unchanged)",
+   "tableLogDetail": "driver reply and timeline as JSON text beyond the newest 20 entries (export text unchanged)",
+   "submitWrapper": "restores the exact function it replaced (no bound layer per action)"
+  }
  },
  "safetyUnchanged": [
   "press-interlock",

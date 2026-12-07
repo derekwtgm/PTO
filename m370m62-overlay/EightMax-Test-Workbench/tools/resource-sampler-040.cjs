@@ -9,7 +9,8 @@
  * platforms: Node's own process only. Measurement only - nothing here changes how the Workbench runs. A sample that cannot be taken is
  * recorded as missing (null), never estimated.
  */
-const cp = require('child_process'), os = require('os'), v8 = require('v8'), PH = require('perf_hooks');
+const cp = require('child_process'), os = require('os'), v8 = require('v8'), PH = require('perf_hooks'), fs = require('fs'), path = require('path');
+let SPILL_SEQ = 0;
 const mono = () => performance.now();
 const PS = [
   "$ErrorActionPreference='SilentlyContinue'; $n=[Environment]::ProcessorCount; $seen=@{}",
@@ -37,6 +38,11 @@ function runtimeInfo() {
 }
 function start(o = {}) {
   const runtime = runtimeInfo();
+  // 0.37.0 M6.2 (round 7): with o.spillDir each system sample is appended to a file there (one JSON line, exactly the object kept before)
+  // instead of being kept in this process for the whole run; summary() and raw() read them back, so the raw samples and every number
+  // derived from them are unchanged. A sample that cannot be written stays in memory (never lost); discardSpill() removes the file once the
+  // caller has saved the raw samples.
+  let spill = null; if (o.spillDir) { try { fs.mkdirSync(o.spillDir, { recursive: true }); spill = { file: path.join(o.spillDir, 'resource-samples-' + process.pid + '-' + (++SPILL_SEQ) + '.jsonl'), lines: 0, failed: false }; fs.writeFileSync(spill.file, ''); } catch (e) { spill = null; } }
   const intervalMs = Math.max(1000, o.intervalMs || 5000), samples = [], node = [], startedAt = new Date().toISOString(); let t0 = mono(), child = null, buf = '', stopped = false, lastCpu = process.cpuUsage(), lastT = mono();
   // 0.37.0 M6.2: the harness's own samples also say WHERE its memory is (measurement only; the judgement below still uses rssMB and heapMB
   // exactly as before): the V8 heap committed (heapTotalMB) and its spaces, memory outside the heap (externalMB, of it arrayBuffersMB: decoded
@@ -52,16 +58,25 @@ function start(o = {}) {
   try { const K = PH.constants; gcObs = new PH.PerformanceObserver((list) => { let major = false; for (const e of list.getEntries()) { const k = e.detail && e.detail.kind !== undefined ? e.detail.kind : e.kind; gc[k === K.NODE_PERFORMANCE_GC_MAJOR ? 'major' : k === K.NODE_PERFORMANCE_GC_MINOR ? 'minor' : k === K.NODE_PERFORMANCE_GC_INCREMENTAL ? 'incremental' : 'weakcb']++; gc.ms += e.duration; if (k === K.NODE_PERFORMANCE_GC_MAJOR) major = true; } if (major) floorAdd(); }); gcObs.observe({ entryTypes: ['gc'] }); } catch (e) { gcObs = null; }
   const detail = (mem) => { const d = { heapTotalMB: MB(mem.heapTotal), externalMB: MB(mem.external), arrayBuffersMB: MB(mem.arrayBuffers || 0) };
     try { const sp = {}; for (const x of v8.getHeapSpaceStatistics()) sp[x.space_name] = x; d.spacesMB = { old: MB((sp.old_space || {}).space_used_size || 0), large: MB((sp.large_object_space || {}).space_used_size || 0), young: MB((sp.new_space || {}).space_used_size || 0), code: MB((sp.code_space || {}).space_used_size || 0) }; } catch (e) { /* not available */ }
+    // 0.37.0 M6.2 (round 7, diagnostic only): what V8 has COMMITTED per space (space_size) beside what it uses, and V8's own malloc'd memory
+    // and the physical size of its heap - where the harness's committed growth is when its live data does not grow
+    try { const sp = {}; for (const x of v8.getHeapSpaceStatistics()) sp[x.space_name] = x; const c = (k) => MB((sp[k] || {}).space_size || 0); d.committedMB = { old: c('old_space'), large: c('large_object_space'), young: c('new_space'), newLarge: c('new_large_object_space'), code: c('code_space'), other: MB(Object.values(sp).reduce((a, x) => a + (/^(old_space|large_object_space|new_space|new_large_object_space|code_space)$/.test(x.space_name) ? 0 : x.space_size), 0)) };
+      const h = v8.getHeapStatistics(); d.v8 = { physicalMB: MB(h.total_physical_size), mallocedMB: MB(h.malloced_memory), peakMallocedMB: MB(h.peak_malloced_memory), externalMB: MB(h.external_memory || 0), contexts: h.number_of_native_contexts }; } catch (e) { /* not available */ }
     d.gc = { minor: gc.minor, major: gc.major, incremental: gc.incremental, ms: +gc.ms.toFixed(1) };
     if (typeof o.retained === 'function') { try { d.retained = o.retained(); } catch (e) { d.retained = { error: String(e && e.message || e).slice(0, 80) }; } }
     return d; };
+  const keep = (s) => {
+    if (spill && !spill.failed && !samples.length) { try { fs.appendFileSync(spill.file, JSON.stringify(s) + '\n'); spill.lines++; return; } catch (e) { spill.failed = true; } }
+    samples.push(s); if (samples.length > 20000) samples.shift(); };
+  // every system sample in order: the spilled ones (read back) then those kept in memory, at most the newest 20,000 as before
+  const allSamples = () => { if (!spill) return samples; let a = []; try { a = fs.readFileSync(spill.file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { a = []; } a = a.concat(samples); return a.length > 20000 ? a.slice(a.length - 20000) : a; };
   const nodeTick = () => { const now = mono(), c = process.cpuUsage(), mem = process.memoryUsage(); if (!node.length) t0 = now;   /* the first sample defines t = 0 */ node.push({ t: Math.floor(now - t0), cpuPct: +(((c.user - lastCpu.user + c.system - lastCpu.system) / 1000) / Math.max(1, now - lastT) * 100).toFixed(2), rssMB: +(mem.rss / 2 ** 20).toFixed(1), heapMB: +(mem.heapUsed / 2 ** 20).toFixed(1), ...detail(mem) }); lastCpu = c; lastT = now; if (node.length > 20000) node.shift(); };
   nodeTick();   // 0.37.0 M6.1: the harness's own first sample at t = 0 (it began at the first interval: a 10-minute run spanned 9.9 minutes and was not judged)
   const timer = setInterval(nodeTick, intervalMs); if (timer.unref) timer.unref();
   if (process.platform === 'win32' && o.system !== false) {
     try {
       child = cp.spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', PS.replace('INTERVAL', String(intervalMs))], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-      child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l) continue; try { const s = JSON.parse(l); s.rel = +(mono() - t0).toFixed(0); samples.push(s); if (samples.length > 20000) samples.shift(); } catch (e) { /* partial line */ } } });
+      child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l) continue; try { const s = JSON.parse(l); s.rel = +(mono() - t0).toFixed(0); keep(s); } catch (e) { /* partial line */ } } });
       child.on('error', () => { child = null; });
     } catch (e) { child = null; }
   }
@@ -72,6 +87,7 @@ function start(o = {}) {
     return summary();
   }
   function summary() {
+    const samples = allSamples();
     const st = (a) => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); if (!v.length) return null; const q = (p) => v[Math.min(v.length - 1, Math.max(0, Math.ceil(p / 100 * v.length) - 1))]; return { n: v.length, mean: +(v.reduce((x, y) => x + y, 0) / v.length).toFixed(2), p50: +q(50).toFixed(2), p95: +q(95).toFixed(2), max: +v[v.length - 1].toFixed(2) }; };
     // per process name: CPU % of ONE core between consecutive samples (sum over processes of that name) and the working set
     const byName = {}; for (let i = 1; i < samples.length; i++) {
@@ -85,7 +101,7 @@ function start(o = {}) {
       machineCpuPct: st(samples.map((s) => Number(s.cpuPct))), machineUsedMemoryMB: st(samples.map((s) => s.totalMB - s.freeMB)), gpu3dPct: gpu.length ? st(gpu) : null, gpuNote: gpu.length ? 'GPU Engine 3D utilisation (sum over engines)' : 'no GPU Engine counters on this machine (not available - not zero)',
       processes: procs, node: { cpuPctOfOneCore: st(node.map((x) => x.cpuPct)), rssMB: st(node.map((x) => x.rssMB)), heapMB: st(node.map((x) => x.heapMB)) } };
   }
-  return { stop, summary, raw: () => ({ samples, node, intervalMs, startedAt, harnessPid: process.pid, harnessParentPid: process.ppid, gcFloor: floor.slice(), gcFloorStride: floorStride, runtime }) };
+  return { stop, summary, discardSpill: () => { if (spill && stopped) { try { fs.unlinkSync(spill.file); } catch (e) { /* kept */ } } }, spillFile: () => (spill ? spill.file : null), raw: () => ({ samples: allSamples(), node, intervalMs, startedAt, harnessPid: process.pid, harnessParentPid: process.ppid, gcFloor: floor.slice(), gcFloorStride: floorStride, runtime }) };
 }
 /**
  * 0.37.0 Milestone 6 (acceptance criteria C): memory growth of each LONG-LIVED process of a sustained run. series: [{t (ms), mb}].
