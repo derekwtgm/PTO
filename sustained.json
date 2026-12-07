@@ -1,0 +1,2012 @@
+{
+  "format": "eightmax-m3-gameplay-acceptance",
+  "version": 1,
+  "suite": "cash",
+  "mouseSpeed": {
+    "preset": "normal",
+    "name": "Normal",
+    "maxSpeed": 1200,
+    "maxAccel": 9000,
+    "baseline": true,
+    "scope": "bundled simulator test operations only"
+  },
+  "raiseSettle": false,
+  "tableFormat": "cash-8max",
+  "seats": 8,
+  "app": "0.37.0",
+  "milestone": "0.36.2-milestone-3",
+  "environment": "windows",
+  "at": "2026-12-07T00:13:15.315Z",
+  "pipeline": "optimized",
+  "policy": "edf",
+  "motion": {
+    "maxSpeed": 1200,
+    "maxAccel": 9000,
+    "minDurationMs": 140,
+    "intervalMs": 16,
+    "arc": 0.12,
+    "maxDeviationPx": 240,
+    "maxDurationMs": 4000
+  },
+  "machine": {
+    "platform": "win32",
+    "release": "10.0.26100",
+    "node": "v22.23.5",
+    "cpus": 4,
+    "cpu": "AMD EPYC 9V74 80-Core Processor                ",
+    "ramGiB": 16
+  },
+  "host": {
+    "appVersion": "0.37.0",
+    "build": "7d08acc7eb4577ee",
+    "driver": {
+      "dpiAwareness": "per-monitor-v2",
+      "hotkeyRegistered": true,
+      "signedCurves": true
+    },
+    "monitors": [
+      {
+        "id": 0,
+        "name": "\\\\.\\DISPLAY1",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "work": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1032
+        },
+        "dpiScale": 1,
+        "primary": true
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "CASH-cash-8max",
+      "name": "Cash sessions (cash-8max): 1 table(s), straddle, rake, rebuys, top-ups, players joining / leaving / sitting out, until 4 hands (at least; the whole 10 minutes are played)",
+      "status": "pass",
+      "durationMs": 602914,
+      "timedOut": false,
+      "checks": [
+        {
+          "name": "at least 4 cash hands completed",
+          "pass": true,
+          "detail": 24
+        },
+        {
+          "name": "every table played (confirmed actions on every table)",
+          "pass": true,
+          "detail": [
+            589
+          ]
+        },
+        {
+          "name": "no incorrect action, no invalid wager (oracle)",
+          "pass": true,
+          "detail": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "no missed state transition (every action the table applied was confirmed or flagged)",
+          "pass": true,
+          "detail": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "no hand-reconstruction failure; no untracked hand that needed a decision",
+          "pass": true,
+          "detail": {
+            "reconstructionFailures": 0,
+            "untrackedHands": 0,
+            "withoutDecision": 0,
+            "needingInput": 0
+          }
+        },
+        {
+          "name": "no stall or unexpected pause; no tournament end on a cash table",
+          "pass": true,
+          "detail": {
+            "violations": [],
+            "tournamentsCompleted": 0
+          }
+        },
+        {
+          "name": "session accounting reconciles on every table (chips on the table + rake + cash-outs = buy-ins + rebuys + top-ups)",
+          "pass": true,
+          "detail": [
+            {
+              "onTable": 460332,
+              "rake": 6107,
+              "cashOut": 0,
+              "boughtIn": 466439,
+              "profit": -6107
+            }
+          ]
+        },
+        {
+          "name": "cash rules were exercised: straddles posted, rake collected (capped and no-flop-no-drop hands)",
+          "pass": true,
+          "detail": {
+            "straddles": 26,
+            "straddleOptions": 7,
+            "rakedHands": 24,
+            "rakeCapped": 23,
+            "noFlopNoDrop": 0,
+            "rakeChips": 7007,
+            "sidePotHands": 10
+          }
+        },
+        {
+          "name": "seat changes between hands recorded (joins, leaves, sitting out, rebuys, top-ups) - informational; their counts depend on the hands played",
+          "pass": true,
+          "detail": {
+            "joins": 0,
+            "leaves": 0,
+            "sitOuts": 4,
+            "sitIns": 3,
+            "rebuysAuto": 29,
+            "topUps": 12
+          }
+        },
+        {
+          "name": "the run reached its planned end (no exception aborted it; a fixture timeout is reported with the awaited event, table and process identity, recent fixture output and the active fault)",
+          "pass": true,
+          "detail": {
+            "fixtureTimeouts": 0,
+            "lateFixtureReplies": 0
+          }
+        },
+        {
+          "name": "faults exercised: close-reopen, estop, minimize, move-resize, host-outage",
+          "pass": true,
+          "detail": {
+            "closeReopen": 1,
+            "estop": 1,
+            "minimize": 1,
+            "move-resize": 1,
+            "focus-loss": 1,
+            "host-outage": 1
+          }
+        },
+        {
+          "name": "a safety pause that a fault caused on another table (its press inside the fault) was classified as the simulator's own record shows; the operator resumed it, nothing was repeated",
+          "pass": true,
+          "detail": {
+            "pauses": 0,
+            "effects": []
+          }
+        },
+        {
+          "name": "the table played again after every injected fault (minimise, move / resize, focus loss, host outage)",
+          "pass": true,
+          "detail": [
+            "minimize:4540ms",
+            "move-resize:483ms",
+            "focus-loss:953ms",
+            "host-outage:5940ms"
+          ]
+        },
+        {
+          "name": "every operation classified (confirmed / rejected / planned-interruption / safety-refusal / invalid-target / unconfirmed); every unconfirmed one kept its evidence",
+          "pass": true,
+          "detail": {
+            "outcomes": {
+              "confirmed": 589,
+              "safety-refusal": 2
+            },
+            "evidenceFiles": 0,
+            "unconfirmed": 0
+          }
+        },
+        {
+          "name": "no operation classified rejected that the simulator applied (oracle reconciliation of every recorded operation)",
+          "pass": true,
+          "detail": {
+            "recorded": 0,
+            "rejectedButApplied": []
+          }
+        },
+        {
+          "name": "bounded memory (M6 criteria C: each long-lived process grows <= 25 % + 64 MB, slope < 2 MB/min)",
+          "pass": true,
+          "detail": {
+            "failing": [],
+            "judged": 0,
+            "harnessNode": {
+              "judged": true,
+              "samples": 122,
+              "spanMin": 10,
+              "firstMs": 0,
+              "lastMs": 602526,
+              "spanMs": 602526,
+              "maxGapMs": 5011,
+              "minSpanMsToJudge": 600000,
+              "firstThirdMB": 117,
+              "lastThirdMB": 100.1,
+              "growthMB": -16.9,
+              "allowedMB": 93.3,
+              "slopeMBPerMin": 0.038,
+              "slopeLimitMBPerMin": 2,
+              "ok": true,
+              "note": null
+            },
+            "minutes": 10
+          }
+        },
+        {
+          "name": "independent rules audit of every simulated hand (cash-8max): positions, blinds, action order, side pots, payouts, chip conservation, straddle, rake, stacks carried with buy-ins / rebuys / top-ups / cash-outs - no problem",
+          "pass": true,
+          "detail": {
+            "tournamentsAudited": 2,
+            "handsAudited": 26,
+            "problems": 0,
+            "first": []
+          }
+        }
+      ],
+      "metrics": {
+        "tables": 1,
+        "seconds": 600,
+        "completedHands": 24,
+        "tournamentsStarted": 2,
+        "tournamentsCompleted": 0,
+        "winnersMatchDealer": true,
+        "incorrectActionDetails": [],
+        "actionsAttempted": 591,
+        "actionsConfirmed": 589,
+        "incorrectActions": 0,
+        "invalidWagers": 0,
+        "missedStateTransitions": 0,
+        "confirmedButNotApplied": 0,
+        "confirmedByTableClock": 0,
+        "wrongActions": 0,
+        "incorrectClickKinds": {
+          "outsideControls": 0,
+          "onDisabled": 0,
+          "doubleClicks": 0,
+          "lateOnOldFrame": 0,
+          "notAvailable": 0
+        },
+        "refusedReadings": 5,
+        "reconstructionFailures": 0,
+        "untrackedHands": 0,
+        "untrackedHandsWithoutDecision": 0,
+        "untrackedHandsNeedingInput": 0,
+        "recoveryEvents": 0,
+        "lifecycleRecoveries": 2,
+        "eliminationsSeen": 0,
+        "outcomes": {
+          "confirmed": 589,
+          "safety-refusal": 2
+        },
+        "unconfirmedReconciliation": {},
+        "hostCommunicationFailures": 0,
+        "faultsInjected": {
+          "closeReopen": 1,
+          "estop": 1,
+          "minimize": 1,
+          "move-resize": 1,
+          "focus-loss": 1,
+          "host-outage": 1
+        },
+        "faultRecoveries": 4,
+        "faultEffectsOnOtherTables": [],
+        "breaksNotCountedAsStalls": [],
+        "faultLog": [
+          {
+            "kind": "minimize",
+            "table": 1,
+            "generation": 1,
+            "leftActiveMs": 52,
+            "stateWhileMinimized": "TEMPORARILY_UNAVAILABLE",
+            "inputRequestsWhileMinimized": 0,
+            "recovered": true,
+            "recoveryMs": 4540,
+            "stateAfter": "ACTIVE"
+          },
+          {
+            "kind": "move-resize",
+            "table": 1,
+            "generation": 1,
+            "recovered": true,
+            "recoveryMs": 483,
+            "stateAfter": "ACTIVE"
+          },
+          {
+            "kind": "focus-loss",
+            "table": 1,
+            "generation": 1,
+            "focusedOtherTable": "n/a (one table)",
+            "recovered": true,
+            "recoveryMs": 953,
+            "stateAfter": "ACTIVE"
+          },
+          {
+            "kind": "host-outage",
+            "table": 1,
+            "generation": 1,
+            "outageMs": 3000,
+            "injectedFailures": 90,
+            "recovered": true,
+            "recoveryMs": 5940,
+            "stateAfter": "ACTIVE"
+          }
+        ],
+        "uncertainOrUnconfirmed": 0,
+        "uncertainByTestStop": 0,
+        "deadlineMisses": 0,
+        "misdirectedPresses": 0,
+        "strayPressesOutsideControls": 0,
+        "heroEliminations": 0,
+        "heroTimeouts": 0,
+        "heroTimeoutsInUntrackedHands": 0,
+        "heroTimeoutsInTrackedHands": 0,
+        "releasesWithoutAction": 0,
+        "botActions": 0,
+        "cleanRefusals": 2,
+        "unexpectedPauses": 0,
+        "finalPlayerCounts": [],
+        "hands": {
+          "handsObserved": 26,
+          "allEightDealtIn": 16,
+          "withEliminatedSeats": 10,
+          "headsUp": 0,
+          "allIn": 20,
+          "sidePots": 17,
+          "endingWithElimination": 18,
+          "endingWithTwoOrMoreEliminations": 6,
+          "dealtInHistogram": {
+            "7": 10,
+            "8": 16
+          }
+        },
+        "faults": {
+          "closeReopen": 1,
+          "estop": 1,
+          "minimize": 1,
+          "move-resize": 1,
+          "focus-loss": 1,
+          "host-outage": 1
+        },
+        "violations": [],
+        "measurements": {
+          "tables": 1,
+          "seconds": 600,
+          "completedHands": 24,
+          "motion": {
+            "preset": "normal",
+            "name": "Normal",
+            "maxSpeedPxPerS": 1200,
+            "maxAccelPxPerS2": 9000,
+            "baseline": true,
+            "scope": "bundled simulator test operations only",
+            "note": "Normal (baseline) mouse speed"
+          },
+          "schedulingDelayMs": {
+            "n": 591,
+            "mean": 35.99,
+            "p50": 36.98,
+            "p95": 46.58,
+            "p99": 50.38,
+            "max": 56.23
+          },
+          "cursorTravelMs": {
+            "n": 589,
+            "mean": 227.06,
+            "p50": 208.4,
+            "p95": 585.91,
+            "p99": 587.61,
+            "max": 679.67
+          },
+          "inputOperationMs": {
+            "n": 589,
+            "mean": 907.54,
+            "p50": 671.39,
+            "p95": 2062.16,
+            "p99": 2158.09,
+            "max": 3309.98
+          },
+          "confirmationMs": {
+            "n": 589,
+            "mean": 120.67,
+            "p50": 114.94,
+            "p95": 147.53,
+            "p99": 149.82,
+            "max": 2862.06
+          },
+          "actionLatencyMs": {
+            "n": 589,
+            "mean": 910.04,
+            "p50": 674.21,
+            "p95": 2064.77,
+            "p99": 2160.36,
+            "max": 3312.13
+          },
+          "perTable": [
+            {
+              "table": 1,
+              "confirmed": 589,
+              "actionLatencyMs": {
+                "n": 589,
+                "mean": 910.04,
+                "p50": 674.21,
+                "p95": 2064.77,
+                "p99": 2160.36,
+                "max": 3312.13
+              },
+              "schedulingDelayMs": {
+                "n": 591,
+                "mean": 35.99,
+                "p50": 36.98,
+                "p95": 46.58,
+                "p99": 50.38,
+                "max": 56.23
+              },
+              "inputStatus": {
+                "confirmed": 589,
+                "rejected-before-input": 2
+              }
+            }
+          ],
+          "deadlineMisses": {
+            "byTables": 0,
+            "byScheduler": 0
+          },
+          "rejectedActions": 2,
+          "uncertainActions": 0,
+          "inputStatus": {
+            "confirmed": 589,
+            "rejected-before-input": 2
+          },
+          "schedulerRejections": {},
+          "peakQueue": 1,
+          "windowLossResponseMs": {
+            "n": 1,
+            "mean": 64,
+            "p50": 64,
+            "p95": 64,
+            "p99": 64,
+            "max": 64
+          },
+          "m40": {
+            "pipeline": "optimized",
+            "raiseSettle": false,
+            "policy": "edf",
+            "workload": {
+              "tables": 1,
+              "width": 800,
+              "layout": "grid",
+              "heroSeats": null,
+              "botThinkMs": null,
+              "actionTimeoutMs": null,
+              "faultEveryMs": 86000,
+              "stacks": null,
+              "stackChips": null
+            },
+            "actionsConfirmed": 589,
+            "actionsPerMinute": 58.9,
+            "handsPerMinute": 2.4,
+            "completedHands": 24,
+            "scheduler": {
+              "policy": "edf",
+              "leaseMs": {
+                "n": 591,
+                "mean": 635.64,
+                "p50": 405.57,
+                "p95": 1776.62,
+                "p99": 1888.48,
+                "max": 1902.05
+              },
+              "cursorUtilization": 0.6259,
+              "meanQueueDepth": 0,
+              "peakQueue": 1,
+              "fairness": {
+                "jainCompleted": 1,
+                "maxBypass": 0,
+                "forcedPicks": 0,
+                "urgentPicks": 0,
+                "maxWaitMs": 0.5914000000002488
+              },
+              "queueWaitMs": {
+                "n": 591,
+                "mean": 0.01,
+                "p50": 0.01,
+                "p95": 0.02,
+                "p99": 0.04,
+                "max": 0.59
+              },
+              "deadlineMisses": 0
+            },
+            "fairness": {
+              "jainActionsPerTable": 1,
+              "maxWaitMs": 0.59,
+              "perTable": [
+                {
+                  "table": 1,
+                  "confirmed": 589,
+                  "actionsPerMinute": 58.9,
+                  "maxWaitMs": 0.59,
+                  "bypassed": 0,
+                  "maxBypass": 0,
+                  "deadlineMisses": 0,
+                  "leaseMs": {
+                    "n": 591,
+                    "mean": 635.64,
+                    "p50": 405.57,
+                    "p95": 1776.62,
+                    "p99": 1888.48,
+                    "max": 1902.05
+                  },
+                  "queueWaitMs": {
+                    "n": 591,
+                    "mean": 0.01,
+                    "p50": 0.01,
+                    "p95": 0.02,
+                    "p99": 0.04,
+                    "max": 0.59
+                  }
+                }
+              ]
+            },
+            "inputStatus": {
+              "confirmed": 589,
+              "rejected-before-input": 2
+            },
+            "timeline": {
+              "format": "eightmax-action-timeline-summary",
+              "version": 1,
+              "stages": [
+                {
+                  "id": "capture-queued",
+                  "label": "Capture request queued"
+                },
+                {
+                  "id": "capture-begin",
+                  "label": "Capture begins"
+                },
+                {
+                  "id": "capture-end",
+                  "label": "Capture completes"
+                },
+                {
+                  "id": "recognition-begin",
+                  "label": "Screen recognition begins"
+                },
+                {
+                  "id": "recognition-end",
+                  "label": "Recognition completes"
+                },
+                {
+                  "id": "state-validated",
+                  "label": "Game state validated"
+                },
+                {
+                  "id": "decision-ready",
+                  "label": "Strategy decision available"
+                },
+                {
+                  "id": "submitted",
+                  "label": "Decision submitted to the scheduler"
+                },
+                {
+                  "id": "enqueued",
+                  "label": "Decision enters the queue"
+                },
+                {
+                  "id": "lease-acquired",
+                  "label": "Input lease acquired"
+                },
+                {
+                  "id": "target-verified",
+                  "label": "Target window verified (fresh capture inside the lease)"
+                },
+                {
+                  "id": "wager-begin",
+                  "label": "Wager entry begins (raises only)"
+                },
+                {
+                  "id": "wager-end",
+                  "label": "Wager typed and read back"
+                },
+                {
+                  "id": "move-begin",
+                  "label": "Cursor movement begins"
+                },
+                {
+                  "id": "move-end",
+                  "label": "Cursor reaches the destination"
+                },
+                {
+                  "id": "click-done",
+                  "label": "Mouse button pressed and released"
+                },
+                {
+                  "id": "driver-ack",
+                  "label": "Driver acknowledgement received"
+                },
+                {
+                  "id": "lease-released",
+                  "label": "Input lease released"
+                },
+                {
+                  "id": "confirm-begin",
+                  "label": "Action confirmation begins"
+                },
+                {
+                  "id": "state-confirmed",
+                  "label": "Simulator state change confirmed"
+                },
+                {
+                  "id": "action-released",
+                  "label": "Action state released"
+                }
+              ],
+              "intervals": [
+                {
+                  "id": "captureQueueMs",
+                  "from": "capture-queued",
+                  "to": "capture-begin",
+                  "meaning": "waiting for a host request slot before the capture"
+                },
+                {
+                  "id": "captureMs",
+                  "from": "capture-begin",
+                  "to": "capture-end",
+                  "meaning": "capture request, transfer and image decoding"
+                },
+                {
+                  "id": "recognitionMs",
+                  "from": "recognition-begin",
+                  "to": "recognition-end",
+                  "meaning": "screen recognition of the frame"
+                },
+                {
+                  "id": "validationMs",
+                  "from": "recognition-end",
+                  "to": "state-validated",
+                  "meaning": "hand-state reconstruction and validation"
+                },
+                {
+                  "id": "decisionMs",
+                  "from": "state-validated",
+                  "to": "decision-ready",
+                  "meaning": "strategy decision"
+                },
+                {
+                  "id": "submitMs",
+                  "from": "decision-ready",
+                  "to": "submitted",
+                  "meaning": "executor checks before submission"
+                },
+                {
+                  "id": "enqueueMs",
+                  "from": "submitted",
+                  "to": "enqueued",
+                  "meaning": "submission to queue entry"
+                },
+                {
+                  "id": "queueWaitMs",
+                  "from": "enqueued",
+                  "to": "lease-acquired",
+                  "meaning": "waiting for the single cursor (scheduler queue)"
+                },
+                {
+                  "id": "revalidationMs",
+                  "from": "lease-acquired",
+                  "to": "target-verified",
+                  "meaning": "fresh capture inside the lease: same frame, same window rectangle"
+                },
+                {
+                  "id": "wagerMs",
+                  "from": "wager-begin",
+                  "to": "wager-end",
+                  "meaning": "raise only: move to the amount field, click, clear, type, read back"
+                },
+                {
+                  "id": "preMoveMs",
+                  "from": "target-verified",
+                  "to": "move-begin",
+                  "meaning": "lifecycle guard, driver request, driver queue and identity checks (a raise includes its wager entry: wagerMs)"
+                },
+                {
+                  "id": "moveMs",
+                  "from": "move-begin",
+                  "to": "move-end",
+                  "meaning": "cursor movement"
+                },
+                {
+                  "id": "clickMs",
+                  "from": "move-end",
+                  "to": "click-done",
+                  "meaning": "pre-click wait, window raise, double-click guard, button hold"
+                },
+                {
+                  "id": "ackMs",
+                  "from": "click-done",
+                  "to": "driver-ack",
+                  "meaning": "input drain and driver reply"
+                },
+                {
+                  "id": "leaseTailMs",
+                  "from": "driver-ack",
+                  "to": "lease-released",
+                  "meaning": "work after the reply that still holds the lease (settle in the lease)"
+                },
+                {
+                  "id": "settleOutsideMs",
+                  "from": "lease-released",
+                  "to": "confirm-begin",
+                  "meaning": "settle after the lease was released (cursor free for other tables)"
+                },
+                {
+                  "id": "confirmMs",
+                  "from": "confirm-begin",
+                  "to": "state-confirmed",
+                  "meaning": "confirmation: captures until the simulator shows the action"
+                },
+                {
+                  "id": "releaseMs",
+                  "from": "state-confirmed",
+                  "to": "action-released",
+                  "meaning": "bookkeeping after the confirmation"
+                },
+                {
+                  "id": "leaseOccupancyMs",
+                  "from": "lease-acquired",
+                  "to": "lease-released",
+                  "meaning": "exclusive cursor time used by this action"
+                },
+                {
+                  "id": "inputServiceMs",
+                  "from": "lease-acquired",
+                  "to": "driver-ack",
+                  "meaning": "lease start to driver acknowledgement"
+                },
+                {
+                  "id": "schedulingDelayM32Ms",
+                  "from": "enqueued",
+                  "to": "target-verified",
+                  "meaning": "Milestone 3.2 \"scheduling delay\" definition (queue wait + in-lease revalidation)"
+                },
+                {
+                  "id": "actionLatencyMs",
+                  "from": "capture-end",
+                  "to": "state-confirmed",
+                  "meaning": "frame captured to action confirmed (Milestone 3.2 \"action latency\")"
+                },
+                {
+                  "id": "endToEndMs",
+                  "from": "capture-queued",
+                  "to": "action-released",
+                  "meaning": "whole action from the capture request"
+                }
+              ],
+              "overall": {
+                "actions": 591,
+                "captureQueueMs": {
+                  "n": 591,
+                  "mean": 0.01,
+                  "p50": 0.01,
+                  "p90": 0.01,
+                  "p95": 0.02,
+                  "p99": 0.03,
+                  "max": 0.41,
+                  "min": 0.01
+                },
+                "captureMs": {
+                  "n": 591,
+                  "mean": 50.57,
+                  "p50": 52.25,
+                  "p90": 61.94,
+                  "p95": 62.89,
+                  "p99": 73.04,
+                  "max": 101.05,
+                  "min": 27.02
+                },
+                "recognitionMs": {
+                  "n": 591,
+                  "mean": 2.01,
+                  "p50": 1.89,
+                  "p90": 2.23,
+                  "p95": 2.39,
+                  "p99": 3.51,
+                  "max": 44.73,
+                  "min": 1.44
+                },
+                "validationMs": {
+                  "n": 591,
+                  "mean": 0.34,
+                  "p50": 0.25,
+                  "p90": 0.35,
+                  "p95": 0.54,
+                  "p99": 1.85,
+                  "max": 7.08,
+                  "min": 0.2
+                },
+                "decisionMs": {
+                  "n": 591,
+                  "mean": 0.09,
+                  "p50": 0.06,
+                  "p90": 0.08,
+                  "p95": 0.09,
+                  "p99": 0.31,
+                  "max": 6.59,
+                  "min": 0.03
+                },
+                "submitMs": {
+                  "n": 591,
+                  "mean": 0.12,
+                  "p50": 0.11,
+                  "p90": 0.16,
+                  "p95": 0.17,
+                  "p99": 0.29,
+                  "max": 1.14,
+                  "min": 0.06
+                },
+                "enqueueMs": {
+                  "n": 591,
+                  "mean": 0.02,
+                  "p50": 0.02,
+                  "p90": 0.03,
+                  "p95": 0.03,
+                  "p99": 0.08,
+                  "max": 0.41,
+                  "min": 0.01
+                },
+                "queueWaitMs": {
+                  "n": 591,
+                  "mean": 0.01,
+                  "p50": 0.01,
+                  "p90": 0.02,
+                  "p95": 0.02,
+                  "p99": 0.04,
+                  "max": 0.59,
+                  "min": 0.01
+                },
+                "revalidationMs": {
+                  "n": 591,
+                  "mean": 35.96,
+                  "p50": 36.93,
+                  "p90": 46.26,
+                  "p95": 46.55,
+                  "p99": 50.23,
+                  "max": 56.17,
+                  "min": 8.56
+                },
+                "wagerMs": {
+                  "n": 109,
+                  "mean": 960.53,
+                  "p50": 983.48,
+                  "p90": 1101.45,
+                  "p95": 1107.46,
+                  "p99": 1109.94,
+                  "max": 1115.68,
+                  "min": 729.27
+                },
+                "preMoveMs": {
+                  "n": 589,
+                  "mean": 178.46,
+                  "p50": 1.75,
+                  "p90": 983.29,
+                  "p95": 1012.03,
+                  "p99": 1109.05,
+                  "max": 1117.24,
+                  "min": 1.37
+                },
+                "moveMs": {
+                  "n": 589,
+                  "mean": 227.05,
+                  "p50": 208.4,
+                  "p90": 585.4,
+                  "p95": 585.91,
+                  "p99": 587.61,
+                  "max": 679.44,
+                  "min": 2.02
+                },
+                "clickMs": {
+                  "n": 589,
+                  "mean": 191.43,
+                  "p50": 153.31,
+                  "p90": 274.36,
+                  "p95": 293.8,
+                  "p99": 309.4,
+                  "max": 310.34,
+                  "min": 131.28
+                },
+                "ackMs": {
+                  "n": 589,
+                  "mean": 3.07,
+                  "p50": 3.07,
+                  "p90": 3.31,
+                  "p95": 3.51,
+                  "p99": 4.14,
+                  "max": 7.34,
+                  "min": 1.36
+                },
+                "leaseTailMs": {
+                  "n": 589,
+                  "mean": 0.08,
+                  "p50": 0.08,
+                  "p90": 0.1,
+                  "p95": 0.11,
+                  "p99": 0.22,
+                  "max": 0.58,
+                  "min": 0.04
+                },
+                "settleOutsideMs": {
+                  "n": 589,
+                  "mean": 150.64,
+                  "p50": 150.64,
+                  "p90": 151.57,
+                  "p95": 151.76,
+                  "p99": 152.24,
+                  "max": 153.04,
+                  "min": 149.29
+                },
+                "confirmMs": {
+                  "n": 589,
+                  "mean": 120.68,
+                  "p50": 114.95,
+                  "p90": 142.69,
+                  "p95": 147.54,
+                  "p99": 149.83,
+                  "max": 2862.07,
+                  "min": 91.18
+                },
+                "releaseMs": {
+                  "n": 589,
+                  "mean": 0.04,
+                  "p50": 0.04,
+                  "p90": 0.06,
+                  "p95": 0.07,
+                  "p99": 0.12,
+                  "max": 0.31,
+                  "min": 0.02
+                },
+                "leaseOccupancyMs": {
+                  "n": 591,
+                  "mean": 635.64,
+                  "p50": 405.57,
+                  "p90": 1733.94,
+                  "p95": 1776.62,
+                  "p99": 1888.48,
+                  "max": 1902.05,
+                  "min": 170.12
+                },
+                "inputServiceMs": {
+                  "n": 589,
+                  "mean": 635.97,
+                  "p50": 405.48,
+                  "p90": 1737.63,
+                  "p95": 1776.53,
+                  "p99": 1888.39,
+                  "max": 1901.92,
+                  "min": 170.03
+                },
+                "schedulingDelayM32Ms": {
+                  "n": 591,
+                  "mean": 35.97,
+                  "p50": 36.95,
+                  "p90": 46.28,
+                  "p95": 46.56,
+                  "p99": 50.37,
+                  "max": 56.19,
+                  "min": 8.57
+                },
+                "actionLatencyMs": {
+                  "n": 589,
+                  "mean": 910,
+                  "p50": 674.17,
+                  "p90": 2017.1,
+                  "p95": 2064.73,
+                  "p99": 2160.33,
+                  "max": 3312.09,
+                  "min": 435.97
+                },
+                "endToEndMs": {
+                  "n": 591,
+                  "mean": 959.29,
+                  "p50": 721.18,
+                  "p90": 2059.13,
+                  "p95": 2113.71,
+                  "p99": 2219.76,
+                  "max": 3343.52,
+                  "min": 287.85
+                },
+                "driver": {
+                  "queueMs": {
+                    "n": 589,
+                    "mean": 0.43,
+                    "p50": 0.04,
+                    "p90": 0.69,
+                    "p95": 1.74,
+                    "p99": 6.41,
+                    "max": 8.8,
+                    "min": 0
+                  },
+                  "checkMs": {
+                    "n": 589,
+                    "mean": 0.17,
+                    "p50": 0.16,
+                    "p90": 0.19,
+                    "p95": 0.2,
+                    "p99": 0.24,
+                    "max": 4.07,
+                    "min": 0.13
+                  },
+                  "focusMs": {
+                    "n": 589,
+                    "mean": 0.2,
+                    "p50": 0.19,
+                    "p90": 0.23,
+                    "p95": 0.24,
+                    "p99": 0.31,
+                    "max": 3.63,
+                    "min": 0.14
+                  },
+                  "guardMs": {
+                    "n": 589,
+                    "mean": 47.79,
+                    "p50": 0,
+                    "p90": 133.86,
+                    "p95": 156.76,
+                    "p99": 162.84,
+                    "max": 165.06,
+                    "min": 0
+                  },
+                  "drainMs": {
+                    "n": 589,
+                    "mean": 1.79,
+                    "p50": 1.81,
+                    "p90": 1.87,
+                    "p95": 1.93,
+                    "p99": 2.29,
+                    "max": 6.1,
+                    "min": 0.07
+                  },
+                  "totalMs": {
+                    "n": 589,
+                    "mean": 420.54,
+                    "p50": 358.27,
+                    "p90": 732.51,
+                    "p95": 733.55,
+                    "p99": 748.94,
+                    "max": 860.25,
+                    "min": 138.43
+                  },
+                  "transportMs": {
+                    "n": 589,
+                    "mean": 2.52,
+                    "p50": 2.5,
+                    "p90": 2.97,
+                    "p95": 3.2,
+                    "p99": 3.95,
+                    "max": 5.49,
+                    "min": 1.42
+                  }
+                }
+              },
+              "perTable": {
+                "1": {
+                  "actions": 591,
+                  "captureQueueMs": {
+                    "n": 591,
+                    "mean": 0.01,
+                    "p50": 0.01,
+                    "p90": 0.01,
+                    "p95": 0.02,
+                    "p99": 0.03,
+                    "max": 0.41,
+                    "min": 0.01
+                  },
+                  "captureMs": {
+                    "n": 591,
+                    "mean": 50.57,
+                    "p50": 52.25,
+                    "p90": 61.94,
+                    "p95": 62.89,
+                    "p99": 73.04,
+                    "max": 101.05,
+                    "min": 27.02
+                  },
+                  "recognitionMs": {
+                    "n": 591,
+                    "mean": 2.01,
+                    "p50": 1.89,
+                    "p90": 2.23,
+                    "p95": 2.39,
+                    "p99": 3.51,
+                    "max": 44.73,
+                    "min": 1.44
+                  },
+                  "validationMs": {
+                    "n": 591,
+                    "mean": 0.34,
+                    "p50": 0.25,
+                    "p90": 0.35,
+                    "p95": 0.54,
+                    "p99": 1.85,
+                    "max": 7.08,
+                    "min": 0.2
+                  },
+                  "decisionMs": {
+                    "n": 591,
+                    "mean": 0.09,
+                    "p50": 0.06,
+                    "p90": 0.08,
+                    "p95": 0.09,
+                    "p99": 0.31,
+                    "max": 6.59,
+                    "min": 0.03
+                  },
+                  "submitMs": {
+                    "n": 591,
+                    "mean": 0.12,
+                    "p50": 0.11,
+                    "p90": 0.16,
+                    "p95": 0.17,
+                    "p99": 0.29,
+                    "max": 1.14,
+                    "min": 0.06
+                  },
+                  "enqueueMs": {
+                    "n": 591,
+                    "mean": 0.02,
+                    "p50": 0.02,
+                    "p90": 0.03,
+                    "p95": 0.03,
+                    "p99": 0.08,
+                    "max": 0.41,
+                    "min": 0.01
+                  },
+                  "queueWaitMs": {
+                    "n": 591,
+                    "mean": 0.01,
+                    "p50": 0.01,
+                    "p90": 0.02,
+                    "p95": 0.02,
+                    "p99": 0.04,
+                    "max": 0.59,
+                    "min": 0.01
+                  },
+                  "revalidationMs": {
+                    "n": 591,
+                    "mean": 35.96,
+                    "p50": 36.93,
+                    "p90": 46.26,
+                    "p95": 46.55,
+                    "p99": 50.23,
+                    "max": 56.17,
+                    "min": 8.56
+                  },
+                  "wagerMs": {
+                    "n": 109,
+                    "mean": 960.53,
+                    "p50": 983.48,
+                    "p90": 1101.45,
+                    "p95": 1107.46,
+                    "p99": 1109.94,
+                    "max": 1115.68,
+                    "min": 729.27
+                  },
+                  "preMoveMs": {
+                    "n": 589,
+                    "mean": 178.46,
+                    "p50": 1.75,
+                    "p90": 983.29,
+                    "p95": 1012.03,
+                    "p99": 1109.05,
+                    "max": 1117.24,
+                    "min": 1.37
+                  },
+                  "moveMs": {
+                    "n": 589,
+                    "mean": 227.05,
+                    "p50": 208.4,
+                    "p90": 585.4,
+                    "p95": 585.91,
+                    "p99": 587.61,
+                    "max": 679.44,
+                    "min": 2.02
+                  },
+                  "clickMs": {
+                    "n": 589,
+                    "mean": 191.43,
+                    "p50": 153.31,
+                    "p90": 274.36,
+                    "p95": 293.8,
+                    "p99": 309.4,
+                    "max": 310.34,
+                    "min": 131.28
+                  },
+                  "ackMs": {
+                    "n": 589,
+                    "mean": 3.07,
+                    "p50": 3.07,
+                    "p90": 3.31,
+                    "p95": 3.51,
+                    "p99": 4.14,
+                    "max": 7.34,
+                    "min": 1.36
+                  },
+                  "leaseTailMs": {
+                    "n": 589,
+                    "mean": 0.08,
+                    "p50": 0.08,
+                    "p90": 0.1,
+                    "p95": 0.11,
+                    "p99": 0.22,
+                    "max": 0.58,
+                    "min": 0.04
+                  },
+                  "settleOutsideMs": {
+                    "n": 589,
+                    "mean": 150.64,
+                    "p50": 150.64,
+                    "p90": 151.57,
+                    "p95": 151.76,
+                    "p99": 152.24,
+                    "max": 153.04,
+                    "min": 149.29
+                  },
+                  "confirmMs": {
+                    "n": 589,
+                    "mean": 120.68,
+                    "p50": 114.95,
+                    "p90": 142.69,
+                    "p95": 147.54,
+                    "p99": 149.83,
+                    "max": 2862.07,
+                    "min": 91.18
+                  },
+                  "releaseMs": {
+                    "n": 589,
+                    "mean": 0.04,
+                    "p50": 0.04,
+                    "p90": 0.06,
+                    "p95": 0.07,
+                    "p99": 0.12,
+                    "max": 0.31,
+                    "min": 0.02
+                  },
+                  "leaseOccupancyMs": {
+                    "n": 591,
+                    "mean": 635.64,
+                    "p50": 405.57,
+                    "p90": 1733.94,
+                    "p95": 1776.62,
+                    "p99": 1888.48,
+                    "max": 1902.05,
+                    "min": 170.12
+                  },
+                  "inputServiceMs": {
+                    "n": 589,
+                    "mean": 635.97,
+                    "p50": 405.48,
+                    "p90": 1737.63,
+                    "p95": 1776.53,
+                    "p99": 1888.39,
+                    "max": 1901.92,
+                    "min": 170.03
+                  },
+                  "schedulingDelayM32Ms": {
+                    "n": 591,
+                    "mean": 35.97,
+                    "p50": 36.95,
+                    "p90": 46.28,
+                    "p95": 46.56,
+                    "p99": 50.37,
+                    "max": 56.19,
+                    "min": 8.57
+                  },
+                  "actionLatencyMs": {
+                    "n": 589,
+                    "mean": 910,
+                    "p50": 674.17,
+                    "p90": 2017.1,
+                    "p95": 2064.73,
+                    "p99": 2160.33,
+                    "max": 3312.09,
+                    "min": 435.97
+                  },
+                  "endToEndMs": {
+                    "n": 591,
+                    "mean": 959.29,
+                    "p50": 721.18,
+                    "p90": 2059.13,
+                    "p95": 2113.71,
+                    "p99": 2219.76,
+                    "max": 3343.52,
+                    "min": 287.85
+                  },
+                  "driver": {
+                    "queueMs": {
+                      "n": 589,
+                      "mean": 0.43,
+                      "p50": 0.04,
+                      "p90": 0.69,
+                      "p95": 1.74,
+                      "p99": 6.41,
+                      "max": 8.8,
+                      "min": 0
+                    },
+                    "checkMs": {
+                      "n": 589,
+                      "mean": 0.17,
+                      "p50": 0.16,
+                      "p90": 0.19,
+                      "p95": 0.2,
+                      "p99": 0.24,
+                      "max": 4.07,
+                      "min": 0.13
+                    },
+                    "focusMs": {
+                      "n": 589,
+                      "mean": 0.2,
+                      "p50": 0.19,
+                      "p90": 0.23,
+                      "p95": 0.24,
+                      "p99": 0.31,
+                      "max": 3.63,
+                      "min": 0.14
+                    },
+                    "guardMs": {
+                      "n": 589,
+                      "mean": 47.79,
+                      "p50": 0,
+                      "p90": 133.86,
+                      "p95": 156.76,
+                      "p99": 162.84,
+                      "max": 165.06,
+                      "min": 0
+                    },
+                    "drainMs": {
+                      "n": 589,
+                      "mean": 1.79,
+                      "p50": 1.81,
+                      "p90": 1.87,
+                      "p95": 1.93,
+                      "p99": 2.29,
+                      "max": 6.1,
+                      "min": 0.07
+                    },
+                    "totalMs": {
+                      "n": 589,
+                      "mean": 420.54,
+                      "p50": 358.27,
+                      "p90": 732.51,
+                      "p95": 733.55,
+                      "p99": 748.94,
+                      "max": 860.25,
+                      "min": 138.43
+                    },
+                    "transportMs": {
+                      "n": 589,
+                      "mean": 2.52,
+                      "p50": 2.5,
+                      "p90": 2.97,
+                      "p95": 3.2,
+                      "p99": 3.95,
+                      "max": 5.49,
+                      "min": 1.42
+                    }
+                  }
+                }
+              },
+              "droppedOldest": 0
+            },
+            "hostApi": {
+              "normal": {
+                "n": 2143,
+                "mean": 0,
+                "p50": 0,
+                "p95": 0,
+                "p99": 0.01,
+                "max": 0.21
+              },
+              "priority": {
+                "n": 1291,
+                "mean": 0.01,
+                "p50": 0,
+                "p95": 0.02,
+                "p99": 0.04,
+                "max": 0.1
+              },
+              "counts": {
+                "normal": 2143,
+                "priority": 1291,
+                "reservedUsed": 0
+              }
+            },
+            "resources": {
+              "format": "eightmax-resource-samples",
+              "version": 1,
+              "intervalMs": 5000,
+              "platform": "win32",
+              "cores": 4,
+              "ramGiB": 16,
+              "systemSamples": 95,
+              "machineCpuPct": {
+                "n": 95,
+                "mean": 7.02,
+                "p50": 5,
+                "p95": 28,
+                "max": 44
+              },
+              "machineUsedMemoryMB": {
+                "n": 95,
+                "mean": 3026.32,
+                "p50": 3025,
+                "p95": 3108,
+                "max": 3189
+              },
+              "gpu3dPct": {
+                "n": 95,
+                "mean": 14.57,
+                "p50": 14.2,
+                "p95": 18.71,
+                "max": 18.83
+              },
+              "gpuNote": "GPU Engine 3D utilisation (sum over engines)",
+              "processes": {
+                "EightMaxInput": {
+                  "cpuPctOfOneCore": {
+                    "n": 94,
+                    "mean": 4.61,
+                    "p50": 4.46,
+                    "p95": 10.17,
+                    "max": 12.66
+                  },
+                  "workingSetMB": {
+                    "n": 94,
+                    "mean": 21.87,
+                    "p50": 16.41,
+                    "p95": 34.58,
+                    "max": 34.6
+                  },
+                  "processes": {
+                    "n": 94,
+                    "mean": 1,
+                    "p50": 1,
+                    "p95": 1,
+                    "max": 1
+                  }
+                },
+                "EightMaxTestTable": {
+                  "cpuPctOfOneCore": {
+                    "n": 94,
+                    "mean": 2.64,
+                    "p50": 2.71,
+                    "p95": 3.73,
+                    "max": 4.46
+                  },
+                  "workingSetMB": {
+                    "n": 94,
+                    "mean": 32.41,
+                    "p50": 25.02,
+                    "p95": 46.63,
+                    "max": 46.77
+                  },
+                  "processes": {
+                    "n": 94,
+                    "mean": 1,
+                    "p50": 1,
+                    "p95": 1,
+                    "max": 1
+                  }
+                },
+                "EightMaxWorkbench": {
+                  "cpuPctOfOneCore": {
+                    "n": 94,
+                    "mean": 2.3,
+                    "p50": 2.22,
+                    "p95": 4.46,
+                    "max": 5.96
+                  },
+                  "workingSetMB": {
+                    "n": 94,
+                    "mean": 24.35,
+                    "p50": 18.28,
+                    "p95": 39.75,
+                    "max": 41.21
+                  },
+                  "processes": {
+                    "n": 94,
+                    "mean": 1,
+                    "p50": 1,
+                    "p95": 1,
+                    "max": 1
+                  }
+                },
+                "node": {
+                  "cpuPctOfOneCore": {
+                    "n": 94,
+                    "mean": 8.86,
+                    "p50": 8.21,
+                    "p95": 13.89,
+                    "max": 45.81
+                  },
+                  "workingSetMB": {
+                    "n": 94,
+                    "mean": 140.59,
+                    "p50": 132.8,
+                    "p95": 172.63,
+                    "max": 182.41
+                  },
+                  "processes": {
+                    "n": 94,
+                    "mean": 2,
+                    "p50": 2,
+                    "p95": 2,
+                    "max": 2
+                  }
+                }
+              },
+              "node": {
+                "cpuPctOfOneCore": {
+                  "n": 122,
+                  "mean": 7.85,
+                  "p50": 7.2,
+                  "p95": 11.88,
+                  "max": 64.05
+                },
+                "rssMB": {
+                  "n": 122,
+                  "mean": 107.34,
+                  "p50": 105.7,
+                  "p95": 129.4,
+                  "max": 139.4
+                },
+                "heapMB": {
+                  "n": 122,
+                  "mean": 24.85,
+                  "p50": 24.1,
+                  "p95": 33.1,
+                  "max": 35.2
+                }
+              }
+            },
+            "memoryGrowth": {
+              "format": "eightmax-m6-memory-growth",
+              "version": 2,
+              "criteria": "growth <= 25 % of the first third + 64 MB, and slope over the second half < 2 MB/min",
+              "runMinutes": 10,
+              "runMs": 602533,
+              "intervalMs": 5000,
+              "harnessPid": 2052,
+              "processes": [
+                {
+                  "process": "EightMaxInput",
+                  "id": 984,
+                  "role": "input driver",
+                  "script": null,
+                  "parentId": 1104,
+                  "judged": false,
+                  "samples": 95,
+                  "spanMin": 9.9,
+                  "firstMs": 4246,
+                  "lastMs": 597041,
+                  "spanMs": 592795,
+                  "maxGapMs": 7172,
+                  "minSpanMsToJudge": 600000,
+                  "firstThirdMB": 32.3,
+                  "lastThirdMB": 16.3,
+                  "growthMB": -16,
+                  "allowedMB": 72.1,
+                  "slopeMBPerMin": -0.042,
+                  "slopeLimitMBPerMin": 2,
+                  "ok": true,
+                  "note": "shorter than 10 minutes: recorded, not judged"
+                },
+                {
+                  "process": "EightMaxTestTable",
+                  "id": 9088,
+                  "role": "simulator table 1 window (EightMaxTestTable.exe, generation 0)",
+                  "script": null,
+                  "parentId": 7900,
+                  "judged": false,
+                  "samples": 14,
+                  "firstMs": 4246,
+                  "lastMs": 87009,
+                  "spanMs": 82763,
+                  "reason": "too few samples or too short a lifetime to judge growth"
+                },
+                {
+                  "process": "EightMaxWorkbench",
+                  "id": 1104,
+                  "role": "desktop host (EightMaxWorkbench.exe)",
+                  "script": "host-ready.js",
+                  "parentId": 2052,
+                  "judged": false,
+                  "samples": 95,
+                  "spanMin": 9.9,
+                  "firstMs": 4246,
+                  "lastMs": 597041,
+                  "spanMs": 592795,
+                  "maxGapMs": 7172,
+                  "minSpanMsToJudge": 600000,
+                  "firstThirdMB": 37.4,
+                  "lastThirdMB": 17,
+                  "growthMB": -20.4,
+                  "allowedMB": 73.3,
+                  "slopeMBPerMin": -0.425,
+                  "slopeLimitMBPerMin": 2,
+                  "ok": true,
+                  "note": "shorter than 10 minutes: recorded, not judged"
+                },
+                {
+                  "process": "node",
+                  "id": 2052,
+                  "role": "gameplay harness (this Node process)",
+                  "script": "gameplay-acceptance-0362m3.cjs",
+                  "parentId": 5040,
+                  "judged": false,
+                  "samples": 95,
+                  "spanMin": 9.9,
+                  "firstMs": 4246,
+                  "lastMs": 597041,
+                  "spanMs": 592795,
+                  "maxGapMs": 7172,
+                  "minSpanMsToJudge": 600000,
+                  "firstThirdMB": 115.3,
+                  "lastThirdMB": 98.1,
+                  "growthMB": -17.1,
+                  "allowedMB": 92.8,
+                  "slopeMBPerMin": -0.198,
+                  "slopeLimitMBPerMin": 2,
+                  "ok": true,
+                  "note": "shorter than 10 minutes: recorded, not judged"
+                },
+                {
+                  "process": "node",
+                  "id": 7900,
+                  "role": "simulator fixture (tools/test-table-035.cjs, fixture 1)",
+                  "script": "test-table-035.cjs",
+                  "parentId": 2052,
+                  "judged": false,
+                  "samples": 95,
+                  "spanMin": 9.9,
+                  "firstMs": 4246,
+                  "lastMs": 597041,
+                  "spanMs": 592795,
+                  "maxGapMs": 7172,
+                  "minSpanMsToJudge": 600000,
+                  "firstThirdMB": 49.2,
+                  "lastThirdMB": 30.1,
+                  "growthMB": -19.1,
+                  "allowedMB": 76.3,
+                  "slopeMBPerMin": -0.133,
+                  "slopeLimitMBPerMin": 2,
+                  "ok": true,
+                  "note": "shorter than 10 minutes: recorded, not judged"
+                },
+                {
+                  "process": "EightMaxTestTable",
+                  "id": 1588,
+                  "role": "simulator table 1 window (EightMaxTestTable.exe, generation 1)",
+                  "script": null,
+                  "parentId": 7900,
+                  "judged": false,
+                  "samples": 81,
+                  "spanMin": 8.4,
+                  "firstMs": 93323,
+                  "lastMs": 597041,
+                  "spanMs": 503718,
+                  "maxGapMs": 6307,
+                  "minSpanMsToJudge": 600000,
+                  "firstThirdMB": 43.3,
+                  "lastThirdMB": 22.4,
+                  "growthMB": -20.9,
+                  "allowedMB": 74.8,
+                  "slopeMBPerMin": -0.81,
+                  "slopeLimitMBPerMin": 2,
+                  "ok": true,
+                  "note": "shorter than 10 minutes: recorded, not judged"
+                }
+              ],
+              "harnessNodeRss": {
+                "judged": true,
+                "samples": 122,
+                "spanMin": 10,
+                "firstMs": 0,
+                "lastMs": 602526,
+                "spanMs": 602526,
+                "maxGapMs": 5011,
+                "minSpanMsToJudge": 600000,
+                "firstThirdMB": 117,
+                "lastThirdMB": 100.1,
+                "growthMB": -16.9,
+                "allowedMB": 93.3,
+                "slopeMBPerMin": 0.038,
+                "slopeLimitMBPerMin": 2,
+                "ok": true,
+                "note": null
+              },
+              "harnessNodeHeap": {
+                "judged": true,
+                "samples": 122,
+                "spanMin": 10,
+                "firstMs": 0,
+                "lastMs": 602526,
+                "spanMs": 602526,
+                "maxGapMs": 5011,
+                "minSpanMsToJudge": 600000,
+                "firstThirdMB": 23,
+                "lastThirdMB": 26.3,
+                "growthMB": 3.4,
+                "allowedMB": 69.7,
+                "slopeMBPerMin": 0.502,
+                "slopeLimitMBPerMin": 2,
+                "ok": true,
+                "note": null
+              },
+              "judgedProcesses": 0,
+              "notJudged": [
+                "input driver 984 (shorter than 10 minutes: recorded, not judged, span 592795 ms)",
+                "simulator table 1 window (EightMaxTestTable.exe, generation 0) 9088 (too few samples or too short a lifetime to judge growth, span 82763 ms)",
+                "desktop host (EightMaxWorkbench.exe) 1104 (shorter than 10 minutes: recorded, not judged, span 592795 ms)",
+                "gameplay harness (this Node process) 2052 (shorter than 10 minutes: recorded, not judged, span 592795 ms)",
+                "simulator fixture (tools/test-table-035.cjs, fixture 1) 7900 (shorter than 10 minutes: recorded, not judged, span 592795 ms)",
+                "simulator table 1 window (EightMaxTestTable.exe, generation 1) 1588 (shorter than 10 minutes: recorded, not judged, span 503718 ms)"
+              ],
+              "failing": [],
+              "ok": true,
+              "rawSamplesFile": "memory-samples-CASH-1.json"
+            },
+            "hostTrace": {
+              "format": "eightmax-m61-host-trace",
+              "version": 1,
+              "requests": 3434,
+              "open": 0,
+              "peakOpen": 2,
+              "outcomes": {
+                "ok": 3344,
+                "injected-failure": 90
+              },
+              "networkCauses": {},
+              "injectedFailures": 90,
+              "occupancy": [
+                {
+                  "open": 0,
+                  "ms": 157383,
+                  "share": 0.261
+                },
+                {
+                  "open": 1,
+                  "ms": 445767,
+                  "share": 0.739
+                },
+                {
+                  "open": 2,
+                  "ms": 26,
+                  "share": 0
+                }
+              ],
+              "durationsMs": {
+                "other": {
+                  "n": 5,
+                  "p50": 16.7,
+                  "p95": 47.1,
+                  "p99": 47.1,
+                  "max": 47.1
+                },
+                "driver": {
+                  "n": 9,
+                  "p50": 4.1,
+                  "p95": 265.8,
+                  "p99": 265.8,
+                  "max": 265.8
+                },
+                "probe": {
+                  "n": 120,
+                  "p50": 2,
+                  "p95": 2.7,
+                  "p99": 4.4,
+                  "max": 4.4
+                },
+                "capture": {
+                  "n": 2601,
+                  "p50": 35.8,
+                  "p95": 51.8,
+                  "p99": 56.3,
+                  "max": 80.9
+                },
+                "input": {
+                  "n": 699,
+                  "p50": 482.7,
+                  "p95": 1002.1,
+                  "p99": 1106.6,
+                  "max": 1115.3
+                }
+              },
+              "slowest": [
+                {
+                  "id": 1207,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1115.3,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 88,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1109.4,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 3042,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1108.8,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 1798,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1108.5,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 81,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1108.4,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 1101,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1107,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 983,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1106.6,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 1030,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1105.5,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 584,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1104.3,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                },
+                {
+                  "id": 1957,
+                  "path": "/api/input/command",
+                  "cmd": "enter-text",
+                  "ms": 1103.6,
+                  "openAtStart": 1,
+                  "outcome": "ok"
+                }
+              ],
+              "failures": 0,
+              "snapshotsDropped": 0,
+              "hostLogsRead": 0,
+              "file": "host-trace-CASH-1.json",
+              "reconciliation": []
+            },
+            "deadlineAnchorSlackMs": {
+              "n": 0
+            },
+            "changeAgeMs": {
+              "n": 589,
+              "mean": 999.8,
+              "p50": 758.1,
+              "p95": 2169.69,
+              "p99": 2280.12,
+              "max": 4931.7
+            }
+          }
+        },
+        "evidenceFiles": [],
+        "incorrectExplainedByMisdirectedPress": 0,
+        "incorrectActionsUnexplained": 0,
+        "aborted": null,
+        "fixtureTimeouts": [],
+        "lateFixtureReplies": [],
+        "oracleReadErrors": [],
+        "boundaryDumps": [],
+        "cash": {
+          "seatChanges": {
+            "joins": 0,
+            "leaves": 0,
+            "sitOuts": 4,
+            "sitIns": 3,
+            "rebuysAuto": 29,
+            "topUps": 12
+          },
+          "sessions": [
+            {
+              "reconciled": true,
+              "totals": {
+                "onTable": 460332,
+                "rake": 6107,
+                "cashOut": 0,
+                "boughtIn": 466439,
+                "profit": -6107
+              },
+              "counts": {
+                "joins": 0,
+                "leaves": 0,
+                "sitOuts": 4,
+                "sitIns": 3,
+                "rebuysAuto": 29,
+                "rebuysManual": 0,
+                "topUps": 12,
+                "bustedWaiting": 0,
+                "bustedLeft": 0
+              },
+              "endReason": null
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "cleanup": {
+    "childProcesses": [
+      {
+        "name": "desktop host",
+        "pid": 1104,
+        "exited": true,
+        "code": 0,
+        "signal": null
+      },
+      {
+        "name": "test-table fixture 1",
+        "pid": 7900,
+        "exited": true,
+        "code": 0,
+        "signal": null
+      }
+    ],
+    "allChildrenExited": true,
+    "activeResources": {},
+    "unexpected": [],
+    "ok": true
+  },
+  "summary": {
+    "scenarios": 1,
+    "passed": 1,
+    "failed": 0,
+    "withWarnings": 0,
+    "checks": 17,
+    "failedChecks": 0,
+    "warningChecks": 0,
+    "cleanupOk": true
+  },
+  "overall": "PASS",
+  "durationMs": 603007,
+  "exitCode": 0
+}
