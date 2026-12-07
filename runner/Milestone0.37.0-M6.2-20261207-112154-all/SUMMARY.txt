@@ -1,0 +1,50 @@
+EightMax Test Workbench 0.37.0 Milestone 6.2 - test results (all)
+
+Display as Windows reports it: not reported (not Windows)
+RESULT: PASS (parts not run here: windows: needs Windows (real simulator windows))
+Mouse speed: Normal, 1200 px/s (the baseline speed) - simulator test operations only
+Machine: linux 7.0.0-1020-azure x64, 4 cores (AMD EPYC 7763 64-Core Processor), 15.6 GiB
+
+Startup verification: PASS
+  PASS application files present
+  PASS package integrity (SHA256SUMS.txt, tools/release-integrity.cjs)
+  PASS bundled Node.js runtime
+  PASS one application version: 0.37.0 everywhere
+  PASS every executable is the one recorded (Milestone 6.1, or rebuilt on Windows for Milestone 6.2 with its CI build)
+  PASS the input driver source has the press interlock and refuses any program but the bundled simulator
+  PASS mouse speed for this run is inside the validated limits (400-2800 px/s)
+  PASS the Milestone 6 modules load (hand state, OCR with its exact cache, oracle, profiler)
+  PASS the Milestone 6.2 repairs are present (frame identity, exclusive window changes, raise mode await, raise before the pointer moves, activation trace, harness memory)
+  PASS no solver connected, decision execution disabled, the embedded EightMax 5.1 unchanged
+
+targeted: PASS
+  PASS targeted-old-option-h-cash-2-tables-injected-timeout (exit 1, 51 s)
+  PASS targeted-corrected-option-h-cash-2-tables (exit 0, 124 s)
+  PASS targeted-window-changes-2-tables (exit 0, 92 s)
+
+Input safety, outcome classes, window lifecycle, recovery: PASS - 120 passed, 0 failed, 0 skipped in 11 suites
+
+Hand-state reconstruction against the simulator oracle: PASS - 28 passed, 0 failed, 0 skipped in 5 suites
+  oracle matrix: PASS - silent contradictions 0, untracked although the opening was read 0
+
+faults: PASS (in-process simulator fixture (fake desktop host): fault handling logic; the same faults run with real windows in the windows / sustained parts)
+  PASS faults-tournament-2-tables (exit 0, 92 s)
+  PASS faults-tournament-6max-1-table (exit 0, 65 s)
+  PASS faults-cash-6max-2-tables (exit 0, 125 s)
+
+Performance profile and memory growth: PASS - 2 passed, 0 failed, 0 skipped in 1 suites
+  profile: written (profile-0370m6.json)
+
+Milestone 6.2, 6.1 and 6 releases and the Milestone 5, 4, 3, 2, 1 and 4.0 regression: PASS - 414 passed, 0 failed, 2 skipped in 49 suites
+
+windows: NOT RUN (needs Windows (real simulator windows))
+
+Skipped tests (not passed):
+  tests/engine-inspector-0370m4.test.cjs: a real unpacked EightMax 5.25 release folder (EIGHTMAX_525_DIR) is verified by static inspection (EIGHTMAX_525_DIR does not name an unpacked 5.25 release folder here (the release is not part of the Workbench package))
+  tests/solver-tree.test.cjs: native EightMax CLI trains an on-demand postflop study off-thread and the JS reader returns the same kind of answer (native CLI (EIGHTMAX_TEST_CLI) not available: native postflop training not verified in this run)
+
+What this tested: input only to registered bundled simulator windows (press interlock, emergency stop, refusals), one outcome class
+per operation, process ownership, hand-state reconstruction against the simulator oracle, fault injection and recovery, the per-frame
+profile and memory growth, and the Milestone 5 / 4 / 3 / 2 / 1 / 4.0 regression. Decisions are scripted test decisions: no solver is
+connected. Results folder:
+  /home/runner/work/_temp/m62-linux/runner/Milestone0.37.0-M6.2-20261207-112154-all
