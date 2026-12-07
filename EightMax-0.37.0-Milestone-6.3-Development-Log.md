@@ -254,3 +254,34 @@ were right; the harness was wrong for any window with more than 3,000 entries.
   Windows); build identity and ZIP verification updated.
 - Final workflow retried with a shorter workflow name (217 characters before; the 6.2 workflow, which started normally, had 205) and a
   shorter step name; no job, step or check was removed.
+
+### Final run 47904944269 on ZIP 3a093ce8…0c6b (cancelled at 20:37 UTC; every job that had ended passed)
+
+The run started at 19:54 UTC. When it was cancelled, 22 of its 43 jobs had ended, all with success: plan, package (1,770 of 1,770
+files), startup (115 passed, 0 failed, 5 skipped), profile, probe, dialog, full acceptance on the 6.2 ZIP (144 passed, 0 failed,
+5 skipped; complete suite inside it 1,380 passed, 0 failed, 59 skipped), launcher I and H at 100 %, launcher J (two tables, 20
+minutes, 0.712 MB/min), launcher L (one table, 10 minutes: tournament −0.206, cash −1.434 MB/min), launcher V (3840 × 2160 at 125 % on
+the CI virtual display: three runs passed) and the sustained workloads t6-1x10, t6-2x10, t6-5x30, t6-8x30 (pass with one warning: a
+press caught by the injected host outage, which the journal shows was not applied), t8-1x10, t8-2x10, t8-8x30, c6-1x10, c6-2x10 and
+c8-2x10. The other 21 were cancelled. The results are on the branches `m63-0370-results/47904944269-*` and in the validation report
+(section 7.2).
+
+### Development checkpoint 6: the per-role figures of the capacity summary
+
+Option L's summary of that run printed, for a one-table tournament, "simulator table window 22.8 % 501 MB (11 processes)". A one-table
+tournament run opens a new table window whenever a tournament ends and at the close / reopen fault: 11 windows over 10 minutes, never
+more than one at once. `tools/capacity-0370m63.cjs` (new in 6.3) added each process's last working set and its CPU rate over its own
+lifetime over every process of a role, which counted windows that never ran together.
+
+- `tools/capacity-0370m63.cjs`: per role, the CPU seconds of all the role's processes over the sampled span of the run (% of one
+  core), the largest sum of working set and of private bytes in one sample (the peak at one moment), the processes over the run and
+  the most alive at once. The same run now reads "simulator table window 2.9 % 48 MB (11 processes over the run, at most 1 at once)".
+  Measurement only: no verdict, check or limit depends on it.
+- `tests/m63-runner-0370.test.cjs`: a new test with table windows that follow one another and one overlap (95 MB peak, not 195; 30 %
+  of one core, not 120 %), and a run too short for a rate (none printed rather than an invented one).
+- Changelog and the test read-me say what the line means.
+- Release ZIP re-packaged: SHA-256 eeab520fdf80f361b6740d074bce3d65ce3b95413d0570b8be78994829f127c6 (83,231,126 bytes, 1,771 entries);
+  strict verification from a fresh extraction into a path with spaces passes (1,770 of 1,770 listed files). Overlay (5 files), build
+  identity and ZIP verification updated.
+- The run on ZIP 3a093ce8…0c6b was cancelled so that the final run validates the ZIP that is published; the final workflow runs again,
+  every job, on ZIP eeab520f…27c6.

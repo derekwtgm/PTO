@@ -102,6 +102,31 @@ test('M6.3 capacity summary (tools/capacity-0370m63.cjs): actions per table per 
   const noRaw = CAP.summarizeRun(report, null, 'fixture'); assert.equal(noRaw.cpuMachinePercent, undefined); assert.equal(noRaw.memoryJudgement, undefined);
 });
 
+test('M6.3 capacity summary by role: processes that follow one another are not added up (peak working set at one moment, CPU over the run; final run 47904944269 printed 11 tournament windows as 501 MB)', () => {
+  // 0..600 s, one sample every 5 s. Table windows one after another (a tournament that ends, the close / reopen fault): 21 from 0 to
+  // 195 s, 22 from 200 to 395 s, 23 from 400 to 600 s, each 50 MB and 0.3 s of CPU per second; 24 overlaps 22 from 300 to 310 s
+  // (45 MB). The harness (10) runs through the run at 0.25 s per second.
+  const MB = 2 ** 20, S = [], node = [], win = [[21, 0, 195000, 50], [22, 200000, 395000, 50], [23, 400000, 600000, 50], [24, 300000, 310000, 45]];
+  for (let t = 0; t <= 600000; t += 5000) {
+    const procs = [{ name: 'node', id: 10, cpuS: t / 1000 * 0.25, ws: 150 * MB, priv: 140 * MB }];
+    for (const [id, a, b, ws] of win) if (t >= a && t <= b) procs.push({ name: 'EightMaxTestTable', id, cpuS: (t - a) / 1000 * 0.3, ws: ws * MB, priv: (ws - 10) * MB });
+    S.push({ rel: t, cpuPct: 20, freeMB: 9000, totalMB: 16384, cores: 4, procs }); node.push({ t, rssMB: 150, heapMB: 40 });
+  }
+  const roles = [[10, 'gameplay harness'], [21, 'simulator table 1 window (fx-1)'], [22, 'simulator table 1 window (fx-1)'], [23, 'simulator table 1 window (fx-1)'], [24, 'simulator table 1 window (fx-1)']];
+  const report = { scenarios: [{ id: 'S1', status: 'pass', checks: [], metrics: { tables: 1, actionsConfirmed: 500, actionsAttempted: 500, measurements: { seconds: 600 } } }] };
+  const row = CAP.summarizeRun(report, { samples: S, node, harnessPid: 10, intervalMs: 5000, roles }, 'sequential'), w = row.byRole['simulator table window'];
+  assert.equal(w.processes, 4); assert.equal(w.atOnce, 2);
+  assert.equal(w.workingSetMB, 95, 'peak at one moment: 22 and 24 together (50 + 45), never 50 + 50 + 50 + 45 = 195');
+  assert.equal(w.privateMB, 75);
+  assert.equal(w.cpuSeconds, 180); assert.equal(w.cpuPercentOfOneCore, 30, '(58.5 + 58.5 + 60 + 3) s over 600 s, not 30 + 30 + 30 + 30 = 120 % of rates over different lifetimes');
+  assert.equal(row.byRole['gameplay harness'].cpuPercentOfOneCore, 25); assert.equal(row.byRole['gameplay harness'].workingSetMB, 150); assert.equal(row.byRole['gameplay harness'].atOnce, 1);
+  const text = CAP.lines([row]).join('\n');
+  assert.match(text, /by role \(CPU % of one core over the run, peak working set MB at one moment\): gameplay harness 25 % 150 MB; simulator table window 30 % 95 MB \(4 processes over the run, at most 2 at once\)/);
+  // a run too short to give a rate prints none rather than an invented one
+  const short = CAP.summarizeRun(report, { samples: S.slice(0, 3), node: node.slice(0, 3), harnessPid: 10, intervalMs: 5000, roles }, 'short');
+  assert.equal(short.byRole['gameplay harness'].cpuPercentOfOneCore, null); assert.match(CAP.lines([short]).join('\n'), /gameplay harness - % 150 MB/);
+});
+
 test('M6.3 launcher: ASCII with CRLF; A to M, T and I as Milestone 6.2; P capacity, R endurance, S 60-minute one-table memory, V display; through the Milestone 6.3 runner', () => {
   const b = fs.readFileSync(path.join(ROOT, 'RUN-0370-MILESTONE6.3-TESTS.cmd')); assert.ok([...b].every((c) => c < 128), 'ASCII'); const s = b.toString('latin1');
   assert.ok(!/[^\r]\n/.test(s), 'CRLF line ends');

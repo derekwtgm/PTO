@@ -7,10 +7,16 @@
  *
  * Per run: format, tables, duration, the run's verdict and failed checks, confirmed actions per table per minute, latency percentiles
  * (decision to confirmed action, waiting for the one mouse, press to confirmation, cursor travel), outcome classes, host communication
- * failures, CPU (the whole machine: mean / p95 / max; per role: % of one core from each process's CPU time), memory (the machine's free
- * memory at its lowest; per role: working set and private bytes at the end; the long-lived processes judged with the Milestone 6.3
- * judgement, limits unchanged) and the Milestone 6.3 figures (how actions were confirmed, after the hand ended, late journal evidence,
- * frame stamp, raw frames, frame pool). Measurement only: it changes no verdict and reads nothing but the files it is given. */
+ * failures, CPU (the whole machine: mean / p95 / max; per role: % of one core over the run, from the CPU time of all the role's
+ * processes), memory (the machine's free memory at its lowest; per role: working set and private bytes at their peak at one moment, the
+ * sum over the role's processes alive in one sample; the long-lived processes judged with the Milestone 6.3 judgement, limits unchanged)
+ * and the Milestone 6.3 figures (how actions were confirmed, after the hand ended, late journal evidence, frame stamp, raw frames, frame
+ * pool). Measurement only: it changes no verdict and reads nothing but the files it is given.
+ *
+ * Per role, a run can have many processes one after another: a one-table tournament run of 10 minutes opened 11 table windows (each
+ * tournament that ends, and the close / reopen fault, opens a new one). The first 6.3 package added each process's last working set and
+ * its CPU rate over its own lifetime, so that run printed "simulator table window 22.8 % 501 MB (11 processes)" for windows that never
+ * ran together (final run 47904944269, option L). The peak at one moment and the CPU over the run are what the role used. */
 const fs = require('node:fs'), path = require('node:path');
 const RS = require('./resource-sampler-040.cjs');
 const MB = 1048576;
@@ -49,16 +55,21 @@ function summarizeRun(report, raw, label) {
     const cpu = S.map((s) => s.cpuPct).filter(Number.isFinite), free = S.map((s) => s.freeMB).filter(Number.isFinite);
     row.cpuMachinePercent = cpu.length ? { mean: +(cpu.reduce((a, b) => a + b, 0) / cpu.length).toFixed(1), p95: pct(cpu, 0.95), max: Math.max(...cpu), cores: (S[0] && S[0].cores) || null } : null;
     row.memoryMachineMB = free.length ? { total: (S[0] && S[0].totalMB) || null, freeMin: Math.min(...free), freeFirst: free[0], freeLast: free[free.length - 1] } : null;
-    // per role: % of one core from the CPU seconds between a process's first and last sample; working set / private bytes at its last sample
-    const per = new Map();
-    for (const s of S) for (const p of s.procs || []) { const k = p.name + ':' + p.id; const e = per.get(k) || { name: p.name, id: p.id, first: null, last: null }; if (!e.first) e.first = { t: s.rel, cpuS: p.cpuS }; e.last = { t: s.rel, cpuS: p.cpuS, ws: p.ws, priv: p.priv }; per.set(k, e); }
-    const byRole = {};
-    for (const e of per.values()) {
-      const role = roleName(roles.get(e.id) || e.name), dt = (e.last.t - e.first.t) / 1000, r = byRole[role] || (byRole[role] = { processes: 0, cpuPercentOfOneCore: 0, workingSetMB: 0, privateMB: 0 });
-      r.processes++; if (dt > 30 && Number.isFinite(e.last.cpuS - e.first.cpuS)) r.cpuPercentOfOneCore += 100 * (e.last.cpuS - e.first.cpuS) / dt;
-      if (Number.isFinite(e.last.ws)) r.workingSetMB += e.last.ws / MB; if (Number.isFinite(e.last.priv)) r.privateMB += e.last.priv / MB;
+    // per role: % of one core over the run (the CPU seconds of every process of the role between its first and last sample, over the
+    // sampled span of the run); working set / private bytes at their peak at one moment (the largest sum over the role's processes in one
+    // sample); the processes of the run and the most alive at once. A process is its name and id: a reused id with another name is another.
+    const per = new Map(), byRole = {}, span = S.length > 1 ? (S[S.length - 1].rel - S[0].rel) / 1000 : 0;
+    const roleOf = (p) => roleName(roles.get(p.id) || p.name), entry = (role) => byRole[role] || (byRole[role] = { processes: 0, atOnce: 0, cpuSeconds: 0, cpuPercentOfOneCore: null, workingSetMB: 0, privateMB: 0 });
+    for (const s of S) {
+      const sum = new Map();
+      for (const p of s.procs || []) {
+        const k = p.name + ':' + p.id; const e = per.get(k) || { name: p.name, id: p.id, role: roleOf(p), first: null, last: null }; if (!e.first) e.first = { t: s.rel, cpuS: p.cpuS }; e.last = { t: s.rel, cpuS: p.cpuS }; per.set(k, e);
+        const x = sum.get(e.role) || { n: 0, ws: 0, priv: 0 }; x.n++; if (Number.isFinite(p.ws)) x.ws += p.ws; if (Number.isFinite(p.priv)) x.priv += p.priv; sum.set(e.role, x);
+      }
+      for (const [role, x] of sum) { const r = entry(role); r.atOnce = Math.max(r.atOnce, x.n); r.workingSetMB = Math.max(r.workingSetMB, x.ws / MB); r.privateMB = Math.max(r.privateMB, x.priv / MB); }
     }
-    for (const r of Object.values(byRole)) { r.cpuPercentOfOneCore = +r.cpuPercentOfOneCore.toFixed(1); r.workingSetMB = Math.round(r.workingSetMB); r.privateMB = Math.round(r.privateMB); }
+    for (const e of per.values()) { const r = entry(e.role), d = e.last.cpuS - e.first.cpuS; r.processes++; if (Number.isFinite(d) && d >= 0) r.cpuSeconds += d; }
+    for (const r of Object.values(byRole)) { r.cpuPercentOfOneCore = span > 30 ? +(100 * r.cpuSeconds / span).toFixed(1) : null; r.cpuSeconds = +r.cpuSeconds.toFixed(1); r.workingSetMB = Math.round(r.workingSetMB); r.privateMB = Math.round(r.privateMB); }
     row.byRole = byRole;
     const nodeT = (raw.node || []).map((x) => x.t), runMs = Math.max(nodeT.length ? Math.max(...nodeT) : 0, S.length ? Math.max(...S.map((s) => s.rel)) : 0);
     try {
@@ -84,7 +95,7 @@ function lines(rows) {
     out.push('    actions: ' + f(r.confirmedActions) + ' confirmed of ' + f(r.attemptedActions) + ' (' + f(r.actionsPerTablePerMinute) + ' per table per minute); hands ' + f(r.completedHands) + '; outcomes ' + Object.entries(oc).map(([k, v]) => k + ' ' + v).join(', '));
     out.push('    latency ms p50 / p95: decision to confirmed ' + L(r.latencyMs.action) + ', waiting for the mouse ' + L(r.latencyMs.scheduling) + ', press to confirmation ' + L(r.latencyMs.confirmation) + '; host communication failures ' + f(r.hostCommunicationFailures));
     if (r.cpuMachinePercent) out.push('    CPU (machine) mean / p95 / max ' + r.cpuMachinePercent.mean + ' / ' + r.cpuMachinePercent.p95 + ' / ' + r.cpuMachinePercent.max + ' %; free memory lowest ' + f(r.memoryMachineMB && r.memoryMachineMB.freeMin) + ' MB of ' + f(r.memoryMachineMB && r.memoryMachineMB.total) + ' MB');
-    if (r.byRole) out.push('    by role (CPU % of one core, working set MB): ' + Object.entries(r.byRole).map(([k, v]) => k + ' ' + v.cpuPercentOfOneCore + ' % ' + v.workingSetMB + ' MB' + (v.processes > 1 ? ' (' + v.processes + ' processes)' : '')).join('; '));
+    if (r.byRole) out.push('    by role (CPU % of one core over the run, peak working set MB at one moment): ' + Object.entries(r.byRole).map(([k, v]) => k + ' ' + f(v.cpuPercentOfOneCore) + ' % ' + v.workingSetMB + ' MB' + (v.processes > 1 ? ' (' + v.processes + ' processes over the run, at most ' + v.atOnce + ' at once)' : '')).join('; '));
     if (mj.judged !== undefined) out.push('    memory (6.3 judgement, limits unchanged): ' + (mj.ok ? 'every judged process within the limits' : 'OVER THE LIMIT: ' + (mj.failing || []).join('; ').slice(0, 300)) + ' (' + mj.judged + ' judged); harness working set ' + f(h.growthMB) + ' MB, ' + f(h.slopeMBPerMin) + ' MB/min; private bytes ' + f(h.privateGrowthMB) + ' MB, ' + f(h.privateSlopeMBPerMin) + ' MB/min' + (h.trim ? '; Windows trimmed its working set' : ''));
     if (x) out.push('    confirmation: ' + Object.entries(x.confirmedBy).map(([k, v]) => k + ' ' + v).join(', ') + '; after the hand ended ' + x.confirmedAfterHandEnd + '; late journal evidence ' + (Object.entries(x.lateEvidence).map(([k, v]) => k + ' ' + v).join(', ') || 'none') + '; unaccounted inputs ' + x.unaccountedInputs + '; frames ' + x.transport + (x.frameStamp ? ', torn ' + x.frameStamp.tornFrames : '') + (r.framePool ? '; frame pool after the run: ' + (r.framePool.pass ? 'every frame returned' : 'NOT RETURNED ' + r.framePool.outstanding) : ''));
   }
