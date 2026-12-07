@@ -99,11 +99,11 @@ jobs:
           have=$(sha256sum "$RC2_ZIP" | cut -d' ' -f1); echo "m62 zip sha256 $have (expected $RC2_SHA256)" | tee "$out/package.log"; [ "$have" = "$RC2_SHA256" ]
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2]); print('m62 entries', len(z.namelist()))" "$RC2_ZIP" work | tee -a "$out/package.log"
           (cd work/EightMax-Test-Workbench && python -I -c "import hashlib,pathlib,sys; r=pathlib.Path('.'); L=[l.split('  ',1) for l in pathlib.Path('SHA256SUMS.txt').read_text(encoding='utf-8').splitlines() if l.strip()]; bad=[f for h,f in L if hashlib.sha256((r/f).read_bytes()).hexdigest()!=h]; print('m62 manifest entries', len(L), 'mismatches', len(bad), bad[:5]); sys.exit(1 if bad else 0)") | tee -a "$out/package.log"
-          (cd work/EightMax-Test-Workbench && sha256sum desktop/*.cs desktop/input/*.cs desktop/testtable/*.cs) > "$out/m62-sources.sha256"
+          (cd work/EightMax-Test-Workbench && sha256sum desktop/*.cs desktop/capture/*.cs desktop/input/*.cs desktop/testtable/*.cs) > "$out/m62-sources.sha256"
           cp -a m370m63-overlay/EightMax-Test-Workbench/. work/EightMax-Test-Workbench/
           if [ -f m370m63-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "work/EightMax-Test-Workbench/$f"; done < m370m63-overlay/DELETED.txt; fi
           cd work/EightMax-Test-Workbench
-          sha256sum desktop/*.cs desktop/input/*.cs desktop/testtable/*.cs | tee "$out/m63-sources.sha256" | tee -a "$out/package.log"
+          sha256sum desktop/*.cs desktop/capture/*.cs desktop/input/*.cs desktop/testtable/*.cs | tee "$out/m63-sources.sha256" | tee -a "$out/package.log"
           echo "W=$(cygpath -w "$PWD")" >> "$GITHUB_ENV"
       - name: Build with windows\Build-Executables.ps1 (-SkipWgc); keep the Milestone 6.2 binary of every executable whose sources did not change
         shell: powershell
@@ -119,13 +119,16 @@ jobs:
           $after = @{}; foreach ($l in Get-Content (Join-Path $out 'm63-sources.sha256')) { $h, $f = $l -split '\s+', 2; $after[$f.Trim().TrimStart('*')] = $h }
           $changed = @($after.Keys | Where-Object { $before[$_] -ne $after[$_] } | Sort-Object); "changed C# sources: $($changed -join ', ')"
           # which executable each source belongs to (windows\Build-Executables.ps1): the host = desktop/*.cs, the input driver = desktop/input, the test table = desktop/testtable
-          $map = [ordered]@{ 'EightMaxWorkbench.exe' = @($changed | Where-Object { $_ -match '^desktop/[^/]+\.cs$' }); 'EightMaxInput.exe' = @($changed | Where-Object { $_ -match '^desktop/input/' }); 'EightMaxTestTable.exe' = @($changed | Where-Object { $_ -match '^desktop/testtable/' }) }
+          $map = [ordered]@{ 'EightMaxWorkbench.exe' = @($changed | Where-Object { $_ -match '^desktop/[^/]+\.cs$' }); 'EightMaxInput.exe' = @($changed | Where-Object { $_ -match '^desktop/input/' }); 'EightMaxTestTable.exe' = @($changed | Where-Object { $_ -match '^desktop/testtable/' }); 'EightMaxCapture.exe' = @($changed | Where-Object { $_ -match '^desktop/capture/' -or $_ -eq 'desktop/CaptureService.cs' }) }
+          # EightMaxCapture.exe (the capture check tool) is compiled from desktop/capture/EightMaxCapture.cs AND desktop/CaptureService.cs: a
+          # change of the capture service rebuilds it too. It keeps its own component version (0.35.0.0); the others carry 0.37.0.9.
           $exes = [ordered]@{}; $shipped = @()
           foreach ($n in $map.Keys) {
-            $e = Join-Path $bin $n; $fv = (Get-Item $e).VersionInfo; $ver = $null; if ($n -ne 'EightMaxWorkbench.exe') { $ver = (& $e --version 2>&1 | Out-String).Trim() }
+            $e = Join-Path $bin $n; $fv = (Get-Item $e).VersionInfo; $ver = $null; if ($n -ne 'EightMaxWorkbench.exe') { $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { $va = if ($n -eq 'EightMaxCapture.exe') { 'version' } else { '--version' }; $ver = (& $e $va 2>&1 | Out-String).Trim() } catch { $ver = 'version query failed: ' + $_ } finally { $ErrorActionPreference = $eap } }
             $rebuilt = $map[$n].Count -gt 0
             $exes['desktop/bin/' + $n] = [ordered]@{ rebuilt = $rebuilt; changedSources = $map[$n]; sha256 = (& $sha $e); bytes = (Get-Item $e).Length; fileVersion = $fv.FileVersion; productVersion = $fv.ProductVersion; versionOutput = $ver; m62Sha256 = (& $sha (Join-Path $env:W ('desktop\bin\' + $n))) }
-            if ($rebuilt) { if ($fv.FileVersion -ne '0.37.0.9') { throw ($n + ' file version ' + $fv.FileVersion + ', expected 0.37.0.9') }; Copy-Item -LiteralPath $e -Destination (Join-Path $env:W ('desktop\bin\' + $n)) -Force; $shipped += ('desktop/bin/' + $n) }
+            $want = if ($n -eq 'EightMaxCapture.exe') { '0.35.0.0' } else { '0.37.0.9' }
+            if ($rebuilt) { if ($fv.FileVersion -ne $want) { throw ($n + ' file version ' + $fv.FileVersion + ', expected ' + $want) }; Copy-Item -LiteralPath $e -Destination (Join-Path $env:W ('desktop\bin\' + $n)) -Force; $shipped += ('desktop/bin/' + $n) }
           }
           $os = Get-CimInstance Win32_OperatingSystem
           $rec = [ordered]@{ format = 'eightmax-0370m63-build'; version = 1; executables = $exes; shippedFromThisBuild = $shipped; builtAt = [DateTime]::UtcNow.ToString('o'); buildHost = 'Windows: ' + $os.Caption + ' ' + $os.Version + ' build ' + $os.BuildNumber; script = 'windows\Build-Executables.ps1 -SkipWgc'; ci = [ordered]@{ runId = $env:GITHUB_RUN_ID; repository = $env:GITHUB_REPOSITORY; sha = $env:GITHUB_SHA }; changedSources = $changed }
