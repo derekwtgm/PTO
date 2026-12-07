@@ -142,3 +142,109 @@ One table, 10 minutes, every fault kind (memory judged with the 6.3 judgement fo
 The m63 tree with checkpoint 2: build; the round 1 targeted list plus the two new test files; capacity at 1, 2, 5, 8 and 10 tables for
 tournament 6-max, tournament 8-max, cash 6-max and cash 8-max (15 minutes each, every fault kind); endurance: one table for 120 minutes
 (tournament 8-max, cash 6-max) and five tables for 90 minutes (tournament 6-max, cash 8-max).
+
+#### Round 1 final results (run 47888449702, complete)
+
+| run (one table unless stated) | verdict | confirmed actions | confirmation p95 (ms) | harness working set growth (MB) / slope (MB/min) | harness private bytes growth (MB) / slope (MB/min) |
+|---|---|---|---|---|---|
+| m63 tournament 8-max, 20 min | pass | 1,111 | 53.1 | −10.9 / 0.314 | 7.1 / 0.549 |
+| m63 cash 6-max, 20 min | pass | 1,228 | 53.5 | −14.6 / −0.192 | 8.6 / 0.089 |
+| m63 tournament 8-max, 60 min | pass | 3,437 | 54.7 | −1.3 / −0.085 | 8.7 / −0.017 |
+| m63 cash 6-max, 60 min | **fail** (one check, see checkpoint 4); memory within the limits | 3,648 | 55.0 | 3.5 / 0.374 | 13.2 / 0.366 |
+| m63 cash 6-max at 125 %, 10 min | pass | 604 | 54.5 | −29.7 / −0.097 | 8.1 / 0.837 |
+| m63 tournament 8-max, two tables at 125 %, 10 min | pass | 359 | 52.0 | −18.0 / −0.033 | 10.8 / 0.812 |
+| m63 cash 6-max, ten tables, 30 min | pass | 2,508 | 52.3 | −0.9 / 0.548 | 18.5 / 0.565 |
+| m63 tournament 8-max, ten tables, 30 min | pass with one warning | 2,511 | 53.8 | −0.8 / 0.220 | 14.9 / 0.383 |
+
+Round 0 (the 6.2 ZIP, same runner image) for comparison: tournament 8-max 20 min −12.4 / 0.696 and 60 min −0.3 / 0.076; cash 6-max
+20 min −6.5 / 0.103 and 60 min 7.8 / 0.481; confirmation p95 134–154 ms; ten tables 8.2–8.3 confirmed actions per table per minute.
+
+- The harness's private bytes, which rose 0.6–1.1 MB/min over 10 minutes, level off: 0.09–0.55 MB/min over 20 minutes and −0.02 to
+  0.37 MB/min over 60 minutes (limits unchanged: 2 MB/min). The working set slope is below 0.4 MB/min in every 20- and 60-minute run.
+- The warning of the ten-table tournament run (and of the 6.2 ten-table run in round 0): the injected close-and-reopen fault closed a
+  table window 0.3 s after a press was sent (`target-lost`). The action stayed unconfirmed, the table paused for review, nothing was
+  repeated, and the simulator's record shows the call applied. Expected by design; reported, not hidden.
+- The 4K attempt (CI hosted runner with a virtual display driver; NOT the target PC): the Hyper-V display offers no 3840 × 2160 mode
+  (`DISP_CHANGE_BADMODE`), the virtual display driver does (3840 × 2160 set, 125 % set, 120 DPI). On it: cash 6-max one table 10 min
+  pass (628 confirmed), tournament 8-max two tables 10 min pass (360 confirmed). Two actions of the cash run stayed unconfirmed, both
+  during injected faults (close-and-reopen `target-lost`; no reliable reading within 4 s after the reopen) and both paused the table.
+
+#### Round 2 results: capacity (run 47893586525; 15 minutes each, every fault kind, m63 tree)
+
+| format | tables | verdict | confirmed actions | per table per min | confirmation p95 (ms) | action p95 (ms) | system CPU mean / p95 (%) | table windows working set (MB) | harness growth (MB) / slope (MB/min) | lowest free RAM (MB of 16,379) | safety refusals | unconfirmed |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tournament 6-max | 1 | pass | 851 | 56.73 | 54.12 | 1904.69 | 6.9 / 26 | 647 | -20.7 / -1.478 | 13249 | 1 | 2 |
+| tournament 6-max | 2 | pass | 531 | 17.68 | 53.06 | 4515.49 | 7.6 / 22 | 176 | -21.9 / -0.899 | 13237 | 3 | 1 |
+| tournament 6-max | 5 | pass | 1268 | 16.87 | 52.78 | 5276.63 | 7.6 / 23 | 173 | -18.6 / 0.11 | 13130 | 9 | 0 |
+| tournament 6-max | 8 | pass | 1242 | 10.25 | 52.78 | 7672.86 | 9 / 25 | 248 | -15.8 / 0.334 | 12986 | 36 | 0 |
+| tournament 6-max | 10 | pass | 1254 | 8.26 | 54.48 | 8206.65 | 10.6 / 31 | 235 | -9.6 / 0.66 | 12985 | 98 | 0 |
+| tournament 8-max | 1 | pass | 831 | 55.34 | 51.72 | 1883.88 | 4.9 / 20 | 518 | -16.1 / -0.194 | 13240 | 0 | 3 |
+| tournament 8-max | 2 | pass | 520 | 17.31 | 53.65 | 4613.89 | 8.4 / 23 | 110 | -11.8 / -0.05 | 13262 | 2 | 2 |
+| tournament 8-max | 5 | pass with one warning | 1257 | 16.7 | 54.66 | 5230.78 | 11.1 / 29 | 197 | -10.4 / -0.093 | 13121 | 10 | 1 |
+| tournament 8-max | 8 | pass | 1234 | 10.22 | 54.19 | 7725.5 | 9.9 / 29 | 214 | -7.1 / 1.283 | 13058 | 30 | 0 |
+| tournament 8-max | 10 | pass | 1251 | 8.27 | 53.98 | 8184.54 | 9.4 / 29 | 236 | -7.4 / 0.657 | 13018 | 98 | 0 |
+| cash 6-max | 1 | pass | 921 | 61.4 | 53.7 | 1986.06 | 5.2 / 23 | 65 | -20.1 / -0.593 | 13318 | 0 | 2 |
+| cash 6-max | 2 | pass | 527 | 17.55 | 51.92 | 4538.09 | 6.7 / 19 | 86 | -22.6 / 0.182 | 12792 | 4 | 1 |
+| cash 6-max | 5 | pass | 1260 | 16.76 | 53.06 | 5992.97 | 7.4 / 22 | 152 | -15.6 / 0.978 | 13090 | 9 | 1 |
+| cash 6-max | 8 | pass | 1249 | 10.35 | 52.3 | 7697.64 | 7.7 / 25 | 208 | -14.1 / 0.773 | 12706 | 37 | 2 |
+| cash 6-max | 10 | pass | 1255 | 8.22 | 53.96 | 8225.26 | 10.9 / 26 | 234 | -11.1 / 0.993 | 12920 | 110 | 0 |
+| cash 8-max | 1 | pass | 931 | 62.07 | 54.71 | 1986.59 | 4.4 / 13 | 66 | -11.4 / 0.337 | 13303 | 1 | 1 |
+| cash 8-max | 2 | pass | 522 | 17.36 | 54.84 | 4653.56 | 7.6 / 20 | 86 | -13.8 / 0.532 | 13265 | 3 | 1 |
+| cash 8-max | 5 | pass | 1246 | 16.54 | 54.36 | 5332.92 | 8.3 / 18 | 151 | -9.4 / 0.722 | 13183 | 7 | 2 |
+| cash 8-max | 8 | pass | 1235 | 10.22 | 53.07 | 7766.26 | 8 / 25 | 213 | -4.8 / -0.411 | 13063 | 37 | 0 |
+| cash 8-max | 10 | pass | 1250 | 8.19 | 52.32 | 8178.32 | 7.5 / 26 | 234 | -5.5 / 0.969 | 13028 | 112 | 1 |
+
+- All 20 runs pass; one has a warning (tournament 8-max, five tables): the same close-and-reopen fault catching a press in flight as
+  above (unconfirmed, paused, not repeated, applied according to the simulator).
+- Confirmation p95 is 52–55 ms at every table count (6.2: 134–154 ms). The time from decision to confirmed action grows with the table
+  count because all tables share one mouse (5–8 s p95 at 8–10 tables, as in 6.2); confirmed actions per table per minute fall from
+  55–62 (one table) to 8.2–8.3 (ten tables); throughput in total stays about 1,250 confirmed actions per 15 minutes from five tables up.
+- System CPU mean 4–11 % (p95 at most 31 %); lowest free memory 12.7 GB of 16 GB; harness memory within the limits in every run (slope
+  at most 1.28 MB/min); every captured frame went back to the frame pool after the tables stopped; no torn frame, no fallback from the raw
+  route, no state/journal disagreement and no unaccounted input in any run.
+- Safety refusals grow with the table count (0–4 at one or two tables, 7–10 at five, 30–37 at eight, 98–112 at ten). A safety refusal
+  is refused before anything was pressed (the press interlock; at many overlapping tables almost every press needs a raise, and a raised
+  window that is not foreground and active in time is refused, e.g. `raise-unsettled`, as described in the 6.2 report). None was
+  repeated. Ten tables for 30 minutes: 167–196 in 6.3 against 155–186 for the 6.2 ZIP in round 0, about the same rate.
+
+#### Round 3 (run 47896621050): Windows build and targeted tests
+
+`EightMaxWorkbench.exe` 0.37.0.9 (SHA-256 8c880ae4…543c) and the capture tool 0.35.0.0 (9ed2256c…9fd2) built; input driver and test
+table unchanged from 6.2. Targeted tests on Windows: 289, 283 passed, 0 failed, 6 skipped.
+
+### Development checkpoint 3: release adopted
+
+The round 3 build, the 6.3 release record `release-0370-m63.json`, the release maker, release tests and documents were adopted; the
+release ZIP (SHA-256 6017b9f1…6aea), its verification, build identity, overlay and the final workflow were committed (2d51bde1). The
+final workflow did not start: two attempts (push run 47900285715 and manual run 47900343089) ended in `startup_failure` with GitHub's
+"An unexpected error has occurred" annotation and no workflow message. The 6.2 workflow it was derived from started normally.
+
+### Development checkpoint 4: a harness defect found by the 60-minute cash run
+
+The 60-minute cash 6-max run failed one check, "no missed state transition", with `[126, 0]`: 126 actions applied by the table and not
+found confirmed or flagged. Every one of them was confirmed: a simulator table keeps its newest 3,000 action-log entries (the 6.2 bound,
+unchanged), the window had logged 3,126 entries, and the acceptance cross-check read only the kept part (3,126 − 3,000 = 126). The tables
+were right; the harness was wrong for any window with more than 3,000 entries.
+
+- `src/simulator-controls.js`: unchanged behaviour (still 3,000 entries); the table now counts the entries it lets go (`logDropped`,
+  in its report) and can tell an observer each one as it goes (`onLogDrop`).
+- `tools/cross-check-0370m6.cjs`, `tools/lifecycle-acceptance-0362m2.cjs`, `tools/gameplay-acceptance-0362m3.cjs`: the harness keeps a
+  compact copy of every entry a table lets go (time, hand, seat, street, status, action, outcome, reason when it matters) and every
+  check reads the whole log; a gap between what the table let go and what the harness kept is reported (`actionLog.gap`).
+- New `tests/action-log-0370m63.test.cjs` (8 tests): bound and order; the 3,126-entry case gives 0 missed with the kept entries and
+  exactly 126 without them; unconfirmed, flagged and wrong-type entries among the kept ones are still found; `--log-keep` (test option, 20
+  to 2,999) makes a short run exercise the drop path end to end. Added to the 6.3 targeted list.
+- Checked first that no acceptance threshold changed: the check, its tolerance (0) and the memory limits are unchanged.
+
+### Development checkpoint 5: release ZIP with the harness repair
+
+- Linux, complete suite on the source tree (this container): 1,487 tests, 1,413 passed, 1 failed, 73 skipped. The failure is the
+  environment-only one known from 6.2: `windows-repairs-028` needs the `openbox` window manager, which this container does not have
+  (`spawn openbox ENOENT`). The two browser tests need a short temporary path here (Chromium's socket path limit) and pass with one.
+- Release ZIP re-packaged: SHA-256 3a093ce8c807a5ae45f9a5a74b5a80b179375bccc9b5ff6e855ff28b90fd0c6b (83,229,483 bytes, 1,771 entries);
+  strict verification from a fresh extraction into a path with spaces passes (1,770 of 1,770 listed files, executables accounted for,
+  `mwcli.exe` unchanged, no newer engine program). It replaces ZIP 6017b9f1…6aea, which never reached a Windows run.
+- Overlay `m370m63-overlay/` refreshed (56 files: every file that differs from the 6.2 ZIP except the two executables rebuilt on
+  Windows); build identity and ZIP verification updated.
+- Final workflow retried with a shorter workflow name (217 characters before; the 6.2 workflow, which started normally, had 205) and a
+  shorter step name; no job, step or check was removed.

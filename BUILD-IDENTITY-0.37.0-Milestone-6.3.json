@@ -7,9 +7,9 @@
  "status": "milestone-6.3 development: see EightMax-0.37.0-Milestone-6.3-Validation.md; acceptance open until every required check passes, including the target-PC runs (3840 x 2160, 125 %, Windows 11, RTX 4060 Ti)",
  "zip": {
   "name": "EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip",
-  "sha256": "6017b9f15d9b457adebd627f5988f1451378670061b48b2b702e1d3cd9b66aea",
-  "bytes": 83218566,
-  "entries": 1770
+  "sha256": "3a093ce8c807a5ae45f9a5a74b5a80b179375bccc9b5ff6e855ff28b90fd0c6b",
+  "bytes": 83229483,
+  "entries": 1771
  },
  "baseline": {
   "archive": "EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip",
@@ -99,7 +99,8 @@
   "tools/evidence-frames-0370m62.cjs",
   "tools/m6-0370-tests.cjs",
   "tools/m61-0370-tests.cjs",
-  "tools/m62-0370-tests.cjs"
+  "tools/m62-0370-tests.cjs",
+  "tools/cross-check-0370m6.cjs"
  ],
  "unchangedEngine": {
   "file": "src/engine.js",
@@ -360,5 +361,11 @@
   "endurance": "one table, 120 minutes",
   "display": "3840 x 2160 at 125 % (checked before anything is played)",
   "memory60": "option S: one table, 60 minutes"
+ },
+ "actionLog": {
+  "bound": "the Workbench keeps the newest 3,000 entries of a table log (src/simulator-controls.js LOG_KEEP, unchanged; older than Milestone 5); it now counts the entries it lets go (diagnostics actionLog) and hands each, oldest first, to an optional observer (onLogDrop)",
+  "harness": "every harness table (tools/lifecycle-acceptance-0362m2.cjs table()) keeps a compact copy of the entries its table lets go (tools/cross-check-0370m6.cjs keepDroppedLogEntry); the oracle cross-check, the input-status counts and the misdirected-press count read the whole log; entries let go and not kept are a gap, counted as missed transitions exactly as before (never a pass); each report states actionLog (let go, kept, gap, longest log read)",
+  "found": "Milestone 6.3 development run 47888449702, m63-c6-1x60 (one cash table, 60 minutes): one window lived 51 minutes and logged 3,126 actions (3,123 confirmed); the cross-check read only the newest 3,000 and reported [126, 0] (applied but not confirmed). A test-harness measurement defect: no action was left unconfirmed by it, and no limit or check was changed",
+  "testOption": "--log-keep N (20 to 2999; testing only, recorded in the report as logKeep): the tables keep only their newest N entries, so a short run lets entries go as an hour-long one-table run does (tests/action-log-0370m63.test.cjs)"
  }
 }

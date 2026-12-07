@@ -1,4 +1,4 @@
-name: EightMax Test Workbench 0.37.0 Milestone 6.3 - package, Linux suites, Windows launcher (I, H, J, K, L, M, P, R, S, V), setup dialog, startup, full acceptance, profile, host probe beside a load and the SUSTAINED matrix
+name: EightMax Test Workbench 0.37.0 Milestone 6.3 - final validation of the committed release ZIP
 # Validates the COMMITTED release ZIP EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip (SHA-256 checked against the .sha256 file) on real
 # Windows (GitHub-hosted windows-latest) and Linux. Which jobs run comes from ci-request-0370m63.json (committed with each request).
 #   package     SHA-256 check, strict verification from a fresh extraction (tools/make-release-0370m63.py verify); the Milestone 6.2 baseline
@@ -202,7 +202,7 @@ jobs:
           $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M63_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs from the committed one' }
           $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.3 launcher) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
           [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
-      - name: Desktop ${{ matrix.w }}x${{ matrix.h }} at ${{ matrix.scale }} % display scaling (option V - 3840 x 2160 at 125 % - through the CI 4K script and its virtual display; the runner's own display offers at most 1920 x 1080)
+      - name: Desktop ${{ matrix.w }}x${{ matrix.h }} at ${{ matrix.scale }} % display scaling (option V through the CI 4K script)
         shell: powershell
         run: |
           if ('${{ matrix.mode }}' -eq 'V') {

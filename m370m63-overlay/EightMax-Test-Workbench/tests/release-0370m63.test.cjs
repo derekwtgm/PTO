@@ -95,6 +95,13 @@ test('the changes the record states are the ones in the code: raw frames with a 
   assert.deepEqual(r.capture.frameStamp.region, { ...FS.REGION }); assert.equal(r.capture.frameStamp.minClientWidth, FS.MIN_WIDTH); assert.equal(FS.MIN_WIDTH, 540);
   const sc = read('src/simulator-controls.js'); for (const k of ['journal-late', 'stateJournalDisagreements', 'confirmedAfterHandEnd', 'unaccountedInputs', '_noteLate']) assert.ok(sc.includes(k), 'simulator-controls: ' + k);
   assert.match(r.confirmation.unchanged, /no automatic repeat/);
+  // the whole-log cross-check (development run 47888449702, m63-c6-1x60): the bound is unchanged, the table counts and hands on what it lets go,
+  // every harness table keeps it, the cross-check reads the whole log and a gap is still counted
+  const SCM = require('../src/simulator-controls.js'), CC = require('../tools/cross-check-0370m6.cjs');
+  assert.equal(SCM.LOG_KEEP, 3000); assert.equal(typeof SCM.SimulatorTable.prototype._appendLog, 'function'); assert.ok(sc.includes('this.logDropped++') && sc.includes('this.onLogDrop(old, this)'), 'the table counts and hands on what it lets go');
+  for (const k of ['fullLog', 'keepDroppedLogEntry', 'compactLogEntry', 'logGap']) assert.equal(typeof CC[k], 'function', 'cross-check: ' + k);
+  assert.match(read('tools/lifecycle-acceptance-0362m2.cjs'), /onLogDrop: CC\.keepDroppedLogEntry/); assert.match(read('tools/cross-check-0370m6.cjs'), /const L = fullLog\(t\), conf = L\.filter/);
+  assert.ok(r.changedModules.includes('tools/cross-check-0370m6.cjs')); assert.match(r.actionLog.bound, /3,000/); assert.match(r.actionLog.harness, /never a pass/); assert.match(r.actionLog.found, /47888449702/);
   const RS = require('../tools/resource-sampler-040.cjs'), S = read('tools/resource-sampler-040.cjs');
   assert.equal(r.memoryJudgement.growthReportVersion, 3); assert.match(S, /format: 'eightmax-m6-memory-growth', version: 3/); assert.equal(typeof RS.trimsOf, 'function');
   const M = require('../tools/m63-0370-tests.cjs'); assert.deepEqual(r.harnessMemory.nodeFlags, [...M.HARNESS_NODE_FLAGS], 'the harness flags of Milestone 6.2, unchanged');
@@ -129,7 +136,8 @@ test('documents: the Milestone 6.3 read-me, test-expectation changes, launcher a
   assert.match(read('READ-ME-MILESTONE-0.37.0-M6.3-TESTS.txt'), /RUN-0370-MILESTONE6\.3-TESTS\.cmd/);
   const x = read('docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md');
   for (const t of ['tests/release-0370m6.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m62.test.cjs', 'tests/release-chain.cjs', 'windows/Test-Milestone31.ps1', 'tools/m6-0370-tests.cjs', 'tools/m61-0370-tests.cjs', 'tools/m62-0370-tests.cjs',
-    'tests/release-035.test.cjs', 'tests/negative-0362m3.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/lifecycle-host-fixture.cjs']) assert.ok(x.includes(t), t + ' listed');
+    'tests/release-035.test.cjs', 'tests/negative-0362m3.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/lifecycle-host-fixture.cjs',
+    'tools/cross-check-0370m6.cjs', 'tests/action-log-0370m63.test.cjs']) assert.ok(x.includes(t), t + ' listed');
   // every earlier release record and development record is kept
   for (const f of ['release-0370-m62.json', 'release-0370-m61.json', 'release-0370-m6.json', 'evidence/0.37.0-m62/build/m62-build.json', 'READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt', 'RUN-0370-MILESTONE6.2-TESTS.cmd', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']) assert.ok(fs.existsSync(path.join(ROOT, f)), f + ' kept');
 });

@@ -31,6 +31,13 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
 | `tools/m6-0370-tests.cjs`, `tools/m61-0370-tests.cjs`, `tools/m62-0370-tests.cjs` startup check "every executable is the one recorded" | read the newest record up to `release-0370-m62.json` (the Milestone 6.2 runner: its own record only) | read the newest record present (`release-0370-m63.json`) | the earlier launchers still ship and must keep working in the Milestone 6.3 package |
 | `windows/Test-Milestone31.ps1` (release record list) | `release-0370-m62.json` first | `release-0370-m63.json` first | as above |
 
+## A check that read only part of the table log (a defect of the acceptance harness)
+
+| Check | Old behaviour | New behaviour | Why |
+|---|---|---|---|
+| `tools/cross-check-0370m6.cjs` (the oracle cross-check behind "no missed state transition" and "no incorrect action" in `tools/gameplay-acceptance-0362m3.cjs`) | matched the dealer's accepted actions against the table's own log, which the Workbench bounds at the newest 3,000 entries | matches them against the WHOLE log: the entries the table let go (every harness table keeps a compact copy as they go: time, hand, seat, street, status, outcome, input class, the action sent and intended) and then the table's own. Entries the table let go that were not kept are a gap: the dealer's actions in it are counted as missed transitions exactly as before. Each report states `actionLog` (let go, kept, gap, longest log read) | development run 47888449702, `m63-c6-1x60`: one window lived 51 minutes and logged 3,126 actions (3,123 confirmed); the check read only the newest 3,000 and reported `[126, 0]`. The check now reads more, never less; nothing it compares and no limit changed. `tests/cross-check-0370m6.test.cjs` is unchanged and passes |
+| `tools/gameplay-acceptance-0362m3.cjs` (input-status counts per table, misdirected-press count, test-stop count, fault-effect reconciliation) | read the table's own log | read the whole log as above | the same bound; these counts covered only the newest 3,000 entries of a long-lived window |
+
 ## New checks (Milestone 6.3)
 
 - `tests/release-0370m63.test.cjs`: the release record, the Windows build record and its source hashes, the two rebuilt executables
@@ -43,5 +50,9 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
   a reused process id, the unchanged limits.
 - `tests/raw-transport-0370m63.test.cjs`: raw frames over chunked replies, connections cut at every point, inconsistent replies,
   refusals, aborts and timeouts; a released pooled frame is detached.
+- `tests/action-log-0370m63.test.cjs`: the Workbench keeps a table's newest log entries (3,000, unchanged), counts and hands on those it
+  lets go (oldest first; a failing observer changes nothing); the cross-check of the Windows case (3,126 actions, 3,000 kept) finds nothing
+  missed with the kept entries and exactly 126 without them (a gap never passes); inside the kept entries an applied action the Workbench
+  did not confirm is still found and a flagged one is set against it; a simulated one-table cash run with `--log-keep 40` passes every check.
 - `tests/capture-scenarios-0370m63.test.cjs`: whole gameplay scenarios with every fault (eliminations, seat changes, side pots, hand
   transitions, interrupted captures), the frame stamp on every frame, no frame leaked; once with the Milestone 6.2 PNG transport.

@@ -80,7 +80,7 @@ const fitSeats = (a) => (a && FORMAT ? a.slice(0, SEATN) : a);
 const norm = (h) => LC.normHwnd(h);
 function oracleFor(list, w) { const m = list.filter((o) => o.hwnd && norm(o.hwnd) === norm(w.hwnd)); return m.length ? m[m.length - 1] : list.find((o) => o.table === w.table && !o.closed) || null; }
 // 0.37.0 M6: the in-order cross-check lives in tools/cross-check-0370m6.cjs (tested on its own; root cause 13)
-const { crossCheck, appliedEventFor, faultEffect } = require('./cross-check-0370m6.cjs');
+const { crossCheck, appliedEventFor, faultEffect, fullLog } = require('./cross-check-0370m6.cjs');   // 0.37.0 M6.3: fullLog = the whole table log
 /** Per-hand facts from the tracker's ACCEPTED states (who was dealt in, heads-up, all-ins, side pots, eliminations at settlement). */
 function observeHands(t, facts) {
   const e = t.engine, orig = e.ingest.bind(e), un = t.untrackedHandSet || (t.untrackedHandSet = new Set());   // 0.36.2 M4.0
@@ -126,7 +126,7 @@ function tableStats(t, orc) {
     heroTimeoutsInTrackedHands: Math.max(0, (orc && orc.counts ? orc.counts.timeoutActions || 0 : 0) - ((orc && orc.timeouts) || []).filter((x) => t.untrackedHandSet && t.untrackedHandSet.has(x.hand)).length),
     // 0.36.2 M4.0: presses the driver's press guard found on ANOTHER window (the target closed or was covered at that instant; released off
     // the control it reached, so no click was completed there; the action is not repeated)
-    misdirectedPresses: t.log.filter((e) => /press-misdirected/.test(e.reason || '')).length,
+    misdirectedPresses: fullLog(t).filter((e) => /press-misdirected/.test(e.reason || '')).length,
     // 0.37.0 M6.3: capture transport (raw frames, host waits), frame stamp checks (torn / damaged / missing), how each action was confirmed
     // (state, journal, both; after the hand ended), journal findings and the size of the action history
     transport: r.transport || null, frameStamp: r.frameStamp || null, confirmation: r.confirmation || null, actionHistory: r.actionHistory ? { total: r.actionHistory.total, kept: r.actionHistory.kept } : null };
@@ -137,7 +137,7 @@ const ACCEPTANCE = {
   T1: ['Hands that start with eliminated players are tracked (the Milestone 2 stall)', async (env) => {
     const { checks, ck } = M2.checker(), s = await M2.setup(env, 1, { stacks: M2STALL, ...GAP, options: tableOpts }), [t] = s.tables;
     try {
-      const hands = () => new Set(t.log.filter((e) => e.status === 'confirmed').map((e) => e.hand)).size;
+      const hands = () => new Set(fullLog(t).filter((e) => e.status === 'confirmed').map((e) => e.hand)).size;
       await until(() => hands() >= 4 || t.completed, FAKE ? 120000 : 300000);
       const o = oracleFor(await s.fx.oracle(true), s.ws[0]), x = crossCheck(t, o), st = tableStats(t, o);
       ck('play continued over 4+ hands (Milestone 2 stopped at the first hand after an elimination)', hands() >= 4 || !!t.completed, hands());
@@ -429,7 +429,7 @@ async function playSlots(env, n, o) {
   const arm = await env.session.request('arm'); if (!arm.ok) throw new Error('arm refused: ' + arm.error);
   const slots = ws.map((w) => ({ w, t: null, run: null, generation: 0, tournaments: [], estopInputs: 0, facts: [], samples: { cursor: [], input: [], confirm: [], e2e: [], scheduleWait: [], anchorSlack: [], changeAge: [] }, inputStatus: {}, lossResponseMs: [] })), faults = { closeReopen: 0, estop: 0 }, violations = []; kept.slots = slots;
   // 0.36.2 M3.2: raw timing samples of every table generation (measurements only; the motion speed is unchanged)
-  const collect = (sl, t) => { if (!t || t._collected) return; t._collected = true; const add = (k, a) => { for (const v of a || []) if (Number.isFinite(v)) sl.samples[k].push(v); }; add('cursor', t.m.cursor); add('input', t.m.input); add('confirm', t.m.confirmMs); add('e2e', t.m.e2e); add('scheduleWait', t.m.scheduleWait); add('anchorSlack', t.m.deadlineAnchorSlackMs); add('changeAge', t.m.changeAgeMs); for (const e of t.log) { const k = e.inputClass || e.status; sl.inputStatus[k] = (sl.inputStatus[k] || 0) + 1; } };
+  const collect = (sl, t) => { if (!t || t._collected) return; t._collected = true; const add = (k, a) => { for (const v of a || []) if (Number.isFinite(v)) sl.samples[k].push(v); }; add('cursor', t.m.cursor); add('input', t.m.input); add('confirm', t.m.confirmMs); add('e2e', t.m.e2e); add('scheduleWait', t.m.scheduleWait); add('anchorSlack', t.m.deadlineAnchorSlackMs); add('changeAge', t.m.changeAgeMs); for (const e of fullLog(t)) { const k = e.inputClass || e.status; sl.inputStatus[k] = (sl.inputStatus[k] || 0) + 1; } };
   let stopAll = false, completedHands = 0; const runTag = (o.tag || 'run') + '-' + (++SLOT_RUN), reconciliation = [];
   // 0.37.0 M6.3: the frame pool once every table of the run is stopped and disposed (filled in by the finally below: a captured frame that
   // is still outstanding then is a frame something kept without giving it back - a leak, which the run reports)
@@ -512,7 +512,7 @@ async function playSlots(env, n, o) {
     const u = unconfirmed.slice().reverse().find((x) => x.table === sl.w.table && x.generation === sl.generation); const p = u ? pressAtOf(u) : null; if (p === null) return null;
     if (!faultWindows.some((f) => f.table !== sl.w.table)) return null;
     const orc = oracleFor(await fx.oracle(false), sl.w); if (!orc) return null;
-    const eff = faultEffect({ table: sl.w.table, rec: u.rec, pressAt: p, faultWindows, accepted: orc.accepted, log: t.log }); if (!eff) return null;
+    const eff = faultEffect({ table: sl.w.table, rec: u.rec, pressAt: p, faultWindows, accepted: orc.accepted, log: fullLog(t) }); if (!eff) return null;
     eff.generation = sl.generation; eff.cause = cause; faultEffects.push(eff); return eff.excused ? eff : null;
   };
   const extraFault = async (kind, no) => {
@@ -636,7 +636,7 @@ async function playSlots(env, n, o) {
 }
 /** 0.36.2 M4.0: actions whose confirmation was interrupted because the harness itself stopped the table (tournament replaced, end of the
  *  run): 'uncertain' by design (never repeated, reviewed) - caused by the test, not a confirmation problem. Entries are wall-clock stamped. */
-const stoppedByTest = (t, stopAt) => t.log.filter((e) => e.t >= stopAt && (e.inputClass === 'uncertain' || e.inputClass === 'cancelled-after-input' || e.status === 'uncertain')).length;
+const stoppedByTest = (t, stopAt) => fullLog(t).filter((e) => e.t >= stopAt && (e.inputClass === 'uncertain' || e.inputClass === 'cancelled-after-input' || e.status === 'uncertain')).length;
 function summarise(res) { const s = summariseRaw(res);
   // 0.36.2 M4.0: a press the guard reported as misdirected can land on another table's felt (counted there as a press outside the controls);
   // only such presses are excused, one per reported misdirection - every other incorrect click still fails the check
@@ -662,6 +662,9 @@ function summariseRaw(res) {
     // 0.37.0 M6: every incorrect action is kept with what the Workbench sent and what the table applied (Windows CI run 47416311301, c8-5x30, kept only the count)
     incorrectActionDetails: tours.filter((x) => x.crossCheck && (x.crossCheck.wrongActions || x.crossCheck.incorrectClicks)).map((x) => ({ table: x.table, generation: x.generation, why: x.why, wrong: x.crossCheck.wrong, clickKinds: x.crossCheck.clickKinds })),
     actionsAttempted: sum((x) => x.stats.attempted), actionsConfirmed: sum((x) => x.stats.confirmed), incorrectActions: sum((x) => x.crossCheck.wrongActions + x.crossCheck.incorrectClicks), invalidWagers: sum((x) => x.crossCheck.invalidWagers),
+    // 0.37.0 M6.3: how much of each table log the cross-check read: entries the tables let go (the Workbench keeps a table's newest 3,000),
+    // how many of those the harness kept, and the gap (let go and not kept: counted as missed transitions, never passed)
+    actionLog: { droppedByTables: sum((x) => x.crossCheck.actionLog && x.crossCheck.actionLog.droppedByTable), keptByHarness: sum((x) => x.crossCheck.actionLog && x.crossCheck.actionLog.kept), gap: sum((x) => x.crossCheck.actionLog && x.crossCheck.actionLog.gap), longestLog: Math.max(0, ...tours.map((x) => (x.crossCheck.actionLog && x.crossCheck.actionLog.entries) || 0)) },
     missedStateTransitions: sum((x) => x.crossCheck.appliedNotConfirmed), confirmedButNotApplied: sum((x) => x.crossCheck.confirmedNotApplied), confirmedByTableClock: sum((x) => x.crossCheck.confirmedByTableClock), wrongActions: sum((x) => x.crossCheck.wrongActions), incorrectClickKinds: ['outsideControls', 'onDisabled', 'doubleClicks', 'lateOnOldFrame', 'notAvailable'].reduce((o, k) => { o[k] = sum((x) => (x.crossCheck.clickKinds || {})[k]); return o; }, {}), refusedReadings: sum((x) => x.stats.refusedReadings), reconstructionFailures: sum((x) => x.stats.reconstructionFailures), frameMismatches: sum((x) => x.stats.frameMismatches || 0), openingsConfirmedAfterRefusal: sum((x) => x.stats.openingsConfirmedAfterRefusal || 0), revisionReuses: sum((x) => x.stats.revisionReuses || 0), stableBitMismatches: sum((x) => x.stats.stableBitMismatches || 0),
     untrackedHands: sum((x) => x.stats.untrackedHands), untrackedHandsWithoutDecision: sum((x) => x.stats.untrackedHandsWithoutDecision), untrackedHandsNeedingInput: sum((x) => x.stats.untrackedHandsNeedingInput), recoveryEvents: sum((x) => x.stats.recoveries), lifecycleRecoveries: tours.reduce((a, x) => a + ((x.stats.gameplayEpisodes || {}).verifying || 0), 0), eliminationsSeen: sum((x) => x.stats.eliminationsSeen),
     // 0.37.0 M6: the outcome classes (acceptance criteria B) and the oracle's verdict on every action that was not confirmed
@@ -822,7 +825,7 @@ function t5Suite() { const out = {}; for (let i = 1; i <= REPEAT; i++) { const s
 async function main() {
   const SCEN = SUITE === 'stability' ? STABILITY : SUITE === 'sustained' ? SUSTAINED : SUITE === 'campaign' ? CAMPAIGN : SUITE === 'cash' ? CASHSUITE : SUITE === 't5' ? t5Suite() : ACCEPTANCE;
   const env = FAKE ? await M2.fakeEnv() : await M2.windowsEnv(), t0 = mono();
-  const out = { format: 'eightmax-m3-gameplay-acceptance', version: 1, suite: SUITE, mouseSpeed: M2.MOUSE, raiseSettle: M2.RAISE_SETTLE, raiseOptions: M2.RAISE_OPTS, raiseMode: M2.RAISE_OPTS.raiseMode || 'await', raiseRearrive: M2.RAISE_OPTS.raiseRearrive === true, raiseBeforeMove: M2.RAISE_OPTS.raiseBeforeMove !== false, tableFormat: FORMAT || 'tournament-8max (legacy table)', ...(STRUCTURE ? { structure: { preset: STRUCT, anteType: STRUCTURE.anteType, progression: STRUCTURE.progression, levels: STRUCTURE.levels.length } } : {}), seats: SEATN, app: EM.VERSION, milestone: '0.36.2-milestone-3', environment: env.kind, at: new Date().toISOString(), pipeline: M2.PIPELINE, policy: M2.POLICY, motion: M2.MOTION,
+  const out = { format: 'eightmax-m3-gameplay-acceptance', version: 1, suite: SUITE, mouseSpeed: M2.MOUSE, logKeep: M2.LOG_KEEP_ARG === null ? 'Workbench default (3000)' : M2.LOG_KEEP_ARG, raiseSettle: M2.RAISE_SETTLE, raiseOptions: M2.RAISE_OPTS, raiseMode: M2.RAISE_OPTS.raiseMode || 'await', raiseRearrive: M2.RAISE_OPTS.raiseRearrive === true, raiseBeforeMove: M2.RAISE_OPTS.raiseBeforeMove !== false, tableFormat: FORMAT || 'tournament-8max (legacy table)', ...(STRUCTURE ? { structure: { preset: STRUCT, anteType: STRUCTURE.anteType, progression: STRUCTURE.progression, levels: STRUCTURE.levels.length } } : {}), seats: SEATN, app: EM.VERSION, milestone: '0.36.2-milestone-3', environment: env.kind, at: new Date().toISOString(), pipeline: M2.PIPELINE, policy: M2.POLICY, motion: M2.MOTION,
     machine: { platform: process.platform, release: os.release(), node: process.version, cpus: os.cpus().length, cpu: os.cpus()[0] && os.cpus()[0].model, ramGiB: +(os.totalmem() / 2 ** 30).toFixed(1) }, host: env.facts, scenarios: [] };
   try {
     for (const [id, [name, fn]] of Object.entries(SCEN)) {

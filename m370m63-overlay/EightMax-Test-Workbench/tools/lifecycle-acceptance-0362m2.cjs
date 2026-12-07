@@ -41,6 +41,13 @@ const RAISE_SETTLE = process.argv.includes('--raise-settle');
 // 0.37.0 M6.2 (round 3): --raise-rearrive on|off - the pointer re-arrives at the press point after a raise there (off by default since
 // round 5: it did not reduce the losses); --raise-before-move [on|off] - the target is raised before the pointer moves (on by default since
 // round 5; off = the Milestone 6.1 order, for comparison runs; a bare --raise-before-move means on)
+// 0.37.0 M6.3: every harness table hands the log entries the Workbench lets go (it keeps a table's newest 3,000) to the harness, which
+// keeps them compactly so the oracle cross-check reads the whole log (tools/cross-check-0370m6.cjs). --log-keep N (testing only; 20 to
+// 2999) makes the tables keep only their newest N entries, so a short run lets entries go as a one-table run of an hour does; recorded
+// in every report (logKeep).
+const CC = require('./cross-check-0370m6.cjs');
+const LOG_KEEP_ARG = (() => { const v = arg('log-keep', null); if (v === null) return null; const n = Number(v);
+  if (!Number.isInteger(n) || n < SC.LOG_DETAIL_LIVE || n >= SC.LOG_KEEP) { console.error('--log-keep must be a whole number from ' + SC.LOG_DETAIL_LIVE + ' to ' + (SC.LOG_KEEP - 1)); process.exit(2); } return n; })();
 const RAISE_MODE_ARG = arg('raise-mode', null);
 if (RAISE_MODE_ARG !== null && RAISE_MODE_ARG !== 'fallback' && RAISE_MODE_ARG !== 'await') { console.error('--raise-mode must be fallback or await'); process.exit(2); }
 const RAISE_OPTS = (() => { const o = {}; if (has('raise-await')) o.raiseMode = 'await'; if (RAISE_MODE_ARG !== null) o.raiseMode = RAISE_MODE_ARG; const ms = arg('raise-stable-ms', null);
@@ -314,7 +321,8 @@ function table(env, w, r, sched, rec, o = {}) {
   const ts = o.structure ? { anteType: o.structure.anteType, levels: o.structure.levels.map((l) => ({ sb: l.small, bb: l.big, ante: o.structure.anteType === 'none' ? 0 : l.ante })) } : null;
   return new SC.SimulatorTable({ id: w.table, ...(o.format ? { seats: FORMAT_SEATS[o.format], stakes: cr ? cr.stakes : ts ? ts.levels[0] : { sb: 50, bb: 100, ante: 10 } } : {}), ...(cr ? { cash: cr.cash } : {}), ...(ts ? { tournamentStructure: ts } : {}), window: { hwnd: w.hwnd, pid: w.pid, title: 'EightMax Test Table ' + String(w.table).padStart(2, '0'), client: w.client }, identity: o.identity || r.identity, lifecycle: o.lifecycle,
     profile: SP.fixtureProfile({ exeSha256: env.exeSha }), api: env.api, session: env.session, scheduler: sched, qaAuthorization: r.auth.qa, recorder: rec, allowScripted: true, seed: w.table, motion: MOTION, movement: { pattern: 'straight', seed: 1 }, timing: FAKE ? { postClickSettleMs: 0 } : undefined,
-    pipeline: o.pipeline || PIPELINE, timelines: o.timelines || TIMELINES, ...(o.boundaryTrace ? { boundaryTrace: o.boundaryTrace, onBoundaryDump: o.onBoundaryDump } : {}), ...(RAISE_SETTLE ? { raiseSettle: true } : {}), ...RAISE_OPTS,   // 0.37.0 M6.1 / M6.2
+    pipeline: o.pipeline || PIPELINE, timelines: o.timelines || TIMELINES, ...(o.boundaryTrace ? { boundaryTrace: o.boundaryTrace, onBoundaryDump: o.onBoundaryDump } : {}),
+    onLogDrop: CC.keepDroppedLogEntry, ...(LOG_KEEP_ARG !== null ? { logKeep: LOG_KEEP_ARG } : {}),   // 0.37.0 M6.3: the whole log for the cross-check ...(RAISE_SETTLE ? { raiseSettle: true } : {}), ...RAISE_OPTS,   // 0.37.0 M6.1 / M6.2
     options: { decisionWindowMs: 10000, postActionTimeoutMs: T.ack, pollMs: T.poll, idlePollMs: T.idle, stopOnPause: false, retryBaseMs: T.retryBase, retryMaxMs: T.retryMax, identityCheckMs: o.identityCheckMs || 5000, confirmAfterStop: true, ...(o.options || {}) } });
 }
 async function until(pred, ms, step = 25) { const end = mono() + ms; while (mono() < end) { if (SCOPE && SCOPE.aborted) return !!pred(); if (pred()) return true; await sleep(step); } return !!pred(); }
@@ -338,7 +346,7 @@ const SCENARIOS = {
   J: ['Scripted practice plays hand after hand (no regression)', async (env) => {
     const { checks, ck } = checker(), s = await setup(env, 1), [t] = s.tables;
     try {
-      const hands = () => new Set(t.log.filter((e) => e.status === 'confirmed').map((e) => e.hand)).size;
+      const hands = () => new Set(CC.fullLog(t).filter((e) => e.status === 'confirmed').map((e) => e.hand)).size;
       await until(() => t.m.confirmed >= 12 && hands() >= 2, 150000);
       const o = (await s.fx.oracle())[0], g = grade(o);
       ck('at least 12 confirmed actions', t.m.confirmed >= 12, t.m.confirmed); ck('continued hand-to-hand play (2+ hands with confirmed actions)', hands() >= 2, hands()); ck('no ambiguous / timed-out / uncertain action', t.m.ambiguous + t.m.timedOut + t.m.uncertain === 0, [t.m.ambiguous, t.m.timedOut, t.m.uncertain]);
@@ -526,7 +534,7 @@ async function main() {
   process.exitCode = out.overall === 'PASS' ? 0 : 1;
 }
 // 0.36.2 M3: importable (tools/gameplay-acceptance-0362m3.cjs reuses the environments, registration and scenario helpers)
-module.exports = { RAISE_SETTLE, RAISE_OPTS, HOST_TRACE, MOUSE, windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, RequestLog, counting, withTimeout, settleWithin, Scope, tableSummary, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
+module.exports = { LOG_KEEP_ARG, RAISE_SETTLE, RAISE_OPTS, HOST_TRACE, MOUSE, windowsEnv, fakeEnv, register, table, setup, grade, checker, until, since, RequestLog, counting, withTimeout, settleWithin, Scope, tableSummary, setScope: (sc) => { SCOPE = sc; }, currentScope: () => SCOPE, diagnosticsDump, WORK, CHILDREN, T, MOTION, FAKE, ROOT, SCENARIOS,
   PIPELINE, POLICY, TIMELINES, schedulerOptions, M40_CAPS,   // 0.36.2 M4.0
   ROLES, setRole, FIXTURE_TIMEOUTS, LATE_REPLIES, loopLag };   // 0.37.0 M6.1
 if (require.main === module) main().catch((e) => { console.error(e.stack); process.exitCode = 1; });

@@ -273,6 +273,13 @@
     toJSON() { return JSON.parse(this.json); }
   }
   const LOG_DETAIL_LIVE = 20, LOG_PACKED_KEYS = Object.freeze(['input', 'timeline']);
+  // 0.37.0 M6.3: the table log keeps its newest LOG_KEEP entries (the memory bound, unchanged: it predates Milestone 5). The entries it lets
+  // go are counted (logDropped, in the diagnostics) and handed, oldest first, to an optional observer (option onLogDrop): the acceptance
+  // harness keeps a compact copy, so that its cross-check of a window that lived for more than LOG_KEEP actions reads the whole log
+  // (Milestone 6.3 development run 47888449702: one window of a 60-minute cash run logged 3,126 actions and the cross-check, reading only
+  // the newest 3,000, counted the 126 it no longer saw as applied but not confirmed). Option logKeep (LOG_DETAIL_LIVE..LOG_KEEP) lowers the
+  // bound, for tests that let entries go in a short run.
+  const LOG_KEEP = 3000;
   /** Packs an entry's driver reply and timeline (in place); a value JSON cannot represent exactly as the export would is left as it is. */
   function packLogDetail(e) {
     if (!e || typeof e !== 'object') return e;
@@ -329,6 +336,8 @@
         gameplayHeld: () => (this.stopped || this.completed ? 'stopped' : !!this.paused), activeIntervalMs: this.opt.identityCheckMs, activeSlackMs: this.opt.activeIdentitySlackMs, pausedIntervalMs: this.opt.pausedIdentityCheckMs, stoppedIntervalMs: this.opt.stoppedIdentityCheckMs,
         onEvent: (kind, d) => { if (kind !== 'unknown' || (this.health && this.health.unknownInRow === 1)) this._diag('lifecycle', { kind: 'health-' + kind, ...(d || {}) }); } });
       this.unconfirmed = []; this._lastImage = null; this.onUnconfirmed = o.onUnconfirmed || null; this.history = []; this.historyTotal = 0; this._journalExpect = null; this.stampSeen = false; this._lateCheck = null;
+      // 0.37.0 M6.3: the log's bound (LOG_KEEP unless a test lowers it), how many entries it let go, and who sees them go
+      this.logKeep = Number.isInteger(o.logKeep) && o.logKeep >= LOG_DETAIL_LIVE && o.logKeep < LOG_KEEP ? o.logKeep : LOG_KEEP; this.logDropped = 0; this.onLogDrop = o.onLogDrop || null;
       // 0.36.2 M3.2: the scheduler knows this table's CURRENT registration (a replacement window is a new registration; a lost one stays refused)
       this.schedRegistration = this.sched && typeof this.sched.registerTable === 'function' ? this.sched.registerTable(o.id, this.registrationId) : null;
       const e = o.profile.execution || {}, controls = { ...(o.profile.layout.controls || {}), ...(e.controls || {}) }; this.controls = controls; this.amountField = e.amountField || null;
@@ -918,8 +927,7 @@
       const confirmation = this._lastConfirm; this._lastConfirm = null;
       // 0.36.2 M4.0: the action's timeline is complete (measurement only; it does not influence what happens next)
       if (tl) { tl.mark('action-released'); tl.set('inputClass', entry.inputClass); const tr = this.timelines.add(tl, entry.inputClass); if (tr) entry.timeline = tr.d; }
-      this.log.push(entry); if (this.log.length > 3000) this.log.shift();
-      if (this.log.length > LOG_DETAIL_LIVE) packLogDetail(this.log[this.log.length - 1 - LOG_DETAIL_LIVE]);   // round 8: older entries as JSON text
+      this._appendLog(entry);
       // 0.36.2 M3.2: every input that was (or may have been) sent and was not confirmed leaves a complete evidence record
       if (entry.inputSent && x.status !== 'confirmed') { const urec = await this._recordUnconfirmed({ entry, x, decision, st, frame, confirmation, tStart, beforeImage: this._decisionImage }); this._armLate(entry, urec, x, st, frame, confirmation); }
       if (this.lc.terminal) return { kind: 'lost', entry, reason: this.lost && this.lost.reason };
@@ -948,6 +956,14 @@
           else if (r.kind !== 'acted') await sleep(this.opt.idlePollMs);
         }
       } finally { if (this.rec && this.rec.flush) this.rec.flush(this.id); }
+    }
+    /** 0.37.0 M6.3: appends an action to the table log. Beyond the bound (logKeep) the oldest entry is let go: counted (logDropped) and
+     *  handed to the observer (onLogDrop), if one is set; an observer that fails changes nothing. As before, all but the newest
+     *  LOG_DETAIL_LIVE entries keep the driver reply and the timeline as JSON text (Milestone 6.2 round 8). */
+    _appendLog(entry) {
+      this.log.push(entry);
+      if (this.log.length > this.logKeep) { const old = this.log.shift(); this.logDropped++; if (this.onLogDrop) { try { this.onLogDrop(old, this); } catch (e) { /* tool hook */ } } }
+      if (this.log.length > LOG_DETAIL_LIVE) packLogDetail(this.log[this.log.length - 1 - LOG_DETAIL_LIVE]);   // round 8: older entries as JSON text
     }
     /** Operator stop (keeps TARGET_LOST / SAFETY_PAUSED, which say more). */
     stop(reason) { this.stopped = true; this._activeToken = null; if (!this.lc.terminal && !this.lc.is(LS.SAFETY_PAUSED, LS.STOPPED)) this.lc.transition(LS.STOPPED, { kind: 'stopped', reason: reason || 'operator stopped automation', operator: true }); }
@@ -979,7 +995,8 @@
         transport: { raw: this.capture.raw === true, rawFrames: this.capture.rawFrames || 0, rawFallback: this.capture.rawFallback || null, hostWaits: this.capture.waits ? { ...this.capture.waits } : null },
         frameStamp: { seen: !!this.stampSeen, tornFrames: this.m.tornFrames, damaged: this.m.stampDamaged, missing: this.m.stampMissing },
         confirmation: { by: { ...this.m.confirmedBy }, afterHandEnd: this.m.confirmedAfterHandEnd, journalRefused: this.m.journalRefused, journalMismatches: this.m.journalMismatches, journalDuplicates: this.m.journalDuplicates, journalUnclear: this.m.journalUnclear, unaccountedInputs: this.m.unaccountedInputs, unaccountedRefusals: this.m.unaccountedRefusals || 0, stateJournalDisagreements: this.m.stateJournalDisagreements, lateEvidence: { ...this.m.lateEvidence } },
-        actionHistory: { total: this.historyTotal, kept: this.history.length, last: this.history.slice(-20).map((h) => ({ ...h })) } };
+        actionHistory: { total: this.historyTotal, kept: this.history.length, last: this.history.slice(-20).map((h) => ({ ...h })) },
+        actionLog: { kept: this.log.length, dropped: this.logDropped, bound: this.logKeep } };
     }
   }
 
@@ -1008,5 +1025,5 @@
 
   /** 0.37.0 M6.2 (measurement only): what the calibrated-reader cache holds - one entry per seat count plus one per extra exact width. */
   const readerCacheStats = () => ({ entries: readerCache.size, keys: [...readerCache.keys()].map(String) });
-  return { HostApi, hostSession, HostWindowCapture, tableReader, readerCacheStats, SimulatorTable, authorizations, verifyRecognition, DEFAULTS, GAMEPLAY, Lifecycle: LC, PackedJson, packLogDetail, LOG_DETAIL_LIVE };
+  return { HostApi, hostSession, HostWindowCapture, tableReader, readerCacheStats, SimulatorTable, authorizations, verifyRecognition, DEFAULTS, GAMEPLAY, Lifecycle: LC, PackedJson, packLogDetail, LOG_DETAIL_LIVE, LOG_KEEP };
 });
