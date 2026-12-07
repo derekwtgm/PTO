@@ -192,7 +192,10 @@ over 60 (3.5).
 - Harness memory was within the limits in every run (slope at most 1.28 MB/min); every frame went back to the pool; 0 host communication
   failures besides the injected ones; 0 unexpected pauses.
 - Safety refusals (refused before anything was pressed; never repeated) grow with the table count: 0–4 per run at one or two tables,
-  7–10 at five, 30–37 at eight, 98–112 at ten, about the rate of 6.2 (section 6.2).
+  7–10 at five, 30–37 at eight, 98–112 at ten, about the rate of 6.2 (section 6.2). At eight and ten tables most are **deadline
+  misses** (16–23 of 30–37 at eight, 79–92 of 98–112 at ten; none at five or fewer): the decision's deadline passed while the action
+  waited for the one mouse (scheduling delay p50 about 5.8 s at ten tables), so it was not sent. The simulator's own clock never ran out
+  for the hero (0 hero timeouts in every run).
 - The per-run figures, per format, are in the development log (round 2).
 
 ### 6.2 Ten tables for 30 minutes: 6.2 against 6.3 (rounds 0 and 1)
@@ -272,9 +275,10 @@ The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no win
 - **The final run** (section 7) is in progress.
 - **Your PC: not run.** 3840 × 2160 at 125 % on Windows 11 with the RTX 4060 Ti: V first, then L, H and K
   (`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`).
-- **Safety refusals at 8 and 10 tables** remain frequent (30–37 and 98–112 per 15 minutes): presses refused before anything was pressed
-  because a raised window was not foreground and active in time. Nothing is pressed and nothing is repeated, so this costs throughput, not
-  safety. Not changed in 6.3.
+- **Safety refusals at 8 and 10 tables** remain frequent (30–37 and 98–112 per 15 minutes), mostly decision deadlines that passed while
+  the action waited for the one mouse (6.1). Nothing is pressed and nothing is repeated, so this costs throughput, not safety. The input
+  scheduler already serves the earliest deadline first and never speeds a movement up to meet a deadline. Not changed in 6.3: fewer
+  misses would need a faster mouse speed (the Fast and Custom settings exist and are your choice) or fewer tables per mouse.
 - **Throughput at many tables** is bounded by the one mouse: about 1,250 confirmed actions per 15 minutes whatever the table count from
   five up.
 

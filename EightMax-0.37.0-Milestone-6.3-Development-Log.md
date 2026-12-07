@@ -207,9 +207,11 @@ Round 0 (the 6.2 ZIP, same runner image) for comparison: tournament 8-max 20 min
   at most 1.28 MB/min); every captured frame went back to the frame pool after the tables stopped; no torn frame, no fallback from the raw
   route, no state/journal disagreement and no unaccounted input in any run.
 - Safety refusals grow with the table count (0–4 at one or two tables, 7–10 at five, 30–37 at eight, 98–112 at ten). A safety refusal
-  is refused before anything was pressed (the press interlock; at many overlapping tables almost every press needs a raise, and a raised
-  window that is not foreground and active in time is refused, e.g. `raise-unsettled`, as described in the 6.2 report). None was
-  repeated. Ten tables for 30 minutes: 167–196 in 6.3 against 155–186 for the 6.2 ZIP in round 0, about the same rate.
+  is an action refused before anything was pressed. At eight and ten tables most are deadline misses (16–23 of 30–37 at eight tables,
+  79–92 of 98–112 at ten; none at five or fewer): the action's decision deadline passed while it waited for the one mouse (scheduling
+  delay p50 about 5.8 s at ten tables), so it was not sent; the simulator's own clock never ran out for the hero (0 hero timeouts). The
+  rest were refused by the other checks before input. None was repeated. Ten tables for 30 minutes: 167–196 in 6.3 against 155–186 for
+  the 6.2 ZIP in round 0, about the same rate.
 
 #### Round 3 (run 47896621050): Windows build and targeted tests
 

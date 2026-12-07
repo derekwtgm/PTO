@@ -56,8 +56,8 @@ A FAILED run is just as useful. Known behaviours that are not defects:
 
 - A press that the injected close / reopen fault catches in flight (its window closes after the press was sent) stays unconfirmed, the
   table pauses for review and nothing is repeated. Tournament runs report it as a warning.
-- At 8 and 10 tables many presses are refused before anything is pressed (safety refusals) because a raised window was not foreground
-  and active in time. Nothing is pressed and nothing is repeated.
+- At 8 and 10 tables many actions are refused before anything is pressed (safety refusals), mostly because the decision's deadline
+  passed while the action waited for the one mouse. Nothing is pressed and nothing is repeated.
 
 ## What your PC shows that CI cannot
 
