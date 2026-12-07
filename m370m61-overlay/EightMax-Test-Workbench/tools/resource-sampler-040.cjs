@@ -25,8 +25,8 @@ const PS = [
   "}"].join('\n');
 
 function start(o = {}) {
-  const intervalMs = Math.max(1000, o.intervalMs || 5000), samples = [], node = [], t0 = mono(), startedAt = new Date().toISOString(); let child = null, buf = '', stopped = false, lastCpu = process.cpuUsage(), lastT = mono();
-  const nodeTick = () => { const now = mono(), c = process.cpuUsage(), mem = process.memoryUsage(); node.push({ t: +(now - t0).toFixed(0), cpuPct: +(((c.user - lastCpu.user + c.system - lastCpu.system) / 1000) / Math.max(1, now - lastT) * 100).toFixed(2), rssMB: +(mem.rss / 2 ** 20).toFixed(1), heapMB: +(mem.heapUsed / 2 ** 20).toFixed(1) }); lastCpu = c; lastT = now; if (node.length > 20000) node.shift(); };
+  const intervalMs = Math.max(1000, o.intervalMs || 5000), samples = [], node = [], startedAt = new Date().toISOString(); let t0 = mono(), child = null, buf = '', stopped = false, lastCpu = process.cpuUsage(), lastT = mono();
+  const nodeTick = () => { const now = mono(), c = process.cpuUsage(), mem = process.memoryUsage(); if (!node.length) t0 = now;   /* the first sample defines t = 0 */ node.push({ t: Math.floor(now - t0), cpuPct: +(((c.user - lastCpu.user + c.system - lastCpu.system) / 1000) / Math.max(1, now - lastT) * 100).toFixed(2), rssMB: +(mem.rss / 2 ** 20).toFixed(1), heapMB: +(mem.heapUsed / 2 ** 20).toFixed(1) }); lastCpu = c; lastT = now; if (node.length > 20000) node.shift(); };
   nodeTick();   // 0.37.0 M6.1: the harness's own first sample at t = 0 (it began at the first interval: a 10-minute run spanned 9.9 minutes and was not judged)
   const timer = setInterval(nodeTick, intervalMs); if (timer.unref) timer.unref();
   if (process.platform === 'win32' && o.system !== false) {

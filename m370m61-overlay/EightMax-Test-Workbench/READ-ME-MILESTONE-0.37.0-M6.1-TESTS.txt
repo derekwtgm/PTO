@@ -1,0 +1,48 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6.1 - HOW TO TEST THIS RELEASE ON YOUR COMPUTER
+
+What you need: Windows 11 (64-bit). Nothing to install: the tests use the Node.js bundled in runtime\node\.
+No engine is started by these tests and decision execution stays disabled. Choices A to F and T open no window and never
+move the mouse. Choices G, H, I, J and K open simulator tables that the Workbench plays: THE MOUSE MOVES BY ITSELF. While
+they run, do not use the computer. Pressing Ctrl+Alt+Shift+F12, or moving the mouse yourself, stops all input at once.
+
+1. Extract EightMax-Test-Workbench-0.37.0-Milestone-6.1.zip into a NEW folder (right-click the ZIP, "Extract All").
+   Do not run anything from inside the ZIP.
+2. Open the extracted folder EightMax-Test-Workbench and double-click RUN-0370-MILESTONE6.1-TESTS.cmd.
+   If Windows SmartScreen asks, choose "More info" and "Run anyway" (the scripts are not code-signed).
+3. Choose what to run:
+     A  startup verification (about 1 minute)
+     B  input safety and outcome classes (about 5 minutes)
+     C  hand-state reconstruction against the simulator (5-10 minutes)
+     D  fault injection without windows (about 10 minutes)
+     E  performance profile and memory growth (about 2 minutes)
+     F  regression: the Milestone 6.1 and 6 releases and Milestones 5, 4, 3, 2, 1 and 4.0 (about 15 minutes)
+     G  simulator windows with every fault (5-10 minutes)
+     H  sustained simulator windows: 1 table and 2 tables, tournament and cash, 10 minutes each, every fault (45-55 minutes).
+        Milestone 6.1 repair: the cash runs now play the whole 10 minutes (--full-duration) and must reach the Windows CI
+        minimum hand count (4 hands with 1 table, 8 hands with 2 tables); Milestone 6 asked for 1,000,000 hands instead.
+     J  memory judgement: 2 tables, eight-max tournament, 20 minutes (25-30 minutes); every process is named by its role
+     K  heavy load: 5 tables (six-max tournament) and 8 tables (eight-max tournament), 30 minutes each (65-75 minutes)
+     T  the Milestone 6.1 regressions, no windows (about 10 minutes)
+     I  everything: A to G and T (45-75 minutes)
+4. Then choose the mouse speed: N Normal (1200 px/s, the default and the baseline), F Fast (2000 px/s) or C Custom
+   (400-2800 px/s). It applies only to the bundled simulator windows of these tests.
+5. At the end the window says PASSED or FAILED and opens the folder that holds the diagnostic ZIP:
+     %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M6.1-<date>-<time>-<mode>.zip
+   Please send that ZIP back. It contains SUMMARY.txt (every result), display.json (the display settings Windows reports:
+   resolution, scaling of each monitor, pointer speed), and for every gameplay run its report, the run-abort record if a
+   run stopped early, the hand-boundary traces (frames as PNG) of any seating contradiction, the raw memory samples with
+   each process's role, the host request trace and the evidence of every unconfirmed press. A part that could not run is
+   NOT RUN, never passed; a part that runs past its limit is TIMED OUT; Ctrl+C stops the run and still writes the ZIP.
+
+Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted or refused a setting, 5 the launcher could not start.
+Advanced (no menu): RUN-0370-MILESTONE6.1-TESTS.cmd H "D:\some results folder" normal
+
+WHAT TO RUN ON YOUR PC (3840 x 2160, 125 %), IN THIS ORDER - the CI machines cannot show 3840 x 2160
+  1. H, Normal speed (45-55 minutes): the corrected one- and two-table runs. Send the ZIP.
+  2. K, Normal speed (65-75 minutes): five and eight tables, the Milestone 6 CI failures. Send the ZIP.
+  3. J, Normal speed (25-30 minutes): the memory judgement of every process. Send the ZIP.
+  4. I, Normal speed (45-75 minutes): the complete acceptance. Send the ZIP.
+  SUMMARY.txt opens with the display line ("Display as Windows reports it: 3840 x 2160 at 125 % ..."): that is what Windows reported
+  during the run, not what was assumed. If it is not 3840 x 2160 at 125 %, please say so when you send the ZIP.
+
+The Milestone 6 launcher (RUN-0370-MILESTONE6-TESTS.cmd) and every earlier launcher still work.

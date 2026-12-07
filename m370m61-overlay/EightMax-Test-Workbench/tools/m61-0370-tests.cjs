@@ -211,7 +211,10 @@ function targetedPart(dir, log, o) {
   const keptOk = !!(ab && ab.code === 'EFIXTURETIMEOUT' && ab.fixture && ab.fixture.awaiting && sc.status === 'fail' && abortFile && sc.metrics.completedHands !== undefined);
   log('      ' + (keptOk ? 'PASS' : 'FAIL') + ' the aborted run was kept as a FAILED run with its diagnosis (awaited event, tables, fixture output, active fault), its abort record and its metrics');
   runs.push({ name: old.name, ok: keptOk, exitCode: old.exitCode, timedOut: old.timedOut, seconds: old.seconds, expectation: 'a failed run with its diagnosis (the injected timeout must NOT pass)' });
-  runs.push(gameplay('targeted-corrected-option-h-cash-2-tables', sustainedArgs('cash-6max', 2, 2), dir, log, o, true));
+  // the corrected invocation (--full-duration with the CI minimum hand count), shortened to 2 minutes for this self-check; its faults every
+  // 15 s so that every fault kind is injected within the 2 minutes (the full 10-minute option H spaces them over the run)
+  const corrected = sustainedArgs('cash-6max', 2, 2); corrected[corrected.indexOf('--fault-every-s') + 1] = '15';
+  runs.push(gameplay('targeted-corrected-option-h-cash-2-tables', corrected, dir, log, o, true));
   return { ok: t.ok && runs.every((r) => r.ok), ...t, runs };
 }
 // 0.37.0 M6.1 memory: the two-table eight-max tournament long enough to judge every long-lived process (Milestone 6 local run: the harness was
@@ -249,6 +252,29 @@ function displaySettings(dir) {
     const r = cp.spawnSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', DISPLAY_PS], { encoding: 'utf8', timeout: 60000, windowsHide: true });
     const d = JSON.parse(String(r.stdout || '').trim()); d.reported = true; fs.writeFileSync(path.join(dir, 'display.json'), JSON.stringify(d, null, 1) + '\n'); return d;
   } catch (e) { return { reported: false, reason: 'the display query failed: ' + String(e.message || e).slice(0, 200) }; }
+}
+/** 0.37.0 M6.1: the diagnostic ZIP holds the WHOLE results folder, subfolders included (each gameplay run's work folder: run-abort record,
+ *  hand-boundary traces with their frames, raw memory samples by role, host request trace, unconfirmed-press evidence). The Milestone 6
+ *  runner zipped only the top-level files. A file over 32 MB, or past 1.5 GB in total, is left out and named in ZIP-OMITTED.txt. */
+function writeZipTree(zipPath, dir) {
+  const zlib = require('node:zlib'), crc32 = (b) => { if (zlib.crc32) return zlib.crc32(b) >>> 0; let c, crc = 0xffffffff; for (let n = 0; n < b.length; n++) { c = (crc ^ b[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; };
+  const files = [], omitted = []; let total = 0;
+  const walk = (d, rel) => { for (const f of fs.readdirSync(d).sort()) { const full = path.join(d, f), r = rel ? rel + '/' + f : f, st = fs.statSync(full); if (st.isDirectory()) walk(full, r); else if (st.isFile()) { if (st.size > 32 * 2 ** 20 || total + st.size > 1.5 * 2 ** 30) omitted.push(r + ' (' + st.size + ' bytes)'); else { files.push([full, r]); total += st.size; } } } };
+  walk(dir, '');
+  if (omitted.length) { const f = path.join(dir, 'ZIP-OMITTED.txt'); fs.writeFileSync(f, 'Files left out of the diagnostic ZIP (size limits); they are still in the results folder:\r\n' + omitted.join('\r\n') + '\r\n'); files.push([f, 'ZIP-OMITTED.txt']); }
+  const fd = fs.openSync(zipPath, 'w'), central = []; let off = 0;
+  try {
+    for (const [full, r] of files) {
+      const data = fs.readFileSync(full), comp = zlib.deflateRawSync(data, { level: 6 }), name = Buffer.from(path.basename(dir) + '/' + r, 'utf8'), crc = crc32(data);
+      const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8); h.writeUInt32LE(0, 10); h.writeUInt32LE(crc, 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
+      fs.writeSync(fd, h); fs.writeSync(fd, name); fs.writeSync(fd, comp);
+      const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10); c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
+      central.push(c, name); off += 30 + name.length + comp.length;
+    }
+    const cd = Buffer.concat(central), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+    fs.writeSync(fd, cd); fs.writeSync(fd, e);
+  } finally { fs.closeSync(fd); }
+  return { files: files.length, omitted: omitted.length };
 }
 function displayLine(d) {
   if (!d || !d.reported) return 'not reported (' + ((d && d.reason) || 'unknown') + ')';
@@ -319,11 +345,11 @@ async function main() {
   if (INTERRUPTED) lines.push('The run was INTERRUPTED (Ctrl+C). Parts after the interruption did not run; nothing here is a pass for them.', '');
   lines.push('What this tested: input only to registered bundled simulator windows (press interlock, emergency stop, refusals), one outcome class', 'per operation, process ownership, hand-state reconstruction against the simulator oracle, fault injection and recovery, the per-frame', 'profile and memory growth, and the Milestone 5 / 4 / 3 / 2 / 1 / 4.0 regression. Decisions are scripted test decisions: no solver is', 'connected. Results folder:', '  ' + dir);
   fs.writeFileSync(path.join(dir, 'SUMMARY.txt'), lines.join('\r\n') + '\r\n');
-  const zip = dir + '.zip'; try { M1.writeZip(zip, dir); log('Diagnostic ZIP: ' + zip); } catch (e) { log('The diagnostic ZIP could not be written: ' + e.message); }
+  const zip = dir + '.zip'; try { const z = writeZipTree(zip, dir); log('Diagnostic ZIP: ' + zip + ' (' + z.files + ' files, subfolders included' + (z.omitted ? '; ' + z.omitted + ' too large, named in ZIP-OMITTED.txt' : '') + ')'); } catch (e) { log('The diagnostic ZIP could not be written: ' + e.message); }
   fs.writeFileSync(path.join(root, 'last-0370m61-run.txt'), dir + '\r\n' + zip + '\r\n' + res.result + '\r\n');
   log('RESULT: ' + res.result + (res.notRun.length ? ' (not run here: ' + res.notRun.join('; ') + ')' : ''));
   process.exit(res.result === 'PASS' ? 0 : res.result === 'FAIL' ? 1 : 2);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
-module.exports = { SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, TARGETED, MODES, startupChecks, RELEASE_FILE, CASH_MIN_HANDS, cashMinHands, sustainedArgs, displayLine };
+module.exports = { writeZipTree, SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, TARGETED, MODES, startupChecks, RELEASE_FILE, CASH_MIN_HANDS, cashMinHands, sustainedArgs, displayLine };
