@@ -1,0 +1,47 @@
+# 0.37.0 Milestone 6.3 - test expectation changes
+
+Every expectation that changed in Milestone 6.3, why, and what still holds. No test was disabled, skipped or loosened in what it
+protects; no acceptance limit changed (memory: growth <= 25 % of the first third + 64 MB and slope < 2 MB/min over the second half,
+judged when the run lasts at least 10 minutes; the press interlock, the emergency stop, process ownership and the rule that a rejected
+or uncertain press is never repeated are unchanged and tested).
+
+## Behaviour changes of Milestone 6.3 that older tests observe
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/release-035.test.cjs` (dealer: stale clicks, illegal controls and bad wagers change nothing) | a refused window action changes nothing at all: same revision, no new frame | with the frame stamp (the default) a refused window action is SHOWN: the stamp's refusal count moves, so the dealer draws the next revision; the game itself is checked to be unchanged (hand, actor, street, pot, current bet, stacks, legal controls), and the journal is read back from the frame (count, control, amount, refusals). Without the stamp (`frameStamp: false`) the old expectation is checked exactly as before: same revision, no frame, no stamp drawn | the frame stamp's journal is how a refused press is told from a press that never arrived (Milestone 6.2 open item 3). The refusal changes what the window shows (a status line), never the game |
+| `tests/fixture-dealer-0362m40.test.cjs` (one-hero mode: no controls for a dealer-played seat) | the frame equals the controlled render without controls everywhere except the status strip (bottom 30 rows) | the same comparison, excluding also the frame stamp rows at the top (`max(6, 1.8 %` of the height`)`) | the frame stamp is drawn at the top edge of every frame; it differs from the reference render by design, like the status strip. The controls region the test protects is compared pixel for pixel as before |
+| `tests/negative-0362m3.test.cjs` (a stale action is refused before any click) | the table was changed by a press in the window between the decision and the click | the table changes from its own side between the decision and the click (the action clock acts for the seat, as a table's timer would); the stale decision is still refused before any click, and a fresh decision is made and confirmed | a press in the window that the Workbench did not send now moves the window's action journal, which is a different case (an unaccounted input); it has its own new test in the same file: the table pauses for review before any further input, nothing is played until Resume, and the input is reported once |
+| `tests/memory-roles-0370m61.test.cjs` (judged from 10 minutes of samples) | a process whose own samples spanned 594,000 ms was not judged (`span 594000 ms`) | the RUN decides: a run of at least 10 minutes judges every process present for the whole sampled run, so that process is judged; a process present for part of the run (400 of 600 s) and every process of a 9-minute run are named as not judged, with the span | Milestone 6.2 open item 2: under the 6.1 rule a process was judged only when its sampler happened to span 600,000 ms (six processes judged in one run, none in another). The new rule judges MORE processes, never fewer; replayed on 167 saved 6.2 raw sample files it judges 1,095 process series instead of 776 and turns ten runs from pass to fail, none from fail to pass |
+| `tests/lifecycle-host-fixture.cjs` (the fake host of the lifecycle tests) | answers `/api/capture/frame` (PNG) | also answers `POST /api/capture/raw` as the 6.3 host does (raw pixels, region, `waitChange`), only when a test opts in (`raw: true`) | a fixture extension, not a changed expectation: tests that do not opt in see exactly the old host |
+
+## A newer release record and a later rebuild of the capture tool
+
+Milestone 6.3 rebuilt the desktop host and the capture tool `EightMaxCapture.exe` on Windows: both compile
+`desktop/CaptureService.cs`, which gained the raw frame route. The capture tool had not been rebuilt since Milestone 4.0, so the release
+tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of an executable that THEIR milestone did not rebuild.
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/release-0370m62.test.cjs`, `tests/release-0370m61.test.cjs`, `tests/release-0370m6.test.cjs` (release record) | an executable the milestone did not rebuild is on disk with the milestone's recorded hash; an executable with a later rebuild must be one the milestone rebuilt | an executable the milestone did not rebuild but a later milestone did (the capture tool): the later rebuild replaced exactly the binary the milestone recorded, the milestone's record marks it as not rebuilt, and that binary is the previous milestone's (unchanged in that milestone) | the chain stays exact: each binary is replaced only by a recorded Windows rebuild of the very binary the earlier release shipped, and `tests/release-0370m63.test.cjs` checks the 6.3 rebuild itself (CI build record, sources on disk, file versions) |
+| `tests/release-0370m62.test.cjs`, `tests/release-0370m61.test.cjs` (the rebuild chain) | the set of later rebuilds is exactly the three executables the next milestone rebuilt | those three were first rebuilt by the next milestone (named), any other later rebuild was made by a later milestone (not the next one), and every later rebuild replaced exactly the binary the milestone recorded | as above: a later milestone (6.3) rebuilt a fourth executable |
+| `tests/release-0370m62.test.cjs` (versions) | assembly `0.37.0.8`, `0.37.0-m6.2`; READ-ME-FIRST / CHANGELOG start with Milestone 6.2 | assembly `0.37.0.8` or `0.37.0.9`, `0.37.0-m6.N` (N = 2..9), first entry Milestone 6.N; the driver (`0.37.0-m6.2`) and the test table are checked unchanged | the application version stays 0.37.0; the host of a later 0.37.0 milestone has a later build number |
+| `tests/release-0370m62.test.cjs`, `tests/release-0370m61.test.cjs`, `tests/release-0370m6.test.cjs` (Milestone 3.1 record list) | at most one newer record before the milestone's own | several newer records, newest first (`release-0370-m63.json`, `release-0370-m62.json`, ...) | the Milestone 3.1 identity check must read the newest record |
+| `tests/release-chain.cjs` | order ends with `release-0370-m62.json` | order ends with `release-0370-m63.json` | a new release record |
+| `tools/m6-0370-tests.cjs`, `tools/m61-0370-tests.cjs`, `tools/m62-0370-tests.cjs` startup check "every executable is the one recorded" | read the newest record up to `release-0370-m62.json` (the Milestone 6.2 runner: its own record only) | read the newest record present (`release-0370-m63.json`) | the earlier launchers still ship and must keep working in the Milestone 6.3 package |
+| `windows/Test-Milestone31.ps1` (release record list) | `release-0370-m62.json` first | `release-0370-m63.json` first | as above |
+
+## New checks (Milestone 6.3)
+
+- `tests/release-0370m63.test.cjs`: the release record, the Windows build record and its source hashes, the two rebuilt executables
+  (host 0.37.0.9 / `0.37.0-m6.3`, capture tool 0.35.0.0 / 0.35.0), the driver and the test table unchanged, the engine unchanged, the
+  capture / confirmation / memory-judgement changes the record states and the code has, host connections unchanged, documents.
+- `tests/m63-runner-0370.test.cjs`: the 6.3 runner and launcher (modes P, R, S and V; options H, J, K, L and M unchanged).
+- `tests/confirmation-journal-0370m63.test.cjs`: the journal confirms a press after its hand has ended, tells a refused press from one
+  that never arrived, pauses on an input the Workbench did not send, late evidence (applied / not applied); nothing is repeated.
+- `tests/memory-judgement-0370m63.test.cjs`: the same windows for every process and both samplers, signed growth, trims, private bytes,
+  a reused process id, the unchanged limits.
+- `tests/raw-transport-0370m63.test.cjs`: raw frames over chunked replies, connections cut at every point, inconsistent replies,
+  refusals, aborts and timeouts; a released pooled frame is detached.
+- `tests/capture-scenarios-0370m63.test.cjs`: whole gameplay scenarios with every fault (eliminations, seat changes, side pots, hand
+  transitions, interrupted captures), the frame stamp on every frame, no frame leaked; once with the Milestone 6.2 PNG transport.
