@@ -305,14 +305,21 @@ public sealed class VirtualPlatform : IPlatform {
     long RootOf(long h) { foreach (VWindow w in Windows) { if (w.Info.Hwnd == h) return h; foreach (VControl c in w.Controls) if (c.Hwnd == h) return w.Info.Hwnd; } return 0; }
     public Rect VirtualScreen() { return Screen; }
     public void GetCursor(out int x, out int y) { lock (this) { x = cx; y = cy; } }
-    public void MoveAbsolute(int x, int y) { lock (this) { cx = Math.Max(Screen.X, Math.Min(Screen.X + Screen.W - 1, x)); cy = Math.Max(Screen.Y, Math.Min(Screen.Y + Screen.H - 1, y)); if (Events.Count < 200000) Events.Add("move " + cx + " " + cy + " " + Ticks()); } }
-    public void SetCursor(int x, int y) { lock (this) { cx = x; cy = y; Events.Add("set " + x + " " + y); } }
+    public void MoveAbsolute(int x, int y) { lock (this) { cx = Math.Max(Screen.X, Math.Min(Screen.X + Screen.W - 1, x)); cy = Math.Max(Screen.Y, Math.Min(Screen.Y + Screen.H - 1, y)); moveRoot = RootAt(cx, cy); if (Events.Count < 200000) Events.Add("move " + cx + " " + cy + " " + Ticks()); } }
+    public void SetCursor(int x, int y) { lock (this) { cx = x; cy = y; moveRoot = RootAt(cx, cy); Events.Add("set " + x + " " + y); } }
     /// <summary>Test hook: a person moves the mouse.</summary>
-    public void UserMove(int x, int y) { lock (this) { cx = x; cy = y; Events.Add("user-move " + x + " " + y); } }
+    public void UserMove(int x, int y) { lock (this) { cx = x; cy = y; moveRoot = RootAt(cx, cy); Events.Add("user-move " + x + " " + y); } }
+    // 0.37.0 M6.2 test knob StaleRouting - the Windows CI record of every press that no window received after a raise (Milestone 6.1 and
+    // 6.2 runs, 8 with the fallback raise and 1 with the await raise): the press is routed by the window that was under the pointer where
+    // the pointer LAST MOVED. A raise (any z-order change) while the pointer rests does not change that, so a press right after a raise at
+    // the point goes to the window that covered the point before the raise: no window receives it and the activation leaves the target
+    // (foreground NULL). Any pointer movement routes by the window then on top. The model is the observed outcome, not Windows' internals.
+    public bool StaleRouting; long moveRoot;
     public void Button(int b, bool down) { lock (this) {
         if (down && CloseOnPress != 0) { VWindow gone = Find(CloseOnPress); if (gone != null) { Windows.Remove(gone); Events.Add("closed " + CloseOnPress); } CloseOnPress = 0; }
         // 0.37.0 M6.2 test knob: the press of the heavy-load Milestone 6.1 runs - Windows takes it, no window receives it, and the activation
         // leaves the target (foreground NULL) about 2 ms later
+        if (down && StaleRouting && moveRoot != 0 && moveRoot != RootAt(cx, cy) && Find(moveRoot) != null) { buttons[b] = true; pressed[b] = null; Events.Add("down " + b + " " + cx + " " + cy); Events.Add("press-lost stale-route " + moveRoot); foreground = 0; raisedAt = -1; return; }
         if (down && DeactivateOnPress > 0) { DeactivateOnPress--; buttons[b] = true; pressed[b] = null; Events.Add("down " + b + " " + cx + " " + cy); Events.Add("press-lost"); foreground = 0; raisedAt = -1; return; }
         buttons[b] = down; Events.Add((down ? "down " : "up ") + b + " " + cx + " " + cy);
         long root = RootAt(cx, cy); if (down && root != 0) foreground = root;
@@ -399,6 +406,7 @@ public sealed class VirtualPlatform : IPlatform {
         if (d.ContainsKey("screen")) v.Screen = Json.Box(d["screen"]);
         if (d.ContainsKey("drainDelayMs")) v.DrainDelayMs = Convert.ToInt32(d["drainDelayMs"]); if (d.ContainsKey("drainFails")) v.DrainFails = (bool)d["drainFails"];
         if (d.ContainsKey("closeOnPress")) v.CloseOnPress = Convert.ToInt64(d["closeOnPress"]); if (d.ContainsKey("releaseLagMs")) v.ReleaseLagMs = Convert.ToInt32(d["releaseLagMs"]); if (d.ContainsKey("coverBeforePress")) v.CoverBeforePress = Convert.ToInt64(d["coverBeforePress"]); if (d.ContainsKey("cleanupDelayMs")) v.CleanupDelayMs = Convert.ToInt32(d["cleanupDelayMs"]);
+        if (d.ContainsKey("staleRouting")) v.StaleRouting = (bool)d["staleRouting"];   // 0.37.0 M6.2
         if (d.ContainsKey("activationLagMs")) v.ActivationLagMs = Convert.ToInt32(d["activationLagMs"]); if (d.ContainsKey("deactivateAfterRaiseMs")) v.DeactivateAfterRaiseMs = Convert.ToInt32(d["deactivateAfterRaiseMs"]); if (d.ContainsKey("deactivateOnPress")) v.DeactivateOnPress = Convert.ToInt32(d["deactivateOnPress"]);
         foreach (object o in (System.Collections.IList)d["windows"]) { Dictionary<string, object> w = (Dictionary<string, object>)o; VWindow vw = new VWindow();
             vw.Info.Hwnd = Convert.ToInt64(w["hwnd"]); vw.Info.Pid = Convert.ToInt32(w["pid"]); vw.Info.ProcessStart = w.ContainsKey("start") ? Convert.ToInt64(w["start"]) : 1;

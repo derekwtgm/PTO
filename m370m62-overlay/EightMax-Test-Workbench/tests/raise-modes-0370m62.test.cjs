@@ -6,6 +6,9 @@
 //     before input; raiseBeforeMove: the target is raised before the pointer moves;
 //   * every guarded press records the foreground during the hold; a press after which the activation leaves the target (the Milestone 6.1
 //     heavy-load presses that no window received) is reported (press.activationLost) with the windows at the point - and never repeated;
+//   * raiseRearrive (round 3): after a raise AT THE PRESS POINT the pointer moves to an adjacent pixel inside the control and back before the
+//     press. The virtual desktop's staleRouting knob reproduces what Windows CI recorded for every press no window received after a raise
+//     (8 with the fallback raise, 1 with the await raise): the press is routed by where the pointer last moved;
 //   * malformed raise fields are refused before input; without the new fields every request behaves as in Milestone 6.1.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('path'), os = require('os'), fs = require('fs');
 const U = require('./input-util-035.cjs'), D = require('../src/windows-input-driver.js');
@@ -30,11 +33,11 @@ const COVERED = { tables: 2, dx: 30, dy: 20, clientW: 800 };   // table 2 (regis
 test('M6.2 capabilities: raise modes, stability check, raise before move, activation trace and the driver threads are advertised (build 0.37.0-m6.2)', { skip }, async () => {
   const x = await open(); try {
     const c = x.s.capabilities;
-    assert.equal(c.build, '0.37.0-m6.2'); assert.deepEqual(c.raiseModes, ['fallback', 'await']); assert.equal(c.raiseStable, true); assert.equal(c.raiseBeforeMove, true); assert.equal(c.activationTrace, true);
+    assert.equal(c.build, '0.37.0-m6.2'); assert.deepEqual(c.raiseModes, ['fallback', 'await']); assert.equal(c.raiseStable, true); assert.equal(c.raiseBeforeMove, true); assert.equal(c.activationTrace, true); assert.equal(c.raiseRearrive, true);
     const st = await x.s.call('status'), th = st.capabilities.threads;
     for (const k of ['process', 'reader', 'worker']) assert.ok(Number.isInteger(th[k]) && th[k] > 0, k + ' thread id: ' + JSON.stringify(th));
     assert.ok(Number.isInteger(th.safety), 'safety thread id (0 on the virtual desktop: no safety window)');
-    for (const k of ['activationLost', 'raiseAwait', 'stableChecks', 'preRaises']) assert.equal(st.stats[k], 0, k);
+    for (const k of ['activationLost', 'raiseAwait', 'stableChecks', 'preRaises', 'rearrivals']) assert.equal(st.stats[k], 0, k);
   } finally { await x.close(); }
 });
 
@@ -104,10 +107,69 @@ test('M6.2 raiseBeforeMove: a covered target is raised before the pointer moves 
   assert.ok(mb >= 0 && ib > mb, 'without the field the raise happens at the click, after the movement');
 });
 
+// 0.37.0 M6.2 round 3. Windows CI runs 47720783184 (Milestone 6.1), 47751370319 and 47759443354: every press that no window received after
+// a raise (8 with the fallback raise in 9 840 presses, 1 with the await raise in 9 821) followed a raise AT THE PRESS POINT with the pointer
+// resting there since before the raise; about 2 ms after the button went down the activation went to the thread of the window that had
+// covered the point, although WindowFromPoint and the press interlock already saw the target on top. staleRouting reproduces that outcome.
+const STALE = { staleRouting: true };
+const lostTo = (ev) => ev.filter((e) => e.startsWith('press-lost stale-route '));
+test('M6.2 raiseRearrive: a press right after a raise at the point is lost under stale routing without the re-arrival (the CI record), and reaches the target with it', { skip }, async () => {
+  for (const mode of ['await', 'fallback']) {
+    const more = mode === 'await' ? { raiseMode: 'await' } : {};
+    // control: no re-arrival - the press goes where the pointer last moved (the covering window): no click, activation lost, one press
+    const a = await open(COVERED, STALE); try {
+      const [w1, w2] = a.desk.windows;
+      const r = await click(a, w1, 'fold', more); const ev = await events(a);
+      assert.ok(r.trace.hits[0].raised === true && r.trace.hits[0].root === hex(w2), mode + ': raised at the point over the covering window: ' + JSON.stringify(r.trace.hits[0]));
+      assert.equal(r.trace.hits[0].rearrive, undefined, 'no re-arrival without the field');
+      assert.deepEqual(lostTo(ev), ['press-lost stale-route ' + w2.hwnd], mode + ': routed to the window that covered the point: ' + JSON.stringify(ev.slice(-8)));
+      assert.ok(!ev.some((e) => e.startsWith('click ')), 'no click happened'); assert.equal(ev.filter((e) => e.startsWith('down ')).length, 1, 'exactly one press, never repeated');
+      assert.equal(r.press.activationLost, true); assert.equal(r.press.capturedByControl, false);
+    } finally { await a.close(); }
+    // the repair: after the raise the pointer re-arrives (adjacent pixel inside the control, then back); the press reaches the target
+    const b = await open(COVERED, STALE); try {
+      const [w1] = b.desk.windows; const p = at(w1, 'fold');
+      const r = await click(b, w1, 'fold', { ...more, raiseRearrive: true }); const ev = await events(b);
+      const h = r.trace.hits.find((k) => k.raised); assert.ok(h && h.rearrive, mode + ': re-arrival recorded: ' + JSON.stringify(r.trace.hits));
+      const v = h.rearrive.via; assert.equal(Math.abs(v.x - p.x) + Math.abs(v.y - p.y), 1, 'an adjacent pixel: ' + JSON.stringify(v));
+      assert.ok(v.x >= p.region.x && v.x < p.region.x + p.region.w && v.y >= p.region.y && v.y < p.region.y + p.region.h, 'inside the control region');
+      assert.equal(h.rearrive.rootAfter, hex(w1)); assert.ok(h.rearrive.ms >= 0 && h.rearrive.usEnd >= h.rearrive.us);
+      const iRaise = ev.findIndex((e) => /^raise(-await)? /.test(e)), iDown = ev.findIndex((e) => e.startsWith('down '));
+      const between = ev.slice(iRaise + 1, iDown).filter((e) => e.startsWith('move '));
+      assert.deepEqual(between.map((e) => e.split(' ').slice(1, 3).join(',')), [v.x + ',' + v.y, p.x + ',' + p.y], mode + ': the two re-arrival steps between the raise and the press: ' + JSON.stringify(ev.slice(iRaise, iDown + 1)));
+      assert.deepEqual(lostTo(ev), [], 'not lost'); assert.ok(ev.includes('click fold'), mode + ': the target received the click');
+      assert.deepEqual(r.clickedAt, { x: p.x, y: p.y }, 'pressed at the checked point'); assert.equal(r.press.activationLost, false);
+      const st = await b.s.call('status'); assert.equal(st.stats.rearrivals, 1); assert.equal(st.stats.activationLost, 0);
+      // a press that needs no raise moves nothing extra
+      const r2 = await click(b, w1, 'call', { ...more, raiseRearrive: true }); assert.ok(!r2.trace.hits.some((k) => k.raised || k.rearrive), 'no raise, no re-arrival');
+      assert.equal((await b.s.call('status')).stats.rearrivals, 1);
+    } finally { await b.close(); }
+  }
+});
+
+test('M6.2 raiseRearrive: no free adjacent point inside the control refuses the press BEFORE ANY INPUT (raise-unsettled, pressed:false, never repeated)', { skip }, async () => {
+  const x = await open(COVERED, STALE); try {
+    const [w1] = x.desk.windows; const p = at(w1, 'fold');
+    const { err } = await tryClick(x, w1, 'fold', { raiseMode: 'await', raiseRearrive: true, region: { x: p.x, y: p.y, w: 1, h: 1 } });
+    assert.ok(err, 'refused'); assert.equal(err.code, 'raise-unsettled', err.message); assert.equal(err.reply.pressed, false); assert.match(err.message, /re-arrive/);
+    const ev = await events(x); assert.equal(ev.filter((e) => e.startsWith('down ')).length, 0, 'nothing pressed'); assert.ok(!ev.some((e) => e.startsWith('click ')));
+    assert.equal((await x.s.call('status')).stats.raiseUnsettled, 1);
+  } finally { await x.close(); }
+});
+
+test('M6.2 raiseBeforeMove under stale routing: the pointer moves after the raise, so the press reaches the target without a re-arrival', { skip }, async () => {
+  const x = await open(COVERED, STALE); try {
+    const [w1] = x.desk.windows;
+    const r = await click(x, w1, 'fold', { raiseMode: 'await', raiseBeforeMove: true, raiseRearrive: true }); const ev = await events(x);
+    assert.ok(r.trace.hits[0].preRaise === true, 'raised before the movement'); assert.ok(!r.trace.hits.some((h) => h.rearrive), 'no raise at the point, so no re-arrival');
+    assert.deepEqual(lostTo(ev), []); assert.ok(ev.includes('click fold'));
+  } finally { await x.close(); }
+});
+
 test('M6.2 malformed raise fields are refused before any input', { skip }, async () => {
   const x = await open(); try {
     const w = x.desk.windows[0];
-    for (const bad of [{ raiseMode: 'force' }, { raiseMode: 1 }, { raiseAwaitMs: 5 }, { raiseAwaitMs: 2000 }, { raiseStableMs: 501 }, { raiseStableMs: 1.5 }, { raiseBeforeMove: 'yes' }]) {
+    for (const bad of [{ raiseMode: 'force' }, { raiseMode: 1 }, { raiseAwaitMs: 5 }, { raiseAwaitMs: 2000 }, { raiseStableMs: 501 }, { raiseStableMs: 1.5 }, { raiseBeforeMove: 'yes' }, { raiseRearrive: 'yes' }, { raiseRearrive: 1 }]) {
       const { err } = await tryClick(x, w, 'fold', bad); assert.ok(err, JSON.stringify(bad)); assert.equal(err.code, 'bad-request', JSON.stringify(bad)); assert.equal(err.reply.pressed, false);
     }
     assert.deepEqual((await events(x)).filter((e) => /^(down|up|press|click|move) /.test(e)), [], 'nothing moved or pressed');
@@ -118,10 +180,15 @@ test('M6.2 Workbench side: raise mode await is the default (sent when the driver
   const sent = []; const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, client = { x: 0, y: 0, w: 800, h: 600 };
   const session = (caps) => ({ capabilities: caps, call: async (c, args) => { sent.push({ c, args }); return { ok: true, drained: true }; } });
   const mk = (o, caps) => new D.WindowsUiDriver({ session: session(caps), hwnd: '0x10', pipeline: 'optimized', expectClient: () => client, ...o });
-  const all = { raiseModes: ['fallback', 'await'], raiseStable: true, raiseBeforeMove: true };
+  const all = { raiseModes: ['fallback', 'await'], raiseStable: true, raiseBeforeMove: true, raiseRearrive: true };
   // 0.37.0 M6.2 (expectation changed, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md): the default raise mode is await - every press the
   // simulator never received in the multi-table runs of Milestones 6.1 and 6.2 followed the fallback's second SetForegroundWindow
   await mk({}, all).activate('fold', box); let a = sent.pop().args; assert.equal(a.raiseMode, 'await', 'await by default'); assert.equal(a.raiseStableMs, undefined); assert.equal(a.raiseBeforeMove, undefined);
+  // 0.37.0 M6.2 round 3: the pointer re-arrives after a raise at the point by default (sent when the driver offers it); off only when chosen
+  assert.equal(a.raiseRearrive, true, 're-arrival by default');
+  await mk({ raiseRearrive: false }, all).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseRearrive, undefined, 'off when chosen (comparison runs)'); assert.equal(a.raiseMode, 'await');
+  await mk({}, { raiseModes: ['fallback', 'await'], raiseStable: true, raiseBeforeMove: true }).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseRearrive, undefined, 'not sent to a driver that does not offer it');
+  assert.throws(() => mk({ raiseRearrive: 'yes' }, all), /raiseRearrive/);
   await mk({ raiseMode: 'fallback' }, all).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, undefined, 'fallback = the driver\'s own Milestone 6.1 raise (no field, the 6.1 request)');
   await mk({}, {}).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, undefined, 'a 6.1 driver (no raiseModes capability) is not sent the field: it raises as in 6.1');
   await mk({ raiseMode: 'await', raiseStableMs: 30, raiseBeforeMove: true }, all).activate('fold', box); a = sent.pop().args; assert.equal(a.raiseMode, 'await'); assert.equal(a.raiseStableMs, 30); assert.equal(a.raiseBeforeMove, true);
@@ -130,6 +197,8 @@ test('M6.2 Workbench side: raise mode await is the default (sent when the driver
   const lc = fs.readFileSync(path.join(__dirname, '..', 'tools', 'lifecycle-acceptance-0362m2.cjs'), 'utf8');
   assert.match(lc, /if \(has\('raise-await'\)\) o\.raiseMode = 'await'/); assert.match(lc, /\.\.\.RAISE_OPTS,/);
   assert.match(lc, /if \(RAISE_MODE_ARG !== null\) o\.raiseMode = RAISE_MODE_ARG/, '--raise-mode fallback|await chooses the raise explicitly (comparison runs)');
+  assert.match(lc, /arg\('raise-rearrive', null\)/, '--raise-rearrive on|off (comparison runs)'); assert.match(lc, /o\.raiseRearrive = rr === 'on'/);
   const ga = fs.readFileSync(path.join(__dirname, '..', 'tools', 'gameplay-acceptance-0362m3.cjs'), 'utf8'); assert.match(ga, /raiseMode: M2\.RAISE_OPTS\.raiseMode \|\| 'await',/, 'every report names the raise mode in effect');
-  const sc = fs.readFileSync(path.join(__dirname, '..', 'src', 'simulator-controls.js'), 'utf8'); assert.match(sc, /raiseMode: o\.raiseMode, raiseStableMs: o\.raiseStableMs, raiseBeforeMove: o\.raiseBeforeMove === true/);
+  assert.match(ga, /raiseRearrive: M2\.RAISE_OPTS\.raiseRearrive !== false,/, 'every report says whether the pointer re-arrived after a raise at the point');
+  const sc = fs.readFileSync(path.join(__dirname, '..', 'src', 'simulator-controls.js'), 'utf8'); assert.match(sc, /raiseMode: o\.raiseMode, raiseStableMs: o\.raiseStableMs, raiseBeforeMove: o\.raiseBeforeMove === true, raiseRearrive: o\.raiseRearrive,/);
 });

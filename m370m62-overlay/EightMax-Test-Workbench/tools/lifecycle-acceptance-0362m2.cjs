@@ -38,11 +38,15 @@ const RAISE_SETTLE = process.argv.includes('--raise-settle');
 //   (1-500: after a raise the target must stay foreground, active and on top at the point for N ms before the press), --raise-before-move
 // 0.37.0 M6.2: --raise-mode fallback|await chooses the raise explicitly (await is the driver's default since Milestone 6.2; fallback = the
 // Milestone 6.1 raise, kept for comparison runs); --raise-await is the same as --raise-mode await
+// 0.37.0 M6.2 (round 3): --raise-rearrive on|off - the pointer re-arrives at the press point after a raise there (on by default; off only for
+// comparison runs)
 const RAISE_MODE_ARG = arg('raise-mode', null);
 if (RAISE_MODE_ARG !== null && RAISE_MODE_ARG !== 'fallback' && RAISE_MODE_ARG !== 'await') { console.error('--raise-mode must be fallback or await'); process.exit(2); }
 const RAISE_OPTS = (() => { const o = {}; if (has('raise-await')) o.raiseMode = 'await'; if (RAISE_MODE_ARG !== null) o.raiseMode = RAISE_MODE_ARG; const ms = arg('raise-stable-ms', null);
   if (ms !== null) { const n = Number(ms); if (!Number.isInteger(n) || n < 1 || n > 500) { console.error('--raise-stable-ms must be a whole number from 1 to 500'); process.exit(2); } o.raiseStableMs = n; }
-  if (has('raise-before-move')) o.raiseBeforeMove = true; return Object.freeze(o); })();
+  if (has('raise-before-move')) o.raiseBeforeMove = true;
+  const rr = arg('raise-rearrive', null); if (rr !== null) { if (rr !== 'on' && rr !== 'off') { console.error('--raise-rearrive must be on or off'); process.exit(2); } o.raiseRearrive = rr === 'on'; }
+  return Object.freeze(o); })();
 const INJECT_TIMEOUT_S = has('fake') ? Number(arg('inject-fixture-timeout-s', '0')) || 0 : 0;   // 0.37.0 M6.1: self-check of the run-abort path (fake only)
 const FAKE = has('fake'), OUT = arg('out', path.join(ROOT, 'reports', '0.36.2-m2-lifecycle-acceptance' + (FAKE ? '-fake' : '') + '.json')), ONLY = (arg('only', '') || '').split(',').filter(Boolean);
 // 0.37.0 M6: the simulator test launcher's MOUSE SPEED (applies only to these simulator test operations; recorded in every report):

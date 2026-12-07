@@ -1,0 +1,235 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6.2 - RELIABILITY RELEASE
+
+Application version: 0.37.0 (the desktop host, the input driver and the controlled test table were rebuilt on Windows;
+EightMax 5.1, the capture tools and the embedded rules engine are unchanged).
+Milestone 6.2 repairs what the Milestone 6.1 runs found:
+  - seating contradiction (one-table tournament, hand 22 -> 23): a screen capture can combine two frames of a table; a
+    reading whose content disagrees with the frame its status strip names is now refused as "frame-mismatch" before any
+    other check, and the next whole frame is accepted. Genuine contradictions are still refused as before;
+  - one-table memory: the evidence pictures of an unconfirmed input are kept as lossless PNG instead of raw frames, finished
+    tables release their frames, the diagnostics recorder keeps a bounded number of events in memory, and the test harness
+    starts with a fixed young-generation size so that a quiet period (a minimised window) no longer shrinks and regrows it
+    inside the judged half of a run. The memory limits are unchanged;
+  - input delivery: window changes made by the test harness (restore, reopen, close) never overlap another table's press;
+    a covered window is raised with one request and the press waits until Windows reports the window active; after a
+    raise the pointer re-arrives at the control (one pixel aside and back) before the press, so that Windows routes the
+    press to the raised window; otherwise the press is refused before any input. Nothing rejected or uncertain is ever
+    repeated automatically;
+  - the host contention probe records a result even when it cannot run and never starts a second host.
+No solver is connected; decision execution stays disabled; input goes only to the bundled simulator windows.
+Test it on your computer: RUN-0370-MILESTONE6.2-TESTS.cmd. Instructions: READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt.
+Report: EightMax-0.37.0-Milestone-6.2-Validation.md (on the release branch). Acceptance of Milestone 6.2 stays open until the
+runs on the target PC (3840 x 2160, 125 %) are returned.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6.1 - RELIABILITY RELEASE
+
+Application version: 0.37.0 (the desktop host, the input driver and the controlled test table were rebuilt on Windows;
+EightMax 5.1, the capture tools and the embedded rules engine are unchanged).
+Milestone 6.1 repairs and instruments what the Milestone 6 acceptance runs found:
+  - option H: the sustained cash runs now play the whole 10 minutes and must reach the Windows CI minimum hand count
+    (4 hands with 1 table, 8 with 2); Milestone 6 asked for 1,000,000 hands and could never finish;
+  - a run that stops early is a FAILED run with its abort record: the event awaited, the table and process, the last
+    fixture output and the active fault; the diagnostic ZIP keeps it;
+  - the desktop host no longer resets a connection it cannot serve at once ("fetch failed"): it waits briefly for a free
+    slot, otherwise answers "host busy" without executing the request, and frees a slot as soon as the reply is sent;
+  - new traces in every report: the input driver's press trace (cursor, window under it, mouse down / up), the simulator's
+    window messages, every host request, hand-boundary frames for seating contradictions, and memory by process role
+    with the raw samples (the memory limits are unchanged);
+  - nothing rejected or uncertain is ever repeated automatically; the press interlock and the emergency stop are unchanged.
+No solver is connected; decision execution stays disabled; input goes only to the bundled simulator windows.
+Test it on your computer: RUN-0370-MILESTONE6.1-TESTS.cmd. Instructions: READ-ME-MILESTONE-0.37.0-M6.1-TESTS.txt.
+Report: EightMax-0.37.0-Milestone-6.1-Validation.md (on the release branch). Acceptance of Milestone 6.1 stays open until the
+runs on the target PC (3840 x 2160, 125 %) are returned.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6 - RELIABILITY, SAFETY, PERFORMANCE AND SUSTAINED SIMULATOR VALIDATION
+
+Application version: 0.37.0 (the desktop host, the input driver and the controlled test table were rebuilt on Windows
+with this version; EightMax 5.1, the capture tools and the rules of the embedded engine are unchanged).
+Milestone 6 makes the Workbench's work with the bundled simulator more reliable:
+  - input goes only to registered bundled simulator windows; a window that closes, reopens, moves, resizes, is minimised
+    or loses focus stops input for that table until it is verified again; the emergency stop always wins;
+  - every input operation ends in one of six classes (confirmed, rejected, planned interruption, safety refusal,
+    invalid target, unconfirmed); nothing unconfirmed is repeated by itself;
+  - hand-state reconstruction is checked against the simulator's own truth in all four formats; cash seats that are not
+    dealt in are shown as "not dealt in" with an unknown stack instead of "eliminated" with 0 chips;
+  - the test runners stop only processes they started and verified (process id AND start time), never another session's;
+  - table recognition is about 8 to 30 times faster on the offline fixtures (an exact cache of character recognition;
+    the readings are identical with and without it);
+  - mouse speed for simulator test operations: Normal (1,200 px/s, the default and the benchmark speed), Fast
+    (2,000 px/s) or Custom within the safety limits; every report records the speed used;
+  - the simulator setup dialog can resume a saved tournament from a file; buttons and fields are named for screen
+    readers; error messages say what to do.
+No solver is connected; decision execution stays disabled; nothing is connected to any external poker application.
+Test it on your computer: RUN-0370-MILESTONE6-TESTS.cmd. Instructions: READ-ME-MILESTONE-0.37.0-M6-TESTS.txt.
+Reports: docs\EightMax-0.37.0-Milestone-6-*.md, docs\USER-GUIDE-0.37.0-Milestone-6.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 5 - ADVANCED TOURNAMENTS
+
+Milestone 5 gives the simulator's six-max and eight-max tournaments:
+  - blind structures: fixed (the default, unchanged: 0.5 / 1 BB, individual ante 0.1 BB), levels by time or by number of
+    hands, breaks, standard / turbo / hyper-turbo / deep presets, custom levels, presets saved to and loaded from a file;
+  - antes: none, individual, or a big-blind ante (the big blind pays the blind first, then the ante; dead money);
+  - payouts of a SIMULATED prize pool (winner takes all, 2 to 4 places, custom percentages), finishing places, and
+    simultaneous eliminations (larger starting stack places higher, equal stacks tie and split);
+  - a tournament clock with pause, resume, restart, and a versioned save / load (corrupted or incompatible files refused).
+The table shows the level, the time or hands left, players left, average stack and stacks in big blinds, places and prizes.
+START.html has a new section "Tournament structure and ICM" with an offline ICM calculator. ICM is analysis only: it is
+never used by the simulator, the Workbench or any engine to make a decision. No solver is connected. The independent rules
+audit checks every hand's level, the big-blind ante, places and prizes. EightMax 5.1, the rules engine and every Windows
+executable are byte-identical to Milestone 4.
+Test it on your computer: RUN-0370-MILESTONE5-TESTS.cmd (G = everything, about 30-50 minutes, no mouse movement).
+Instructions: READ-ME-MILESTONE-0.37.0-M5-TESTS.txt. Reports: docs\EightMax-0.37.0-Milestone-5-*.md,
+docs\USER-GUIDE-0.37.0-Milestone-5.md, docs\TOURNAMENT-RULES-0.37.0-M5.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 4 - VERSION-INDEPENDENT SOLVER COMPATIBILITY AND OFFLINE STRATEGY VALIDATION
+
+Milestone 4 lets the Workbench recognise and describe EightMax solver engines of any version. The embedded 5.1, 5.24 and
+5.25 are described by engine profiles (engine-profiles\); a newer release is added by importing its profile, without
+rebuilding the Workbench. New dashboard section "Engine management":
+  - choose an engine folder and inspect it: version, build verification, integrity, formats, seat counts, stack depths,
+    strategy types, missing capabilities and warnings;
+  - register several installations, select one for offline study inspection, and remove them;
+  - open strategy files: an inspection and a structural validation report for each.
+Original files are preserved byte for byte, and missing data is listed, never approximated. Structural validation is not
+a measure of accuracy and not a claim that any strategy is GTO.
+A solver interface 1.0 is specified (docs\SOLVER-INTERFACE-0.37.0-M4.md) and tested with synthetic and offline fixtures.
+No engine is started and decision execution stays disabled. Nothing new is connected to the simulator, table control,
+capture or mouse input. EightMax 5.24 / 5.25 programs are not shipped. EightMax 5.1 and every Windows executable are
+byte-identical to Milestone 4.0. The Workbench runs exactly as before without EightMax 5.25.
+Test it on your computer: RUN-0370-MILESTONE4-TESTS.cmd (G = everything, about 10-25 minutes, no mouse movement).
+Instructions: READ-ME-MILESTONE-0.37.0-M4-TESTS.txt. Reports: docs\EightMax-0.37.0-Milestone-4-*.md,
+docs\USER-GUIDE-0.37.0-Milestone-4.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 3 - SIX-MAX AND EIGHT-MAX CASH GAMES IN THE SIMULATOR
+
+Milestone 3 makes the bundled simulator play SIX-MAX and EIGHT-MAX CASH GAMES, besides the Milestone 2 tournaments.
+START-POKER-SIMULATOR.cmd now also offers the two cash formats, with:
+  - fixed blinds and an optional ante;
+  - a stack depth (20, 50, 100, 200 BB or custom) and a buy-in range;
+  - a live UTG straddle;
+  - rake as a percentage, with a cap and no-flop-no-drop;
+  - automatic or manual rebuys, and top-ups;
+  - simulated players joining, leaving and sitting out between hands.
+Nobody is eliminated in a cash game. Each table shows the stakes, the pot, the rake collected, the effective stack, the
+buy-ins and rebuys, and every seat's profit or loss. All amounts are simulated chips: there are no payouts and no ICM.
+The independent rules audit checks every hand: blinds, straddle, action order, pots, rake and the session accounting.
+The Workbench reads and plays cash tables: Simulator controls, step 1 "Table format", then the "Cash game" row.
+No solver plays in the simulator. EightMax 5.24 is not connected. EightMax 5.1 and every Windows executable are
+byte-identical to Milestone 4.0.
+Test it on your computer: RUN-0370-MILESTONE3-TESTS.cmd (F = everything, about 12-25 minutes, no mouse movement).
+Instructions: READ-ME-MILESTONE-0.37.0-M3-TESTS.txt. Reports: docs\EightMax-0.37.0-Milestone-3-*.md,
+docs\USER-GUIDE-0.37.0-Milestone-3.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 2 - SIX-MAX AND EIGHT-MAX TOURNAMENT SIMULATOR
+
+Milestone 2 makes the bundled simulator play SIX-MAX as well as EIGHT-MAX tournaments. START-POKER-SIMULATOR.cmd now asks
+for the table format, the starting stack, the blinds and the ante before it opens the tables; every seat shows its
+position (BTN, SB, BB ...), and "Play every seat automatically" lets complete tournaments run without clicks. Every
+simulated hand is checked by an independent rules audit (positions, blinds, action order, side pots, payouts, chip
+conservation, eliminations). The Workbench reads and plays six-max tables (Simulator controls, step 1 "Table format").
+No solver plays in the simulator: decisions are yours, the scripted test policy or the Milestone 4.0 scripted bot.
+EightMax 5.24 is not connected; EightMax 5.1 and every Windows executable are byte-identical to Milestone 4.0.
+Cash games were configuration only in Milestone 2; Milestone 3 (above) plays them.
+Test it on your computer: RUN-0370-MILESTONE2-TESTS.cmd (F = everything, about 8-15 minutes, no mouse movement).
+Instructions: READ-ME-MILESTONE-0.37.0-M2-TESTS.txt. Reports: docs\EightMax-0.37.0-Milestone-2-*.md,
+docs\USER-GUIDE-0.37.0-Milestone-2.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 1 - GAME-FORMAT ARCHITECTURE (SIX-MAX / EIGHT-MAX, TOURNAMENT / CASH)
+
+Milestone 1 of 0.37.0 adds a central game-format model so the Workbench no longer assumes eight players: six-max and
+eight-max tournaments and cash games are configurations with correct seats, positions (UTG ... BTN, SB, BB), action order
+and a computed starting pot (eight-max tournament 2.3 BB, six-max 2.1 BB). New dashboard panel: "Game format (0.37 preview)".
+Only the EIGHT-MAX TOURNAMENT is played by the bundled simulator (unchanged); the other three formats can be inspected and
+validated but are not playable yet. EightMax 5.24 is described (engine compatibility report) but NOT connected; native
+decisions through the new engine boundary are disabled. EightMax 5.1 and every Windows executable are byte-identical to
+Milestone 4.0 (their compiled version string stays 0.36.2-dev).
+Test it on your computer: RUN-0370-MILESTONE1-TESTS.cmd (F = everything, about 3-8 minutes, no mouse movement).
+Instructions: READ-ME-MILESTONE-0.37.0-M1-TESTS.txt. Reports: docs\EightMax-0.37.0-Milestone-1-*.md,
+docs\EightMax-5.24-Workbench-Compatibility-Report.md, docs\USER-GUIDE-0.37.0-Milestone-1.md.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX 0.36.2-dev (MILESTONE 4.0) - FASTER MULTI-TABLE INPUT, RECOGNITION AT DISPLAY SCALING, PERFORMANCE TESTS
+
+Milestone 4.0 shortens the time the single mouse cursor is held per action (the settle, an extra window check and a fixed
+wait moved out of it; nothing that verifies a window or an action was removed), adds mouse-speed presets (Conservative,
+Normal, Fast, Custom) that never change saved settings, and a "Verify Table Recognition" check (Simulator controls, step 3)
+that also runs before automation starts and keeps input off for a table that fails a safety-critical check.
+The Milestone 3.2 input sequence is still available (Simulator controls settings: input pipeline "Milestone 3.2 compatibility").
+Measure it on your computer: RUN-M4-PERFORMANCE-TEST.cmd (A recognition, B scheduler benchmark, C extended test,
+D full acceptance, E package an earlier run). Instructions: READ-ME-MILESTONE4-TESTS.txt. EightMax 5.1 is unchanged.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX 0.36.2-dev (MILESTONE 3.2) - WINDOW LOSS WHILE PAUSED REPAIRED, STANDALONE T5 TEST
+
+Milestone 3.2 repairs the T5 failure of the 2026-11-24 run: a table whose gameplay was paused (an action its table did
+not apply) did not notice that its window was closed. Every registered window is now verified in every state; a lost
+window is withdrawn from automation while the other tables continue. EightMax 5.1 and the strategy are unchanged.
+Test the repair on your computer: RUN-M3.2-T5-TEST.cmd (8-15 minutes; the mouse moves inside two test tables).
+Instructions: READ-ME-MILESTONE3.2-TESTS.txt. The full acceptance is still RUN-0362-MILESTONE3.1-TESTS.cmd (C).
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX 0.36.2-dev (MILESTONE 3.1) - WINDOWS TEST-RUNNER REPAIR
+
+Milestone 3.1 repairs the Windows tests; the program, its gameplay and EightMax 5.1 are unchanged.
+Tests on your computer: RUN-M3-HOST-DIAGNOSTIC-3.1.cmd (desktop host start, no mouse movement) and
+RUN-0362-MILESTONE3.1-TESTS.cmd (A quick, B startup, C full acceptance, D package an earlier run).
+Instructions: READ-ME-MILESTONE-3.1.txt. Results go to %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\
+(never into this folder); every run ends with milestone3-results.zip, also when a test fails.
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX 0.36.2-dev (MILESTONE 2) - DEVELOPMENT BUILD, ACCEPTANCE INCOMPLETE
+
+Milestone 2 makes the simulator controls handle closed, minimised, restarted and changed simulator
+windows safely: a lost window is detected, never captured again, its pending input is cancelled,
+and a replacement window must be reviewed and registered again by you before anything is sent.
+Read REPORT-0.36.2-Milestone-2.md first. The Windows executables and EightMax 5.1 (build
+7d08acc7eb4577ee) are unchanged from Milestone 1.
+
+Milestone 2 tests on your computer: RUN-0362-MILESTONE2-TESTS.cmd  (instructions:
+READ-ME-MILESTONE2-TESTS.txt; results go to test-results\Milestone2-<date-time>\ and a .zip).
+
+If a simulator window closes while automation runs, its row in Simulator controls says
+"Simulator window closed". Reopen the simulator, press "Refresh registered windows", review the
+offered replacement, tick the three confirmations and register it. Automation for it stays OFF
+until you enable it ("Enable automation for this table" or Start).
+
+--------------------------------------------------------------------------------------------
+EIGHTMAX 0.36.2-dev (MILESTONE 1) — DEVELOPMENT BUILD, ACCEPTANCE INCOMPLETE
+
+Milestone 1 rebuilds the 0.36.1 host, input-driver and test-table sources
+into new Windows x64 executables (file version 0.36.2.0) and runs focused
+Windows startup, communication and shutdown checks. Read
+REPORT-0.36.2-Milestone-1.md first: it lists exactly what was built, tested
+and what remains unverified. Passing Milestone 1 does NOT make the complete
+application operational. EightMax 5.1 (build 7d08acc7eb4577ee) is unchanged.
+The dashboard refuses automation with a driver lacking required capabilities.
+Do not try to bypass that check.
+
+Focused Milestone 1 checks: RUN-0362-MILESTONE1-TESTS.cmd
+
+Earlier notes (0.36.1-dev): Read REPORT-0.36.1.md for the source changes
+that these executables now contain.
+
+After a validated Windows rebuild:
+1. Extract the complete ZIP into a new folder.
+2. Open START-EIGHTMAX.cmd, then START-POKER-SIMULATOR.cmd.
+3. Open Simulator controls and follow the guided setup checklist.
+4. Register only your bundled controlled table, verify capture/calibration,
+   choose mouse settings, and Save settings.
+5. Select SCRIPTED SIMULATOR PRACTICE — NON-GTO for practice; Strict EightMax
+   requires an exact compatible quality-validated strategy and otherwise pauses.
+6. Preview movement without clicks, then explicitly start automation.
+7. Pause/stop in the dashboard; Ctrl+Alt+F12 is emergency stop.
+   Resuming requires explicit operator action.
+
+The dealer now preserves chip stacks and eliminates zero-stack players across
+hands. Windows execution and the full tournament UI are not yet verified.
+Normal operation uses the included runtime; source rebuilding is developer work.
+RUN-0361-ACCEPTANCE.cmd records missing checks as unverified, never PASS.

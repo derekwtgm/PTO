@@ -27,6 +27,14 @@ Corrections to NEW Milestone 6.2 tests (found by the Windows CI run 47751370319,
 | `tests/raise-modes-0370m62.test.cjs` (await mode) | the driver polled at least 5 times while it waited 25 ms for the activation | the driver waited at least 20 ms (the 25 ms activation lag) and polled at least once | the test judged the wait by the number of polls; on Windows `Thread.Sleep(1)` lasts one timer tick (up to 15.6 ms), so the Windows-built driver waited 35 ms in 3 polls. What the test protects - one SetForegroundWindow call, no fallback, the press only after the activation - is unchanged |
 | `tests/raise-modes-0370m62.test.cjs` (client default) | a driver client without options asked for no raise mode (the Milestone 6.1 two-call raise) | a client without options asks for `await` when the driver offers it; `raiseMode: 'fallback'` asks for none (the 6.1 raise, kept as the control arm); a driver that does not offer raise modes is asked for none | Milestone 6.2 input repair: every rejected press of the five- and eight-table workloads of Windows CI runs 47720783184 (8) and 47751370319 (7, all with the 6.1 raise) followed the two-call raise and lost the activation within 5 ms after the button went down, before the control captured the press; the two `await` eight-table arms of run 47751370319 had none in 4 876 presses. An `await` raise that does not settle is refused before any input (`raise-unsettled`), never repeated |
 
+Corrections to NEW Milestone 6.2 tests (found by the Windows CI run 47759443354, before release):
+
+| Test | First version | Corrected | Why |
+|---|---|---|---|
+| `tests/raise-modes-0370m62.test.cjs` (capabilities, statistics) | the driver offers raise modes, the stability check, raise before move and the activation trace; statistics `activationLost`, `raiseAwait`, `stableChecks`, `preRaises` | the same, plus `raiseRearrive` and the statistic `rearrivals` (all still checked) | the pointer re-arrival after a raise at the press point (below) |
+| `tests/raise-modes-0370m62.test.cjs` (client default) | a client without options asks for `await` when the driver offers it | it also asks for `raiseRearrive` when the driver offers it; `raiseRearrive: false` asks for none (comparison runs); a driver that does not offer it is not asked; a non-boolean value is refused when the client is made | the `await` default still lost one press in 9 821 (run 47759443354, five-table tournament) with the same signature; all 9 lost presses traced in runs 47751370319 and 47759443354 followed a raise made at the press point while the pointer rested there since before the raise, and the activation went to the thread of the window that had covered the point. The fallback control of the same run lost one more (8 in 9 840 with the 6.1 raise) |
+| `tests/m62-runner-0370.test.cjs`, `tools/m62-0370-tests.cjs` (repairs present) | the default raise mode is `await` | the default raise mode is `await` and the pointer re-arrival is on | as above |
+
 New checks (Milestone 6.2): the hand 22 -> 23 transition replayed through recognition and tracking, the combined frame refused and the
 next whole frame accepted (`tests/seating-replay-0370m62.test.cjs`); retired tables release their frames and the memory diagnostics
 (private bytes, after-GC floor, retained counts) are reported without changing the judgement; the evidence frames of an unconfirmed input
@@ -36,6 +44,9 @@ after a quiet period, while the default shrinks it, and the run records which it
 the host contention probe's result is written when it cannot run, a running host is not started twice, each level records the machine's
 CPU use (`tests/host-probe-0370m62.test.cjs`);
 the capture tear probe's classification (`tests/tear-probe-0370m62.test.cjs`); the driver's raise modes, stability check, raise before
-move and activation trace, every refusal before any input (`tests/raise-modes-0370m62.test.cjs`); harness window changes run alone and
+move and activation trace, every refusal before any input, and the pointer re-arrival: on a virtual desktop that routes a press by where
+the pointer last moved (`staleRouting`, the Windows CI record) a press right after a raise at the point is lost without the re-arrival and
+reaches the target with it, the re-arrival stays inside the control, and no free adjacent point refuses the press before any input
+(`tests/raise-modes-0370m62.test.cjs`); harness window changes run alone and
 wait for the window's applied report, the emergency stop still refuses them (`tests/exclusive-window-0370m62.test.cjs`); the Milestone 6.2
 runner and launcher (`tests/m62-runner-0370.test.cjs`); the release (`tests/release-0370m62.test.cjs`).

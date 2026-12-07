@@ -37,6 +37,14 @@
 //   raiseStableMs N       after a raise, right before the press: the target must stay the foreground window, the active window of its
 //                         thread and the window under the point for N ms (1 ms samples); otherwise raise-unsettled, nothing pressed.
 //   raiseBeforeMove true  move-click / enter-text: a covered or inactive target is raised BEFORE the pointer moves to the control.
+//   raiseRearrive true    after a raise AT THE PRESS POINT (the pointer already rests there), the pointer moves to an adjacent pixel
+//                         inside the validated control region and back (two acknowledged driver steps) before the press, so that Windows
+//                         routes the press by a pointer movement made after the raise. Windows CI (Milestone 6.1 and 6.2 runs): every
+//                         press that no window received after a raise - 8 with the fallback raise, 1 with the await raise - followed a
+//                         raise at the point with the pointer resting there since before the raise; about 2 ms after the button went down
+//                         the activation went to the thread of the window that had covered the point (where the pointer last moved),
+//                         although WindowFromPoint and the press interlock already saw the target on top, and no window received the press.
+//                         No free adjacent point inside the region, the client area and the target: raise-unsettled, nothing pressed.
 //   Every guarded press also records the foreground window during the hold (changes, with times); when the activation leaves the
 //   target during the hold the reply says so (press.activationLost) with the foreground thread's state and the top-level windows at the
 //   point (hidden, disabled and transparent ones included). Thread ids of the driver's own threads are reported in capabilities.
@@ -95,7 +103,7 @@ public sealed class Op {
 
 public sealed class Driver {
     public const string Version = "0.37.0-m6.2";
-    public const string Build = "0.37.0-m6.2";  // 0.37.0 M6.2: raise modes (fallback | await), raise stability check, raise before move, foreground trace during the hold, driver thread ids
+    public const string Build = "0.37.0-m6.2";  // 0.37.0 M6.2: raise modes (fallback | await), raise stability check, raise before move, pointer re-arrival after a raise at the press point, foreground trace during the hold, driver thread ids
     // (0.37.0 M6.1: press trace (hit checks, raise, foreground and GUI-thread state around the press; QPC microseconds), optional raise settle)
     /// <summary>0.37.0 M6.1: QueryPerformanceCounter in microseconds - one clock for the driver and the simulator windows (same machine).</summary>
     public static long Us() { return (long)(Stopwatch.GetTimestamp() * (1000000.0 / Stopwatch.Frequency)); }
@@ -119,7 +127,7 @@ public sealed class Driver {
     public int OverrideGraceMs = 1500, OverrideTolerancePx = 6;
     readonly Stats stats = new Stats();
     CursorMonitor monitor;
-    sealed class Stats { public long Ops, Moves, Clicks, Keys, Chars, Refused, Cancelled, Errors, Corrections, MaxCorrection, DoubleClickGuards, MisdirectedPresses, PressInterlocks, RaiseUnsettled, ActivationLost, RaiseAwait, StableChecks, PreRaises; }
+    sealed class Stats { public long Ops, Moves, Clicks, Keys, Chars, Refused, Cancelled, Errors, Corrections, MaxCorrection, DoubleClickGuards, MisdirectedPresses, PressInterlocks, RaiseUnsettled, ActivationLost, RaiseAwait, StableChecks, PreRaises, Rearrivals; }
     // 0.37.0 M6.2 trace: the driver's own threads (a simulator window's WM_ACTIVATEAPP names the thread that took the activation)
     public volatile int ReaderThreadId, WorkerThreadId, SafetyThreadId;
 
@@ -243,7 +251,7 @@ public sealed class Driver {
         Dictionary<string, object> c = new Dictionary<string, object>();
         c["signedCurves"] = true; c["maxDeviationPx"] = true; c["singleClickGuardMaxMs"] = os.DoubleClickMs() + 40; c["operations"] = Operations; c["sendInput"] = os.Name == "win32"; c["virtual"] = os.Name == "virtual"; c["uiAutomation"] = Uia.Available; c["rawInputOverride"] = RawInputActive;
         c["clickGuardScopes"] = new string[] { "global", "process" }; c["inputDrain"] = true; c["pressGuard"] = true; c["pressTrace"] = true; c["raiseSettle"] = true; c["captureBarrier"] = true; c["raiseWaitModes"] = new string[] { "fixed-30", "poll" }; c["phaseTimings"] = true; c["inlineQueries"] = new string[] { "window-info", "cursor", "monitors" }; c["build"] = Build; c["pressInterlock"] = true; c["bundledSimulatorOnly"] = BundledSimulator;
-        c["raiseModes"] = new string[] { "fallback", "await" }; c["raiseStable"] = true; c["raiseBeforeMove"] = true; c["activationTrace"] = true;   // 0.37.0 M6.2
+        c["raiseModes"] = new string[] { "fallback", "await" }; c["raiseStable"] = true; c["raiseBeforeMove"] = true; c["activationTrace"] = true; c["raiseRearrive"] = true;   // 0.37.0 M6.2
         Dictionary<string, object> th = new Dictionary<string, object>(); th["process"] = Program.ProcessId; th["reader"] = ReaderThreadId; th["worker"] = WorkerThreadId; th["safety"] = SafetyThreadId; c["threads"] = th;
         c["hotkey"] = HotkeySpec; c["hotkeyRegistered"] = HotkeyRegistered; c["maxQueue"] = MaxQueue; c["dpiAwareness"] = Program.DpiAwareness; c["note"] = SafetyNote; return c;
     }
@@ -252,7 +260,7 @@ public sealed class Driver {
         Op c = current; r["busy"] = c != null; r["currentOp"] = c == null ? null : (object)c.Id; lock (qGate) r["queued"] = queue.Count;
         lock (heldKeys) { r["heldButtons"] = heldButtons[0] || heldButtons[1]; r["heldKeys"] = heldKeys.Count; }
         r["targets"] = targets.Count; r["capabilities"] = Capabilities();
-        Dictionary<string, object> s = new Dictionary<string, object>(); s["ops"] = stats.Ops; s["moves"] = stats.Moves; s["clicks"] = stats.Clicks; s["keys"] = stats.Keys; s["chars"] = stats.Chars; s["refused"] = stats.Refused; s["cancelled"] = stats.Cancelled; s["errors"] = stats.Errors; s["corrections"] = stats.Corrections; s["maxCorrectionPx"] = stats.MaxCorrection; s["doubleClickGuards"] = stats.DoubleClickGuards; s["misdirectedPresses"] = stats.MisdirectedPresses; s["pressInterlocks"] = stats.PressInterlocks; s["raiseUnsettled"] = stats.RaiseUnsettled; s["activationLost"] = stats.ActivationLost; s["raiseAwait"] = stats.RaiseAwait; s["stableChecks"] = stats.StableChecks; s["preRaises"] = stats.PreRaises; r["stats"] = s;
+        Dictionary<string, object> s = new Dictionary<string, object>(); s["ops"] = stats.Ops; s["moves"] = stats.Moves; s["clicks"] = stats.Clicks; s["keys"] = stats.Keys; s["chars"] = stats.Chars; s["refused"] = stats.Refused; s["cancelled"] = stats.Cancelled; s["errors"] = stats.Errors; s["corrections"] = stats.Corrections; s["maxCorrectionPx"] = stats.MaxCorrection; s["doubleClickGuards"] = stats.DoubleClickGuards; s["misdirectedPresses"] = stats.MisdirectedPresses; s["pressInterlocks"] = stats.PressInterlocks; s["raiseUnsettled"] = stats.RaiseUnsettled; s["activationLost"] = stats.ActivationLost; s["raiseAwait"] = stats.RaiseAwait; s["stableChecks"] = stats.StableChecks; s["preRaises"] = stats.PreRaises; s["rearrivals"] = stats.Rearrivals; r["stats"] = s;
         return r;
     }
 
@@ -382,6 +390,7 @@ public sealed class Driver {
         object m = Json.Get(a, "raiseMode"); if (m != null && !("fallback".Equals(m) || "await".Equals(m))) throw new DriverError("bad-request", "raiseMode must be fallback or await.");
         Json.Int(a, "raiseAwaitMs", 150, 10, 1000); Json.Int(a, "raiseStableMs", 0, 0, 500);
         object b = Json.Get(a, "raiseBeforeMove"); if (b != null && !(b is bool)) throw new DriverError("bad-request", "raiseBeforeMove must be true or false.");
+        object ra = Json.Get(a, "raiseRearrive"); if (ra != null && !(ra is bool)) throw new DriverError("bad-request", "raiseRearrive must be true or false.");
     }
     static bool AwaitMode(Dictionary<string, object> a) { return "await".Equals(Json.Get(a, "raiseMode")); }
     /// <summary>Brings the target to the front with the requested raise mode (fallback: Milestone 6.1; await: one call, then wait until the
@@ -453,7 +462,38 @@ public sealed class Driver {
                 }
             }
             if (root != t.Hwnd) throw new DriverError("target-covered", "Another window (" + Json.Hex(root) + ") covers the control.");
+            if (h.ContainsKey("raised") && cur != null) Rearrive(cur, t, a, x, y, h);   // 0.37.0 M6.2 raiseRearrive (only when asked)
         }
+    }
+    /// <summary>0.37.0 M6.2 raiseRearrive (see the header): after HitCheck raised the target AT THE PRESS POINT, the pointer moves to an
+    /// adjacent pixel inside the validated region, the client area and the target, and back to the point, before anything is pressed.
+    /// Both steps are ordinary driver steps (stop gate under the input lock, acknowledged position, cursor ownership kept); a free adjacent
+    /// point that does not exist refuses the press before input (raise-unsettled, never repeated by the driver).</summary>
+    void Rearrive(Op o, Target t, Dictionary<string, object> a, int x, int y, Dictionary<string, object> h) {
+        if (!(Json.Get(a, "raiseRearrive") is bool) || !(bool)Json.Get(a, "raiseRearrive")) return;
+        Dictionary<string, object> reg = Json.Get(a, "region") as Dictionary<string, object>; bool hasBox = reg != null; Rect box = hasBox ? Json.Box(reg) : new Rect(0, 0, 0, 0);
+        WinInfo w = Identity(t); int vx = 0, vy = 0; bool found = false; int[] ddx = { 1, -1, 0, 0 }, ddy = { 0, 0, 1, -1 };
+        for (int i = 0; i < 4 && !found; i++) { int px = x + ddx[i], py = y + ddy[i]; if ((!hasBox || box.Contains(px, py)) && w.Client.Contains(px, py) && os.RootAt(px, py) == t.Hwnd) { vx = px; vy = py; found = true; } }
+        Dictionary<string, object> ra = new Dictionary<string, object>(); h["rearrive"] = ra; ra["us"] = Us();
+        if (!found) { ra["refused"] = true; stats.RaiseUnsettled++; throw new DriverError("raise-unsettled", "The simulator window was raised over another table at the press point, but no adjacent point inside the control is free for the pointer to re-arrive by; nothing was pressed."); }
+        Stopwatch sw = Stopwatch.StartNew(); ra["via"] = Pt(vx, vy);
+        StepTo(o, vx, vy); StepTo(o, x, y); RememberCursor(); stats.Rearrivals++;
+        ra["ms"] = Math.Round(sw.Elapsed.TotalMilliseconds, 2); ra["usEnd"] = Us(); ra["rootAfter"] = Json.Hex(os.RootAt(x, y)); o.Add("rearriveMs", sw.Elapsed.TotalMilliseconds);
+    }
+    /// <summary>One acknowledged pointer step to an exact point (as MoveTo's steps): stop gate and SendInput under the input lock, then the
+    /// cursor must report the point within 50 ms; a mapping rounding of at most 2 px is corrected with SetCursorPos, as at the end of MoveTo.</summary>
+    void StepTo(Op o, int nx, int ny) {
+        lock (heldKeys) { Gate(o); os.MoveAbsolute(nx, ny); cmdX = nx; cmdY = ny; }
+        long ackAt = os.Ticks(); int ax, ay;
+        while (true) {
+            Gate(o); os.GetCursor(out ax, out ay); if (ax == nx && ay == ny) break;
+            if (os.Ticks() - ackAt >= 50) {
+                if (Math.Abs(ax - nx) <= 2 && Math.Abs(ay - ny) <= 2) { lock (heldKeys) { Gate(o); os.SetCursor(nx, ny); cmdX = nx; cmdY = ny; } stats.Corrections++; os.GetCursor(out ax, out ay); if (ax == nx && ay == ny) break; }
+                throw new DriverError("cursor-unacknowledged", "The cursor did not reach " + nx + "," + ny + " (it is at " + ax + "," + ay + ") during the re-arrival after a raise; stopped without retry, nothing was pressed.");
+            }
+            Thread.Sleep(1);
+        }
+        stats.Moves++;
     }
 
     /* ---------------- cursor ownership / manual override between operations ---------------- */

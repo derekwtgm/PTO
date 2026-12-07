@@ -142,10 +142,14 @@ test('M6.2 memory: the gameplay harness runs with its young generation pinned - 
   const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'm62-0370-tests.cjs'), 'utf8');
   assert.match(src, /\[process\.execPath, \.\.\.HARNESS_NODE_FLAGS, path\.join\(APP, 'tools', 'gameplay-acceptance-0362m3\.cjs'\)/, 'every gameplay part of the Milestone 6.2 runner');
   // play (the young generation grows to its maximum), a quiet period longer than V8's 5 s allocation-rate window (a minimised one-table
-  // run: nothing is captured), then the first full collection - as in the failing runs at 225 s
+  // run: nothing is captured), then the first full collection - as in the failing runs at 225 s. A young collection opens the quiet
+  // period, so V8's allocation-rate sample at the full collection holds only what the quiet period allocated: without it the bytes the
+  // burst allocated after its last young collection count towards the quiet period, and on a loaded machine (V8 runs its young
+  // collection as a task, which then runs late) that tail exceeded V8's 1 000 bytes/ms threshold over 6.5 s - the V8 default then did not
+  // shrink and this control arm failed (local full suite, 4 test files at once: 1 of 3 runs). The judged harness runs are unaffected.
   const script = "const v8 = require('v8'), RS = require('./tools/resource-sampler-040.cjs'); const ns = () => Math.round(v8.getHeapSpaceStatistics().find((x) => x.space_name === 'new_space').space_size / 2 ** 20);" +
     "const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let keep = [], sink = 0; const burst = () => { const a = []; for (let i = 0; i < 6000; i++) a.push({ i, v: [i] }); keep.push(a); if (keep.length > 6) keep.shift(); sink += a.length; };" +
-    "(async () => { const s = RS.start({ intervalMs: 1000, system: false }); for (let i = 0; i < 200; i++) { burst(); await sleep(5); } const grown = ns(); for (let i = 0; i < 65; i++) { sink += [i].length; await sleep(100); }" +
+    "(async () => { const s = RS.start({ intervalMs: 1000, system: false }); for (let i = 0; i < 200; i++) { burst(); await sleep(5); } global.gc({ type: 'minor', execution: 'sync' }); const grown = ns(); for (let i = 0; i < 65; i++) { sink += [i].length; await sleep(100); }" +
     " global.gc({ type: 'major', execution: 'sync' }); const afterQuiet = ns(); const raw = s.raw(); await s.stop(); console.log(JSON.stringify({ grown, afterQuiet, runtime: raw.runtime })); })();";
   const run = (flags) => JSON.parse(cp.execFileSync(process.execPath, ['--expose-gc', ...flags, '-e', script], { encoding: 'utf8', cwd: path.join(__dirname, '..'), timeout: 40000 }).trim().split('\n').pop());
   const d = run([]), p = run([...R.HARNESS_NODE_FLAGS]);

@@ -113,6 +113,11 @@
       //                      first call returns before the activation, BringWindowToTop and a second SetForegroundWindow.
       //   raiseStableMs N    after a raise the target must stay foreground, active and on top at the point for N ms before the press (off)
       //   raiseBeforeMove    a covered or inactive target is raised before the pointer moves to the control (off)
+      //   raiseRearrive      (DEFAULT since Milestone 6.2, round 3) after a raise AT THE PRESS POINT the pointer moves to an adjacent pixel
+      //                      inside the control and back before the press. Windows CI: every press no window received after a raise
+      //                      (runs 47720783184, 47751370319, 47759443354: 8 with the fallback raise in 9 840 presses, 1 with the await
+      //                      raise in 9 821) followed a raise with the pointer resting at the point since before the raise; the activation
+      //                      went to the thread of the window that had covered the point. Off only for comparison runs (raiseRearrive:false).
       // A refusal from any of them happens BEFORE ANY INPUT (raise-unsettled / focus-denied, pressed:false) and is never repeated.
       // Why 'await' is the default: every press the simulator never received in the multi-table runs of Milestone 6.1 (Windows CI run
       // 47720783184: 8 rejected presses with 5 and 8 tables) and of Milestone 6.2 (run 47751370319: 7 rejected presses) followed the
@@ -121,7 +126,8 @@
       // eight-table runs of run 47751370319, 4 876 presses) no press was rejected.
       ok(o.raiseMode === undefined || o.raiseMode === 'fallback' || o.raiseMode === 'await', 'raiseMode must be fallback or await');
       ok(o.raiseStableMs === undefined || (Number.isInteger(o.raiseStableMs) && o.raiseStableMs >= 0 && o.raiseStableMs <= 500), 'raiseStableMs must be a whole number of milliseconds (0-500)');
-      this.raiseMode = o.raiseMode || 'await'; this.raiseStableMs = o.raiseStableMs || 0; this.raiseBeforeMove = o.raiseBeforeMove === true;
+      ok(o.raiseRearrive === undefined || typeof o.raiseRearrive === 'boolean', 'raiseRearrive must be true or false');
+      this.raiseMode = o.raiseMode || 'await'; this.raiseStableMs = o.raiseStableMs || 0; this.raiseBeforeMove = o.raiseBeforeMove === true; this.raiseRearrive = o.raiseRearrive !== false;
       // 0.36.2 M4.0: the input pipeline profile (default compat-3.2: a caller that does not choose keeps the Milestone 3.2 behaviour)
       this.profileName = o.pipeline || 'compat-3.2'; ok(PIPELINE_PROFILES[this.profileName], 'Unknown input pipeline profile ' + this.profileName); this.pipeline = PIPELINE_PROFILES[this.profileName];
       this.stats = { preflightSkipped: 0, preflightWindowInfo: 0, drained: 0, notDrained: 0, settleInside: 0, settleDeferred: 0 };
@@ -162,12 +168,13 @@
       return { hwnd: this.hwnd, expectClient: client, region: target.rect, to: target.point, motion: chosen.profile, focusPolicy: this.focusPolicy, preClickMs: this.timing.preClickMs, holdMs: this.timing.holdMs, ...(deadlineMs ? { mustFinishWithinMs: deadlineMs } : {}),
         clickGuard: this.pipeline.clickGuard, drain: this.pipeline.drain, phases: true, ...(this.pipeline.raiseWait ? { raiseWait: this.pipeline.raiseWait } : {}), ...(this.pipeline.pressGuard ? { pressGuard: true } : {}), ...(this.raiseSettle && this._caps().raiseSettle ? { raiseSettle: true } : {}), ...this._raiseArgs() };
     }
-    /** 0.37.0 M6.2: the chosen raise options, only those the running driver offers (capabilities raiseModes / raiseStable / raiseBeforeMove). */
+    /** 0.37.0 M6.2: the chosen raise options, only those the running driver offers (capabilities raiseModes / raiseStable / raiseBeforeMove / raiseRearrive). */
     _raiseArgs() {
       const c = this._caps(), a = {};
       if (this.raiseMode === 'await' && Array.isArray(c.raiseModes) && c.raiseModes.includes('await')) a.raiseMode = 'await';
       if (this.raiseStableMs > 0 && c.raiseStable === true) a.raiseStableMs = this.raiseStableMs;
       if (this.raiseBeforeMove && c.raiseBeforeMove === true) a.raiseBeforeMove = true;
+      if (this.raiseRearrive && c.raiseRearrive === true) a.raiseRearrive = true;
       return a;
     }
     /** 0.36.2 M4.0: run the settle inside the lease (Milestone 3.2) unless the driver confirmed that the target window processed the click. */

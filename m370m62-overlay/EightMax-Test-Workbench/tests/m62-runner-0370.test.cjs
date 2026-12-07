@@ -36,7 +36,7 @@ test('M6.2 runner: the startup check names the Milestone 6.2 repairs and the new
   const src = fs.readFileSync(path.join(ROOT, 'tools', 'm62-0370-tests.cjs'), 'utf8');
   assert.match(src, /the Milestone 6\.2 repairs are present/); for (const k of ['frame-mismatch', 'exclusive', 'raise-unsettled', 'activation-lost']) assert.ok(src.includes(k), k);
   // the memory and input repairs of round 2: the await default, the evidence-frame module and recorder bound, the harness Node flags
-  for (const k of ["drv.raiseMode === 'await'", 'EF.DIAG_KEEP === 2000', "HARNESS_NODE_FLAGS.join(' ') === '--min-semi-space-size=16 --max-semi-space-size=16'"]) assert.ok(src.includes(k), k);
+  for (const k of ["drv.raiseMode === 'await'", 'drv.raiseRearrive === true', 'EF.DIAG_KEEP === 2000', "HARNESS_NODE_FLAGS.join(' ') === '--min-semi-space-size=16 --max-semi-space-size=16'"]) assert.ok(src.includes(k), k);
   assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'hand-state.js'), 'utf8').includes('frame-mismatch'));
   assert.equal(typeof require('../src/input-scheduler.js').InputScheduler.prototype.exclusive, 'function');
 });
