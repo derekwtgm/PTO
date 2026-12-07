@@ -10,7 +10,7 @@ open until the runs below come back from your PC.
 
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip` from the branch `workbench-0370-milestone-6.3` and check it:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip SHA256` must print
-   `3a093ce8c807a5ae45f9a5a74b5a80b179375bccc9b5ff6e855ff28b90fd0c6b` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
+   `eeab520fdf80f361b6740d074bce3d65ce3b95413d0570b8be78994829f127c6` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
 2. Extract it into a new, empty folder (right-click, "Extract All"). Do not run anything from inside the ZIP. Nothing needs to be
    installed: the bundled Node.js in `runtime\node\` runs the tests.
 3. Display: 3840 × 2160, scaling 125 % (Settings > System > Display). If you changed the scaling, sign out and in again first: until
@@ -56,8 +56,13 @@ A FAILED run is just as useful. Known behaviours that are not defects:
 
 - A press that the injected close / reopen fault catches in flight (its window closes after the press was sent) stays unconfirmed, the
   table pauses for review and nothing is repeated. Tournament runs report it as a warning.
+- A press caught by the injected host outage ("Click failed: host-error: fetch failed") stays unconfirmed; the simulator's action
+  journal then says whether it was applied (in the CI runs it never was). The table pauses for review and nothing is repeated.
 - At 8 and 10 tables many actions are refused before anything is pressed (safety refusals), mostly because the decision's deadline
   passed while the action waited for the one mouse. Nothing is pressed and nothing is repeated.
+- The "by role" line of each run gives CPU as % of one core over the whole run and the peak working set at one moment. A tournament
+  run opens a new table window whenever a tournament ends (and at the close / reopen fault), so the line can say, for one table,
+  "11 processes over the run, at most 1 at once".
 
 ## What your PC shows that CI cannot
 
