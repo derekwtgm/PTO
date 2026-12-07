@@ -47,6 +47,10 @@ the capture tear probe's classification (`tests/tear-probe-0370m62.test.cjs`); t
 move and activation trace, every refusal before any input, and the pointer re-arrival: on a virtual desktop that routes a press by where
 the pointer last moved (`staleRouting`, the Windows CI record) a press right after a raise at the point is lost without the re-arrival and
 reaches the target with it, the re-arrival stays inside the control, and no free adjacent point refuses the press before any input
-(`tests/raise-modes-0370m62.test.cjs`); harness window changes run alone and
+(`tests/raise-modes-0370m62.test.cjs`); a press that reaches a control spanning the screen (the desktop under a table that vanished at
+the press, Windows CI run 47751370319) is reported with the point where it was released, the driver's own release move is not read as
+manual input by the next operation, and a real manual move still is (`tests/raise-modes-0370m62.test.cjs`, press guard; the Milestone
+4.0 press-guard test still finds `no click was completed there; the action is not repeated` for a press released off a control of
+known size); harness window changes run alone and
 wait for the window's applied report, the emergency stop still refuses them (`tests/exclusive-window-0370m62.test.cjs`); the Milestone 6.2
 runner and launcher (`tests/m62-runner-0370.test.cjs`); the release (`tests/release-0370m62.test.cjs`).

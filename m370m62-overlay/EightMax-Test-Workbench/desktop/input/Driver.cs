@@ -594,15 +594,26 @@ public sealed class Driver {
         if (root == t.Hwnd) {
             return;
         }
-        int ax = x, ay = y; Rect box;
-        if (child != 0 && child != root && os.ControlBox(child, out box) && box.W > 0 && box.H > 0) {
-            Rect vs = os.VirtualScreen(); ay = box.Y - 4; if (ay < vs.Y) ay = box.Y + box.H + 4;   // just above (or below) the control that received the press
-            os.MoveAbsolute(ax, ay);
+        int ax = x, ay = y; Rect box; object outside = true;   // the press reached a window's own surface (no control): nothing to click there
+        if (child != 0 && child != root) {
+            outside = null;   // a control whose rectangle is unknown: the release stays where it is and is not claimed to be off the control
+            if (os.ControlBox(child, out box) && box.W > 0 && box.H > 0) {
+                Rect vs = os.VirtualScreen(); ay = box.Y - 4; if (ay < vs.Y) ay = box.Y + box.H + 4;   // just above (or below) the control that received the press
+                // 0.37.0 M6.2: this move is the driver's own, so it is the commanded position, read back where Windows put the pointer (a point
+                // below the screen is clamped to its bottom row). Before, the commanded position stayed at the press point: after a press that
+                // reached a control spanning the screen (the desktop, under a table that had just been minimised; Windows CI run 47751370319),
+                // the next operation read this move as manual input and every table yielded (manual-override).
+                lock (heldKeys) { os.MoveAbsolute(ax, ay); os.GetCursor(out ax, out ay); cmdX = ax; cmdY = ay; }
+                outside = !box.Contains(ax, ay);
+            }
         }
         Up(b); released = true; stats.MisdirectedPresses++;
-        p["misdirected"] = true; p["releasedAt"] = Pt(ax, ay);
-        Event("press-misdirected", "target=" + Json.Hex(t.Hwnd) + " reached=" + Json.Hex(root) + " control=" + Json.Hex(child) + " released=" + ax + "," + ay + " op=" + o.Id);
-        throw new DriverError("press-misdirected", "The target window was no longer under the cursor when the button went down (closed or covered at that instant): the press reached window " + Json.Hex(root) + ". It was released outside the control it reached, so no click was completed there; the action is not repeated.");
+        p["misdirected"] = true; p["releasedAt"] = Pt(ax, ay); p["releasedOutsideControl"] = outside;
+        Event("press-misdirected", "target=" + Json.Hex(t.Hwnd) + " reached=" + Json.Hex(root) + " control=" + Json.Hex(child) + " released=" + ax + "," + ay + " outside=" + (outside == null ? "unknown" : outside.ToString().ToLowerInvariant()) + " op=" + o.Id);
+        string where = outside == null ? "It was released where it went down; the extent of the control it reached is unknown, so a click there cannot be ruled out"
+            : (bool)outside ? "It was released outside the control it reached, so no click was completed there"
+            : "The control it reached covers the whole screen, so the release could not be moved off it (released at " + ax + "," + ay + ")";
+        throw new DriverError("press-misdirected", "The target window was no longer under the cursor when the button went down (closed or covered at that instant): the press reached window " + Json.Hex(root) + ". " + where + "; the action is not repeated.");
     }
     /// <summary>0.36.2 M4.0: the button hold (same duration, still cancellable) while watching whether the control under the cursor took the
     /// mouse capture - i.e. its GUI thread has processed the press (evidence; and the capture barrier of the drain relies on it).

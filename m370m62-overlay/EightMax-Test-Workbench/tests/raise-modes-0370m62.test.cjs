@@ -9,6 +9,10 @@
 //   * raiseRearrive (round 3): after a raise AT THE PRESS POINT the pointer moves to an adjacent pixel inside the control and back before the
 //     press. The virtual desktop's staleRouting knob reproduces what Windows CI recorded for every press no window received after a raise
 //     (8 with the fallback raise, 1 with the await raise): the press is routed by where the pointer last moved;
+//   * press guard (round 4): a press that reaches a control spanning the screen (the desktop list view under a table minimised at the
+//     press; Windows CI run 47751370319) is reported with where it was really released, and the driver's own release move becomes its
+//     commanded position - before, the next operation read that move as manual input and every table yielded (manual-override);
+//     a real manual move is still detected;
 //   * malformed raise fields are refused before input; without the new fields every request behaves as in Milestone 6.1.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('path'), os = require('os'), fs = require('fs');
 const U = require('./input-util-035.cjs'), D = require('../src/windows-input-driver.js');
@@ -164,6 +168,36 @@ test('M6.2 raiseBeforeMove under stale routing: the pointer moves after the rais
     assert.ok(r.trace.hits[0].preRaise === true, 'raised before the movement'); assert.ok(!r.trace.hits.some((h) => h.rearrive), 'no raise at the point, so no re-arrival');
     assert.deepEqual(lostTo(ev), []); assert.ok(ev.includes('click fold'));
   } finally { await x.close(); }
+});
+
+test('M6.2 press guard: a press that reaches a control spanning the screen (the desktop under a table that vanished at the press) is reported as it was released, and the driver\'s own release move is not read as manual input; a real manual move still is', { skip }, async () => {
+  // Windows CI run 47751370319 (overlapping-faults control): table 2 was minimised at the instant of a press, which reached the desktop's
+  // full-screen list view. The guard moved the pointer "below" that control, Windows clamped it to the bottom row, and the next operation
+  // read the driver's own move as manual input: both tables yielded (manual-override) for the rest of the run.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'em-vd62-')), file = path.join(dir, 'desk.json');
+  const desk = U.virtualDesktop(file, { tables: 2, dx: 1000, dy: 0, clientW: 800 }), [w1, w2] = desk.windows;
+  const shell = { hwnd: 0x100DA, pid: 900, start: 1, title: '', class: 'Progman', exe: 'C:/Windows/explorer.exe', window: { x: 0, y: 0, w: 1920, h: 1080 }, client: { x: 0, y: 0, w: 1920, h: 1080 },
+    controls: [{ hwnd: 0x100DB, class: 'SysListView32', text: 'desktop', box: { x: 0, y: 0, w: 1920, h: 1080 } }] };
+  fs.writeFileSync(file, JSON.stringify({ screen: desk.screen, windows: [shell, ...desk.windows], closeOnPress: w1.hwnd }));   // the shell is beneath both tables
+  const t = D.spawnTransport({ exe: cmd.exe, args: [...cmd.pre, '--backend', 'virtual', '--virtual-desktop', file] }), s = new D.DriverSession(t, { timeoutMs: 20000 }), x = { s };
+  try {
+    await s.hello(); await s.call('arm');
+    for (const w of desk.windows) await s.call('register-target', { hwnd: hex(w), authorization: U.authorization({ executable: { fileName: 'EightMaxTestTable.exe', sha256: U.virtualSha(w.pid) } }) });
+    await new Promise((r) => setTimeout(r, 1700));   // past the driver's grace after arming: a cursor change between operations now counts as manual input
+    const p = at(w1, 'call'), a = await tryClick(x, w1, 'call');
+    assert.ok(a.err, 'the guarded press is refused'); assert.equal(a.err.code, 'press-misdirected', String(a.err && a.err.message));
+    assert.match(a.err.message, /reached window 0x100DA\. The control it reached covers the whole screen, so the release could not be moved off it \(released at \d+,1079\); the action is not repeated/);
+    let ev = await events(x);
+    assert.ok(ev.includes('closed ' + w1.hwnd), 'table 1 vanished at the press: ' + ev.join(', ')); assert.ok(ev.includes('press desktop ' + 0x100DB), 'the press reached the desktop list view');
+    assert.ok(ev.some((e) => e.startsWith('move ' + p.x + ' 1079 ')), 'the release move was clamped to the bottom row, as Windows does');
+    assert.ok(!ev.some((e) => /^click (fold|check|call|raise)$/.test(e)), 'no table control was clicked');
+    const b = await tryClick(x, w2, 'fold');
+    assert.ok(b.reply && b.reply.ok, 'the next press on table 2 goes through (before: manual-override): ' + (b.err && b.err.code + ' ' + b.err.message));
+    ev = await events(x); assert.ok(ev.includes('click fold'));
+    await s.call('virtual-user-move', { x: 900, y: 500 });
+    const c = await tryClick(x, w2, 'check'); assert.ok(c.err, 'a real manual move is still detected'); assert.equal(c.err.code, 'manual-override');
+    const st = await s.call('status'); assert.equal(st.stats.misdirectedPresses, 1);
+  } finally { await s.close(); }
 });
 
 test('M6.2 malformed raise fields are refused before any input', { skip }, async () => {
