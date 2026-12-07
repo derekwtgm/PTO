@@ -1,0 +1,401 @@
+name: EightMax 0.37.0 Milestone 6.3 - development rounds ON WINDOWS (memory, confirmation, capture, capacity, 4K attempt)
+# Milestone 6.3 development CI (the final release ZIP is validated by a separate workflow). Trees:
+#   rc2   the Milestone 6.2 release ZIP itself (EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip, release candidate 2, SHA-256 checked):
+#         the "before" of every comparison
+#   m63   the Milestone 6.2 ZIP with the committed m370m63-overlay/ applied and the changed executables rebuilt ON WINDOWS here (build job)
+# Jobs (each one only when dev-request-0370m63.json asks for it):
+#   build      windows\Build-Executables.ps1 -SkipWgc on the m63 sources; the rebuilt executables are checked for file version 0.37.0.9;
+#              an executable whose sources did not change keeps the Milestone 6.2 binary; the build record goes to m63-0370-build/<run>
+#   targeted   node --test on the listed tests with the tree's own runtime
+#   trim       m370m63-ci/trim-probe-0370m63.ps1: which processes Windows trims, when, and whether it follows process age or the clock
+#   display4k  m370m63-ci/display-4k-0370m63.ps1: 3840 x 2160 at 125 % through the runner display or a virtual display driver; when it is
+#              measured, the listed gameplay runs are played on that desktop (each judged as usual) and a reduced screenshot is kept
+#   work       real-window gameplay workloads (tree, format, suite, tables, minutes, faults, scale, extra harness arguments)
+# Every result is pushed to its own branch m63-0370-results/<run id>-<job>[-<id>] (artifact downloads are not reachable from the analysis
+# machine). Never part of the package.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.3]
+    paths: ['dev-request-0370m63.json']
+permissions:
+  contents: write
+env:
+  RC2_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+  RC2_SHA256: 2cc004723445d39b213f8c5c816a3f29ac9a0cc112e8aeca4366cc6be45aefed
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      work_matrix: ${{ steps.p.outputs.work_matrix }}
+      targeted: ${{ steps.p.outputs.targeted }}
+      targeted_tests: ${{ steps.p.outputs.targeted_tests }}
+      targeted_tree: ${{ steps.p.outputs.targeted_tree }}
+      trim: ${{ steps.p.outputs.trim }}
+      d4k: ${{ steps.p.outputs.d4k }}
+      d4k_tree: ${{ steps.p.outputs.d4k_tree }}
+      d4k_work: ${{ steps.p.outputs.d4k_work }}
+      need_build: ${{ steps.p.outputs.need_build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: dev-request-0370m63.json
+      - id: p
+        shell: bash
+        run: |
+          python3 -I - <<'PYEOF'
+          import json, os, re
+          d = json.load(open('dev-request-0370m63.json', encoding='utf-8'))
+          keys = ['id', 'tree', 'format', 'suite', 'tables', 'minutes', 'faults', 'hands', 'speed', 'scale', 'extra']
+          def item(w):
+              x = {k: str(w.get(k, '')) for k in keys}
+              assert x['tree'] in ('rc2', 'm63'), x; assert x['scale'] in ('100', '125'), x; assert re.fullmatch(r'[a-z0-9-]+', x['id']), x
+              assert x['format'] in ('tournament-6max', 'tournament-8max', 'cash-6max', 'cash-8max'), x; assert x['suite'] in ('stability', 'sustained', 'cash'), x
+              assert re.fullmatch(r'[0-9]+', x['tables']) and 1 <= int(x['tables']) <= 10, x; assert re.fullmatch(r'[0-9]+', x['minutes']) and int(x['minutes']) <= 120, x
+              assert re.fullmatch(r'[a-z0-9 ,.-]*', x['extra']), x
+              return x
+          work = [item(w) for w in d.get('work', [])]
+          tests = [t for t in d.get('targetedTests', []) if re.fullmatch(r'tests/[a-z0-9.-]+\.test\.cjs', t)]
+          ttree = d.get('targetedTree', 'm63'); assert ttree in ('m63', 'rc2'), ttree
+          d4 = d.get('display4k') or {}; d4tree = d4.get('tree', 'rc2'); assert d4tree in ('m63', 'rc2'), d4tree
+          d4work = [item({**w, 'tree': d4tree, 'scale': '125'}) for w in d4.get('work', [])]
+          need_build = any(w['tree'] == 'm63' for w in work) or (bool(d.get('targeted')) and ttree == 'm63') or (bool(d4.get('run')) and d4tree == 'm63')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('work_matrix=' + json.dumps({'include': work or [{k: 'none' for k in keys}]}, separators=(',', ':')) + '\n')
+              o.write('targeted=' + ('true' if d.get('targeted') else 'false') + '\n')
+              o.write('targeted_tests=' + ' '.join(tests) + '\n')
+              o.write('targeted_tree=' + ttree + '\n')
+              o.write('trim=' + ('true' if d.get('trimProbe') else 'false') + '\n')
+              o.write('d4k=' + ('true' if d4.get('run') else 'false') + '\n')
+              o.write('d4k_tree=' + d4tree + '\n')
+              o.write('d4k_work=' + json.dumps(d4work, separators=(',', ':')) + '\n')
+              o.write('need_build=' + ('true' if need_build else 'false') + '\n')
+          print(json.dumps(d, indent=1))
+          PYEOF
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.need_build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      tree_sha256: ${{ steps.pack.outputs.tree_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+            /m370m63-overlay/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble the Milestone 6.3 sources (Milestone 6.2 ZIP + m370m63-overlay) and verify the Milestone 6.2 part
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m63-build"; mkdir -p "$out" work
+          have=$(sha256sum "$RC2_ZIP" | cut -d' ' -f1); echo "m62 zip sha256 $have (expected $RC2_SHA256)" | tee "$out/package.log"; [ "$have" = "$RC2_SHA256" ]
+          python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2]); print('m62 entries', len(z.namelist()))" "$RC2_ZIP" work | tee -a "$out/package.log"
+          (cd work/EightMax-Test-Workbench && python -I -c "import hashlib,pathlib,sys; r=pathlib.Path('.'); L=[l.split('  ',1) for l in pathlib.Path('SHA256SUMS.txt').read_text(encoding='utf-8').splitlines() if l.strip()]; bad=[f for h,f in L if hashlib.sha256((r/f).read_bytes()).hexdigest()!=h]; print('m62 manifest entries', len(L), 'mismatches', len(bad), bad[:5]); sys.exit(1 if bad else 0)") | tee -a "$out/package.log"
+          (cd work/EightMax-Test-Workbench && sha256sum desktop/*.cs desktop/input/*.cs desktop/testtable/*.cs) > "$out/m62-sources.sha256"
+          cp -a m370m63-overlay/EightMax-Test-Workbench/. work/EightMax-Test-Workbench/
+          if [ -f m370m63-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "work/EightMax-Test-Workbench/$f"; done < m370m63-overlay/DELETED.txt; fi
+          cd work/EightMax-Test-Workbench
+          sha256sum desktop/*.cs desktop/input/*.cs desktop/testtable/*.cs | tee "$out/m63-sources.sha256" | tee -a "$out/package.log"
+          echo "W=$(cygpath -w "$PWD")" >> "$GITHUB_ENV"
+      - name: Build with windows\Build-Executables.ps1 (-SkipWgc); keep the Milestone 6.2 binary of every executable whose sources did not change
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $out = Join-Path $env:RUNNER_TEMP 'm63-build'; $bin = Join-Path $out 'bin'; [IO.Directory]::CreateDirectory($bin) | Out-Null
+          Set-Location $env:W; $log = Join-Path $out 'build.log'
+          $p = Start-Process -FilePath powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File windows\Build-Executables.ps1 -Root "' + $env:W + '" -OutDir "' + $bin + '" -SkipWgc') -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError (Join-Path $out 'build.err.log')
+          $null = $p.Handle; $p.WaitForExit(); Get-Content $log; Get-Content (Join-Path $out 'build.err.log') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw ('Build-Executables.ps1 exit ' + $p.ExitCode) }
+          Copy-Item (Join-Path $env:W 'evidence\build-evidence.json') (Join-Path $out 'build-evidence-ci.json')
+          $sha = { param($f) (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $before = @{}; foreach ($l in Get-Content (Join-Path $out 'm62-sources.sha256')) { $h, $f = $l -split '\s+', 2; $before[$f.Trim().TrimStart('*')] = $h }
+          $after = @{}; foreach ($l in Get-Content (Join-Path $out 'm63-sources.sha256')) { $h, $f = $l -split '\s+', 2; $after[$f.Trim().TrimStart('*')] = $h }
+          $changed = @($after.Keys | Where-Object { $before[$_] -ne $after[$_] } | Sort-Object); "changed C# sources: $($changed -join ', ')"
+          # which executable each source belongs to (windows\Build-Executables.ps1): the host = desktop/*.cs, the input driver = desktop/input, the test table = desktop/testtable
+          $map = [ordered]@{ 'EightMaxWorkbench.exe' = @($changed | Where-Object { $_ -match '^desktop/[^/]+\.cs$' }); 'EightMaxInput.exe' = @($changed | Where-Object { $_ -match '^desktop/input/' }); 'EightMaxTestTable.exe' = @($changed | Where-Object { $_ -match '^desktop/testtable/' }) }
+          $exes = [ordered]@{}; $shipped = @()
+          foreach ($n in $map.Keys) {
+            $e = Join-Path $bin $n; $fv = (Get-Item $e).VersionInfo; $ver = $null; if ($n -ne 'EightMaxWorkbench.exe') { $ver = (& $e --version 2>&1 | Out-String).Trim() }
+            $rebuilt = $map[$n].Count -gt 0
+            $exes['desktop/bin/' + $n] = [ordered]@{ rebuilt = $rebuilt; changedSources = $map[$n]; sha256 = (& $sha $e); bytes = (Get-Item $e).Length; fileVersion = $fv.FileVersion; productVersion = $fv.ProductVersion; versionOutput = $ver; m62Sha256 = (& $sha (Join-Path $env:W ('desktop\bin\' + $n))) }
+            if ($rebuilt) { if ($fv.FileVersion -ne '0.37.0.9') { throw ($n + ' file version ' + $fv.FileVersion + ', expected 0.37.0.9') }; Copy-Item -LiteralPath $e -Destination (Join-Path $env:W ('desktop\bin\' + $n)) -Force; $shipped += ('desktop/bin/' + $n) }
+          }
+          $os = Get-CimInstance Win32_OperatingSystem
+          $rec = [ordered]@{ format = 'eightmax-0370m63-build'; version = 1; executables = $exes; shippedFromThisBuild = $shipped; builtAt = [DateTime]::UtcNow.ToString('o'); buildHost = 'Windows: ' + $os.Caption + ' ' + $os.Version + ' build ' + $os.BuildNumber; script = 'windows\Build-Executables.ps1 -SkipWgc'; ci = [ordered]@{ runId = $env:GITHUB_RUN_ID; repository = $env:GITHUB_REPOSITORY; sha = $env:GITHUB_SHA }; changedSources = $changed }
+          $json = ConvertTo-Json -InputObject $rec -Depth 6; [IO.File]::WriteAllText((Join-Path $out 'm63-build.json'), $json, (New-Object Text.UTF8Encoding($false))); $json
+      - name: Pack the assembled development tree for the other jobs
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p devzip && (cd work && python -I -c "import zipfile,os,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(d,f)) for d,_,fs in os.walk('EightMax-Test-Workbench') for f in fs]; z.close()" ../devzip/m63-dev-tree.zip)
+          s=$(sha256sum devzip/m63-dev-tree.zip | cut -d' ' -f1); echo "tree_sha256=$s" >> "$GITHUB_OUTPUT"; echo "dev tree $s"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m63-dev
+          path: devzip/
+          retention-days: 14
+      - name: Push the build to branch m63-0370-build/<run id>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          src="$RUNNER_TEMP/m63-build"; dest="$RUNNER_TEMP/m63-build-branch"; mkdir -p "$dest/build"
+          [ -d "$src" ] && cp -r "$src/." "$dest/build/"
+          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m63-build"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m63-0370-build/$GITHUB_RUN_ID" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.3 executables build, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m63-0370-build/$GITHUB_RUN_ID" && break; sleep $((i * 5)); done
+
+  targeted:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.targeted == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.targeted_tree == 'rc2'
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.targeted_tree == 'm63'
+        with:
+          name: m63-dev
+          path: devzip
+      - name: Extract the ${{ needs.plan.outputs.targeted_tree }} tree into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.3 targeted) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; $tree = '${{ needs.plan.outputs.targeted_tree }}'
+          if ($tree -eq 'm63') { [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $env:GITHUB_WORKSPACE 'devzip\m63-dev-tree.zip'), $base); 'tree m63 (development build)' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt') }
+          else { $zip = Join-Path $env:GITHUB_WORKSPACE $env:RC2_ZIP; $have = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); ('tree rc2; ZIP sha256 ' + $have + ' (expected ' + $env:RC2_SHA256 + ')') | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt'); if ($have -ne $env:RC2_SHA256) { throw 'ZIP hash mismatch' }; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base) }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop 1920x1080
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent 100 -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
+      - name: Targeted tests with the tree's own runtime and executables
+        id: tgt
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm63-targeted'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; Set-Location $env:APP
+          $tests = '${{ needs.plan.outputs.targeted_tests }}' -split ' ' | Where-Object { $_ -match '^tests/[a-z0-9.-]+\.test\.cjs$' } | ForEach-Object { $_.Replace('/', '\') }
+          $log = Join-Path $out 'targeted.tap'; $err = Join-Path $out 'targeted.stderr.txt'; "node --test --test-reporter=tap $($tests -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
+          $p = Start-Process -FilePath $node -ArgumentList ((@('--test', '--test-reporter=tap') + $tests) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit(); $rc = $p.ExitCode
+          Get-Content $log | Select-Object -Last 80; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err | Select-Object -Last 40 }
+          $sum = Get-Content $log | Where-Object { $_ -match '^# (tests|pass|fail|skipped|cancelled|todo) ' }; $sum | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt'); "exit $rc" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append; exit $rc
+      - name: Push the results to branch m63-0370-results/<run id>-targeted
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m63-0370-results/$GITHUB_RUN_ID-targeted"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          res="$RUNNER_TEMP/m63-targeted"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          cp "$RUNNER_TEMP/display.json" "$RUNNER_TEMP/tree.txt" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","attempt":"%s","sha":"%s","treeSha256":"%s","job":"targeted","tree":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.build.outputs.tree_sha256 }}" "${{ needs.plan.outputs.targeted_tree }}" "${{ steps.tgt.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.3 targeted, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.tgt.outcome }}" = "success" ]'
+
+  trim:
+    needs: plan
+    if: needs.plan.outputs.trim == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+            /m370m63-ci/
+      - name: Working-set trim probe (probe processes only; the Milestone 6.2 runtime's node.exe runs the Node probes)
+        id: tp
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'm63-trim-tree'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = Join-Path $env:GITHUB_WORKSPACE $env:RC2_ZIP
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RC2_SHA256) { throw 'ZIP hash mismatch' }
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base); $node = Join-Path $base 'EightMax-Test-Workbench\runtime\node\node.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'm63-trim'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:GITHUB_WORKSPACE 'm370m63-ci\trim-probe-0370m63.ps1') -Node $node -Child (Join-Path $env:GITHUB_WORKSPACE 'm370m63-ci\trim-probe-child-0370m63.cjs') -Out $out -Minutes 12
+          exit $LASTEXITCODE
+      - name: Push the results to branch m63-0370-results/<run id>-trim
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m63-0370-results/$GITHUB_RUN_ID-trim"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          res="$RUNNER_TEMP/m63-trim"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          printf '{"run":"%s","attempt":"%s","sha":"%s","job":"trim","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ steps.tp.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.3 trim probe, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.tp.outcome }}" = "success" ]'
+
+  display4k:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.d4k == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: windows-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+            /m370m63-ci/
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.d4k_tree == 'm63'
+        with:
+          name: m63-dev
+          path: devzip
+      - name: Extract the ${{ needs.plan.outputs.d4k_tree }} tree into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.3 4K) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; $tree = '${{ needs.plan.outputs.d4k_tree }}'
+          if ($tree -eq 'm63') { [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $env:GITHUB_WORKSPACE 'devzip\m63-dev-tree.zip'), $base); 'tree m63 (development build)' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt') }
+          else { $zip = Join-Path $env:GITHUB_WORKSPACE $env:RC2_ZIP; $have = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); ('tree rc2; ZIP sha256 ' + $have) | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt'); if ($have -ne $env:RC2_SHA256) { throw 'ZIP hash mismatch' }; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base) }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: 3840 x 2160 at 125 % (runner display, else a virtual display driver)
+        id: disp
+        continue-on-error: true
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:GITHUB_WORKSPACE 'm370m63-ci\display-4k-0370m63.ps1') -App $env:APP -Out (Join-Path $env:RUNNER_TEMP 'm63-4k')
+          exit $LASTEXITCODE
+      - name: Gameplay on the measured 3840 x 2160 / 125 % desktop
+        id: play
+        if: steps.disp.outcome == 'success'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm63-4k'; $node = Join-Path $env:APP 'runtime\node\node.exe'; $tool = Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs'; $env:EIGHTMAX_PIPELINE = 'optimized'
+          $runner = Join-Path $env:APP 'tools\m63-0370-tests.cjs'; if (-not (Test-Path $runner)) { $runner = Join-Path $env:APP 'tools\m62-0370-tests.cjs' }
+          $nf = @((& $node -e "process.stdout.write(require(process.argv[1]).HARNESS_NODE_FLAGS.join(' '))" $runner) -split ' ' | Where-Object { $_ -match '^--[a-z-]+=[0-9]+$' })
+          Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName System.Windows.Forms
+          $work = '${{ needs.plan.outputs.d4k_work }}' | ConvertFrom-Json; $rc = 0
+          foreach ($w in $work) {
+            $wo = Join-Path $out ('work-' + $w.id); New-Item -ItemType Directory -Force -Path $wo | Out-Null; $min = [int]$w.minutes
+            $a = @('--suite', $w.suite, '--format', $w.format, '--tables', $w.tables); if ($w.suite -eq 'cash') { $a += @('--hands', $w.hands, '--max-minutes', "$min", '--full-duration') } else { $a += @('--seconds', ("" + ($min * 60))) }
+            if ($w.faults -ne '') { $a += @('--faults', $w.faults) }
+            $a += @('--work', ('"' + (Join-Path $wo 'work') + '"'), '--out', ('"' + (Join-Path $wo 'workload.json') + '"'))
+            "node $($nf -join ' ') gameplay-acceptance-0362m3.cjs $($a -join ' ')" | Tee-Object -FilePath (Join-Path $wo 'command.txt')
+            $p = Start-Process -FilePath $node -ArgumentList ((@($nf) + @('"' + $tool + '"') + $a) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $wo 'workload.log') -RedirectStandardError (Join-Path $wo 'workload.err.log') -NoNewWindow -PassThru; $null = $p.Handle
+            Start-Sleep -Seconds 150
+            try { $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
+              $small = New-Object System.Drawing.Bitmap ([int]($vs.Width / 2)), ([int]($vs.Height / 2)); $g2 = [System.Drawing.Graphics]::FromImage($small); $g2.DrawImage($bmp, 0, 0, $small.Width, $small.Height); $small.Save((Join-Path $wo ('desktop-' + $vs.Width + 'x' + $vs.Height + '-half.png')), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $g2.Dispose(); $bmp.Dispose(); $small.Dispose() } catch { 'screenshot failed: ' + $_.Exception.Message }
+            $p.WaitForExit(); "workload $($w.id) exit $($p.ExitCode)" | Tee-Object -FilePath (Join-Path $out 'gameplay.txt') -Append; Get-Content (Join-Path $wo 'workload.log') | Select-Object -Last 30
+            if ($p.ExitCode -ne 0) { $rc = 1 }
+          }
+          exit $rc
+      - name: Push the results to branch m63-0370-results/<run id>-display4k
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m63-0370-results/$GITHUB_RUN_ID-display4k"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          res="$RUNNER_TEMP/m63-4k"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          cp "$RUNNER_TEMP/tree.txt" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","attempt":"%s","sha":"%s","treeSha256":"%s","job":"display4k","tree":"%s","display":"%s","gameplay":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.build.outputs.tree_sha256 }}" "${{ needs.plan.outputs.d4k_tree }}" "${{ steps.disp.outcome }}" "${{ steps.play.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.3 4K attempt, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.disp.outcome }}" = "success" ] && [ "${{ steps.play.outcome }}" != "failure" ]'
+
+  work:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.work_matrix != '{"include":[{"id":"none","tree":"none","format":"none","suite":"none","tables":"none","minutes":"none","faults":"none","hands":"none","speed":"none","scale":"none","extra":"none"}]}'
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix: ${{ fromJSON(needs.plan.outputs.work_matrix) }}
+    runs-on: windows-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.tree == 'rc2'
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.2.zip
+      - uses: actions/download-artifact@v4
+        if: matrix.tree == 'm63'
+        with:
+          name: m63-dev
+          path: devzip
+      - name: Extract the ${{ matrix.tree }} tree into a new folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.3 work ${{ matrix.tree }}) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; $tree = '${{ matrix.tree }}'
+          if ($tree -eq 'm63') { [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $env:GITHUB_WORKSPACE 'devzip\m63-dev-tree.zip'), $base); 'tree m63 (development build)' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt') }
+          else { $zip = Join-Path $env:GITHUB_WORKSPACE $env:RC2_ZIP; $have = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); ('tree rc2; ZIP sha256 ' + $have + ' (expected ' + $env:RC2_SHA256 + ')') | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'tree.txt'); if ($have -ne $env:RC2_SHA256) { throw 'ZIP hash mismatch' }; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base) }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: Desktop 1920x1080 at ${{ matrix.scale }} %
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP 'tests\windows\M32-Display.ps1') -Width 1920 -Height 1080 -ScalePercent ${{ matrix.scale }} -Out (Join-Path $env:RUNNER_TEMP 'display.json'); exit 0
+      - name: "Workload ${{ matrix.id }} (${{ matrix.tree }}): ${{ matrix.format }}, ${{ matrix.tables }} table(s), ${{ matrix.minutes }} min, faults ${{ matrix.faults }}, ${{ matrix.scale }} %, ${{ matrix.extra }}"
+        id: w
+        continue-on-error: true
+        timeout-minutes: 150
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm63-work'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; $tool = Join-Path $env:APP 'tools\gameplay-acceptance-0362m3.cjs'; $env:EIGHTMAX_PIPELINE = 'optimized'
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1); $os = (Get-CimInstance Win32_OperatingSystem)
+          ("{0}; {1} cores / {2} logical; {3} GB RAM; {4} {5}" -f $cpu.Name, $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors, [math]::Round($os.TotalVisibleMemorySize / 1MB, 1), $os.Caption, $os.Version) | Tee-Object -FilePath (Join-Path $out 'machine.txt')
+          $suite = '${{ matrix.suite }}'; $min = [int]'${{ matrix.minutes }}'; $a = @('--suite', $suite, '--format', '${{ matrix.format }}', '--tables', '${{ matrix.tables }}')
+          if ($suite -eq 'cash') { $a += @('--hands', '${{ matrix.hands }}', '--max-minutes', "$min", '--full-duration') } else { $a += @('--seconds', ("" + ($min * 60))) }
+          if ('${{ matrix.faults }}' -ne '') { $a += @('--faults', '${{ matrix.faults }}') }
+          $sp = '${{ matrix.speed }}'; if ($sp -match '^[0-9]+$') { $a += @('--mouse-speed', 'custom', '--speed', $sp) } elseif ($sp -ne '') { $a += @('--mouse-speed', $sp) }
+          $x = '${{ matrix.extra }}'; if ($x -ne '') { $a += @($x -split ' ' | Where-Object { $_ -match '^--[a-z0-9-]+$|^[0-9.,]+$|^[a-z0-9-]+$' }) }
+          # the harness is started as the tree's own runner starts it (its HARNESS_NODE_FLAGS)
+          $runner = Join-Path $env:APP 'tools\m63-0370-tests.cjs'; if (-not (Test-Path $runner)) { $runner = Join-Path $env:APP 'tools\m62-0370-tests.cjs' }
+          $nf = @((& $node -e "process.stdout.write(require(process.argv[1]).HARNESS_NODE_FLAGS.join(' '))" $runner) -split ' ' | Where-Object { $_ -match '^--[a-z-]+=[0-9]+$' }); if ($nf.Count -ne 2) { throw ('harness Node flags not found: ' + ($nf -join ' ')) }
+          $a += @('--work', ('"' + (Join-Path $out 'work') + '"'), '--out', ('"' + (Join-Path $out 'workload.json') + '"'))
+          $log = Join-Path $out 'workload.log'; $err = Join-Path $out 'workload.err.log'
+          "node $($nf -join ' ') gameplay-acceptance-0362m3.cjs $($a -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
+          $t0 = Get-Date
+          $p = Start-Process -FilePath $node -ArgumentList ((@($nf) + @('"' + $tool + '"') + $a) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+          Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
+          "exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalMinutes) min"; exit $p.ExitCode
+      - name: Push the results to branch m63-0370-results/<run id>-work-<id>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m63-0370-results/$GITHUB_RUN_ID-work-${{ matrix.id }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          res="$RUNNER_TEMP/m63-work"; if [ -d "$res" ]; then (cd "$res" && find . -type f -size -8M -print0 | xargs -0 -I{} cp --parents {} "$dest/"); fi
+          cp "$RUNNER_TEMP/display.json" "$RUNNER_TEMP/tree.txt" "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","attempt":"%s","sha":"%s","treeSha256":"%s","job":"work","id":"%s","tree":"%s","format":"%s","suite":"%s","tables":"%s","minutes":"%s","faults":"%s","mouseSpeed":"%s","scale":"%s","extra":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ needs.build.outputs.tree_sha256 }}" "${{ matrix.id }}" "${{ matrix.tree }}" "${{ matrix.format }}" "${{ matrix.suite }}" "${{ matrix.tables }}" "${{ matrix.minutes }}" "${{ matrix.faults }}" "${{ matrix.speed }}" "${{ matrix.scale }}" "${{ matrix.extra }}" "${{ steps.w.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.3 workload ${{ matrix.id }}, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.w.outcome }}" = "success" ]'
