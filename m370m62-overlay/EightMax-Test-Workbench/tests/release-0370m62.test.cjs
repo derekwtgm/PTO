@@ -91,11 +91,12 @@ test('solver separation and safety: no native decision execution, no solver conn
   const S = read('tools/resource-sampler-040.cjs'); assert.match(S, /allowedMB = first \* 0\.25 \+ 64/); assert.match(S, /slopeLimitMBPerMin: 2, ok: growthMB <= allowedMB && slope < 2/);
 });
 
-test('host connections: 8 slots, a readable 503 instead of a reset, never executed; a slot is released when the reply is sent (unchanged)', () => {
+test('host connections: 8 slots, a readable 503 instead of a reset, never executed; a slot is released when the reply is sent (unchanged); at least 32 pool threads (Milestone 6.2)', () => {
   const r = json('release-0370-m62.json'), h = read('desktop/DesktopHost.cs');
   assert.equal(r.hostConnections.slots, 8); assert.equal(r.hostConnections.backlog, 32);
   assert.match(h, /new Semaphore\(8,8\)/); assert.match(h, /listener\.Start\(32\)/); assert.match(h, /WaitOne\(250\)/); assert.match(h, /\(request read, not executed\)/);
   assert.match(h, /Shutdown\(SocketShutdown\.Send\);\s*release\(\);/, 'the slot is released once the reply has been sent, before the drain');
+  assert.equal(r.hostConnections.poolMinThreads, 32); assert.match(h, /const int PoolMin=32;/, 'the recorded pool minimum is the one the host sets');
 });
 
 test('documents: the Milestone 6.2 read-me, test-expectation changes, launcher and build evidence ship with the release', () => {
