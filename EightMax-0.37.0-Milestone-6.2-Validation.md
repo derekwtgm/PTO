@@ -1,6 +1,6 @@
 # EightMax Test Workbench 0.37.0 Milestone 6.2: validation report
 
-**Acceptance status: OPEN.** The package is now release candidate 2 (RC2, section 1): release candidate 1 (RC1) with development rounds 7 and 8, which keep less data per action in the harness (sections 4.5 and 4.7). RC1's final Windows run on its exact ZIP ([47787250955](https://github.com/derekwtgm/PTO/actions/runs/47787250955)) ended **failure**: three one-table 10-minute workloads of the sustained matrix exceeded the harness memory slope limit (sections 4.4 and 6.2). Every other job passed, and the 5- and 8-table workloads lost no press. RC2's final run on its exact ZIP, [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096), is in progress; its results will be in section 6.1. The one-table memory failure is **not resolved**: round 7 halved the harness's committed growth, yet 1 of its 12 one-table 10-minute runs still failed (4.5, 4.6). The runs at 3840 × 2160 / 125 % on the target PC have not been done; see
+**Acceptance status: OPEN.** The package is release candidate 2 (RC2, section 1): release candidate 1 (RC1) with development rounds 7 and 8, which keep less data per action in the harness (sections 4.5 and 4.7). RC2's final Windows run on its exact ZIP ([47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096)) ended **failure** (section 6.1). Four 10-minute runs failed the memory check, three of them one-table runs on the harness's own slope, as in RC1's final run ([47787250955](https://github.com/derekwtgm/PTO/actions/runs/47787250955), section 6.2). Option K and the 5- and 8-table workloads lost and misdirected no press. Every other job passed, except the Milestone 6.1 baseline acceptance, which reproduced the 6.1 misdirected press with the 6.1 code. The one-table memory failure is **not resolved**. Rounds 7 and 8 halved the harness's retained growth, which the 30-minute runs measure clearly. They did not lower the 10-minute one-table slope, which the working-set trim and the frames in flight decide (4.6, 4.8). The runs at 3840 × 2160 / 125 % on the target PC have not been done; see
 `EightMax-0.37.0-Milestone-6.2-PC-Test-Instructions.md`. Nothing in this report was run on the user's PC. Every Windows result comes from
 GitHub-hosted `windows-latest` (Windows Server 2025 Datacenter, 4 logical processors, 16 GB, one virtual display at 1920 × 1080, set to
 100 % or 125 % scaling per job). That display cannot show 3840 × 2160.
@@ -37,7 +37,7 @@ unchanged.
 | [47781843071](https://github.com/derekwtgm/PTO/actions/runs/47781843071) | development round 6: Windows build of the final sources (raise before the motion by default; host slot release, holder records, thread-pool minimum); targeted; host probe; the eight 5- and 8-table workloads at the release defaults | **failure**, in the targeted job only: 227 of 231 passed, 3 skipped by design, and 1 failed, the release-record check. The record still named the round-4 executables until this build was adopted; it passes on the release tree. Probe: 0 busy and 0 `fetch failed` at every level, beside the load and idle (5.4). Workloads: **8 of 8 PASS**, 0 lost presses in 20,043 attempted actions (5.3) |
 | [47787250955](https://github.com/derekwtgm/PTO/actions/runs/47787250955) | **final, RC1**: the exact ZIP of release candidate 1: package, Linux suites, launcher I, H, J, L, M and K, dialog, startup, full acceptance (Milestone 6.2 and 6.1), profile, probe, the original 20-workload matrix | **failure**: 3 of the 20 sustained workloads failed the harness memory slope (one table, 10 minutes: `t6-1x10` 2.795, `t8-1x10` 2.329, `c6-1x10` 3.137 MB/min); 17 passed, 4 of them with a warning for uncertain presses inside injected faults. 0 rejected and 0 misdirected presses in 27,639 actions. Every other job passed; the Linux job by its rule, with 1 failure in the parallel suite that passed alone 3 times of 3 (section 6) |
 | [47796892409](https://github.com/derekwtgm/PTO/actions/runs/47796892409) | development round 7: RC1's ZIP (SHA-256 checked) with `m370m62-r7/` applied, which keeps the harness's whole-run stores as numbers (4.5); targeted tests; 12 one-table 10-minute runs beside 4 on the unchanged ZIP; two 20-minute runs | **failure**: 2 of 18 runs failed the memory slope, `r7-t6-1x10-c` (3.216, through captured frames in flight) and `rc1-c6-1x10` on the unchanged ZIP (2.258). Round 7 passed 11 of 12 runs at 10 minutes and 2 of 2 at 20 minutes, and halved the harness's committed growth (4.5). Targeted: 166 of 167 passed, 1 skipped (by design, as in every round), 0 failed |
-| [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096) | **final, RC2**: the exact ZIP of release candidate 2 (rounds 7 and 8 adopted), with the same jobs as RC1's final run | in progress |
+| [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096) | **final, RC2**: the exact ZIP of release candidate 2 (rounds 7 and 8 adopted), with the same jobs as RC1's final run | **failure**. Four 10-minute runs failed the memory check: `t6-1x10` 3.055 and `c6-1x10` 2.808 MB/min in the matrix, and option H at 125 % (tournament, one table) 2.428, on the harness's own slope; option H at 100 % (tournament, two tables) through the system sampler's judgement, 2.676 (4.8). The Milestone 6.1 baseline acceptance reproduced the 6.1 misdirected press. 0 rejected and 0 misdirected presses in the 27,830 actions of the matrix and the 5,041 of option K. Every other job passed, the Linux suites with no failure (section 6.1) |
 
 Development rounds run a tree assembled from the Milestone 6.1 ZIP and the overlay, with executables built in the same run. The final
 run uses only the committed ZIP, checked against its SHA-256 in every job.
@@ -156,7 +156,8 @@ about 75 s). With the pinning, the same control passed in round 2 (0.956 MB/min)
   (`m62-t8-1x10-p1`: −20 MB at 235 s, back by 240 s), instead of regrowing from 1 MB over a minute. Old space and external memory are not
   pinned, so retained growth is measured as before.
 - **Not sufficient.** With all four changes in RC1, 3 of the 10 one-table 10-minute runs of its final run failed (4.4).
-  Development rounds 7 (4.5) and 8 (4.7) keep less data per action; RC2 contains both.
+  Development rounds 7 (4.5) and 8 (4.7) keep less data per action; RC2 contains both. RC2's final run still failed 3 of its 10
+  one-table 10-minute runs (4.8).
 
 ### 4.4 Repeated runs
 
@@ -244,7 +245,8 @@ Every final-run report records the pinned flags.
   tables, 20 minutes: −0.178 MB/min with the pinning (`m62-t8-2x20-p`), 1.344 without (round 1), 0.589 in RC1's final run (option J).
 - **Status: not resolved.** RC1's `docs/CHANGELOG.md` listed the one-table memory slope under "Repaired"; its final run
   disproved this. RC2's changelog lists it as "Changed, not resolved". Development rounds 7 (4.5) and 8 (4.7) keep the harness's
-  per-action data compact. Whether 3840 × 2160 changes the margin is unknown until options L and M run on the PC.
+  per-action data compact. RC2, with both, failed 3 of 10 again (4.8). Whether 3840 × 2160 changes the margin is unknown until options L
+  and M run on the PC.
 
 ### 4.5 Development round 7: the harness's whole-run stores kept as numbers
 
@@ -329,8 +331,9 @@ the PC at 3840 × 2160 captures larger frames.
 
 Two ways to make the judgement measure retained growth rather than these swings. I have not applied either: the limits and the
 10-minute judgement were to stay unchanged, so the decision is yours. One is to judge the one-table workloads over 20 minutes (every
-pinned run so far passed). The other is to judge private bytes or the heap after each major collection, which neither the trim nor the
-frames in flight move.
+pinned run so far passed). The other is to judge the heap after each major collection, which neither the trim nor the frames in flight
+move. **Correction:** an earlier version of this paragraph also named private bytes. The trim does not move them, but they contain the
+frames in flight, and in RC2's final run 3 of the 10 one-table 10-minute runs had private-bytes slopes above 2 MB/min (4.8).
 
 ### 4.7 Development round 8 and release candidate 2
 
@@ -349,13 +352,85 @@ costs little memory (about 48 bytes per action) but has no bound.
 - The wrapper puts back the exact function it replaced: after any number of actions the adapter has no own `submit` left.
 - Expected effect on the judged slope: small, about 0.07 MB/min less live growth in cash at 58 actions a minute. A full table log of
   3,000 entries shrinks from about 11 MB to about 7.5 MB.
-- Verified locally: the 3 new tests, the 72 related controller and harness tests, and the full Linux suite on the RC2 tree (1,439 tests: 1,364 passed, 2 failed, 73 skipped; both failures are host tests that
-  need a free port or a window manager, section 7). Not yet run on
-  Windows: its first Windows runs are those of RC2's final run.
+- Verified locally: the 3 new tests, the 72 related controller and harness tests, and the full Linux suite on the RC2 tree (1,439
+  tests: 1,364 passed, 2 failed, 73 skipped; both failures are host tests that need a free port or a window manager, section 7). Its
+  first Windows runs are those of RC2's final run (4.8, 6.1).
 
 **Release candidate 2** is RC1 with rounds 7 and 8: JavaScript, tests and release files only; the 13 Windows executables are
 byte-identical to RC1's (section 1). Its `docs/CHANGELOG.md` lists the one-table memory slope as "Changed, not resolved". Its final
-run is in section 6.1.
+run is in section 6.1, and its memory results in 4.8.
+
+### 4.8 Release candidate 2's final run
+
+Run [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096) (section 6.1) ran RC2's ZIP. The judgement, its
+limits and the raw samples are unchanged. The table holds every gameplay run of options H, L, M and J and the one-table workloads of
+the sustained matrix. Columns as in 4.5, in MB/min over the judged second half of the harness process.
+
+| run | tables | min | judged | live | heapTotal | external | rest | private | memory |
+|---|---|---|---|---|---|---|---|---|---|
+| matrix t6-1x10 (100 %) | 1 | 10 | **3.055** | 0.213 | 0.54 | 0.42 | 2.09 | 1.02 | **FAIL** |
+| matrix t8-1x10 (100 %) | 1 | 10 | 0.943 | 0.199 | 0.57 | 0.77 | −0.40 | 0.87 | PASS |
+| matrix c6-1x10 (100 %) | 1 | 10 | **2.808** | 0.368 | 1.32 | −0.07 | 1.56 | 2.64 | **FAIL** |
+| matrix c8-1x10 (100 %) | 1 | 10 | 0.834 | 0.315 | 0.45 | 0.60 | −0.22 | 2.54 | PASS |
+| launcher H 100 %, c6 1 table | 1 | 10 | −0.290 | 0.105 | −0.21 | 0.10 | −0.18 | 1.98 | PASS |
+| launcher H 100 %, t8 1 table | 1 | 10 | −0.086 | 0.077 | 0.31 | −0.54 | 0.14 | 1.00 | PASS |
+| launcher H 125 %, c6 1 table | 1 | 10 | 1.957 | 0.086 | 0.11 | 0.65 | 1.19 | 2.85 | PASS |
+| launcher H 125 %, t8 1 table | 1 | 10 | **2.428** | 0.181 | 0.73 | 0.55 | 1.14 | 0.94 | **FAIL** |
+| launcher L, c6 1 table | 1 | 10 | −1.379 | 0.096 | −0.04 | −0.74 | −0.60 | 1.54 | PASS |
+| launcher L, t8 1 table | 1 | 10 | 0.874 | 0.140 | 0.59 | 0.62 | −0.34 | 1.40 | PASS |
+| launcher M, c6 1 table | 1 | 20 | 0.458 | −0.021 | −0.04 | 0.04 | 0.46 | 0.89 | PASS |
+| launcher M, t8 1 table | 1 | 20 | 0.755 | 0.069 | 0.17 | 0.26 | 0.32 | 0.13 | PASS |
+| launcher H 100 %, c6 2 tables | 2 | 10 | 0.762 | 0.246 | 0.80 | 0.10 | −0.13 | 2.39 | PASS |
+| launcher H 100 %, t8 2 tables | 2 | 10 | 1.587 | 0.289 | 0.83 | 0.06 | 0.69 | 2.74 | **FAIL** (system sampler, below) |
+| launcher H 125 %, c6 2 tables | 2 | 10 | −2.457 | 0.274 | 0.37 | −0.20 | −2.63 | 1.36 | PASS |
+| launcher H 125 %, t8 2 tables | 2 | 10 | −0.741 | 0.260 | 0.35 | −0.13 | −0.96 | 0.42 | PASS |
+| launcher J | 2 | 20 | 0.928 | 0.042 | 0.15 | 0.16 | 0.62 | 0.66 | PASS |
+
+- **One table, 10 minutes: 3 of 10 failed**: `t6-1x10` 3.055, `c6-1x10` 2.808, and option H at 125 %, tournament, 2.428 MB/min.
+  RC1's final run also failed 3 of 10. The mean judged slope of the ten runs was 1.11 MB/min with RC2 and 1.01 with RC1.
+- **What rounds 7 and 8 changed, in the same ten workloads** (means, RC1 → RC2):
+  - live heap after each major collection: 0.40 → 0.18 MB/min;
+  - V8's committed heap: 1.28 → 0.44.
+
+  The judged slope did not fall with them. The external and rest terms rose by about as much as the committed heap fell
+  (−0.03 → +0.24 and −0.23 → +0.44), and each varies by more than ±1 MB/min from run to run (4.6). Private bytes, which contain the
+  frames in flight, also did not fall (1.71 → 1.68).
+- **Where a run is long enough to measure retained growth, the reduction is clear.** The 5- and 8-table 30-minute workloads of the
+  matrix, RC1 → RC2:
+  - harness growth over the run: 8.0 to 20.3 MB → −3.3 to +8.4 MB;
+  - judged slope: 0.763–1.398 → 0.305–0.703 MB/min;
+  - live heap after each major collection: 0.550–0.642 → 0.245–0.322;
+  - private bytes: 0.90–1.69 → 0.47–0.70.
+
+  The two 40-minute two-table workloads show the same: growth 8.9 and 5.3 MB → 1.4 and −3.0 MB, slope 0.632 and 0.319 → 0.373 and
+  0.079 MB/min. So does option K (5 and 8 tables, 30 minutes): growth 6.2 and 15.3 MB → −3.6 and 0.6 MB, slope 0.827 and 1.506 →
+  0.238 and 0.456.
+- **The three one-table failures.**
+  - `t6-1x10` and option H at 125 % came mostly from the rest term (+2.09 and +1.14): the working set refilling after a trim. Their
+    working set rose 2.78 and 2.33 MB/min, but their private bytes only 1.02 and 0.94.
+  - `c6-1x10` was committed memory: the committed heap rose 1.32 MB/min against 0.37 of live data, and private bytes 2.64.
+- **Option H at 100 %, two tables: failed by the system sampler's judgement.** The bounded-memory check also judges each long-lived
+  process from the system sampler (about one sample every 6.3 s), but only when that process's samples span at least 600,000 ms.
+  - Across the 22 ten-minute runs of each final run, the harness's span was 592.6–599.3 s with RC1 and 593.0–600.6 s with RC2. This
+    judgement therefore applies to a 10-minute run only by chance. It never applied in RC1's final run.
+  - Here it applied: the span was 600.6 s, and six processes were judged. The harness failed at 2.676 MB/min (growth −29.8 MB, 95.5
+    allowed).
+  - The harness's own samples of the same working set over the same minutes gave 1.587 MB/min. The two samplers read the same quantity
+    at different instants. The difference is within about two standard errors of a 10-minute slope (0.5–0.7 MB/min, 4.2).
+  - The failure message prints the growth as `+-29.8 MB`, a formatting defect. It is not repaired.
+- **Minutes 5 to 10 of the six 20-minute runs** of the two final runs (options M and J, a fault every 150 s): judged-RSS slopes from
+  −1.76 to +0.91 MB/min. The first ten minutes show no growth trend that a 20-minute run would also show in its first half. The
+  10-minute runs, however, place a fault every 75–86 s.
+- **The two ways to judge retained growth** (4.6):
+  - 20 minutes: every pinned one-table 20-minute run without heap snapshots has passed, 8 of 8 (0.234–1.016 MB/min, with option M
+    of both final runs). The pinned heap-snapshot run passed too (1.501).
+  - The heap after each major collection: −0.02 to +0.37 MB/min in every run of the table above. It sees no growth outside V8's
+    heap.
+  - Private bytes are no alternative at 10 minutes. Three of the ten one-table runs had slopes of 2.54–2.85 MB/min, and two of those
+    passed the judged slope.
+- **Status: not resolved.** Rounds 7 and 8 reduce what the harness keeps, which the 30-minute runs measure clearly. They do not change
+  the outcome of the 10-minute one-table judgement, which the trim and the frames in flight decide. I have not changed the judgement:
+  the limits and the 10-minute duration were to stay unchanged.
 
 ## 5. Input delivery
 
@@ -447,6 +522,7 @@ input, so the number of presses is slightly lower.
 | round 5 47775072739 | t6-5x30, c6-5x30 | await + 30 ms stability check | 4,729 | 0 | 0 | 1 unconfirmed (host outage) |
 | round 6 47781843071 | t6, t8, c6, c8 × 5 and 8 tables (8) | **the release defaults: await + raise before the motion** | 20,043 | **0** | 0 | 4 unconfirmed, all inside an injected host outage: 3 refused during it, and 1 applied by the simulator whose confirmation captures failed during it |
 | **RC1 final 47787250955** | the original 20-workload matrix (1, 2, 5 and 8 tables, tournament and cash, three mouse speeds) and option K (5 and 8 tables, press trace on) | RC1 ZIP | 27,639 + 5,031 | **0** | **0** | all inside injected faults: 25 presses into a window the close / reopen fault took away, 5 interrupted by the emergency stop, 4 refused during the host outage before any input, 3 applied by the simulator whose confirmation captures failed during the host outage (6) |
+| **RC2 final 47805938096** | the original 20-workload matrix and option K | RC2 ZIP | 27,830 + 5,041 | **0** | **0** | all inside injected faults: 20 presses into a window the close / reopen fault took away, 3 interrupted by the emergency stop, 5 refused during the host outage before any input, 4 applied by the simulator whose confirmation captures failed during the host outage (6.1) |
 
 - **Injected fault:** the 6.1 behaviour (`--overlapping-faults`) reproduced the local lost release in round 2 with the local signature.
   Table 1 got mouse-down at +3.1 ms. Table 2, which the fault was restoring, became active at +3.6 ms, and table 1 was deactivated at
@@ -468,7 +544,7 @@ input, so the number of presses is slightly lower.
   delivery fault. It is not repaired in 6.2. Two candidates: one capture request that returns the whole frame as soon as the strip
   shows a new revision (one round trip instead of two), or a priority lane for the confirmation's full-frame capture. Lengthening the
   simulator's pause between hands would hide it and is not done.
-- **Sustained play:** raising the target before the pointer moves lost no press in 47,457 attempted actions (rounds 1, 5 and 6). Round 6 ran the release defaults on all eight 5- and 8-table workloads: 8 of 8 PASS, with 0 rejected and 0 misdirected presses. At the rate of the await raise at the press point (5 in 29,469), about 8 losses would have been expected in 47,457 actions. Seeing none by chance has a probability of about 0.03 % (Poisson). RC1's final run then lost and misdirected no press in 32,670 attempted actions: the 20-workload matrix and option K (section 6.2).
+- **Sustained play:** raising the target before the pointer moves lost no press in 47,457 attempted actions (rounds 1, 5 and 6). Round 6 ran the release defaults on all eight 5- and 8-table workloads: 8 of 8 PASS, with 0 rejected and 0 misdirected presses. At the rate of the await raise at the press point (5 in 29,469), about 8 losses would have been expected in 47,457 actions. Seeing none by chance has a probability of about 0.03 % (Poisson). RC1's final run then lost and misdirected no press in 32,670 attempted actions: the 20-workload matrix and option K (section 6.2). RC2's final run lost and misdirected no press in 32,871 attempted actions (section 6.1).
 - Unchanged and covered by tests: the press interlock, the emergency stop, process ownership checks, input only to the bundled simulator,
   no automatic repeat of a rejected or uncertain press, solver decision execution disabled.
 
@@ -504,7 +580,9 @@ input, so the number of presses is slightly lower.
   - Unchanged: 8 slots, the busy pool of 8 and its 250 ms wait, a busy request is read but never executed, and the client's limits.
 - Round 6 (this build, at the release defaults): 0 `host-busy`, 0 `fetch failed` and no other failure in 131,476 requests over the eight heavy runs, with at most 6 to 7 requests open. Probe beside the simulator-only eight-table load (machine CPU 81–85 %, three probes, 4 to 12 clients, about 9,800–11,300 requests per level) and idle afterwards (12,500–13,900 per level): **0 busy and 0 `fetch failed` at every level**. The host's own counters in the probe: pool minimum 32. The longest wait of a handler for a thread was 168 ms, with at most 15 waits over 100 ms in one probe; this is below the 250 ms busy wait, but not zero: at 81–85 % CPU, threads still wait for a processor. Request-log writes took up to 192 ms (up to 102 writes over 100 ms), and no slot is held during them now. The desktop host's memory stayed flat in every heavy run (working set −7.8 to −8.6 MB over the run, private bytes +0.6 to +0.9 MB).
 - **RC1's final run:** 0 `host-busy` and 0 `fetch failed` in the 188,808 requests of the 20-workload matrix and the 34,059 of option K; the only failures were those the host-outage fault injects. Probe: 360,893 requests at 4 to 12 clients, idle and beside the load (CPU 80–84 %): 0 busy, 0 `fetch failed`; the longest wait of a handler for a thread was 103 ms, and request-log writes took up to 122 ms with no slot held.
-- The load workload itself (`--fake`, about 8 times real speed) ended FAIL on its own memory check (harness 11.3 and 10.4 MB/min over 13 minutes, rounds 2 and 6).
+- **RC2's final run:** 0 `host-busy` and 0 `fetch failed` in the 189,572 requests of the 20-workload matrix and the 34,040 of option K; the only failures were those the host-outage fault injects. Probe: 407,449 requests at 4 to 12 clients, idle and beside the load (CPU 78–85 %): 0 busy, 0 `fetch failed`; the longest wait of a handler for a thread was 55 ms, and request-log writes took up to 81 ms with no slot held.
+- The load workload itself (`--fake`, about 8 times real speed) ended FAIL on its own memory check (harness 11.3 and 10.4 MB/min over 13 minutes, rounds 2 and 6; 10.8 and 6.26 MB/min over 10
+  minutes in the final runs of RC1 and RC2).
   It is not a judged workload. At real speed, every 5- and 8-table harness slope in the development rounds was between 0.54 and
   1.73 MB/min, and every one passed its memory check (42 runs in rounds 1, 2, 3, 5 and 6; round 6: 0.70–1.28).
 
@@ -512,8 +590,81 @@ input, so the number of presses is slightly lower.
 
 ### 6.1 Release candidate 2
 
-Run [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096), started 11:01 UTC on the committed ZIP `2cc00472…efed`, with the same jobs as RC1's final run (6.2). In progress;
-the results follow here when it completes.
+Run [47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096), 11:01–12:04 UTC, on the committed ZIP `2cc00472…efed`
+(SHA-256 checked in every job), with the same jobs as RC1's final run (6.2). GitHub-hosted `windows-latest` at 1920 × 1080, Normal speed
+(1,200 px/s) unless stated. **Result: failure.**
+- Four 10-minute runs failed the memory check: two one-table workloads of the sustained matrix and one one-table run of option H, on
+  the harness's own slope, and one two-table run of option H through the system sampler's judgement (4.8).
+- The Milestone 6.1 baseline acceptance failed with the 6.1 misdirected press. That job runs the 6.1 ZIP for comparison.
+- Every other job passed, including option K (5 and 8 tables: 0 rejected and 0 misdirected presses) and the Linux suites, which had
+  no failure.
+
+| job | result | detail |
+|---|---|---|
+| package | PASS | `tools/make-release-0370m62.py verify` on the committed ZIP: OK (1,748 of 1,748 listed files); EightMax 5.1 `native/mwcli.exe` unchanged |
+| startup | PASS | 115 passed, 0 failed, 0 warnings, 5 skipped |
+| dialog | PASS | Milestone 6 setup dialog and the Milestone 5 structure group (regression) |
+| full acceptance, Milestone 6.2 | PASS | 144 passed, 0 failed, 0 warnings, 5 skipped; the complete suite inside it 1,380 passed, 0 failed, 59 skipped |
+| full acceptance, Milestone 6.1 (baseline) | **FAIL**, the 6.1 defect | 143 passed, **1 failed**, 0 warnings, 5 skipped; the complete suite inside it 1,312 passed, 0 failed, 56 skipped. The failed check is the Milestone 5 five-table run (short-stack tournaments, a window closed and reopened, emergency stops). A press of table 3 found its target no longer under the cursor when the button went down and reached window `0x2025C`. The 6.1 driver released it outside the control it reached, so nothing was clicked, and nothing was repeated. The table paused for review. This is the window-change family of 5.1, reproduced by the 6.1 code. The 6.2 ZIP passed the same check in the same run. In RC1's final run this baseline passed |
+| profile | PASS | Offline per-frame time, 6.2 / 6.1 code on the same runner, three alternating repetitions. Means: tournament 6-max 2.296 / 2.097 ms, 8-max 2.294 / 2.284, cash 6-max 2.303 / 2.184, cash 8-max 2.610 / 2.575. Medians: 2.104 / 2.127, 2.205 / 2.231, 2.195 / 2.128, 2.581 / 2.645. The third 6.2 repetition was the slowest of all six in every format (2.57–2.74 ms), which makes the means differ by up to 9.5 %; the medians are within 3.2 %. The measured code is the same as RC1's, whose final run measured the two within 2.1 %. 0 refused readings |
+| probe | PASS | 407,449 requests at 4–12 clients, idle and beside a simulator-only eight-table load (CPU 78–85 %): 0 busy, 0 `fetch failed`. Longest wait of a handler for a thread 55 ms; request-log writes up to 81 ms, with no slot held. The load workload (about 8 times real speed, not judged) failed its own memory check (6.26 MB/min over 10 minutes), as in rounds 2 and 6 and RC1's final run (5.4) |
+| linux | PASS | Complete suite of the 6.2 ZIP (Node 22, Mono 6.14, Xvfb, Playwright): 1,439 tests, 1,388 passed, 0 failed, 51 skipped. The 6.1 ZIP on the same machine: 1,368 tests, 1,317 passed, 0 failed, 51 skipped. The 6.2 runner in mode `all`: PASS (its Windows part reported NOT RUN). Per-frame profile of both ZIPs, alternated three times: within 1.5 % in every format (means and medians) |
+| launcher I, 100 % and 125 % | PASS, PASS | The complete acceptance with the 6.2 regressions (T): 405 passed, 0 failed, 11 skipped in the release regression; hand-state reconstruction 28 of 28; input safety and outcome classes 119 passed, 1 skipped. The old option H cash invocation with an injected fixture timeout ended FAILED after 48 and 45 s, as designed. Its abort record holds one injected timeout per run, with the awaited event, the table (none), the fixture's process identity, the table windows, recent fixture output and the active fault (none); three checks report it. The corrected invocation passed (2 tables, 1,658 and 1,399 actions). Window changes under faults passed |
+| launcher H, 100 % | **FAIL** | tournament 8-max 1 table −0.086 MB/min; 2 tables 1.587 on the harness's own samples, but **failed** by the system sampler's judgement of the harness process (2.676 MB/min over 600.6 s; 4.8). Cash 6-max 1 table −0.290, 2 tables 0.762 |
+| launcher H, 125 % | **FAIL** | tournament 1 table **2.428** (failed), 2 tables −0.741; cash 1 table 1.957, 2 tables −2.457 |
+| launcher L, 125 % | PASS | one table, 10 minutes: tournament 0.874, cash −1.379 |
+| launcher M, 125 % | PASS | one table, 20 minutes: tournament 0.755, cash 0.458 |
+| launcher J, 125 % | PASS | two tables, 20 minutes: 0.928 |
+| launcher K, 100 % | PASS | Press and activation trace on. Five tables (tournament 6-max, 30 minutes): 2,517 actions, 2,504 confirmed, 0 rejected, slope 0.238. Eight tables (tournament 8-max): 2,524 actions, 2,460 confirmed, 0 rejected, slope 0.456. The five-table run had a warning for one uncertain press inside an injected fault: a press into a window that the close / reopen fault took away, applied by the simulator before the window went. The eight-table run had no uncertain press; one press was refused during the host outage before any input. Host: 34,040 requests, every failure one injected by the host-outage fault |
+| sustained matrix | **18 PASS (5 with a warning), 2 FAIL**, 0 skipped, 0 timed out | below |
+
+**The original 20-workload sustained matrix** (1920 × 1080 at 100 %; Normal speed except its two mouse-speed workloads; every fault):
+
+| workload | result | hands | actions attempted / confirmed | harness slope (MB/min) | failed check or warning |
+|---|---|---|---|---|---|
+| t6-1x10 | **FAIL** | 94 | 537 / 532 | **3.055** | memory: slope over the second half (growth −19.3 of 96.9 MB allowed) |
+| t6-2x10 | PASS | 44 | 363 / 358 | −2.782 | |
+| t8-1x10 | PASS | 88 | 524 / 519 | 0.943 | |
+| t8-2x10 | PASS | 46 | 361 / 357 | 1.713 | |
+| t6-5x30 | PASS, warning | 322 | 2,495 / 2,479 | 0.317 | 1 press applied by the simulator as the injected emergency stop latched (planned interruption) |
+| t6-8x30 | PASS | 281 | 2,516 / 2,450 | 0.402 | |
+| t8-5x30 | PASS, warning | 329 | 2,524 / 2,509 | 0.305 | 1 press applied by the simulator as the injected emergency stop latched |
+| t8-8x30 | PASS, warning | 255 | 2,512 / 2,449 | 0.594 | 2 presses: 1 applied as the injected emergency stop latched, and 1 applied by the simulator whose confirmation captures failed in the injected host outage (91 of 92) |
+| c6-1x10 | **FAIL** | 30 | 588 / 584 | **2.808** | memory (growth −31.3 / 96.9) |
+| c6-2x10 | PASS | 18 | 357 / 351 | −0.809 | |
+| c8-1x10 | PASS | 22 | 577 / 574 | 0.834 | |
+| c8-2x10 | PASS | 15 | 360 / 355 | −0.054 | |
+| c6-5x30 | PASS | 144 | 2,486 / 2,470 | 0.504 | |
+| c6-8x30 | PASS | 133 | 2,469 / 2,400 | 0.310 | |
+| c8-5x30 | PASS | 104 | 2,478 / 2,464 | 0.599 | |
+| c8-8x30 | PASS | 96 | 2,489 / 2,421 | 0.703 | |
+| t8-time-2x40 | PASS, warning | 202 | 1,572 / 1,567 | 0.079 | 2 presses applied just before the close / reopen fault took their window |
+| t6-time-2x40 | PASS, warning | 235 | 1,663 / 1,660 | 0.373 | 2 presses: 1 applied just before the close / reopen fault took its window, and 1 applied by the simulator whose confirmation captures failed in the injected host outage (95 of 96) |
+| t8-2x10-fast | PASS | 67 | 523 / 519 | 1.404 | Fast, 2,000 px/s |
+| c6-2x10-custom1600 | PASS | 22 | 436 / 430 | −0.998 | Custom 1,600 px/s |
+
+The warning is the tournament check "every action that was sent was confirmed" (6.2). Only the 30- and 40-minute tournament
+workloads run it.
+
+Across all 20 workloads (27,830 actions attempted, 27,448 confirmed):
+- 0 incorrect actions, 0 invalid wagers, 0 confirmed actions the table did not apply;
+- **0 rejected and 0 misdirected presses**, as in RC1's final run;
+- 0 `frame-mismatch` refusals and 0 seating contradictions (no boundary dump), 0 fixture timeouts;
+- host: 189,572 requests, 0 `host-busy`, 0 `fetch failed`, no failure other than those the host-outage fault injects;
+- every uncertain or unconfirmed press came from an injected fault and was classified, kept its evidence, reconciled with the simulator
+  and never repeated:
+  - 19 presses into a window that the close / reopen fault took away (`invalid-target`);
+  - 3 interrupted by the injected emergency stop, each applied by the simulator as the stop latched;
+  - 4 refused before any input during the host outage (`host-error`);
+  - 4 applied by the simulator whose confirmation captures failed during the host outage (`t6-1x10`, `t8-1x10`, `t8-8x30`,
+    `t6-time-2x40`; 78 to 95 of their 79 to 96 captures failed). The host-outage record of each of these runs names the safety
+    pauses it caused.
+
+  None was of the kind seen in round 5 (5.3), where capture latency at heavy load delayed a confirmation.
+
+**Compared with RC1's final run** (17 PASS, 3 FAIL): 18 PASS and 2 FAIL. Both failures are the one-table memory slope again
+(`t6-1x10`, `c6-1x10`); `t8-1x10` passed this time (0.943 MB/min). The 5- and 8-table workloads again lost and misdirected no press.
+The harness slopes of the 30- and 40-minute workloads fell from 0.319–1.398 to 0.079–0.703 MB/min (4.8).
 
 ### 6.2 Release candidate 1
 
@@ -531,7 +682,7 @@ failure.** Three one-table 10-minute workloads of the sustained matrix failed th
 | profile | PASS | offline per-frame mean, 6.2 / 6.1 code on the same runner: tournament 6-max 1.570 / 1.563 ms, 8-max 1.731 / 1.695, cash 6-max 1.601 / 1.595, cash 8-max 1.870 / 1.868; 0 refused readings |
 | probe | PASS | 360,893 requests at 4–12 clients, idle and beside a simulator-only eight-table load (CPU 80–84 %): 0 busy, 0 `fetch failed`. Longest wait of a handler for a thread 103 ms; request-log writes up to 122 ms, with no slot held. The load workload (about 8 times real speed, not judged) failed its own memory check (10.8 MB/min), as in rounds 2 and 6 (5.4) |
 | linux | PASS, by the job's rule | Complete suite of the 6.2 ZIP (Node 22, Mono 6.14, Xvfb, Playwright): 1,432 tests, 1,380 passed, **1 failed**, 51 skipped. The failure is the Mono host check of `tests/host-slots-0370m62.test.cjs`: the host it started wrote no ready file within 20 s while four test files ran in parallel. Run alone, the file passed 3 times of 3. That re-run is the job's rule for timing-sensitive host tests, documented since Milestone 4.0. The 6.1 ZIP on the same machine: 1,368 tests, 1,317 passed, 0 failed, 51 skipped. The 6.2 runner in mode `all`: PASS (its Windows part reported NOT RUN). Per-frame profile of both ZIPs, alternated three times: within 3 % in every format |
-| launcher I, 100 % and 125 % | PASS, PASS | The complete acceptance with the 6.2 regressions (T): 405 passed, 0 failed, 11 skipped in the release regression; hand-state reconstruction 28 of 28; input safety and outcome classes 119 passed, 1 skipped. The old option H cash invocation with an injected fixture timeout ended FAILED, as designed, and kept its abort record: 3 injected timeouts, each with the awaited event, table, process identity, recent fixture output and active fault. The corrected invocation passed (2 tables, 1,398 and 1,327 actions). Window changes under faults passed |
+| launcher I, 100 % and 125 % | PASS, PASS | The complete acceptance with the 6.2 regressions (T): 405 passed, 0 failed, 11 skipped in the release regression; hand-state reconstruction 28 of 28; input safety and outcome classes 119 passed, 1 skipped. The old option H cash invocation with an injected fixture timeout ended FAILED after 48 and 47 s, as designed, and kept its abort record: one injected timeout per run, with the awaited event (the fixture's `oracle` reply), the table (none: that self-check addresses no table), the fixture's process identity, the table windows, recent fixture output and the active fault (none). Three checks report it. The corrected invocation passed (2 tables, 1,398 and 1,327 actions). Window changes under faults passed |
 | launcher H, 100 % | PASS | tournament 8-max 1 table 1.154, 2 tables −0.380; cash 6-max 1 table −0.931, 2 tables −0.180 MB/min |
 | launcher H, 125 % | PASS | tournament 1 table 1.483, 2 tables 0.144; cash 1 table 0.571, 2 tables −0.739 |
 | launcher L, 125 % | PASS | one table, 10 minutes: tournament −2.040, cash 1.153 |
@@ -566,7 +717,8 @@ failure.** Three one-table 10-minute workloads of the sustained matrix failed th
 | c6-2x10-custom1600 | PASS | 22 | 440 / 434 | −1.533 | Custom 1,600 px/s |
 
 The warning is the tournament check "every action that was sent was confirmed". It counts every press that ended uncertain or
-unconfirmed, including those an injected fault caused. The cash workloads do not run it.
+unconfirmed, including those an injected fault caused. Only the 30- and 40-minute tournament workloads run it; the cash workloads and
+the 10-minute workloads do not (corrected: this sentence first named only the cash workloads).
 
 Across all 20 workloads (27,639 actions attempted, 27,269 confirmed):
 - 0 incorrect actions, 0 invalid wagers, 0 confirmed actions the table did not apply;
@@ -629,25 +781,29 @@ Other local checks:
 
 ## 8. Open
 
-- **One-table harness memory: not resolved** (4.4–4.7). RC1's final run failed 3 of its 10 one-table 10-minute runs (2.329 to 3.137
-  MB/min); with round 2, 3 of 16 runs with the pinned young generation failed. The harness keeps data for every action, and V8 commits
-  2–3 times as much memory as that data. A working-set trim between about 2 and 5 minutes, plus the captured frames in flight, decides
-  which 10-minute runs cross 2 MB/min (4.6). Round 7 halved the committed growth, yet 1 of its 12 one-table 10-minute runs failed
-  through the frames in flight (4.5). Round 8 keeps the table log compact (4.7). RC2 contains both; its final run is in 6.1. The
-  limits, the raw samples and the 10-minute judgement are unchanged; the two ways to judge retained growth instead (4.6) are for you
-  to decide.
+- **One-table harness memory: not resolved** (4.4–4.8). RC2's final run failed 3 of its 10 one-table 10-minute runs (2.428 to 3.055
+  MB/min), as RC1's did (2.329 to 3.137). Rounds 7 and 8 halved what the harness keeps: in the 30-minute runs the harness grew −3.3 to
+  +8.4 MB instead of 8.0 to 20.3 MB. The 10-minute one-table slope is decided by the working-set trim and the frames in flight (4.6).
+  The limits, the raw samples and the 10-minute judgement are unchanged. Two ways to judge retained growth instead: over 20 minutes
+  (8 of 8 pinned one-table runs passed), or the heap after each major collection (4.6, 4.8). That decision is yours.
+- **Per-process judgement at 10 minutes** (4.8): the system sampler judges a process only if its samples span 600,000 ms. A 10-minute
+  run reaches that by chance: once in RC2's final run, where it failed a two-table run at 2.676 MB/min, and never in RC1's. Its failure
+  message prints negative growth as `+-29.8 MB`. Neither is changed.
 - **3840 × 2160 / 125 % on the target PC: not run.** In order: H, L, M, K, J, I (`EightMax-0.37.0-Milestone-6.2-PC-Test-Instructions.md`).
 - **Applied but not confirmable** (5.3). A press that ends a hand can be applied by the simulator but not confirmed before the next hand
   appears. The table is then paused for review and nothing is repeated. The run then fails its pause check, unless an injected fault
   explains the pause; both round-5 cases were cash runs. This is not repaired in 6.2; two candidate repairs are named in 5.3. RC1's final
-  run had none of this kind; its 3 applied-but-unconfirmed presses fell inside injected host outages (6.2).
-- **Host contention under load** (5.4): RC1's final run refused nothing. It had 0 `host-busy` in the 188,808 requests of the matrix, the
-  34,059 of option K and the 360,893 of the probe; round 6 had 0 in 131,476. The PC runs show whether a 3840 × 2160 desktop changes this.
+  run had none of this kind; its 3 applied-but-unconfirmed presses fell inside injected host outages (6.2). RC2's final run had none
+  of this kind either: its 4 also fell inside injected host outages (6.1).
+- **Host contention under load** (5.4): the final runs refused nothing. RC1's had 0 `host-busy` in the 188,808 requests of the matrix,
+  the 34,059 of option K and the 360,893 of the probe; RC2's had 0 in the 189,572 of the matrix, the 34,040 of option K and the
+  407,449 of the probe. Round 6 had 0 in 131,476. The PC runs show whether a 3840 × 2160 desktop changes this.
 - **The 6.1 seating frame from the target PC:** the repair was built from the published event sequence and verified by replaying combined
   frames captured on CI. Exact replay of the PC frame needs the two trace files named in 3.5, sent privately, or the replay result from the
   one-line command in the PC instructions.
 - **Linux suite:** in RC1's final run, the Mono host check of `tests/host-slots-0370m62.test.cjs` failed once in the parallel suite. The host
-  wrote no ready file within 20 s. It passed alone 3 times of 3 (6.2). This was not investigated further.
+  wrote no ready file within 20 s. It passed alone 3 times of 3 (6.2). This was not investigated further. In RC2's final run the suite
+  had no failure (6.1).
 
-Acceptance stays open while any required check fails or remains unverified: the one-table memory workloads on CI, and every run on
-the target PC.
+Acceptance stays open while any required check fails or remains unverified: the memory checks of RC2's final run on CI, and every run
+on the target PC.

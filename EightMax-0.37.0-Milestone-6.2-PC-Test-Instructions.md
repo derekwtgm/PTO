@@ -51,7 +51,8 @@ writes the ZIP. Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted
 A FAILED run is just as useful: please send its ZIP too. Two known causes are not repaired in Milestone 6.2:
 
 - The one-table harness memory slope. On CI a 10-minute one-table run can still exceed 2 MB/min, so H or L can fail on it (validation
-  report, sections 4.4 to 4.7). M runs the same two workloads for 20 minutes beside L.
+  report, sections 4.4 to 4.8). M runs the same two workloads for 20 minutes beside L. A 10-minute two-table run of H can also fail
+  when the system sampler's per-process judgement happens to apply (its samples span at least 600 s; section 4.8).
 - A press can end a hand, and the simulator can show the next hand before the Workbench has read the frame that confirms the press.
   The table is then paused for review, and nothing is repeated. In a cash run this pause fails the stall check. The validation report
   explains it (section 5.3).
