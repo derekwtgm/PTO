@@ -332,7 +332,9 @@ The run started at 20:38 UTC. When it was cancelled, 41 of its 43 jobs had ended
 
 - **sustained c6-1x10 (cash 6-max, one table, 10 minutes): one check failed**, "the late journal evidence of every action left
   unconfirmed agrees with the simulator's own record": a harness defect, checkpoint 8.
-- **launcher R (endurance, 120 minutes): TIMED OUT** after 45 minutes: a runner defect, checkpoint 9.
+- **launcher R (endurance, 120 minutes): TIMED OUT** after 45 minutes: a runner defect, checkpoint 9. Launcher S's results branch
+  (pushed when the run was cancelled) shows the same limit: its 60-minute tournament run TIMED OUT after 2,700 s; its cash run was
+  cut after 1,639 s by the cancellation.
 - **sustained b62-t8-1x10 and b62-c6-1x10 (the Milestone 6.2 ZIP in the same run): the memory check failed**, as in 6.2: harness
   slope 3.358 and 3.585 MB/min by the 6.2 judgement (2.638 and 2.357 by the 6.3 judgement; limit 2). The 6.3 ZIP's same workloads in
   the same run: −0.482 and 0.215 MB/min.
@@ -363,7 +365,8 @@ EARLIER raise at revision 455. It reported "applied" against the Workbench's "no
 ### Development checkpoint 9: the time limit of a long run (launcher R of run 47913764494)
 
 `tools/m63-0370-tests.cjs` gave every gameplay run the part limit (`--part-timeout-min`, default 45 minutes). Options R (120 minutes)
-and S (two runs of 60 minutes), both new in 6.3, could therefore never finish: R was stopped after 45 minutes and reported TIMED OUT.
+and S (two runs of 60 minutes), both new in 6.3, could therefore never finish: R was stopped after 45 minutes and reported TIMED OUT,
+and so was S's first 60-minute run (tournament, 2,700 s).
 
 - A run planned for longer than the part limit now gets 1.25 times its planned minutes plus 15 (R 165 minutes, S 90, K 53; the
   Windows CI gameplay runs took 1.00 to 1.01 times their planned minutes); every shorter run, and a run whose arguments give no

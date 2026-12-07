@@ -252,7 +252,8 @@ actions can fail "no missed state transition" there for the reason 9.1 explains)
   against the same seat's earlier raise in that hand, entry 1,994 of the 5,000) and the same record listed by the stall check. 0 actions confirmed but not applied. The final run repeats both cash formats for 120
   minutes with both repairs (c6-1x120 and c8-1x120).
 - The final run adds option R (tournament 8-max, one table, 120 minutes) and S (one table, 60 minutes, both formats) on the release
-  ZIP (section 7.1); in the cancelled run on `eeab520f…27c6` both were stopped by the runner's 45-minute limit (9.5).
+  ZIP (section 7.1); in the cancelled run on `eeab520f…27c6` the runner's 45-minute limit stopped R and the first of S's two runs
+  (tournament, TIMED OUT after 2,700 s), and S's second run was cut when that run was cancelled (9.5).
 
 ## 7. Priority 5: regression and the final run
 
@@ -287,7 +288,7 @@ for the release's Workbench, simulator and executables, but the acceptance verdi
 | launcher M, 125 % | PASS | one table, 20 minutes: tournament 1,114 of 1,117, 0.737 MB/min; cash 1,214 of 1,219, 0.831 |
 | launcher V, 3840 × 2160 at 125 % (virtual display on the CI runner) | PASS | tournament one table 565 of 568, −0.251 MB/min; cash one table 629 of 632, −1.265; tournament two tables 355 of 362, −0.484; press to confirmation p95 36.4, 34.7 and 35.3 ms |
 | launcher R | **TIMED OUT** | stopped by the runner after 45 of its 120 minutes (section 9.5) |
-| launcher S, P | cancelled | S (two 60-minute runs) had the same 45-minute limit (9.5) |
+| launcher S, P | cancelled | S: its 60-minute tournament run TIMED OUT at the runner's 45-minute limit (2,700 s, 9.5), and its cash run was cut after 1,639 s when the run was cancelled; P was cancelled while running |
 | sustained matrix (20 workloads) | 19 PASS (t6-5x30 and t8-time-2x40 with a warning each), 1 **FAIL** (c6-1x10, a harness defect, 9.4) | see below |
 | sustained b62-t8-1x10, b62-c6-1x10 (6.2 ZIP) | **FAIL**, **FAIL** | the memory check, as in 6.2: harness slope 3.358 and 3.585 MB/min by the 6.2 judgement (2.638 and 2.357 by 6.3's; limit 2). The 6.3 ZIP's same workloads in this run: −0.482 and 0.215 |
 
@@ -440,7 +441,7 @@ time), took the first simulator action of the same hand, seat, street and type -
 
 The Milestone 6.3 runner (`tools/m63-0370-tests.cjs`) gave every gameplay run its part limit, 45 minutes. The two choices new in 6.3
 that play longer - R (120 minutes) and S (two runs of 60 minutes) - could therefore never finish: R was stopped after 45 minutes and
-reported TIMED OUT.
+reported TIMED OUT, and so was S's first 60-minute run (tournament, 2,700 s).
 
 - A run planned for longer than the part limit now gets 1.25 times its planned minutes plus 15 (R 165 minutes, S 90, K 53; the
   Windows CI gameplay runs took 1.00 to 1.01 times their planned minutes). Every shorter run, and a run whose arguments give no length,
