@@ -290,3 +290,101 @@ lifetime over every process of a role, which counted windows that never ran toge
   desktop host with Mono and replays the HTTP corpus into it: under the parallel suite the Mono step exceeded its 110-second limit
   (`spawnSync mono ETIMEDOUT`); alone it passed, 3 of 3. The release tests and the runner tests (16 of 16) passed before packaging.
 - Final run [47913764494](https://github.com/derekwtgm/PTO/actions/runs/47913764494) started at 20:38 UTC.
+
+#### Round 2 results: the two 120-minute one-table runs (run 47893586525, the round-2 tree)
+
+| run | result | hands | actions attempted / confirmed | confirmation p95 (ms) | harness growth (MB) / slope (MB/min) | harness private bytes slope (MB/min) | processes judged |
+|---|---|---|---|---|---|---|---|
+| tournament 8-max, 120 min | PASS | 1,111 | 6,908 / 6,905 | 53.7 | 1.5 / 0.013 | 0.065 | 4, all within the limits |
+| cash 6-max, 120 min | **FAIL** (3 checks) | 418 | 7,422 / 7,419 | 54.3 | 8.9 / 0.006 | 0.079 | 5, all within the limits |
+
+The cash run confirmed 7,419 actions in two table windows (the close / reopen fault replaced one); the longer-lived window accepted at
+least 5,000. Its three failed checks are one finding of the oracle cross-check, which that tree read from two cut records of that
+window: the Workbench's action log (its newest 3,000 entries; the repair of checkpoint 4 was not in the round-2 tree) and the
+simulator dealer's accepted list (its newest 5,000 at most). "No missed state transition"
+`[2000, 0]` is 5,000 − 3,000; "no incorrect action" `[1, 0]` is one pair matched in order at the edge of the cuts (hand 193, seat 1,
+preflop: the Workbench's fold set against the same seat's raise earlier in that hand, entry 1,994 of the dealer's 5,000 - inside the
+2,000 that the cut Workbench log could not cover); "no stall or unexpected pause" lists the same
+cross-check record as its violation. 0 unexpected pauses, 0 actions confirmed but not applied, 0 host communication failures, every
+frame back in the pool. The memory of both runs stayed within the unchanged limits over 120 minutes. The dealer's bound is repaired at
+checkpoint 7; the final run repeats both 120-minute cash formats.
+
+### Development checkpoint 7: the whole dealer record
+
+- `src/fixture-dealer.js`: the dealer keeps a window's newest 5,000 accepted actions and 2,000 clock actions (unchanged); it now counts
+  what it lets go (`acceptedDropped`, `timeoutsDropped`) and, when its owner asks (`keepDropped`), keeps it; the full summary is then
+  the whole record, oldest first. The short summary is unchanged.
+- `tools/test-table-035.cjs` (the Windows test tables; `START-TEST-TABLES.cmd` starts it too) and `tests/lifecycle-host-fixture.cjs`
+  (the simulated host): their dealers keep what they let go - about 110 bytes per action past the first 5,000 of a window, under
+  0.5 MB per table-hour.
+- `tools/cross-check-0370m6.cjs`: reads the whole record and reports `dealerRecord` (entries, let go, kept, gap). Records let go and
+  not kept are a gap: the Workbench's confirmed actions in it count as confirmed but not applied (never a pass).
+  `tools/gameplay-acceptance-0362m3.cjs` sums them per report (`metrics.dealerRecord`).
+- `--dealer-keep N` (20 to 4999; testing only, recorded as `dealerKeep`): the dealers keep only their newest N, so a short run lets
+  records go as a 120-minute table does.
+- `tests/dealer-record-0370m63.test.cjs` (5 tests): the bound and the count; a 5,600-action window has nothing missed with the kept
+  records and 600 confirmed-but-not-applied without them; a simulated one-table cash run with `--dealer-keep 30 --log-keep 40`
+  passes every check; the same run with the records not kept fails "no missed state transition" (negative control).
+
+### Final run 47913764494 on ZIP eeab520f…27c6 (cancelled at 21:52 UTC)
+
+The run started at 20:38 UTC. When it was cancelled, 41 of its 43 jobs had ended: 37 passed and 4 failed; launcher S (60-minute memory) and P (capacity) were cancelled.
+
+- **sustained c6-1x10 (cash 6-max, one table, 10 minutes): one check failed**, "the late journal evidence of every action left
+  unconfirmed agrees with the simulator's own record": a harness defect, checkpoint 8.
+- **launcher R (endurance, 120 minutes): TIMED OUT** after 45 minutes: a runner defect, checkpoint 9.
+- **sustained b62-t8-1x10 and b62-c6-1x10 (the Milestone 6.2 ZIP in the same run): the memory check failed**, as in 6.2: harness
+  slope 3.358 and 3.585 MB/min by the 6.2 judgement (2.638 and 2.357 by the 6.3 judgement; limit 2). The 6.3 ZIP's same workloads in
+  the same run: −0.482 and 0.215 MB/min.
+- Passed: plan, package, startup (115 passed, 0 failed, 5 skipped), profile, probe, dialog, full acceptance on the 6.3 ZIP and on the
+  6.2 ZIP (144 passed, 0 failed, 5 skipped each), linux (complete suite on the 6.3 tree: 1,488 tests, 1,435 passed, 2 failed under
+  the parallel load - the Mono timing test of `host-slots-0370m62` and the capture self-test of `windows-repairs-028` - both files
+  passed alone 3 of 3; on the 6.2 tree 1,439 tests, 1,388 passed, 0 failed; the runner in mode all: PASS), launcher I and H at 100 % and
+  125 %, J, K (5 and 8 tables, 30 minutes), L, M, V (3840 × 2160 at 125 % on the CI virtual display), and 19 of the 20 workloads of the Milestone 6 matrix (t6-5x30 and t8-time-2x40 with a warning each: three and two presses that the
+  injected close / reopen fault caught in flight, all applied by the simulator, none repeated).
+- The 20-workload matrix (20 of 20 ended): 28,081 actions attempted, 27,719 confirmed (6.2 release candidate 2: 27,830 and 27,448).
+
+### Development checkpoint 8: the reconciliation of an action left unconfirmed (c6-1x10 of run 47913764494)
+
+In hand 23 seat 3 raised to 1,750 on the turn (simulator revision 455) and was re-raised; at revision 459 the Workbench decided to raise
+to 13,060 and the injected host outage cut the click before the press (`host-error: fetch failed`): outcome unconfirmed, the table
+paused for review, nothing repeated. The simulator applied nothing more for seat 3 in that hand, and the Workbench's late journal
+evidence said "not applied". The harness check compared that evidence with the simulator's record through `appliedEventFor`, which
+for a press without a driver reply (no press time) took the first simulator action of the same hand, seat, street and type: seat 3's
+EARLIER raise at revision 455. It reported "applied" against the Workbench's "not applied" and failed the run.
+
+- `tools/cross-check-0370m6.cjs` `appliedEventFor`: an action is also required to be applied after the frame the decision read
+  (`rec.frames.before.revision`); a record without that revision is matched as before; a known press time still applies.
+- `tests/cross-check-0370m6.test.cjs`: a new test with the sequence of that run (revisions 455 to 459): the earlier raise is not taken;
+  the press's own action after the reading would be; the other reconciliation tests are unchanged.
+- Replayed on the run's own records: "not applied", in agreement with the Workbench. The Workbench, its classification and its
+  evidence were right and are unchanged; no check or limit changed.
+
+### Development checkpoint 9: the time limit of a long run (launcher R of run 47913764494)
+
+`tools/m63-0370-tests.cjs` gave every gameplay run the part limit (`--part-timeout-min`, default 45 minutes). Options R (120 minutes)
+and S (two runs of 60 minutes), both new in 6.3, could therefore never finish: R was stopped after 45 minutes and reported TIMED OUT.
+
+- A run planned for longer than the part limit now gets 1.25 times its planned minutes plus 15 (R 165 minutes, S 90, K 53; the
+  Windows CI gameplay runs took 1.00 to 1.01 times their planned minutes); every shorter run, and a run whose arguments give no
+  length, keeps 45 minutes. A run stopped by its limit is still TIMED OUT and never a pass; SUMMARY.txt names the limit.
+- `tests/m63-runner-0370.test.cjs`: a new test (planned minutes from `--max-minutes` / `--seconds`; R 165, S 90, K 53, 20 minutes
+  and less 45; never shorter than the run; a larger `--part-timeout-min` is kept). The runner's fake-desktop fault part ran through
+  the changed path here: 3 of 3 passed.
+- The final workflow's sustained job: 165 minutes (was 150), its run step 145 (was 130), for the two 120-minute cash runs.
+
+### Development checkpoint 10: release ZIP 861d09bd…22df
+
+- Release ZIP: SHA-256 861d09bdaecece3569ab908eabc461fc83cdf0c56b916df13e03d0a0799622df (83,243,801 bytes, 1,772 entries); strict
+  verification from a fresh extraction into a path with spaces passes (1,771 of 1,771 listed files). It differs from
+  `eeab520f…27c6` only in the test tools, tests and records of checkpoints 7 to 9 (and the test read-me, changelog and
+  test-expectation changes) and in the dealer's record count and keeping (`src/fixture-dealer.js`, which `START.html` embeds; how
+  the dealer plays is unchanged, and only the test tables keep records); the Workbench, the desktop host, the input driver and
+  every executable are unchanged.
+- Overlay `m370m63-overlay/` refreshed: 59 files (adds `tools/test-table-035.cjs`, `tests/dealer-record-0370m63.test.cjs`,
+  `tests/cross-check-0370m6.test.cjs`). Build identity and ZIP verification updated.
+- Linux, on this tree: the runner, release (6.3, 6.2, 6.1, 6), cross-check and dealer-record tests: 57 of 57 passed. Complete
+  suite on this tree (this container): 1,495 tests, 1,420 passed, 2 failed, 73 skipped: the environment-only `windows-repairs-028` (`spawn openbox ENOENT`) and the Mono timing test of
+  `host-slots-0370m62` under the parallel load, which passed alone, 9 of 9.
+- The run on ZIP eeab520f…27c6 was cancelled so that the final run validates the ZIP that is published; the final workflow runs
+  again, every job, on ZIP 861d09bd…22df: run [47927965823](https://github.com/derekwtgm/PTO/actions/runs/47927965823), started at 21:53 UTC.

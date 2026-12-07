@@ -10,7 +10,7 @@ open until the runs below come back from your PC.
 
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip` from the branch `workbench-0370-milestone-6.3` and check it:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip SHA256` must print
-   `eeab520fdf80f361b6740d074bce3d65ce3b95413d0570b8be78994829f127c6` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
+   `861d09bdaecece3569ab908eabc461fc83cdf0c56b916df13e03d0a0799622df` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
 2. Extract it into a new, empty folder (right-click, "Extract All"). Do not run anything from inside the ZIP. Nothing needs to be
    installed: the bundled Node.js in `runtime\node\` runs the tests.
 3. Display: 3840 × 2160, scaling 125 % (Settings > System > Display). If you changed the scaling, sign out and in again first: until
@@ -35,7 +35,7 @@ Command Prompt in that folder. When the menu asks for the mouse speed, press **N
 | 7 | **I**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd I "%USERPROFILE%\Desktop\EM63" normal` | 50-80 min | Everything without long runs: A to G and the Milestone 6.3 regressions T. |
 
 If you have time for only one run, run **V**. Next come **L** and **H**, then **K**. **S**, **P**, **R** (120-minute endurance) and **M**
-(20-minute memory) are optional at your PC; they ran on CI.
+(20-minute memory) are optional at your PC; the final CI run covers them (validation report, section 7.1).
 
 ## What to report
 
@@ -49,7 +49,9 @@ At the end the window says PASSED or FAILED and opens the folder holding the dia
   tables), so do not post them publicly or commit them to the repository. If a trace file is needed for an exact replay, it will be
   requested through a private channel.
 
-A part that could not run is reported NOT RUN (never passed); a part that runs past its limit is TIMED OUT. Ctrl+C stops the run and still
+A part that could not run is reported NOT RUN (never passed); a part that runs past its limit is TIMED OUT. A gameplay run may take
+45 minutes, or 1.25 times its planned minutes plus 15 when it is planned for longer (R: 165 minutes, S: 90 per run, K: 53); the
+Milestone 6.3 package before this one stopped R and S after 45 minutes. Ctrl+C stops the run and still
 writes the ZIP. Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted or refused a setting, 5 the launcher could not start.
 
 A FAILED run is just as useful. Known behaviours that are not defects:
@@ -60,6 +62,8 @@ A FAILED run is just as useful. Known behaviours that are not defects:
   journal then says whether it was applied (in the CI runs it never was). The table pauses for review and nothing is repeated.
 - At 8 and 10 tables many actions are refused before anything is pressed (safety refusals), mostly because the decision's deadline
   passed while the action waited for the one mouse. Nothing is pressed and nothing is repeated.
+- In runs longer than about 80 minutes (R) the test tables keep the simulator's older records (about 0.4 MB per table-hour), so the
+  check reads every action; the report says how many it read (`dealerRecord`).
 - The "by role" line of each run gives CPU as % of one core over the whole run and the peak working set at one moment. A tournament
   run opens a new table window whenever a tournament ends (and at the close / reopen fault), so the line can say, for one table,
   "11 processes over the run, at most 1 at once".
