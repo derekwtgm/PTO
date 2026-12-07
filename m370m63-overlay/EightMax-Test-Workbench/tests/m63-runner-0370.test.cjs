@@ -25,7 +25,7 @@ test('M6.3 runner: modes (capacity, endurance, display added), release record, M
   assert.deepEqual(M63.TARGETED.slice(0, 5), ['tests/m63-runner-0370.test.cjs', 'tests/confirmation-journal-0370m63.test.cjs', 'tests/memory-judgement-0370m63.test.cjs', 'tests/raw-transport-0370m63.test.cjs', 'tests/capture-scenarios-0370m63.test.cjs'], 'the Milestone 6.3 regressions run first');
   for (const f of M62.TARGETED) assert.ok(M63.TARGETED.includes(f), 'the Milestone 6.2 and 6.1 regressions still run: ' + f);
   // the whole-log cross-check of a long-lived window (development run 47888449702, m63-c6-1x60) and the log bound it relies on
-  for (const f of ['tests/action-log-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs']) assert.ok(M63.TARGETED.includes(f), f);
+  for (const f of ['tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs']) assert.ok(M63.TARGETED.includes(f), f);
   assert.equal(new Set(M63.TARGETED).size, M63.TARGETED.length, 'no suite twice');
   for (const f of ['tests/release-0370m63.test.cjs', 'tests/release-0370m62.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m6.test.cjs']) assert.ok(M63.REGRESSION.includes(f), f);
   const run = (...a) => cp.spawnSync(process.execPath, [path.join(ROOT, 'tools', 'm63-0370-tests.cjs'), ...a], { encoding: 'utf8', env: { ...process.env, EIGHTMAX_MOUSE_SPEED: '' } });
@@ -55,6 +55,27 @@ test('M6.3 capacity and endurance: 1 to 10 tables, four formats, every fault kin
   // option H's own invocation would leave a 5-minute run short of fault kinds (one every 60 s at least): capacity does not use it
   assert.equal(val(M63.sustainedArgs('tournament-8max', 2, 5), '--fault-every-s'), '60');
   assert.equal(M63.cashMinHands(10, 15), 40, 'ten tables: the CI capacity run'); assert.equal(M63.cashMinHands(8, 15), 20); assert.equal(M63.cashMinHands(5, 15), 15);
+});
+
+test('M6.3 run time limit: a run planned for longer than the part limit gets 1.25 times its planned minutes plus 15 (option R, 120 minutes, was stopped after 45 in Windows CI run 47913764494); every shorter run keeps the part limit', () => {
+  const o = { partTimeoutMin: 45 };
+  // the planned minutes come from the run's own arguments: --max-minutes (cash), --seconds (tournaments); a run without either keeps the part limit
+  assert.equal(M63.plannedMinutesOf(M63.capacityArgs('tournament-8max', 1, 120)), 120); assert.equal(M63.plannedMinutesOf(M63.capacityArgs('cash-8max', 1, 120)), 120);
+  assert.equal(M63.plannedMinutesOf(M63.sustainedArgs('tournament-8max', 1, 60)), 60); assert.equal(M63.plannedMinutesOf(M63.sustainedArgs('cash-6max', 1, 60)), 60);
+  assert.equal(M63.plannedMinutesOf(['--suite', 'stability', '--seconds', '90']), 1.5); assert.equal(M63.plannedMinutesOf(['--suite', 'stability']), null); assert.equal(M63.plannedMinutesOf(['--seconds', 'x']), null);
+  assert.equal(M63.runLimitMin(o, null), 45, 'no planned length: the part limit');
+  // option R (endurance 120 min), option S (60 min), option K (30 min), options J and M (20 min), options H, L, V (10 min), P (5 min), the fake-desktop parts
+  assert.equal(M63.runLimitMin(o, 120), 165); assert.equal(M63.runLimitMin(o, 60), 90); assert.equal(M63.runLimitMin(o, 30), 53);
+  for (const m of [20, 10, 5, 3, 2, 1.5, 1]) assert.equal(M63.runLimitMin(o, m), 45, m + ' min: the part limit as in Milestone 6.2');
+  // never shorter than the run it guards, with room for start and end (CI runs took 1.00 to 1.01 times their planned minutes); a larger
+  // --part-timeout-min is kept
+  for (let m = 1; m <= 240; m++) { assert.ok(M63.runLimitMin(o, m) >= m * 1.25 + 15 || M63.runLimitMin(o, m) === 45, String(m)); assert.ok(M63.runLimitMin(o, m) > m + 10, String(m)); }
+  assert.equal(M63.runLimitMin({ partTimeoutMin: 200 }, 120), 200);
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'm63-0370-tests.cjs'), 'utf8');
+  assert.match(src, /partTimeoutMin: 45, displayTarget/, 'the part limit is unchanged');
+  assert.match(src, /const lim = runLimitMin\(o, plannedMinutesOf\(extra\)\);/, 'every gameplay run gets its limit from its own arguments');
+  assert.match(src, /r = runChildToFile\(argv, o, lim \* 60000, logFile\);/, 'the child is stopped at that limit');
+  assert.match(src, /ok = !r\.timedOut && r\.status === 0/, 'a run stopped by the limit is never a pass');
 });
 
 test('M6.3 display check (option V): only the target display plays; another display, or none reported, is refused with the reason and is not a pass', () => {

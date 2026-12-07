@@ -94,7 +94,8 @@
   "tools/m6-0370-tests.cjs",
   "tools/m61-0370-tests.cjs",
   "tools/m62-0370-tests.cjs",
-  "tools/cross-check-0370m6.cjs"
+  "tools/cross-check-0370m6.cjs",
+  "tools/test-table-035.cjs"
  ],
  "unchangedEngine": {
   "file": "src/engine.js",
@@ -361,5 +362,22 @@
   "harness": "every harness table (tools/lifecycle-acceptance-0362m2.cjs table()) keeps a compact copy of the entries its table lets go (tools/cross-check-0370m6.cjs keepDroppedLogEntry); the oracle cross-check, the input-status counts and the misdirected-press count read the whole log; entries let go and not kept are a gap, counted as missed transitions exactly as before (never a pass); each report states actionLog (let go, kept, gap, longest log read)",
   "found": "Milestone 6.3 development run 47888449702, m63-c6-1x60 (one cash table, 60 minutes): one window lived 51 minutes and logged 3,126 actions (3,123 confirmed); the cross-check read only the newest 3,000 and reported [126, 0] (applied but not confirmed). A test-harness measurement defect: no action was left unconfirmed by it, and no limit or check was changed",
   "testOption": "--log-keep N (20 to 2999; testing only, recorded in the report as logKeep): the tables keep only their newest N entries, so a short run lets entries go as an hour-long one-table run does (tests/action-log-0370m63.test.cjs)"
+ },
+ "dealerRecord": {
+  "bound": "the simulator dealer keeps a window's newest 5,000 accepted actions and 2,000 clock actions (src/fixture-dealer.js, unchanged; older than Milestone 5); it now counts what it lets go (summary acceptedDropped, timeoutsDropped) and, when its owner asks (keepDropped), keeps it (acceptedKept, timeoutsKept); summary(true) is then the whole record, oldest first",
+  "fixture": "every dealer of the test tables keeps what it lets go: tools/test-table-035.cjs (the Windows test tables, also started by START-TEST-TABLES.cmd) and tests/lifecycle-host-fixture.cjs (the simulated host); about 110 bytes per action past the first 5,000 of a window",
+  "harness": "the oracle cross-check (tools/cross-check-0370m6.cjs) reads the whole record and reports dealerRecord {entries, droppedByDealer, kept, gap}; records let go and not kept are a gap: the confirmed actions in it are counted as confirmed but not applied (never a pass); each report sums them (metrics.dealerRecord)",
+  "found": "Milestone 6.3 development run 47893586525, m63-c6-1x120 (one cash table, 120 minutes, the tree before the whole-log repair): the cross-check showed 3,000 confirmed actions against 5,000 accepted - both records were cut (the Workbench log at 3,000, repaired by actionLog; the dealer record at 5,000). A test-harness measurement defect: no limit or check was changed",
+  "testOption": "--dealer-keep N (20 to 4999; testing only, recorded in the report as dealerKeep): the dealers keep only their newest N accepted actions, so a short run lets records go as a table that plays for more than about 80 minutes does (tests/dealer-record-0370m63.test.cjs)"
+ },
+ "unconfirmedReconciliation": {
+  "match": "tools/cross-check-0370m6.cjs appliedEventFor: the simulator action that an action left unconfirmed produced - same hand, seat, street and type, recorded at or after the driver reply when there was one, and (Milestone 6.3) applied after the frame the decision read (rec.frames.before.revision)",
+  "found": "final run 47913764494 on ZIP eeab520f...27c6, sustained c6-1x10: a raise cut by the injected host outage before its press (no driver reply, no press time) was matched with the same seat's earlier raise on the same street (revision 455; the reading was at revision 459); the check of the late journal evidence failed although the Workbench's evidence (not applied) was right. A test-harness defect: the Workbench, its classification and its evidence are unchanged",
+  "test": "tests/cross-check-0370m6.test.cjs (the sequence of that run)"
+ },
+ "runTimeLimit": {
+  "rule": "tools/m63-0370-tests.cjs: a gameplay run planned for longer than the part limit (--part-timeout-min, default 45 minutes, unchanged) is stopped after 1.25 times its planned minutes plus 15 minutes (option R, 120 minutes: 165; option S, 60 minutes: 90; option K, 30 minutes: 53); every shorter run, and a run whose arguments give no length, keeps the part limit; a run stopped by its limit is TIMED OUT, never a pass",
+  "found": "final run 47913764494 on ZIP eeab520f...27c6, launcher option R: the 120-minute endurance run was stopped by the runner after 45 minutes (TIMED OUT, the job failed); option S (two 60-minute runs) had the same 45-minute limit. A defect of the Milestone 6.3 test runner (options R and S are new in Milestone 6.3): the runs, their checks and their limits are unchanged",
+  "test": "tests/m63-runner-0370.test.cjs"
  }
 }

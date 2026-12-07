@@ -13,6 +13,11 @@
 // that window as applied but not confirmed - the table had confirmed all of them. The check now reads the kept entries and then the
 // table's own. Entries the table let go that were NOT kept (a table without the observer) leave a gap (logGap): the dealer's actions in
 // it are counted as missed transitions exactly as before - a gap never passes.
+// 0.37.0 M6.3: the WHOLE dealer record. The simulator's dealer keeps a window's newest 5,000 accepted actions (src/fixture-dealer.js, a memory
+// bound older than Milestone 5); development run 47893586525 (m63-c6-1x120, one cash table for 120 minutes) brought 5,000 of the window's
+// actions to this check. The dealers of the test fixtures now keep what they let go and the full summary returns the whole record
+// (acceptedDropped, acceptedKept); this check reports it (dealerRecord). Records the dealer let go WITHOUT keeping them leave a gap: the
+// Workbench's confirmed actions in it have nothing to be matched with and are counted as confirmed but not applied - a gap never passes.
 /** What the harness keeps of an entry the table let go: exactly the fields the acceptance checks read (time, hand, seat, street, status,
  *  outcome, input class, the action sent and the action intended - type and amount - and the reason of an entry that was not confirmed
  *  or names a misdirected press); no driver reply, no timeline, no journal. */
@@ -34,6 +39,8 @@ function fullLog(t) { const k = t.droppedLog || []; return k.length ? k.concat(t
 /** How many entries the table let go that were not kept (0 when the log is whole). */
 function logGap(t) { return Math.max(0, (t.logDropped || 0) - (t.droppedLog || []).length); }
 
+/** 0.37.0 M6.3: how much of the dealer's record the check read: its entries, how many the dealer let go, how many of those were kept, the gap. */
+function dealerRecordOf(o) { const dropped = (o && o.acceptedDropped) || 0, kept = (o && o.acceptedKept) || 0; return { entries: ((o && o.accepted) || []).length, droppedByDealer: dropped, kept, gap: Math.max(0, dropped - kept) }; }
 /** In-order match of the table's confirmed actions against what the dealer accepted (hand, seat, type, wager). */
 function crossCheck(t, o) {
   const L = fullLog(t), conf = L.filter((e) => e.status === 'confirmed'), acc = (o && o.accepted) || [], c = (o && o.counts) || {}, clock = (o && o.timeouts) || [];
@@ -74,15 +81,23 @@ function crossCheck(t, o) {
   return { confirmed: conf.length, dealerAccepted: acc.length, matchedInOrder: conf.length - missing.filter((m) => !m.dealerOnly).length - wrong.length, wrongActions: wrong.length + wrongFlagged.length, wrong: wrong.concat(wrongFlagged).slice(0, 5), notApplied: missing.filter((m) => !m.dealerOnly).slice(0, 5).map((m) => { const e = conf.find((x) => x.hand === m.hand && x.seat === m.seat); return { ...m, street: e && e.street, at: e && e.at, stoppedDuring: !!(e && e.trace && e.trace.stoppedDuring), confirmedBy: e && e.trace && e.trace.final && e.trace.final.reason }; }),
     confirmedByTableClock: byClock.length, confirmedNotApplied: missing.filter((m) => !m.dealerOnly).length, appliedNotConfirmed: missing.filter((m) => m.dealerOnly).length + unexplained, appliedFlagged: appliedFlagged.length, uncertainOrUnconfirmed: uncertain,
     actionLog: { entries: L.length, droppedByTable: t.logDropped || 0, kept: (t.droppedLog || []).length, gap: logGap(t) },   // 0.37.0 M6.3
+    dealerRecord: dealerRecordOf(o),   // 0.37.0 M6.3
     incorrectClicks: (c.downOutsideControls || 0) + (c.downOnDisabled || 0) + (c.doubleClicks || 0) + (c.staleClicks || 0) + (c.illegal || 0), invalidWagers: c.wagerRejected || 0, timeoutActions: c.timeoutActions || 0, downOutsideControls: c.downOutsideControls || 0, releasesWithoutAction: c.releasesWithoutAction || 0,
     // 0.36.2 M4.0: what the incorrect clicks were (each kind is still an incorrect click for the checks)
     clickKinds: { outsideControls: c.downOutsideControls || 0, onDisabled: c.downOnDisabled || 0, doubleClicks: c.doubleClicks || 0, lateOnOldFrame: c.staleClicks || 0, notAvailable: c.illegal || 0 } };
 }
 
 /** 0.37.0 M6 (root cause 14): the simulator's 'action' event that a recorded press produced - same hand, seat and street, the same type,
- *  recorded at or after the driver's reply to the press (an earlier street's action of the same seat is never taken for it). */
+ *  recorded at or after the driver's reply to the press (an earlier street's action of the same seat is never taken for it).
+ *  0.37.0 M6.3: and applied AFTER the frame the decision read (rec.frames.before.revision; the simulator's revision counts every change of
+ *  the table, so an action applied at or before that revision was on the screen the decision read and cannot be this press). Final run
+ *  47913764494 (c6-1x10): seat 3 raised to 1,750 on the turn (revision 455), was re-raised, and acted again at revision 459; the injected host
+ *  outage cut that second raise before its press (no driver reply, so no press time), and this match took the EARLIER raise for it. The
+ *  check of the late journal evidence then failed although the evidence (not applied) was right. Without a reading revision (an older
+ *  record) the match is unchanged. */
 function appliedEventFor(events, rec, pressAt) {
-  return events.find((e) => e.kind === 'action' && e.applied && e.applied.hand === rec.hand && e.applied.seat === rec.seat && (!rec.street || !e.applied.street || e.applied.street === rec.street) && (pressAt === null || pressAt === undefined || e.t >= pressAt - 50) && (!rec.action || !rec.action.type || e.applied.type === rec.action.type || (rec.action.type === 'bet' && e.applied.type === 'raise'))) || null;
+  const read = rec && rec.frames && rec.frames.before && Number.isFinite(rec.frames.before.revision) ? rec.frames.before.revision : null;
+  return events.find((e) => e.kind === 'action' && e.applied && e.applied.hand === rec.hand && e.applied.seat === rec.seat && (!rec.street || !e.applied.street || e.applied.street === rec.street) && (pressAt === null || pressAt === undefined || e.t >= pressAt - 50) && (read === null || !Number.isFinite(e.applied.rev) || e.applied.rev > read) && (!rec.action || !rec.action.type || e.applied.type === rec.action.type || (rec.action.type === 'bet' && e.applied.type === 'raise'))) || null;
 }
 /** 0.37.0 M6 (root cause 14): is a safety pause on table `table` the effect of a fault on ANOTHER table? Only when the press lies inside that
  *  fault's window (250 ms before it starts to 1 s after it ends) and the simulator's record agrees with the classification: a 'rejected'
@@ -97,4 +112,4 @@ function faultEffect({ table, rec, pressAt, faultWindows, accepted, log }) {
   if ((rec.outcome || rec.status) === 'rejected' && applied) { eff.excused = false; eff.contradiction = 'classified rejected, but the simulator applied it'; }
   return eff;
 }
-module.exports = { crossCheck, appliedEventFor, faultEffect, compactLogEntry, keepDroppedLogEntry, fullLog, logGap };
+module.exports = { crossCheck, appliedEventFor, faultEffect, compactLogEntry, keepDroppedLogEntry, fullLog, logGap, dealerRecordOf };

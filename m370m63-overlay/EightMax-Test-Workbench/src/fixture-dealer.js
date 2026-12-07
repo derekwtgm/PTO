@@ -22,6 +22,13 @@
  * same tournament from its first hand). o.resumeState = saved text: the table continues that tournament. The oracle records 'level-change',
  * 'break', 'paused', 'resumed', 'saved', 'restarted' and 'tournament-complete' with the session report. The fixed default structure plays
  * exactly as before.
+ * 0.37.0 M6.3: the dealer keeps the newest 5,000 actions it accepted and the newest 2,000 actions its clock took (a memory bound older than
+ * Milestone 5) and now COUNTS what it lets go (summary: acceptedDropped, timeoutsDropped). o.keepDropped = true (the test fixtures only)
+ * keeps what it lets go as well, so summary(true) returns a window's WHOLE record, oldest first (acceptedKept, timeoutsKept say how many came
+ * from the kept part). A table that plays for more than about 80 minutes accepts more than 5,000 actions: without the whole record the
+ * harness's cross-check (tools/cross-check-0370m6.cjs) would set the Workbench's earliest confirmed actions against nothing. Development run
+ * 47893586525 (m63-c6-1x120): 5,000 of the window's actions reached the check. o.acceptedKeep (testing only) lowers the bound, so a short
+ * run lets records go as a long one does. Without these options nothing changes.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./engine.js'), require('./sim-display.js'), require('./image-codec.js'), require('./status-strip.js'), require('./sim-tournament.js'), require('./sim-audit.js'), require('./sim-cash.js'), require('./frame-stamp.js'));
@@ -53,6 +60,9 @@
       this.rev = 0; this.view = 0; this.w = 0; this.h = 0; this.timer = null; this.closed = false; this.hands = 0;
       this.counts = { mouseDown: 0, mouseUp: 0, downOutsideControls: 0, downOnDisabled: 0, doubleClicks: 0, rightClicks: 0, keys: 0, actions: 0, accepted: 0, staleClicks: 0, illegal: 0, wagerRejected: 0, byType: {}, timeoutActions: 0, releasesWithoutAction: 0 };
       this.accepted = []; if(o.stacks&&!this.ts)this.t.setNextStacks(o.stacks);
+      // 0.37.0 M6.3: what the dealer lets go of its bounded lists is counted, and kept only when its owner asks (see the header)
+      this.keepLimit = { accepted: Number.isInteger(o.acceptedKeep) && o.acceptedKeep > 0 ? o.acceptedKeep : 5000, timeouts: 2000 };
+      this.dropped = { accepted: 0, timeouts: 0 }; this.kept = o.keepDropped ? { accepted: [], timeouts: [] } : null;
       // 0.37.0 M2: the independent audit (sim-audit.js) watches every hand (observer only: the game is unchanged); problems go to the oracle
       this.audit = this.cash || this.ts ? (this.t.audit || null) : o.audit === false ? null : AU.attach(this.t, { label: 'table ' + o.table, emptySeats: this.setup ? this.setup.emptySeats : [] }); this.auditSeen = 0; this.counts.auditProblems = 0;
       this.positionLabels = o.positionLabels !== false;   // 0.37.0 M2: BTN / SB / BB ... beside the seats (for the person watching; never read)
@@ -198,7 +208,7 @@
       if (this.paused || this.closed || t.status !== 'playing' || t.hand !== hand || t.revision !== revision || t.actor !== actor) return;
       const lg = t.legal(); if (!lg) return; const type = lg.canCheck ? 'check' : 'fold', street = t.street;
       try { t.execute(t.request(type, 0, this.now()), this.now()); } catch (e) { this.record({ kind: 'timeout-action', hand, seat: actor, type, result: 'engine-refused', reason: e.message }); return; }
-      this.counts.timeoutActions++; (this.timeouts || (this.timeouts = [])).push({ hand, seat: actor, street, type, rev: this.rev + 1 }); if (this.timeouts.length > 2000) this.timeouts.shift(); this.rev++; this.record({ kind: 'timeout-action', hand, seat: actor, type, result: 'applied', rev: this.rev, after: this.snapshot() });   // 0.36.2 M4.0: timeouts also listed (street-aware cross-check)
+      this.counts.timeoutActions++; (this.timeouts || (this.timeouts = [])).push({ hand, seat: actor, street, type, rev: this.rev + 1 }); if (this.timeouts.length > this.keepLimit.timeouts) this.letGo('timeouts', this.timeouts.shift()); this.rev++; this.record({ kind: 'timeout-action', hand, seat: actor, type, result: 'applied', rev: this.rev, after: this.snapshot() });   // 0.36.2 M4.0: timeouts also listed (street-aware cross-check)
       this.push(); this.scheduleNextHand(); this.armClock(); this.armBot();
     }
     /** Messages from the window. */
@@ -246,7 +256,7 @@
       const actor = t.actor, street = t.street;   // 0.36.2 M4.0: the street the action was taken on (recorded with it)
       try { t.execute(t.request(type, amount, this.now()), this.now()); } catch (e) { this.counts.illegal++; ev.result = 'engine-refused'; ev.reason = e.message; this.record(ev); this.refused(ev); return; }
       this.counts.accepted++; this.counts.byType[m.control] = (this.counts.byType[m.control] || 0) + 1; this.rev++;
-      const rec = { hand: t.hand, seat: actor, street, control: m.control, type, amount: type === 'call' ? lg.callAmount : amount, rev: this.rev }; this.accepted.push(rec); if (this.accepted.length > 5000) this.accepted.shift();
+      const rec = { hand: t.hand, seat: actor, street, control: m.control, type, amount: type === 'call' ? lg.callAmount : amount, rev: this.rev }; this.accepted.push(rec); if (this.accepted.length > this.keepLimit.accepted) this.letGo('accepted', this.accepted.shift());
       ev.result = 'accepted'; ev.applied = rec; ev.after = this.snapshot(); this.record(ev);
       if (this.turnDelay > 0 && t.status === 'playing') { this.holdUntil = this.now() + this.turnDelay; clearTimeout(this.holdTimer); this.holdTimer = setTimeout(() => { if (this.closed) return; this.rev++; this.push(); }, this.turnDelay + 5); }
       this.push({ clearWager: m.control === 'raise' });
@@ -261,7 +271,11 @@
       if(this.cash&&this.hands>=this.maxHands&&!this.session.stopped){this.session.stop('hands-reached');this.record({kind:'session-complete',reason:'hands-reached',state:this.snapshot(),report:this.session.report(),audit:this.audit?this.audit.summary():null});}
       if(this.hands<this.maxHands){clearTimeout(this.timer);this.timer=setTimeout(()=>{if(this.closed)return;this.start();this.push();},this.gap);}
     }
-    summary(full) { return { ...(this.ts ? { tournamentReport: this.ts.report(), tournamentInfo: this.ts.info(), resumedFromHand: this.resumedFromHand } : {}), table: this.id, hands: this.hands, rev: this.rev, convention: this.convention, tournament:this.t.persistentStacks, actionTimeoutMs: this.actionTimeout, state:this.snapshot(), counts: JSON.parse(JSON.stringify(this.counts)), accepted: full ? this.accepted.slice() : this.accepted.slice(-200), timeouts: (this.timeouts || []).slice(full ? 0 : -200), lastShown: this.lastShown, dropPending: this.dropNext, format: this.formatId, seats: this.seats, autoplay: this.autoplay, setup: this.setup, audit: this.audit ? this.audit.summary() : null, ...(this.cash ? { session: { report: this.session.report(), endReason: this.session.endReason, journal: this.session.journal.slice(full ? 0 : -200) } } : {}) }; }
+    summary(full) { return { ...(this.ts ? { tournamentReport: this.ts.report(), tournamentInfo: this.ts.info(), resumedFromHand: this.resumedFromHand } : {}), table: this.id, hands: this.hands, rev: this.rev, convention: this.convention, tournament:this.t.persistentStacks, actionTimeoutMs: this.actionTimeout, state:this.snapshot(), counts: JSON.parse(JSON.stringify(this.counts)), accepted: full ? this.wholeList('accepted', this.accepted) : this.accepted.slice(-200), timeouts: full ? this.wholeList('timeouts', this.timeouts || []) : (this.timeouts || []).slice(-200), acceptedDropped: this.dropped.accepted, timeoutsDropped: this.dropped.timeouts, ...(this.kept ? { acceptedKept: this.kept.accepted.length, timeoutsKept: this.kept.timeouts.length } : {}), lastShown: this.lastShown, dropPending: this.dropNext, format: this.formatId, seats: this.seats, autoplay: this.autoplay, setup: this.setup, audit: this.audit ? this.audit.summary() : null, ...(this.cash ? { session: { report: this.session.report(), endReason: this.session.endReason, journal: this.session.journal.slice(full ? 0 : -200) } } : {}) }; }
+    /** 0.37.0 M6.3: one record the dealer lets go of a bounded list ('accepted' or 'timeouts'): counted, and kept when the owner asked. */
+    letGo(list, rec) { this.dropped[list]++; if (this.kept) this.kept[list].push(rec); }
+    /** 0.37.0 M6.3: a list as summary(true) returns it: the kept records (oldest first), then the dealer's own. */
+    wholeList(list, own) { const k = this.kept ? this.kept[list] : null; return k && k.length ? k.concat(own) : own.slice(); }
     /** 0.36.2 M3.2 test control: the next n button actions are recorded but not applied. */
     dropNextAction(n = 1) { this.dropNext = Math.max(0, Math.min(10, Number(n) || 0)); this.record({ kind: 'test-control', control: 'drop-next-action', count: this.dropNext }); return { ok: true, pending: this.dropNext }; }
     /** 0.36.2 M3: stop every timer of this dealer (test harnesses call it when they finish, so no timer outlives the run). */

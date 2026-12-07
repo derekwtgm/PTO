@@ -102,6 +102,12 @@ test('the changes the record states are the ones in the code: raw frames with a 
   for (const k of ['fullLog', 'keepDroppedLogEntry', 'compactLogEntry', 'logGap']) assert.equal(typeof CC[k], 'function', 'cross-check: ' + k);
   assert.match(read('tools/lifecycle-acceptance-0362m2.cjs'), /onLogDrop: CC\.keepDroppedLogEntry/); assert.match(read('tools/cross-check-0370m6.cjs'), /const L = fullLog\(t\), conf = L\.filter/);
   assert.ok(r.changedModules.includes('tools/cross-check-0370m6.cjs')); assert.match(r.actionLog.bound, /3,000/); assert.match(r.actionLog.harness, /never a pass/); assert.match(r.actionLog.found, /47888449702/);
+  // 0.37.0 M6.3: the whole dealer record (development run 47893586525, m63-c6-1x120)
+  assert.ok(r.changedModules.includes('tools/test-table-035.cjs')); assert.match(r.dealerRecord.bound, /5,000/); assert.match(r.dealerRecord.harness, /never a pass/); assert.match(r.dealerRecord.found, /47893586525/); assert.match(r.dealerRecord.testOption, /--dealer-keep/);
+  // 0.37.0 M6.3: the reconciliation of an action left unconfirmed (final run 47913764494, c6-1x10)
+  assert.match(r.unconfirmedReconciliation.match, /applied after the frame the decision read/); assert.match(r.unconfirmedReconciliation.found, /47913764494/);
+  // 0.37.0 M6.3: the time limit of a long run (final run 47913764494, launcher option R stopped after 45 of its 120 minutes)
+  { const M = require('../tools/m63-0370-tests.cjs'); assert.match(r.runTimeLimit.rule, /never a pass/); assert.match(r.runTimeLimit.found, /47913764494/); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 120), 165); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 10), 45); }
   const RS = require('../tools/resource-sampler-040.cjs'), S = read('tools/resource-sampler-040.cjs');
   assert.equal(r.memoryJudgement.growthReportVersion, 3); assert.match(S, /format: 'eightmax-m6-memory-growth', version: 3/); assert.equal(typeof RS.trimsOf, 'function');
   const M = require('../tools/m63-0370-tests.cjs'); assert.deepEqual(r.harnessMemory.nodeFlags, [...M.HARNESS_NODE_FLAGS], 'the harness flags of Milestone 6.2, unchanged');
@@ -137,7 +143,7 @@ test('documents: the Milestone 6.3 read-me, test-expectation changes, launcher a
   const x = read('docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md');
   for (const t of ['tests/release-0370m6.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m62.test.cjs', 'tests/release-chain.cjs', 'windows/Test-Milestone31.ps1', 'tools/m6-0370-tests.cjs', 'tools/m61-0370-tests.cjs', 'tools/m62-0370-tests.cjs',
     'tests/release-035.test.cjs', 'tests/negative-0362m3.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/lifecycle-host-fixture.cjs',
-    'tools/cross-check-0370m6.cjs', 'tests/action-log-0370m63.test.cjs']) assert.ok(x.includes(t), t + ' listed');
+    'tools/cross-check-0370m6.cjs', 'tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'src/fixture-dealer.js', 'tools/test-table-035.cjs']) assert.ok(x.includes(t), t + ' listed');
   // every earlier release record and development record is kept
   for (const f of ['release-0370-m62.json', 'release-0370-m61.json', 'release-0370-m6.json', 'evidence/0.37.0-m62/build/m62-build.json', 'READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt', 'RUN-0370-MILESTONE6.2-TESTS.cmd', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']) assert.ok(fs.existsSync(path.join(ROOT, f)), f + ' kept');
 });

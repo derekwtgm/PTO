@@ -57,6 +57,13 @@ WHAT IS NEW IN THE REPORTS
     about an hour logs more than the 3,000 actions the Workbench keeps in memory; the test now keeps the older ones and the
     report says how many it read (actionLog). Before, the 60-minute runs could fail this check although every action had
     been confirmed.
+  - The same check also reads the whole record of the simulator. A table that plays for more than about 80 minutes accepts
+    more than the 5,000 actions the simulator keeps in memory; the test tables now keep the older ones (about 0.4 MB per
+    table-hour) and the report says how many it read (dealerRecord). Before, such a run could fail this check although every
+    action had been confirmed.
+  - A run longer than 45 minutes (R: 120 minutes, S: 60 minutes, K: 30 minutes) is stopped only if it takes more than
+    1.25 times its planned minutes plus 15 minutes (R: 165, S: 90, K: 53); every shorter run keeps 45 minutes. Before, R and S
+    were always stopped after 45 minutes and reported TIMED OUT. A run that is stopped is never a pass.
   - Each gameplay run lists CPU and memory by role (the harness, the simulator table windows, the desktop host, the input
     driver, the simulator fixture): CPU as % of one core over the whole run, and the peak working set at one moment. A role
     can have several processes one after another (a tournament that ends, or the close / reopen fault, opens a new table

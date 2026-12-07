@@ -50,7 +50,7 @@ const TARGETED_M62 = ['tests/m62-runner-0370.test.cjs', 'tests/seating-replay-03
 // 0.37.0 M6.3: the Milestone 6.3 regressions first (journal confirmation and late journal evidence, the consistent memory judgement, the raw
 // frame route with its frame pool, the capture scenarios with every fault), then the tests of the modules Milestone 6.3 changed
 const TARGETED_M63 = ['tests/m63-runner-0370.test.cjs', 'tests/confirmation-journal-0370m63.test.cjs', 'tests/memory-judgement-0370m63.test.cjs', 'tests/raw-transport-0370m63.test.cjs', 'tests/capture-scenarios-0370m63.test.cjs',
-  'tests/action-log-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs', 'tests/image-codec.test.cjs', 'tests/screen-capture.test.cjs', 'tests/capture-manager.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/recognition-check-0362m40.test.cjs', 'tests/sim-window-0370m2.test.cjs', 'tests/sim-window-0370m3.test.cjs', 'tests/release-035.test.cjs'];
+  'tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs', 'tests/image-codec.test.cjs', 'tests/screen-capture.test.cjs', 'tests/capture-manager.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/recognition-check-0362m40.test.cjs', 'tests/sim-window-0370m2.test.cjs', 'tests/sim-window-0370m3.test.cjs', 'tests/release-035.test.cjs'];
 const TARGETED = [...TARGETED_M63, ...TARGETED_M62.filter((f) => !TARGETED_M63.includes(f)), 'tests/m61-runner-0370.test.cjs', 'tests/run-abort-0370m61.test.cjs', 'tests/press-trace-0370m61.test.cjs', 'tests/dealer-trace-0370m61.test.cjs', 'tests/boundary-trace-0370m61.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/host-trace-0370m61.test.cjs'];
 const M6_SUITES = [...SAFETY, ...STATE, ...PERFORMANCE, ...RELEASE_TESTS, ...TARGETED];
 // the regression part also runs the Milestone 6.2, 6.1 and 6 release tests (version, rebuilt executables, launchers, documents)
@@ -165,12 +165,24 @@ function runChildToFile(argv, o, timeoutMs, file) {
   } finally { fs.closeSync(fd); }
 }
 function tailOf(file, bytes = 65536) { try { const st = fs.statSync(file), n = Math.min(bytes, st.size), b = Buffer.alloc(n), fd = fs.openSync(file, 'r'); try { fs.readSync(fd, b, 0, n, st.size - n); } finally { fs.closeSync(fd); } return b.toString('utf8'); } catch (e) { return ''; } }
-function toolPart(name, argv, dir, log, o, judge) {
-  const t0 = Date.now(), logFile = path.join(dir, name + '.log'), r = runChildToFile(argv, o, o.partTimeoutMin * 60000, logFile);
-  if (r.timedOut) fs.appendFileSync(logFile, '\nTIMED OUT after ' + o.partTimeoutMin + ' min: stopped by the runner\n');
+/**
+ * 0.37.0 M6.3: the time limit of one gameplay run. The limit stops a run that hangs (a run stopped by it is TIMED OUT, never a pass). Every
+ * run had the part limit (--part-timeout-min, default 45 minutes), so a run planned for longer could never finish: option R (endurance,
+ * 120 minutes) was stopped after 45 minutes in Windows CI run 47913764494, and option S (60 minutes) would have been. A run planned for
+ * longer gets 1.25 times its planned minutes plus 15 minutes (the Windows CI gameplay runs took 1.00 to 1.01 times their planned minutes);
+ * every shorter run keeps the part limit, and a run whose length the arguments do not give keeps it too.
+ */
+function plannedMinutesOf(argv) {
+  const i = argv.indexOf('--max-minutes'), j = argv.indexOf('--seconds'), v = i >= 0 ? Number(argv[i + 1]) : j >= 0 ? Number(argv[j + 1]) / 60 : NaN;
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+function runLimitMin(o, plannedMin) { return plannedMin ? Math.max(o.partTimeoutMin, Math.ceil(plannedMin * 1.25) + 15) : o.partTimeoutMin; }
+function toolPart(name, argv, dir, log, o, judge, limitMin) {
+  const lim = limitMin || o.partTimeoutMin, t0 = Date.now(), logFile = path.join(dir, name + '.log'), r = runChildToFile(argv, o, lim * 60000, logFile);
+  if (r.timedOut) fs.appendFileSync(logFile, '\nTIMED OUT after ' + lim + ' min: stopped by the runner\n');
   const out = tailOf(logFile), ok = !r.timedOut && r.status === 0 && (!judge || judge()), tail = out.trim().split('\n').filter((l) => /PASS|FAIL|WARN|=>|RESULT/.test(l)).slice(-14);
   log('      ' + (r.timedOut ? 'TIMED OUT' : ok ? 'PASS' : 'FAIL') + ' (exit ' + r.status + ', ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s)' + (tail.length ? '\n' + tail.map((l) => '        ' + l.trim().slice(0, 220)).join('\n') : ''));
-  return { name, ok, exitCode: r.status, timedOut: r.timedOut, seconds: (Date.now() - t0) / 1000 };
+  return { name, ok, exitCode: r.status, timedOut: r.timedOut, seconds: (Date.now() - t0) / 1000, limitMin: lim };
 }
 /**
  * 0.37.0 M6.2 (one-table memory slope): the gameplay harness runs with its V8 young generation pinned at V8's default maximum (16 MB per
@@ -186,8 +198,9 @@ function toolPart(name, argv, dir, log, o, judge) {
 const HARNESS_NODE_FLAGS = Object.freeze(['--min-semi-space-size=16', '--max-semi-space-size=16']);
 function gameplay(name, extra, dir, log, o, fake) {
   const work = path.join(dir, 'work-' + name); fs.mkdirSync(work, { recursive: true });
-  log('  ' + name + ' ...');
-  const run = toolPart(name, [process.execPath, ...HARNESS_NODE_FLAGS, path.join(APP, 'tools', 'gameplay-acceptance-0362m3.cjs'), ...(fake ? ['--fake'] : []), ...extra, ...mouseArgs(o), '--out', path.join(dir, name + '.json'), '--work', work], dir, log, o);
+  const lim = runLimitMin(o, plannedMinutesOf(extra));
+  log('  ' + name + ' ...' + (lim !== o.partTimeoutMin ? ' (time limit ' + lim + ' min)' : ''));
+  const run = toolPart(name, [process.execPath, ...HARNESS_NODE_FLAGS, path.join(APP, 'tools', 'gameplay-acceptance-0362m3.cjs'), ...(fake ? ['--fake'] : []), ...extra, ...mouseArgs(o), '--out', path.join(dir, name + '.json'), '--work', work], dir, log, o, null, lim);
   let rep = null; try { rep = JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8')); } catch (e) { /* none */ }
   run.mouseSpeed = rep && rep.mouseSpeed || null; run.report = name + '.json';
   // 0.37.0 M6.3: CPU, memory, latency, confirmations and errors of every run with real windows (measurement only; tools/capacity-0370m63.cjs)
@@ -466,7 +479,7 @@ async function main() {
   for (const [k, p] of Object.entries(res.parts)) {
     if (p.notRun) { lines.push(k + ': NOT RUN (' + p.reason + ')', ''); continue; }
     if (k === 'startup') { lines.push('Startup verification: ' + (p.ok ? 'PASS' : 'FAIL')); for (const c of p.checks) lines.push('  ' + (c.ok ? 'PASS ' : 'FAIL ') + c.name + (c.ok ? '' : ': ' + c.detail)); }
-    else if (p.runs) { lines.push(k + ': ' + (p.ok ? 'PASS' : 'FAIL') + (p.note ? ' (' + p.note + ')' : '')); if (p.display) lines.push('  display: ' + p.display); for (const r of p.runs) { lines.push('  ' + (r.timedOut ? 'TIMED OUT ' : r.ok ? 'PASS ' : 'FAIL ') + r.name + ' (exit ' + r.exitCode + ', ' + Math.round(r.seconds) + ' s)'); if (r.capacity && !r.capacity.error) lines.push(...CAP.lines([r.capacity]).slice(1).map((l) => '  ' + l)); } if (p.comparison) lines.push(...p.comparison.map((l) => '  ' + l)); }
+    else if (p.runs) { lines.push(k + ': ' + (p.ok ? 'PASS' : 'FAIL') + (p.note ? ' (' + p.note + ')' : '')); if (p.display) lines.push('  display: ' + p.display); for (const r of p.runs) { lines.push('  ' + (r.timedOut ? 'TIMED OUT ' : r.ok ? 'PASS ' : 'FAIL ') + r.name + ' (exit ' + r.exitCode + ', ' + Math.round(r.seconds) + ' s' + (r.timedOut && r.limitMin ? ', time limit ' + r.limitMin + ' min' : '') + ')'); if (r.capacity && !r.capacity.error) lines.push(...CAP.lines([r.capacity]).slice(1).map((l) => '  ' + l)); } if (p.comparison) lines.push(...p.comparison.map((l) => '  ' + l)); }
     else { lines.push((LABEL[k] || k) + ': ' + (p.ok ? 'PASS' : 'FAIL') + ' - ' + p.pass + ' passed, ' + p.fail + ' failed, ' + p.skipped + ' skipped in ' + p.suites.length + ' suites'); for (const s of p.suites.filter((x) => x.missing || x.fail || x.exitCode || x.timedOut)) lines.push('  FAIL ' + s.file + (s.missing ? ' (missing)' : s.timedOut ? ' (TIMED OUT)' : ': ' + (s.failedTests || []).join('; '))); if (p.oracle) lines.push('  oracle matrix: ' + (p.oracle.ok ? 'PASS' : 'FAIL') + (p.oracle.summary ? ' - silent contradictions ' + p.oracle.summary.silentContradictions + ', untracked although the opening was read ' + p.oracle.summary.untrackedDespiteOpening : '')); if (p.profile) lines.push('  profile: ' + (p.profile.ok ? 'written' : 'FAILED') + ' (profile-0370m6.json)'); }
     lines.push('');
   }
@@ -482,4 +495,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
-module.exports = { writeZipTree, SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, TARGETED, TARGETED_M62, TARGETED_M63, MODES, startupChecks, RELEASE_FILE, CASH_MIN_HANDS, cashMinHands, sustainedArgs, capacityArgs, CAPACITY, ENDURANCE, DISPLAY_TARGET, parseDisplayTarget, displayMatches, displayLine, HARNESS_NODE_FLAGS };
+module.exports = { writeZipTree, SAFETY, STATE, PERFORMANCE, RELEASE_TESTS, REGRESSION, TARGETED, TARGETED_M62, TARGETED_M63, MODES, startupChecks, RELEASE_FILE, CASH_MIN_HANDS, cashMinHands, sustainedArgs, capacityArgs, CAPACITY, ENDURANCE, DISPLAY_TARGET, parseDisplayTarget, displayMatches, displayLine, HARNESS_NODE_FLAGS, plannedMinutesOf, runLimitMin };

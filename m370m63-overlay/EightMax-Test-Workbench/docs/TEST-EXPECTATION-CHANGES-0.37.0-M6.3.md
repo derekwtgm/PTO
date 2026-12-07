@@ -31,12 +31,14 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
 | `tools/m6-0370-tests.cjs`, `tools/m61-0370-tests.cjs`, `tools/m62-0370-tests.cjs` startup check "every executable is the one recorded" | read the newest record up to `release-0370-m62.json` (the Milestone 6.2 runner: its own record only) | read the newest record present (`release-0370-m63.json`) | the earlier launchers still ship and must keep working in the Milestone 6.3 package |
 | `windows/Test-Milestone31.ps1` (release record list) | `release-0370-m62.json` first | `release-0370-m63.json` first | as above |
 
-## A check that read only part of the table log (a defect of the acceptance harness)
+## Checks that read only part of a record, and a reconciliation that took an earlier action (defects of the acceptance harness)
 
 | Check | Old behaviour | New behaviour | Why |
 |---|---|---|---|
 | `tools/cross-check-0370m6.cjs` (the oracle cross-check behind "no missed state transition" and "no incorrect action" in `tools/gameplay-acceptance-0362m3.cjs`) | matched the dealer's accepted actions against the table's own log, which the Workbench bounds at the newest 3,000 entries | matches them against the WHOLE log: the entries the table let go (every harness table keeps a compact copy as they go: time, hand, seat, street, status, outcome, input class, the action sent and intended) and then the table's own. Entries the table let go that were not kept are a gap: the dealer's actions in it are counted as missed transitions exactly as before. Each report states `actionLog` (let go, kept, gap, longest log read) | development run 47888449702, `m63-c6-1x60`: one window lived 51 minutes and logged 3,126 actions (3,123 confirmed); the check read only the newest 3,000 and reported `[126, 0]`. The check now reads more, never less; nothing it compares and no limit changed. `tests/cross-check-0370m6.test.cjs` is unchanged and passes |
 | `tools/gameplay-acceptance-0362m3.cjs` (input-status counts per table, misdirected-press count, test-stop count, fault-effect reconciliation) | read the table's own log | read the whole log as above | the same bound; these counts covered only the newest 3,000 entries of a long-lived window |
+| `tools/cross-check-0370m6.cjs` (the dealer's record, the same checks) | read the dealer's accepted actions as the full oracle summary returned them: the newest 5,000 of a window | read the WHOLE record: the test tables keep what their dealers let go (`src/fixture-dealer.js` `keepDropped`; `tools/test-table-035.cjs`, `tests/lifecycle-host-fixture.cjs`). Records let go and not kept are a gap: the Workbench's confirmed actions in it are counted as confirmed but not applied. Each report states `dealerRecord` (let go, kept, gap, longest record read) | a table that plays for more than about 80 minutes accepts more than 5,000 actions (development run 47893586525, m63-c6-1x120: 3,000 confirmed against 5,000 accepted, both records cut) |
+| `tools/cross-check-0370m6.cjs` `appliedEventFor` (did the simulator apply an action left unconfirmed? behind "no operation classified rejected that the simulator applied" and the 6.3 check of the late journal evidence) | the first simulator action of the same hand, seat, street and type recorded at or after the driver's reply; with no reply (no press time) any such action, also one applied before the decision | also applied AFTER the frame the decision read (its revision); without that revision (an older record) unchanged | final run 47913764494, c6-1x10: a raise cut by the injected host outage before its press was matched with the same seat's earlier raise on that street (revision 455; the reading was at 459), and the late-evidence check failed although the evidence (not applied) was right |
 
 ## New checks (Milestone 6.3)
 
@@ -54,5 +56,21 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
   lets go (oldest first; a failing observer changes nothing); the cross-check of the Windows case (3,126 actions, 3,000 kept) finds nothing
   missed with the kept entries and exactly 126 without them (a gap never passes); inside the kept entries an applied action the Workbench
   did not confirm is still found and a flagged one is set against it; a simulated one-table cash run with `--log-keep 40` passes every check.
+- `tests/dealer-record-0370m63.test.cjs`: the simulator's dealer keeps a window's newest 5,000 accepted actions and 2,000 clock actions
+  (unchanged) and counts what it lets go; with `keepDropped` (the test tables) the full summary returns the whole record, oldest first, and
+  the short summary is unchanged; the cross-check of a 5,600-action window finds nothing missed with the kept records and 600 actions
+  confirmed but not applied without them (a gap never passes); `--dealer-keep` accepts 20 to 4999 only; a simulated one-table cash run
+  with `--dealer-keep 30 --log-keep 40` passes every check (the same run with the records not kept fails `no missed state transition`).
+- `src/fixture-dealer.js` (the dealer of the test tables): `summary()` also reports `acceptedDropped` and `timeoutsDropped`, and
+  `acceptedKept` / `timeoutsKept` when the owner keeps what the dealer lets go (`keepDropped`); `summary(true).accepted` is then the
+  whole record. `tools/test-table-035.cjs` and `tests/lifecycle-host-fixture.cjs` (the simulated host) keep it; a test can turn the
+  simulated host's keeping off (`keepDropped: false`). Every earlier expectation of these summaries is unchanged.
+- `tests/cross-check-0370m6.test.cjs`: a new test with the sequence of final run 47913764494 (hand 23: seat 3 raised to 1,750 on the
+  turn at revision 455, acted again at 459, the press cut by the host outage): the earlier raise is not taken for the cut press; the
+  press's own action after the reading would be; a record without the reading revision is matched as before; a known press time still
+  applies. The earlier reconciliation tests are unchanged.
+- `tests/m63-runner-0370.test.cjs`: the time limit of one gameplay run - a run planned for longer than the part limit (45 minutes,
+  unchanged) gets 1.25 times its planned minutes plus 15 (option R 165 minutes, S 90, K 53); every shorter run keeps 45 minutes; a run
+  stopped by its limit is never a pass. Found by final run 47913764494 (option R stopped after 45 of its 120 minutes). No check changed.
 - `tests/capture-scenarios-0370m63.test.cjs`: whole gameplay scenarios with every fault (eliminations, seat changes, side pots, hand
   transitions, interrupted captures), the frame stamp on every frame, no frame leaked; once with the Milestone 6.2 PNG transport.
