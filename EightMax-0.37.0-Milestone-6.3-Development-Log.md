@@ -24,12 +24,12 @@ is the "before" of every comparison. The EightMax 5.1 engine (`native/mwcli.exe`
 
 | priority | change | state |
 |---|---|---|
-| P1 | Captured frames as raw pixels: a new host route returns the window's pixels (no PNG, no base64, no JSON), read by the Node client into a reusable buffer pool. Frames that are kept are reference-counted, and a released buffer is detached, so a stale reference fails loudly instead of reading another frame. | in progress |
+| P1 | Captured frames as raw pixels: a new host route returns the window's pixels (no PNG, no base64, no JSON), read by the Node client into a reusable buffer pool. Frames that are kept are reference-counted, and a released buffer is detached, so a stale reference fails loudly instead of reading another frame. | implemented; round 1 measures it |
 | P1 | The simulator reuses its render and PNG buffers. | planned |
-| P1 | Memory judgement: the same run window for every process and both samplers (judged when the run is at least 10 minutes), the sampler cadence corrected, signed growth figures, the slope's standard error and the trim reported. Limits unchanged. | planned |
+| P1 | Memory judgement: the same run window for every process and both samplers (judged when the run is at least 10 minutes), the sampler cadence corrected, signed growth figures, the slope's standard error and the trim reported. Limits unchanged. | implemented; replayed on the 6.2 samples (below) |
 | P1 | Working-set trim probe on the runner (CI only). | round 0 |
-| P2 | One request that waits on the host until the status strip changes, then returns the whole frame. An action journal drawn by the simulator (the last action accepted from the window: count, hand, type, amount) confirms a press after the hand has moved on and detects an input the Workbench did not account for. An outcome that is still uncertain keeps the safe pause. | planned |
-| P3 | A second revision stamp at the top of the frame, so a frame combined from two renders is refused. Scenario tests for seat changes, hand transitions, eliminations, side pots and interrupted captures. | planned |
+| P2 | One request that waits on the host until the status strip changes, then returns the whole frame. An action journal drawn by the simulator (the last action accepted from the window: count, hand, type, amount) confirms a press after the hand has moved on and detects an input the Workbench did not account for. An outcome that is still uncertain keeps the safe pause. | implemented; tested on the simulated host; round 1 on Windows |
+| P3 | A second revision stamp at the top of the frame, so a frame combined from two renders is refused. Scenario tests for seat changes, hand transitions, eliminations, side pots and interrupted captures. | stamp implemented (with the journal); scenario tests planned |
 | P4 | 1, 2, 5, 8 and 10 tables; tournament and cash; six- and eight-max; CPU, RAM, latency and errors; endurance. | round 0: 10 tables on 6.2 |
 | P5 | Regression suites, a 6.2 comparison, a 3840 × 2160 / 125 % attempt through a virtual display driver, the release, reports and checksums. | round 0: 4K attempt |
 
@@ -43,3 +43,56 @@ is the "before" of every comparison. The EightMax 5.1 engine (`native/mwcli.exe`
 - 4K attempt (`m370m63-ci/display-4k-0370m63.ps1`): the runner's own display first, then the Amyuni usbmmidd_v2 virtual display. If
   3840 × 2160 at 125 % is measured, two 10-minute gameplay runs are played on that desktop.
 - Results: branches `m63-0370-results/<run id>-*`.
+
+#### Round 0 results (run 47875774403, tree rc2; the two 60-minute jobs were still running when round 1 was requested)
+
+| workload | verdict | harness working set: growth / slope (MB, MB/min) | harness private bytes: growth / slope |
+|---|---|---|---|
+| rc2-t8-1x20 | PASS | −12.4 / 0.696 | +10.1 / 0.171 |
+| rc2-c6-1x20 | PASS | −6.5 / 0.103 | +15.3 / 0.659 |
+| rc2-t8-10x30 | WARNING (one unconfirmed action kept as evidence) | +4.1 / 0.729 | +22.6 / 0.777 |
+| rc2-c6-10x30 | PASS | +1.7 / 0.648 | +23.9 / 0.767 |
+
+Growth and slope above are the Milestone 6.3 judgement (same run window for every process); the 6.2 judgement gives the same verdicts on
+these runs. Every judged process passed; the working set of 52 of 73 process series shows a Windows trim.
+
+- Trim probe: Windows trims the untouched pages of every process gradually between about minute 2 and minute 8, whatever the process's
+  age; a process that then touches its memory again refills, which gives a positive second-half slope with negative growth. The 6.3
+  judgement reports the trim and the private bytes beside the working set; the limits are unchanged and still apply to the working set.
+- 4K: **not achieved.** The runner display (Microsoft Hyper-V Video) offers at most 1920 × 1080; 3840 × 2160 was refused
+  (DISP_CHANGE_BADMODE). 125 % scaling was set. The script's success test was wrong (a log line returned from a function made the
+  result look true), so it reported success and never tried the virtual display driver. The gameplay runs therefore ran at 1024 × 768
+  at 125 %: the cash run passed; in the two-table run the second table did not fit on that desktop and its clicks were refused as
+  outside the desktop (safety refusal, nothing pressed). Fixed in the script for round 1; these runs are not 4K evidence.
+
+#### Milestone 6.3 judgement replayed on the Milestone 6.2 samples
+
+All 167 saved raw sample files of 6.2 runs of at least 9 minutes were judged again with the 6.3 judgement: 1,095 judged process
+series instead of 776. Ten runs change from pass to fail and none from fail to pass: the 6.2 judgement skipped processes whose samples
+did not happen to span 600,000 ms. Every working-set failure of a simulator or host process shows a Windows trim, and their private
+bytes are flat; the harness's private bytes grow 2–5 MB/min in 33 series, which is the committed growth the repairs below address.
+
+### Development checkpoint 1 (source tree, not yet a release)
+
+- `tools/resource-sampler-040.cjs`: the system sampler keeps a fixed cadence and stamps each sample with the time its processes were
+  read; growth and slope are taken over the run's own windows (time-weighted means), a process present through the run is judged over
+  the same windows as the others, a reused process id is a second process; trims and private bytes are reported. Limits unchanged.
+- `src/raw-capture.js`, `src/frame-pool.js`, `desktop/CaptureService.cs`, `desktop/DesktopHost.cs`: `POST /api/capture/raw`
+  (EMR1 frames: header, metadata, RGBA pixels; the host's pixel buffers are pooled) with `waitChange`: the host captures until the
+  status strip's checksum changes, then returns that frame. The Node client reads frames into a reference-counted pool; a released
+  frame is detached. The host's checksum (C#) and the client's (JS) agree on 24 rectangles of 6 frame sizes (Mono harness).
+- `src/frame-stamp.js`, `src/fixture-dealer.js`, `src/simulator-controls.js`: the simulator draws a frame stamp at the top edge (the
+  revision, and a journal of the window actions it accepted and refused). A capture whose top and bottom revisions differ is refused as
+  torn. A press that ends a hand is confirmed from the journal after the next hand is on the screen; a refused press, a duplicate and a
+  different action are told apart; an input the Workbench did not send pauses the table; nothing is repeated. Tables narrower than
+  540 px carry no stamp and keep the 6.2 behaviour.
+- Linux suite: 1,439 tests, 23 failures: 20 release-integrity checks that fail on any development tree (versions, manifest,
+  START.html record; they are re-run on the packaged ZIP), one environment failure (no window manager), and two tests that time out
+  only under full-suite load and pass when run alone (the Mono host's busy-slot test; the QA client's acknowledgement timeout, after
+  which that API client re-sends with the same idempotency key by design).
+
+### Round 1 (request `dev-request-0370m63.json`, round 1)
+
+The m63 tree (6.2 ZIP + `m370m63-overlay/`, host rebuilt) beside rc2 on the same day: build; 35 targeted tests; one-table memory
+(four 10-minute runs per format on m63, two on rc2, one per format on m63 with the 6.2 PNG transport, 20 and 60 minutes on m63);
+10 tables for 30 minutes; 125 % at 1920 × 1080; the 4K attempt with the virtual display driver.

@@ -33,7 +33,7 @@ while ((Get-Date) -lt $end) {
   $el = ((Get-Date) - $t0).TotalSeconds
   if (-not $late -and $el -ge 120) { $procs += Start-Probe 'idle' 'idle-b-late'; $procs += Start-Probe 'churn' 'churn-b-late'; $late = $true }
   foreach ($q in $procs) {
-    try { $g = Get-Process -Id $q.pid -ErrorAction Stop; $g.Refresh(); [void]$samples.Add([ordered]@{ t = [math]::Round($el, 1); label = $q.label; ws = $g.WorkingSet64; priv = $g.PrivateMemorySize64; minWs = $g.MinWorkingSet.ToInt64(); maxWs = $g.MaxWorkingSet.ToInt64() }) } catch { }
+    try { $g = Get-Process -Id $q.pid -ErrorAction Stop; $g.Refresh(); [void]$samples.Add([pscustomobject][ordered]@{ t = [math]::Round($el, 1); label = $q.label; ws = $g.WorkingSet64; priv = $g.PrivateMemorySize64; minWs = $g.MinWorkingSet.ToInt64(); maxWs = $g.MaxWorkingSet.ToInt64() }) } catch { }
   }
   if ([int]$el % 10 -lt 2) {
     try { $o = Get-CimInstance Win32_OperatingSystem; $c = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory

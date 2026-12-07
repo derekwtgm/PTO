@@ -53,13 +53,15 @@ public static class EmM63Disp {
 }
 "@
 $res = [ordered]@{ format = 'eightmax-m63-display-4k'; version = 1; at = [DateTime]::UtcNow.ToString('o'); target = '3840x2160 at 125 %'; steps = @(); achieved = $false; via = $null }
-function Step([string]$name, $value) { $script:res.steps += [ordered]@{ step = $name; at = [DateTime]::UtcNow.ToString('o'); result = $value }; ($name + ': ' + ($value | ConvertTo-Json -Compress -Depth 5)) }
+# Step writes its line to the host, never to the pipeline: a function that calls it returns only its own value (round 0 bug: the line made
+# Measure-Desktop return a non-empty array, which PowerShell treats as true, so 1024 x 768 was reported as achieved).
+function Step([string]$name, $value) { $script:res.steps += [ordered]@{ step = $name; at = [DateTime]::UtcNow.ToString('o'); result = $value }; Write-Host ($name + ': ' + ($value | ConvertTo-Json -Compress -Depth 5)) }
 $disp = Join-Path $App 'tests\windows\M32-Display.ps1'
 function Measure-Desktop([string]$label) {
   $j = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $disp -Width 3840 -Height 2160 -ScalePercent 125 -Out (Join-Path $Out ('display-' + $label + '.json'))
   try { $d = Get-Content -Raw (Join-Path $Out ('display-' + $label + '.json')) | ConvertFrom-Json } catch { $d = $null }
   Step ('M32-Display.ps1 3840x2160 125% (' + $label + ')') $(if ($d) { [ordered]@{ after = $d.after; achieved = $d.achieved; resolutionResult = $d.resolutionResult; scaleResult = $d.scaleResult } } else { 'no result' })
-  return ($d -and $d.achieved.resolution -and $d.achieved.scaling)
+  return [bool]($d -and $d.achieved -and $d.achieved.resolution -eq $true -and $d.achieved.scaling -eq $true -and $d.after.width -eq 3840 -and $d.after.height -eq 2160 -and $d.after.scalePercent -eq 125)
 }
 Step 'display devices before' ([EmM63Disp]::Devices())
 if (Measure-Desktop 'native') { $res.achieved = $true; $res.via = 'the runner display' }
