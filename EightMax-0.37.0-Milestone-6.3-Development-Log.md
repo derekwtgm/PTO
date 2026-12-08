@@ -391,3 +391,68 @@ and so was S's first 60-minute run (tournament, 2,700 s).
   `host-slots-0370m62` under the parallel load, which passed alone, 9 of 9.
 - The run on ZIP eeab520f…27c6 was cancelled so that the final run validates the ZIP that is published; the final workflow runs
   again, every job, on ZIP 861d09bd…22df: run [47927965823](https://github.com/derekwtgm/PTO/actions/runs/47927965823), started at 21:53 UTC.
+
+### Final run 47927965823 on ZIP 861d09bd…22df (44 of 45 jobs passed)
+
+The run started at 21:53 UTC on 7 December and ended at 00:21 UTC on 8 December (the last job, the 120-minute cash 6-max run).
+
+- **launcher P (capacity, 1, 2, 5, 8 and 10 tables in four formats, 5 minutes each): failed.** 18 of its 20 runs passed (three with a
+  warning); the two ten-table cash runs failed one check, "at least 20 cash hands completed", with 19 (6-max) and 12 (8-max) hands.
+  Every other check of both passed. A defect of the runner's minimum: checkpoint 11.
+- Passed: plan, package (1,771 of 1,771 listed files), startup (115 passed, 0 failed, 5 skipped), profile, probe, dialog (14 of 14),
+  full acceptance on the 6.3 ZIP and on the 6.2 ZIP (144 passed, 0 failed, 5 skipped each), linux (complete suite on the 6.3 tree:
+  1,495 tests, 1,444 passed, 0 failed, 51 skipped; on the 6.2 tree 1,439 tests, 1,387 passed, 1 failed under the parallel load - the
+  Mono step of `http-029` - which passed alone 3 of 3; the runner in mode all: PASS), launcher I and H at 100 % and 125 %, J, K (a
+  warning in each run), L, M, V (3840 × 2160 at 125 % on the CI virtual display), R (120 minutes: 6,925 of 6,928 confirmed, harness
+  0.046 MB/min), S (60 minutes: tournament −0.003, cash 0.075 MB/min), the 20 matrix workloads (t6-8x30 and t8-time-2x40 with a
+  warning each), c8-1x120 (7,608 of 7,610 confirmed, 0.004 MB/min) and c6-1x120 (7,443 of 7,446, 0.059 MB/min).
+- The two 120-minute cash runs read the whole record with the repairs of checkpoints 4 and 7: the harness kept every Workbench log
+  entry the tables let go (3,522 and 3,375) and every simulator record the dealers let go (1,522 and 1,374), gap 0 in both; all 19
+  checks of each passed.
+- Warnings (seven runs): one or two presses each left uncertain by an injected fault: caught in flight by the close / reopen fault
+  (K five tables: two; P tournament five tables 6-max and 8-max; t6-8x30), interrupted by the emergency stop (K eight tables), or with
+  no reliable reading within 4 s while the injected minimise had the window minimised (P tournament 8-max eight tables;
+  t8-time-2x40). The simulator applied all of them; each paused its table and none was repeated.
+- Evidence of every action left unconfirmed where the simulator's record was read (6.3 ZIP): 19 presses cut by the host outage, none
+  applied, late journal evidence "not applied" for each; 34 with no reliable reading while minimised, all applied, late evidence
+  "applied" for each; 5 interrupted by the emergency stop, all applied, "applied"; 54 caught in flight by the close / reopen fault,
+  all applied (no late evidence: the window was gone). 0 disagreements.
+- The 6.2 baselines passed the 6.2 judgement this time (harness 0.316 and 1.551 MB/min on its own samples; the 6.2 system sampler
+  judged no process, the samples spanning 592,131 and 598,452 ms); the 6.3 judgement of the same samples gives 0.307 and 2.563 MB/min,
+  the cash run over the limit.
+- Totals: 65 gameplay runs of the 6.3 ZIP on real windows, 79,587 actions attempted, 78,606 confirmed (4 by the journal after their
+  hand had ended), 294,560 raw frames, 0 fallbacks, 0 torn, damaged or missing stamps, every frame back in the pool in 65 of 65 runs,
+  0 host communication failures, 0 unexpected pauses. The 20-workload matrix: 28,271 attempted, 27,906 confirmed (6.2 release
+  candidate 2: 27,830 and 27,448).
+- Tables: `EightMax-0.37.0-Milestone-6.3-Validation.md` sections 6.1 (P), 6.3 (R, S, 120 minutes) and 7.2.
+
+### Development checkpoint 11: the minimum cash hands of a ten-table capacity run (launcher P of run 47927965823)
+
+`CASH_MIN_HANDS` in `tools/m63-0370-tests.cjs` scales a reference per table count (1: 4 hands per 10 minutes; 2: 8 per 10; 5: 30
+per 30; 8: 40 per 30). Ten tables had no entry and took the fallback, the one-table rate times ten: 20 hands in a 5-minute run, while
+five and eight tables are asked for 5 and 7. The five- and eight-table runs of the same run completed 19 and 19 (cash 6-max) and 17
+and 15 (cash 8-max) hands with the same one mouse; from five tables up the mouse bounds the total (round 2: about 1,250 confirmed
+actions per 15 minutes at 5, 8 and 10 tables; this run: 413 to 435 per 5-minute run at 5, 8 and 10 tables).
+
+- Ten tables get the eight-table entry (40 hands per 30 minutes; 7 in 5 minutes). This **lowers** the ten-table minimum for runs
+  shorter than 30 minutes (5 minutes: 20 to 7; 15 minutes: 40 to 20); 30 minutes or more still need 40. The entries for 1, 2, 5 and 8
+  tables, the fallback and the check are unchanged. Recorded as a lowered minimum in
+  `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md`, in `release-0370-m63.json` (`cashMinimumHandsTenTables`) and in the changelog.
+- `tools/capacity-0370m63.cjs`: the capacity comparison's format column printed the game type ("cash"); it now prints the table
+  format ("cash-8max"). Measurement only.
+- Tests: `tests/m63-runner-0370.test.cjs` (the entries for 1, 2, 5 and 8 tables equal 6.2's; ten tables equal eight tables for 5,
+  15, 30 and 120 minutes; explicit values; the format column) and `tests/release-0370m63.test.cjs` (the release record of the change).
+
+### Development checkpoint 12: release ZIP 2883bf3f…5bd6
+
+- Release ZIP: SHA-256 2883bf3f5c5d55a24e6616d97e524b43f73482b73a8f4951789583f07dc95bd6 (83,246,069 bytes, 1,772 entries); strict
+  verification from a fresh extraction into a path with spaces passes (1,771 of 1,771 listed files). It differs from
+  `861d09bd…22df` only in `tools/m63-0370-tests.cjs`, `tools/capacity-0370m63.cjs`, `tests/m63-runner-0370.test.cjs`,
+  `tests/release-0370m63.test.cjs`, `release-0370-m63.json`, `docs/CHANGELOG.md`, `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md`,
+  `READ-ME-MILESTONE-0.37.0-M6.3-TESTS.txt` and `SHA256SUMS.txt`. The Workbench, the simulator, the desktop host, the input driver and
+  every executable are unchanged.
+- Overlay `m370m63-overlay/` refreshed (59 files, 9 of them updated); build identity and ZIP verification updated.
+- Linux, on this tree: the runner, release (6.3, 6.2, 6.1, 6), cross-check and dealer-record tests: 57 of 57 passed. Complete suite
+  (this container): 1,495 tests, 1,421 passed, 1 failed, 73 skipped; the failure is the environment-only `windows-repairs-028`
+  (`spawn openbox ENOENT`), which passed in the CI `linux` job of run 47927965823.
+- The final workflow runs again, every job, on ZIP 2883bf3f…5bd6: run [47951355570](https://github.com/derekwtgm/PTO/actions/runs/47951355570), started at 00:10 UTC on 8 December.

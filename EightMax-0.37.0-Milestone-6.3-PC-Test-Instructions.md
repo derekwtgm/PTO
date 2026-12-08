@@ -10,7 +10,7 @@ open until the runs below come back from your PC.
 
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip` from the branch `workbench-0370-milestone-6.3` and check it:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip SHA256` must print
-   `861d09bdaecece3569ab908eabc461fc83cdf0c56b916df13e03d0a0799622df` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
+   `2883bf3f5c5d55a24e6616d97e524b43f73482b73a8f4951789583f07dc95bd6` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip.sha256`).
 2. Extract it into a new, empty folder (right-click, "Extract All"). Do not run anything from inside the ZIP. Nothing needs to be
    installed: the bundled Node.js in `runtime\node\` runs the tests.
 3. Display: 3840 × 2160, scaling 125 % (Settings > System > Display). If you changed the scaling, sign out and in again first: until
@@ -31,7 +31,7 @@ Command Prompt in that folder. When the menu asks for the mouse speed, press **N
 | 3 | **H**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd H "%USERPROFILE%\Desktop\EM63" normal` | 45-55 min | The four option H workloads (1 and 2 tables, tournament and cash, 10 minutes each, every fault), exactly as in Milestone 6.2. |
 | 4 | **K**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd K "%USERPROFILE%\Desktop\EM63" normal` | 65-75 min | Heavy load: five tables (six-max tournament) and eight tables (eight-max tournament), 30 minutes each, every fault, with the press and activation trace. |
 | 5 | **S**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd S "%USERPROFILE%\Desktop\EM63" normal` | about 2 h 10 min | The one-table memory workloads for 60 minutes each: the 60-minute point of the 10 / 20 / 60-minute comparison. |
-| 6 | **P**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd P "%USERPROFILE%\Desktop\EM63" normal` | 2-3 h | Capacity: 1, 2, 5, 8 and 10 tables in each of the four formats, 5 minutes each, every fault; CPU, memory, latency and errors per run. |
+| 6 | **P**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd P "%USERPROFILE%\Desktop\EM63" normal` | 2-3 h | Capacity: 1, 2, 5, 8 and 10 tables in each of the four formats, 5 minutes each, every fault; CPU, memory, latency and errors per run. A cash run must complete the minimum hands for its table count; ten tables have the eight-table minimum (7 hands in 5 minutes; validation report, section 9.6). |
 | 7 | **I**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd I "%USERPROFILE%\Desktop\EM63" normal` | 50-80 min | Everything without long runs: A to G and the Milestone 6.3 regressions T. |
 
 If you have time for only one run, run **V**. Next come **L** and **H**, then **K**. **S**, **P**, **R** (120-minute endurance) and **M**
@@ -57,13 +57,17 @@ writes the ZIP. Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted
 A FAILED run is just as useful. Known behaviours that are not defects:
 
 - A press that the injected close / reopen fault catches in flight (its window closes after the press was sent) stays unconfirmed, the
-  table pauses for review and nothing is repeated. Tournament runs report it as a warning.
+  table pauses for review and nothing is repeated. The tournament runs of five tables and more (K, P) report it as a warning.
 - A press caught by the injected host outage ("Click failed: host-error: fetch failed") stays unconfirmed; the simulator's action
   journal then says whether it was applied (in the CI runs it never was). The table pauses for review and nothing is repeated.
+- A press made just as the injected minimise fault minimises its window gets no reliable reading within 4 s and stays unconfirmed;
+  the journal of the window's next frame then says whether it was applied (in the CI runs it always was). The table pauses for review
+  and nothing is repeated. The tournament runs of five tables and more (K, P) report it as a warning.
 - At 8 and 10 tables many actions are refused before anything is pressed (safety refusals), mostly because the decision's deadline
   passed while the action waited for the one mouse. Nothing is pressed and nothing is repeated.
-- In runs longer than about 80 minutes (R) the test tables keep the simulator's older records (about 0.4 MB per table-hour), so the
-  check reads every action; the report says how many it read (`dealerRecord`).
+- A table window that accepts more than 5,000 actions (a cash table that plays for more than about 80 minutes) keeps the simulator's
+  older records in the test tables (about 0.4 MB per table-hour), so the check reads every action; the report says how many it read
+  (`dealerRecord`).
 - The "by role" line of each run gives CPU as % of one core over the whole run and the peak working set at one moment. A tournament
   run opens a new table window whenever a tournament ends (and at the close / reopen fault), so the line can say, for one table,
   "11 processes over the run, at most 1 at once".
