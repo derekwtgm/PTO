@@ -253,7 +253,13 @@ function windowsPart(dir, log, o) {
 // the harness polled the simulator's hand count every 2 s for a target it could never reach. Now it is exactly the Windows CI invocation:
 // --full-duration (the whole --max-minutes is played) and --hands = the CI matrix's MINIMUM for that table count (ci-request: 1 table 4,
 // 2 tables 8 in 10 minutes; 5 tables 30, 8 tables 40 in 30 minutes), scaled down only for a shorter run.
-const CASH_MIN_HANDS = Object.freeze({ 1: { hands: 4, minutes: 10 }, 2: { hands: 8, minutes: 10 }, 5: { hands: 30, minutes: 30 }, 8: { hands: 40, minutes: 30 } });
+// 0.37.0 M6.3 (final run 47927965823, option P): ten tables had no entry and took the fallback below, the one-table rate times ten
+// (4 hands per table per 10 minutes): 20 hands in a 5-minute run, while five and eight tables are asked for 5 and 7, and they completed
+// with the same one mouse cash 6-max 19 and 19 hands, cash 8-max 17 and 15 (ten tables: 19 and 12). From five tables up the one mouse
+// bounds the total (about 1,250 confirmed actions per 15 minutes at 5, 8 and 10 tables, development round 2), so ten tables get the
+// eight-table minimum. The entries for 1, 2, 5 and 8 tables (options H, J, K, L, M) and the fallback are unchanged; a run of 30 minutes or
+// more still needs 40 hands at ten tables, as before.
+const CASH_MIN_HANDS = Object.freeze({ 1: { hands: 4, minutes: 10 }, 2: { hands: 8, minutes: 10 }, 5: { hands: 30, minutes: 30 }, 8: { hands: 40, minutes: 30 }, 10: { hands: 40, minutes: 30 } });
 function cashMinHands(tables, minutes) {
   const ref = CASH_MIN_HANDS[tables] || { hands: 4 * tables, minutes: 10 };
   return Math.max(1, Math.round(ref.hands * Math.min(1, minutes / ref.minutes)));

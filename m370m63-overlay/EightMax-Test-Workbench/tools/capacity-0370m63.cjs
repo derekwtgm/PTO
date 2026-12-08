@@ -34,7 +34,7 @@ function roleName(r) { return String(r).replace(/ \(.*$/, '').replace(/simulator
 function summarizeRun(report, raw, label) {
   const sc = (report.scenarios || [])[0] || {}, m = sc.metrics || {}, me = m.measurements || {}, wl = (sc.metrics && sc.metrics.workload) || {};
   const checks = sc.checks || [];
-  const row = { run: label || sc.id || null, format: report.format || m.format || (wl && wl.format) || null, tables: m.tables || wl.tables || null, status: sc.status || null,
+  const row = { run: label || sc.id || null, format: report.tableFormat || m.format || (wl && wl.format) || report.format || null, tables: m.tables || wl.tables || null, status: sc.status || null,
     failedChecks: checks.filter((c) => !c.pass && !c.warning).map((c) => c.name), warnings: checks.filter((c) => !c.pass && c.warning).map((c) => c.name) };
   const secs = me.seconds || m.seconds || (sc.durationMs ? sc.durationMs / 1000 : null); row.minutes = secs ? +(secs / 60).toFixed(1) : null;
   row.confirmedActions = m.actionsConfirmed === undefined ? null : m.actionsConfirmed; row.attemptedActions = m.actionsAttempted === undefined ? null : m.actionsAttempted; row.completedHands = m.completedHands === undefined ? null : m.completedHands;

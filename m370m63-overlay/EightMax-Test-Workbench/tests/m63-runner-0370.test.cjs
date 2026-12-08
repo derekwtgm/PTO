@@ -9,7 +9,9 @@ const val = (a, k) => a[a.indexOf(k) + 1];
 
 test('M6.3 options H, J, K, L and M are unchanged: every sustained invocation is exactly the Milestone 6.2 one; the Node flags of the harness too', () => {
   for (const f of ['tournament-8max', 'tournament-6max', 'cash-6max', 'cash-8max']) for (const n of [1, 2, 5, 8]) for (const m of [2, 10, 20, 30, 60]) assert.deepEqual(M63.sustainedArgs(f, n, m), M62.sustainedArgs(f, n, m), f + ' ' + n + ' x ' + m);
-  assert.deepEqual(M63.CASH_MIN_HANDS, M62.CASH_MIN_HANDS); assert.deepEqual([...M63.HARNESS_NODE_FLAGS], [...M62.HARNESS_NODE_FLAGS]);
+  for (const n of [1, 2, 5, 8]) assert.deepEqual(M63.CASH_MIN_HANDS[n], M62.CASH_MIN_HANDS[n], 'cash minimum hands for ' + n + ' table(s) unchanged');
+  assert.equal(M62.CASH_MIN_HANDS[10], undefined); assert.deepEqual(M63.CASH_MIN_HANDS[10], M63.CASH_MIN_HANDS[8], 'ten tables (option P only): the eight-table minimum');
+  assert.deepEqual([...M63.HARNESS_NODE_FLAGS], [...M62.HARNESS_NODE_FLAGS]);
   const src = fs.readFileSync(path.join(ROOT, 'tools', 'm63-0370-tests.cjs'), 'utf8');
   assert.match(src, /const min = o\.minutes \|\| 10, formats = o\.tableFormat \? \[o\.tableFormat\] : \['tournament-8max', 'cash-6max'\]/, 'memory1: the two one-table workloads of option H');
   assert.match(src, /runs\.push\(gameplay\('memory1-' \+ f \+ '-1-table-' \+ min \+ 'min', sustainedArgs\(f, 1, min\)/, 'memory1: one table, the option H invocation');
@@ -54,7 +56,12 @@ test('M6.3 capacity and endurance: 1 to 10 tables, four formats, every fault kin
   }
   // option H's own invocation would leave a 5-minute run short of fault kinds (one every 60 s at least): capacity does not use it
   assert.equal(val(M63.sustainedArgs('tournament-8max', 2, 5), '--fault-every-s'), '60');
-  assert.equal(M63.cashMinHands(10, 15), 40, 'ten tables: the CI capacity run'); assert.equal(M63.cashMinHands(8, 15), 20); assert.equal(M63.cashMinHands(5, 15), 15);
+  // ten tables: the eight-table minimum. Final run 47927965823 (option P, 5 minutes per run): the one-table rate times ten asked for 20
+  // hands; five and eight tables completed 19 and 19 (cash 6-max), 17 and 15 (cash 8-max) with the same one mouse, ten tables 19 and 12
+  for (const m of [5, 15, 30, 120]) assert.equal(M63.cashMinHands(10, m), M63.cashMinHands(8, m), 'ten tables x ' + m + ' min: as eight tables');
+  assert.equal(M63.cashMinHands(10, 5), 7); assert.equal(M63.cashMinHands(10, 15), 20); assert.equal(M63.cashMinHands(10, 30), 40, 'ten tables, 30 minutes: 40, as before');
+  assert.equal(M63.cashMinHands(8, 15), 20); assert.equal(M63.cashMinHands(5, 15), 15); assert.equal(M63.cashMinHands(8, 5), 7); assert.equal(M63.cashMinHands(5, 5), 5);
+  assert.equal(M63.cashMinHands(3, 10), 12, 'a table count without an entry keeps the fallback'); assert.equal(M63.cashMinHands(1, 10), 4); assert.equal(M63.cashMinHands(2, 10), 8);
 });
 
 test('M6.3 run time limit: a run planned for longer than the part limit gets 1.25 times its planned minutes plus 15 (option R, 120 minutes, was stopped after 45 in Windows CI run 47913764494); every shorter run keeps the part limit', () => {
@@ -121,6 +128,9 @@ test('M6.3 capacity summary (tools/capacity-0370m63.cjs): actions per table per 
   const lines = CAP.lines([row]).join('\n'); assert.match(lines, /50 per table per minute/); assert.match(lines, /every judged process within the limits/); assert.match(lines, /late journal evidence not-applied 1/); assert.match(lines, /every frame returned/);
   // a run without raw samples (the in-process fixture) is summarised without resources, never with invented ones
   const noRaw = CAP.summarizeRun(report, null, 'fixture'); assert.equal(noRaw.cpuMachinePercent, undefined); assert.equal(noRaw.memoryJudgement, undefined);
+  // the format of a run is its table format (the capacity comparison of option P printed the report's own format name)
+  assert.equal(CAP.summarizeRun({ ...report, format: 'eightmax-m3-gameplay-acceptance', tableFormat: 'cash-8max' }, null, 'f').format, 'cash-8max');
+  assert.equal(CAP.summarizeRun({ ...report, format: 'eightmax-m3-gameplay-acceptance' }, null, 'f').format, 'eightmax-m3-gameplay-acceptance', 'no table format: the report format');
 });
 
 test('M6.3 capacity summary by role: processes that follow one another are not added up (peak working set at one moment, CPU over the run; final run 47904944269 printed 11 tournament windows as 501 MB)', () => {

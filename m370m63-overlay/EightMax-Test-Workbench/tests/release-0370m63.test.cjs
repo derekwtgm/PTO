@@ -108,6 +108,8 @@ test('the changes the record states are the ones in the code: raw frames with a 
   assert.match(r.unconfirmedReconciliation.match, /applied after the frame the decision read/); assert.match(r.unconfirmedReconciliation.found, /47913764494/);
   // 0.37.0 M6.3: the time limit of a long run (final run 47913764494, launcher option R stopped after 45 of its 120 minutes)
   { const M = require('../tools/m63-0370-tests.cjs'); assert.match(r.runTimeLimit.rule, /never a pass/); assert.match(r.runTimeLimit.found, /47913764494/); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 120), 165); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 10), 45); }
+  { const M = require('../tools/m63-0370-tests.cjs'); const c = r.cashMinimumHandsTenTables; assert.match(c.rule, /eight-table minimum/); assert.match(c.found, /47927965823/); assert.match(c.found, /check itself is unchanged/);
+    assert.equal(M.cashMinHands(10, 5), 7); assert.equal(M.cashMinHands(10, 30), 40); assert.deepEqual(M.CASH_MIN_HANDS[10], M.CASH_MIN_HANDS[8]); }
   const RS = require('../tools/resource-sampler-040.cjs'), S = read('tools/resource-sampler-040.cjs');
   assert.equal(r.memoryJudgement.growthReportVersion, 3); assert.match(S, /format: 'eightmax-m6-memory-growth', version: 3/); assert.equal(typeof RS.trimsOf, 'function');
   const M = require('../tools/m63-0370-tests.cjs'); assert.deepEqual(r.harnessMemory.nodeFlags, [...M.HARNESS_NODE_FLAGS], 'the harness flags of Milestone 6.2, unchanged');

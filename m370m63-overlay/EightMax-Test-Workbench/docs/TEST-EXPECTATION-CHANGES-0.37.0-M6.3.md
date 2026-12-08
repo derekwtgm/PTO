@@ -1,7 +1,8 @@
 # 0.37.0 Milestone 6.3 - test expectation changes
 
-Every expectation that changed in Milestone 6.3, why, and what still holds. No test was disabled, skipped or loosened in what it
-protects; no acceptance limit changed (memory: growth <= 25 % of the first third + 64 MB and slope < 2 MB/min over the second half,
+Every expectation that changed in Milestone 6.3, why, and what still holds. No test was disabled or skipped. One minimum was lowered:
+the cash hands a ten-table run shorter than 30 minutes must complete, which came from a fallback inconsistent with the other table
+counts (below, with the evidence). No acceptance limit changed (memory: growth <= 25 % of the first third + 64 MB and slope < 2 MB/min over the second half,
 judged when the run lasts at least 10 minutes; the press interlock, the emergency stop, process ownership and the rule that a rejected
 or uncertain press is never repeated are unchanged and tested).
 
@@ -72,5 +73,15 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
 - `tests/m63-runner-0370.test.cjs`: the time limit of one gameplay run - a run planned for longer than the part limit (45 minutes,
   unchanged) gets 1.25 times its planned minutes plus 15 (option R 165 minutes, S 90, K 53); every shorter run keeps 45 minutes; a run
   stopped by its limit is never a pass. Found by final run 47913764494 (option R stopped after 45 of its 120 minutes). No check changed.
+- `tests/m63-runner-0370.test.cjs`, `tools/m63-0370-tests.cjs`: the minimum cash hands of a **ten-table** run. Ten tables had no entry
+  in the table of minimums and took the fallback, the one-table rate times ten (4 hands per table per 10 minutes): option P's 5-minute
+  ten-table cash runs were asked for 20 hands, while five and eight tables are asked for 5 and 7. Final run 47927965823 (option P):
+  both ten-table cash runs failed only that check, with 19 (6-max) and 12 (8-max) hands, every other check passed; with the same one
+  mouse, five and eight tables completed 19 and 19 hands (6-max), 17 and 15 (8-max). Ten tables now have the eight-table minimum (40
+  hands per 30 minutes, scaled down for a shorter run): 7 in 5 minutes, 20 in 15, 40 from 30 minutes up as before. **This lowers the
+  ten-table minimum for runs shorter than 30 minutes** (5 minutes: 20 to 7; 15 minutes: 40 to 20). The check, the minimums for 1, 2, 5
+  and 8 tables (options H, J, K, L, M and the CI matrix) and the fallback are unchanged; only option P plays ten cash tables for less
+  than 30 minutes. Also: `tools/capacity-0370m63.cjs` names each run's table format in the capacity comparison (it printed the
+  report's own format name); measurement only.
 - `tests/capture-scenarios-0370m63.test.cjs`: whole gameplay scenarios with every fault (eliminations, seat changes, side pots, hand
   transitions, interrupted captures), the frame stamp on every frame, no frame leaked; once with the Milestone 6.2 PNG transport.
