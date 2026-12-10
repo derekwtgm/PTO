@@ -541,3 +541,23 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
 - Open (validation report section 11): the runs on your PC (V first, then L, H and K); why the 6.3 profile process collects garbage
   more often in the offline loop; the isolation of `tests/http-029.test.cjs` (port 48713); safety refusals at 8 and 10 tables and the
   throughput of one mouse.
+
+### Development checkpoint 14: Microsoft Defender flagged the release ZIP on your PC
+
+- After publication, Microsoft Defender on your PC flagged the release ZIP as a trojan while it was being downloaded. The threat name
+  and the file inside the ZIP that it names are not known yet (Windows Security, Protection history).
+- Run 48648070405 (`.github/workflows/windows-0370-m63-defender.yml` with `m370m63-ci/defender-scan-0370m63.ps1`; CI only, never part
+  of the package) scanned the committed 6.3 ZIP `2883bf3f…5bd6` and the 6.2 ZIP `2cc00472…efed` on a GitHub-hosted Windows runner:
+  Defender platform 4.18.26100.4, engine 1.1.26110.6, definitions 1.465.36.0 of 10 December 2026, 17:17 UTC.
+  - Pass A, local definitions and models only, and pass B, with the cloud lookup of a default PC (file samples never sent): each ZIP
+    and each extracted tree, archives scanned, nothing quarantined. **No threats in any of the eight scans.**
+  - Pass C, the download path of a browser: real-time and download protection on, the runner's exclusions removed, each ZIP saved
+    through the Windows Attachment Services as a browser saves a download. The save returned 0 (no virus), both files were kept with
+    their SHA-256 unchanged, and Defender recorded no detection and no detection event.
+  - Each ZIP holds 13 files named `.exe`. `runtime\node\node.exe` is signed by the OpenJS Foundation; the EightMax programs and
+    `native\mwcli.exe` are not signed. Two programs differ from 6.2: `desktop\bin\EightMaxCapture.exe` (`9ed2256c…`) and
+    `desktop\bin\EightMaxWorkbench.exe` (`8c880ae4…`). Three of the `.exe` files in `evidence\0.36.2-m3` are 58-byte text test
+    fixtures ("not an executable").
+- So the detection was not reproduced. The runner never sends file samples, so it cannot repeat a verdict that Microsoft's cloud
+  gives after it has analysed a sample, which a home PC sends automatically by default. Open: the threat name and the file it names.
+- No change to the release ZIP or the application.
