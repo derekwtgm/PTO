@@ -544,8 +544,10 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
 
 ### Development checkpoint 14: Microsoft Defender flagged the release ZIP on your PC
 
-- After publication, Microsoft Defender on your PC flagged the release ZIP as a trojan while it was being downloaded. The threat name
-  and the file inside the ZIP that it names are not known yet (Windows Security, Protection history).
+- After publication, Microsoft Defender on your PC flagged the release ZIP as a trojan while it was being downloaded. Protection
+  history names the threat `Trojan:Script/Ulthar.A!ml`: a verdict of Defender's machine learning (`!ml`) on a script file
+  (JavaScript, PowerShell, batch or HTML), not on one of the programs and not a signature of known malware. Which file inside the
+  ZIP it names is not known yet. 44 script files are new or changed since 6.2 (15 new, 29 changed).
 - Run 48648070405 (`.github/workflows/windows-0370-m63-defender.yml` with `m370m63-ci/defender-scan-0370m63.ps1`; CI only, never part
   of the package) scanned the committed 6.3 ZIP `2883bf3f…5bd6` and the 6.2 ZIP `2cc00472…efed` on a GitHub-hosted Windows runner:
   Defender platform 4.18.26100.4, engine 1.1.26110.6, definitions 1.465.36.0 of 10 December 2026, 17:17 UTC.
@@ -559,5 +561,8 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
     `desktop\bin\EightMaxWorkbench.exe` (`8c880ae4…`). Three of the `.exe` files in `evidence\0.36.2-m3` are 58-byte text test
     fixtures ("not an executable").
 - So the detection was not reproduced. The runner never sends file samples, so it cannot repeat a verdict that Microsoft's cloud
-  gives after it has analysed a sample, which a home PC sends automatically by default. Open: the threat name and the file it names.
-- No change to the release ZIP or the application.
+  gives after it has analysed a sample, which a home PC sends automatically by default. Open: the file the verdict names, and
+  Microsoft's answer to a report of an incorrect detection.
+- Advised on your PC: allow this one detection, download the ZIP again, check its SHA-256 before extracting it, report the ZIP to
+  Microsoft as incorrectly detected, and remove the allowance once Microsoft has cleared it. No file of the release is changed to
+  avoid the detection: the release ZIP and the application stay as validated.
