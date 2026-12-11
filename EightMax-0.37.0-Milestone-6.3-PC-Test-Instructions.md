@@ -111,5 +111,8 @@ A FAILED run is just as useful. Known behaviours that are not defects:
 - Windows 11 (CI runs Windows Server), a real 3840 × 2160 monitor and 125 % scaling set by you, the RTX 4060 Ti (the CI machines have no
   GPU), 16 GB with your own background programs, and your mouse and pointer settings.
 - Whether the memory, confirmation-latency and capacity figures measured on CI hold at 4K, where every captured frame is larger.
+- Your runs of 10 December answered part of this (validation report, section 8). At 4K on your PC, press to confirmation p95 was
+  32–39 ms (18–25 ms on the CI virtual display), and the Workbench's own memory stayed within the limits in all eleven runs. The
+  simulator fixture's memory failed L, which is the reason for this ZIP.
 
 No engine is started by these runs and decision execution stays disabled. Input goes only to the bundled simulator windows the run starts.
