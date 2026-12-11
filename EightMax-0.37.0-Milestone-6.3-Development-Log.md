@@ -777,3 +777,31 @@ The run started at 01:18 UTC on 11 December; its first attempt ended at 03:45 UT
   verdict as an incorrect detection, and code signing, which is your decision; the test isolation of `tests/http-029.test.cjs` on
   Linux; why the 6.3 profile process collects garbage more often in the offline profile of tournament 6-max; the 4K script's retry,
   which has not had to retry yet; the capacity summary's count above.
+
+### Development checkpoint 18: L and V on your PC with the release ZIP
+
+- Your PC ran L and then V on the release ZIP `9c2d8243…acf5` on 11 December 2026, at 3840 × 2160 and 125 % (the display line of every
+  run): all five runs passed. L: tournament 8-max one table 560 of 563 confirmed, harness 0.185 MB/min; cash 6-max one table 628 of
+  632, −0.916. V: tournament one table 561 of 563, 0.163; cash one table 624 of 629, −0.014; tournament two tables 353 of 360, 0.256.
+  Every judged process within the unchanged limits (5, 5, 5, 5 and 6 judged).
+- The simulator fixture: L's tournament run +1.7 MB and 0.247 MB/min (10 December, on `2883bf3f…5bd6`: +14.6 MB and 3.893 MB/min, the
+  failure); all five series judged and within the limits; private bytes +1.6 to +2.3 MB, at most 0.269 MB/min. Windows did not trim the
+  fixture's working set on your PC.
+- Which ZIP ran: the results record the application version (0.37.0) and the EightMax 5.1 build (`7d08acc7eb4577ee`), both the same in
+  the previous ZIP, and not the ZIP's checksum. The fixture's behaviour identifies the release ZIP's code: at each of the ten window
+  reopens of a one-table tournament run its private bytes rose 3.17 MB on average in your L of 10 December, 3.11 in your V of 10
+  December and 3.11 in CI's L on `2883bf3f…5bd6` (one set of frame buffers is 3,200,500 bytes), and −0.02 (your L), 0.17 (your V) and
+  −0.07 (CI's L on `9c2d8243…acf5`) with the release ZIP.
+- Evidence: 21 operations not confirmed. 6 were refused before any press (5 safety refusals, 1 invalid target). 15 were presses inside
+  injected faults, each consistent with the simulator's record: 7 caught in flight by the close / reopen fault (applied), 5 with no
+  reliable reading while the window was minimised (applied; 5 safety pauses with cause `unconfirmed-input` in the fault logs, one per
+  press), 1 interrupted by the emergency stop (applied; `SAFETY_PAUSED`) and 2 cut by the host outage (not applied; the late journal
+  evidence agrees; the fault log records each table's safety pause, cause `unconfirmed-input`). `journalDuplicates` 0 in every run.
+- Frames: 10,209 raw, 0 fallbacks, 0 missing stamps, every frame back in the pool (5 of 5). 3 torn frames and 1 damaged stamp were
+  refused: `src/simulator-controls.js` returns `torn-frame` and `stamp-damaged` for them as refused readings, and confirmation skips a
+  torn frame. Your runs of 10 December had 12 torn frames; the three CI final runs, on their virtual displays, had 0, 3 and 0
+  (validation report, section 5).
+- Your diagnostic ZIPs stay with you: only these figures are in the records. Validation report: the status, section 8 (the block of 11
+  December), 9.7, section 11 (now "Open") and its closing line. The status line says that every required check passed and, in the same
+  sentence, that launcher P's ten-table cash hands passed only against the minimum lowered in 9.6. PC instructions: the opening
+  paragraph and the results of 11 December. `DELIVERABLES-0.37.0-Milestone-6.3.sha256` regenerated.

@@ -1,16 +1,30 @@
 # EightMax Test Workbench 0.37.0 Milestone 6.3: runs that need your PC
 
-**Your PC ran options V, L, H and K on 10 December 2026**, on the previous 6.3 ZIP `2883bf3f…5bd6`, at 3840 × 2160 and 125 % (the
-display line of every run said so). V, H and K passed. L failed one check: the memory slope of the **simulator fixture**, the process
-that runs the test tables (one-table eight-max tournament: +14.6 MB, allowed 77.3, but 3.893 MB/min over the second half; the limit,
-2 MB/min, is unchanged). Its cause is repaired in this ZIP (validation report, section 9.7): every new table window (one at each
+**Your PC ran L and V on this ZIP on 11 December 2026, and all five runs passed**, at 3840 × 2160 and 125 % (the display line of every
+run said so). L's one-table eight-max tournament, which failed on the previous ZIP through the memory slope of the **simulator
+fixture**, the process that runs the test tables (+14.6 MB and 3.893 MB/min over the second half; the limit, 2 MB/min, is unchanged),
+grew +1.7 MB and 0.247 MB/min. The cause, repaired in this ZIP (validation report, section 9.7): every new table window (one at each
 tournament end) allocated about 3 MB of picture buffers, and the closed window's buffers waited for a full memory clean-up. The final
 CI run on this ZIP ([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) passed all 45 jobs (launcher V at its
-second attempt, after the CI machine failed to download its virtual display driver). Across its runs the fixture's private bytes grew
-at most 0.348 MB/min over the second half, against 3.414 MB/min in the previous ZIP's final run (validation report, section 9.7).
-**Please run L again on this ZIP, then V.** Every other Windows result comes from GitHub-hosted `windows-latest` machines (Windows
-Server, 4 logical processors, 16 GB, no GPU, one virtual display); their 3840 × 2160 runs used a virtual display driver installed on
-the CI machine only. Milestone 6.3 acceptance stays open until L passes on your PC.
+second attempt, after the CI machine failed to download its virtual display driver). **Nothing more is required on your PC**; the runs
+below are optional. Every other Windows result comes from GitHub-hosted `windows-latest` machines (Windows Server, 4 logical
+processors, 16 GB, no GPU, one virtual display); their 3840 × 2160 runs used a virtual display driver installed on the CI machine only.
+
+### Your results on this ZIP (`9c2d8243…acf5`, 11 December 2026)
+
+| Option | Run | Result | Actions confirmed | Hands | Decision to confirmed p95 | Harness memory (growth / slope) | Simulator fixture (growth / slope) |
+|---|---|---|---|---|---|---|---|
+| L | tournament 8-max, 1 table, 10 min | pass | 560 of 563 | 90 | 1,905 ms | +8.0 MB / 0.185 MB/min | +1.7 MB / 0.247 MB/min |
+| L | cash 6-max, 1 table, 10 min | pass | 628 of 632 | 32 | 1,955 ms | +6.7 / −0.916 | +1.4 / 0.151 |
+| V | tournament 8-max, 1 table, 10 min | pass | 561 of 563 | 90 | 1,904 ms | +6.8 / 0.163 | +1.5 / 0.114 |
+| V | cash 6-max, 1 table, 10 min | pass | 624 of 629 | 31 | 1,959 ms | +6.3 / −0.014 | +1.5 / −0.104 |
+| V | tournament 8-max, 2 tables, 10 min | pass | 353 of 360 | 43 | 4,558 ms | +11.5 / 0.256 | +1.1 / −0.084 |
+
+In all five runs: no host communication failure, no input the Workbench did not send, no action confirmed only after its hand had
+ended, and every captured frame returned to the frame pool. Every action that was not confirmed was refused before anything was
+pressed, or was caught by an injected fault and checked against the simulator's own record; none was repeated (validation report,
+section 8). The fixture no longer grows with each new table window: at each of the ten window reopens of a one-table tournament its
+memory rose about 0 MB on average, where the previous ZIP's rose about 3 MB.
 
 ### Your results on the previous ZIP (`2883bf3f…5bd6`, 10 December 2026)
 
@@ -60,19 +74,20 @@ Command Prompt in that folder. When the menu asks for the mouse speed, press **N
 
 | # | Menu choice | Command (same thing, no menu) | Expected time | What it checks |
 |---|---|---|---|---|
-| 1 | **L**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd L "%USERPROFILE%\Desktop\EM63" normal` | 25-30 min | The two one-table memory workloads (eight-max tournament, six-max cash), 10 minutes each: the run that failed on your PC. The tournament run replaces its table window about ten times; with this ZIP the simulator fixture reuses the closed window's picture buffers, so its memory should stay flat. |
-| 2 | **V**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd V "%USERPROFILE%\Desktop\EM63" normal` | 35-40 min | First checks that the primary display is 3840 × 2160 at 125 % (on any other display it plays nothing and the result is not a pass). Then one-table tournament, one-table cash and two-table tournament, 10 minutes each, every fault. Its two-table tournament had the second-highest fixture slope on your PC (1.669 MB/min). |
+| 1 | **L**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd L "%USERPROFILE%\Desktop\EM63" normal` | 25-30 min | Passed on this ZIP on 11 December. The two one-table memory workloads (eight-max tournament, six-max cash), 10 minutes each: the run that failed on your PC with the previous ZIP. The tournament run replaces its table window about ten times; with this ZIP the simulator fixture reuses the closed window's picture buffers, so its memory stays flat (11 December: +1.7 MB and 0.247 MB/min). |
+| 2 | **V**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd V "%USERPROFILE%\Desktop\EM63" normal` | 35-40 min | Passed on this ZIP on 11 December. First checks that the primary display is 3840 × 2160 at 125 % (on any other display it plays nothing and the result is not a pass). Then one-table tournament, one-table cash and two-table tournament, 10 minutes each, every fault. Its two-table tournament had the second-highest fixture slope on your PC with the previous ZIP (1.669 MB/min; −0.084 with this ZIP). |
 | 3 | **H**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd H "%USERPROFILE%\Desktop\EM63" normal` | 45-55 min | Optional: passed on the previous ZIP. The four option H workloads (1 and 2 tables, tournament and cash, 10 minutes each, every fault). |
 | 4 | **K**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd K "%USERPROFILE%\Desktop\EM63" normal` | 65-75 min | Optional: passed on the previous ZIP. Heavy load: five tables (six-max tournament) and eight tables (eight-max tournament), 30 minutes each, every fault. |
 | 5 | **S**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd S "%USERPROFILE%\Desktop\EM63" normal` | about 2 h 10 min | Optional. The one-table memory workloads for 60 minutes each: the 60-minute point of the 10 / 20 / 60-minute comparison. |
 | 6 | **P**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd P "%USERPROFILE%\Desktop\EM63" normal` | 2-3 h | Optional. Capacity: 1, 2, 5, 8 and 10 tables in each of the four formats, 5 minutes each, every fault; CPU, memory, latency and errors per run. A cash run must complete the minimum hands for its table count; ten tables have the eight-table minimum (7 hands in 5 minutes; validation report, section 9.6). |
 | 7 | **I**, then **N** | `RUN-0370-MILESTONE6.3-TESTS.cmd I "%USERPROFILE%\Desktop\EM63" normal` | 50-80 min | Optional. Everything without long runs: A to G and the Milestone 6.3 regressions T. |
 
-If you have time for only one run, run **L**. Then **V**. This ZIP differs from the previous one only in the simulator fixture (its
-picture buffers and record files), its tests and the release records. The desktop programs and the Workbench's capture and input code
-are byte-identical; `START.html` differs only in its embedded copy of the simulator's dealer (`src/fixture-dealer.js` gained the
-method the fixture calls, which the page never calls). So H and K, which passed on the previous ZIP, are optional. **S**, **P**, **R** (120-minute endurance) and **M**
-(20-minute memory) are optional at your PC; the final CI run covers them (validation report, section 7).
+**L** and **V** passed on this ZIP on 11 December 2026; the other runs are optional. This ZIP differs from the previous one only in the
+simulator fixture (its picture buffers and record files), its tests and the release records. The desktop programs and the Workbench's
+capture and input code are byte-identical; `START.html` differs only in its embedded copy of the simulator's dealer
+(`src/fixture-dealer.js` gained the method the fixture calls, which the page never calls). So H and K, which passed on the previous
+ZIP, are optional. **S**, **P**, **R** (120-minute endurance) and **M** (20-minute memory) are optional at your PC; the final CI run
+covers them (validation report, section 7).
 
 ## What to report
 

@@ -1,18 +1,20 @@
 # EightMax Test Workbench 0.37.0 Milestone 6.3: validation report
 
-**Acceptance status: OPEN: option L on your PC remains.** Your PC ran options V, L, H and K on 10 December 2026, on the previous ZIP
-`2883bf3f…5bd6`, at 3840 × 2160 and 125 % (section 8). V, H and K passed. L failed one check in its one-table eight-max tournament run:
-the memory slope of the **simulator fixture**, the process that runs the test tables (3.893 MB/min over the second half; the limit,
-2 MB/min, is unchanged). Its cause is repaired in the release ZIP `9c2d8243…acf5` (section 9.7): every new table window allocated about
-3 MB of frame buffers, and the closed window's buffers were freed only by a full garbage collection. The final Windows run on the
-release ZIP ([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) passed all 45 jobs, 44 at the first attempt and
-launcher V, which did not play at its first attempt because the CI machine could not download the virtual display driver, passed at its
-second (section 7.1). In that run the simulator fixture's private bytes grew at most 0.348 MB/min over the second half of any run,
-against 3.414 MB/min on `2883bf3f…5bd6` (9.7). Launcher P judges its ten-table cash runs against a lowered minimum (section 9.6). The
+**Acceptance status: every required check passed; one, launcher P's ten-table cash hands, against a minimum lowered in this milestone
+(section 9.6).** On 11 December 2026 your PC ran options L and V on the release ZIP `9c2d8243…acf5` at 3840 × 2160 and 125 % (section
+8), and all five runs passed. L's one-table eight-max tournament, which failed on the previous ZIP `2883bf3f…5bd6` through the memory
+slope of the **simulator fixture**, the process that runs the test tables (3.893 MB/min over the second half; the limit, 2 MB/min, is
+unchanged), passed with +1.7 MB and 0.247 MB/min. The cause is repaired in the release ZIP (section 9.7): every new table window
+allocated about 3 MB of frame buffers, and the closed window's buffers were freed only by a full garbage collection. On 10 December
+your PC had run V, L, H and K on `2883bf3f…5bd6`, and V, H and K passed. The final Windows run on the release ZIP
+([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) passed all 45 jobs: 44 at the first attempt, and launcher V,
+which did not play at its first attempt because the CI machine could not download the virtual display driver, at its second (section
+7.1). In that run the simulator fixture's private bytes grew at most 0.348 MB/min over the second half of any run, against 3.414 MB/min
+on `2883bf3f…5bd6` (9.7). Under the earlier minimum, P's ten-table cash runs would have failed (19 and 13 hands, against 20). The
 memory limits and every other check are unchanged. Apart from your PC's runs, every Windows result comes from GitHub-hosted
 `windows-latest` machines (Windows Server, 4 logical processors, 16 GB, no GPU, one virtual display). Their own display offers at most
-1920 × 1080; their 3840 × 2160 runs used a virtual display driver installed on the CI machine only. The runs that still need your PC (L
-on the release ZIP, then V) are in `EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`.
+1920 × 1080; their 3840 × 2160 runs used a virtual display driver installed on the CI machine only. Apart from that lowered minimum,
+what remains open (section 11) fails no acceptance check and leaves none unverified; accepting the milestone is your decision.
 
 ## 1. Release
 
@@ -827,7 +829,44 @@ runs passed (one with a warning). L's one-table tournament run failed on the sim
 - Against the CI virtual display at 4K (7.2): press to confirmation p95 was 31.6–38.9 ms on your PC and 18–25 ms on CI. Decision to
   confirmed action p95 on your PC: 1.9 s at one table, 4.7 s at two, 5.2 s at five and 7.6 s at eight. Machine CPU mean 8.4–10.7 % of
   24 logical processors; the lowest free memory in any run was 7,151 MB.
-- Still needed on your PC: option L on the release ZIP `9c2d8243…acf5` (9.7), then V. H and K passed and are optional.
+- On 11 December your PC ran L and then V on the release ZIP (below). H and K were not run again: the release ZIP differs from
+  `2883bf3f…5bd6` only in the simulator fixture, its tests and the release records (section 7).
+
+**Your PC, 11 December 2026** (release ZIP `9c2d8243…acf5`; launcher options L and then V; mouse speed Normal). Every run's display
+line read 3840 × 2160 at 125 % (primary), on the same machine as on 10 December (13th-generation Core i7, 24 logical processors,
+16,225 MB of memory). All five gameplay runs passed:
+
+| option | run | result | confirmed / attempted | hands | press to confirmation p95 (ms) | harness growth / slope (MB, MB/min) | simulator fixture growth / slope | machine CPU mean (%) |
+|---|---|---|---|---|---|---|---|---|
+| L | tournament 8-max, 1 table, 10 min | pass | 560 / 563 | 90 | 38.2 | +8.0 / 0.185 | +1.7 / 0.247 | 6.2 |
+| L | cash 6-max, 1 table, 10 min | pass | 628 / 632 | 32 | 37.6 | +6.7 / −0.916 | +1.4 / 0.151 | 5.9 |
+| V | tournament 8-max, 1 table, 10 min | pass | 561 / 563 | 90 | 37.3 | +6.8 / 0.163 | +1.5 / 0.114 | 5.5 |
+| V | cash 6-max, 1 table, 10 min | pass | 624 / 629 | 31 | 38.2 | +6.3 / −0.014 | +1.5 / −0.104 | 5.6 |
+| V | tournament 8-max, 2 tables, 10 min | pass | 353 / 360 | 43 | 31.7 | +11.5 / 0.256 | +1.1 / −0.084 | 7.4 |
+
+- Which ZIP: the runs record the application version (0.37.0) and the EightMax 5.1 build, the same in both ZIPs, not the ZIP's
+  checksum. The simulator fixture shows the release ZIP's code. At each of the ten window reopens of a one-table tournament run, its
+  private bytes rose 3.11 to 3.17 MB on average with `2883bf3f…5bd6` (your PC's L and V of 10 December, and CI's L), about one set of
+  frame buffers (3,200,500 bytes), and −0.02 MB (L) and 0.17 MB (V) on average in these runs, as in the release ZIP's CI run
+  (−0.07 MB): the new window took over the closed one's buffers (9.7).
+- The simulator fixture: judged and within the limits in all five runs; in L's tournament run +1.7 MB and 0.247 MB/min, where
+  `2883bf3f…5bd6` failed with +14.6 MB and 3.893 MB/min. Its private bytes, which Windows did not trim on your PC, grew +1.6 to +2.3 MB
+  and at most 0.269 MB/min (10 December: up to +14.5 MB and 3.89 MB/min).
+- In all five runs the frame and the simulator's action journal both confirmed every confirmed action. There were 0 host communication
+  failures, 0 unexpected pauses, 0 inputs the Workbench did not send, 0 actions confirmed after their hand had ended, 0 journal
+  duplicates or mismatches and 0 reconstruction failures. 10,209 raw frames, 0 fallbacks to PNG, and every frame went back to the pool
+  (5 of 5). Three frames combined from two renders (torn: 1 each in L's tournament run, V's cash run and V's two-table run) and one
+  damaged stamp (V's two-table run) were refused and never used; 0 missing stamps.
+- 21 operations were not confirmed. 6 were refused before anything was pressed (5 safety refusals, 1 invalid target). The other 15 were
+  presses inside injected faults, and the simulator's own record agrees with each: 7 caught in flight by the close / reopen fault
+  (applied; the window was gone), 5 with no reliable reading while the minimise fault had the window minimised (applied; each table
+  safety-paused), 1 interrupted by the emergency stop (applied; safety-paused) and 2 cut by the injected host outage (not applied; the
+  late journal evidence agrees; each table safety-paused). None was repeated.
+- Against 10 December: press to confirmation p95 31.7–38.2 ms (31.6–38.9 before); decision to confirmed action p95 1.9–2.0 s at one
+  table and 4.6 s at two (1.9–2.0 and 4.7 s before). Machine CPU mean 5.5–7.4 % of 24 logical processors; the lowest free memory in any
+  run was 5,918 MB.
+- Not run on your PC with the release ZIP: H and K (passed on 10 December), and the optional S, P, R and M, which the final CI run
+  covers (7.1).
 
 ## 9. Defects of the test tools found by the runs, and their repairs
 
@@ -1025,8 +1064,10 @@ ten tables for more hands than the mouse serves.
   MB/min). In the five- and eight-table runs of 30 minutes, where every live table keeps its one set of buffers as before, the private
   bytes grew +2.6 to +3.3 MB (before: +1.7 to +4.7), with slopes of at most 0.159 MB/min (before: 0.301).
 
-- **What it needs:** option L on your PC with the release ZIP `9c2d8243…acf5`, then V (PC instructions). Until L passes there,
-  acceptance stays open.
+- **On your PC, 11 December** (section 8): L passed on the release ZIP. In its one-table tournament run the fixture grew +1.7 MB and
+  0.247 MB/min (on `2883bf3f…5bd6`: +14.6 MB and 3.893 MB/min, the failure), and in V's +1.5 MB and 0.114 MB/min (+10.4 MB and
+  0.792 MB/min before). At the ten window reopens of each of these runs the fixture's private bytes rose −0.02 and 0.17 MB on average,
+  against 3.11 to 3.17 MB with the previous ZIP.
 
 ## 10. Local runs (Linux container)
 
@@ -1051,7 +1092,7 @@ The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no win
 - Package verification of the release ZIP `9c2d8243…acf5` from a fresh extraction into a path with spaces: OK, 1,773 of 1,773 listed
   files; EightMax 5.1 `mwcli.exe` unchanged, every executable as recorded (`ZIP-VERIFICATION-0.37.0-Milestone-6.3.json`).
 
-## 11. Open, and what needs your PC
+## 11. Open
 
 - **The final run on the release ZIP `9c2d8243…acf5`** (7.1): 44 of 45 jobs passed at the first attempt; launcher V, which did not play
   at its first attempt because the CI machine could not download the virtual display driver, passed at its second. No other job was run
@@ -1076,10 +1117,10 @@ The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no win
   eight-table minimum (5 minutes: 20 to 7; 15 minutes: 40 to 20; section 9.6). In the final run the ten-table cash runs completed 19
   (6-max) and 13 (8-max) hands: under the earlier minimum of 20 the 6-max and 8-max runs would have failed again; P passes only with
   the lowered minimum. No test was disabled or skipped, and the memory limits and every other check are unchanged.
-- **Your PC.** V, L, H and K ran on 10 December on `2883bf3f…5bd6` at 3840 × 2160 and 125 % (section 8). 10 of the 11 runs passed.
-  L's one-table tournament failed on the simulator fixture's memory slope (3.893 MB/min). The cause is repaired in `9c2d8243…acf5`
-  (9.7) but **not yet run on your PC**. Needed: L on the release ZIP, then V (`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`).
-  H and K passed and are optional.
+- **Your PC.** On 11 December L and V passed on the release ZIP at 3840 × 2160 and 125 % (section 8): the runs the PC instructions
+  required. On 10 December V, L, H and K had run on `2883bf3f…5bd6`, and 10 of the 11 runs passed; L's failure, the simulator fixture's
+  memory slope, is repaired (9.7). Not run on your PC with the release ZIP: H and K, which passed on the previous ZIP (the release ZIP
+  differs from it only in the simulator fixture, its tests and records), and the optional S, P, R and M, which the final CI run covers.
 - **Microsoft Defender on your PC** flagged the download of `2883bf3f…5bd6` as `Trojan:Script/Ulthar.A!ml`, a machine-learning verdict
   on a script file. Defender on GitHub-hosted Windows machines found nothing: not in any of a run's eight scans (each ZIP and its
   extracted tree, locally and with the cloud lookup), and not on the browser download path. That covered `2883bf3f…5bd6` and the 6.2
@@ -1099,4 +1140,6 @@ The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no win
 - **Throughput at many tables** is bounded by the one mouse: about 1,250 confirmed actions per 15 minutes whatever the table count from
   five up.
 
-Acceptance stays open while any required check fails or remains unverified, including every run on the target PC.
+Every required check has passed, including L and V on your PC with the release ZIP; launcher P's ten-table cash runs passed against the
+lowered minimum (above). None of the other items above is a check that failed or was not run; accepting the milestone, with that
+lowered minimum, is your decision.
