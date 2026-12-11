@@ -83,7 +83,8 @@ run uses only the committed ZIP, checked against its SHA-256 in every job. Resul
 - **Frame pool** (`src/frame-pool.js`): frames are read into reusable buffers; a frame that is kept is reference-counted, and a released
   buffer is detached, so a stale reference fails loudly instead of reading another frame. Every gameplay run now checks after the tables
   stop that every frame went back to the pool.
-- **The simulator reuses its render and PNG buffers** (`src/fixture-dealer.js`).
+- **The simulator reuses its render and PNG buffers** (`src/fixture-dealer.js`), per table window. Until the repair of 9.7 a new
+  window allocated its own and the closed window's waited for a full garbage collection: the cause of option L's failure on your PC.
 - **One judgement for every process** (`tools/resource-sampler-040.cjs`): the system sampler keeps a fixed cadence, stamps each sample
   with the time its processes were read, judges every process present through the run over the same run windows (time-weighted), judges
   when the run lasts at least 10 minutes, treats a reused process id as a new process, prints growth with its sign and reports trims and
@@ -805,6 +806,10 @@ ten tables for more hands than the mouse serves.
   of H and V each had a collection in the second half and passed (−2.306 and 0.792 MB/min). Nothing was kept for good: in a scratch
   experiment, eight dealers in a row added 3.1 MB of buffers each, and a full collection freed all of it. Each closed window also left
   its oracle file (the simulator's own record) open until the fixture ended.
+- **A 6.3 regression.** The per-window buffers were added in 6.3 (3.3), so that a table no longer allocates a render image and a PNG
+  buffer for every frame. Milestone 6.2 allocated them per frame, and they were freed soon after. Run 47951355570 had a same-run
+  control: the 6.2 ZIP's b62-t8-1x10 and the 6.3 ZIP's t8-1x10 ran the same workload with 9 table windows each. The 6.2 fixture's
+  private bytes grew +3.0 MB (−0.295 MB/min over the second half); the 6.3 fixture's grew +12.0 MB (2.219 MB/min).
 - **On the CI machines** Windows trims working sets, so the fixture's working set fell in every run of 47951355570 (−3 to −25 MB), and
   its one-table tournament slopes stayed under the limit (at most 1.743 MB/min, launcher H at 100 %). Its private bytes, which are
   never trimmed (recorded for information; the judgement uses the working set), show the same growth. In the one-table tournament runs

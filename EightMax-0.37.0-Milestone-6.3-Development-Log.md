@@ -651,5 +651,9 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
 - In run 47951355570 (CI, the previous ZIP) the fixture's private bytes, which Windows does not trim, showed the growth that its
   trimmed working set hid. In the one-table tournament runs of 10 minutes they grew +9.7 to +14.3 MB, and 2.1 to 3.4 MB/min over the
   second half (L 3.414, t8-1x10 2.219, V 2.147). The same figures from the new final run will show the repair on Windows.
+- **A 6.3 regression.** The per-table render and PNG buffers came with 6.3 ("the simulator reuses one render image and one PNG row
+  buffer per table"; the 6.2 `src/fixture-dealer.js` has none and allocates both per frame). Run 47951355570 shows it in a same-run
+  control with 9 table windows each: the 6.2 ZIP's b62-t8-1x10 fixture's private bytes grew +3.0 MB (−0.295 MB/min), and the 6.3
+  ZIP's t8-1x10 grew +12.0 MB (2.219 MB/min). The repair keeps the 6.3 reuse and hands the buffers on from window to window.
 - Validation report: the PC results (section 8), the repair (9.7), the new section 7.1 (the subsections of section 7 renumbered: the
   run on `2883bf3f…5bd6` is now 7.2), sections 1, 2, 10 and 11.
