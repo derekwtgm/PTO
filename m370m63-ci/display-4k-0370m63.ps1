@@ -2,8 +2,8 @@
    never part of the package; never run on the operator's PC). The hosted runner's own display offers at most 1920 x 1080
    (Milestone 6.2). This script records what the runner offers, then tries, in order:
      A  the runner's own display at 3840 x 2160 (tests\windows\M32-Display.ps1 of the tree)
-     B  a virtual display: the Amyuni usbmmidd_v2 indirect display driver (downloaded from the vendor; its SHA-256 is recorded), made the
-        only active display (SetDisplayConfig, "second screen only"), or else the primary one, then M32-Display.ps1
+     B  a virtual display: the Amyuni usbmmidd_v2 indirect display driver (downloaded from the vendor, up to four attempts; its SHA-256
+        is recorded), made the only active display (SetDisplayConfig, "second screen only"), or else the primary one, then M32-Display.ps1
    and writes display-4k.json with every step and what was measured afterwards (resolution, DPI of the primary monitor). It never claims
    a desktop it did not measure. Exit code 0 when 3840 x 2160 at 125 % was measured, 3 otherwise.
      powershell -File display-4k-0370m63.ps1 -App <tree> -Out <dir> #>
@@ -69,8 +69,19 @@ if (-not $res.achieved) {
   $zip = Join-Path $Out 'usbmmidd_v2.zip'; $dir = Join-Path $env:RUNNER_TEMP 'usbmmidd'
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile $zip -UseBasicParsing
-    Step 'download usbmmidd_v2.zip' ([ordered]@{ bytes = (Get-Item $zip).Length; sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); url = 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' })
+    $url = 'https://www.amyuni.com/downloads/usbmmidd_v2.zip'
+    # The first attempt of final runs 47951355570 and 48689053177 could not connect to the vendor's site ('Unable to connect to the
+    # remote server'): up to four attempts, 20, 40 and 80 s apart. Each failed attempt is recorded; the fourth failure ends the virtual
+    # display attempt as before (exit code 3, and the launcher's option V plays nothing on another display).
+    for ($dl = 1; $dl -le 4; $dl++) {
+      try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing; break }
+      catch {
+        Step ('download attempt ' + $dl + ' of 4 failed') ($_.Exception.GetType().Name + ': ' + $_.Exception.Message)
+        if ($dl -eq 4) { throw }
+        Start-Sleep -Seconds (10 * [int][math]::Pow(2, $dl))
+      }
+    }
+    Step 'download usbmmidd_v2.zip' ([ordered]@{ bytes = (Get-Item $zip).Length; sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); url = $url; attempt = $dl })
     Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force; Remove-Item -LiteralPath $zip -Force
     $inst = Get-ChildItem -LiteralPath $dir -Recurse -Filter 'deviceinstaller64.exe' | Select-Object -First 1
     if (-not $inst) { throw 'deviceinstaller64.exe not found in the archive' }
