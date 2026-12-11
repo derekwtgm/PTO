@@ -566,3 +566,57 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
 - Advised on your PC: allow this one detection, download the ZIP again, check its SHA-256 before extracting it, report the ZIP to
   Microsoft as incorrectly detected, and remove the allowance once Microsoft has cleared it. No file of the release is changed to
   avoid the detection: the release ZIP and the application stay as validated.
+
+### Development checkpoint 15: your PC runs, and the simulator fixture's frame buffers (release ZIP `9c2d8243…acf5`)
+
+- **Your PC ran V, L, H and K** on ZIP `2883bf3f…5bd6` on 10 December 2026. Every run's display line said 3840 × 2160 at 125 %
+  (primary), mouse speed Normal. V passed 3 of 3, H 4 of 4, K 2 of 2 (one warning: an action interrupted by a fault). L passed its
+  cash run and **failed its one-table eight-max tournament run** on one check only: the memory of the **simulator fixture**
+  (`tools/test-table-035.cjs`, the Node process that runs the test tables): +14.6 MB (allowed 77.3), but 3.893 MB/min over the second
+  half (limit 2 MB/min, unchanged). Everything else in that run passed: 557 of 561 actions confirmed, 90 hands, harness +7.7 MB and
+  0.256 MB/min. The table of the eleven runs is in the PC instructions; the diagnostic ZIPs stay with you.
+- **Cause.** Every tournament end closes the table window and opens a new one (about ten per 10-minute one-table run). Each new window's
+  dealer allocated its own frame buffers: the render buffer (1.6 MB at 800 px) and the PNG scratch (1.6 MB). The closed window's
+  buffers were freed only by a full garbage collection. The fixture's working set therefore rose about 3.1–3.2 MB per new window on your
+  PC (2.8–3.0 MB on CI, independent of the display size) and fell only when a full collection ran: −9 MB at 165 s of L, −22 MB at 575 s
+  of V's one-table tournament, −21 MB at 435 s of H's. L had five new windows in its second half (380, 415, 455, 530 and 550 s) and no
+  full collection in it. A scratch experiment confirmed it: eight dealers in a row added 3.1 MB of buffers each, and all of it was freed
+  by a full collection (no permanent leak). With the buffers handed over, nothing was added.
+- Fixture slopes on your PC: one-table tournament −2.306 (H), 0.792 (V), 3.893 (L); two-table tournament 1.669 (V), 0.763 (H); cash
+  0.75 to 0.84; the 30-minute K runs 0.225 and 0.185. In CI final run 47951355570 the fixture's growth was negative in every run (−3 to
+  −25 MB: Windows on the CI machines trims its working set), and its one-table tournament slopes reached 1.743 (launcher H at 100 %). The
+  CI machines did not show the failure, but they showed the same pattern.
+- **Repair** (simulator side only; the Workbench, its capture and input, and the desktop programs are unchanged):
+  - `src/fixture-dealer.js` `adoptFrameBuffers(prev)`: a dealer that replaces a **closed** one takes over its render, padding and PNG
+    scratch buffers (3,200,500 bytes at 800 px). Only a closed dealer gives them up, and it keeps no reference to them. A buffer the new
+    dealer already has is kept. Every buffer is still checked against the frame size before it is drawn into.
+  - `tools/test-table-035.cjs`: a reopened table's dealer adopts the closed window's buffers, and the `reopened` reply reports
+    `frameBuffersReused`. Each window's oracle file is now closed when the window's process has closed (its `close` event, after the
+    last output is read); a later record is appended to the file. Before, every reopened window left one file open until the fixture
+    ended. `--exe FILE.cjs` (tests only) starts a stand-in window program with the fixture's own Node.
+  - Tests: `tests/fixture-buffers-0370m63.test.cjs` (five tests) with `tests/stand-in-table-window-0370m63.cjs`, the window's line
+    protocol without a window. They check that adoption happens only from a closed dealer, that the frames are byte-identical to a new
+    dealer's, that a buffer of another size is replaced, and that eight windows in a row draw into the same buffers. They also start the
+    real fixture process, close and reopen its table, and check the reuse (3,200,500 bytes), the closed oracle file (read from `/proc`
+    on Linux) and the appended record. On the code before the repair all five fail; the process test fails on "the closed window's oracle
+    file is closed". Also updated: the runner's targeted list, the runner and release tests, the packager's list of milestone files,
+    the release record (`fixtureFrameBuffers`), CHANGELOG, test-expectation changes and the M6.3 read-me. `START.html` was rebuilt: it
+    differs only in its embedded copy of the dealer. No expectation changed, and the memory limits are unchanged.
+- **Before and after on Linux** (scratch driver, never part of the package). The real fixture process ran with stand-in windows on
+  option L's tournament workload: stacks 120/120/400/120/120/400/120/120, blinds 50/100, ante 10, hand gap 1.2 s. Every seat was played
+  by the dealer after 0.8 s, and a new window opened at every tournament end. The resident set was sampled every 5 s and judged with
+  the 6.3 judgement (`growthOf`, limits unchanged). Old and new code ran side by side with the same seeds:
+
+  | 12 minutes | new windows | growth (allowed) | slope over the second half | resident set at the end | open files at the end |
+  |---|---|---|---|---|---|
+  | old code, seed 1 | 23 | +50.2 MB (79.0) | **5.415 MB/min: over** | 114.3 MB | 47 (24 oracle files) |
+  | new code, seed 1 | 23 | +1.1 MB (77.3) | 0.113 MB/min | 54.5 MB | 24 (1 oracle file) |
+  | old code, seed 2 | 16 | +31.6 MB (78.8) | **4.018 MB/min: over** | 96.4 MB | 40 (17 oracle files) |
+  | new code, seed 2 | 16 | +0.8 MB (77.4) | 0.048 MB/min | 54.4 MB | 24 (1 oracle file) |
+
+  The Linux resident set is not the Windows working set (no trimming here, and these windows open more often than on your PC: every
+  seat is played at once), so the figures are a comparison of the two codes, not a forecast for your PC.
+- Release ZIP `9c2d82436d2128357b3865316766fada9a5f64ca4d14c84eed452eb69cb5acf5` (83,255,827 bytes, 1,774 entries); strict
+  verification from a fresh extraction into a path with spaces: OK, 1,773 of 1,773 listed files, `mwcli.exe` unchanged, every
+  executable as recorded. It replaces `2883bf3f…5bd6`; its 15 changed or new files are in the overlay. The final workflow runs every
+  job again on it.

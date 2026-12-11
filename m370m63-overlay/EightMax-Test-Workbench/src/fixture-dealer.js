@@ -280,6 +280,22 @@
     dropNextAction(n = 1) { this.dropNext = Math.max(0, Math.min(10, Number(n) || 0)); this.record({ kind: 'test-control', control: 'drop-next-action', count: this.dropNext }); return { ok: true, pending: this.dropNext }; }
     /** 0.36.2 M3: stop every timer of this dealer (test harnesses call it when they finish, so no timer outlives the run). */
     dispose() { this.closed = true; clearTimeout(this.timer); clearTimeout(this.holdTimer); clearTimeout(this.actTimer); clearTimeout(this.botTimer); this.timer = this.holdTimer = this.actTimer = this.botTimer = null; }
+    /** 0.37.0 M6.3 (PC run L, 10 December 2026: the simulator fixture's working set rose by about 3 MB with every new table window and fell only
+     *  at the next full garbage collection, 3.9 MB/min over the second half of a 10-minute one-table tournament run): a dealer that REPLACES a
+     *  closed one (tools/test-table-035.cjs reopen) takes over the closed dealer's frame buffers - render, padding and PNG scratch, about 3.2 MB at
+     *  800 px - instead of allocating new ones. Only a CLOSED dealer gives them up, and it keeps no reference to them, so two dealers never share a
+     *  buffer; a buffer this dealer already has is kept. Every buffer is still checked against the frame size before it is drawn into
+     *  (src/sim-display.js makeImage, src/image-codec.js encodePng), so a buffer of another size is replaced, not drawn into. Returns the bytes taken over. */
+    adoptFrameBuffers(prev) {
+      if (!prev || prev === this || !prev.closed) return 0;
+      let bytes = 0;
+      for (const k of ['_renderBuf', '_padBuf', '_pngScratch']) {
+        const b = prev[k]; prev[k] = null; const data = b ? (k === '_pngScratch' ? b.raw : b.data) : null;
+        if (!data || this[k]) continue;
+        this[k] = b; bytes += data.byteLength;
+      }
+      return bytes;
+    }
   }
   return { CONTROLS, WAGER_FIELD, CONVENTIONS, TableDealer };
 });

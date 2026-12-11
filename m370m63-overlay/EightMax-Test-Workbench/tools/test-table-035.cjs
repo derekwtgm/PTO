@@ -44,6 +44,9 @@
  * record with acceptedDropped / acceptedKept; a window that plays for more than about 80 minutes accepts more than 5,000 actions.
  * --dealer-keep N (testing only, 20 to 4999): the dealers keep only their newest N accepted actions, so a short run lets records go as a
  * long one does.
+ * 0.37.0 M6.3: a reopened table's dealer takes over the closed window's frame buffers (the 'reopened' reply says how many bytes: frameBuffersReused),
+ * and each window's oracle file is closed when the window's process has closed. --exe FILE.cjs (tests only): a stand-in window program in
+ * JavaScript, started with this Node (tests/stand-in-table-window-0370m63.cjs: the window's protocol without a window, so tests can run this process on any system).
  */
 const path = require('path'), fs = require('fs'), cp = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -117,8 +120,11 @@ function position(i) {
 }
 const tables = [];
 function spawnTable(i, generation, onReady) {
-  const id = i + 1, pos = position(i), oracle = oracleDir ? fs.openSync(path.join(oracleDir, 'oracle-table-' + String(id).padStart(2, '0') + (generation ? '-g' + generation : '') + '.jsonl'), 'w') : null;
-  const child = cp.spawn(exe, ['--table', String(id), '--x', String(pos.x), '--y', String(pos.y), '--width', String(W)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const id = i + 1, pos = position(i), oracleFile = oracleDir ? path.join(oracleDir, 'oracle-table-' + String(id).padStart(2, '0') + (generation ? '-g' + generation : '') + '.jsonl') : null;
+  let oracle = oracleFile ? fs.openSync(oracleFile, 'w') : null;   // 0.37.0 M6.3: closed when the window's process has closed (below)
+  const winArgs = ['--table', String(id), '--x', String(pos.x), '--y', String(pos.y), '--width', String(W)];
+  // 0.37.0 M6.3 (tests): a window program that is a .cjs file (tests/stand-in-table-window-0370m63.cjs, no window) is started with this Node
+  const child = /\.cjs$/i.test(exe) ? cp.spawn(process.execPath, [exe, ...winArgs], { stdio: ['pipe', 'pipe', 'inherit'] }) : cp.spawn(exe, winArgs, { stdio: ['pipe', 'pipe', 'inherit'] });
   const rec = { id, child, ready: null, dealer: null, buf: '', awaiting: new Map() };
   // 0.36.2 M3: a window that has already exited makes a later write to its stdin fail ASYNCHRONOUSLY (EPIPE); without a listener that
   // error crashed this fixture with exit code 1 at the end of the Windows CI run (run 45203097931). The window is gone either way.
@@ -126,13 +132,20 @@ function spawnTable(i, generation, onReady) {
   // 0.36.2 M3: a reopened table (a new tournament in the campaign and stability runs) gets its own deal: seed + generation * 100003
   // (with one seed for every generation each replacement tournament replayed the first one hand for hand)
   rec.dealer = new FD.TableDealer({ table: id, seed: seed * 1000 + id + (generation || 0) * 100003, ...(setup ? { setup, autoplay, cashEvents, ...(resumeState && id === 1 && !generation ? { resumeState } : {}) } : { stacks:seatStacks ? seatStacks.slice() : Array(8).fill(stackChips),blinds }), convention, handGapMs: gap, turnDelayMs: turnDelay, keepDropped: true, ...(dealerKeep !== null ? { acceptedKeep: dealerKeep } : {}), actionTimeoutMs: actionTimeout, actionTimeoutUntilHand: clockUntilHand, ...(heroSeats ? { heroSeats, botThinkMs } : {}), ...(setup && autoplay ? { botThinkMs } : {}), send: (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch (e) { /* window gone */ } },
-    record: (e) => { if (oracle !== null) fs.writeSync(oracle, JSON.stringify({ t: Date.now(), table: id, ...e }) + '\n'); } });
+    record: (e) => { if (oracleFile === null) return; const line = JSON.stringify({ t: Date.now(), table: id, ...e }) + '\n'; if (oracle !== null) fs.writeSync(oracle, line); else fs.appendFileSync(oracleFile, line); } });
+  // 0.37.0 M6.3 (PC run L): a reopened table's dealer takes over the closed window's frame buffers (src/fixture-dealer.js adoptFrameBuffers), so a
+  // new window no longer allocates about 3 MB that the closed one's buffers kept until the next full garbage collection. Reported in 'reopened'.
+  const prev = generation ? tables[i] : null; rec.frameBuffersReused = prev && prev.exited !== undefined && prev.dealer ? rec.dealer.adoptFrameBuffers(prev.dealer) : 0;
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (d) => { rec.buf += d; let k; while ((k = rec.buf.indexOf('\n')) >= 0) { const line = rec.buf.slice(0, k); rec.buf = rec.buf.slice(k + 1); let m; try { m = JSON.parse(line); } catch (e) { continue; }
     if (m.type === 'ready') { rec.ready = m; if (rec.onReady) { const f = rec.onReady; rec.onReady = null; f(rec); } else checkReady(); } if (m.type === 'describe') out({ type: 'describe', table: id, ...m });
     if (m.type === 'trace' && m.what === 'applied') applied(rec, m);
     rec.dealer.onWindow(m); } });
   child.on('exit', (code) => { rec.exited = code; rec.dealer.closed = true; for (const seq of [...rec.awaiting.keys()]) settleApplied(rec, seq, { applied: false, reason: 'window exited' }); out({ type: 'exited', table: id, code, hwnd: rec.ready && rec.ready.hwnd }); if (!keepAlive && !reopening && tables.every((t) => t.exited !== undefined)) process.exit(0); });
+  // 0.37.0 M6.3: the window's oracle file is closed once its process has ended AND its output has been read ('close' comes after 'exit' and the
+  // last stdout data); a record made after that (a test control sent to the closed table) is appended to the file. Before, every reopened window
+  // left its oracle file open until the fixture ended (one open file per tournament of a long run).
+  child.on('close', () => { if (oracle !== null) { const fd = oracle; oracle = null; try { fs.closeSync(fd); } catch (e) { /* already closed */ } } });
   rec.onReady = onReady || null; return rec;
 }
 // 0.37.0 M6.2: move / minimize / restore / activate are answered when the WINDOW reports that it has made the change (an "applied" trace
@@ -166,7 +179,7 @@ function handle(m) {
     const k = tables.findIndex((x) => x.id === m.table); if (k < 0) return out({ type: 'error', id: m.id, error: 'no table ' + m.table });
     if (tables[k].exited === undefined) return out({ type: 'error', id: m.id, error: 'table ' + m.table + ' is still open; close it first' });
     reopening++; const gen = (tables[k].generation || 0) + 1;
-    const rec = spawnTable(k, gen, (r) => { reopening--; out({ type: 'reopened', id: m.id, table: r.id, hwnd: r.ready.hwnd, pid: r.ready.pid, client: r.ready.client, generation: gen }); });
+    const rec = spawnTable(k, gen, (r) => { reopening--; out({ type: 'reopened', id: m.id, table: r.id, hwnd: r.ready.hwnd, pid: r.ready.pid, client: r.ready.client, generation: gen, frameBuffersReused: r.frameBuffersReused }); });
     rec.generation = gen; tables[k] = rec; return;
   }
   const t = tables.find((x) => x.id === m.table); if (!t) return out({ type: 'error', id: m.id, error: 'no table ' + m.table });

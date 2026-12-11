@@ -231,7 +231,7 @@ def verify(zip_path, json_out=None):
                     'tests/host-probe-0370m62.test.cjs', 'tests/host-slots-0370m62.test.cjs', 'tools/evidence-frames-0370m62.cjs', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']
         newmods += ['tools/m63-0370-tests.cjs', 'tools/capacity-0370m63.cjs', 'RUN-0370-MILESTONE6.3-TESTS.cmd', 'READ-ME-MILESTONE-0.37.0-M6.3-TESTS.txt', RECORD, BUILD, BUILD_EVIDENCE_CI,
                     'src/raw-capture.js', 'src/frame-pool.js', 'src/frame-stamp.js', 'tools/make-release-0370m63.py', 'tests/release-0370m63.test.cjs', 'tests/m63-runner-0370.test.cjs',
-                    'tests/confirmation-journal-0370m63.test.cjs', 'tests/memory-judgement-0370m63.test.cjs', 'tests/raw-transport-0370m63.test.cjs', 'tests/capture-scenarios-0370m63.test.cjs', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md']
+                    'tests/confirmation-journal-0370m63.test.cjs', 'tests/memory-judgement-0370m63.test.cjs', 'tests/raw-transport-0370m63.test.cjs', 'tests/capture-scenarios-0370m63.test.cjs', 'tests/fixture-buffers-0370m63.test.cjs', 'tests/stand-in-table-window-0370m63.cjs', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md']
         # Milestone 4 files: its release record's modules and data, its tools and its test suites (named from the record, so this packager
         # itself refers to no Milestone 4 module: tests/isolation-0370m4.test.cjs)
         rel4 = json.loads((root / 'release-0370-m4.json').read_text(encoding='utf-8'))

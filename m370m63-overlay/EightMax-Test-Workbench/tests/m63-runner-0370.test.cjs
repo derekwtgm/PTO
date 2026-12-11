@@ -27,7 +27,7 @@ test('M6.3 runner: modes (capacity, endurance, display added), release record, M
   assert.deepEqual(M63.TARGETED.slice(0, 5), ['tests/m63-runner-0370.test.cjs', 'tests/confirmation-journal-0370m63.test.cjs', 'tests/memory-judgement-0370m63.test.cjs', 'tests/raw-transport-0370m63.test.cjs', 'tests/capture-scenarios-0370m63.test.cjs'], 'the Milestone 6.3 regressions run first');
   for (const f of M62.TARGETED) assert.ok(M63.TARGETED.includes(f), 'the Milestone 6.2 and 6.1 regressions still run: ' + f);
   // the whole-log cross-check of a long-lived window (development run 47888449702, m63-c6-1x60) and the log bound it relies on
-  for (const f of ['tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs']) assert.ok(M63.TARGETED.includes(f), f);
+  for (const f of ['tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'tests/fixture-buffers-0370m63.test.cjs', 'tests/cross-check-0370m6.test.cjs', 'tests/log-compaction-0370m62.test.cjs']) assert.ok(M63.TARGETED.includes(f), f);
   assert.equal(new Set(M63.TARGETED).size, M63.TARGETED.length, 'no suite twice');
   for (const f of ['tests/release-0370m63.test.cjs', 'tests/release-0370m62.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m6.test.cjs']) assert.ok(M63.REGRESSION.includes(f), f);
   const run = (...a) => cp.spawnSync(process.execPath, [path.join(ROOT, 'tools', 'm63-0370-tests.cjs'), ...a], { encoding: 'utf8', env: { ...process.env, EIGHTMAX_MOUSE_SPEED: '' } });

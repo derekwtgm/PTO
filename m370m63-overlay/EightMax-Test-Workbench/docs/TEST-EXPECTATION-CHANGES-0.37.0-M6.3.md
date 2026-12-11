@@ -83,5 +83,15 @@ tests of Milestones 6, 6.1 and 6.2 met, for the first time, a later rebuild of a
   and 8 tables (options H, J, K, L, M and the CI matrix) and the fallback are unchanged; only option P plays ten cash tables for less
   than 30 minutes. Also: `tools/capacity-0370m63.cjs` names each run's table format in the capacity comparison (it printed the
   report's own format name); measurement only.
+- `tests/fixture-buffers-0370m63.test.cjs` (with `tests/stand-in-table-window-0370m63.cjs`): the simulator fixture's memory when a table
+  window is replaced. Found by PC run L of 10 December 2026 (ZIP `2883bf3f...5bd6` on the target computer): the one-table tournament run
+  failed only the memory check of the simulator fixture process, +14.6 MB (allowed 77.3) but 3.893 MB/min over the second half (limit
+  2). Its working set rose by about 3 MB with every new table window and fell only at a full garbage collection. A reopened window's
+  dealer now takes over the closed dealer's frame buffers (`src/fixture-dealer.js` `adoptFrameBuffers`: only from a closed dealer, the
+  frames byte-identical to a new dealer's, a buffer of another size replaced, never drawn into; eight windows in a row draw into the same
+  buffers), and `tools/test-table-035.cjs` closes each window's oracle file when the window's process has closed (a later record is
+  appended). The stand-in window speaks the window's protocol without opening a window, so the test runs the real fixture process on
+  every system (`--exe FILE.cjs`, tests only; the open-file checks read `/proc` and run on Linux). No expectation changed; the memory
+  limits are unchanged. On the code before the repair all five tests fail.
 - `tests/capture-scenarios-0370m63.test.cjs`: whole gameplay scenarios with every fault (eliminations, seat changes, side pots, hand
   transitions, interrupted captures), the frame stamp on every frame, no frame leaked; once with the Milestone 6.2 PNG transport.

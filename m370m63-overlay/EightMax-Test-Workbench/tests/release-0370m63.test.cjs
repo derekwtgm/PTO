@@ -110,6 +110,9 @@ test('the changes the record states are the ones in the code: raw frames with a 
   { const M = require('../tools/m63-0370-tests.cjs'); assert.match(r.runTimeLimit.rule, /never a pass/); assert.match(r.runTimeLimit.found, /47913764494/); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 120), 165); assert.equal(M.runLimitMin({ partTimeoutMin: 45 }, 10), 45); }
   { const M = require('../tools/m63-0370-tests.cjs'); const c = r.cashMinimumHandsTenTables; assert.match(c.rule, /eight-table minimum/); assert.match(c.found, /47927965823/); assert.match(c.found, /check itself is unchanged/);
     assert.equal(M.cashMinHands(10, 5), 7); assert.equal(M.cashMinHands(10, 30), 40); assert.deepEqual(M.CASH_MIN_HANDS[10], M.CASH_MIN_HANDS[8]); }
+  // 0.37.0 M6.3: the simulator fixture's frame buffers when a table window is replaced (PC run L of 10 December 2026)
+  { const f = r.fixtureFrameBuffers; assert.match(f.found, /3\.893 MB\/min/); assert.match(f.rule, /memory limits are unchanged/); assert.match(f.alsoRepaired, /oracle file is closed/); assert.match(f.test, /tests\/fixture-buffers-0370m63\.test\.cjs/);
+    assert.equal(typeof require('../src/fixture-dealer.js').TableDealer.prototype.adoptFrameBuffers, 'function'); assert.match(read('tools/test-table-035.cjs'), /rec\.dealer\.adoptFrameBuffers\(prev\.dealer\)/); assert.ok(fs.existsSync(path.join(ROOT, 'tests', 'stand-in-table-window-0370m63.cjs'))); }
   const RS = require('../tools/resource-sampler-040.cjs'), S = read('tools/resource-sampler-040.cjs');
   assert.equal(r.memoryJudgement.growthReportVersion, 3); assert.match(S, /format: 'eightmax-m6-memory-growth', version: 3/); assert.equal(typeof RS.trimsOf, 'function');
   const M = require('../tools/m63-0370-tests.cjs'); assert.deepEqual(r.harnessMemory.nodeFlags, [...M.HARNESS_NODE_FLAGS], 'the harness flags of Milestone 6.2, unchanged');
@@ -145,7 +148,7 @@ test('documents: the Milestone 6.3 read-me, test-expectation changes, launcher a
   const x = read('docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.3.md');
   for (const t of ['tests/release-0370m6.test.cjs', 'tests/release-0370m61.test.cjs', 'tests/release-0370m62.test.cjs', 'tests/release-chain.cjs', 'windows/Test-Milestone31.ps1', 'tools/m6-0370-tests.cjs', 'tools/m61-0370-tests.cjs', 'tools/m62-0370-tests.cjs',
     'tests/release-035.test.cjs', 'tests/negative-0362m3.test.cjs', 'tests/memory-roles-0370m61.test.cjs', 'tests/fixture-dealer-0362m40.test.cjs', 'tests/lifecycle-host-fixture.cjs',
-    'tools/cross-check-0370m6.cjs', 'tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'src/fixture-dealer.js', 'tools/test-table-035.cjs']) assert.ok(x.includes(t), t + ' listed');
+    'tools/cross-check-0370m6.cjs', 'tests/action-log-0370m63.test.cjs', 'tests/dealer-record-0370m63.test.cjs', 'src/fixture-dealer.js', 'tools/test-table-035.cjs', 'tests/fixture-buffers-0370m63.test.cjs']) assert.ok(x.includes(t), t + ' listed');
   // every earlier release record and development record is kept
   for (const f of ['release-0370-m62.json', 'release-0370-m61.json', 'release-0370-m6.json', 'evidence/0.37.0-m62/build/m62-build.json', 'READ-ME-MILESTONE-0.37.0-M6.2-TESTS.txt', 'RUN-0370-MILESTONE6.2-TESTS.cmd', 'docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.2.md']) assert.ok(fs.existsSync(path.join(ROOT, f)), f + ' kept');
 });
