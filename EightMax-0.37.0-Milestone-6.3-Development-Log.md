@@ -657,3 +657,18 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
   ZIP's t8-1x10 grew +12.0 MB (2.219 MB/min). The repair keeps the 6.3 reuse and hands the buffers on from window to window.
 - Validation report: the PC results (section 8), the repair (9.7), the new section 7.1 (the subsections of section 7 renumbered: the
   run on `2883bf3f…5bd6` is now 7.2), sections 1, 2, 10 and 11.
+
+### Round 4 (request `dev-request-0370m63.json`, round 4): the CI 4K script's download retry
+
+- Launcher V failed before any play at the first attempt of final runs 47951355570 and 48689053177: the CI machine could not download
+  the virtual display driver from the vendor's site (`WebException: Unable to connect to the remote server`), and the job had to be run
+  again by hand each time. `m370m63-ci/display-4k-0370m63.ps1` (CI only, never part of the package) now makes up to four attempts at
+  the download, 20, 40 and 80 s apart, records each failed attempt in `display-4k.json`, and records the attempt that succeeded. The
+  fourth failure ends the virtual display attempt as before: exit code 3, and option V plays nothing on another display.
+- Run [48701355778](https://github.com/derekwtgm/PTO/actions/runs/48701355778) ran only the display4k job, on the Milestone 6.2 ZIP's
+  tree, with no build and no gameplay: **success**. The download succeeded at its first attempt (199,309 bytes, SHA-256
+  `629b51e9…4f51`, the file of the earlier runs) and the record names the attempt; with the virtual display as the only active display,
+  Windows reported 3840 × 2160 at 125 % (120 DPI). No attempt failed, so the retry itself has not run yet: the first failure on a
+  CI machine will show it.
+- A job that is run again keeps its run's commit, so the second attempt of launcher V in final run 48689053177 still used the script
+  without the retry.
