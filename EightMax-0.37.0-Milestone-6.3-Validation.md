@@ -1,16 +1,18 @@
 # EightMax Test Workbench 0.37.0 Milestone 6.3: validation report
 
-**Acceptance status: OPEN: option L on your PC remains.** Your PC ran options V, L, H and K on 10 December 2026, on the previous
-ZIP `2883bf3f…5bd6`, at 3840 × 2160 and 125 % (section 8). V, H and K passed. L failed one check in its one-table eight-max
-tournament run: the memory slope of the **simulator fixture**, the process that runs the test tables (3.893 MB/min over the second
-half; the limit, 2 MB/min, is unchanged). Its cause is repaired in the release ZIP `9c2d8243…acf5` (section 9.7): every new table
-window allocated about 3 MB of frame buffers, and the closed window's buffers were freed only by a full garbage collection. The final
-Windows run on the release ZIP ([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) is in progress (section
-7.1). Launcher P judges its ten-table cash runs against a lowered minimum (section 9.6). The memory limits and every other check are
-unchanged. Apart from your PC's runs, every Windows result comes from GitHub-hosted `windows-latest` machines (Windows Server, 4 logical
-processors, 16 GB, no GPU, one virtual display). Their own display offers at most 1920 × 1080; their 3840 × 2160 runs used a virtual
-display driver installed on the CI machine only. The runs that still need your PC (L on the release ZIP, then V) are in
-`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`.
+**Acceptance status: OPEN: option L on your PC remains.** Your PC ran options V, L, H and K on 10 December 2026, on the previous ZIP
+`2883bf3f…5bd6`, at 3840 × 2160 and 125 % (section 8). V, H and K passed. L failed one check in its one-table eight-max tournament run:
+the memory slope of the **simulator fixture**, the process that runs the test tables (3.893 MB/min over the second half; the limit,
+2 MB/min, is unchanged). Its cause is repaired in the release ZIP `9c2d8243…acf5` (section 9.7): every new table window allocated about
+3 MB of frame buffers, and the closed window's buffers were freed only by a full garbage collection. The final Windows run on the
+release ZIP ([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) passed all 45 jobs, 44 at the first attempt and
+launcher V, which did not play at its first attempt because the CI machine could not download the virtual display driver, passed at its
+second (section 7.1). In that run the simulator fixture's private bytes grew at most 0.348 MB/min over the second half of any run,
+against 3.414 MB/min on `2883bf3f…5bd6` (9.7). Launcher P judges its ten-table cash runs against a lowered minimum (section 9.6). The
+memory limits and every other check are unchanged. Apart from your PC's runs, every Windows result comes from GitHub-hosted
+`windows-latest` machines (Windows Server, 4 logical processors, 16 GB, no GPU, one virtual display). Their own display offers at most
+1920 × 1080; their 3840 × 2160 runs used a virtual display driver installed on the CI machine only. The runs that still need your PC (L
+on the release ZIP, then V) are in `EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`.
 
 ## 1. Release
 
@@ -47,8 +49,9 @@ stop, the process ownership checks and the rule that a rejected or uncertain pre
 | [47927965823](https://github.com/derekwtgm/PTO/actions/runs/47927965823) | final validation of ZIP `861d09bd…22df`: the same jobs and the two 120-minute one-table cash runs | **failure**: 44 of 45 jobs passed; launcher P failed through the runner's ten-table cash minimum (9.6); section 7.3 |
 | [47951355570](https://github.com/derekwtgm/PTO/actions/runs/47951355570) | final validation of ZIP `2883bf3f…5bd6`: the same jobs | **success**: 44 of 45 jobs passed at the first attempt; launcher V failed before it played (the CI machine could not download the virtual display driver) and passed at its second attempt; section 7.2 |
 | [48648070405](https://github.com/derekwtgm/PTO/actions/runs/48648070405) | Microsoft Defender scan of the ZIP `2883bf3f…5bd6` and the 6.2 ZIP after your PC flagged the download (local, cloud lookup without samples, browser download path; report only) | **success**: no threat in any of the eight scans and no detection on the download path (development log, checkpoint 14) |
-| [48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177) | **final**: the same jobs on the release ZIP `9c2d8243…acf5` | in progress; launcher V failed without playing at its first attempt (driver download); section 7.1 |
+| [48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177) | **final**: the same jobs on the release ZIP `9c2d8243…acf5` | **success**: 44 of 45 jobs passed at the first attempt; launcher V failed before it played (the CI machine could not download the virtual display driver) and passed at its second attempt; section 7.1 |
 | [48689176681](https://github.com/derekwtgm/PTO/actions/runs/48689176681) | Microsoft Defender scan of the release ZIP `9c2d8243…acf5` and the 6.2 ZIP, as in 48648070405 | **success**: no threat in any of the eight scans and no detection on the download path; definitions 1.465.37.0 (section 11) |
+| [48701355778](https://github.com/derekwtgm/PTO/actions/runs/48701355778) | development round 4: the CI 4K script with the download retry, on the 6.2 ZIP's tree (display only, no gameplay; CI only, never part of the package) | **success**: 3840 × 2160 at 125 % measured; the download succeeded at its first attempt, so the retry itself did not run |
 
 Development rounds run a tree assembled from the Milestone 6.2 ZIP and the overlay, with the executables built in the same run. The final
 run uses only the committed ZIP, checked against its SHA-256 in every job. Results of every run are kept on branches
@@ -124,6 +127,12 @@ judgement of the same samples gives −0.061 and 1.961 MB/min, both within the l
 1.586 MB/min). All 12 one-table 10-minute runs of the 6.3 ZIP in that run stayed within the limits (harness slopes −1.749 to 0.475
 MB/min; the same jobs).
 
+The final run on the release ZIP `9c2d8243…acf5` (7.1) ran them a fourth time. The 6.2 memory check passed both 6.2 runs once more:
+1.28 and 1.724 MB/min on the harness's own samples, and its system sampler judged no process in either run (samples over 593,344 and
+599,705 ms). The 6.3 judgement of the same samples gives 0.231 and **3.15** MB/min, the cash run over the limit (its private bytes grew
+2.668 MB/min). All 12 one-table 10-minute runs of the 6.3 ZIP in that run stayed within the limits (harness slopes −1.679 to 0.161
+MB/min; the same jobs).
+
 ### 3.5 10, 20 and 60 minutes
 
 Harness working set, growth (MB) / slope over the second half (MB/min); every run every fault kind, one table:
@@ -150,6 +159,10 @@ Harness working set, growth (MB) / slope over the second half (MB/min); every ru
   0.209, cash 0.093; S (60 minutes, 100 %) tournament 0.207, cash −0.022 (growth 0.2 and 1.2 MB); R (120 minutes, tournament) 0.03; the
   120-minute cash runs 0.213 (8-max) and 0.093 (6-max). All within the limits; over 60 and 120 minutes the harness's private bytes grew
   −0.019 to 0.324 MB/min.
+- The final run on the release ZIP `9c2d8243…acf5` (7.1): L (10 minutes, 125 %) tournament −0.89, cash −1.679 MB/min; M (20 minutes,
+  125 %) tournament 0.645, cash 0.151; S (60 minutes, 100 %) tournament −0.033, cash 0.122 (growth −1.4 and 3.3 MB); R (120 minutes,
+  tournament) 0.075; the 120-minute cash runs 0.055 (8-max) and 0.021 (6-max). All within the limits; over 60 and 120 minutes the
+  harness's private bytes grew 0.005 to 0.196 MB/min.
 
 ### 3.6 The 6.3 judgement replayed on the 6.2 samples
 
@@ -206,6 +219,13 @@ over 60 (3.5).
   reliable reading within 4 s, all applied ("applied" each time); 5 interrupted by the injected emergency stop, all applied
   ("applied"); and 53 that the injected close / reopen caught in flight, all applied by the simulator (no late evidence). Each paused
   its table for review and none was repeated.
+- The final run on the release ZIP `9c2d8243…acf5` (7.1), 65 gameplay runs on real windows: 78,521 confirmed actions, 78,517 confirmed
+  by the table state and the journal together and **4 by the journal after their hand had ended**; 0 disagreements between them, 0
+  inputs the Workbench did not send, 0 presses the journal showed refused or duplicated. Where the simulator's record was read, the
+  late journal evidence agreed with it every time: 19 presses cut by the injected host outage, none applied ("not applied" each time);
+  34 with no reliable reading within 4 s, all applied ("applied" each time); 7 interrupted by the injected emergency stop, all applied
+  ("applied"); and 57 that the injected close / reopen caught in flight, all applied by the simulator (no late evidence). Each paused
+  its table for review and none was repeated.
 
 ## 5. Priority 3: screen capture reliability
 
@@ -227,6 +247,9 @@ over 60 (3.5).
 - The final run on ZIP `2883bf3f…5bd6` (7.2): 295,901 raw frames in 65 gameplay runs on real windows, 0 fallbacks to PNG, 0 reconstruction
   failures, every frame back in the pool in every run (65 of 65). Three frames combined from two renders (torn: P's five-table
   tournament 8-max run, c8-1x120, t6-8x30) and one damaged stamp (t6-8x30) were refused and never used; 0 missing stamps.
+- The final run on the release ZIP `9c2d8243…acf5` (7.1): 294,989 raw frames in 65 gameplay runs on real windows, 0 fallbacks to PNG, 0
+  reconstruction failures, every frame back in the pool in every run (65 of 65). No frame was combined from two renders (torn) and no
+  stamp was damaged or missing.
 
 ## 6. Priority 4: capacity and endurance
 
@@ -295,6 +318,27 @@ Launcher P in the final run on ZIP `2883bf3f…5bd6` (7.2), with the ten-table c
   each paused its table and none was repeated. (The cash runs have the same kind of presses, for example two in the ten-table 8-max
   run; the warning check belongs to the multi-table tournament workloads, 4.2.)
 - From five tables up the confirmed actions per 5-minute run stay at 413–437 whatever the table count.
+
+Launcher P in the final run on the release ZIP `9c2d8243…acf5` (7.1), with the ten-table cash minimum of 9.6:
+
+| tables | runs (4 formats) | verdict | hands (cash; tournament) | confirmed actions per run | confirmation p95 (ms) | system CPU mean (%) | peak working set of all table windows (MB) | harness peak working set (MB) | lowest free RAM (MB of 16,379) | safety refusals |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 4 | 4 pass | 13–16; 47–48 | 258–287 | 53.8–54.5 | 5.1–6.3 | 47–49 | 115–134 | 13,210 | 1–2 |
+| 2 | 4 | 4 pass | 6–8; 18–19 | 176–179 | 53.3–54.3 | 6.7–12.7 | 90–91 | 123–139 | 13,170 | 2–4 |
+| 5 | 4 | 2 pass, 2 pass with a warning | 15–19; 32–35 | 422–435 | 53.1–53.7 | 7.6–8.9 | 229 | 157–172 | 13,152 | 7–9 |
+| 8 | 4 | 3 pass, 1 pass with a warning | 15–19; 19–29 | 424–441 | 53.2–53.9 | 7.8–8.5 | 354–356 | 185–204 | 13,070 | 20–25 |
+| 10 | 4 | 4 pass | 13–19; 19–24 | 420–429 | 53–53.3 | 8.3–9.2 | 438–440 | 205–222 | 13,024 | 37–49 |
+
+- All 20 runs passed. The ten-table cash runs completed 19 (6-max) and 13 (8-max) hands, judged against the lowered minimum of 7 hands;
+  under the earlier minimum of 20 the 6-max and 8-max runs would have failed again (section 9.6). The five- and eight-table cash runs
+  completed 19 and 19 (6-max) and 15 and 15 (8-max).
+- The warnings: P (5 tables, tournament 6-max, 5 minutes): 1 press caught in flight by the injected close / reopen and 1 press with no
+  reliable reading within 4 s while the injected minimise fault had the window minimised; P (8 tables, tournament 6-max, 5 minutes): 1
+  press with no reliable reading within 4 s while the injected minimise fault had the window minimised; P (5 tables, tournament 8-max,
+  5 minutes): 1 press with no reliable reading within 4 s while the injected minimise fault had the window minimised. The simulator
+  applied every one of them; each paused its table and none was repeated. (The cash runs had 10 presses of the same kinds, which the
+  warning check does not count: it belongs to the multi-table tournament workloads, 4.2.)
+- From five tables up the confirmed actions per 5-minute run stay at 420–441 whatever the table count.
 
 ### 6.2 Ten tables for 30 minutes: 6.2 against 6.3 (rounds 0 and 1)
 
@@ -370,6 +414,26 @@ The final run on ZIP `2883bf3f…5bd6` (7.2), every fault kind spread over each 
 - Every judged process stayed within the unchanged limits in all five runs; confirmation p95 53.1 to 55.3 ms; 0 host communication
   failures; every frame went back to the pool.
 
+The final run on the release ZIP `9c2d8243…acf5` (7.1), every fault kind spread over each run:
+
+| run | result | hands | actions confirmed / attempted | harness working set growth (MB) / slope (MB/min) | harness private bytes slope (MB/min) | table windows (peak at one moment) | entries let go and kept by the harness: Workbench log; simulator record | lowest free RAM (MB of 16,379) |
+|---|---|---|---|---|---|---|---|---|
+| R: one table, 120 min, tournament 8-max | pass | 1,114 | 6,911 / 6,913 | 2.3 / 0.075 | 0.123 | 50 MB (95 windows over the run, at most 1 at once) | none (the longest window logged 257) | 12,313 |
+| one table, 120 min, cash 8-max (c8-1x120) | pass | 324 | 7,624 / 7,627 | 9.8 / 0.055 | 0.127 | 48 MB (2 windows over the run, at most 1 at once) | 3,537 of 3,537; 1,535 of 1,535 (gap 0; the longest window logged 6,537) | 12,556 |
+| one table, 120 min, cash 6-max (c6-1x120) | pass | 416 | 7,370 / 7,373 | 9.8 / 0.021 | 0.089 | 47 MB (2 windows over the run, at most 1 at once) | 3,319 of 3,319; 1,319 of 1,319 (gap 0; the longest window logged 6,319) | 12,225 |
+| S: one table, 60 min, tournament 8-max | pass | 560 | 3,478 / 3,482 | −1.4 / −0.033 | 0.005 | 49 MB (56 windows over the run, at most 1 at once) | none (the longest window logged 144) | 13,239 |
+| S: one table, 60 min, cash 6-max | pass | 213 | 3,699 / 3,701 | 3.3 / 0.122 | 0.196 | 49 MB (3 windows over the run, at most 1 at once) | none (the longest window logged 2,762) | 12,245 |
+
+- Every judged process stayed within the unchanged limits in all five runs; confirmation p95 52 to 54.5 ms; 0 host communication
+  failures; every frame went back to the pool.
+- The windows over the run in the tables of this section, and in the job tables of section 7, are the capacity summary's count, which
+  takes a process to be its name and its id. When Windows gave a new table window the id of a closed one, the summary counted the two
+  windows as one. R opened 97 table windows in each of its runs (the summary counted 94 in round 2, then 95, 93 and 95 in the three
+  final runs above), and S's tournament run 57 each time (the summary: 54, 54 and 56); no other run of the three final runs had a
+  reused id. The memory judgement is not affected: it tells processes apart by their start time as well. The summary's CPU time per
+  role leaves out the earlier window of each reused id, 1.8 to 7 % of the table windows' CPU time in these runs. A reporting defect,
+  found after the release ZIP was built; it changes no verdict and is open (section 11).
+
 ## 7. Priority 5: regression and the final run
 
 The release ZIP is now `9c2d8243…acf5`. It replaced `2883bf3f…5bd6` after option L failed on your PC (sections 8 and 9.7). Sections
@@ -380,11 +444,86 @@ differs from `9c2d8243…acf5` only in the simulator fixture (`src/fixture-deale
 ### 7.1 Final run on the release ZIP `9c2d8243…acf5`
 
 Run [48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177) started at 01:18 UTC on 11 December on the committed
-release ZIP `9c2d8243…acf5` (its SHA-256 checked in every job), with the same jobs as the run on `2883bf3f…5bd6` (7.2). **It is in
-progress**, and this section will be completed when it ends. At 01:20 UTC launcher V had already failed without playing, as at the
-first attempt in 7.2. The CI machine could not download the virtual display driver (`Unable to connect to the remote server`), the
-display stayed at 1024 × 768, and the runner refused to play ("This is not a pass"). V will be run again alone once the other jobs have
-ended.
+release ZIP `9c2d8243…acf5` (its SHA-256 checked in every job), with the same jobs as the run on `2883bf3f…5bd6` (7.2), and its first
+attempt ended at 03:45 UTC: 44 of its 45 jobs passed. Launcher V did not play: the download of the virtual display driver failed on the
+CI machine (`WebException: Unable to connect to the remote server`), the primary monitor stayed at 1024 × 768 at 125 %, and the runner
+refused, as designed, to play a display check on a display other than the one it checks (exit code 1, "This is not a pass"). That job
+alone was run again in the same run on the same ZIP once the others had ended (attempt 2, ended at 04:17 UTC), and passed. No other job
+was run again.
+
+| job | result | detail |
+|---|---|---|
+| package | PASS | verification of the committed ZIP from a fresh extraction into a path with spaces: OK, 1,773 of 1,773 listed files; EightMax 5.1 `mwcli.exe` unchanged |
+| startup | PASS | 115 passed, 0 failed, 0 warnings, 5 skipped |
+| profile | PASS (a measurement; no time limit) | offline per-frame time, 6.3 / 6.2 code on the same runner, three alternating repetitions; means: tournament 6-max 1.384 / 1.203 ms, tournament 8-max 1.472 / 1.355, cash 6-max 1.275 / 1.244, cash 8-max 1.492 / 1.451 (6.3 +15.0, +8.6, +2.4 and +2.8 % against 6.2; below); 0 refused readings |
+| probe | PASS | 258,360 requests at 4 to 12 clients, idle and beside the simulator-only eight-table load (machine CPU 59.3–99 %): 0 busy, 0 `fetch failed`; request-log writes at most 47 ms and handler waits at most 128.8 ms (0 and 3 over 100 ms; no request failed). The load workload (about 8 times real speed, in-process simulator, not judged) failed its own memory check as in every 6.2 final run (8.456 MB/min); one of its presses had no reliable reading within 800 ms (its limit at that speed) while the injected minimise fault had the window minimised, a warning: the journal read afterwards showed it applied once (no duplicate, no input the Workbench did not send); every raw frame returned at the end |
+| dialog | PASS | 14 of 14 steps: the saved tournament resumed, accessible names and description, a missing file refused with a warning that names it |
+| full acceptance, 6.3 ZIP and 6.2 ZIP (baseline) | PASS, PASS | 144 passed, 0 failed, 0 warnings, 5 skipped each |
+| linux | PASS | complete suite on the 6.3 tree: 1,500 tests, 1,449 passed, 0 failed, 51 skipped (`http-029` did not fail this time); on the 6.2 tree: 1,439 tests, 1,388 passed, 0 failed, 51 skipped; the runner in mode all: PASS |
+| launcher I, 100 % and 125 % | PASS, PASS | startup 11 of 11; targeted 3 of 3 (the old option H cash invocation with an injected fixture timeout fails as designed); input safety and outcome classes 119 passed, 1 skipped; hand-state reconstruction 30 of 30; faults 3 of 3; profile and memory 2 of 2; releases and regression 377 passed, 0 failed, 11 skipped; windows 2 of 2 |
+| launcher H, 100 % and 125 % | PASS, PASS | the four option H workloads (10 minutes): harness slopes, tournament one table 0.028 / −0.007 MB/min (100 % / 125 %), two tables −0.394 / −0.247, cash one table −1.036 / −1.392, two tables −2.066 / −1.328 |
+| launcher J, 125 % | PASS | two tables, 20 minutes: 702 of 708 confirmed; harness −0.418 MB/min; 6 processes judged, all within the limits |
+| launcher K, 100 % | PASS (a warning in the five-table run and a warning in the eight-table run) | five tables tournament 6-max, 30 minutes: 2,501 of 2,514 confirmed, 0.73 MB/min, 10 judged; eight tables tournament 8-max: 2,456 of 2,514, 0.267 MB/min, 13 judged. Warnings below |
+| launcher L, 125 % | PASS | one table, 10 minutes: tournament 547 of 551, harness −0.89 MB/min; cash 618 of 623, −1.679. The simulator fixture of the tournament run (11 table windows): private bytes +1.4 MB and 0.095 MB/min, working set −0.058 MB/min (on `2883bf3f…5bd6` in 7.2: +14.3 MB, 3.414 and 1.067 MB/min; 9.7) |
+| launcher M, 125 % | PASS | one table, 20 minutes: tournament 1,114 of 1,118, 0.645 MB/min; cash 1,216 of 1,220, 0.151 |
+| launcher V, 3840 × 2160 at 125 % (virtual display on the CI runner) | attempt 1: **FAIL** (not played); attempt 2: PASS | attempt 1: the download of the virtual display driver failed on the CI machine (`Unable to connect to the remote server`), the primary monitor stayed at 1024 × 768 at 125 %, and the runner refused to play ("NOT PLAYED … This is not a pass"). Attempt 2: Windows reported 3840 × 2160 at 125 % on the primary monitor. Tournament one table 569 of 572 confirmed, −0.683 MB/min; cash one table 634 of 638, −1.573; tournament two tables 368 of 374, −0.223; press to confirmation p95 22.1, 25.4 and 17.9 ms |
+| launcher S, 100 % | PASS | one table, 60 minutes: tournament 8-max 3,478 of 3,482 confirmed, harness −1.4 MB / −0.033 MB/min, 5 processes judged; cash 6-max 3,699 of 3,701, 3.3 MB / 0.122 MB/min, 6 judged; all within the limits |
+| launcher R, 100 % | PASS | tournament 8-max, one table, 120 minutes: 1,114 hands, 6,911 of 6,913 confirmed; harness 2.3 MB / 0.075 MB/min (private bytes 0.123 MB/min), 5 judged, all within the limits; 97 table windows over the run, at most 1 at once (the capacity summary counts 95; section 6.3); confirmation p95 52.9 ms |
+| launcher P, 100 % | PASS (three runs with a warning) | 1, 2, 5, 8 and 10 tables in four formats, 5 minutes each: 20 of 20 runs passed; the ten-table cash runs completed 19 and 13 hands against the lowered minimum of 7 (section 6.1) |
+| sustained c6-1x120, c8-1x120 | PASS, PASS | one table, 120 minutes, cash 6-max: 416 hands, 7,370 of 7,373 confirmed, harness 9.8 MB / 0.021 MB/min; cash 8-max: 324 hands, 7,624 of 7,627, 9.8 MB / 0.055 MB/min; both read the whole record (6.3) |
+| sustained matrix (20 workloads) | 20 PASS (t6-5x30, t6-8x30 and t8-time-2x40 with a warning each) | see below |
+| sustained b62-t8-1x10, b62-c6-1x10 (6.2 ZIP) | PASS, PASS (6.2 judgement) | the 6.2 memory check passed both: harness 1.28 and 1.724 MB/min on its own samples; its system sampler judged no process in either run (samples over 593,344 and 599,705 ms, under its 600,000 ms). The 6.3 judgement of the same samples: 0.231 and **3.15** MB/min, the cash run over the limit (its private bytes grew 2.668 MB/min) (3.4). The 6.3 ZIP's same workloads in this run: −0.69 and 0.161 |
+
+The 20-workload matrix of Milestone 6 against the 6.2 release candidate's final run
+([47805938096](https://github.com/derekwtgm/PTO/actions/runs/47805938096)):
+
+| workload | 6.3 result | hands | actions attempted / confirmed | harness slope (MB/min) | confirmation p95 (ms) | 6.2 result | 6.2 slope | 6.3 warning |
+|---|---|---|---|---|---|---|---|---|
+| t6-1x10 | PASS | 95 | 574 / 571 | 0.006 | 53.5 | **FAIL** | 3.055 |  |
+| t6-2x10 | PASS | 39 | 357 / 351 | −2.773 | 52.5 | PASS | −2.782 |  |
+| t8-1x10 | PASS | 91 | 546 / 545 | −0.69 | 51.8 | PASS | 0.943 |  |
+| t8-2x10 | PASS | 47 | 362 / 357 | −0.504 | 53.4 | PASS | 1.713 |  |
+| t6-5x30 | PASS, warning | 319 | 2,530 / 2,517 | 0.138 | 52 | PASS, warning | 0.317 | warning: 1 press caught in flight by the injected close / reopen and 1 press with no reliable reading within 4 s (below) |
+| t6-8x30 | PASS, warning | 267 | 2,508 / 2,454 | 0.168 | 51.9 | PASS | 0.402 | warning: 1 press caught in flight by the injected close / reopen and 1 press with no reliable reading within 4 s (below) |
+| t8-5x30 | PASS | 334 | 2,535 / 2,522 | 0.376 | 53.5 | PASS, warning | 0.305 |  |
+| t8-8x30 | PASS | 272 | 2,552 / 2,478 | 0.372 | 52.8 | PASS, warning | 0.594 |  |
+| c6-1x10 | PASS | 31 | 612 / 610 | 0.161 | 53.5 | **FAIL** | 2.808 |  |
+| c6-2x10 | PASS | 18 | 357 / 351 | −1.311 | 55.1 | PASS | −0.809 |  |
+| c8-1x10 | PASS | 25 | 623 / 620 | −0.224 | 55.3 | PASS | 0.834 |  |
+| c8-2x10 | PASS | 16 | 361 / 355 | −0.34 | 54.6 | PASS | −0.054 |  |
+| c6-5x30 | PASS | 146 | 2,489 / 2,474 | 0.566 | 54.7 | PASS | 0.504 |  |
+| c6-8x30 | PASS | 134 | 2,478 / 2,408 | 0.487 | 54.4 | PASS | 0.31 |  |
+| c8-5x30 | PASS | 107 | 2,532 / 2,518 | 0.608 | 54.3 | PASS | 0.599 |  |
+| c8-8x30 | PASS | 102 | 2,491 / 2,421 | 0.708 | 54.2 | PASS | 0.703 |  |
+| t8-time-2x40 | PASS, warning | 205 | 1,629 / 1,625 | 0.281 | 52.2 | PASS, warning | 0.079 | warning: 1 press caught in flight by the injected close / reopen (below) |
+| t6-time-2x40 | PASS | 242 | 1,706 / 1,702 | 0.329 | 52 | PASS, warning | 0.373 |  |
+| t8-2x10-fast | PASS | 65 | 526 / 519 | −0.873 | 52.5 | PASS | 1.404 |  |
+| c6-2x10-custom1600 | PASS | 23 | 441 / 435 | −2.713 | 54.5 | PASS | −0.998 |  |
+
+- Eight runs passed with a warning, each for one or two presses that an injected fault left uncertain: K (5 tables, tournament 6-max,
+  30 minutes): 1 press caught in flight by the injected close / reopen; K (8 tables, tournament 8-max, 30 minutes): 1 press caught in
+  flight by the injected close / reopen; P (5 tables, tournament 6-max, 5 minutes): 1 press caught in flight by the injected close /
+  reopen and 1 press with no reliable reading within 4 s while the injected minimise fault had the window minimised; P (8 tables,
+  tournament 6-max, 5 minutes): 1 press with no reliable reading within 4 s while the injected minimise fault had the window minimised;
+  P (5 tables, tournament 8-max, 5 minutes): 1 press with no reliable reading within 4 s while the injected minimise fault had the
+  window minimised; t6-5x30: 1 press caught in flight by the injected close / reopen and 1 press with no reliable reading within 4 s
+  while the injected minimise fault had the window minimised; t6-8x30: 1 press caught in flight by the injected close / reopen and 1
+  press with no reliable reading within 4 s while the injected minimise fault had the window minimised; t8-time-2x40: 1 press caught in
+  flight by the injected close / reopen. The simulator applied every one of them, and where a later frame of the window existed the
+  late journal evidence said "applied" too. Each paused its table for review and none was repeated.
+- Totals of the 20 workloads: 28,209 actions attempted, 27,833 confirmed (6.2 release candidate 2: 27,830 and 27,448). The one-table
+  10-minute workloads: harness slopes −0.69 to 0.161 MB/min (6.2: two of the four over the limit, 3.055 and 2.808).
+- Every gameplay run of the 6.3 ZIP on real windows in this run (65 runs, 7,217 hands): 79,505 actions attempted, 78,521 confirmed
+  (78,517 by the frame and the journal together, 4 by the journal alone after the hand had ended: the repair of 4.1 at work); 0 host
+  communication failures, 0 unexpected pauses, 0 inputs the Workbench did not send, every frame back in the pool (sections 4.2 and 5).
+- The simulator fixture, against the run on `2883bf3f…5bd6` (7.2): its private bytes grew at most 0.348 MB/min over the second half of
+  any run (3.414 before), and its working set at most 0.57 MB/min (1.743 before); table by table in 9.7.
+- The profile job measures, offline, the per-frame time of the 6.3 and 6.2 readers with the simulator's renderer in the same process.
+  It draws its frames with one dealer per format and never reopens a table, so the repair of 9.7 does not change what it measures. The
+  first repetition of the 6.3 code runs first on a fresh machine and was the slowest of its three in three of the four formats
+  (tournament 8-max 1.728 ms against 1.369 and 1.320). Without the first repetitions, 6.3 against 6.2: tournament 6-max +12.5 %,
+  tournament 8-max +0.4 %, cash 6-max +1.3 %, cash 8-max +2.5 %. Tournament 6-max stays above 6.2's as in every final run (12.6, 9.6,
+  0.4 and 10.1 % before); the open question of 11.
 
 ### 7.2 Final run on ZIP `2883bf3f…5bd6` (before your PC runs)
 
@@ -649,6 +788,13 @@ partial results are not used here). The jobs that ended:
   3840 × 2160 at 125 % on the virtual display and all three V runs passed: tournament 8-max one table 561 of 566 confirmed, harness
   0.009 MB/min; cash 6-max one table 637 of 640, −1.749; tournament 8-max two tables 368 of 376, 0.278; press to confirmation p95 21.3,
   25.1 and 18 ms. Every action left unconfirmed was inside an injected fault, paused its table and was not repeated.
+- In the final run on the release ZIP `9c2d8243…acf5` (7.1) V did not play at its first attempt either: the download of the virtual
+  display driver failed on the CI machine, the display stayed at 1024 × 768, and the runner refused to play (not a pass). At the second
+  attempt Windows reported 3840 × 2160 at 125 % on the virtual display and all three V runs passed: tournament 8-max one table 569 of
+  572 confirmed, harness −0.683 MB/min; cash 6-max one table 634 of 638, −1.573; tournament 8-max two tables 368 of 374, −0.223; press
+  to confirmation p95 22.1, 25.4 and 17.9 ms. Every action left unconfirmed was inside an injected fault, paused its table and was not
+  repeated. The simulator fixture of the one-table tournament run: private bytes +1.4 MB and 0.101 MB/min (on `2883bf3f…5bd6`: +13.4 MB
+  and 2.147).
 - What the CI runs show: the Workbench, its capture and its input work at 3840 × 2160 with 125 % scaling on Windows. They do not show
   your Windows 11, your GPU and driver, a physical 4K monitor or your mouse settings; the runs on your PC below do.
 
@@ -850,6 +996,35 @@ ten tables for more hands than the mouse serves.
   resident set stayed between 53.7 and 56.5 MB from the second minute onward in all three runs. The Linux resident set is not the
   Windows working set: Linux does not trim it, and these windows turn over faster than on your PC because the dealer plays every seat.
   So the figures compare the two codes; they do not forecast your PC.
+- **Before and after, on the CI machines.** The final run on the release ZIP (7.1) ran the same jobs as the run on `2883bf3f…5bd6`
+  (7.2), on the same kind of machine. In both, the fixture's working set, which is judged, stayed within the limits in every run
+  (Windows trims it on these machines). Its private bytes, recorded beside it and never trimmed, show the repair in the 10-minute runs:
+
+  | run (one table, tournament) | table windows opened | private bytes: growth (MB) / slope (MB/min), `2883bf3f…5bd6` | the same, `9c2d8243…acf5` | working-set slope (MB/min), `2883bf3f…5bd6` / `9c2d8243…acf5` |
+  |---|---|---|---|---|
+  | L, 125 %, 10 min | 11 | +14.3 / 3.414 | +1.4 / 0.095 | 1.067 / −0.058 |
+  | V, 3840 × 2160 at 125 %, 10 min | 12 / 11 | +13.4 / 2.147 | +1.4 / 0.101 | 0.468 / −0.205 |
+  | t8-1x10, 10 min | 9 | +12 / 2.219 | +1.5 / 0.126 | 0.162 / −0.299 |
+  | H, 125 %, 10 min | 11 | +9.7 / 0.623 | +1.4 / 0.109 | 0.049 / −0.02 |
+  | H, 100 %, 10 min | 11 | +3.8 / −1.091 | +1.2 / 0.235 | 1.14 / 0.054 |
+  | t6-1x10 (6-max), 10 min | 7 | +5.8 / −1.775 | +2 / 0.058 | −0.012 / −0.258 |
+  | M, 125 %, 20 min | 19 / 17 | +1.9 / 0.3 | +1.7 / 0.095 | 1.09 / 0.058 |
+  | S, 100 %, 60 min | 57 | +4.5 / 0.301 | +4.5 / 0.119 | 0.039 / −0.061 |
+  | R, 100 %, 120 min | 97 | +4 / −0.015 | +5.9 / 0.015 | −0.021 / −0.044 |
+  | b62-t8-1x10: the 6.2 ZIP in the same run, 10 min | 9 | +3 / −0.295 | +3.2 / −0.094 | 1.454 / −0.01 |
+
+  The runs of 60 and 120 minutes level off with either code: S (tournament, 57 table windows) +4.5 MB / 0.301 MB/min before the repair
+  and +4.5 / 0.119 after, R (97 windows) +4 / −0.015 and +5.9 / 0.015. A long run has time for the full collections that free the
+  closed windows' buffers of the old code, so its private bytes level off; in a 10-minute run the rise between two collections decides
+  the slope (on your PC, L's second half had none). The new code adds no buffers per window.
+
+  Over every judged run of the fixture (43 runs of 10 to 120 minutes in this run, 43 in the other): private bytes at most +5.9 MB and
+  0.348 MB/min over the second half (before: +14.3 MB and 3.414 MB/min); working set at most 0.57 MB/min (before: 1.743). In the same
+  run, on the same workload and with as many table windows (9), the 6.2 ZIP's fixture (b62-t8-1x10) grew +3.2 MB and −0.094 MB/min, the
+  6.3 ZIP's (t8-1x10) +1.5 MB and 0.126 MB/min (before the repair: +12 MB and 2.219 MB/min, against the 6.2 ZIP's +3 MB and −0.295
+  MB/min). In the five- and eight-table runs of 30 minutes, where every live table keeps its one set of buffers as before, the private
+  bytes grew +2.6 to +3.3 MB (before: +1.7 to +4.7), with slopes of at most 0.159 MB/min (before: 0.301).
+
 - **What it needs:** option L on your PC with the release ZIP `9c2d8243…acf5`, then V (PC instructions). Until L passes there,
   acceptance stays open.
 
@@ -878,35 +1053,45 @@ The container has 4 processors and 15 GB, Node 22 and Mono with Xvfb, and no win
 
 ## 11. Open, and what needs your PC
 
-- **The final run on the release ZIP `9c2d8243…acf5`** (7.1) is in progress. Launcher V failed without playing at its first attempt
-  (the CI machine could not download the virtual display driver) and will be run again alone. The previous ZIP's final run (7.2)
-  passed 44 of its 45 jobs at the first attempt, and V at its second.
-- **The offline profile of tournament 6-max**: the 6.3 tree's mean per-frame time was 10.1 % above 6.2's in this run (12.6, 9.6 and
-  0.4 % in the earlier final runs). The recognition does the same work and allocation per frame; the difference follows garbage
-  collections that land in the measured frames (7.2 and the development log). Why the 6.3 profile process collects more often is open;
-  on real windows the 6.3 harness uses less CPU than 6.2's.
+- **The final run on the release ZIP `9c2d8243…acf5`** (7.1): 44 of 45 jobs passed at the first attempt; launcher V, which did not play
+  at its first attempt because the CI machine could not download the virtual display driver, passed at its second. No other job was run
+  again. The simulator fixture's private bytes grew at most 0.348 MB/min over the second half of any of its runs (9.7).
+- **The offline profile of tournament 6-max**: the 6.3 tree's mean per-frame time was 15.0 % above 6.2's in the final run (12.5 %
+  without the first repetition, which runs first on a fresh machine; 12.6, 9.6, 0.4 and 10.1 % in the earlier final runs). The
+  recognition does the same work and allocation per frame; the difference follows garbage collections that land in the measured frames
+  (7.1, 7.2 and the development log). Why the 6.3 profile process collects more often is open; on real windows the 6.3 harness uses
+  less CPU than 6.2's.
 - **Test isolation of `tests/http-029.test.cjs`** (Linux only; skipped on Windows, which has no Mono): it binds the desktop host's
   fixed port 48713, which other Mono host tests also bind, so under the parallel suite it can fail with `Address already in use` (once
-  in each of the last two final runs, on the 6.3 and on the 6.2 tree); alone it passed every time. The CI job runs a file that fails
-  under the parallel load alone three times. Not changed: a test-only change would need a new package and another final run.
-  Recommended next: run the tests that bind 48713 one at a time.
+  in each of the two final runs before the last, on the 6.3 and on the 6.2 tree; not in the last); alone it passed every time. The CI
+  job runs a file that fails under the parallel load alone three times. Not changed: a test-only change would need a new package and
+  another final run. Recommended next: run the tests that bind 48713 one at a time.
+- **The capacity summary's count of processes per role** (`tools/capacity-0370m63.cjs`, in the package) takes a process to be its name
+  and its id. When Windows reuses the id of a closed table window for a new one, the summary counts one window instead of two and
+  leaves the earlier window's CPU time out of the role's CPU figure. In the three final runs R and S's tournament run opened 97 and 57
+  table windows each time, and the summary counted 93 to 95 and 54 to 56 (section 6.3). Found after the release ZIP was built. It
+  changes no verdict: the memory judgement tells processes apart by their start time as well, and section 9.7 counts the windows
+  opened. Recommended next: key the summary's processes by their start time too, as the memory judgement does.
 - **One minimum was lowered**, with its evidence: the cash hands a ten-table run shorter than 30 minutes must complete, now the
-  eight-table minimum (5 minutes: 20 to 7; 15 minutes: 40 to 20; section 9.6). In the final run the ten-table cash runs completed 20
-  (6-max) and 12 (8-max) hands: under the earlier minimum of 20 the eight-max run would have failed again, so P passes only with the
-  lowered minimum. No test was disabled or skipped, and the memory limits and every other check are unchanged.
+  eight-table minimum (5 minutes: 20 to 7; 15 minutes: 40 to 20; section 9.6). In the final run the ten-table cash runs completed 19
+  (6-max) and 13 (8-max) hands: under the earlier minimum of 20 the 6-max and 8-max runs would have failed again; P passes only with
+  the lowered minimum. No test was disabled or skipped, and the memory limits and every other check are unchanged.
 - **Your PC.** V, L, H and K ran on 10 December on `2883bf3f…5bd6` at 3840 × 2160 and 125 % (section 8). 10 of the 11 runs passed.
   L's one-table tournament failed on the simulator fixture's memory slope (3.893 MB/min). The cause is repaired in `9c2d8243…acf5`
   (9.7) but **not yet run on your PC**. Needed: L on the release ZIP, then V (`EightMax-0.37.0-Milestone-6.3-PC-Test-Instructions.md`).
   H and K passed and are optional.
-- **Microsoft Defender on your PC** flagged the download of `2883bf3f…5bd6` as `Trojan:Script/Ulthar.A!ml`, a machine-learning
-  verdict on a script file. Defender on GitHub-hosted Windows machines found nothing: not in any of a run's eight scans (each
-  ZIP and its extracted tree, locally and with the cloud lookup), and not on the browser download path. That covered `2883bf3f…5bd6` and the 6.2 ZIP (run 48648070405, definitions 1.465.36.0), and `9c2d8243…acf5` and the
-  6.2 ZIP (run 48689176681, definitions 1.465.37.0). Those machines never send file samples, so they cannot repeat a verdict that
-  Microsoft's cloud gives after analysing a sample. Open: which file the verdict names, and Microsoft's answer to a report of an
-  incorrect detection. No file was changed to avoid the detection. The EightMax programs are not code-signed; signing them is your
-  decision.
+- **Microsoft Defender on your PC** flagged the download of `2883bf3f…5bd6` as `Trojan:Script/Ulthar.A!ml`, a machine-learning verdict
+  on a script file. Defender on GitHub-hosted Windows machines found nothing: not in any of a run's eight scans (each ZIP and its
+  extracted tree, locally and with the cloud lookup), and not on the browser download path. That covered `2883bf3f…5bd6` and the 6.2
+  ZIP (run 48648070405, definitions 1.465.36.0), and `9c2d8243…acf5` and the 6.2 ZIP (run 48689176681, definitions 1.465.37.0). Those
+  machines never send file samples, so they cannot repeat a verdict that Microsoft's cloud gives after analysing a sample. Open: which
+  file the verdict names, and Microsoft's answer to a report of an incorrect detection. No file was changed to avoid the detection. The
+  EightMax programs are not code-signed; signing them is your decision.
 - **The CI download of the virtual display driver** (from the vendor's site) failed at the first attempt of launcher V in the last two
-  final runs. Recommended next: retry the download in `m370m63-ci/display-4k-0370m63.ps1` (CI only, not part of the package).
+  final runs, and V was run again by hand each time. The CI script `m370m63-ci/display-4k-0370m63.ps1` (CI only, not part of the
+  package) now makes up to four attempts, 20, 40 and 80 s apart, and records each failed one (development round 4, run 48701355778:
+  success; the download succeeded at its first attempt, so the retry itself has not run yet). It applies to the next run of the
+  workflow; the final runs above used the script without the retry.
 - **Safety refusals at 8 and 10 tables** remain frequent (30–37 and 98–112 per 15 minutes), mostly decision deadlines that passed while
   the action waited for the one mouse (6.1). Nothing is pressed and nothing is repeated, so this costs throughput, not safety. The input
   scheduler already serves the earliest deadline first and never speeds a movement up to meet a deadline. Not changed in 6.3: fewer

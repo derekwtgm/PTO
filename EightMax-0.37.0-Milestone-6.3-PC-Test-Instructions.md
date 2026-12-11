@@ -4,10 +4,13 @@
 display line of every run said so). V, H and K passed. L failed one check: the memory slope of the **simulator fixture**, the process
 that runs the test tables (one-table eight-max tournament: +14.6 MB, allowed 77.3, but 3.893 MB/min over the second half; the limit,
 2 MB/min, is unchanged). Its cause is repaired in this ZIP (validation report, section 9.7): every new table window (one at each
-tournament end) allocated about 3 MB of picture buffers, and the closed window's buffers waited for a full memory clean-up. **Please run
-L again on this ZIP, then V.** Every other Windows result comes from GitHub-hosted `windows-latest` machines (Windows Server, 4 logical
-processors, 16 GB, no GPU, one virtual display); their 3840 × 2160 runs used a virtual display driver installed on the CI machine only.
-Milestone 6.3 acceptance stays open until L passes on your PC.
+tournament end) allocated about 3 MB of picture buffers, and the closed window's buffers waited for a full memory clean-up. The final
+CI run on this ZIP ([48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177)) passed all 45 jobs (launcher V at its
+second attempt, after the CI machine failed to download its virtual display driver). Across its runs the fixture's private bytes grew
+at most 0.348 MB/min over the second half, against 3.414 MB/min in the previous ZIP's final run (validation report, section 9.7).
+**Please run L again on this ZIP, then V.** Every other Windows result comes from GitHub-hosted `windows-latest` machines (Windows
+Server, 4 logical processors, 16 GB, no GPU, one virtual display); their 3840 × 2160 runs used a virtual display driver installed on
+the CI machine only. Milestone 6.3 acceptance stays open until L passes on your PC.
 
 ### Your results on the previous ZIP (`2883bf3f…5bd6`, 10 December 2026)
 
