@@ -264,7 +264,7 @@ minutes, 0.712 MB/min), launcher L (one table, 10 minutes: tournament −0.206, 
 the CI virtual display: three runs passed) and the sustained workloads t6-1x10, t6-2x10, t6-5x30, t6-8x30 (pass with one warning: a
 press caught by the injected host outage, which the journal shows was not applied), t8-1x10, t8-2x10, t8-8x30, c6-1x10, c6-2x10 and
 c8-2x10. The other 21 were cancelled. The results are on the branches `m63-0370-results/47904944269-*` and in the validation report
-(section 7.2).
+(section 7.5).
 
 ### Development checkpoint 6: the per-role figures of the capacity summary
 
@@ -620,3 +620,36 @@ about 80 ms faster. Nothing was changed; why the 6.3 process collects more often
   verification from a fresh extraction into a path with spaces: OK, 1,773 of 1,773 listed files, `mwcli.exe` unchanged, every
   executable as recorded. It replaces `2883bf3f…5bd6`; its 15 changed or new files are in the overlay. The final workflow runs every
   job again on it.
+
+### Development checkpoint 16: the final run on `9c2d8243…acf5` started; Defender scan of it; local results
+
+- Final run [48689053177](https://github.com/derekwtgm/PTO/actions/runs/48689053177) started at 01:18 UTC on 11 December on the
+  committed release ZIP `9c2d8243…acf5`, with the jobs of run 47951355570. Launcher V failed without playing at its first attempt,
+  exactly as in 47951355570: the CI machine could not download the virtual display driver from the vendor's site (`WebException:
+  Unable to connect to the remote server`), the display stayed at 1024 × 768 at 125 %, and the runner refused to play ("This is not a
+  pass"). It will be run again alone once the other jobs have ended. The other jobs are running.
+- Defender run [48689176681](https://github.com/derekwtgm/PTO/actions/runs/48689176681) (`defender-request-0370m63.json`, the workflow
+  of checkpoint 14 pointed at the new SHA-256) scanned `9c2d8243…acf5` and the 6.2 ZIP. Definitions 1.465.37.0 (10 December, 17:49
+  UTC), engine 1.1.26110.6, platform 4.18.26100.4. In passes A (local) and B (cloud lookup, samples never sent), each ZIP and each
+  extracted tree, archives scanned, exclusions ignored: 0 threats in 8 scans. In pass C (real-time and download protection on, the
+  runner's exclusions removed, each ZIP saved through the Windows Attachment Services as a browser saves a download), the save
+  returned 0, both files were kept with their SHA-256 unchanged, and there were no detections and no detection events.
+- Linux, on the release tree: the runner's targeted mode passed (36 test files, 234 passed, 0 failed, 0 skipped, with
+  `tests/fixture-buffers-0370m63.test.cjs` 5 of 5; three gameplay runs on the in-process simulator passed, the injected-timeout one
+  failing as designed).
+- The 22-minute before/after runs of the fixture (seed 3, the scratch driver of checkpoint 15) ended:
+
+  | 22 minutes | new windows | growth (allowed) | slope over the second half | resident set at the end (peak) | open files at the end |
+  |---|---|---|---|---|---|
+  | old code, seed 3 | 35 | +44.5 MB (80.1) | −0.175 MB/min | 106.3 MB (112.3) | 59 (36 oracle files) |
+  | new code, seed 3 | 35 | +1.8 MB (77.5) | 0.155 MB/min | 56.2 MB (56.5) | 24 (1 oracle file) |
+
+  The old code passed the slope check this time. Its resident set rose from 60 MB at 2 minutes to 109 MB at 12 minutes and then stayed
+  there: once full collections freed the closed windows' buffers, the allocator reused their memory, and the second half fell on that
+  plateau. Whether the old code passed depended on where the collections fell, as on your PC (L against H and V). The new code stayed
+  between 53.7 and 56.5 MB from the second minute onward in all three of its runs.
+- In run 47951355570 (CI, the previous ZIP) the fixture's private bytes, which Windows does not trim, showed the growth that its
+  trimmed working set hid. In the one-table tournament runs of 10 minutes they grew +9.7 to +14.3 MB, and 2.1 to 3.4 MB/min over the
+  second half (L 3.414, t8-1x10 2.219, V 2.147). The same figures from the new final run will show the repair on Windows.
+- Validation report: the PC results (section 8), the repair (9.7), the new section 7.1 (the subsections of section 7 renumbered: the
+  run on `2883bf3f…5bd6` is now 7.2), sections 1, 2, 10 and 11.
