@@ -110,7 +110,7 @@ jobs:
           out="$RUNNER_TEMP/m64-probe"
           have=$(sha256sum "m63/$M63_ZIP" | cut -d' ' -f1); [ "$have" = "$M63_SHA256" ] || { echo "6.3 ZIP SHA mismatch $have"; exit 1; }
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open(sys.argv[2],'wb').write(z.read('EightMax-Test-Workbench/native/mwcli.exe'))" "m63/$M63_ZIP" "$RUNNER_TEMP/mwcli51.exe"
-          have=$(sha256sum "$RUNNER_TEMP/mwcli51.exe" | cut -d' ' -f1); echo "5.1 mwcli.exe sha256 $have (expected $MWCLI51_SHA256)" | tee -a "$out/sha.txt"; [ "$have" = "$MWCLI51_SHA256" ] || exit 1
+          have=$(sha256sum < "$RUNNER_TEMP/mwcli51.exe" | cut -d' ' -f1); echo "5.1 mwcli.exe sha256 $have (expected $MWCLI51_SHA256)" | tee -a "$out/sha.txt"; [ "$have" = "$MWCLI51_SHA256" ] || exit 1
           python -I m370m64-ci/solver-probe-0370m64.py "$RUNNER_TEMP/mwcli51.exe" m370m64-ci/probe "$out/v51" --threads 2 --build 7d08acc7eb4577ee 2>&1 | tee "$out/v51.log"
           echo "v51 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
       - name: Push the results to branch m64-0370-results/<run id>-probe
