@@ -1,0 +1,260 @@
+name: EightMax 0.37.0 Milestone 6.4 - development rounds (bundled solver probe, targeted tests on Windows and Linux)
+# Milestone 6.4 development CI (the final release ZIP is validated by windows-0370-m64.yml). The development tree is assembled as
+#   the Milestone 6.3 release ZIP (SHA-256 checked) + the committed m370m64-overlay/ (minus m370m64-overlay/DELETED.txt).
+# Jobs (each one only when dev-request-0370m64.json asks for it):
+#   probe     the bundled EightMax 5.35 solver program (solvers\eightmax-5.35\mwcli.exe) on Windows: build id, SHA-256, training
+#             states / node strategies / EV bits compared with the Linux build of the same source (m370m64-ci/probe/expected-linux.json),
+#             thread counts 2, 1 and 4, wall/CPU time and peak memory, refused faults, a run killed part-way. Optionally the same for the
+#             Milestone 5.1 rollback program (native\mwcli.exe of the 6.3 ZIP).
+#   windows   node --test on the listed tests with the tree's own runtime (runtime\node\node.exe), then the listed tool commands
+#   linux     the same tests with Node 22 on Linux, EIGHTMAX_M64_MWCLI = the committed Linux build of the 5.35 mwcli (SHA-256 checked)
+# Every result is pushed to its own branch m64-0370-results/<run id>-<job> (artifact downloads are not reachable from the analysis
+# machine). Never part of the package.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.4]
+    paths: ['dev-request-0370m64.json']
+permissions:
+  contents: write
+env:
+  M63_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+  M63_SHA256: 9c2d82436d2128357b3865316766fada9a5f64ca4d14c84eed452eb69cb5acf5
+  MWCLI535_SHA256: 621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841
+  MWCLI51_SHA256: b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72
+  LINUX_MWCLI_SHA256: 28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      probe: ${{ steps.p.outputs.probe }}
+      rollback: ${{ steps.p.outputs.rollback }}
+      windows: ${{ steps.p.outputs.windows }}
+      linux: ${{ steps.p.outputs.linux }}
+      tests: ${{ steps.p.outputs.tests }}
+      commands: ${{ steps.p.outputs.commands }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: dev-request-0370m64.json
+      - id: p
+        shell: bash
+        run: |
+          python3 -I - <<'PYEOF'
+          import json, os, re
+          d = json.load(open('dev-request-0370m64.json', encoding='utf-8'))
+          tests = [t for t in d.get('tests', []) if re.fullmatch(r'tests/[A-Za-z0-9.-]+\.test\.cjs', t)]
+          cmds = []
+          for c in d.get('commands', []):
+              assert re.fullmatch(r'[a-z0-9-]+', c['id']), c
+              assert re.fullmatch(r'tools/[a-z0-9.-]+\.(cjs|py)', c['script']), c
+              args = [str(a) for a in c.get('args', [])]
+              assert all(re.fullmatch(r'[A-Za-z0-9_.,=:/{}-]*', a) for a in args), c
+              cmds.append({'id': c['id'], 'script': c['script'], 'args': args, 'timeoutMinutes': int(c.get('timeoutMinutes', 30))})
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('probe=' + ('true' if d.get('probe') else 'false') + '\n')
+              o.write('rollback=' + ('true' if d.get('rollback') else 'false') + '\n')
+              o.write('windows=' + ('true' if d.get('windows') else 'false') + '\n')
+              o.write('linux=' + ('true' if d.get('linux') else 'false') + '\n')
+              o.write('tests=' + ' '.join(tests) + '\n')
+              o.write('commands=' + json.dumps(cmds, separators=(',', ':')) + '\n')
+          print(json.dumps(d, indent=1))
+          PYEOF
+
+  probe:
+    needs: plan
+    if: needs.plan.outputs.probe == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m370m64-overlay/EightMax-Test-Workbench/solvers/
+            /m370m64-ci/
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.rollback == 'true'
+        with:
+          path: m63
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Machine
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm64-probe'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $cs = Get-CimInstance Win32_ComputerSystem; $os = Get-CimInstance Win32_OperatingSystem; $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $m = [ordered]@{ os = $os.Caption + ' ' + $os.Version + ' build ' + $os.BuildNumber; cpu = $cpu.Name; cores = $cpu.NumberOfCores; logical = $cs.NumberOfLogicalProcessors; ramGiB = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1); gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) }
+          $j = ConvertTo-Json $m -Depth 3; [IO.File]::WriteAllText((Join-Path $out 'machine.json'), $j); $j
+      - name: Bundled 5.35 mwcli.exe - SHA-256, build id, states/strategies/EV bits vs the Linux build, faults
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/m64-probe"; mkdir -p "$out"
+          exe=m370m64-overlay/EightMax-Test-Workbench/solvers/eightmax-5.35/mwcli.exe
+          have=$(sha256sum "$exe" | cut -d' ' -f1); echo "mwcli.exe sha256 $have (expected $MWCLI535_SHA256)" | tee "$out/sha.txt"
+          [ "$have" = "$MWCLI535_SHA256" ] || { echo "SHA MISMATCH"; exit 1; }
+          python -I m370m64-ci/solver-probe-0370m64.py "$exe" m370m64-ci/probe "$out/v535" --threads 2,1,4 2>&1 | tee "$out/v535.log"
+          echo "v535 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
+      - name: Rollback 5.1 mwcli.exe (native\mwcli.exe of the 6.3 ZIP) on the same inputs
+        if: needs.plan.outputs.rollback == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/m64-probe"
+          have=$(sha256sum "m63/$M63_ZIP" | cut -d' ' -f1); [ "$have" = "$M63_SHA256" ] || { echo "6.3 ZIP SHA mismatch $have"; exit 1; }
+          python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open(sys.argv[2],'wb').write(z.read('EightMax-Test-Workbench/native/mwcli.exe'))" "m63/$M63_ZIP" "$RUNNER_TEMP/mwcli51.exe"
+          have=$(sha256sum "$RUNNER_TEMP/mwcli51.exe" | cut -d' ' -f1); echo "5.1 mwcli.exe sha256 $have (expected $MWCLI51_SHA256)" | tee -a "$out/sha.txt"; [ "$have" = "$MWCLI51_SHA256" ] || exit 1
+          python -I m370m64-ci/solver-probe-0370m64.py "$RUNNER_TEMP/mwcli51.exe" m370m64-ci/probe "$out/v51" --threads 2 --build 7d08acc7eb4577ee 2>&1 | tee "$out/v51.log"
+          echo "v51 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
+      - name: Push the results to branch m64-0370-results/<run id>-probe
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          src="$RUNNER_TEMP/m64-probe"; dest="$RUNNER_TEMP/m64-probe-branch"; mkdir -p "$dest/probe"
+          [ -d "$src" ] && cp -r "$src/." "$dest/probe/"
+          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m64-probe"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m64-0370-results/$GITHUB_RUN_ID-probe" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.4 solver probe, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m64-0370-results/$GITHUB_RUN_ID-probe" && break; sleep $((i * 5)); done
+      - name: Fail when a probe failed
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP/m64-probe/SUMMARY.txt"; ! grep -q ' exit [1-9]' "$RUNNER_TEMP/m64-probe/SUMMARY.txt"
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+            /m370m64-overlay/
+            /m370m64-ci/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble the 6.4 development tree (6.3 ZIP + m370m64-overlay) in a folder with spaces and non-ASCII characters
+        shell: bash
+        run: |
+          set -euo pipefail
+          have=$(sha256sum "$M63_ZIP" | cut -d' ' -f1); echo "6.3 zip sha256 $have (expected $M63_SHA256)"; [ "$have" = "$M63_SHA256" ]
+          base="$RUNNER_TEMP/EightMax CI (M6.4 dev) é"; mkdir -p "$base"
+          python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M63_ZIP" "$base"
+          cp -a m370m64-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
+          if [ -f m370m64-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m64-overlay/DELETED.txt; fi
+          echo "APP=$(cygpath -w "$base/EightMax-Test-Workbench")" >> "$GITHUB_ENV"
+      - name: Tests with the tree's own runtime
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm64-windows'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; Set-Location $env:APP
+          $tests = '${{ needs.plan.outputs.tests }}' -split ' ' | Where-Object { $_ -match '^tests/[A-Za-z0-9.-]+\.test\.cjs$' } | ForEach-Object { $_.Replace('/', '\') }
+          if ($tests.Count -eq 0) { 'no tests listed' | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt'); exit 0 }
+          $log = Join-Path $out 'tests.tap'; $err = Join-Path $out 'tests.stderr.txt'; "node --test --test-reporter=tap $($tests -join ' ')" | Tee-Object -FilePath (Join-Path $out 'command.txt')
+          $p = Start-Process -FilePath $node -ArgumentList ((@('--test', '--test-reporter=tap', '--test-concurrency=1') + $tests) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit(); $rc = $p.ExitCode
+          Get-Content $log | Where-Object { $_ -match '^not ok|^# ' } | Select-Object -Last 120; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err | Select-Object -Last 40 }
+          $sum = Get-Content $log | Where-Object { $_ -match '^# (tests|pass|fail|skipped|cancelled|todo) ' }; $sum | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt'); "tests exit $rc" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append
+      - name: Tool commands ({OUT} = this job's results folder)
+        continue-on-error: true
+        shell: powershell
+        env:
+          CMDS: ${{ needs.plan.outputs.commands }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm64-windows'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; Set-Location $env:APP
+          $cmds = ConvertFrom-Json $env:CMDS
+          foreach ($c in @($cmds)) {
+            if (-not $c) { continue }
+            $dir = Join-Path $out ('cmd-' + $c.id); New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $a = @($c.args | ForEach-Object { $x = $_.Replace('{OUT}', $dir); if ($x -match '\s') { '"' + $x + '"' } else { $x } })
+            $exe = if ($c.script -like '*.py') { 'python' } else { $node }
+            $argline = (@('"' + (Join-Path $env:APP $c.script.Replace('/', '\')) + '"') + $a) -join ' '
+            "$exe $argline" | Tee-Object -FilePath (Join-Path $dir 'command.txt')
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -NoNewWindow -PassThru; $null = $p.Handle
+            if (-not $p.WaitForExit([int]$c.timeoutMinutes * 60000)) { $p.Kill(); "command $($c.id) TIMEOUT" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append; continue }
+            Get-Content (Join-Path $dir 'stdout.txt') | Select-Object -Last 60; Get-Content (Join-Path $dir 'stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 20
+            "command $($c.id) exit $($p.ExitCode) seconds $([math]::Round($sw.Elapsed.TotalSeconds, 1))" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append
+          }
+      - name: Push the results to branch m64-0370-results/<run id>-windows
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          src="$RUNNER_TEMP/m64-windows"; dest="$RUNNER_TEMP/m64-windows-branch"; mkdir -p "$dest/windows"
+          [ -d "$src" ] && cp -r "$src/." "$dest/windows/"
+          find "$dest" -name '*.state' -size +20M -delete
+          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m64-windows"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m64-0370-results/$GITHUB_RUN_ID-windows" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.4 Windows development run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m64-0370-results/$GITHUB_RUN_ID-windows" && break; sleep $((i * 5)); done
+      - name: Fail when a test or command failed
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP/m64-windows/SUMMARY.txt"; ! grep -Eq 'exit (-|[1-9])|TIMEOUT|^# fail [1-9]' "$RUNNER_TEMP/m64-windows/SUMMARY.txt"
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+            /m370m64-overlay/
+            /m370m64-ci/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble the 6.4 development tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          have=$(sha256sum "$M63_ZIP" | cut -d' ' -f1); [ "$have" = "$M63_SHA256" ]
+          base="$RUNNER_TEMP/EightMax CI (M6.4 dev linux) é"; mkdir -p "$base"
+          python3 -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); z.extractall(sys.argv[2])" "$M63_ZIP" "$base"
+          cp -a m370m64-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
+          if [ -f m370m64-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m64-overlay/DELETED.txt; fi
+          mw="$GITHUB_WORKSPACE/m370m64-ci/linux/mwcli"; chmod +x "$mw"; have=$(sha256sum "$mw" | cut -d' ' -f1); [ "$have" = "$LINUX_MWCLI_SHA256" ]
+          "$mw" --build-id
+          echo "APP=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"; echo "EIGHTMAX_M64_MWCLI=$mw" >> "$GITHUB_ENV"
+      - name: Tests (Node 22, Linux mwcli of the same 5.35 source)
+        continue-on-error: true
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/m64-linux"; mkdir -p "$out"; cd "$APP"; node --version | tee "$out/node.txt"
+          tests="${{ needs.plan.outputs.tests }}"
+          if [ -z "$tests" ]; then echo 'no tests listed' > "$out/SUMMARY.txt"; exit 0; fi
+          node --test --test-reporter=tap --test-concurrency=1 $tests > "$out/tests.tap" 2> "$out/tests.stderr.txt"; rc=$?
+          grep -E '^not ok|^# ' "$out/tests.tap" | tail -120; tail -40 "$out/tests.stderr.txt"
+          grep -E '^# (tests|pass|fail|skipped|cancelled|todo) ' "$out/tests.tap" > "$out/SUMMARY.txt"; echo "tests exit $rc" >> "$out/SUMMARY.txt"; cat "$out/SUMMARY.txt"
+      - name: Push the results to branch m64-0370-results/<run id>-linux
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          src="$RUNNER_TEMP/m64-linux"; dest="$RUNNER_TEMP/m64-linux-branch"; mkdir -p "$dest/linux"
+          [ -d "$src" ] && cp -r "$src/." "$dest/linux/"
+          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m64-linux"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m64-0370-results/$GITHUB_RUN_ID-linux" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.4 Linux development run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m64-0370-results/$GITHUB_RUN_ID-linux" && break; sleep $((i * 5)); done
+      - name: Fail when a test failed
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP/m64-linux/SUMMARY.txt"; ! grep -Eq 'exit [1-9]|^# fail [1-9]' "$RUNNER_TEMP/m64-linux/SUMMARY.txt"
