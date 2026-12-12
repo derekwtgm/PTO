@@ -293,4 +293,35 @@ candidate 3 in 2 entries (`SHA256SUMS.txt`, `tests/solver-identity-0370m64.test.
 committed ZIP extracted with `unzip` into a path with a space and `é`, the 8 example states dated 6 hours ahead (recorded): startup
 checks PASS; tests in the C locale 235 passed, 3 failed (the 3 browser tests, locale); the UI test file in a UTF-8 locale 4 of 4.
 
-@@CHECKPOINT8-END@@
+Commit `aa5be198` (candidate 4, the hardened release workflow, the Defender script and the reports) started release run 5 and Defender run 4.
+
+## Checkpoint 9: release runs 5, 6 and 7, Defender 4, the release
+
+Defender run 4 ([48947273682](https://github.com/derekwtgm/PTO/actions/runs/48947273682), `aa5be198`) removed the runner image's exclusions `C:\` and `D:\` before pass A and found no threats in
+passes A, B and C for candidate 4 and the 6.3 ZIP (`defender-rc4/`).
+
+Release run 5 ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685), `aa5be198`, candidate 4), the complete matrix: 47 of 49 jobs passed. The two failures were in the CI workflow:
+- Option N: its tests passed (RESULT: PASS, first integration identical), but the watch listed `mwcli 2092` with the program
+  `C:\Windows\SYSTEM32\ntdll.dll`; the creation event of process id 2092 named the bundled 5.35 program. The watch had read the program
+  with `Get-Process` (`.Path`, the first entry of the module list); inferred: read before the process's module list named its program.
+  Repair (release workflow only, commit `baefb4c3`): the watch reads each engine program with `QueryFullProcessImageName`; an Add-Type
+  failure is written to a file and printed. Every PowerShell step of the workflow parses in PowerShell 7.5 and the declaration compiles
+  (`release-run-5/workflow-parse-check.txt`).
+- Option V: the 4K step could not reach the driver vendor (4 attempts, `Unable to connect to the remote server`); the display stayed
+  1024 x 768 and the runner refused to play.
+
+Release run 6 ([48948196673](https://github.com/derekwtgm/PTO/actions/runs/48948196673), `baefb4c3`) ran every option that starts the 5.35 solver again on the same ZIP (A, I at 100 % and 125 %, N, U, W):
+all passed; option N 115 engine processes, all the bundled 5.35 program, no `ntdll.dll` entry. Release run 7 ([48950255585](https://github.com/derekwtgm/PTO/actions/runs/48950255585), `79e519cb`) ran
+option V: the driver was downloaded at the first attempt, Windows reported 3840 x 2160 at 125 %, PASS.
+
+Also from run 5: all 24 sustained jobs passed (t6-time-2x40 and t8-time-2x40 with a warning each), totals of the 20 matrix workloads
+28,261 actions attempted and 27,880 confirmed against 6.3's 28,209 and 27,833; the Linux complete suite had one failure under the
+parallel load in both trees (the Mono timing test of `host-slots-0370m62`), which passed alone 3 of 3; the probe answered all 336,282
+requests. Option U on Windows ran all 134 native cells of the expanded validation, identical to the Linux results apart from the
+node-output hash (CRLF); option W of run 6 repeated the performance and fault measurements on the release ZIP (performance report).
+The first integration test passed identically six times on the release ZIP on Windows (options N and I of runs 5 and 6).
+
+A claims check of the candidate 4 texts (`report-checks/candidate-4-claims-check.json`: two checkers with 320 and 214 statements and a
+completeness critic, 24 problems in its confirmed list) led to corrections in the README, the validation report, this log and the
+evidence README; two wording points of the release workflow are recorded as open (validation report, section 8), because changing the
+file would have meant testing it again. @@FINALCHECK@@

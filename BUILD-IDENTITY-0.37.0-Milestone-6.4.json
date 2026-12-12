@@ -1,0 +1,425 @@
+{
+ "format": "eightmax-release",
+ "release": "0.37.0 Milestone 6.4",
+ "applicationVersionString": "0.37.0",
+ "applicationVersionNote": "Milestone 6.4 keeps the application version 0.37.0 (src/engine.js unchanged) and rebuilds no executable: the desktop host (0.37.0.9, \"0.37.0-m6.3\"), the capture tool, the input driver, the test table, EightMaxWgc.exe, node.exe and the EightMax 5.1 engine are byte-identical to Milestone 6.3. It adds one program: the EightMax 5.35 solver mwcli.exe, used only by the offline solver analysis.",
+ "milestone": "0.37.0 Milestone 6.4: native solver integration and decision validation - recorded simulator hands are replayed offline, each decision is reconstructed by the independent rules engine (HandLedger), translated into an EightMax 5.35 game definition whose tree contains the recorded line exactly, solved by the bundled EightMax 5.35 mwcli (native calculation) or looked up in a pinned 5.35 chart when the situation matches it exactly (precomputed strategy); every returned action is checked against the poker rules; unsupported situations are reported with a reason, never replaced by the nearest strategy; gameplay, input, capture, the simulator and the desktop host are unchanged and never use the analysis.",
+ "status": "released: release candidate 4; every job of the release matrix passed in release run 5, 6 or 7 on this ZIP (the two jobs that failed in run 5, options N and V, failed in the CI workflow, not in the package); Defender run 4 found no threats; the PC tests are NOT RUN",
+ "zip": {
+  "name": "EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip",
+  "sha256": "adb50299cfc19cf6a51db3b472bff413de1e2fd3e53883e051844b52ee4b2fe2",
+  "bytes": 87090429,
+  "entries": 1882,
+  "entryTime": "2026-12-11 12:00:00",
+  "reproducible": "tools/make-release-0370m64.py package gives the same bytes from the same tree",
+  "releaseCandidate": 4
+ },
+ "replacedCandidates": [
+  {
+   "releaseCandidate": 1,
+   "sha256": "59d3c0d9456a1b36cc31c3108a259f55031bff609ba840430d15ff00e59d6008",
+   "bytes": 87084966,
+   "commit": "12971171",
+   "releaseRun": "https://github.com/derekwtgm/PTO/actions/runs/48938363920",
+   "defenderRun": "https://github.com/derekwtgm/PTO/actions/runs/48938363915",
+   "why": "release run 1 found three defects in the Milestone 6.4 test tools: option A's isolation check matched the substring 'service' in the text of 16 Milestone 6.3 files, the runner did not export HARNESS_NODE_FLAGS for the sustained jobs, and the fault cases counted the release's own example states (ZIP entries dated about 3 hours after the tests started) as work artefacts. Application, simulator, input, capture and host files are unchanged between the candidates."
+  },
+  {
+   "releaseCandidate": 2,
+   "sha256": "d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac",
+   "bytes": 87087918,
+   "commit": "4ae0f2fa",
+   "releaseRun": "https://github.com/derekwtgm/PTO/actions/runs/48941101844",
+   "defenderRun": "https://github.com/derekwtgm/PTO/actions/runs/48941101832",
+   "why": "an independent review of its repairs found that the whole-word isolation marks missed references built from path segments or backslashes (path.join, Path.Combine, analysis\\service.cjs). A local check of the extracted candidate 2 had also found that hidePaths named an application folder inside the temporary folder <temp>/... (repaired before it was committed)."
+  },
+  {
+   "releaseCandidate": 3,
+   "sha256": "ca33235873cead3f863b8ad222825b07eac89936670eba32a6a028ce408ec28a",
+   "bytes": 87090242,
+   "commit": "e96853b6",
+   "releaseRun": "https://github.com/derekwtgm/PTO/actions/runs/48944151842",
+   "defenderRun": "https://github.com/derekwtgm/PTO/actions/runs/48943737390",
+   "why": "release run 4 failed option N on the engine-process watch alone: the solver-identity test started an exact copy of mwcli.exe in a temporary folder that it deleted straight after, so the watch could not hash that program. Candidate 4 differs from candidate 3 only in that test (it checks the copy by its SHA-256 without starting it) and in SHA256SUMS.txt."
+  }
+ ],
+ "baseline": {
+  "archive": "EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip",
+  "sha256": "ab85ee9215daedd5ad72d9bb4e10f1924b82dd719d8e6caf76f8dcf5d6b22f0e",
+  "branch": "milestone-4.0-0362",
+  "commit": "ff04ca5"
+ },
+ "previousMilestone": {
+  "archive": "EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip",
+  "sha256": "9c2d82436d2128357b3865316766fada9a5f64ca4d14c84eed452eb69cb5acf5",
+  "branch": "workbench-0370-milestone-6.3"
+ },
+ "nativeEngine": {
+  "version": "5.1",
+  "build": "7d08acc7eb4577ee",
+  "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+  "changed": false
+ },
+ "nativeDecisionExecution": false,
+ "solverConnection": {
+  "simulatorUsesSolver": false,
+  "importedStrategiesConnectedToGameplay": false,
+  "newerEnginesConnected": false,
+  "nativeDecisionExecution": false,
+  "icmUsedInDecisions": false
+ },
+ "solverConnectionNote": "solverConnection describes GAMEPLAY (the simulator, the input path, live decisions): nothing there uses a solver in Milestone 6.4. The offline analysis connection is described under offlineSolverAnalysis.",
+ "offlineSolverAnalysis": {
+  "connected": true,
+  "kind": "offline replay of recorded hands; results are shown, exported and re-verified, never sent to a table",
+  "solver": {
+   "name": "EightMax",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "program": "solvers/eightmax-5.35/mwcli.exe",
+   "programSha256": "621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841",
+   "identity": "solvers/eightmax-5.35/IDENTITY.json",
+   "source": {
+    "repository": "github.com/derekwtgm/pie (read only, not modified)",
+    "branch": "ccr-41954eea-d8hzru",
+    "buildCommit": "c70092b",
+    "branchHead": "391449c111c0ba7901674abf3d6a97929a2a6e02"
+   },
+   "archive": {
+    "name": "EightMax-Windows-5.35.zip",
+    "sha256": "62a8789ae4afeecdd7bb9dd3f065a0494c75be374d51c2fa5f207d7d9bc75a21",
+    "bytes": 103834382
+   }
+  },
+  "processStartedOnlyBy": "analysis/mwcli-bridge.cjs",
+  "sources": [
+   "native-calculation",
+   "precomputed-strategy",
+   "approximation (only with explicit allowApproximation, labelled)",
+   "none (unsupported, with code and reason)"
+  ],
+  "gtoClaim": false,
+  "accuracyVerified": false,
+  "rollback": "native/mwcli.exe (EightMax 5.1, build 7d08acc7eb4577ee) is unchanged; the 5.1 and 5.35 engines compute identical states, strategies and EV bits on the probe specs (Windows CI runs 48902124622 and 48902365581)"
+ },
+ "bundledSolverProgram": {
+  "solvers/eightmax-5.35/mwcli.exe": {
+   "sha256": "621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "usedBy": "analysis/mwcli-bridge.cjs (offline solver analysis only)"
+  }
+ },
+ "newModules": [
+  "analysis/analyzer.cjs",
+  "analysis/chart-source.cjs",
+  "analysis/mwcli-bridge.cjs",
+  "analysis/service.cjs",
+  "analysis/solver-identity.cjs",
+  "src/decision-validator.js",
+  "src/hand-recorder.js",
+  "src/hand-replay.js",
+  "src/recorded-hand.js",
+  "src/solver-analysis-result.js",
+  "src/solver-analysis-ui.js",
+  "src/solver-translate-535.js"
+ ],
+ "newTools": [
+  "RUN-0370-MILESTONE6.4-TESTS.cmd",
+  "RUN-SOLVER-ANALYSIS.cmd",
+  "STANDALONE-SOLVER-CHECK.cmd",
+  "tools/chart-check-0370m64.cjs",
+  "tools/first-integration-0370m64.cjs",
+  "tools/m64-0370-tests.cjs",
+  "tools/make-release-0370m64.py",
+  "tools/record-hands-0370m64.cjs",
+  "tools/solver-analysis-0370m64.cjs",
+  "tools/solver-coverage-0370m64.cjs",
+  "tools/solver-perf-0370m64.cjs",
+  "tools/standalone-run-0370m64.cjs",
+  "tools/standalone-spec-0370m64.py",
+  "tools/translate-sweep-0370m64.cjs"
+ ],
+ "newTests": [
+  "tests/analysis-service-0370m64.test.cjs",
+  "tests/analyzer-0370m64.test.cjs",
+  "tests/chart-source-0370m64.test.cjs",
+  "tests/decision-validator-0370m64.test.cjs",
+  "tests/first-integration-0370m64.test.cjs",
+  "tests/hand-recorder-0370m64.test.cjs",
+  "tests/hand-replay-0370m64.test.cjs",
+  "tests/isolation-0370m64.test.cjs",
+  "tests/mwcli-bridge-0370m64.test.cjs",
+  "tests/recorded-hand-0370m64.test.cjs",
+  "tests/release-0370m64.test.cjs",
+  "tests/runner-0370m64.test.cjs",
+  "tests/solver-analysis-result-0370m64.test.cjs",
+  "tests/solver-analysis-ui-0370m64.test.cjs",
+  "tests/solver-coverage-0370m64.test.cjs",
+  "tests/solver-faults-0370m64.test.cjs",
+  "tests/solver-identity-0370m64.test.cjs",
+  "tests/solver-translate-0370m64.test.cjs"
+ ],
+ "newTestFixtures": [
+  "tests/fixtures/m64-fake-mwcli.cjs",
+  "tests/fixtures/m64/akq-baseline.spec.json",
+  "tests/fixtures/m64/bridge-akq-recorded.json",
+  "tests/fixtures/m64/charts/PROVENANCE.json",
+  "tests/fixtures/m64/charts/hands.jsonl",
+  "tests/fixtures/m64/charts/scenarios.json",
+  "tests/fixtures/m64/charts/scratch-bb-vs-open-6max-25bb-518.json",
+  "tests/fixtures/m64/charts/scratch-bb-vs-open-6max-25bb-518.stdout.txt",
+  "tests/fixtures/m64/charts/scratch-bb-vs-open-6max-25bb-535.json",
+  "tests/fixtures/m64/charts/scratch-bb-vs-open-8max-25bb-518.json",
+  "tests/fixtures/m64/charts/scratch-bb-vs-open-8max-25bb-518.stdout.txt",
+  "tests/fixtures/m64/translate/engine-verified.json",
+  "tests/fixtures/m64/translate/scenarios.json"
+ ],
+ "newData": [
+  "READ-ME-MILESTONE-0.37.0-M6.4-TESTS.txt",
+  "docs/SOLVER-ANALYSIS-0.37.0-M6.4.md",
+  "docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.4.md",
+  "examples/solver-analysis/coverage/README.txt",
+  "examples/solver-analysis/coverage/coverage-summary.json",
+  "examples/solver-analysis/first-integration/README.txt",
+  "examples/solver-analysis/first-integration/approximation-2.5-result.json",
+  "examples/solver-analysis/first-integration/chart-refusal-2.5-result.json",
+  "examples/solver-analysis/first-integration/comparison.json",
+  "examples/solver-analysis/first-integration/comparison.md",
+  "examples/solver-analysis/first-integration/expected-ev-output.json",
+  "examples/solver-analysis/first-integration/expected-node-output.json",
+  "examples/solver-analysis/first-integration/expected-sha256.txt",
+  "examples/solver-analysis/first-integration/expected.json",
+  "examples/solver-analysis/first-integration/precomputed-2.0-result.json",
+  "examples/solver-analysis/first-integration/standalone-ev-request.json",
+  "examples/solver-analysis/first-integration/standalone-node-request.json",
+  "examples/solver-analysis/first-integration/standalone-python-summary.json",
+  "examples/solver-analysis/first-integration/standalone-spec.json",
+  "examples/solver-analysis/first-integration/workbench-result.json",
+  "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.0.jsonl",
+  "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.5.jsonl",
+  "examples/solver-analysis/hands/sample-8max-25bb-independent-mixed-seed21-50.jsonl",
+  "examples/solver-analysis/performance/README.txt",
+  "examples/solver-analysis/performance/performance-summary.json",
+  "reports/0.37.0-m64/coverage.json",
+  "reports/0.37.0-m64/coverage.md",
+  "reports/0.37.0-m64/faults.json",
+  "reports/0.37.0-m64/faults.md",
+  "reports/0.37.0-m64/performance.json",
+  "reports/0.37.0-m64/performance.md",
+  "solvers/eightmax-5.35/IDENTITY.json",
+  "solvers/eightmax-5.35/README.txt",
+  "solvers/eightmax-5.35/mwcli.exe",
+  "solvers/eightmax-5.35/web/lib_cards.js",
+  "solvers/eightmax-5.35/web/lib_charts.js",
+  "solvers/eightmax-5.35/web/lib_charts6.js",
+  "solvers/eightmax-5.35/web/lib_deep.js",
+  "solvers/eightmax-5.35/web/lib_deeplib.js",
+  "solvers/eightmax-5.35/web/lib_deeplib519.js",
+  "solvers/eightmax-5.35/web/lib_deeplib520.js",
+  "solvers/eightmax-5.35/web/lib_deeplib528.js",
+  "solvers/eightmax-5.35/web/lib_deeplib531.js",
+  "solvers/eightmax-5.35/web/lib_deeplib535.js",
+  "solvers/eightmax-5.35/web/lib_deeplib6.js",
+  "solvers/eightmax-5.35/web/lib_eqdata.js",
+  "solvers/eightmax-5.35/web/lib_icm.js",
+  "solvers/eightmax-5.35/web/lib_pots.js",
+  "solvers/eightmax-5.35/web/lib_pushfold.js"
+ ],
+ "otherNewFiles": [
+  "evidence/0.37.0-m64/milestone-6.3-SHA256SUMS.txt"
+ ],
+ "changedModules": [
+  "READ-ME-FIRST.txt",
+  "START.html",
+  "dashboard.html",
+  "docs/CHANGELOG.md",
+  "tests/isolation-0370m4.test.cjs",
+  "tests/release-0370m63.test.cjs",
+  "tools/build.py"
+ ],
+ "unchangedEngine": {
+  "file": "src/engine.js",
+  "note": "src/engine.js is byte-identical to Milestone 6.3; tests/release-0370m64.test.cjs checks this."
+ },
+ "executables": {
+  "desktop/bin/EightMaxWorkbench.exe": {
+   "sha256": "8c880ae47ea0e8747bee6f7cb265f24b64c79aee244da933241ef5e3449e543c",
+   "milestone63Sha256": "8c880ae47ea0e8747bee6f7cb265f24b64c79aee244da933241ef5e3449e543c",
+   "rebuiltForMilestone64": false
+  },
+  "desktop/bin/EightMaxInput.exe": {
+   "sha256": "bcf5096ac2e8ff9e21f5a43c8dd0c0bdc595ba3b321de6cb8d8ac29be6a7ae08",
+   "milestone63Sha256": "bcf5096ac2e8ff9e21f5a43c8dd0c0bdc595ba3b321de6cb8d8ac29be6a7ae08",
+   "rebuiltForMilestone64": false
+  },
+  "desktop/bin/EightMaxTestTable.exe": {
+   "sha256": "f0c32d70bdab78bba8ecd49b911a0dc8b5b2e33ca1578481d075d2f11a13783d",
+   "milestone63Sha256": "f0c32d70bdab78bba8ecd49b911a0dc8b5b2e33ca1578481d075d2f11a13783d",
+   "rebuiltForMilestone64": false
+  },
+  "desktop/bin/EightMaxCapture.exe": {
+   "sha256": "9ed2256cab092ba779b6367194ee2d8662d28b5de193dcc2ae32672fc0a69fd2",
+   "milestone63Sha256": "9ed2256cab092ba779b6367194ee2d8662d28b5de193dcc2ae32672fc0a69fd2",
+   "rebuiltForMilestone64": false
+  },
+  "desktop/bin/EightMaxWgc.exe": {
+   "sha256": "bc001504382306e180af0f76abf0836d561faa07e8c210317df73048e55cafc1",
+   "milestone63Sha256": "bc001504382306e180af0f76abf0836d561faa07e8c210317df73048e55cafc1",
+   "rebuiltForMilestone64": false
+  },
+  "native/mwcli.exe": {
+   "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+   "milestone63Sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+   "rebuiltForMilestone64": false
+  },
+  "runtime/node/node.exe": {
+   "sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+   "milestone63Sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+   "rebuiltForMilestone64": false
+  }
+ },
+ "windowsBinariesRebuilt": false,
+ "rebuiltExecutables": {},
+ "acceptanceLimitsChanged": false,
+ "safetyUnchanged": [
+  "press-interlock",
+  "emergency-stop",
+  "process-ownership",
+  "no-automatic-repeat-of-rejected-or-uncertain-input",
+  "bundled-simulator-only"
+ ],
+ "memoryJudgement": {
+  "limits": "unchanged: growth <= 25 % of the first third + 64 MB, slope < 2 MB/min over the second half (Milestone 6.3)"
+ },
+ "testModes": {
+  "launcher": "RUN-0370-MILESTONE6.4-TESTS.cmd",
+  "runner": "tools/m64-0370-tests.cjs",
+  "solver": "option N: Milestone 6.4 solver analysis tests, first integration test, recorded examples",
+  "coverage": "option U: expanded validation matrix",
+  "solverPerformance": "option W: solver performance and reliability",
+  "milestone63": "options A to V run the unchanged Milestone 6.3 runner (tools/m63-0370-tests.cjs)",
+  "analysis": "RUN-SOLVER-ANALYSIS.cmd (service and command line), STANDALONE-SOLVER-CHECK.cmd (the solver alone)"
+ },
+ "rollback": {
+  "program": "native/mwcli.exe",
+  "version": "5.1",
+  "build": "7d08acc7eb4577ee",
+  "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+  "changed": false
+ },
+ "gtoClaim": false,
+ "ci": {
+  "developmentRounds": [
+   {
+    "round": 1,
+    "run": "48902124622"
+   },
+   {
+    "round": 2,
+    "run": "48902365581"
+   },
+   {
+    "round": 3,
+    "run": "48904204515"
+   },
+   {
+    "round": 4,
+    "run": "48905119396"
+   },
+   {
+    "round": 5,
+    "run": "48912751744"
+   },
+   {
+    "round": 6,
+    "run": "48919754689"
+   },
+   {
+    "round": 7,
+    "run": "48934878880"
+   },
+   {
+    "round": 8,
+    "run": "48936809278"
+   }
+  ],
+  "releaseRuns": [
+   {
+    "releaseCandidate": 1,
+    "run": "48938363920",
+    "conclusion": "cancelled after failures: 26 jobs failed, 11 passed, 12 cancelled (Validation report, section 2)"
+   },
+   {
+    "releaseCandidate": 2,
+    "run": "48941101844",
+    "conclusion": "cancelled for candidate 3: 10 jobs passed, 2 failed (options N and W, on the workflow's engine-process watch alone; their tests passed), 37 cancelled"
+   },
+   {
+    "releaseCandidate": 3,
+    "run": "48943737395",
+    "conclusion": "cancelled for the device-path repair of the workflow: 4 jobs passed (plan, package, startup, profile), 1 failed (option A, on the engine-process watch alone: an NT device path from event 4688; its tests passed), 44 cancelled"
+   },
+   {
+    "releaseCandidate": 3,
+    "run": "48944151842",
+    "conclusion": "cancelled for candidate 4: 15 jobs passed (among them full (m63), full (m64), options A, J, L, U, V, W and the sustained job t8-8x30), 1 failed (option N, on the engine-process watch alone: the temporary copy of the identity test; its tests passed), 33 cancelled"
+   },
+   {
+    "releaseCandidate": 4,
+    "run": "48947273685",
+    "commit": "aa5be198",
+    "conclusion": "failure (GitHub): 47 of 49 jobs passed, among them package, linux, dialog, startup, profile, probe, full (m63), full (m64), options A, H, I, J, K, L, M, P, R, S, U, W and all 24 sustained jobs; 2 failed in the CI workflow: option N on the engine-process watch alone (Get-Process .Path gave ntdll.dll for one solver process; its tests passed) and option V, not played because the virtual display driver could not be downloaded"
+   },
+   {
+    "releaseCandidate": 4,
+    "run": "48948196673",
+    "commit": "baefb4c3",
+    "conclusion": "success: options A, I (100 % and 125 %), N, U and W passed with the watch reading each program from the kernel (QueryFullProcessImageName); the other jobs were not requested"
+   },
+   {
+    "releaseCandidate": 4,
+    "run": "48950255585",
+    "commit": "79e519cb",
+    "conclusion": "success: option V passed at 3840 x 2160, 125 % (virtual display driver downloaded at the first attempt)"
+   }
+  ],
+  "defender": [
+   {
+    "releaseCandidate": 1,
+    "run": "48938363915",
+    "conclusion": "no threats in passes A and B; pass C download save kept the file",
+    "note": "passes A and B ran with the runner image's exclusions C:\\ and D:\\ set (MpCmdRun -DisableRemediation, which ignores file exclusions); pass C with them removed"
+   },
+   {
+    "releaseCandidate": 2,
+    "run": "48941101832",
+    "conclusion": "no threats in passes A and B; pass C download save kept the file",
+    "note": "passes A and B ran with the runner image's exclusions C:\\ and D:\\ set (MpCmdRun -DisableRemediation, which ignores file exclusions); pass C with them removed"
+   },
+   {
+    "releaseCandidate": 3,
+    "run": "48943737390",
+    "conclusion": "no threats in passes A and B; pass C download save kept the file",
+    "note": "passes A and B ran with the runner image's exclusions C:\\ and D:\\ set (MpCmdRun -DisableRemediation, which ignores file exclusions); pass C with them removed"
+   },
+   {
+    "releaseCandidate": 4,
+    "run": "48947273682",
+    "conclusion": "no threats in passes A and B, with every exclusion of the runner image removed before pass A; pass C download save kept the file"
+   }
+  ],
+  "finalResults": "release runs 48947273685, 48948196673 and 48950255585 on the ZIP of release candidate 4; Validation report, section 6"
+ },
+ "documents": {
+  "validation": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+  "integration": "EightMax-0.37.0-Milestone-6.4-Native-Solver-Integration-Report.md",
+  "coverage": "EightMax-0.37.0-Milestone-6.4-Strategy-Coverage-Report.md",
+  "mathematicalValidation": "EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md",
+  "performance": "EightMax-0.37.0-Milestone-6.4-Performance-Report.md",
+  "solverAssessment": "EightMax-0.37.0-Milestone-6.4-Solver-Assessment.md",
+  "pcTests": "EightMax-0.37.0-Milestone-6.4-PC-Test-Instructions.md",
+  "developmentLog": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+  "evidence": "m370m64-evidence/README.md"
+ }
+}
