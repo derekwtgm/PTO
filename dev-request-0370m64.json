@@ -1,24 +1,135 @@
 {
- "round": 6,
- "why": "Milestone 6.4 development round 6: the first integration test on Windows with the bundled EightMax 5.35 mwcli.exe (Workbench analyzer vs the standalone path, Python reference spec on Windows), compared bit for bit with the expectations produced by the Linux build of the same source; the standalone solver check and the solver analysis launchers run non-interactively; the analyzer, service and result tests.",
+ "round": 7,
+ "why": "Milestone 6.4 development round 7: the release candidate tree (after the review fixes, the untrained-row refusal and the display-path change) on Windows with the bundled mwcli.exe and on Linux with the Linux build of the same 5.35 source: all 18 Milestone 6.4 test files plus the 6.3 isolation and release tests; the first integration test; the standalone solver check; the launchers (unknown verb expected to exit 2); a 10-cell native coverage subset to compare state hashes and frequencies with the Linux coverage run; the performance and fault tool.",
  "probe": false,
  "rollback": false,
  "windows": true,
- "linux": false,
+ "linux": true,
  "tests": [
-  "tests/first-integration-0370m64.test.cjs",
-  "tests/analyzer-0370m64.test.cjs",
   "tests/analysis-service-0370m64.test.cjs",
+  "tests/analyzer-0370m64.test.cjs",
+  "tests/chart-source-0370m64.test.cjs",
+  "tests/decision-validator-0370m64.test.cjs",
+  "tests/first-integration-0370m64.test.cjs",
+  "tests/hand-recorder-0370m64.test.cjs",
+  "tests/hand-replay-0370m64.test.cjs",
+  "tests/isolation-0370m64.test.cjs",
+  "tests/mwcli-bridge-0370m64.test.cjs",
+  "tests/recorded-hand-0370m64.test.cjs",
+  "tests/release-0370m64.test.cjs",
+  "tests/runner-0370m64.test.cjs",
   "tests/solver-analysis-result-0370m64.test.cjs",
-  "tests/solver-identity-0370m64.test.cjs"
+  "tests/solver-analysis-ui-0370m64.test.cjs",
+  "tests/solver-coverage-0370m64.test.cjs",
+  "tests/solver-faults-0370m64.test.cjs",
+  "tests/solver-identity-0370m64.test.cjs",
+  "tests/solver-translate-0370m64.test.cjs",
+  "tests/isolation-0370m4.test.cjs",
+  "tests/release-0370m63.test.cjs",
+  "tests/release-0370m4.test.cjs"
  ],
  "commands": [
-  {"id": "first-integration", "script": "tools/first-integration-0370m64.cjs", "args": ["--out", "{OUT}/fi"], "timeoutMinutes": 40},
-  {"id": "standalone-check", "script": "STANDALONE-SOLVER-CHECK.cmd", "args": ["500000", "{OUT}/sa"], "timeoutMinutes": 30},
-  {"id": "launcher-identity", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["identity"], "timeoutMinutes": 5},
-  {"id": "launcher-precomputed", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["analyze", "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.0.jsonl", "1", "7", "--source", "precomputed", "--json"], "timeoutMinutes": 5},
-  {"id": "launcher-native", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["analyze", "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.5.jsonl", "1", "7", "--source", "native", "--deals", "100000", "--json"], "timeoutMinutes": 15},
-  {"id": "launcher-unknown", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["nonsense"], "timeoutMinutes": 2},
-  {"id": "verify-examples", "script": "tools/solver-analysis-0370m64.cjs", "args": ["verify-examples"], "timeoutMinutes": 10}
+  {
+   "id": "first-integration",
+   "script": "tools/first-integration-0370m64.cjs",
+   "args": [
+    "--out",
+    "{OUT}/fi"
+   ],
+   "timeoutMinutes": 40
+  },
+  {
+   "id": "standalone-check",
+   "script": "STANDALONE-SOLVER-CHECK.cmd",
+   "args": [
+    "500000",
+    "{OUT}/sa"
+   ],
+   "timeoutMinutes": 30
+  },
+  {
+   "id": "launcher-identity",
+   "script": "RUN-SOLVER-ANALYSIS.cmd",
+   "args": [
+    "identity"
+   ],
+   "timeoutMinutes": 5
+  },
+  {
+   "id": "launcher-precomputed",
+   "script": "RUN-SOLVER-ANALYSIS.cmd",
+   "args": [
+    "analyze",
+    "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.0.jsonl",
+    "1",
+    "7",
+    "--source",
+    "precomputed",
+    "--json"
+   ],
+   "timeoutMinutes": 5
+  },
+  {
+   "id": "launcher-native",
+   "script": "RUN-SOLVER-ANALYSIS.cmd",
+   "args": [
+    "analyze",
+    "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.5.jsonl",
+    "1",
+    "7",
+    "--source",
+    "native",
+    "--deals",
+    "100000",
+    "--json"
+   ],
+   "timeoutMinutes": 15
+  },
+  {
+   "id": "launcher-unknown",
+   "script": "RUN-SOLVER-ANALYSIS.cmd",
+   "args": [
+    "nonsense"
+   ],
+   "timeoutMinutes": 2,
+   "expectExit": 2
+  },
+  {
+   "id": "verify-examples",
+   "script": "tools/solver-analysis-0370m64.cjs",
+   "args": [
+    "verify-examples"
+   ],
+   "timeoutMinutes": 10
+  },
+  {
+   "id": "coverage-subset",
+   "script": "tools/solver-coverage-0370m64.cjs",
+   "args": [
+    "run",
+    "--native",
+    "--only",
+    "A:t8:25bb:BTN:first-in,A:t8:25bb:BB:first-in,A:t8:25bb:BB:facing-co-open,A:t8:25bb:BB:facing-co-open-btn-call,C:t8:25bb:facing-4bet,C:c8:100bb:straddle:UTG-facing-btn-open,B:t8:25bb:flop:single-raised:first,B:c8:100bb:flop:limped:facing-bet,C:t8:25bb:icm:facing-co-open,B:t8:25bb:turn:limped:first",
+    "--report-dir",
+    "{OUT}/cov",
+    "--examples-dir",
+    "{OUT}/cov-ex"
+   ],
+   "timeoutMinutes": 40
+  },
+  {
+   "id": "perf-faults",
+   "script": "tools/solver-perf-0370m64.cjs",
+   "args": [
+    "all",
+    "--report-dir",
+    "{OUT}/perf",
+    "--examples-dir",
+    "{OUT}/perf-ex",
+    "--machine-note",
+    "GitHub-Actions-windows-latest-shared-runner"
+   ],
+   "timeoutMinutes": 60
+  }
  ]
 }
