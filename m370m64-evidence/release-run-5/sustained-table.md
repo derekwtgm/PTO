@@ -1,4 +1,4 @@
-# Release run 5 (48947273685, commit aa5be198, release candidate 4 adb50299...): the 24 sustained jobs against the 6.3 release's final run (48689053177, 6.3 validation report, section 7.1). Values from sustained.json of each job's result branch m64-0370-results/48947273685-sustained-<workload>; made by tools/sustained-table.py (kept with this evidence as sustained-table.py).
+# Release run 5 (48947273685, commit aa5be198, release candidate 4 adb50299...): the 24 sustained jobs against the 6.3 release's final run (48689053177, 6.3 validation report, section 7.1). Values from sustained.json of each job's result branch m64-0370-results/48947273685-sustained-<workload>; rows made by sustained-table.py in this folder (this header line added afterwards).
 
 | workload | 6.4 result | hands | actions attempted / confirmed | harness slope (MB/min) | confirmation p95 (ms) | 6.3 result | 6.3 hands | 6.3 attempted / confirmed | 6.3 slope | 6.3 p95 |
 |---|---|---|---|---|---|---|---|---|---|---|

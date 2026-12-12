@@ -22,8 +22,9 @@ round 7 and on Linux. 500,000 deals (shared stream) trained in 22.2 s with 1 thr
 the 1,000,000-deal budget stopped at the table limit after 731,132 deals and was refused again. The same analysis 10 times gave identical
 results, with the same state (`7aae9b29...`), node output and EV bits as round 7 (median 1.92 s). The analysis service over 200 analyses:
 peak RSS 219.5 MiB; slope 3.10 MiB/min over all analyses (r^2 0.026), 2.74 after the first 10 (r^2 0.018) and 3.93 in the second half
-(r^2 0.011), no measurable trend in a run of about one minute (section 5). 39 fault cases ran, **0 failed** (30.8 s). The timings differ
-from round 7 because the CPU differs.
+(r^2 0.011) in a run of 85 s: all three above the 2 MB/min context limit, with very low r^2; as in section 5, no conclusion about
+long-run memory growth is drawn from a run this short. 39 fault cases ran, **0 failed** (30.8 s). The timings differ from round 7,
+which ran on another CPU (Intel Xeon Platinum 8573C) of a shared CI machine; the CPU is the likely cause (inferred, not isolated).
 
 ## 1. Start-up and identity
 

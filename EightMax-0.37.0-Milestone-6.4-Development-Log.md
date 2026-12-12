@@ -314,14 +314,28 @@ Release run 6 ([48948196673](https://github.com/derekwtgm/PTO/actions/runs/48948
 all passed; option N 115 engine processes, all the bundled 5.35 program, no `ntdll.dll` entry. Release run 7 ([48950255585](https://github.com/derekwtgm/PTO/actions/runs/48950255585), `79e519cb`) ran
 option V: the driver was downloaded at the first attempt, Windows reported 3840 x 2160 at 125 %, PASS.
 
-Also from run 5: all 24 sustained jobs passed (t6-time-2x40 and t8-time-2x40 with a warning each), totals of the 20 matrix workloads
+Also from run 5: all 24 sustained jobs passed (t6-time-2x40 and t8-time-2x40 with a warning each; options K and P had 2 and 4 runs with a warning of
+the same kind, 8 in all, as in the 6.3 final run), totals of the 20 matrix workloads
 28,261 actions attempted and 27,880 confirmed against 6.3's 28,209 and 27,833; the Linux complete suite had one failure under the
 parallel load in both trees (the Mono timing test of `host-slots-0370m62`), which passed alone 3 of 3; the probe answered all 336,282
 requests. Option U on Windows ran all 134 native cells of the expanded validation, identical to the Linux results apart from the
-node-output hash (CRLF); option W of run 6 repeated the performance and fault measurements on the release ZIP (performance report).
+program, the machine, the timings, mwcli's peak memory and the node-output hash (expected: the CRLF line end, not checked for these
+cells); option W of run 6 repeated the performance and fault measurements on the release ZIP (performance report).
 The first integration test passed identically six times on the release ZIP on Windows (options N and I of runs 5 and 6).
 
 A claims check of the candidate 4 texts (`report-checks/candidate-4-claims-check.json`: two checkers with 320 and 214 statements and a
 completeness critic, 24 problems in its confirmed list) led to corrections in the README, the validation report, this log and the
 evidence README; two wording points of the release workflow are recorded as open (validation report, section 8), because changing the
-file would have meant testing it again. @@FINALCHECK@@
+file would have meant testing it again. 
+
+A final check of the texts added for the release (`report-checks/final-claims-check.json`: three checkers with 114, 405 and 205
+statements and a completeness critic with about 150 of its own, 18 problems in its confirmed list, 2 findings dropped with reasons) led
+to these corrections: options K and P had runs with a warning (2 and 4; 8 runs in all with the two matrix runs, as in the 6.3 final
+run; their runner summaries list them as PASS, the job logs and result files as warnings); option U on Windows also differs from Linux
+in the program, the machine and mwcli's peak memory per cell, and the CRLF cause of the hash difference was not checked for those
+cells; the Xeon Platinum 8370C was missing from the CPU models; the probe's machine CPU range covers only the probes under load (idle
+57.8 to 68.5 %); plan and package also ran in run 6; only the 22 Milestone 6.4 sustained jobs test the harness flags repair; the build
+identity now records the package's own status (acceptance open until the PC tests); the README names the jobs that test the 6.3 ZIP;
+the performance report no longer calls the service's short-run slopes "no measurable trend" and labels the CPU as the inferred cause
+of the timing difference; the validation report's section 5 lists every later check; and a package excerpt was added to the
+evidence.
