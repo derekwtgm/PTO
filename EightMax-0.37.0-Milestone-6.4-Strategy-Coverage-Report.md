@@ -143,12 +143,15 @@ Other refusals of the translator, tested by unit tests and refused the same way 
 
 - Level 3 used 134 of the 1034 cells and budgets of 20,000 and 100,000 deals. The other 900 cells were checked at levels 1 and 2 only.
 - The native subset is concentrated at 25 BB (73 cells) and 100 BB (50); the other eight stacks have 1 to 3 native cells each.
-- The 134 native runs used the Linux build. On Windows CI (development rounds 7 and 8, runs 48934878880 and 48936809278) the coverage
-  tool rebuilt the whole 1034-cell matrix (same fingerprint `9d194e52...`, same totals) and ran 10 of the 134 native cells with the
-  bundled `mwcli.exe`. For all 10, the spec and trained-state SHA-256, the sequence of attempts (budgets and refusals), the frequencies,
-  the EVs and the status are the same as on Linux (8 shown, 1 `strategy-not-trained`, 1 `no-strategy-row`); only the timings and the
-  node-output hash differ. The hash difference is the expected CRLF line end of `mwcli.exe` (checked byte for byte for the
-  first-integration and stability outputs, not separately for these 10 cells). The other 124 native cells were not run on Windows. The
+- The 134 native runs of the tables above used the Linux build. On Windows the coverage tool ran all 134 with the bundled `mwcli.exe`
+  on the release ZIP (candidate 4) twice, in option U of release runs 5 and 6 ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685),
+  Intel Xeon Platinum 8573C; [48948196673](https://github.com/derekwtgm/PTO/actions/runs/48948196673), AMD EPYC 7763). Compared with the
+  package's Linux results (`m370m64-evidence/release-run-5/` and `release-run-6/coverage-windows-vs-linux.txt`): the same 1034-cell matrix
+  (fingerprint `9d194e52...`, the same totals, the same status of every cell) and, for each of the 134 native cells, the same status,
+  sequence of attempts (budgets and refusals), errors, actions with their sizes, frequencies, EVs and legality, spec and trained-state
+  SHA-256, validator result, quality fields and warnings; only the timings and the node-output hash differ. The hash difference is the
+  expected CRLF line end of `mwcli.exe` (checked byte for byte for the first-integration and stability outputs, not separately for these
+  cells). Development rounds 7 and 8 (runs 48934878880 and 48936809278) had run 10 of the 134 on Windows with the same result. The
   user's PC is NOT RUN.
 - ICM is thin: 8 ICM cells, all preflop, at 10 and 25 BB; 6 are exact and 2 (20 players left, over the engine's 16) approximate only.
   2 ICM cells were run natively and both gave results. There is no postflop ICM, no other stack depth and no ICM chart. Nothing here

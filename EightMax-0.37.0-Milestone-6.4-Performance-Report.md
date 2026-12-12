@@ -15,6 +15,16 @@ Machines:
 - **User PC** (i7-13700F, 24 logical processors, 16 GB, RTX 4060 Ti): **NOT RUN**. Section 7 quotes the solver's own earlier PC records
   for comparison only; they are not 6.4 measurements.
 
+**On the release ZIP.** Option W of release run 6 ([48948196673](https://github.com/derekwtgm/PTO/actions/runs/48948196673), AMD EPYC
+7763) repeated these measurements on the committed release ZIP (candidate 4, `adb50299...`) with the same tool and settings
+(`m370m64-evidence/release-run-6/launcher-W-performance.md` and `launcher-W-faults.md`). Every trained state had the same SHA-256 as in
+round 7 and on Linux. 500,000 deals (shared stream) trained in 22.2 s with 1 thread requested and 23.0 s with 2 (1 used), peak 839 MiB;
+the 1,000,000-deal budget stopped at the table limit after 731,132 deals and was refused again. The same analysis 10 times gave identical
+results, with the same state (`7aae9b29...`), node output and EV bits as round 7 (median 1.92 s). The analysis service over 200 analyses:
+peak RSS 219.5 MiB; slope 3.10 MiB/min over all analyses (r^2 0.026), 2.74 after the first 10 (r^2 0.018) and 3.93 in the second half
+(r^2 0.011), no measurable trend in a run of about one minute (section 5). 39 fault cases ran, **0 failed** (30.8 s). The timings differ
+from round 7 because the CPU differs.
+
 ## 1. Start-up and identity
 
 | Step | Linux dev | Windows CI (round 7) |
