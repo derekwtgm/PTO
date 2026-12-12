@@ -54,3 +54,24 @@ Next: implement P2 modules and tests in the development tree, then the first int
 | [48904204515](https://github.com/derekwtgm/PTO/actions/runs/48904204515) | `tests/solver-identity-0370m64.test.cjs`, `tests/mwcli-bridge-0370m64.test.cjs` with the bundled `node.exe` and `mwcli.exe`, plus the two older tests with justified expectation changes | 37 passed, 0 failed, 0 skipped. Bridge medians on the runner: build id 15.8 ms, 100k AKQ deals 71.6 ms (peak 4.6 MiB), node 16.1 ms, exact EV 16.5 ms; identity check (SHA-256 + build id) 32 ms. Timeout (SIGTERM ignored), cancellation and the 10M-deal stop leave no process, state or work folder |
 
 Development of the recorded-hand, replay, translation, chart, analyzer, service, UI, coverage and performance modules continues.
+
+## Checkpoint 3 - 12 December 2026: recorded hands, translation and the first integration test on Windows
+
+| Run | What | Result |
+|---|---|---|
+| [48905119396](https://github.com/derekwtgm/PTO/actions/runs/48905119396) | recorded-hand, hand-replay and hand-recorder tests with the bundled Node.js; identity and bridge again | 61 passed, 0 failed, 0 skipped; the three example hand files are reproduced byte for byte on Windows |
+| [48912751744](https://github.com/derekwtgm/PTO/actions/runs/48912751744) | translator, decision validator, chart source and replay tests; translation of the quick scenarios checked against the bundled `mwcli.exe` | 50 passed, 0 failed; 15 of 15 engine node checks (20.3 s); chart coverage and chart hazard checks exit 0 |
+| [48919754689](https://github.com/derekwtgm/PTO/actions/runs/48919754689) | first integration test on Windows (bundled `mwcli.exe`, Python reference spec), the standalone solver check, the solver launchers, analyzer, service and result tests | first integration PASS: 19/19 facts, 23/23 Workbench-vs-standalone comparisons, precomputed 12/12 (67.1 s). The trained state (`f69a794b…aa98`) and the four EV bits are identical to the Linux expectations. The node output differs only in its line end: `mwcli.exe` writes CRLF, the Linux build LF; with that one character the bytes are identical (`3bec7cce…ae8e` LF, `b32c6963…3952` CRLF, checked by computation). Tests: 39 passed, 1 failed, 4 skipped. The failing assertion expects "no solver" to refuse a native analysis; on Windows the bundled solver is present, so the analysis ran (exit 0) |
+
+Found in this round and to be repaired: (1) the standalone check and the committed-expectation comparison must accept "identical apart
+from the line end" explicitly and say so; (2) the analyzer test's "no solver" case must not depend on the platform; (3) the development
+workflow judged its summary file with `grep`, but Windows PowerShell 5.1 writes that file in UTF-16, so the job showed success with a
+failing test. The check now decodes the file and also honours an expected exit code per command; rounds 3 to 5 were re-checked from
+their TAP files (37/37, 61/61, 50/50 passed, every command exit 0); (4) a native result stores the absolute path of `mwcli.exe`, which
+in an exported result would show the user's folder name; it will store the path inside the application instead.
+
+Training threads (Linux build, 4 vCPU, first-integration spot): with the default training streams the solver uses one thread whatever
+thread count is requested (500,000 deals in 19.6 s at "2 threads"). With per-deal streams (`actionStreams` "deal", 8 deals per batch)
+it uses the requested threads: 19.7 s on 1 thread, 13.9 s on 2, 10.4 s on 4, with an identical state at 1, 2 and 4 threads; that state
+is a different (equally reproducible) sample from the default stream, so the default stays unchanged and the per-deal mode becomes an
+explicit option.

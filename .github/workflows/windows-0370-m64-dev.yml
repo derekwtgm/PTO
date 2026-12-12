@@ -51,7 +51,7 @@ jobs:
               assert re.fullmatch(r'tools/[a-z0-9.-]+\.(cjs|py)', c['script']) or c['script'] in ('STANDALONE-SOLVER-CHECK.cmd', 'RUN-SOLVER-ANALYSIS.cmd'), c
               args = [str(a) for a in c.get('args', [])]
               assert all(re.fullmatch(r'[A-Za-z0-9_.,=:/{}-]*', a) for a in args), c
-              cmds.append({'id': c['id'], 'script': c['script'], 'args': args, 'timeoutMinutes': int(c.get('timeoutMinutes', 30))})
+              cmds.append({'id': c['id'], 'script': c['script'], 'args': args, 'timeoutMinutes': int(c.get('timeoutMinutes', 30)), 'expectExit': int(c.get('expectExit', 0))})
           with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
               o.write('probe=' + ('true' if d.get('probe') else 'false') + '\n')
               o.write('rollback=' + ('true' if d.get('rollback') else 'false') + '\n')
@@ -190,7 +190,8 @@ jobs:
             $p = Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -RedirectStandardInput $stdin -NoNewWindow -PassThru; $null = $p.Handle
             if (-not $p.WaitForExit([int]$c.timeoutMinutes * 60000)) { $p.Kill(); "command $($c.id) TIMEOUT" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append; continue }
             Get-Content (Join-Path $dir 'stdout.txt') | Select-Object -Last 60; Get-Content (Join-Path $dir 'stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 20
-            "command $($c.id) exit $($p.ExitCode) seconds $([math]::Round($sw.Elapsed.TotalSeconds, 1))" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append
+            $verdict = if ($p.ExitCode -eq [int]$c.expectExit) { 'OK' } else { 'FAILED' }
+            "command $($c.id) exit $($p.ExitCode) expected $([int]$c.expectExit) $verdict seconds $([math]::Round($sw.Elapsed.TotalSeconds, 1))" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append
           }
       - name: Push the results to branch m64-0370-results/<run id>-windows
         if: always()
@@ -206,7 +207,17 @@ jobs:
       - name: Fail when a test or command failed
         shell: bash
         run: |
-          cat "$RUNNER_TEMP/m64-windows/SUMMARY.txt"; ! grep -Eq 'exit (-|[1-9])|TIMEOUT|^# fail [1-9]' "$RUNNER_TEMP/m64-windows/SUMMARY.txt"
+          # SUMMARY.txt is written by Windows PowerShell 5.1 (Tee-Object): UTF-16 with a byte order mark. Decode it before judging.
+          python3 -I - "$RUNNER_TEMP/m64-windows/SUMMARY.txt" <<'PYEOF'
+          import re, sys
+          b = open(sys.argv[1], 'rb').read()
+          t = b.decode('utf-16') if b[:2] in (b'\xff\xfe', b'\xfe\xff') else b.decode('utf-8-sig')
+          print(t)
+          bad = [l for l in t.splitlines() if re.search(r'FAILED|TIMEOUT|^# fail [1-9]|^# cancelled [1-9]|^tests exit (-|[1-9])', l.strip())]
+          if not re.search(r'^# pass ', t, re.M) and 'tests exit' in t: bad.append('no test summary')
+          if bad: print('FAILED:', bad); sys.exit(1)
+          print('all tests and commands as expected')
+          PYEOF
 
   linux:
     needs: plan
