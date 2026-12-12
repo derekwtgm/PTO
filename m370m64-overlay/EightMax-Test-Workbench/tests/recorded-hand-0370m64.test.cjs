@@ -48,7 +48,7 @@ test('card helpers: 52 cards round-trip, invalid strings refused, uniqueness', (
 });
 
 test('sha256Hex equals node crypto (ASCII, empty, multi-block, non-ASCII)', () => {
-  const inputs = ['', 'abc', 'x'.repeat(55), 'x'.repeat(56), 'y'.repeat(64), 'z'.repeat(1000), 'café ♠♥', firstText];
+  const inputs = ['', 'abc', 'x'.repeat(55), 'x'.repeat(56), 'y'.repeat(64), 'z'.repeat(1000), 'caf\u00e9 \u2660\u2665', firstText];
   for (const s of inputs) assert.equal(RH.sha256Hex(s), crypto.createHash('sha256').update(s, 'utf8').digest('hex'), 'length ' + s.length);
 });
 

@@ -1,0 +1,85 @@
+EIGHTMAX TEST WORKBENCH 0.37.0 MILESTONE 6.4 - HOW TO TEST THIS RELEASE ON YOUR COMPUTER
+
+What you need: Windows 11 (64-bit). Nothing to install: the tests use the Node.js bundled in runtime\node\ and the EightMax 5.35
+solver bundled in solvers\eightmax-5.35\. Decision execution stays disabled: the solver is used only to ANALYSE recorded hands
+offline, and nothing it returns is ever sent to a table. Choices A to F, N, T, U and W open no window and never move the mouse.
+Choices G to M, P, R, S and V open simulator tables that the Workbench plays: THE MOUSE MOVES BY ITSELF. While they run, do not
+use the computer. Pressing Ctrl+Alt+Shift+F12, or moving the mouse yourself, stops all input at once.
+
+1. Extract EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip into a NEW folder (right-click the ZIP, "Extract All").
+   Do not run anything from inside the ZIP.
+2. Open the extracted folder EightMax-Test-Workbench and double-click RUN-0370-MILESTONE6.4-TESTS.cmd.
+   If Windows SmartScreen asks, choose "More info" and "Run anyway" (the scripts and programs are not code-signed).
+3. Choose what to run. NEW in Milestone 6.4:
+     N  solver analysis (about 10-20 minutes): the bundled EightMax 5.35 solver (its SHA-256 and build), recorded hands,
+        replay, the translation of each decision into a solver game, the legality check of every returned action, the
+        precomputed charts, the analysis service, and the FIRST INTEGRATION TEST: a recorded eight-handed tournament hand
+        (25 bb, blinds 0.5 / 1, ante 0.1 bb, pot 2.3 bb), you in the big blind facing a raise - the Workbench result and the
+        same scenario run through the solver alone must agree (hole cards, positions, stacks, pot, history, legal actions,
+        raise sizes, frequencies, EVs, bet sizes, decision node). Every recorded example is re-verified.
+     U  expanded solver validation (about 30-60 minutes): six-max and eight-max, tournament and cash, every position, 5 to
+        100 bb, preflop to river, heads-up and multiway, all-in, 3-bet and 4-bet pots, ICM context; each situation is
+        reported as exact, approximate or unsupported, and every solver result is checked for illegal actions.
+     W  solver performance and reliability (about 15-30 minutes): start-up, calculation and lookup times, CPU and memory,
+        repeated calculations (same result every time), and the faults: solver crash, timeout, cancellation, missing or
+        modified solver or chart files, invalid hand histories, corrupted solver output. The Workbench must stay up.
+   Unchanged from Milestone 6.3 (each runs the Milestone 6.3 test runner exactly as before):
+     A  startup verification (about 1 minute); it also checks the Milestone 6.4 files, the bundled EightMax 5.35 solver
+        (program and chart files against their SHA-256) and that EightMax 5.1 (native\mwcli.exe, the rollback) is unchanged
+     B  input safety and outcome classes (about 5 minutes)
+     C  hand-state reconstruction against the simulator (5-10 minutes)
+     D  fault injection without windows (about 10 minutes)
+     E  performance profile and memory growth (about 2 minutes)
+     F  regression: the Milestone 6.4 release test, then the Milestone 6.3, 6.2, 6.1 and 6 releases and Milestones 5 to 1
+        and 4.0 (about 15 minutes)
+     G  simulator windows with every fault (5-10 minutes)
+     H  sustained simulator windows: 1 table and 2 tables, tournament and cash, 10 minutes each, every fault (45-55 minutes)
+     J  memory judgement: 2 tables, eight-max tournament, 20 minutes (25-30 minutes)
+     K  heavy load: 5 tables and 8 tables, 30 minutes each (65-75 minutes)
+     L  one-table memory: eight-max tournament and six-max cash, 10 minutes each (25-30 minutes)
+     M  one-table memory for 20 minutes each (45-50 minutes)
+     P  capacity: 1, 2, 5, 8 and 10 tables in the four formats, 5 minutes each (2-3 hours)
+     R  endurance: 1 table, eight-max tournament, 120 minutes (about 2 hours)
+     S  one-table memory for 60 minutes each (about 2 hours 10 minutes)
+     T  the Milestone 6.3 regressions, no windows (15-20 minutes)
+     V  the 4K display check (3840 x 2160 at 125 %), then three gameplay runs (35-40 minutes)
+     I  everything: A, N, B to G and T (60-100 minutes)
+4. For the gameplay choices, then choose the mouse speed: N Normal (1200 px/s, the default and the baseline), F Fast
+   (2000 px/s) or C Custom (400-2800 px/s). N, U and W play nothing and do not ask.
+5. At the end the window says PASSED or FAILED and opens the folder that holds the diagnostic ZIP:
+     %LOCALAPPDATA%\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M6.4-<date>-<time>-<mode>.zip
+   SUMMARY.txt in it lists every result. A Milestone 6.3 choice keeps its own complete Milestone 6.3 results folder inside.
+   A part that could not run is NOT RUN, never passed; a part that runs past its limit is TIMED OUT; Ctrl+C stops the run
+   and still writes the ZIP.
+
+Exit codes: 0 PASS, 1 FAIL, 2 the runner failed, was interrupted or refused a setting, 5 the launcher could not start.
+Advanced (no menu): RUN-0370-MILESTONE6.4-TESTS.cmd N "D:\some results folder"
+
+THE SOLVER ANALYSIS ITSELF (not a test)
+  - RUN-SOLVER-ANALYSIS.cmd starts the local analysis service (127.0.0.1 only, its own port 48764, never the desktop host)
+    and opens START.html with the Solver Analysis section connected. Load a recorded hand (JSONL), pick a decision, choose
+    the source (native calculation or precomputed chart), the limits (deals, threads, memory, time), and run it; Cancel stops
+    the solver at once. Export saves the result; Import loads a saved result and verifies it again.
+  - STANDALONE-SOLVER-CHECK.cmd runs the first integration scenario through the solver ALONE (no Workbench module) and
+    compares its output with the committed expectations in examples\solver-analysis\first-integration\.
+  - Results are labelled with their source: "native calculation" (the solver calculated this exact situation on this
+    computer), "precomputed strategy" (an EightMax 5.35 chart that matches the situation exactly) or "unsupported" (with
+    the reason). An approximation is never shown unless you ask for it, and is then labelled as one.
+  - The solver's numbers are those of its own model and settings (deals, abstraction, bet sizes). They are not a claim of
+    game-theory-optimal play; how close a result is to optimal is not measured here.
+
+WHAT TO RUN ON YOUR PC (i7 13th generation, 16 GB, 3840 x 2160 at 125 %), IN THIS ORDER - the CI machines are not your PC
+  1. A (about 1 minute): the startup checks, including the bundled solver's identity on your PC. If Windows Defender or
+     SmartScreen blocks solvers\eightmax-5.35\mwcli.exe, please say so (and which message it showed).
+  2. N (10-20 minutes): the first integration test and the solver analysis on your CPU.
+  3. W (15-30 minutes): solver timings and memory on your PC, and the fault tests.
+  4. U (30-60 minutes): the expanded validation matrix.
+  5. Open RUN-SOLVER-ANALYSIS.cmd, load examples\solver-analysis\hands\first-integration-bb-vs-co-open-2.5.jsonl and look at
+     the Solver Analysis section at 3840 x 2160 and 125 %: is everything readable, and does Cancel stop a long calculation?
+  6. If you have time: the Milestone 6.3 choices V, L and H (35-130 minutes) - gameplay is unchanged, so they are
+     regression checks only.
+
+ABOUT THE DIAGNOSTIC ZIPs: they contain machine-local details (folder paths, process identities, screen captures of the simulator
+tables). Keep them; please report the RESULT line and the failed checks of each SUMMARY.txt. Do not post a diagnostic ZIP publicly.
+
+The Milestone 6.3 launcher (RUN-0370-MILESTONE6.3-TESTS.cmd) and every earlier launcher still work.
