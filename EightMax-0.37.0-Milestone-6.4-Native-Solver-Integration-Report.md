@@ -224,6 +224,13 @@ in every native result as `model-assumption` warnings, and they limit what the n
   Holm p-value, section 6) and one command-line test failed on Windows (`identity` found the bundled solver); both were repaired, and
   round 8 passed on both systems with 0 failures.
 
+**Windows, on the release ZIP (VERIFIED on Windows CI, release runs 5 and 6, runs 48947273685 and 48948196673):** options N, I at
+100 % and I at 125 % of both runs (six jobs) ran the first integration test from the extracted release ZIP with the
+bundled `mwcli.exe`: identical each time (19/19 facts, 23/23 Workbench-vs-standalone comparisons, precomputed 12/12, committed
+expectations reproduced; 69.5 to 85.9 s), and 4 saved analysis results re-verified with 0 failed (1 structure only) in each
+(`m370m64-evidence/release-run-5/` and `release-run-6/`, the `launcher-N` and `launcher-I` excerpts). Option U of both runs ran the
+134 native cells of the coverage report with the same results as Linux (coverage report, section 8).
+
 Every development round and the final release CI are recorded in `EightMax-0.37.0-Milestone-6.4-Validation.md`.
 
 ## 8. Defects found during Milestone 6.4 and how they were handled
