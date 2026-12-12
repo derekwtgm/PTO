@@ -1,0 +1,340 @@
+{
+ "what": "claims check of the candidate 4 texts (validation report sections 1-4 and 7, development log checkpoint 8, the landing README, the request purposes, the changed evidence README rows and workflow comments): two checkers and a completeness critic, as returned; the critic list is the confirmed one",
+ "result": {
+  "checkers": [
+   {
+    "checked": 320,
+    "problems": [
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "scanned release candidate 3 (`ca332358...`, the release)",
+      "kind": "inconsistent",
+      "evidence": "Section 1 of the same file (aa5be198) names candidate 4 `adb50299cfc19cf6...` as the release. The committed ZIP's SHA-256 is adb50299... (sha256sum, .zip.sha256, ZIP-VERIFICATION json). This Defender 3 paragraph is unchanged from 1252fade, when candidate 3 was the release. In HEAD 033a7af9 the new Defender 4 paragraph also says \"release candidate 4 (`adb50299...`, the release)\", so section 7 now calls two different ZIPs the release.",
+      "fix": "Write \"scanned release candidate 3 (`ca332358...`, replaced by candidate 4)\", or drop \", the release\"."
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "7 findings, all risks, none a definite defect",
+      "kind": "wrong",
+      "evidence": "report-checks/candidate-3-watcher-review.json lists 7 findings with these severities: 4 are \"risk\" (lines 261, 259, 240, 256: process-id reuse x2, stale auditpol exit code, Security log wrap). 3 are \"nit\" (line 257 unguarded parsing, line 259 swapped file, line 272 the 5.1 count). The verdict says \"I found no definite bug\".",
+      "fix": "\"7 findings (4 risks, 3 nits), none a definite defect\""
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+      "quote": "raised 7 findings, all risks and none a",
+      "kind": "wrong",
+      "evidence": "Same source: candidate-3-watcher-review.json has 4 findings of severity \"risk\" and 3 of severity \"nit\" (event parsing, swapped program file, 5.1 count).",
+      "fix": "\"raised 7 findings (4 risks, 3 nits), none a definite defect\""
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+      "quote": "(a reused process id with another program fails)",
+      "kind": "misleading",
+      "evidence": "In the aa5be198 workflow, an event path that differs from the watch path for the same id is added as 'another program with this process id' and judged like any entry. It fails only if that program is not allowed (path and hash of 5.1, or 5.35 in A/I/N/U/W). The saved simulation shows this both ways. Scenario 'pathless-id-with-two-allowed-programs' (5.1 and 5.35 under PID 6296) exits 0. Scenario 'pid-reuse-foreign-under-a-watched-id' fails only because the second program is foreign.",
+      "fix": "\"(each program recorded for a reused process id is judged on its own; one that is not an allowed program fails)\""
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "the same, plus `verify-result --recompute` of the committed Linux result on Windows",
+      "kind": "misleading",
+      "evidence": "Round 7 (ci-round-7/windows-SUMMARY.txt) ran 9 commands, including perf-faults (398.6 s). Round 8 (ci-round-8/windows-SUMMARY.txt; job 150512133940 log) ran first-integration, standalone-check, 4 launcher modes, verify-examples, verify-recompute and coverage-subset. That is 9 commands, without perf-faults. The performance and fault tools were dropped in round 8, so it was not 'the same, plus' recompute (that would be 10 commands).",
+      "fix": "\"the same tests and 8 of round 7's commands (not the performance and fault tools), plus `verify-result --recompute` of the committed Linux result on Windows\" (keep \"all 9 commands OK\")."
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "the 6.3/4.0 release and isolation tests",
+      "kind": "wrong",
+      "evidence": "dev-request-0370m64.json at 35dad6d1 lists the 18 m64 test files plus tests/isolation-0370m4.test.cjs, tests/release-0370m63.test.cjs and tests/release-0370m4.test.cjs. These are 0.37.0 Milestone 4 tests. In this repository '4.0' is a different release (0.36.2 Milestone 4.0: m40-overlay, *-4.0.json, EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip).",
+      "fix": "\"the 6.3 release test and the Milestone 4 release and isolation tests\""
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "the first Milestone 6.4 sustained job to finish in any run",
+      "kind": "misleading",
+      "evidence": "In release run 1 (48938363920) all 22 Milestone 6.4 sustained jobs completed as jobs, conclusion failure, each in about 25 s (e.g. t8-8x30 05:51:35-05:52:01). So t8-8x30 in run 4 was not the first to 'finish'. It was the first to run its sustained test to the end and pass. The development log checkpoint 8 has the same wording.",
+      "fix": "\"the first Milestone 6.4 sustained job in any run to run its sustained test to the end (and pass)\", in both the validation report and the development log."
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+      "quote": "because PowerShell 7.4 and later parse `clean` as a keyword",
+      "kind": "unsupported",
+      "evidence": "No saved evidence (script, output or log) shows which PowerShell versions fail to parse the helper. Microsoft's PowerShell documentation (about_Functions_Advanced_Methods) says the `clean` block was added in PowerShell 7.3, so the stated lower bound 7.4 is most likely wrong. The only PowerShell runs recorded in the evidence are 7.5.0 (watcher-simulation, device-path test).",
+      "fix": "\"because PowerShell 7.3 and later (which added the `clean` block) parse `clean` as a keyword\", or \"because PowerShell 7 (tested: 7.5) parses...\", and save the parse check."
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+      "quote": "and the local simulation had used drive paths",
+      "kind": "unsupported",
+      "evidence": "The validation report (section 3, same commit) says \"The first local simulation of this repair was not saved\". No file in m370m64-evidence records it. watcher-simulation/ is the later candidate-4 simulation, and it uses device paths. The validation row for release run 3 makes the same claim: \"The local simulation of the repair had used drive paths\".",
+      "fix": "Label it, e.g. \"(by the author's account; that simulation was not saved) the local simulation had used drive paths\", in both texts, or drop the clause."
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "Ten scenarios run in PowerShell 7.5 on Linux with mocked processes and events, 0 failed (`watcher-simulation/`)",
+      "kind": "misleading",
+      "evidence": "This sentence follows the list of hardenings (1 GiB log, pinned SHA-256 before and after, etc.) but does not cover all of them. make.py extracts the workflow only from `$engines = @(); if (Test-Path $watch)` onward. The wevtutil 1 GiB setting, the auditpol and `$global:LASTEXITCODE = 0` lines and the before-tests hash are outside that block. It also hard-codes `$progBefore = $true` and mocks HashOf to return the pinned hashes. So every scenario prints \"True / True\", and no scenario exercises a pinned-hash failure or the log size.",
+      "fix": "\"Ten scenarios (event resolution, process-id reuse, path case, log coverage, an unreadable event, a gameplay option, an unknown device) run in PowerShell 7.5 on Linux with mocked processes and events, 0 failed (`watcher-simulation/`); the 1 GiB log setting, the auditpol exit-code reset and the pinned-hash checks were not simulated.\""
+     },
+     {
+      "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+      "quote": "a copy in a user folder passing the check is covered by the `verify()` test",
+      "kind": "misleading",
+      "evidence": "The verify() test in tests/solver-identity-0370m64.test.cjs (ZIP adb50299) copies mwcli.exe into a user folder and calls `SI.verify(loc, { platform: 'linux' })`. It asserts `checks.sha256 === 'ok'` and code `solver-not-runnable-here`, so the copy is never started and `--build-id` never runs. The assertion removed in aead644 (`SI.verify(copy).ok === true`: hash and build id) was the only full verification of a copy outside the application folder. That full check is now untested, not covered elsewhere.",
+      "fix": "\"the hash check of a user-folder copy (not started) is covered by the `verify()` test; a full verification with `--build-id` of a copy outside the application folder is no longer tested\""
+     }
+    ],
+    "summary": "I checked validation report sections 1-4 and 7 and development log checkpoint 8 as committed in aa5be198 (about 320 statements), against the four candidate ZIPs (read from git), the dev-tree commits, the evidence files, GitHub run and job metadata, and job logs of release run 4, Defender 4 and development rounds 1 and 3-8. Almost everything new in aa5be198 holds up:\n- ZIP size, hash and entry counts, and the 8-entry and 2-entry differences between candidates.\n- Dev commits 2622723, 0ebd68b and e624eb6 match candidates 2, 3 and 4.\n- Run 3 and run 4 job counts and cancel times.\n- Run 4 watch counts (A 1 resolved; W 253; U 402; N 120 = 119 + 1, plus the temp copy), the drive maps, and the full m63/m64 figures (144/0/5; 1,441 and 1,649).\n- Run 4 sustained t8-8x30 results, the 1034-cell coverage, and the run 1 and run 2 pathless counts.\n- The 14.96 ms build-id median, the device-path test (7 cases, 0 failed), the 10 simulation scenarios, and the review and claims-check counts (7; 292 and 17).\n- The Defender exclusion states and that pass C ran with them removed.\n- The candidate 4 local runs (238/238 in 75 s; 235 + 3 browser failures; UI 4/4).\n\nDefender 4 removed the exclusions before pass A, as stated.\n\nProblems found:\n- **Stale \"the release\":** section 7 still calls candidate 3 \"the release\", which contradicts section 1 (and, in HEAD, the new Defender 4 paragraph).\n- **Review severities:** both texts call the 7 watcher-review findings \"all risks\"; 3 are nits.\n- **Process-id reuse:** the dev log says a reused process id with another program fails; it fails only if that program is not allowed.\n- **Round 8:** described as \"the same\" as round 7 plus recompute, but it dropped the performance and fault tools.\n- **Round 7 label:** \"6.3/4.0\" should be Milestone 4.\n- **\"First to finish\":** the run 1 sustained jobs did finish, by failing.\n- **PowerShell version:** the 7.4 bound for the `clean` keyword is unsupported (the docs say 7.3).\n- **Unsaved simulation:** \"the local simulation had used drive paths\" cites nothing saved.\n- **Simulation coverage:** the 10 scenarios do not test the log size, the exit-code reset or the pinned-hash checks.\n- **Identity-test coverage:** the verify() test covers only the hash check of a user-folder copy, not a full build-id verification.\n\nPlaceholders were not assessed. The edits made after aa5be198 (033a7af9) were seen but not checked, apart from the stale \"the release\" wording."
+   },
+   {
+    "checked": 214,
+    "problems": [
+     {
+      "file": "<repo>/README.md",
+      "quote": "| raise to 7.5 | 60.13 % | 0.540 |",
+      "kind": "wrong",
+      "evidence": "The raise EV bits 3fe1436dc72d0738 (comparison.md, identical on both paths) decode to 0.5394810571817521. Rounded to 3 decimals that is 0.539, not 0.540. 0.540 is a double rounding of the report's 4-decimal 0.5395. The Workbench's own summary (src/solver-analysis-result.js line 314, evBB.toFixed(3)) prints 0.539. The other EVs in the table are right: 0.5727 gives 0.573 and 0.3341 gives 0.334.",
+      "fix": "Write 0.539, or use the report's 4 decimals for every row (-1.1000, 0.5727, 0.5395, 0.3341)."
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "**Status:** release candidate 4. Its final Windows CI run ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685)) and Defender scan ([48947273682](https://github.com/derekwtgm/PTO/actions/runs/48947273682)) are in progress; this page and the validation report will give their results.",
+      "kind": "wrong",
+      "evidence": "GitHub API at 07:41 UTC: Defender run 48947273682 completed with success at 07:33:51Z. m370m64-evidence/defender-rc4/ (committed in 033a7af9) shows exclusions removed before pass A and 'found no threats'. In release run 5, job 150546245830 (option N) failed at 07:37:18Z on the engine-process watch (release-run-5/launcher-N-excerpt.txt: ntdll.dll path for mwcli 2092). Release run 6 (48948196673, commit baefb4c3) was then started with a changed workflow, so run 5 is no longer the final CI run. The README was committed unchanged in 85dfbaa7.",
+      "fix": "Say that Defender 4 (48947273682) found no threats with every exclusion removed. Say that release run 5 failed option N on the watch alone (Get-Process gave ntdll.dll) and that release run 6 (48948196673) tests the repaired watch on the same ZIP. Do not call run 5 'final'."
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "Every executable, and every gameplay, input, capture, simulator and desktop host source file, is byte-identical to Milestone 6.3.",
+      "kind": "wrong",
+      "evidence": "Diff of the 6.3 and 6.4 ZIPs: 108 entries added and 8 changed. The added entries include a new executable, solvers/eightmax-5.35/mwcli.exe (4,821,504 bytes; the 6.4 ZIP has 14 .exe entries, 6.3 has 13). Validation.md says only that 'the 7 recorded executables' are identical, and the Defender request says 'The 6.4 ZIP adds one program'. The changed entries include dashboard.html (the page with 'Table control'), START.html and tools/build.py, which now load the Solver Analysis scripts (UI_WIRING in tools/m64-0370-tests.cjs). The PC instructions mention the START.html rebuild; the README does not.",
+      "fix": "Write: 'Every executable of Milestone 6.3 (the 5 desktop programs, node.exe and the 5.1 mwcli.exe) and every gameplay, input, capture, simulator and desktop host source file is byte-identical to Milestone 6.3; the only new program is solvers/eightmax-5.35/mwcli.exe, and dashboard.html, START.html and tools/build.py were changed only to load the Solver Analysis section.'"
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "The Workbench shows these points as warnings.",
+      "kind": "misleading",
+      "evidence": "The committed result examples/solver-analysis/first-integration/workbench-result.json (coverage.warnings) has these warnings: model-assumption x6, threads-not-used, influence-substantial, fallback-share-high and not-in-tree. They cover the 46.6 % fallback share only. No warning says that the most frequent action is not the best-EV action, or that the 0.033 BB difference is inside the combined standard error. That text is written by tools/first-integration-0370m64.cjs into the first-integration report (comparison.md). src/solver-analysis-ui.js and src/solver-analysis-result.js contain no such check.",
+      "fix": "Write: 'The Workbench warns that the call EV leans 46.6 % on fallback strategies (influence substantial) and shows each EV with its standard error; the first integration report states the other two points.' Alternatively, add those warnings to the code."
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "The Workbench reconstructed all 19 facts that had been written down by hand.",
+      "kind": "misleading",
+      "evidence": "comparison.md ('written down by hand vs Workbench replay / engine') lists 19 facts. 14 come from the Workbench replay. The other 5 come from the Python reference and the standalone solver node: 'engine study: actor, pot, price (Python reference)', 'engine study: chips behind and committed (Python reference)', '... (standalone node)', 'engine history (standalone node)', 'engine hero hand (standalone node ...)'.",
+      "fix": "Write: 'All 19 facts written down by hand were reconstructed identically: 14 by the Workbench's replay, 5 by the engine through the independent Python spec and the standalone solver.'"
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "The solver's accuracy (its own validation, the AKQ toy game, the convergence study), kept separate from the integration's accuracy",
+      "kind": "unsupported",
+      "evidence": "EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md has sections A (integration accuracy), B (AKQ river game), C (convergence of the P3 spot), D (native vs chart), E (safeguards) and F (what an accuracy claim would need). No section or line reports 'its own validation' of the solver. The only related line is 'The solver's own documents say the multiway engine is not certified for more than two seats'.",
+      "fix": "Write: 'The solver's accuracy (the AKQ toy game with exact exploitability, the convergence study of the P3 spot, native vs chart), kept separate from the integration's accuracy'."
+     },
+     {
+      "file": "<repo>/README.md",
+      "quote": "Earlier milestones: their reports, launchers and records are kept on this branch under their own names (`EightMax-0.37.0-Milestone-*`, `m370m*-*`).",
+      "kind": "misleading",
+      "evidence": "Many earlier files on the branch match neither pattern: the launchers (RUN-0370-MILESTONE2..6-TESTS.cmd, READ-ME-MILESTONE-0.37.0-M*-TESTS.txt), the records (BUILD-IDENTITY-*, ZIP-VERIFICATION-*, DELIVERABLES-*, WINDOWS-VALIDATION-*, ci-request-0370m*.json), Milestone 1's m370-evidence/ and m370-overlay/, and the 0.36.2 milestones (REPORT-0.36.2-*, m3-overlay, m31-overlay, m32-overlay, m40-*). This commit also removes the earlier milestones' landing sections that the previous README.md held.",
+      "fix": "Write, for example: 'Earlier milestones: their reports, launchers, ZIPs and records stay on this branch under their own names (for example EightMax-0.37.0-Milestone-6.3-*, RUN-0370-MILESTONE6-TESTS.cmd, BUILD-IDENTITY-0.37.0-Milestone-6.3.json, m370m63-*); their landing text is in the history of README.md.'"
+     },
+     {
+      "file": "<repo>/.github/workflows/windows-0370-m64.yml",
+      "quote": "# file at that path); an engine process that only the events saw is added, and a program that has gone cannot be identified\n          # a 1 GiB Security log, so that the events of a long option (up to several hours) are not overwritten; checked after the run",
+      "kind": "misleading",
+      "evidence": "Lines 239-240 (commit aa5be198) run two comments together. The first sentence stops at 'cannot be identified' without saying the consequence. The code hashes such a path to '' (HashOf), so the entry counts as 'any other' and fails the job, as the simulation scenario run4-N-like-with-temp-copy (exit 1) and release run 4 option N show. The second comment, for the wevtutil line, has no verb ('a 1 GiB Security log, ...').",
+      "fix": "Split it into: '... an engine process that only the events saw is added; a program that has gone cannot be hashed and fails the job.' and a separate '# Set a 1 GiB Security log, so that the events of a long option (up to several hours) are not overwritten; its coverage is checked after the run.'"
+     },
+     {
+      "file": "<repo>/.github/workflows/windows-0370-m64.yml",
+      "quote": "watch entries without a path resolved from them: $(@($engines | Where-Object { $_ -match 'path from process creation event' }).Count)",
+      "kind": "misleading",
+      "evidence": "The count is the number of event paths added under a pathless watch id, not the number of watch entries, and it includes paths that stay unresolved. In watcher-simulation/simulation-output.txt, scenario 'pathless-id-with-two-allowed-programs' has one pathless watch entry but prints 'resolved from them: 2'. Scenario 'unknown-device-stays-unresolved' prints 'resolved from them: 1', yet its entry keeps the device path \\Device\\HarddiskVolume9\\... with no SHA-256 and fails.",
+      "fix": "Label it 'event paths given to watch entries without a path', or count distinct watch ids whose new entries have a drive path and a SHA-256."
+     },
+     {
+      "file": "<repo>/m370m64-ci/defender-scan-0370m64.ps1",
+      "quote": "Every exclusion of the runner image is removed before pass A.",
+      "kind": "misleading",
+      "evidence": "The new block (lines 170-180) removes only ExclusionPath, ExclusionProcess and ExclusionExtension. Other exclusion kinds, such as ExclusionIpAddress, are not handled. If removal fails, the script only says 'removing exclusions failed: ...' and still runs passes A to C. Defender 4 (defender-rc4/defender-scan.txt) shows 'removed exclusion paths: C:\\; D:\\' and all three lists empty before pass A, so the outcome held this time. defender-request-0370m64.json 'purpose' makes the same claim.",
+      "fix": "Write: 'Every path, process and extension exclusion of the runner image (Defender runs 1 to 3: C:\\ and D:\\) is removed before pass A; a failed removal is logged.' Or make a failed removal end the scan."
+     }
+    ],
+    "summary": "I checked 214 statements and found 10 problems. Sources: the README (written as a working-tree change and since committed unchanged in 85dfbaa7), the purpose fields of ci-request-0370m64.json and defender-request-0370m64.json as of aa5be198, the 11 rows of m370m64-evidence/README.md added or changed in aa5be198, and the changed comments and messages in windows-0370-m64.yml and defender-scan-0370m64.ps1. Each was compared with the ZIPs (all four candidates and 6.3, extracted from git), the overlay, the evidence files, the dev tree (8e4e791, 2622723, 0ebd68b, aead644, e624eb6) and the GitHub API (runs 1 to 5, Defender 1 to 4, job logs of run 1 A/N/W, run 2 N/W, run 4 N, run 5 A).\n\nConfirmed: the ZIP size, entry count and SHA-256; the 5.35 and 5.1 hashes and build; Node 22.23.5; the overlay (116 files, byte-identical to the ZIP); the 6.3 ancestry and no common ancestor with main; the result branch names; the run 1 to 4 job outcomes (15 passes in run 4, N failing on the watch alone); the 1/4/3 and 3/1 pathless counts; the 16 isolation hits; candidate 4 differing from candidate 3 in exactly 2 entries and from candidate 1 in 8; the TAP counts; the Defender exclusion history; the watcher simulation (10 scenarios, 0 failed). All README links exist except the not-yet-created BUILD-IDENTITY-0.37.0-Milestone-6.4.json and DELIVERABLES-0.37.0-Milestone-6.4.sha256 (noted, not reported).\n\nProblems: in the README, the raise EV is double-rounded (0.540 instead of 0.539); the status line is stale (Defender 4 finished with no threats, run 5 failed option N, and run 6, 48948196673, was started); 'every executable byte-identical' ignores the new 5.35 mwcli.exe and the changed dashboard.html, START.html and tools/build.py; 'shows these points as warnings', 'the Workbench reconstructed all 19 facts', 'its own validation' and the earlier-milestone name patterns overstate or are unsupported. In the workflow, one comment is garbled, and the 'resolved' counter counts event paths rather than watch entries. In the Defender script and request, 'every exclusion' covers path, process and extension exclusions only. No problem was found in the ci-request purpose or the evidence README rows.\n\nThe repository moved on while I checked: commits 85dfbaa7, 033a7af9, baefb4c3 and cfe8d642 now follow aa5be198, and baefb4c3 rewrote ci-request-0370m64.json. Those later versions were not checked."
+   }
+  ],
+  "critic": {
+   "checked": 96,
+   "problems": [
+    {
+     "file": "README.md",
+     "quote": "| raise to 7.5 | 60.13 % | 0.540 |",
+     "kind": "wrong",
+     "evidence": "The raise EV bits 3fe1436dc72d0738 (first-integration/comparison.md, the same on both paths) decode to 0.5394810571817521, which is 0.539 to 3 decimals. 0.540 comes from rounding the report's 4-decimal 0.5395 a second time. The Workbench prints the same value as 0.539: src/solver-analysis-result.js uses evBB.toFixed(3) and the UI table uses num3. The other rows are right (0.5727 gives 0.573, 0.3341 gives 0.334).",
+     "fix": "Write 0.539, or give every row the report's 4 decimals (-1.1000, 0.5727, 0.5395, 0.3341)."
+    },
+    {
+     "file": "README.md",
+     "quote": "**Status:** release candidate 4. Its final Windows CI run ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685)) and Defender scan ([48947273682](https://github.com/derekwtgm/PTO/actions/runs/48947273682)) are in progress; this page and the validation report will give their results.",
+     "kind": "wrong",
+     "evidence": "The line was true at commit 85dfbaa7 (07:32:24 UTC) but is now stale. The GitHub API shows Defender run 48947273682 completed with success at 07:33:52Z, and defender-rc4/defender-scan.txt shows no threats with the exclusions removed. In release run 5, option N (job 150546245830) failed at 07:37:18Z on the engine watch alone (release-run-5/launcher-N-excerpt.txt). Release run 6 (48948196673, commit baefb4c3) was started on the same ZIP, and the validation report (cfe8d642) now lists it. So run 5 is no longer the final CI run.",
+     "fix": "Say that Defender 4 (48947273682) found no threats with every exclusion removed. Say that release run 5 failed option N on the watch alone and that release run 6 (48948196673) tests the repaired watch on the same ZIP. Do not call run 5 'final'."
+    },
+    {
+     "file": "README.md",
+     "quote": "Every executable, and every gameplay, input, capture, simulator and desktop host source file, is byte-identical to Milestone 6.3.",
+     "kind": "wrong",
+     "evidence": "I diffed the 6.3 and 6.4 ZIPs: 108 entries added, 0 removed, 8 changed. The added entries include a new executable, solvers/eightmax-5.35/mwcli.exe (14 .exe entries in 6.4 against 13 in 6.3). The changed entries include dashboard.html, START.html and tools/build.py, which now load the 7 Solver Analysis scripts. Validation section 1 says this precisely: 'the 7 recorded executables ... are byte-identical'.",
+     "fix": "\"Every executable of Milestone 6.3 (the 5 desktop programs, node.exe and the 5.1 mwcli.exe) and every gameplay, input, capture, simulator and desktop host source file is byte-identical to Milestone 6.3; the only new program is solvers/eightmax-5.35/mwcli.exe, and dashboard.html, START.html and tools/build.py change only to load the Solver Analysis section.\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "scanned release candidate 3 (`ca332358...`, the release)",
+     "kind": "inconsistent",
+     "evidence": "Section 1 names candidate 4 (adb50299cfc19cf6...) as the release, and so does the committed .zip.sha256. In HEAD, the Defender 4 paragraph of the same section 7 says \"release candidate 4 (`adb50299...`, the release)\". Section 7 therefore calls two different ZIPs the release. The Defender 3 paragraph is unchanged from when candidate 3 was the release.",
+     "fix": "\"scanned release candidate 3 (`ca332358...`, replaced by candidate 4)\", or drop \", the release\"."
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "7 findings, all risks, none a definite defect",
+     "kind": "wrong",
+     "evidence": "report-checks/candidate-3-watcher-review.json gives each finding a severity. 4 are \"risk\": lines 261 and 259 (process-id reuse and case), line 240 (stale auditpol exit code) and line 256 (Security log wrap). 3 are \"nit\": line 257 (unguarded parsing), line 259 (swapped program file) and line 272 (the 5.1 count). The verdict says \"I found no definite bug\".",
+     "fix": "\"7 findings (4 risks, 3 nits), none a definite defect\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+     "quote": "raised 7 findings, all risks and none a",
+     "kind": "wrong",
+     "evidence": "Same source as the validation row: candidate-3-watcher-review.json has 4 findings of severity \"risk\" and 3 of severity \"nit\" (event parsing, swapped program file, the 5.1 count).",
+     "fix": "\"raised 7 findings (4 risks, 3 nits), none a definite defect\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "the same, plus `verify-result --recompute` of the committed Linux result on Windows",
+     "kind": "misleading",
+     "evidence": "ci-round-7/windows-SUMMARY.txt has 9 commands, perf-faults among them (398.6 s). ci-round-8/windows-SUMMARY.txt also has 9 commands: first-integration, standalone-check, 4 launchers, verify-examples, verify-recompute and coverage-subset. Round 8 has no perf-faults, so it is not round 7 plus recompute (that would be 10 commands). Both rounds ran the same 234 tests.",
+     "fix": "\"the same tests and 8 of round 7's 9 commands (not the performance and fault tools), plus `verify-result --recompute` of the committed Linux result on Windows\" (keep \"all 9 commands OK\")."
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "the 6.3/4.0 release and isolation tests",
+     "kind": "wrong",
+     "evidence": "dev-request-0370m64.json at 35dad6d1 lists the 18 m64 test files plus tests/isolation-0370m4.test.cjs, tests/release-0370m63.test.cjs and tests/release-0370m4.test.cjs. These are 0.37.0 Milestone 4 tests. In this repository '4.0' names a different release, 0.36.2 Milestone 4.0 (REPORT-0.36.2-Milestone-4.0.md, m40-overlay, EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip).",
+     "fix": "\"the 6.3 release test and the Milestone 4 release and isolation tests\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "the first Milestone 6.4 sustained job to finish in any run",
+     "kind": "misleading",
+     "evidence": "In release run 1 (48938363920) all 22 Milestone 6.4 sustained jobs finished as jobs, each with conclusion failure after about 25 s (for example t8-8x30, 05:51:35 to 05:52:01Z, GitHub API). What t8-8x30 in run 4 (06:56:54 to 07:27:40Z) was first to do is run its sustained test to the end and pass.",
+     "fix": "\"the first Milestone 6.4 sustained job in any run to run its sustained test to the end (and pass)\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+     "quote": "the first Milestone 6.4 sustained job to finish in any run (`release-run-4/`)",
+     "kind": "misleading",
+     "evidence": "Same as in the validation report: all 22 Milestone 6.4 sustained jobs of release run 1 completed (conclusion failure, about 25 s each, GitHub API).",
+     "fix": "\"the first Milestone 6.4 sustained job in any run to run its sustained test to the end (and pass)\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+     "quote": "because PowerShell 7.4 and later parse `clean` as a keyword",
+     "kind": "wrong",
+     "evidence": "Microsoft's about_Functions_Advanced_Methods says PowerShell 7.3 added the clean block. Because clean is parsed as a keyword, a command named clean can no longer be called directly; the docs flag this as a breaking change. So the lower bound is 7.3, not 7.4. No saved evidence shows a parse check on any version; the only PowerShell recorded in the evidence is 7.5.0.",
+     "fix": "\"because PowerShell 7.3 and later (which added the `clean` block) parse `clean` as a keyword\"; save the parse check if one was run."
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+     "quote": "(a reused process id with another program fails)",
+     "kind": "misleading",
+     "evidence": "In the aa5be198 workflow (lines 275-280 at HEAD), an event path that differs from the watch path for the same id is added as 'another program with this process id' and judged like any other entry. It fails only if that program is not allowed. watcher-simulation/simulation-output.txt shows both outcomes. 'pathless-id-with-two-allowed-programs' (5.1 and 5.35 under PID 6296, option N) exits 0. 'pid-reuse-foreign-under-a-watched-id' fails only because the second program is foreign and the option is B.",
+     "fix": "\"(each program recorded for a reused process id is judged on its own; one that is not an allowed program fails)\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "Ten scenarios run in PowerShell 7.5 on Linux with mocked processes and events, 0 failed (`watcher-simulation/`)",
+     "kind": "misleading",
+     "evidence": "The sentence follows the list of hardenings, but the simulation does not cover all of them. make.py cuts the workflow only from '$engines = @(); if (Test-Path $watch)' onward. The wevtutil 1 GiB line, auditpol, the '$global:LASTEXITCODE = 0' reset and the before-tests hash all come earlier. make.py also hard-codes '$progBefore = $true' and mocks HashOf to return the pinned hashes. So every scenario prints 'True / True', and none tests a pinned-hash failure, the log size or the exit-code reset.",
+     "fix": "\"Ten scenarios (event resolution, process-id reuse, path case, log coverage, an unreadable event, a gameplay option, an unknown device) run in PowerShell 7.5 on Linux with mocked processes and events, 0 failed (`watcher-simulation/`); the 1 GiB log setting, the auditpol exit-code reset and the pinned-hash checks were not simulated.\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+     "quote": "and the local simulation had used drive paths",
+     "kind": "unsupported",
+     "evidence": "Validation section 3 (same commit) says \"The first local simulation of this repair was not saved\". No file in m370m64-evidence or <home>/work records it: no script contains the watch's 'path from process creation event' text. watcher-simulation/ is the later candidate 4 simulation, and it uses device paths.",
+     "fix": "Mark it as the author's account, e.g. \"(that simulation was not saved) the local simulation had used drive paths\", or drop the clause."
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "The local simulation of the repair had used drive paths",
+     "kind": "unsupported",
+     "evidence": "Section 3 of the same report says the first local simulation of the repair was not saved, and no evidence file records it.",
+     "fix": "\"By the author's account (the simulation was not saved), the local simulation of the repair had used drive paths\", or drop the sentence."
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "for a process that has only just started, that list can still hold only `ntdll.dll`",
+     "kind": "unsupported",
+     "evidence": "release-run-5/launcher-N-excerpt.txt records only what happened: Get-Process .Path gave C:\\Windows\\SYSTEM32\\ntdll.dll for mwcli 2092, and its event 4688 named the bundled 5.35 program. Nothing saved shows the module list of that process or the time at which it was read. The cause is an inference, but the report states it as fact. For the pathless entries of runs 1 and 2, the same report labels the cause 'Inferred, not observed'.",
+     "fix": "\"most likely (inferred, not observed) the process had only just started and its module list did not yet name its program\""
+    },
+    {
+     "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+     "quote": "Every PowerShell step of the workflow parses (PowerShell 7.5), and the declaration compiles; it can only run on Windows",
+     "kind": "unsupported",
+     "evidence": "No file in m370m64-evidence (HEAD cfe8d642) records the parse check or the Add-Type compile. The step runs under `shell: powershell` (Windows PowerShell 5.1), so a parse in 7.5 does not show that 5.1 parses it.",
+     "fix": "Save the parse and compile check (script and output) in m370m64-evidence/release-run-5/ and cite it, or say \"checked locally, not saved\"."
+    },
+    {
+     "file": "m370m64-evidence/README.md",
+     "quote": "| `defender-rc4/` | the Defender scan of candidate 4 and the 6.3 ZIP (run 48947273682; every exclusion removed before pass A): JSON, text log (UTF-8) and run record |",
+     "kind": "inconsistent",
+     "evidence": "The folder m370m64-evidence/release-run-5/ (launcher-N-excerpt.txt, committed in 033a7af9 or later) exists and is cited by the validation report (release run 5, option N row). The evidence README says it lists the records behind the reports, but it has no row for release-run-5/.",
+     "fix": "Add a row: \"`release-run-5/` | release run 48947273685 (candidate 4): option N's result and watch lines (tests passed; the job failed on the watch: Get-Process .Path gave ntdll.dll for mwcli 2092)\"."
+    },
+    {
+     "file": "README.md",
+     "quote": "The Workbench shows these points as warnings.",
+     "kind": "misleading",
+     "evidence": "The warnings in first-integration/workbench-result.json are model-assumption x6, threads-not-used, influence-substantial, fallback-share-high and not-in-tree. They cover only the fallback point (46.6 %). No warning says that the most frequent action is not the best-EV action, or that the 0.033 BB difference is inside the combined standard error. Only tools/first-integration-0370m64.cjs line 372 writes that, as plain text in comparison.md. src/solver-analysis-ui.js and src/solver-analysis-result.js have no such check; the UI shows each EV with its standard error.",
+     "fix": "\"The Workbench warns that the call EV leans 46.6 % on fallback strategies (influence substantial) and shows each EV with its standard error; the first-integration report states the other two points.\""
+    },
+    {
+     "file": "README.md",
+     "quote": "The Workbench reconstructed all 19 facts that had been written down by hand.",
+     "kind": "misleading",
+     "evidence": "comparison.md ('written down by hand vs Workbench replay / engine') lists 19 facts. 14 come from the Workbench replay. The other 5 come from the Python reference and the standalone solver node (tools/first-integration-0370m64.cjs lines 145-149): engine study actor/pot/price (Python reference), chips behind and committed (Python reference and standalone node), engine history (standalone node), engine hero hand (standalone node).",
+     "fix": "\"All 19 facts written down by hand were reconstructed identically: 14 by the Workbench's replay, 5 by the engine through the independent Python spec and the standalone solver.\""
+    },
+    {
+     "file": "README.md",
+     "quote": "The solver's accuracy (its own validation, the AKQ toy game, the convergence study), kept separate from the integration's accuracy",
+     "kind": "unsupported",
+     "evidence": "EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md has sections A (integration accuracy), B (AKQ river game), C (convergence of the P3 spot), D (native vs chart), E (safeguards) and F (what an accuracy claim would need). None reports the solver's own validation. The only related line says the solver's own documents do not certify the multiway engine for more than two seats.",
+     "fix": "\"The solver's accuracy (the AKQ toy game with exact exploitability, the convergence study of the P3 spot, native vs chart), kept separate from the integration's accuracy\""
+    },
+    {
+     "file": "README.md",
+     "quote": "Earlier milestones: their reports, launchers and records are kept on this branch under their own names (`EightMax-0.37.0-Milestone-*`,\n`m370m*-*`).",
+     "kind": "misleading",
+     "evidence": "Many earlier files on the branch match neither pattern. Launchers: RUN-0370-MILESTONE2..6-TESTS.cmd, READ-ME-MILESTONE-0.37.0-M*-TESTS.txt. Records: BUILD-IDENTITY-*, ZIP-VERIFICATION-*, DELIVERABLES-*, WINDOWS-VALIDATION-*, ci-request-0370m*.json. Others: the ZIPs EightMax-Test-Workbench-0.37.0-Milestone-*, m370-evidence/, m370-overlay/, and the 0.36.2 milestones (REPORT-0.36.2-*, m3-/m31-/m32-overlay, m40-*). Commit 85dfbaa7 also removed the earlier milestones' landing sections from README.md.",
+     "fix": "\"Earlier milestones: their reports, launchers, ZIPs and records stay on this branch under their own names (for example EightMax-0.37.0-Milestone-6.3-*, RUN-0370-MILESTONE6-TESTS.cmd, BUILD-IDENTITY-0.37.0-Milestone-6.3.json, m370m63-*); their landing text is in the history of README.md.\""
+    },
+    {
+     "file": ".github/workflows/windows-0370-m64.yml",
+     "quote": "# file at that path); an engine process that only the events saw is added, and a program that has gone cannot be identified\n          # a 1 GiB Security log, so that the events of a long option (up to several hours) are not overwritten; checked after the run",
+     "kind": "misleading",
+     "evidence": "Lines 239-240 run two comments together. The first stops at 'cannot be identified' without saying what follows: HashOf returns '', the entry counts as 'any other' and the job fails (simulation scenario run4-N-like-with-temp-copy exits 1; release run 4 option N). The second comment, for the wevtutil line, has no verb.",
+     "fix": "\"... an engine process that only the events saw is added; a program that has gone cannot be hashed and fails the job.\" Then a separate \"# Set a 1 GiB Security log so that the events of a long option (up to several hours) are not overwritten; its coverage is checked after the run.\""
+    },
+    {
+     "file": ".github/workflows/windows-0370-m64.yml",
+     "quote": "watch entries without a path resolved from them: $(@($engines | Where-Object { $_ -match 'path from process creation event' }).Count)",
+     "kind": "misleading",
+     "evidence": "Since aa5be198 this counter counts the event paths added under a pathless watch id, not watch entries, and it includes paths that stay unresolved. In watcher-simulation/simulation-output.txt, 'pathless-id-with-two-allowed-programs' has one pathless watch entry but prints 'resolved from them: 2'. 'unknown-device-stays-unresolved' prints 'resolved from them: 1', yet its entry keeps \\Device\\HarddiskVolume9\\..., has no SHA-256 and fails. In the run 4 workflow (3c2da661) the same label did count resolved entries.",
+     "fix": "Label it 'event paths given to watch entries without a path', or count only the distinct watch ids whose new entries have a drive path and a SHA-256."
+    }
+   ],
+   "summary": "I kept 19 of the 21 findings and found 4 new problems, so 23 problems are listed. Each finding was re-checked against its primary source:\n- the 6.3 and 6.4 ZIPs, compared entry by entry;\n- report-checks/candidate-3-watcher-review.json (severities);\n- the round 7 and 8 Windows SUMMARY and TAP files, and dev-request-0370m64.json at 35dad6d1;\n- the GitHub API (jobs of release runs 1 to 5; status of Defender 4 and run 6; the run 4 option N job log);\n- watcher-simulation (make.py and output), the workflow code, the dev-tree identity test (aead644), comparison.md and its EV bits;\n- the first-integration tool, the UI and result code, the math summary, defender-rc4, and Microsoft's about_Functions_Advanced_Methods (the `clean` block came in PowerShell 7.3).\n\n**Dropped (2):**\n- **Checker 1, `verify()` test coverage of a user-folder copy:** the report says \"a copy in a user folder passing the check\", and \"the check\" means the SHA-256 check just named. That is accurate: the test is titled \"a user copy pass the hash check\", and the code comment says the same. A full `--build-id` check of a program outside the application folder still runs on Linux dev, through the located `EIGHTMAX_M64_MWCLI` program in the real-mwcli test. What is lost is coverage, and the text does not claim it.\n- **Checker 2, \"every exclusion\" in the Defender script and request:** for file scans, the exclusion kinds that apply are path, process and extension, and the script removes all three. Defender 4's state lines show all three empty in passes A, B and C. The script records that state, so a failed removal would show in the evidence. I found no factual error.\n\n**Kept, with one change:** the PowerShell 7.4 finding is now \"wrong\" (the docs give 7.3). The \"first to finish\" and \"local simulation had used drive paths\" problems are each listed once per file.\n\n**New problems (4):**\n- The run 5 option N row states as fact that a just-started process's module list held only ntdll.dll. That cause is inferred, and the same report labels the run 1 and 2 cause \"inferred, not observed\".\n- \"Every PowerShell step parses (PowerShell 7.5), and the declaration compiles\" has no saved evidence, and the step runs under Windows PowerShell 5.1.\n- The evidence README has no row for release-run-5/, which the validation report cites.\n- The README status was stale but already flagged; I re-confirmed it: Defender 4 succeeded at 07:33:52Z, run 5 option N failed at 07:37:18Z, and run 6 (48948196673) was started.\n\n**Requested focus areas, all confirmed with no problem:**\n- **Release run 4 jobs (API and jobs-at-cancel.txt):** 49 jobs (15 success, 1 failure, 33 cancelled); cancel at 07:28:24; the passed list matches.\n- **`full (m63)` and `full (m64)`:** 144 passed, 0 failed, 0 warnings, 5 skipped each; the Node suites 1441 and 1649 passed with 59 and 69 skipped; the 6.3 release's 144/0/5 is matched.\n- **t8-8x30:** PASS with 1 warning (uncertainOrUnconfirmed 1), 264 hands, rules audit 0 problems, bounded memory, 30 min.\n- **Watch counts:** A 1 resolved (C: = HarddiskVolume3, D: = HarddiskVolume5); W 253 (2 resolved, 21 events only); U 402; N 120 entries, 119 of them 5.35 plus the temporary copy; N's tests passed and it failed on the watch alone.\n- **Run 3:** 4 passed, 1 failed, 44 cancelled. **Run 2:** 10/2/37, and 7 sustained jobs ran 3 to 22 minutes.\n- **Candidate 4 local runs:** rc4.tap 238/238 in 75 s; extracted ZIP 238 tests, 235 passed, 3 failed (browser tests 155-157); UI test file 4/4; startup RESULT PASS; the 8 example states re-dated by 6 hours.\n- **Defender 4 paragraph:** MMPC 38 s, engine 1.1.26110.6, signatures 1.465.53.0 of 12/11/2026 18:53, exit 0 and no threats in passes A and B, HRESULT 0 and SHA-256 unchanged in pass C, 0 detections and 0 events.\n\nPlaceholders were not assessed."
+  }
+ }
+}
