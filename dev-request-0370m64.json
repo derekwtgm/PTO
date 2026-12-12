@@ -1,48 +1,24 @@
 {
- "round": 5,
- "why": "Milestone 6.4 development round 5: translation to EightMax 5.35 studies (real bundled mwcli.exe node identity for the quick scenarios), the decision validator (61 single-rule negative cases), the exact-match chart source (pinned 5.35 libraries; the 2.0 open exact, the 2.5 open refused; tamper and hazard refusals) and the JS vs Python spec identity, on Windows.",
+ "round": 6,
+ "why": "Milestone 6.4 development round 6: the first integration test on Windows with the bundled EightMax 5.35 mwcli.exe (Workbench analyzer vs the standalone path, Python reference spec on Windows), compared bit for bit with the expectations produced by the Linux build of the same source; the standalone solver check and the solver analysis launchers run non-interactively; the analyzer, service and result tests.",
  "probe": false,
  "rollback": false,
  "windows": true,
  "linux": false,
  "tests": [
-  "tests/solver-translate-0370m64.test.cjs",
-  "tests/decision-validator-0370m64.test.cjs",
-  "tests/chart-source-0370m64.test.cjs",
-  "tests/hand-replay-0370m64.test.cjs"
+  "tests/first-integration-0370m64.test.cjs",
+  "tests/analyzer-0370m64.test.cjs",
+  "tests/analysis-service-0370m64.test.cjs",
+  "tests/solver-analysis-result-0370m64.test.cjs",
+  "tests/solver-identity-0370m64.test.cjs"
  ],
  "commands": [
-  {
-   "id": "translate-quick",
-   "script": "tools/translate-sweep-0370m64.cjs",
-   "args": [
-    "--quick",
-    "--deals",
-    "3000",
-    "--max-deals",
-    "20000",
-    "--threads",
-    "2",
-    "--mem",
-    "1024"
-   ],
-   "timeoutMinutes": 20
-  },
-  {
-   "id": "chart-coverage",
-   "script": "tools/chart-check-0370m64.cjs",
-   "args": [
-    "coverage"
-   ],
-   "timeoutMinutes": 10
-  },
-  {
-   "id": "chart-hazards",
-   "script": "tools/chart-check-0370m64.cjs",
-   "args": [
-    "hazards"
-   ],
-   "timeoutMinutes": 10
-  }
+  {"id": "first-integration", "script": "tools/first-integration-0370m64.cjs", "args": ["--out", "{OUT}/fi"], "timeoutMinutes": 40},
+  {"id": "standalone-check", "script": "STANDALONE-SOLVER-CHECK.cmd", "args": ["500000", "{OUT}/sa"], "timeoutMinutes": 30},
+  {"id": "launcher-identity", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["identity"], "timeoutMinutes": 5},
+  {"id": "launcher-precomputed", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["analyze", "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.0.jsonl", "1", "7", "--source", "precomputed", "--json"], "timeoutMinutes": 5},
+  {"id": "launcher-native", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["analyze", "examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.5.jsonl", "1", "7", "--source", "native", "--deals", "100000", "--json"], "timeoutMinutes": 15},
+  {"id": "launcher-unknown", "script": "RUN-SOLVER-ANALYSIS.cmd", "args": ["nonsense"], "timeoutMinutes": 2},
+  {"id": "verify-examples", "script": "tools/solver-analysis-0370m64.cjs", "args": ["verify-examples"], "timeoutMinutes": 10}
  ]
 }

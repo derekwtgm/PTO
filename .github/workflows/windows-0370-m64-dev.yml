@@ -47,7 +47,8 @@ jobs:
           cmds = []
           for c in d.get('commands', []):
               assert re.fullmatch(r'[a-z0-9-]+', c['id']), c
-              assert re.fullmatch(r'tools/[a-z0-9.-]+\.(cjs|py)', c['script']), c
+              # tools/*.cjs|py, or one of the release's own solver launchers (run with cmd.exe /d /c, stdin empty)
+              assert re.fullmatch(r'tools/[a-z0-9.-]+\.(cjs|py)', c['script']) or c['script'] in ('STANDALONE-SOLVER-CHECK.cmd', 'RUN-SOLVER-ANALYSIS.cmd'), c
               args = [str(a) for a in c.get('args', [])]
               assert all(re.fullmatch(r'[A-Za-z0-9_.,=:/{}-]*', a) for a in args), c
               cmds.append({'id': c['id'], 'script': c['script'], 'args': args, 'timeoutMinutes': int(c.get('timeoutMinutes', 30))})
@@ -180,11 +181,13 @@ jobs:
             if (-not $c) { continue }
             $dir = Join-Path $out ('cmd-' + $c.id); New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $a = @($c.args | ForEach-Object { $x = $_.Replace('{OUT}', $dir); if ($x -match '\s') { '"' + $x + '"' } else { $x } })
-            $exe = if ($c.script -like '*.py') { 'python' } else { $node }
+            $exe = if ($c.script -like '*.py') { 'python' } elseif ($c.script -like '*.cmd') { 'cmd.exe' } else { $node }
             $argline = (@('"' + (Join-Path $env:APP $c.script.Replace('/', '\')) + '"') + $a) -join ' '
+            if ($c.script -like '*.cmd') { $argline = '/d /c "' + $argline + '"' }
+            $stdin = Join-Path $dir 'stdin-empty.txt'; Set-Content -Path $stdin -Value '' -NoNewline
             "$exe $argline" | Tee-Object -FilePath (Join-Path $dir 'command.txt')
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            $p = Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -NoNewWindow -PassThru; $null = $p.Handle
+            $p = Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $env:APP -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -RedirectStandardInput $stdin -NoNewWindow -PassThru; $null = $p.Handle
             if (-not $p.WaitForExit([int]$c.timeoutMinutes * 60000)) { $p.Kill(); "command $($c.id) TIMEOUT" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append; continue }
             Get-Content (Join-Path $dir 'stdout.txt') | Select-Object -Last 60; Get-Content (Join-Path $dir 'stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 20
             "command $($c.id) exit $($p.ExitCode) seconds $([math]::Round($sw.Elapsed.TotalSeconds, 1))" | Tee-Object -FilePath (Join-Path $out 'SUMMARY.txt') -Append
