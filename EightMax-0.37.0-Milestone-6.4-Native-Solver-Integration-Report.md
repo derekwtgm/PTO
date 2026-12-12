@@ -277,8 +277,11 @@ In `dashboard.html` and `START.html`, section **Solver Analysis** (`src/solver-a
 
 Test evidence: the browser tests `tests/solver-analysis-ui-0370m64.test.cjs` (offline page: hands, the BB decision, committed results,
 unsupported spots, tampered results, the export round trip; through the service with a test program, including a cancel; through the
-service with the real `mwcli`) passed on Linux dev with Playwright. They were **SKIPPED** on the Linux and Windows CI runners (no
-Playwright there). The page at 3840x2160, 125 % on the user's PC is **NOT RUN**.
+service with the real `mwcli`) passed on Linux dev with Playwright. In the development rounds they were **SKIPPED** on the Linux and
+Windows CI runners (no Playwright there). The release workflow's Linux job installs Playwright (1.66.0): in release run 5 the file passed
+there with 4 passed, 0 skipped (job 150546245521; `m370m64-evidence/release-run-5/linux-excerpt.txt`). On the Windows release jobs
+(options N and I) its 3 browser tests are still **SKIPPED** (1 passed, 3 skipped). The page at 3840x2160, 125 % on the user's PC is
+**NOT RUN**.
 
 ## 10. What remains to be checked on the user's PC
 
@@ -287,3 +290,26 @@ NOT RUN here (instructions in `EightMax-0.37.0-Milestone-6.4-PC-Test-Instruction
 - `--cuda-info` on the RTX 4060 Ti (the analysis trains on the CPU; the GPU is reported, not assumed);
 - Defender and SmartScreen behaviour for the new program;
 - the Solver Analysis section opened through the desktop host at 3840x2160, 125 %.
+
+## 11. Recommendations for Milestone 6.5
+
+These are proposals, drawn from the results and limits recorded in this milestone's reports:
+1. **Run the PC tests first** (`EightMax-0.37.0-Milestone-6.4-PC-Test-Instructions.md`: A, the standalone check, N, W, the Solver
+   Analysis section at 3840 x 2160 and 125 %, U, `--cuda-info` / `--opencl-info`). Acceptance stays open until then.
+2. **Postflop.** Build postflop-rooted trees in the translator (the engine accepts flop, turn and river roots) and measure the deal
+   budgets that give a trained hero strategy: at the budgets used, 0 of 41 turn and river cells and 6 of 22 flop cells gave one.
+3. **Budgets and convergence.** Re-run the 62 refused native cells of the coverage matrix at larger budgets, and record how the
+   first-integration frequencies move with the budget on the PC (the multiway result is a budget-dependent sample; no GTO accuracy is
+   claimed or measured for it).
+4. **Threads.** The default ("shared") stream trains on one core. Measure the opt-in "deal" stream on the i7's cores and decide, with
+   its different strategy sample, whether to offer it.
+5. **Unsupported situations.** Decide which of the refused lines to support: 5-bet and more (the engine's limit of 5 preflop sizes),
+   straddles other than 2 BB, ICM over 16 players, rake without a flop, and the BB-ante side-pot split.
+6. **Long runs.** A soak of the analysis service over several hours (memory growth is measured only over about one minute) and a
+   leftover-process check on Windows.
+7. **CI.** Keep the 4K virtual display driver with a pinned SHA-256 instead of downloading it at run time (release run 5's option V
+   could not download it), install Playwright on the Windows runners so the browser tests run there, fix the two wording points of the
+   release workflow (validation report, section 8), and make the Mono timing test of `host-slots-0370m62` robust under the parallel
+   load.
+8. **GPU** only if `--cuda-info` on the RTX 4060 Ti shows it, and only for what the solver uses it for (equity enumeration, not
+   training).
