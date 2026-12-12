@@ -1,5 +1,5 @@
 {
- "what": "claims check of the final release texts (filled in commit eba2ef46: validation report status, section 2 rows of release runs 5-7, section 3 fixes, section 6, section 8 bullets; development log end of checkpoint 8 and checkpoint 9; README; the evidence README rows of release-run-5/6/7; the release-ZIP additions to the integration, coverage and performance reports; BUILD-IDENTITY-0.37.0-Milestone-6.4.json): three checkers and a completeness critic, as returned; the critic list is the confirmed one. Every confirmed problem was corrected in the commit that added this file; the warning counts were also checked in every launcher job log of runs 5 and 7 (only options K and P, and the two matrix runs, had a warning).",
+ "what": "claims check of the final release texts (filled in commit eba2ef46: validation report status, section 2 rows of release runs 5-7, section 3 fixes, section 6, section 8 bullets; development log end of checkpoint 8 and checkpoint 9; README; the evidence README rows of release-run-5/6/7; BUILD-IDENTITY-0.37.0-Milestone-6.4.json; and the release-ZIP additions made earlier: to the coverage and performance reports in bd966550, to the integration report in 404d0c86): three checkers and a completeness critic, as returned in result; the critic list is the confirmed one. Every confirmed problem was corrected in b31a5397; the warning counts were also checked in every launcher job log of runs 5 and 7 (only options K and P, and the two matrix runs, had a warning). correctionsCheck: one verifier of commit b31a5397 against primary sources, as returned; its problems were corrected in the commit that added it.",
  "result": {
   "checkers": [
    {
@@ -282,5 +282,95 @@
    ],
    "summary": "I checked about 150 statements myself, against the GitHub job lists of runs 5, 6 and 7 and Defender 4, all 61 of their job logs, the result branches, the ZIP and the evidence files.\n\n**What I checked:**\n- **Job lists:** 49 / 15 / 10 / 1 jobs; run 5 had 47 successes and 2 failures (N and V), finishing at 09:52:37Z.\n- **CPU models:** read from every job log.\n- **Warnings:** the P (20 runs), K (2 runs) and 24 sustained statuses.\n- **Option U:** a field-by-field comparison of both Windows runs' coverage.json against the ZIP's Linux coverage.json.\n- **Engine-process watch:** its lines in all 23 launcher jobs, for the FIX-W, FIX-H and FIX-K counts and the pinned-hash lines.\n- **Earlier runs:** the probe CPU ranges for 6.3 and 6.4, the commits of release runs 1 to 4, and the build identity against release-0370-m64.json in the ZIP.\n- **Run differences and option V:** the workflow diff between runs, and the V logs of runs 5 and 7.\n\n**Kept** (fixes adjusted where needed): validation-final 1-6, validation-runs 1-3, and from landing-and-records items 1-7. For item 7 I kept only the run 6 entry. The run 7 entry of the build identity never says \"the other jobs were not requested\", so that part is dropped. I also folded two things into the U problems: peakRssMiB differs as well, and the CRLF cause was never checked for those cells. Both apply to the Validation U row and the development log.\n\n**Dropped:**\n- **landing-and-records 8 (candidate 3 commit/run pairing):** the \"commit\" field is the commit that added each ZIP in all three entries (12971171, 4ae0f2fa and e96853b6 each added their ZIP, per git log of the ZIP). The listed releaseRun is the run whose failure the \"why\" text cites, and ci.releaseRuns lists run 3 as well. Not an error.\n- **landing-and-records 9 (integration report VERIFIED):** the label covers the first-integration result, and that passed identically in all six jobs (69.5, 69.8, 70.6, 73.5, 82.9 and 85.9 s). The N job's failure was the watch, and the validation report states it. What is claimed is not misrepresented.\n\n**New problems:**\n- The README's \"every job ... passed on this ZIP\" also covers full (m63) and the two b63 jobs, which run the 6.3 ZIP.\n- Validation section 5 still says that every statement of the reports was checked before publication. That check (checkpoint 5) predates the final texts, and the later candidate 3, candidate 4 and final checks are not mentioned there.\n- For the K row, counted the way 6.3 counted them, run 5 had 8 runs with a warning in all (K 2, P 4, matrix 2), not the 2 the matrix note suggests.\n\n**Also noted, not reported as problems:** the development log still ends with the placeholder @@FINALCHECK@@, presumably reserved for this check. The probe's simulator load also had one uncertain action, but the load is not judged."
   }
+ },
+ "correctionsCheck": {
+  "checked": 96,
+  "problems": [
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "the runner's SUMMARY lists these runs as PASS, the job log and the result files as warnings",
+    "kind": "unsupported",
+    "evidence": "The numbers in the new K and P rows are right. The job logs show 2 and 4 '=> WARNING' lines: K job 150546245833 lines 242 and 264, P job 150546245796 lines 287, 331, 397 and 441. The per-run JSONs on origin/r5l/1920x1080-100-normal-K and -P have status 'warning' with uncertainOrUnconfirmed 2/1 (K) and 2/1/2/1 (P). But no committed evidence file shows any of this. m370m64-evidence/release-run-5/launcher-K-excerpt.txt and launcher-P-excerpt.txt describe themselves as 'lines of the job log that carry results', yet they hold only the 'PASS Milestone 6.3 heavy/capacity ... result PASS' and RESULT: PASS lines. The runner SUMMARY files list every run as PASS. So the new claims in section 6, the matrix bullet ('no other job had one (`=> WARNING` in the job logs)') and the development log cannot be checked from m370m64-evidence/, and the K and P excerpts leave out result lines they claim to carry.",
+    "fix": "Add to launcher-K-excerpt.txt and launcher-P-excerpt.txt the run names with their '[WARN] every action that was sent was confirmed ... {\"uncertainOrUnconfirmed\":N,...}' and '=> WARNING (N s)' lines from the job logs. Or cite the result files in the rows, e.g. origin/r5l/1920x1080-100-normal-P:results/.../capacity-tournament-6max-5-tables-5min.json."
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Strategy-Coverage-Report.md",
+    "quote": "What differs: the program used (`mwcli.exe`), the machine, the timings, `mwcli`'s peak memory per cell (`peakRssMiB`) and the node-output hash (a comparison of every field of both runs' `coverage.json`).",
+    "kind": "unsupported",
+    "evidence": "My own comparison of every field (run 5 and run 6 U coverage.json against the ZIP's reports/0.37.0-m64/coverage.json) gives these differences: machine.cpuModel/platform/ramGiB; native.identity.kind/sha256; offlineMs; timing.trainMs/nodeMs/totalMs (134 each) and evMs (72); attempts[].totalMs (213); resources.peakRssMiB (134); hashes.nodeOutputSha256 (134); native.totals.wallSeconds. The list also leaves out attempts[].cpuS and native.totals.childCpuSeconds. On Windows these are null in all 213 attempts, against numbers on Linux: the CPU time was not recorded on Windows, which is more than a different timing. The 'every field' comparison is also not committed. release-run-6/coverage-compare.py compares only chosen fields and not peakRssMiB. The validation report's U row makes the same peakRssMiB claim and cites only `coverage-windows-vs-linux.txt`, which does not show it.",
+    "fix": "'What differs: the program used (`mwcli.exe`), the machine, the timings, the CPU seconds per attempt and in total (not recorded on Windows: null), `mwcli`'s peak memory per cell (`peakRssMiB`) and the node-output hash (a comparison of every field of both runs' coverage.json, recorded in report-checks/final-claims-check.json)'. Or commit that field-by-field output, e.g. release-run-6/coverage-all-fields.txt, and cite it here and in the validation U row."
+   },
+   {
+    "file": "README.md",
+    "quote": "(three of them, `full (m63)` and two sustained jobs, test the 6.3 ZIP as the baseline, and the Linux job also tests the 6.3 tree)",
+    "kind": "inconsistent",
+    "evidence": "The profile job of run 5 (150546245531) also checks the 6.3 ZIP's SHA-256 and profiles its code: log line 61 'the M6.3 ZIP differs' check, line 67 'foreach ($z in 'M64', 'M63')', and profile-M63-1..3.json. The validation report's profile row says so too ('the code of the 6.4 and of the 6.3 ZIP on the same runner'). The README names the Linux job but not the profile job. BUILD-IDENTITY's new status names neither ('full (m63) and two sustained jobs test the 6.3 ZIP as the baseline'). The development log says 'the README names the jobs that test the 6.3 ZIP', but the README does not name the two sustained jobs (b63-t8-1x10, b63-c6-1x10).",
+    "fix": "README: '(three of them, `full (m63)`, `b63-t8-1x10` and `b63-c6-1x10`, test the 6.3 ZIP as the baseline, and the Linux and profile jobs also test the 6.3 ZIP beside this one)'. Add the same wording to BUILD-IDENTITY's status."
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "The texts added later were checked the same way, each against the job",
+    "kind": "misleading",
+    "evidence": "'The same way' refers back to the previous paragraph: 'three independent checkers and a completeness critic'. But candidate-2-claims-check.json and candidate-3-claims-check.json each record a single checker with no critic (result.checked 168 and 292). Candidate 4 had two checkers and a critic. Only the final check had three checkers and a critic.",
+    "fix": "'The texts added later were also checked, each against the job logs, result branches, evidence and code (...): the candidate 2 texts (one checker, 168 statements, 18 findings), the candidate 3 texts (one checker, 292 statements, 17 problems), ...'"
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "the candidate 2 texts (168 statements)",
+    "kind": "inconsistent",
+    "evidence": "Every other check in the sentence gives its problem count (17, 24, 18). candidate-2-claims-check.json has result.findings with 18 entries, so a reader would take candidate 2 to have had no problems.",
+    "fix": "'the candidate 2 texts (168 statements, 18 findings)'"
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "final texts of this release (section 6, the release-ZIP additions to the integration, coverage and performance reports, the landing page, the evidence README and the build identity:",
+    "kind": "misleading",
+    "evidence": "The 'what' field of final-claims-check.json gives a wider scope: the validation report status, section 2 rows of release runs 5-7, section 3 fixes and section 8 bullets, and the development log end of checkpoint 8 and checkpoint 9. Checker 0 (114 statements, the validation-runs items) checked the section 2 and 3 texts. The section 5 list leaves all of these out.",
+    "fix": "'final texts of this release (the status, the section 2 rows of runs 5 to 7, the section 3 fixes, section 6 and the section 8 bullets of this report, the development log from the end of checkpoint 8, the release-ZIP additions to the integration, coverage and performance reports, the landing page, the evidence README and the build identity: ...)'"
+   },
+   {
+    "file": "m370m64-evidence/report-checks/final-claims-check.json",
+    "quote": "filled in commit eba2ef46: validation report status, section 2 rows of release runs 5-7, section 3 fixes, section 6, section 8 bullets; development log end of checkpoint 8 and checkpoint 9; README; the evidence README rows of release-run-5/6/7; the release-ZIP additions to the integration, coverage and performance reports; BUILD-IDENTITY-0.37.0-Milestone-6.4.json",
+    "kind": "wrong",
+    "evidence": "git show --stat eba2ef46 touches only BUILD-IDENTITY, the development log, the validation report, README.md, m370m64-evidence/README.md and release-run-5 sustained files. The release-ZIP additions to the coverage and performance reports came in bd966550 ('release ZIP results on Windows in the coverage and performance reports'). The addition to the integration report came in 404d0c86 ('integration report notes the release-ZIP runs on Windows').",
+    "fix": "'filled in commit eba2ef46 (the release-ZIP additions to the coverage and performance reports in bd966550, to the integration report in 404d0c86): ...'"
+   },
+   {
+    "file": "m370m64-evidence/release-run-5/package-excerpt.txt",
+    "quote": "the ZIP's SHA-256 check and the verification of a fresh extraction (lines 247 to 270 of the job log)",
+    "kind": "misleading",
+    "evidence": "The 24 lines match job log 150546006935 lines 247-270 exactly, and the header's job id, conclusion and times match the API. But the verification record runs from line 248 to line 594. The excerpt stops after '\"mwcliSha256\"' (line 270), in the middle of the JSON object, with no closing brace. It leaves out \"mwcliUnchanged\": true (271), the executables and bundled-solver checks, and the overall verdict \"ok\": true (line 592). A reader could take the truncated object for the whole verification.",
+    "fix": "Extend the excerpt to line 594, or state its scope: 'the SHA-256 line and the first 23 lines of the verification record (lines 247 to 270; the record continues to line 594 with mwcliUnchanged, executables, bundledSolver ... and \"ok\": true)'."
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "no other\n  job had one (`=> WARNING` in the job logs)",
+    "kind": "misleading",
+    "evidence": "The statement is literally true: no other run-5 job log has '=> WARNING', and no other result JSON has status 'warning'. But the probe job's unjudged eight-table load had the same kind of event. Job log 150546245549 line 169 shows '[WARN] every action that was sent was confirmed ... {\"uncertainOrUnconfirmed\":1,...}', and load-workload.json on m64-0370-results/48947273685-probe agrees. It ended '=> FAIL (603 s)' on its memory check. The 6.3 probe row reported its load's equivalent warning. The 6.4 probe row, edited in this commit, does not.",
+    "fix": "Add to the probe row: 'its load also left 1 sent action uncertain or unconfirmed ([WARN] in the job log)'. Scope the bullet to 'no other judged run had one'."
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "quote": "(machine CPU under the load 77.9 to 83.5 %, idle 57.8 to 68.5 %)",
+    "kind": "unsupported",
+    "evidence": "The numbers are right: probe-idle-before.json levels run 57.8-68.5 and probe-idle-after.json 58.2-60.2, so idle is 57.8-68.5; the three under-load files give 77.9-83.5. But the row cites `probe-summary.txt`, and that file gives only 'machine CPU during the probes under load: 77.9 to 83.5 %'. It has no idle range.",
+    "fix": "Add 'machine CPU during the idle probes: 57.8 to 68.5 %' to release-run-5/probe-summary.txt. Or cite probe-idle-before.json and probe-idle-after.json on m64-0370-results/48947273685-probe."
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+    "quote": "the performance report no longer calls the service's short-run slopes \"no measurable trend\"",
+    "kind": "misleading",
+    "evidence": "Section 5 of the performance report still uses that phrase for the round 7 service slopes ('both with r^2 below 0.01, that is no measurable trend'), which is justified there. The change was only to the run 6 paragraph near the top.",
+    "fix": "'the performance report no longer calls the run 6 service slopes \"no measurable trend\"'"
+   },
+   {
+    "file": "EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+    "quote": "the validation report's section 5 lists every later check",
+    "kind": "misleading",
+    "evidence": "Section 5 now lists the later claims checks: candidate 2 (168), candidate 3 (292/17), candidate 4 (320+214/24) and the final check (114/405/205, about 150, 18). It does not list the other later checks in report-checks/: candidate-2-code-review.json and candidate-3-watcher-review.json (7 findings).",
+    "fix": "'the validation report's section 5 lists every later claims check of the texts'"
+   }
+  ],
+  "summary": "Commit b31a5397 fixes all 18 confirmed findings, and the main facts I checked against primary sources hold. Release run 5 had 8 runs with a warning: K 2 (2 and 1 actions), P 4 (6-max 5 and 10 tables: 2 and 1; 8-max 5 and 10 tables: 2 and 1), and the matrix runs t6-time-2x40 and t8-time-2x40. Each has '=> WARNING' in its job log and status 'warning' in its result JSON. No other launcher or sustained job of run 5 had either, and runs 6 and 7 had none. The 6.3 final run's count is also 8 (6.3 section 7.1: K 2, P 3, matrix 3). Option U's Windows coverage.json differs from Linux in the machine, the program identity, timings, peakRssMiB and node-output hash, in both runs. CPU models: run 5 had EPYC 7763, 9V74 and 9V45, Xeon Platinum 8573C and 8370C (only I 125 %), and Xeon 6973P-C; run 6 had 7763 and 8573C; run 7 had 6973P-C. Probe CPU was 77.9-83.5 % under load and 57.8-68.5 % idle. Run 6 had 15 jobs: plan, package, 6 launchers, 7 skipped. The section 5 counts match the report-checks JSONs. The package excerpt matches job log lines 247-270 exactly. statusInPackage is identical to the ZIP's release-0370-m64.json status. The 6.3 runner exports HARNESS_NODE_FLAGS. The r5s refs and the m64-0370-results sustained branches hold the same trees, and sustained-summary.json rows match them. The problems left are evidence gaps and incompleteness. The K/P warning claims have no committed evidence file: the K and P excerpts show only PASS lines. The coverage report's 'every field' comparison is not committed, and it omits that CPU seconds are null on Windows. The README and build identity leave out the profile job, which also runs the 6.3 ZIP. Section 5 says 'checked the same way' for single-checker checks, leaves out candidate 2's 18 findings, and gives only part of the final check's scope. The JSON's 'what' credits eba2ef46 with report additions made in bd966550 and 404d0c86. The package excerpt is cut off mid-JSON. There are smaller wording points in the development log and the probe row. HEAD moved to e8bc458e during the check; that commit touches only the integration report."
  }
 }

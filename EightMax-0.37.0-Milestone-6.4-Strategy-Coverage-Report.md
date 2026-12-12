@@ -149,8 +149,9 @@ Other refusals of the translator, tested by unit tests and refused the same way 
   package's Linux results (`m370m64-evidence/release-run-5/` and `release-run-6/coverage-windows-vs-linux.txt`): the same 1034-cell matrix
   (fingerprint `9d194e52...`, the same totals, the same status of every cell) and, for each of the 134 native cells, the same status,
   sequence of attempts (budgets and refusals), errors, actions with their sizes, frequencies, EVs and legality, spec and trained-state
-  SHA-256, validator result, quality fields and warnings. What differs: the program used (`mwcli.exe`), the machine, the timings,
-  `mwcli`'s peak memory per cell (`peakRssMiB`) and the node-output hash (a comparison of every field of both runs' `coverage.json`).
+  SHA-256, validator result, quality fields and warnings. What differs: the program used (`mwcli.exe`) and the machine; the timings;
+  the CPU seconds per attempt and in total, which are not recorded on Windows (null); `mwcli`'s peak memory per cell (`peakRssMiB`);
+  and the node-output hash (every field of both runs' `coverage.json` compared: `release-run-6/coverage-all-fields.txt`).
   The hash difference is the expected CRLF line end of `mwcli.exe` (checked byte for byte for the first-integration and stability outputs, not separately for these
   cells). Development rounds 7 and 8 (runs 48934878880 and 48936809278) had run 10 of the 134 on Windows with the same result. The
   user's PC is NOT RUN.

@@ -319,8 +319,8 @@ the same kind, 8 in all, as in the 6.3 final run), totals of the 20 matrix workl
 28,261 actions attempted and 27,880 confirmed against 6.3's 28,209 and 27,833; the Linux complete suite had one failure under the
 parallel load in both trees (the Mono timing test of `host-slots-0370m62`), which passed alone 3 of 3; the probe answered all 336,282
 requests. Option U on Windows ran all 134 native cells of the expanded validation, identical to the Linux results apart from the
-program, the machine, the timings, mwcli's peak memory and the node-output hash (expected: the CRLF line end, not checked for these
-cells); option W of run 6 repeated the performance and fault measurements on the release ZIP (performance report).
+program, the machine, the timings, the CPU seconds (not recorded on Windows), mwcli's peak memory and the node-output hash (expected:
+the CRLF line end, not checked for these cells; `release-run-6/coverage-all-fields.txt`); option W of run 6 repeated the performance and fault measurements on the release ZIP (performance report).
 The first integration test passed identically six times on the release ZIP on Windows (options N and I of runs 5 and 6).
 
 A claims check of the candidate 4 texts (`report-checks/candidate-4-claims-check.json`: two checkers with 320 and 214 statements and a
@@ -336,6 +336,10 @@ in the program, the machine and mwcli's peak memory per cell, and the CRLF cause
 cells; the Xeon Platinum 8370C was missing from the CPU models; the probe's machine CPU range covers only the probes under load (idle
 57.8 to 68.5 %); plan and package also ran in run 6; only the 22 Milestone 6.4 sustained jobs test the harness flags repair; the build
 identity now records the package's own status (acceptance open until the PC tests); the README names the jobs that test the 6.3 ZIP;
-the performance report no longer calls the service's short-run slopes "no measurable trend" and labels the CPU as the inferred cause
-of the timing difference; the validation report's section 5 lists every later check; and a package excerpt was added to the
-evidence.
+the performance report no longer calls the run 6 service slopes "no measurable trend" and labels the CPU as the inferred cause
+of the timing difference; the validation report's section 5 lists every later claims check of the texts; and a package excerpt was added to the evidence. A
+verifier of these corrections (96 statements, 12 problems; `final-claims-check.json`, `correctionsCheck`) led to further evidence files
+(`release-run-5/warnings-K-P-probe.txt`, the complete `package-excerpt.txt`, the idle CPU line of `probe-summary.txt`,
+`release-run-6/coverage-all-fields.txt`) and wording corrections: the CPU seconds that option U does not record on Windows, the probe
+load's one uncertain action, the jobs that also test the 6.3 ZIP (named in the README and the build identity), and the scope of each
+later check in section 5.
