@@ -5,13 +5,13 @@ was checked. Labels: **VERIFIED** = run and seen (the machine is named); **READ*
 not executed; **INFERENCE** = reasoning, not checked.
 
 No percentage of GTO is stated anywhere in this milestone. The solver's own documents say the same: "no complete eight-handed
-tournament GTO solution is certified" (EightMax README, LIMITS).
+tournament GTO solution is certified" (EightMax README, release notes passage; its SCOPE AND LIMITS section says "No whole-tournament accuracy is certified").
 
 ## 1. Identity of the integrated solver
 
 | Item | Value |
 |---|---|
-| Solver | EightMax **5.35** (latest release on the solver repository; README of the archive still carries the 5.34 header, the body and RELEASE-5.35.md are 5.35) |
+| Solver | EightMax **5.35** (latest release on the solver repository; the archive's README.txt is the unchanged 5.34 README, header and body; VERSION, the build id `2e68f567199245a4`, RELEASE-5.35.md and BUILD-5.35.md are 5.35) |
 | Repository / branch | `derekwtgm/pie`, branch `ccr-41954eea-d8hzru` |
 | Branch head (documents) | `391449c111c0ba7901674abf3d6a97929a2a6e02` (11 Dec 2026, WINDOWS-CI-5.35.md) |
 | Build commit | `c70092b` ("EightMax 5.35: build 2e68f567199245a4 ...") |
@@ -50,37 +50,38 @@ the command-line program `mwcli` and the chart data files.
 2. **Heads-up postflop DCFR solver** (`native/solver.c`): only reachable through the solver's HTTP host, which is not bundled. Not used.
 3. **Precomputed preflop charts** (JavaScript libraries in `web/`): produced by the JavaScript engines, not by the native program.
 
-Interface version: spec protocol 4 (protocol 5 for cash). Node and EV output formats are JSON with `engine`, `node`, `actions`,
+Interface version: spec protocol 4 (protocol 5, model cash-5.20-v1, for cash hands with rake or a straddle). Node and EV output formats are JSON with `engine`, `node`, `actions`,
 `hands[].average`, `aggregate`, `evBits`, `coverage`, `status`.
 
 ## 4. Compatibility with the Workbench
 
 | Question | Answer |
 |---|---|
-| Can the Workbench start it? | Yes: a console program with file arguments; no installation, no network, no registry. The Workbench's bundled Node 22.23.5 starts it with `child_process.spawn` (no shell) from `analysis/mwcli-bridge.cjs` only |
+| Can the Workbench start it? | Yes: a console program with file arguments; no installation, no network, no registry. The Workbench's bundled Node 22.23.5 starts it for the analysis only from `analysis/mwcli-bridge.cjs` (`child_process.spawn`, no shell); the standalone check starts the pinned program directly, on purpose, without Workbench code |
 | Input the Workbench can produce | Yes: recorded simulator hands are reconstructed with the independent `HandLedger` and translated into protocol-4 specs (`src/solver-translate-535.js`); an independent Python implementation (`tools/standalone-spec-0370m64.py`) produces the same spec |
 | Output the Workbench can read | Yes: JSON, parsed strictly; every returned action is checked against the poker rules (`src/decision-validator.js`) |
 | Interference with gameplay | None by design: analysis never runs inside the gameplay host, the input driver, capture or the simulator; isolation tests check this |
-| Previous connection (5.1) | `native/mwcli.exe` (5.1) stays in the package for rollback; the 5.1 engine computes the same numbers as 5.35 (section 2) |
+| Previous connection (5.1) | `native/mwcli.exe` (5.1) stays in the package for rollback; the 5.1 engine computes the same numbers as 5.35 on the three specs tested (section 2; Linux, and a Windows probe at 2 threads) |
 
 ## 5. Supported and unsupported situations
 
 | Dimension | Native engine (mwcli) | Precomputed charts |
 |---|---|---|
-| Formats | NLHE; tournament (chip, ICM up to 16 players, bounty, future-game model) and cash (rake, straddle; protocol 5) | 8-max and 6-max tournament, classic 0.1 bb ante; cash 100-250 bb (rake model) |
+| Formats | NLHE; tournament (chip, ICM up to 16 players, bounty, future-game model) and cash (rake, straddle; protocol 5 when either is present) | 8-max and 6-max tournament, classic 0.1 bb ante; cash 100-250 bb (rake model) |
 | Players at the root | 2-8 live seats; seats that folded before the root become dead antes | the chart's table size only (8 or 6 dealt) |
+| Positions | any seat of a 2-8 seat table can be the hero, the BB included | every position of the 8-max and 6-max table, the BB included, but only in the spots of the chart's tree. In the 6.4 matrix the charts answered cells for every one of the 14 positions (10 to 35 cells each; strategy coverage report, section 3) |
 | Stacks | any, unequal allowed, side pots | equal stacks at the chart depths only: push/fold 3-25 bb (integers); deep 15, 20, 25, 30, 40, 50, 60, 80, 100 bb |
 | Streets | preflop, flop, turn, river roots; always played to showdown | preflop only (flop pots valued by an estimate) |
 | Antes | classic per-player ante (`ownAnte`, dead `common`), big-blind ante | classic 0.1 bb only (no BB-ante chart) |
 | Bet sizes | per street up to 5 bet and 5 raise sizes, 1-8 raise cap, at most 8 actions per node; kinds all-in, geometric, % pot, multiple of price, absolute | fixed chart sizes (25 bb: open 2, SB open 3, iso 3, 3-bet 2.75x/3.5x, 4-bet 2.3x) |
 | Decision types | fold, check, call, bet/raise to the menu sizes, all-in | fold, call, raise to chart sizes, all-in |
-| Pot structures | heads-up and multiway, 3-bet and 4-bet pots, all-in | at most 3 players in a pot; non-SB limps and 4-way pots never occur |
+| Pot structures | heads-up and multiway, 3-bet and 4-bet pots, all-in | the charts used by default (5.18 family, push/fold, cash, R1/R2): at most 3 players in a pot, non-SB limps and 4-way pots never occur; the pinned experimental pf-5.19-v1 charts (up to 4 in a pot) are not used by the default lookup |
 | EVs | computed per request (`--ev`), with standard errors for sampled EVs | per hand class, relative to folding, computed from the stored frequencies |
 
 **Missing capabilities and limits (documented, not worked around):**
 - The native multiway engine is sampled MCCFR and is **not certified for more than 2 seats** (solver documents). Its answers depend on the
-  training budget: at 1,000,000 deals the 4-seat BB-vs-CO tree still routes up to 40 % of EV mass through unvisited states (uniform
-  fallback). The Workbench reports `coverage.influence` and fallback shares with every EV and never calls such a result accurate.
+  training budget: at 1,000,000 deals the 4-seat BB-vs-CO tree still routes up to 44 % (43.8 %) of an action's EV mass through unvisited states (uniform
+  fallback; still 41.6 % at 2,000,000 deals). The Workbench reports `coverage.influence` and fallback shares with every EV and never calls such a result accurate.
 - Bet sizes must be in the solved tree. The Workbench builds the menu so the recorded sizes are in it exactly; a size that cannot be
   represented is reported `unsupported-size`. The solver's off-tree mapping is not used.
 - No precomputed chart exists for: BB ante, ICM, unequal stacks, open sizes other than the chart size, more than 3 players in a pot,
@@ -88,6 +89,9 @@ Interface version: spec protocol 4 (protocol 5 for cash). Node and EV output for
 - `DeepTree.load()` in the chart engine accepts wrong configurations without error (wrong ante, stack 24/26). The Workbench therefore
   checks table size, ante type and amount, stack depth, equal stacks, sizes, model and file hashes itself (`analysis/chart-source.cjs`).
 - 10,000,000 updates per state with the default 32-bit streams (the Workbench's limit is the same).
+- Engine features the Workbench does **not** use in 6.4: postflop-rooted trees (the translator builds only preflop roots and refuses
+  others as `unsupported-street-root`), bounty and satellite payoffs (`unsupported-payoff`), and the future-game model. ICM is used only
+  with a payout context and at most 16 players.
 - GPU: the engine uses CUDA/OpenCL only for some workloads; on the user's PC the GPU helped equity enumeration only (5.34 records).
   Milestone 6.4 analysis runs on the CPU; GPU use is reported, not assumed.
 

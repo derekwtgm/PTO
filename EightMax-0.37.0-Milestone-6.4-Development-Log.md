@@ -19,13 +19,13 @@ produced them.
 
 | priority | change | state |
 |---|---|---|
-| P1 | Solver assessment: 5.35 source, build, validation records, strategy coverage, compatibility, identity | findings gathered (container), report to write |
-| P2 | Native solver interface for offline hand analysis: recorded hands, HandLedger reconstruction, 5.35 spec translation, mwcli bridge with limits and cancellation, precomputed-strategy source, independent action validator, result format with source labels | in progress |
-| P3 | First integration test: 8-max tournament, 25 BB, 0.5/1, ante 0.1, pot 2.3, hero BB facing a raise; Workbench path vs standalone solver path | planned |
-| P4 | Expanded offline validation and coverage report (6/8-max, tournament/cash, all positions, 5-100 BB, all streets, HU/multiway, all-in, 3/4-bet, ICM) | planned |
-| P5 | Solver Analysis section in the Workbench | planned |
-| P6 | Performance and fault tests (crash, timeout, missing files, invalid hands, corrupt responses) | planned |
-| R | Package, CI (Linux, Windows analysis jobs, 6.3 regression matrix, Defender), reports, publication | planned |
+| P1 | Solver assessment: 5.35 source, build, validation records, strategy coverage, compatibility, identity | done (`EightMax-0.37.0-Milestone-6.4-Solver-Assessment.md`) |
+| P2 | Native solver interface for offline hand analysis: recorded hands, HandLedger reconstruction, 5.35 spec translation, mwcli bridge with limits and cancellation, precomputed-strategy source, independent action validator, result format with source labels | done; Linux dev and Windows CI |
+| P3 | First integration test: 8-max tournament, 25 BB, 0.5/1, ante 0.1, pot 2.3, hero BB facing a raise; Workbench path vs standalone solver path | done; PASS on Linux dev and Windows CI (rounds 6-8) |
+| P4 | Expanded offline validation and coverage report (6/8-max, tournament/cash, all positions, 5-100 BB, all streets, HU/multiway, all-in, 3/4-bet, ICM) | done (1034 cells; 134 native on Linux, 10 on Windows CI); postflop native results are not available at the budgets used |
+| P5 | Solver Analysis section in the Workbench | done; browser tests on Linux dev; 4K view on the PC NOT RUN |
+| P6 | Performance and fault tests (crash, timeout, missing files, invalid hands, corrupt responses) | done on Linux dev and Windows CI; PC, GPU and soak NOT RUN |
+| R | Package, CI (Linux, Windows analysis jobs, 6.3 regression matrix, Defender), reports, publication | see checkpoint 5 and the validation report |
 
 ## Design decisions (development checkpoint 1)
 
@@ -83,11 +83,13 @@ Built: the Solver Analysis section (`src/solver-analysis-ui.js`, wired into `das
 position, 5-100 BB, every street, heads-up and multiway, all-in, 3-bet and 4-bet pots, BB ante, straddle, rake, ICM), the performance and
 fault tools (`tools/solver-perf-0370m64.cjs`: 39 fault cases through the analyzer and the service), and their tests.
 
-**Independent reproduction** (separate scripts, no Workbench code; kept in `m370m64-evidence/independent-reproduction/`): 154
-re-derived values of the recorded hand, its own spec, `mwcli` started directly. It got the same state `f69a794b...`, node bytes
+**Independent reproduction** (separate scripts, no Workbench code; kept in `m370m64-evidence/independent-reproduction/`): the 154
+pre-action values of the recorded hand (14 actions x 11 fields) re-derived, its own spec, `mwcli` started directly. It got the same state `f69a794b...`, node bytes
 `3bec7cce...`, frequency, EV, standard-error and fallback bits, and the same 2.0 BB chart values for all 169 classes. No difference.
 
-**Adversarial review** of the whole Milestone 6.4 code: 47 issues; each was fixed, or rejected with a reason. The fixes include:
+**Adversarial review** of the whole Milestone 6.4 code: 46 numbered items in the fix record (an earlier count said 47): 23 fixed, 10
+rejected with a reason, 13 deferred to the release record, Windows CI or the PC (`m370m64-evidence/adversarial-review/DISPOSITIONS.md`).
+The fixes include:
 - the rake cap by player count was dropped in the reconstruction, so a chart with another rake could match. It is kept now, and such
   charts are refused;
 - an imported result with invented numbers was shown as VERIFIED. It is now `STRUCTURE VERIFIED - solver numbers NOT verified`, and the
@@ -118,3 +120,51 @@ After the workflow, repaired here:
 Milestone 6.4 tests with the real Linux solver before these repairs: 214 tests, 210 passed. The 4 failures were the 3 release-record
 tests (the record was not generated yet) and the first integration test, which my path change had broken: the standalone run was given
 the display path. Both were repaired; the reruns are in the next checkpoint.
+
+The reruns after these repairs: the Milestone 6.4 suite with the real Linux solver passed 214 of 214 (Linux dev).
+
+## Checkpoint 5 - 12 December 2026: development rounds 7 and 8, the 6.3 regression, report verification
+
+| Run | What | Result |
+|---|---|---|
+| [48934878880](https://github.com/derekwtgm/PTO/actions/runs/48934878880) round 7 | the release-candidate overlay on the 6.3 package: the 18 Milestone 6.4 test files and the 6.3 / 4.0 release and isolation tests (Linux with the Linux mwcli; Windows with the bundled `node.exe` and `mwcli.exe`), plus 9 tool commands on Windows: first integration, standalone check, the four `RUN-SOLVER-ANALYSIS.cmd` modes, verify-examples, a 10-cell native coverage subset, the performance and fault tools | Linux: 234 tests, 230 passed, **1 failed**, 3 skipped (Playwright). Windows: 234 tests, 222 passed, **1 failed**, 11 skipped. Every Windows command OK: first integration PASS (70.4 s); standalone check RESULT OK; 39 fault cases held; the performance figures in the performance report |
+| [48936809278](https://github.com/derekwtgm/PTO/actions/runs/48936809278) round 8 | the same, plus `verify-result --recompute` of the committed Linux result on Windows (the fault and performance commands were not repeated) | Linux: 234 tests, 231 passed, 0 failed, 3 skipped (Playwright). Windows: 234 tests, 223 passed, 0 failed, 11 skipped; all 9 commands OK; the recompute gave VERIFIED with the node output "identical apart from the line ends" |
+
+The two round 7 failures and their repairs (commit `3bab963b`):
+1. Linux CI runner, first integration test: one Holm-adjusted p-value in the EV output printed as `0.006107846109778493` against the
+   committed `...494`. Every EV bit, the state and the node output were identical. mwcli computes its inference statistics with the C
+   library's `erfc`, `pow`, `log`, `sin` and `cos`, which may round the last binary place differently. Repaired: in
+   `hands[].multipleComparisons` and `hands[].bounded` only, a number may differ by at most 1e-12 relative; each such value is listed.
+   Everything else must still be identical.
+2. Windows, analyzer command-line test: `identity` was expected to find no solver, but the bundled `mwcli.exe` verified. Repaired:
+   `identity` accepts `--solver-folder`, and the test checks the bundled solver on Windows and its absence elsewhere.
+
+Found while reviewing round 7 and repaired before round 8: `verify-result --recompute` compared the raw node-output hash, so a result made
+on Linux would have failed on Windows on the line end alone. Results now also store `nodeOutputSha256Lf`, and the recompute compares
+that (older results: the raw hash). Round 8 confirmed it on Windows.
+
+The 9 Windows skips in both rounds that need explaining: 5 tests need the Linux mwcli (`EIGHTMAX_M64_MWCLI`), and their Windows
+counterparts ran as commands; 3 browser tests need Playwright (not installed on either CI runner; they passed on Linux dev); 1 test reads
+`/proc`, 1 checks POSIX permissions, and 1 runs only off Windows. Skipped tests are not counted as passed.
+
+**Milestone 6.3 regression on the 6.4 tree** (Linux dev, 182 test files): 1,500 tests, 1,382 passed, 0 failed, 118 skipped. By name and
+outcome identical to the 6.3 suite on the 6.3 tree. The 118 skips are the same in both and need Windows programs, Mono, .NET,
+PowerShell or the 5.1 engine (`m370m64-evidence/regression/README.md`). They are NOT counted as passed; the final Windows CI runs them.
+
+**Report verification.** Every number and factual statement in the seven 6.4 reports was checked against the evidence files and the
+code by three independent checkers and a completeness critic (466 statements checked). They raised 77 problems (some twice); all were
+corrected or given a source, except those that need the release itself (the ZIP hash, the Defender scan, the published evidence folder
+and the validation report), which are filled in at publication. Among
+them: 762 (not 752) cells without an exact chart; 900 (not 890) cells checked at levels 1 and 2 only; the engine does accept postflop
+roots (only the Workbench translator does not build them); the spec byte difference between the Workbench and the Python reference is
+number formatting, not bet order; the adversarial review record has 46 items, not 47; the Windows CPU model varies between CI runs.
+Evidence added for statements that had none: the exact decision-point count (`hand-replay/decision-point-count.json`, 4,291), the
+independently trained state (`independent-reproduction/run-mine/state-sha256.txt`, `f69a794b...`), the review dispositions, and the
+CRLF check of the Windows stability output.
+
+Also repaired: the performance tool printed "Not measured here: the Windows mwcli.exe" even when it ran with it, and showed "0
+processes left" on Windows where it cannot check processes; it now says "not checked". The launcher, read-me and PC instructions now
+give the same time estimates.
+
+Next: package the release, run the final Windows CI (every 6.3 mode the CI can run, the 6.4 modes) and the Defender scan, write the
+validation report, publish.

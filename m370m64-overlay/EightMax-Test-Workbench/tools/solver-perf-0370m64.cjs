@@ -293,7 +293,7 @@ function renderFaultsMarkdown(fm, machine) {
     const fc = FAULT_CASES.find((x) => x.id === c.id);
     if (c.skipped) { out.push('| `' + c.id + '` | ' + c.group + ' | ' + fc.what + ' | `' + fc.expect + '` | not run | not run | | | | | skipped: ' + c.skipped + ' |'); continue; }
     const a = c.analyzer || {}, s = c.service || {};
-    out.push('| `' + c.id + '` | ' + c.group + ' | ' + fc.what + ' | `' + fc.expect + '` | `' + a.code + '` (' + a.status + ') | `' + s.code + '` (' + s.status + (s.jobState ? ', job ' + s.jobState : '') + ') | ' + (a.noRecommendation && s.noRecommendation ? 'yes' : 'NO') + ' | ' + a.next + ' / ' + s.next + (s.statusOk ? ', status 200' : '') + ' | ' + ((a.processesLeft || []).length + (s.processesLeft || []).length) + ' | ' + ((a.workLeft || []).length + (s.workLeft || []).length) + ' / ' + ((a.appArtefacts || []).length + (s.appArtefacts || []).length) + ' | ' + (c.ok ? 'held' : 'FAILED' + (c.exception ? ' ' + c.exception : '')) + ' |');
+    out.push('| `' + c.id + '` | ' + c.group + ' | ' + fc.what + ' | `' + fc.expect + '` | `' + a.code + '` (' + a.status + ') | `' + s.code + '` (' + s.status + (s.jobState ? ', job ' + s.jobState : '') + ') | ' + (a.noRecommendation && s.noRecommendation ? 'yes' : 'NO') + ' | ' + a.next + ' / ' + s.next + (s.statusOk ? ', status 200' : '') + ' | ' + (/NOT checked/.test(String(fm.processCheck)) ? 'not checked' : ((a.processesLeft || []).length + (s.processesLeft || []).length)) + ' | ' + ((a.workLeft || []).length + (s.workLeft || []).length) + ' / ' + ((a.appArtefacts || []).length + (s.appArtefacts || []).length) + ' | ' + (c.ok ? 'held' : 'FAILED' + (c.exception ? ' ' + c.exception : '')) + ' |');
   }
   out.push('', 'Messages shown with the codes (analyzer path):', '');
   for (const c of fm.cases.filter((x) => !x.skipped)) out.push('- `' + c.id + '`: ' + (c.analyzer && c.analyzer.message ? hidePaths(c.analyzer.message) : '-'));
@@ -554,7 +554,8 @@ function renderPerfMarkdown(p) {
   for (const x of PC_RECORDS.trainingDealsPerSecond) out.push('| ' + x.study + ' | ' + x.threads + ' | ' + x.b527.toLocaleString('en-US') + ' | ' + x.b534.toLocaleString('en-US') + ' |');
   out.push('', 'Thread scaling (s per update, small study): 5.27 ' + JSON.stringify(PC_RECORDS.threadScalingSecondsPerUpdate.b527) + '; 5.34 ' + JSON.stringify(PC_RECORDS.threadScalingSecondsPerUpdate.b534) + '. Memory: automatic budget ' + PC_RECORDS.memory.automaticBudgetMiB + ' MiB; control study peak ' + PC_RECORDS.memory.controlStudyPeakMiB.b527 + ' / ' + PC_RECORDS.memory.controlStudyPeakMiB.b534 + ' MiB. GPU: ' + PC_RECORDS.gpu, '');
   if (p.notRun.length) out.push('## Not run', '', ...p.notRun.map((x) => '- ' + x), '');
-  out.push('Not measured here: the Windows mwcli.exe, the user\'s PC (i7-13700F), the GPU, the Defender behaviour. Work base removed after the run: ' + p.workBaseRemoved + '.', '');
+  const winProgram = !!(p.solver && /^windows/.test(String(p.solver.kind)));
+  out.push('Not measured here: ' + (winProgram ? '' : 'the Windows mwcli.exe, ') + 'the user\'s PC (i7-13700F), the GPU, the Defender behaviour. Work base removed after the run: ' + p.workBaseRemoved + '.', '');
   return out.join('\n') + '\n';
 }
 

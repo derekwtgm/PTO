@@ -1,0 +1,8 @@
+Windows CI round 7 performance section 5 (stability run, 20,000 deals) reported node output SHA-256 fc6313ec...; Linux dev reported a4e5df60...
+Check on Linux dev with the Linux mwcli 5.35:
+  spec = JSON.stringify(JSON.parse(examples/solver-analysis/first-integration/standalone-spec.json))  -> 07aa001bd9171ef384e74ca2a14c5ad8565d5272617f57a4c274a497cae2f7f6
+  mwcli spec.json 20000 2 st.bin 2048                         -> state 7aae9b2937628123dc08142c2915fee6215bdf4b4a59d9ab83fc67421535f48a (same as Windows)
+  mwcli --node spec.json st.bin standalone-node-request.json 2048 -> node.json (one line)
+  sha256(node.json)                     a4e5df6019d4db1d68381d0e648becf967dbb415dc77a11968ea35f1c1f18270 (Linux, LF)
+  sha256(node.json with LF -> CRLF)     fc6313ecf4101cc67a67fcef10d8bf62e170fc249fcf494c73d30cf5efbdd546 (= the Windows value)
+Result: the Windows node output differs only by its CRLF line end.

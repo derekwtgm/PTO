@@ -2,11 +2,12 @@
 
 Milestone 6.4 adds an **offline** solver analysis: recorded simulator hands are replayed and each decision is analysed by the bundled
 EightMax 5.35 solver (`solvers\eightmax-5.35\mwcli.exe`) or looked up in its pinned charts. Nothing the solver returns is ever sent to a
-table, and decision execution stays disabled. Gameplay, input, capture, the simulator and the desktop host are byte-identical to
-Milestone 6.3, which passed L and V on your PC on 11 December 2026.
+table, and decision execution stays disabled. Every executable and every gameplay, input, capture, simulator and host source file is
+byte-identical to Milestone 6.3, which passed L and V on your PC on 11 December 2026; `START.html` was rebuilt only to add the Solver
+analysis section.
 
-Everything in this milestone was run on Linux (development container) and on GitHub-hosted Windows machines (Windows Server, 4 logical
-processors, 16 GB, **no GPU**). **EightMax 5.35 has never run on your PC**, and the CI machines are not Windows 11, have no RTX 4060 Ti and
+The Milestone 6.4 parts were run on Linux (development container) and, as far as CI allows, on GitHub-hosted Windows machines (Windows
+Server, 4 logical processors, 16 GB, **no GPU**); the expanded matrix ran natively only as a 10-cell subset on Windows. **EightMax 5.35 has never run on your PC**, and the CI machines are not Windows 11, have no RTX 4060 Ti and
 no real 4K monitor. The runs below are what only your PC can show.
 
 ## Before you start
@@ -14,11 +15,11 @@ no real 4K monitor. The runs below are what only your PC can show.
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip` from the branch `workbench-0370-milestone-6.4` and check it in a Command
    Prompt:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip SHA256` must print
-   `@@ZIPSHA@@` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip.sha256`).
+   `59d3c0d9456a1b36cc31c3108a259f55031bff609ba840430d15ff00e59d6008` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip.sha256`).
 2. **Microsoft Defender.** On your PC Defender reported `Trojan:Script/Ulthar.A!ml` for an earlier 6.3 ZIP. That is a
    machine-learning verdict on a script file; a scan on a GitHub-hosted Windows machine with current definitions found nothing. This
    ZIP also adds a new program, `solvers\eightmax-5.35\mwcli.exe` (SHA-256 `621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841`,
-   the unchanged `mwcli.exe` of the EightMax 5.35 release). The Defender scan of this ZIP on CI is in the validation report.
+   the unchanged `mwcli.exe` of the EightMax 5.35 release). @@DEFENDER@@
    - Allow the ZIP only if its SHA-256 is the one above.
    - If you can, report the file to Microsoft as an incorrect detection (https://www.microsoft.com/en-us/wdsi/filesubmission).
    - If Defender names any threat other than an `!ml` verdict on a script, or flags `mwcli.exe`, stop and say so (with the exact
@@ -36,12 +37,12 @@ Prompt in that folder. Choices A, N, U and W open no window and never move the m
 
 | # | Choice | Command (same thing, no menu) | Expected time | What it shows |
 |---|---|---|---|---|
-| 1 | **A** | `RUN-0370-MILESTONE6.4-TESTS.cmd A "%USERPROFILE%\Desktop\EM64"` | about 1 min | The startup checks on your PC: the 6.4 files, the bundled solver's SHA-256 and build `2e68f567199245a4`, the pinned chart files, the unchanged 5.1 rollback. If Defender or SmartScreen blocks `mwcli.exe`, this is where it shows |
-| 2 | `STANDALONE-SOLVER-CHECK.cmd` | `STANDALONE-SOLVER-CHECK.cmd 500000 "%USERPROFILE%\Desktop\EM64\standalone"` | 1-2 min | The solver **alone** (no Workbench code) on the first integration decision, compared with the committed expectations. Expected: `IDENTICAL` for the state and the EV bits, and the node output `identical apart from the line ending` (Windows writes CRLF). Exit 0 |
-| 3 | **N** | `RUN-0370-MILESTONE6.4-TESTS.cmd N "%USERPROFILE%\Desktop\EM64"` | 10-20 min | The solver analysis tests and the **first integration test** on your CPU: the Workbench result and the solver alone must agree bit for bit, and must equal the Linux and CI results |
+| 1 | **A** | `RUN-0370-MILESTONE6.4-TESTS.cmd A "%USERPROFILE%\Desktop\EM64"` | 1-2 min | The startup checks on your PC: the 6.4 files, the bundled solver's SHA-256 and build `2e68f567199245a4`, the pinned chart files, the unchanged 5.1 rollback. If Defender or SmartScreen blocks `mwcli.exe`, this is where it shows |
+| 2 | `STANDALONE-SOLVER-CHECK.cmd` | `STANDALONE-SOLVER-CHECK.cmd 500000 "%USERPROFILE%\Desktop\EM64\standalone"` | 1-2 min | The solver **alone** (no Workbench code) on the first integration decision, compared with the committed expectations. Expected: `ok` lines for the program, the build id, the trained state SHA-256 and the four EV bits; `ok   node output identical apart from the line ending` (Windows writes CRLF); the last line `RESULT: the solver alone reproduces the committed expectations`; exit 0 (`echo %ERRORLEVEL%` right after it) |
+| 3 | **N** | `RUN-0370-MILESTONE6.4-TESTS.cmd N "%USERPROFILE%\Desktop\EM64"` | 5-15 min | The solver analysis tests and the **first integration test** on your CPU: the Workbench result and the solver alone must agree bit for bit, and must equal the Linux and CI results |
 | 4 | **W** | `RUN-0370-MILESTONE6.4-TESTS.cmd W "%USERPROFILE%\Desktop\EM64"` | 15-30 min | Solver timings, memory and repeat stability **on your PC**, and the fault tests (crash, timeout, cancel, missing or modified files, bad hand histories, corrupt solver output) |
 | 5 | `RUN-SOLVER-ANALYSIS.cmd` | double-click it | 5-10 min | It opens START.html with the section **Solver analysis (0.37 M6.4, offline replay)** connected. Press **Import recorded hands (.jsonl / .json)** and choose `examples\solver-analysis\hands\first-integration-bb-vs-co-open-2.5.jsonl`. Then choose Hand 1, the Decision of the big blind (action 7), Source **native calculation**, Deals 2000000, and press **Request analysis**; after a few seconds press **Cancel**. Check: is everything readable at 3840 x 2160 and 125 %? Does Cancel stop it within a few seconds? Then request it again with Deals 500000 (about 30 s). The frequencies must be fold 0.36 %, call 4.23 %, raise to 7.5 60.13 %, all-in 35.28 %, the same as on Linux and CI |
-| 6 | **U** | `RUN-0370-MILESTONE6.4-TESTS.cmd U "%USERPROFILE%\Desktop\EM64"` | 30-60 min | The expanded validation matrix (both table sizes, tournament and cash, every position, 5-100 BB, every street) with native calculations on your CPU |
+| 6 | **U** | `RUN-0370-MILESTONE6.4-TESTS.cmd U "%USERPROFILE%\Desktop\EM64"` | 20-60 min | The expanded validation matrix (both table sizes, tournament and cash, every position, 5-100 BB, every street) with native calculations on your CPU |
 | 7 | GPU | in the extracted folder: `solvers\eightmax-5.35\mwcli.exe --cuda-info` and `solvers\eightmax-5.35\mwcli.exe --opencl-info` | seconds | Whether the solver sees the RTX 4060 Ti. Please paste the two lines. The analysis trains on the CPU either way: the solver uses the GPU only for some equity work |
 | 8 | optional: **V** | `RUN-0370-MILESTONE6.4-TESTS.cmd V "%USERPROFILE%\Desktop\EM64"`, then **N** for the mouse speed | 35-40 min | The 4K gameplay check, as in 6.3. Gameplay did not change, so this is a regression check only. **The mouse moves by itself.** Ctrl+Alt+Shift+F12 stops all input |
 
@@ -51,7 +52,8 @@ At the end the window says PASSED or FAILED and opens the folder with the diagno
 (`Milestone0.37.0-M6.4-<date>-<time>-<mode>.zip`).
 
 - From each `SUMMARY.txt`: the RESULT line and the names of any failed checks.
-- From step 2: the last lines of the window (the IDENTICAL / DIFFERENT lines and the exit code).
+- From step 2: the last lines of the window (the `ok` / `DIFFERENT` lines and the RESULT line), and the exit code shown by
+  `echo %ERRORLEVEL%` right after the check.
 - From W: the training time for 500,000 deals, and the peak memory (in `performance.md` inside the ZIP).
 - From step 5: whether the section is readable and whether Cancel stopped the calculation.
 - From step 7: the two GPU lines.

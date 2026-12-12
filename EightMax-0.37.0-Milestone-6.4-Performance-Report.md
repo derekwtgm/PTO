@@ -1,53 +1,66 @@
 # EightMax Test Workbench 0.37.0, Milestone 6.4: performance comparison report (P6)
 
 What was measured, where, and what was **not** measured. Timings are not accuracy claims. Detailed tables are in
-`reports/0.37.0-m64/performance.md` and `faults.md` inside the package. The Windows figures are in the validation report.
+`reports/0.37.0-m64/performance.md` and `faults.md` inside the package (Linux dev). The Windows CI figures below come from development
+round 7 (run 48934878880, `windows/cmd-perf-faults/perf/performance.md` and `faults.md` on the result branch
+`m64-0370-results/48934878880-windows`; copies in `m370m64-evidence/ci-round-7/`). Both were made with the same tool
+(`tools/solver-perf-0370m64.cjs`) and the same settings.
 
 Machines:
-- **Linux dev**: Intel Xeon, 4 logical CPUs, 15.7 GiB, Linux 6.18, Node 22.23.5. It was shared with other work while measuring, so the
-  timings are indicative.
-- **Windows CI**: GitHub Actions windows-latest, AMD EPYC 7763, 4 logical CPUs, 16 GiB, **no GPU**.
+- **Linux dev**: Intel Xeon, 4 logical CPUs, 15.7 GiB, Linux 6.18, Node 22.23.5, Linux `mwcli` 5.35. It was shared with other work
+  while measuring, so the timings are indicative.
+- **Windows CI**: GitHub Actions windows-latest (Windows Server 2025), 4 logical CPUs, 16 GiB, **no GPU**, bundled Node 22.23.5 and the
+  bundled `mwcli.exe` 5.35. The CPU model varies by run (AMD EPYC 7763, AMD EPYC 9V74 and Intel Xeon Platinum 8573C were seen); the
+  round 7 figures below were measured on an Intel Xeon Platinum 8573C.
 - **User PC** (i7-13700F, 24 logical processors, 16 GB, RTX 4060 Ti): **NOT RUN**. Section 7 quotes the solver's own earlier PC records
   for comparison only; they are not 6.4 measurements.
 
 ## 1. Start-up and identity
 
-| Step | Linux dev | Windows CI |
+| Step | Linux dev | Windows CI (round 7) |
 |---|---|---|
-| SHA-256 of the solver program (4.1 MB Linux / 4.8 MB Windows) | 6 ms median | identity check (SHA-256 + `--build-id`) 30.7 ms |
-| `mwcli --build-id` | 2.4 ms median | 15.8 ms median |
-| Chart libraries: load 13 files, hash and evaluate | 18.7 ms | - |
-| First chart lookup of a depth (builds and keeps that depth's tree) | 133 - 761 ms | precomputed analysis total 519.8 ms |
-| Repeated chart lookups (200 per decision) | median 0.02 - 0.06 ms, max 1.14 ms | - |
+| SHA-256 of the solver program (4.1 MB Linux / 4.8 MB Windows) | 6 ms median | 10 ms median |
+| `mwcli --build-id` | 2.4 ms median | 13.8 ms median |
+| Identity check in total (SHA-256 + `--build-id`) | 9 ms median | 24 ms median |
+| Chart libraries: load 13 files, hash and evaluate | 18.7 ms | 32.7 ms |
+| First chart lookup of a depth (builds and keeps that depth's tree) | 133 - 761 ms | 216 - 1,371 ms |
+| Repeated chart lookups (200 per decision) | median 0.02 - 0.06 ms, max 1.14 ms | median 0.03 - 0.10 ms, max 1.59 ms |
 
 ## 2. Native calculation time (first-integration decision, BB vs CO open, 4 live seats)
 
-| Deals | Stream / threads used | Linux dev: train | Peak mwcli memory | Table | State | Windows CI |
-|---:|---|---:|---:|---:|---:|---|
-| 100,000 | shared / 1 | 3.0 s | 260 MiB | 171 MiB | 91 MB | train 4.2 s, node 0.86 s, EV 2.6 s, total 7.8 s, peak 248 MiB |
-| 500,000 | shared / 1 | 19.5 s | 859 MiB | 740 MiB | 437 MB | first integration test 67.1 s in total (the Workbench and the standalone run) |
-| 1,000,000 | shared / 1 | stopped at the 2048 MiB table limit after 731,132 deals (`solver-training-incomplete`, not shown as a result) | 1,312 MiB | 1,157 MiB | - | - |
-| 500,000 | deal, batch 8 / 1 | 20.8 s | 1,109 MiB | 1,050 MiB | 444 MB | - |
-| 500,000 | deal, batch 8 / 2 | 12.8 s (1.62x) | 1,109 MiB | 1,050 MiB | 444 MB | - |
-| 2,000,000 | light menus, shared / 1 | 55.1 s | 1,291 MiB | 1,081 MiB | 552 MB | - |
+Training time is mwcli's own wall time (the analyzer's step adds the process start and the state write). Peak memory is mwcli's.
 
-Node query: 0.81 s on the 100,000-deal state and 3.9 s on the 500,000-deal state; each includes loading the state file. Sampled EV
-query (20,000 samples): 2.6 s and 5.9 s. A complete 500,000-deal analysis took 31.0 s.
+| Deals | Stream / threads used | Linux dev: train | Linux: peak | Windows CI: train | Windows: peak | Table | State |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100,000 | shared / 1 | 3.0 s | 260 MiB | 2.5 s | 248 MiB | 171 MiB | 91 MB |
+| 500,000 | shared / 1 | 19.5 s | 859 MiB | 15.7 s | 839 MiB | 740 MiB | 437 MB |
+| 1,000,000 | shared / 1 | stopped at the 2048 MiB table limit after 731,132 deals (`solver-training-incomplete`, not shown as a result); 30.3 s | 1,312 MiB | the same stop after 731,132 deals; 24.9 s | 1,297 MiB | 1,157 MiB | - |
+| 100,000 | deal, batch 8 / 2 | 2.0 s | 316 MiB | 1.8 s | 304 MiB | 222 MiB | 85 MB |
+| 500,000 | deal, batch 8 / 1 | 20.8 s | 1,109 MiB | 16.9 s | 1,094 MiB | 1,050 MiB | 444 MB |
+| 500,000 | deal, batch 8 / 2 | 12.8 s (1.62x) | 1,109 MiB | 10.9 s (1.55x) | 1,094 MiB | 1,050 MiB | 444 MB |
+| 2,000,000 | light menus, shared / 1 | 55.1 s | 1,291 MiB | 43.0 s | 1,268 MiB | 1,081 MiB | 552 MB |
 
-**Threads.** The default ("shared") training stream of mwcli is single-threaded: asking for 2 threads uses 1. This is why the results
-are identical on every machine and thread count. The opt-in "deal" stream uses the threads (1.62x on 2 threads here) and is just as
-reproducible across thread counts, but it is a different strategy sample. The Workbench reports `threadsRequested` and `threadsUsed`
-with every result, and the warning `threads-not-used`.
+Every trained state above has the same SHA-256 on Linux and on Windows (for example `ad0eb4e6...` at 100,000 deals, `f69a794b...` at
+500,000, `8521d896...` for the deal stream), so the two programs computed the same thing.
 
-**Memory.** mwcli's peak memory grows with the deal budget (859 MiB peak at 500,000 deals for this 4-seat tree). With the default limit
-of 2048 MiB, a 1,000,000-deal budget on this tree stopped at the table limit after 731,132 deals and was refused (`solver-training-incomplete`), never shown. On a 16 GB PC the limit
-can be raised (`--mem-mib`); the service maximum is 2048 MiB unless started with `serve --max-mem-mib`.
+Node query (includes loading the state file): Linux 0.81 s / 3.9 s, Windows 1.09 s / 5.5 s on the 100,000 / 500,000-deal state. Sampled
+EV query (20,000 samples): Linux 2.6 s / 5.9 s, Windows 2.5 s / 7.0 s. Outputs and EV bits were identical in every repetition. A
+complete 500,000-deal analysis took 31.0 s on Linux dev.
+
+**Threads.** The default ("shared") training stream of mwcli is single-threaded: asking for 2 threads uses 1. Its results were identical
+on Linux and Windows CI and at 1 and 2 threads. The opt-in "deal" stream uses the threads (1.62x on Linux, 1.55x on Windows CI with 2
+threads); it is also identical across thread counts, but it is a different strategy sample. The Workbench reports `threadsRequested`
+and `threadsUsed` with every result, and the warning `threads-not-used`.
+
+**Memory.** mwcli's peak memory grows with the deal budget (859 MiB on Linux, 839 MiB on Windows at 500,000 deals for this 4-seat tree).
+With the default limit of 2048 MiB, a 1,000,000-deal budget on this tree stopped at the table limit after 731,132 deals on both systems
+and was refused (`solver-training-incomplete`), never shown. On a 16 GB PC the limit can be raised (`--mem-mib`); the service maximum
+is 2048 MiB unless started with `serve --max-mem-mib`.
 
 ## 3. CPU
 
-Training uses one core with the default stream (measured as mwcli CPU time = wall time). The coverage run's 134 native calculations used
-762.8 s of mwcli CPU in 813 s of wall time (final run, after the untrained-row refusal was added; the first run, before it, used
-815.7 s in 863.6 s).
+Training uses one core with the default stream: mwcli reports 1 thread used, and over the coverage run (Linux dev) mwcli's CPU time was
+762.8 s in 813 s of wall time for the 134 native calculations, about one core. CPU time per run was not recorded separately.
 
 ## 4. GPU
 
@@ -58,24 +71,28 @@ CPU-only operation is the default and fully supported.
 
 ## 5. Repeated-calculation stability and memory growth
 
-| Check | Result (Linux dev) |
-|---|---|
-| The same analysis 10 times (20,000 deals, no cache) | identical spec, state, node output, EV request, EV bits and frequencies in all 10 runs; analysis time median 1.18 s (1.13 - 1.31 s) |
-| Node query 5 times, EV query 3 times on the same state | identical outputs and EV bits each time |
-| Analysis service, 200 analyses in one process (alternating an exact chart and a native analysis; the native state trained once, then cached) | 200 of 200 exact. RSS 159 MiB after the first, 228 MiB after the last, peak 230 MiB. The growth is the warm-up of the first ~40 analyses (the service keeps up to 20 finished jobs). Second half: **1.21 MiB/min** (r^2 0.19); heap 1.0 MiB/min |
+| Check | Linux dev | Windows CI (round 7) |
+|---|---|---|
+| The same analysis 10 times (20,000 deals, no cache) | identical spec, state, node output, EV request, EV bits and frequencies in all 10 runs; analysis time median 1.18 s (1.13 - 1.31 s) | the same, median 1.54 s (1.35 - 1.63 s); the same state `7aae9b29...` and EV bits as Linux; the node output differs from Linux only in its CRLF line end |
+| Node query 5 times, EV query 3 times on the same state | identical outputs and EV bits each time | the same |
+| Analysis service, 200 analyses in one process (alternating an exact chart and a native analysis; the native state trained once, then cached) | 200 of 200 exact. RSS 159 MiB after the first, 228 MiB after the last, peak 230 MiB. The growth is the warm-up of the first ~40 analyses (the service keeps up to 20 finished jobs). Second half: **1.21 MiB/min** (r^2 0.19); heap 1.0 MiB/min. Over all 200 analyses: 19.1 MiB/min (r^2 0.34), the warm-up; 59.6 s | 200 of 200 exact. RSS 204 MiB after the first, 215 MiB after the last, peak 217 MiB. Second half: **1.19 MiB/min** (r^2 0.0008); heap 0.89 MiB/min. Over all 200 analyses: 2.00 MiB/min (2.1 MB/min, r^2 0.008); 75.4 s |
 
-For context, the Workbench's own limit for its long runs is a slope below 2 MB/min (unchanged). This run was 59.6 s long. A soak of
-several hours was **NOT RUN**.
+For context, the Workbench's own limit for its long runs is a slope below 2 MB/min (unchanged, not applied here). These runs were about
+one minute long, so the slopes say little about hours of use: on Windows the slope over all analyses (2.1 MB/min) is just above that
+limit and the second half (1.25 MB/min) below it, both with r^2 below 0.01, that is no measurable trend. **No conclusion about long-run
+memory growth is drawn.** A soak of several hours was **NOT RUN**; option W on the PC repeats this one-minute measurement only.
 
 The chart source keeps at most 4 depth trees (LRU). Before that fix, the process grew from 182 to 600 MiB over 7 distinct depths.
 
 ## 6. Reliability under faults
 
-39 fault cases, each through the analyzer and through the HTTP service. Linux dev: 39 ran, **0 failed**, 23.5 s. For every case:
+39 fault cases, each through the analyzer and through the HTTP service. Linux dev: 39 ran, **0 failed**, 23.5 s. Windows CI (round 7,
+with the bundled `mwcli.exe` for the cases that use the real program): 39 ran, **0 failed**, 30.4 s. For every case:
 - the right error code is shown, with no recommendation;
 - the result is still well-formed;
 - the next request is answered;
-- no process, work folder or file is left in the application folder.
+- no process, work folder or file is left in the application folder. (On Windows there is no `/proc`, so leftover processes were
+  **not checked** there; work folders and files were.)
 
 | Group | Cases |
 |---|---|
@@ -85,7 +102,8 @@ The chart source keeps at most 4 depth trees (LRU). Before that fix, the process
 | Hand records | truncated JSON; two records; inconsistent amount, stack or pot; duplicate cards; board duplicates a hole card; actions out of turn; wrong first actor; check facing a bet; index past the end |
 | Solver output | exit codes 1-4; corrupt, truncated and wrong-shape JSON; NaN; null frequencies; frequencies summing to 1.4; 40 MiB of output; valid output of another study; real output replayed by an unverified program |
 
-Not run here: taskkill process-tree handling with the real `mwcli.exe`. The Windows CI fault results are in the validation report.
+Not run: taskkill process-tree handling with the real `mwcli.exe` on the user's PC (on Windows CI the timeout and cancel cases held,
+but no process check was possible), and a GPU.
 
 ## 7. For comparison only: the solver's own earlier PC records (NOT measured in Milestone 6.4)
 
