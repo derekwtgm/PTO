@@ -1,0 +1,61 @@
+'use strict';
+// 0.37.0 Milestone 6.4: the Milestone 6.4 runner and launcher. Every Milestone 6.3 option keeps its letter and runs the UNCHANGED Milestone
+// 6.3 runner (tools/m63-0370-tests.cjs) with the same arguments; its results are kept inside the Milestone 6.4 results folder. The new
+// choices are N (solver analysis), U (expanded solver validation) and W (solver performance and reliability); they play nothing on a table.
+// A (startup) also checks the Milestone 6.4 files, the bundled EightMax 5.35 solver and the EightMax 5.1 rollback. NOT RUN is never a pass.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
+const ROOT = path.join(__dirname, '..'), M64 = require('../tools/m64-0370-tests.cjs'), M63 = require('../tools/m63-0370-tests.cjs');
+
+test('M6.4 runner: every Milestone 6.3 mode runs through the unchanged Milestone 6.3 runner; solver, coverage and solverperf are new; the identities are pinned', () => {
+  for (const m of Object.keys(M63.MODES)) {
+    assert.ok(M64.MODES[m], 'mode ' + m + ' kept');
+    if (m === 'regression') assert.deepEqual(M64.MODES[m], ['release64', 'm63:regression'], 'regression: the Milestone 6.4 release suites, then the Milestone 6.3 ones');
+    else if (m === 'all') assert.deepEqual(M64.MODES[m], ['startup', 'solver', 'm63:all'], 'everything: startup, the solver analysis, then the Milestone 6.3 everything');
+    else if (m === 'startup') assert.deepEqual(M64.MODES[m], ['startup'], 'startup: the Milestone 6.4 checks, which include every Milestone 6.3 startup check');
+    else assert.deepEqual(M64.MODES[m], ['m63:' + m], m + ' is the Milestone 6.3 part');
+  }
+  for (const m of ['solver', 'coverage', 'solverperf']) assert.deepEqual(M64.MODES[m], [m]);
+  assert.deepEqual(Object.keys(M64.MODES).filter((m) => !M63.MODES[m]).sort(), ['coverage', 'solver', 'solverperf']);
+  assert.equal(M64.RELEASE_FILE, 'release-0370-m64.json'); assert.equal(M64.MW51, 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72');
+  assert.equal(M64.MW535, '621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841'); assert.equal(M64.BUILD535, '2e68f567199245a4');
+  for (const f of [...M64.RELEASE_TESTS_64, ...M64.solverSuites()]) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
+  assert.ok(M64.solverSuites().length >= 8, 'every Milestone 6.4 suite runs in option N'); assert.ok(M64.solverSuites().every((f) => /-0370m64\.test\.cjs$/.test(f)));
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'm64-0370-tests.cjs'), 'utf8');
+  assert.match(src, /'Milestone0\.37\.0-M6\.4-'/); assert.match(src, /last-0370m64-run\.txt/); assert.match(src, /gtoClaim: false/);
+  assert.match(src, /tools', 'm63-0370-tests\.cjs'|tools\/m63-0370-tests\.cjs/, 'the Milestone 6.3 runner is started as it is');
+});
+
+test('M6.4 runner: refusals before anything runs; without a solver program the solver parts are NOT RUN, never a pass', () => {
+  const run = (env, ...a) => cp.spawnSync(process.execPath, [path.join(ROOT, 'tools', 'm64-0370-tests.cjs'), ...a], { encoding: 'utf8', env: { ...process.env, EIGHTMAX_MOUSE_SPEED: '', ...env }, timeout: 120000 });
+  let r = run({}, '--mode', 'bogus'); assert.equal(r.status, 2); assert.match(r.stderr, /Unknown mode bogus/);
+  if (process.platform !== 'win32') {
+    const os = require('node:os'), out = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-runner-'));
+    try {
+      r = run({ EIGHTMAX_M64_MWCLI: '' }, '--mode', 'coverage', '--out', out);
+      assert.notEqual(r.status, 0, 'a part that could not run is not a pass');
+      const dir = fs.readFileSync(path.join(out, 'last-0370m64-run.txt'), 'utf8').trim(), res = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
+      assert.equal(res.parts.coverage.notRun, true); assert.notEqual(res.ok, true); assert.equal(res.gtoClaim, false);
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  }
+});
+
+test('M6.4 launcher: ASCII with CRLF; A to V as Milestone 6.3; N solver, U coverage, W solver performance without a mouse-speed question; through the Milestone 6.4 runner', () => {
+  const b = fs.readFileSync(path.join(ROOT, 'RUN-0370-MILESTONE6.4-TESTS.cmd')); assert.ok([...b].every((c) => c < 128), 'ASCII'); const s = b.toString('latin1');
+  assert.ok(!/[^\r]\n/.test(s), 'CRLF line ends');
+  for (const [k, m] of [['A', 'startup'], ['B', 'safety'], ['C', 'state'], ['D', 'faults'], ['E', 'performance'], ['F', 'regression'], ['G', 'windows'], ['H', 'sustained'], ['I', 'all'], ['J', 'memory'], ['K', 'heavy'], ['L', 'memory1'], ['M', 'memory1'], ['P', 'capacity'], ['R', 'endurance'], ['S', 'memory1'], ['T', 'targeted'], ['V', 'display'], ['N', 'solver'], ['U', 'coverage'], ['W', 'solverperf']])
+    assert.ok(s.includes('if /i "%EM_KEY%"=="' + k + '" set "EM_MODE=' + m + '"'), k + ' -> ' + m);
+  assert.ok(s.includes('if /i "%EM_KEY%"=="M" set "EM_MINUTES=20"')); assert.ok(s.includes('if /i "%EM_KEY%"=="S" set "EM_MINUTES=60"'));
+  assert.ok(s.includes(':have_key\r\nset "EM_MODE="\r\nset "EM_MINUTES="\r\n'), 'EM_MINUTES is cleared for every choice');
+  const order = 'ABCDEFGHIJKLMNPRSTUVWQ'; assert.ok(s.includes('choice /c ' + order + ' '));
+  for (let i = 0; i < order.length; i++) assert.ok(s.includes('if "%EM_K%"=="' + (i + 1) + '" set "EM_KEY=' + order[i] + '"'), 'choice ' + (i + 1) + ' -> ' + order[i]);
+  // the solver options skip the mouse-speed question: their goto :run comes before the jump to :speed
+  const speedJump = s.indexOf('if defined EM_MODE goto :speed');
+  for (const m of ['solver', 'coverage', 'solverperf']) { const i = s.indexOf('if /i "%EM_MODE%"=="' + m + '" goto :run'); assert.ok(i > 0 && i < speedJump, m + ' goes straight to :run'); }
+  assert.ok(s.includes('"%EM_NODE%" "%EM_APP%\\tools\\m64-0370-tests.cjs" --mode %EM_MODE% --out "%EM_OUTROOT%"'));
+  assert.ok(s.includes('"%EM_NODE%" "%EM_APP%\\tools\\m64-0370-tests.cjs" --mode %EM_MODE% --minutes %EM_MINUTES% --out "%EM_OUTROOT%"'));
+  assert.ok(s.includes('last-0370m64-run.txt')); assert.ok(s.includes('if not defined EM_INTERACTIVE set "EM_KEY=I"'), 'non-interactive default: I');
+  for (const f of ['tools\\m64-0370-tests.cjs', 'tools\\m63-0370-tests.cjs', 'solvers\\eightmax-5.35\\mwcli.exe', 'solvers\\eightmax-5.35\\IDENTITY.json', 'release-0370-m64.json', 'native\\mwcli.exe']) assert.ok(s.includes('"' + f + '"'), 'the launcher checks that ' + f + ' is present');
+  assert.ok(!/%~[^0-9fdpnxsatz]/i.test(s.replace(/%~[0-9]/g, '').replace(/%%~F/g, '')), 'no stray %~ in the file');
+  // the Milestone 6.3 launcher ships unchanged beside it
+  assert.ok(fs.existsSync(path.join(ROOT, 'RUN-0370-MILESTONE6.3-TESTS.cmd')));
+});

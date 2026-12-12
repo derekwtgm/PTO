@@ -1,0 +1,257 @@
+{
+ "format": "eightmax-release",
+ "release": "0.37.0 Milestone 6.4",
+ "applicationVersionString": "0.37.0",
+ "applicationVersionNote": "Milestone 6.4 keeps the application version 0.37.0 (src/engine.js unchanged) and rebuilds no executable: the desktop host (0.37.0.9, \"0.37.0-m6.3\"), the capture tool, the input driver, the test table, EightMaxWgc.exe, node.exe and the EightMax 5.1 engine are byte-identical to Milestone 6.3. It adds one program: the EightMax 5.35 solver mwcli.exe, used only by the offline solver analysis.",
+ "milestone": "0.37.0 Milestone 6.4: native solver integration and decision validation - recorded simulator hands are replayed offline, each decision is reconstructed by the independent rules engine (HandLedger), translated into an EightMax 5.35 game definition whose tree contains the recorded line exactly, solved by the bundled EightMax 5.35 mwcli (native calculation) or looked up in a pinned 5.35 chart when the situation matches it exactly (precomputed strategy); every returned action is checked against the poker rules; unsupported situations are reported with a reason, never replaced by the nearest strategy; gameplay, input, capture, the simulator and the desktop host are unchanged and never use the analysis.",
+ "status": "milestone-6.4 development: see EightMax-0.37.0-Milestone-6.4-Validation.md; acceptance open until every required check passes, including the target-PC runs",
+ "baseline": {
+  "archive": "EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip",
+  "sha256": "ab85ee9215daedd5ad72d9bb4e10f1924b82dd719d8e6caf76f8dcf5d6b22f0e",
+  "branch": "milestone-4.0-0362",
+  "commit": "ff04ca5"
+ },
+ "previousMilestone": {
+  "archive": "EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip",
+  "sha256": "9c2d82436d2128357b3865316766fada9a5f64ca4d14c84eed452eb69cb5acf5",
+  "branch": "workbench-0370-milestone-6.3"
+ },
+ "nativeEngine": {
+  "version": "5.1",
+  "build": "7d08acc7eb4577ee",
+  "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+  "changed": false
+ },
+ "nativeDecisionExecution": false,
+ "solverConnection": {
+  "simulatorUsesSolver": false,
+  "importedStrategiesConnectedToGameplay": false,
+  "newerEnginesConnected": false,
+  "nativeDecisionExecution": false,
+  "icmUsedInDecisions": false
+ },
+ "solverConnectionNote": "solverConnection describes GAMEPLAY (the simulator, the input path, live decisions): nothing there uses a solver in Milestone 6.4. The offline analysis connection is described under offlineSolverAnalysis.",
+ "offlineSolverAnalysis": {
+  "connected": true,
+  "kind": "offline replay of recorded hands; results are shown, exported and re-verified, never sent to a table",
+  "solver": {
+   "name": "EightMax",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "program": "solvers/eightmax-5.35/mwcli.exe",
+   "programSha256": "621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841",
+   "identity": "solvers/eightmax-5.35/IDENTITY.json",
+   "source": {
+    "repository": "github.com/derekwtgm/pie (read only, not modified)",
+    "branch": "ccr-41954eea-d8hzru",
+    "buildCommit": "c70092b",
+    "branchHead": "391449c111c0ba7901674abf3d6a97929a2a6e02"
+   },
+   "archive": {
+    "name": "EightMax-Windows-5.35.zip",
+    "sha256": "62a8789ae4afeecdd7bb9dd3f065a0494c75be374d51c2fa5f207d7d9bc75a21",
+    "bytes": 103834382
+   }
+  },
+  "processStartedOnlyBy": "analysis/mwcli-bridge.cjs",
+  "sources": [
+   "native-calculation",
+   "precomputed-strategy",
+   "approximation (only with explicit allowApproximation, labelled)",
+   "none (unsupported, with code and reason)"
+  ],
+  "gtoClaim": false,
+  "accuracyVerified": false,
+  "rollback": "native/mwcli.exe (EightMax 5.1, build 7d08acc7eb4577ee) is unchanged; the 5.1 and 5.35 engines compute identical states, strategies and EV bits on the probe specs (Windows CI runs 48902124622 and 48902365581)"
+ },
+ "newerEngines": [
+  {
+   "version": "5.25",
+   "build": "4479fa8a974291e7",
+   "profile": "engine-profiles/eightmax-5.25.json",
+   "source": {
+    "repository": "github.com/derekwtgm/pie (read only, not modified)",
+    "branch": "ccr-41954eea-d8hzru",
+    "commit": "d660688621c7c6d898e26ec66f60aa32805e1635"
+   },
+   "archive": {
+    "name": "EightMax-Windows-5.25.zip",
+    "sha256": "4309cb7a0de1ce2a8f2b6834b8ee9276850c62c7ba2099685cb10dcfc75620bd",
+    "bytes": 99911417
+   },
+   "inspected": true,
+   "shipped": false,
+   "connected": false,
+   "nativeDecisionExecution": false
+  },
+  {
+   "version": "5.24",
+   "build": "78d3759b04b55a3b",
+   "profile": "engine-profiles/eightmax-5.24.json",
+   "source": {
+    "repository": "github.com/derekwtgm/pie (read only, not modified)",
+    "branch": "claude/pensive-newton-v5vxf6",
+    "commit": "43d56673b46d118abbbdf6a31050ddf06641d1fc"
+   },
+   "archive": {
+    "name": "EightMax-Windows-5.24.zip",
+    "sha256": "606165930b347bb4f6b24deb54906d27473e9e0f77ada1e2df3c09102bc827d1",
+    "bytes": 97602141
+   },
+   "inspected": true,
+   "shipped": false,
+   "connected": false,
+   "nativeDecisionExecution": false
+  }
+ ],
+ "newModules": [
+  "analysis/mwcli-bridge.cjs",
+  "analysis/solver-identity.cjs",
+  "src/hand-recorder.js",
+  "src/hand-replay.js",
+  "src/recorded-hand.js"
+ ],
+ "newTools": [
+  "RUN-0370-MILESTONE6.4-TESTS.cmd",
+  "tools/m64-0370-tests.cjs",
+  "tools/make-release-0370m64.py"
+ ],
+ "newTests": [
+  "tests/mwcli-bridge-0370m64.test.cjs",
+  "tests/solver-identity-0370m64.test.cjs"
+ ],
+ "newTestFixtures": [
+  "tests/fixtures/m64-fake-mwcli.cjs",
+  "tests/fixtures/m64/akq-baseline.spec.json",
+  "tests/fixtures/m64/bridge-akq-recorded.json"
+ ],
+ "newData": [
+  "solvers/eightmax-5.35/IDENTITY.json",
+  "solvers/eightmax-5.35/README.txt",
+  "solvers/eightmax-5.35/mwcli.exe",
+  "solvers/eightmax-5.35/web/lib_cards.js",
+  "solvers/eightmax-5.35/web/lib_charts.js",
+  "solvers/eightmax-5.35/web/lib_charts6.js",
+  "solvers/eightmax-5.35/web/lib_deep.js",
+  "solvers/eightmax-5.35/web/lib_deeplib.js",
+  "solvers/eightmax-5.35/web/lib_deeplib519.js",
+  "solvers/eightmax-5.35/web/lib_deeplib520.js",
+  "solvers/eightmax-5.35/web/lib_deeplib528.js",
+  "solvers/eightmax-5.35/web/lib_deeplib531.js",
+  "solvers/eightmax-5.35/web/lib_deeplib535.js",
+  "solvers/eightmax-5.35/web/lib_deeplib6.js",
+  "solvers/eightmax-5.35/web/lib_eqdata.js",
+  "solvers/eightmax-5.35/web/lib_icm.js",
+  "solvers/eightmax-5.35/web/lib_pots.js",
+  "solvers/eightmax-5.35/web/lib_pushfold.js"
+ ],
+ "otherNewFiles": [],
+ "changedModules": [],
+ "unchangedEngine": {
+  "file": "src/engine.js",
+  "note": "src/engine.js is byte-identical to Milestone 6.3; tests/release-0370m64.test.cjs checks this."
+ },
+ "formats": {
+  "tournament-8max": "configuration supported; simulator implemented (operational baseline)",
+  "tournament-6max": "configuration supported; simulator implemented (Milestone 2)",
+  "cash-8max": "configuration supported; simulator implemented (Milestone 3)",
+  "cash-6max": "configuration supported; simulator implemented (Milestone 3)"
+ },
+ "mouseSpeed": {
+  "presets": {
+   "normal": {
+    "maxSpeedPxPerS": 1200
+   },
+   "fast": {
+    "maxSpeedPxPerS": 2000
+   },
+   "custom": "within the input-presets limits (validated)"
+  },
+  "default": "normal",
+  "scope": "bundled simulator test operations only",
+  "benchmarkBaseline": "normal (1200 px/s) stays the standard benchmark speed"
+ },
+ "solverInterface": {
+  "name": "eightmax-workbench-solver-interface",
+  "version": "1.0",
+  "spec": "docs/SOLVER-INTERFACE-0.37.0-M4.md",
+  "fixtures": "examples/solver-interface/",
+  "activated": false
+ },
+ "executables": {},
+ "windowsBinariesRebuilt": false,
+ "rebuiltExecutables": {},
+ "bundledSolverProgram": {},
+ "icm": {
+  "module": "src/icm.js",
+  "model": "Malmuth-Harville",
+  "analyticalOnly": true,
+  "connectedToGameplay": false,
+  "validation": "docs/EightMax-0.37.0-Milestone-5-ICM-Validation.md"
+ },
+ "tournament": {
+  "structurePresets": [
+   "fixed-25bb",
+   "standard-time",
+   "turbo-time",
+   "hyper-turbo-time",
+   "deep-time",
+   "standard-hands",
+   "turbo-hands",
+   "hyper-turbo-hands"
+  ],
+  "defaultPreset": "fixed-25bb",
+  "defaultBlinds": "SB 0.5 BB / BB 1 BB / individual ante 0.1 BB (unchanged)",
+  "anteTypes": [
+   "none",
+   "individual",
+   "big-blind"
+  ],
+  "progressions": [
+   "fixed",
+   "time",
+   "hands"
+  ],
+  "saveFormat": {
+   "format": "eightmax-tournament-state",
+   "version": 1
+  },
+  "presetFormat": {
+   "format": "eightmax-tournament-preset",
+   "version": 1
+  },
+  "rules": "docs/TOURNAMENT-RULES-0.37.0-M5.md"
+ },
+ "hostConnections": {
+  "slots": 8,
+  "clientSlots": "6 normal + 1 priority; the emergency stop needs no slot (unchanged)",
+  "busyPolicy": "a connection that finds every slot taken waits up to 250 ms for one; otherwise its request is read and answered 503 host-busy, never executed",
+  "slotRelease": "when the reply has been sent (Milestone 6 held the slot through the 500 ms drain)",
+  "backlog": 32,
+  "evidence": "slots, busy policy and backlog unchanged since Milestone 6.1 (Windows CI run 47716995407 job \"probe\"); retested beside a load in Milestone 6.2 (see the validation report)",
+  "slotReleaseM62": "before the request-log line is written (Milestone 6.1 wrote the line while still holding the slot)",
+  "busyReplyLogs": "the holders of all eight slots (path, phase, age) and how long the busy handler waited for a pool thread",
+  "poolMinThreads": 32,
+  "poolNote": "ThreadPool.SetMinThreads(32, 32) at start-up; the default minimum let queued handlers wait for a thread (Mono measurement: busy reply after 2,941 ms, 257 ms with the minimum raised)"
+ },
+ "acceptanceLimitsChanged": false,
+ "safetyUnchanged": [
+  "press-interlock",
+  "emergency-stop",
+  "process-ownership",
+  "no-automatic-repeat-of-rejected-or-uncertain-input",
+  "bundled-simulator-only"
+ ],
+ "memoryJudgement": {
+  "limits": "unchanged: growth <= 25 % of the first third + 64 MB, slope < 2 MB/min over the second half (Milestone 6.3)"
+ },
+ "testModes": {
+  "launcher": "RUN-0370-MILESTONE6.4-TESTS.cmd",
+  "runner": "tools/m64-0370-tests.cjs",
+  "solver": "option N: Milestone 6.4 solver analysis tests, first integration test, recorded examples",
+  "coverage": "option U: expanded validation matrix",
+  "solverPerformance": "option W: solver performance and reliability",
+  "milestone63": "options A to V run the unchanged Milestone 6.3 runner (tools/m63-0370-tests.cjs)",
+  "analysis": "RUN-SOLVER-ANALYSIS.cmd (service and command line), STANDALONE-SOLVER-CHECK.cmd (the solver alone)"
+ }
+}

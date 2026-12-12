@@ -1,0 +1,546 @@
+'use strict';
+/* EightMax Test Workbench 0.37.0 Milestone 6.4: the process bridge to the native solver (mwcli of EightMax 5.35).
+ *
+ * OFFLINE replay analysis only. This is the ONLY Workbench module that starts a process for solver analysis
+ * (isolation test). Nothing in gameplay, capture, input, the simulator or the desktop host uses it.
+ *
+ * Rules:
+ *  - child_process.spawn with an absolute program path and an argument ARRAY, never a shell;
+ *  - every job writes its files in its own work dir under os.tmpdir()/EightMax-Workbench-Analysis/ (a work dir inside the
+ *    application folder is refused) and the dir is removed afterwards unless keep:true;
+ *  - timeout and AbortSignal cancellation kill the process (Windows: taskkill /T /F, spawned without a shell; POSIX: SIGKILL);
+ *  - stdout is capped (solver-output-too-large), stderr is truncated;
+ *  - exit codes: 0 ok, 1 refused, 2 usage, 3 checkpoint unreadable, 4 save failed, any other code or a signal = crashed;
+ *  - stdout is parsed strictly (one JSON object, nothing else) and checked per verb (solver-output-corrupt);
+ *  - one job at a time per bridge instance (FIFO queue, or refuse with solver-busy);
+ *  - every call resolves to {ok, code?, message?, ms, ...} and never throws.
+ * Training is never time-limited: a fixed deal count is passed; a timeout is a failure, not a result. */
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process'), crypto = require('node:crypto');
+
+const BRIDGE_VERSION = 1;
+const APP_ROOT = path.resolve(__dirname, '..');
+const WORK_DIR_NAME = 'EightMax-Workbench-Analysis';
+const CPU_COUNT = Math.max(1, (os.cpus() || []).length || 1);
+
+const LIMITS = Object.freeze({
+  deals: Object.freeze({ min: 1000, max: 10000000 }),
+  threads: Object.freeze({ min: 1, max: CPU_COUNT }),
+  memMiB: Object.freeze({ min: 64, max: 16384 }),
+  timeoutMs: Object.freeze({ min: 1000, max: 7200000 }),
+});
+const DEFAULTS = Object.freeze({
+  memMiB: 2048,                          // node/ev/gain state-load budget (mwcli's own default would be 4096)
+  threads: 1,                            // ev/gain request threads when the request names none
+  timeoutMs: Object.freeze({ buildId: 10000, cudaInfo: 20000, stateInfo: 120000, train: 3600000, node: 600000, ev: 600000, gain: 600000 }),
+  maxStdoutBytes: 32 * 1024 * 1024,
+  maxStderrBytes: 256 * 1024,
+  maxQueue: 16,
+  killGraceMs: 3000,
+});
+
+const CODES = Object.freeze({
+  timeout: 'solver-timeout', cancelled: 'solver-cancelled', outputTooLarge: 'solver-output-too-large', crashed: 'solver-crashed',
+  corrupt: 'solver-output-corrupt', refused: 'solver-refused', usage: 'solver-usage-error', checkpointUnreadable: 'solver-checkpoint-unreadable',
+  saveFailed: 'solver-save-failed', spawnFailed: 'solver-spawn-failed', badProgram: 'solver-program-invalid', limits: 'solver-limits-refused',
+  busy: 'solver-busy', workDir: 'solver-workdir-refused', badRequest: 'solver-bad-request', incomplete: 'solver-training-incomplete',
+  internal: 'solver-bridge-error',
+});
+const EXIT_CODES = Object.freeze({ 0: 'ok', 1: CODES.refused, 2: CODES.usage, 3: CODES.checkpointUnreadable, 4: CODES.saveFailed });
+const VERBS = Object.freeze(['buildId', 'train', 'node', 'ev', 'gain', 'cudaInfo', 'stateInfo']);
+const BUILD_LINE = /^EightMaxBuild=([0-9a-f]{16})$/;
+const HEX16 = /^[0-9a-f]{16}$/, HEX64 = /^[0-9a-f]{64}$/;
+
+// ---------------------------------------------------------------------------------------------------------------- helpers
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isInt = (v) => Number.isInteger(v);
+const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+const oneLine = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n || 400);
+const sha256Text = (b) => crypto.createHash('sha256').update(b).digest('hex');
+function fail(code, message, extra) { return Object.assign({ ok: false, code, message: String(message || code), ms: 0 }, extra || {}); }
+
+/** SHA-256 of a file, streamed. Resolves {ok, sha256, bytes} or {ok:false, code, message}; never rejects. */
+function sha256File(file) {
+  return new Promise((resolve) => {
+    let bytes = 0; const h = crypto.createHash('sha256');
+    let s; try { s = fs.createReadStream(file); } catch (e) { resolve({ ok: false, code: 'file-unreadable', message: e.message }); return; }
+    s.on('data', (b) => { bytes += b.length; h.update(b); });
+    s.on('error', (e) => resolve({ ok: false, code: 'file-unreadable', message: e.message }));
+    s.on('end', () => resolve({ ok: true, sha256: h.digest('hex'), bytes }));
+  });
+}
+
+/** IEEE-754 bits of a double as 16 hex digits (big-endian), the format of mwcli evBits/gainBits. */
+function bitsOf(x) { const b = Buffer.alloc(8); b.writeDoubleBE(x); return b.toString('hex'); }
+
+/** Limits check. Only the fields present are checked unless `required` names them. */
+function validateLimits(v, required) {
+  const problems = [], o = v || {};
+  for (const k of required || []) if (o[k] === undefined || o[k] === null) problems.push(k + ' is required');
+  const chk = (k, integer) => {
+    if (o[k] === undefined || o[k] === null) return;
+    const x = o[k], L = LIMITS[k];
+    if (typeof x !== 'number' || !Number.isFinite(x) || (integer && !Number.isInteger(x))) problems.push(k + ' must be a ' + (integer ? 'whole' : 'finite') + ' number');
+    else if (x < L.min || x > L.max) problems.push(k + ' ' + x + ' is outside ' + L.min + '..' + L.max);
+  };
+  chk('deals', true); chk('threads', true); chk('memMiB', true); chk('timeoutMs', true);
+  return { ok: problems.length === 0, problems };
+}
+
+// ------------------------------------------------------------------------------------------------------------- work dirs
+function realOrResolved(p) {
+  // realpath of the longest existing ancestor + the rest (so a symlinked tmp cannot hide a dir inside the app folder)
+  let cur = path.resolve(p); const rest = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(cur), ...rest.reverse()); } catch (e) { /* walk up */ }
+    const up = path.dirname(cur); if (up === cur) return path.resolve(p);
+    rest.push(path.basename(cur)); cur = up;
+  }
+}
+function isInside(child, parent) {
+  const a = realOrResolved(parent), b = realOrResolved(child);
+  const rel = path.relative(process.platform === 'win32' ? a.toLowerCase() : a, process.platform === 'win32' ? b.toLowerCase() : b);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+function defaultWorkBase() { return path.join(os.tmpdir(), WORK_DIR_NAME); }
+
+/** Creates a fresh job dir under the work base. {ok, dir} or {ok:false, code:'solver-workdir-refused'}. */
+function makeJobDir(cfg) {
+  const base = path.resolve((cfg && cfg.workBase) || defaultWorkBase()), app = (cfg && cfg.appRoot) || APP_ROOT;
+  if (isInside(base, app)) return fail(CODES.workDir, 'Refused: the analysis work dir ' + base + ' is inside the application folder ' + app);
+  try {
+    fs.mkdirSync(base, { recursive: true });
+    if (isInside(base, app)) return fail(CODES.workDir, 'Refused: the analysis work dir resolves inside the application folder');
+    const dir = fs.mkdtempSync(path.join(base, 'job-' + process.pid + '-'));
+    return { ok: true, dir };
+  } catch (e) { return fail(CODES.workDir, 'Cannot create the analysis work dir under ' + base + ': ' + e.message); }
+}
+
+/** Removes a job dir; only dirs strictly inside the work base are touched. Returns true when it is gone. */
+function removeJobDir(dir, cfg) {
+  if (typeof dir !== 'string' || !dir) return false;
+  const base = path.resolve((cfg && cfg.workBase) || defaultWorkBase());
+  if (!isInside(dir, base) || realOrResolved(dir) === realOrResolved(base)) return false;
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (e) { /* reported below */ }
+  return !fs.existsSync(dir);
+}
+
+// ------------------------------------------------------------------------------------------------------------ processes
+function childEnv(base, extra) {
+  const env = {};
+  for (const [k, v] of Object.entries(base || process.env)) if (!/^EM_/.test(k)) env[k] = v;   // EM_* are engine test hooks (cancel timers...)
+  return Object.assign(env, extra || {});
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32') {
+    const tk = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'taskkill.exe');
+    try {
+      const k = cp.spawn(tk, ['/PID', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
+      k.on('error', () => { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } });
+      k.on('exit', () => setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch (e) { /* gone */ } }, 500));
+    } catch (e) { try { child.kill('SIGKILL'); } catch (e2) { /* gone */ } }
+  } else {
+    try { child.kill('SIGKILL'); } catch (e) { /* gone */ }
+  }
+}
+
+/** Runs one process. o: {program, args[], runner?, programArgsPrefix?, cwd?, env?, timeoutMs, signal?, maxStdoutBytes?, maxStderrBytes?}.
+ *  With `runner` (tests: process.execPath) the spawned file is the runner and the program goes first in the arguments.
+ *  Resolves {ok, code, message, exitCode, signal, stdout, stdoutBytes, stdoutSha256, stderr, stderrTruncated, ms, pid, killedFor}. */
+function runProcess(o) {
+  return new Promise((resolve) => {
+    const t0 = process.hrtime.bigint(), elapsed = () => Math.round(Number(process.hrtime.bigint() - t0) / 1e4) / 100;
+    const exe = o.runner || o.program;
+    if (typeof exe !== 'string' || !path.isAbsolute(exe)) { resolve(fail(CODES.badProgram, 'The solver program must be an absolute path')); return; }
+    if (o.runner && (typeof o.program !== 'string' || !path.isAbsolute(o.program))) { resolve(fail(CODES.badProgram, 'The solver program must be an absolute path')); return; }
+    const prefix = o.programArgsPrefix ? o.programArgsPrefix.slice() : (o.runner ? [o.program] : []);
+    const argv = prefix.concat(o.args || []);
+    if (!argv.every((a) => typeof a === 'string' && !a.includes('\0'))) { resolve(fail(CODES.badRequest, 'Every solver argument must be a string')); return; }
+    if (o.signal && o.signal.aborted) { resolve(fail(CODES.cancelled, 'Cancelled before the solver started', { spawned: false })); return; }
+    const maxOut = o.maxStdoutBytes || DEFAULTS.maxStdoutBytes, maxErr = o.maxStderrBytes || DEFAULTS.maxStderrBytes;
+    let child;
+    try {
+      child = cp.spawn(exe, argv, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], cwd: o.cwd || undefined, env: o.env || childEnv() });
+    } catch (e) { resolve(fail(CODES.spawnFailed, 'Could not start the solver: ' + e.message, { ms: elapsed() })); return; }
+    const out = [], err = []; let outBytes = 0, errBytes = 0, errTrunc = false, tooLarge = false, killedFor = null, spawnError = null, done = false, exitInfo = null, graceTimer = null;
+    const kill = (why) => { if (killedFor || exitInfo) return; killedFor = why; killTree(child); };   // a process that already ended is not 'killed'
+    const timer = setTimeout(() => kill('timeout'), o.timeoutMs);
+    const onAbort = () => kill('cancel');
+    if (o.signal) o.signal.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (b) => {
+      if (tooLarge) return;
+      outBytes += b.length;
+      if (outBytes > maxOut) { tooLarge = true; out.length = 0; kill('output'); return; }
+      out.push(b);
+    });
+    child.stderr.on('data', (b) => {
+      if (errBytes >= maxErr) { errTrunc = true; return; }
+      const room = maxErr - errBytes; if (b.length > room) { b = b.subarray(0, room); errTrunc = true; }
+      errBytes += b.length; err.push(b);
+    });
+    const finish = () => {
+      if (done) return; done = true;
+      clearTimeout(timer); if (graceTimer) clearTimeout(graceTimer);
+      if (o.signal) o.signal.removeEventListener('abort', onAbort);
+      const ms = elapsed(), code = exitInfo ? exitInfo.code : null, sig = exitInfo ? exitInfo.signal : null;
+      const stdoutBuf = Buffer.concat(out), stderr = Buffer.concat(err).toString('utf8');
+      const base = { ms, exitCode: code, signal: sig, stdout: tooLarge ? '' : stdoutBuf.toString('utf8'), stdoutBytes: outBytes,
+        stdoutSha256: killedFor || tooLarge ? null : sha256Text(stdoutBuf), stderr, stderrTruncated: errTrunc, pid: child.pid || null, killedFor };
+      let r;
+      if (tooLarge) r = fail(CODES.outputTooLarge, 'The solver printed more than ' + maxOut + ' bytes' + (killedFor === 'output' ? ' and was stopped' : ''), base);
+      else if (killedFor === 'timeout') r = fail(CODES.timeout, 'The solver exceeded ' + o.timeoutMs + ' ms and was stopped', base);
+      else if (killedFor === 'cancel') r = fail(CODES.cancelled, 'The solver run was cancelled and stopped', base);
+      else if (spawnError) r = fail(CODES.spawnFailed, 'Could not start the solver: ' + spawnError.message, base);
+      else if (sig) r = fail(CODES.crashed, 'The solver ended by signal ' + sig, base);
+      else if (code === 0) r = Object.assign({ ok: true, code: 'ok', message: 'ok' }, base);
+      else if (EXIT_CODES[code]) r = fail(EXIT_CODES[code], 'mwcli exit ' + code + ': ' + (oneLine(stderr) || 'no message'), base);
+      else r = fail(CODES.crashed, 'The solver ended with exit code ' + code + (oneLine(stderr) ? ': ' + oneLine(stderr) : ''), base);
+      resolve(r);
+    };
+    child.on('error', (e) => { if (!spawnError) spawnError = e; if (child.pid === undefined) { exitInfo = { code: null, signal: null }; finish(); } });
+    child.on('exit', (code, signal) => { exitInfo = { code, signal }; graceTimer = setTimeout(finish, DEFAULTS.killGraceMs); });
+    child.on('close', (code, signal) => { if (!exitInfo) exitInfo = { code, signal }; finish(); });
+  });
+}
+
+// -------------------------------------------------------------------------------------------------------- parse + schema
+/** Strict parse: the whole stdout must be exactly one JSON object. */
+function parseStrict(text) {
+  const raw = String(text || ''), t = raw.trim();
+  if (raw.charCodeAt(0) === 0xfeff) return { ok: false, problems: ['output starts with a byte order mark'] };
+  if (!t) return { ok: false, problems: ['empty output'] };
+  if (t[0] !== '{') return { ok: false, problems: ['output is not a JSON object'] };
+  try { const v = JSON.parse(t); return isObj(v) ? { ok: true, value: v } : { ok: false, problems: ['output is not a JSON object'] }; }
+  catch (e) { return { ok: false, problems: ['invalid JSON: ' + oneLine(e.message, 160)] }; }
+}
+
+function checkFreqs(arr, n, label, problems, needSum) {
+  if (arr === null || arr === undefined) return;
+  if (!Array.isArray(arr) || arr.length !== n) { problems.push(label + ' must be an array of ' + n); return; }
+  let s = 0;
+  for (const x of arr) { if (!fin(x) || x < 0 || x > 1) { problems.push(label + ' has a value that is not a finite frequency in [0,1]'); return; } s += x; }
+  if (needSum && Math.abs(s - 1) > 1e-6) problems.push(label + ' sums to ' + s + ', not 1');
+}
+function checkEvRow(h, n, label, problems) {
+  if (!isObj(h)) { problems.push(label + ' is not an object'); return; }
+  if (h.ev !== undefined && h.ev !== null) {
+    if (!Array.isArray(h.ev) || h.ev.length !== n) { problems.push(label + '.ev must be an array of ' + n); return; }
+    if (h.ev.some((x) => x !== null && !fin(x))) problems.push(label + '.ev has a non-number');
+    if (h.available === true && h.ev.some((x) => !fin(x))) problems.push(label + '.ev has a missing value although the hand is available');
+    if (h.evBits !== undefined && h.evBits !== null) {
+      if (!Array.isArray(h.evBits) || h.evBits.length !== n) problems.push(label + '.evBits must be an array of ' + n);
+      else h.evBits.forEach((b, i) => {
+        if (b === null) { if (h.ev[i] !== null) problems.push(label + '.evBits[' + i + '] is null for a number'); return; }
+        if (typeof b !== 'string' || !HEX16.test(b)) problems.push(label + '.evBits[' + i + '] is not 16 hex digits');
+        else if (fin(h.ev[i]) && bitsOf(h.ev[i]) !== b) problems.push(label + '.evBits[' + i + '] does not match ev[' + i + ']');
+      });
+    }
+  }
+  if (h.strategy !== undefined && h.strategy !== null) checkFreqs(h.strategy, n, label + '.strategy', problems, true);
+}
+
+const SCHEMA = Object.freeze({
+  train(v) {
+    const p = [];
+    for (const k of ['protocol', 'iterations', 'trainingDeals', 'rows', 'states', 'threads']) if (!isInt(v[k]) || v[k] < 0) p.push(k + ' must be a whole number >= 0');
+    for (const k of ['wallSeconds', 'processPeakRssMiB']) if (!fin(v[k]) || v[k] < 0) p.push(k + ' must be a finite number >= 0');
+    if (typeof v.cancelled !== 'boolean') p.push('cancelled must be a boolean');
+    if (!isObj(v.trainer)) p.push('trainer must be an object');
+    if (v.attemptedDealsThisSession !== undefined && !isInt(v.attemptedDealsThisSession)) p.push('attemptedDealsThisSession must be a whole number');
+    return p;
+  },
+  node(v) {
+    const p = [];
+    if (typeof v.engine !== 'string') p.push('engine must be a string');
+    if (!isObj(v.study)) p.push('study must be an object');
+    const n = v.node;
+    if (!isObj(n)) { p.push('node must be an object'); return p; }
+    if (typeof n.kind !== 'string' || typeof n.street !== 'string') p.push('node.kind/street must be strings');
+    if (!isInt(n.stateId)) p.push('node.stateId must be a whole number');
+    if (!fin(n.pot) || !fin(n.price)) p.push('node.pot/price must be finite numbers');
+    if (n.kind === 'decision' && !isInt(n.actor)) p.push('node.actor must be a whole number');
+    if (!Array.isArray(v.history) || v.history.some((h) => !isObj(h))) p.push('history must be an array of objects');
+    if (!Array.isArray(v.actions) || v.actions.length > 8) { p.push('actions must be an array of at most 8'); return p; }
+    v.actions.forEach((a, i) => { if (!isObj(a) || !isInt(a.slot) || a.slot < 0 || a.slot > 7 || typeof a.name !== 'string' || !fin(a.to)) p.push('actions[' + i + '] must be {slot 0..7, name, to}'); });
+    const k = v.actions.length;
+    if (v.hands !== undefined) {
+      if (!isObj(v.hands) || !Array.isArray(v.hands.items)) p.push('hands.items must be an array');
+      else v.hands.items.forEach((it, i) => {
+        if (!isObj(it) || !isInt(it.i) || !Array.isArray(it.cards) || it.cards.length !== 2 || it.cards.some((c) => !isInt(c) || c < 0 || c > 51)) { p.push('hands.items[' + i + '] must be {i, cards[2]}'); return; }
+        checkFreqs(it.average, k, 'hands.items[' + i + '].average', p, true);
+        checkFreqs(it.current, k, 'hands.items[' + i + '].current', p, true);
+      });
+    }
+    if (v.aggregate !== undefined && isObj(v.aggregate)) checkFreqs(v.aggregate.average, k, 'aggregate.average', p, true);
+    return p;
+  },
+  ev(v) {
+    const p = [];
+    if (typeof v.engine !== 'string') p.push('engine must be a string');
+    if (!isObj(v.node) || !isInt(v.node.stateId)) p.push('node.stateId must be a whole number');
+    if (v.status !== 'completed' && v.status !== 'partial') p.push('status must be completed or partial');
+    if (typeof v.method !== 'string') p.push('method must be a string');
+    if (!Array.isArray(v.actions) || v.actions.length > 8 || v.actions.some((a) => !isObj(a) || !isInt(a.slot) || !fin(a.to))) { p.push('actions must be an array of {slot, to}'); return p; }
+    const k = v.actions.length;
+    if (!Array.isArray(v.hands)) p.push('hands must be an array');
+    else v.hands.forEach((h, i) => checkEvRow(h, k, 'hands[' + i + ']', p));
+    if (v.range !== undefined && v.range !== null) checkEvRow(v.range, k, 'range', p);
+    return p;
+  },
+  gain(v) {
+    const p = [];
+    if (typeof v.engine !== 'string') p.push('engine must be a string');
+    if (!Array.isArray(v.seats)) { p.push('seats must be an array'); return p; }
+    v.seats.forEach((s, i) => {
+      if (!isObj(s) || !isInt(s.seat)) { p.push('seats[' + i + '].seat must be a whole number'); return; }
+      // exact/restricted: gain is a number (or null); sampled one-decision deviation: {mean, stdErr, ci95}
+      if (isObj(s.gain)) { if (s.gain.mean !== null && !fin(s.gain.mean)) p.push('seats[' + i + '].gain.mean must be a finite number or null'); }
+      else if (s.gain !== null && s.gain !== undefined && !fin(s.gain)) p.push('seats[' + i + '].gain must be a finite number, an object or null');
+      if (s.gainBits !== undefined && s.gainBits !== null && s.gainBits !== '' && (typeof s.gainBits !== 'string' || !HEX16.test(s.gainBits))) p.push('seats[' + i + '].gainBits is not 16 hex digits');
+      else if (fin(s.gain) && typeof s.gainBits === 'string' && HEX16.test(s.gainBits) && bitsOf(s.gain) !== s.gainBits) p.push('seats[' + i + '].gainBits does not match gain');
+    });
+    if (v.nashConv !== undefined && v.nashConv !== null && !fin(v.nashConv)) p.push('nashConv must be a finite number or null');
+    return p;
+  },
+  cudaInfo(v) { return typeof v.available === 'boolean' ? [] : ['available must be a boolean']; },
+  stateInfo(v) {
+    const p = [];
+    if (typeof v.path !== 'string') p.push('path must be a string');
+    if (!isObj(v.state) || typeof v.state.exists !== 'boolean') { p.push('state.exists must be a boolean'); return p; }
+    if (v.state.exists && v.state.sha256 !== undefined && !(typeof v.state.sha256 === 'string' && HEX64.test(v.state.sha256))) p.push('state.sha256 must be 64 hex digits');
+    return p;
+  },
+});
+
+/** Checks a parsed verb output; returns problems[] (empty = fine). */
+function checkSchema(verb, value) { return SCHEMA[verb] ? SCHEMA[verb](value) : ['unknown verb ' + verb]; }
+
+function parseVerb(verb, text) {
+  const parsed = parseStrict(text);
+  if (!parsed.ok) return parsed;
+  const problems = checkSchema(verb, parsed.value);
+  return problems.length ? { ok: false, problems } : parsed;
+}
+
+// ------------------------------------------------------------------------------------------------------- spec / request
+function specSource(spec) {
+  if (isObj(spec) && typeof spec.specPath === 'string' && spec.protocol === undefined) {
+    if (!path.isAbsolute(spec.specPath)) return fail(CODES.badRequest, 'specPath must be absolute');
+    let text; try { text = fs.readFileSync(spec.specPath, 'utf8'); } catch (e) { return fail(CODES.badRequest, 'Cannot read the spec: ' + e.message); }
+    const p = parseStrict(text); if (!p.ok) return fail(CODES.badRequest, 'The spec file is not a JSON object');
+    return { ok: true, path: spec.specPath, text, value: p.value };
+  }
+  if (isObj(spec) && typeof spec.specText === 'string' && spec.protocol === undefined) {
+    const p = parseStrict(spec.specText); if (!p.ok) return fail(CODES.badRequest, 'specText is not a JSON object');
+    return { ok: true, path: null, text: spec.specText, value: p.value };
+  }
+  if (isObj(spec)) {
+    let text; try { text = JSON.stringify(spec); } catch (e) { return fail(CODES.badRequest, 'The spec cannot be serialised: ' + e.message); }
+    return { ok: true, path: null, text, value: spec };
+  }
+  return fail(CODES.badRequest, 'spec must be an object, {specText} or {specPath}');
+}
+function checkSpecShape(v) {
+  const p = [];
+  if (!isInt(v.protocol)) p.push('spec.protocol must be a whole number');
+  if (!isInt(v.n) || v.n < 2 || v.n > 8) p.push('spec.n must be 2..8');
+  if (!Array.isArray(v.hands)) p.push('spec.hands must be an array');
+  return p;
+}
+function checkRequest(verb, req) {
+  const p = [];
+  if (!isObj(req)) return ['request must be an object'];
+  if (req.path !== undefined && (!Array.isArray(req.path) || req.path.length > 480 || req.path.some((s) => !isInt(s) || s < 0 || s > 7))) p.push('request.path must be up to 480 slots 0..7');
+  if (req.board !== undefined && (!Array.isArray(req.board) || req.board.length > 5 || req.board.some((c) => !isInt(c) || c < 0 || c > 51))) p.push('request.board must be up to 5 cards 0..51');
+  if ((verb === 'ev' || verb === 'gain') && req.threads !== undefined && (!isInt(req.threads) || req.threads < LIMITS.threads.min || req.threads > LIMITS.threads.max)) p.push('request.threads must be ' + LIMITS.threads.min + '..' + LIMITS.threads.max);
+  if (verb === 'ev' && req.hands !== undefined && (!Array.isArray(req.hands) || req.hands.length > 64 || req.hands.some((h) => !isInt(h) || h < 0))) p.push('request.hands must be up to 64 range indices');
+  return p;
+}
+
+// ------------------------------------------------------------------------------------------------------------- instance
+/** create(options) -> a bridge bound to one program.
+ *  options: {program (absolute path), runner?, programArgsPrefix? (tests only: a fake script run by process.execPath),
+ *            env? (extra child env), workBase?, appRoot?, whenBusy:'queue'|'refuse' (default queue), maxQueue?, maxStdoutBytes?, maxStderrBytes?} */
+function create(options) {
+  const o = options || {};
+  const cfg = Object.freeze({
+    program: o.program, runner: o.runner || null, programArgsPrefix: o.programArgsPrefix ? Object.freeze(o.programArgsPrefix.slice()) : null,
+    env: Object.freeze(Object.assign({}, o.env || {})), workBase: path.resolve(o.workBase || defaultWorkBase()), appRoot: path.resolve(o.appRoot || APP_ROOT),
+    whenBusy: o.whenBusy === 'refuse' ? 'refuse' : 'queue', maxQueue: isInt(o.maxQueue) && o.maxQueue >= 0 ? o.maxQueue : DEFAULTS.maxQueue,
+    maxStdoutBytes: isInt(o.maxStdoutBytes) && o.maxStdoutBytes > 0 ? o.maxStdoutBytes : DEFAULTS.maxStdoutBytes,
+    maxStderrBytes: isInt(o.maxStderrBytes) && o.maxStderrBytes > 0 ? o.maxStderrBytes : DEFAULTS.maxStderrBytes,
+  });
+  const queue = []; let active = null; const kept = new Set(); let jobs = 0;
+
+  function exclusive(signal, fn) {
+    return new Promise((resolve) => {
+      if (active && cfg.whenBusy === 'refuse') { resolve(fail(CODES.busy, 'The solver bridge is busy with another job')); return; }
+      if (active && queue.length >= cfg.maxQueue) { resolve(fail(CODES.busy, 'The solver queue is full')); return; }
+      const job = { fn, signal, resolve, onAbort: null };
+      if (signal) {
+        job.onAbort = () => { const i = queue.indexOf(job); if (i >= 0) { queue.splice(i, 1); resolve(fail(CODES.cancelled, 'Cancelled while waiting for the solver', { spawned: false })); } };
+        signal.addEventListener('abort', job.onAbort, { once: true });
+      }
+      queue.push(job); pump();
+    });
+  }
+  function pump() {
+    if (active || !queue.length) return;
+    const job = queue.shift(); active = job;
+    if (job.signal && job.onAbort) job.signal.removeEventListener('abort', job.onAbort);
+    Promise.resolve()
+      .then(() => (job.signal && job.signal.aborted ? fail(CODES.cancelled, 'Cancelled before the solver started', { spawned: false }) : job.fn()))
+      .catch((e) => fail(CODES.internal, 'Bridge error: ' + (e && e.message ? e.message : String(e))))
+      .then((r) => { active = null; jobs++; job.resolve(r); pump(); });
+  }
+
+  function proc(args, cwd, timeoutMs, signal, extraEnv) {
+    return runProcess({ program: cfg.program, runner: cfg.runner, programArgsPrefix: cfg.programArgsPrefix, args, cwd,
+      env: childEnv(process.env, Object.assign({}, cfg.env, extraEnv || {})), timeoutMs, signal, maxStdoutBytes: cfg.maxStdoutBytes, maxStderrBytes: cfg.maxStderrBytes });
+  }
+  function timeoutOf(verb, opts) {
+    const t = opts && opts.timeoutMs !== undefined ? opts.timeoutMs : DEFAULTS.timeoutMs[verb];
+    const v = validateLimits({ timeoutMs: t });
+    return v.ok ? { ok: true, timeoutMs: t } : fail(CODES.limits, v.problems.join('; '), { problems: v.problems });
+  }
+  const strip = (r) => { const x = Object.assign({}, r); delete x.stdout; return x; };
+  const corrupt = (verb, r, problems) => Object.assign(strip(r), { ok: false, code: CODES.corrupt, message: 'mwcli ' + verb + ' output failed the checks: ' + problems.slice(0, 5).join('; '), problems });
+
+  // --build-id
+  function buildId(opts) {
+    const op = opts || {}, to = timeoutOf('buildId', op); if (!to.ok) return Promise.resolve(to);
+    return exclusive(op.signal, async () => {
+      const r = await proc(['--build-id'], undefined, to.timeoutMs, op.signal, op.env);
+      if (!r.ok) return Object.assign(strip(r), { verb: 'buildId' });
+      const line = r.stdout.trim(), m = BUILD_LINE.exec(line);
+      if (!m) return corrupt('buildId', r, ['the output is not one line EightMaxBuild=<16 hex digits>']);
+      return Object.assign(strip(r), { verb: 'buildId', buildIdLine: line, build: m[1] });
+    });
+  }
+  // --cuda-info
+  function cudaInfo(opts) {
+    const op = opts || {}, to = timeoutOf('cudaInfo', op); if (!to.ok) return Promise.resolve(to);
+    return exclusive(op.signal, async () => {
+      const r = await proc(['--cuda-info'], undefined, to.timeoutMs, op.signal, op.env);
+      if (!r.ok) return Object.assign(strip(r), { verb: 'cudaInfo' });
+      const p = parseVerb('cudaInfo', r.stdout); if (!p.ok) return corrupt('cudaInfo', r, p.problems);
+      return Object.assign(strip(r), { verb: 'cudaInfo', info: p.value });
+    });
+  }
+  // --state-info (exit 1 with JSON = the state is missing or unreadable)
+  function stateInfo(statePath, opts) {
+    const op = opts || {}, to = timeoutOf('stateInfo', op); if (!to.ok) return Promise.resolve(to);
+    if (typeof statePath !== 'string' || !path.isAbsolute(statePath)) return Promise.resolve(fail(CODES.badRequest, 'statePath must be an absolute path'));
+    return exclusive(op.signal, async () => {
+      const r = await proc(['--state-info', statePath], undefined, to.timeoutMs, op.signal, op.env);
+      if (!r.ok && r.code !== CODES.refused) return Object.assign(strip(r), { verb: 'stateInfo' });
+      const p = parseVerb('stateInfo', r.stdout); if (!p.ok) return corrupt('stateInfo', r, p.problems);
+      return Object.assign(strip(r), { verb: 'stateInfo', info: p.value });
+    });
+  }
+
+  // training: mwcli spec.json DEALS THREADS out.state memMiB [in.state]; on resume DEALS are ADDITIONAL deals
+  function train(spec, opts) {
+    const op = opts || {}, to = timeoutOf('train', op); if (!to.ok) return Promise.resolve(to);
+    const lim = validateLimits({ deals: op.deals, threads: op.threads, memMiB: op.memMiB }, ['deals', 'threads', 'memMiB']);
+    if (!lim.ok) return Promise.resolve(fail(CODES.limits, 'Training limits refused: ' + lim.problems.join('; '), { problems: lim.problems }));
+    const src = specSource(spec); if (!src.ok) return Promise.resolve(src);
+    const sp = checkSpecShape(src.value); if (sp.length) return Promise.resolve(fail(CODES.badRequest, sp.join('; '), { problems: sp }));
+    if (op.resumeFrom !== undefined && (typeof op.resumeFrom !== 'string' || !path.isAbsolute(op.resumeFrom))) return Promise.resolve(fail(CODES.badRequest, 'resumeFrom must be an absolute path'));
+    return exclusive(op.signal, async () => {
+      const jd = makeJobDir(cfg); if (!jd.ok) return jd;
+      const dir = jd.dir, specFile = path.join(dir, 'spec.json'), stateFile = path.join(dir, 'state.state');
+      let keep = false;
+      try {
+        fs.writeFileSync(specFile, src.text);
+        const args = [specFile, String(op.deals), String(op.threads), stateFile, String(op.memMiB)].concat(op.resumeFrom ? [op.resumeFrom] : []);
+        const r = await proc(args, dir, to.timeoutMs, op.signal, op.env);
+        const common = { verb: 'train', deals: op.deals, threads: op.threads, memMiB: op.memMiB, resumedFrom: op.resumeFrom || null, specSha256: sha256Text(src.text) };
+        if (!r.ok) return Object.assign(strip(r), common);
+        const p = parseVerb('train', r.stdout); if (!p.ok) return Object.assign(corrupt('train', r, p.problems), common);
+        const info = p.value, bad = [];
+        if (info.cancelled) return Object.assign(strip(r), common, { ok: false, code: CODES.cancelled, message: 'mwcli reported the training as cancelled', info });
+        if (info.limitReached === true) return Object.assign(strip(r), common, { ok: false, code: CODES.incomplete, message: 'mwcli reached its table limit before the requested deals', info });
+        if (info.threads < 1 || info.threads > op.threads) bad.push('threads used ' + info.threads + ' outside 1..' + op.threads);   // mwcli may use fewer
+        if (info.attemptedDealsThisSession !== undefined && info.attemptedDealsThisSession !== op.deals) bad.push('attemptedDealsThisSession ' + info.attemptedDealsThisSession + ' != ' + op.deals);
+        if (!op.resumeFrom && info.iterations !== op.deals) bad.push('iterations ' + info.iterations + ' != ' + op.deals);
+        if (op.resumeFrom && info.iterations < op.deals) bad.push('iterations ' + info.iterations + ' < ' + op.deals);
+        if (bad.length) return Object.assign(corrupt('train', r, bad), common);
+        const h = await sha256File(stateFile);
+        if (!h.ok) return Object.assign(corrupt('train', r, ['mwcli exited 0 but wrote no readable state file']), common);
+        keep = op.keep === true;
+        return Object.assign(strip(r), common, {
+          totalDeals: info.iterations, threadsUsed: info.threads, info, wallSeconds: info.wallSeconds, peakRssMiB: info.processPeakRssMiB,
+          stateSha256: h.sha256, stateBytes: h.bytes, kept: keep,
+          jobDir: keep ? dir : null, specPath: keep ? specFile : null, statePath: keep ? stateFile : null,
+        });
+      } catch (e) {
+        return fail(CODES.internal, 'Bridge error: ' + e.message);
+      } finally {
+        if (keep) kept.add(dir); else removeJobDir(dir, cfg);
+      }
+    });
+  }
+
+  // --node / --ev / --gain spec state request memMiB
+  function query(verb, spec, statePath, request, opts) {
+    const op = opts || {}, to = timeoutOf(verb, op); if (!to.ok) return Promise.resolve(to);
+    const memMiB = op.memMiB === undefined ? DEFAULTS.memMiB : op.memMiB;
+    const lim = validateLimits({ memMiB, threads: op.threads });
+    if (!lim.ok) return Promise.resolve(fail(CODES.limits, 'Limits refused: ' + lim.problems.join('; '), { problems: lim.problems }));
+    const src = specSource(spec); if (!src.ok) return Promise.resolve(src);
+    if (typeof statePath !== 'string' || !path.isAbsolute(statePath)) return Promise.resolve(fail(CODES.badRequest, 'statePath must be an absolute path'));
+    if (request !== undefined && request !== null && !isObj(request)) return Promise.resolve(fail(CODES.badRequest, 'request must be an object'));
+    const req = Object.assign({}, request || {});
+    if ((verb === 'ev' || verb === 'gain') && req.threads === undefined) req.threads = op.threads || DEFAULTS.threads;
+    const rp = checkRequest(verb, req); if (rp.length) return Promise.resolve(fail(CODES.badRequest, rp.join('; '), { problems: rp }));
+    return exclusive(op.signal, async () => {
+      const jd = makeJobDir(cfg); if (!jd.ok) return jd;
+      const dir = jd.dir;
+      try {
+        const specFile = src.path || path.join(dir, 'spec.json'), reqFile = path.join(dir, verb + '-request.json'), reqText = JSON.stringify(req);
+        if (!src.path) fs.writeFileSync(specFile, src.text);
+        fs.writeFileSync(reqFile, reqText);
+        const r = await proc(['--' + verb, specFile, statePath, reqFile, String(memMiB)], dir, to.timeoutMs, op.signal, op.env);
+        const common = { verb, memMiB, request: req, requestSha256: sha256Text(reqText), specSha256: sha256Text(src.text), statePath };
+        if (!r.ok) return Object.assign(strip(r), common);
+        const p = parseVerb(verb, r.stdout); if (!p.ok) return Object.assign(corrupt(verb, r, p.problems), common);
+        const res = Object.assign(strip(r), common, { output: p.value, outputSha256: r.stdoutSha256 });
+        if (verb === 'ev') { res.status = p.value.status; res.evBits = p.value.hands.map((h) => h.evBits || null); res.rangeEvBits = p.value.range ? p.value.range.evBits || null : null; }
+        if (verb === 'gain') { res.gainBits = p.value.seats.map((s) => s.gainBits || null); res.nashConv = p.value.nashConv === undefined ? null : p.value.nashConv; }
+        return res;
+      } catch (e) {
+        return fail(CODES.internal, 'Bridge error: ' + e.message);
+      } finally { removeJobDir(dir, cfg); }
+    });
+  }
+
+  function cleanup(dir) { const ok = removeJobDir(dir, cfg); if (ok) kept.delete(dir); return ok; }
+  function cleanupAll() { let n = 0; for (const d of [...kept]) if (cleanup(d)) n++; return n; }
+
+  return Object.freeze({
+    config: cfg,
+    buildId, cudaInfo, stateInfo, train,
+    node: (spec, statePath, request, opts) => query('node', spec, statePath, request, opts),
+    ev: (spec, statePath, request, opts) => query('ev', spec, statePath, request, opts),
+    gain: (spec, statePath, request, opts) => query('gain', spec, statePath, request, opts),
+    /** Raw access for other mwcli verbs (argument array only, no work dir management). */
+    run: (args, opts) => { const op = opts || {}; const t = validateLimits({ timeoutMs: op.timeoutMs }, ['timeoutMs']); if (!t.ok) return Promise.resolve(fail(CODES.limits, t.problems.join('; '))); return exclusive(op.signal, () => proc(args, op.cwd, op.timeoutMs, op.signal, op.env)); },
+    busy: () => !!active, queued: () => queue.length, jobsDone: () => jobs, keptDirs: () => [...kept],
+    cleanup, cleanupAll,
+  });
+}
+
+/** Tests only: a fake CLI named by EIGHTMAX_M64_TEST_CLI, run with process.execPath. Production code never calls this. */
+function testProgramFromEnv(env) {
+  const f = (env || process.env).EIGHTMAX_M64_TEST_CLI;
+  if (!f || !path.isAbsolute(f)) return null;
+  return Object.freeze({ program: f, runner: process.execPath, programArgsPrefix: Object.freeze([f]) });
+}
+
+module.exports = Object.freeze({
+  BRIDGE_VERSION, APP_ROOT, WORK_DIR_NAME, LIMITS, DEFAULTS, CODES, EXIT_CODES, VERBS,
+  create, runProcess, validateLimits, parseStrict, checkSchema, sha256File, bitsOf,
+  defaultWorkBase, makeJobDir, removeJobDir, isInside, testProgramFromEnv,
+});
