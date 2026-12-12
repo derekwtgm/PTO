@@ -7,8 +7,11 @@
  *   - every request: the Host header must be 127.0.0.1:<port> or localhost:<port> (DNS rebinding); an Origin header, when present,
  *     must be http://127.0.0.1:<port> or http://localhost:<port>; Sec-Fetch-Site, when present, must be same-origin or none;
  *     no CORS headers are ever sent and OPTIONS is refused;
- *   - POST: header X-EightMax-Analysis: <token> (a random token per service start) and Content-Type application/json; body <= 4 MiB.
+ *   - every API request but ping, GET included (status, identity, jobs and results carry paths, records and job state; a GET of
+ *     identity may start the solver program): header X-EightMax-Analysis: <token> (a random token per service start, given only
+ *     to the served page); POST also Content-Type application/json; body <= 4 MiB.
  * API (JSON; paths relative to the page: api/analysis/...):
+ *   GET  /api/analysis/ping              {ok, service, version} only, no token (tools/solver-analysis-0370m64.cjs wait-ready)
  *   GET  /api/analysis/status            service, solver identity and connection state, busy, current job, limits, cache
  *   GET  /api/analysis/identity          the last solver identity check;  POST /api/analysis/identity  checks again
  *   POST /api/analysis/analyze           {record (object or one JSON line), actionIndex, request:{source, allowApproximation, limits:{deals,
@@ -95,7 +98,10 @@ function createService(cfg) {
         errors: [{ code: 'service-error', message: String(e && e.message || e) }], validation: { ok: false, problems: [{ code: 'service-error', message: 'the analysis did not finish' }] } }))
       .then((res) => {
         j.result = res; j.t1 = Date.now(); j.finishedAt = new Date().toISOString();
-        j.state = ac.signal.aborted ? 'cancelled' : 'done'; j.stage = 'done';
+        // the state follows the outcome: a cancel that arrives after the analysis finished does not relabel a finished result
+        const cancelled = !!(res && Array.isArray(res.errors) && res.errors.some((e) => e && e.code === 'analysis-cancelled'));
+        j.state = cancelled ? 'cancelled' : 'done'; j.stage = 'done';
+        if (ac.signal.aborted && !cancelled) j.progress.push({ stage: 'cancel', message: 'the cancel came after the analysis had finished: the result is kept', atMs: Date.now() - j.t0 });
         if (current === j) current = null;
         log('job ' + id + ' ' + j.state + ' (' + (res.coverage ? res.coverage.status : '?') + ', ' + ((j.t1 - j.t0) / 1000).toFixed(1) + ' s)');
         if (res.errors && res.errors.some((e) => /^solver-/.test(e.code))) checkIdentity(true);
@@ -148,9 +154,10 @@ function createService(cfg) {
     if (!p.startsWith('/api/analysis/')) return err(res, 404, 'not-found', 'Not found');
     const rest = p.slice('/api/analysis/'.length);
     if (req.method !== 'GET' && req.method !== 'POST') return err(res, 405, 'method-not-allowed', req.method + ' is not allowed', null);
+    if (rest === 'ping' && req.method === 'GET') return send(res, 200, { ok: true, service: SERVICE, version: SERVICE_VERSION });
+    if (!sameToken(req.headers[TOKEN_HEADER], token)) return err(res, 403, 'token-refused', 'The X-EightMax-Analysis header is missing or wrong');
     let body = null;
     if (req.method === 'POST') {
-      if (!sameToken(req.headers[TOKEN_HEADER], token)) return err(res, 403, 'token-refused', 'The X-EightMax-Analysis header is missing or wrong');
       if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return err(res, 415, 'content-type', 'POST bodies are application/json');
       const b = await readBody(req);
       if (!b.ok) return b.tooLarge ? err(res, 413, 'body-too-large', 'The body is larger than ' + MAX_BODY + ' bytes') : err(res, 400, 'body-unreadable', 'The body could not be read');

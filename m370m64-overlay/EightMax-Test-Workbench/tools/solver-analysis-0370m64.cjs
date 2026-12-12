@@ -14,16 +14,25 @@
  *   node tools/solver-analysis-0370m64.cjs verify-result RESULT.json [--record RECORD.jsonl --hand H] [--recompute] [--out DIR]
  *        re-reconstructs the decision point from the record (embedded in the result, or given), re-validates every action, re-derives
  *        the translation (spec / canonical spec / node request SHA-256) or repeats the chart lookup (same file, same bits);
- *        --recompute runs the native calculation again and compares spec, state, node output, EV request hashes and EV bits
+ *        --recompute runs the native calculation again and compares spec, state, node output, EV request hashes and EV bits.
+ *        Exit 0 VERIFIED (every check passed and the numbers were checked: a chart result's lookup repeated bit for bit, a native
+ *        result recomputed, or a refusal without numbers), 3 STRUCTURE VERIFIED - solver numbers NOT verified (a native result without
+ *        --recompute: record, decision point, actions and translation hashes checked, the frequencies and EVs not), 1 NOT VERIFIED
  *   node tools/solver-analysis-0370m64.cjs verify-examples [--out DIR] [--recompute]
- *        verify-result for every saved analysis result under examples/solver-analysis/ (DIR/verify-examples.json)
+ *        verify-result for every saved analysis result under examples/solver-analysis/ (DIR/verify-examples.json); exit 0 when no
+ *        result is rejected (structure-only results are counted and listed, they do not fail it), 1 otherwise
  *   node tools/solver-analysis-0370m64.cjs serve [--port 48764] [--max-deals N] [--max-threads N] [--max-mem-mib N]
  *        the local analysis service (analysis/service.cjs) on 127.0.0.1; stops with Ctrl+C
  *   node tools/solver-analysis-0370m64.cjs wait-ready [--port 48764] [--timeout-s 30]
  *        waits until the service answers (RUN-SOLVER-ANALYSIS.cmd opens the browser after it)
  * Request options: --source auto|native|precomputed  --allow-approximation  --deals N  --threads N  --mem-mib N  --timeout-s N
  *   --ev-samples N  --ev-seed N  --ev-method auto|exact|sampled  --no-ev  --seed N  --menus default|light  --payoff chip|icm
+ *   --streams shared|deal  --batch-deals B   training streams: shared (default, the reference results) trains on ONE thread whatever
+ *                        --threads says; deal (opt-in, batches of B = 1..64 deals, default 8) trains on the requested threads, its state
+ *                        does not depend on the thread count, but it is another strategy sample than shared (mwcli ITER = ceil(deals/B))
  *   --no-cache  --cache-dir DIR  --work-dir DIR  --delete-cache-on-exit
+ *   --solver-folder DIR   use the EightMax 5.35 mwcli.exe in DIR (absolute; DIR/EightMax/mwcli.exe or DIR/mwcli.exe) instead of the
+ *                        bundled one; it must be the pinned 5.35 build, and it runs only on Windows
  * Every output goes OUTSIDE the application folder: --out DIR, else <temp>/EightMax-Workbench-Analysis/results/<time>; a folder
  * inside the application folder is refused (exit 2). Results are offline analysis: gtoClaim false, accuracyVerified false; nothing is
  * sent to a table. This tool starts no process (the analyzer's bridge starts mwcli). */
@@ -52,15 +61,16 @@ function parse(argv) {
   return o;
 }
 const KNOWN = {
-  common: ['out', 'json', 'quiet', 'work-dir', 'cache-dir', 'no-cache', 'delete-cache-on-exit'],
-  request: ['source', 'allow-approximation', 'deals', 'threads', 'mem-mib', 'timeout-s', 'ev-samples', 'ev-seed', 'ev-method', 'no-ev', 'seed', 'menus', 'payoff'],
+  common: ['out', 'json', 'quiet', 'work-dir', 'cache-dir', 'no-cache', 'delete-cache-on-exit', 'solver-folder'],
+  request: ['source', 'allow-approximation', 'deals', 'threads', 'mem-mib', 'timeout-s', 'ev-samples', 'ev-seed', 'ev-method', 'no-ev', 'seed', 'menus', 'payoff', 'streams', 'batch-deals'],
 };
 function allow(o, names) { for (const k of Object.keys(o.flags)) if (!names.includes(k)) usage('unknown option --' + k + ' for ' + o.verb); }
 function whole(o, k) { const v = o.flags[k]; if (v === undefined) return undefined; if (!/^\d+$/.test(v)) usage('--' + k + ' needs a whole number'); return Number(v); }
 
 function requestOf(o) {
   const lim = {}, req = {};
-  for (const [f, k] of [['deals', 'deals'], ['threads', 'threads'], ['mem-mib', 'memMiB'], ['ev-samples', 'evSamples'], ['ev-seed', 'evSeed']]) { const v = whole(o, f); if (v !== undefined) lim[k] = v; }
+  for (const [f, k] of [['deals', 'deals'], ['threads', 'threads'], ['mem-mib', 'memMiB'], ['ev-samples', 'evSamples'], ['ev-seed', 'evSeed'], ['batch-deals', 'batchDeals']]) { const v = whole(o, f); if (v !== undefined) lim[k] = v; }
+  if (o.flags.streams !== undefined) lim.streams = o.flags.streams;
   const ts = whole(o, 'timeout-s'); if (ts !== undefined) lim.timeoutMs = ts * 1000;
   if (o.flags.source !== undefined) req.source = o.flags.source;
   if (o.flags['allow-approximation']) req.allowApproximation = true;
@@ -86,6 +96,10 @@ function analyzerConfig(o) {
   if (o.flags['cache-dir']) { c.cacheDir = path.resolve(o.flags['cache-dir']); if (isInside(c.cacheDir)) usage('refused: --cache-dir inside the application folder'); }
   if (o.flags['no-cache']) c.cache = false;
   if (o.flags['delete-cache-on-exit']) c.deleteCacheOnExit = true;
+  if (o.flags['solver-folder'] !== undefined) {
+    if (!path.isAbsolute(o.flags['solver-folder'])) usage('--solver-folder needs an absolute folder');
+    c.userFolder = path.resolve(o.flags['solver-folder']);
+  }
   return c;
 }
 function readRecords(file) {
@@ -192,13 +206,15 @@ async function verifyResult(o) {
   const an = A.createAnalyzer(analyzerConfig(o));
   try {
     const v = await verifyOne(an, result, o, record);
-    const out = { format: 'eightmax-workbench-solver-analysis-verification', version: 1, file: path.resolve(f), ok: v.ok, recompute: !!o.flags.recompute, checks: v.checks, recomputed: v.recomputed || null };
+    const out = { format: 'eightmax-workbench-solver-analysis-verification', version: 1, file: path.resolve(f), ok: v.ok, verdict: v.verdict, numbersVerified: v.numbersVerified,
+      recompute: !!o.flags.recompute, checks: v.checks, recomputed: v.recomputed || null };
     if (o.flags.out) writeJson(path.join(outDir(o, 'verify'), 'verify-result.json'), out);
     if (o.flags.json) print(o, JSON.stringify(out, null, 1));
-    else { for (const c of v.checks) print(o, (c.ok ? 'ok   ' : 'FAIL ') + c.name + (c.detail && !c.ok ? ' - ' + c.detail : '')); print(o, (v.ok ? 'VERIFIED ' : 'NOT VERIFIED ') + f); }
-    return v.ok ? 0 : 1;
+    else { for (const c of v.checks) print(o, (c.notChecked ? 'NOT CHECKED ' : c.ok ? 'ok   ' : 'FAIL ') + c.name + (c.detail && !c.ok ? ' - ' + c.detail : '')); print(o, VERDICT_TEXT[v.verdict] + ' ' + f); }
+    return v.verdict === 'verified' ? 0 : v.verdict === 'structure-verified' ? 3 : 1;
   } finally { an.close(); }
 }
+const VERDICT_TEXT = Object.freeze({ verified: 'VERIFIED', 'structure-verified': 'STRUCTURE VERIFIED - solver numbers NOT verified (use --recompute)', rejected: 'NOT VERIFIED' });
 function savedResults() {
   const out = [];
   const walk = (d) => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.json$/i.test(e.name)) out.push(p); } };
@@ -213,12 +229,15 @@ async function verifyExamples(o) {
       const t0 = Date.now(), result = JSON.parse(fs.readFileSync(f, 'utf8'));
       const v = await verifyOne(an, result, o);
       const rel = path.relative(APP, f).split(path.sep).join('/');
-      rows.push({ file: rel, sourceKind: result.source && result.source.kind, status: result.coverage && result.coverage.status, ok: v.ok, failed: v.checks.filter((c) => !c.ok), checks: v.checks.length, seconds: (Date.now() - t0) / 1000 });
-      print(o, (v.ok ? 'ok   ' : 'FAIL ') + rel + ' (' + (result.source && result.source.kind) + ', ' + v.checks.length + ' checks)' + (v.ok ? '' : ': ' + v.checks.filter((c) => !c.ok).map((c) => c.name + (c.detail ? ' - ' + c.detail : '')).join('; ')));
+      rows.push({ file: rel, sourceKind: result.source && result.source.kind, status: result.coverage && result.coverage.status, ok: v.ok, verdict: v.verdict, numbersVerified: v.numbersVerified,
+        failed: v.checks.filter((c) => !c.ok), checks: v.checks.length, seconds: (Date.now() - t0) / 1000 });
+      print(o, (v.verdict === 'verified' ? 'ok   ' : v.verdict === 'structure-verified' ? 'STRUCTURE ONLY ' : 'FAIL ') + rel + ' (' + (result.source && result.source.kind) + ', ' + v.checks.length + ' checks)' + (v.ok ? '' : ': ' + v.checks.filter((c) => !c.ok).map((c) => c.name + (c.detail ? ' - ' + c.detail : '')).join('; ')));
     }
   } finally { an.close(); }
+  const so = rows.filter((r) => r.verdict === 'structure-verified').length;
   const out = { format: 'eightmax-workbench-solver-analysis-verify-examples', version: 1, ok: files.length > 0 && rows.every((r) => r.ok), recompute: !!o.flags.recompute, count: rows.length,
-    failed: rows.filter((r) => !r.ok).length, summary: rows.length + ' saved analysis result(s) re-verified, ' + rows.filter((r) => !r.ok).length + ' failed', results: rows };
+    failed: rows.filter((r) => !r.ok).length, structureOnly: so, verified: rows.filter((r) => r.verdict === 'verified').length,
+    summary: rows.length + ' saved analysis result(s) re-verified, ' + rows.filter((r) => !r.ok).length + ' failed' + (so ? ', ' + so + ' structure only (solver numbers not re-checked: use --recompute)' : ''), results: rows };
   writeJson(path.join(dir, 'verify-examples.json'), out);
   print(o, (out.ok ? 'PASS ' : 'FAIL ') + out.summary + (files.length ? '' : ' (no saved analysis result found under examples/solver-analysis)') + ' - ' + path.join(dir, 'verify-examples.json'));
   return out.ok ? 0 : 1;
@@ -240,7 +259,7 @@ async function waitReady(o) {
   allow(o, ['port', 'timeout-s']);
   const port = o.flags.port !== undefined ? whole(o, 'port') : S.DEFAULT_PORT, until = Date.now() + (whole(o, 'timeout-s') || 30) * 1000;
   const ask = () => new Promise((resolve) => {
-    const r = http.get({ host: S.HOST, port, path: '/api/analysis/status', headers: { Host: S.HOST + ':' + port }, timeout: 2000 }, (res) => {
+    const r = http.get({ host: S.HOST, port, path: '/api/analysis/ping', headers: { Host: S.HOST + ':' + port }, timeout: 2000 }, (res) => {
       const ch = []; res.on('data', (c) => ch.push(c)); res.on('end', () => { try { resolve(res.statusCode === 200 && JSON.parse(Buffer.concat(ch).toString('utf8')).service === S.SERVICE); } catch (e) { resolve(false); } });
     });
     r.on('error', () => resolve(false)); r.on('timeout', () => { r.destroy(); resolve(false); });

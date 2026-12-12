@@ -44,7 +44,8 @@
  * (rake continuous, the Workbench rounds down to chips; no-flop-no-drop only; a 2 bb straddle only). Seeds: actionSeed = state.actionRng =
  * opts.seed (default 1899539349), state.rng = opts.rng (default 1).
  * CODES (ok:false): invalid-decision-point, invalid-options, unsupported-players, unsupported-street-root, unsupported-limp-line, unsupported-size,
- * unsupported-payoff, unsupported-cash-feature, engine-rules-mismatch (the engine rules give another actor/street/amount than the record).
+ * unsupported-payoff, unsupported-cash-feature, engine-rules-mismatch (the engine rules give another actor/street/amount than the record),
+ * unsupported-ante-side-pot (a big-blind-ante hand with a live stack below bb + ante, where the engine's and the Workbench's pots differ).
  *
  * MEASURED (tools/translate-sweep-0370m64.cjs --measure; Linux mwcli build 2e68f567199245a4 from EIGHTMAX_M64_MWCLI, a shared 4-CPU machine,
  * threads 2, memory argument 2048 MiB; seconds = mwcli wallSeconds). The first-integration spot: examples/solver-analysis/hands/
@@ -85,6 +86,7 @@
     'unsupported-payoff': 'The payoff (bounty, satellite, ICM without context, ICM for cash, > 16 players) is not supported',
     'unsupported-cash-feature': 'A cash rule the engine cannot model (straddle other than 2 bb, no-flop-no-drop off, ...)',
     'engine-rules-mismatch': 'The engine rules reach another actor, street or amount than the recorded hand',
+    'unsupported-ante-side-pot': 'A big-blind-ante hand with a live stack below the big blind plus the ante: the engine and the Workbench split the ante differently there',
   });
   const DEFAULTS = Object.freeze({
     seed: 1899539349, rng: 1, abstraction: 'compact', actionStreams: 'shared', batchDeals: 1, weighting: 'linear', regretMatching: 'standard',
@@ -347,7 +349,14 @@
       if (!(rate > 0 && rate <= 0.25)) refuse('unsupported-cash-feature', 'Rake ' + f.rake.percent + '% is outside the engine range (above 0, at most 25%)');
       if (f.rake.noFlopNoDrop === false) refuse('unsupported-cash-feature', 'The engine rakes no pot that ends before the flop (no flop, no drop); this hand rakes them');
       if (!(isInt(f.rake.cap) && f.rake.cap >= 0)) refuse('unsupported-cash-feature', 'The rake cap must be whole chips (0 = no cap)');
-      rake = f.rake.cap > 0 ? { rate, cap: bbOf(f.rake.cap, bb) } : { rate };
+      // the cap the ledger applies: capsByPlayers[players dealt in] when given (0 = no cap), else cap
+      const cbp = f.rake.capsByPlayers;
+      if (cbp !== undefined && cbp !== null && !isObj(cbp)) refuse('unsupported-cash-feature', 'rake.capsByPlayers must map a number of players to a cap in chips');
+      const own = isObj(cbp) && Object.prototype.hasOwnProperty.call(cbp, String(f.dealtIn));
+      const capChips = own ? cbp[String(f.dealtIn)] : f.rake.cap;
+      if (!(isInt(capChips) && capChips >= 0)) refuse('unsupported-cash-feature', 'The rake cap for ' + f.dealtIn + ' players dealt in must be whole chips (0 = no cap)');
+      rake = capChips > 0 ? { rate, cap: bbOf(capChips, bb) } : { rate };
+      if (own) rake.capFrom = 'capsByPlayers[' + f.dealtIn + ']';
     }
     if (straddle) {
       if (!f.straddle || f.straddle.amount !== 2 * bb) refuse('unsupported-cash-feature', 'The engine supports only a 2 bb straddle (this hand: ' + (f.straddle ? f.straddle.amount / bb : '?') + ' bb)');
@@ -370,6 +379,12 @@
     if (live.length > 8) refuse('unsupported-players', live.length + ' live seats (the engine takes 2..8)');
     const n = live.length, heroE = live.findIndex((s) => s.seat === dp.hero.seat);
     if (heroE < 0) refuse('invalid-decision-point', 'The hero folded before the root');
+    // big-blind ante: EightMax counts it as the big blind's own side-pot contribution, the Workbench as dead money in the main pot. The
+    // two give other pots only when a live seat can be all-in for less than the big blind plus the ante: refused, never approximated.
+    if (f.anteType === 'big-blind' && f.ante > 0) {
+      const short = live.filter((s) => s.startStack < f.bb + f.ante);
+      if (short.length) refuse('unsupported-ante-side-pot', 'Big-blind ante: ' + short.map((s) => s.position + ' starts with ' + s.startStack / bb + ' bb').join(', ') + ', below the big blind plus the ante (' + (f.bb + f.ante) / bb + ' bb); the engine and the Workbench split the ante differently in that case');
+    }
     const folded = order.filter((s) => foldedBefore.has(s.seat));
     // amounts in bb
     const stacks = live.map((s) => bbOf(s.startStack - s.ante, bb)), ownAnte = live.map((s) => bbOf(s.ante, bb)), posted = live.map((s) => bbOf(s.blind, bb));
@@ -402,8 +417,24 @@
     assumptions.push('every live seat starts with the full uniform range of 1326 hands; the recorded line narrows them only through the solved strategy');
     assumptions.push('abstraction ' + (opts.abstraction || DEFAULTS.abstraction) + ': hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards');
     if (f.anteType === 'big-blind' && f.ante > 0) assumptions.push('big-blind ante: counted as the big blind\'s own side-pot contribution (EightMax); the Workbench keeps it as dead money in the main pot - the two differ only when a live seat is all-in for less than the big blind plus its ante');
-    if (rake) assumptions.push('rake ' + f.rake.percent + '%' + (rake.cap ? ' capped at ' + rake.cap + ' bb' : ' uncapped') + ', continuous (the Workbench rounds the rake down to whole chips), no flop no drop');
+    if (rake) assumptions.push('rake ' + f.rake.percent + '%' + (rake.cap ? ' capped at ' + rake.cap + ' bb' : ' uncapped') + (rake.capFrom ? ' (the cap for ' + f.dealtIn + ' players dealt in, rake.capsByPlayers)' : '') + ', continuous (the Workbench rounds the rake down to whole chips), no flop no drop');
     return { bb, n, heroE, live, folded, stacks, ownAnte, posted, common, pot0, deadChips, steps, firstVoluntary, bvb, straddle: !!straddle, rake, icm, payoff, cash, assumptions };
+  }
+
+  /** Human-readable model assumptions of the tree itself: no open limp, and every change the translation made to the size menus. */
+  function sizeText(e) { return e.kind === 0 ? 'all-in' : e.kind === 2 ? Math.round(e.value * 1000) / 10 + '% of the pot' : e.kind === 3 ? e.value + 'x' : e.kind === 4 ? 'to ' + e.value + ' bb' : 'kind ' + e.kind + ' ' + e.value; }
+  function treeAssumptions(noLimp, changes, menusOut) {
+    const out = [];
+    if (noLimp) out.push('no open limp in the tree (noLimp): before the first raise a player folds or raises; calling the big blind (a limp) or completing the small blind is not an option, although the Workbench rules allow it');
+    for (const c of changes) {
+      const word = c.which === 'bets' ? (c.street === 'preflop' ? 'open' : 'bet') : 'raise', menu = (((menusOut[c.street] || {})[c.which]) || []).filter((e) => e.origin === 'menu').map(sizeText);
+      if (c.change === 'add') out.push('recorded size added to the tree: ' + c.street + ' ' + word + ' ' + sizeText(c) + ' (the hand\'s recorded size), next to the menu sizes ' + menu.join(', '));
+      else if (c.change === 'replace') out.push('menu size replaced by the recorded size: ' + c.street + ' ' + word + ' ' + sizeText(c) + ' (step ' + c.step + ')');
+      else if (c.change === 'drop') out.push('menu size dropped to make room: ' + c.street + ' ' + word + ' ' + sizeText(c));
+      else if (c.change === 'cap') out.push('raise cap on the ' + c.street + ' set to ' + c.value + ' to reach the recorded line');
+      else if (c.change === 'noLimp') out.push('limps are in the tree (noLimp off): ' + c.reason);
+    }
+    return out;
   }
 
   function specOf(S, menus, noLimp, opts) {
@@ -585,7 +616,7 @@
       liveSeats: live.map((s, e) => ({ engineSeat: e, tableSeat: s.seat, position: s.position })),
       expected, steps: res.steps.map((x) => ({ historyIndex: x.historyIndex, street: x.street, tableSeat: x.tableSeat, engineSeat: x.engineSeat, position: x.position, type: x.type, toChips: x.toChips, toBB: x.toBB, slot: x.slot, engineTo: x.engineTo })),
       recordedAction, menus: menusOut, changes: added,
-      model: { rootAt, deadMoney: { chips: S.deadChips, bb: S.common, seats: S.folded.map((s) => ({ seat: s.seat, position: s.position, ante: s.ante })) }, assumptions: S.assumptions.slice(),
+      model: { rootAt, deadMoney: { chips: S.deadChips, bb: S.common, seats: S.folded.map((s) => ({ seat: s.seat, position: s.position, ante: s.ante })) }, assumptions: S.assumptions.concat(treeAssumptions(spec.rules.noLimp, added, menusOut)),
         payoff: S.icm ? 'icm' : S.rake ? 'chip-after-rake' : 'chip', protocol: spec.protocol, noLimp: spec.rules.noLimp, blindVersusBlind: S.bvb, straddle: S.straddle, chipsPerBB: bb },
     };
   }

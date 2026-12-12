@@ -5,6 +5,7 @@
 //   crash-signal         dies by SIGSEGV (Windows: exit 0xC0000005)
 //   exit-1 | exit-2 | exit-3 | exit-4   mwcli refusal / usage / checkpoint unreadable / save failed
 //   hang                 prints nothing and never exits (ignores SIGTERM)
+//   hang-with-helper     as hang, after starting a helper process (its pid in M64_FAKE_HELPERFILE): the kill must reach the tree
 //   slow-output          prints the canned output in pieces over M64_FAKE_DELAY_MS (default 1500), then exits 0
 //   corrupt-json | truncated-json | wrong-schema   broken stdout, exit 0
 //   wrong-build          --build-id prints the 5.1 build 7d08acc7eb4577ee; other verbs as ok-canned
@@ -47,10 +48,14 @@ function canned() {
       const m = /total=(\d+)/.exec(fs.readFileSync(inState, 'utf8')); if (!m) { process.stderr.write("error: input checkpoint '" + inState + "' was refused (status 400): Invalid native magic\n"); process.exit(1); }
       prior = Number(m[1]);
     }
+    // like mwcli: with actionStreams "deal" and batchDeals B the iterations argument counts batches of B deals
+    let sp = {}; try { sp = JSON.parse(specText.toString('utf8')); } catch (e) { sp = {}; }
+    const B = sp.actionStreams === 'deal' && Number.isInteger(sp.batchDeals) && sp.batchDeals > 1 ? sp.batchDeals : 1;
     const total = prior + Number(deals);
     fs.writeFileSync(outState, 'EIGHTMAX-M64-FAKE-STATE v1 spec=' + sha(specText) + ' total=' + total + '\n');
     const v = JSON.parse(REC.stdout.train);
-    v.iterations = total; v.trainingDeals = total; v.attemptedDealsThisSession = Number(deals); v.threads = Number(threads);
+    v.iterations = total; v.trainingDeals = total * B; v.attemptedDealsThisSession = Number(deals) * B; v.threads = Number(threads);
+    if (B > 1) { v.actionStreams = 'deal'; v.batchDeals = B; }
     return JSON.stringify(v) + '\n';
   }
   if (verb === 'node' || verb === 'ev' || verb === 'gain') {
@@ -99,6 +104,11 @@ function main() {
     case 'exit-3': process.stderr.write("error: input checkpoint 'fake.state' does not exist\n"); process.exit(3); return;
     case 'exit-4': process.stderr.write("error: cannot write checkpoint 'fake.state': save failed at stage 'create-temp'. The previous file at that path, if any, is unchanged.\n"); process.exit(4); return;
     case 'hang': process.on('SIGTERM', () => {}); setInterval(() => {}, 1 << 30); return;
+    case 'hang-with-helper': {
+      const h = require('node:child_process').spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1 << 30);"], { stdio: 'ignore' });
+      if (process.env.M64_FAKE_HELPERFILE) fs.writeFileSync(process.env.M64_FAKE_HELPERFILE, String(h.pid));
+      process.on('SIGTERM', () => {}); setInterval(() => {}, 1 << 30); return;
+    }
     case 'corrupt-json': out(verb === 'buildId' ? 'EightMaxBuild=zz-not-hex\n' : '{"protocol":1,"iterations":100000,,"rows":}\n'); exitAfterFlush(0); return;
     case 'truncated-json': { const c = canned(), t = typeof c === 'string' ? c : c.text; out(t.slice(0, Math.floor(t.length / 2))); exitAfterFlush(0); return; }
     case 'wrong-schema': out(wrongSchema()); exitAfterFlush(0); return;

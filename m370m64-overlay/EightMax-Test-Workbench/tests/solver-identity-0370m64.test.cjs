@@ -157,3 +157,14 @@ test('M6.4 identity (real mwcli): the located 5.35 mwcli passes hash + build id;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   t.diagnostic('identity ms: sha256 ' + v.ms.sha256 + ', build-id ' + v.ms.buildId + ', total ' + v.ms.total + ' (' + LOC.kind + ', ' + v.bytes + ' bytes)');
 });
+
+test('results show the program relative to the application folder, never an absolute machine path', () => {
+  const root = path.resolve(os.tmpdir(), 'EightMax Test \u00e9', 'app');
+  assert.equal(SI.displayProgram(path.join(root, 'solvers', 'eightmax-5.35', 'mwcli.exe'), root), 'solvers/eightmax-5.35/mwcli.exe');
+  assert.equal(SI.displayProgram(path.join(os.tmpdir(), 'elsewhere', 'mwcli'), root), '<outside the application folder>/mwcli');
+  assert.equal(SI.displayProgram(path.join(root, '..', 'app-other', 'mwcli.exe'), root), '<outside the application folder>/mwcli.exe');
+  assert.equal(SI.displayProgram(null, root), null);
+  const s = SI.summary({ program: path.join(root, 'solvers', 'eightmax-5.35', 'mwcli.exe'), sha256: 'ab', kind: 'bundled-windows', identityVerified: true }, root);
+  assert.equal(s.program, 'solvers/eightmax-5.35/mwcli.exe'); assert.equal(s.identityVerified, true);
+  assert.doesNotMatch(JSON.stringify(s), new RegExp(os.tmpdir().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/\\\\/g, '[\\\\/]+')));
+});

@@ -18,7 +18,7 @@
  *                             deal reproduced from the recorded RNG state (the check the recorder writes as replayCheck)
  * DecisionPoint (kind 'eightmax-workbench-decision-point', version 1):
  *   { kind, version, ok, problems: [{code, message}], recordKey, hand, actionIndex,
- *     format: {formatId, classification, maxSeats, dealtIn, sb, bb, ante, anteType, straddle: {amount}|null, rake: {percent, cap, noFlopNoDrop}|null, chipsPerBigBlind},
+ *     format: {formatId, classification, maxSeats, dealtIn, sb, bb, ante, anteType, straddle: {amount}|null, rake: {percent, cap, noFlopNoDrop, capsByPlayers?}|null, chipsPerBigBlind},
  *     button, sbSeat, bbSeat, straddleSeat,
  *     hero: {seat, position, cards, startStack, stack, streetBet, committed}, street, board, pot, currentBet,
  *     legal: {toCall, callAmount, canCheck, canFold, canCall, canRaise, minRaiseTo (clamped to maxRaiseTo), fullMinRaiseTo, maxRaiseTo,
@@ -156,7 +156,9 @@
     const recordedAction = ra ? { type: ra.type, to: ra.type === 'raise' ? ra.to : ra.type === 'call' ? ra.before.bet + ra.added : null } : null;
     const hero = { seat: h, position: pos(h), cards: P[h].holeCards.slice(), startStack: L.start[h], stack: L.p[h].stack, streetBet: L.p[h].bet, committed: L.p[h].total };
     const format = { formatId: g.formatId, classification: g.classification, maxSeats: g.maxSeats, dealtIn: g.dealtIn, sb: g.sb, bb: g.bb, ante: g.ante, anteType: g.anteType,
-      straddle: g.straddle ? { amount: g.straddle.amount } : null, rake: g.rake ? { percent: g.rake.percent, cap: g.rake.cap, noFlopNoDrop: g.rake.noFlopNoDrop } : null, chipsPerBigBlind: g.chipsPerBigBlind };
+      straddle: g.straddle ? { amount: g.straddle.amount } : null,
+      // capsByPlayers (cap by players dealt in) is kept: the ledger rakes with it, so the chart match and the translation must see it
+      rake: g.rake ? { percent: g.rake.percent, cap: g.rake.cap, noFlopNoDrop: g.rake.noFlopNoDrop, ...(g.rake.capsByPlayers ? { capsByPlayers: Object.assign({}, g.rake.capsByPlayers) } : {}) } : null, chipsPerBigBlind: g.chipsPerBigBlind };
     const bbBlock = {
       unit: 'big blinds (chips / ' + bbc + ')', sb: BB(g.sb), bb: 1, ante: BB(g.ante), straddle: g.straddle ? BB(g.straddle.amount) : null,
       hero: { startStack: BB(hero.startStack), stack: BB(hero.stack), streetBet: BB(hero.streetBet), committed: BB(hero.committed) },

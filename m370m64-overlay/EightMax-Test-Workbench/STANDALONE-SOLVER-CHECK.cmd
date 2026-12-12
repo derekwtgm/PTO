@@ -7,10 +7,11 @@ rem tools\standalone-spec-0370m64.py) and compares its outputs with the committe
 rem   1. SHA-256 of mwcli.exe (the pinned EightMax 5.35 release program) and its --build-id
 rem   2. training: mwcli.exe standalone-spec.json DEALS 2 study.state 2048       (500,000 deals by default: about 20-60 seconds)
 rem   3. mwcli.exe --node ... standalone-node-request.json   and   mwcli.exe --ev ... standalone-ev-request.json
-rem   4. compares the trained state SHA-256, the node output (byte for byte) and the EV bits with expected-sha256.txt and
-rem      expected-node-output.json; the state file (about 440 MB) is deleted afterwards.
-rem The committed expectations were produced with the Linux build of the 5.35 source; whether the Windows release program gives
-rem byte-identical outputs is what this check shows (a difference is reported, with the files kept for comparison).
+rem   4. compares the trained state SHA-256, the node output SHA-256 and the EV bits with expected-sha256.txt; the state file
+rem      (about 440 MB) is deleted afterwards.
+rem The committed expectations were produced with the Linux build of the 5.35 source. mwcli.exe writes the node JSON with CRLF line
+rem ends: the check accepts the LF hash (node) or the CRLF hash of the same text (nodecrlf) and says which ("identical apart from
+rem the line ending"); any other difference is reported, with the files kept for comparison.
 rem Usage: STANDALONE-SOLVER-CHECK.cmd [DEALS] ["output folder"]
 rem Output: LOCALAPPDATA\EightMax-Test-Workbench\StandaloneSolverCheck\ (never inside this folder): build-id.txt, train.json,
 rem node.json, ev.json, *-sha256.txt, result.txt
@@ -110,14 +111,23 @@ if /i "%EM_STATE%"=="%EM_X_state%" (
   echo DIFFERENT state %EM_STATE% expected %EM_X_state%>> "%EM_OUT%\result.txt"
   set "EM_FAIL=1"
 )
-fc /b "%EM_OUT%\node.json" "%EM_FI%\expected-node-output.json" >nul
-if errorlevel 1 (
-  echo DIFFERENT node output %EM_NODESHA% - expected %EM_X_node%
-  echo DIFFERENT node output %EM_NODESHA% expected %EM_X_node%>> "%EM_OUT%\result.txt"
-  set "EM_FAIL=1"
-) else (
+rem the committed node output has LF line ends (Linux); mwcli.exe on Windows writes the same JSON with CRLF line ends:
+rem node = SHA-256 of the LF bytes, nodecrlf = SHA-256 of the same text with CRLF (expected-sha256.txt)
+set "EM_NODEMATCH="
+if /i "%EM_NODESHA%"=="%EM_X_node%" set "EM_NODEMATCH=lf"
+if not defined EM_NODEMATCH if defined EM_X_nodecrlf if /i "%EM_NODESHA%"=="%EM_X_nodecrlf%" set "EM_NODEMATCH=crlf"
+if "%EM_NODEMATCH%"=="lf" (
   echo ok   node output byte-identical %EM_NODESHA%
   echo identical node output %EM_NODESHA%>> "%EM_OUT%\result.txt"
+)
+if "%EM_NODEMATCH%"=="crlf" (
+  echo ok   node output identical apart from the line ending: CRLF %EM_NODESHA% = LF %EM_X_node%
+  echo identical node output apart from the line ending CRLF %EM_NODESHA% LF %EM_X_node%>> "%EM_OUT%\result.txt"
+)
+if not defined EM_NODEMATCH (
+  echo DIFFERENT node output %EM_NODESHA% - expected %EM_X_node% ^(LF^) or %EM_X_nodecrlf% ^(CRLF^)
+  echo DIFFERENT node output %EM_NODESHA% expected %EM_X_node% LF or %EM_X_nodecrlf% CRLF>> "%EM_OUT%\result.txt"
+  set "EM_FAIL=1"
 )
 for %%B in (%EM_X_evbits%) do (
   findstr /c:"%%B" "%EM_OUT%\ev.json" >nul

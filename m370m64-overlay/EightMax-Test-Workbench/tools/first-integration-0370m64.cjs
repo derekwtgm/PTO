@@ -57,7 +57,9 @@ function args(argv) {
   }
   if (!o.out) o.out = path.join(MB.defaultWorkBase(), 'first-integration-' + new Date().toISOString().replace(/[:.]/g, '-'));
   if (MB.isInside(o.out, APP)) throw new UsageError('refused: --out must be outside the application folder');
-  if (o.threads > 2 || o.memMiB > 2048) process.stderr.write('note: threads ' + o.threads + ', memory ' + o.memMiB + ' MiB (the measured default is threads 2, 2048 MiB)\n');
+  // threads 2 is the requested value of the committed run; the default shared action stream trains on ONE thread (mwcli reports
+  // threadsUsed 1); the threads also go to the --ev request
+  if (o.threads > 2 || o.memMiB > 2048) process.stderr.write('note: threads ' + o.threads + ', memory ' + o.memMiB + ' MiB (the committed run requested threads 2 - the shared stream trains on one thread - and 2048 MiB)\n');
   return o;
 }
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -111,6 +113,7 @@ async function main() {
     R0.solver = { ok: id.ok, code: id.code, program: id.summary ? id.summary.program : null, programSha256: id.summary ? id.summary.programSha256 : null, kind: id.summary ? id.summary.kind : null,
       identityVerified: !!(id.verify && id.verify.identityVerified), build: id.verify ? id.verify.build : null, identityMs: id.ms };
     R0.timings.identityMs = id.ms;
+    // R0.solver.program is the app-relative display path (it goes into the reports); the standalone run gets the verified absolute path
     if (!id.ok) { R0.problems.push('no verified EightMax 5.35 program: ' + id.message); return finish(R0, o, work, t0); }
     process.stdout.write('Workbench: native analysis, ' + o.deals + ' deals, threads ' + o.threads + ' ...\n');
     const req = { source: 'native', limits: { deals: o.deals, threads: o.threads, memMiB: o.memMiB, timeoutMs: o.timeoutS * 1000, evSamples: o.evSamples, evSeed: o.evSeed }, evMethod: o.evMethod, tool: 'tools/first-integration-0370m64.cjs' };
@@ -124,7 +127,7 @@ async function main() {
     process.stdout.write('Standalone: Python reference spec + mwcli started directly ...\n');
     const sdir = path.join(o.out, 'standalone'); fs.rmSync(sdir, { recursive: true, force: true });
     const sargv = [path.join(APP, 'tools', 'standalone-run-0370m64.cjs'), '--record', path.join(HANDS, REC25), '--hand', String(HAND), '--action', String(ACTION), '--out', sdir,
-      '--mwcli', R0.solver.program, '--deals', String(o.deals), '--threads', String(o.threads), '--mem-mib', String(o.memMiB), '--ev-samples', String(o.evSamples), '--ev-seed', String(o.evSeed),
+      '--mwcli', id.verify.program, '--deals', String(o.deals), '--threads', String(o.threads), '--mem-mib', String(o.memMiB), '--ev-samples', String(o.evSamples), '--ev-seed', String(o.evSeed),
       '--ev-method', o.evMethod, '--timeout-s', String(o.timeoutS), ...(o.python ? ['--python', o.python] : [])];
     const ts = nowMs(), sr = cp.spawnSync(process.execPath, sargv, { shell: false, windowsHide: true, timeout: (o.timeoutS + 120) * 1000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
     R0.timings.standaloneProcessMs = ms2(nowMs() - ts);
@@ -171,7 +174,7 @@ async function main() {
     cmp('EV standard errors (bits)', wb.actions.map((a) => bits(a.evStdErr)), wb.actions.map((a) => bits(evh.stdErr[a.slot])));
     cmp('EV fallback shares and influence', [wb.actions.map((a) => bits(a.fallbackShare)), wb.coverage.quality.influence], [wb.actions.map((a) => bits(evh.fallbackShare[a.slot])), evOut.coverage.influence]);
     cmp('training: deals, rows, states', [wb.source.detail.deals, wb.resources.rows, wb.resources.states], [S.train.iterations, S.train.rows, S.train.states]);
-    explain('EV output bytes', rp.evOutputSha256, sha(rd(path.join(sdir, 'ev.json'))), 'the --ev output carries run times (elapsedMs, deadline, execution); every EV number is compared bit for bit above');
+    explain('EV output bytes', rp.evOutputSha256, sha(rd(path.join(sdir, 'ev.json'))), 'the --ev output carries run times (elapsedMs, deadline, execution) and work counters (work.treeVisits and the others vary with the thread scheduling); every EV number is compared bit for bit above');
     if (wb.resources.threadsUsed !== o.threads) explain('threads used', wb.resources.threadsUsed, S.train.threadsUsed, 'mwcli reports ' + S.train.threadsUsed + ' training thread(s) for this study although ' + o.threads + ' were requested (its own choice; same on both paths)');
 
     R0.hero = { cards: dp.hero.cards, position: dp.hero.position, rangeIndex: wb.hero.rangeIndex, class169: wb.hero.class169,
@@ -271,6 +274,12 @@ async function precomputed(an, rec20, rec25, o, work) {
 }
 
 const EXPECTED_FILES = ['standalone-spec.json', 'standalone-node-request.json', 'standalone-ev-request.json', 'standalone-python-summary.json', 'expected-node-output.json', 'expected-ev-output.json', 'expected-sha256.txt'];
+/** The --node output against the committed SHA-256 (LF bytes): 'byte-identical', 'identical apart from the line ending (CRLF)' (the
+ *  same text with CRLF line ends, as mwcli.exe writes it on Windows) or 'different'. */
+function nodeOutputMatch(committedSha256, out) {
+  const b = Buffer.isBuffer(out) ? out : Buffer.from(String(out), 'utf8'), raw = sha(b), le = MB.lineEndHashes(b.toString('utf8'));
+  return raw === committedSha256 ? 'byte-identical' : le.lf === committedSha256 && raw === le.crlf ? 'identical apart from the line ending (CRLF)' : 'different';
+}
 function committedCheck(o, R0, S, sdir, nodeOut) {
   const C = { present: false, sameSettings: false, sameProgram: false, compared: [], blocking: [] };
   const f = path.join(COMMITTED, 'expected.json'); if (!fs.existsSync(f)) return C;
@@ -283,8 +292,14 @@ function committedCheck(o, R0, S, sdir, nodeOut) {
   if (C.sameSettings) {
     c('EV request SHA-256', E.evRequestSha256, S.evRequestSha256);
     c('trained state SHA-256', E.stateSha256, S.stateSha256);
-    c('node output SHA-256', E.nodeOutputSha256, sha(nodeOut));
+    // the committed bytes have LF line ends; mwcli.exe on Windows writes the same JSON with CRLF: accepted, and said so
+    const raw = sha(nodeOut), nodeSame = nodeOutputMatch(E.nodeOutputSha256, nodeOut);
+    C.compared.push({ name: 'node output SHA-256', ok: nodeSame !== 'different', committed: E.nodeOutputSha256, now: raw, note: nodeSame });
+    C.nodeOutput = nodeSame;
     c('EV bits', E.evBits, S.evBits);
+    // the EV output without its run-to-run fields (MB.EV_VOLATILE_FIELDS: elapsedMs, deadline, execution, work)
+    const evC = path.join(COMMITTED, 'expected-ev-output.json');
+    if (fs.existsSync(evC)) c('EV output without ' + MB.EV_VOLATILE_FIELDS.join(', '), MB.evOutputStable(readJson(evC)), MB.evOutputStable(readJson(path.join(sdir, 'ev.json'))));
   }
   // with the very same program and settings, the outputs must be the committed ones (determinism); another build of 5.35 (the Windows
   // release against the Linux build) is reported, not failed: the Workbench-vs-standalone comparison above is the test
@@ -306,12 +321,15 @@ function writeExpected(o, R0, S, sdir, wb) {
   fs.copyFileSync(path.join(sdir, 'ev.json'), path.join(COMMITTED, 'expected-ev-output.json'));
   const ps = Object.assign({}, S.pythonSummary); delete ps.run; writeJson(path.join(COMMITTED, 'standalone-python-summary.json'), ps);
   const hx = (k, v) => k + ' ' + v + '\r\n';
-  fs.writeFileSync(path.join(COMMITTED, 'expected-sha256.txt'), hx('deals', R0.settings.deals) + hx('state', S.stateSha256) + hx('node', S.nodeOutputSha256) + hx('evbits', S.evBits.join(',')) + hx('program', S.programSha256));
+  // node = the committed (LF) bytes; nodecrlf = the same text with CRLF line ends, as mwcli.exe writes it on Windows
+  const le = MB.lineEndHashes(rd(path.join(COMMITTED, 'expected-node-output.json')).toString('utf8'));
+  fs.writeFileSync(path.join(COMMITTED, 'expected-sha256.txt'), hx('deals', R0.settings.deals) + hx('state', S.stateSha256) + hx('node', S.nodeOutputSha256) + hx('nodecrlf', le.crlf) + hx('evbits', S.evBits.join(',')) + hx('program', S.programSha256));
   const E = { format: 'eightmax-workbench-first-integration-expected', version: 1, decision: R0.decision, settings: R0.settings,
     program: S.programKind, programSha256: S.programSha256, build: S.build,
     specSha256Python: S.specSha256, specBytesPython: S.specBytes, specCanonicalSha256: R0.hashes.specCanonicalSha256, specSha256Workbench: R0.hashes.specSha256Workbench,
     nodeRequestSha256: S.nodeRequestSha256, evRequestSha256: S.evRequestSha256, stateSha256: S.stateSha256, stateBytes: S.stateBytes, nodeOutputSha256: S.nodeOutputSha256,
-    evOutputSha256: sha(rd(path.join(sdir, 'ev.json'))), evOutputNote: 'the EV output holds run times: its bytes differ from run to run; the EV numbers (evBits) do not',
+    nodeOutputSha256Crlf: le.crlf, nodeOutputNote: 'nodeOutputSha256: the LF bytes of the Linux build; nodeOutputSha256Crlf: the same text with CRLF line ends, as mwcli.exe writes it on Windows',
+    evOutputSha256: sha(rd(path.join(sdir, 'ev.json'))), evOutputNote: 'the EV output holds run times and work counters (' + MB.EV_VOLATILE_FIELDS.join(', ') + '): its bytes differ from run to run; the EV numbers (evBits) do not',
     evBits: S.evBits, frequencies: S.node.heroItem.average, frequencyBits: S.node.heroItem.average.map(bits), betSizesBB: S.node.actions.filter((a) => /raise|all-in/i.test(a.name)).map((a) => a.to),
     hero: R0.hero, quality: R0.quality, training: S.train, files: {} };
   for (const f of EXPECTED_FILES) E.files[f] = { sha256: sha(rd(path.join(COMMITTED, f))), bytes: fs.statSync(path.join(COMMITTED, f)).size };
@@ -339,6 +357,9 @@ function markdown(R0) {
     L.push('', '## Hero decision (native calculation, ' + R0.settings.deals.toLocaleString('en-US') + ' deals)', '', '| action | engine | frequency | EV (bb) | std err | fallback share | EV bits |', '|---|---|---|---|---|---|---|');
     for (const a of R0.hero.actions) L.push('| ' + a.label + ' | ' + a.engine + ' | ' + (a.frequency * 100).toFixed(2) + ' % | ' + (a.evBB === null ? '-' : a.evBB.toFixed(4)) + ' | ' + (a.evStdErr === null ? '-' : a.evStdErr.toFixed(4)) + ' | ' + (a.fallbackShare === null ? '-' : (a.fallbackShare * 100).toFixed(1) + ' %') + ' | ' + a.evBits + ' |');
     L.push('', 'Quality: ' + j(R0.quality), '');
+    // the answer is one sample of the engine's model at this budget (review issue 10): most frequent and EV-best action are named
+    const acts = R0.hero.actions.filter((a) => typeof a.evBB === 'number'), top = R0.hero.actions.slice().sort((a, b) => b.frequency - a.frequency)[0], best = acts.slice().sort((a, b) => b.evBB - a.evBB)[0];
+    if (top && best) L.push('This is a budget-dependent sample of the engine\'s own model (' + R0.settings.deals.toLocaleString('en-US') + ' deals, not converged), not a recommendation: the most frequent action is ' + top.label + ' (' + (top.frequency * 100).toFixed(2) + ' %), the action with the best EV is ' + best.label + ' (' + best.evBB.toFixed(4) + ' +- ' + (best.evStdErr === null ? '?' : best.evStdErr.toFixed(4)) + ' bb' + (best.fallbackShare === null ? '' : ', fallback share ' + (best.fallbackShare * 100).toFixed(1) + ' %') + ')' + (top.label === best.label ? '' : (() => { const d = Math.abs(best.evBB - top.evBB), se = Math.hypot(best.evStdErr || 0, top.evStdErr || 0); return '; their EV difference ' + d.toFixed(4) + ' bb is ' + (d <= se ? 'within' : 'larger than') + ' the combined standard error ' + se.toFixed(4) + ' bb'; })()) + '. Fallback influence: ' + R0.quality.influence + '. Other budgets give other samples; no claim of game-theory-optimal play.', '');
   }
   if (R0.hashes) { L.push('## Hashes', ''); for (const [k, v] of Object.entries(R0.hashes)) L.push('- ' + k + ': ' + j(v)); L.push(''); }
   L.push('## Timings and resources', '', '- Workbench: ' + j(R0.timings.workbench || null), '- standalone: ' + j(R0.timings.standalone || null), '- Workbench resources: ' + j(R0.resources.workbench || null), '- standalone training: ' + j(R0.resources.standalone || null), '- identity check: ' + R0.timings.identityMs + ' ms; whole test: ' + R0.timings.totalMs + ' ms', '');
@@ -349,7 +370,7 @@ function markdown(R0) {
   }
   if (R0.committed && R0.committed.present) {
     L.push('## Committed expectations (examples/solver-analysis/first-integration)', '', 'same settings: ' + R0.committed.sameSettings + ', same program: ' + R0.committed.sameProgram, '');
-    for (const c of R0.committed.compared) L.push('- ' + (c.ok ? 'ok' : 'DIFFERENT') + ' - ' + c.name);
+    for (const c of R0.committed.compared) L.push('- ' + (c.ok ? 'ok' : 'DIFFERENT') + ' - ' + c.name + (c.note ? ' (' + c.note + ')' : ''));
     L.push('');
   }
   L.push('## Differences', '');
@@ -389,4 +410,4 @@ if (require.main === module) {
     if (e instanceof UsageError) { process.stderr.write('usage: ' + e.message + '\n'); process.exitCode = 2; } else { process.stderr.write(String(e && e.stack || e) + '\n'); process.exitCode = 1; }
   });
 }
-module.exports = Object.freeze({ EXPECTED, cardOf });
+module.exports = Object.freeze({ EXPECTED, cardOf, nodeOutputMatch });

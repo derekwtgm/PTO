@@ -222,9 +222,12 @@ test('lines past the first decision: SB limp, iso-raise, opener facing a 3-bet, 
   assert.equal(tb.ok, true); assert.deepEqual(tb.node.line.slice(4, 6), ['Raise 2', '3-bet 5.5']); assert.equal(tb.heroClass.name, 'QQ');
   assert.ok(tb.heroClass.reach > 0); assert.deepEqual(tb.warnings, []);
   assert.deepEqual(tb.node.path.filter((p) => p.auto).map((p) => p.position), ['SB', 'BB'], 'the blinds fold to the 3-bet in the model (no node)');
+  // 0.37.0 Milestone 6.4 review fix: a class with reach 0 has no stored strategy (the codec default is fold): refused, never shown as the chart's answer
   const r0 = CS.lookup(dpOf('t8-co-btn3bet-co-reach0'));
-  assert.equal(r0.ok, true); assert.equal(r0.heroClass.name, '75o'); assert.equal(r0.heroClass.reach, 0);
-  assert.match(r0.warnings[0], /never reaches this node in the chart \(reach 0\)/);
+  assert.equal(r0.ok, false); assert.equal(r0.code, 'no-exact-precomputed-strategy'); assert.equal(r0.actions, undefined);
+  assert.ok(r0.reasons.some((x) => /^\[8max-518\] hero's class 75o never reaches this node in the chart \(reach 0\): the chart holds no strategy for it here/.test(x)), JSON.stringify(r0.reasons));
+  const a0 = CS.approximate(dpOf('t8-co-btn3bet-co-reach0'), { allowApproximation: true });
+  assert.equal(a0.ok, false, 'not approximated from a stored default either'); assert.ok(a0.reasons.some((x) => /reach 0/.test(x)));
 });
 
 test('push/fold charts: 10 BB jam or fold and call or fold; at 25 BB the push/fold alternative equals the independent output', () => {
@@ -258,6 +261,22 @@ test('cash charts match only the configuration they assume: 5% rake capped at 3 
   assert.equal(c6.ok, true); assert.equal(c6.source.seats, 6); assert.equal(c6.source.chartId, 'cash-528@6max-100');
   assert.ok(CS.lookup(dpOf('c8-no-rake')).reasons.includes('[cash-528] no rake: not in chart (chart: rake 5% capped at 3 BB, no flop no drop)'));
   assert.ok(CS.lookup(dpOf('c8-rake-4pct')).reasons.includes('[cash-520] rake 4% not in chart (chart: 5%)'));
+});
+
+// 0.37.0 Milestone 6.4 review fix: the ledger rakes with rake.capsByPlayers[players dealt in]; a cap that differs from the chart's is refused
+test('cash charts: a rake cap by number of players (capsByPlayers) that differs from the chart cap is refused; one for another player count is not', () => {
+  const i = SCEN.findIndex((s) => s.id === 'c8-btn-bb-rake'), base = RECS[i], k = base.source.scenario.heroActionIndex;
+  const withCaps = (caps) => { const r = JSON.parse(JSON.stringify(base)); r.game.rake.capsByPlayers = caps; assert.equal(RH.validate(r).ok, true); const dp = HR.decisionPoint(r, k); assert.equal(dp.ok, true); return dp; };
+  assert.equal(base.game.dealtIn, 8); assert.equal(base.game.rake.cap, 3 * base.game.bb);
+  const one = withCaps({ 8: base.game.bb });
+  assert.deepEqual(one.format.rake.capsByPlayers, { 8: base.game.bb }, 'the decision point keeps capsByPlayers');
+  const r1 = CS.lookup(one); assert.equal(r1.ok, false);
+  assert.ok(r1.reasons.includes('[cash-528] rake cap 1.0 BB for 8 players dealt in (rake.capsByPlayers) not in chart (chart: 3.0 BB)'), JSON.stringify(r1.reasons));
+  assert.ok(r1.reasons.includes('[cash-528] rake caps by number of players not in chart (chart: one cap of 3.0 BB; this hand: 8 dealt in, cap 1.0 BB)'));
+  const r0 = CS.lookup(withCaps({ 8: 0 })); assert.equal(r0.ok, false);
+  assert.ok(r0.reasons.includes('[cash-528] rake without a cap for 8 players dealt in (rake.capsByPlayers) not in chart (chart: capped at 3 BB)'), JSON.stringify(r0.reasons));
+  // a cap for six players does not apply to this eight-player hand: the chart still matches exactly
+  const other = CS.lookup(withCaps({ 6: base.game.bb })); assert.equal(other.ok, true, JSON.stringify(other.reasons)); assert.equal(other.source.chartId, 'cash-528@8max-100');
 });
 
 test('six players dealt at an eight-seat table are answered by the 6-max charts', () => {
@@ -296,7 +315,21 @@ test('every exact result: frequencies sum to 1, chart actions are legal, no GTO 
     for (const a of r.actions) { assert.ok(a.evBB === null || Number.isFinite(a.evBB), id + ' ev'); assert.equal(a.legal, true, id + ' ' + a.label + ' legal'); }
     assert.equal(r.checks.length, 7);
   }
-  assert.deepEqual([ok, refused], [23, 14], '35 scenarios + the two first-integration examples');
+  // the reach-0 scenario (t8-co-btn3bet-co-reach0) is refused since the review fix: 22 exact, 15 refused
+  assert.deepEqual([ok, refused], [22, 15], '35 scenarios + the two first-integration examples');
+});
+
+test('chart trees are kept least-recently-used, at most MAX_TREES (a long-running service does not keep every depth it ever built)', () => {
+  const src = CS.load(), L = CS.LIBRARIES['8max-518'];
+  assert.equal(src.ok, true); assert.equal(CS.MAX_TREES, 4);
+  for (const S of L.depths) src._tree(L, 8, S, false);
+  assert.deepEqual(src._treeKeys(), L.depths.slice(-CS.MAX_TREES).map((S) => '8max-518|8|' + S), 'the last built trees are kept');
+  src._tree(L, 8, L.depths[L.depths.length - CS.MAX_TREES], false);   // used again: now the most recent
+  src._tree(L, 8, L.depths[0], true);                                  // rebuilt (with data) after its eviction
+  const keys = src._treeKeys(); assert.equal(keys.length, CS.MAX_TREES); assert.equal(keys[keys.length - 1], '8max-518|8|' + L.depths[0]);
+  assert.ok(keys.includes('8max-518|8|' + L.depths[L.depths.length - CS.MAX_TREES]), 'the re-used tree was not evicted');
+  // lookups still answer after evictions (the 25 BB first-integration chart)
+  assert.equal(src.lookup(exampleDp('first-integration-bb-vs-co-open-2.0.jsonl')).ok, true);
 });
 
 test('a malformed or failed decision point is refused, never thrown', () => {

@@ -293,6 +293,67 @@ test('unsupported-players, unsupported-limp-line, unsupported-size and unsupport
   assert.equal(TR.translate(heroDP('cash-plain')).spec.protocol, 4);
 });
 
+// 0.37.0 Milestone 6.4 review fix: the ledger caps the rake with rake.capsByPlayers[players dealt in] (0 = no cap); the spec must use that cap
+test('cash rake: the cap for the number of players dealt in (capsByPlayers) is the spec cap; the Python reference agrees', () => {
+  const x = scenario('cash-rake-flop'), n = x.rec.game.dealtIn, bb = x.rec.game.bb;
+  const withCaps = (caps) => { const r = clone(x.rec); r.game.rake.capsByPlayers = caps; assert.equal(RH.validate(r).ok, true); return r; };
+  const plain = TR.translate(HR.decisionPoint(x.rec, x.k));
+  assert.equal(plain.ok, true); assert.equal(plain.spec.cash.rake.cap, x.rec.game.rake.cap / bb);
+  const recs = { one: withCaps({ [n]: bb }), none: withCaps({ [n]: 0 }), other: withCaps({ [n === 2 ? 3 : 2]: bb }) };
+  const one = TR.translate(HR.decisionPoint(recs.one, x.k)), none = TR.translate(HR.decisionPoint(recs.none, x.k)), other = TR.translate(HR.decisionPoint(recs.other, x.k));
+  assert.equal(one.ok, true); assert.deepEqual(one.spec.cash.rake, { rate: x.rec.game.rake.percent / 100, cap: 1 });
+  assert.ok(one.model.assumptions.some((a) => /capped at 1 bb \(the cap for \d+ players dealt in, rake\.capsByPlayers\)/.test(a)), JSON.stringify(one.model.assumptions));
+  assert.equal(none.ok, true); assert.deepEqual(none.spec.cash.rake, { rate: x.rec.game.rake.percent / 100 }, 'capsByPlayers 0 = no cap');
+  assert.equal(other.ok, true); assert.deepEqual(other.spec.cash.rake, plain.spec.cash.rake, 'a cap for another player count does not apply');
+  const bad = HR.decisionPoint(recs.one, x.k); bad.format.rake.capsByPlayers = { [n]: 1.5 };
+  assert.equal(TR.translate(bad).code, 'unsupported-cash-feature');
+  if (cp.spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-caps-py-'));
+    try {
+      for (const [name, rec] of Object.entries(recs)) {
+        const f = path.join(d, name + '.jsonl'); fs.writeFileSync(f, RH.toJsonl([rec]));
+        const r = cp.spawnSync('python3', [PY_TOOL, f, '--hand', String(rec.hand), '--action', String(x.k), '--out-spec', path.join(d, name + '-s.json'), '--out-node', path.join(d, name + '-n.json')], { encoding: 'utf8', timeout: 120000 });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        const js = TR.translate(HR.decisionPoint(rec, x.k));
+        assert.equal(sha(TR.canonicalJSON(JSON.parse(fs.readFileSync(path.join(d, name + '-s.json'), 'utf8')))), sha(js.specCanonical), name + ': Python and JavaScript specs are canonically identical');
+      }
+    } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  }
+});
+
+// 0.37.0 Milestone 6.4 review fix: the big-blind-ante side-pot models differ only when a live seat starts below bb + ante: refused there
+test('big-blind ante: a live stack below the big blind plus the ante is refused (unsupported-ante-side-pot); the Python reference agrees', () => {
+  const mk = (st) => { const script = { format: 'tournament-8max', anteType: 'big-blind', stacksBB: [25, 25, 25, 25, 25, 25, 25, st], seed: 35, button: 0, fillFolds: true,
+    line: [{ pos: 'CO', type: 'raise', toBB: st }, { pos: 'BTN', type: 'fold' }, { pos: 'SB', type: 'fold' }, { pos: 'BB', type: 'call', decision: true }], then: 'passive' };
+    const rec = REC.runScenario(Object.assign({ label: 'bba-short-' + st }, script)).record; return { rec, k: rec.source.scenario.heroActionIndex }; };
+  const short = mk(1.8), ok = mk(2.5);
+  const a = TR.translate(HR.decisionPoint(short.rec, short.k)), b = TR.translate(HR.decisionPoint(ok.rec, ok.k));
+  assert.equal(a.ok, false); assert.equal(a.code, 'unsupported-ante-side-pot'); assert.match(a.reason, /CO starts with 1\.8 bb, below the big blind plus the ante \(2 bb\)/);
+  assert.equal(b.ok, true, 'at bb + ante or more the two models agree'); assert.ok(b.model.assumptions.some((x) => /big-blind ante/.test(x)));
+  assert.ok(TR.CODES['unsupported-ante-side-pot']);
+  if (cp.spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-bba-py-'));
+    try {
+      for (const [name, x, code] of [['short', short, 3], ['ok', ok, 0]]) {
+        const f = path.join(d, name + '.jsonl'); fs.writeFileSync(f, RH.toJsonl([x.rec]));
+        const r = cp.spawnSync('python3', [PY_TOOL, f, '--hand', String(x.rec.hand), '--action', String(x.k), '--out-spec', path.join(d, name + '-s.json'), '--out-node', path.join(d, name + '-n.json')], { encoding: 'utf8', timeout: 120000 });
+        assert.equal(r.status, code, name + ': ' + r.stdout + r.stderr);
+        if (code === 3) assert.equal(JSON.parse(r.stdout).code, 'unsupported-ante-side-pot');
+      }
+    } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  }
+});
+
+// 0.37.0 Milestone 6.4 review fix: noLimp and the sizes added from the record are model assumptions (shown in the result and the section)
+test('tree assumptions: no open limp (noLimp) and the recorded size added to the menu are listed in model.assumptions', () => {
+  const rec = RH.parseJsonl(fs.readFileSync(path.join(__dirname, '..', 'examples', 'solver-analysis', 'hands', 'first-integration-bb-vs-co-open-2.5.jsonl'), 'utf8')).records[0];
+  const tr = TR.translate(HR.decisionPoint(rec, 7));
+  assert.equal(tr.ok, true); assert.equal(tr.model.noLimp, true);
+  assert.ok(tr.model.assumptions.some((x) => /^no open limp in the tree \(noLimp\)/.test(x)), JSON.stringify(tr.model.assumptions));
+  assert.ok(tr.model.assumptions.includes('recorded size added to the tree: preflop open to 2.5 bb (the hand\'s recorded size), next to the menu sizes to 2.2 bb, all-in'), JSON.stringify(tr.model.assumptions));
+  assert.deepEqual(tr.changes, [{ change: 'add', street: 'preflop', which: 'bets', kind: 4, value: 2.5, target: 2.5, step: 0 }]);
+});
+
 test('ICM: start = live seats then the other players (folded before the root, other tables); payouts descending', () => {
   const dp = heroDP('icm-bb-vs-btn'), tr = TR.translate(dp, { payoff: 'icm' });
   assert.equal(tr.ok, true, tr.reason); assert.equal(tr.model.payoff, 'icm');

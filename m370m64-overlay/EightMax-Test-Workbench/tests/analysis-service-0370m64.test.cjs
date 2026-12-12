@@ -20,8 +20,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MW = process.env.EIGHTMAX_M64_MWCLI ? path.resolve(process.env.EIGHTMAX_M64_MWCLI) : null;
 const REAL = !!(MW && fs.existsSync(MW) && sha(fs.readFileSync(MW)) === SI.PINNED.linuxMwcli.sha256);
 
+// the token of each running test service: req() sends it with API GETs (as the page does) unless opt.noToken
+const TOKENS = new Map();
 function req(port, method, p, o) {
-  const opt = o || {};
+  const opt = Object.assign({}, o || {});
+  if (method === 'GET' && String(p).startsWith('/api/analysis/') && !opt.noToken && TOKENS.has(port) && !(opt.headers && 'X-EightMax-Analysis' in opt.headers))
+    opt.headers = Object.assign({ 'X-EightMax-Analysis': TOKENS.get(port) }, opt.headers || {});
   return new Promise((resolve, reject) => {
     const data = opt.body === undefined ? null : Buffer.isBuffer(opt.body) ? opt.body : Buffer.from(typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body));
     const headers = Object.assign({ Host: '127.0.0.1:' + port }, data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}, opt.headers || {});
@@ -43,7 +47,8 @@ async function withService(cfg, fn) {
   const wb = tmp('m64-svc-');
   const svc = S.createService(Object.assign({ port: 0, root: ROOT, analyzerConfig: { workBase: wb, cache: false, env: {}, platform: 'linux' } }, cfg || {}));
   const st = await svc.start(); assert.equal(st.ok, true, JSON.stringify(st));
-  try { await fn(svc, st.port, st.token, wb); } finally { await svc.stop(); rm(wb); }
+  TOKENS.set(st.port, st.token);
+  try { await fn(svc, st.port, st.token, wb); } finally { await svc.stop(); TOKENS.delete(st.port); rm(wb); }
 }
 const scriptDir = tmp('m64-svc-fake-');
 function fakeProgram(name, trainMode) {
@@ -97,6 +102,39 @@ test('refused: other Host (DNS rebinding), foreign Origin, cross-site fetch, POS
     r = await req(port, 'OPTIONS', '/api/analysis/analyze'); assert.equal(r.status, 405); assert.equal(r.headers['access-control-allow-origin'], undefined);
     r = await req(port, 'GET', '/api/analysis/analyze'); assert.equal(r.status, 404);
     assert.equal(svc.busy(), false);
+  });
+});
+
+test('every API request but ping needs the token, GET included (status, identity, jobs and results carry paths, records and state)', async () => {
+  await withService({}, async (svc, port, token) => {
+    const job = await post(port, token, '/api/analysis/analyze', { record: REC20, actionIndex: 7, request: { source: 'auto' } });
+    assert.equal(job.status, 202); await waitJob(port, job.json.jobId);
+    for (const p of ['/api/analysis/status', '/api/analysis/identity', '/api/analysis/jobs', '/api/analysis/jobs/' + job.json.jobId, '/api/analysis/nothing']) {
+      let r = await req(port, 'GET', p, { noToken: true }); assert.equal(r.status, 403, p); assert.equal(r.json.code, 'token-refused', p);
+      assert.equal(JSON.stringify(r.json).includes(ROOT), false, p + ': no path in the refusal');
+      r = await req(port, 'GET', p, { headers: { 'X-EightMax-Analysis': 'f'.repeat(48) } }); assert.equal(r.status, 403, p + ' (wrong token)');
+    }
+    assert.equal((await req(port, 'GET', '/api/analysis/status')).status, 200, 'with the token');
+    const ping = await req(port, 'GET', '/api/analysis/ping', { noToken: true });
+    assert.equal(ping.status, 200); assert.deepEqual(Object.keys(ping.json).sort(), ['ok', 'service', 'version']); assert.equal(ping.json.service, S.SERVICE);
+    assert.equal((await req(port, 'GET', '/api/analysis/ping', { noToken: true, headers: { Host: 'evil.example:' + port } })).status, 403, 'ping keeps the Host check');
+    assert.equal((await req(port, 'GET', '/', { noToken: true })).status, 200, 'the page itself needs no token (it carries it)');
+  });
+});
+
+test('a cancel that arrives after the analysis finished does not relabel the finished result as cancelled', async () => {
+  const real = A.createAnalyzer({ root: ROOT, cache: false, env: {}, platform: 'linux' });
+  // the analysis completes (an exact chart result), then waits for the cancel before it returns: the race of issue 24
+  const late = { identity: (o) => real.identity(o), cache: null, close: () => real.close(),
+    analyze: async (rec, k, o) => { const r = await real.analyze(rec, k, Object.assign({}, o, { signal: undefined })); await new Promise((res) => { if (o.signal.aborted) res(); else o.signal.addEventListener('abort', res, { once: true }); }); return r; } };
+  await withService({ analyzer: late }, async (svc, port, token) => {
+    const r = await post(port, token, '/api/analysis/analyze', { record: REC20, actionIndex: 7, request: { source: 'auto' } });
+    assert.equal(r.status, 202);
+    await sleep(200);
+    assert.equal((await post(port, token, '/api/analysis/jobs/' + r.json.jobId + '/cancel', {})).status, 202);
+    const j = await waitJob(port, r.json.jobId, 20000);
+    assert.equal(j.json.state, 'done', 'the finished result is kept as done'); assert.equal(j.json.status, 'exact');
+    assert.ok(j.json.progress.some((p) => /after the analysis had finished/.test(p.message || '')));
   });
 });
 

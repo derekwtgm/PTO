@@ -11,6 +11,8 @@
  * pot). EightMax's own DeepTree.load() checks only the tree shape and accepts e.g. the 25 BB data in a tree with no ante, a 0.125 ante or
  * 24/26 BB stacks (notes B 0.4, the silent-substitution hazard); this module therefore checks every part of the configuration itself,
  * then also checks the tree it built (sizes, model id, antes, stacks, root pot) and the node state (pot, price, every street bet).
+ * The rake cap compared is the one the hand is raked with (rake.capsByPlayers[players dealt in] when given, else rake.cap). A hero
+ * class the chart never brings to the node (reach 0) has no stored strategy there (the codec default is fold): refused, not answered.
  * Anything else is refused with code 'no-exact-precomputed-strategy' and every reason. approximate(dp, {allowApproximation:true}) maps
  * to the nearest chart and labels the result 'approximation' with the full mapping; lookup() never calls it.
  * Frequencies are the stored 6-bit values; EVs (BB, relative to folding, chip EV) are computed by the library itself (DeepTree evaluate /
@@ -196,6 +198,9 @@ function load(opts) {
 function fail(code, message, problems) { return { ok: false, code, message, problems: problems || [], reasons: [message], gtoClaim: false, accuracyVerified: false }; }
 
 // ------------------------------------------------------------------ the source object
+// a long-running service would otherwise keep every chart-depth tree it ever built (about 60 MiB each, measured 182 -> 599.5 MiB over
+// 7 trees): the least recently used trees beyond MAX_TREES are dropped and rebuilt on demand (136-798 ms each)
+const MAX_TREES = 4;
 function makeSource(EM, info) {
   const trees = new Map(), pfCache = new Map();
   const shaOf = (f) => PINNED_FILES[f].sha256;
@@ -213,6 +218,7 @@ function makeSource(EM, info) {
   function tree(L, n, S, withData) {
     const key = L.id + '|' + n + '|' + S;
     let t = trees.get(key);
+    if (t) { trees.delete(key); trees.set(key, t); }   // most recently used last
     if (!t) {
       const spec = chartSpec(L, n, S), t0 = process.hrtime.bigint();
       const m = EM.DeepTree(spec.cfg), p = [];
@@ -228,6 +234,7 @@ function makeSource(EM, info) {
       if (p.length) throw new Error('chart tree check failed for ' + key + ': ' + p.join('; '));
       t = { key, L, n, S, m, spec, loaded: false, buildMs: ms(t0) };
       trees.set(key, t);
+      while (trees.size > MAX_TREES) trees.delete(trees.keys().next().value);
     }
     if (withData && !t.loaded) {
       const t0 = process.hrtime.bigint();
@@ -273,7 +280,7 @@ function makeSource(EM, info) {
     approximate: (dp, opts) => approximateWith(src, dp, opts),
     coverage: (opts) => coverageWith(src, opts),
     hazardProbe,
-    _tree: tree, _dropTree: (key) => trees.delete(key), _pushfold: pushfold, _shaOf: shaOf,
+    _tree: tree, _dropTree: (key) => trees.delete(key), _treeKeys: () => [...trees.keys()], _pushfold: pushfold, _shaOf: shaOf,
     _classCheck: (k) => ({ name: EM.CLASS_NAMES[k], combos: EM.CLASS_NCOMBOS ? EM.CLASS_NCOMBOS[k] : null }),
     _emClassOf: (a, b) => EM.classOf(a, b), _positions: (n) => plain(EM.pfPositions(n)),
   };
@@ -320,11 +327,15 @@ function configReasons(L, dp, opts) {
     const rk = f.rake;
     if (!rk) r.push('no rake: not in chart (chart: rake 5% capped at 3 BB, no flop no drop)');
     else {
+      // the cap this hand is raked with (the ledger): capsByPlayers[players dealt in] when given (0 = no cap), else cap
+      const cbp = rk.capsByPlayers, own = cbp !== null && typeof cbp === 'object' && Object.prototype.hasOwnProperty.call(cbp, String(n));
+      const cap = own ? cbp[String(n)] : rk.cap;
       if (!eq(rk.percent, L.rake.rate * 100)) r.push('rake ' + rk.percent + '% not in chart (chart: ' + L.rake.rate * 100 + '%)');
-      if (!(rk.cap > 0)) r.push('rake without a cap not in chart (chart: capped at ' + L.rake.cap + ' BB)');
-      else if (!eq(rk.cap / u, L.rake.cap)) r.push('rake cap ' + fmtBB(rk.cap / u) + ' BB not in chart (chart: ' + fmtBB(L.rake.cap) + ' BB)');
+      if (!(cap > 0)) r.push('rake without a cap' + (own ? ' for ' + n + ' players dealt in (rake.capsByPlayers)' : '') + ' not in chart (chart: capped at ' + L.rake.cap + ' BB)');
+      else if (!eq(cap / u, L.rake.cap)) r.push('rake cap ' + fmtBB(cap / u) + ' BB' + (own ? ' for ' + n + ' players dealt in (rake.capsByPlayers)' : '') + ' not in chart (chart: ' + fmtBB(L.rake.cap) + ' BB)');
       if (rk.noFlopNoDrop !== true) r.push('rake taken without a flop (no flop no drop off) not in chart (chart: no flop no drop)');
-      if (rk.capsByPlayers && Object.values(rk.capsByPlayers).some((c) => c !== rk.cap)) r.push('rake caps by number of players not in chart (chart: one cap of ' + fmtBB(L.rake.cap) + ' BB)');
+      if (cbp !== undefined && cbp !== null && (typeof cbp !== 'object' || Array.isArray(cbp))) r.push('rake.capsByPlayers is not a map of player counts to caps');
+      else if (own && cap !== rk.cap) r.push('rake caps by number of players not in chart (chart: one cap of ' + fmtBB(L.rake.cap) + ' BB; this hand: ' + n + ' dealt in, cap ' + (cap > 0 ? fmtBB(cap / u) + ' BB' : 'none') + ')');
     }
   }
   if (opts && opts.payoff === 'icm') r.push('payoff ICM requested: the charts value chips (chip EV); no ICM chart exists');
@@ -459,8 +470,7 @@ function sourceBlock(src, L, n, S, meta, kind) {
 function deepResult(src, L, t, walk, dp, u, opts) {
   const m = t.m, w = m.view(walk.id), hc = handClass(dp.hero.cards), k = hc.index, chk = src._classCheck(k), warnings = [];
   if (chk.name !== hc.name || src._emClassOf(cardId(hc.cards[0]), cardId(hc.cards[1])) !== k) throw new Error('hand class ' + hc.name + ' (' + k + ') != library ' + chk.name);
-  const reach = w.reach[k];
-  if (!(reach > 0)) warnings.push('hero\'s class ' + hc.name + ' never reaches this node in the chart (reach 0): the stored frequencies are the codec default (fold); the EVs are still the library\'s values');
+  const reach = w.reach[k];   // reach 0 is refused by matchLibrary (the stored frequencies would be the codec default, not a strategy)
   const actions = w.actions.map((a, i) => {
     const kind = kindName(a, w.toCall), toBB = kind === 'fold' || kind === 'check' ? null : round9(a.to), lf = legalFlag(kind, toBB, dp, u);
     if (!lf.legal) warnings.push('chart action ' + a.label + ' is not a legal Workbench action here' + (lf.why ? ' (' + lf.why + ')' : ''));
@@ -574,6 +584,8 @@ function matchLibrary(src, L, dp, opts, mode, forced) {
   if (mode === 'exact') { const sr = stateReasons(t.m, wk.id, dp, u); if (sr.length) return { ok: false, reasons: sr }; }
   try { src._tree(L, n, S, true); } catch (e) { return { ok: false, reasons: ['chart data could not be loaded into its tree: ' + e.message], error: true }; }
   const out = deepResult(src, L, t, wk, dp, u, opts);
+  // reach 0: the chart has no strategy for the hero's class here (classes that never reach a node are stored as fold): not an answer
+  if (!(out.heroClass.reach > 0)) return { ok: false, reasons: [tag + 'hero\'s class ' + out.heroClass.name + ' never reaches this node in the chart (reach 0): the chart holds no strategy for it here (its stored frequencies are the codec default, fold), so no precomputed strategy is given'], reach0: true };
   out.source = sourceBlock(src, L, n, S, t.spec.meta, mode === 'exact' ? 'precomputed-strategy' : 'approximation');
   out.recordedAction = recordedVsChart(dp, out, u, mode === 'exact' ? t.m.nodes[wk.id] : null);
   if (mode !== 'exact') out.mapping = wk.mapping;
@@ -728,6 +740,6 @@ function lookup(dp, opts) { const s = sourceFor(opts); return s.ok ? s.lookup(dp
 function approximate(dp, opts) { if (!opts || opts.allowApproximation !== true) return refusal(CODES.notAllowed, ['approximate() runs only with allowApproximation:true; lookup() never approximates'], {}, []); const s = sourceFor(opts); return s.ok ? s.approximate(dp, opts) : Object.assign({}, s); }
 
 module.exports = Object.freeze({
-  CODES, SOLVER, PINNED_FILES, CORE_FILES, LIBRARIES, DEFAULT_LIBRARIES, WEB_DIR, IDENTITY_FILE, APP_ROOT,
+  CODES, SOLVER, PINNED_FILES, CORE_FILES, LIBRARIES, DEFAULT_LIBRARIES, WEB_DIR, IDENTITY_FILE, APP_ROOT, MAX_TREES,
   load, lookup, approximate, handClass, unrle, sizes518, sizesCash, identityProblems, fmtBB,
 });

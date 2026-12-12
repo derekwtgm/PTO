@@ -13,7 +13,7 @@
   "programSha256": "28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58",
   "kind": "linux-5.35",
   "identityVerified": true,
-  "identityMs": 13.89
+  "identityMs": 14.66
  },
  "input": {
   "recordKey": "5:1:23d114c00577",
@@ -851,7 +851,9 @@
    "memMiB": 2048,
    "timeoutMs": 1800000,
    "evSamples": 20000,
-   "evSeed": 7
+   "evSeed": 7,
+   "streams": "shared",
+   "batchDeals": 1
   },
   "evMethod": "auto",
   "ev": true,
@@ -867,6 +869,10 @@
    "engine": "EightMax 5.35 multiway (mwcli spec protocol 4)",
    "build": "2e68f567199245a4",
    "deals": 500000,
+   "trainingDeals": 500000,
+   "streams": "shared",
+   "batchDeals": 1,
+   "iterations": 500000,
    "threadsRequested": 2,
    "threadsUsed": 1,
    "abstraction": "compact",
@@ -933,7 +939,9 @@
      "chip EV (no ICM: opts.payoff is chip)",
      "4 seat(s) folded before the root: not modelled (their cards stay in the deck); their antes (40 chips) are dead money every live seat can win",
      "every live seat starts with the full uniform range of 1326 hands; the recorded line narrows them only through the solved strategy",
-     "abstraction compact: hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards"
+     "abstraction compact: hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards",
+     "no open limp in the tree (noLimp): before the first raise a player folds or raises; calling the big blind (a limp) or completing the small blind is not an option, although the Workbench rules allow it",
+     "recorded size added to the tree: preflop open to 2.5 bb (the hand's recorded size), next to the menu sizes to 2.2 bb, all-in"
     ],
     "payoff": "chip",
     "protocol": 4,
@@ -1108,13 +1116,17 @@
    "cacheHit": false,
    "train": {
     "totalDeals": 500000,
+    "iterations": 500000,
+    "streams": "shared",
+    "batchDeals": 1,
+    "threadsRequested": 2,
     "threadsUsed": 1,
-    "wallSeconds": 15.108923,
-    "peakRssMiB": 858.7,
+    "wallSeconds": 19.32114,
+    "peakRssMiB": 858.9,
     "rows": 7447111,
     "states": 132248,
     "tableMiB": 740.108,
-    "ms": 16576.85
+    "ms": 20860.12
    },
    "evConvention": "evBB = the engine's action EV in big blinds: net chips of the hero relative to the study root (plus its own ante); evFromDecisionBB adds the chips already committed at this decision",
    "evUtility": {
@@ -1362,6 +1374,18 @@
     "message": "abstraction compact: hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards"
    },
    {
+    "code": "model-assumption",
+    "message": "no open limp in the tree (noLimp): before the first raise a player folds or raises; calling the big blind (a limp) or completing the small blind is not an option, although the Workbench rules allow it"
+   },
+   {
+    "code": "model-assumption",
+    "message": "recorded size added to the tree: preflop open to 2.5 bb (the hand's recorded size), next to the menu sizes to 2.2 bb, all-in"
+   },
+   {
+    "code": "threads-not-used",
+    "message": "mwcli trained on 1 thread although 2 were requested (the default shared action stream trains on one thread; limits.streams \"deal\" trains on more, as another strategy sample)"
+   },
+   {
     "code": "influence-substantial",
     "message": "Up to 46.6% of the probability mass of this evaluation passed through states with no stored average strategy, where the uniform fallback policy was substituted. These EVs depend on that assumption and do not represent a fully trained strategy."
    },
@@ -1376,30 +1400,39 @@
   ]
  },
  "timing": {
-  "identityMs": 0.01,
-  "trainMs": 17100.1,
-  "nodeMs": 3529.91,
-  "evMs": 5183.71,
+  "identityMs": 0.03,
+  "trainMs": 21391.39,
+  "nodeMs": 3803.15,
+  "evMs": 5750.76,
   "lookupMs": null,
-  "replayMs": 5.75,
+  "replayMs": 5.77,
   "cacheVerifyMs": null,
-  "totalMs": 25840.09
+  "totalMs": 30972.37
  },
  "resources": {
-  "peakRssMiB": 858.7,
+  "peakRssMiB": 858.9,
   "stateBytes": 437177588,
   "threadsRequested": 2,
   "threadsUsed": 1,
+  "streams": "shared",
+  "batchDeals": 1,
+  "trainingDeals": 500000,
   "tableMiB": 740.108,
   "rows": 7447111,
   "states": 132248,
-  "wallSeconds": 15.108923
+  "wallSeconds": 19.32114
  },
  "reproducibility": {
   "specSha256": "07aa001bd9171ef384e74ca2a14c5ad8565d5272617f57a4c274a497cae2f7f6",
   "specCanonicalSha256": "5b5ee5379b523cbef184a8fddb332141009b26cf9a894904c6554194ce45db3a",
   "specBytes": 74053,
   "deals": 500000,
+  "training": {
+   "streams": "shared",
+   "batchDeals": 1,
+   "iterations": 500000,
+   "trainingDeals": 500000
+  },
   "stateSha256": "f69a794bab5473694ba3b92028ed1435d271b2623f96464e1bc7673ebd68aa98",
   "stateBytes": 437177588,
   "nodeRequest": {
@@ -1667,7 +1700,9 @@
      "chip EV (no ICM: opts.payoff is chip)",
      "4 seat(s) folded before the root: not modelled (their cards stay in the deck); their antes (40 chips) are dead money every live seat can win",
      "every live seat starts with the full uniform range of 1326 hands; the recorded line narrows them only through the solved strategy",
-     "abstraction compact: hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards"
+     "abstraction compact: hands of one class (169 classes preflop, strength groups later) share one strategy row; EVs use the real cards",
+     "no open limp in the tree (noLimp): before the first raise a player folds or raises; calling the big blind (a limp) or completing the small blind is not an option, although the Workbench rules allow it",
+     "recorded size added to the tree: preflop open to 2.5 bb (the hand's recorded size), next to the menu sizes to 2.2 bb, all-in"
     ],
     "payoff": "chip",
     "protocol": 4,
@@ -1715,7 +1750,7 @@
     }
    ]
   },
-  "evOutputSha256": "aa20acb45fb0f4e1052ed8b69ee957420e1f91be7e36485a592380d9aa10290b"
+  "evOutputSha256": "c465fd53fd120c164a3b419e4ed58f6a5f8e3df35d8b452c16d5dcbcb1d95a32"
  },
  "validation": {
   "ok": true,

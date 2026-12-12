@@ -293,8 +293,14 @@ def study(rec, k, payoff='chip', hero_action=True, seed=SEED, rng=1):
         if rk.get('noFlopNoDrop') is False:
             raise Unsupported('unsupported-cash-feature', 'no flop no drop is off')
         rake = {'rate': rk['percent'] / 100.0}
-        if rk.get('cap'):
-            rake['cap'] = rk['cap'] / bb
+        # the cap for the number of players dealt in (capsByPlayers, 0 = no cap) replaces the flat cap
+        cap = rk.get('cap')
+        caps = rk.get('capsByPlayers')
+        dealt = str(sum(1 for p in rec['players'] if p.get('dealtIn')))
+        if isinstance(caps, dict) and dealt in caps:
+            cap = caps[dealt]
+        if cap:
+            rake['cap'] = cap / bb
     if straddle:
         if g['straddle']['amount'] != 2 * g['bb'] or g['sb'] * 2 != g['bb'] or order[0] != rec['straddleSeat']:
             raise Unsupported('unsupported-cash-feature', 'only a 2 bb straddle by the first seat, with a 0.5 bb small blind')
@@ -317,6 +323,10 @@ def study(rec, k, payoff='chip', hero_action=True, seed=SEED, rng=1):
         raise Unsupported('unsupported-players', '%d live seats' % n)
     if t['hero'] not in live:
         raise Unsupported('invalid-decision-point', 'the hero folded before the root')
+    # big-blind ante: the engine counts it as the big blind's own side-pot contribution, the Workbench as dead money; they differ only
+    # when a live seat can be all-in for less than the big blind plus the ante (refused, as in src/solver-translate-535.js)
+    if g.get('anteType') == 'big-blind' and g.get('ante', 0) > 0 and any(P[s]['startStack'] < g['bb'] + g['ante'] for s in live):
+        raise Unsupported('unsupported-ante-side-pot', 'a live stack below the big blind plus the big-blind ante')
     E = dict((s, i) for i, s in enumerate(live))
     stacks = [(P[s]['startStack'] - P[s]['antePaid']) / bb for s in live]
     antes = [P[s]['antePaid'] / bb for s in live]

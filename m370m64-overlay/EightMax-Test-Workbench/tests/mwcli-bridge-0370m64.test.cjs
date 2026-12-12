@@ -120,6 +120,39 @@ test('M6.4 bridge: a timeout kills the hanging solver (SIGTERM ignored) and no p
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('M6.4 bridge: the timeout kills the process TREE - a helper process the solver started is gone too (Linux /proc)', { skip: process.platform !== 'linux' ? 'the descendants are read from /proc (Linux); Windows uses taskkill /T' : false }, async () => {
+  const dir = tmp('m64-bridge-tree-'), pidFile = path.join(dir, 'pid'), helperFile = path.join(dir, 'helper'), base = path.join(dir, 'work');
+  try {
+    const b = fakeBridge({ workBase: base });
+    const r = await call(b, 'train', { M64_FAKE_MODE: 'hang-with-helper', M64_FAKE_PIDFILE: pidFile, M64_FAKE_HELPERFILE: helperFile }, { timeoutMs: 1500 });
+    assert.equal(r.code, 'solver-timeout');
+    const pid = Number(fs.readFileSync(pidFile, 'utf8')), helper = Number(fs.readFileSync(helperFile, 'utf8'));
+    for (let i = 0; i < 40 && (alive(pid) || alive(helper)); i++) await sleep(50);
+    assert.equal(alive(pid), false, 'the solver is gone'); assert.equal(alive(helper), false, 'its helper process is gone too');
+    assert.deepEqual(files(base), []);
+    assert.deepEqual(MB.descendantsOf(process.pid).filter((p) => p === helper), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('M6.4 bridge: the work base is private (POSIX): created 0700; refused when writable by group / others or owned by another user', { skip: process.platform === 'win32' ? 'POSIX permissions' : false }, async () => {
+  const dir = tmp('m64-bridge-priv-'), base = path.join(dir, 'work');
+  try {
+    const b = fakeBridge({ workBase: base });
+    assert.equal((await b.buildId()).ok, true);
+    const t = await b.train(SPEC, TRAIN); assert.equal(t.ok, true, t.message);
+    assert.equal(fs.statSync(base).mode & 0o777, 0o700, 'created with mode 0700');
+    fs.chmodSync(base, 0o777);
+    const r = await b.train(SPEC, TRAIN); assert.equal(r.ok, false); assert.equal(r.code, 'solver-workdir-refused'); assert.match(r.message, /writable by group or others \(mode 777\)/);
+    fs.chmodSync(base, 0o755); assert.equal((await b.train(SPEC, TRAIN)).ok, true, 'not writable by others: accepted');
+    if (process.getuid() === 0) {
+      fs.chownSync(base, 65534, 65534);
+      const o = await b.train(SPEC, TRAIN); assert.equal(o.code, 'solver-workdir-refused'); assert.match(o.message, /belongs to another user \(uid 65534/);
+      fs.chownSync(base, 0, 0);
+    }
+    assert.equal(MB.privateDirProblem(base), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('M6.4 bridge: AbortSignal cancels a running job (process stopped, work dir removed); an aborted signal starts nothing', async () => {
   const dir = tmp('m64-bridge-cancel-'), pidFile = path.join(dir, 'pid'), base = path.join(dir, 'work');
   try {
@@ -230,6 +263,30 @@ test('M6.4 bridge: arguments are an array (no shell): paths with spaces and shel
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('M6.4 bridge: streams "deal" with batchDeals B passes ITER = ceil(deals / B) and reports trainingDeals = ITER * B (fake mwcli)', async () => {
+  const dir = tmp('m64-bridge-batch-'), argsFile = path.join(dir, 'args.json'), base = path.join(dir, 'work');
+  try {
+    const b = fakeBridge({ workBase: base, env: { M64_FAKE_MODE: 'ok-canned', M64_FAKE_ARGSFILE: argsFile } });
+    const deal8 = Object.assign({}, SPEC, { actionStreams: 'deal', batchDeals: 8 });
+    for (const [deals, iter, total] of [[10000, 1250, 10000], [10001, 1251, 10008], [1000, 125, 1000], [1003, 126, 1008]]) {
+      const r = await b.train(deal8, { deals, threads: 2, memMiB: 64 });
+      assert.equal(r.ok, true, r.message);
+      const a = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+      assert.equal(a.argv[1], String(iter), 'ITER argument for ' + deals + ' deals in batches of 8');
+      assert.deepEqual([r.iterationsArgument, r.totalIterations, r.totalDeals, r.actionStreams, r.batchDeals, r.deals], [iter, iter, total, 'deal', 8, deals]);
+    }
+    const sh = await b.train(SPEC, { deals: 10000, threads: 2, memMiB: 64 });
+    assert.equal(sh.ok, true); assert.equal(JSON.parse(fs.readFileSync(argsFile, 'utf8')).argv[1], '10000', 'shared stream: ITER = deals');
+    assert.deepEqual([sh.totalDeals, sh.totalIterations, sh.actionStreams, sh.batchDeals], [10000, 10000, 'shared', 1]);
+    fs.rmSync(argsFile);
+    for (const bad of [Object.assign({}, SPEC, { batchDeals: 8 }), Object.assign({}, SPEC, { actionStreams: 'deal', batchDeals: 65 }), Object.assign({}, SPEC, { actionStreams: 'deal', batchDeals: 0 })]) {
+      const r = await b.train(bad, { deals: 10000, threads: 1, memMiB: 64 });
+      assert.equal(r.ok, false); assert.equal(r.code, 'solver-bad-request', r.message);
+    }
+    assert.equal(fs.existsSync(argsFile), false, 'refused batch settings start nothing');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('M6.4 bridge: bad programs, specs and requests are refused with codes and never throw', async () => {
   const miss = await MB.create({ program: path.join(os.tmpdir(), 'm64-no-such-dir', 'mwcli') }).buildId();
   assert.equal(miss.code, 'solver-spawn-failed');
@@ -321,6 +378,17 @@ test('M6.4 bridge (real mwcli): thread-count invariance (1 vs 2) and resume equa
     assert.equal(r.ok, true, r.message); assert.equal(r.totalDeals, 100000); assert.equal(r.info.attemptedDealsThisSession, 50000);
     assert.equal(r.stateSha256, AKQ_STATE_SHA, 'resumed state == single 100k run');
   } finally { b.cleanupAll(); }
+});
+
+test('M6.4 bridge (real mwcli): streams "deal" batches of 8 - ITER = deals / 8, the state is identical with 1 and 2 threads (16000 deals)', { skip: REAL_SKIP || (os.cpus().length < 2 ? 'fewer than 2 CPUs' : false) }, async (t) => {
+  const b = await realBridge(), deal8 = Object.assign({}, SPEC, { actionStreams: 'deal', batchDeals: 8 });
+  const t1 = await b.train(deal8, { deals: 16000, threads: 1, memMiB: 64 }), t2 = await b.train(deal8, { deals: 16000, threads: 2, memMiB: 64 });
+  assert.equal(t1.ok, true, t1.message); assert.equal(t2.ok, true, t2.message);
+  assert.deepEqual([t1.totalIterations, t1.totalDeals, t1.info.attemptedDealsThisSession], [2000, 16000, 16000]);
+  assert.equal(t2.stateSha256, t1.stateSha256, 'deal streams: thread-count invariant state');
+  assert.notEqual(t1.stateSha256, AKQ_STATE_SHA);
+  assert.ok(t2.threadsUsed >= 1 && t2.threadsUsed <= 2);
+  t.diagnostic('deal/8 16000 AKQ deals: state ' + t1.stateSha256 + ', threads used ' + t1.threadsUsed + ' / ' + t2.threadsUsed + ' (requested 1 / 2), threadChoice ' + JSON.stringify(t2.info.threadChoice || null));
 });
 
 test('M6.4 bridge (real mwcli): cancellation and timeout stop a long training (10M deals) - no state, no process, no work dir', { skip: REAL_SKIP }, async () => {

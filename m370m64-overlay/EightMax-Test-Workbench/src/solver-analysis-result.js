@@ -4,7 +4,7 @@
  *   { format, version, createdBy:{workbench:'0.37.0-m6.4', tool},
  *     solver:{name:'EightMax', version:'5.35', build, program, programSha256, identityVerified, kind},
  *     input:{recordKey, recordSha256, actionIndex, decisionPoint:<summary in BB>, record?},
- *     request:{source:'auto'|'native'|'precomputed', limits:{deals, threads, memMiB, timeoutMs, evSamples, evSeed}, allowApproximation, ...},
+ *     request:{source:'auto'|'native'|'precomputed', limits:{deals, threads, memMiB, timeoutMs, evSamples, evSeed, streams?, batchDeals?}, allowApproximation, ...},
  *     source:{kind:'native-calculation'|'precomputed-strategy'|'approximation'|'none', label, detail{...}},
  *     node:{path, board, stateId, history[], matchesRecordedLine, pot, price, heroStack, effectiveStack},      (amounts in BB)
  *     hero:{cards, comboId, rangeIndex, class169},
@@ -72,6 +72,7 @@
     'model-assumption': 'A modelling assumption of the translation',
     'icm-context': 'The hand has a tournament payout context; this result is chip EV',
     'cache-hit': 'The trained state came from the analysis cache (same spec SHA-256 and deals)',
+    'threads-not-used': 'mwcli trained on fewer threads than requested (the shared action stream trains on one thread; streams "deal" uses more)',
   });
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -120,7 +121,8 @@
         ok: true, recordKey: dp.recordKey, hand: dp.hand, actionIndex: dp.actionIndex,
         format: { formatId: dp.format.formatId, classification: dp.format.classification, maxSeats: dp.format.maxSeats, dealtIn: dp.format.dealtIn,
           sbBB: B(dp.format.sb), bbChips: bb, anteBB: B(dp.format.ante), anteType: dp.format.anteType, straddle: dp.format.straddle ? { amountBB: B(dp.format.straddle.amount) } : null,
-          rake: dp.format.rake ? { percent: dp.format.rake.percent, capBB: B(dp.format.rake.cap), noFlopNoDrop: dp.format.rake.noFlopNoDrop } : null },
+          rake: dp.format.rake ? Object.assign({ percent: dp.format.rake.percent, capBB: B(dp.format.rake.cap), noFlopNoDrop: dp.format.rake.noFlopNoDrop },
+            dp.format.rake.capsByPlayers ? { capsByPlayersBB: Object.fromEntries(Object.entries(dp.format.rake.capsByPlayers).map(([k, v]) => [k, B(v)])) } : {}) : null },
         button: dp.button, sbSeat: dp.sbSeat, bbSeat: dp.bbSeat,
         hero: { seat: dp.hero.seat, position: dp.hero.position, cards: dp.hero.cards.slice(), startStackBB: B(dp.hero.startStack), stackBB: B(dp.hero.stack), streetBetBB: B(dp.hero.streetBet), committedBB: B(dp.hero.committed) },
         street: dp.street, board: dp.board.slice(), potBB: B(dp.pot), currentBetBB: B(dp.currentBet),
@@ -180,7 +182,13 @@
         if (typeof req.allowApproximation !== 'boolean') bad('request-approximation', 'request.allowApproximation must be a boolean');
         if (req.limits !== null && req.limits !== undefined) {
           if (!isObj(req.limits)) bad('request-limits', 'request.limits must be an object');
-          else for (const k of ['deals', 'threads', 'memMiB', 'timeoutMs', 'evSamples', 'evSeed']) if (req.limits[k] !== null && req.limits[k] !== undefined && !(isInt(req.limits[k]) && req.limits[k] >= 0)) bad('request-limits', 'request.limits.' + k + ' must be a whole number');
+          else {
+            for (const k of ['deals', 'threads', 'memMiB', 'timeoutMs', 'evSamples', 'evSeed', 'batchDeals']) if (req.limits[k] !== null && req.limits[k] !== undefined && !(isInt(req.limits[k]) && req.limits[k] >= 0)) bad('request-limits', 'request.limits.' + k + ' must be a whole number');
+            // training streams (Milestone 6.4 review fix): shared (default) or deal with batchDeals 1..64
+            const st = req.limits.streams, bd = req.limits.batchDeals;
+            if (st !== undefined && st !== null && st !== 'shared' && st !== 'deal') bad('request-limits', 'request.limits.streams must be shared or deal');
+            if (bd !== undefined && bd !== null && isInt(bd) && (bd < 1 || bd > 64 || (st !== 'deal' && bd !== 1))) bad('request-limits', 'request.limits.batchDeals must be 1..64, and 1 unless streams is deal');
+          }
         }
       }
       const cov = r.coverage, status = isObj(cov) ? cov.status : undefined;

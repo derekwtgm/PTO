@@ -33,8 +33,11 @@ test('M6.4 runner: refusals before anything runs; without a solver program the s
     try {
       r = run({ EIGHTMAX_M64_MWCLI: '' }, '--mode', 'coverage', '--out', out);
       assert.notEqual(r.status, 0, 'a part that could not run is not a pass');
-      const dir = fs.readFileSync(path.join(out, 'last-0370m64-run.txt'), 'utf8').trim(), res = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
+      const ptr = fs.readFileSync(path.join(out, 'last-0370m64-run.txt'), 'utf8').split(/\r?\n/), dir = ptr[0], res = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
       assert.equal(res.parts.coverage.notRun, true); assert.notEqual(res.ok, true); assert.equal(res.gtoClaim, false);
+      // the pointer file holds three CRLF lines: the results folder, the zip, the result word (as the launcher reads it)
+      assert.match(fs.readFileSync(path.join(out, 'last-0370m64-run.txt'), 'latin1'), /^[^\r\n]+\r\n[^\r\n]+\r\n[^\r\n]+\r\n$/);
+      assert.equal(ptr[2], res.result); assert.ok(fs.existsSync(dir) && fs.statSync(dir).isDirectory());
     } finally { fs.rmSync(out, { recursive: true, force: true }); }
   }
 });

@@ -174,10 +174,20 @@ async function verify(program, opts) {
   } catch (e) { return done({ code: CODES.programMissing, message: 'verify failed: ' + e.message }); }
 }
 
-/** Short identity summary for results (solver block of the analysis result). */
-function summary(v) {
-  return Object.freeze({ name: PINNED.name, version: PINNED.version, build: PINNED.build, program: v && v.program || null, programSha256: v && v.sha256 || null,
+/** The program as it may appear in a result that is exported or shared: relative to the application folder with '/'
+ *  (e.g. solvers/eightmax-5.35/mwcli.exe), or, for a program outside it, only its file name after '<outside the application folder>/'.
+ *  An absolute path would put the user's folder names (often their user name) into every exported result. */
+function displayProgram(p, root) {
+  if (!p) return null;
+  const base = path.resolve(root || APP_ROOT), abs = path.resolve(String(p)), rel = path.relative(base, abs);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+  return '<outside the application folder>/' + path.basename(abs);
+}
+
+/** Short identity summary for results (solver block of the analysis result). The program path is shown app-relative (displayProgram). */
+function summary(v, root) {
+  return Object.freeze({ name: PINNED.name, version: PINNED.version, build: PINNED.build, program: displayProgram(v && v.program, root), programSha256: v && v.sha256 || null,
     kind: v && v.kind || null, identityVerified: !!(v && v.identityVerified) });
 }
 
-module.exports = Object.freeze({ PINNED, CODES, FOLDER, IDENTITY_FILE, ENV_LINUX, APP_ROOT, readIdentityRecord, crossCheck, checkBundledFiles, locate, verify, summary });
+module.exports = Object.freeze({ PINNED, CODES, FOLDER, IDENTITY_FILE, ENV_LINUX, APP_ROOT, readIdentityRecord, crossCheck, checkBundledFiles, locate, verify, summary, displayProgram });

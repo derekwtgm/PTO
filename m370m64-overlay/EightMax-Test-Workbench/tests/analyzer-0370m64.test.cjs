@@ -36,7 +36,7 @@ function wellFormed(r, what) {
 test('normaliseRequest: defaults, bounds and refusals', () => {
   const d = A.normaliseRequest({});
   assert.equal(d.ok, true);
-  assert.deepEqual(d.request, { source: 'auto', allowApproximation: false, limits: { deals: 500000, threads: 2, memMiB: 2048, timeoutMs: 900000, evSamples: 20000, evSeed: 7 }, evMethod: 'auto', ev: true, seed: 1899539349, menus: 'default', payoff: 'chip' });
+  assert.deepEqual(d.request, { source: 'auto', allowApproximation: false, limits: { deals: 500000, threads: 2, memMiB: 2048, timeoutMs: 900000, evSamples: 20000, evSeed: 7, streams: 'shared', batchDeals: 1 }, evMethod: 'auto', ev: true, seed: 1899539349, menus: 'default', payoff: 'chip' });
   assert.equal(A.normaliseRequest({ source: 'native', limits: { deals: 20000, threads: 1 } }).request.limits.deals, 20000);
   const bad = A.normaliseRequest({ source: 'gto', allowApproximation: 'yes', limits: { deals: 5, threads: 999, nonsense: 1, memMiB: 1.5 }, evMethod: 'magic', ev: 1, seed: -1, menus: 'huge', payoff: 'usd' });
   assert.equal(bad.ok, false);
@@ -45,6 +45,27 @@ test('normaliseRequest: defaults, bounds and refusals', () => {
   assert.equal(A.normaliseRequest({ limits: 7 }).ok, false);
   assert.equal(A.normaliseRequest({ limits: { evSamples: 15 } }).ok, false); assert.equal(A.normaliseRequest({ limits: { evSamples: 16 } }).ok, true);
   assert.equal(A.BOUNDS.deals.min, MB.LIMITS.deals.min); assert.equal(A.BOUNDS.memMiB.max, MB.LIMITS.memMiB.max);
+});
+
+test('training streams: shared (one thread) by default; deal streams with batchDeals 8 by default; the spec, the cache key and the result say which', () => {
+  const lim = (l) => A.normaliseRequest({ limits: l });
+  assert.deepEqual([lim({}).request.limits.streams, lim({}).request.limits.batchDeals], ['shared', 1]);
+  assert.deepEqual([lim({ streams: 'deal' }).request.limits.streams, lim({ streams: 'deal' }).request.limits.batchDeals], ['deal', A.DEAL_BATCH_DEFAULT]);
+  assert.equal(A.DEAL_BATCH_DEFAULT, 8);
+  assert.equal(lim({ streams: 'deal', batchDeals: 64 }).request.limits.batchDeals, 64);
+  for (const bad of [{ streams: 'deal', batchDeals: 65 }, { streams: 'deal', batchDeals: 0 }, { streams: 'deal', batchDeals: 2.5 }, { batchDeals: 8 }, { streams: 'both' }, { streams: 1 }]) assert.equal(lim(bad).ok, false, JSON.stringify(bad));
+  const sh = A.translateOpts(lim({}).request), dl = A.translateOpts(lim({ streams: 'deal', batchDeals: 16 }).request);
+  assert.equal(sh.actionStreams, undefined); assert.deepEqual([dl.actionStreams, dl.batchDeals], ['deal', 16]);
+  const base = tmp('m64-cache-streams-');
+  try {
+    const C = A.createStateCache({ dir: path.join(base, 'c') }), f = () => { const p = path.join(base, 's'); fs.writeFileSync(p, 'abc'); return p; };
+    const meta = { stateSha256: sha(Buffer.from('abc')), stateBytes: 3 }, key = 'e'.repeat(64);
+    assert.equal(C.put(key, 16000, f(), meta).ok, true);
+    assert.equal(C.put(key, 16000, f(), meta, { streams: 'deal', batchDeals: 8 }).ok, true);
+    assert.deepEqual(C.list().map((x) => x.key).sort(), [key + '-16000', key + '-16000-deal8']);
+    assert.ok(C.get(key, 16000)); assert.ok(C.get(key, 16000, { streams: 'deal', batchDeals: 8 })); assert.equal(C.get(key, 16000, { streams: 'deal', batchDeals: 4 }), null);
+    assert.equal(C.clear(), true);
+  } finally { rm(base); }
 });
 
 test('state cache: entries by spec SHA-256 + deals, LRU eviction by count and bytes, broken entries removed, never inside the app folder', async () => {
@@ -179,6 +200,35 @@ test('fake CLI: a hanging solver is stopped by the time limit, a cancel stops it
   } finally { an.close(); rm(wb); rm(dir); }
 });
 
+test('the verified program file is checked again before every later start: replaced after training -> no node query, an error; replaced between analyses -> refused', async () => {
+  // a test program that changes its own file while it trains (the file is replaced after its identity was verified) and leaves a
+  // marker when it is started for a node query
+  const dir = tmp('m64-toctou-'), script = path.join(dir, 'changes-itself.cjs'), marker = path.join(dir, 'node-started');
+  fs.writeFileSync(script, "'use strict';\nconst fs = require('node:fs'), a = process.argv.slice(2);\n"
+    + "if (a[0] === '--node') fs.writeFileSync(" + JSON.stringify(marker) + ", 'started');\n"
+    + "if (!String(a[0]).startsWith('--') && process.env.M64_CHANGE === '1') fs.appendFileSync(__filename, '\\n// changed while training\\n');\n"
+    + "process.env.M64_FAKE_MODE = 'ok-canned';\nrequire(" + JSON.stringify(FAKE) + ');\n');
+  const expectedSha256 = sha(fs.readFileSync(script));
+  const wb = tmp('m64-fk-'), mk = (change) => A.createAnalyzer({ root: ROOT, workBase: wb, cache: false, testProgram: { program: script, runner: process.execPath, expectedSha256, env: { M64_CHANGE: change ? '1' : '0' } } });
+  let an = mk(false);
+  try {
+    // unchanged: training and the node query run (the canned output is another study: node-mismatch)
+    let r = await an.analyze(REC25, 7, { source: 'native', limits: { deals: 1000, timeoutMs: 60000 } });
+    wellFormed(r, 'unchanged'); assert.equal(r.errors[0].code, 'node-mismatch'); assert.equal(fs.existsSync(marker), true, 'the node query ran'); fs.rmSync(marker);
+    an.close(); an = mk(true);
+    r = await an.analyze(REC25, 7, { source: 'native', limits: { deals: 1000, timeoutMs: 60000 } });
+    wellFormed(r, 'changed during training'); assert.equal(r.coverage.status, 'error');
+    assert.equal(r.errors[0].code, SI.CODES.shaMismatch, r.errors[0].code + ' ' + r.errors[0].message);
+    assert.match(r.errors[0].message, /changed after it was verified.*node not started/);
+    assert.equal(fs.existsSync(marker), false, 'the changed program was not started for the node query');
+    assert.deepEqual(r.actions, []); assert.deepEqual(leftovers(wb), [], 'work folders removed');
+    // the next analysis with the same analyzer: the identity check fails at once (the file still differs from the verified one)
+    r = await an.analyze(REC25, 7, { source: 'native', limits: { deals: 1000, timeoutMs: 60000 } });
+    wellFormed(r, 'next analysis'); assert.equal(r.errors[0].code, SI.CODES.shaMismatch);
+    assert.equal(fs.existsSync(marker), false);
+  } finally { an.close(); rm(wb); rm(dir); }
+});
+
 test('a test program never gives an exact native result: its identity is not verified (crafted outputs of the real decision)', async () => {
   const wb = tmp('m64-fk-'), dir = tmp('m64-crafted-');
   try {
@@ -203,7 +253,16 @@ test('verifyResult finds tampering: record, decision point, frequencies, chart b
   try {
     const pre = JSON.parse(fs.readFileSync(path.join(FI, 'precomputed-2.0-result.json'), 'utf8')), nat = JSON.parse(fs.readFileSync(path.join(FI, 'workbench-result.json'), 'utf8'));
     assert.deepEqual(await failed(pre), []); assert.deepEqual(await failed(nat), [], 'a saved native result re-verifies without the solver (translation re-derived)');
-    let x = JSON.parse(JSON.stringify(pre)); x.actions[1].frequency = 0.99; x.actions[0].frequency = 0.01;
+    // three verdicts: a chart result is verified (lookup repeated bit for bit); a native result without recompute is structure only
+    const vp = await an.verifyResult(pre), vn = await an.verifyResult(nat);
+    assert.deepEqual([vp.verdict, vp.numbersVerified, vn.verdict, vn.numbersVerified, vn.ok], ['verified', true, 'structure-verified', false, true]);
+    assert.ok(vn.checks.some((c) => c.notChecked && /NOT re-checked/.test(c.name)));
+    let x = JSON.parse(JSON.stringify(nat)); x.actions[1].evBB = x.actions[1].evBB + 0.01;
+    assert.ok((await failed(x)).includes('EV bits recorded in reproducibility.evBits equal the shown EVs'), 'a changed native EV no longer matches its recorded bits');
+    assert.equal((await an.verifyResult(x)).verdict, 'rejected');
+    x = JSON.parse(JSON.stringify(pre)); x.actions[2].evBB = 0.9;
+    assert.ok((await failed(x)).includes('EV bits recorded in reproducibility.evBits equal the shown EVs'));
+    x = JSON.parse(JSON.stringify(pre)); x.actions[1].frequency = 0.99; x.actions[0].frequency = 0.01;
     assert.ok((await failed(x)).includes('chart frequencies and EVs bit-identical'));
     x = JSON.parse(JSON.stringify(pre)); x.input.record.players[2].holeCards = ['Ah', 'Ad'];
     assert.deepEqual(await failed(x), ['record validates'], 'the changed hole cards no longer match the recorded deal');
@@ -253,6 +312,7 @@ test('real mwcli: native calculation of the first-integration decision, cache hi
     // verify with recomputation (trains again, without the cache): every hash and bit identical
     const v = await an.verifyResult(r, { recompute: true });
     assert.equal(v.ok, true, JSON.stringify(v.checks.filter((x) => !x.ok)));
+    assert.deepEqual([v.verdict, v.numbersVerified], ['verified', true], 'recomputed bit for bit: the numbers are verified');
     for (const k of ['specSha256', 'stateSha256', 'nodeOutputSha256', 'evRequestSha256']) assert.ok(v.checks.some((x) => x.name === 'recomputed: ' + k + ' identical' && x.ok), k);
     assert.deepEqual(leftovers(wb), []);
   } finally { an.close(); rm(wb); }
@@ -282,13 +342,21 @@ test('command line (tools/solver-analysis-0370m64.cjs): exit codes 0 / 1 / 2, ou
     r = run('analyze', h25, '1', '7', '--source', 'precomputed', '--out', path.join(d, 'b'), '--json');
     assert.equal(r.status, 1, 'unsupported is exit 1'); assert.equal(JSON.parse(r.stdout).coverage.status, 'unsupported');
     r = run('analyze', h25, '1', '7', '--source', 'precomputed', '--allow-approximation', '--out', path.join(d, 'c'), '--quiet'); assert.equal(r.status, 0, 'an approximation that was asked for is exit 0');
-    r = run('analyze', h25, '1', '7', '--source', 'native', '--out', path.join(d, 'e'), '--quiet'); assert.equal(r.status, 1, 'no solver: exit 1');
+    // no solver: an empty --solver-folder, so the case is the same on Windows (where the bundled mwcli.exe exists) and elsewhere
+    const noSolver = path.join(d, 'no-solver'); fs.mkdirSync(noSolver);
+    r = run('analyze', h25, '1', '7', '--source', 'native', '--solver-folder', noSolver, '--out', path.join(d, 'e'), '--json'); assert.equal(r.status, 1, 'no solver: exit 1');
+    { const e = JSON.parse(r.stdout); assert.equal(e.coverage.status, 'error'); assert.equal(e.actions.length, 0, 'no solver: no action');
+      assert.ok(e.errors.some((x) => x.code === SI.CODES.notAvailable), JSON.stringify(e.errors)); }
+    r = run('analyze', h25, '1', '7', '--solver-folder', 'relative', '--out', path.join(d, 'f')); assert.equal(r.status, 2, 'a relative --solver-folder is a usage error');
     for (const bad of [['analyze', h20, '1', '7', '--out', path.join(ROOT, 'tmp-cli-out')], ['analyze', h20, '9', '7', '--out', d], ['analyze', h20, '1', '7', '--deals', 'many', '--out', d],
       ['analyze', h20, '1', '7', '--source', 'gto', '--out', d], ['analyze', h20, '1', '7', '--bogus', '1'], ['nonsense'], []]) {
       r = run(...bad); assert.equal(r.status, 2, bad.join(' ') + ': ' + r.stderr); assert.match(r.stderr, /^usage: /);
     }
     assert.equal(fs.existsSync(path.join(ROOT, 'tmp-cli-out')), false, 'nothing written into the application folder');
-    r = run('verify-result', path.join(d, 'a', 'analysis-h1-a7.json')); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /VERIFIED/);
+    r = run('verify-result', path.join(d, 'a', 'analysis-h1-a7.json')); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /^VERIFIED /m);
+    // a native result without --recompute: structure only, exit 3 (its numbers are not re-checked)
+    r = run('verify-result', path.join(ROOT, 'examples', 'solver-analysis', 'first-integration', 'workbench-result.json'));
+    assert.equal(r.status, 3, r.stdout); assert.match(r.stdout, /^STRUCTURE VERIFIED - solver numbers NOT verified \(use --recompute\) /m); assert.match(r.stdout, /^NOT CHECKED solver numbers/m);
     const t = JSON.parse(fs.readFileSync(path.join(d, 'a', 'analysis-h1-a7.json'), 'utf8')); t.actions[0].frequency = 0.5; t.actions[1].frequency = 0.5; fs.writeFileSync(path.join(d, 't.json'), JSON.stringify(t));
     r = run('verify-result', path.join(d, 't.json')); assert.equal(r.status, 1); assert.match(r.stdout, /NOT VERIFIED/);
     r = run('batch', h20, '--out', path.join(d, 'batch'), '--quiet'); assert.equal(r.status, 0, r.stderr);
@@ -296,7 +364,8 @@ test('command line (tools/solver-analysis-0370m64.cjs): exit codes 0 / 1 / 2, ou
     r = run('verify-examples', '--out', path.join(d, 'ex'));
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const v = JSON.parse(fs.readFileSync(path.join(d, 'ex', 'verify-examples.json'), 'utf8'));
-    assert.equal(v.ok, true); assert.ok(v.count >= 4); assert.ok(v.results.some((x) => x.sourceKind === 'native-calculation' && x.ok));
+    assert.equal(v.ok, true); assert.ok(v.count >= 4); assert.ok(v.results.some((x) => x.sourceKind === 'native-calculation' && x.ok && x.verdict === 'structure-verified' && x.numbersVerified === false));
+    assert.ok(v.results.filter((x) => x.sourceKind !== 'native-calculation').every((x) => x.verdict === 'verified')); assert.equal(v.structureOnly, v.results.filter((x) => x.sourceKind === 'native-calculation').length);
     assert.deepEqual(require('../tools/solver-analysis-0370m64.cjs').savedResults().map((f) => path.basename(f)).sort(), v.results.map((x) => path.basename(x.file)).sort());
     r = run('identity'); assert.equal(r.status, 1); assert.match(r.stdout, /^NOT AVAILABLE EightMax 5\.35/);
   } finally { rm(d); }

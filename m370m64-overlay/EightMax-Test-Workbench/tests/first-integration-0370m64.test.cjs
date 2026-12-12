@@ -45,7 +45,18 @@ test('committed expectations: every file present, file hashes as recorded, no st
 test('committed expectations agree with each other: hashes, frequencies, EV bits, bet sizes, the comparison', () => {
   const E = js('expected.json'), node = js('expected-node-output.json'), ev = js('expected-ev-output.json'), W = js('workbench-result.json'), C = js('comparison.json');
   const txt = Object.fromEntries(rd('expected-sha256.txt').toString('ascii').trim().split('\r\n').map((l) => l.split(' ')));
-  assert.deepEqual(txt, { deals: '500000', state: E.stateSha256, node: E.nodeOutputSha256, evbits: E.evBits.join(','), program: E.programSha256 });
+  assert.deepEqual(txt, { deals: '500000', state: E.stateSha256, node: E.nodeOutputSha256, nodecrlf: E.nodeOutputSha256Crlf, evbits: E.evBits.join(','), program: E.programSha256 });
+  // Windows mwcli.exe writes the --node JSON with CRLF line ends (follow-up 5a): both hashes are committed; the LF one is the file's
+  assert.equal(E.nodeOutputSha256, '3bec7cce69e91ed9e0f2f106fbcfe0bfdbf44ebf359d98aac7683c35371aae8e');
+  assert.equal(E.nodeOutputSha256Crlf, 'b32c6963c711fe87cc5af49864ab6b1f4bde60062305501ebef8cfbb63683952');
+  assert.equal(sha(Buffer.from(rd('expected-node-output.json').toString('utf8').replace(/\n/g, '\r\n'), 'utf8')), E.nodeOutputSha256Crlf);
+  const lf = rd('expected-node-output.json'), crlf = Buffer.from(lf.toString('utf8').replace(/\n/g, '\r\n'), 'utf8');
+  assert.equal(FIT.nodeOutputMatch(E.nodeOutputSha256, lf), 'byte-identical');
+  assert.equal(FIT.nodeOutputMatch(E.nodeOutputSha256, crlf), 'identical apart from the line ending (CRLF)');
+  assert.equal(FIT.nodeOutputMatch(E.nodeOutputSha256, Buffer.from(lf.toString('utf8').replace('"stateId"', '"stateID"'))), 'different');
+  assert.equal(FIT.nodeOutputMatch(E.nodeOutputSha256, Buffer.concat([crlf, Buffer.from(' ')])), 'different');
+  assert.deepEqual(MB.EV_VOLATILE_FIELDS, ['elapsedMs', 'deadline', 'execution', 'work'], 'EV output comparisons leave out the run times and the work counters');
+  assert.equal(MB.evOutputStable(js('expected-ev-output.json')).work, undefined);
   assert.match(rd('expected-sha256.txt').toString('ascii'), /^[^\n]*\r\n([^\n]*\r\n)*$/, 'CRLF lines (read by the .cmd)');
   assert.equal(sha(rd('expected-node-output.json')), E.nodeOutputSha256);
   assert.equal(sha(rd('standalone-spec.json')), E.specSha256Python); assert.equal(sha(rd('standalone-node-request.json')), E.nodeRequestSha256); assert.equal(sha(rd('standalone-ev-request.json')), E.evRequestSha256);
@@ -144,7 +155,12 @@ test('the launchers: ASCII with CRLF; the standalone check starts mwcli.exe dire
   assert.match(sc, /"%EM_EXE%" --node "%EM_FI%\\standalone-spec\.json" "%EM_OUT%\\study\.state" "%EM_FI%\\standalone-node-request\.json" 2048/);
   assert.match(sc, /"%EM_EXE%" --ev "%EM_FI%\\standalone-spec\.json" "%EM_OUT%\\study\.state" "%EM_FI%\\standalone-ev-request\.json" 2048/);
   assert.match(sc, /set "EM_PINNED=621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841"/); assert.equal(SI.PINNED.windowsMwcli.sha256, '621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841');
-  assert.match(sc, /fc \/b "%EM_OUT%\\node\.json" "%EM_FI%\\expected-node-output\.json"/); assert.match(sc, /del \/q "%EM_OUT%\\study\.state"/);
+  // the node output: byte-identical (LF) or identical apart from the line ending (CRLF, mwcli.exe on Windows), reported which
+  assert.match(sc, /if \/i "%EM_NODESHA%"=="%EM_X_node%" set "EM_NODEMATCH=lf"/);
+  assert.match(sc, /if not defined EM_NODEMATCH if defined EM_X_nodecrlf if \/i "%EM_NODESHA%"=="%EM_X_nodecrlf%" set "EM_NODEMATCH=crlf"/);
+  assert.match(sc, /echo ok   node output identical apart from the line ending: CRLF %EM_NODESHA% = LF %EM_X_node%/);
+  assert.match(sc, /if not defined EM_NODEMATCH \(\r\n  echo DIFFERENT node output/); assert.ok(!/fc \/b/.test(sc), 'no byte comparison that fails on CRLF');
+  assert.match(sc, /del \/q "%EM_OUT%\\study\.state"/);
   assert.match(sc, /LOCALAPPDATA%\\EightMax-Test-Workbench\\StandaloneSolverCheck/);
   const ra = fs.readFileSync(path.join(ROOT, 'RUN-SOLVER-ANALYSIS.cmd'), 'latin1');
   assert.match(ra, /set "EM_NODE=%EM_APP%\\runtime\\node\\node\.exe"/);

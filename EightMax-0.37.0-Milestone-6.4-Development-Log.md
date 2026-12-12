@@ -75,3 +75,46 @@ thread count is requested (500,000 deals in 19.6 s at "2 threads"). With per-dea
 it uses the requested threads: 19.7 s on 1 thread, 13.9 s on 2, 10.4 s on 4, with an identical state at 1, 2 and 4 threads; that state
 is a different (equally reproducible) sample from the default stream, so the default stays unchanged and the per-deal mode becomes an
 explicit option.
+
+## Checkpoint 4 - 12 December 2026: UI, expanded validation, performance and faults; independent reproduction; adversarial review
+
+Built: the Solver Analysis section (`src/solver-analysis-ui.js`, wired into `dashboard.html` and `START.html`, guide
+`docs/SOLVER-ANALYSIS-0.37.0-M6.4.md`), the coverage matrix (`tools/solver-coverage-0370m64.cjs`: 1,034 situations in 4 formats, every
+position, 5-100 BB, every street, heads-up and multiway, all-in, 3-bet and 4-bet pots, BB ante, straddle, rake, ICM), the performance and
+fault tools (`tools/solver-perf-0370m64.cjs`: 39 fault cases through the analyzer and the service), and their tests.
+
+**Independent reproduction** (separate scripts, no Workbench code; kept in `m370m64-evidence/independent-reproduction/`): 154
+re-derived values of the recorded hand, its own spec, `mwcli` started directly. It got the same state `f69a794b...`, node bytes
+`3bec7cce...`, frequency, EV, standard-error and fallback bits, and the same 2.0 BB chart values for all 169 classes. No difference.
+
+**Adversarial review** of the whole Milestone 6.4 code: 47 issues; each was fixed, or rejected with a reason. The fixes include:
+- the rake cap by player count was dropped in the reconstruction, so a chart with another rake could match. It is kept now, and such
+  charts are refused;
+- an imported result with invented numbers was shown as VERIFIED. It is now `STRUCTURE VERIFIED - solver numbers NOT verified`, and the
+  EV bits must equal the shown EVs;
+- a chart class with reach 0 returned the codec's stored default (100 % fold) as a strategy. It is refused now;
+- the service token is required on every GET (only `ping` is open);
+- timeouts kill the process tree;
+- the work and cache folders must be private;
+- the program is re-checked (size, time, inode) before every start;
+- `capsByPlayers` is honoured;
+- a big-blind ante with a live seat below bb + ante is refused (`unsupported-ante-side-pot`);
+- the chart tree cache is an LRU of 4;
+- a cancel after completion keeps the result;
+- the opt-in `streams: deal` training uses the requested threads;
+- the comments no longer claim that 2 threads are used.
+
+After the workflow, repaired here:
+1. CRLF: `STANDALONE-SOLVER-CHECK.cmd` and the first-integration comparison accept the LF or the CRLF hash of the node output and say which.
+2. The analyzer test's "no solver" case uses an empty `--solver-folder` (new command-line option), so it is the same on every platform.
+3. Exported results and the performance report show the solver path relative to the application folder, never an absolute path.
+4. **Untrained rows**: in the coverage run, 14 of the 77 native results counted as exact had an exactly uniform average (1/k for each
+   action). Read in the 5.35 source (`native/explorer.hpp`), the average is the normalised stored sums, so a uniform row was only ever
+   updated with the starting strategy. It is not a strategy. It is now refused as `strategy-not-trained` (no recommendation), and the
+   coverage tool retries it at the larger budget. With the real solver: at 20,000 deals the straddled cash cell and the 10 BB BB-vs-CO
+   cell are refused; at 100,000 deals both give non-uniform strategies. No result lay between: none was within 0.02 of uniform without
+   being exactly uniform.
+
+Milestone 6.4 tests with the real Linux solver before these repairs: 214 tests, 210 passed. The 4 failures were the 3 release-record
+tests (the record was not generated yet) and the first integration test, which my path change had broken: the standalone run was given
+the display path. Both were repaired; the reruns are in the next checkpoint.

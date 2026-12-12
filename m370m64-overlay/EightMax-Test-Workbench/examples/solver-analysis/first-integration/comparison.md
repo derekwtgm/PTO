@@ -1,6 +1,6 @@
 # First integration test - EightMax 5.35 (Workbench 0.37.0 Milestone 6.4)
 
-Result: **PASS** - identical: 19/19 facts, 23/23 Workbench-vs-standalone comparisons, precomputed 12/12, committed expectations reproduced (53.6 s)
+Result: **PASS** - identical: 19/19 facts, 23/23 Workbench-vs-standalone comparisons, precomputed 12/12, committed expectations reproduced (63.0 s)
 
 Decision: examples/solver-analysis/hands/first-integration-bb-vs-co-open-2.5.jsonl, hand 1, action 7 (8-max tournament, 25 bb, BB 5d5h facing a CO open to 2.5 bb). Offline replay analysis; no GTO claim, accuracy not verified.
 
@@ -69,7 +69,9 @@ Solver: EightMax 5.35 build 2e68f567199245a4, program SHA-256 28c32ebe60e17a0697
 | Raise to 7.5 | Raise to 7.5 | 60.13 % | 0.5395 | 0.1492 | 9.0 % | 3fe1436dc72d0738 |
 | All-in 24.9 | All-in 24.9 | 35.28 % | 0.3341 | 0.1538 | 0.0 % | 3fd561b559befae9 |
 
-Quality: `{"visited":true,"rowFound":true,"keyFound":true,"evStatus":"completed","evMethod":"sampled","influence":"substantial","maxFallbackShare":0.46575090958476684,"sampleFallbackShare":0.99995,"warnings":["model-assumption","model-assumption","model-assumption","model-assumption","influence-substantial","fallback-share-high","not-in-tree"]}`
+Quality: `{"visited":true,"rowFound":true,"keyFound":true,"evStatus":"completed","evMethod":"sampled","influence":"substantial","maxFallbackShare":0.46575090958476684,"sampleFallbackShare":0.99995,"warnings":["model-assumption","model-assumption","model-assumption","model-assumption","model-assumption","model-assumption","threads-not-used","influence-substantial","fallback-share-high","not-in-tree"]}`
+
+This is a budget-dependent sample of the engine's own model (500,000 deals, not converged), not a recommendation: the most frequent action is Raise to 7.5 (60.13 %), the action with the best EV is Call 2.5 (0.5727 +- 0.0844 bb, fallback share 46.6 %); their EV difference 0.0332 bb is within the combined standard error 0.1714 bb. Fallback influence: substantial. Other budgets give other samples; no claim of game-theory-optimal play.
 
 ## Hashes
 
@@ -87,19 +89,19 @@ Quality: `{"visited":true,"rowFound":true,"keyFound":true,"evStatus":"completed"
 
 ## Timings and resources
 
-- Workbench: `{"identityMs":0.01,"trainMs":17100.1,"nodeMs":3529.91,"evMs":5183.71,"lookupMs":null,"replayMs":5.75,"cacheVerifyMs":null,"totalMs":25840.09}`
-- standalone: `{"buildIdMs":3.17,"specMs":36.74,"trainMs":17432.03,"stateShaMs":298.99,"nodeMs":3493.45,"evMs":5289.62,"totalMs":26660.2}`
-- Workbench resources: `{"peakRssMiB":858.7,"stateBytes":437177588,"threadsRequested":2,"threadsUsed":1,"tableMiB":740.108,"rows":7447111,"states":132248,"wallSeconds":15.108923}`
-- standalone training: `{"iterations":500000,"threadsUsed":1,"rows":7447111,"states":132248,"tableMiB":740.108,"wallSeconds":15.942944,"processPeakRssMiB":858.5}`
-- identity check: 13.89 ms; whole test: 53619.25 ms
+- Workbench: `{"identityMs":0.03,"trainMs":21391.39,"nodeMs":3803.15,"evMs":5750.76,"lookupMs":null,"replayMs":5.77,"cacheVerifyMs":null,"totalMs":30972.37}`
+- standalone: `{"buildIdMs":3.24,"specMs":34.83,"trainMs":20844.95,"stateShaMs":306.31,"nodeMs":3869.06,"evMs":5880.41,"totalMs":31332.94}`
+- Workbench resources: `{"peakRssMiB":858.9,"stateBytes":437177588,"threadsRequested":2,"threadsUsed":1,"streams":"shared","batchDeals":1,"trainingDeals":500000,"tableMiB":740.108,"rows":7447111,"states":132248,"wallSeconds":19.32114}`
+- standalone training: `{"iterations":500000,"threadsUsed":1,"rows":7447111,"states":132248,"tableMiB":740.108,"wallSeconds":19.264918,"processPeakRssMiB":858.9}`
+- identity check: 14.66 ms; whole test: 62952.11 ms
 
 ## Precomputed path (2.0 bb open) and chart refusal (2.5 bb open)
 
-Independent lookup: `{"kind":"script run now","scriptSha256":"27dfb80c8e0e69b671e7f0ad52c1a319f16d8b840d6056e966b26be4e732ada5","scriptPinned":true,"outputSha256":"ca3d45c20e73d33cdd0089f65faa563b36d0b976638751a031a318455c560dfd","outputEqualsStoredFixture":true}`
+Independent lookup: `{"kind":"stored output of the scratch script (tests/fixtures/m64/charts/scratch-bb-vs-open-8max-25bb-518.json)","outputSha256":"ca3d45c20e73d33cdd0089f65faa563b36d0b976638751a031a318455c560dfd","outputEqualsStoredFixture":true}`
 
 - ok - 2.0 bb open: Workbench result is an exact precomputed strategy: EightMax 5.35 / chart 5.18 / 8-max classic ante 0.1 BB per dealt seat / 25 BB / chip EV / exploitability 0.00132 bb/hand of the model
 - ok - 2.0 bb open: chart lookup with range
-- ok - independent scratch lookup ran: exit 0 
+- ok - stored scratch output has its pinned SHA-256: ca3d45c20e73d33cdd0089f65faa563b36d0b976638751a031a318455c560dfd
 - ok - scratch lookup has BB vs CO
 - ok - action labels: ["Fold","Call 1","3-bet 7","All-in 24.9"] vs ["Fold","Call 1","3-bet 7","All-in 24.9"]
 - ok - bet sizes (to, bb): [1,2,7,24.9]
@@ -119,8 +121,9 @@ same settings: true, same program: true
 - ok - node request SHA-256
 - ok - EV request SHA-256
 - ok - trained state SHA-256
-- ok - node output SHA-256
+- ok - node output SHA-256 (byte-identical)
 - ok - EV bits
+- ok - EV output without elapsedMs, deadline, execution, work
 
 ## Differences
 
@@ -130,5 +133,5 @@ None.
 
 - effective stack: two definitions: the Workbench counts the chips already bet this street (CO 22.4 behind + 2.5 bet = hero 23.9 + 1 = 24.9 bb); the engine node reports the smallest stack still behind among the live players (CO 22.4 bb). Both are shown, neither is altered (Workbench `"24.9 bb (Workbench: smaller of hero and largest live opponent, street bets included)"`, standalone `"22.4 bb (engine node: chips behind)"`)
 - spec file bytes: number formatting only (Python writes 1.0 and 0.0 where JavaScript writes 1 and 0); the canonical form above, the trained state and every output are identical (Workbench `"07aa001bd9171ef384e74ca2a14c5ad8565d5272617f57a4c274a497cae2f7f6 (74053 bytes, JavaScript JSON.stringify)"`, standalone `"d6c40c61ccf374c0f098b1bf529ea238a2ff542ec562a16ef844781e23909988 (84667 bytes, Python json.dumps)"`)
-- EV output bytes: the --ev output carries run times (elapsedMs, deadline, execution); every EV number is compared bit for bit above (Workbench `"aa20acb45fb0f4e1052ed8b69ee957420e1f91be7e36485a592380d9aa10290b"`, standalone `"0eb5d798e4748966412c31d2a8f40f90e26e3efb7776209aefdb6e06e610d94e"`)
+- EV output bytes: the --ev output carries run times (elapsedMs, deadline, execution) and work counters (work.treeVisits and the others vary with the thread scheduling); every EV number is compared bit for bit above (Workbench `"c465fd53fd120c164a3b419e4ed58f6a5f8e3df35d8b452c16d5dcbcb1d95a32"`, standalone `"2624e4b2400eaf5ed976469cbdb5a0c68700cfcb46852831ff760a0ad148b3f7"`)
 - threads used: mwcli reports 1 training thread(s) for this study although 2 were requested (its own choice; same on both paths) (Workbench `1`, standalone `1`)

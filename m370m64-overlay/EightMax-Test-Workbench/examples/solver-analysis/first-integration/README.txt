@@ -7,7 +7,8 @@ CO raises to 250 (2.5 bb), BTN and SB fold. Hero: BB (seat 2) with 5d 5h, pot 48
 The same table with a 2.0 bb open (first-integration-bb-vs-co-open-2.0.jsonl) checks the precomputed chart path.
 
 Produced by:  node tools/first-integration-0370m64.cjs --out DIR --update-expected
-  (500,000 deals, threads 2, memory 2048 MiB, training seed 1899539349, EV seed 7, 20,000 EV samples, EV method auto)
+  (500,000 deals, threads 2 requested - the shared stream trains on one thread -, memory 2048 MiB, training seed 1899539349,
+   EV seed 7, 20,000 EV samples, EV method auto)
   with the Linux build of the EightMax 5.35 source (mwcli SHA-256 28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58,
   build 2e68f567199245a4).
 
@@ -18,7 +19,7 @@ Files
   standalone-python-summary.json  the Python reference's own expectation of the engine node (pot, price, stacks, actions)
   expected-node-output.json       mwcli --node output, raw bytes (deterministic: the same bytes on every run of the same program)
   expected-ev-output.json         mwcli --ev output, raw bytes (contains run times; the EV numbers are compared as evBits)
-  expected-sha256.txt             deals, trained state SHA-256, node output SHA-256, EV bits, program SHA-256 (read by
+  expected-sha256.txt             deals, trained state SHA-256, node output SHA-256 (LF, and nodecrlf: CRLF), EV bits, program SHA-256 (read by
                                   STANDALONE-SOLVER-CHECK.cmd). The state file itself (437,177,588 bytes) is not committed.
   expected.json                   all hashes, hero numbers, quality and training figures of that run
   comparison.json / comparison.md the Workbench-vs-standalone comparison of that run (facts, hashes, outputs, differences)
@@ -32,6 +33,17 @@ Reproduce
   The whole comparison (Workbench and standalone):              RUN-SOLVER-ANALYSIS.cmd first-test
   Linux/CI:  EIGHTMAX_M64_MWCLI=<Linux mwcli> node tools/first-integration-0370m64.cjs --out <folder outside the app>
   Re-verify the saved results (replay, legality, hashes):       node tools/solver-analysis-0370m64.cjs verify-examples
-Whether the Windows release program (mwcli.exe) gives byte-identical outputs to the Linux build has not been checked here.
+Windows: in the Windows CI round 6 (recorded in the Milestone 6.4 follow-up notes, not run in this folder's own tests) the
+release program mwcli.exe gave the same trained state f69a794b..., the same EV bits and the same node output apart from the line
+ending: mwcli.exe writes the node JSON with CRLF (SHA-256 b32c6963c711fe87cc5af49864ab6b1f4bde60062305501ebef8cfbb63683952, the
+'nodecrlf' line of expected-sha256.txt), the Linux build with LF (3bec7cce..., the committed file). STANDALONE-SOLVER-CHECK.cmd and
+the first integration tool accept either and report which. Its native 100,000-deal hero answer 5d5h [0.0917, 0.1723, 0.2075,
+0.5285] was the same as the Linux one.
+The threads: the committed run requested threads 2; the default shared action stream trains on ONE thread (mwcli reports
+threadsUsed 1), the threads go to the EV calculation.
+The 500,000-deal answer is one budget-dependent sample of the engine's own model, not a recommendation: the most frequent action
+(raise to 7.5) and the action with the best EV (call, 0.573 +- 0.084 bb against 0.539 +- 0.149 bb) differ within the noise, the
+call EV leaned 46.6 % on the uniform fallback policy (influence substantial), and the chart answer for the 2.0 bb open (call 100 %)
+is very different. Other budgets give other samples.
 The numbers are the solver's results for its own model at this budget; the EV report says that a substantial share of the
 evaluation used the uniform fallback policy. No claim of game-theory-optimal play; accuracy not verified.

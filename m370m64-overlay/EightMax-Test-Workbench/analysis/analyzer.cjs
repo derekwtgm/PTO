@@ -16,12 +16,16 @@
  *
  * API
  *   createAnalyzer(cfg) -> {analyze(record, k, opts), identity({refresh}), verifyResult(result, opts), cache, close()}
+ *   verifyResult -> {ok, verdict, numbersVerified, checks, recomputed}: verdict 'verified' only when the numbers were checked too
+ *        (a chart result: the lookup repeated bit for bit; a native result: opts.recompute ran the solver again and every hash and
+ *        bit matched; a refusal has no numbers), 'structure-verified' when every check passed but the solver numbers were not
+ *        re-checked (a native result without recompute), 'rejected' when a check failed. ok is true for both of the first two.
  *     cfg: {root, env, platform, userFolder, workBase, cacheDir, cacheMaxBytes, cacheMaxEntries, deleteCacheOnExit, cache:false,
  *           testProgram:{program, runner, programArgsPrefix, expectedSha256, env} (tests only: the fake CLI; never identityVerified),
  *           testHooks:{beforeValidation(parts, dp)} (tests only: alters a candidate result before the decision validation)}
  *   analyze(record, k, opts) -> Promise<result>   (a one-off analyzer; never rejects)
  *     record: a recorded-hand object or its JSON text. opts: {source:'auto'|'native'|'precomputed', allowApproximation,
- *     limits:{deals, threads, memMiB, timeoutMs, evSamples, evSeed}, evMethod:'auto'|'exact'|'sampled', ev (default true), seed,
+ *     limits:{deals, threads, memMiB, timeoutMs, evSamples, evSeed, streams:'shared'|'deal', batchDeals}, evMethod:'auto'|'exact'|'sampled', ev (default true), seed,
  *     menus:'default'|'light', payoff:'chip'|'icm', useCache (default true), embedRecord (default true), signal, onProgress(p), tool}
  *   normaliseRequest(opts) -> {ok, request, problems}; DEFAULTS; BOUNDS; createStateCache(o); stableHashes(result)
  * Every number in a result comes from an engine output or a pinned chart file; nothing is substituted. No process is started here:
@@ -35,17 +39,25 @@ const APP_ROOT = path.resolve(__dirname, '..');
 const TOOL = 'analysis/analyzer.cjs';
 const DEFAULTS = Object.freeze({
   source: 'auto', allowApproximation: false, evMethod: 'auto', ev: true, seed: T.DEFAULTS.seed, menus: 'default', payoff: 'chip',
-  // 500,000 deals: the first-integration spot trains in about 17 s (threads 2, 2048 MiB; table 740 MiB, state 437 MB) - see
+  // 500,000 deals: the first-integration spot trains in about 17 s (2048 MiB; table 740 MiB, state 437 MB) - see
   // tools/first-integration-0370m64.cjs for the measurement; deeper runs need a larger memory argument for that tree.
-  limits: Object.freeze({ deals: 500000, threads: 2, memMiB: 2048, timeoutMs: 900000, evSamples: 20000, evSeed: 7 }),
+  // Training streams: 'shared' (default; the reference results) trains on ONE thread whatever threads says (mwcli reports
+  // threadsUsed 1; threads still sets the --ev threads). Opt-in 'deal' with batchDeals B (1..64, default 8) trains on the requested
+  // threads (mwcli ITER = ceil(deals / B) batches; the state does not depend on the thread count) but is ANOTHER strategy sample than
+  // 'shared' (reports/0.37.0-m64/performance.md, first-integration spot, 500k deals deal/8: mwcli 20.8 s at 1 thread, 12.8 s at 2; state
+  // 8521d896... at 1 and 2 threads vs shared f69a794b..., the committed first-integration state, also at 1 and 2 threads).
+  limits: Object.freeze({ deals: 500000, threads: 2, memMiB: 2048, timeoutMs: 900000, evSamples: 20000, evSeed: 7, streams: 'shared', batchDeals: 1 }),
   evTimeLimitMs: 600000,              // mwcli's own EV time limit (fixed, part of the request; a stop by it gives status partial)
   cache: Object.freeze({ maxBytes: 2 * 1024 * 1024 * 1024, maxEntries: 4 }),
 });
 const BOUNDS = Object.freeze({
   deals: MB.LIMITS.deals, threads: MB.LIMITS.threads, memMiB: MB.LIMITS.memMiB, timeoutMs: MB.LIMITS.timeoutMs,
   evSamples: Object.freeze({ min: 16, max: 2000000 }), evSeed: Object.freeze({ min: 0, max: 4294967295 }),
+  batchDeals: Object.freeze({ min: 1, max: 64 }), streams: Object.freeze({ values: Object.freeze(['shared', 'deal']) }),
 });
+const DEAL_BATCH_DEFAULT = 8;          // batchDeals when streams is 'deal' and no batchDeals is given
 const FALLBACK_HIGH = 0.25;           // the engine's severe share (fallbackSevereShare default)
+const UNIFORM_TOLERANCE = 1e-12;     // |p - 1/k| for every action: an untrained (starting-strategy) average row, refused as strategy-not-trained
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -66,12 +78,17 @@ function normaliseRequest(opts) {
   if (typeof allowApproximation !== 'boolean') problems.push('allowApproximation must be true or false');
   const lim = Object.assign({}, DEFAULTS.limits);
   if (o.limits !== undefined && o.limits !== null && !isObj(o.limits)) problems.push('limits must be an object');
+  let batchGiven = false;
   for (const [k, v] of Object.entries(isObj(o.limits) ? o.limits : {})) {
     if (!(k in BOUNDS)) { problems.push('unknown limit ' + k); continue; }
     if (v === undefined || v === null) continue;
+    if (k === 'streams') { if (BOUNDS.streams.values.includes(v)) lim.streams = v; else problems.push('limits.streams must be shared or deal'); continue; }
     if (!isInt(v) || v < BOUNDS[k].min || v > BOUNDS[k].max) problems.push('limits.' + k + ' must be a whole number ' + BOUNDS[k].min + '..' + BOUNDS[k].max);
-    else lim[k] = v;
+    else { lim[k] = v; if (k === 'batchDeals') batchGiven = true; }
   }
+  // batchDeals belongs to the deal streams: 8 by default there; with the shared stream it is 1
+  if (lim.streams === 'deal' && !batchGiven) lim.batchDeals = DEAL_BATCH_DEFAULT;
+  if (lim.streams !== 'deal' && lim.batchDeals !== 1) problems.push('limits.batchDeals applies only with limits.streams deal (the shared stream trains deal by deal)');
   const evMethod = o.evMethod === undefined ? DEFAULTS.evMethod : o.evMethod;
   if (!['auto', 'exact', 'sampled'].includes(evMethod)) problems.push('evMethod must be auto, exact or sampled');
   const ev = o.ev === undefined ? DEFAULTS.ev : o.ev;
@@ -87,8 +104,10 @@ function normaliseRequest(opts) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- state cache
-/** Trained states cached by spec SHA-256 + deals in <dir> (inside the analysis work base, never in the application folder).
- *  LRU by last use (the meta file's mtime), bounded by maxBytes and maxEntries. Entries: <key>.state + <key>.json. */
+/** Trained states cached by spec SHA-256 + deals + training stream mode in <dir> (inside the analysis work base, never in the
+ *  application folder). LRU by last use (the meta file's mtime), bounded by maxBytes and maxEntries. Entries: <key>.state + <key>.json.
+ *  The stream mode is part of the key ('-deal<B>' for deal streams; shared keeps the plain key) although the spec SHA-256 already
+ *  differs: a deal-stream state is another strategy sample and must never answer a shared request. */
 function createStateCache(o) {
   const c = o || {};
   const dir = path.resolve(c.dir || path.join(MB.defaultWorkBase(), 'state-cache'));
@@ -97,9 +116,14 @@ function createStateCache(o) {
   const appRoot = path.resolve(c.appRoot || APP_ROOT);
   let refused = null;
   if (MB.isInside(dir, appRoot)) refused = 'Refused: the state cache ' + dir + ' is inside the application folder';
-  const keyOf = (specSha256, deals) => specSha256 + '-' + deals;
+  const modeOf = (stream) => (isObj(stream) && stream.streams === 'deal' ? { streams: 'deal', batchDeals: stream.batchDeals } : { streams: 'shared', batchDeals: 1 });
+  const keyOf = (specSha256, deals, stream) => { const m = modeOf(stream); return specSha256 + '-' + deals + (m.streams === 'deal' ? '-deal' + m.batchDeals : ''); };
   const files = (key) => ({ state: path.join(dir, key + '.state'), meta: path.join(dir, key + '.json') });
-  function ensure() { if (refused) return { ok: false, message: refused }; try { fs.mkdirSync(dir, { recursive: true }); return { ok: true }; } catch (e) { return { ok: false, message: msgOf(e) }; } }
+  // POSIX: mode 0700, and never used when it belongs to another user or is writable by group / others (planted entries)
+  function ensure() {
+    if (refused) return { ok: false, message: refused };
+    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); const pp = MB.privateDirProblem(dir); return pp ? { ok: false, message: 'state cache not private to this user: ' + pp } : { ok: true }; } catch (e) { return { ok: false, message: msgOf(e) }; }
+  }
   function list() {
     try {
       return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => {
@@ -117,23 +141,24 @@ function createStateCache(o) {
     return removed;
   }
   /** {statePath, meta} or null. */
-  function get(specSha256, deals) {
-    if (refused) return null;
-    const key = keyOf(specSha256, deals), F = files(key);
+  function get(specSha256, deals, stream) {
+    if (refused || !fs.existsSync(dir) || MB.privateDirProblem(dir)) return null;
+    const key = keyOf(specSha256, deals, stream), F = files(key), m = modeOf(stream);
     try {
       const meta = JSON.parse(fs.readFileSync(F.meta, 'utf8')), st = fs.statSync(F.state);
-      if (!meta || meta.stateBytes !== st.size || meta.specSha256 !== specSha256 || meta.deals !== deals) { remove(key); return null; }
+      const mm = modeOf(meta && meta.streams === 'deal' ? meta : null);
+      if (!meta || meta.stateBytes !== st.size || meta.specSha256 !== specSha256 || meta.deals !== deals || mm.streams !== m.streams || mm.batchDeals !== m.batchDeals) { remove(key); return null; }
       const t = new Date(); fs.utimesSync(F.meta, t, t);
       return { key, statePath: F.state, meta };
     } catch (e) { return null; }
   }
   /** Moves a trained state into the cache. {ok, statePath} or {ok:false, message}. */
-  function put(specSha256, deals, fromPath, meta) {
+  function put(specSha256, deals, fromPath, meta, stream) {
     const e = ensure(); if (!e.ok) return e;
-    const key = keyOf(specSha256, deals), F = files(key);
+    const key = keyOf(specSha256, deals, stream), F = files(key), m = modeOf(stream);
     try {
       try { fs.renameSync(fromPath, F.state); } catch (err) { fs.copyFileSync(fromPath, F.state); fs.rmSync(fromPath, { force: true }); }
-      const tmp = F.meta + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(Object.assign({ key, specSha256, deals }, meta))); fs.renameSync(tmp, F.meta);
+      const tmp = F.meta + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(Object.assign({ key, specSha256, deals, streams: m.streams, batchDeals: m.batchDeals }, meta))); fs.renameSync(tmp, F.meta);
       evict(key);
       return { ok: true, key, statePath: F.state };
     } catch (err) { remove(key); return { ok: false, message: msgOf(err) }; }
@@ -168,7 +193,43 @@ function stableHashes(result) {
     actions: (r.actions || []).map((a) => ({ id: a.id, frequency: a.frequency, frequencyBits: fin(a.frequency) ? MB.bitsOf(a.frequency) : null, evBits: fin(a.evBB) ? MB.bitsOf(a.evBB) : null })) };
 }
 
+/** The translator options of a (normalised) request: seed, payoff, menus, EV request and the training stream mode. */
+function translateOpts(rq) {
+  const lim = rq.limits || {}, deal = lim.streams === 'deal';
+  return { seed: rq.seed, payoff: rq.payoff, menus: rq.menus === 'light' ? T.MENU_PRESETS.light : undefined, ev: { samples: lim.evSamples, seed: lim.evSeed },
+    actionStreams: deal ? 'deal' : undefined, batchDeals: deal ? lim.batchDeals : undefined };
+}
+
 // ---------------------------------------------------------------------------------------------------------------- analyzer
+/** The shown EVs against reproducibility.evBits: native results index the bits by engine slot, chart results by action order.
+ *  {ok, detail} or null when the result records no bits. */
+function evBitsConsistent(result) {
+  const rp = isObj(result.reproducibility) ? result.reproducibility : null, acts = Array.isArray(result.actions) ? result.actions : [];
+  if (!rp || !Array.isArray(rp.evBits) || !acts.length) return null;
+  const kind = result.source && result.source.kind, bad = [];
+  acts.forEach((a, i) => {
+    const at = kind === 'native-calculation' ? a.slot : i;
+    if (!isInt(at) || at < 0 || at >= rp.evBits.length) { bad.push(a.id + ': no bits at ' + at); return; }
+    const want = rp.evBits[at], got = fin(a.evBB) ? MB.bitsOf(a.evBB) : null;
+    if (got !== want) bad.push(a.id + ': EV bits ' + got + ' vs recorded ' + want);
+  });
+  return { ok: bad.length === 0, detail: bad.slice(0, 4).join('; ') };
+}
+/** approximation actions vs the chart actions found again: frequencies summed in chart order per saved action, EVs per single action. */
+function approxBits(saved, chart) {
+  const byLabel = new Map((chart || []).map((c) => [c.label, c])), bad = [];
+  for (const a of saved || []) {
+    const lab = String(a.label || ''), m = lab.lastIndexOf('(chart: '), inner = m >= 0 ? lab.slice(m + 8, -1) : String(a.chartLabel);
+    const labels = inner.split(' + '), parts = labels.map((l) => byLabel.get(l));
+    if (parts.some((p) => !p)) { bad.push(a.id + ': chart action ' + inner + ' not found again'); continue; }
+    let f = 0; for (const p of (chart || []).filter((c) => labels.includes(c.label))) f += p.frequency;
+    if (MB.bitsOf(f) !== MB.bitsOf(a.frequency)) bad.push(a.id + ': frequency ' + a.frequency + ' vs ' + f);
+    const ev = labels.length === 1 && fin(parts[0].evBB) ? MB.bitsOf(parts[0].evBB) : null, sev = fin(a.evBB) ? MB.bitsOf(a.evBB) : null;
+    if (ev !== sev) bad.push(a.id + ': EV ' + a.evBB + ' vs ' + (labels.length === 1 ? parts[0].evBB : 'none (merged)'));
+  }
+  return { ok: bad.length === 0, detail: bad.slice(0, 4).join('; ') };
+}
+
 function createAnalyzer(cfg) {
   const c = isObj(cfg) ? cfg : {};
   const root = path.resolve(c.root || APP_ROOT);
@@ -176,10 +237,14 @@ function createAnalyzer(cfg) {
   const cache = c.cache === false ? null : createStateCache({ dir: c.cacheDir || path.join(workBase, 'state-cache'), maxBytes: c.cacheMaxBytes, maxEntries: c.cacheMaxEntries, deleteOnExit: c.deleteCacheOnExit, appRoot: root });
   let idState = null, bridge = null, closed = false;
 
-  /** Locates and verifies the solver program once (again when the last attempt failed or refresh is asked). */
+  /** Size, modification time and inode of the verified program: a cheap check before every later use (time of check vs time of use). */
+  const stampOf = (f) => { try { const st = fs.statSync(f); return st.size + ':' + st.mtimeMs + ':' + st.ino; } catch (e) { return null; } };
+  /** Locates and verifies the solver program once (again when the last attempt failed, refresh is asked, or the verified program file
+   *  changed since: size, modification time or inode differ, so its SHA-256 is checked again before it is started). */
   function identity(o) {
-    const refresh = !!(o && o.refresh);
+    let refresh = !!(o && o.refresh);
     if (idState && !refresh && idState.settled && !idState.value.ok) idState = null;
+    if (idState && !refresh && idState.settled && idState.value.ok && idState.stamp !== stampOf(idState.file)) { refresh = true; idState.value.changed = true; }
     if (idState && !refresh) return idState.promise;
     const st = { settled: false, value: null };
     st.promise = (async () => {
@@ -199,11 +264,20 @@ function createAnalyzer(cfg) {
         const tp = c.testProgram;
         bridge = MB.create(tp ? { program: tp.program, runner: tp.runner, programArgsPrefix: tp.programArgsPrefix, env: tp.env, workBase, appRoot: root } : { program: v.program, workBase, appRoot: root });
       }
-      const value = { ok: !!v.ok, code: v.ok ? null : v.code, message: v.ok ? 'verified' : v.message, locate: loc, verify: v, summary: SI.summary(v), ms: ms2(nowMs() - t0) };
+      const value = { ok: !!v.ok, code: v.ok ? null : v.code, message: v.ok ? 'verified' : v.message, locate: loc, verify: v, summary: SI.summary(v, root), ms: ms2(nowMs() - t0) };
+      if (v.ok) { st.file = c.testProgram ? c.testProgram.program : v.program; st.stamp = stampOf(st.file); }
       st.value = value; st.settled = true; return value;
     })();
     idState = st;
     return st.promise;
+  }
+  /** Before every later start of the verified program (training, node query, EV query): its file must be unchanged since it was
+   *  verified (size, modification time, inode); on a change its identity is verified again and nothing is started unless that holds.
+   *  null when the program may be started, else the failed identity value. */
+  async function programChanged() {
+    if (!idState || !idState.settled || !idState.value.ok || idState.stamp === stampOf(idState.file)) return null;
+    const v = await identity();
+    return v.ok ? null : v;
   }
 
   // ------------------------------------------------------------------------------------------------------------ result builders
@@ -366,53 +440,64 @@ function createAnalyzer(cfg) {
     if (!id.ok) return refusal(ctx, 'error', id.code || 'solver-not-available', id.message || 'The solver program is not available');
     // translation
     progress(ctx, 'translate', 'translating the decision into an EightMax 5.35 study');
-    const tr = T.translate(dp, { seed: rq.seed, payoff: rq.payoff, menus: rq.menus === 'light' ? T.MENU_PRESETS.light : undefined, ev: { samples: lim.evSamples, seed: lim.evSeed } });
+    const tr = T.translate(dp, translateOpts(rq));
     if (!tr.ok) return refusal(ctx, 'unsupported', tr.code, tr.reason, { stage: 'translation', details: tr.details || null });
+    const stream = { streams: lim.streams === 'deal' ? 'deal' : 'shared', batchDeals: lim.streams === 'deal' ? lim.batchDeals : 1 };
     const specText = JSON.stringify(tr.spec), specSha256 = sha256(specText), specCanonicalSha256 = sha256(tr.specCanonical);
     const nodeReqText = JSON.stringify(tr.node);
     const seeds = { actionSeed: tr.spec.actionSeed, rng: tr.spec.state.rng, actionRng: tr.spec.state.actionRng, evSeed: lim.evSeed, evSamples: lim.evSamples };
-    const repro = { specSha256, specCanonicalSha256, specBytes: Buffer.byteLength(specText), deals: lim.deals, stateSha256: null, stateBytes: null,
+    const repro = { specSha256, specCanonicalSha256, specBytes: Buffer.byteLength(specText), deals: lim.deals, training: { streams: stream.streams, batchDeals: stream.batchDeals, iterations: null, trainingDeals: null }, stateSha256: null, stateBytes: null,
       nodeRequest: tr.node, nodeRequestSha256: sha256(nodeReqText), nodeOutputSha256: null, evRequest: null, evRequestSha256: null, evBits: [], evMethodUsed: null, seeds,
       build: id.verify.build || null, translation: { protocol: tr.spec.protocol, n: tr.spec.n, liveSeats: tr.liveSeats, menus: tr.menus, changes: tr.changes, model: tr.model, steps: tr.steps } };
     const quality = { visited: null, rowFound: null, keyFound: null, reachUsesUniform: null, evStatus: rq.ev ? 'not-run' : 'not-requested', evMethod: null, influence: null, maxFallbackShare: null, sampleFallbackShare: null, actionFallbackShare: null };
     const warnings = tr.model.assumptions.map((a) => warn('model-assumption', a));
-    const resources = { peakRssMiB: null, stateBytes: null, threadsRequested: lim.threads, threadsUsed: null, tableMiB: null, rows: null, states: null, wallSeconds: null };
+    const resources = { peakRssMiB: null, stateBytes: null, threadsRequested: lim.threads, threadsUsed: null, streams: stream.streams, batchDeals: stream.batchDeals, trainingDeals: null, tableMiB: null, rows: null, states: null, wallSeconds: null };
     const fail = (code, message, detail) => refusal(ctx, 'error', code, message, Object.assign({ stage: detail && detail.stage }, detail || {}), { quality, warnings, reproducibility: repro, resources });
     if (aborted()) return fail('analysis-cancelled', 'The analysis was cancelled', { stage: 'translate' });
     // state: cache or train
     let statePath = null, jobDir = null, cacheHit = false, trainInfo = null;
-    const hit = cache && rq.useCache !== false ? cache.get(specSha256, lim.deals) : null;
+    const hit = cache && rq.useCache !== false ? cache.get(specSha256, lim.deals, stream) : null;
     if (hit) {
       progress(ctx, 'train', 'trained state found in the cache (' + lim.deals + ' deals)');
       const t2 = nowMs(), h = await MB.sha256File(hit.statePath); ctx.timing.cacheVerifyMs = ms2(nowMs() - t2);
       if (h.ok && h.sha256 === hit.meta.stateSha256) { statePath = hit.statePath; cacheHit = true; trainInfo = hit.meta.train || null; repro.stateSha256 = h.sha256; repro.stateBytes = h.bytes; }
       else cache.remove(hit.key);
     }
+    const changed = async (stage) => { const v = await programChanged(); return v ? fail(v.code || 'solver-not-available', 'The solver program file changed after it was verified and failed the new check (' + stage + ' not started): ' + v.message, { stage }) : null; };
     if (!statePath) {
       if (remaining() < 1000) return fail('analysis-timeout', 'The analysis time limit (' + lim.timeoutMs + ' ms) was reached before training', { stage: 'train' });
-      progress(ctx, 'train', 'training ' + lim.deals + ' deals (threads ' + lim.threads + ', memory ' + lim.memMiB + ' MiB)');
+      { const ch = await changed('train'); if (ch) return ch; }
+      progress(ctx, 'train', 'training ' + lim.deals + ' deals (' + (stream.streams === 'deal' ? 'deal streams, batches of ' + stream.batchDeals + ', threads ' + lim.threads : 'shared stream: one training thread') + ', memory ' + lim.memMiB + ' MiB)');
       const t2 = nowMs();
       const tr2 = await bridge.train({ specText }, { deals: lim.deals, threads: lim.threads, memMiB: lim.memMiB, timeoutMs: Math.min(remaining(), MB.LIMITS.timeoutMs.max), signal: ctx.signal, keep: true });
       ctx.timing.trainMs = ms2(nowMs() - t2);
       if (!tr2.ok) return fail(tr2.code === 'solver-cancelled' && aborted() ? 'analysis-cancelled' : tr2.code, 'Training failed: ' + tr2.message, { stage: 'train', exitCode: tr2.exitCode, stderr: String(tr2.stderr || '').slice(0, 600) });
       const info = tr2.info || {};
-      trainInfo = { totalDeals: tr2.totalDeals, threadsUsed: tr2.threadsUsed, wallSeconds: tr2.wallSeconds, peakRssMiB: tr2.peakRssMiB, rows: info.rows, states: info.states, tableMiB: info.tableMiB, ms: tr2.ms };
+      trainInfo = { totalDeals: tr2.totalDeals, iterations: tr2.totalIterations, streams: stream.streams, batchDeals: stream.batchDeals, threadsRequested: lim.threads, threadsUsed: tr2.threadsUsed,
+        wallSeconds: tr2.wallSeconds, peakRssMiB: tr2.peakRssMiB, rows: info.rows, states: info.states, tableMiB: info.tableMiB, ms: tr2.ms };
       repro.stateSha256 = tr2.stateSha256; repro.stateBytes = tr2.stateBytes;
       if (cache && rq.useCache !== false) {
-        const p = cache.put(specSha256, lim.deals, tr2.statePath, { stateSha256: tr2.stateSha256, stateBytes: tr2.stateBytes, build: repro.build, train: trainInfo });
+        const p = cache.put(specSha256, lim.deals, tr2.statePath, { stateSha256: tr2.stateSha256, stateBytes: tr2.stateBytes, build: repro.build, train: trainInfo }, stream);
         bridge.cleanup(tr2.jobDir);
         if (!p.ok) return fail('state-cache-failed', 'The trained state could not be stored: ' + p.message, { stage: 'train' });
         statePath = p.statePath;
       } else { statePath = tr2.statePath; jobDir = tr2.jobDir; }
     }
     resources.stateBytes = repro.stateBytes;
+    if (trainInfo) {
+      // the deals mwcli trained (deal streams: whole batches, so ceil(deals / B) x B) and its iteration count, as it reported them
+      resources.trainingDeals = trainInfo.totalDeals === undefined ? null : trainInfo.totalDeals;
+      repro.training.trainingDeals = resources.trainingDeals; repro.training.iterations = trainInfo.iterations === undefined ? (stream.batchDeals === 1 ? resources.trainingDeals : null) : trainInfo.iterations;
+    }
     if (trainInfo) Object.assign(resources, { peakRssMiB: trainInfo.peakRssMiB === undefined ? null : trainInfo.peakRssMiB, threadsUsed: trainInfo.threadsUsed === undefined ? null : trainInfo.threadsUsed,
       tableMiB: trainInfo.tableMiB === undefined ? null : trainInfo.tableMiB, rows: trainInfo.rows === undefined ? null : trainInfo.rows, states: trainInfo.states === undefined ? null : trainInfo.states, wallSeconds: trainInfo.wallSeconds === undefined ? null : trainInfo.wallSeconds });
+    if (fin(resources.threadsUsed) && resources.threadsUsed < lim.threads) warnings.push(warn('threads-not-used', 'mwcli trained on ' + resources.threadsUsed + ' thread' + (resources.threadsUsed === 1 ? '' : 's') + ' although ' + lim.threads + ' were requested' + (stream.streams === 'shared' ? ' (the default shared action stream trains on one thread; limits.streams "deal" trains on more, as another strategy sample)' : ' (its own choice)')));
     if (cacheHit) { warnings.push(warn('cache-hit', 'The trained state came from the analysis cache (spec ' + specSha256.slice(0, 12) + '..., ' + lim.deals + ' deals, state ' + repro.stateSha256.slice(0, 12) + '...); peak RSS and table size are from that training')); }
     try {
       // node
       if (aborted()) return fail('analysis-cancelled', 'The analysis was cancelled', { stage: 'node' });
       if (remaining() < 1000) return fail('analysis-timeout', 'The analysis time limit was reached before the node query', { stage: 'node' });
+      { const ch = await changed('node'); if (ch) return ch; }
       progress(ctx, 'node', 'reading the hero decision (mwcli --node)');
       const t3 = nowMs(), nd = await bridge.node({ specText }, statePath, tr.node, { memMiB: lim.memMiB, timeoutMs: Math.min(remaining(), MB.DEFAULTS.timeoutMs.node), signal: ctx.signal });
       ctx.timing.nodeMs = ms2(nowMs() - t3);
@@ -427,6 +512,14 @@ function createAnalyzer(cfg) {
       if (!quality.keyFound) warnings.push(warn('key-not-found'));
       if (quality.reachUsesUniform) warnings.push(warn('reach-uses-uniform'));
       if (!Array.isArray(it.average)) return fail('no-strategy-row', 'The hero hand ' + dp.hero.cards.join('') + ' has no stored strategy at this node after ' + lim.deals + ' deals: no frequencies to show (raise the deal budget)', { stage: 'node' });
+      // An average that is EXACTLY uniform is the engine's starting strategy: the row's average sums were only ever updated while every
+      // regret was zero (regret matching then plays 1/k each), so the row has not been trained yet. Those numbers are not a strategy and
+      // are never shown as one (the same rule as a missing row; the stored row is kept in the error detail for inspection).
+      if (it.average.length >= 2 && it.average.every((p) => fin(p) && Math.abs(p - 1 / it.average.length) <= UNIFORM_TOLERANCE)) {
+        return fail('strategy-not-trained', 'The stored average strategy of ' + dp.hero.cards.join('') + ' at this node is exactly uniform (1/' + it.average.length + ' for each of ' + it.average.length +
+          ' actions) after ' + lim.deals + ' deals: the engine has recorded only its starting strategy for this row, which is not a strategy; no frequencies are shown (raise the deal budget)',
+          { stage: 'node', storedAverage: it.average.slice(), storedCurrent: Array.isArray(it.current) ? it.current.slice() : null });
+      }
       const map = T.mapNodeActions(dp, out);
       // EV
       let evOut = null;
@@ -436,6 +529,7 @@ function createAnalyzer(cfg) {
         const evReq = { path: tr.node.path.slice(), board: tr.node.board.slice(), hands: [tr.heroRangeIndex], policy: 'average', method: rq.evMethod, samples: lim.evSamples, seed: lim.evSeed,
           timeLimitMs: Math.min(DEFAULTS.evTimeLimitMs, lim.timeoutMs), threads: lim.threads };
         repro.evRequest = evReq; repro.evRequestSha256 = sha256(JSON.stringify(evReq));
+        { const ch = await changed('ev'); if (ch) return ch; }
         progress(ctx, 'ev', 'action EVs (mwcli --ev, ' + rq.evMethod + ', seed ' + lim.evSeed + ', ' + lim.evSamples + ' samples)');
         const t4 = nowMs(), ev = await bridge.ev({ specText }, statePath, evReq, { memMiB: lim.memMiB, threads: lim.threads, timeoutMs: Math.min(remaining(), MB.DEFAULTS.timeoutMs.ev), signal: ctx.signal });
         ctx.timing.evMs = ms2(nowMs() - t4);
@@ -485,8 +579,10 @@ function createAnalyzer(cfg) {
       let di = 0; for (const h of history) { if (h.chance) continue; const st = tr.steps[di++]; if (st) { h.historyIndex = st.historyIndex; h.tableSeat = st.tableSeat; h.position = st.position; h.type = st.type; } }
       const parts = {
         source: { kind: 'native-calculation',
-          label: 'EightMax 5.35 native calculation (mwcli build ' + repro.build + ') / ' + lim.deals.toLocaleString('en-US') + ' deals / seed ' + rq.seed + ' / ' + tr.model.payoff + ' / ' + tr.spec.abstraction + ' abstraction / ' + rq.menus + ' menus',
-          detail: { engine: T.ENGINE, build: repro.build, deals: lim.deals, threadsRequested: lim.threads, threadsUsed: resources.threadsUsed, abstraction: tr.spec.abstraction, payoff: tr.model.payoff, protocol: tr.spec.protocol,
+          label: 'EightMax 5.35 native calculation (mwcli build ' + repro.build + ') / ' + (fin(resources.trainingDeals) ? resources.trainingDeals : lim.deals).toLocaleString('en-US') + ' deals / seed ' + rq.seed + ' / ' + tr.model.payoff + ' / ' + tr.spec.abstraction + ' abstraction / ' + rq.menus + ' menus'
+            + (stream.streams === 'deal' ? ' / deal streams (batches of ' + stream.batchDeals + ')' : ''),
+          detail: { engine: T.ENGINE, build: repro.build, deals: lim.deals, trainingDeals: resources.trainingDeals, streams: stream.streams, batchDeals: stream.batchDeals, iterations: repro.training.iterations,
+            threadsRequested: lim.threads, threadsUsed: resources.threadsUsed, abstraction: tr.spec.abstraction, payoff: tr.model.payoff, protocol: tr.spec.protocol,
             n: tr.spec.n, liveSeats: tr.liveSeats, model: tr.model, menus: tr.menus, changes: tr.changes, recordedAction: tr.recordedAction, cacheHit, train: trainInfo,
             evConvention: evOut && evOut !== null ? 'evBB = the engine\'s action EV in big blinds: net chips of the hero relative to the study root (plus its own ante); evFromDecisionBB adds the chips already committed at this decision' : null,
             evUtility: rq.ev && ctx.evUtility ? ctx.evUtility : null, notInTree: map.notInTree } },
@@ -573,31 +669,39 @@ function createAnalyzer(cfg) {
    *  opts: {record (when the result does not embed it), recompute, useCache (recompute; default false = train again), signal, onProgress}. */
   async function verifyResult(result, opts) {
     const o = opts || {}, checks = [], check = (name, ok, detail) => { checks.push({ name, ok: !!ok, detail: detail || '' }); return !!ok; };
+    let numbers = null;   // null: no numbers (a refusal); false: not re-checked; true: re-checked bit for bit
+    const verdictOf = (ok) => (!ok ? 'rejected' : numbers === false ? 'structure-verified' : 'verified');
+    const done = (extra) => { const ok = checks.length > 0 && checks.every((x) => x.ok); return Object.assign({ ok, verdict: verdictOf(ok), numbersVerified: ok ? numbers : false, checks }, extra || {}); };
     try {
       const sv = R.validate(result);
       check('result format and honesty rules', sv.ok, sv.problems.slice(0, 5).map((p) => p.code + ': ' + p.message).join('; '));
-      if (!isObj(result) || !isObj(result.input)) return { ok: false, checks };
+      if (!isObj(result) || !isObj(result.input)) { check('input block present', false, 'the result has no input block'); return done(); }
       const recIn = o.record || result.input.record;
       const pr = recIn ? parseRecord(recIn) : { ok: false, message: 'the result does not embed its record and none was given' };
-      if (!check('record available', pr.ok, pr.ok ? '' : pr.message)) return { ok: false, checks };
+      if (!check('record available', pr.ok, pr.ok ? '' : pr.message)) return done();
       const rec = pr.record, rv = RH.validate(rec);
-      if (!check('record validates', rv.ok, rv.ok ? '' : rv.errors.slice(0, 3).map((e) => e.code + ' ' + e.message).join('; '))) return { ok: false, checks };
+      if (!check('record validates', rv.ok, rv.ok ? '' : rv.errors.slice(0, 3).map((e) => e.code + ' ' + e.message).join('; '))) return done();
       check('record SHA-256', sha256(RH.toLine(rec)) === result.input.recordSha256, sha256(RH.toLine(rec)) + ' vs ' + result.input.recordSha256);
       check('record key', RH.recordKey(rec) === result.input.recordKey, RH.recordKey(rec) + ' vs ' + result.input.recordKey);
       const k = result.input.actionIndex, dp = HR.decisionPoint(rec, k);
       const dps = R.decisionPointSummary(dp, { tags: dp.ok ? HR.classify(dp) : [] });
       const same = JSON.stringify(dps) === JSON.stringify(result.input.decisionPoint);
       check('decision point reconstructed (HandLedger) and equal to the saved one', dp.ok && same, dp.ok ? (same ? '' : 'the reconstructed decision point differs') : (dp.problems || []).map((p) => p.code).join(', '));
-      if (!dp.ok) return { ok: false, checks };
+      if (!dp.ok) return done();
       const kind = result.source && result.source.kind, rq = result.request || {};
+      if (kind !== 'none') numbers = false;
+      // the saved numbers agree with their own bit records (reproducibility.evBits: per engine slot for a native result, per action
+      // for a chart result); this checks the result's internal consistency, not the solver
+      const bitsOk = evBitsConsistent(result);
+      if (bitsOk !== null) check('EV bits recorded in reproducibility.evBits equal the shown EVs', bitsOk.ok, bitsOk.detail);
       if (kind !== 'none') {
         // an approximation's node is the chart's nearby situation: as in approximationResult, its node identity checks do not apply
         const v = kind === 'approximation' ? (() => { const x = DV.validate(dp, Object.assign({}, result, { node: undefined })); const pr = x.problems.filter((p) => p.code !== 'node-missing'); return { ok: pr.length === 0, problems: pr }; })() : DV.validate(dp, result);
         check('every action legal (decision validator' + (kind === 'approximation' ? ', actions only: the node is the chart\'s nearby situation' : '') + ')', v.ok, v.problems.slice(0, 5).map((p) => p.code + ': ' + p.message).join('; '));
       } else check('no actions on a refusal', Array.isArray(result.actions) && result.actions.length === 0, '');
       if (kind === 'native-calculation' || (kind === 'none' && result.reproducibility && result.reproducibility.specSha256) || (kind === 'none' && result.source.detail && result.source.detail.stage === 'translation')) {
-        const nr = normaliseRequest(rq);
-        const tr = T.translate(dp, { seed: nr.request.seed, payoff: nr.request.payoff, menus: nr.request.menus === 'light' ? T.MENU_PRESETS.light : undefined, ev: { samples: nr.request.limits.evSamples, seed: nr.request.limits.evSeed } });
+        const nr = normaliseRequest(Object.assign({}, rq, { useCache: undefined }));
+        const tr = T.translate(dp, translateOpts(nr.request));
         if (kind === 'none' && result.source.detail.stage === 'translation') check('translation refused again with the same code', !tr.ok && tr.code === result.source.detail.code, tr.ok ? 'now translates' : tr.code);
         else {
           const rp = result.reproducibility || {};
@@ -613,7 +717,12 @@ function createAnalyzer(cfg) {
           check('same chart file (SHA-256)', L.source.sha256 === d.sha256 && L.source.chartId === d.chartId, L.source.sha256 + ' ' + L.source.chartId);
           const fr = (kind === 'precomputed-strategy' ? L.actions.map((a) => [a.label, MB.bitsOf(a.frequency), fin(a.evBB) ? MB.bitsOf(a.evBB) : null]) : null);
           const saved = kind === 'precomputed-strategy' ? result.actions.map((a) => [a.chartLabel, MB.bitsOf(a.frequency), fin(a.evBB) ? MB.bitsOf(a.evBB) : null]) : null;
-          if (fr) check('chart frequencies and EVs bit-identical', JSON.stringify(fr) === JSON.stringify(saved), '');
+          if (fr) { if (check('chart frequencies and EVs bit-identical', JSON.stringify(fr) === JSON.stringify(saved), '')) numbers = true; }
+          else {
+            // an approximation: the chart actions mapped again (merged actions add their frequencies in chart order)
+            const ap = approxBits(result.actions, L.actions);
+            if (check('approximation: chart frequencies and EVs bit-identical (after the action mapping)', ap.ok, ap.detail)) numbers = true;
+          }
         }
       }
       if (kind === 'none' && result.source.detail && result.source.detail.stage === 'lookup') {
@@ -628,10 +737,11 @@ function createAnalyzer(cfg) {
         check('recomputed: still a native calculation', r2.source.kind === 'native-calculation', r2.errors.map((e) => e.code).join(', '));
         for (const key of ['specSha256', 'stateSha256', 'nodeOutputSha256', 'evRequestSha256']) check('recomputed: ' + key + ' identical', a[key] === b[key], b[key] + ' vs ' + a[key]);
         check('recomputed: EV bits identical', JSON.stringify(a.evBits) === JSON.stringify(b.evBits), JSON.stringify(b.evBits));
-        check('recomputed: actions and frequency bits identical', JSON.stringify(a.actions) === JSON.stringify(b.actions), '');
+        if (check('recomputed: actions and frequency bits identical', JSON.stringify(a.actions) === JSON.stringify(b.actions), '')) numbers = true;
       }
-      return { ok: checks.every((x) => x.ok), checks, recomputed };
-    } catch (e) { checks.push({ name: 'verification error', ok: false, detail: msgOf(e) }); return { ok: false, checks }; }
+      if (kind === 'native-calculation' && !o.recompute) checks.push({ name: 'solver numbers (state, node output, frequencies, EVs) NOT re-checked: run verify-result with --recompute', ok: true, detail: 'structure verified only', notChecked: true });
+      return done({ recomputed });
+    } catch (e) { checks.push({ name: 'verification error', ok: false, detail: msgOf(e) }); return done(); }
   }
 
   function close() { closed = true; if (bridge) bridge.cleanupAll(); }
@@ -645,4 +755,4 @@ async function analyze(record, k, opts, cfg) {
   try { return await a.analyze(record, k, opts); } finally { a.close(); }
 }
 
-module.exports = Object.freeze({ TOOL, APP_ROOT, DEFAULTS, BOUNDS, FALLBACK_HIGH, normaliseRequest, createStateCache, createAnalyzer, analyze, stableHashes, parseRecord });
+module.exports = Object.freeze({ TOOL, APP_ROOT, DEFAULTS, BOUNDS, DEAL_BATCH_DEFAULT, FALLBACK_HIGH, normaliseRequest, translateOpts, createStateCache, createAnalyzer, analyze, stableHashes, parseRecord });

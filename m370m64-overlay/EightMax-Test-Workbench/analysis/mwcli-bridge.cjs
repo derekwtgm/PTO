@@ -7,8 +7,10 @@
  * Rules:
  *  - child_process.spawn with an absolute program path and an argument ARRAY, never a shell;
  *  - every job writes its files in its own work dir under os.tmpdir()/EightMax-Workbench-Analysis/ (a work dir inside the
- *    application folder is refused) and the dir is removed afterwards unless keep:true;
- *  - timeout and AbortSignal cancellation kill the process (Windows: taskkill /T /F, spawned without a shell; POSIX: SIGKILL);
+ *    application folder is refused) and the dir is removed afterwards unless keep:true; on POSIX the work base is created with mode
+ *    0700 and refused when it belongs to another user or is writable by group or others (a shared temp dir);
+ *  - timeout and AbortSignal cancellation kill the process tree (Windows: taskkill /T /F, spawned without a shell; Linux: SIGKILL to
+ *    every descendant found in /proc, then to mwcli; other POSIX systems: SIGKILL to mwcli, which runs as one process);
  *  - stdout is capped (solver-output-too-large), stderr is truncated;
  *  - exit codes: 0 ok, 1 refused, 2 usage, 3 checkpoint unreadable, 4 save failed, any other code or a signal = crashed;
  *  - stdout is parsed strictly (one JSON object, nothing else) and checked per verb (solver-output-corrupt);
@@ -103,13 +105,27 @@ function isInside(child, parent) {
 }
 function defaultWorkBase() { return path.join(os.tmpdir(), WORK_DIR_NAME); }
 
+/** POSIX: why a dir is not private to this user (null when it is): another owner, or writable by group / others. Windows: null. */
+function privateDirProblem(dir) {
+  if (process.platform === 'win32' || typeof process.getuid !== 'function') return null;
+  try {
+    const st = fs.statSync(dir);
+    if (!st.isDirectory()) return dir + ' is not a directory';
+    if (st.uid !== process.getuid()) return dir + ' belongs to another user (uid ' + st.uid + ', this process runs as uid ' + process.getuid() + ')';
+    if (st.mode & 0o022) return dir + ' is writable by group or others (mode ' + (st.mode & 0o777).toString(8) + ')';
+    return null;
+  } catch (e) { return 'cannot check ' + dir + ': ' + e.message; }
+}
+
 /** Creates a fresh job dir under the work base. {ok, dir} or {ok:false, code:'solver-workdir-refused'}. */
 function makeJobDir(cfg) {
   const base = path.resolve((cfg && cfg.workBase) || defaultWorkBase()), app = (cfg && cfg.appRoot) || APP_ROOT;
   if (isInside(base, app)) return fail(CODES.workDir, 'Refused: the analysis work dir ' + base + ' is inside the application folder ' + app);
   try {
-    fs.mkdirSync(base, { recursive: true });
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 });
     if (isInside(base, app)) return fail(CODES.workDir, 'Refused: the analysis work dir resolves inside the application folder');
+    const pp = privateDirProblem(base);
+    if (pp) return fail(CODES.workDir, 'Refused: the analysis work base is not private to this user: ' + pp + ' (remove it or choose another work dir)');
     const dir = fs.mkdtempSync(path.join(base, 'job-' + process.pid + '-'));
     return { ok: true, dir };
   } catch (e) { return fail(CODES.workDir, 'Cannot create the analysis work dir under ' + base + ': ' + e.message); }
@@ -131,6 +147,20 @@ function childEnv(base, extra) {
   return Object.assign(env, extra || {});
 }
 
+/** Linux: every descendant of pid (from /proc/<n>/stat), children before grandchildren. Elsewhere: []. */
+function descendantsOf(pid) {
+  if (process.platform !== 'linux') return [];
+  let names; try { names = fs.readdirSync('/proc'); } catch (e) { return []; }
+  const kids = new Map();
+  for (const n of names) {
+    if (!/^\d+$/.test(n)) continue;
+    try { const t = fs.readFileSync('/proc/' + n + '/stat', 'utf8'), f = t.slice(t.lastIndexOf(')') + 2).split(' '), pp = Number(f[1]); if (!kids.has(pp)) kids.set(pp, []); kids.get(pp).push(Number(n)); } catch (e) { /* gone */ }
+  }
+  const out = [], q = [pid];
+  while (q.length) { const p = q.shift(); for (const k of kids.get(p) || []) if (!out.includes(k)) { out.push(k); q.push(k); } }
+  return out;
+}
+
 function killTree(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {
@@ -141,7 +171,9 @@ function killTree(child) {
       k.on('exit', () => setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch (e) { /* gone */ } }, 500));
     } catch (e) { try { child.kill('SIGKILL'); } catch (e2) { /* gone */ } }
   } else {
+    const below = descendantsOf(child.pid);   // taken before mwcli dies (its helpers would be re-parented)
     try { child.kill('SIGKILL'); } catch (e) { /* gone */ }
+    for (const p of below.reverse()) { try { process.kill(p, 'SIGKILL'); } catch (e) { /* gone */ } }
   }
 }
 
@@ -440,7 +472,9 @@ function create(options) {
     });
   }
 
-  // training: mwcli spec.json DEALS THREADS out.state memMiB [in.state]; on resume DEALS are ADDITIONAL deals
+  // training: mwcli spec.json ITER THREADS out.state memMiB [in.state]; on resume ITER are ADDITIONAL iterations.
+  // ITER counts BATCHES when the spec has actionStreams "deal" with batchDeals B > 1 (measured: ITER 1250 x B 8 = trainingDeals
+  // 10000): ITER = ceil(deals / B) and the deals trained are ITER x B (reported by mwcli as trainingDeals).
   function train(spec, opts) {
     const op = opts || {}, to = timeoutOf('train', op); if (!to.ok) return Promise.resolve(to);
     const lim = validateLimits({ deals: op.deals, threads: op.threads, memMiB: op.memMiB }, ['deals', 'threads', 'memMiB']);
@@ -448,30 +482,36 @@ function create(options) {
     const src = specSource(spec); if (!src.ok) return Promise.resolve(src);
     const sp = checkSpecShape(src.value); if (sp.length) return Promise.resolve(fail(CODES.badRequest, sp.join('; '), { problems: sp }));
     if (op.resumeFrom !== undefined && (typeof op.resumeFrom !== 'string' || !path.isAbsolute(op.resumeFrom))) return Promise.resolve(fail(CODES.badRequest, 'resumeFrom must be an absolute path'));
+    const B = src.value.batchDeals === undefined ? 1 : src.value.batchDeals, streams = src.value.actionStreams === undefined ? 'shared' : src.value.actionStreams;
+    if (!(isInt(B) && B >= 1 && B <= 64)) return Promise.resolve(fail(CODES.badRequest, 'spec.batchDeals must be 1..64'));
+    if (B > 1 && streams !== 'deal') return Promise.resolve(fail(CODES.badRequest, 'spec.batchDeals > 1 is used here only with actionStreams "deal"'));
+    const iterations = Math.ceil(op.deals / B), expectDeals = iterations * B;
     return exclusive(op.signal, async () => {
       const jd = makeJobDir(cfg); if (!jd.ok) return jd;
       const dir = jd.dir, specFile = path.join(dir, 'spec.json'), stateFile = path.join(dir, 'state.state');
       let keep = false;
       try {
         fs.writeFileSync(specFile, src.text);
-        const args = [specFile, String(op.deals), String(op.threads), stateFile, String(op.memMiB)].concat(op.resumeFrom ? [op.resumeFrom] : []);
+        const args = [specFile, String(iterations), String(op.threads), stateFile, String(op.memMiB)].concat(op.resumeFrom ? [op.resumeFrom] : []);
         const r = await proc(args, dir, to.timeoutMs, op.signal, op.env);
-        const common = { verb: 'train', deals: op.deals, threads: op.threads, memMiB: op.memMiB, resumedFrom: op.resumeFrom || null, specSha256: sha256Text(src.text) };
+        const common = { verb: 'train', deals: op.deals, threads: op.threads, memMiB: op.memMiB, actionStreams: streams, batchDeals: B, iterationsArgument: iterations,
+          resumedFrom: op.resumeFrom || null, specSha256: sha256Text(src.text) };
         if (!r.ok) return Object.assign(strip(r), common);
         const p = parseVerb('train', r.stdout); if (!p.ok) return Object.assign(corrupt('train', r, p.problems), common);
         const info = p.value, bad = [];
         if (info.cancelled) return Object.assign(strip(r), common, { ok: false, code: CODES.cancelled, message: 'mwcli reported the training as cancelled', info });
         if (info.limitReached === true) return Object.assign(strip(r), common, { ok: false, code: CODES.incomplete, message: 'mwcli reached its table limit before the requested deals', info });
         if (info.threads < 1 || info.threads > op.threads) bad.push('threads used ' + info.threads + ' outside 1..' + op.threads);   // mwcli may use fewer
-        if (info.attemptedDealsThisSession !== undefined && info.attemptedDealsThisSession !== op.deals) bad.push('attemptedDealsThisSession ' + info.attemptedDealsThisSession + ' != ' + op.deals);
-        if (!op.resumeFrom && info.iterations !== op.deals) bad.push('iterations ' + info.iterations + ' != ' + op.deals);
-        if (op.resumeFrom && info.iterations < op.deals) bad.push('iterations ' + info.iterations + ' < ' + op.deals);
+        if (info.attemptedDealsThisSession !== undefined && info.attemptedDealsThisSession !== expectDeals) bad.push('attemptedDealsThisSession ' + info.attemptedDealsThisSession + ' != ' + expectDeals);
+        if (!op.resumeFrom && info.iterations !== iterations) bad.push('iterations ' + info.iterations + ' != ' + iterations + (B > 1 ? ' (batches of ' + B + ')' : ''));
+        if (!op.resumeFrom && info.trainingDeals !== expectDeals) bad.push('trainingDeals ' + info.trainingDeals + ' != ' + expectDeals);
+        if (op.resumeFrom && info.iterations < iterations) bad.push('iterations ' + info.iterations + ' < ' + iterations);
         if (bad.length) return Object.assign(corrupt('train', r, bad), common);
         const h = await sha256File(stateFile);
         if (!h.ok) return Object.assign(corrupt('train', r, ['mwcli exited 0 but wrote no readable state file']), common);
         keep = op.keep === true;
         return Object.assign(strip(r), common, {
-          totalDeals: info.iterations, threadsUsed: info.threads, info, wallSeconds: info.wallSeconds, peakRssMiB: info.processPeakRssMiB,
+          totalDeals: info.trainingDeals, totalIterations: info.iterations, threadsUsed: info.threads, info, wallSeconds: info.wallSeconds, peakRssMiB: info.processPeakRssMiB,
           stateSha256: h.sha256, stateBytes: h.bytes, kept: keep,
           jobDir: keep ? dir : null, specPath: keep ? specFile : null, statePath: keep ? stateFile : null,
         });
@@ -532,6 +572,14 @@ function create(options) {
   });
 }
 
+/** Fields of the --ev output that change from run to run while every EV number stays bit-identical: run times (elapsedMs, deadline,
+ *  execution) and the work counters (work.treeVisits and the others depend on the thread scheduling). Any byte or field comparison of
+ *  --ev outputs leaves them out (evOutputStable). */
+const EV_VOLATILE_FIELDS = Object.freeze(['elapsedMs', 'deadline', 'execution', 'work']);
+function evOutputStable(out) { const x = Object.assign({}, out || {}); for (const k of EV_VOLATILE_FIELDS) delete x[k]; return x; }
+/** SHA-256 of a text output with LF line ends and with CRLF line ends (mwcli.exe on Windows writes CRLF, the Linux build LF). */
+function lineEndHashes(text) { const lf = String(text).replace(/\r\n/g, '\n'); return { lf: sha256Text(lf), crlf: sha256Text(lf.replace(/\n/g, '\r\n')) }; }
+
 /** Tests only: a fake CLI named by EIGHTMAX_M64_TEST_CLI, run with process.execPath. Production code never calls this. */
 function testProgramFromEnv(env) {
   const f = (env || process.env).EIGHTMAX_M64_TEST_CLI;
@@ -542,5 +590,5 @@ function testProgramFromEnv(env) {
 module.exports = Object.freeze({
   BRIDGE_VERSION, APP_ROOT, WORK_DIR_NAME, LIMITS, DEFAULTS, CODES, EXIT_CODES, VERBS,
   create, runProcess, validateLimits, parseStrict, checkSchema, sha256File, bitsOf,
-  defaultWorkBase, makeJobDir, removeJobDir, isInside, testProgramFromEnv,
+  defaultWorkBase, makeJobDir, removeJobDir, isInside, testProgramFromEnv, EV_VOLATILE_FIELDS, evOutputStable, lineEndHashes, privateDirProblem, descendantsOf,
 });
