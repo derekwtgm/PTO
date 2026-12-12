@@ -297,9 +297,19 @@ function committedCheck(o, R0, S, sdir, nodeOut) {
     C.compared.push({ name: 'node output SHA-256', ok: nodeSame !== 'different', committed: E.nodeOutputSha256, now: raw, note: nodeSame });
     C.nodeOutput = nodeSame;
     c('EV bits', E.evBits, S.evBits);
-    // the EV output without its run-to-run fields (MB.EV_VOLATILE_FIELDS: elapsedMs, deadline, execution, work)
+    // the EV output without its run-to-run fields (MB.EV_VOLATILE_FIELDS: elapsedMs, deadline, execution, work). Every EV, EV bit,
+    // strategy, count and text must be identical; only the inference statistics (MB.EV_LIBM_FIELDS, computed through the C library's
+    // erfc/pow/log/sin/cos) may differ in the last places on another CPU or C library, up to MB.EV_LIBM_REL_TOLERANCE, and each such
+    // value is listed (Milestone 6.4 round 7)
     const evC = path.join(COMMITTED, 'expected-ev-output.json');
-    if (fs.existsSync(evC)) c('EV output without ' + MB.EV_VOLATILE_FIELDS.join(', '), MB.evOutputStable(readJson(evC)), MB.evOutputStable(readJson(path.join(sdir, 'ev.json'))));
+    if (fs.existsSync(evC)) {
+      const ec = readJson(evC), en = readJson(path.join(sdir, 'ev.json')), cmp = MB.evOutputCompare(ec, en);
+      const note = cmp.identical ? 'identical' : cmp.withinRounding ? 'identical apart from the last places of ' + cmp.rounding.length + ' inference statistic(s) computed through the C library (' + cmp.rounding.map((r) => r.path).join(', ') + '; largest relative difference ' + cmp.maxRel.toExponential(2) + ', at most ' + MB.EV_LIBM_REL_TOLERANCE + ' accepted); every EV, EV bit and strategy identical' : cmp.differences.length + ' value(s) differ: ' + cmp.differences.slice(0, 6).map((d) => d.path).join(', ');
+      const entry = { name: 'EV output without ' + MB.EV_VOLATILE_FIELDS.join(', '), ok: cmp.withinRounding, note, rounding: cmp.rounding, differences: cmp.differences.slice(0, 20) };
+      if (!cmp.withinRounding) { entry.committed = MB.evOutputStable(ec); entry.now = MB.evOutputStable(en); }
+      C.compared.push(entry);
+      if (cmp.rounding.length) C.rounding = (C.rounding || []).concat(cmp.rounding.map((r) => Object.assign({ output: 'ev' }, r)));
+    }
   }
   // with the very same program and settings, the outputs must be the committed ones (determinism); another build of 5.35 (the Windows
   // release against the Linux build) is reported, not failed: the Workbench-vs-standalone comparison above is the test
@@ -391,7 +401,7 @@ function finish(R0, o, work, t0) {
   R0.summary = R0.problems.length ? R0.problems[0].split('\n')[0]
     : (R0.ok ? 'identical' : R0.differences.length + ' difference(s)') + ': ' + facts + '/' + R0.facts.length + ' facts, ' + comps + '/' + R0.comparisons.length + ' Workbench-vs-standalone comparisons'
       + (R0.precomputed ? ', precomputed ' + R0.precomputed.checks.filter((c) => c.ok).length + '/' + R0.precomputed.checks.length : '')
-      + (R0.committed && R0.committed.present ? ', committed expectations ' + (R0.committed.identical ? 'reproduced' : 'not all reproduced' + (R0.committed.sameProgram ? '' : ' (another build of the program)')) : '')
+      + (R0.committed && R0.committed.present ? ', committed expectations ' + (R0.committed.identical ? 'reproduced' + (R0.committed.rounding && R0.committed.rounding.length ? ' (' + R0.committed.rounding.length + ' inference statistic(s) differ in the last places, listed)' : '') : 'not all reproduced' + (R0.committed.sameProgram ? '' : ' (another build of the program)')) : '')
       + ' (' + (R0.timings.totalMs / 1000).toFixed(1) + ' s)';
   writeJson(path.join(o.out, 'first-integration.json'), R0);
   fs.writeFileSync(path.join(o.out, 'first-integration.md'), markdown(R0));

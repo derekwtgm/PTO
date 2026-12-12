@@ -188,7 +188,7 @@ const warn = (code, message, extra) => Object.assign({ code, message: message ||
 function stableHashes(result) {
   const r = result || {}, rp = r.reproducibility || {};
   return { sourceKind: r.source ? r.source.kind : null, specSha256: rp.specSha256 || null, specCanonicalSha256: rp.specCanonicalSha256 || null, stateSha256: rp.stateSha256 || null,
-    nodeRequestSha256: rp.nodeRequestSha256 || null, nodeOutputSha256: rp.nodeOutputSha256 || null, evRequestSha256: rp.evRequestSha256 || null,
+    nodeRequestSha256: rp.nodeRequestSha256 || null, nodeOutputSha256: rp.nodeOutputSha256 || null, nodeOutputSha256Lf: rp.nodeOutputSha256Lf || null, evRequestSha256: rp.evRequestSha256 || null,
     evBits: Array.isArray(rp.evBits) ? rp.evBits.slice() : null, chartSha256: rp.chartSha256 || null,
     actions: (r.actions || []).map((a) => ({ id: a.id, frequency: a.frequency, frequencyBits: fin(a.frequency) ? MB.bitsOf(a.frequency) : null, evBits: fin(a.evBB) ? MB.bitsOf(a.evBB) : null })) };
 }
@@ -502,7 +502,7 @@ function createAnalyzer(cfg) {
       const t3 = nowMs(), nd = await bridge.node({ specText }, statePath, tr.node, { memMiB: lim.memMiB, timeoutMs: Math.min(remaining(), MB.DEFAULTS.timeoutMs.node), signal: ctx.signal });
       ctx.timing.nodeMs = ms2(nowMs() - t3);
       if (!nd.ok) return fail(nd.code === 'solver-cancelled' && aborted() ? 'analysis-cancelled' : nd.code, 'Node query failed: ' + nd.message, { stage: 'node' });
-      const out = nd.output; repro.nodeOutputSha256 = nd.outputSha256;
+      const out = nd.output; repro.nodeOutputSha256 = nd.outputSha256; repro.nodeOutputSha256Lf = nd.outputSha256Lf || null;
       const chk = T.checkNode(tr, out, {});
       if (!chk.ok) return fail('node-mismatch', 'The engine node is not the recorded decision: ' + chk.problems.slice(0, 4).map((p) => p.code + ' ' + p.message).join('; '), { stage: 'node', problems: chk.problems });
       const it = out.hands.items.find((h) => h.i === tr.heroRangeIndex);
@@ -735,7 +735,11 @@ function createAnalyzer(cfg) {
         const a = stableHashes(result), b = stableHashes(r2);
         recomputed = { status: r2.coverage.status, hashes: b, timing: r2.timing, resources: r2.resources, errors: r2.errors };
         check('recomputed: still a native calculation', r2.source.kind === 'native-calculation', r2.errors.map((e) => e.code).join(', '));
-        for (const key of ['specSha256', 'stateSha256', 'nodeOutputSha256', 'evRequestSha256']) check('recomputed: ' + key + ' identical', a[key] === b[key], b[key] + ' vs ' + a[key]);
+        for (const key of ['specSha256', 'stateSha256', 'evRequestSha256']) check('recomputed: ' + key + ' identical', a[key] === b[key], b[key] + ' vs ' + a[key]);
+        // the node output compared without its line ends: mwcli.exe (Windows) writes CRLF, the Linux build LF, the JSON is the same. A
+        // result saved before Milestone 6.4 round 8 has no nodeOutputSha256Lf: its raw hash is used (LF when it was made on Linux)
+        { const la = a.nodeOutputSha256Lf || a.nodeOutputSha256, lb = b.nodeOutputSha256Lf || b.nodeOutputSha256;
+          check('recomputed: nodeOutputSha256 identical', la === lb, (a.nodeOutputSha256 === b.nodeOutputSha256 ? 'byte-identical' : la === lb ? 'identical apart from the line ends' : 'different') + ': ' + b.nodeOutputSha256 + ' vs ' + a.nodeOutputSha256); }
         check('recomputed: EV bits identical', JSON.stringify(a.evBits) === JSON.stringify(b.evBits), JSON.stringify(b.evBits));
         if (check('recomputed: actions and frequency bits identical', JSON.stringify(a.actions) === JSON.stringify(b.actions), '')) numbers = true;
       }

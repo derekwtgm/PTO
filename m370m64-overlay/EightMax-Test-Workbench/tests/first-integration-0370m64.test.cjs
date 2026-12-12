@@ -57,6 +57,25 @@ test('committed expectations agree with each other: hashes, frequencies, EV bits
   assert.equal(FIT.nodeOutputMatch(E.nodeOutputSha256, Buffer.concat([crlf, Buffer.from(' ')])), 'different');
   assert.deepEqual(MB.EV_VOLATILE_FIELDS, ['elapsedMs', 'deadline', 'execution', 'work'], 'EV output comparisons leave out the run times and the work counters');
   assert.equal(MB.evOutputStable(js('expected-ev-output.json')).work, undefined);
+  // inference statistics computed through the C library may differ in the last places on another CPU / C library (round 7: one Holm
+  // p-value ...494 vs ...493 on a GitHub Linux runner); that alone is accepted and listed, never an EV, EV bit, strategy or count
+  {
+    const ev0 = js('expected-ev-output.json'), cp = () => JSON.parse(JSON.stringify(ev0));
+    assert.deepEqual(MB.EV_LIBM_FIELDS, ['multipleComparisons', 'bounded']); assert.equal(MB.EV_LIBM_REL_TOLERANCE, 1e-12);
+    const same0 = MB.evOutputCompare(ev0, cp()); assert.equal(same0.identical, true); assert.equal(same0.withinRounding, true);
+    const vol = cp(); vol.elapsedMs = 1; vol.work = { treeVisits: 1 }; assert.equal(MB.evOutputCompare(ev0, vol).identical, true, 'volatile fields are left out');
+    const holm = cp(); holm.hands[0].multipleComparisons.holmAdjustedPvsHighest[3] = 0.006107846109778493;
+    assert.equal(ev0.hands[0].multipleComparisons.holmAdjustedPvsHighest[3], 0.006107846109778494, 'the committed value of round 7');
+    const h = MB.evOutputCompare(ev0, holm); assert.equal(h.identical, false); assert.equal(h.withinRounding, true);
+    assert.deepEqual(h.rounding.map((r) => r.path), ['.hands[0].multipleComparisons.holmAdjustedPvsHighest[3]']); assert.ok(h.maxRel > 0 && h.maxRel < 1e-15);
+    const bnd = cp(); bnd.hands[0].bounded.pairStdErr[0][1] += bnd.hands[0].bounded.pairStdErr[0][1] * Number.EPSILON; assert.equal(MB.evOutputCompare(ev0, bnd).withinRounding, true);
+    const far = cp(); far.hands[0].multipleComparisons.criticalValue *= 1 + 1e-9; assert.equal(MB.evOutputCompare(ev0, far).withinRounding, false, 'more than rounding');
+    for (const mut of [(x) => { x.hands[0].ev[1] += Math.abs(x.hands[0].ev[1]) * Number.EPSILON; }, (x) => { x.hands[0].evBits[1] = '3fe253bce0a8112c'; }, (x) => { x.hands[0].strategy[2] += x.hands[0].strategy[2] * Number.EPSILON; },
+      (x) => { x.hands[0].stdErr[1] += x.hands[0].stdErr[1] * Number.EPSILON; }, (x) => { x.hands[0].samples += 1; }, (x) => { x.coverage.policyLookups += 1; }, (x) => { x.multipleComparisons = { criticalValue: 1 }; }, (x) => { delete x.hands[0].multipleComparisons.pairs; }]) {
+      const m = cp(); mut(m); const r = MB.evOutputCompare(ev0, m);
+      assert.equal(r.withinRounding, false, 'a change outside the inference statistics is a difference: ' + JSON.stringify(r.differences.slice(0, 2)));
+    }
+  }
   assert.match(rd('expected-sha256.txt').toString('ascii'), /^[^\n]*\r\n([^\n]*\r\n)*$/, 'CRLF lines (read by the .cmd)');
   assert.equal(sha(rd('expected-node-output.json')), E.nodeOutputSha256);
   assert.equal(sha(rd('standalone-spec.json')), E.specSha256Python); assert.equal(sha(rd('standalone-node-request.json')), E.nodeRequestSha256); assert.equal(sha(rd('standalone-ev-request.json')), E.evRequestSha256);

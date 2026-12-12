@@ -314,6 +314,17 @@ test('real mwcli: native calculation of the first-integration decision, cache hi
     assert.equal(v.ok, true, JSON.stringify(v.checks.filter((x) => !x.ok)));
     assert.deepEqual([v.verdict, v.numbersVerified], ['verified', true], 'recomputed bit for bit: the numbers are verified');
     for (const k of ['specSha256', 'stateSha256', 'nodeOutputSha256', 'evRequestSha256']) assert.ok(v.checks.some((x) => x.name === 'recomputed: ' + k + ' identical' && x.ok), k);
+    // the node output is compared without its line ends (Milestone 6.4 round 7: mwcli.exe writes CRLF, the Linux build LF): a result
+    // made with mwcli.exe (another raw hash, the same LF hash) is verified here; one whose LF hash differs is not; an older result
+    // without nodeOutputSha256Lf is compared by its raw hash
+    assert.equal(rp.nodeOutputSha256Lf, rp.nodeOutputSha256, 'the Linux build writes LF: both hashes are the same');
+    const nodeCheck = (x) => x.checks.find((y) => y.name === 'recomputed: nodeOutputSha256 identical');
+    const win = JSON.parse(JSON.stringify(r)); win.reproducibility.nodeOutputSha256 = 'c'.repeat(64);
+    const vw = await an.verifyResult(win, { recompute: true }); assert.equal(nodeCheck(vw).ok, true); assert.match(nodeCheck(vw).detail, /^identical apart from the line ends/);
+    const old = JSON.parse(JSON.stringify(r)); delete old.reproducibility.nodeOutputSha256Lf;
+    const vo = await an.verifyResult(old, { recompute: true }); assert.equal(nodeCheck(vo).ok, true); assert.match(nodeCheck(vo).detail, /^byte-identical/);
+    const bad = JSON.parse(JSON.stringify(r)); bad.reproducibility.nodeOutputSha256Lf = 'd'.repeat(64);
+    const vb = await an.verifyResult(bad, { recompute: true }); assert.equal(nodeCheck(vb).ok, false); assert.equal(vb.ok, false); assert.notEqual(vb.verdict, 'verified');
     assert.deepEqual(leftovers(wb), []);
   } finally { an.close(); rm(wb); }
 });
@@ -367,6 +378,11 @@ test('command line (tools/solver-analysis-0370m64.cjs): exit codes 0 / 1 / 2, ou
     assert.equal(v.ok, true); assert.ok(v.count >= 4); assert.ok(v.results.some((x) => x.sourceKind === 'native-calculation' && x.ok && x.verdict === 'structure-verified' && x.numbersVerified === false));
     assert.ok(v.results.filter((x) => x.sourceKind !== 'native-calculation').every((x) => x.verdict === 'verified')); assert.equal(v.structureOnly, v.results.filter((x) => x.sourceKind === 'native-calculation').length);
     assert.deepEqual(require('../tools/solver-analysis-0370m64.cjs').savedResults().map((f) => path.basename(f)).sort(), v.results.map((x) => path.basename(x.file)).sort());
-    r = run('identity'); assert.equal(r.status, 1); assert.match(r.stdout, /^NOT AVAILABLE EightMax 5\.35/);
+    // identity: with an empty --solver-folder nothing is available on any platform; without it, Windows finds the bundled mwcli.exe
+    // (verified, exit 0) and other platforms have none (EIGHTMAX_M64_MWCLI cleared above, exit 1) (Milestone 6.4 round 7 on Windows)
+    r = run('identity', '--solver-folder', noSolver); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, /^NOT AVAILABLE EightMax 5\.35/);
+    r = run('identity');
+    if (process.platform === 'win32') { assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /^VERIFIED EightMax 5\.35 build 2e68f567199245a4 - solvers\/eightmax-5\.35\/mwcli\.exe/); }
+    else { assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, /^NOT AVAILABLE EightMax 5\.35/); }
   } finally { rm(d); }
 });

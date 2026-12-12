@@ -1,7 +1,7 @@
 'use strict';
 /* EightMax Test Workbench 0.37.0 Milestone 6.4: SOLVER ANALYSIS command line (OFFLINE replay analysis of recorded hands).
  *
- *   node tools/solver-analysis-0370m64.cjs identity [--json]
+ *   node tools/solver-analysis-0370m64.cjs identity [--json] [--solver-folder DIR]
  *        locates and verifies the EightMax 5.35 program (pinned SHA-256, --build-id); exit 0 verified, 1 not available / refused
  *   node tools/solver-analysis-0370m64.cjs analyze --hands RECORD.jsonl --hand H --action K [request options] [--out DIR] [--json]
  *   node tools/solver-analysis-0370m64.cjs analyze RECORD.jsonl H K ...                  (the same, positional; H = the record's hand number)
@@ -121,8 +121,8 @@ const progress = (o) => (p) => { if (!o.flags.json && !o.flags.quiet) process.st
 
 // ------------------------------------------------------------------------------------------------------------------- verbs
 async function identity(o) {
-  allow(o, ['json']);
-  const an = A.createAnalyzer({ root: APP, cache: false });
+  allow(o, ['json', 'solver-folder']);
+  const an = A.createAnalyzer(Object.assign(analyzerConfig(o), { cache: false }));
   try {
     const v = await an.identity({ refresh: true });
     const out = { ok: !!(v.ok && v.verify && v.verify.identityVerified), code: v.code || null, message: v.message || null, solver: v.summary || null, checks: v.verify ? v.verify.checks : null, ms: v.ms };

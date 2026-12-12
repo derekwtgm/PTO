@@ -39,6 +39,12 @@ ending: mwcli.exe writes the node JSON with CRLF (SHA-256 b32c6963c711fe87cc5af4
 'nodecrlf' line of expected-sha256.txt), the Linux build with LF (3bec7cce..., the committed file). STANDALONE-SOLVER-CHECK.cmd and
 the first integration tool accept either and report which. Its native 100,000-deal hero answer 5d5h [0.0917, 0.1723, 0.2075,
 0.5285] was the same as the Linux one.
+The EV output (expected-ev-output.json) is compared without its run times and work counters, and with one more rule: mwcli
+computes its inference statistics (hands[].multipleComparisons and hands[].bounded: p-values, critical values, simultaneous
+intervals) through erfc, pow, log, sin and cos of the C library, which can differ in the last binary place on another CPU or C
+library. In the Windows and Linux development round 7 the same Linux program printed one Holm-adjusted p-value as 0.006107846109778493
+on a GitHub runner instead of ...494 here, with every EV bit identical. Inside those two fields ONLY, a number may differ by at most
+1e-12 relative, and the first integration result lists each such value; every EV, EV bit, strategy and count must still be identical.
 The threads: the committed run requested threads 2; the default shared action stream trains on ONE thread (mwcli reports
 threadsUsed 1), the threads go to the EV calculation.
 The 500,000-deal answer is one budget-dependent sample of the engine's own model, not a recommendation: the most frequent action

@@ -546,7 +546,8 @@ function create(options) {
         const common = { verb, memMiB, request: req, requestSha256: sha256Text(reqText), specSha256: sha256Text(src.text), statePath };
         if (!r.ok) return Object.assign(strip(r), common);
         const p = parseVerb(verb, r.stdout); if (!p.ok) return Object.assign(corrupt(verb, r, p.problems), common);
-        const res = Object.assign(strip(r), common, { output: p.value, outputSha256: r.stdoutSha256 });
+        // outputSha256Lf: the same output with LF line ends (mwcli.exe writes CRLF, the Linux build LF): equal on every platform
+        const res = Object.assign(strip(r), common, { output: p.value, outputSha256: r.stdoutSha256, outputSha256Lf: typeof r.stdout === 'string' ? lineEndHashes(r.stdout).lf : null });
         if (verb === 'ev') { res.status = p.value.status; res.evBits = p.value.hands.map((h) => h.evBits || null); res.rangeEvBits = p.value.range ? p.value.range.evBits || null : null; }
         if (verb === 'gain') { res.gainBits = p.value.seats.map((s) => s.gainBits || null); res.nashConv = p.value.nashConv === undefined ? null : p.value.nashConv; }
         return res;
@@ -577,6 +578,45 @@ function create(options) {
  *  --ev outputs leaves them out (evOutputStable). */
 const EV_VOLATILE_FIELDS = Object.freeze(['elapsedMs', 'deadline', 'execution', 'work']);
 function evOutputStable(out) { const x = Object.assign({}, out || {}); for (const k of EV_VOLATILE_FIELDS) delete x[k]; return x; }
+/** Per-hand fields of the --ev output that hold the solver's INFERENCE statistics (simultaneous intervals, p-values, critical values and
+ *  the empirical-Bernstein bounds). mwcli computes them through erfc, pow, log, sin and cos of the C library, which are not correctly
+ *  rounded: the same program can print them with a different last binary place on another CPU or C library (Milestone 6.4 round 7: the
+ *  Linux build on a GitHub runner printed one Holm-adjusted p-value 0.006107846109778493 where this machine prints ...494, every EV bit
+ *  identical). evOutputCompare accepts such a difference ONLY inside these fields, only up to EV_LIBM_REL_TOLERANCE, and lists each one. */
+const EV_LIBM_FIELDS = Object.freeze(['multipleComparisons', 'bounded']);
+const EV_LIBM_REL_TOLERANCE = 1e-12;
+/** Compares two --ev outputs (volatile fields removed): { identical, withinRounding, differences:[{path,a,b}], rounding:[{path,a,b,rel}],
+ *  maxRel }. Every value outside hands[i].multipleComparisons / hands[i].bounded (every EV, EV bit, strategy, count and text) must be
+ *  identical; a number inside them may differ by at most EV_LIBM_REL_TOLERANCE relative. */
+function evOutputCompare(a, b) {
+  const differences = [], rounding = [];
+  const walk = (x, y, p, libm) => {
+    if (typeof x === 'number' && typeof y === 'number') {
+      if (Object.is(x, y)) return;
+      const rel = Math.abs(x - y) / Math.max(Math.abs(x), Math.abs(y));
+      if (libm && Number.isFinite(x) && Number.isFinite(y) && rel <= EV_LIBM_REL_TOLERANCE) rounding.push({ path: p, a: x, b: y, rel });
+      else differences.push({ path: p, a: x, b: y });
+      return;
+    }
+    if (Array.isArray(x) && Array.isArray(y)) {
+      if (x.length !== y.length) { differences.push({ path: p + '.length', a: x.length, b: y.length }); return; }
+      for (let i = 0; i < x.length; i++) walk(x[i], y[i], p + '[' + i + ']', libm);
+      return;
+    }
+    if (x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x) && !Array.isArray(y)) {
+      const keys = new Set(Object.keys(x).concat(Object.keys(y)));
+      for (const k of keys) {
+        if (!(k in x) || !(k in y)) { differences.push({ path: p + '.' + k, a: k in x ? 'present' : 'absent', b: k in y ? 'present' : 'absent' }); continue; }
+        walk(x[k], y[k], p + '.' + k, libm || (/^\.hands\[\d+\]$/.test(p) && EV_LIBM_FIELDS.includes(k)));
+      }
+      return;
+    }
+    if (x !== y) differences.push({ path: p, a: x, b: y });
+  };
+  walk(evOutputStable(a), evOutputStable(b), '', false);
+  return { identical: differences.length === 0 && rounding.length === 0, withinRounding: differences.length === 0, differences, rounding,
+    maxRel: rounding.reduce((m, r) => Math.max(m, r.rel), 0) };
+}
 /** SHA-256 of a text output with LF line ends and with CRLF line ends (mwcli.exe on Windows writes CRLF, the Linux build LF). */
 function lineEndHashes(text) { const lf = String(text).replace(/\r\n/g, '\n'); return { lf: sha256Text(lf), crlf: sha256Text(lf.replace(/\n/g, '\r\n')) }; }
 
@@ -590,5 +630,5 @@ function testProgramFromEnv(env) {
 module.exports = Object.freeze({
   BRIDGE_VERSION, APP_ROOT, WORK_DIR_NAME, LIMITS, DEFAULTS, CODES, EXIT_CODES, VERBS,
   create, runProcess, validateLimits, parseStrict, checkSchema, sha256File, bitsOf,
-  defaultWorkBase, makeJobDir, removeJobDir, isInside, testProgramFromEnv, EV_VOLATILE_FIELDS, evOutputStable, lineEndHashes, privateDirProblem, descendantsOf,
+  defaultWorkBase, makeJobDir, removeJobDir, isInside, testProgramFromEnv, EV_VOLATILE_FIELDS, evOutputStable, EV_LIBM_FIELDS, EV_LIBM_REL_TOLERANCE, evOutputCompare, lineEndHashes, privateDirProblem, descendantsOf,
 });

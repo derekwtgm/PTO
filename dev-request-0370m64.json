@@ -1,6 +1,6 @@
 {
- "round": 7,
- "why": "Milestone 6.4 development round 7: the release candidate tree (after the review fixes, the untrained-row refusal and the display-path change) on Windows with the bundled mwcli.exe and on Linux with the Linux build of the same 5.35 source: all 18 Milestone 6.4 test files plus the 6.3 isolation and release tests; the first integration test; the standalone solver check; the launchers (unknown verb expected to exit 2); a 10-cell native coverage subset to compare state hashes and frequencies with the Linux coverage run; the performance and fault tool.",
+ "round": 8,
+ "why": "Milestone 6.4 development round 8 after the round 7 repairs: (1) the first integration test accepts a last-place difference of the solver's inference statistics (computed through the C library) and lists it, while every EV, EV bit and strategy must stay identical (round 7 Linux runner: one Holm p-value); (2) the identity command takes --solver-folder and the command-line test expects the bundled mwcli.exe to verify on Windows; (3) results record the node output hash with LF line ends (nodeOutputSha256Lf) and verify-result --recompute compares it, so a result made on Linux recomputes on Windows (new command: the committed Linux result recomputed with mwcli.exe). All 21 test files on Windows and Linux; first integration, standalone check, launchers, verify-examples, the 10-cell coverage subset.",
  "probe": false,
  "rollback": false,
  "windows": true,
@@ -103,6 +103,18 @@
    "timeoutMinutes": 10
   },
   {
+   "id": "verify-recompute",
+   "script": "tools/solver-analysis-0370m64.cjs",
+   "args": [
+    "verify-result",
+    "examples/solver-analysis/first-integration/workbench-result.json",
+    "--recompute",
+    "--out",
+    "{OUT}/vr"
+   ],
+   "timeoutMinutes": 20
+  },
+  {
    "id": "coverage-subset",
    "script": "tools/solver-coverage-0370m64.cjs",
    "args": [
@@ -116,20 +128,6 @@
     "{OUT}/cov-ex"
    ],
    "timeoutMinutes": 40
-  },
-  {
-   "id": "perf-faults",
-   "script": "tools/solver-perf-0370m64.cjs",
-   "args": [
-    "all",
-    "--report-dir",
-    "{OUT}/perf",
-    "--examples-dir",
-    "{OUT}/perf-ex",
-    "--machine-note",
-    "GitHub-Actions-windows-latest-shared-runner"
-   ],
-   "timeoutMinutes": 60
   }
  ]
 }

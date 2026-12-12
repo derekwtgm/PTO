@@ -199,6 +199,12 @@ way that keeps every rule above can only be detected by `--recompute`. `verify-r
 is repeated bit for bit) and for a native result with `--recompute`; a native result without `--recompute` is
 `STRUCTURE VERIFIED - solver numbers NOT verified` (exit 3).
 
+`--recompute` trains again with the saved settings and requires the same spec, state, EV request, EV bits and frequency bits, and the
+same node output. The node output is compared by `reproducibility.nodeOutputSha256Lf`, its SHA-256 with LF line ends, because
+`mwcli.exe` on Windows ends its output with CRLF and the Linux build with LF; `nodeOutputSha256` keeps the hash of the raw bytes. A
+result saved before this field existed is compared by its raw hash. So a result made on Linux can be recomputed on Windows, and the
+other way round.
+
 The result shows:
 
 - **Strategy source**:
