@@ -44,3 +44,13 @@ produced them.
 5. **Reproducibility:** fixed seeds and deal counts; the spec, state, node output and EV bits are hashed in every result.
 
 Next: implement P2 modules and tests in the development tree, then the first integration test.
+
+## Checkpoint 2 - 12 December 2026: Windows CI evidence for the bundled solver and the process bridge
+
+| Run | What | Result |
+|---|---|---|
+| [48902124622](https://github.com/derekwtgm/PTO/actions/runs/48902124622) | probe: bundled 5.35 `mwcli.exe` on Windows Server 2025 (AMD EPYC 7763, 4 logical CPUs, 16 GiB, no GPU), threads 1, 2, 4 | 5.35 probe passed: build id `2e68f567199245a4`; the states, node strategies and EV bits of the three probe specs are byte-identical to Linux at every thread count; every fault was refused cleanly; a killed 10M-deal run stopped in 2.0 s. The rollback step failed in the CI script itself (Git Bash `sha256sum` on a Windows path), not in the solver |
+| [48902365581](https://github.com/derekwtgm/PTO/actions/runs/48902365581) | probe again, plus the 5.1 rollback `native/mwcli.exe` | passed: 5.1 (`b3e675bf…2f72`, build `7d08acc7eb4577ee`) is byte-identical to Linux too and refuses the same faults |
+| [48904204515](https://github.com/derekwtgm/PTO/actions/runs/48904204515) | `tests/solver-identity-0370m64.test.cjs`, `tests/mwcli-bridge-0370m64.test.cjs` with the bundled `node.exe` and `mwcli.exe`, plus the two older tests with justified expectation changes | 37 passed, 0 failed, 0 skipped. Bridge medians on the runner: build id 15.8 ms, 100k AKQ deals 71.6 ms (peak 4.6 MiB), node 16.1 ms, exact EV 16.5 ms; identity check (SHA-256 + build id) 32 ms. Timeout (SIGTERM ignored), cancellation and the 10M-deal stop leave no process, state or work folder |
+
+Development of the recorded-hand, replay, translation, chart, analyzer, service, UI, coverage and performance modules continues.
