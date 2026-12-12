@@ -5,13 +5,14 @@ Branch `workbench-0370-milestone-6.4`, created from `workbench-0370-milestone-6.
 - The Workbench analyses recorded simulator hands **offline**. It replays a hand, reconstructs each decision with its own rules
   engine, and passes it to the bundled **EightMax 5.35** solver (build `2e68f567199245a4`, `solvers/eightmax-5.35/mwcli.exe`,
   SHA-256 `621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841`) or looks it up in the solver's pinned charts.
-- Nothing the solver returns is sent to a table. Decision execution stays disabled. Every executable, and every gameplay, input,
-  capture, simulator and desktop host source file, is byte-identical to Milestone 6.3. The emergency stop and the simulator
-  isolation are unchanged.
+- Nothing the solver returns is sent to a table. Decision execution stays disabled. Every executable of Milestone 6.3 (the 5 desktop
+  programs, `node.exe` and the 5.1 `mwcli.exe`) and every gameplay, input, capture, simulator and desktop host source file is
+  byte-identical to Milestone 6.3. The only new program is `solvers/eightmax-5.35/mwcli.exe`; `dashboard.html`, `START.html` and
+  `tools/build.py` change only to load the Solver Analysis section. The emergency stop and the simulator isolation are unchanged.
 - Rollback: the EightMax 5.1 program `native/mwcli.exe` (SHA-256 `b3e675bf...2f72`) is unchanged in the package.
 - No percentage of GTO accuracy is claimed. Every analysis result carries `gtoClaim: false` and `accuracyVerified: false`.
 
-**Status:** release candidate 4. Its final Windows CI run ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685)) and Defender scan ([48947273682](https://github.com/derekwtgm/PTO/actions/runs/48947273682)) are in progress; this page and the validation report will give their results.
+**Status:** release candidate 4. Defender 4 ([48947273682](https://github.com/derekwtgm/PTO/actions/runs/48947273682)) found no threats, with every exclusion of the runner image removed. Release run 5 ([48947273685](https://github.com/derekwtgm/PTO/actions/runs/48947273685), the complete matrix) failed option N on the release workflow's engine-process watch alone (its tests passed); release run 6 ([48948196673](https://github.com/derekwtgm/PTO/actions/runs/48948196673)) runs every option that starts the solver with the repaired watch, on the same ZIP. Both are in progress; this page and the validation report will give their results.
 
 ## Download
 
@@ -29,7 +30,7 @@ Branch `workbench-0370-milestone-6.4`, created from `workbench-0370-milestone-6.
 |---|---|
 | [`EightMax-0.37.0-Milestone-6.4-Native-Solver-Integration-Report.md`](EightMax-0.37.0-Milestone-6.4-Native-Solver-Integration-Report.md) | P2 and P3: what was built, the source labels, the limits, isolation from gameplay, the first integration test and its independent reproduction |
 | [`EightMax-0.37.0-Milestone-6.4-Strategy-Coverage-Report.md`](EightMax-0.37.0-Milestone-6.4-Strategy-Coverage-Report.md) | P4: 1,034 recorded situations, each exact, approximate or unsupported; what the solver actually trained at the budgets used |
-| [`EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md`](EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md) | The solver's accuracy (its own validation, the AKQ toy game, the convergence study), kept separate from the integration's accuracy |
+| [`EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md`](EightMax-0.37.0-Milestone-6.4-Mathematical-Validation-Summary.md) | The solver's accuracy (the AKQ toy game with exact exploitability, the convergence study of the first-integration spot, native against chart), kept separate from the integration's accuracy |
 | [`EightMax-0.37.0-Milestone-6.4-Performance-Report.md`](EightMax-0.37.0-Milestone-6.4-Performance-Report.md) | P6: timings, CPU, memory, the fault cases, the hardware requirements |
 | [`EightMax-0.37.0-Milestone-6.4-Solver-Assessment.md`](EightMax-0.37.0-Milestone-6.4-Solver-Assessment.md) | P1: the solver version, commit, SHA-256, compatibility, and supported and missing capabilities |
 | [`EightMax-0.37.0-Milestone-6.4-Validation.md`](EightMax-0.37.0-Milestone-6.4-Validation.md) | Build identity, every CI run, the failures found and their repairs, the local runs, Defender, and what is open |
@@ -44,7 +45,8 @@ Branch `workbench-0370-milestone-6.4`, created from `workbench-0370-milestone-6.
 Hand recorded on the simulator table: NLHE, 8-handed tournament, 25 BB stacks, SB 0.5, BB 1, individual ante 0.1 BB, so the opening
 pot is 2.3 BB. UTG to HJ fold, CO raises to 2.5 BB, BTN and SB fold. The hero is in the BB with 5d5h.
 
-The Workbench reconstructed all 19 facts that had been written down by hand. The same scenario was also run through the solver on its
+All 19 facts written down by hand before the run were reconstructed identically: 14 by the Workbench's replay, 5 by the engine through
+the independent Python spec and the standalone solver. The same scenario was also run through the solver on its
 own, from a spec written by an independent Python program. The two paths agree on the trained state, the decision node, the actions,
 the bet sizes, and the bits of every frequency and EV (23 of 23 comparisons identical). A third, separate reproduction and the Windows
 CI agree too.
@@ -55,11 +57,13 @@ The solver's answer at 500,000 deals is a sample of its model at that budget, no
 |---|---|---|
 | fold | 0.36 % | -1.10 |
 | call 2.5 | 4.23 % | 0.573 |
-| raise to 7.5 | 60.13 % | 0.540 |
+| raise to 7.5 | 60.13 % | 0.539 |
 | all-in 24.9 | 35.28 % | 0.334 |
 
 The most frequent action (raise) is not the best-EV action (call). That EV difference, 0.033 BB, is inside the combined standard error
-of 0.171 BB, and the call EV leans 46.6 % on fallback strategies. The Workbench shows these points as warnings.
+of 0.171 BB (first-integration report). The Workbench warns that the call EV leans 46.6 % on fallback strategies (influence
+substantial) and shows each EV with its standard error.
 
-Earlier milestones: their reports, launchers and records are kept on this branch under their own names (`EightMax-0.37.0-Milestone-*`,
-`m370m*-*`).
+Earlier milestones: their reports, launchers, ZIPs and records stay on this branch under their own names (for example
+`EightMax-0.37.0-Milestone-6.3-*`, `RUN-0370-MILESTONE6-TESTS.cmd`, `BUILD-IDENTITY-0.37.0-Milestone-6.3.json`, `m370m63-*`); their landing
+text is in the history of `README.md`.

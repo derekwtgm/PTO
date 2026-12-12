@@ -248,7 +248,7 @@ Release run 3 ([48943737395](https://github.com/derekwtgm/PTO/actions/runs/48943
 Release run 3 ([48943737395](https://github.com/derekwtgm/PTO/actions/runs/48943737395), candidate 3) failed option A on the watch
 alone; its tests passed (RESULT: PASS). The watch entry `mwcli 6296` had the path `\Device\HarddiskVolume4\a\_temp\...\solvers\eightmax-5.35\mwcli.exe`
 from its event 4688, "seen only in process creation event 4688", and no SHA-256: the event names a program by its NT device path, the
-watch by its drive path, and the local simulation had used drive paths. The workflow now turns device paths into drive paths with the
+watch by its drive path, and the first local simulation (not saved) had used drive paths. The workflow now turns device paths into drive paths with the
 device name of each drive (`QueryDosDevice`) and prints the mapping; an unknown device path stays as it is and fails (commit `3c2da661`;
 `release-run-3/device-path-test.ps1`, 7 paths, 0 failed). Run 3 was cancelled at 06:55 UTC: 4 jobs passed (plan, package, startup,
 profile), 1 failed (option A), 44 were cancelled. Defender 3 ([48943737390](https://github.com/derekwtgm/PTO/actions/runs/48943737390))
@@ -257,7 +257,7 @@ found no threats.
 Release run 4 ([48944151842](https://github.com/derekwtgm/PTO/actions/runs/48944151842), commit `3c2da661`, candidate 3) passed plan,
 package, dialog, startup, profile, probe, options A, J, L, U, V (3840 x 2160, 125 %) and W, the full acceptance launcher on the 6.3 and on
 the 6.4 ZIP (144 checks passed, 0 failed, 5 skipped each, as in the 6.3 release) and the sustained job t8-8x30 (8 tables, 30 minutes, all
-faults: PASS with 1 warning, 1 sent action uncertain or not confirmed), the first Milestone 6.4 sustained job to finish in any run (`release-run-4/`).
+faults: PASS with 1 warning, 1 sent action uncertain or not confirmed), the first Milestone 6.4 sustained job in any run to run its sustained test to the end and pass (`release-run-4/`).
 It was cancelled at 07:28 UTC for candidate 4: 15 jobs passed, 1 failed, 33 cancelled. The watch worked on Windows: option A 1 entry
 without a path resolved from event 4688 (drives `C: = \Device\HarddiskVolume3; D: = \Device\HarddiskVolume5`); option W 253 entries
 (2 resolved, 21 seen only in the events), every one the bundled 5.35 program with its SHA-256, 39 fault cases, 0 failed; option U 402
@@ -268,17 +268,17 @@ solver-identity test had started `--build-id` on an exact copy of `mwcli.exe` in
 The watch was right to refuse it. Candidate 4: the test checks the exact copy by its SHA-256 without starting it; the one-byte-changed
 copy is still refused before it starts.
 
-An independent review of the repaired watch (`report-checks/candidate-3-watcher-review.json`) raised 7 findings, all risks and none a
+An independent review of the repaired watch (`report-checks/candidate-3-watcher-review.json`) raised 7 findings (4 risks, 3 nits), none a
 definite defect. The release workflow was hardened for all but one: the Security log is set to 1 GiB; every distinct program path per
-process id from the events is judged (a reused process id with another program fails); the job fails if the oldest event left is later
+process id from the events is judged (each program recorded for a reused process id is judged on its own; one that is not an allowed program fails); the job fails if the oldest event left is later
 than the start of auditing, or if an allowed program lacks its pinned SHA-256 before or after the tests; an unreadable event is counted
 and skipped; the exit code of `auditpol` no longer leaks; the 5.1 count is computed directly. A program file swapped between the test
 and the hash is narrowed by the before-and-after hashes, not closed. Ten scenarios run in PowerShell 7.5 on Linux with mocked processes
 and events (among them the option N case with and without the temporary copy, a wrapped log, a reused process id): 0 failed
-(`watcher-simulation/`). The Defender script removes every exclusion of the runner image before pass A: in Defender runs 1 to 3,
+(`watcher-simulation/`); the 1 GiB log setting, the `auditpol` exit-code reset and the pinned-hash checks were not simulated. The Defender script removes every exclusion of the runner image before pass A: in Defender runs 1 to 3,
 passes A and B ran with `C:\` and `D:\` excluded, relying on `MpCmdRun -DisableRemediation` ignoring file exclusions. Its helper `Clean`
-is renamed `HideRunner`, because PowerShell 7.4 and later parse `clean` as a keyword (Windows PowerShell 5.1, which the workflow uses,
-did not).
+is renamed `HideRunner`, because PowerShell 7.3 and later (which added the `clean` block) parse `clean` as a keyword (Windows PowerShell 5.1, which the
+workflow uses, does not); with PowerShell 7.5 the old script does not parse and the new one does (`release-run-5/workflow-parse-check.txt`).
 
 A claims check of the candidate 3 texts (`report-checks/candidate-3-claims-check.json`: 292 statements, 17 problems) found wrong or
 unsupported wording, corrected here and in the validation report: the watch failures of runs 1 and 2 were not "alone" in run 1; the
