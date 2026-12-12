@@ -173,22 +173,69 @@ validation report, publish.
 
 Release candidate 1 (`59d3c0d9...`, commit `12971171`) was committed with the final CI and Defender requests. The Defender scan
 ([48938363915](https://github.com/derekwtgm/PTO/actions/runs/48938363915)) found no threats. Release run 1
-([48938363920](https://github.com/derekwtgm/PTO/actions/runs/48938363920)) found three defects in the Milestone 6.4 test tools. The
-development rounds had not started any of these paths: they used a checkout, not the extracted ZIP, and never ran option A, option N
-through the launcher, or a sustained job.
+([48938363920](https://github.com/derekwtgm/PTO/actions/runs/48938363920)) found three defects in the Milestone 6.4 test tools and one
+in the workflow. The development rounds had not met them: they ran on a tree unpacked from the 6.3 ZIP with Python's `zipfile` plus the
+overlay (every file dated at the time of unpacking), not on the extracted release ZIP, and they never started option A or a sustained job.
 
 | Failure | Cause | Repair |
 |---|---|---|
-| option A: `analysis isolated from gameplay` reported 15 Milestone 6.3 files `-> service` | the runner's check searched for the bare module name `service` of `analysis/service.cjs`, which occurs in `solver-service.js` and `CaptureService.cs` | the check uses the isolation test's rule (Node-only modules named with their folder, UMD globals, whole words); a test runs it and tries the pattern on references it must and must not report |
+| option A: `analysis isolated from gameplay` reported 16 Milestone 6.3 files `-> service` (15 in `src/`, and `desktop/CaptureService.cs`) | the runner's check searched the text of each file for the bare substring `service`, the module name of `analysis/service.cjs`; ordinary words, `solver-service.js`, `WorkbenchSolverService` and `CaptureService` all matched | candidate 2: whole-word marks as in the isolation test (Node-only modules named with their folder, UMD globals); candidate 3 widened them (checkpoint 7) |
 | every 6.4 sustained job: `harness Node flags not found` | the workflow reads `HARNESS_NODE_FLAGS` from `tools/m64-0370-tests.cjs`, which did not export it | the runner exports the 6.3 flags it already uses; a test runs the workflow's exact command |
-| options N and W: 39 of 39 fault cases `no work artefact in the application folder` | a case reported every `.state` file dated after it started; the ZIP dated its entries 2026-12-12 09:00, later than the run, so the release's own 8 example states looked new | a case compares the folder with a snapshot taken before it; the ZIP stamp is 2026-12-11 12:00 and packaging refuses a stamp that is not yet past in every time zone; a test with shipped files dated 6 hours ahead |
+| options N and W (and `full (m64)`): 39 of 39 fault cases `no work artefact in the application folder` | a case reported every `.state` file dated after it started; the ZIP dated its entries 2026-12-12 09:00, about 3 hours later than the option N and W tests (05:52 UTC), so the release's own 8 example states looked new | a case compares the folder with a snapshot taken before it; the ZIP stamp is 2026-12-11 12:00 and packaging refuses a stamp that is not yet past in every time zone; tests with shipped files dated 6 hours ahead |
+| options A, N and W: the engine-process watch listed 1, 4 and 3 `mwcli` entries with no path and counted them as "any other" engine | a short `mwcli.exe` call ended between two 100 ms polls, before its path could be read | the workflow, checkpoint 7 (seen again in release run 2) |
 
-Then candidate 2 was tested as the user will get it: extracted under `/tmp` into a path with spaces and `é`, with the example states
+Release run 1 was cancelled once its short jobs had finished: 26 jobs failed, 11 passed, 12 were cancelled (among them `full (m63)`,
+the Linux suite and Milestone 6.3 launcher modes). A cancelled job has no result.
+
+Candidate 2 was then tested as the user will get it: extracted under `/tmp` into a path with spaces and `é`, with the example states
 dated 6 hours ahead. That found a fourth, small defect: `hidePaths` named an application folder inside the temporary folder `<temp>/...`
-instead of `<app>`. The longest path is now replaced first. The three browser tests failed there only because this container runs
-in the C locale, in which Chromium cannot open a file path with `é`. The page loads from such a path; only the chosen file's path
-matters, and with a UTF-8 locale all 4 browser tests passed.
+instead of `<app>`. The longest path is now replaced first. The 3 browser tests failed there only because this container runs in the C
+locale (checkpoint 7 records the experiment); with a UTF-8 locale the UI test file passed 4 of 4 (3 browser tests).
 
-Candidate 2: `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac`, 87,087,728 bytes, packaged twice with the same
-hash, `verify` ok. Linux dev: 237 of 237 passed, 0 skipped (the 234 plus 3 new tests). Release run 1 was cancelled once its short
-jobs had finished; its long 6.3 launcher jobs run again in release run 2 on candidate 2.
+Candidate 2: `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac`, 87,087,918 bytes, packaged twice with the same
+hash, `verify` ok. Linux dev (commit `8e4e791` of the development tree): 237 of 237 passed, 0 skipped (the 234 plus 3 new tests).
+
+## Checkpoint 7: independent review, release run 2, the watcher, release candidate 3
+
+An independent review of the candidate 2 repairs (a code reviewer and a claims checker) ran while release
+run 2 started.
+
+- **Code review.** One defect: the whole-word marks named a Node-only module only as the literal text `analysis/<name>`, so a real
+  reference built from path segments or backslashes (`path.join(root, 'analysis', 'service.cjs')`, `Path.Combine(root, "analysis",
+  "service.cjs")`, `analysis\\service.cjs`), the forms the 6.3 host and scripts use, would have passed. The isolation test had the
+  same gap, and the check read only the top level of `desktop/`. Smaller points: the tests carried a copy of the pattern instead of
+  the code's own; the `hidePaths` test would not fail if the order were reverted; no test ran a whole fault case with a future-dated
+  shipped state; a comment on the stamp guard named the wrong time zone. All were repaired.
+- **Claims check.** 168 statements of the candidate 2 texts against the evidence. Wrong: the candidate 2 size (87,087,918 bytes, not
+  87,087,728); "15 files" (16); the request said "file names" (the check read file contents). Misleading or unsupported: the cause
+  ("bare word" for a substring match), the watcher failures left out, "a checkout" for the zipfile tree, the commit of the 237 run,
+  "4 browser tests" (3 among 4 UI tests), the time difference, "failed" for a cancelled run, the 12 cancelled jobs, the Version and
+  Source rows, the evidence README, and two claims without evidence (option A on candidate 2; the locale experiment). The texts were
+  corrected; option A was run on candidate 3 and the locale experiment is now a script with saved output.
+
+Candidate 3 repairs the isolation check: a Node-only analysis module is also named by its file with the extension (`service.cjs`); the
+`analysis` folder is a mark in quotes or before a path separator; every Milestone 6.3 code file listed in the 6.3 `SHA256SUMS.txt` is
+checked (386 files: gameplay, input, capture, simulator, the desktop host and its sub-folders, earlier tools), apart from evidence,
+tests and the 3 files that wire the Solver Analysis section in (`dashboard.html`, `START.html`, `tools/build.py`). Planted files: 12 references that must be reported were reported, 5 that must not were not.
+
+Release run 2 ([48941101844](https://github.com/derekwtgm/PTO/actions/runs/48941101844), candidate 2) passed plan, package, dialog,
+startup, profile, probe and options A, J, L and U. Options N and W failed on the engine-process watch alone (3 and 1 entries without a
+path); their tests passed (N 207 passed, 0 failed, 10 skipped, first integration identical; W 39 fault cases, 0 failed). The 6.4
+sustained jobs ran their sustained step for up to 22 minutes (in run 1 it failed at once). The run was cancelled for candidate 3.
+Defender 2 ([48941101832](https://github.com/derekwtgm/PTO/actions/runs/48941101832)) found no threats.
+
+The watcher: every entry that had a path was the bundled 5.35 `mwcli.exe` with its SHA-256; the entries without a path were calls that
+ended within one poll (`--build-id` takes about 14 ms). The release workflow now turns on process-creation auditing and reads the
+Security 4688 events of the test window: an entry without a path gets the path of its creation event when exactly one path is
+recorded for that process id, and an engine process seen only in the events is added. The judgement is unchanged: any entry that is
+not the allowed program, or still has no path, fails the job. No package file changed for this.
+
+Candidate 3: `ca33235873cead3f863b8ad222825b07eac89936670eba32a6a028ce408ec28a`, 87,090,242 bytes, packaged twice with the same hash,
+`verify` ok; it differs from candidate 1 in 7 entries (`SHA256SUMS.txt` and 6 test tools and tests). Linux dev (commit `0ebd68b`):
+238 of 238 passed, 0 skipped. The committed ZIP extracted under a path with spaces and `é`, example states dated 6 hours ahead:
+startup checks PASS (386 files); tests in the C locale 235 passed, 3 failed (the 3 browser tests); the UI test file in a UTF-8 locale
+4 of 4. The locale experiment: in the C locale Chromium does not take a chosen file whose path holds `é`; a page under such a path
+works; with C.UTF-8 all four combinations import.
+
+Release run 3 ([48943737395](https://github.com/derekwtgm/PTO/actions/runs/48943737395)) and Defender 3
+([48943737390](https://github.com/derekwtgm/PTO/actions/runs/48943737390)) started on commit `e96853b6`.
