@@ -7,7 +7,7 @@ byte-identical to Milestone 6.3, which passed L and V on your PC on 11 December 
 analysis section.
 
 The Milestone 6.4 parts were run on Linux (development container) and, as far as CI allows, on GitHub-hosted Windows machines (Windows
-Server, 4 logical processors, 16 GB, **no GPU**); the expanded matrix ran natively only as a 10-cell subset on Windows. **EightMax 5.35 has never run on your PC**, and the CI machines are not Windows 11, have no RTX 4060 Ti and
+Server, 4 logical processors, 16 GB, **no GPU**); on Windows, option U ran all 134 native cells of the expanded matrix on the release ZIP in release runs 5 and 6, with the same results as on Linux (the development rounds had run a 10-cell subset). **EightMax 5.35 has never run on your PC**, and the CI machines are not Windows 11, have no RTX 4060 Ti and
 no real 4K monitor. The runs below are what only your PC can show.
 
 ## Before you start

@@ -342,4 +342,8 @@ verifier of these corrections (96 statements, 12 problems; `final-claims-check.j
 (`release-run-5/warnings-K-P-probe.txt`, the complete `package-excerpt.txt`, the idle CPU line of `probe-summary.txt`,
 `release-run-6/coverage-all-fields.txt`) and wording corrections: the CPU seconds that option U does not record on Windows, the probe
 load's one uncertain action, the jobs that also test the 6.3 ZIP (named in the README and the build identity), and the scope of each
-later check in section 5.
+later check in section 5. A last verifier of those changes and of the integration report's new sections 9 and 11 (74 statements, 6
+problems; `lastChangesCheck`) led to the per-run result counts of options K and P (`release-run-5/warning-results.txt`), the
+wording that the harness stopping its table caused none of the uncertain actions (the cause of each is not recorded otherwise), the
+probe row's order, the Playwright version as the one installed, the deal stream as already offered, and the PC instructions' note on
+option U on Windows.

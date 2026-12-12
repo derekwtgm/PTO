@@ -278,8 +278,9 @@ In `dashboard.html` and `START.html`, section **Solver Analysis** (`src/solver-a
 Test evidence: the browser tests `tests/solver-analysis-ui-0370m64.test.cjs` (offline page: hands, the BB decision, committed results,
 unsupported spots, tampered results, the export round trip; through the service with a test program, including a cancel; through the
 service with the real `mwcli`) passed on Linux dev with Playwright. In the development rounds they were **SKIPPED** on the Linux and
-Windows CI runners (no Playwright there). The release workflow's Linux job installs Playwright (1.66.0): in release run 5 the file passed
-there with 4 passed, 0 skipped (job 150546245521; `m370m64-evidence/release-run-5/linux-excerpt.txt`). On the Windows release jobs
+Windows CI runners (no Playwright there). The release workflow's Linux job installs the latest Playwright 1.x (1.66.0 in release run 5): in release run 5
+the file passed there with 4 passed, 0 skipped (job 150546245521, log lines 377-378; `tap-solver-analysis-ui-0370m64.tap` on the
+result branch `m64-0370-results/48947273685-linux`). On the Windows release jobs
 (options N and I) its 3 browser tests are still **SKIPPED** (1 passed, 3 skipped). The page at 3840x2160, 125 % on the user's PC is
 **NOT RUN**.
 
@@ -301,8 +302,9 @@ These are proposals, drawn from the results and limits recorded in this mileston
 3. **Budgets and convergence.** Re-run the 62 refused native cells of the coverage matrix at larger budgets, and record how the
    first-integration frequencies move with the budget on the PC (the multiway result is a budget-dependent sample; no GTO accuracy is
    claimed or measured for it).
-4. **Threads.** The default ("shared") stream trains on one core. Measure the opt-in "deal" stream on the i7's cores and decide, with
-   its different strategy sample, whether to offer it.
+4. **Threads.** The default ("shared") stream trains on one core. Measure the opt-in "deal" stream (already offered in the analyzer,
+   the command line and the section) on the i7's cores, and decide, with its different strategy sample, whether to make it the default
+   or to raise the service's 2-thread maximum.
 5. **Unsupported situations.** Decide which of the refused lines to support: 5-bet and more (the engine's limit of 5 preflop sizes),
    straddles other than 2 BB, ICM over 16 players, rake without a flop, and the BB-ante side-pot split.
 6. **Long runs.** A soak of the analysis service over several hours (memory growth is measured only over about one minute) and a
