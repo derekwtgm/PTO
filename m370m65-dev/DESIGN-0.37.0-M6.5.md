@@ -9,23 +9,23 @@ Written 2026-12-12. Read the section(s) for your work package and section 0 comp
 
 | Tree | Path | What | Rules |
 |---|---|---|---|
-| Workbench dev | `/home/user/work/dev65/EightMax-Test-Workbench` | the exact 6.4 ZIP extraction (`adb50299...`), local scratch git `de98874` "6.4 baseline" | Edit Workbench code ONLY here. Commit to the LOCAL git with clear messages (never push it anywhere). |
-| Solver dev | `/home/user/work/em536/src` | copy of the 5.35 release tree (`EightMax/` of `EightMax-Windows-5.35.zip`), local git | Edit solver code ONLY here. Same commit rule. |
-| Solver baseline | `/home/user/work/em536/base535/EightMax` | 5.35 tree, untouched | read only |
-| 5.35 rebuilt binaries | `/home/user/work/em536/rb535/build/{windows,linux}` | Windows binaries rebuilt here BYTE-IDENTICAL to the shipped 5.35 (mwcli.exe `621f81b1...a841`) | read only |
-| Linux 5.35 mwcli | `/home/user/work/scratch-solver-native/source/build/linux/mwcli` (sha `28c32ebe...666e58`, build `2e68f567199245a4`) | dev/CI Linux solver | read only |
+| Workbench dev | `<dev>` | the exact 6.4 ZIP extraction (`adb50299...`), local scratch git `de98874` "6.4 baseline" | Edit Workbench code ONLY here. Commit to the LOCAL git with clear messages (never push it anywhere). |
+| Solver dev | `<home>/work/em536/src` | copy of the 5.35 release tree (`EightMax/` of `EightMax-Windows-5.35.zip`), local git | Edit solver code ONLY here. Same commit rule. |
+| Solver baseline | `<home>/work/em536/base535/EightMax` | 5.35 tree, untouched | read only |
+| 5.35 rebuilt binaries | `<home>/work/em536/rb535/build/{windows,linux}` | Windows binaries rebuilt here BYTE-IDENTICAL to the shipped 5.35 (mwcli.exe `621f81b1...a841`) | read only |
+| Linux 5.35 mwcli | `<home>/work/scratch-solver-native/source/build/linux/mwcli` (sha `28c32ebe...666e58`, build `2e68f567199245a4`) | dev/CI Linux solver | read only |
 
-Never modify `/home/user/PTO` (the main thread commits there), `/home/user/pie`, `/home/user/pie-535`, `/home/user/work/em535`,
-`/home/user/work/wb63`, `/home/user/work/dev64`, `/home/user/work/pto-em536`.
+Never modify `<repo>` (the main thread commits there), `<home>/pie`, `<home>/pie-535`, `<home>/work/em535`,
+`<home>/work/wb63`, `<home>/work/dev64`, `<home>/work/pto-em536`.
 
 ### 0.2 Machine
 4 CPUs, 15 GiB RAM, shared by up to 2 agents and the main thread. Any mwcli run: `threads <= 2` unless your package measures threads,
-wrap in `timeout`, memory argument <= 3072 MiB unless measuring memory, keep state files under `/tmp/claude-0/s/072091257630/scratchpad/<pkg>/`
+wrap in `timeout`, memory argument <= 3072 MiB unless measuring memory, keep state files under `<scratch>/<pkg>/`
 or a temp dir and delete states > 50 MB when done. Never start the `eightmax` HTTP host. Node: `/opt/node22/bin/node` (v22.23.5).
 Python 3.13 (`python3 -I` for anything that reads downloaded/extracted data). Toolchain for Windows binaries (installed, byte-identical
 rebuild of 5.35 verified): `CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix sh source/native/build.sh windows ...`.
 Wine 9.0 runs Windows console programs ONLY with a minimal environment:
-`env -i HOME=/tmp/claude-0/s/072091257630/scratchpad/whome PATH=/usr/bin:/bin WINEPREFIX=/tmp/claude-0/s/072091257630/scratchpad/wine2 WINEDEBUG=-all wine prog.exe args`
+`env -i HOME=<scratch>/whome PATH=/usr/bin:/bin WINEPREFIX=<scratch>/wine2 WINEDEBUG=-all wine prog.exe args`
 (verified: `mwcli.exe --build-id` prints `EightMaxBuild=2e68f567199245a4`). Wine results are functional evidence only, never
 "Windows PASS".
 
@@ -218,3 +218,42 @@ Import/export: a single `.emstore` folder bundle (entries + index + manifest wit
   temp files), fault injection; thresholds of 6.3/6.4 (memory growth rules) kept.
 - Release (package R): workflows, display-driver cache with pinned SHA-256, Playwright on Windows, Python launcher exit 112,
   clean-machine check, packaging with path limits, PC launcher.
+
+## 7. Addendum A (2026-12-12): heads-up postflop through the DCFR solver (binding)
+
+Measured (5.35, this machine, generic core, 4 threads shared with other work): the heads-up flop spot Ks8d5h, pot 5.7 bb, stack 22.7 bb,
+uniform 1176-combo ranges, flop bets 33/66/all-in, raises 3x/all-in, turn 66/all-in, river 75/all-in:
+- MCCFR (mw engine, flop root): exact-hu exploitability compact 1.20 bb @200k, 0.94 @1M, 0.85 @4M deals (plateau ~15 % of the pot,
+  the compact abstraction's limit); exact cards 4.64 @200k, 4.37 @1M (77 % of the pot; rows 7.3M, table 680 MiB).
+- DCFR (legacy HU solver, solver.c, via the 5.35 host): 606,714 nodes, 2.57 GB, 0.72 % of the pot after 104 iterations (601 s), 0.494 % (double-precision check 0.4939 %) after 123 iterations (722 s); evidence <home>/work/em536/evidence/main/hu-flop-dcfr-535.md.
+Decision: heads-up postflop decisions are solved by the DCFR solver; multiway postflop (3..6 live seats) by MCCFR flop/turn/river roots;
+preflop by MCCFR preflop roots (6.4 method).
+
+### 7.1 Solver 5.36: HU verbs in mwcli (package S2)
+- `mwcli --hu-estimate cfg.json` -> `{"format":"eightmax-hu-estimate","stats":{...VT->stats...},"core":"avx2|sse|gen"}`.
+- `mwcli --hu-solve cfg.json out.husol [target=<pct of pot, default 0.5>] [maxIter=<1..49000, default 1000>] [threads=<n>] [core=auto|avx2|sse|gen]
+  [memoryMiB=<n>] [checkEvery=<k>]` -> solves (the host's run_iterations logic: exploitability checks spaced as the host does),
+  saves the solution (VT->save, the cfg embedded), prints one JSON line `{"format":"eightmax-hu-solve","iterations","exploitabilityPct",
+  "exploitabilityChips","targetReached","seconds","memMB","core","threads","stats",...}`; exit codes as mwcli (0 ok, 1 refused, 2 usage,
+  4 save failed). Never time-limited: maxIter and target only (deterministic for a fixed core and thread count - measure and document whether
+  the thread count changes the bytes).
+- `mwcli --hu-node out.husol request.json` (`{"path":[...]}`, action indices as /api/node, chance cards as /api/node expects) -> the /api/node
+  JSON (strategy per combo, action EVs, equity, ranges/reach as the host returns them).
+- `mwcli --hu-check64 out.husol` -> the /api/check64 JSON (double-precision exploitability of the stored strategy).
+- `--capabilities` gains `"huSolver":{"verbs":["--hu-estimate","--hu-solve","--hu-node","--hu-check64"],"cores":[...],"maxIter":49000,
+  "rangeWeights":true,"rake":true,"icm":"tables"}`. The Workbench uses the HU route only when this capability is present (5.35: refused
+  `engine-feature-missing`, never approximated by MCCFR silently - the analyzer may then use the MCCFR postflop route, labelled).
+
+### 7.2 Workbench routing (package T)
+- `route = preflop-mccfr` for preflop decisions; `hu-dcfr` for postflop decisions with 2 live seats (needs huSolver); `mw-mccfr-postflop`
+  for postflop decisions with 3..6 live seats; > 6 live postflop -> `unsupported-players`.
+- Linked chain: preflop MCCFR stage -> ranges at the flop (`--ranges` / `--node`) -> for HU: DCFR rooted at the decision's street with
+  ranges propagated through earlier postflop streets (a flop DCFR stage gives each combo's strategy along the recorded flop actions:
+  turn-root ranges = flop-root weights x product of the combo's action probabilities; same for the river); for multiway: MCCFR
+  street-rooted stages chained with `--ranges`.
+- HU cfg (cfg.c format): `board`, `pot` (bb, everything in the middle incl. dead money and antes), `stack` = effective remaining stack (bb),
+  `ranges` [OOP, IP] 1326 weights (OOP = the first to act postflop), `sizes.bet/raise` [[flop OOP, flop IP], [turn..], [river..]] as strings
+  ("33,66,a", "3x,a"), `maxBets`, recorded sizes added exactly (a recorded bet as % of pot, a recorded raise as a multiple), rake per cash
+  rules, `gpu:0` unless the user selects GPU. Assumptions recorded (effective stack, sizes added, ranges source).
+- Quality of an HU result: `exploitabilityPct` of the stored strategy (and `--hu-check64` double-precision figure) is an EXACT measurement
+  of this abstraction (bet-size tree) - label: "exploitability within the solved bet-size tree"; not a GTO claim for the real game.
