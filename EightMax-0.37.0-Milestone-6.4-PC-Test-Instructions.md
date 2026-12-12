@@ -19,7 +19,7 @@ no real 4K monitor. The runs below are what only your PC can show.
 2. **Microsoft Defender.** On your PC Defender reported `Trojan:Script/Ulthar.A!ml` for an earlier 6.3 ZIP. That is a
    machine-learning verdict on a script file; a scan on a GitHub-hosted Windows machine with current definitions found nothing. This
    ZIP also adds a new program, `solvers\eightmax-5.35\mwcli.exe` (SHA-256 `621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841`,
-   the unchanged `mwcli.exe` of the EightMax 5.35 release). @@DEFENDER@@
+   the unchanged `mwcli.exe` of the EightMax 5.35 release). A scan of this exact ZIP on a GitHub-hosted Windows machine (Defender run 48947273682: engine 1.1.26110.6, signatures 1.465.53.0, every exclusion removed, cloud lookup on, samples never sent) found no threats in the ZIP or in the extracted files, `mwcli.exe` included, and a browser-style download save kept the file unchanged. Your PC, with its own settings and cloud verdicts, can still decide differently.
    - Allow the ZIP only if its SHA-256 is the one above.
    - If you can, report the file to Microsoft as an incorrect detection (https://www.microsoft.com/en-us/wdsi/filesubmission).
    - If Defender names any threat other than an `!ml` verdict on a script, or flags `mwcli.exe`, stop and say so (with the exact
