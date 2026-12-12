@@ -10,6 +10,8 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const ROOT = path.join(__dirname, '..'), rd = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, f))).digest('hex');
 const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/.*$/gm, '$1');
+// a process started through a shell: child_process.exec / execSync (RegExp.prototype.exec is fine), or spawn with shell: true
+const SHELL = /\b(?:cp|child_process|childProcess|proc)\.exec(?:Sync)?\s*\(|\{[^}]*\bexec(?:Sync)?\b[^}]*\}\s*=\s*require\(\s*['"](?:node:)?child_process|shell\s*:\s*true/;
 const M63_SUMS = 'evidence/0.37.0-m64/milestone-6.3-SHA256SUMS.txt', MW535 = '621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841';
 const m63 = () => new Map(rd(M63_SUMS).split('\n').filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
 function treeFiles() {
@@ -69,7 +71,8 @@ test('only analysis/mwcli-bridge.cjs starts the solver; Node-only analysis modul
   const spawners = [];
   for (const f of [...newNode(), ...newFiles().filter((x) => /^tools\/.*\.(cjs|js)$/.test(x))]) {
     const c = code(rd(f)); if (/child_process/.test(c)) spawners.push(f);
-    for (const w of ['48713', '/api/input', '/api/native', '/api/simulator', '/api/desktop', '/api/capture', 'shell: true', 'execSync(', "exec('", 'exec("']) assert.ok(!c.includes(w), f + ' must not contain ' + w);
+    for (const w of ['48713', '/api/input', '/api/native', '/api/simulator', '/api/desktop', '/api/capture']) assert.ok(!c.includes(w), f + ' must not contain ' + w);
+    assert.doesNotMatch(c, SHELL, f + ' starts nothing through a shell');
   }
   // tools that start processes: the runner (Node test suites, the Milestone 6.3 runner), the standalone check (the solver directly, on
   // purpose, and python3), the first integration test (the standalone check and the Python reference), and the analysis CLI's service;
@@ -83,7 +86,7 @@ test('only analysis/mwcli-bridge.cjs starts the solver; Node-only analysis modul
   }
   assert.ok(spawners.includes('analysis/mwcli-bridge.cjs'));
   for (const f of newNode().filter((x) => x !== 'analysis/mwcli-bridge.cjs')) assert.ok(!/child_process/.test(code(rd(f))), f + ' starts no process (it uses the bridge)');
-  const br = code(rd('analysis/mwcli-bridge.cjs')); assert.ok(!/shell\s*:\s*true/.test(br) && !/exec\(/.test(br), 'the bridge starts the program without a shell');
+  const br = code(rd('analysis/mwcli-bridge.cjs')); assert.doesNotMatch(br, SHELL, 'the bridge starts the program without a shell'); assert.match(br, /shell:\s*false/);
   // the analysis service listens on the loopback address only, on its own port, never the desktop host port
   const sv = code(rd('analysis/service.cjs')); assert.ok(sv.includes('127.0.0.1') && sv.includes('48764') && !sv.includes('48713') && !/['"]0\.0\.0\.0['"]/.test(sv) && !/['"]::['"]/.test(sv), 'the service binds 127.0.0.1:48764');
 });
