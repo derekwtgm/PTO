@@ -108,8 +108,32 @@ test('command line: usage errors exit 2 before anything runs; machine paths are 
   assert.equal(fs.existsSync(path.join(require('node:os').tmpdir(), 'm64-never-written')), false, 'nothing written on a usage error');
   const t = P.hidePaths('Refused: ' + path.join(require('node:os').tmpdir(), 'm64-fault-x', 'mwcli') + ' in ' + ROOT);
   assert.doesNotMatch(t, /\/tmp\/|\/home\//); assert.match(t, /<temp>/); assert.match(t, /<app>/);
+  // an application folder inside the temporary folder is named <app> (the longer path is replaced first)
+  const inTemp = P.hidePaths(path.join(ROOT, 'tools', 'x.cjs')).replace(/\\/g, '/');
+  assert.equal(inTemp, '<app>/tools/x.cjs');
 });
 
 test.after(() => {
   assert.deepEqual(P.scanProcesses('m64-fault-').map((p) => p.pid), [], 'no fault-test process is left running');
+});
+
+// found by the first Milestone 6.4 release run (run 48938363920, option N): the release ZIP's file times were later than the start of the
+// tests, so the eight example states of Milestone 6.3 (examples/engine-fixtures/**/*.state) counted as work artefacts of every case. A case
+// now compares the application folder with a list taken before it.
+test('work artefacts: a release file with a file time in the future is not one; a new or changed artefact still is', () => {
+  const os = require('node:os'), root = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-artefacts-'));
+  try {
+    const shipped = path.join(root, 'examples', 'engine-fixtures', 'strategies', '5.25', 'states');
+    fs.mkdirSync(shipped, { recursive: true });
+    const a = path.join(shipped, 'known-akq-river.state'), b = path.join(shipped, 'icm6-bb-call-small.state');
+    fs.writeFileSync(a, 'shipped a'); fs.writeFileSync(b, 'shipped b');
+    const future = new Date(Date.now() + 6 * 3600e3); fs.utimesSync(a, future, future); fs.utimesSync(b, future, future);
+    const t0 = Date.now(), before = P.appSnapshot(root);
+    assert.deepEqual([...before.keys()].sort(), [path.join('examples', 'engine-fixtures', 'strategies', '5.25', 'states', 'icm6-bb-call-small.state'), path.join('examples', 'engine-fixtures', 'strategies', '5.25', 'states', 'known-akq-river.state')]);
+    assert.deepEqual(P.appArtefacts(root, t0, before), [], 'nothing changed: no artefact');
+    assert.equal(P.appArtefacts(root, t0).length, 2, 'by the clock alone the two shipped files would be reported (the defect)');
+    fs.mkdirSync(path.join(root, 'job-1-abc')); fs.writeFileSync(path.join(root, 'left.state'), 'x');
+    fs.writeFileSync(b, 'changed by a case'); fs.utimesSync(b, future, new Date(future.getTime() + 5000));
+    assert.deepEqual(P.appArtefacts(root, t0, before).sort(), [path.join('examples', 'engine-fixtures', 'strategies', '5.25', 'states', 'icm6-bb-call-small.state'), 'job-1-abc', 'left.state'].sort());
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

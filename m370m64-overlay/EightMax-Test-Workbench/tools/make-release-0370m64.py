@@ -18,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = json.loads((ROOT / 'release-integrity-policy.json').read_text(encoding='utf-8'))
-STAMP = (2026, 12, 12, 9, 0, 0)
+# the file time of every entry (a ZIP keeps local time without a zone). It must be in the past everywhere when the ZIP is made: an
+# extracted file dated later than the start of a test looks like a file the test wrote (the first release run, 48938363920, failed so)
+STAMP = (2026, 12, 11, 12, 0, 0)
 RECORD = 'release-0370-m64.json'
 PREVIOUS = 'release-0370-m63.json'
 BUILD63 = 'evidence/0.37.0-m63/build/m63-build.json'
@@ -167,6 +169,10 @@ def package(out):
     out = Path(out).resolve()
     if ROOT == out or ROOT in out.parents:
         raise SystemExit('Write the ZIP outside the package tree')
+    import datetime
+    # the stamp read as the local time of any zone (UTC+14 at the earliest) must already have passed
+    if datetime.datetime(*STAMP) > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(hours=14):
+        raise SystemExit('STAMP %s is not yet in the past in every time zone: an extracted file would look newer than a test started now' % (STAMP,))
     rows = listed_entries(ROOT)
     for h, name in rows:
         if sha(ROOT / name) != h:

@@ -12,4 +12,7 @@ Linux development container; `D:\a\_temp\...` are GitHub-hosted Windows runners.
 | `adversarial-review/` | the review's probe scripts, its test logs and `DISPOSITIONS.md` (46 items: fixed, rejected with a reason, deferred) |
 | `regression/` | the Milestone 6.3 suite on the 6.3 tree and on the 6.4 tree (Linux dev, identical by name and outcome) and the skip breakdown |
 | `ci-round-7/`, `ci-round-8/` | copies of the development CI results (runs 48934878880 and 48936809278; the full results are on the branches `m64-0370-results/<run id>-windows` and `-linux`) |
-| `final-linux-dev/` | the last Linux dev run of the Milestone 6.4 and release tests with the real Linux mwcli, after the last change to the package (234 of 234 passed, 0 skipped) |
+| `final-linux-dev/` | the Linux dev runs of the Milestone 6.4 and release tests with the real Linux mwcli: candidate 1 (234 of 234 passed, 0 skipped) and candidate 2 (`-rc2.tap`, 237 of 237 passed, 0 skipped) |
+| `release-run-1/` | excerpts of release run 48938363920 (candidate 1): the option A isolation failure, the sustained harness start failure, the option N fault TAP (39 failures) and the option W lines |
+| `defender-rc1/` | the Defender scan of candidate 1 and the 6.3 ZIP (run 48938363915): JSON, text log (UTF-8) and run record |
+| `release-candidate-2/` | candidate 2 tested in its extracted ZIP under `/tmp`, in a path with spaces and `é`, with the shipped example states dated 6 hours ahead: the whole suite in the C locale (3 browser tests fail: Chromium cannot open the `é` path in that locale) and the browser tests in a UTF-8 locale (4 of 4 passed) |

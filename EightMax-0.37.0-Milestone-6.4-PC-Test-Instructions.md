@@ -15,7 +15,7 @@ no real 4K monitor. The runs below are what only your PC can show.
 1. Download `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip` from the branch `workbench-0370-milestone-6.4` and check it in a Command
    Prompt:
    `certutil -hashfile EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip SHA256` must print
-   `59d3c0d9456a1b36cc31c3108a259f55031bff609ba840430d15ff00e59d6008` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip.sha256`).
+   `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac` (also in `EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip.sha256`).
 2. **Microsoft Defender.** On your PC Defender reported `Trojan:Script/Ulthar.A!ml` for an earlier 6.3 ZIP. That is a
    machine-learning verdict on a script file; a scan on a GitHub-hosted Windows machine with current definitions found nothing. This
    ZIP also adds a new program, `solvers\eightmax-5.35\mwcli.exe` (SHA-256 `621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841`,

@@ -62,3 +62,28 @@ test('M6.4 launcher: ASCII with CRLF; A to V as Milestone 6.3; N solver, U cover
   // the Milestone 6.3 launcher ships unchanged beside it
   assert.ok(fs.existsSync(path.join(ROOT, 'RUN-0370-MILESTONE6.3-TESTS.cmd')));
 });
+
+// two defects found by the first Milestone 6.4 release run (run 48938363920), which the development runs never started:
+// option A refused the release because 'service' (analysis/service.cjs) occurs inside solver-service.js and CaptureService.cs, and the
+// release workflow could not start a sustained harness because this runner did not publish HARNESS_NODE_FLAGS
+test('M6.4 runner: the startup isolation check matches whole module names only, and still finds a real reference', () => {
+  const c = M64.startupChecks64({}).find((x) => /^analysis isolated from gameplay/.test(x.name));
+  assert.ok(c, 'the isolation check is part of option A');
+  assert.equal(c.ok, true, c.detail);
+  const m = /^(\d+) gameplay files checked against (\d+) analysis module names$/.exec(c.detail);
+  assert.ok(m && +m[1] >= 100 && +m[2] >= 19, c.detail);
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'm64-0370-tests.cjs'), 'utf8');
+  assert.ok(src.includes("'analysis/' + path.basename(f, '.cjs')"), 'a Node-only module is named with its folder');
+  assert.ok(!/m\.length > 6 && t\.includes\(m\)/.test(src), 'no bare substring match');
+  // the same expression as the check, on lines of the kinds it must and must not report
+  const re = new RegExp('(^|[^A-Za-z0-9_-])(' + ['hand-replay', 'analysis/service', 'WorkbenchHandReplay'].map((x) => x.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|') + ')(\\.c?js)?([^A-Za-z0-9_-]|$)');
+  for (const s of ["require('../analysis/service.cjs')", '<script src="src/hand-replay.js"></script>', 'root.WorkbenchHandReplay.load(x)']) assert.match(s, re, s);
+  for (const s of ["require('./solver-service.js')", 'public sealed class CaptureService', 'const service = start();', 'my-hand-replay-notes']) assert.doesNotMatch(s, re, s);
+});
+
+test('M6.4 runner: publishes the harness Node flags of Milestone 6.3, which the release workflow reads to start a sustained harness', () => {
+  assert.deepEqual(M64.HARNESS_NODE_FLAGS, M63.HARNESS_NODE_FLAGS);
+  assert.deepEqual([...M64.HARNESS_NODE_FLAGS], ['--min-semi-space-size=16', '--max-semi-space-size=16']);
+  const r = cp.spawnSync(process.execPath, ['-e', "process.stdout.write(require(process.argv[1]).HARNESS_NODE_FLAGS.join(' '))", path.join(ROOT, 'tools', 'm64-0370-tests.cjs')], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, '--min-semi-space-size=16 --max-semi-space-size=16', 'the exact command of the workflow');
+});

@@ -21,7 +21,7 @@
  * Every mwcli run: threads <= 2, memory argument <= 2048 MiB, a time limit, states in a temp dir outside the application folder that is
  * deleted afterwards. This tool starts no process itself: every program start goes through analysis/mwcli-bridge.cjs.
  * Exports: machineInfo, stats, leastSquares, FAULT_CASES, runFaultCase, runFaultMatrix, renderFaultsMarkdown, runPerf, renderPerfMarkdown,
- *          PC_RECORDS, scanProcesses, appArtefacts, realLinuxProgram, realProgram, hidePaths, chartRoot, main. */
+ *          PC_RECORDS, scanProcesses, appSnapshot, appArtefacts, realLinuxProgram, realProgram, hidePaths, chartRoot, main. */
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto'), http = require('node:http');
 const ROOT = path.join(__dirname, '..');
 const RH = require('../src/recorded-hand.js'), HR = require('../src/hand-replay.js'), T = require('../src/solver-translate-535.js'), R = require('../src/solver-analysis-result.js');
@@ -72,20 +72,33 @@ function scanProcesses(needle) {
   }
   return out;
 }
-/** Work artefacts of the bridge / analyzer (job dirs, states, spec files, the work base) inside the application folder, changed since t0. */
-function appArtefacts(root, t0) {
-  const found = [];
+// the names a work artefact of the bridge / analyzer can have (job dirs, states, the work base, the state cache, the tools' own folders)
+const isArtefactName = (n) => /^job-\d+-/.test(n) || /\.state$/.test(n) || n === 'EightMax-Workbench-Analysis' || n === 'state-cache' || /^m64-(fault|perf|coverage)-/.test(n);
+/** Every entry of the application folder with an artefact name: relative path -> "mtime size". The release itself holds such files
+ *  (examples/engine-fixtures/.../*.state of Milestone 6.3), so a case compares the folder after the case with this list taken before it. */
+function appSnapshot(root) {
+  const snap = new Map();
   const walk = (d, depth) => {
     let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
     for (const e of ents) {
       if (/^(\.git|node_modules|test-results)$/.test(e.name)) continue;
       const p = path.join(d, e.name);
-      const suspicious = /^job-\d+-/.test(e.name) || /\.state$/.test(e.name) || e.name === 'EightMax-Workbench-Analysis' || e.name === 'state-cache' || /^m64-(fault|perf|coverage)-/.test(e.name);
-      if (suspicious) { let st = null; try { st = fs.statSync(p); } catch (er) { /* gone */ } if (st && st.mtimeMs >= t0 - 1000) found.push(path.relative(root, p)); }
+      if (isArtefactName(e.name)) { let st = null; try { st = fs.statSync(p); } catch (er) { /* gone */ } if (st) snap.set(path.relative(root, p), st.mtimeMs + ' ' + st.size); }
       if (e.isDirectory() && depth < 12) walk(p, depth + 1);
     }
   };
   walk(root, 0);
+  return snap;
+}
+/** Work artefacts of the bridge / analyzer inside the application folder: with `before` (an appSnapshot taken before the case), every
+ *  artefact-named entry that is new or changed since; without it, every one changed since t0. The comparison with `before` does not depend
+ *  on the clock: the file times of an extracted release are the ZIP's, and those can be later than the start of a test. */
+function appArtefacts(root, t0, before) {
+  const now = appSnapshot(root), found = [];
+  for (const [p, v] of now) {
+    if (before instanceof Map) { if (before.get(p) !== v) found.push(p); }
+    else if (Number(v.split(' ')[0]) >= t0 - 1000) found.push(p);
+  }
   return found;
 }
 const workLeft = (wb) => { try { return fs.readdirSync(wb).filter((f) => f !== 'state-cache'); } catch (e) { return []; } };
@@ -186,7 +199,7 @@ const noRecommendation = (r) => !!r && Array.isArray(r.actions) && r.actions.len
 
 /** Runs one fault case through the analyzer and the service. Never throws. */
 async function runFaultCase(fc, opts) {
-  const o = opts || {}, t0 = Date.now(), out = { id: fc.id, group: fc.group, what: fc.what, expect: fc.expect, analyzer: null, service: null, ok: false };
+  const o = opts || {}, t0 = Date.now(), artefactsBefore = appSnapshot(ROOT), out = { id: fc.id, group: fc.group, what: fc.what, expect: fc.expect, analyzer: null, service: null, ok: false };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-fault-' + fc.id + '-'));
   try {
     if (fc.real && !o.realProgram) { out.skipped = 'needs the real EightMax 5.35 mwcli (EIGHTMAX_M64_MWCLI on Linux, the bundled mwcli.exe on Windows)'; out.ok = true; return out; }
@@ -240,7 +253,7 @@ async function runFaultCase(fc, opts) {
       for (let i = 0; i < 20 && scanProcesses(dir).length; i++) await sleep(100);
       L.processesLeft = scanProcesses(dir).map((x) => x.pid);
       L.workLeft = workLeft(wb);
-      L.appArtefacts = appArtefacts(ROOT, t0);
+      L.appArtefacts = appArtefacts(ROOT, t0, artefactsBefore);
       if (fc.chart) L.appFolderUnchanged = JSON.stringify(listTree(appRoot)) === JSON.stringify(appBefore);
       if (st.marker) L.programStarted = fs.existsSync(st.marker);
       L.ok = !L.exception && L.codeMatches && L.noRecommendation && L.resultValid && L.nextOk && L.processesLeft.length === 0 && L.workLeft.length === 0 && L.appArtefacts.length === 0
@@ -277,7 +290,9 @@ function realProgram() {
 /** Machine paths out of a message: the temp folder and the application folder become placeholders. */
 function hidePaths(t) {
   let x = String(t);
-  for (const [p, n] of [[process.env.EIGHTMAX_M64_MWCLI, '<EIGHTMAX_M64_MWCLI>'], [os.tmpdir(), '<temp>'], [ROOT, '<app>'], [os.homedir(), '<home>']]) if (p && p.length > 1) x = x.split(p).join(n);
+  // the longest path first: an application folder inside the temporary folder (a ZIP opened from Explorer runs there) is <app>, not <temp>/...
+  const pairs = [[process.env.EIGHTMAX_M64_MWCLI, '<EIGHTMAX_M64_MWCLI>'], [os.tmpdir(), '<temp>'], [ROOT, '<app>'], [os.homedir(), '<home>']].filter(([p]) => p && p.length > 1);
+  for (const [p, n] of pairs.sort((a, b) => b[0].length - a[0].length)) x = x.split(p).join(n);
   return x.replace(/\/tmp\/[^\s"']+/g, '<temp>').replace(/\/home\/[^/\s"']+/g, '<home>').replace(/[A-Za-z]:\\Users\\[^\\\s"']+/g, '<home>');
 }
 /** JSON for a report: every machine path replaced (hidePaths). */
@@ -602,6 +617,6 @@ async function main(argv, io) {
   return code;
 }
 
-module.exports = Object.freeze({ TOOL, machineInfo, stats, leastSquares, FAULT_CASES, runFaultCase, runFaultMatrix, renderFaultsMarkdown, runPerf, renderPerfMarkdown, PC_RECORDS, scanProcesses, appArtefacts, realLinuxProgram, realProgram, hidePaths, reportJson, chartRoot, main });
+module.exports = Object.freeze({ TOOL, machineInfo, stats, leastSquares, FAULT_CASES, runFaultCase, runFaultMatrix, renderFaultsMarkdown, runPerf, renderPerfMarkdown, PC_RECORDS, scanProcesses, appSnapshot, appArtefacts, realLinuxProgram, realProgram, hidePaths, reportJson, chartRoot, main });
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.stderr.write(String(e && e.stack || e) + '\n'); process.exitCode = 2; });

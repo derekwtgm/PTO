@@ -165,10 +165,18 @@ function startupChecks64(o) {
   });
   check('rollback: the embedded EightMax 5.1 program unchanged', () => { const h = sha256(path.join(APP, 'native', 'mwcli.exe')); must(h === MW51, 'native/mwcli.exe changed: ' + h); return 'native/mwcli.exe ' + h.slice(0, 16) + '...'; });
   check('analysis isolated from gameplay: no gameplay, input, capture, simulator or host file refers to a Milestone 6.4 analysis module', () => {
-    const r = rel(), mods = [...(r.newModules || [])].filter((f) => /^(src|analysis)\//.test(f)).map((f) => path.basename(f).replace(/\.(c?js)$/, ''));
-    const gameplay = fs.readdirSync(path.join(APP, 'src')).filter((f) => f.endsWith('.js') && !(r.newModules || []).includes('src/' + f)).map((f) => 'src/' + f).concat(fs.readdirSync(path.join(APP, 'desktop')).filter((f) => f.endsWith('.cs')).map((f) => 'desktop/' + f));
-    const hits = []; for (const f of gameplay) { const t = fs.readFileSync(path.join(APP, f), 'utf8'); for (const m of mods) if (m.length > 6 && t.includes(m)) hits.push(f + ' -> ' + m); }
-    must(!hits.length, hits.join('; ')); return gameplay.length + ' gameplay files checked against ' + mods.length + ' analysis modules';
+    // the same marks as tests/isolation-0370m64.test.cjs: a browser module by its file name, a Node-only module with its folder
+    // ('service' and 'analyzer' alone are ordinary words: 6.3 has solver-service.js and CaptureService.cs), and the UMD global names
+    // the browser modules publish; a mark only counts as a whole word (not part of solver-service or CaptureService)
+    const r = rel(), nm = (r.newModules || []);
+    const browser = nm.filter((f) => /^src\/[^/]+\.js$/.test(f)), nodeOnly = nm.filter((f) => /^analysis\/[^/]+\.cjs$/.test(f));
+    const globals = browser.flatMap((f) => [...fs.readFileSync(path.join(APP, f), 'utf8').matchAll(/root\.(Workbench[A-Za-z0-9]+|EightMax[A-Za-z0-9]+)\s*=/g)].map((m) => m[1]));
+    const marks = [...new Set([...browser.map((f) => path.basename(f, '.js')), ...nodeOnly.map((f) => 'analysis/' + path.basename(f, '.cjs')), ...globals])];
+    must(marks.length >= 11, 'only ' + marks.length + ' analysis module names found in the release record');
+    const re = new RegExp('(^|[^A-Za-z0-9_-])(' + marks.map((m) => m.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|') + ')(\\.c?js)?([^A-Za-z0-9_-]|$)');
+    const gameplay = fs.readdirSync(path.join(APP, 'src')).filter((f) => f.endsWith('.js') && !nm.includes('src/' + f)).map((f) => 'src/' + f).concat(fs.readdirSync(path.join(APP, 'desktop')).filter((f) => f.endsWith('.cs')).map((f) => 'desktop/' + f));
+    const hits = []; for (const f of gameplay) { const m = fs.readFileSync(path.join(APP, f), 'utf8').match(re); if (m) hits.push(f + ' -> ' + m[2]); }
+    must(!hits.length, hits.join('; ')); return gameplay.length + ' gameplay files checked against ' + marks.length + ' analysis module names';
   });
   for (const c of M63.startupChecks(o)) checks.push({ ...c, name: '(Milestone 6.3) ' + c.name });
   return checks;
@@ -287,4 +295,6 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
-module.exports = { MODES, M63_MODES, RELEASE_FILE, RELEASE_TESTS_64, MW51, MW535, BUILD535, SOLVER_DIR, startupChecks64, solverSuites, solverProgram };
+// HARNESS_NODE_FLAGS: the Milestone 6.3 harness flags, which this runner uses for every harness it starts (through the 6.3 parts); the
+// release workflow reads them from here to start a sustained harness the same way
+module.exports = { MODES, M63_MODES, RELEASE_FILE, RELEASE_TESTS_64, MW51, MW535, BUILD535, SOLVER_DIR, HARNESS_NODE_FLAGS: M63.HARNESS_NODE_FLAGS, startupChecks64, solverSuites, solverProgram };

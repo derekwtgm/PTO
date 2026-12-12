@@ -168,3 +168,27 @@ give the same time estimates.
 
 Next: package the release, run the final Windows CI (every 6.3 mode the CI can run, the 6.4 modes) and the Defender scan, write the
 validation report, publish.
+
+## Checkpoint 6: release run 1, its repairs, release candidate 2
+
+Release candidate 1 (`59d3c0d9...`, commit `12971171`) was committed with the final CI and Defender requests. The Defender scan
+([48938363915](https://github.com/derekwtgm/PTO/actions/runs/48938363915)) found no threats. Release run 1
+([48938363920](https://github.com/derekwtgm/PTO/actions/runs/48938363920)) found three defects in the Milestone 6.4 test tools. The
+development rounds had not started any of these paths: they used a checkout, not the extracted ZIP, and never ran option A, option N
+through the launcher, or a sustained job.
+
+| Failure | Cause | Repair |
+|---|---|---|
+| option A: `analysis isolated from gameplay` reported 15 Milestone 6.3 files `-> service` | the runner's check searched for the bare module name `service` of `analysis/service.cjs`, which occurs in `solver-service.js` and `CaptureService.cs` | the check uses the isolation test's rule (Node-only modules named with their folder, UMD globals, whole words); a test runs it and tries the pattern on references it must and must not report |
+| every 6.4 sustained job: `harness Node flags not found` | the workflow reads `HARNESS_NODE_FLAGS` from `tools/m64-0370-tests.cjs`, which did not export it | the runner exports the 6.3 flags it already uses; a test runs the workflow's exact command |
+| options N and W: 39 of 39 fault cases `no work artefact in the application folder` | a case reported every `.state` file dated after it started; the ZIP dated its entries 2026-12-12 09:00, later than the run, so the release's own 8 example states looked new | a case compares the folder with a snapshot taken before it; the ZIP stamp is 2026-12-11 12:00 and packaging refuses a stamp that is not yet past in every time zone; a test with shipped files dated 6 hours ahead |
+
+Then candidate 2 was tested as the user will get it: extracted under `/tmp` into a path with spaces and `é`, with the example states
+dated 6 hours ahead. That found a fourth, small defect: `hidePaths` named an application folder inside the temporary folder `<temp>/...`
+instead of `<app>`. The longest path is now replaced first. The three browser tests failed there only because this container runs
+in the C locale, in which Chromium cannot open a file path with `é`. The page loads from such a path; only the chosen file's path
+matters, and with a UTF-8 locale all 4 browser tests passed.
+
+Candidate 2: `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac`, 87,087,728 bytes, packaged twice with the same
+hash, `verify` ok. Linux dev: 237 of 237 passed, 0 skipped (the 234 plus 3 new tests). Release run 1 was cancelled once its short
+jobs had finished; its long 6.3 launcher jobs run again in release run 2 on candidate 2.

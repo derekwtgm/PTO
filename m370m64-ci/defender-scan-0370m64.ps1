@@ -142,7 +142,7 @@ State 'after the signature update'
 $root = 'C:\avscan'
 $src = Join-Path $root 'src'
 New-Item -ItemType Directory -Force -Path $src | Out-Null
-$c64 = Join-Path $src 'm63.zip'; $c63 = Join-Path $src 'm62.zip'
+$c64 = Join-Path $src 'm64.zip'; $c63 = Join-Path $src 'm63.zip'
 $x64 = Join-Path $root 'x64'; $x63 = Join-Path $root 'x63'
 Copy-Item -LiteralPath $Zip64 -Destination $c64 -Force
 Copy-Item -LiteralPath $Zip63 -Destination $c63 -Force
