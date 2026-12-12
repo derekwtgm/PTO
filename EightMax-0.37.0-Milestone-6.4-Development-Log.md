@@ -182,18 +182,19 @@ overlay (every file dated at the time of unpacking), not on the extracted releas
 | option A: `analysis isolated from gameplay` reported 16 Milestone 6.3 files `-> service` (15 in `src/`, and `desktop/CaptureService.cs`) | the runner's check searched the text of each file for the bare substring `service`, the module name of `analysis/service.cjs`; ordinary words, `solver-service.js`, `WorkbenchSolverService` and `CaptureService` all matched | candidate 2: whole-word marks as in the isolation test (Node-only modules named with their folder, UMD globals); candidate 3 widened them (checkpoint 7) |
 | every 6.4 sustained job: `harness Node flags not found` | the workflow reads `HARNESS_NODE_FLAGS` from `tools/m64-0370-tests.cjs`, which did not export it | the runner exports the 6.3 flags it already uses; a test runs the workflow's exact command |
 | options N and W (and `full (m64)`): 39 of 39 fault cases `no work artefact in the application folder` | a case reported every `.state` file dated after it started; the ZIP dated its entries 2026-12-12 09:00, about 3 hours later than the option N and W tests (05:52 UTC), so the release's own 8 example states looked new | a case compares the folder with a snapshot taken before it; the ZIP stamp is 2026-12-11 12:00 and packaging refuses a stamp that is not yet past in every time zone; tests with shipped files dated 6 hours ahead |
-| options A, N and W: the engine-process watch listed 1, 4 and 3 `mwcli` entries with no path and counted them as "any other" engine | a short `mwcli.exe` call ended between two 100 ms polls, before its path could be read | the workflow, checkpoint 7 (seen again in release run 2) |
+| options A, N and W: the engine-process watch listed 1, 4 and 3 `mwcli` entries with no path and counted them as "any other" engine | the process ended after the watch had listed it and before its path could be read; inferred, most likely the short `mwcli.exe` calls (`release-run-1/engine-watch-A-N-W.txt`) | the workflow, checkpoint 7 (seen again in release run 2) |
 
 Release run 1 was cancelled once its short jobs had finished: 26 jobs failed, 11 passed, 12 were cancelled (among them `full (m63)`,
 the Linux suite and Milestone 6.3 launcher modes). A cancelled job has no result.
 
 Candidate 2 was then tested as the user will get it: extracted under `/tmp` into a path with spaces and `é`, with the example states
-dated 6 hours ahead. That found a fourth, small defect: `hidePaths` named an application folder inside the temporary folder `<temp>/...`
-instead of `<app>`. The longest path is now replaced first. The 3 browser tests failed there only because this container runs in the C
+dated 6 hours ahead by hand (not recorded). That found a fourth, small defect: `hidePaths` named an application folder inside the temporary
+folder `<temp>/...` instead of `<app>` (that output was not saved). The longest path is now replaced first. The 3 browser tests failed there only because this container runs in the C
 locale (checkpoint 7 records the experiment); with a UTF-8 locale the UI test file passed 4 of 4 (3 browser tests).
 
-Candidate 2: `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac`, 87,087,918 bytes, packaged twice with the same
-hash, `verify` ok. Linux dev (commit `8e4e791` of the development tree): 237 of 237 passed, 0 skipped (the 234 plus 3 new tests).
+Candidate 2: `d3b5371767997805fc734da1d399e7bcc8d225403345bf12969de2a52895ceac`, 87,087,918 bytes, `verify` ok (a second packaging
+with the same hash was not recorded). Linux dev (commit `8e4e791` of the development tree, before the `hidePaths` repair of commit
+`2622723` that the packaged candidate 2 contains): 237 of 237 passed, 0 skipped (the 234 plus 3 new tests).
 
 ## Checkpoint 7: independent review, release run 2, the watcher, release candidate 3
 
@@ -206,7 +207,7 @@ run 2 started.
   same gap, and the check read only the top level of `desktop/`. Smaller points: the tests carried a copy of the pattern instead of
   the code's own; the `hidePaths` test would not fail if the order were reverted; no test ran a whole fault case with a future-dated
   shipped state; a comment on the stamp guard named the wrong time zone. All were repaired.
-- **Claims check.** 168 statements of the candidate 2 texts against the evidence. Wrong: the candidate 2 size (87,087,918 bytes, not
+- **Claims check.** 168 statements of the candidate 2 texts against the evidence (`report-checks/candidate-2-claims-check.json`; the code review is `candidate-2-code-review.json`). Wrong: the candidate 2 size (87,087,918 bytes, not
   87,087,728); "15 files" (16); the request said "file names" (the check read file contents). Misleading or unsupported: the cause
   ("bare word" for a substring match), the watcher failures left out, "a checkout" for the zipfile tree, the commit of the 237 run,
   "4 browser tests" (3 among 4 UI tests), the time difference, "failed" for a cancelled run, the 12 cancelled jobs, the Version and
@@ -216,26 +217,80 @@ run 2 started.
 Candidate 3 repairs the isolation check: a Node-only analysis module is also named by its file with the extension (`service.cjs`); the
 `analysis` folder is a mark in quotes or before a path separator; every Milestone 6.3 code file listed in the 6.3 `SHA256SUMS.txt` is
 checked (386 files: gameplay, input, capture, simulator, the desktop host and its sub-folders, earlier tools), apart from evidence,
-tests and the 3 files that wire the Solver Analysis section in (`dashboard.html`, `START.html`, `tools/build.py`). Planted files: 12 references that must be reported were reported, 5 that must not were not.
+tests and the 3 files that wire the Solver Analysis section in (`dashboard.html`, `START.html`, `tools/build.py`). Planted files: 12 files with a reference were all reported; 5 files with look-alike names and ordinary words were not.
 
 Release run 2 ([48941101844](https://github.com/derekwtgm/PTO/actions/runs/48941101844), candidate 2) passed plan, package, dialog,
 startup, profile, probe and options A, J, L and U. Options N and W failed on the engine-process watch alone (3 and 1 entries without a
-path); their tests passed (N 207 passed, 0 failed, 10 skipped, first integration identical; W 39 fault cases, 0 failed). The 6.4
-sustained jobs ran their sustained step for up to 22 minutes (in run 1 it failed at once). The run was cancelled for candidate 3.
+path); their tests passed (N 207 passed, 0 failed, 10 skipped, first integration identical; W 39 fault cases, 0 failed). At the cancel,
+7 of the 22 Milestone 6.4 sustained jobs had started and were inside their sustained step (3 to 22 minutes; in run 1 that step failed at
+once); the other 15 had not started. The run was cancelled for candidate 3.
 Defender 2 ([48941101832](https://github.com/derekwtgm/PTO/actions/runs/48941101832)) found no threats.
 
-The watcher: every entry that had a path was the bundled 5.35 `mwcli.exe` with its SHA-256; the entries without a path were calls that
-ended within one poll (`--build-id` takes about 14 ms). The release workflow now turns on process-creation auditing and reads the
+The watcher: every entry that had a path was the bundled 5.35 `mwcli.exe` with its SHA-256; the processes without a path ended after the
+watch had listed them and before their path could be read. Inferred, not observed: most likely short calls (`--build-id` takes about
+15 ms: median 14.96 ms over 10 calls, release run 2 option W performance report). The release workflow now turns on process-creation auditing and reads the
 Security 4688 events of the test window: an entry without a path gets the path of its creation event when exactly one path is
 recorded for that process id, and an engine process seen only in the events is added. The judgement is unchanged: any entry that is
 not the allowed program, or still has no path, fails the job. No package file changed for this.
 
-Candidate 3: `ca33235873cead3f863b8ad222825b07eac89936670eba32a6a028ce408ec28a`, 87,090,242 bytes, packaged twice with the same hash,
-`verify` ok; it differs from candidate 1 in 7 entries (`SHA256SUMS.txt` and 6 test tools and tests). Linux dev (commit `0ebd68b`):
-238 of 238 passed, 0 skipped. The committed ZIP extracted under a path with spaces and `é`, example states dated 6 hours ahead:
+Candidate 3: `ca33235873cead3f863b8ad222825b07eac89936670eba32a6a028ce408ec28a`, 87,090,242 bytes, `verify` ok (a second packaging
+was not recorded); it differs from candidate 1 in 7 entries (`SHA256SUMS.txt` and 6 test tools and tests). Linux dev (commit `0ebd68b`):
+238 of 238 passed, 0 skipped. The committed ZIP extracted under a path with spaces and `é`, example states dated 6 hours ahead by hand (not recorded):
 startup checks PASS (386 files); tests in the C locale 235 passed, 3 failed (the 3 browser tests); the UI test file in a UTF-8 locale
 4 of 4. The locale experiment: in the C locale Chromium does not take a chosen file whose path holds `é`; a page under such a path
 works; with C.UTF-8 all four combinations import.
 
 Release run 3 ([48943737395](https://github.com/derekwtgm/PTO/actions/runs/48943737395)) and Defender 3
 ([48943737390](https://github.com/derekwtgm/PTO/actions/runs/48943737390)) started on commit `e96853b6`.
+
+## Checkpoint 8: release runs 3 and 4, the watcher review, the claims check, release candidate 4
+
+Release run 3 ([48943737395](https://github.com/derekwtgm/PTO/actions/runs/48943737395), candidate 3) failed option A on the watch
+alone; its tests passed (RESULT: PASS). The watch entry `mwcli 6296` had the path `\Device\HarddiskVolume4\a\_temp\...\solvers\eightmax-5.35\mwcli.exe`
+from its event 4688, "seen only in process creation event 4688", and no SHA-256: the event names a program by its NT device path, the
+watch by its drive path, and the local simulation had used drive paths. The workflow now turns device paths into drive paths with the
+device name of each drive (`QueryDosDevice`) and prints the mapping; an unknown device path stays as it is and fails (commit `3c2da661`;
+`release-run-3/device-path-test.ps1`, 7 paths, 0 failed). Run 3 was cancelled at 06:55 UTC: 4 jobs passed (plan, package, startup,
+profile), 1 failed (option A), 44 were cancelled. Defender 3 ([48943737390](https://github.com/derekwtgm/PTO/actions/runs/48943737390))
+found no threats.
+
+Release run 4 ([48944151842](https://github.com/derekwtgm/PTO/actions/runs/48944151842), commit `3c2da661`, candidate 3) passed plan,
+package, dialog, startup, profile, probe, options A, J, L, U, V (3840 x 2160, 125 %) and W, the full acceptance launcher on the 6.3 and on
+the 6.4 ZIP (144 checks passed, 0 failed, 5 skipped each, as in the 6.3 release) and the sustained job t8-8x30 (8 tables, 30 minutes, all
+faults: PASS with 1 warning, 1 sent action uncertain or not confirmed), the first Milestone 6.4 sustained job to finish in any run (`release-run-4/`).
+It was cancelled at 07:28 UTC for candidate 4: 15 jobs passed, 1 failed, 33 cancelled. The watch worked on Windows: option A 1 entry
+without a path resolved from event 4688 (drives `C: = \Device\HarddiskVolume3; D: = \Device\HarddiskVolume5`); option W 253 entries
+(2 resolved, 21 seen only in the events), every one the bundled 5.35 program with its SHA-256, 39 fault cases, 0 failed; option U 402
+entries, all the bundled 5.35 program, expanded validation 1034 cells (1024 exact, 4 approximate, 6 unsupported), native 134 of 134.
+Option N failed: its tests passed (RESULT: PASS, first integration identical 19/19 facts and 23/23 comparisons), but one of its 120 watch
+entries was `C:\Users\RUNNER~1\AppData\Local\Temp\m64-ident-real-HTPAU1\mwcli.exe`, seen only in the events and without SHA-256. The
+solver-identity test had started `--build-id` on an exact copy of `mwcli.exe` in a temporary folder and deleted the folder straight after.
+The watch was right to refuse it. Candidate 4: the test checks the exact copy by its SHA-256 without starting it; the one-byte-changed
+copy is still refused before it starts.
+
+An independent review of the repaired watch (`report-checks/candidate-3-watcher-review.json`) raised 7 findings, all risks and none a
+definite defect. The release workflow was hardened for all but one: the Security log is set to 1 GiB; every distinct program path per
+process id from the events is judged (a reused process id with another program fails); the job fails if the oldest event left is later
+than the start of auditing, or if an allowed program lacks its pinned SHA-256 before or after the tests; an unreadable event is counted
+and skipped; the exit code of `auditpol` no longer leaks; the 5.1 count is computed directly. A program file swapped between the test
+and the hash is narrowed by the before-and-after hashes, not closed. Ten scenarios run in PowerShell 7.5 on Linux with mocked processes
+and events (among them the option N case with and without the temporary copy, a wrapped log, a reused process id): 0 failed
+(`watcher-simulation/`). The Defender script removes every exclusion of the runner image before pass A: in Defender runs 1 to 3,
+passes A and B ran with `C:\` and `D:\` excluded, relying on `MpCmdRun -DisableRemediation` ignoring file exclusions. Its helper `Clean`
+is renamed `HideRunner`, because PowerShell 7.4 and later parse `clean` as a keyword (Windows PowerShell 5.1, which the workflow uses,
+did not).
+
+A claims check of the candidate 3 texts (`report-checks/candidate-3-claims-check.json`: 292 statements, 17 problems) found wrong or
+unsupported wording, corrected here and in the validation report: the watch failures of runs 1 and 2 were not "alone" in run 1; the
+isolation check matched a bare substring, not a word; the cause of the pathless entries is inferred, not observed; 7 of the 22 6.4
+sustained jobs had started at the cancel of run 2; `--build-id` takes about 15 ms (median 14.96 ms over 10 calls); the second packaging
+and the re-dating of the example states were not recorded for candidates 2 and 3 (they are for candidate 4); the real fault-case test
+was added in candidate 3; and the Defender exclusions above. The run 1 watch lines are now saved (`release-run-1/engine-watch-A-N-W.txt`).
+
+Candidate 4: `adb50299cfc19cf6a51db3b472bff413de1e2fd3e53883e051844b52ee4b2fe2`, 87,090,429 bytes, 1,882 entries, packaged twice from
+development commit `e624eb6` with the same SHA-256 and size (`release-candidate-4/reproducibility.json`), `verify` ok. It differs from
+candidate 3 in 2 entries (`SHA256SUMS.txt`, `tests/solver-identity-0370m64.test.cjs`). Linux dev: 238 of 238 passed, 0 skipped. The
+committed ZIP extracted with `unzip` into a path with a space and `é`, the 8 example states dated 6 hours ahead (recorded): startup
+checks PASS; tests in the C locale 235 passed, 3 failed (the 3 browser tests, locale); the UI test file in a UTF-8 locale 4 of 4.
+
+@@CHECKPOINT8-END@@

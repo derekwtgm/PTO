@@ -1,0 +1,57 @@
+{
+ "what": "code review of the release workflow engine-process watch (process creation events, device paths): its findings as returned",
+ "result": {
+  "findings": [
+   {
+    "severity": "risk",
+    "line": 261,
+    "summary": "When a process ID is reused, only part of the 4688 data is judged. For a key seen only in the events, line 261 judges just the first unique path (`@(... | Select-Object -Unique)[0]`). For a key the watch already has, line 260 puts it in $watched, so every event path under that key is thrown away, even a different program.",
+    "scenario": "A foreign engine C:\\Users\\runneradmin\\AppData\\Local\\Temp\\x\\mwcli.exe runs for 50 ms as PID 6296 and the 100 ms watch misses it. Its event gives created['mwcli 6296'] = @('C:\\...\\Temp\\x\\mwcli.exe'). Later the bundled native\\mwcli.exe (5.1) gets PID 6296 again (Windows reuses freed PIDs quickly) and runs long enough for the watch to record 'mwcli 6296<TAB>D:\\...\\native\\mwcli.exe<TAB>b3e6...'. The key is now in $watched, line 261 skips it, the foreign engine is never judged and the job passes. The same happens if both instances are short-lived and the foreign one is not first in the list (Get-WinEvent returns newest first). The old watch also missed these, so this is not a regression, but the new event check exists to catch exactly these processes.",
+    "fix": "Judge every distinct event path, not one per key. For each key, and for each case-insensitive unique path in $created[$key] (use Sort-Object -Unique, which is case-insensitive, or a HashSet with OrdinalIgnoreCase), add an entry unless a watch entry already has that key AND that path (compare with -eq). Hash each one. Keep no-path watch entries only when their key has no event path."
+   },
+   {
+    "severity": "risk",
+    "line": 259,
+    "summary": "A watch entry without a path is resolved only when its key has exactly one unique event path. Process ID reuse, or two spellings of the same path that differ only in case (Select-Object -Unique is case-sensitive in 5.1), leaves it without a path. It is then judged 'other' and the job fails although every program that ran was allowed.",
+    "scenario": "Option I, N, U or W runs native\\mwcli.exe (5.1) and solvers\\eightmax-5.35\\mwcli.exe many times. The watch records 'mwcli 6296<TAB><TAB>' for a --build-id that ended before its path could be read. In this run PID 6296 was also used by a 5.1 mwcli, so created['mwcli 6296'] holds both allowed paths, $ps.Count is 2, the line keeps no path, $other.Count is 1 and the step exits 1. The same happens if one event shows ...\\Solvers\\EightMax-5.35\\MWCLI.exe and another ...\\solvers\\eightmax-5.35\\mwcli.exe (the case of the path the spawner used).",
+    "fix": "Replace the no-path entry with one entry per case-insensitive unique event path, each with its own hash. Each is judged on its own, so the job passes only if every program that ran under that key was allowed."
+   },
+   {
+    "severity": "risk",
+    "line": 240,
+    "summary": "For shell: powershell, GitHub appends `if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }`. auditpol is now the only native command in the script, so its exit code becomes the step's exit code when every check passes. The script is meant to tolerate an auditpol failure (it sets $auditOk = $false and carries on), but the step still fails in that case.",
+    "scenario": "auditpol returns non-zero, for example 'A required privilege is not held' on a runner that is not elevated, or a policy refusal. $auditOk is $false and the watch-only judge passes (all entries have the 5.1 path and hash, nothing changed in the app folder, the ZIP exists), so line 277 does not exit. The appended line then runs `exit <auditpol code>`, steps.m64.outcome is 'failure' and the Outcome step fails the job.",
+    "fix": "Set `$global:LASTEXITCODE = 0` right after the auditpol call, or end the script with an explicit `exit 0` after line 277."
+   },
+   {
+    "severity": "risk",
+    "line": 256,
+    "summary": "Process-creation auditing covers every process on the machine, and the Security log is small by default (about 20 MB, overwrite as needed). In long options (R 120 min, S 60 min, I and P up to 340 min) the earliest 4688 events can be overwritten. Nothing checks that the log still reaches back to $tAudit.",
+    "scenario": "In option R the log wraps after a few hours. A watch entry without a path from early in the run finds no event and stays 'other' (a false failure, the same as before this change). An engine the watch missed early on is never added, and nothing in the log says detection was incomplete. Combined with PID reuse it is worse: a foreign mwcli whose event was overwritten can have its no-path watch entry resolved from a later, surviving event of an allowed mwcli with the same PID (exactly one unique path), and the wrong engine passes.",
+    "fix": "Before the run, enlarge the log (`wevtutil sl Security /ms:1073741824`). After the query, compare the oldest returned 4688 time, or the log's oldest record time, with $tAudit. If the log no longer reaches back to $tAudit, say so and do not resolve from events, or fail."
+   },
+   {
+    "severity": "nit",
+    "line": 257,
+    "summary": "Every 4688 event on the machine is parsed with no error handling: the [xml] cast, [IO.Path]::GetFileNameWithoutExtension (in .NET Framework this throws ArgumentException on '\"<>|' or control characters), [Convert]::ToInt64, and the Get-FileHash calls on lines 259 and 261. With the $ErrorActionPreference = 'stop' that GitHub adds, any one exception stops the whole script.",
+    "scenario": "One unusual event, for any process, or a hash read error on a resolved path throws. The script stops before the judge line, SUMMARY.txt and the app-folder report. The job fails, which is safe, but the reason is lost.",
+    "fix": "Wrap the body for each event in try/catch and count the skipped events. Treat a hash failure as an empty hash, which is judged 'other'."
+   },
+   {
+    "severity": "nit",
+    "line": 259,
+    "summary": "Entries taken from the events are hashed after the run, from whatever file is at that path then, not from the program that actually ran. For the allowed paths, the only protection is the length + LastWriteTimeUtc snapshot of the app folder.",
+    "scenario": "solvers\\eightmax-5.35\\mwcli.exe is swapped for another program, the other program runs briefly, and the original is put back with its timestamps kept. The after-the-run hash matches 621f... and the entry passes. This is contrived, and the in-run watch hash has the same weakness to a smaller degree.",
+    "fix": "Optional. For the allowed paths, also compare a full content hash of the file before and after the run, or keep the hash the watch took while the process ran whenever it has one."
+   },
+   {
+    "severity": "nit",
+    "line": 272,
+    "summary": "The '5.1' count on the diagnostic line (`$engines.Count - $n535 - $other.Count`) subtracts 5.35 entries twice in options where 5.35 is not allowed, because those entries are in both $n535 and $other. This was already there before the change and only affects the log text.",
+    "scenario": "Option B with one 5.35 entry and no 5.1 entries: the line reports 5.1 = 1 - 1 - 1 = -1.",
+    "fix": "Count 5.1 entries directly: path -eq $legacy and hash -eq $mw51."
+   }
+  ],
+  "verdict": "I found no definite bug on windows-latest. In the scenario from the earlier run, the event path converts to D:\\a\\_temp\\EightMax CI (M6.4 launcher) é\\EightMax-Test-Workbench\\solvers\\eightmax-5.35\\mwcli.exe, the key becomes \"mwcli 6296\" and matches the watch key, and the entry is judged by path and SHA-256. The items below were checked by reading the code; four of them were also run in pwsh 7.4 on Linux, not in Windows PowerShell 5.1 (marked \"tested\").\n\nWhat I found correct:\n- [Convert]::ToInt64('0x1898', 16) accepts the 0x prefix and gives 6296 (tested).\n- @{} hashtables ignore case (tested), and -eq and -match ignore case.\n- Add-Type -MemberDefinition adds the System and System.Runtime.InteropServices usings by default.\n- The StringBuilder gets only the first string of QueryDosDevice's multi-string result, which is the current mapping.\n- DriveInfo.Name works on drives that are not ready.\n- The function can read $dos through dynamic scoping, and it is defined before it is called.\n- Get-WinEvent throwing on \"no events\" is caught.\n- `$null | Select-Object -Unique` returns zero items (tested in pwsh 7).\n- The new code uses -LiteralPath everywhere, and parentheses are not wildcards anyway.\n- The step script has no non-ASCII characters; the é comes from $env:APP.\n- The XML name/#text idiom works (tested).\n- A process seen both by the watch and in the events is not counted twice.\n\nThe remaining problems are risks:\n- **Process ID reuse:** only part of the event data is judged. Either a wrong engine passes (first path only, or event paths dropped for keys the watch already has), or a correct run still fails (two distinct paths, or paths differing only in case, block resolution).\n- **Stale exit code:** GitHub's appended `exit $LASTEXITCODE` now picks up auditpol's code.\n- **Security log wrap:** in long options the earliest events can be lost, with no check.\n- **Unguarded parsing and hashing:** one bad event or hash error stops the script before the summary and the app-folder report."
+ }
+}

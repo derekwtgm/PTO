@@ -1,0 +1,144 @@
+{
+ "what": "claims check of the candidate 3 texts against the evidence: its findings as returned",
+ "result": {
+  "checked": 292,
+  "problems": [
+   {
+    "file": "<repo>/ci-request-0370m64.json",
+    "line": 2,
+    "quote": "Runs 1 and 2 also failed options N and W on the engine-process watcher alone",
+    "kind": "wrong",
+    "evidence": "Release run 1 (jobs 150517346357 N, 150517346255 W): 'launcher exit 1', option N 39 fault cases failed (m370m64-evidence/release-run-1/launcher-N-solver-faults.tap: 39 'not ok'), option W 'RESULT: FAIL ... faults 39 ran, 0 skipped, failed 39' (release-run-1/launcher-W-excerpt.txt). So in run 1 the watcher was not the only cause. Option A of run 1 (job 150517346218) also had a watch entry without a path ('mwcli 8704', any other: 1). Only in run 2 did N and W fail on the watch alone (launcher exit 0, app files 0).",
+    "fix": "Write: 'The engine-process watcher also listed mwcli entries without a path, counted as \"any other\": in run 1 in options A, N and W (1, 4 and 3 entries; those jobs had also failed their tests), in run 2 in options N and W (3 and 1 entries), which failed on the watcher alone.'"
+   },
+   {
+    "file": "<repo>/ci-request-0370m64.json",
+    "line": 2,
+    "quote": "option A's isolation check matched the bare word 'service' in the text of 16 Milestone 6.3 files",
+    "kind": "inconsistent",
+    "evidence": "Candidate 1's check (dev tree 5c9ece0, tools/m64-0370-tests.cjs line 170) is `t.includes(m)`, a substring match. It matched `solver-service.js` and `CaptureService` (release-run-1/launcher-A-startup-excerpt.txt), so it was not a word match. The validation report (section 3) now says 'bare substring'. Development log checkpoint 7 lists '\"bare word\" for a substring match' among the corrected claims and says 'The texts were corrected', yet this request still says 'bare word'.",
+    "fix": "Replace with \"matched the bare substring 'service' (also inside solver-service and CaptureService) in the text of 16 Milestone 6.3 files\"."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 103,
+    "quote": "| A | local only (MAPSReporting 0) | exit 0, no threats | exit 0, no threats | exit 0, no threats | exit 0, no threats |",
+    "kind": "misleading",
+    "evidence": "defender-rc1/2/3 defender-scan.json/.txt: in the states 'pass A' and 'pass B', ExclusionPath = 'C:\\; D:\\' (the runner image's exclusions). The scanned files were in C:\\avscan\\src\\m64.zip and C:\\avscan\\x64. The log shows 'removed exclusion paths: C:\\; D:\\' only after pass B, before pass C. The settings column for A and B, the Defender 2 and 3 paragraphs, and PC instructions step 2 ('local and cloud lookup ... found no threats') never say that whole-drive exclusions were in force during the on-demand scans.",
+    "fix": "In the settings for passes A and B, add 'runner-image exclusions C:\\ and D:\\ still set (removed only before pass C)', and qualify 'no threats' the same way in section 7 and PC step 2. Better: remove the exclusions before pass A and scan again."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 74,
+    "quote": "Candidate 2, in the development tree (commit `8e4e791`), after the release-run-1 repairs (`final-linux-dev/...-rc2.tap`) | 237 tests (the 234 plus 3 new), **237 passed**",
+    "kind": "misleading",
+    "evidence": "The 7 test-tool entries of the candidate 2 ZIP (git blob at 4ae0f2fa) match dev-tree commit 2622723 (the hidePaths repair), not 8e4e791. At 8e4e791, SHA256SUMS.txt, tests/solver-faults-0370m64.test.cjs and tools/solver-perf-0370m64.cjs differ from the ZIP. So the 237/237 run labelled 'candidate 2' ran on a tree without the hidePaths repair and its new assertion. The same label is in the development log, line 196 ('Linux dev (commit 8e4e791 ...)'), and in the README final-linux-dev row (line 15).",
+    "fix": "Either run the suite again on 2622723 (the packaged candidate 2) and cite that, or label the row 'development tree 8e4e791 (before the hidePaths repair 2622723 that the packaged candidate 2 contains)', in all three texts."
+   },
+   {
+    "file": "<repo>/ci-request-0370m64.json",
+    "line": 2,
+    "quote": "a bundled mwcli.exe that ended between two 100 ms polls was listed without a path",
+    "kind": "unsupported",
+    "evidence": "An entry without a path has no path or SHA-256, so the logs of runs 1 and 2 do not show that it was the bundled program. The validation report only says 'every entry with a path was the bundled 5.35 program'. Also, the watch (workflow line 242) lists a process only if Get-Process saw it, and then reads its path in the same pass. A process that ended between two polls would not be listed at all. The listed-without-path case is a process that ended after it was enumerated and before its path was read.",
+    "fix": "Write: 'mwcli entries that ended after the watcher saw them and before it could read their path (presumably short calls of the bundled mwcli.exe) were listed without a path and counted as \"any other\"'."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+    "line": 185,
+    "quote": "a short `mwcli.exe` call ended between two 100 ms polls, before its path could be read",
+    "kind": "misleading",
+    "evidence": "Same mechanism as above: the watch enumerates with Get-Process and reads the path in the same pass (windows-0370-m64.yml line 242). A call that ended between two polls would not appear at all. Line 228 ('the entries without a path were calls that ended within one poll') states as fact what is only an inference: no log shows the path-less entries' program.",
+    "fix": "Write 'a short call ended after the watch had listed it and before its path could be read', and at line 228 mark it as the likely cause ('most likely short calls ...')."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+    "line": 223,
+    "quote": "The 6.4 sustained jobs ran their sustained step for up to 22 minutes (in run 1 it failed at once).",
+    "kind": "misleading",
+    "evidence": "release-run-2/jobs-at-cancel.txt and the GitHub jobs API: only 7 of the 22 Milestone 6.4 sustained jobs ever started (c6-5x30, t6-5x30, c8-8x30, c8-1x120, t6-time-2x40, c6-8x30, c8-5x30). The other 15 completed at 06:48:33 without starting. The validation report says '7 Milestone 6.4 sustained jobs'.",
+    "fix": "Write: '7 of the 22 Milestone 6.4 sustained jobs had started and were inside their sustained step (3 to 22 minutes) when the run was cancelled; the other 15 had not started.'"
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 65,
+    "quote": "| release runs 1 and 2, options A, N and W | the workflow's engine-process watch recorded 1 to 4 `mwcli` processes with no path",
+    "kind": "misleading",
+    "evidence": "Release run 2 option A (job 150526374306): 'engine processes before: 0; seen during the tests: 0 ... any other: 0', and the job passed. Entries without a path occurred in run 1 A/N/W (1, 4, 3) and run 2 N/W (3, 1) only.",
+    "fix": "Change the 'Found in' cell to 'release run 1 (options A, N, W) and release run 2 (options N, W)'."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 65,
+    "quote": "`--build-id` takes about 14 ms on these machines, performance report",
+    "kind": "inconsistent",
+    "evidence": "release-run-2/launcher-W-performance.md line 13: '| --build-id | 10 | 14.96 | 14.24 | 16.65 |' (median 14.96 ms, min 14.24). That is one machine (Xeon 6973P-C, release run 2 option W), not several. The development log, line 228, repeats 'about 14 ms'.",
+    "fix": "Write 'about 15 ms (median 14.96 ms over 10 calls, release run 2 option W performance report)' in both texts."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 38,
+    "quote": "Options A, N and W also tripped the workflow's engine-process watch (1, 4 and 3 entries without a path, section 3)",
+    "kind": "unsupported",
+    "evidence": "The counts are correct according to the GitHub job logs (150517346218: 'mwcli 8704'; 150517346357: 4 entries; 150517346255: 3 entries). But m370m64-evidence/release-run-1/ has no watch lines (its A, W and N files hold only the test output), and the README release-run-1 row does not list them. GitHub logs expire, so the repository evidence does not back the numbers.",
+    "fix": "Add the watch lines of options A, N and W from the run 1 job logs to m370m64-evidence/release-run-1/ and mention them in the README release-run-1 row."
+   },
+   {
+    "file": "<repo>/m370m64-evidence/README.md",
+    "line": 21,
+    "quote": "| `release-candidate-3/` | candidate 3, the committed ZIP, extracted the same way:",
+    "kind": "inconsistent",
+    "evidence": "The folders m370m64-evidence/release-run-3/ (jobs-at-cancel.txt, launcher-A-excerpt.txt, device-path-test.ps1/.txt) and m370m64-evidence/defender-rc3/ exist, and the validation report cites them (sections 2, 3, 7), but the README ('Records behind the statements in the Milestone 6.4 reports') has no rows for them.",
+    "fix": "Add a release-run-3 row (run 48943737395, candidate 3, cancelled after option A: option A excerpt with the device-path watch entry, device-path test script and output, state of every job at the cancel) and a defender-rc3 row (run 48943737390: JSON, text log, run record)."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 15,
+    "quote": "packaged twice from the same tree: the same SHA-256 both times",
+    "kind": "unsupported",
+    "evidence": "No evidence file, ZIP-VERIFICATION JSON field or tool mode records a second packaging. tools/make-release-0370m64.py has no reproducibility check (only package and verify). The development log repeats 'packaged twice with the same hash' for candidates 2 (line 195) and 3 (line 233).",
+    "fix": "Save the two hashes, for example a reproducibility record in m370m64-evidence/release-candidate-3/, or drop the claim."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 65,
+    "quote": "Simulated with mocked events in PowerShell 7.5",
+    "kind": "unsupported",
+    "evidence": "No script or output of a mocked-event simulation exists in m370m64-evidence/ or in the git history. Only release-run-3/device-path-test.ps1 (the later DosPath test) is saved. Row 66 ('The local simulation of the repair had used drive paths') rests on the same unrecorded simulation.",
+    "fix": "Save the simulation script and output under m370m64-evidence/, or write that the 4688 resolution was not tested before release run 3."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 75,
+    "quote": "with the 8 shipped example states dated 6 hours ahead (`m370m64-evidence/release-candidate-2/`) ... The first package of candidate 2 also showed the `hidePaths` defect of section 3; repaired and repackaged",
+    "kind": "unsupported",
+    "evidence": "The release-candidate-2 and -3 TAP files show the extraction path ('rc2 extract é' and '<scratch>/rc3 extract é') but nothing about re-dating the 8 shipped states. The only '6 hours ahead' evidence is inside unit tests that create their own files. No output of the failing first package (the hidePaths assertion) was saved. The same unsupported setup is stated in the development log (lines 190-191, 235) and the README rows for release-candidate-2 and -3.",
+    "fix": "Save the re-dating command and its output (for example the mtimes of the 8 states) and the failing first-package TAP, or remove these details."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Development-Log.md",
+    "line": 209,
+    "quote": "**Claims check.** 168 statements of the candidate 2 texts against the evidence.",
+    "kind": "unsupported",
+    "evidence": "No record of the claims check (statement list or count) is in m370m64-evidence/ or in the git history. The listed corrections can be traced in commit 4ae0f2fa (for example '87,087,728', '15 Milestone 6.3 files', 'file names'), but the number 168 cannot.",
+    "fix": "Add the claims-check record to the evidence, or drop the count ('a claims check of the candidate 2 texts')."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 62,
+    "quote": "tested on 12 planted references (all reported) and 5 ordinary words (none reported)",
+    "kind": "misleading",
+    "evidence": "tests/runner-0370m64.test.cjs (dev tree 0ebd68b, lines 81-91): `must` has 12 planted files (a.cs to l.js). `mustNot` has 5 planted files, n1 to n5, holding 9 look-alike strings (solver-service.js, CaptureService, 'service' and 'analysis' as words, my-hand-replay-notes, solver-analysis/x, solver-service.cjs, analysis-report, WorkbenchHandReplayer). The development log says '5 that must not were not', which is accurate for files.",
+    "fix": "Write '12 planted files with a reference (all reported) and 5 planted files with look-alike names and ordinary words (none reported)'."
+   },
+   {
+    "file": "<repo>/EightMax-0.37.0-Milestone-6.4-Validation.md",
+    "line": 64,
+    "quote": "Tests: the helpers with shipped files dated 6 hours ahead, and a real fault case run against such a folder (it fails if the case goes back to the clock) | release run 2: option N 207 passed, 0 failed",
+    "kind": "inconsistent",
+    "evidence": "The test 'work artefacts: a fault case does not report a shipped state dated in the future' was added in dev-tree commit 0ebd68b (candidate 3). It is not in the candidate 2 ZIP (2622723) or in the rc2 TAP (237 tests; it is the one test the rc3 TAP adds). Release run 2 ran candidate 2, so it confirms only the snapshot repair and the helper test, not the real-case test listed in the same row.",
+    "fix": "Mark the real-fault-case test as 'added in candidate 3', or cite the candidate 3 local run (rc3 TAP, test 207) as its confirmation."
+   }
+  ]
+ }
+}

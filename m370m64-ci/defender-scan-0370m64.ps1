@@ -8,8 +8,8 @@
      pass C  the download path of a browser: real-time and download protection on, a copy of each ZIP written and then saved through
              the Windows Attachment Services (IAttachmentExecute::Save, which runs the registered antivirus scan for downloads), then
              what Defender did (HRESULT, file kept or removed, detections, event log).
-   Passes A and B use MpCmdRun -DisableRemediation: nothing is quarantined, exclusions are ignored and archives are scanned, so the
-   output names the file inside the ZIP. The runner's user and computer names are replaced by <runner> in every result. #>
+   Every exclusion of the runner image is removed before pass A. Passes A and B use MpCmdRun -DisableRemediation: nothing is
+   quarantined, file exclusions are ignored and archives are scanned, so the output names the file inside the ZIP. The runner's user and computer names are replaced by <runner> in every result. #>
 param(
     [Parameter(Mandatory = $true)][string]$Zip64,
     [Parameter(Mandatory = $true)][string]$Zip63,
@@ -23,13 +23,13 @@ $log = Join-Path $Out 'defender-scan.txt'
 $hide = New-Object System.Collections.ArrayList
 foreach ($h in @($env:USERNAME, $env:COMPUTERNAME)) { if ($h -and $h.Length -ge 3) { [void]$hide.Add($h) } }
 
-function Clean([string]$t) {
+function HideRunner([string]$t) {
     if ($null -eq $t) { return '' }
     foreach ($h in $hide) { $t = [regex]::Replace($t, [regex]::Escape($h), '<runner>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) }
     return $t
 }
 function Say([string]$t) {
-    $t = Clean $t
+    $t = HideRunner $t
     Write-Host $t
     [System.IO.File]::AppendAllText($log, $t + "`r`n", $utf8)
 }
@@ -102,7 +102,7 @@ function Scan([string]$pass, [string]$label, [string]$path) {
     Say ('=== pass ' + $pass + ', ' + $label + ': MpCmdRun exit ' + $code + ' after ' + $sec + ' s')
     Say ($o.Trim())
     $threats = @([regex]::Matches($o, '(?m)^\s*Threat\s+:\s*(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
-    $res = @([regex]::Matches($o, '(?m)^\s*(?:file|containerfile)\s+:\s*(.+?)\s*$') | ForEach-Object { Clean $_.Groups[1].Value })
+    $res = @([regex]::Matches($o, '(?m)^\s*(?:file|containerfile)\s+:\s*(.+?)\s*$') | ForEach-Object { HideRunner $_.Groups[1].Value })
     $found = $null
     $m = [regex]::Match($o, 'found (\d+) threats'); if ($m.Success) { $found = [int]$m.Groups[1].Value } elseif ($o -match 'found no threats') { $found = 0 }
     [void]$result.scans.Add([ordered]@{ pass = $pass; target = $label; exit = $code; seconds = $sec; threatsFound = $found; threats = $threats; resources = $res })
@@ -138,7 +138,7 @@ if (-not $updated) {
 }
 State 'after the signature update'
 
-# scan copies outside the runner's excluded folders
+# scan copies in a folder of their own (C:\avscan); the runner's exclusions are removed before pass A
 $root = 'C:\avscan'
 $src = Join-Path $root 'src'
 New-Item -ItemType Directory -Force -Path $src | Out-Null
@@ -169,6 +169,16 @@ foreach ($tr in @(@('6.4', $x64), @('6.3', $x63))) {
 
 $targets = @(@('6.4 ZIP', $c64), @('6.3 ZIP', $c63), @('6.4 extracted', $x64), @('6.3 extracted', $x63))
 
+# the runner image excludes whole drives (C:\ and D:\ in Defender runs 1 to 3): every exclusion is removed before pass A, so no pass
+# depends on -DisableRemediation ignoring them (Defender runs 1 to 3 removed them only before pass C)
+try {
+    $p = Get-MpPreference -ErrorAction Stop
+    if ($p.ExclusionPath) { Remove-MpPreference -ExclusionPath $p.ExclusionPath -ErrorAction Stop; Say ('removed exclusion paths: ' + (@($p.ExclusionPath) -join '; ')) }
+    if ($p.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $p.ExclusionProcess -ErrorAction Stop; Say ('removed exclusion processes: ' + (@($p.ExclusionProcess) -join '; ')) }
+    if ($p.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $p.ExclusionExtension -ErrorAction Stop; Say ('removed exclusion extensions: ' + (@($p.ExclusionExtension) -join '; ')) }
+} catch { Say ('removing exclusions failed: ' + $_.Exception.Message) }
+State 'exclusions removed'
+
 # pass A: local signatures and models only
 Pref @{ MAPSReporting = 0; SubmitSamplesConsent = 2 }
 Pref @{ PUAProtection = 1 }
@@ -182,14 +192,8 @@ Pref @{ CloudBlockLevel = 0 }
 State 'pass B: cloud lookup (MAPSReporting 2 = advanced), samples never sent (SubmitSamplesConsent 2)'
 foreach ($t in $targets) { Scan 'B' $t[0] $t[1] }
 
-# pass C: the download path (real-time and download protection on, exclusions removed, Attachment Services save)
+# pass C: the download path (real-time and download protection on, exclusions removed before pass A, Attachment Services save)
 $since = Get-Date
-try {
-    $p = Get-MpPreference -ErrorAction Stop
-    if ($p.ExclusionPath) { Remove-MpPreference -ExclusionPath $p.ExclusionPath -ErrorAction Stop; Say ('removed exclusion paths: ' + (@($p.ExclusionPath) -join '; ')) }
-    if ($p.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $p.ExclusionProcess -ErrorAction Stop; Say ('removed exclusion processes: ' + (@($p.ExclusionProcess) -join '; ')) }
-    if ($p.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $p.ExclusionExtension -ErrorAction Stop; Say ('removed exclusion extensions: ' + (@($p.ExclusionExtension) -join '; ')) }
-} catch { Say ('removing exclusions failed: ' + $_.Exception.Message) }
 Pref @{ DisableRealtimeMonitoring = $false }
 Pref @{ DisableIOAVProtection = $false }
 Pref @{ DisableBehaviorMonitoring = $false }
@@ -266,7 +270,7 @@ try {
     $names = @{}
     foreach ($t in @(Get-MpThreat -ErrorAction Stop)) { $names[[string]$t.ThreatID] = [string]$t.ThreatName }
     foreach ($d in @(Get-MpThreatDetection -ErrorAction Stop)) {
-        $o = [ordered]@{ time = $d.InitialDetectionTime.ToUniversalTime().ToString('o'); threatId = [string]$d.ThreatID; threat = $names[[string]$d.ThreatID]; resources = @($d.Resources | ForEach-Object { Clean ([string]$_) }); detectionSource = [string]$d.DetectionSourceTypeID; actionSuccess = [string]$d.ActionSuccess; process = (Clean ([string]$d.ProcessName)) }
+        $o = [ordered]@{ time = $d.InitialDetectionTime.ToUniversalTime().ToString('o'); threatId = [string]$d.ThreatID; threat = $names[[string]$d.ThreatID]; resources = @($d.Resources | ForEach-Object { HideRunner ([string]$_) }); detectionSource = [string]$d.DetectionSourceTypeID; actionSuccess = [string]$d.ActionSuccess; process = (HideRunner ([string]$d.ProcessName)) }
         [void]$result.detections.Add($o)
     }
     Say ('Defender detections recorded on the runner: ' + $result.detections.Count)
@@ -274,7 +278,7 @@ try {
 } catch { Say ('Get-MpThreatDetection: ' + $_.Exception.Message) }
 try {
     $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; StartTime = $since.AddMinutes(-1) } -MaxEvents 300 -ErrorAction Stop | Where-Object { @(1006, 1007, 1008, 1015, 1116, 1117, 1118, 1119) -contains $_.Id })
-    foreach ($e in $ev) { [void]$result.events.Add([ordered]@{ time = $e.TimeCreated.ToUniversalTime().ToString('o'); id = $e.Id; message = (Clean ([string]$e.Message)) }) }
+    foreach ($e in $ev) { [void]$result.events.Add([ordered]@{ time = $e.TimeCreated.ToUniversalTime().ToString('o'); id = $e.Id; message = (HideRunner ([string]$e.Message)) }) }
     Say ('Defender detection events since pass C: ' + $result.events.Count)
     foreach ($e in $result.events) { Say ('    ' + $e.time + ' event ' + $e.id + ': ' + ($e.message -replace '\s+', ' ')) }
 } catch { if ($_.Exception.Message -match 'No events were found') { Say 'Defender detection events since pass C: 0' } else { Say ('Defender event log: ' + $_.Exception.Message) } }
@@ -287,5 +291,5 @@ foreach ($s in $result.scans) {
 }
 foreach ($a in $result.attachment) { Say ('pass C ' + $a.milestone + ' download save: HRESULT ' + $a.saveHresult + $(if ($a.saveError) { ' error ' + $a.saveError } else { '' }) + ', kept after write ' + $a.presentAfterWrite + ', kept after save ' + $a.presentAfterSave) }
 $result.finished = (Get-Date).ToUniversalTime().ToString('o')
-[System.IO.File]::WriteAllText((Join-Path $Out 'defender-scan.json'), (Clean ($result | ConvertTo-Json -Depth 8)), $utf8)
+[System.IO.File]::WriteAllText((Join-Path $Out 'defender-scan.json'), (HideRunner ($result | ConvertTo-Json -Depth 8)), $utf8)
 exit 0

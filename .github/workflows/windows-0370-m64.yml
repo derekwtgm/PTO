@@ -234,10 +234,17 @@ jobs:
           $before = @(Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
           $snap = @{}; Get-ChildItem -LiteralPath $env:APP -Recurse -File | ForEach-Object { $snap[$_.FullName] = '' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }
           # Process creation auditing (Security log, event 4688) records the program of every process, also of one that ends before the watch
-          # below can read its path (a short mwcli.exe --build-id; release runs 1 and 2 saw 1 to 4 such entries in options A, N and W). After
-          # the run, a watch entry without a path is resolved from its event (same name and process id), and an engine process that only the
-          # events saw is added; both are then judged like every other entry (path AND SHA-256 of the file at that path)
+          # below can read its path (release run 1: options A, N and W, 1, 4 and 3 entries without a path; release run 2: N and W, 3 and 1).
+          # After the run, every program path the events give for a process id is judged like every other entry (path AND SHA-256 of the
+          # file at that path); an engine process that only the events saw is added, and a program that has gone cannot be identified
+          # a 1 GiB Security log, so that the events of a long option (up to several hours) are not overwritten; checked after the run
+          try { $null = & wevtutil.exe sl Security /ms:1073741824 2>&1 } catch { "wevtutil: $($_.Exception.Message)" }
           $auditOk = $false; try { $null = & auditpol.exe /set /subcategory:'{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable; $auditOk = ($LASTEXITCODE -eq 0) } catch { }
+          $global:LASTEXITCODE = 0   # neither wevtutil nor auditpol may become the exit code of this step
+          function HashOf([string]$q) { try { if ($q -and (Test-Path -LiteralPath $q -PathType Leaf)) { return (Get-FileHash -LiteralPath $q -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() } } catch { }; return '' }
+          $legacy = (Join-Path $env:APP 'native\mwcli.exe'); $mw51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72'
+          $solver = (Join-Path $env:APP 'solvers\eightmax-5.35\mwcli.exe'); $mw535 = '621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841'
+          $progBefore = ((HashOf $legacy) -eq $mw51) -and ((HashOf $solver) -eq $mw535)
           "process creation auditing on: $auditOk"; $tAudit = Get-Date
           $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $pp = $_.Path; if (-not $pp) { try { $pp = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.Id)).ExecutablePath } catch {} }; $h = ''; if ($pp) { try { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() } catch {} }; Add-Content -LiteralPath $f -Value ($k + "`t" + $pp + "`t" + $h) } }; Start-Sleep -Milliseconds 100 } } -ArgumentList $watch
           $t0 = Get-Date
@@ -246,7 +253,7 @@ jobs:
           Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
           "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
           $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
-          $created = @{}; $nCreated = 0
+          $created = @{}; $nCreated = 0; $evSkipped = 0; $evCovered = $false
           # Event 4688 names a program by its NT device path (\Device\HarddiskVolume4\a\_temp\...: release run 3, option A), the watch by its
           # drive path (D:\a\_temp\...). The device name of each drive (QueryDosDevice) turns the first into the second before any comparison
           $dos = @{}; try { Add-Type -Namespace M64 -Name Dos -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern uint QueryDosDevice(string name, System.Text.StringBuilder target, int max);'; foreach ($dr in [IO.DriveInfo]::GetDrives()) { $l = $dr.Name.Substring(0, 2); $sb = New-Object System.Text.StringBuilder 2048; if ([M64.Dos]::QueryDosDevice($l, $sb, 2048) -gt 0) { $dos[$sb.ToString()] = $l } } } catch { "drive device names: $($_.Exception.Message)" }
@@ -254,27 +261,38 @@ jobs:
           function DosPath([string]$q) { if ($q.StartsWith('\\?\') -or $q.StartsWith('\??\')) { $q = $q.Substring(4) }; foreach ($k in $dos.Keys) { if ($q.StartsWith($k + '\', [StringComparison]::OrdinalIgnoreCase)) { return $dos[$k] + $q.Substring($k.Length) } }; return $q }
           if ($auditOk) {
             $evs = @(); try { $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = $tAudit.AddSeconds(-2) } -ErrorAction Stop) } catch { "process creation events: $($_.Exception.Message)" }
-            foreach ($x in $evs) { $ev = @{}; foreach ($e in ([xml]$x.ToXml()).Event.EventData.Data) { $ev[$e.Name] = [string]$e.'#text' }; $np = DosPath $ev['NewProcessName']; $leaf = [IO.Path]::GetFileNameWithoutExtension($np); if ($leaf -match '^(mwcli|EightMax|eqtime|gpustress)$') { $nCreated++; $key = $leaf + ' ' + [Convert]::ToInt64($ev['NewProcessId'], 16); if (-not $created.ContainsKey($key)) { $created[$key] = @() }; $created[$key] += $np } }
+            foreach ($x in $evs) { try { $ev = @{}; foreach ($e in ([xml]$x.ToXml()).Event.EventData.Data) { $ev[$e.Name] = [string]$e.'#text' }; $np = DosPath $ev['NewProcessName']; $leaf = [IO.Path]::GetFileNameWithoutExtension($np); if ($leaf -match '^(mwcli|EightMax|eqtime|gpustress)$') { $nCreated++; $key = $leaf + ' ' + [Convert]::ToInt64($ev['NewProcessId'], 16); if (-not $created.ContainsKey($key)) { $created[$key] = New-Object System.Collections.Generic.List[string] }; if (-not ($created[$key] -contains $np)) { $created[$key].Add($np) } } } catch { $evSkipped++ } }
+            # the log must still hold the start of the tests, or an early event (an engine the watch missed) may have been overwritten
+            try { $oldest = Get-WinEvent -LogName Security -MaxEvents 1 -Oldest -ErrorAction Stop; $evCovered = ($oldest.TimeCreated -le $tAudit) } catch { "security log: $($_.Exception.Message)" }
+            "Security log reaches back to the start of the tests: $evCovered; process creation events that could not be read: $evSkipped"
           }
-          $engines = @($engines | ForEach-Object { $c = $_ -split "`t"; if ($c.Count -lt 2 -or -not $c[1]) { $ps = @($created[$c[0]] | Select-Object -Unique); if ($ps.Count -eq 1 -and (Test-Path -LiteralPath $ps[0])) { $c[0] + "`t" + $ps[0] + "`t" + (Get-FileHash -LiteralPath $ps[0] -Algorithm SHA256).Hash.ToLowerInvariant() + "`tpath from process creation event 4688" } else { $_ } } else { $_ } })
-          $watched = @{}; foreach ($e in $engines) { $watched[($e -split "`t")[0]] = 1 }
-          foreach ($k in @($created.Keys)) { if (-not $watched.ContainsKey($k)) { $pp = @($created[$k] | Select-Object -Unique)[0]; $h = ''; if ($pp -and (Test-Path -LiteralPath $pp)) { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() }; $engines += ($k + "`t" + $pp + "`t" + $h + "`tseen only in process creation event 4688") } }
-          "process creation events of engine programs: $nCreated; watch entries without a path resolved from them: $(@($engines | Where-Object { $_ -match 'path from process creation event' }).Count); engine processes seen only in the events: $(@($engines | Where-Object { $_ -match 'seen only in process creation event' }).Count)"
+          # every distinct program path recorded for a process id is judged on its own (a process id can be reused): a watch entry with a path stays;
+          # a watch entry without a path is replaced by the event paths of its id (and stays without a path, which fails, if there is none); an
+          # event path the watch did not record for that id is added as its own entry, hashed from the file at that path (none if it has gone)
+          $wp = @{}; foreach ($e in $engines) { $c = $e -split "`t"; if (-not $wp.ContainsKey($c[0])) { $wp[$c[0]] = New-Object System.Collections.Generic.List[string] }; if ($c.Count -ge 2 -and $c[1]) { $wp[$c[0]].Add($c[1]) } }
+          $judged = @(); foreach ($e in $engines) { $c = $e -split "`t"; if (($c.Count -ge 2 -and $c[1]) -or -not ($created.ContainsKey($c[0]) -and $created[$c[0]].Count -gt 0)) { $judged += $e } }
+          foreach ($k in @($created.Keys)) { foreach ($pp in $created[$k]) { if (-not ($wp.ContainsKey($k) -and ($wp[$k] -contains $pp))) { $how = if (-not $wp.ContainsKey($k)) { 'seen only in process creation event 4688' } elseif ($wp[$k].Count -eq 0) { 'path from process creation event 4688' } else { 'another program with this process id in process creation event 4688' }; $judged += ($k + "`t" + $pp + "`t" + (HashOf $pp) + "`t" + $how) } } }
+          $engines = $judged
+          "process creation events of engine programs: $nCreated; watch entries without a path resolved from them: $(@($engines | Where-Object { $_ -match 'path from process creation event' }).Count); engine processes seen only in the events: $(@($engines | Where-Object { $_ -match 'seen only in process creation event' }).Count); another program under a watched process id: $(@($engines | Where-Object { $_ -match 'another program with this process id' }).Count)"
           # The unchanged Milestone 4.0 regression suites (solver-tree) train with the bundled EightMax 5.1 CLI native\mwcli.exe; that is the
           # legacy engine and is allowed. Any other engine process (another path or hash, e.g. EightMax 5.24 or 5.25) fails this job.
-          $legacy = (Join-Path $env:APP 'native\mwcli.exe'); $mw51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72'
+          # (the legacy program $legacy and its hash $mw51 are set before the run)
           # 0.37.0 Milestone 6.4: the bundled EightMax 5.35 solver solvers\eightmax-5.35\mwcli.exe (pinned SHA-256) is allowed ONLY in the
           # options that run the offline solver analysis: A (startup: --build-id), I (everything: includes N), N, U and W. In every gameplay
           # option (B to H, J to M, P, R, S, T, V) a 5.35 process fails this job like any other engine.
-          $solver = (Join-Path $env:APP 'solvers\eightmax-5.35\mwcli.exe'); $mw535 = '621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841'; $solverAllowed = '${{ matrix.mode }}' -match '^[AINUW]$'
+          $solverAllowed = '${{ matrix.mode }}' -match '^[AINUW]$'
           $other = @($engines | Where-Object { $c = $_ -split "`t"; -not ($c.Count -ge 3 -and (($c[1] -eq $legacy -and $c[2] -eq $mw51) -or ($solverAllowed -and $c[1] -eq $solver -and $c[2] -eq $mw535))) })
           $n535 = @($engines | Where-Object { $c = $_ -split "`t"; $c.Count -ge 3 -and $c[1] -eq $solver -and $c[2] -eq $mw535 }).Count
-          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) (bundled EightMax 5.1 native\mwcli.exe: $($engines.Count - $n535 - $other.Count); bundled EightMax 5.35 solvers\eightmax-5.35\mwcli.exe: $n535 (allowed in this option: $solverAllowed); any other: $($other.Count))"; $engines
+          "engine processes before: $($before.Count); seen during the tests: $($engines.Count) (bundled EightMax 5.1 native\mwcli.exe: $(@($engines | Where-Object { $c = $_ -split "`t"; $c.Count -ge 3 -and $c[1] -eq $legacy -and $c[2] -eq $mw51 }).Count); bundled EightMax 5.35 solvers\eightmax-5.35\mwcli.exe: $n535 (allowed in this option: $solverAllowed); any other: $($other.Count))"; $engines
           $d = @(Get-ChildItem $out -Directory | Where-Object { $_.Name -like 'Milestone0.37.0-M6.4-*' } | Sort-Object LastWriteTime -Descending)[0]
           if ($d) { '===== SUMMARY.txt'; Get-Content (Join-Path $d.FullName 'SUMMARY.txt'); "ZIP: $(Test-Path ($d.FullName + '.zip'))" }
           $inApp = @(Get-ChildItem -LiteralPath $env:APP -Recurse -File | Where-Object { $snap[$_.FullName] -ne ('' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks) })
           "files created or changed inside the application folder during the run: $($inApp.Count)"; $inApp | ForEach-Object { $_.FullName }
-          if ($p.ExitCode -ne 0 -or $other.Count -gt 0 -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
+          $progAfter = ((HashOf $legacy) -eq $mw51) -and ((HashOf $solver) -eq $mw535)
+          "allowed programs have their pinned SHA-256 before and after the tests: $progBefore / $progAfter"
+          $logIncomplete = $auditOk -and -not $evCovered; if ($logIncomplete) { 'FAIL: the Security log no longer reaches back to the start of the tests; process creation events may have been lost' }
+          if ($p.ExitCode -ne 0 -or $other.Count -gt 0 -or $logIncomplete -or -not $progBefore -or -not $progAfter -or $inApp.Count -gt 0 -or -not $d -or -not (Test-Path ($d.FullName + '.zip'))) { exit 1 }
+          exit 0
       - name: Push the results to branch m64-0370-results/<run id>-launcher-<desktop>
         if: always()
         shell: bash

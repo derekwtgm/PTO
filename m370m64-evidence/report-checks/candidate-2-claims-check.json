@@ -1,0 +1,153 @@
+{
+ "what": "claims check of the candidate 2 texts against the evidence: its findings as returned",
+ "result": {
+  "checked": 168,
+  "summary": "I checked 168 factual statements in the new text: validation report sections 1, 2 (release run 1, Defender 1), 3 (the release-run-1 and local-check rows), 4 (the Candidate 2 rows) and 7, development log Checkpoint 6, the ci-request purpose and the 4 evidence README rows. I compared them with the GitHub API (run 48938363920 and its 49 jobs, 27 job logs, Defender run 48938363915), the evidence files, both ZIPs (entry hashes and dates compared), the dev64 git history and the dev and release workflows. Most of it holds up. These are confirmed: the job counts (26 failed, of which 22 are sustained jobs, all with the HARNESS_NODE_FLAGS TypeError; 11 passed; 12 cancelled, with the right names), 39 of 39 fault cases each listing the same 8 example states, 1,606 passed in full (m64), the candidate 1 stamp 2026-12-12 09:00, the candidate 2 stamp 2026-12-11 12:00 on all 1,882 entries, 1,881 lines in SHA256SUMS, both SHA-256 values, packaging twice giving the same hash, 237 = 234 + 3 new tests, every Defender version, time and result, and the 6-file content difference between the candidates.\n\nTwo numbers are wrong. The ZIP is 87,087,918 bytes, not 87,087,728. Option A reported 16 files, not 15. The ci-request says 'service' matched 'inside 6.3 file names'; the check actually searched file contents.\n\nFour omissions or misattributions matter:\n- **Option A, N and W failures:** their jobs also failed the workflow's own engine-process check (1, 4 and 3 mwcli processes with no readable path, which alone forces exit 1). The reports leave this out, and the workflow is unchanged for candidate 2.\n- **Fault cases in development:** they did run in development rounds 7 and 8. The dev tree came from the 6.3 ZIP unpacked with Python's zipfile, which does not keep file times; it was not a checkout.\n- **The '237 of 237' run:** it was on dev commit 8e4e791, before the hidePaths repair, not on the shipped candidate 2.\n- **The option A PASS for the unpacked candidate 2:** it has no record in the evidence folder. The only record found is of the first package (SHA256SUMS bb065a69), not the shipped one (737f4851).\n\nThe rest are smaller wording points.",
+  "findings": [
+   {
+    "where": "Validation section 1, row ZIP (line 12); Development log Checkpoint 6, paragraph 'Candidate 2: d3b53717...'",
+    "claimOrCode": "87,087,728 bytes",
+    "problem": "The byte size of candidate 2 is wrong.",
+    "evidence": "ls -l EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip = 87087918; ZIP-VERIFICATION-0.37.0-Milestone-6.4.json \"zipBytes\": 87087918; git cat-file -s 4ae0f2fa:EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip = 87087918 (git show --stat 4ae0f2fa: 'Bin 87084966 -> 87087918 bytes'). The scratch copies rc2a.zip and rc2b.zip (both d3b53717...) are also 87,087,918 bytes. No file anywhere is 87,087,728 bytes.",
+    "severity": "wrong",
+    "fix": "Validation: '`EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip`, 87,087,918 bytes, 1,882 entries ...'; dev log: 'Candidate 2: `d3b53717...`, 87,087,918 bytes, packaged twice with the same hash'."
+   },
+   {
+    "where": "Validation section 3, row 'release run 1, option A' (line 58); Development log Checkpoint 6, table row 1",
+    "claimOrCode": "(15 Milestone 6.3 files) / reported 15 Milestone 6.3 files `-> service`",
+    "problem": "The failing check listed 16 files, not 15.",
+    "evidence": "Job 150517346218 (launcher A) log line 192 and m370m64-evidence/release-run-1/launcher-A-startup-excerpt.txt list 15 src files (engine-adapter, full-hand, input-scheduler, multitable-ui, multitable, position-map, precompute, shared-strategy-cache, sim-audit, simulator-controls, simulator-decision-source, solver-service, strategy-directory, strategy-service-worker, window-lifecycle) plus desktop/CaptureService.cs, which makes 16. None of them is in m370m64-overlay/, so all 16 are Milestone 6.3 files.",
+    "severity": "wrong",
+    "fix": "'(16 Milestone 6.3 files: 15 in src/ and desktop/CaptureService.cs)' / 'reported 16 Milestone 6.3 files `-> service`'."
+   },
+   {
+    "where": "ci-request-0370m64.json 'purpose'",
+    "claimOrCode": "option A's isolation check matched 'service' inside 6.3 file names",
+    "problem": "The old check searched file contents, not file names. Most of the matches were in the text.",
+    "evidence": "Old check in tools/m64-0370-tests.cjs (dev64 git show 8e4e791, removed line): `const t = fs.readFileSync(path.join(APP, f), 'utf8'); for (const m of mods) if (m.length > 6 && t.includes(m)) hits.push(...)`. Only 3 of the 16 reported files have 'service' in their names (solver-service.js, strategy-service-worker.js, CaptureService.cs). For example, src/position-map.js matched on line 1: '/* ... Milestone 1: the position-mapping service ...'.",
+    "severity": "wrong",
+    "fix": "'option A's isolation check matched the substring \\'service\\' (the module name of analysis/service.cjs) in the text of 16 Milestone 6.3 files'."
+   },
+   {
+    "where": "Validation section 3, option A row, Cause column; Development log Checkpoint 6, table row 1, Cause",
+    "claimOrCode": "so `solver-service.js` and `CaptureService` matched / which occurs in `solver-service.js` and `CaptureService.cs`",
+    "problem": "The explanation is incomplete. Most hits came from the plain English word 'service' and other words containing it, not from references to solver-service.js or CaptureService.",
+    "evidence": "grep in dev64: src/position-map.js 'the position-mapping service', src/precompute.js 'the decision service's backlog', src/sim-audit.js 'position service says', src/window-lifecycle.js 'capture-service-interrupted', desktop/CaptureService.cs 'System.Runtime.InteropServices', src/strategy-service-worker.js 'serviceMs'.",
+    "severity": "misleading",
+    "fix": "'... looked for the bare substring `service` anywhere in the text, so ordinary words (\"the position-mapping service\"), `solver-service.js`, `WorkbenchSolverService` and `CaptureService` all matched'."
+   },
+   {
+    "where": "Validation section 1 'Replaced' ('found three defects'), section 2 row 'release run 1' (option A (startup isolation check), options N and W (the 39 fault cases)), section 3; Development log Checkpoint 6 'found three defects'; ci-request purpose 'all three are repaired'",
+    "claimOrCode": "its release run found three defects in the test tools ... option A (startup isolation check), options N and W ... (the 39 fault cases)",
+    "problem": "The listed causes are incomplete. In the same run, the option A, N and W jobs also failed the release workflow's own engine-process check, which is enough to fail the job on its own. This is not reported and not repaired.",
+    "evidence": "Job logs: A (150517346218) 'seen during the tests: 1 (... 5.35 ...: 0 ...; any other: 1)', entry 'mwcli 8704<TAB><TAB>' (no path, no hash). N (150517346357): 'any other: 4'. W (150517346255): 'any other: 3' (mwcli 8500, 8448, 7260 with no path). In .github/workflows/windows-0370-m64.yml line 257: `if ($p.ExitCode -ne 0 -or $other.Count -gt 0 -or ...) { exit 1 }`. Option U had 'any other: 0', so this looks like a race in the process watch. git diff 12971171 4ae0f2fa changes only windows-0370-m64-defender.yml and defender-scan-0370m64.ps1, so windows-0370-m64.yml is unchanged for release run 2.",
+    "severity": "misleading",
+    "fix": "Add to section 2/3 and the dev log: 'The option A, N and W jobs also counted 1, 4 and 3 short-lived mwcli processes whose path the job's process watch could not read as \"other engines\"; the workflow fails a job on that alone. Not repaired: release run 2 can fail A, N or W for this reason.' Or repair the workflow before release run 2."
+   },
+   {
+    "where": "Development log Checkpoint 6, paragraph 1; Validation section 3, row 'options N and W', Cause ('The development runs used a checkout, whose files are older')",
+    "claimOrCode": "The development rounds had not started any of these paths: they used a checkout, not the extracted ZIP, ...",
+    "problem": "The fault-case path did run in development and passed. The development tree was not a checkout: its 8 example states came from the 6.3 ZIP unpacked with Python's zipfile, which sets file times to the moment of unpacking.",
+    "evidence": "dev-request-0370m64.json at 35dad6d1 (round 7) and 3bab963b (round 8) list tests/solver-faults-0370m64.test.cjs; round 7 also ran the command perf-faults = tools/solver-perf-0370m64.cjs all ('command perf-faults exit 0 expected 0 OK'). ci-round-8/windows-tests.tap: 'ok 162 - fault solver-crash ...'. windows-0370-m64-dev.yml: `z.extractall(sys.argv[2])` of the 6.3 ZIP, then `cp -a m370m64-overlay/...`. The 8 .state files are 6.3 ZIP entries (dated 2026-12-07 21:00) and are not in the overlay.",
+    "severity": "misleading",
+    "fix": "'The development rounds ran the fault cases (rounds 7 and 8) but on a tree unpacked from the 6.3 ZIP with Python's zipfile, which does not restore the ZIP's file times, so the example states were dated before the tests started; they never ran option A, option N through the launcher, or a sustained job.' Validation: 'The development runs used a tree unpacked with Python's zipfile (file times = time of unpacking), so these files were older than the cases.'"
+   },
+   {
+    "where": "Validation section 4, row 'Candidate 2, in the development tree ...'; Development log Checkpoint 6, last paragraph ('Linux dev: 237 of 237 passed'); evidence README row final-linux-dev ('candidate 2 (-rc2.tap, 237 of 237 passed')",
+    "claimOrCode": "Candidate 2, in the development tree, after the release-run-1 repairs ... 237 passed",
+    "problem": "This run was on the tree from before the hidePaths repair, not on candidate 2 as shipped.",
+    "evidence": "final-linux-dev/...-rc2.tap was written at 06:01:10.49, the same second as dev64 commit 8e4e791 (06:01:10). The hidePaths repair 2622723 (06:07:13) changed tools/solver-perf-0370m64.cjs, tests/solver-faults-0370m64.test.cjs and SHA256SUMS.txt. SHA256SUMS sha256: 8e4e791 = bb065a69..., 2622723 = 737f4851... = the SHA256SUMS inside d3b53717. The only run on the shipped content is release-candidate-2/ (234 of 237 in the C locale, plus 4 of 4 in UTF-8).",
+    "severity": "misleading",
+    "fix": "'The development tree after the three release-run-1 repairs, before the hidePaths repair (dev commit 8e4e791): 237 tests, 237 passed ...'. Or rerun the 237 tests on dev commit 2622723 and cite that run."
+   },
+   {
+    "where": "Validation section 4, row 'Candidate 2, in the ZIP extracted to a folder under /tmp ...'",
+    "claimOrCode": "startup checks (option A): PASS",
+    "problem": "There is no evidence for this on the shipped ZIP. The cited folder holds no startup result, and the only startup record found is of an earlier package.",
+    "evidence": "m370m64-evidence/release-candidate-2/ has only extracted-zip-c-locale.tap and extracted-zip-ui-tests-utf8-locale.tap. The only startup result found is scratchpad rc2-startup/Milestone0.37.0-M6.4-20261212-060157-startup (06:01:57, PASS), whose package is sha256sumsSha256 'bb065a69...' (dev commit 8e4e791, the first package of candidate 2). The shipped ZIP d3b53717 has 737f4851.... In the TAP, only the isolation check is exercised (ok 144).",
+    "severity": "unsupported",
+    "fix": "Run option A on the unpacked d3b53717 and add its SUMMARY.txt to release-candidate-2/. Otherwise write 'startup checks (option A): PASS on the first package of candidate 2 (before the hidePaths repair)'."
+   },
+   {
+    "where": "Validation section 4 (extracted row) 'With a UTF-8 locale the 4 browser tests passed'; Development log 'all 4 browser tests passed'; evidence README release-candidate-2 'the browser tests ... (4 of 4 passed)'",
+    "claimOrCode": "the 4 browser tests passed",
+    "problem": "Only 3 of the 4 tests are browser tests, and the same sentence says 'the 3 browser tests' failed.",
+    "evidence": "extracted-zip-ui-tests-utf8-locale.tap: ok 1 'helpers: the browser verification agrees with the Node analyzer ...' (a Node test; it also passed in the C locale as ok 154), then ok 2-4, the 3 Playwright tests that failed as 155-157 in the C locale.",
+    "severity": "nit",
+    "fix": "'With a UTF-8 locale the UI test file passed, 4 of 4 tests, including the 3 browser tests.'"
+   },
+   {
+    "where": "Validation section 4 (extracted row); Development log Checkpoint 6, paragraph 2",
+    "claimOrCode": "(shown by moving the page and the file separately: only the file path matters) / The page loads from such a path",
+    "problem": "No recorded result supports this experiment.",
+    "evidence": "No file in m370m64-evidence/ records it. Only the scratch scripts dbg/ui-dbg.cjs and dbg/ui-dbg2.cjs exist, with no saved output.",
+    "severity": "unsupported",
+    "fix": "Commit the output of the page/file experiment to release-candidate-2/, or drop the parenthesis."
+   },
+   {
+    "where": "Validation section 1, row Replaced",
+    "claimOrCode": "Candidate 2 differs only in those tools, their tests and `SHA256SUMS.txt`",
+    "problem": "The content claim is true, but every entry's date also differs, and that date change is part of the repair.",
+    "evidence": "Entry-by-entry comparison of rc1.zip (git show 12971171:...) with rc2.zip: the same 1,882 names; content differs in exactly 6 entries (SHA256SUMS.txt, tests/runner-0370m64.test.cjs, tests/solver-faults-0370m64.test.cjs, tools/m64-0370-tests.cjs, tools/make-release-0370m64.py, tools/solver-perf-0370m64.cjs). Dates: all rc1 entries are 2026-12-12 09:00; all rc2 entries are 2026-12-11 12:00.",
+    "severity": "nit",
+    "fix": "'Candidate 2 differs only in those tools, their tests, `SHA256SUMS.txt` and the entry date (2026-12-11 12:00 instead of 2026-12-12 09:00)'."
+   },
+   {
+    "where": "Validation section 3, row 'options N and W', Cause; section 4 '(the release-run-1 conditions)'",
+    "claimOrCode": "later than the run (05:52 UTC) ... with the 8 shipped example states dated 6 hours ahead (the release-run-1 conditions)",
+    "problem": "Run 48938363920 started at 05:50:34 UTC. 05:52 is when the option N and W tests started. In release run 1 the files were about 3 h 8 min ahead, not 6 hours.",
+    "evidence": "gh api runs/48938363920: run_started_at 2026-12-12T05:50:34Z. Results folders: Milestone0.37.0-M6.4-20261212-055200-solver (N) and -055201-solverperf (W). ZIP stamp 09:00 minus 05:52 = 3 h 08 min.",
+    "severity": "nit",
+    "fix": "'later than the start of the option N and W tests (05:52 UTC; the run started at 05:50:34 UTC)'; section 4: 'dated 6 hours ahead (a harder form of the release-run-1 conditions, where they were about 3 hours ahead)'."
+   },
+   {
+    "where": "Validation section 2, row 'release run 1', Result",
+    "claimOrCode": "**failed**",
+    "problem": "GitHub records this run's conclusion as cancelled, not failed.",
+    "evidence": "gh api runs/48938363920: status completed, conclusion 'cancelled'. Jobs: 26 failure, 11 success, 12 cancelled.",
+    "severity": "nit",
+    "fix": "'**cancelled after failures** (GitHub: cancelled; 26 jobs failed, 11 passed, 12 cancelled): ...'."
+   },
+   {
+    "where": "Development log Checkpoint 6, last sentence",
+    "claimOrCode": "its long 6.3 launcher jobs run again in release run 2",
+    "problem": "The 12 cancelled jobs are not all 6.3 launcher jobs: 2 of them are full (m63) and the Linux suite.",
+    "evidence": "gh api jobs: cancelled = linux, full (m63), and launchers H-100, H-125, I-100, I-125, K, M, P, R, S, V (10 launcher jobs).",
+    "severity": "nit",
+    "fix": "'its 12 unfinished jobs (10 Milestone 6.3 launcher jobs, full (m63) and the Linux suite) run again in release run 2'."
+   },
+   {
+    "where": "Validation section 1, row Version",
+    "claimOrCode": "the 7 Workbench executables, `node.exe` and the EightMax 5.1 engine are byte-identical",
+    "problem": "This counts node.exe and the 5.1 engine twice. The 7 recorded executables already include them.",
+    "evidence": "release-0370-m64.json 'executables' and ZIP-VERIFICATION 'executables' list 7 entries: the 5 desktop/bin programs, native/mwcli.exe and runtime/node/node.exe.",
+    "severity": "nit",
+    "fix": "'the 7 recorded executables (the 5 Workbench desktop programs, `node.exe` and the EightMax 5.1 engine `native/mwcli.exe`) are byte-identical to Milestone 6.3'."
+   },
+   {
+    "where": "Validation section 1, row Source",
+    "claimOrCode": "the CI workflows build the 6.4 tree from the 6.3 ZIP and this overlay",
+    "problem": "Only the development workflow does this. The release workflow tests the committed ZIP.",
+    "evidence": "windows-0370-m64-dev.yml: 'Assemble the 6.4 development tree (6.3 ZIP + m370m64-overlay)'. windows-0370-m64.yml does not mention the overlay; its package job checks and extracts the committed $M64_ZIP. The overlay itself matches candidate 2 exactly: 116 new or changed files, no extra or missing files.",
+    "severity": "nit",
+    "fix": "'the development workflow builds the 6.4 tree from the 6.3 ZIP and this overlay; the release workflow tests the committed ZIP'."
+   },
+   {
+    "where": "m370m64-evidence/README.md, row release-candidate-2",
+    "claimOrCode": "the whole suite in the C locale",
+    "problem": "The TAP holds the 237 Milestone 6.4 and release tests, not the whole regression suite.",
+    "evidence": "extracted-zip-c-locale.tap '# tests 237' (the same test names as final-linux-dev/...-rc2.tap); the complete suite in full (m64) has 1,645 tests (1,606 passed and 39 failed).",
+    "severity": "nit",
+    "fix": "'the 237 Milestone 6.4 and release tests in the C locale (3 browser tests fail ...) and the UI test file in a UTF-8 locale (4 of 4 passed)'."
+   },
+   {
+    "where": "m370m64-evidence/README.md, row release-run-1",
+    "claimOrCode": "the option A isolation failure, the sustained harness start failure, the option N fault TAP (39 failures) and the option W lines",
+    "problem": "The row leaves out 2 files that are in the folder and committed.",
+    "evidence": "release-run-1/ also holds full-m64-excerpt.txt (1606 passed, 39 failed) and jobs-at-cancel.txt (the job states at cancellation). Both were added in 4ae0f2fa.",
+    "severity": "nit",
+    "fix": "Add '..., the full (m64) result lines and the job states at cancellation (jobs-at-cancel.txt)'."
+   }
+  ]
+ }
+}

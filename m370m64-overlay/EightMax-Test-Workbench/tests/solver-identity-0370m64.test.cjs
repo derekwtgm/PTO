@@ -151,7 +151,10 @@ test('M6.4 identity (real mwcli): the located 5.35 mwcli passes hash + build id;
   const dir = tmp('m64-ident-real-');
   try {
     const copy = path.join(dir, path.basename(LOC.program)); fs.copyFileSync(LOC.program, copy); fs.chmodSync(copy, 0o755);
-    const same = await SI.verify(copy); assert.equal(same.ok, true, 'an exact copy is the same program');
+    // The exact copy is identified by its content and NOT started: a solver process started from a temporary folder that is deleted
+    // straight after cannot be identified by the release CI's engine-process watch (path AND SHA-256 of the file), which then fails
+    // the job (release run 4, option N). A copy in a user folder passing the hash check is the verify() test above.
+    assert.equal(shaOf(copy), LOC.expectedSha256, 'an exact copy has the pinned hash');
     const buf = fs.readFileSync(copy); buf[buf.length - 100] ^= 0x01; fs.writeFileSync(copy, buf);
     const r = await SI.verify(copy); assert.equal(r.code, 'solver-sha256-mismatch'); assert.equal(r.checks.buildId, 'not-run');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

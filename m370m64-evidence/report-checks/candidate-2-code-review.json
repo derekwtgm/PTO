@@ -1,0 +1,57 @@
+{
+ "what": "independent review of the candidate 2 repairs (code review): its findings as returned",
+ "result": {
+  "checked": 9,
+  "summary": "I found one real defect, in repair 1, plus five nits. The other repairs hold up.\n\nRepair 1 is a bug. The new isolation regex has no false positives: the real tree gives 144 gameplay files and 0 hits, while the old substring check gave 16 false hits. Its escaping is correct. Reading raw text instead of comment-stripped code can only find more, never miss. But the regex only matches a Node-only module written as 'analysis/<name>' with a forward slash. It misses path.join(..., 'analysis', 'service.cjs'), Path.Combine(root,\"analysis\",\"service.cjs\") and backslash paths. The 6.3 code itself uses exactly those forms (Path.Combine in the desktop host, path.join in src). The old check caught them. tests/isolation-0370m64.test.cjs has the same gap.\n\nRepair 2 works. Requiring the runner has no side effects. Running the workflow's node -e command prints exactly '--min-semi-space-size=16 --max-semi-space-size=16'. Both flags pass ^--[a-z-]+=[0-9]+$, so the count is 2. They are the same frozen array the Milestone 6.3 runner (m63-0370-tests.cjs) passes to every harness it starts, and the Milestone 6.4 runner starts its 6.3 parts through that runner.\n\nRepair 3 is correct. The snapshot is taken before setup and mkdtemp, so before the case can write anything. A new path is always reported. A pre-existing artefact or directory is reported when its mtime or size changes. The chart cases' appBefore/listTree is a separate variable and still works. Keys are compared with the same path.relative on both sides, so Windows separators are fine. The depth limit of 12 and the skip list do not matter: the deepest artefact is at depth 5. Nested-write misses behave as before the change.\n\nRepair 4's arithmetic is safe but over-strict (14 h where 12 h is enough) and its comment is misleading. verify, record and manifest do not use STAMP, and SHA256SUMS.txt matches the tree: 1881 entries, 0 mismatches.\n\nRepair 5 (hidePaths) is correct. Longest-first is right for every nesting I tried (temp folder as parent of the app folder, home inside the app folder, EIGHTMAX_M64_MWCLI inside the app folder or as a string prefix of it) and never made output worse.\n\nThe new tests:\n- They catch a regression of HARNESS_NODE_FLAGS.\n- They catch a return to substring matching (through the false positives).\n- They do not catch a weakening of the check's own regex.\n- They do not catch a revert of the hidePaths sort when the app folder is outside the temporary folder.\n- They do not catch a revert of runFaultCase to clock-only artefact detection.\n\nScratch experiments are in <scratch>/verify-code/ (marks.cjs, iso.cjs, cs.cjs, pj.cjs, hp.cjs, oldhp.cjs).",
+  "findings": [
+   {
+    "where": "tools/m64-0370-tests.cjs:174-176 (same marks in tests/isolation-0370m64.test.cjs:27,39)",
+    "claimOrCode": "nodeOnly.map((f) => 'analysis/' + path.basename(f, '.cjs')) ... new RegExp('(^|[^A-Za-z0-9_-])(' + marks... + ')(\\.c?js)?([^A-Za-z0-9_-]|$)')",
+    "problem": "A Node-only analysis module is only recognised as the literal text 'analysis/<name>' with a forward slash. References built from path segments or written with backslashes go unreported: path.join(__dirname, '..', 'analysis', 'service.cjs'), Path.Combine(root,\"analysis\",\"service.cjs\"), \"analysis\\\\service.cjs\", @\"analysis\\service.cjs\". These are the idioms the Milestone 6.3 gameplay and host files actually use. The check's name promises that no host file refers to an analysis module, yet the most likely way for DesktopHost.cs to start the analysis service would pass. The old substring check did catch all of these, through 'service' and 'analyzer'. The isolation test shares the marks, so it misses them too. Browser modules and UMD globals are still caught in these forms.",
+    "evidence": "I ran the check's exact regex built from release-0370-m64.json (scratchpad verify-code/cs.cjs and pj.cjs). It returns MISSED for `string script=Path.Combine(root,\"analysis\",\"service.cjs\");`, for `Path.Combine(root,\"analysis\\\\service.cjs\")`, for `@\"analysis\\service.cjs\"`, for `require(path.join(__dirname, '..', 'analysis', 'service.cjs'))` and for `cp.spawn(process.execPath, [path.join(APP, 'analysis', 'analyzer.cjs')])`. The old check reported 'service' or 'analyzer' for every one of these. The same idiom in 6.3 code: desktop/DesktopHost.cs:391 `script=Path.Combine(root,\"tools\",\"simulator-library-decision.cjs\")`, and src/solver-pool.js:22 `path.join(__dirname, 'solver-worker.js')`.",
+    "severity": "bug",
+    "fix": "Allow any path separator, or a string-segment boundary, between the folder and the name. For example build each Node-only mark as the escaped pattern `analysis(?:[\\\\/]+|['\"]\\s*,\\s*['\"])<name>` instead of the literal 'analysis/<name>'. Apply it in both the startup check and tests/isolation-0370m64.test.cjs. Add the Path.Combine, path.join and backslash samples to the must-match list in tests/runner-0370m64.test.cjs, and keep solver-service.js and CaptureService in the must-not-match list."
+   },
+   {
+    "where": "tests/runner-0370m64.test.cjs:79-81",
+    "claimOrCode": "// the same expression as the check ... const re = new RegExp('(^|[^A-Za-z0-9_-])(' + ['hand-replay', 'analysis/service', 'WorkbenchHandReplay']...",
+    "problem": "The must-match and must-not-match samples run against a copy of the regex written into the test, not against the check's own expression. The rest of the test runs the real check on the real tree, where the correct answer is 'no hits', so it only proves there are no false positives. If the check's regex were broken so that it never matches (for example a required extension group or a wrong boundary class), every assertion would still pass.",
+    "evidence": "The only ties to the real check are c.ok === true, the counts in c.detail, src.includes(\"'analysis/' + path.basename(f, '.cjs')\") and the absence of the old substring code. None of these makes the check report a real reference.",
+    "severity": "nit",
+    "fix": "Export the mark/regex builder (or run startupChecks64 against a temporary APP holding a planted gameplay file that references the analysis service) so the test exercises the check's own expression."
+   },
+   {
+    "where": "tests/solver-faults-0370m64.test.cjs:111-113",
+    "claimOrCode": "const inTemp = P.hidePaths(path.join(ROOT, 'tools', 'x.cjs')).replace(/\\\\/g, '/'); assert.equal(inTemp, '<app>/tools/x.cjs');",
+    "problem": "The test says it covers an application folder inside the temporary folder, but it only does so when ROOT really is under os.tmpdir(). In a normal checkout, the pre-repair order (temp folder, then app folder) produces the same '<app>/tools/x.cjs', so reverting the sort is not caught.",
+    "evidence": "In scratchpad verify-code/oldhp.cjs, the old hidePaths with TMPDIR=/tmp gives '<app>/tools/x.cjs' and the test passes. With TMPDIR set to the parent of ROOT it gives '<temp>/EightMax-Test-Workbench/tools/x.cjs'. The new code gives '<app>/tools/x.cjs' in both cases (hp.cjs).",
+    "severity": "nit",
+    "fix": "In the test, temporarily set process.env.TMPDIR, TMP and TEMP to path.dirname(ROOT) (os.tmpdir() reads them on every call), call hidePaths, then restore them."
+   },
+   {
+    "where": "tests/solver-faults-0370m64.test.cjs:126-138 vs tools/solver-perf-0370m64.cjs:202,256",
+    "claimOrCode": "artefactsBefore = appSnapshot(ROOT) ... L.appArtefacts = appArtefacts(ROOT, t0, artefactsBefore);",
+    "problem": "The new test checks only the helper functions on a temporary tree. No test makes runFaultCase run against an application folder holding a shipped .state file dated in the future. Two regressions would therefore go unnoticed in a development tree, where the shipped .state files are dated in the past: changing runFaultCase back to clock-only detection (appArtefacts(ROOT, t0)), or taking the snapshot after setup.",
+    "evidence": "appSnapshot on the checkout lists 8 shipped examples/engine-fixtures/**/*.state files with mtimes in the past (2026-12-11T23:44Z). The per-case assertion at line 53, that L.appArtefacts is empty, passes with either implementation.",
+    "severity": "nit",
+    "fix": "Optionally, add a test that sets a shipped .state file's mtime 6 h into the future (and restores it), then runs one cheap fault case (for example record-two-lines) and asserts L.appArtefacts is empty."
+   },
+   {
+    "where": "tools/make-release-0370m64.py:173-175",
+    "claimOrCode": "# the stamp read as the local time of any zone (UTC+14 at the earliest) must already have passed\nif datetime.datetime(*STAMP) > now_utc - timedelta(hours=14):",
+    "problem": "The comment gets the binding zone backwards. A local time stamp read in zone UTC+k is the instant STAMP - k, so the latest instant comes from the westernmost zone, UTC-12, which needs STAMP <= now_utc - 12h. UTC+14 is where the stamp passes first. Subtracting 14 h is still safe, just 2 h stricter than needed, so the code is correct and only the comment is wrong.",
+    "evidence": "STAMP 2026-12-11 12:00 is past in UTC-12 from 2026-12-12 00:00Z, but package() refuses until 02:00Z. At the commit time (06:01Z) the check passes. verify, record and manifest never read STAMP, and SHA256SUMS.txt matches the tree (1881 entries, 0 mismatches).",
+    "severity": "nit",
+    "fix": "Reword the comment: 'read as local time in the westernmost zone (UTC-12) it must already have passed; 14 h leaves a margin'. Or use 12 h."
+   },
+   {
+    "where": "tools/m64-0370-tests.cjs:177 (pre-existing, unchanged by the repair)",
+    "claimOrCode": "fs.readdirSync(path.join(APP, 'desktop')).filter((f) => f.endsWith('.cs'))",
+    "problem": "Only the top level of desktop/*.cs is scanned. The C# sources of the input driver (desktop/input/*.cs), capture (desktop/capture/*.cs, desktop/wgc/*.cs) and the test table (desktop/testtable/*.cs) are never checked, although the check's name says no 'input, capture ... or host file' refers to an analysis module. The isolation test does cover them; the old check had the same scope.",
+    "evidence": "find desktop -name '*.cs' lists desktop/input/{Program,Safety,Driver,Platform,Motion,Uia}.cs, desktop/wgc/*.cs, desktop/capture/EightMaxCapture.cs and desktop/testtable/EightMaxTestTable.cs. The check reads only CaptureService.cs, DesktopHost.cs and InputBroker.cs.",
+    "severity": "nit",
+    "fix": "Walk desktop/ recursively, skipping bin/, or narrow the check's name."
+   }
+  ]
+ }
+}
