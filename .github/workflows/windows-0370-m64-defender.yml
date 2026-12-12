@@ -1,0 +1,54 @@
+name: EightMax 0.37.0 Milestone 6.4 - Microsoft Defender scan of the committed release ZIPs
+# The Milestone 6.3 release ZIP was once flagged as a trojan by Microsoft Defender when it was downloaded on the operator PC (Ulthar.A!ml),
+# and an earlier EightMax solver mwcli.exe (5.22) was quarantined as Wacatac.C!ml. Milestone 6.4 ships the EightMax 5.35 solver program
+# solvers/eightmax-5.35/mwcli.exe. This workflow scans the committed Milestone 6.4 ZIP and, for comparison, the committed Milestone 6.3 ZIP
+# with Microsoft Defender on a GitHub-hosted Windows runner (m370m64-ci/defender-scan-0370m64.ps1): current signatures; a local scan; a
+# scan with the cloud lookup of a default PC (file samples are never sent to Microsoft); and the download path of a browser (real-time
+# protection on, Attachment Services save). Report only: nothing in either ZIP is changed. A CI runner cannot reproduce the verdict of a
+# home PC's cloud protection; the result is evidence, not a guarantee. Results: the job log and the branch m64-0370-results/<run id>-defender.
+# Never part of the package. A run is requested by committing defender-request-0370m64.json.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.4]
+    paths: ['defender-request-0370m64.json']
+permissions:
+  contents: write
+env:
+  M64_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip
+  M64_SHA256: PENDING-6.4-ZIP-SHA256
+  M63_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+  M63_SHA256: 9c2d82436d2128357b3865316766fada9a5f64ca4d14c84eed452eb69cb5acf5
+jobs:
+  defender:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.3.zip
+            /m370m64-ci/
+      - name: Check both ZIPs against their recorded SHA-256
+        shell: powershell
+        run: |
+          foreach ($z in @(@($env:M64_ZIP, $env:M64_SHA256), @($env:M63_ZIP, $env:M63_SHA256))) { $h = (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $z[0]) -Algorithm SHA256).Hash.ToLowerInvariant(); "$($z[0]) $h"; if ($h -ne $z[1]) { throw ($z[0] + ' differs from its recorded SHA-256') } }
+      - name: Microsoft Defender scan (report only; samples never sent)
+        id: scan
+        continue-on-error: true
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:GITHUB_WORKSPACE 'm370m64-ci\defender-scan-0370m64.ps1') -Zip64 (Join-Path $env:GITHUB_WORKSPACE $env:M64_ZIP) -Zip63 (Join-Path $env:GITHUB_WORKSPACE $env:M63_ZIP) -Out (Join-Path $env:RUNNER_TEMP 'defender'); "scan script exit $LASTEXITCODE"
+      - name: Push the results to branch m64-0370-results/<run id>-defender
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m64-0370-results/$GITHUB_RUN_ID-defender"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          cp "$RUNNER_TEMP/defender/"* "$dest/" 2>/dev/null || true
+          printf '{"run":"%s","sha":"%s","job":"defender","zip64":"%s","zip63":"%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$M64_SHA256" "$M63_SHA256" "${{ steps.scan.outcome }}" > "$dest/run.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"; cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "0.37.0 Milestone 6.4 Defender scan, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
