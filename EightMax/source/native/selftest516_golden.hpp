@@ -1,0 +1,8 @@
+{"flop3-kings", 9000, false, false, "b61aa14ffcf599f21b5a4ca6b6eb4e943c1d83ab5337fedc4d5aa62e32cbb3d9"},
+{"flop3-kings", 150, true, false, "e7b035f748e57333b656d4fe8460498b871ac13e5386ce0ec1612aad4e14fb0b"},
+{"flop3-kings", 9000, false, true, "77b6963eae46251f2b0998110a8aafa7bce34e58c496344b8d6be9d471e5df22"},
+{"flop3-kings", 150, true, true, "256c600b081ba3a35a9cd867d6402b20ff1c7a46c09fa7ce84ae858a43566779"},
+{"flop6-jack", 9000, false, false, "562c5ec1be3ebec91e15d3d0fc99fb3f28da966dda27786e62d1d921a6f06afa"},
+{"flop6-jack", 150, true, false, "8fb7ee5edcbb226e29856bdb2c904f706a1884f59f83b2e0f14f901a86ad5510"},
+{"flop6-jack", 9000, false, true, "a914ceaef9926aad40acc86ff3edb8ea83fd7e6f8086b32fbe2b0eb9e94c1cbf"},
+{"flop6-jack", 150, true, true, "29040380e12223e67cb7083cafcfd69c3b4ad0c5459daabed87ae1c682b0da19"},

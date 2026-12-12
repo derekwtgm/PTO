@@ -1,0 +1,6 @@
+{"sat5-bubble-bb-call-small", 20000, false, 0.00086936148896554766},
+{"sat5-bubble-bb-call-small", 20000, true, 0.0019669482651294423},
+{"satfield-bb-call-small", 20000, false, 0.0018225227151502932},
+{"satfield-bb-call-small", 20000, true, 0.0022086514113044409},
+{"known-sat-akq-river", 20000, false, 0.0023617994124568442},
+{"known-sat-akq-river", 20000, true, 0.0025989046654301129},

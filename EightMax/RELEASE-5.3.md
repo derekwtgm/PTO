@@ -1,0 +1,39 @@
+# EightMax Windows 5.3
+
+Release build: `55c4fffde6deb9a1`. Calculation version: `study-5.3-tfloor-bonferroni-v1`.
+
+Both reproduced reporting defects are repaired in the shared CLI/desktop calculation path. This release improves reporting reliability; it does not claim stronger poker strategies or certified GTO play.
+
+## Baseline and repairs
+
+The supplied 5.2 ZIP passed its CRC check and all 1,362 SHA-256 manifest entries, with no missing, unlisted or mismatched files. Source and executable identity matched the expected `0e6886ced89b8f81`. Its ZIP SHA-256 is `66e2fa645c36b6a77bd6cae65d0670d8c92b9b1b4c7cc95ba492002f330bbe74`. Original reproductions and integrity records are in `validation/5.3/baseline`.
+
+The original five identical 0.10 BB gap estimates with 0.20 BB evaluation SE produced [0.10, 0.10] and ranked. With independent evaluation streams, 5.3 produces approximately [-0.148333, 0.348333] and unresolved in that single-comparison reproduction. With shared/unknown streams, the across-training interval is unavailable and the conditional evaluation interval retains sampling uncertainty. Ordinary studies use predeclared, study-wide multiplicity, so their intervals can be wider.
+
+Evaluations retain paired draws across actions but derive distinct reproducible streams across training replications, budgets, variants and evaluation purposes. Results export derivation, seeds and stream relationships. Mean-over-training and conditional-on-measured-strategies intervals are distinct. A conservative evaluation-error floor prevents identical estimates erasing uncertainty. Every action pair is considered before ranking a selected leader. Quality and sensitivity use corrected uncertainty; required quality uses a finite upper confidence bound. Successive-budget stability is descriptive, not statistical optional stopping. See `STUDY-STATISTICS-5.3.md` for assumptions and limitations, including approximate coverage for non-Gaussian or heterogeneous poker results.
+
+The original timed CLI run could claim all seeds and tolerance despite completing only a subset. The final 0.15-second reproduction requested 100 seeds and completed 13 at 1,000 deals and 12 at 10,000 deals; both budgets correctly report incomplete and tolerance unmet. Every requested seed/budget has a status. Cancellation, time limits, memory stops, failed or missing evaluations cannot satisfy completion. Earlier genuinely complete budgets remain identifiable when later work is incomplete.
+
+## Existing studies and changed conclusions
+
+Old documents preserve recorded measurements, frequencies, EVs, settings and timings, with original confidence retained as provenance. Exact evaluations permit recalculation. Shared sampled evaluations lack the information needed for confidence across training runs and are marked as requiring fresh independent evaluation. Legacy review is versioned and idempotent.
+
+Across 85 stored variant/budget rows, 53 confidence classifications change on reporting-only review. Fourteen formerly ranked rows lose that status: twelve because sampled evaluations were shared, two because corrected multiplicity makes exact-evaluation intervals unresolved. At the last stored budget, the button-open wider-range, final-table ICM added-size, and final-table chip-EV recommendations lose their ranked classification. Historical exact final-table small-companion rankings remain supported. Historical files keep their original build IDs; some predate the packaged 5.2 executable (the known-game report records `64104bb52e491e49`).
+
+Eleven fresh study runs cover the known A-K-Q game, an intentionally undertrained case, four representative fixtures and their small companions, plus the original six-seed reference plan. Full plans, frequencies, EVs, gaps, intervals, times, peak RSS, completion counts and evaluation methods are included in `validation/5.3/studies/REPRESENTATIVE-STUDIES.md`, JSON and CSV. The original six-seed known-game run reproduces old frequencies/EVs to floating-point roundoff and remains a near tie, meeting tolerance at 4,000,000 deals. Its five-seed subset does not meet tolerance. None of the practical three-seed representative studies reaches its declared tolerance; incomplete variants are retained. Fresh-run numerical differences also reflect different budgets, seed counts and evaluation streams, not reporting repair alone. No experimental trainer was promoted; warm-4-256 stays opt-in.
+
+## Validation and scope
+
+The complete final-source regression invocation is retained, including failures and their investigations. Two older tests explicitly enabled LeakSanitizer and failed because it cannot run under ptrace; both passed on rerun with only leak detection disabled. A packaging guard initially failed because this release note had not yet been written; its final rerun and consolidated totals are recorded in `validation/5.3/validation-summary.json` and `README.md`. No failure is silently removed from the original log.
+
+Additional validation includes 14 new regressions against an ASan/UBSan build, five fully instrumented native statistics/interruption checks, 2,000,000 numeric-safety cases, 30,000 independent Gaussian statistical trials and 21 SciPy quantile comparisons. Empirical coverage and false-ranking rates include Wilson uncertainty intervals in `validation/5.3/statistics/STATISTICAL-VALIDATION.md`. These scenarios are evidence under specified models, not distribution-free guarantees.
+
+The DOM/event/export harness passed 4,302 assertions, including old sampled/exact files, every new study, partial results, normal desktop API execution and JSON/CSV agreement. It tests the same Study source embedded in the final HTML. It is not a graphical browser or Windows UI test. Raw and EMZ1 checkpoints from 5.1, 5.2 and earlier supported versions are covered, including adaptive boundaries, RNG/regret/average/counter parity, cancellation and memory stops. The 1.5 BB postflop opening-minimum guard and forced-all-in FGS fallback with independent ICM payout checks passed. Eight-player 0.5/1 blinds and 0.1 individual antes (2.3 BB pot), weighted ranges, multiple sizes, six-player postflop, linked continuation, chip EV/ICM/side pots and all four processing modes remain protected by the regressions.
+
+## Environment limitations
+
+All new execution evidence is Linux x64 on an AMD EPYC 9V74 host with about 9.7 GiB visible RAM; exact environment metadata is included. It is not performance evidence for the target 13th-generation i7, 16 GB RAM, RTX 4060 Ti 8 GB system.
+
+Windows x64 executables were successfully cross-built with MinGW-w64 GCC 14.2.0. Native Windows CI/runtime and opening/exporting legacy files in an actual Windows UI remain unverified: no authenticated runner was available. Wine 10 failed during initialization, so there is no successful Wine execution claim. Chromium could not initialize its required socket in this sandbox; graphical browser checks remain unverified. Physical CUDA/RTX 4060 Ti correctness, memory use and performance remain unverified; simulated CUDA driver checks are labeled as simulations. Leak checking remains unverified. Changed application paths passed supported address/undefined-behaviour checks with leak detection off; vendored QuickJS uses address instrumentation only.
+
+The package contains complete source, rebuilt Windows executables, Linux validation binaries, fixtures, old/new results, tests, statistics, build logs, changelog and instructions (`BUILD-5.3.md`). The canonical packaging tool verifies the exact ZIP after clean extraction, every manifest entry and source/executable identity, then runs available extracted-artifact smoke checks. Its external identity record holds the archive hash; a ZIP cannot contain its own final hash. Historical validation directories describe their original builds and are not claims about 5.3.
