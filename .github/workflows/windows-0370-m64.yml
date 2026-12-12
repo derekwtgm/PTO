@@ -247,9 +247,14 @@ jobs:
           "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
           $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
           $created = @{}; $nCreated = 0
+          # Event 4688 names a program by its NT device path (\Device\HarddiskVolume4\a\_temp\...: release run 3, option A), the watch by its
+          # drive path (D:\a\_temp\...). The device name of each drive (QueryDosDevice) turns the first into the second before any comparison
+          $dos = @{}; try { Add-Type -Namespace M64 -Name Dos -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern uint QueryDosDevice(string name, System.Text.StringBuilder target, int max);'; foreach ($dr in [IO.DriveInfo]::GetDrives()) { $l = $dr.Name.Substring(0, 2); $sb = New-Object System.Text.StringBuilder 2048; if ([M64.Dos]::QueryDosDevice($l, $sb, 2048) -gt 0) { $dos[$sb.ToString()] = $l } } } catch { "drive device names: $($_.Exception.Message)" }
+          "drive device names: $(@($dos.Keys | Sort-Object | ForEach-Object { $dos[$_] + ' = ' + $_ }) -join '; ')"
+          function DosPath([string]$q) { if ($q.StartsWith('\\?\') -or $q.StartsWith('\??\')) { $q = $q.Substring(4) }; foreach ($k in $dos.Keys) { if ($q.StartsWith($k + '\', [StringComparison]::OrdinalIgnoreCase)) { return $dos[$k] + $q.Substring($k.Length) } }; return $q }
           if ($auditOk) {
             $evs = @(); try { $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = $tAudit.AddSeconds(-2) } -ErrorAction Stop) } catch { "process creation events: $($_.Exception.Message)" }
-            foreach ($x in $evs) { $ev = @{}; foreach ($e in ([xml]$x.ToXml()).Event.EventData.Data) { $ev[$e.Name] = [string]$e.'#text' }; $np = $ev['NewProcessName']; $leaf = [IO.Path]::GetFileNameWithoutExtension($np); if ($leaf -match '^(mwcli|EightMax|eqtime|gpustress)$') { $nCreated++; $key = $leaf + ' ' + [Convert]::ToInt64($ev['NewProcessId'], 16); if (-not $created.ContainsKey($key)) { $created[$key] = @() }; $created[$key] += $np } }
+            foreach ($x in $evs) { $ev = @{}; foreach ($e in ([xml]$x.ToXml()).Event.EventData.Data) { $ev[$e.Name] = [string]$e.'#text' }; $np = DosPath $ev['NewProcessName']; $leaf = [IO.Path]::GetFileNameWithoutExtension($np); if ($leaf -match '^(mwcli|EightMax|eqtime|gpustress)$') { $nCreated++; $key = $leaf + ' ' + [Convert]::ToInt64($ev['NewProcessId'], 16); if (-not $created.ContainsKey($key)) { $created[$key] = @() }; $created[$key] += $np } }
           }
           $engines = @($engines | ForEach-Object { $c = $_ -split "`t"; if ($c.Count -lt 2 -or -not $c[1]) { $ps = @($created[$c[0]] | Select-Object -Unique); if ($ps.Count -eq 1 -and (Test-Path -LiteralPath $ps[0])) { $c[0] + "`t" + $ps[0] + "`t" + (Get-FileHash -LiteralPath $ps[0] -Algorithm SHA256).Hash.ToLowerInvariant() + "`tpath from process creation event 4688" } else { $_ } } else { $_ } })
           $watched = @{}; foreach ($e in $engines) { $watched[($e -split "`t")[0]] = 1 }
