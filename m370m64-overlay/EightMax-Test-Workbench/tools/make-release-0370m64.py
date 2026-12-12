@@ -170,7 +170,8 @@ def package(out):
     if ROOT == out or ROOT in out.parents:
         raise SystemExit('Write the ZIP outside the package tree')
     import datetime
-    # the stamp read as the local time of any zone (UTC+14 at the earliest) must already have passed
+    # the stamp is local time without a zone: read in the westernmost zone (UTC-12) it is the latest instant, now_utc - 12 h; 14 h
+    # leaves a margin
     if datetime.datetime(*STAMP) > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(hours=14):
         raise SystemExit('STAMP %s is not yet in the past in every time zone: an extracted file would look newer than a test started now' % (STAMP,))
     rows = listed_entries(ROOT)

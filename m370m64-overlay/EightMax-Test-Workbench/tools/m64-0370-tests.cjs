@@ -132,6 +132,49 @@ function toolPart(name, argv, dir, log, o, judge, limitMin, extraEnv) {
   return { name, ok, exitCode: r.status, timedOut: r.timedOut, seconds: (Date.now() - t0) / 1000, limitMin: lim, judged };
 }
 
+// ---------------------------------------------------------------------------------------- isolation of the analysis (option A)
+// No Milestone 6.3 file (gameplay, input, capture, simulator, desktop host, earlier tools and pages) may refer to a Milestone 6.4 analysis
+// module. The marks: a browser module by its file name (hand-replay or hand-replay.js), the UMD global a browser module publishes
+// (WorkbenchHandReplay), a Node-only module by its file name WITH its extension (service.cjs: 'service' alone is an ordinary word, and
+// Milestone 6.3 has solver-service.js and CaptureService.cs), and the analysis folder itself: a string that is exactly "analysis" (as in
+// path.join(root, 'analysis', 'service') or Path.Combine(root, "analysis", ...)) or analysis/ or analysis\ after a path boundary. A mark
+// counts only as a whole word: solver-service.cjs, my-hand-replay-notes and solver-analysis/ are not references. No Milestone 6.3 code
+// file contains any of these marks (tests/runner-0370m64.test.cjs checks the rule on planted files).
+const M63_SUMS = 'evidence/0.37.0-m64/milestone-6.3-SHA256SUMS.txt';
+const UI_WIRING = ['dashboard.html', 'tools/build.py', 'START.html'];   // the 6.3 files 6.4 changes to show the Solver Analysis section
+function isolationMarks(rec, appRoot) {
+  const nm = (rec && rec.newModules) || [];
+  const browser = nm.filter((f) => /^src\/[^/]+\.js$/.test(f)), nodeOnly = nm.filter((f) => /^analysis\/[^/]+\.cjs$/.test(f));
+  const globals = browser.flatMap((f) => { let t = ''; try { t = fs.readFileSync(path.join(appRoot, f), 'utf8'); } catch (e) { /* listed but missing: 'files present' reports it */ } return [...t.matchAll(/root\.(Workbench[A-Za-z0-9]+|EightMax[A-Za-z0-9]+)\s*=/g)].map((m) => m[1]); });
+  return { names: [...new Set([...browser.map((f) => path.basename(f, '.js')), ...globals])], files: nodeOnly.map((f) => path.basename(f)), folder: 'analysis' };
+}
+function isolationRegexes(marks) {
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), B = '[^A-Za-z0-9_-]';
+  const word = new RegExp('(?:^|' + B + ')(' + [...marks.names.map((n) => esc(n) + '(?:\\.c?js)?'), ...marks.files.map(esc)].join('|') + ')(?=' + B + '|$)', 'm');
+  const folder = new RegExp("(['\"`])(" + esc(marks.folder) + ")\\1|(?:^|[^A-Za-z0-9_.-])(" + esc(marks.folder) + "[\\\\/])", 'm');
+  return { word, folder };
+}
+/** The Milestone 6.3 code files of a package: the 6.3 file list kept in the package, minus the pages and build script 6.4 rewires, the
+ *  earlier tests and evidence records; only those present. Without the list (a damaged package): src/*.js and desktop/**\/*.cs. */
+function isolationFiles(appRoot) {
+  let listed = null; try { listed = fs.readFileSync(path.join(appRoot, M63_SUMS), 'utf8').split('\n').filter(Boolean).map((l) => l.slice(66).trim()); } catch (e) { listed = null; }
+  if (!listed) {
+    const out = [], walk = (d) => { for (const e of fs.readdirSync(path.join(appRoot, d), { withFileTypes: true })) { const p = d + '/' + e.name; if (e.isDirectory()) { if (!/^(bin|obj)$/.test(e.name)) walk(p); } else if (/\.(js|cs)$/.test(e.name)) out.push(p); } };
+    for (const d of ['src', 'desktop']) if (fs.existsSync(path.join(appRoot, d))) walk(d);
+    return out;
+  }
+  return listed.filter((f) => /\.(js|cjs|cs|ps1|cmd|py|html)$/.test(f) && !UI_WIRING.includes(f) && !f.startsWith('evidence/') && !f.startsWith('tests/') && fs.existsSync(path.join(appRoot, f)));
+}
+/** Every reference: 'file -> mark'. */
+function isolationHits(appRoot, files, marks) {
+  const { word, folder } = isolationRegexes(marks), hits = [];
+  for (const f of files) {
+    let t = ''; try { t = fs.readFileSync(path.join(appRoot, f), 'utf8'); } catch (e) { hits.push(f + ' -> unreadable'); continue; }
+    const m = t.match(word) || t.match(folder); if (m) hits.push(f + ' -> ' + (m[1] && m[1].length > 1 ? m[1] : (m[2] || m[3] || m[0]).trim()));
+  }
+  return hits;
+}
+
 function startupChecks64(o) {
   const checks = [], check = (name, fn) => { try { const d = fn(); checks.push({ name, ok: true, detail: d || '' }); } catch (e) { checks.push({ name, ok: false, detail: e.message }); } };
   const must = (x, m) => { if (!x) throw new Error(m); };
@@ -164,19 +207,12 @@ function startupChecks64(o) {
     must(list.length >= 10, 'IDENTITY.json lists ' + list.length + ' files'); must(!bad.length, 'differ: ' + bad.map((x) => x.path || x.file).join(', ')); return list.length + ' files';
   });
   check('rollback: the embedded EightMax 5.1 program unchanged', () => { const h = sha256(path.join(APP, 'native', 'mwcli.exe')); must(h === MW51, 'native/mwcli.exe changed: ' + h); return 'native/mwcli.exe ' + h.slice(0, 16) + '...'; });
-  check('analysis isolated from gameplay: no gameplay, input, capture, simulator or host file refers to a Milestone 6.4 analysis module', () => {
-    // the same marks as tests/isolation-0370m64.test.cjs: a browser module by its file name, a Node-only module with its folder
-    // ('service' and 'analyzer' alone are ordinary words: 6.3 has solver-service.js and CaptureService.cs), and the UMD global names
-    // the browser modules publish; a mark only counts as a whole word (not part of solver-service or CaptureService)
-    const r = rel(), nm = (r.newModules || []);
-    const browser = nm.filter((f) => /^src\/[^/]+\.js$/.test(f)), nodeOnly = nm.filter((f) => /^analysis\/[^/]+\.cjs$/.test(f));
-    const globals = browser.flatMap((f) => [...fs.readFileSync(path.join(APP, f), 'utf8').matchAll(/root\.(Workbench[A-Za-z0-9]+|EightMax[A-Za-z0-9]+)\s*=/g)].map((m) => m[1]));
-    const marks = [...new Set([...browser.map((f) => path.basename(f, '.js')), ...nodeOnly.map((f) => 'analysis/' + path.basename(f, '.cjs')), ...globals])];
-    must(marks.length >= 11, 'only ' + marks.length + ' analysis module names found in the release record');
-    const re = new RegExp('(^|[^A-Za-z0-9_-])(' + marks.map((m) => m.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|') + ')(\\.c?js)?([^A-Za-z0-9_-]|$)');
-    const gameplay = fs.readdirSync(path.join(APP, 'src')).filter((f) => f.endsWith('.js') && !nm.includes('src/' + f)).map((f) => 'src/' + f).concat(fs.readdirSync(path.join(APP, 'desktop')).filter((f) => f.endsWith('.cs')).map((f) => 'desktop/' + f));
-    const hits = []; for (const f of gameplay) { const m = fs.readFileSync(path.join(APP, f), 'utf8').match(re); if (m) hits.push(f + ' -> ' + m[2]); }
-    must(!hits.length, hits.join('; ')); return gameplay.length + ' gameplay files checked against ' + marks.length + ' analysis module names';
+  check('analysis isolated from gameplay: no Milestone 6.3 file (gameplay, input, capture, simulator, desktop host, earlier tools) refers to a Milestone 6.4 analysis module', () => {
+    const marks = isolationMarks(rel(), APP), files = isolationFiles(APP);
+    must(marks.names.length >= 11 && marks.files.length >= 5, 'only ' + marks.names.length + ' browser module names and ' + marks.files.length + ' Node-only module files found in the release record');
+    must(files.length >= 300, 'only ' + files.length + ' Milestone 6.3 files found to check (' + M63_SUMS + ' missing?)');
+    const hits = isolationHits(APP, files, marks);
+    must(!hits.length, hits.join('; ')); return files.length + ' Milestone 6.3 files checked against ' + (marks.names.length + marks.files.length) + ' analysis module names and the analysis folder';
   });
   for (const c of M63.startupChecks(o)) checks.push({ ...c, name: '(Milestone 6.3) ' + c.name });
   return checks;
@@ -297,4 +333,5 @@ async function main() {
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(2); });
 // HARNESS_NODE_FLAGS: the Milestone 6.3 harness flags, which this runner uses for every harness it starts (through the 6.3 parts); the
 // release workflow reads them from here to start a sustained harness the same way
-module.exports = { MODES, M63_MODES, RELEASE_FILE, RELEASE_TESTS_64, MW51, MW535, BUILD535, SOLVER_DIR, HARNESS_NODE_FLAGS: M63.HARNESS_NODE_FLAGS, startupChecks64, solverSuites, solverProgram };
+module.exports = { MODES, M63_MODES, RELEASE_FILE, RELEASE_TESTS_64, MW51, MW535, BUILD535, SOLVER_DIR, HARNESS_NODE_FLAGS: M63.HARNESS_NODE_FLAGS, startupChecks64, solverSuites, solverProgram,
+  isolationMarks, isolationRegexes, isolationFiles, isolationHits };

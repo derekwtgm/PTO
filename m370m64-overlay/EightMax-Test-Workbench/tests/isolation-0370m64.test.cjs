@@ -23,8 +23,10 @@ const newFiles = () => { const old = m63(); return treeFiles().filter((f) => !ol
 // the Milestone 6.4 modules (browser: src/*.js; Node only: analysis/*.cjs), found on disk so that a module added later is covered too
 const newBrowser = () => newFiles().filter((f) => /^src\/[^/]+\.js$/.test(f));
 const newNode = () => newFiles().filter((f) => /^analysis\/[^/]+\.cjs$/.test(f));
-// (the Node-only modules are named with their folder: 'service' and 'analyzer' alone are ordinary words)
-const names = () => [...newBrowser().map((f) => path.basename(f, '.js')), ...newNode().map((f) => 'analysis/' + path.basename(f, '.cjs'))];
+// (the Node-only modules are named with their folder or with their extension: 'service' and 'analyzer' alone are ordinary words; the
+// folder itself is a mark too, so path.join(root, 'analysis', 'service') and Path.Combine(root, "analysis", ...) are found)
+const names = () => [...newBrowser().map((f) => path.basename(f, '.js')), ...newNode().map((f) => 'analysis/' + path.basename(f, '.cjs')), ...newNode().map((f) => path.basename(f))];
+const FOLDER = /(['"`])analysis\1|(?:^|[^A-Za-z0-9_.-])analysis[\\/]/m;
 // the UMD global names the new browser modules publish (root.X = ...): a Milestone 6.3 file that names one would be using it
 const globals = () => newBrowser().flatMap((f) => [...code(rd(f)).matchAll(/root\.(Workbench[A-Za-z0-9]+|EightMax[A-Za-z0-9]+)\s*=/g)].map((m) => m[1]));
 // the Milestone 6.3 files Milestone 6.4 may change in order to show the Solver Analysis section (tests/release-0370m64.test.cjs proves
@@ -41,7 +43,7 @@ test('the Milestone 6.4 modules exist; no Milestone 6.3 file (gameplay, capture,
   for (const f of m63().keys()) {
     if (UI_WIRING.includes(f) || !/\.(js|cjs|cs|ps1|cmd|py|html)$/.test(f) || !fs.existsSync(path.join(ROOT, f))) continue;
     if (f.startsWith('evidence/') || f.startsWith('tests/')) continue;   // records and earlier tests are not code paths of the application
-    const m = code(rd(f)).match(re); if (m) users.push(f + ' -> ' + m[2]);
+    const c = code(rd(f)), m = c.match(re), mf = m ? null : c.match(FOLDER); if (m) users.push(f + ' -> ' + m[2]); else if (mf) users.push(f + ' -> the analysis folder (' + mf[0].trim() + ')');
   }
   assert.deepEqual(users, [], 'no Milestone 6.3 module, tool, script or page refers to a Milestone 6.4 analysis module');
   // the wiring: the dashboard only loads the browser modules and adds one section; the build only adds them to the module tuple

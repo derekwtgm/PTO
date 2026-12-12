@@ -199,7 +199,8 @@ const noRecommendation = (r) => !!r && Array.isArray(r.actions) && r.actions.len
 
 /** Runs one fault case through the analyzer and the service. Never throws. */
 async function runFaultCase(fc, opts) {
-  const o = opts || {}, t0 = Date.now(), artefactsBefore = appSnapshot(ROOT), out = { id: fc.id, group: fc.group, what: fc.what, expect: fc.expect, analyzer: null, service: null, ok: false };
+  // o.artefactRoot: the folder whose work artefacts are checked (the application folder; a test passes a folder of its own)
+  const o = opts || {}, t0 = Date.now(), artefactRoot = o.artefactRoot || ROOT, artefactsBefore = appSnapshot(artefactRoot), out = { id: fc.id, group: fc.group, what: fc.what, expect: fc.expect, analyzer: null, service: null, ok: false };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-fault-' + fc.id + '-'));
   try {
     if (fc.real && !o.realProgram) { out.skipped = 'needs the real EightMax 5.35 mwcli (EIGHTMAX_M64_MWCLI on Linux, the bundled mwcli.exe on Windows)'; out.ok = true; return out; }
@@ -253,7 +254,7 @@ async function runFaultCase(fc, opts) {
       for (let i = 0; i < 20 && scanProcesses(dir).length; i++) await sleep(100);
       L.processesLeft = scanProcesses(dir).map((x) => x.pid);
       L.workLeft = workLeft(wb);
-      L.appArtefacts = appArtefacts(ROOT, t0, artefactsBefore);
+      L.appArtefacts = appArtefacts(artefactRoot, t0, artefactsBefore);
       if (fc.chart) L.appFolderUnchanged = JSON.stringify(listTree(appRoot)) === JSON.stringify(appBefore);
       if (st.marker) L.programStarted = fs.existsSync(st.marker);
       L.ok = !L.exception && L.codeMatches && L.noRecommendation && L.resultValid && L.nextOk && L.processesLeft.length === 0 && L.workLeft.length === 0 && L.appArtefacts.length === 0

@@ -233,6 +233,12 @@ jobs:
           $env:EIGHTMAX_NONINTERACTIVE = '1'; $env:EIGHTMAX_MOUSE_SPEED = '${{ matrix.speed }}'
           $before = @(Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id })
           $snap = @{}; Get-ChildItem -LiteralPath $env:APP -Recurse -File | ForEach-Object { $snap[$_.FullName] = '' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }
+          # Process creation auditing (Security log, event 4688) records the program of every process, also of one that ends before the watch
+          # below can read its path (a short mwcli.exe --build-id; release runs 1 and 2 saw 1 to 4 such entries in options A, N and W). After
+          # the run, a watch entry without a path is resolved from its event (same name and process id), and an engine process that only the
+          # events saw is added; both are then judged like every other entry (path AND SHA-256 of the file at that path)
+          $auditOk = $false; try { $null = & auditpol.exe /set /subcategory:'{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable; $auditOk = ($LASTEXITCODE -eq 0) } catch { }
+          "process creation auditing on: $auditOk"; $tAudit = Get-Date
           $job = Start-Job -ScriptBlock { param($f) $seen = @{}; while ($true) { Get-Process | Where-Object { $_.ProcessName -match '^(mwcli|EightMax|eqtime|gpustress)$' } | ForEach-Object { $k = $_.ProcessName + ' ' + $_.Id; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $pp = $_.Path; if (-not $pp) { try { $pp = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.Id)).ExecutablePath } catch {} }; $h = ''; if ($pp) { try { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() } catch {} }; Add-Content -LiteralPath $f -Value ($k + "`t" + $pp + "`t" + $h) } }; Start-Sleep -Milliseconds 100 } } -ArgumentList $watch
           $t0 = Get-Date
           $p = Start-Process -FilePath cmd.exe -ArgumentList ('/d /c ""' + (Join-Path $env:APP 'RUN-0370-MILESTONE6.4-TESTS.cmd') + '" ${{ matrix.mode }} "' + $out + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
@@ -240,6 +246,15 @@ jobs:
           Get-Content $log; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err }
           "launcher exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
           $engines = @(); if (Test-Path $watch) { $engines = @(Get-Content $watch) }
+          $created = @{}; $nCreated = 0
+          if ($auditOk) {
+            $evs = @(); try { $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = $tAudit.AddSeconds(-2) } -ErrorAction Stop) } catch { "process creation events: $($_.Exception.Message)" }
+            foreach ($x in $evs) { $ev = @{}; foreach ($e in ([xml]$x.ToXml()).Event.EventData.Data) { $ev[$e.Name] = [string]$e.'#text' }; $np = $ev['NewProcessName']; $leaf = [IO.Path]::GetFileNameWithoutExtension($np); if ($leaf -match '^(mwcli|EightMax|eqtime|gpustress)$') { $nCreated++; $key = $leaf + ' ' + [Convert]::ToInt64($ev['NewProcessId'], 16); if (-not $created.ContainsKey($key)) { $created[$key] = @() }; $created[$key] += $np } }
+          }
+          $engines = @($engines | ForEach-Object { $c = $_ -split "`t"; if ($c.Count -lt 2 -or -not $c[1]) { $ps = @($created[$c[0]] | Select-Object -Unique); if ($ps.Count -eq 1 -and (Test-Path -LiteralPath $ps[0])) { $c[0] + "`t" + $ps[0] + "`t" + (Get-FileHash -LiteralPath $ps[0] -Algorithm SHA256).Hash.ToLowerInvariant() + "`tpath from process creation event 4688" } else { $_ } } else { $_ } })
+          $watched = @{}; foreach ($e in $engines) { $watched[($e -split "`t")[0]] = 1 }
+          foreach ($k in @($created.Keys)) { if (-not $watched.ContainsKey($k)) { $pp = @($created[$k] | Select-Object -Unique)[0]; $h = ''; if ($pp -and (Test-Path -LiteralPath $pp)) { $h = (Get-FileHash -LiteralPath $pp -Algorithm SHA256).Hash.ToLowerInvariant() }; $engines += ($k + "`t" + $pp + "`t" + $h + "`tseen only in process creation event 4688") } }
+          "process creation events of engine programs: $nCreated; watch entries without a path resolved from them: $(@($engines | Where-Object { $_ -match 'path from process creation event' }).Count); engine processes seen only in the events: $(@($engines | Where-Object { $_ -match 'seen only in process creation event' }).Count)"
           # The unchanged Milestone 4.0 regression suites (solver-tree) train with the bundled EightMax 5.1 CLI native\mwcli.exe; that is the
           # legacy engine and is allowed. Any other engine process (another path or hash, e.g. EightMax 5.24 or 5.25) fails this job.
           $legacy = (Join-Path $env:APP 'native\mwcli.exe'); $mw51 = 'b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72'

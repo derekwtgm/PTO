@@ -108,9 +108,15 @@ test('command line: usage errors exit 2 before anything runs; machine paths are 
   assert.equal(fs.existsSync(path.join(require('node:os').tmpdir(), 'm64-never-written')), false, 'nothing written on a usage error');
   const t = P.hidePaths('Refused: ' + path.join(require('node:os').tmpdir(), 'm64-fault-x', 'mwcli') + ' in ' + ROOT);
   assert.doesNotMatch(t, /\/tmp\/|\/home\//); assert.match(t, /<temp>/); assert.match(t, /<app>/);
-  // an application folder inside the temporary folder is named <app> (the longer path is replaced first)
-  const inTemp = P.hidePaths(path.join(ROOT, 'tools', 'x.cjs')).replace(/\\/g, '/');
-  assert.equal(inTemp, '<app>/tools/x.cjs');
+  // an application folder inside the temporary folder is named <app> (the longer path is replaced first): the temporary folder is
+  // made the parent of the application folder for this check (os.tmpdir() reads TMPDIR, TMP and TEMP on every call)
+  const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+  try {
+    for (const k of Object.keys(saved)) process.env[k] = path.dirname(ROOT);
+    assert.equal(require('node:os').tmpdir(), path.dirname(ROOT));
+    assert.equal(P.hidePaths(path.join(ROOT, 'tools', 'x.cjs')).replace(/\\/g, '/'), '<app>/tools/x.cjs');
+    assert.equal(P.hidePaths(path.join(path.dirname(ROOT), 'other', 'y.txt')).replace(/\\/g, '/'), '<temp>/other/y.txt');
+  } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
 
 test.after(() => {
@@ -135,5 +141,22 @@ test('work artefacts: a release file with a file time in the future is not one; 
     fs.mkdirSync(path.join(root, 'job-1-abc')); fs.writeFileSync(path.join(root, 'left.state'), 'x');
     fs.writeFileSync(b, 'changed by a case'); fs.utimesSync(b, future, new Date(future.getTime() + 5000));
     assert.deepEqual(P.appArtefacts(root, t0, before).sort(), [path.join('examples', 'engine-fixtures', 'strategies', '5.25', 'states', 'icm6-bb-call-small.state'), 'job-1-abc', 'left.state'].sort());
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// the same defect through a real case: runFaultCase checks a folder holding a shipped state dated 6 hours ahead (a folder of the test,
+// not the application folder, which other test files read at the same time) and reports no artefact
+test('work artefacts: a fault case does not report a shipped state dated in the future', { timeout: 120000 }, async () => {
+  const os = require('node:os'), root = fs.mkdtempSync(path.join(os.tmpdir(), 'm64-artefact-root-'));
+  try {
+    const shipped = path.join(root, 'examples', 'engine-fixtures', 'strategies', '5.25', 'states', 'known-akq-river.state');
+    fs.mkdirSync(path.dirname(shipped), { recursive: true }); fs.writeFileSync(shipped, 'shipped');
+    const future = new Date(Date.now() + 6 * 3600e3); fs.utimesSync(shipped, future, future);
+    const fc = P.FAULT_CASES.find((c) => c.id === 'record-two-lines'); assert.ok(fc);
+    const r = await P.runFaultCase(fc, { artefactRoot: root });
+    assert.equal(r.exception, undefined, String(r.exception));
+    for (const layer of ['analyzer', 'service']) assert.deepEqual(r[layer].appArtefacts, [], layer + ': the shipped state is not a work artefact');
+    assert.equal(r.ok, true, 'the case holds');
+    assert.ok(fs.existsSync(shipped), 'the shipped file is untouched');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

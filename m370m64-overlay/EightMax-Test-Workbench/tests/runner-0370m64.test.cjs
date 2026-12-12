@@ -70,15 +70,39 @@ test('M6.4 runner: the startup isolation check matches whole module names only, 
   const c = M64.startupChecks64({}).find((x) => /^analysis isolated from gameplay/.test(x.name));
   assert.ok(c, 'the isolation check is part of option A');
   assert.equal(c.ok, true, c.detail);
-  const m = /^(\d+) gameplay files checked against (\d+) analysis module names$/.exec(c.detail);
-  assert.ok(m && +m[1] >= 100 && +m[2] >= 19, c.detail);
+  const m = /^(\d+) Milestone 6\.3 files checked against (\d+) analysis module names and the analysis folder$/.exec(c.detail);
+  assert.ok(m && +m[1] >= 300 && +m[2] >= 19, c.detail);
   const src = fs.readFileSync(path.join(ROOT, 'tools', 'm64-0370-tests.cjs'), 'utf8');
-  assert.ok(src.includes("'analysis/' + path.basename(f, '.cjs')"), 'a Node-only module is named with its folder');
   assert.ok(!/m\.length > 6 && t\.includes\(m\)/.test(src), 'no bare substring match');
-  // the same expression as the check, on lines of the kinds it must and must not report
-  const re = new RegExp('(^|[^A-Za-z0-9_-])(' + ['hand-replay', 'analysis/service', 'WorkbenchHandReplay'].map((x) => x.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|') + ')(\\.c?js)?([^A-Za-z0-9_-]|$)');
-  for (const s of ["require('../analysis/service.cjs')", '<script src="src/hand-replay.js"></script>', 'root.WorkbenchHandReplay.load(x)']) assert.match(s, re, s);
-  for (const s of ["require('./solver-service.js')", 'public sealed class CaptureService', 'const service = start();', 'my-hand-replay-notes']) assert.doesNotMatch(s, re, s);
+  // the check's own functions on planted files: every way a Milestone 6.3 file could name an analysis module is reported (the forms
+  // the 6.3 code uses: Path.Combine in the desktop host, path.join in src, backslash paths in scripts), and no ordinary word is
+  const marks = M64.isolationMarks(JSON.parse(fs.readFileSync(path.join(ROOT, M64.RELEASE_FILE), 'utf8')), ROOT);
+  assert.ok(marks.files.includes('service.cjs') && marks.names.includes('hand-replay') && marks.names.includes('WorkbenchHandReplay'));
+  const must = {
+    'a.cs': 'string s = Path.Combine(root, "analysis", "service.cjs");', 'b.cs': 'var s = Path.Combine(root, "analysis\\\\service.cjs");',
+    'c.cs': 'var s = @"analysis\\service.cjs";', 'd.js': 'require(path.join(__dirname, "..", "analysis", "service.cjs"))',
+    'e.js': 'cp.spawn(process.execPath, [path.join(APP, "analysis", "analyzer.cjs")])', 'f.js': 'const s = require("../analysis/service");',
+    'g.html': '<script src="src/hand-replay.js"></script>', 'h.js': 'root.WorkbenchHandReplay.load(x)', 'i.js': 'const p = `${root}/analysis/mwcli-bridge`;',
+    'j.js': 'const f = "service.cjs";', 'k.ps1': '& node (Join-Path $app "analysis\\chart-source.cjs")',
+    'l.js': 'const a = path.join(root, "analysis"); require(path.join(a, "solver-identity"));',
+  };
+  const mustNot = {
+    'n1.js': 'const s = require("./solver-service.js");', 'n2.cs': 'public sealed class CaptureService {}',
+    'n3.js': '// the position-mapping service and its analysis of the hand', 'n4.js': 'const x = "my-hand-replay-notes"; const y = "solver-analysis/x";',
+    'n5.js': 'const s = "solver-service.cjs"; const t = "analysis-report"; const u = "WorkbenchHandReplayer";',
+  };
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'm64-iso-'));
+  try {
+    for (const [f, t] of Object.entries({ ...must, ...mustNot })) fs.writeFileSync(path.join(dir, f), t);
+    const hits = M64.isolationHits(dir, Object.keys({ ...must, ...mustNot }), marks), hitFiles = new Set(hits.map((h) => h.split(' -> ')[0]));
+    assert.deepEqual(Object.keys(must).filter((f) => !hitFiles.has(f)), [], 'every reference is reported: ' + hits.join('; '));
+    assert.deepEqual(Object.keys(mustNot).filter((f) => hitFiles.has(f)), [], 'no ordinary word is reported: ' + hits.join('; '));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // the files checked are every Milestone 6.3 code file, the desktop host's sub-folders included
+  const files = M64.isolationFiles(ROOT);
+  for (const f of ['desktop/CaptureService.cs', 'src/solver-service.js', 'src/full-hand.js', 'tools/m63-0370-tests.cjs']) assert.ok(files.includes(f), f);
+  assert.ok(files.some((f) => /^desktop\/[^/]+\/.+\.cs$/.test(f)), 'the C# sources in the sub-folders of desktop/ are checked too');
+  for (const f of ['dashboard.html', 'START.html', 'tools/build.py']) assert.ok(!files.includes(f), f + ' is the Solver Analysis wiring (tests/isolation-0370m64.test.cjs checks it)');
 });
 
 test('M6.4 runner: publishes the harness Node flags of Milestone 6.3, which the release workflow reads to start a sustained harness', () => {
