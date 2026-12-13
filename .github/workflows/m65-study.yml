@@ -1,0 +1,117 @@
+name: EightMax 0.37.0 Milestone 6.5 package M2 - study runs (heads-up budgets, EV samples, 134 cells, 62 decisions)
+# Package M2 measurement and study runs on ubuntu-latest (4 vCPU, 16 GB): the request m65-study-request.json names the sets
+# (tool, arguments, shard count, cells); m65-study/ holds the committed Workbench tree (tree.tar.gz, a git archive of the M2
+# package commit), the engine programs (bin/mwcli = EightMax 5.36, bin/mwcli535 = 5.35) with their SHA-256, the DCFR cfgs of
+# the thread sweep, and ci.cjs (plan / run / merge). Each shard verifies the SHA-256 of the engines and of the tree before it
+# runs, runs one tool process (which runs one engine process at a time) and uploads its output; the merge job concatenates the
+# shard outputs, runs the report commands and pushes everything to a NEW branch m65-study-results/<run id> (nothing else).
+# Only the merge job may write; never part of the Workbench package.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ccr-ab3e3f30-rbo5vj]
+    paths: ['m65-study-request.json']
+permissions:
+  contents: read
+concurrency:
+  group: m65-study
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      maxParallel: ${{ steps.p.outputs.maxParallel }}
+      round: ${{ steps.p.outputs.round }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m65-study/ci.cjs
+            /m65-study-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: p
+        run: node m65-study/ci.cjs plan
+
+  run:
+    needs: plan
+    name: run ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.maxParallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m65-study/
+            /m65-study-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the engine programs (SHA-256) before anything runs
+        run: |
+          set -euo pipefail
+          cd m65-study/bin
+          sha256sum -c mwcli.sha256
+          sha256sum -c mwcli535.sha256
+          chmod +x mwcli mwcli535
+          ./mwcli --version || true
+          nproc; free -m; uptime
+      - name: run the shard
+        run: node m65-study/ci.cjs run --set "${{ matrix.set }}" --shard "${{ matrix.shard }}/${{ matrix.n }}" --work "$RUNNER_TEMP/w" --results results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m65-${{ needs.plan.outputs.round }}-${{ matrix.name }}
+          path: results/
+          retention-days: 14
+          if-no-files-found: warn
+
+  merge:
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m65-study/
+            /m65-study-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: m65-${{ needs.plan.outputs.round }}-*
+          path: dl
+      - name: merge the shard outputs and run the reports
+        run: node m65-study/ci.cjs merge --in dl --out out --work "$RUNNER_TEMP/w"
+      - name: push the results to m65-study-results/<run id> (that new branch only)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BR="m65-study-results/${GITHUB_RUN_ID}"
+          if [ "${GITHUB_RUN_ATTEMPT}" != "1" ]; then BR="${BR}-attempt-${GITHUB_RUN_ATTEMPT}"; fi
+          find out -type f -size +90M -print -exec gzip -9 {} \;
+          cd out
+          git init -q -b "$BR"
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "m65 study results: round ${{ needs.plan.outputs.round }}, run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT} of ${GITHUB_SHA}"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BR}"
+          echo "pushed ${BR}"
