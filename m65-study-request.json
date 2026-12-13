@@ -1,12 +1,12 @@
 {
  "format": "m65-study-request",
  "version": 1,
- "round": "a3",
- "comment": "0.37.0 Milestone 6.5 package M2, phase A round 3: the heads-up flop trees that reached neither 0.3 % of the pot nor maxIter 1000 within the 3600 s solve cap in round a2 (labelled solver-timeout, no iteration figures), solved again with the 6.5 target 0.5 % and maxIter 200 so that the run ends with its figures (s / iteration, the exploitability trace, peak memory); one cell per shard.",
- "workbenchCommit": "9f6603b0eb70d76cdb13fd0681a30496dd6570ec",
+ "round": "b2",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase B round 2: the 62-decision study entries that round b1 could not measure - every preflop-rooted entry (b1 refused them: the --hu-* options reached the 6.4 analyzer as an unknown limit) and every hu-mccfr comparison entry (b1 ran them with huFallback mw-mccfr, which takes the DCFR route on an engine that has it; now mw-mccfr-always, the MCCFR postflop route) - with the fixed tree; same settings as b1.",
+ "workbenchCommit": "5f81eca51bda4a46804f1829ca2dda7bef3f1c18",
  "tree": {
   "file": "m65-study/tree.tar.gz",
-  "sha256": "2df25e5c5879438e4151c43b140cec3e8e3aad5a28af44fa112b2fbb44c4f180"
+  "sha256": "3f4d07bc0b3237b3aba13b76392b657f7c3f1c4ce2ea5e5ad2678dff63dd9a94"
  },
  "engines": {
   "mwcli": {
@@ -25,47 +25,36 @@
  "maxParallel": 20,
  "sets": [
   {
-   "id": "hu-slow",
-   "tool": "tools/hu-budgets-0370m65.cjs",
-   "split": "ids",
-   "ids": [
-    "B:c8:100bb:turn:3bet:first",
-    "B:c8:100bb:river:3bet:facing-bet",
-    "B:c8:100bb:flop:3bet:facing-bet",
-    "B:c6:100bb:flop:3bet:facing-bet",
-    "B:c6:100bb:turn:3bet:first",
-    "B:c6:100bb:river:3bet:facing-bet",
-    "B:t8:25bb:turn:limped:first",
-    "B:t6:25bb:turn:limped:first"
-   ],
-   "shards": 8,
+   "id": "decisions62",
+   "tool": "tools/decisions62-0370m65.cjs",
+   "split": "shard",
+   "shards": 20,
    "output": "jsonl",
    "key": [
-    "id"
+    "id",
+    "study",
+    "budget"
    ],
-   "timeoutMinutes": 200,
+   "timeoutMinutes": 340,
    "args": [
     "--out",
     "{OUT}",
+    "--studies",
+    "preflop-rooted,hu-mccfr",
+    "--budgets",
+    "100000,250000,500000,1000000,2000000,4000000",
     "--threads",
     "1",
     "--mem",
     "4096",
+    "--dedicated",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
     "--hu-threads",
     "4",
-    "--hu-mem",
-    "8192",
-    "--dedicated",
-    "--target",
-    "0.5",
-    "--max-iter",
-    "200",
-    "--check-every",
-    "10",
-    "--preflop",
-    "500000",
-    "--postflop",
-    "200000",
+    "--ev-samples",
+    "default",
     "--timeout-s",
     "7200"
    ],
@@ -77,7 +66,9 @@
      "--report",
      "{REPORT}",
      "--md",
-     "{MD}"
+     "{MD}",
+     "--plan-budgets",
+     "100000,250000,500000,1000000,2000000,4000000"
     ]
    }
   }
