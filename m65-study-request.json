@@ -1,0 +1,152 @@
+{
+ "format": "m65-study-request",
+ "version": 1,
+ "round": "a2",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase A round 2: the heads-up DCFR budget measurement again with the solver allocation guard set by the bridge (EIGHTMAX_MEMORY_MIB = min(memMiB, 8192); round a1 used the engine default guard 4096 and its flop trees above 4096 MiB were refused), and the DCFR thread sweep (round a1 lacked a cfg file).",
+ "workbenchCommit": "aef07998e1566eb1a54aa4d9afaeb3311159197e",
+ "tree": {
+  "file": "m65-study/tree.tar.gz",
+  "sha256": "240041139bbef618bc758bed941013396ea3c49a3a73b8b2bfa79a3847eb6fbf"
+ },
+ "engines": {
+  "mwcli": {
+   "file": "m65-study/bin/mwcli",
+   "version": "5.36",
+   "build": "4ad76a7d1c929d0c",
+   "sha256": "922ed2fb46285b70e059890c9f4781af74322938bcb42af66fcd61daaf190b68"
+  },
+  "mwcli535": {
+   "file": "m65-study/bin/mwcli535",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "sha256": "28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58"
+  }
+ },
+ "maxParallel": 20,
+ "sets": [
+  {
+   "id": "hu-budgets",
+   "tool": "tools/hu-budgets-0370m65.cjs",
+   "split": "ids",
+   "ids": [
+    "B:t8:25bb:flop:single-raised:first",
+    "B:t8:25bb:flop:3bet:facing-bet",
+    "B:t8:25bb:flop:4bet:first",
+    "B:t8:25bb:flop:limped:facing-bet",
+    "B:t8:25bb:turn:single-raised:facing-bet",
+    "B:t8:25bb:turn:3bet:first",
+    "B:t8:25bb:turn:4bet:facing-bet",
+    "B:t8:25bb:turn:limped:first",
+    "B:t8:25bb:river:single-raised:first",
+    "B:t8:25bb:river:3bet:facing-bet",
+    "B:t8:25bb:river:4bet:first",
+    "B:t8:25bb:river:limped:facing-bet",
+    "B:t6:25bb:flop:single-raised:first",
+    "B:t6:25bb:flop:3bet:facing-bet",
+    "B:t6:25bb:flop:4bet:first",
+    "B:t6:25bb:flop:limped:facing-bet",
+    "B:t6:25bb:turn:single-raised:facing-bet",
+    "B:t6:25bb:turn:3bet:first",
+    "B:t6:25bb:turn:4bet:facing-bet",
+    "B:t6:25bb:turn:limped:first",
+    "B:t6:25bb:river:single-raised:first",
+    "B:t6:25bb:river:3bet:facing-bet",
+    "B:t6:25bb:river:4bet:first",
+    "B:t6:25bb:river:limped:facing-bet",
+    "B:c8:100bb:flop:single-raised:first",
+    "B:c8:100bb:flop:3bet:facing-bet",
+    "B:c8:100bb:flop:4bet:first",
+    "B:c8:100bb:flop:limped:facing-bet",
+    "B:c8:100bb:turn:single-raised:facing-bet",
+    "B:c8:100bb:turn:3bet:first",
+    "B:c8:100bb:turn:4bet:facing-bet",
+    "B:c8:100bb:turn:limped:first",
+    "B:c8:100bb:river:single-raised:first",
+    "B:c8:100bb:river:3bet:facing-bet",
+    "B:c8:100bb:river:4bet:first",
+    "B:c8:100bb:river:limped:facing-bet",
+    "B:c6:100bb:flop:single-raised:first",
+    "B:c6:100bb:flop:3bet:facing-bet",
+    "B:c6:100bb:flop:4bet:first",
+    "B:c6:100bb:flop:limped:facing-bet",
+    "B:c6:100bb:turn:single-raised:facing-bet",
+    "B:c6:100bb:turn:3bet:first",
+    "B:c6:100bb:turn:4bet:facing-bet",
+    "B:c6:100bb:turn:limped:first",
+    "B:c6:100bb:river:single-raised:first",
+    "B:c6:100bb:river:3bet:facing-bet",
+    "B:c6:100bb:river:4bet:first",
+    "B:c6:100bb:river:limped:facing-bet",
+    "C:t8:25bb:flop-facing-jam",
+    "C:c8:100bb:rake:flop-facing-bet"
+   ],
+   "shards": 25,
+   "output": "jsonl",
+   "key": [
+    "id"
+   ],
+   "timeoutMinutes": 335,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--hu-threads",
+    "4",
+    "--hu-mem",
+    "8192",
+    "--dedicated",
+    "--target",
+    "0.3",
+    "--max-iter",
+    "1000",
+    "--check-every",
+    "10",
+    "--preflop",
+    "500000",
+    "--postflop",
+    "200000",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}"
+    ]
+   }
+  },
+  {
+   "id": "thread-sweep",
+   "tool": "tools/hu-budgets-0370m65.cjs",
+   "split": "none",
+   "shards": 1,
+   "output": "json",
+   "timeoutMinutes": 200,
+   "args": [
+    "--thread-sweep",
+    "{OUT}",
+    "--cfgs",
+    "{CFG:flop-weighted.cfg.json},{CFG:flop-uniform.cfg.json},{CFG:turn-2c.cfg.json}",
+    "--threads-list",
+    "1,2,4",
+    "--repeat",
+    "3",
+    "--iters",
+    "20",
+    "--check-every",
+    "10",
+    "--hu-mem",
+    "8192",
+    "--dedicated"
+   ]
+  }
+ ]
+}
