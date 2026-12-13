@@ -72,6 +72,8 @@ jobs:
           "$py" -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
           if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
+          # as make-release-0370m65.py assemble: folders emptied by DELETED.txt go too (the 6.4 ZIP has no empty folder)
+          find "$base/EightMax-Test-Workbench" -depth -type d -empty -delete
           echo "dev tree assembled; overlay commit $GITHUB_SHA"
       - name: "Endurance ${{ matrix.duration }} (Windows): smoke, then the long run"
         if: matrix.os == 'windows'
@@ -108,7 +110,7 @@ jobs:
         timeout-minutes: ${{ matrix.stepMinutes }}
         shell: bash
         run: |
-          set -u
+          set +e -u   # the tool's exit codes are read below (the smoke must end with 5, NOT JUDGED); the default shell would stop at the first non-zero
           out="$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}"; app="$RUNNER_TEMP/e6/EightMax-Test-Workbench"; tool="$app/tools/endurance-0370m65.cjs"
           node --version
           # Linux has no bundled engine: the committed 5.36 Linux development program (SHA-256 checked) is the --engine override

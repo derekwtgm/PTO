@@ -151,3 +151,32 @@ two of its REAL tests failed, both because of the test set-up, not the analyzer:
   are unchanged. The refusal itself stays tested in the solver's S2 suite.
 
 Measured on Linux (S2 build `5a3e3ca9760c913f`, pinned 5.35): 4 of 4 pass; the DCFR test takes about 364 s with 2 threads.
+
+## Windows CI round 1 (run 49074292281): the strategy store on Windows
+
+The first Windows run of the 6.5 tests failed 13 tests of `tests/strategy-store-0370m65.test.cjs`. Two causes:
+
+- **Product defect (fixed, no test changed for it).** `analysis/training-runner.cjs` flushed a new checkpoint with `fsync` on a
+  read-only handle. Windows (`FlushFileBuffers`) needs write access, so every training run on Windows failed with
+  `run-io-error: EPERM ... fsync` before its first chunk was stored. `fsyncFile` of `analysis/strategy-store.cjs` had the same open mode
+  and hid the error as best effort, so its copies were never flushed on Windows. Both now open the file `r+`. Reproduced and checked
+  with the tree's own `runtime\node\node.exe` under Wine (functional evidence only); the Windows CI round that follows is the check.
+- **Test helper (portability, no expectation changed).** The test's `files()` helper listed relative paths with the OS separator, so
+  its `'entries/'` filter did not match `entries\...` on Windows. It now joins with `/` on every OS; every asserted list is unchanged.
+  The product's bundle manifest already wrote `/` (`analysis/strategy-store.cjs` exportBundle).
+
+## Windows CI endurance round 1 (run 49074434066): two defects of the endurance tool
+
+The first Windows run of `tools/endurance-0370m65.cjs` (3-minute smoke, engine 5.35) showed two defects of the tool itself. Both are fixed; no
+rule and no threshold changed, and the two new tests are additions:
+
+- **A job's judgement could be overwritten by the reply of the job.** The job record was built as `Object.assign({ ..., ok }, reply)`, and a
+  host reply carries its own `ok: true` (the host answered). So `train-interrupt` was recorded `ok: true` with outcome `failed>failed`
+  against the expected `paused>completed>stored`, and the rule "every job with its expected outcome" passed although the training had
+  failed (it failed because of the Windows `fsync` defect above). The record is now built by `jobRecord`: the reply first, the judged
+  fields last; the reply's own flag is kept as `hostOk`. New test: "a job record keeps the judgement" (`tests/endurance-0370m65.test.cjs`).
+  The Linux 10-minute runs of package E were not affected in their outcome (their training jobs completed), but their `ok` flags were
+  built the same way, so they are re-judged by the next runs rather than relied on.
+- **`judgement.json` could not be read by Windows PowerShell 5.1.** It had both `rules` (the judged rules) and `RULES` (the criteria);
+  `ConvertFrom-Json` refuses keys that differ only in case. The criteria are now written as `criteria`. New test: "judgement.json has
+  no two keys that differ only in case".

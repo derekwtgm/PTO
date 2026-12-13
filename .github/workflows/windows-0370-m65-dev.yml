@@ -94,6 +94,8 @@ jobs:
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
           if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
+          # as make-release-0370m65.py assemble: folders emptied by DELETED.txt go too (the 6.4 ZIP has no empty folder)
+          find "$base/EightMax-Test-Workbench" -depth -type d -empty -delete
           echo "TREE=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"
       - name: Machine
         shell: powershell
@@ -175,6 +177,8 @@ jobs:
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
           if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
+          # as make-release-0370m65.py assemble: folders emptied by DELETED.txt go too (the 6.4 ZIP has no empty folder)
+          find "$base/EightMax-Test-Workbench" -depth -type d -empty -delete
           echo "APP=$(cygpath -w "$base/EightMax-Test-Workbench")" >> "$GITHUB_ENV"
       - name: Tests with the tree's own runtime
         continue-on-error: true
@@ -266,6 +270,8 @@ jobs:
           python3 -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
           if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
+          # as make-release-0370m65.py assemble: folders emptied by DELETED.txt go too (the 6.4 ZIP has no empty folder)
+          find "$base/EightMax-Test-Workbench" -depth -type d -empty -delete
           mw="$GITHUB_WORKSPACE/m370m64-ci/linux/mwcli"; chmod +x "$mw"; have=$(sha256sum < "$mw" | cut -d' ' -f1); [ "$have" = "$LINUX_MWCLI_SHA256" ]
           "$mw" --build-id
           echo "APP=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"; echo "EIGHTMAX_M64_MWCLI=$mw" >> "$GITHUB_ENV"

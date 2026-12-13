@@ -349,7 +349,8 @@ function judge(run, samples, jobs, events) {
     platform: run ? run.platform : null, engine: run ? run.engine || null : null, rules, failing: failing.map((r) => r.rule + ': ' + r.detail), notJudged: notJudged.map((r) => r.rule + ': ' + r.detail),
     memory, counts, drift, orphans: { findings: orphanFindings.slice(0, 50), count: orphanFindings.length }, temp: { findings: tempFindings.slice(0, 50), count: tempFindings.length, end: endS ? endS.temp : null }, bounded: bounded.slice(0, 50),
     jobs: { total: jobs.length, unexpected: jobFindings.slice(0, 50), skipped: skippedJobs.slice(0, 50), skippedCount: skippedJobs.length, withoutAnswer: pingFindings.slice(0, 50), byKind, kindsMissing: kinds.filter((k) => !byKind[k]) }, engineChildren: eng,
-    samples: { total: samples.length, periodic: periodic.length, postJob: post.length }, RULES };
+    samples: { total: samples.length, periodic: periodic.length, postJob: post.length },
+    criteria: RULES };   // not 'RULES': next to 'rules', Windows PowerShell 5.1 ConvertFrom-Json refuses keys that differ only in case
 }
 function summaryMd(j, run) {
   const L = ['# Endurance run (' + TOOL + ')', '', '- verdict: **' + j.verdict + '**' + (j.interrupted ? ' (interrupted run: judged from the files written so far)' : ''), '- run: ' + j.runMinutes + ' min of samples, platform ' + j.platform + ', engine ' + (run && run.engine ? run.engine.label + ' ' + run.engine.version + ' build ' + run.engine.build : '?'),
@@ -696,7 +697,9 @@ async function runMain(o) {
     else if (kind === 'train-cancel') { r = await host('train-cancel', { seed: 4000 + cycle }); expected = 'cancelled'; ok = r.outcome === expected; }
     const ping = await api('GET', '/api/analysis/ping');
     const ps = await postJob(job);
-    const rec = Object.assign({ type: 'job', seq: job.seq, kind, cycle, startT, endT: t(), expected, ok: ok === null ? null : !!ok && ping.status === 200, pingAfter: ping.status === 200, settleMs: ps.s.settleMs }, r, { ms: r1(r.ms !== undefined ? r.ms : mono() - t1) });
+    // the judged fields come LAST: a host reply carries its own ok (true when the host answered), which must never stand for the judgement
+    // (Windows CI endurance round 1: 'failed>failed' was recorded ok:true against the expected 'paused>completed>stored')
+    const rec = jobRecord({ type: 'job', seq: job.seq, kind, cycle, startT, endT: t() }, r, { expected, ok, pingStatus: ping.status, settleMs: ps.s.settleMs, ms: r1(r.ms !== undefined ? r.ms : mono() - t1) });
     if (rec.ok === null && ping.status !== 200) rec.ok = false;
     if (rec.ok === false) { unexpected++; rec.problem = ok === false ? 'outcome ' + r.outcome + ' (expected ' + expected + ')' : 'the service did not answer ping'; }
     fs.appendFileSync(F.jobs, JSON.stringify(rec) + '\n');
@@ -742,6 +745,14 @@ async function main(argv) {
   return runMain(a);
 }
 
-module.exports = Object.freeze({ TOOL, FORMAT, RULES, DEFAULTS, CYCLE, LEGIT_REFUSALS, PS_SAMPLER, parseDuration, parseArgs, procTable, treeOf, procDetail, parseWinSample, winTree, sweepStale, parseNvidia, tempScan, countGrowth, driftOf, judge, judgeDir, summaryMd, exitOf });
+/** One job record of jobs.jsonl: the job's identity, then the reply r of the job (outcome and details), then the JUDGED fields, last, so a
+ * reply can never stand for the judgement (a host reply carries its own ok: true when the host answered; it is kept as hostOk). ok: true
+ * only when the outcome was the expected one AND the service answered ping afterwards; null (skipped) stays null. */
+function jobRecord(base, r, j) {
+  const { ok: hostOk, ...rest } = r || {};
+  return Object.assign({}, base, rest, { hostOk: hostOk === undefined ? null : hostOk, expected: j.expected,
+    ok: j.ok === null ? null : !!j.ok && j.pingStatus === 200, pingAfter: j.pingStatus === 200, settleMs: j.settleMs, ms: j.ms });
+}
+module.exports = Object.freeze({ TOOL, FORMAT, RULES, DEFAULTS, CYCLE, LEGIT_REFUSALS, PS_SAMPLER, parseDuration, parseArgs, procTable, treeOf, procDetail, parseWinSample, winTree, sweepStale, parseNvidia, tempScan, countGrowth, driftOf, judge, judgeDir, summaryMd, exitOf, jobRecord });
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.stderr.write('endurance error: ' + (e && e.stack || e) + '\n'); process.exitCode = 1; });

@@ -145,7 +145,8 @@ function createRunner(cfg) {
         const file = 'checkpoint-' + total + '.state', dst = path.join(runDir(r.runId), file), tmp = dst + '.tmp';
         try { fs.renameSync(t.statePath, tmp); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.copyFileSync(t.statePath, tmp); }
         bridge.cleanup(t.jobDir);
-        const fd = fs.openSync(tmp, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        // 'r+': Windows FlushFileBuffers needs write access (a read-only handle fails with EPERM; found by the Windows CI round 1)
+        const fd = fs.openSync(tmp, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         const hh = await SS.hashFile(tmp);
         if (!hh.ok || hh.sha256 !== t.stateSha256) { fs.rmSync(tmp, { force: true }); r.status = 'failed'; r.error = { code: CODES.checkpoint, message: 'the moved checkpoint does not hash as the training output' }; writeRun(r); emit(h, 'failed', r.error); return finish('failed', Object.assign({ ok: false }, r.error)); }
         fs.renameSync(tmp, dst);

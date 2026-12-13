@@ -306,3 +306,28 @@ test('M6.5 endurance (fix E-4): Ctrl+C (SIGINT to the foreground process group) 
     assert.deepEqual(marked(run.runId), []); assert.ok(!fs.existsSync(run.tempRoot));
   } finally { if (r) { try { process.kill(-r.c.pid, 'SIGKILL'); } catch (e) { /* gone */ } } rm(path.dirname(out)); }
 });
+
+// Windows CI endurance round 1 (run 49074434066): a host reply {ok: true, outcome: 'failed>failed'} was recorded ok: true, because the reply
+// was merged after the judged fields. The judged fields now come last (jobRecord).
+test('M6.5 E: a job record keeps the judgement - a reply with ok: true and the wrong outcome is NOT ok; ping and skipped are kept', () => {
+  const base = { type: 'job', seq: 8, kind: 'train-interrupt', cycle: 0, startT: 1, endT: 2 };
+  const bad = E.jobRecord(base, { ok: true, outcome: 'failed>failed', ms: 777 }, { expected: 'paused>completed>stored', ok: false, pingStatus: 200, settleMs: 5, ms: 777 });
+  assert.equal(bad.ok, false); assert.equal(bad.hostOk, true); assert.equal(bad.outcome, 'failed>failed'); assert.equal(bad.expected, 'paused>completed>stored'); assert.equal(bad.kind, 'train-interrupt');
+  const good = E.jobRecord(base, { ok: true, outcome: 'paused>completed>stored' }, { expected: 'paused>completed>stored', ok: true, pingStatus: 200, settleMs: 5, ms: 1 });
+  assert.equal(good.ok, true);
+  const noPing = E.jobRecord(base, { outcome: 'x' }, { expected: 'x', ok: true, pingStatus: 0, settleMs: 5, ms: 1 });
+  assert.equal(noPing.ok, false); assert.equal(noPing.pingAfter, false); assert.equal(noPing.hostOk, null);
+  const skipped = E.jobRecord(base, { skipped: true, outcome: 'skipped' }, { expected: 'x', ok: null, pingStatus: 200, settleMs: 5, ms: 1 });
+  assert.equal(skipped.ok, null); assert.equal(skipped.skipped, true);
+  // a reply cannot overwrite the job identity's judged fields either
+  const forged = E.jobRecord(base, { ok: true, expected: 'forged', pingAfter: true, outcome: 'y' }, { expected: 'x', ok: false, pingStatus: 500, settleMs: 5, ms: 1 });
+  assert.equal(forged.ok, false); assert.equal(forged.expected, 'x'); assert.equal(forged.pingAfter, false);
+});
+
+// Windows CI endurance round 1: judgement.json had both 'rules' and 'RULES'; Windows PowerShell 5.1 (ConvertFrom-Json) refuses keys that
+// differ only in case (DuplicateKeysInJsonString), so the CI step could not read the judgement. No two keys of a judgement may do that.
+test('M6.5 E: judgement.json has no two keys that differ only in case (Windows PowerShell 5.1 ConvertFrom-Json)', () => {
+  const j = E.judge({ durationMs: 60000, platform: 'linux', startedAt: 0 }, [], [], []);
+  const dup = []; const walk = (o, p) => { if (o && typeof o === 'object' && !Array.isArray(o)) { const seen = new Map(); for (const k of Object.keys(o)) { const l = k.toLowerCase(); if (seen.has(l)) dup.push(p + ':' + seen.get(l) + '/' + k); seen.set(l, k); walk(o[k], p + '/' + k); } } else if (Array.isArray(o)) o.forEach((v, i) => walk(v, p + '[' + i + ']')); };
+  walk(j, ''); assert.deepEqual(dup, []); assert.ok(j.criteria && j.criteria.minJudgedRunMs === E.RULES.minJudgedRunMs);
+});

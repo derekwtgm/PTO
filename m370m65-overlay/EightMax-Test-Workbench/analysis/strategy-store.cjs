@@ -133,7 +133,8 @@ function writeAtomic(file, text) {
   try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(t, file);
 }
-function fsyncFile(file) { try { const fd = fs.openSync(file, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch (e) { /* best effort */ } }
+// 'r+': Windows FlushFileBuffers needs write access (with 'r' it failed with EPERM, silently: the flush never happened on Windows)
+function fsyncFile(file) { try { const fd = fs.openSync(file, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch (e) { /* best effort */ } }
 /** rename, or copy when the source is on another file system (move) / copy (no move). */
 function placeFile(src, dst, move) {
   if (move) { try { fs.renameSync(src, dst); return; } catch (e) { if (e.code !== 'EXDEV') throw e; } }

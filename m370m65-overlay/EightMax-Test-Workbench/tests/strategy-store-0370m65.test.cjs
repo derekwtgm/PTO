@@ -25,7 +25,7 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const zombie = (pid) => { try { return /^\S+ \(.*\) Z/.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8')); } catch (e) { return false; } };
 const alive = (pid) => { try { process.kill(pid, 0); return !zombie(pid); } catch (e) { return e.code === 'EPERM'; } };
 const children = () => MB.descendantsOf(process.pid).filter((p) => alive(p));
-const files = (d) => { const out = []; const w = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) w(p); else out.push(path.relative(d, p)); } }; if (fs.existsSync(d)) w(d); return out.sort(); };
+const files = (d) => { const out = []; const w = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) w(p); else out.push(path.relative(d, p).split(path.sep).join('/')); } }; if (fs.existsSync(d)) w(d); return out.sort(); };   // '/' on every OS (Windows CI round 1: the 'entries/' filter missed backslashes)
 async function noChildren(ms) { const t0 = Date.now(); while (children().length && Date.now() - t0 < (ms || 5000)) await delay(50); return children(); }
 
 /** A fake engine object (the shape the engine manager gives): build, canReuse, a bridge running the fake CLI with node. */
