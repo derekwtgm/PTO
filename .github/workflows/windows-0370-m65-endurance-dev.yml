@@ -140,7 +140,7 @@ jobs:
           b="m65-0370-results/$GITHUB_RUN_ID-endurance-${{ matrix.os }}-${{ matrix.duration }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
           cp -r "$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}/." "$dest/" 2>/dev/null || true
           mkdir -p "$dest/smoke" && cp -r "$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}-smoke/." "$dest/smoke/" 2>/dev/null || true
-          outcome="${{ steps.endw.outcome }}${{ steps.endl.outcome }}"
+          outcome="${{ matrix.os == 'windows' && steps.endw.outcome || steps.endl.outcome }}"
           printf '{"run":"%s","sha":"%s","job":"endurance-%s-%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ matrix.os }}" "${{ matrix.duration }}" "$outcome" > "$dest/run-ci.json"
           [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
           cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.5 development endurance ${{ matrix.os }} ${{ matrix.duration }}, run $GITHUB_RUN_ID"
@@ -148,4 +148,6 @@ jobs:
       - name: Outcome
         if: always()
         shell: bash
-        run: '[ "${{ steps.endw.outcome }}${{ steps.endl.outcome }}" = "success" ]'
+        run: |
+          # the outcome of this job's OS step only (the other is always skipped: round 2 compared 'skippedsuccess')
+          [ "${{ matrix.os == 'windows' && steps.endw.outcome || steps.endl.outcome }}" = "success" ]
