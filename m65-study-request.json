@@ -1,0 +1,76 @@
+{
+ "format": "m65-study-request",
+ "version": 1,
+ "round": "b2",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase B round 2: the 62-decision study entries that round b1 could not measure - every preflop-rooted entry (b1 refused them: the --hu-* options reached the 6.4 analyzer as an unknown limit) and every hu-mccfr comparison entry (b1 ran them with huFallback mw-mccfr, which takes the DCFR route on an engine that has it; now mw-mccfr-always, the MCCFR postflop route) - with the fixed tree; same settings as b1.",
+ "workbenchCommit": "5f81eca51bda4a46804f1829ca2dda7bef3f1c18",
+ "tree": {
+  "file": "m65-study/tree.tar.gz",
+  "sha256": "3f4d07bc0b3237b3aba13b76392b657f7c3f1c4ce2ea5e5ad2678dff63dd9a94"
+ },
+ "engines": {
+  "mwcli": {
+   "file": "m65-study/bin/mwcli",
+   "version": "5.36",
+   "build": "4ad76a7d1c929d0c",
+   "sha256": "922ed2fb46285b70e059890c9f4781af74322938bcb42af66fcd61daaf190b68"
+  },
+  "mwcli535": {
+   "file": "m65-study/bin/mwcli535",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "sha256": "28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58"
+  }
+ },
+ "maxParallel": 20,
+ "sets": [
+  {
+   "id": "decisions62",
+   "tool": "tools/decisions62-0370m65.cjs",
+   "split": "shard",
+   "shards": 20,
+   "output": "jsonl",
+   "key": [
+    "id",
+    "study",
+    "budget"
+   ],
+   "timeoutMinutes": 340,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--studies",
+    "preflop-rooted,hu-mccfr",
+    "--budgets",
+    "100000,250000,500000,1000000,2000000,4000000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--dedicated",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--ev-samples",
+    "default",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}",
+     "--plan-budgets",
+     "100000,250000,500000,1000000,2000000,4000000"
+    ]
+   }
+  }
+ ]
+}
