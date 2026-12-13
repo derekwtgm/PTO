@@ -1,0 +1,12 @@
+'use strict';
+// package C fix pass: no-port guard for the full-suite run. A TCP listen (net/http/https/dgram) throws; unix-socket / pipe paths are allowed.
+// X servers are not started (Xvfb / xvfb-run refused). Loaded into every node process by NODE_OPTIONS=--require.
+const net = require('node:net'), cp = require('node:child_process'), dgram = require('node:dgram');
+const refuse = (what) => { const e = new Error('no-port guard (package C fix pass): ' + what + ' refused'); e.code = 'EACCES'; return e; };
+const isPath = (x) => (typeof x === 'string' && !/^\d+$/.test(x)) || (x && typeof x === 'object' && typeof x.path === 'string');
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function (...a) { if (isPath(a[0])) return listen.apply(this, a); throw refuse('TCP listen'); };
+dgram.Socket.prototype.bind = function () { throw refuse('UDP bind'); };
+const bad = (cmd, args) => /(^|\/)(Xvfb|xvfb-run|Xorg)$/.test(String(cmd)) || (/(^|\/)(python3?|py)$/.test(String(cmd)) && Array.isArray(args) && args.includes('http.server'));
+for (const f of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) { const o = cp[f]; cp[f] = function (cmd, args, ...r) { if (bad(cmd, args)) throw refuse('starting ' + cmd); return o.call(this, cmd, args, ...r); }; }
+for (const f of ['exec', 'execSync']) { const o = cp[f]; cp[f] = function (cmd, ...r) { if (/\b(Xvfb|xvfb-run|http\.server)\b/.test(String(cmd))) throw refuse('starting ' + cmd); return o.call(this, cmd, ...r); }; }

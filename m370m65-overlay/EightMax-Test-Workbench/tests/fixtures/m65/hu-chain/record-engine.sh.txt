@@ -1,0 +1,21 @@
+#!/bin/sh
+# EightMax Test Workbench 0.37.0 Milestone 6.5 (package T): the RECORDER (shipped as text, not as a program; copy it to a .sh file to run it) that produced tests/fixtures/m65/hu-chain/ (kept for review; not
+# run by the tests). It answers exactly like fake-engines/fake-hu-chain.sh (same build id and capabilities, same keys) but runs the real
+# programs: REC_MW = the EightMax 5.36 Linux mwcli (training, --ranges, --node), REC_HU = the scratch DCFR harness built from
+# tests/fixtures/m65/dcfr-tree/husolve.c (the --hu-* verbs). Every answer is written to REC_DIR/<key>.out; --hu-solve also keeps the cfg
+# (<key>.cfg.json) and --hu-node the request (<key>.req.json) so the test can recompute the propagation from the files.
+set -u
+k() { sha256sum "$1" | cut -c1-16; }
+rec() { key=$1; shift; "$@" > "$REC_DIR/$key.out"; rc=$?; cat "$REC_DIR/$key.out"; [ $rc -eq 0 ] || rm -f "$REC_DIR/$key.out"; exit $rc; }
+case "$1" in
+  --build-id) echo 'EightMaxBuild=536fa4e000000002' ;;
+  --capabilities) cat "$REC_DIR/capabilities.json" ;;
+  --ranges) rec "rng-$(k "$2")-$(k "$4")" "$REC_MW" "$@" ;;
+  --node) rec "nod-$(k "$2")-$(k "$4")" "$REC_MW" "$@" ;;
+  --hu-estimate) rec "hue-$(k "$2")" "$REC_HU" "$@" ;;
+  --hu-solve) c=$(k "$2"); cp "$2" "$REC_DIR/hus-$c.cfg.json"; echo "$c" > "$3.cfgkey"; rec "hus-$c" "$REC_HU" "$@" ;;
+  --hu-node) c=$(cat "$2.cfgkey"); r=$(k "$3"); cp "$3" "$REC_DIR/hun-$c-$r.req.json"; rec "hun-$c-$r" "$REC_HU" "$@" ;;
+  --hu-check64) c=$(cat "$2.cfgkey"); rec "huc-$c" "$REC_HU" "$@" ;;
+  --*) exec "$REC_MW" "$@" ;;
+  *) rec "trn-$(k "$1")-$2" "$REC_MW" "$@" ;;
+esac

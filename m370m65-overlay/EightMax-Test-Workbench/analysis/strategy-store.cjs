@@ -1,0 +1,707 @@
+'use strict';
+/* EightMax Test Workbench 0.37.0 Milestone 6.5 (package P): PERSISTENT STRATEGY STORE (design section 5, reuse rule 2.4). Node only,
+ * OFFLINE replay analysis only. Starts no process (the training runner trains through the bridge); gameplay never uses it.
+ *
+ * Content-addressed store of trained mwcli states in the user data dir: <data>/strategy-store/ (data dir as the engine manager:
+ * option dataDir, env EIGHTMAX_WB_DATA, %LOCALAPPDATA%, $XDG_DATA_HOME, ~/.local/share; never inside the application folder).
+ *   STORE.json                    {format eightmax-strategy-store, version 1, limits {maxBytes, maxEntries}}
+ *   index.json                    {format eightmax-strategy-store-index, seq, entries {key: {keyFields, bytes, ..., useSeq, lastUsed}}}
+ *                                 (a rebuildable summary of entries/; never evicted; rebuilt from entries/ when missing or invalid)
+ *   entries/<key>/state.bin       the mwcli state (raw; EMZ1 compression is not used, see docs/STRATEGY-STORE-0.37.0-M6.5.md)
+ *   entries/<key>/spec.json       the spec text exactly as trained (needed to verify the key and to resume)
+ *   entries/<key>/entry.json      key fields, stateSha256, bytes, created, engine, resultCompatibleWith, resumed, chunks, upstream keys
+ *   entries/<key>/imported.json   import provenance (importBundle): time, bundle manifest SHA-256, the producing engine; bound to entry.json
+ *   leases/<key>/<pid>-<n>-<rnd>  an entry in use ({pid, start}: a holder that ended, or whose pid now names another process, is ignored
+ *                                 and its lease removed); never evicted, never deleted or replaced while held (this process included)
+ *   index.lock                    {pid, start, nonce}: linked into place complete; taken over only from an ended holder
+ *   runs/<runId>/                 checkpointed trainings of analysis/training-runner.cjs (not entries; never evicted)
+ *   tmp/, trash/                  staging and deletion (rename first, then remove: no half entry is ever visible under entries/)
+ * Key = SHA-256 of the canonical (sorted-key) JSON of
+ *   {specSha256, engineBuild, deals, actionStreams, batchDeals, trainingStreams, seeds}
+ *   specSha256 = SHA-256 of the canonical JSON of the parsed spec; deals = the deals trained (ceil(deals / batchDeals) x batchDeals);
+ *   actionStreams 'shared'|'deal'; batchDeals (1 default); trainingStreams 'default'|'philox64'; seeds {actionSeed, rng, actionRng,
+ *   trainingSeed} (null when the spec has none). The spec carries the abstraction, the menus and (postflop roots) the ranges, so derived
+ *   ranges are pinned by specSha256; the upstream keys of linked stages are recorded as well.
+ * Load (get) verifies entry.json, the key, the spec hash and the state SHA-256 (full read) and the engine compatibility (2.4: the entry's
+ * build equals the engine's or is listed in its resultCompatibleWith). A failed check deletes the entry (unless another process holds it)
+ * and answers cache-corrupt / cache-incompatible. Lookups by spec try only builds the engine can reuse.
+ * Limits (STORE.json, overridable per store): maxBytes (default 8 GiB) and maxEntries (default 1000); least-recently-used entries are
+ * evicted after each put / import; the index, entries in use and the entry just written are never evicted.
+ * Bundles: one folder NAME.emstore with MANIFEST.json {format eightmax-strategy-store-bundle, files [{path, sha256, bytes}], entries},
+ * MANIFEST.json.sha256, index.json and entries/<key>/...; import verifies the manifest hash, every file, that there is no other file,
+ * every key and state hash, and (with an engine) the compatibility, before anything is copied.
+ * API: createStore(opts) -> store; fieldsFromSpec; keyOf; canonicalJson; analysisHook(store, opts) (the linked analyzer's opts.store);
+ *      CODES, FORMATS, DEFAULTS. Every store method resolves to {ok, code?, message?, ...} and never throws. */
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), os = require('node:os');
+const MB = require('./mwcli-bridge.cjs'), EM = require('./engine-manager.cjs');
+
+const STORE_VERSION = 1;
+const STORE_DIR_NAME = 'strategy-store';
+const FORMATS = Object.freeze({ store: 'eightmax-strategy-store', index: 'eightmax-strategy-store-index', entry: 'eightmax-strategy-store-entry',
+  bundle: 'eightmax-strategy-store-bundle', imported: 'eightmax-strategy-store-import' });
+const FILES = Object.freeze({ store: 'STORE.json', index: 'index.json', entries: 'entries', leases: 'leases', tmp: 'tmp', trash: 'trash', runs: 'runs', lock: 'index.lock',
+  state: 'state.bin', spec: 'spec.json', entry: 'entry.json', imported: 'imported.json', manifest: 'MANIFEST.json', manifestSha: 'MANIFEST.json.sha256', bundleExt: '.emstore' });
+const DEFAULTS = Object.freeze({ maxBytes: 8 * 1024 * 1024 * 1024, maxEntries: 1000, lockStaleMs: 30000, lockWaitMs: 15000, minResumeDeals: MB.LIMITS.deals.min });
+const CODES = Object.freeze({
+  corrupt: 'cache-corrupt', incompatible: 'cache-incompatible', miss: 'cache-miss', conflict: 'cache-conflict', inUse: 'cache-in-use', unverified: 'cache-engine-unverified',
+  dealsMismatch: 'cache-deals-mismatch', badRequest: 'store-bad-request', dataDir: 'store-data-dir-refused', io: 'store-io-error', locked: 'store-locked', invalid: 'store-invalid',
+  bundleInvalid: 'bundle-invalid', bundleExists: 'bundle-exists',
+});
+const HEX64 = /^[0-9a-f]{64}$/, HEX16 = /^[0-9a-f]{16}$/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isInt = (v) => Number.isSafeInteger(v);
+const msgOf = (e) => (e && e.message ? e.message : String(e));
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const no = (code, message, extra) => Object.assign({ ok: false, code, message: String(message || code) }, extra || {});
+const rnd = () => crypto.randomBytes(6).toString('hex');
+/** An exception as an answer: store-locked when the index lock could not be taken, store-io-error otherwise. */
+const ioNo = (e, prefix, extra) => no(e && e.code === CODES.locked ? CODES.locked : CODES.io, prefix + msgOf(e), extra);
+const sleepSync = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { /* no wait available */ } };
+
+/** Sorted-key JSON (numbers and strings as JSON.stringify writes them). */
+function canonicalJson(v) {
+  if (Array.isArray(v)) return '[' + v.map((x) => (x === undefined ? 'null' : canonicalJson(x))).join(',') + ']';
+  if (isObj(v)) return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canonicalJson(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const KEY_FIELDS = Object.freeze(['specSha256', 'engineBuild', 'deals', 'actionStreams', 'batchDeals', 'trainingStreams', 'seeds']);
+const SEED_FIELDS = Object.freeze(['actionSeed', 'rng', 'actionRng', 'trainingSeed']);
+
+/** Key fields of a spec text at an engine build and a deal count. {ok, fields, spec} or {ok:false}. */
+function fieldsFromSpec(specText, o) {
+  const x = o || {};
+  let spec;
+  try { spec = typeof specText === 'string' ? JSON.parse(specText) : null; } catch (e) { return no(CODES.badRequest, 'The spec is not JSON: ' + msgOf(e)); }
+  if (!isObj(spec)) return no(CODES.badRequest, 'The spec must be a JSON object text');
+  const B = spec.batchDeals === undefined ? 1 : spec.batchDeals;
+  if (!(isInt(B) && B >= 1 && B <= 64)) return no(CODES.badRequest, 'spec.batchDeals must be 1..64');
+  if (x.engineBuild !== undefined && !(typeof x.engineBuild === 'string' && HEX16.test(x.engineBuild))) return no(CODES.badRequest, 'engineBuild must be 16 hex digits');
+  if (x.deals !== undefined && !(isInt(x.deals) && x.deals >= 1)) return no(CODES.badRequest, 'deals must be a whole number >= 1');
+  const st = isObj(spec.state) ? spec.state : {};
+  const val = (v) => (v === undefined ? null : v);
+  const fields = {
+    specSha256: sha256(canonicalJson(spec)), engineBuild: x.engineBuild === undefined ? null : x.engineBuild,
+    deals: x.deals === undefined ? null : Math.ceil(x.deals / B) * B,
+    actionStreams: spec.actionStreams === undefined ? 'shared' : spec.actionStreams, batchDeals: B,
+    trainingStreams: spec.trainingStreams === undefined ? 'default' : spec.trainingStreams,
+    seeds: { actionSeed: val(spec.actionSeed), rng: val(st.rng), actionRng: val(st.actionRng), trainingSeed: val(spec.trainingSeed) },
+  };
+  return { ok: true, fields, spec };
+}
+function fieldProblems(f) {
+  const p = [];
+  if (!isObj(f)) return ['key fields must be an object'];
+  for (const k of Object.keys(f)) if (!KEY_FIELDS.includes(k)) p.push('unknown key field ' + k);
+  if (!(typeof f.specSha256 === 'string' && HEX64.test(f.specSha256))) p.push('specSha256 must be 64 hex digits');
+  if (!(typeof f.engineBuild === 'string' && HEX16.test(f.engineBuild))) p.push('engineBuild must be 16 hex digits');
+  if (!(isInt(f.deals) && f.deals >= 1)) p.push('deals must be a whole number >= 1');
+  if (!['shared', 'deal'].includes(f.actionStreams)) p.push('actionStreams must be shared or deal');
+  if (!(isInt(f.batchDeals) && f.batchDeals >= 1 && f.batchDeals <= 64)) p.push('batchDeals must be 1..64');
+  else if (isInt(f.deals) && f.deals % f.batchDeals !== 0) p.push('deals must be a multiple of batchDeals');
+  if (typeof f.trainingStreams !== 'string') p.push('trainingStreams must be a string');
+  if (!isObj(f.seeds) || Object.keys(f.seeds).sort().join() !== [...SEED_FIELDS].sort().join()) p.push('seeds must be {' + SEED_FIELDS.join(', ') + '}');
+  return p;
+}
+/** The store key of complete key fields: {ok, key} or {ok:false, problems}. */
+function keyOf(fields) {
+  const p = fieldProblems(fields);
+  if (p.length) return no(CODES.badRequest, 'Invalid key fields: ' + p.join('; '), { problems: p });
+  return { ok: true, key: sha256(canonicalJson(Object.fromEntries(KEY_FIELDS.map((k) => [k, fields[k]])))) };
+}
+const sameExceptDeals = (a, b) => canonicalJson(Object.assign({}, a, { deals: 0, engineBuild: '' })) === canonicalJson(Object.assign({}, b, { deals: 0, engineBuild: '' }));
+
+/** What an entry records of the engine that trained it. */
+function engineRecord(e) {
+  return { engineId: e.engineId || null, engineVersion: e.engineVersion || null, build: e.build, label: e.label || null, identityVerified: e.identityVerified === true,
+    programSha256: e.programSha256 || null, manifestSha256: e.manifestSha256 || null };
+}
+const reusable = (engine, build) => !!engine && (typeof engine.canReuse === 'function' ? engine.canReuse(build) : build === engine.build || (engine.resultCompatibleWith || []).includes(build));
+const buildsFor = (engine) => [engine.build].concat((engine.resultCompatibleWith || []).filter((b) => b !== engine.build));
+
+async function hashFile(file) {
+  return new Promise((resolve) => {
+    const h = crypto.createHash('sha256'); let bytes = 0;
+    const s = fs.createReadStream(file, { highWaterMark: 4 * 1024 * 1024 });
+    s.on('data', (b) => { bytes += b.length; h.update(b); });
+    s.on('error', (e) => resolve({ ok: false, message: msgOf(e) }));
+    s.on('end', () => resolve({ ok: true, sha256: h.digest('hex'), bytes }));
+  });
+}
+function writeAtomic(file, text) {
+  const t = file + '.tmp-' + process.pid + '-' + rnd();
+  const fd = fs.openSync(t, 'w', 0o600);
+  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(t, file);
+}
+function fsyncFile(file) { try { const fd = fs.openSync(file, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch (e) { /* best effort */ } }
+/** rename, or copy when the source is on another file system (move) / copy (no move). */
+function placeFile(src, dst, move) {
+  if (move) { try { fs.renameSync(src, dst); return; } catch (e) { if (e.code !== 'EXDEV') throw e; } }
+  fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+  fsyncFile(dst);
+  if (move) fs.rmSync(src, { force: true });
+}
+/** The start identity of a process: Linux '<boot id>:<start time in clock ticks>' (/proc/<pid>/stat field 22), so a pid reused after
+ *  the holder ended, or after a reboot, is not taken for the holder. null where it cannot be read (other systems: pid only). */
+let bootId;
+function procIdentity(pid) {
+  if (process.platform !== 'linux' || !isInt(pid) || pid <= 0) return null;
+  try {
+    if (bootId === undefined) { try { bootId = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch (e) { bootId = ''; } }
+    const t = fs.readFileSync('/proc/' + pid + '/stat', 'utf8'), f = t.slice(t.lastIndexOf(')') + 2).split(' ');
+    return /^\d+$/.test(f[19] || '') ? bootId + ':' + f[19] : null;   // f[0] is field 3 (state), so field 22 is f[19]
+  } catch (e) { return null; }
+}
+const SELF_IDENTITY = procIdentity(process.pid);
+/** Is process pid (started as `start`, when given: procIdentity of the holder) alive? A zombie or another process with that pid is not. */
+function pidAlive(pid, start) {
+  if (!isInt(pid) || pid <= 0) return false;
+  if (pid === process.pid) return !start || !SELF_IDENTITY || start === SELF_IDENTITY;
+  try { process.kill(pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; }
+  try { if (/^\S+ \(.*\) Z/.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8'))) return false; } catch (e) { /* not linux or gone */ }
+  if (start) { const now = procIdentity(pid); if (now && now !== start) return false; }
+  return true;
+}
+/** The owner record of this process (leases, the index lock, run owners). */
+const selfOwner = () => ({ pid: process.pid, start: SELF_IDENTITY });
+function dirSize(d) { let n = 0; try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); n += e.isDirectory() ? dirSize(p) : fs.lstatSync(p).size; } } catch (e) { /* gone */ } return n; }
+
+/** Checks an entry folder: entry.json, key, spec hash, state size + SHA-256. {ok, entry, bytes} or {ok:false, code, problems}. */
+async function checkEntryDir(dir, key, o) {
+  const opts = o || {}, problems = [];
+  let entry, specText, entryText;
+  try { entryText = fs.readFileSync(path.join(dir, FILES.entry), 'utf8'); entry = JSON.parse(entryText); } catch (e) { return no(CODES.corrupt, 'entry.json unreadable: ' + msgOf(e), { problems: ['entry.json unreadable'] }); }
+  if (!isObj(entry) || entry.format !== FORMATS.entry) return no(CODES.corrupt, 'entry.json has another format', { problems: ['format'] });
+  if (entry.version !== STORE_VERSION) return no(CODES.incompatible, 'entry.json version ' + entry.version + ' is not ' + STORE_VERSION, { problems: ['version'], entry });
+  const k = keyOf(entry.keyFields);
+  if (!k.ok) problems.push(...k.problems);
+  else if (k.key !== key || entry.key !== key) problems.push('the key fields give ' + k.key.slice(0, 12) + '..., the folder is ' + String(key).slice(0, 12) + '...');
+  try { specText = fs.readFileSync(path.join(dir, FILES.spec), 'utf8'); } catch (e) { problems.push('spec.json unreadable'); }
+  if (specText !== undefined) {
+    if (sha256(specText) !== entry.specTextSha256) problems.push('spec.json SHA-256 differs from entry.json');
+    const f = fieldsFromSpec(specText, { engineBuild: k.ok ? entry.keyFields.engineBuild : undefined, deals: k.ok ? entry.keyFields.deals : undefined });
+    if (!f.ok) problems.push('spec.json: ' + f.message);
+    else if (k.ok && canonicalJson(f.fields) !== canonicalJson(entry.keyFields)) problems.push('the key fields do not match spec.json');
+  }
+  if (!(typeof entry.stateSha256 === 'string' && HEX64.test(entry.stateSha256)) || !isInt(entry.stateBytes)) problems.push('stateSha256 / stateBytes missing');
+  const sp = path.join(dir, FILES.state);
+  let st = null; try { st = fs.lstatSync(sp); } catch (e) { problems.push('state.bin missing'); }
+  if (st && !st.isFile()) problems.push('state.bin is not a regular file');
+  if (st && st.isFile() && st.size !== entry.stateBytes) problems.push('state.bin has ' + st.size + ' bytes, entry.json ' + entry.stateBytes);
+  // import provenance (imported.json, written by importBundle beside the bundle's entry.json): bound to that entry.json by its SHA-256
+  let imported = null;
+  if (fs.existsSync(path.join(dir, FILES.imported))) {
+    try { imported = JSON.parse(fs.readFileSync(path.join(dir, FILES.imported), 'utf8')); } catch (e) { imported = null; }
+    if (!isObj(imported) || imported.format !== FORMATS.imported || imported.version !== STORE_VERSION || imported.key !== key || imported.entryJsonSha256 !== sha256(entryText)) { problems.push('imported.json is invalid or does not belong to entry.json'); imported = null; }
+  }
+  if (problems.length) return no(CODES.corrupt, 'Entry ' + String(key).slice(0, 12) + '... failed its checks: ' + problems.join('; '), { problems, entry });
+  if (opts.hash !== false) {
+    const h = await hashFile(sp);
+    if (!h.ok) return no(CODES.corrupt, 'state.bin unreadable: ' + h.message, { problems: ['state.bin unreadable'], entry });
+    if (h.sha256 !== entry.stateSha256) return no(CODES.corrupt, 'state.bin SHA-256 ' + h.sha256.slice(0, 12) + '... differs from entry.json ' + entry.stateSha256.slice(0, 12) + '...', { problems: ['state SHA-256 mismatch'], entry });
+  }
+  return { ok: true, entry, specText, bytes: dirSize(dir), origin: imported ? 'imported' : entry.origin || 'trained', imported };
+}
+/** trained | imported, from the entry folder (imported.json present) without the full check (index rows). */
+function originOfDir(dir, e) { return fs.existsSync(path.join(dir, FILES.imported)) ? 'imported' : (e && e.origin) || 'trained'; }
+
+/** createStore(opts) -> store. opts: {dir (absolute store dir) | dataDir, env, platform, appRoot, maxBytes, maxEntries, lockWaitMs}. */
+function createStore(opts) {
+  const o = isObj(opts) ? opts : {};
+  const appRoot = path.resolve(o.appRoot || MB.APP_ROOT);
+  let dir = null, problem = null;
+  if (o.dir !== undefined) { if (typeof o.dir === 'string' && path.isAbsolute(o.dir)) dir = path.resolve(o.dir); else problem = 'the store dir must be an absolute path'; }
+  else { const dd = EM.dataDirOf({ dataDir: o.dataDir, env: o.env, platform: o.platform, root: appRoot }); if (dd.ok) dir = path.join(dd.dir, STORE_DIR_NAME); else problem = dd.message; }
+  if (dir && MB.isInside(dir, appRoot)) problem = 'Refused: the strategy store ' + dir + ' is inside the application folder ' + appRoot;
+  const P = dir ? {
+    store: path.join(dir, FILES.store), index: path.join(dir, FILES.index), entries: path.join(dir, FILES.entries), leases: path.join(dir, FILES.leases),
+    tmp: path.join(dir, FILES.tmp), trash: path.join(dir, FILES.trash), runs: path.join(dir, FILES.runs), lock: path.join(dir, FILES.lock),
+  } : null;
+  const held = new Map();   // key -> count of leases held by this store object
+  let leaseSeq = 0, ready = false;
+
+  function ensure() {
+    if (problem) return no(CODES.dataDir, problem);
+    if (ready) return { ok: true };
+    try {
+      for (const d of [dir, P.entries, P.leases, P.tmp, P.trash, P.runs]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      const pp = MB.privateDirProblem(dir); if (pp) return no(CODES.dataDir, 'The strategy store is not private to this user: ' + pp);
+      if (!fs.existsSync(P.store)) writeAtomic(P.store, JSON.stringify({ format: FORMATS.store, version: STORE_VERSION, limits: { maxBytes: DEFAULTS.maxBytes, maxEntries: DEFAULTS.maxEntries } }, null, 1) + '\n');
+      const s = readJson(P.store);
+      if (!s || s.format !== FORMATS.store) return no(CODES.invalid, P.store + ' is not a strategy store file');
+      if (s.version !== STORE_VERSION) return no(CODES.incompatible, 'The strategy store version ' + s.version + ' is not ' + STORE_VERSION);
+      ready = true; return { ok: true };
+    } catch (e) { return no(CODES.io, 'Cannot open the strategy store ' + dir + ': ' + msgOf(e)); }
+  }
+  function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } }
+  function limits(over) {
+    const s = readJson(P.store) || {}, l = isObj(s.limits) ? s.limits : {}, x = over || {};
+    const pick = (k) => [x[k], o[k], l[k], DEFAULTS[k]].find((v) => isInt(v) && v > 0);
+    return { maxBytes: pick('maxBytes'), maxEntries: pick('maxEntries') };
+  }
+  const validKey = (k) => typeof k === 'string' && HEX64.test(k);
+  const entryDir = (k) => path.join(P.entries, k);
+
+  // ------------------------------------------------------------------------------------------------- index (lock + atomic write)
+  // The lock file appears complete or not at all: its text ({pid, start, nonce}) is written to a temp file that is hard-linked into place
+  // (link fails with EEXIST when a lock exists). It is taken over only when its holder has ended (pid + start identity); a lock that cannot
+  // be read (no hard links: an 'wx' lock being written) counts as held until it is older than lockStaleMs. A lock of a live holder is never
+  // taken over (the waiter gives up with store-locked after lockWaitMs). Takeover renames the stale lock away and checks that it renamed
+  // the lock it judged; unlock removes the lock only while it is still this holder's.
+  let lockNonce = null;
+  const lockedError = (m) => { const err = new Error(m || 'the store index is locked by another process'); err.code = CODES.locked; return err; };
+  function tryCreateLock(text) {
+    const t = P.lock + '.new-' + process.pid + '-' + rnd();
+    fs.writeFileSync(t, text, { mode: 0o600 });
+    try { fs.linkSync(t, P.lock); return true; } catch (e) {
+      if (e.code === 'EEXIST') return false;
+      if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK'].includes(e.code)) throw e;
+      let fd; try { fd = fs.openSync(P.lock, 'wx', 0o600); } catch (e2) { if (e2.code === 'EEXIST') return false; throw e2; }   // no hard links here
+      try { fs.writeSync(fd, text); } finally { fs.closeSync(fd); } return true;
+    } finally { try { fs.unlinkSync(t); } catch (e) { /* gone */ } }
+  }
+  function lockIsStale(text, mtimeMs) {
+    let v = null; try { v = JSON.parse(text); } catch (e) { /* being written, or garbage */ }
+    if (!isObj(v) || !isInt(v.pid)) return Date.now() - mtimeMs > DEFAULTS.lockStaleMs;
+    return !pidAlive(v.pid, v.start || null) || (!v.start && !procIdentity(v.pid) && Date.now() - mtimeMs > DEFAULTS.lockStaleMs * 10);   // pid only: a very old lock
+  }
+  function lock() {
+    const t0 = Date.now(), nonce = rnd() + rnd(), text = JSON.stringify(Object.assign(selfOwner(), { nonce, at: new Date().toISOString() }));
+    for (;;) {
+      if (tryCreateLock(text)) { lockNonce = nonce; return true; }
+      let cur = null, st = null;
+      try { cur = fs.readFileSync(P.lock, 'utf8'); st = fs.statSync(P.lock); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
+      if (lockIsStale(cur, st.mtimeMs)) {
+        const away = P.lock + '.stale-' + process.pid + '-' + rnd();
+        try { fs.renameSync(P.lock, away); } catch (e) { continue; }   // another waiter took it over first
+        let got = null; try { got = fs.readFileSync(away, 'utf8'); } catch (e) { /* gone */ }
+        if (got !== cur) { try { fs.linkSync(away, P.lock); } catch (e) { /* a new lock exists: that holder keeps it */ } }   // renamed a fresh lock: put it back
+        try { fs.unlinkSync(away); } catch (e) { /* gone */ }
+        continue;
+      }
+      if (Date.now() - t0 > (o.lockWaitMs || DEFAULTS.lockWaitMs)) throw lockedError();
+      sleepSync(15);
+    }
+  }
+  function unlock() {
+    const n = lockNonce; lockNonce = null;
+    let v = null; try { v = JSON.parse(fs.readFileSync(P.lock, 'utf8')); } catch (e) { return; }
+    if (isObj(v) && v.nonce === n) { try { fs.unlinkSync(P.lock); } catch (e) { /* gone */ } }
+  }
+  function scanIndex() {
+    const idx = { format: FORMATS.index, version: STORE_VERSION, seq: 0, entries: {} };
+    let names = []; try { names = fs.readdirSync(P.entries); } catch (e) { /* none */ }
+    for (const k of names.filter(validKey)) {
+      const e = readJson(path.join(entryDir(k), FILES.entry));
+      if (!isObj(e) || e.key !== k) continue;
+      idx.entries[k] = summaryOf(e, dirSize(entryDir(k)), 0, originOfDir(entryDir(k), e));
+    }
+    return idx;
+  }
+  function loadIndex() {
+    const v = readJson(P.index);
+    if (isObj(v) && v.format === FORMATS.index && v.version === STORE_VERSION && isObj(v.entries) && isInt(v.seq)) return { index: v, rebuilt: false };
+    return { index: scanIndex(), rebuilt: true };
+  }
+  function withIndex(fn) {
+    lock();
+    try { const li = loadIndex(), r = fn(li.index, li.rebuilt); writeAtomic(P.index, JSON.stringify(li.index) + '\n'); return r; } finally { unlock(); }
+  }
+  function summaryOf(e, bytes, useSeq, origin) {
+    return { keyFields: e.keyFields, bytes, stateBytes: e.stateBytes, stateSha256: e.stateSha256, created: e.created, lastUsed: e.created, useSeq, origin: origin || e.origin || null,
+      engineId: e.engine ? e.engine.engineId : null, resumed: e.resumed ? { fromKey: e.resumed.fromKey, fromDeals: e.resumed.fromDeals } : null };
+  }
+
+  // ------------------------------------------------------------------------------------------------- leases (entries in use)
+  function leasesOf(k) {
+    const d = path.join(P.leases, k); let n = 0;
+    let names = []; try { names = fs.readdirSync(d); } catch (e) { return 0; }
+    for (const f of names) {
+      const pid = Number(f.split('-')[0]);
+      let start = null; try { const v = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); if (isObj(v) && typeof v.start === 'string') start = v.start; } catch (e) { /* older lease text: pid only */ }
+      if (pidAlive(pid, start)) n++;
+      else { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* gone */ } }
+    }
+    return n;
+  }
+  const inUse = (k) => leasesOf(k) > 0;
+  function acquire(k) {
+    const d = path.join(P.leases, k); fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+    const f = path.join(d, process.pid + '-' + (++leaseSeq) + '-' + rnd());
+    fs.writeFileSync(f, JSON.stringify(Object.assign(selfOwner(), { at: new Date().toISOString() })) + '\n', { mode: 0o600 });
+    held.set(k, (held.get(k) || 0) + 1);
+    let done = false;
+    return () => { if (done) return; done = true; try { fs.unlinkSync(f); } catch (e) { /* gone */ } const n = (held.get(k) || 1) - 1; if (n > 0) held.set(k, n); else held.delete(k); try { fs.rmdirSync(d); } catch (e) { /* other leases */ } };
+  }
+
+  // ------------------------------------------------------------------------------------------------- removal
+  /** Moves the entry folder to trash/ and removes it; drops it from the index (idx given: inside withIndex). */
+  function removeEntryFiles(k) {
+    const d = entryDir(k);
+    if (!fs.existsSync(d)) return true;
+    const t = path.join(P.trash, k + '-' + process.pid + '-' + rnd());
+    try { fs.renameSync(d, t); } catch (e) { return false; }
+    try { fs.rmSync(t, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { /* trash is swept by verify */ }
+    return true;
+  }
+  function removeEntry(k, idx) {
+    const ok = removeEntryFiles(k);
+    if (idx) delete idx.entries[k]; else withIndex((ix) => { delete ix.entries[k]; });
+    return ok;
+  }
+
+  // ------------------------------------------------------------------------------------------------- limits / LRU
+  function enforce(idx, protect, over) {
+    const lim = limits(over), evicted = [], keep = new Set(protect || []);
+    const total = () => Object.values(idx.entries).reduce((a, x) => a + (x.bytes || 0), 0);
+    const order = Object.entries(idx.entries).sort((a, b) => (a[1].useSeq - b[1].useSeq) || String(a[1].lastUsed).localeCompare(String(b[1].lastUsed)) || a[0].localeCompare(b[0]));
+    for (const [k, x] of order) {
+      if (total() <= lim.maxBytes && Object.keys(idx.entries).length <= lim.maxEntries) break;
+      if (keep.has(k) || held.has(k) || inUse(k)) continue;
+      if (removeEntry(k, idx)) evicted.push({ key: k, bytes: x.bytes, lastUsed: x.lastUsed });
+    }
+    const t = total(), n = Object.keys(idx.entries).length;
+    return { evicted, totalBytes: t, entries: n, limits: lim, overLimit: t > lim.maxBytes || n > lim.maxEntries };
+  }
+  function touch(k) {
+    withIndex((idx) => {
+      if (!idx.entries[k]) { const e = readJson(path.join(entryDir(k), FILES.entry)); if (e) idx.entries[k] = summaryOf(e, dirSize(entryDir(k)), 0, originOfDir(entryDir(k), e)); }
+      if (idx.entries[k]) { idx.seq += 1; idx.entries[k].useSeq = idx.seq; idx.entries[k].lastUsed = new Date().toISOString(); }
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------- public API
+  /** Loads an entry by key: full verification; on failure the entry is deleted (unless in use elsewhere). opts: {engine, lease (default true)}. */
+  async function get(key, opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    if (!validKey(key)) return no(CODES.badRequest, 'key must be 64 hex digits');
+    try {
+      const d = entryDir(key);
+      if (!fs.existsSync(d)) { withIndex((idx) => { delete idx.entries[key]; }); return no(CODES.miss, 'No entry ' + key.slice(0, 12) + '...'); }
+      const chk = await checkEntryDir(d, key);
+      if (!chk.ok) {
+        const busy = held.has(key) || inUse(key), removed = busy ? false : removeEntry(key);
+        return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : '') });
+      }
+      const e = chk.entry;
+      if (x.engine && !reusable(x.engine, e.keyFields.engineBuild)) {
+        const busy = held.has(key) || inUse(key), removed = x.removeIncompatible === false || busy ? false : removeEntry(key);
+        return no(CODES.incompatible, 'Entry ' + key.slice(0, 12) + '... was trained by build ' + e.keyFields.engineBuild + ', which engine ' + (x.engine.engineId || '?') + ' (build ' + x.engine.build
+          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (removed ? ' (entry removed)' : ''), { key, removed, entryBuild: e.keyFields.engineBuild });
+      }
+      const release = x.lease === false ? () => {} : acquire(key);
+      touch(key);
+      return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release, origin: chk.origin, imported: chk.imported };
+    } catch (e) { return ioNo(e, 'Store get failed: '); }
+  }
+  /** Exact lookup by spec + deals for an engine: tries the engine's build, then every build it lists in resultCompatibleWith. */
+  async function lookup(q) {
+    const x = q || {}, en = ensure(); if (!en.ok) return en;
+    if (!x.engine || !HEX16.test(String(x.engine.build))) return no(CODES.badRequest, 'lookup needs an engine with a build');
+    const removed = [];
+    for (const b of buildsFor(x.engine)) {
+      const f = fieldsFromSpec(x.specText, { engineBuild: b, deals: x.deals }); if (!f.ok) return f;
+      const k = keyOf(f.fields); if (!k.ok) return k;
+      if (!fs.existsSync(entryDir(k.key))) continue;
+      const g = await get(k.key, { engine: x.engine, lease: x.lease });
+      if (g.ok) return Object.assign(g, { hit: 'exact' });
+      removed.push({ key: k.key, code: g.code, message: g.message, removed: g.removed });
+    }
+    return no(CODES.miss, 'No stored state for this spec and ' + x.deals + ' deals', { removed });
+  }
+  /** The stored state with the most deals below the target (same spec, streams, seeds; a build the engine can reuse) to resume from. */
+  async function findResumable(q) {
+    const x = q || {}, en = ensure(); if (!en.ok) return en;
+    if (!x.engine) return no(CODES.badRequest, 'findResumable needs an engine');
+    const f = fieldsFromSpec(x.specText, { engineBuild: x.engine.build, deals: x.deals }); if (!f.ok) return f;
+    const min = isInt(x.minRemainder) ? x.minRemainder : DEFAULTS.minResumeDeals, target = f.fields.deals, removed = [];
+    const idx = loadIndex().index;
+    const cands = Object.entries(idx.entries).filter(([, s]) => isObj(s.keyFields) && sameExceptDeals(s.keyFields, f.fields) && reusable(x.engine, s.keyFields.engineBuild)
+      && s.keyFields.deals < target && target - s.keyFields.deals >= min).sort((a, b) => b[1].keyFields.deals - a[1].keyFields.deals);
+    for (const [k] of cands) {
+      const g = await get(k, { engine: x.engine, lease: x.lease });
+      if (g.ok) return Object.assign(g, { hit: 'resumable', deals: g.entry.keyFields.deals, targetDeals: target });
+      removed.push({ key: k, code: g.code, removed: g.removed });
+    }
+    return no(CODES.miss, 'No stored state to resume from', { removed });
+  }
+  /** Stores a trained state. q: {specText, deals (the deals TRAINED), engine (identityVerified), statePath, move, stateSha256?, train?, resumed?,
+   *  chunks?, upstream?, origin?, protect?}. -> {ok, key, entry, existed, evicted, statePath} */
+  async function put(q) {
+    const x = q || {}, en = ensure(); if (!en.ok) return en;
+    const eng = x.engine;
+    if (!eng || !HEX16.test(String(eng.build))) return no(CODES.badRequest, 'put needs an engine with a build');
+    if (eng.identityVerified !== true) return no(CODES.unverified, 'Only states of an engine with a verified identity are stored (engine ' + (eng.engineId || '?') + ' is not verified)');
+    if (typeof x.statePath !== 'string' || !path.isAbsolute(x.statePath)) return no(CODES.badRequest, 'statePath must be an absolute path');
+    const f = fieldsFromSpec(x.specText, { engineBuild: eng.build, deals: x.deals }); if (!f.ok) return f;
+    if (f.fields.deals !== x.deals) return no(CODES.dealsMismatch, 'deals ' + x.deals + ' is not a multiple of batchDeals ' + f.fields.batchDeals + ' (pass the deals trained)');
+    const k = keyOf(f.fields); if (!k.ok) return k;
+    const key = k.key, stage = path.join(P.tmp, 'put-' + process.pid + '-' + rnd());
+    try {
+      fs.mkdirSync(stage, { mode: 0o700 });
+      placeFile(x.statePath, path.join(stage, FILES.state), x.move === true);
+      fs.writeFileSync(path.join(stage, FILES.spec), x.specText, { mode: 0o600 });
+      const h = await hashFile(path.join(stage, FILES.state));
+      if (!h.ok) throw new Error('cannot hash the state: ' + h.message);
+      if (x.stateSha256 !== undefined && x.stateSha256 !== h.sha256) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.corrupt, 'The state SHA-256 ' + h.sha256.slice(0, 12) + '... differs from the training output ' + String(x.stateSha256).slice(0, 12) + '...'); }
+      const entry = {
+        format: FORMATS.entry, version: STORE_VERSION, key, keyFields: f.fields, stateFile: FILES.state, encoding: 'raw', stateSha256: h.sha256, stateBytes: h.bytes,
+        specFile: FILES.spec, specTextSha256: sha256(x.specText), specBytes: Buffer.byteLength(x.specText), created: new Date().toISOString(),
+        engine: engineRecord(eng), resultCompatibleWith: (eng.resultCompatibleWith || []).slice(), origin: x.origin || 'trained',
+        resumed: x.resumed || null, chunks: x.chunks || null, upstream: Array.isArray(x.upstream) ? x.upstream.filter(validKey) : [], train: x.train || null,
+        createdBy: { tool: 'analysis/strategy-store.cjs', workbench: '0.37.0-m6.5' },
+      };
+      writeAtomic(path.join(stage, FILES.entry), JSON.stringify(entry, null, 1) + '\n');
+      const d = entryDir(key);
+      if (fs.existsSync(d)) {
+        const chk = await checkEntryDir(d, key);
+        if (chk.ok && chk.entry.stateSha256 === h.sha256) { fs.rmSync(stage, { recursive: true, force: true }); touch(key); return { ok: true, key, entry: chk.entry, existed: true, evicted: [], statePath: path.join(d, FILES.state) }; }
+        if (chk.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.conflict, 'Entry ' + key.slice(0, 12) + '... already holds state ' + chk.entry.stateSha256.slice(0, 12) + '..., the new training gave ' + h.sha256.slice(0, 12) + '... (a determinism failure: both kept out of reuse is not possible; the stored one is kept)', { key, storedSha256: chk.entry.stateSha256, newSha256: h.sha256 }); }
+        if (held.has(key) || inUse(key)) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... failed its checks but is in use: not replaced now (' + chk.message + ')', { key }); }
+        removeEntryFiles(key);
+      }
+      fs.renameSync(stage, d);
+      const lim = withIndex((idx) => { idx.seq += 1; idx.entries[key] = Object.assign(summaryOf(entry, dirSize(d), idx.seq), { lastUsed: entry.created }); return enforce(idx, [key].concat(x.protect || [])); });
+      return { ok: true, key, entry, existed: false, evicted: lim.evicted, overLimit: lim.overLimit, statePath: path.join(d, FILES.state) };
+    } catch (e) {
+      try { fs.rmSync(stage, { recursive: true, force: true }); } catch (e2) { /* gone */ }
+      return ioNo(e, 'Store put failed: ');
+    }
+  }
+  /** Index summary (no hashing). */
+  function list() {
+    const en = ensure(); if (!en.ok) return en;
+    try {
+      const idx = withIndex((ix, rebuilt) => { ix._rebuilt = rebuilt; return ix; }), rebuilt = idx._rebuilt; delete idx._rebuilt;
+      const entries = Object.entries(idx.entries).map(([k, s]) => Object.assign({ key: k, inUse: inUse(k) }, s)).sort((a, b) => b.useSeq - a.useSeq);
+      let runs = []; try { runs = fs.readdirSync(P.runs).filter((n) => /^[A-Za-z0-9_-]{1,64}$/.test(n)); } catch (e) { /* none */ }
+      return { ok: true, dir, limits: limits(), entries, totalBytes: entries.reduce((a, x) => a + x.bytes, 0), runs, runsBytes: dirSize(P.runs), indexRebuilt: rebuilt };
+    } catch (e) { return ioNo(e, 'list failed: '); }
+  }
+  /** Verifies entries (all, or the keys given) with full hashing; removes failures; reconciles the index; sweeps tmp/ and trash/. */
+  async function verify(opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    const out = { ok: true, checked: 0, good: [], removed: [], kept: [], swept: [] };
+    let names = []; try { names = fs.readdirSync(P.entries); } catch (e) { /* none */ }
+    for (const n of names) if (!validKey(n)) { const t = path.join(P.trash, 'stray-' + rnd()); try { fs.renameSync(path.join(P.entries, n), t); fs.rmSync(t, { recursive: true, force: true }); out.swept.push('entries/' + n); } catch (e) { /* ignore */ } }
+    const keys = Array.isArray(x.keys) && x.keys.length ? x.keys : names.filter(validKey);
+    for (const k of keys) {
+      if (!validKey(k)) { out.removed.push({ key: k, code: CODES.badRequest, message: 'not a key' }); continue; }
+      if (!fs.existsSync(entryDir(k))) { out.removed.push({ key: k, code: CODES.miss, message: 'no such entry' }); continue; }
+      out.checked++;
+      let chk = await checkEntryDir(entryDir(k), k);
+      if (chk.ok && x.engine && !reusable(x.engine, chk.entry.keyFields.engineBuild)) chk = no(CODES.incompatible, 'build ' + chk.entry.keyFields.engineBuild + ' is not reusable by ' + x.engine.engineId);
+      if (chk.ok) { out.good.push(k); continue; }
+      if (held.has(k) || inUse(k)) { out.kept.push({ key: k, code: chk.code, message: chk.message + ' (in use: not removed)' }); continue; }
+      removeEntry(k); out.removed.push({ key: k, code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, message: chk.message });
+    }
+    try {
+      withIndex((idx) => {   // reconcile: drop index rows without a folder; add folders missing from the index
+        for (const k of Object.keys(idx.entries)) if (!fs.existsSync(entryDir(k))) delete idx.entries[k];
+        for (const k of fs.readdirSync(P.entries).filter(validKey)) if (!idx.entries[k]) { const e = readJson(path.join(entryDir(k), FILES.entry)); if (e && e.key === k) idx.entries[k] = summaryOf(e, dirSize(entryDir(k)), 0, originOfDir(entryDir(k), e)); }
+      });
+      for (const n of fs.readdirSync(dir)) {   // index.lock.new-<pid>-* / index.lock.stale-<pid>-* of ended processes
+        const m = /^index\.lock\.(?:new|stale)-(\d+)-/.exec(n);
+        if (m && !pidAlive(Number(m[1]))) { fs.rmSync(path.join(dir, n), { force: true }); out.swept.push(n); }
+      }
+      for (const base of [P.tmp, P.trash]) for (const n of fs.readdirSync(base)) {
+        const pid = Number((/^(?:put|imp|exp)-(\d+)-/.exec(n) || /^[0-9a-f]{64}-(\d+)-/.exec(n) || [])[1]);
+        if (pid && pidAlive(pid)) continue;
+        fs.rmSync(path.join(base, n), { recursive: true, force: true }); out.swept.push(path.basename(base) + '/' + n);
+      }
+    } catch (e) { return ioNo(e, 'verify failed: ', out); }
+    out.ok = out.removed.length === 0 && out.kept.length === 0;
+    return out;
+  }
+  /** Removes entries: {keys}, {incompatibleWith: [engines]} (no engine of the list can reuse the build), and/or applies limits {maxBytes, maxEntries}. */
+  function prune(opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    try {
+      return withIndex((idx) => {
+        const removed = [], skipped = [];
+        const drop = (k, why) => { if (held.has(k) || inUse(k)) { skipped.push({ key: k, reason: 'in use' }); return; } if (removeEntry(k, idx)) removed.push({ key: k, reason: why }); };
+        for (const k of x.keys || []) { if (!validKey(k)) skipped.push({ key: k, reason: 'not a key' }); else if (idx.entries[k] || fs.existsSync(entryDir(k))) drop(k, 'requested'); else skipped.push({ key: k, reason: 'no such entry' }); }
+        if (Array.isArray(x.incompatibleWith)) for (const [k, s] of Object.entries(idx.entries)) {
+          const b = s.keyFields && s.keyFields.engineBuild;
+          if (!x.incompatibleWith.some((e) => reusable(e, b))) drop(k, 'incompatible: build ' + b + ' is reusable by none of ' + x.incompatibleWith.map((e) => e.engineId + ' (' + e.build + ')').join(', '));
+        }
+        const lim = enforce(idx, [], { maxBytes: x.maxBytes, maxEntries: x.maxEntries });
+        for (const ev of lim.evicted) removed.push({ key: ev.key, reason: 'least recently used (limits)' });
+        return { ok: true, removed, skipped, totalBytes: lim.totalBytes, entries: lim.entries, limits: lim.limits, overLimit: lim.overLimit };
+      });
+    } catch (e) { return ioNo(e, 'prune failed: '); }
+  }
+  /** Sets the stored limits (STORE.json) and applies them. */
+  function setLimits(l) {
+    const en = ensure(); if (!en.ok) return en;
+    const x = l || {}, bad = ['maxBytes', 'maxEntries'].filter((k) => x[k] !== undefined && !(isInt(x[k]) && x[k] > 0));
+    if (bad.length) return no(CODES.badRequest, bad.join(', ') + ' must be whole numbers > 0');
+    try {
+      const s = readJson(P.store); s.limits = Object.assign({}, s.limits, Object.fromEntries(Object.entries(x).filter(([k, v]) => ['maxBytes', 'maxEntries'].includes(k) && v !== undefined)));
+      writeAtomic(P.store, JSON.stringify(s, null, 1) + '\n');
+      return Object.assign(prune({}), { limitsSet: s.limits });
+    } catch (e) { return ioNo(e, 'setLimits failed: '); }
+  }
+
+  // ------------------------------------------------------------------------------------------------- bundles
+  /** Exports entries (all, or keys) to a NEW folder out (ending .emstore). Every entry is verified first. */
+  async function exportBundle(out, opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    if (typeof out !== 'string' || !path.isAbsolute(out) || !out.endsWith(FILES.bundleExt)) return no(CODES.badRequest, 'The bundle must be an absolute path ending ' + FILES.bundleExt);
+    if (fs.existsSync(out)) return no(CODES.bundleExists, out + ' exists already');
+    if (MB.isInside(out, dir) || MB.isInside(dir, out)) return no(CODES.badRequest, 'The bundle must be outside the store');
+    const keys = Array.isArray(x.keys) && x.keys.length ? x.keys : fs.readdirSync(P.entries).filter(validKey).sort();
+    const tmpOut = out + '.tmp-' + process.pid + '-' + rnd(), files = [], ents = [], idx = { format: FORMATS.index, version: STORE_VERSION, seq: 0, entries: {} }, releases = [];
+    try {
+      for (const k of keys) {
+        const g = await get(k, { engine: x.engine });
+        if (!g.ok) return no(g.code, 'Export refused: entry ' + String(k).slice(0, 12) + '...: ' + g.message, { key: k });
+        releases.push(g.release);
+      }
+      fs.mkdirSync(path.join(tmpOut, FILES.entries), { recursive: true, mode: 0o700 });
+      for (const k of keys) {
+        const dd = path.join(tmpOut, FILES.entries, k); fs.mkdirSync(dd);
+        for (const n of [FILES.state, FILES.spec, FILES.entry]) {
+          fs.copyFileSync(path.join(entryDir(k), n), path.join(dd, n));
+          const h = await hashFile(path.join(dd, n)); if (!h.ok) throw new Error('cannot hash the copy of ' + n);
+          files.push({ path: FILES.entries + '/' + k + '/' + n, sha256: h.sha256, bytes: h.bytes });
+        }
+        const e = readJson(path.join(dd, FILES.entry)); ents.push({ key: k, deals: e.keyFields.deals, engineBuild: e.keyFields.engineBuild, stateSha256: e.stateSha256 });
+        idx.entries[k] = summaryOf(e, dirSize(dd), 0);
+      }
+      const it = JSON.stringify(idx, null, 1) + '\n'; fs.writeFileSync(path.join(tmpOut, FILES.index), it);
+      files.push({ path: FILES.index, sha256: sha256(it), bytes: Buffer.byteLength(it) });
+      const man = JSON.stringify({ format: FORMATS.bundle, version: STORE_VERSION, created: new Date().toISOString(), createdBy: { tool: 'analysis/strategy-store.cjs', workbench: '0.37.0-m6.5' },
+        entries: ents, files: files.sort((a, b) => a.path.localeCompare(b.path)) }, null, 1) + '\n';
+      fs.writeFileSync(path.join(tmpOut, FILES.manifest), man);
+      fs.writeFileSync(path.join(tmpOut, FILES.manifestSha), sha256(man) + '  ' + FILES.manifest + '\n');
+      fs.renameSync(tmpOut, out);
+      return { ok: true, bundle: out, entries: ents, files: files.length, manifestSha256: sha256(man), bytes: dirSize(out) };
+    } catch (e) {
+      try { fs.rmSync(tmpOut, { recursive: true, force: true }); } catch (e2) { /* gone */ }
+      return no(CODES.io, 'Export failed: ' + msgOf(e));
+    } finally { for (const r of releases) r(); }
+  }
+  /** Verifies a bundle completely (no copy). {ok, manifest, entries} or {ok:false, code:'bundle-invalid', problems}. */
+  async function checkBundle(bundle, opts) {
+    const x = opts || {}, problems = [];
+    if (typeof bundle !== 'string' || !path.isAbsolute(bundle)) return no(CODES.badRequest, 'The bundle must be an absolute path');
+    let st; try { st = fs.lstatSync(bundle); } catch (e) { return no(CODES.bundleInvalid, 'Cannot read the bundle: ' + msgOf(e), { problems: ['unreadable'] }); }
+    if (!st.isDirectory()) return no(CODES.bundleInvalid, 'The bundle is not a folder', { problems: ['not a folder'] });
+    let manText; try { manText = fs.readFileSync(path.join(bundle, FILES.manifest), 'utf8'); } catch (e) { return no(CODES.bundleInvalid, 'MANIFEST.json missing', { problems: ['MANIFEST.json missing'] }); }
+    let shaLine = ''; try { shaLine = fs.readFileSync(path.join(bundle, FILES.manifestSha), 'utf8'); } catch (e) { problems.push('MANIFEST.json.sha256 missing'); }
+    if (shaLine && shaLine !== sha256(manText) + '  ' + FILES.manifest + '\n') problems.push('MANIFEST.json does not match MANIFEST.json.sha256');
+    let man; try { man = JSON.parse(manText); } catch (e) { problems.push('MANIFEST.json is not JSON'); }
+    if (!isObj(man) || man.format !== FORMATS.bundle || man.version !== STORE_VERSION || !Array.isArray(man.files) || !Array.isArray(man.entries)) { problems.push('MANIFEST.json has another format'); return no(CODES.bundleInvalid, 'Bundle refused: ' + problems.join('; '), { problems }); }
+    // every file on disk is listed (no symlink, nothing extra); every listed file matches
+    const onDisk = [];
+    const walk = (rel) => { for (const e of fs.readdirSync(path.join(bundle, rel), { withFileTypes: true })) { const r = rel ? rel + '/' + e.name : e.name; if (e.isSymbolicLink()) problems.push(r + ' is a link'); else if (e.isDirectory()) walk(r); else if (e.isFile()) onDisk.push(r); else problems.push(r + ' is not a file'); } };
+    try { walk(''); } catch (e) { problems.push('cannot list the bundle: ' + msgOf(e)); }
+    const listed = new Map();
+    for (const f of man.files) {
+      if (!isObj(f) || !EM.safeRel(f.path) || !(typeof f.sha256 === 'string' && HEX64.test(f.sha256)) || !isInt(f.bytes)) { problems.push('bad file entry ' + JSON.stringify(f).slice(0, 80)); continue; }
+      if (listed.has(f.path)) problems.push('listed twice: ' + f.path); listed.set(f.path, f);
+      if (!/^(index\.json|entries\/[0-9a-f]{64}\/(state\.bin|spec\.json|entry\.json))$/.test(f.path)) problems.push('unexpected path ' + f.path);
+    }
+    for (const r of onDisk) if (r !== FILES.manifest && r !== FILES.manifestSha && !listed.has(r)) problems.push('file not in the manifest: ' + r);
+    for (const [r, f] of listed) {
+      if (!onDisk.includes(r)) { problems.push('missing ' + r); continue; }
+      const h = await hashFile(path.join(bundle, r));
+      if (!h.ok || h.bytes !== f.bytes || h.sha256 !== f.sha256) problems.push(r + ': size or SHA-256 differs from the manifest');
+    }
+    const ents = [];
+    for (const me of man.entries) {
+      if (!isObj(me) || !validKey(me.key)) { problems.push('bad manifest entry'); continue; }
+      for (const n of [FILES.state, FILES.spec, FILES.entry]) if (!listed.has(FILES.entries + '/' + me.key + '/' + n)) problems.push('entry ' + me.key.slice(0, 12) + '... lacks ' + n);
+      const chk = await checkEntryDir(path.join(bundle, FILES.entries, me.key), me.key);
+      if (!chk.ok) { problems.push('entry ' + me.key.slice(0, 12) + '...: ' + chk.message); continue; }
+      if (chk.entry.stateSha256 !== me.stateSha256 || chk.entry.keyFields.deals !== me.deals || chk.entry.keyFields.engineBuild !== me.engineBuild) problems.push('entry ' + me.key.slice(0, 12) + '... disagrees with the manifest');
+      ents.push({ key: me.key, entry: chk.entry, compatible: x.engine ? reusable(x.engine, chk.entry.keyFields.engineBuild) : null });
+    }
+    const keyDirs = new Set(onDisk.filter((r) => r.startsWith(FILES.entries + '/')).map((r) => r.split('/')[1]));
+    for (const k of keyDirs) if (!man.entries.some((e) => isObj(e) && e.key === k)) problems.push('entry folder ' + k.slice(0, 12) + '... not named in the manifest entries');
+    if (problems.length) return no(CODES.bundleInvalid, 'Bundle refused: ' + problems.slice(0, 6).join('; ') + (problems.length > 6 ? ' (+' + (problems.length - 6) + ')' : ''), { problems });
+    return { ok: true, manifest: man, manifestSha256: sha256(manText), entries: ents };
+  }
+  /** Imports a bundle: verifies everything first; with opts.engine, entries the engine cannot reuse are skipped (cache-incompatible) unless opts.all. */
+  async function importBundle(bundle, opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    const cb = await checkBundle(bundle, x); if (!cb.ok) return cb;
+    const imported = [], existed = [], skipped = [];
+    try {
+      for (const it of cb.entries) {
+        if (x.engine && !it.compatible && !x.all) { skipped.push({ key: it.key, code: CODES.incompatible, build: it.entry.keyFields.engineBuild }); continue; }
+        const d = entryDir(it.key);
+        if (fs.existsSync(d)) { const chk = await checkEntryDir(d, it.key); if (chk.ok) { existed.push(it.key); continue; } removeEntry(it.key); }
+        const stage = path.join(P.tmp, 'imp-' + process.pid + '-' + rnd()); fs.mkdirSync(stage, { mode: 0o700 });
+        for (const n of [FILES.state, FILES.spec, FILES.entry]) fs.copyFileSync(path.join(bundle, FILES.entries, it.key, n), path.join(stage, n));
+        // durable provenance: the entry.json of the bundle is kept as it is (its engine record describes the PRODUCING machine)
+        const at = new Date().toISOString();
+        writeAtomic(path.join(stage, FILES.imported), JSON.stringify({ format: FORMATS.imported, version: STORE_VERSION, key: it.key, importedAt: at, bundleManifestSha256: cb.manifestSha256,
+          entryJsonSha256: sha256(fs.readFileSync(path.join(stage, FILES.entry))), sourceOrigin: it.entry.origin || 'trained', sourceEngine: it.entry.engine || null,
+          identityVerifiedHere: false, importedBy: { tool: 'analysis/strategy-store.cjs', workbench: '0.37.0-m6.5' } }, null, 1) + '\n');
+        const again = await checkEntryDir(stage, it.key);   // the copy is checked again before it becomes visible
+        if (!again.ok || again.origin !== 'imported') { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.io, 'The copy of ' + it.key.slice(0, 12) + '... failed its check: ' + (again.message || 'provenance'), { imported }); }
+        fs.renameSync(stage, d);
+        withIndex((idx) => { idx.seq += 1; idx.entries[it.key] = Object.assign(summaryOf(again.entry, dirSize(d), idx.seq, 'imported'), { lastUsed: at }); });
+        imported.push(it.key);
+      }
+      const lim = withIndex((idx) => enforce(idx, imported.concat(existed)));
+      return { ok: true, imported, existed, skipped, evicted: lim.evicted, overLimit: lim.overLimit, manifestSha256: cb.manifestSha256 };
+    } catch (e) { return ioNo(e, 'Import failed: ', { imported }); }
+  }
+  function remove(key) {
+    const en = ensure(); if (!en.ok) return en;
+    if (!validKey(key)) return no(CODES.badRequest, 'key must be 64 hex digits');
+    if (held.has(key) || inUse(key)) return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... is in use');
+    try { return { ok: removeEntry(key), key }; } catch (e) { return ioNo(e, 'remove failed: '); }
+  }
+
+  return Object.freeze({
+    dir, problem, paths: P ? Object.freeze(Object.assign({}, P)) : null, ensure, limits: () => (ensure().ok ? limits() : null),
+    get, lookup, findResumable, put, list, verify, prune, setLimits, remove, inUse: (k) => validKey(k) && (held.has(k) || inUse(k)), acquire: (k) => (validKey(k) ? acquire(k) : null),
+    exportBundle, checkBundle, importBundle,
+  });
+}
+
+/** The linked analyzer's hook (analysis/linked-analyzer.cjs opts.store): get / put by key fields.
+ *   get({specText, deals, engine}) -> {ok:true, hit:'exact', key, statePath, train, release} | {ok:true, hit:'resumable', key, deals, statePath, release}
+ *                                     | {ok:false, code} (a miss, or an entry that failed its checks and was removed)
+ *   put({specText, deals, engine, statePath, train, resumedFrom, upstream}) -> {ok, key, code?, fatal?}
+ *     (the state is COPIED: the analyzer keeps using its own file; fatal when a resumed training did not reach the deals asked)
+ * opts: {resume (default true): resume a smaller stored state to the deals asked}. */
+function analysisHook(store, opts) {
+  const o = opts || {};
+  return Object.freeze({
+    store,
+    async get(q) {
+      const x = q || {};
+      const g = await store.lookup({ specText: x.specText, deals: x.deals, engine: x.engine });
+      if (g.ok) {
+        const t = g.entry.train || {};
+        return { ok: true, hit: 'exact', key: g.key, statePath: g.statePath, release: g.release, deals: g.entry.keyFields.deals, origin: g.origin, entryBuild: g.entry.keyFields.engineBuild,
+          stored: { threadsRequested: t.threadsRequested === undefined ? null : t.threadsRequested, threadsUsed: t.threadsUsed === undefined ? null : t.threadsUsed, wallSeconds: t.wallSeconds === undefined ? null : t.wallSeconds,
+            peakRssMiB: t.peakRssMiB === undefined ? null : t.peakRssMiB, created: g.entry.created || null, importedAt: g.imported ? g.imported.importedAt : null },
+          train: { stateSha256: g.entry.stateSha256, stateBytes: g.entry.stateBytes, totalDeals: g.entry.keyFields.deals, totalIterations: t.totalIterations === undefined ? null : t.totalIterations,
+            threadsUsed: t.threadsUsed === undefined ? null : t.threadsUsed, wallSeconds: t.wallSeconds === undefined ? null : t.wallSeconds, peakRssMiB: t.peakRssMiB === undefined ? null : t.peakRssMiB,
+            info: { rows: t.rows === undefined ? null : t.rows, states: t.states === undefined ? null : t.states, tableMiB: t.tableMiB === undefined ? null : t.tableMiB } } };
+      }
+      if (o.resume === false || ![CODES.miss].includes(g.code)) return g;
+      const r = await store.findResumable({ specText: x.specText, deals: x.deals, engine: x.engine });
+      return r.ok ? { ok: true, hit: 'resumable', key: r.key, deals: r.deals, statePath: r.statePath, release: r.release, origin: r.origin, entryBuild: r.entry.keyFields.engineBuild } : g;
+    },
+    async put(q) {
+      const x = q || {}, t = x.train || {}, info = t.info || {};
+      const f = fieldsFromSpec(x.specText, { engineBuild: x.engine && x.engine.build, deals: x.deals });
+      if (!f.ok) return f;
+      if (t.totalDeals !== f.fields.deals) return no(CODES.dealsMismatch, 'The training reports ' + t.totalDeals + ' deals, expected ' + f.fields.deals, { fatal: !!x.resumedFrom });
+      const p = await store.put({ specText: x.specText, deals: t.totalDeals, engine: x.engine, statePath: x.statePath, move: false, stateSha256: t.stateSha256, upstream: x.upstream,
+        resumed: x.resumedFrom ? { fromKey: x.resumedFrom.key, fromDeals: x.resumedFrom.deals } : null,
+        train: { totalIterations: t.totalIterations, threadsUsed: t.threadsUsed, threadsRequested: x.threads === undefined ? null : x.threads, wallSeconds: t.wallSeconds, peakRssMiB: t.peakRssMiB,
+          rows: info.rows, states: info.states, tableMiB: info.tableMiB, memMiB: x.memMiB === undefined ? null : x.memMiB } });
+      return p.ok ? { ok: true, key: p.key, existed: p.existed, evicted: p.evicted } : p;
+    },
+  });
+}
+
+module.exports = Object.freeze({ STORE_VERSION, STORE_DIR_NAME, FORMATS, FILES, DEFAULTS, CODES, KEY_FIELDS, canonicalJson, fieldsFromSpec, keyOf, checkEntryDir, hashFile, createStore, analysisHook, pidAlive, procIdentity, selfOwner, writeAtomic });

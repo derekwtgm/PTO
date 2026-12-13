@@ -1,0 +1,71 @@
+{
+ "purpose": "Milestone 6.5 development round 1: the merged 6.5 tree (packages W, T, Q, P, R, U, E, C, M1, path hygiene) on Windows and Linux. 5.36 Linux program: development build 4ad76a7d1c929d0c (the release build follows from package S3); the Windows 5.36 probe is NOT RUN until solvers/eightmax-5.36 is bundled. m65-engines expects exit 1: without --engine-folder its install step is NOT RUN, and NOT RUN is never a pass.",
+ "probe": true,
+ "rollback": false,
+ "windows": true,
+ "linux": true,
+ "tests": [
+  "tests/convergence-0370m65.test.cjs",
+  "tests/coverage-matrix-0370m65.test.cjs",
+  "tests/decisions62-0370m65.test.cjs",
+  "tests/endurance-0370m65.test.cjs",
+  "tests/engine-manager-0370m65.test.cjs",
+  "tests/host-port-lock-0370m65.test.cjs",
+  "tests/isolation-0370m65.test.cjs",
+  "tests/linked-analysis-0370m65.test.cjs",
+  "tests/linked-quality-0370m65.test.cjs",
+  "tests/path-hygiene-0370m65.test.cjs",
+  "tests/performance-0370m65.test.cjs",
+  "tests/python-detect-0370m65.test.cjs",
+  "tests/quality-0370m65.test.cjs",
+  "tests/reference-games-0370m65.test.cjs",
+  "tests/release-0370m65.test.cjs",
+  "tests/runner-0370m65.test.cjs",
+  "tests/solver-analysis-ui-0370m65.test.cjs",
+  "tests/solver-coverage-0370m65.test.cjs",
+  "tests/solver-translate-0370m65.test.cjs",
+  "tests/strategy-store-0370m65.test.cjs",
+  "tests/release-0370m64.test.cjs",
+  "tests/runner-0370m64.test.cjs",
+  "tests/isolation-0370m64.test.cjs",
+  "tests/isolation-0370m4.test.cjs",
+  "tests/linked-032.test.cjs",
+  "tests/host-slots-0370m62.test.cjs"
+ ],
+ "commands": [
+  {
+   "id": "m65-startup",
+   "script": "tools/m65-0370-tests.cjs",
+   "args": [
+    "--mode",
+    "startup",
+    "--out",
+    "{OUT}"
+   ],
+   "timeoutMinutes": 15,
+   "expectExit": 0
+  },
+  {
+   "id": "m65-engines",
+   "script": "tools/m65-0370-tests.cjs",
+   "args": [
+    "--mode",
+    "engines",
+    "--out",
+    "{OUT}"
+   ],
+   "timeoutMinutes": 20,
+   "expectExit": 1
+  },
+  {
+   "id": "standalone-535",
+   "script": "STANDALONE-SOLVER-CHECK.cmd",
+   "args": [
+    "500000",
+    "{OUT}"
+   ],
+   "timeoutMinutes": 20,
+   "expectExit": 0
+  }
+ ]
+}

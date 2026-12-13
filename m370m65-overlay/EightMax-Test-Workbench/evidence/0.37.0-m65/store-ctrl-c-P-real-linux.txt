@@ -1,0 +1,48 @@
+# 0.37.0 M6.5 package P fix pass: real Ctrl+C during 'strategy-store-0370m65.cjs resume' with the real 5.36 Linux mwcli
+# engine <scratch>/P/fix/bin/mwcli536 sha256 8f45f9d3d63ff4ed90814a335311ed313f808e53c0e6088a03c04c1834846e8c build ef359583d4288fdc; driver: scratch drive.cjs (spawns the CLI detached = a new process group, as a terminal job; sends SIGINT to the whole group after 4000 ms)
+# entry: deal-stream-b8.spec.json, 8000 deals, key 657a1edacaed7093d0ed9dfd230e3d6e744cd40b56b6869fd4dd7451889e4127; resume to 808000 deals in chunks of 400000, threads 1, mem 1024
+Sat Dec 12 20:37:23 UTC 2026
+== variant plain
+t=4014 ms: group 7462 members:  7462  7462 node; mwcli pids running: 7475
+exit code 0 signal null at t=9679 ms
+stdout: chunk 408000/808000 deals, 9561 ms, peak RSS 437.3 MiB, threads 1/1
+paused 408000/808000 deals, 9565 ms, peak RSS 437.3 MiB, threads 1/1
+paused: 408000/808000 deals (resume run-20261212203723-b8b7fade)
+stderr: pausing at the next chunk boundary (Ctrl+C again stops now and keeps the last checkpoint)
+mwcli pids running after: none
+run.json: run-20261212203723-b8b7fade paused 408000 checkpoint checkpoint-408000.state 63df6b7b891f5d07e31cf49d9be4264162968bf2da540db80a8c59ed4c50b1c4 lostChunks None
+run folder: checkpoint-408000.state run.json spec.json 
+discarded run-20261212203723-b8b7fade
+== variant timeout
+t=4010 ms: group 7577 members:  7577  7577 timeout |  7578  7577 node; mwcli pids running: 7591
+exit code 0 signal null at t=10495 ms
+stdout: chunk 408000/808000 deals, 10382 ms, peak RSS 437.4 MiB, threads 1/1
+paused 408000/808000 deals, 10384 ms, peak RSS 437.4 MiB, threads 1/1
+paused: 408000/808000 deals (resume run-20261212203734-f0b46708)
+stderr: pausing at the next chunk boundary (Ctrl+C again stops now and keeps the last checkpoint)
+mwcli pids running after: none
+run.json: run-20261212203734-f0b46708 paused 408000 checkpoint checkpoint-408000.state 63df6b7b891f5d07e31cf49d9be4264162968bf2da540db80a8c59ed4c50b1c4 lostChunks None
+run folder: checkpoint-408000.state run.json spec.json 
+discarded run-20261212203734-f0b46708
+processes of this package after both variants: none (ps showed one mwcli of ANOTHER package, binary under scratchpad/C/, not started here)
+
+# driver (scratch drive.cjs), verbatim:
+#   // Starts the CLI resume in a NEW session/process group (as a terminal job), sends SIGINT to the whole group after N ms (a Ctrl+C), reports.
+#   const cp = require('child_process'), fs = require('fs');
+#   const [mode, key, data, deals, chunk, afterMs] = process.argv.slice(2);
+#   const cli = ['<repo>/tools/strategy-store-0370m65.cjs', 'resume', '--entry', key, '--deals', deals, '--chunk', chunk, '--threads', '1', '--mem', '1024', '--data-dir', data];
+#   const argv = mode === 'timeout' ? ['/usr/bin/timeout', '600', process.execPath].concat(cli) : [process.execPath].concat(cli);
+#   const t0 = Date.now(), c = cp.spawn(argv[0], argv.slice(1), { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+#   let out = '', err = ''; c.stdout.on('data', (b) => { out += b; }); c.stderr.on('data', (b) => { err += b; });
+#   const mw = () => cp.spawnSync('pgrep', ['-x', 'mwcli536'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).map(Number);
+#   const group = () => cp.spawnSync('ps', ['-eo', 'pid,pgid,comm'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.trim().split(/\s+/)[1] === String(c.pid)).join(' | ');
+#   setTimeout(() => {
+#     const before = mw();
+#     console.log('t=' + (Date.now() - t0) + ' ms: group ' + c.pid + ' members: ' + group() + '; mwcli pids running: ' + before.join(','));
+#     process.kill(-c.pid, 'SIGINT');
+#     c.on('exit', (code, sig) => {
+#       console.log('exit code ' + code + ' signal ' + sig + ' at t=' + (Date.now() - t0) + ' ms');
+#       console.log('stdout: ' + out.trim()); console.log('stderr: ' + err.trim());
+#       setTimeout(() => { console.log('mwcli pids running after: ' + (mw().join(',') || 'none')); }, 500);
+#     });
+#   }, Number(afterMs));

@@ -1,0 +1,27 @@
+// compare two per-file suite runs (dirs of FILE.tap): per-file counts and per-test (file, name) outcomes
+const fs = require('fs'), path = require('path');
+const [A, B] = process.argv.slice(2);
+function parse(f) {
+  const t = fs.readFileSync(f, 'utf8'), tests = new Map(); let sum = {};
+  for (const l of t.split('\n')) {
+    const m = /^(\s*)(ok|not ok) \d+ - (.*?)(\s+#\s+(SKIP|TODO).*)?$/.exec(l);
+    if (m) { const depth = m[1].length / 4; const st = m[5] ? m[5] : m[2]; tests.set(depth + '|' + m[3], st); }
+    const s = /^# (tests|pass|fail|skipped|cancelled|todo) (\d+)$/.exec(l); if (s) sum[s[1]] = +s[2];
+  }
+  return { tests, sum };
+}
+function load(d) { const o = {}; for (const f of fs.readdirSync(d).filter((x) => x.endsWith('.tap'))) o[f.replace(/\.tap$/, '')] = parse(path.join(d, f)); return o; }
+const a = load(A), b = load(B);
+const files = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+const tot = (o) => Object.values(o).reduce((s, x) => { for (const k of ['tests', 'pass', 'fail', 'skipped', 'cancelled']) s[k] = (s[k] || 0) + (x.sum[k] || 0); return s; }, {});
+const res = { totals: { base: tot(a), this: tot(b), filesBase: Object.keys(a).length, filesThis: Object.keys(b).length }, newFailures: [], fixed: [], changed: [], onlyThis: [], onlyBase: [], failingFilesBoth: [], failingFilesThisOnly: [] };
+for (const f of files) {
+  const x = a[f], y = b[f];
+  if (!x) { res.onlyThis.push(f + ' ' + JSON.stringify(y.sum)); continue; }
+  if (!y) { res.onlyBase.push(f); continue; }
+  for (const [k, s] of y.tests) { const s0 = x.tests.get(k); if (s0 === undefined) { if (s === 'not ok') res.newFailures.push(f + ': ' + k + ' (new test)'); continue; } if (s0 !== s) { (s === 'not ok' ? res.newFailures : s0 === 'not ok' ? res.fixed : res.changed).push(f + ': ' + k + ' ' + s0 + ' -> ' + s); } }
+  for (const [k, s0] of x.tests) if (!y.tests.has(k)) res.changed.push(f + ': ' + k + ' (' + s0 + ') missing in this run');
+  if ((x.sum.fail || 0) > 0 && (y.sum.fail || 0) > 0) res.failingFilesBoth.push(f + ' base ' + x.sum.fail + '/' + x.sum.tests + ' this ' + y.sum.fail + '/' + y.sum.tests);
+  else if ((y.sum.fail || 0) > 0) res.failingFilesThisOnly.push(f);
+}
+console.log(JSON.stringify(res, null, 1));

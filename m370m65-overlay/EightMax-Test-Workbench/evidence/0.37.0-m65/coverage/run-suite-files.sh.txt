@@ -1,0 +1,10 @@
+#!/bin/bash
+# usage: run-suite-files.sh TREE OUTDIR  (every tests/*.test.cjs, one node --test per file, 2 at a time; no engine variables;
+# fresh network namespace (unshare -n) + node preload that refuses listen/bind/Xvfb/http.server)
+TREE=$1; OUT=$2
+mkdir -p "$OUT"; cd "$TREE" || exit 2
+unset EIGHTMAX_M65_MWCLI EIGHTMAX_M64_MWCLI EIGHTMAX_M65_MWCLI_SHA256
+export NODE_OPTIONS="--require <scratch>/C/fix/noport-guard.cjs"
+export PATH=/opt/node22/bin:$PATH OUT
+ls tests/*.test.cjs | timeout 7200 unshare -n xargs -P 2 -I{} sh -c 'f=$(basename {} .test.cjs); timeout 1800 /opt/node22/bin/node --test --test-reporter=tap {} > "$OUT/$f.tap" 2> "$OUT/$f.err"; echo "exit $?" >> "$OUT/$f.err"'
+echo done
