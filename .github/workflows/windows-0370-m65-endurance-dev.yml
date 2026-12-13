@@ -1,0 +1,149 @@
+name: EightMax 0.37.0 Milestone 6.5 - development endurance runs (offline solver analysis service, resource sampling, judgement)
+# Development endurance runs of tools/endurance-0370m65.cjs (package E, docs/ENDURANCE-0.37.0-M6.5.md) on the 6.5 development tree,
+# assembled as in windows-0370-m65-dev.yml (the Milestone 6.4 release ZIP, SHA-256 checked, + the committed m370m65-overlay/).
+# The release ZIP gets its own 1 h and 4 h runs in windows-0370-m65.yml; these runs find leaks and degradation early.
+# Each run: a 3-minute smoke run first (must end NOT JUDGED, exit 5, with every exact check passed), then the long run. Threads 1,
+# memory argument 1024 MiB, one job at a time; the tree's own runtime\node\node.exe on Windows (no installed Node or Python is used
+# by the tool), Node 22 on Linux with the committed 5.36 Linux development program as the engine (--engine). Exit codes of the tool: 0 PASS, 1 FAIL, 3 BLOCKED, 5 NOT JUDGED (never a pass).
+# GitHub-hosted jobs stop after 6 hours, so an 8-hour run is a PC test; the longest run here is what the request asks for, at most 5h30m.
+# Every result is pushed to its own branch m65-0370-results/<run id>-endurance-<os>-<duration>. Never part of the package.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.5]
+    paths: ['ci-endurance-request-0370m65.json']
+permissions:
+  contents: write
+env:
+  M64_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip
+  M64_SHA256: adb50299cfc19cf6a51db3b472bff413de1e2fd3e53883e051844b52ee4b2fe2
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ci-endurance-request-0370m65.json
+          sparse-checkout-cone-mode: false
+      - id: p
+        shell: bash
+        run: |
+          python3 -I - <<'PYEOF'
+          import json, os, re
+          d = json.load(open('ci-endurance-request-0370m65.json', encoding='utf-8'))
+          runs = []
+          for r in d.get('runs', []):
+              assert r['os'] in ('windows', 'linux'), r
+              m = re.fullmatch(r'(\d+)h(?:(\d+)m)?|(\d+)m', r['duration']); assert m, r
+              minutes = int(m.group(3)) if m.group(3) else int(m.group(1)) * 60 + int(m.group(2) or 0)
+              assert 10 <= minutes <= 330, 'a hosted job stops after 6 hours: at most 5h30m'
+              runs.append({'os': r['os'], 'runner': 'windows-latest' if r['os'] == 'windows' else 'ubuntu-latest', 'duration': r['duration'],
+                           'stepMinutes': minutes + 25, 'jobMinutes': min(360, minutes + 50)})
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('matrix=' + json.dumps({'include': runs}, separators=(',', ':')) + '\n')
+          print(json.dumps(runs, indent=1))
+          PYEOF
+
+  endurance:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.jobMinutes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip
+            /m370m65-overlay/
+            /m370m65-ci/linux/
+      - name: Assemble the 6.5 development tree (6.4 ZIP + m370m65-overlay)
+        shell: bash
+        run: |
+          set -euo pipefail
+          have=$(sha256sum "$M64_ZIP" | cut -d' ' -f1); [ "$have" = "$M64_SHA256" ]
+          base="$RUNNER_TEMP/e6"; mkdir -p "$base"
+          if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+          "$py" -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
+          cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
+          if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
+          echo "dev tree assembled; overlay commit $GITHUB_SHA"
+      - name: "Endurance ${{ matrix.duration }} (Windows): smoke, then the long run"
+        if: matrix.os == 'windows'
+        id: endw
+        continue-on-error: true
+        timeout-minutes: ${{ matrix.stepMinutes }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP ('m65-endurance-${{ matrix.duration }}')
+          $app = Join-Path $env:RUNNER_TEMP 'e6\EightMax-Test-Workbench'; $node = Join-Path $app 'runtime\node\node.exe'; $tool = Join-Path $app 'tools\endurance-0370m65.cjs'
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1); $os = (Get-CimInstance Win32_OperatingSystem)
+          $machine = ("{0}; {1} cores / {2} logical; {3} GB RAM; {4} {5}" -f $cpu.Name, $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors, [math]::Round($os.TotalVisibleMemorySize / 1MB, 1), $os.Caption, $os.Version)
+          & $node --version
+          $smoke = $out + '-smoke'
+          & $node $tool --duration 3m --out $smoke --interval-s 5 --threads 1 --mem-mib 1024
+          $src = $LASTEXITCODE; Write-Host ("smoke exit code: " + $src)
+          $sj = Get-Content -Raw -LiteralPath (Join-Path $smoke 'judgement.json') | ConvertFrom-Json
+          $bad = @($sj.rules | Where-Object { $_.judged -and -not $_.ok })
+          if ($src -ne 5 -or $bad.Count -gt 0) { $bad | ForEach-Object { Write-Host ('smoke FAIL: ' + $_.rule + ': ' + $_.detail) }; exit 1 }
+          & $node $tool --duration ${{ matrix.duration }} --out $out --interval-s 15 --threads 1 --mem-mib 1024
+          $rc = $LASTEXITCODE
+          $machine | Out-File -Encoding ascii -FilePath (Join-Path $out 'machine.txt')
+          Write-Host ("endurance exit code: " + $rc)
+          exit $rc
+      - uses: actions/setup-node@v4
+        if: matrix.os == 'linux'
+        with:
+          node-version: '22'
+      - name: "Endurance ${{ matrix.duration }} (Linux): smoke, then the long run"
+        if: matrix.os == 'linux'
+        id: endl
+        continue-on-error: true
+        timeout-minutes: ${{ matrix.stepMinutes }}
+        shell: bash
+        run: |
+          set -u
+          out="$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}"; app="$RUNNER_TEMP/e6/EightMax-Test-Workbench"; tool="$app/tools/endurance-0370m65.cjs"
+          node --version
+          # Linux has no bundled engine: the committed 5.36 Linux development program (SHA-256 checked) is the --engine override
+          g="$GITHUB_WORKSPACE/m370m65-ci/linux/mwcli-536"; gs=$(cut -d' ' -f1 "$g.sha256"); [ "$(sha256sum "$g" | cut -d' ' -f1)" = "$gs" ] || exit 1; chmod +x "$g"; "$g" --build-id
+          eng=(--engine "$g" --engine-sha256 "$gs")
+          node "$tool" --duration 3m --out "$out-smoke" --interval-s 5 --threads 1 --mem-mib 1024 "${eng[@]}"; src=$?; echo "smoke exit code: $src"
+          node -e "const j=require(process.argv[1]); const bad=j.rules.filter(r=>r.judged&&!r.ok); for (const r of bad) console.log('smoke FAIL: '+r.rule+': '+r.detail); process.exit(bad.length?1:0)" "$out-smoke/judgement.json" || exit 1
+          [ "$src" = "5" ] || exit 1
+          node "$tool" --duration ${{ matrix.duration }} --out "$out" --interval-s 15 --threads 1 --mem-mib 1024 "${eng[@]}"; rc=$?
+          { lscpu | grep -E 'Model name|^CPU\(s\)'; free -m | head -2; uname -sr; } > "$out/machine.txt" 2>/dev/null || true
+          echo "endurance exit code: $rc"; exit $rc
+      - name: Judge the files (also after a timeout or a crash of the step)
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}"; app="$RUNNER_TEMP/e6/EightMax-Test-Workbench"
+          if [ "${{ matrix.os }}" = "windows" ]; then node="$app/runtime/node/node.exe"; else node=node; fi
+          if [ -f "$out/run.json" ]; then
+            [ -f "$out/judgement.json" ] || "$node" "$app/tools/endurance-0370m65.cjs" --judge "$out"
+            cat "$out/summary.md" 2>/dev/null || true
+          else echo 'no run.json: the run did not start'; fi
+      - name: Push the results to branch m65-0370-results/<run id>-endurance-<os>-<duration>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          b="m65-0370-results/$GITHUB_RUN_ID-endurance-${{ matrix.os }}-${{ matrix.duration }}"; dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"
+          cp -r "$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}/." "$dest/" 2>/dev/null || true
+          mkdir -p "$dest/smoke" && cp -r "$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}-smoke/." "$dest/smoke/" 2>/dev/null || true
+          outcome="${{ steps.endw.outcome }}${{ steps.endl.outcome }}"
+          printf '{"run":"%s","sha":"%s","job":"endurance-%s-%s","outcome":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "${{ matrix.os }}" "${{ matrix.duration }}" "$outcome" > "$dest/run-ci.json"
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.5 development endurance ${{ matrix.os }} ${{ matrix.duration }}, run $GITHUB_RUN_ID"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.endw.outcome }}${{ steps.endl.outcome }}" = "success" ]'
