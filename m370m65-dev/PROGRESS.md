@@ -41,3 +41,24 @@ summaries and their evidence files (to be copied into the release with the repor
   0.45 / 0.41 / 0.46 % of the pot in 631 s; the flop stage 579 s and about 2.3 GB.
 - Running: S fix pass then S2 (heads-up DCFR verbs); Q (quality, reference games, convergence) and P (strategy store,
   checkpointed training) in separate worktrees.
+
+## Checkpoint 3 (2026-12-13): second round merged
+- Workbench packages Q, P, R, U, E and C are implemented, reviewed, fixed and merged into the local 6.5 tree (record and manifest
+  regenerated after every merge: 2153 payload files). 6.5 tests on the merged tree: 218, 192 pass, 0 fail, 26 skipped (real-engine
+  and Windows-only tests).
+  - Q: reference games (AKQ, clairvoyance, half-street, 5 bb push/fold); the engine's best response matches an independent one within
+    2.4e-15 bb; 5.35 and 5.36 byte-identical on 250/250 runs.
+  - P: strategy store and checkpointed training; a resumed state equals the uninterrupted one byte for byte.
+  - R: release tool, ZIP paths at most 120 characters (61 entries relocated), Python exit 112 handled; the Windows workflows are
+    written but NOT RUN yet.
+  - U: engine panel and section 7 of the UI, 13 screenshots at 3072x1728 (scale 1.25).
+  - E: endurance harness; a 10-minute Linux run passed (575 jobs). Idle RSS creep of 0.2-1.2 MB/min to be decided by the 1-hour run.
+  - C: coverage matrix (2776 cells: 1974 exact, 706 approximate, 96 unsupported) and the quality gate, now `enforce` by default.
+    At the 6.4 settings 82 of 84 run cells are insufficiently-trained by the gate (mostly the EV confidence interval at 2000 EV
+    samples), so the gate is reported, not relaxed.
+- Solver S2 (heads-up DCFR verbs `--hu-estimate`, `--hu-solve`, `--hu-node`, `--hu-check64`, build `5a3e3ca9760c913f`): review gave
+  minor findings only (documentation scope of determinism claims, the load estimate of `--hu-node`, evidence gaps, test gaps for rake
+  and ICM); fix pass running.
+- Integration: the two real heads-up linked tests that failed with S2 were test set-up mismatches (fallback test needs an engine
+  without `huSolver`; the DCFR flop stage needs about 2229 MiB). Fixed and documented; 4 of 4 pass on Linux.
+- Running: S2 fix pass; package M1 (threads 1-24, memory, GPU equity measurements).
