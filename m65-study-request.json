@@ -1,12 +1,12 @@
 {
  "format": "m65-study-request",
  "version": 1,
- "round": "a1",
- "comment": "0.37.0 Milestone 6.5 package M2, phase A: heads-up DCFR budget measurement (50 heads-up postflop cells of the 134-cell sample), EV samples vs ci95 half width and time, DCFR thread scaling, 5.35 vs 5.36 table-limit check. One engine process at a time per runner (ubuntu-latest, 4 vCPU, 16 GB). Memory above 3072 MiB only with --dedicated (a runner runs nothing else).",
- "workbenchCommit": "3ee6ff25246a2bbcf3b44d6cbf8c3692bd2db805",
+ "round": "a2",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase A round 2: the heads-up DCFR budget measurement again with the solver allocation guard set by the bridge (EIGHTMAX_MEMORY_MIB = min(memMiB, 8192); round a1 used the engine default guard 4096 and its flop trees above 4096 MiB were refused), and the DCFR thread sweep (round a1 lacked a cfg file).",
+ "workbenchCommit": "aef07998e1566eb1a54aa4d9afaeb3311159197e",
  "tree": {
   "file": "m65-study/tree.tar.gz",
-  "sha256": "c34291a606178b768454e544c13d680f382d4685a015b7e38034a2fb975a5c1e"
+  "sha256": "240041139bbef618bc758bed941013396ea3c49a3a73b8b2bfa79a3847eb6fbf"
  },
  "engines": {
   "mwcli": {
@@ -96,7 +96,7 @@
     "--hu-threads",
     "4",
     "--hu-mem",
-    "12288",
+    "8192",
     "--dedicated",
     "--target",
     "0.3",
@@ -110,49 +110,6 @@
     "200000",
     "--timeout-s",
     "7200"
-   ],
-   "report": {
-    "args": [
-     "--report-only",
-     "--out",
-     "{IN}",
-     "--report",
-     "{REPORT}",
-     "--md",
-     "{MD}"
-    ]
-   }
-  },
-  {
-   "id": "ev-samples",
-   "tool": "tools/ev-samples-0370m65.cjs",
-   "split": "ids",
-   "ids": [
-    "A:t8:25bb:BTN:first-in",
-    "A:t8:25bb:BB:facing-co-open",
-    "A:c8:100bb:BB:facing-co-open",
-    "C:t8:10bb:facing-jam",
-    "B:t8:25bb:flop:multiway:first",
-    "B:t8:25bb:river:multiway:first",
-    "C:c6:100bb:rake:river-multiway-facing-bet"
-   ],
-   "shards": 7,
-   "output": "jsonl",
-   "key": [
-    "id",
-    "evSamples"
-   ],
-   "timeoutMinutes": 335,
-   "args": [
-    "--out",
-    "{OUT}",
-    "--threads",
-    "1",
-    "--mem",
-    "4096",
-    "--dedicated",
-    "--samples",
-    "2000,10000,20000,50000,100000,200000,500000"
    ],
    "report": {
     "args": [
@@ -187,52 +144,7 @@
     "--check-every",
     "10",
     "--hu-mem",
-    "12288",
-    "--dedicated"
-   ]
-  },
-  {
-   "id": "limit-2048",
-   "tool": "tools/decisions62-0370m65.cjs",
-   "split": "none",
-   "shards": 1,
-   "output": "json",
-   "timeoutMinutes": 120,
-   "args": [
-    "--limit-check",
-    "{OUT}",
-    "--mwcli535",
-    "{MWCLI535}",
-    "--mwcli536",
-    "{MWCLI}",
-    "--spot",
-    "fi,C:c8:100bb:facing-4bet",
-    "--deals",
-    "2000000",
-    "--mem",
-    "2048"
-   ]
-  },
-  {
-   "id": "limit-4096",
-   "tool": "tools/decisions62-0370m65.cjs",
-   "split": "none",
-   "shards": 1,
-   "output": "json",
-   "timeoutMinutes": 120,
-   "args": [
-    "--limit-check",
-    "{OUT}",
-    "--mwcli535",
-    "{MWCLI535}",
-    "--mwcli536",
-    "{MWCLI}",
-    "--spot",
-    "fi,C:c8:100bb:facing-4bet",
-    "--deals",
-    "2000000",
-    "--mem",
-    "4096",
+    "8192",
     "--dedicated"
    ]
   }
