@@ -1,0 +1,145 @@
+{
+ "format": "m65-study-request",
+ "version": 1,
+ "round": "b1",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase B: the 134-cell native sample with --run-hu at the 6.4 settings (profile m64) and at the 6.5 defaults (profile m65-m2: heads-up DCFR memory 6000 MiB = the hardware rule of the 16 GB PC at 12,000 MiB available), and the complete 62-decision study (studies preflop-rooted, postflop-rooted, hu-dcfr with --run-hu, hu-mccfr; budgets 100k..2M and 4M; MCCFR 1 thread, 4096 MiB; DCFR 4 threads (same solution at any thread count with checkEvery set), 6000 MiB; EV samples: the 6.5 route default).",
+ "workbenchCommit": "9f6603b0eb70d76cdb13fd0681a30496dd6570ec",
+ "tree": {
+  "file": "m65-study/tree.tar.gz",
+  "sha256": "2df25e5c5879438e4151c43b140cec3e8e3aad5a28af44fa112b2fbb44c4f180"
+ },
+ "engines": {
+  "mwcli": {
+   "file": "m65-study/bin/mwcli",
+   "version": "5.36",
+   "build": "4ad76a7d1c929d0c",
+   "sha256": "922ed2fb46285b70e059890c9f4781af74322938bcb42af66fcd61daaf190b68"
+  },
+  "mwcli535": {
+   "file": "m65-study/bin/mwcli535",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "sha256": "28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58"
+  }
+ },
+ "maxParallel": 20,
+ "sets": [
+  {
+   "id": "cov134-m64",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 6,
+   "output": "jsonl",
+   "key": [
+    "profile",
+    "rowKind",
+    "id"
+   ],
+   "timeoutMinutes": 335,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m64",
+    "--run-hu",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}"
+    ]
+   }
+  },
+  {
+   "id": "cov134-m65",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 10,
+   "output": "jsonl",
+   "key": [
+    "profile",
+    "rowKind",
+    "id"
+   ],
+   "timeoutMinutes": 335,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m65-m2",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--dedicated",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}"
+    ]
+   }
+  },
+  {
+   "id": "decisions62",
+   "tool": "tools/decisions62-0370m65.cjs",
+   "split": "shard",
+   "shards": 23,
+   "output": "jsonl",
+   "key": [
+    "id",
+    "study",
+    "budget"
+   ],
+   "timeoutMinutes": 340,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--budgets",
+    "100000,250000,500000,1000000,2000000,4000000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--dedicated",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--ev-samples",
+    "default",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}",
+     "--plan-budgets",
+     "100000,250000,500000,1000000,2000000,4000000"
+    ]
+   }
+  }
+ ]
+}
