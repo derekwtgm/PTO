@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          have=$(sha256sum "$M64_ZIP" | cut -d' ' -f1); [ "$have" = "$M64_SHA256" ]
+          have=$(sha256sum < "$M64_ZIP" | cut -d' ' -f1); [ "$have" = "$M64_SHA256" ]
           base="$RUNNER_TEMP/e6"; mkdir -p "$base"
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
           "$py" -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
@@ -112,7 +112,7 @@ jobs:
           out="$RUNNER_TEMP/m65-endurance-${{ matrix.duration }}"; app="$RUNNER_TEMP/e6/EightMax-Test-Workbench"; tool="$app/tools/endurance-0370m65.cjs"
           node --version
           # Linux has no bundled engine: the committed 5.36 Linux development program (SHA-256 checked) is the --engine override
-          g="$GITHUB_WORKSPACE/m370m65-ci/linux/mwcli-536"; gs=$(cut -d' ' -f1 "$g.sha256"); [ "$(sha256sum "$g" | cut -d' ' -f1)" = "$gs" ] || exit 1; chmod +x "$g"; "$g" --build-id
+          g="$GITHUB_WORKSPACE/m370m65-ci/linux/mwcli-536"; gs=$(cut -d' ' -f1 "$g.sha256"); [ "$(sha256sum < "$g" | cut -d' ' -f1)" = "$gs" ] || exit 1; chmod +x "$g"; "$g" --build-id
           eng=(--engine "$g" --engine-sha256 "$gs")
           node "$tool" --duration 3m --out "$out-smoke" --interval-s 5 --threads 1 --mem-mib 1024 "${eng[@]}"; src=$?; echo "smoke exit code: $src"
           node -e "const j=require(process.argv[1]); const bad=j.rules.filter(r=>r.judged&&!r.ok); for (const r of bad) console.log('smoke FAIL: '+r.rule+': '+r.detail); process.exit(bad.length?1:0)" "$out-smoke/judgement.json" || exit 1

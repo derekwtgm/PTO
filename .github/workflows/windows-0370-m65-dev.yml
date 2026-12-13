@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          have=$(sha256sum "$M64_ZIP" | cut -d' ' -f1); echo "6.4 zip sha256 $have (expected $M64_SHA256)"; [ "$have" = "$M64_SHA256" ]
+          have=$(sha256sum < "$M64_ZIP" | cut -d' ' -f1); echo "6.4 zip sha256 $have (expected $M64_SHA256)"; [ "$have" = "$M64_SHA256" ]
           base="$RUNNER_TEMP/EightMax CI (M6.5 probe)"; mkdir -p "$base"
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
@@ -108,7 +108,7 @@ jobs:
           set -uo pipefail
           out="$RUNNER_TEMP/m65-probe"; mkdir -p "$out"
           exe="$TREE/solvers/eightmax-5.35/mwcli.exe"
-          have=$(sha256sum "$exe" | cut -d' ' -f1); echo "5.35 mwcli.exe sha256 $have (expected $MWCLI535_SHA256)" | tee "$out/sha.txt"
+          have=$(sha256sum < "$exe" | cut -d' ' -f1); echo "5.35 mwcli.exe sha256 $have (expected $MWCLI535_SHA256)" | tee "$out/sha.txt"
           [ "$have" = "$MWCLI535_SHA256" ] || { echo "v535 exit 1 (SHA MISMATCH)" | tee -a "$out/SUMMARY.txt"; exit 1; }
           python -I m370m64-ci/solver-probe-0370m64.py "$exe" m370m64-ci/probe "$out/v535" --threads 2,1,4 2>&1 | tee "$out/v535.log"
           echo "v535 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
@@ -118,7 +118,7 @@ jobs:
           set -uo pipefail
           out="$RUNNER_TEMP/m65-probe"; exe="$TREE/solvers/eightmax-5.36/mwcli.exe"
           if [ "$MWCLI536_SHA256" = "TODO-MERGE" ] || [ "$MWCLI536_BUILD" = "TODO-MERGE" ] || [ ! -f "$exe" ]; then echo "v536 NOT RUN: the 5.36 program and its build id are not pinned in this workflow yet (TODO-MERGE package S)" | tee -a "$out/SUMMARY.txt"; exit 0; fi
-          have=$(sha256sum "$exe" | cut -d' ' -f1); echo "5.36 mwcli.exe sha256 $have (expected $MWCLI536_SHA256)" | tee -a "$out/sha.txt"
+          have=$(sha256sum < "$exe" | cut -d' ' -f1); echo "5.36 mwcli.exe sha256 $have (expected $MWCLI536_SHA256)" | tee -a "$out/sha.txt"
           [ "$have" = "$MWCLI536_SHA256" ] || { echo "v536 exit 1 (SHA MISMATCH)" | tee -a "$out/SUMMARY.txt"; exit 1; }
           timeout 60 "$exe" --build-id > "$out/v536-build-id.txt" 2>&1; rc=$?; cat "$out/v536-build-id.txt"
           got=$(tr -d '\r' < "$out/v536-build-id.txt" | head -n 1)
@@ -130,7 +130,7 @@ jobs:
         run: |
           set -uo pipefail
           out="$RUNNER_TEMP/m65-probe"; exe="$TREE/native/mwcli.exe"
-          have=$(sha256sum "$exe" | cut -d' ' -f1); echo "5.1 mwcli.exe sha256 $have (expected $MWCLI51_SHA256)" | tee -a "$out/sha.txt"; [ "$have" = "$MWCLI51_SHA256" ] || exit 1
+          have=$(sha256sum < "$exe" | cut -d' ' -f1); echo "5.1 mwcli.exe sha256 $have (expected $MWCLI51_SHA256)" | tee -a "$out/sha.txt"; [ "$have" = "$MWCLI51_SHA256" ] || exit 1
           python -I m370m64-ci/solver-probe-0370m64.py "$exe" m370m64-ci/probe "$out/v51" --threads 2 --build 7d08acc7eb4577ee 2>&1 | tee "$out/v51.log"
           echo "v51 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
       - name: Push the results to branch m65-0370-results/<run id>-probe
@@ -170,7 +170,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          have=$(sha256sum "$M64_ZIP" | cut -d' ' -f1); echo "6.4 zip sha256 $have (expected $M64_SHA256)"; [ "$have" = "$M64_SHA256" ]
+          have=$(sha256sum < "$M64_ZIP" | cut -d' ' -f1); echo "6.4 zip sha256 $have (expected $M64_SHA256)"; [ "$have" = "$M64_SHA256" ]
           base="$RUNNER_TEMP/EightMax CI (M6.5 dev) é"; mkdir -p "$base"
           python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
@@ -261,18 +261,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          have=$(sha256sum "$M64_ZIP" | cut -d' ' -f1); [ "$have" = "$M64_SHA256" ]
+          have=$(sha256sum < "$M64_ZIP" | cut -d' ' -f1); [ "$have" = "$M64_SHA256" ]
           base="$RUNNER_TEMP/EightMax CI (M6.5 dev linux) é"; mkdir -p "$base"
           python3 -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); z.extractall(sys.argv[2])" "$M64_ZIP" "$base"
           cp -a m370m65-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
           if [ -f m370m65-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m65-overlay/DELETED.txt; fi
-          mw="$GITHUB_WORKSPACE/m370m64-ci/linux/mwcli"; chmod +x "$mw"; have=$(sha256sum "$mw" | cut -d' ' -f1); [ "$have" = "$LINUX_MWCLI_SHA256" ]
+          mw="$GITHUB_WORKSPACE/m370m64-ci/linux/mwcli"; chmod +x "$mw"; have=$(sha256sum < "$mw" | cut -d' ' -f1); [ "$have" = "$LINUX_MWCLI_SHA256" ]
           "$mw" --build-id
           echo "APP=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"; echo "EIGHTMAX_M64_MWCLI=$mw" >> "$GITHUB_ENV"
           # TODO-MERGE (package S): the Linux build of EightMax 5.36, committed as m370m65-ci/linux/mwcli-536 with its SHA-256 in mwcli-536.sha256;
           # until then the 5.36 tests skip with their reason (reported, never a pass)
           g="$GITHUB_WORKSPACE/m370m65-ci/linux/mwcli-536"
-          if [ -f "$g" ] && [ -f "$g.sha256" ]; then [ "$(sha256sum "$g" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$g.sha256")" ]; chmod +x "$g"; "$g" --build-id; { echo "EIGHTMAX_M65_MWCLI=$g"; echo "EIGHTMAX_M65_MWCLI_SHA256=$(cut -d' ' -f1 "$g.sha256")"; } >> "$GITHUB_ENV"; else echo "no Linux EightMax 5.36 build committed (NOT RUN: the 5.36 tests skip)"; fi
+          if [ -f "$g" ] && [ -f "$g.sha256" ]; then [ "$(sha256sum < "$g" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$g.sha256")" ]; chmod +x "$g"; "$g" --build-id; { echo "EIGHTMAX_M65_MWCLI=$g"; echo "EIGHTMAX_M65_MWCLI_SHA256=$(cut -d' ' -f1 "$g.sha256")"; } >> "$GITHUB_ENV"; else echo "no Linux EightMax 5.36 build committed (NOT RUN: the 5.36 tests skip)"; fi
       - name: Tests (Node 22, Linux mwcli of the same 5.35 source; 5.36 when committed)
         continue-on-error: true
         shell: bash
