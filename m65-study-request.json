@@ -1,8 +1,8 @@
 {
  "format": "m65-study-request",
  "version": 1,
- "round": "b1",
- "comment": "0.37.0 Milestone 6.5 package M2, phase B: the 134-cell native sample with --run-hu at the 6.4 settings (profile m64) and at the 6.5 defaults (profile m65-m2: heads-up DCFR memory 6000 MiB = the hardware rule of the 16 GB PC at 12,000 MiB available), and the complete 62-decision study (studies preflop-rooted, postflop-rooted, hu-dcfr with --run-hu, hu-mccfr; budgets 100k..2M and 4M; MCCFR 1 thread, 4096 MiB; DCFR 4 threads (same solution at any thread count with checkEvery set), 6000 MiB; EV samples: the 6.5 route default).",
+ "round": "a3",
+ "comment": "0.37.0 Milestone 6.5 package M2, phase A round 3: the heads-up flop trees that reached neither 0.3 % of the pot nor maxIter 1000 within the 3600 s solve cap in round a2 (labelled solver-timeout, no iteration figures), solved again with the 6.5 target 0.5 % and maxIter 200 so that the run ends with its figures (s / iteration, the exploitability trace, peak memory); one cell per shard.",
  "workbenchCommit": "9f6603b0eb70d76cdb13fd0681a30496dd6570ec",
  "tree": {
   "file": "m65-study/tree.tar.gz",
@@ -25,105 +25,47 @@
  "maxParallel": 20,
  "sets": [
   {
-   "id": "cov134-m64",
-   "tool": "tools/solver-coverage-0370m65.cjs",
-   "split": "shard",
-   "shards": 6,
+   "id": "hu-slow",
+   "tool": "tools/hu-budgets-0370m65.cjs",
+   "split": "ids",
+   "ids": [
+    "B:c8:100bb:turn:3bet:first",
+    "B:c8:100bb:river:3bet:facing-bet",
+    "B:c8:100bb:flop:3bet:facing-bet",
+    "B:c6:100bb:flop:3bet:facing-bet",
+    "B:c6:100bb:turn:3bet:first",
+    "B:c6:100bb:river:3bet:facing-bet",
+    "B:t8:25bb:turn:limped:first",
+    "B:t6:25bb:turn:limped:first"
+   ],
+   "shards": 8,
    "output": "jsonl",
    "key": [
-    "profile",
-    "rowKind",
     "id"
    ],
-   "timeoutMinutes": 335,
+   "timeoutMinutes": 200,
    "args": [
     "--out",
     "{OUT}",
-    "--profile",
-    "m64",
-    "--run-hu",
-    "--timeout-s",
-    "7200"
-   ],
-   "report": {
-    "args": [
-     "--report-only",
-     "--out",
-     "{IN}",
-     "--report",
-     "{REPORT}",
-     "--md",
-     "{MD}"
-    ]
-   }
-  },
-  {
-   "id": "cov134-m65",
-   "tool": "tools/solver-coverage-0370m65.cjs",
-   "split": "shard",
-   "shards": 10,
-   "output": "jsonl",
-   "key": [
-    "profile",
-    "rowKind",
-    "id"
-   ],
-   "timeoutMinutes": 335,
-   "args": [
-    "--out",
-    "{OUT}",
-    "--profile",
-    "m65-m2",
-    "--run-hu",
-    "--hu-mem",
-    "6000",
-    "--hu-threads",
-    "4",
-    "--dedicated",
-    "--timeout-s",
-    "7200"
-   ],
-   "report": {
-    "args": [
-     "--report-only",
-     "--out",
-     "{IN}",
-     "--report",
-     "{REPORT}",
-     "--md",
-     "{MD}"
-    ]
-   }
-  },
-  {
-   "id": "decisions62",
-   "tool": "tools/decisions62-0370m65.cjs",
-   "split": "shard",
-   "shards": 23,
-   "output": "jsonl",
-   "key": [
-    "id",
-    "study",
-    "budget"
-   ],
-   "timeoutMinutes": 340,
-   "args": [
-    "--out",
-    "{OUT}",
-    "--budgets",
-    "100000,250000,500000,1000000,2000000,4000000",
     "--threads",
     "1",
     "--mem",
     "4096",
-    "--dedicated",
-    "--run-hu",
-    "--hu-mem",
-    "6000",
     "--hu-threads",
     "4",
-    "--ev-samples",
-    "default",
+    "--hu-mem",
+    "8192",
+    "--dedicated",
+    "--target",
+    "0.5",
+    "--max-iter",
+    "200",
+    "--check-every",
+    "10",
+    "--preflop",
+    "500000",
+    "--postflop",
+    "200000",
     "--timeout-s",
     "7200"
    ],
@@ -135,9 +77,7 @@
      "--report",
      "{REPORT}",
      "--md",
-     "{MD}",
-     "--plan-budgets",
-     "100000,250000,500000,1000000,2000000,4000000"
+     "{MD}"
     ]
    }
   }
