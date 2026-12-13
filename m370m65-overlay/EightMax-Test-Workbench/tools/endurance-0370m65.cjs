@@ -552,7 +552,10 @@ async function runMain(o) {
   let engSha = null; if (engPath) { const h = await MB.sha256File(engPath); engSha = h.ok ? h.sha256 : null; }
   const hostEnv = Object.assign({}, process.env, { TMP: L.tmp, TEMP: L.tmp, TMPDIR: L.tmp, EIGHTMAX_WB_DATA: L.data, [MARK_ENV]: mark });
   delete hostEnv.EIGHTMAX_M65_MWCLI; delete hostEnv.EIGHTMAX_M65_MWCLI_SHA256;
-  if (engPath) { hostEnv.EIGHTMAX_M65_MWCLI = engPath; if (o.engineSha256 || process.env.EIGHTMAX_M65_MWCLI_SHA256) hostEnv.EIGHTMAX_M65_MWCLI_SHA256 = o.engineSha256 || process.env.EIGHTMAX_M65_MWCLI_SHA256; }
+  // the pin: --engine-sha256, else EIGHTMAX_M65_MWCLI_SHA256 only when the program IS EIGHTMAX_M65_MWCLI (the pin of one program never checks another:
+  // --engine or EIGHTMAX_M64_MWCLI with a 5.36 pin in the environment was refused as engine-file-mismatch)
+  const envPin = process.env.EIGHTMAX_M65_MWCLI_SHA256 && process.env.EIGHTMAX_M65_MWCLI && engPath && path.resolve(engPath) === path.resolve(process.env.EIGHTMAX_M65_MWCLI) ? process.env.EIGHTMAX_M65_MWCLI_SHA256 : null;
+  if (engPath) { hostEnv.EIGHTMAX_M65_MWCLI = engPath; if (o.engineSha256 || envPin) hostEnv.EIGHTMAX_M65_MWCLI_SHA256 = o.engineSha256 || envPin; }
   const cfg = { root: APP, dataDir: L.data, brokenDataDir: L.broken, logFile: F.log, harnessPid: process.pid, tempRoot, keepTemp: o.keepTemp, threads: o.threads, memMiB: o.memMiB, trainChunk: DEFAULTS.trainChunk,
     cacheMaxBytes: DEFAULTS.cacheMaxBytes, cacheMaxEntries: DEFAULTS.cacheMaxEntries, storeMaxEntries: DEFAULTS.storeMaxEntries, storeMaxBytes: DEFAULTS.storeMaxBytes };
   writeAtomic(path.join(L.ctl, 'config.json'), JSON.stringify(cfg));

@@ -180,3 +180,32 @@ rule and no threshold changed, and the two new tests are additions:
 - **`judgement.json` could not be read by Windows PowerShell 5.1.** It had both `rules` (the judged rules) and `RULES` (the criteria);
   `ConvertFrom-Json` refuses keys that differ only in case. The criteria are now written as `criteria`. New test: "judgement.json has
   no two keys that differ only in case".
+
+## Linux CI rounds 1 and 2 (runs 49074292281, 49075541797): both real engines set at once
+
+The Linux job sets `EIGHTMAX_M64_MWCLI` (the pinned 5.35 Linux mwcli) and, since round 1, also `EIGHTMAX_M65_MWCLI` with
+`EIGHTMAX_M65_MWCLI_SHA256` (the 5.36 Linux build). Six tests failed. No expectation and no threshold was lowered:
+
+- **Product defect (fixed): the endurance tool applied the 5.36 pin to another program.** `tools/endurance-0370m65.cjs` passed
+  `EIGHTMAX_M65_MWCLI_SHA256` of its own environment to the service whatever program it ran, so `--engine <5.35 mwcli>` (or the
+  `EIGHTMAX_M64_MWCLI` fallback) with a 5.36 pin in the environment was refused at start as `engine-file-mismatch` (exit 3, no
+  `judgement.json`). The three REAL endurance tests failed this way. The environment pin now applies only when the program run IS
+  `EIGHTMAX_M65_MWCLI`; `--engine-sha256` is unchanged. No test changed for it.
+- **Test isolation (no expectation changed): the development-override test.** Its CLI step set `EIGHTMAX_M65_MWCLI` to the fake
+  engine in `process.env` but left the CI's real-engine `EIGHTMAX_M65_MWCLI_SHA256`, so the CLI refused the fake (exit 3) - correctly.
+  The step now removes the pin for its duration and restores it; the asserted exit 0 and output are unchanged.
+- **Test portability: Ctrl+C under `timeout` on Ubuntu 26.04.** The runner image moved to Ubuntu 26.04, whose `/usr/bin/timeout` is
+  uutils (Rust), not GNU coreutils. On the terminal's SIGINT to the process group, uutils `timeout` is itself ended by the signal
+  (130), while the CLI under it pauses at the chunk boundary and exits 0 (the round 2 log shows `paused: 6000/8000 deals`).
+  Reproduced locally with uutils `timeout` 0.0.24 (bound over `/usr/bin/timeout` in a private mount namespace only). The test now
+  reads the CLI's OWN exit code (the helper `tests/fixtures/m65/store-cli-child.cjs` writes it to `STORE_CLI_EXIT_FILE`) and requires
+  0 on every system; with GNU `timeout` (or no wrapper) the wrapper's exit 0 is still required as before; with another `timeout` its
+  own 0 / 130 / SIGINT is accepted for the wrapper only. Every other assertion (the chunk finished, no further chunk, no child, nothing
+  partial, resume == uninterrupted) is unchanged. Passes with GNU coreutils 9.4 and with uutils 0.0.24.
+- **Test set-up: the REAL 5.36 store test and the enforced quality gate.** "P REAL 5.36: linked analysis with opts.store" trains
+  20k-deal stages to test the store (stored, reused, resumed == fresh). Since package C the quality gate is enforced by default, and
+  at 20k deals ev-ci95 fails (measured 1.001 vs 0.166 bb), so the result class is `insufficiently-trained`. The test now passes
+  `qualityGate: 'record'` (as C did for the linked-analysis tests); the gate itself is tested by `tests/linked-quality-0370m65.test.cjs`.
+
+Also, `.github/workflows/windows-0370-m65-dev.yml`: the Linux test step now runs `set +e -u`, so a failing `node --test` no longer ends
+the step before `SUMMARY.txt` is written (round 2 lost its summary that way; the results branch kept `tests.tap`).

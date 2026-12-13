@@ -283,6 +283,8 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
+          # bash runs steps with -e: a failing node --test must not end the step before SUMMARY.txt is written (round 2)
+          set +e -u
           out="$RUNNER_TEMP/m65-linux"; mkdir -p "$out"; cd "$APP"; node --version | tee "$out/node.txt"
           tests="${{ needs.plan.outputs.tests }}"
           if [ -z "$tests" ]; then echo 'no tests listed' > "$out/SUMMARY.txt"; exit 0; fi

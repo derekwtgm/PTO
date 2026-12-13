@@ -501,12 +501,12 @@ test('M6.5 development override: labelled dev-override everywhere, still checked
     assert.equal(rr.source.kind, 'none'); assert.deepEqual(rr.errors.map((x) => x.code), ['identity-not-verified']); assert.match(rr.errors[0].message, /nothing is trained/);
     assert.equal(rr.solver.identityVerified, false); assert.deepEqual(an3.cache.list(), []); an3.close();
     // the CLI shows the dev-override label once (its status and its way of selection are dev-override already)
-    const saved = process.env.EIGHTMAX_M65_MWCLI; process.env.EIGHTMAX_M65_MWCLI = fake;
+    const saved = process.env.EIGHTMAX_M65_MWCLI, savedSha = process.env.EIGHTMAX_M65_MWCLI_SHA256; process.env.EIGHTMAX_M65_MWCLI = fake; delete process.env.EIGHTMAX_M65_MWCLI_SHA256; // a CI pin of the real engine is not the fake's
     try {
       const o = []; const res = await CLI.run(['list', '--root', w.root, '--data-dir', w.data], (x) => o.push(x)); const txt = o.join('');
       assert.equal(res.code, 0); const ln = txt.split('\n').find((x) => /^USABLE +dev-override /.test(x));
       assert.ok(ln, txt); assert.equal((ln.match(/\[dev-override\]/g) || []).length, 1, ln); assert.match(txt, /^In effect: dev-override \(dev-override\)$/m);
-    } finally { if (saved === undefined) delete process.env.EIGHTMAX_M65_MWCLI; else process.env.EIGHTMAX_M65_MWCLI = saved; }
+    } finally { if (saved === undefined) delete process.env.EIGHTMAX_M65_MWCLI; else process.env.EIGHTMAX_M65_MWCLI = saved; if (savedSha !== undefined) process.env.EIGHTMAX_M65_MWCLI_SHA256 = savedSha; }
   } finally { w.done(); }
 });
 

@@ -524,6 +524,8 @@ function cliChild(args, env, wrapTimeout) {
   const exit = new Promise((r) => child.on('exit', (code, signal) => r({ code, signal })));
   return { child, out: () => out, err: () => err, exit, usedTimeout: useTo };
 }
+// GNU coreutils timeout passes the child's exit code on after a forwarded SIGINT; uutils (Ubuntu 26.04) does not (see the Ctrl+C test)
+const GNU_TIMEOUT = (() => { try { return /GNU coreutils/.test(cp.execFileSync('/usr/bin/timeout', ['--version'], { encoding: 'utf8' })); } catch (e) { return false; } })();
 async function waitFor(fn, ms) { const t0 = Date.now(); while (!fn() && Date.now() - t0 < (ms || 20000)) await delay(25); return fn(); }
 
 test('M6.5 P CLI (P-1): a real Ctrl+C (SIGINT to the whole process group, also under timeout) pauses at the next chunk boundary: the running chunk finishes, no child, no partial file; resume == uninterrupted', { skip: process.platform === 'win32' ? 'POSIX process groups (Windows: NOT RUN)' : false, timeout: 90000 }, async () => {
@@ -533,14 +535,20 @@ test('M6.5 P CLI (P-1): a real Ctrl+C (SIGINT to the whole process group, also u
     const a = await train(w, e, SPEC.shared, 2000);
     for (const wrap of [false, true]) {
       const pids = path.join(w.base, 'pids-' + wrap); rm(pids);
-      const c = cliChild(['resume', '--entry', a.key, '--deals', '8000', '--chunk', '2000', '--store', w.dir], { FAKE_TRAIN_MS_PER_K: '800', FAKE_TRAIN_PIDS: pids }, wrap);
+      const exitFile = path.join(w.base, 'cli-exit-' + wrap); rm(exitFile);
+      const c = cliChild(['resume', '--entry', a.key, '--deals', '8000', '--chunk', '2000', '--store', w.dir], { FAKE_TRAIN_MS_PER_K: '800', FAKE_TRAIN_PIDS: pids, STORE_CLI_EXIT_FILE: exitFile }, wrap);
       assert.ok(await waitFor(() => /chunk 4000\/8000/.test(c.out())), 'chunk 1 done: ' + c.out() + c.err());
       assert.ok(await waitFor(() => pidsOf(pids).length >= 2), 'chunk 2 runs');
       await delay(300);
       const mw = pidsOf(pids)[1]; assert.ok(alive(mw), 'the fake mwcli of chunk 2 runs');
       process.kill(-c.child.pid, 'SIGINT');   // what a terminal sends on Ctrl+C: the whole foreground process group
       const x = await c.exit;
-      assert.equal(x.code, 0, 'exit 0 (paused); timeout wrapper ' + c.usedTimeout + '; ' + c.out() + c.err());
+      // the CLI's own exit code: 0 (paused), always. The wrapper's: GNU timeout passes the child's code on (0); another timeout (Ubuntu 26.04's
+      // uutils) is itself ended by the terminal's SIGINT (130 / SIGINT) while the CLI under it goes on to pause - the CLI is what is tested
+      assert.ok(await waitFor(() => fs.existsSync(exitFile), 30000), 'the CLI ended: ' + c.out() + c.err());
+      assert.equal(fs.readFileSync(exitFile, 'utf8'), '0', 'the CLI exits 0 (paused); timeout wrapper ' + c.usedTimeout + '; ' + c.out() + c.err());
+      if (!c.usedTimeout || GNU_TIMEOUT) assert.equal(x.code, 0, 'exit 0 (paused); timeout wrapper ' + c.usedTimeout + '; ' + c.out() + c.err());
+      else assert.ok(x.code === 0 || x.code === 130 || x.signal === 'SIGINT', 'a non-GNU timeout: 0, or ended by the SIGINT itself: ' + JSON.stringify(x));
       assert.match(c.out(), /paused: 6000\/8000 deals \(resume run-/, 'the running chunk FINISHED (6000), the next did not start: ' + c.out());
       assert.doesNotMatch(c.out(), /discarded/); assert.match(c.err(), /pausing at the next chunk boundary/);
       assert.equal(pidsOf(pids).length, 2, 'no further chunk started'); assert.deepEqual(pidsOf(pids).filter(alive), [], 'no mwcli left');
@@ -827,7 +835,7 @@ test('M6.5 P REAL 5.36: linked analysis with opts.store - stages stored, reused 
   try {
     const work = path.join(w.base, 'work'); fs.mkdirSync(work);
     const m = EM.createManager({ root: ROOT, dataDir: path.join(w.base, 'data'), workBase: work, env: { EIGHTMAX_M65_MWCLI: M36, EIGHTMAX_M65_MWCLI_SHA256: shaFile(M36) }, buildIdTimeoutMs: 8000, capabilitiesTimeoutMs: 8000 });
-    const hook = SS.analysisHook(w.store), small = { budgets: { preflop: 20000, flop: 20000 }, limits: { threads: 1, memMiB: 2048, evSamples: 2000 } };
+    const hook = SS.analysisHook(w.store), small = { budgets: { preflop: 20000, flop: 20000 }, limits: { threads: 1, memMiB: 2048, evSamples: 2000 }, qualityGate: 'record' }; // store mechanics; at 20k deals the enforced gate (tests/linked-quality-0370m65) refuses ev-ci95
     const run = (o, withStore) => L.analyzeLinked(rec, 8, Object.assign({}, small, o || {}, withStore ? { store: hook } : {}), { engineManager: m, root: ROOT, workBase: work });
     const r1 = await run({}, true);
     assert.equal(r1.resultClass, 'approximate', JSON.stringify(r1.errors)); assert.deepEqual(r1.linked.stages.map((x) => x.measurements.store.hit), ['trained', 'trained']);
