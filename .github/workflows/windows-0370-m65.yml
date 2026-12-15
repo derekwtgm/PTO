@@ -530,7 +530,9 @@ jobs:
           $p = Start-Process -FilePath $node -ArgumentList ((@('--test', '--test-reporter=tap', '--test-concurrency=1', '--test-timeout=600000') + $tests) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit(); $rc = $p.ExitCode
           Get-Content $log | Where-Object { $_ -match '^not ok|^# |# SKIP' } | Select-Object -Last 150; if ((Get-Item $err).Length -gt 0) { '--- stderr ---'; Get-Content $err | Select-Object -Last 40 }
           # a skip because the browser is missing is a failure here: this job exists to run them
-          $pwSkips = @(Get-Content $log | Where-Object { $_ -match '# SKIP' -and $_ -match '(?i)playwright|chromium|browser' }); "skipped for a missing browser: $($pwSkips.Count)"; $pwSkips
+          # the skip REASON (the text after '# SKIP') decides, not the test name: run 49540279653 counted the 4K panel test, named '... in the browser ...' and
+          # skipped for want of the Linux engines (it runs in the linux job, whose gate fails on any engine skip), as a missing browser
+          $pwSkips = @(Get-Content $log | Where-Object { $_ -match '# SKIP (.*)$' -and $Matches[1] -match '(?i)playwright|chromium|browser' }); "skipped for a missing browser: $($pwSkips.Count)"; $pwSkips
           "ui tests exit $rc"; if ($rc -ne 0 -or $pwSkips.Count -gt 0) { exit 1 }
       - name: Push the results to branch m65-0370-results/<run id>-ui
         if: always()
@@ -581,7 +583,9 @@ jobs:
           function Launch([string]$cmd, [string]$letter, [string]$name) {
             $log = Join-Path $out ($name + '.log'); $err = Join-Path $out ($name + '.err.log')
             $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList ('/d /c ""' + (Join-Path $env:APP $cmd) + '" ' + $letter + ' "' + $res + '""') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
-            Get-Content $log | Select-Object -Last 40; return $p.ExitCode
+            # the tail goes to the host, not to the pipeline: a function returns EVERY pipeline value, and an array compared with -ne 0 is
+            # always true (release run 49540279653 failed A, S and N that had exit 0 this way); only the exit code is returned
+            Get-Content $log | Select-Object -Last 40 | Out-Host; return [int]$p.ExitCode
           }
           $a = Launch 'RUN-0370-MILESTONE6.5-TESTS.cmd' 'A' 'm65-A'; Say "RUN-0370-MILESTONE6.5-TESTS.cmd A exit $a (expected 0)"; if ($a -ne 0) { $rc = 1 }
           $e = Launch 'RUN-0370-MILESTONE6.5-TESTS.cmd' 'E' 'm65-E'; Say "RUN-0370-MILESTONE6.5-TESTS.cmd E exit $e (0, or 1 with the install test NOT RUN: no engine folder given)"
