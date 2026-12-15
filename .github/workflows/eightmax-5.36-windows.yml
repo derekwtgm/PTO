@@ -242,7 +242,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'   # native stderr redirected to a file must not stop the step (Windows PowerShell 5.1)
           $o = Join-Path $env:RUNNER_TEMP 'em536-regression'; $rc = 0; $exe = (Resolve-Path .\mwcli.exe).Path
-          foreach ($t in @(ConvertFrom-Json $env:SELFTESTS)) {
+          # Windows PowerShell 5.1 emits a JSON array as ONE object (run 49526134330 ran all five flags as one command): unroll it
+          $list = @($env:SELFTESTS | ConvertFrom-Json | ForEach-Object { $_ }); "self-tests requested: $($list.Count)" | Tee-Object -FilePath (Join-Path $o 'selftests.txt') -Append
+          foreach ($t in $list) {
             if (-not $t) { continue }
             $w = Join-Path $o ('selftest' + $t.flag.Substring(10)); New-Item -ItemType Directory -Force -Path $w | Out-Null
             $a = @($t.args | ForEach-Object { $_.Replace('{OUT}', $w) })
