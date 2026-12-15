@@ -21,7 +21,7 @@ run is the check that decides whether that matters.
 49540279653): Windows FAIL (orphan rule only, harness defect, fixed in RC2), Linux PASS. 1 h on RC2 (run 49566816623): Windows
 PASS, Linux PASS. 4 h (Windows, run 49566816623): **PASS** (11/11 rules). 8 h (PC, choice D): **NOT RUN**. Temp files, handles / fds and
 threads: 0 findings in every run that has been judged. Orphan processes: 0 findings in every judged run except the RC1 Windows
-1-hour run, whose 492 findings were reused process IDs (section 3.3). PENDING and NOT RUN are not passes.
+1-hour run, whose 492 findings were reused process IDs (section 3.3). CANCELLED, INVALID, PENDING and NOT RUN are not passes.
 
 Sources:
 - the Workbench document `docs/ENDURANCE-0.37.0-M6.5.md` (named "ENDURANCE" below, with its section);
@@ -194,11 +194,14 @@ calc-memory, train-corrupt, engine-broken, train-cancel; every one ended with it
 | the UI gate counted a skipped test by its name (ui and clean jobs failed on RC1; the tests had 0 failures) | fixed | commit `28578ba8` |
 | a PowerShell function in the workflow returned an array (ui and clean jobs on RC1) | fixed | commit `28578ba8` |
 | the linux job counted `RESULT: PASS` lines with `grep -c`, so it also counted the indented nested 6.4 / 6.3 runner lines (6 of 3) and failed | counts top-level `^RESULT: PASS` lines only; a rerun of a failed file that the 6.4 ZIP does not contain is recorded as "absent" | commit `c56aebe6` |
+| the linux job judged an alone rerun of a failed file, and the 6.5 suite, by `# fail 0` only; Node reports a test killed by --test-timeout as cancelled, so a cancelled test (solver-analysis-ui-0370m65) counted as a pass | an alone pass needs exit 0, `# fail 0` and `# cancelled 0`; the suite needs `# fail 0` and `# cancelled 0`; per-file --test-timeout 1,800 s (was 600 s), the largest per-test limit any test declares | commit `dcf29f65` |
 
-The last three are workflow defects (CI only); the two RC2 fixes (orphan check, runner test) changed tools and tests only, with no analysis or solver change. The
+The last four are workflow defects (CI only); the two RC2 fixes (orphan check, runner test) changed tools and tests only, with no analysis or solver change. The
 linux job of run 49566816623 still failed on the counting defect, because the fix came after that run; the first Linux-only rerun
 of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test failure; the workflow's own RESULT count did not run before the cancellation); the second
-(run 49627199083, limit 270 minutes) is **PENDING**.
+(run 49627199083, limit 270 minutes) is **INVALID** (GitHub success, but a cancelled test was judged as passed; 6.5 suite 1950 tests,
+1897 pass, 0 fail, 1 cancelled, 52 skipped; 6.4 suite 1718 tests, 1666 pass, 1 fail, 51 skipped); the third (run 49655342971, fix
+`dcf29f65`) is **PENDING**.
 
 ## 6. Limits of this round
 
@@ -207,5 +210,5 @@ of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test f
 - On Linux the select / rollback part of `engine-restart` is never tried (development override). On Windows it runs, but only in the CI
   runs whose evidence is outside the tree.
 - The Windows sampler (PowerShell `Get-CimInstance`, console hosts, nvidia-smi) was first exercised on Windows in the CI runs.
-- **Remaining:** the second Linux-only rerun of RC2 (run 49627199083, PENDING) and the 8-hour PC
-  run (NOT RUN).
+- **Remaining:** the third Linux-only rerun of RC2 (run 49655342971, PENDING; the second, run 49627199083, is INVALID) and the
+  8-hour PC run (NOT RUN).

@@ -20,20 +20,23 @@ Results:
 - the Workbench ZIP (release candidate 2), SHA-256 `441582d5...4a65`, a combined standalone package;
 - the 5.36 release ZIP, SHA-256 `5ebd7623...fe77`.
 
-Release candidate 1 (`32db7fd7...426d`) is superseded by release candidate 2 (section 1). One CI item is still PENDING (the second Linux-only rerun), and every
-PC test is NOT RUN.
+Release candidate 1 (`32db7fd7...426d`) is superseded by release candidate 2 (section 1). The second Linux-only rerun is INVALID (a workflow defect counted a cancelled test as passed). One CI item is still PENDING (the third
+Linux-only rerun, run 49655342971), and every PC test is NOT RUN.
 
 **Status:** development complete; release candidate 2 built. Acceptance is **open**:
 - 5.36 self-test fix run 49527344216: self-tests fixed (all exit 0); regression job **FAIL** (898 passed, 24 failed, 112 skipped);
   in round 5 (run 49549142817) the regression job is still **FAIL** with 18 failures, classified with 0 attributed to 5.36
   (section 11.1);
 - final validation run 49566816623 of the RC2 ZIP: every job PASS except `linux` (FAIL, workflow counting defect, fixed in
-  c56aebe6) and the launcher I / V jobs (exit 1 by design, with NOT RUN items); the 4-hour Windows endurance in that run: **PASS** (240 min, 10667 jobs, 0 unexpected, orphans 0);
-- the first Linux-only rerun, run 49595270742 (workflow fix c56aebe6): CANCELLED by the 150-minute job limit, not a test failure. 6.5 suite 1949 tests, 1895 pass, 0 fail, 2 cancelled (linked-analysis-0370m65 and solver-analysis-ui-0370m65 hit the 600 s per-file timeout under parallel load), 52 skipped; 6.4 suite 1718 tests, 1665 pass, 2 fail (capture-029 'host keeps ONE helper session per window', a JSON parse error, and the host-slots-0370m62 Mono desktop-host eight-slots test, 'condition not reached'; both files passed alone three times), 51 skipped; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; every failed file re-run alone passed (capture-029, host-slots-0370m62, linked-analysis-0370m65 three times each; solver-analysis-ui-0370m65 twice) until the job limit stopped it;
-- the second Linux-only rerun, run 49627199083 (job limit raised to 270 minutes at 3a9e128b, nothing else changed): **PENDING**;
+  c56aebe6, and solver-analysis-ui-0370m65 CANCELLED alone three times (600 s per-file timeout), not a pass) and the launcher I / V jobs (exit 1 by design, with NOT RUN items); the 4-hour Windows endurance in that run: **PASS** (240 min, 10667 jobs, 0 unexpected, orphans 0);
+- the first Linux-only rerun, run 49595270742 (workflow fix c56aebe6): CANCELLED by the 150-minute job limit, not a test failure. 6.5 suite 1949 tests, 1895 pass, 0 fail, 2 cancelled (linked-analysis-0370m65 and solver-analysis-ui-0370m65 hit the 600 s per-file timeout under parallel load), 52 skipped; 6.4 suite 1718 tests, 1665 pass, 2 fail (capture-029 'host keeps ONE helper session per window', a JSON parse error, and the host-slots-0370m62 Mono desktop-host eight-slots test, 'condition not reached'; both files passed alone three times), 51 skipped; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; re-run alone, capture-029, host-slots-0370m62 and linked-analysis-0370m65 passed three times each (cancelled 0); solver-analysis-ui-0370m65 was CANCELLED twice (5 pass, 1 cancelled: its real-engine 4K browser test hit the 600 s per-file timeout), not a pass, though the workflow logged it as pass; its third alone run was stopped by the job limit;
+- the second Linux-only rerun, run 49627199083 (job limit raised to 270 minutes at 3a9e128b, nothing else changed): **INVALID**, not a pass: GitHub reports success, but the workflow judged a cancelled test as passed (workflow defect, fixed in dcf29f65). 6.5 suite 1950 tests, 1897 pass, 0 fail, 1 cancelled (solver-analysis-ui-0370m65), 52 skipped (0 for want of a real engine); 6.4 suite 1718 tests, 1666 pass, 1 fail (host-slots-0370m62 Mono eight-slots test), 51 skipped; host-slots-0370m62 passed alone three times in both trees; solver-analysis-ui-0370m65 alone was CANCELLED three times (5 pass, 1 cancelled each), wrongly logged as pass; the workflow's count read 3 of 3 top-level RESULT: PASS;
+- the third Linux-only rerun, run 49655342971 (workflow fix dcf29f65: an alone pass needs exit 0, `# fail 0` and `# cancelled 0`; per-file timeout 1,800 s): **PENDING**;
+- local evidence, not CI: the real-engine 4K browser test of solver-analysis-ui-0370m65 (3840 x 2160 at 125 %), run alone with no 600 s cap in the Linux development container (pinned Linux 5.35, Linux 5.36 build 7f8469d8a33cab7f, Playwright Chromium): pass 1, fail 0, cancelled 0, 631 s (10 min 31 s);
 - PC tests S, E, G, V, T and D: **NOT RUN**.
 
-PENDING, NOT RUN and SKIPPED are never counted as passes.
+CANCELLED, INVALID, PENDING, NOT RUN and SKIPPED are never counted as passes. The real-engine 4K browser test (the 6.5 Solver Analysis
+panel at 3840 x 2160, ui65) has not completed in any release CI run; it has a local pass only.
 
 No result in this milestone is claimed to be game-theory optimal, and no percentage of GTO accuracy is stated anywhere. Every
 analysis result carries `gtoClaim: false` and `accuracyVerified: false`. Percentages below are shares of cells or decisions that
@@ -46,7 +49,8 @@ met a stated rule, not accuracy.
 - 5.36 solver tree (`<dev>/em536/src`, head `8d5f383`): RELEASE-5.36.md, BUILD-5.36.md, SOLVER-API-1.0.md, CHANGELOG.md, README.txt.
 - The Milestone 6.4 reports, for the "before" figures.
 - CI results not stored in either tree (5.36 Windows CI, Workbench suites, endurance round 2, final validation runs 49540279653 and
-  49566816623), as recorded by the release team from the job logs. Each is named as such where it is used.
+  49566816623, Linux-only reruns 49595270742 and 49627199083), as recorded by the release team from the job logs and the raw TAP
+  files on the results branches. Each is named as such where it is used.
 - 5.36 Windows CI regression classification: `release-5.36/WINDOWS-CI-REGRESSION-5.36.md` on branch eightmax-5.36.
 
 Companion reports:
@@ -344,7 +348,8 @@ No leak was confirmed. Orphan processes and temp files: 0 real findings (the 492
 | workflow `ui` gate (run 49540279653): a skipped test was counted by its name | fixed; the tests themselves had 0 failures | commit `28578ba8` |
 | workflow `clean` job (run 49540279653): a PowerShell function returned an array | fixed; the tests themselves had 0 failures | commit `28578ba8` |
 | workflow `linux` job limit of 150 minutes too short (run 49595270742 cancelled while re-running failed files alone) | limit 270 minutes; no test, per-test timeout or rule changed | commit `3a9e128b` |
-| workflow `linux` job (runs 49540279653 and 49566816623): `RESULT: PASS` lines counted with grep -c, including the indented nested 6.4/6.3 runner lines (6 of 3) | counts top-level `^RESULT: PASS` lines only; a rerun of a failed file absent from the 6.4 ZIP is recorded as "absent" | commit `c56aebe6` (first Linux-only rerun of RC2 (run 49595270742) CANCELLED at the 150-minute job limit (not a test failure); second (run 49627199083, limit 270 min) **PENDING**) |
+| workflow `linux` job (runs 49540279653 and 49566816623): `RESULT: PASS` lines counted with grep -c, including the indented nested 6.4/6.3 runner lines (6 of 3) | counts top-level `^RESULT: PASS` lines only; a rerun of a failed file absent from the 6.4 ZIP is recorded as "absent" | commit `c56aebe6` (first Linux-only rerun of RC2 (run 49595270742) CANCELLED at the 150-minute job limit (not a test failure); second (run 49627199083, limit 270 min) **INVALID**) |
+| workflow `linux` job (runs 49540279653, 49566816623, 49595270742 and 49627199083): an alone rerun of a failed file, and the 6.5 suite, were judged by `# fail 0` only; Node reports a test killed by --test-timeout as cancelled, so a cancelled test (solver-analysis-ui-0370m65) counted as a pass | an alone pass needs exit 0, `# fail 0` and `# cancelled 0`; the suite needs `# fail 0` and `# cancelled 0`; per-file --test-timeout 1,800 s (was 600 s), the largest per-test limit any test declares | commit `dcf29f65` (found after run 49627199083; third Linux-only rerun, run 49655342971, **PENDING**) |
 
 ### 10.2 Remaining (open)
 
@@ -363,7 +368,7 @@ No leak was confirmed. Orphan processes and temp files: 0 real findings (the 492
 | no timing re-measured with the final build `7f8469d8a33cab7f`; the CI performance job (`ci-perf-job.yml`) NOT RUN | timings belong to the measured builds | PERFORMANCE 8 |
 | idle RSS floor creep (0.2 to 1.2 MB/min over 10 min) | not seen in the 4-hour Windows run (slope 0.02 MB/min, 6.2 MB of 87.7 allowed); the 8-hour PC run (NOT RUN) remains | ENDURANCE 5.3 |
 | 5.36 Windows CI regression job FAIL: 18 failures, of which 16 test defects, 1 known pre-existing (c1d520), 1 open warning (v52 native host study, cause not established); 0 attributed to 5.36 | the tests are not corrected in 5.36 because that changes the build id; a patch is prepared for the next solver release | `release-5.36/WINDOWS-CI-REGRESSION-5.36.md` (branch eightmax-5.36) |
-| 6.5 Linux suite under parallel load: 1 fail, 1 cancelled in run 49566816623 (files engine-manager-0370m65, host-slots-0370m62, solver-analysis-ui-0370m65) | load-sensitive: each passed alone three times | run 49566816623 |
+| Linux suites under parallel load in run 49566816623: 6.5 suite 1 fail, 1 cancelled and 6.4 suite 1 fail (files engine-manager-0370m65, host-slots-0370m62, solver-analysis-ui-0370m65) | engine-manager-0370m65 and host-slots-0370m62 passed alone three times (load-sensitive); solver-analysis-ui-0370m65 was CANCELLED alone in every run (its real-engine 4K test needs about 631 s, above the old 600 s per-file cap); CI result PENDING (run 49655342971) | runs 49566816623 to 49627199083 |
 
 ## 11. Tests and CI
 
@@ -377,7 +382,7 @@ No leak was confirmed. Orphan processes and temp files: 0 real findings (the 492
 | Workbench full Node suite (Linux, development container, earlier tree before RC2) | 1949 tests: 1830 pass, 0 fail, 119 skipped | CI record (release team) |
 | Workbench development CI round 3, Linux | 254 tests: 249 pass, 0 fail, 5 skipped | CI record |
 | endurance round 2, 1 h, Windows and Linux | PASS, 11/11 rules each | CI record |
-| final validation of RC1, run 49540279653 (cancelled after its defects were found) | PASS: plan, package, pin536, launcher S, launcher 64N, launcher 64I, profile, startup, dialog, full (m64), endurance Linux 1 h. FAIL: ui and clean (workflow defects only, tests 0 failures; fixed in `28578ba8`); full (m65) 1817 passed, 1 failed (runner test defect); endurance Windows 1 h (orphan rule only, harness defect); linux (workflow counting defect). Launcher V and I: NOT RUN by design | CI record (job logs) |
+| final validation of RC1, run 49540279653 (cancelled after its defects were found) | PASS: plan, package, pin536, launcher S, launcher 64N, launcher 64I, profile, startup, dialog, full (m64), endurance Linux 1 h. FAIL: ui and clean (workflow defects only, tests 0 failures; fixed in `28578ba8`); full (m65) 1817 passed, 1 failed (runner test defect); endurance Windows 1 h (orphan rule only, harness defect); linux (workflow counting defect; solver-analysis-ui-0370m65 re-run alone was CANCELLED three times, not a pass). Launcher V and I: NOT RUN by design | CI record (job logs) |
 | Linux suite of RC2 (local container) | 1950 tests: 1786 passed, 0 failed, 164 skipped (engine variables unset) | release team |
 | final validation of RC2, run 49566816623: package | PASS: 2298 of 2298 files verified after extraction | CI record (job logs); request `ci-request-0370m65.json` |
 | run 49566816623: pin536 | PASS: EightMaxBuild=7f8469d8a33cab7f on Windows; program SHA-256 matches | CI record |
@@ -388,14 +393,16 @@ No leak was confirmed. Orphan processes and temp files: 0 real findings (the 492
 | run 49566816623: full (m64) | PASS: 144 checks passed, 0 failed, 5 skipped; unit suite 1649 passed, 0 failed, 69 skipped | CI record |
 | run 49566816623: launcher S, 64N, 64I | PASS (S: 5.35 alone and 5.36 alone reproduce the committed expectations, build ids 2e68f567199245a4 and 7f8469d8a33cab7f) | CI record |
 | run 49566816623: launcher I | job exit 1 by design: startup PASS, suites PASS (62 tests skipped); choice E "install an engine folder" NOT RUN (PC test) | CI record |
-| run 49566816623: launcher V (3840x2160 at 125 %, virtual display) | job exit 1 by design: only ui65 (4K Solver Analysis panel test) NOT RUN; it needs Playwright and the Linux engine builds and runs in the Linux job | CI record |
+| run 49566816623: launcher V (3840x2160 at 125 %, virtual display) | job exit 1 by design: only ui65 (4K Solver Analysis panel test) NOT RUN; it needs Playwright and the Linux engine builds; in the Linux job it has not completed in CI yet (cancelled at the 600 s per-file timeout in every run so far; PENDING in run 49655342971); local pass only (631 s) | CI record |
 | run 49566816623: endurance 1 h, Windows and Linux | PASS, both (section 9) | CI record |
-| run 49566816623: linux | **FAIL** only by the workflow counting defect (6 of 3 RESULT lines). 6.5 suite: 1950 tests, 1896 pass, 1 fail, 1 cancelled, 52 skipped (0 for want of a real engine); 6.4 suite: 1718 tests, 1666 pass, 1 fail, 51 skipped. The failed 6.5 files (engine-manager-0370m65, host-slots-0370m62, solver-analysis-ui-0370m65) passed alone three times: load-sensitive, not hidden. Runner startup / suites / m64:all top-level RESULT: PASS | CI record |
+| run 49566816623: linux | **FAIL** by the workflow counting defect (6 of 3 RESULT lines); also a real non-pass: solver-analysis-ui-0370m65 CANCELLED alone three times (see below). 6.5 suite: 1950 tests, 1896 pass, 1 fail, 1 cancelled, 52 skipped (0 for want of a real engine); 6.4 suite: 1718 tests, 1666 pass, 1 fail, 51 skipped. Re-run alone three times: engine-manager-0370m65 (17 pass, 1 skipped, 0 cancelled) and host-slots-0370m62 passed (load-sensitive, not hidden); solver-analysis-ui-0370m65 was CANCELLED each time (5 pass, 1 cancelled: the real-engine 4K test hit the 600 s per-file timeout), not a pass. Runner startup / suites / m64:all top-level RESULT: PASS | CI record |
 | run 49566816623: endurance Windows 4 h | PASS (240 min, 10667 jobs, 0 unexpected, 11 of 11 rules; section 9) | CI record |
-| first Linux-only rerun of RC2, run 49595270742 (`c56aebe6`) | **CANCELLED** at the 150-minute job limit (not a test failure); 6.5 suite 1949/1895/0 fail/2 cancelled (600 s timeouts under load)/52; 6.4 suite 1718/1665/2 fail/51; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; every alone rerun that finished passed | CI record |
-| second Linux-only rerun of RC2, run 49627199083 (`3a9e128b`, job limit 270 min) | **PENDING** | CI record |
+| first Linux-only rerun of RC2, run 49595270742 (`c56aebe6`) | **CANCELLED** at the 150-minute job limit (not a test failure); 6.5 suite 1949/1895/0 fail/2 cancelled (600 s timeouts under load)/52; 6.4 suite 1718/1665/2 fail/51; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; re-run alone, capture-029, host-slots-0370m62 and linked-analysis-0370m65 passed three times each; solver-analysis-ui-0370m65 was CANCELLED twice (600 s per-file timeout), not a pass | CI record |
+| second Linux-only rerun of RC2, run 49627199083 (`3a9e128b`, job limit 270 min) | **INVALID**, not a pass: GitHub reports success, but the workflow judged a cancelled test as passed (workflow defect, fixed in dcf29f65). 6.5 suite 1950 tests, 1897 pass, 0 fail, 1 cancelled (solver-analysis-ui-0370m65), 52 skipped (0 for want of a real engine); 6.4 suite 1718 tests, 1666 pass, 1 fail (host-slots-0370m62 Mono eight-slots test), 51 skipped; host-slots-0370m62 passed alone three times in both trees; solver-analysis-ui-0370m65 alone was CANCELLED three times (5 pass, 1 cancelled each), wrongly logged as pass; the workflow's count read 3 of 3 top-level RESULT: PASS | CI record (job log, raw TAP files) |
+| third Linux-only rerun of RC2, run 49655342971 (`dcf29f65`) | **PENDING** | CI record |
+| real-engine 4K browser test alone (Linux development container, no 600 s cap) | local evidence, not CI: pass 1, fail 0, cancelled 0, 631 s | local run |
 
-The skipped tests are not passes. The test expectation changes of this milestone are listed with reasons in
+The skipped, cancelled and INVALID results are not passes. The test expectation changes of this milestone are listed with reasons in
 docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md: no test was disabled, skipped or removed, and no acceptance threshold changed.
 
 **Milestone 6.4 baseline (PC):**
@@ -440,7 +447,7 @@ From `EightMax-0.37.0-Milestone-6.5-PC-Test-Instructions.md`. All are **NOT RUN*
 | 1 | S | 5.36 and 5.35 standalone on the i7-13700F, bit for bit against the committed expectations | 1 to 3 min |
 | 2 | E | engine install / rollback on Windows 11 with the real 5.36 release | 2 to 10 min |
 | 3 | G | GPU benchmark: CPU, CUDA, OpenCL on the RTX 4060 Ti, hybrid, agreement | 10 to 60 min |
-| 4 | V | 4K display check at 3840 x 2160, 125 % (the 6.5 panel part is NOT RUN on Windows by design) | 35 to 60 min |
+| 4 | V | 4K display check at 3840 x 2160, 125 % (the 6.5 panel part is NOT RUN on Windows by design; its Linux CI run is PENDING in run 49655342971, local pass only) | 35 to 60 min |
 | 5 | T | thread sweep 1 to 24 threads | 1 to 6 h |
 | 6 | D | 8-hour endurance | about 8 h 30 min |
 
@@ -460,7 +467,10 @@ These are taken from the sources; none is a promise.
 ## 14. Next objectives
 
 1. Close the release:
-   - obtain the result of the second Linux-only rerun of RC2 (run 49627199083);
+   - obtain the result of the third Linux-only rerun of RC2 (run 49655342971, workflow fix dcf29f65); the second (run 49627199083) is
+     INVALID and cannot close the release;
+   - confirm in CI that the real-engine 4K browser test (solver-analysis-ui-0370m65) completes under the 1,800 s per-file limit (so
+     far a local pass only, 631 s);
    - correct the 16 5.36 test defects in the next solver release, and establish the cause of the v52 warning;
    - run the PC tests S, E, G, V, T and D.
 2. Re-derive the hardware rule from the PC thread sweep, and make it non-provisional only when every useful count is measured cleanly.

@@ -19,8 +19,9 @@ default engine, and lets the user select, install and roll back an engine **with
   defects (section 8), and that run was cancelled.
 - Final validation run 49566816623 on RC2: package, pin536, ui, clean, dialog, startup, profile, full (m65), full (m64), launcher S,
   64N and 64I, endurance Windows 1 h and endurance Linux 1 h PASS. Launcher I and V exit 1 by design (NOT RUN items). The linux job is
-  FAIL only because of a workflow counting defect. The 4-hour Windows endurance in run 49566816623 is **PASS** (240 min, 10667 jobs, 0 unexpected), the first Linux-only
-  rerun of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test failure), and the second (run 49627199083) is **PENDING**.
+  FAIL by a workflow counting defect, and it also had a real non-pass: solver-analysis-ui-0370m65 was CANCELLED alone three times at the 600 s timeout, which the workflow wrongly judged as a pass. The 4-hour Windows endurance in run 49566816623 is **PASS** (240 min, 10667 jobs, 0 unexpected), the first Linux-only
+  rerun of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test failure), the second (run 49627199083) is **INVALID** (GitHub success, but the workflow judged a cancelled test as passed; fixed in `dcf29f65`),
+  and the third (run 49655342971) is **PENDING**.
 - Windows CI of the 5.36 branch: run 49526134330 PASS (`test_windows.ps1` 126 passed, 0 failed, 0 skipped; compatibility against 5.35
   succeeded; build-linux rebuilt the four Windows programs byte-identical). Round 4, run 49527344216 (self-test fix): build, self-tests
   and compat PASS, `test_windows.ps1` 126/0/0, regression **FAIL** (898 passed, 24 failed, 112 skipped). Round 5, run 49549142817 (CI
@@ -225,16 +226,18 @@ Choice E / I of `RUN-0370-MILESTONE6.5-TESTS.cmd` installs from the extracted re
 | Windows fake engine hang (tree kill) | Windows | The test runs on Windows only. It is part of full (m65) in run 49566816623, which passed (1819 passed, 0 failed, 131 skipped); the run does not break out whether this test ran or was skipped. |
 | Full Workbench Node suite (earlier development tree, before RC2) | Linux, this container | 1949 tests: 1830 pass, 0 fail, 119 skipped |
 | Full Workbench Node suite, RC2 | Linux, locally | 1950 tests: 1786 passed, 0 failed, 164 skipped (engine variables unset) |
-| Final validation run 49566816623 (RC2), linux job | Linux runner | **FAIL** as a job, only because of the workflow counting defect (6 of 3 `RESULT` lines). 6.5 suite: 1950 tests, 1896 pass, 1 fail, 1 cancelled, 52 skipped. 6.4 suite: 1718 tests, 1666 pass, 1 fail, 51 skipped. The files that failed under parallel load (engine-manager-0370m65, host-slots-0370m62, solver-analysis-ui-0370m65) passed alone three times; they are load-sensitive. |
+| Final validation run 49566816623 (RC2), linux job | Linux runner | **FAIL** as a job, for two reasons: the workflow counting defect (6 of 3 `RESULT` lines), and the CANCELLED solver-analysis-ui-0370m65 alone runs below, which the cancelled-as-pass defect had masked. 6.5 suite: 1950 tests, 1896 pass, 1 fail, 1 cancelled, 52 skipped. 6.4 suite: 1718 tests, 1666 pass, 1 fail, 51 skipped. Of the files that failed under parallel load, engine-manager-0370m65 and host-slots-0370m62 passed alone three times (load-sensitive); solver-analysis-ui-0370m65 was CANCELLED alone three times (5 pass, 1 cancelled: the real-engine 4K test hit the 600 s per-file timeout), not a pass. |
 | Final validation run 49566816623 (RC2), endurance | Windows / Linux runners | Windows 1 h PASS (2151 jobs, 0 unexpected, orphans 0); Linux 1 h PASS (3979 jobs, 0 unexpected, orphans 0); Windows 4 h PASS (240 min, 10667 jobs, 0 unexpected, orphans 0, working set +6.2 MB of 87.7 allowed) |
-| First Linux-only rerun of RC2, run 49595270742 (workflow fix `c56aebe6`) | Linux runner | **CANCELLED** at the 150-minute job limit, not a test failure: 6.5 suite 1949 tests, 1895 pass, 0 fail, 2 cancelled (600 s timeouts under load), 52 skipped; 6.4 suite 1718 tests, 1665 pass, 2 fail, 51 skipped; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; every alone rerun that finished passed |
-| Second Linux-only rerun of RC2, run 49627199083 (job limit 270 min, `3a9e128b`) | Linux runner | **PENDING** |
+| First Linux-only rerun of RC2, run 49595270742 (workflow fix `c56aebe6`) | Linux runner | **CANCELLED** at the 150-minute job limit, not a test failure: 6.5 suite 1949 tests, 1895 pass, 0 fail, 2 cancelled (600 s timeouts under load), 52 skipped; 6.4 suite 1718 tests, 1665 pass, 2 fail, 51 skipped; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; re-run alone, capture-029, host-slots-0370m62 and linked-analysis-0370m65 passed three times each; solver-analysis-ui-0370m65 was CANCELLED twice (600 s per-file timeout), not a pass |
+| Second Linux-only rerun of RC2, run 49627199083 (job limit 270 min, `3a9e128b`) | Linux runner | **INVALID**, not a pass: GitHub reports success, but the workflow judged a cancelled test as passed (workflow defect, fixed in dcf29f65). 6.5 suite 1950 tests, 1897 pass, 0 fail, 1 cancelled (solver-analysis-ui-0370m65), 52 skipped (0 for want of a real engine); 6.4 suite 1718 tests, 1666 pass, 1 fail (host-slots-0370m62 Mono eight-slots test), 51 skipped; host-slots-0370m62 passed alone three times in both trees; solver-analysis-ui-0370m65 alone was CANCELLED three times (5 pass, 1 cancelled each), wrongly logged as pass; the workflow's count read 3 of 3 top-level RESULT: PASS |
+| Third Linux-only rerun of RC2, run 49655342971 (workflow fix `dcf29f65`) | Linux runner | **PENDING** |
+| Real-engine 4K browser test of solver-analysis-ui-0370m65, alone, no 600 s cap | Linux, development container | local evidence, not CI: pass 1, fail 0, cancelled 0, 631 s |
 | Dev CI round 3 | Linux | 254 tests: 249 pass, 0 fail, 5 skipped |
 | 5.36 branch Windows CI, run 49526134330 | Windows runner | `test_windows.ps1` 126 passed, 0 failed, 0 skipped |
 | 5.36 branch Windows CI, round 4, run 49527344216 (self-test fix) | Windows runner | build-windows, build-linux (byte-identical), compat PASS; self-tests 47/48/49/57/571 exit 0; `test_windows.ps1` 126 passed, 0 failed, 0 skipped; regression **FAIL**: 898 passed, 24 failed, 112 skipped |
 | 5.36 branch Windows CI, round 5, run 49549142817 (CI environment only) | Windows runner | build, self-tests, `test_windows.ps1` (126/0/0) and compat PASS; regression **FAIL**: 904 passed, 18 failed, 112 skipped |
 
-Skipped, NOT RUN and PENDING items are not passes.
+Skipped, cancelled, INVALID, NOT RUN and PENDING items are not passes.
 
 Classification of the 18 regression failures of round 5 (`release-5.36/WINDOWS-CI-REGRESSION-5.36.md` on branch `eightmax-5.36`):
 - 16 are test-portability or test-assumption defects (CRLF, a program copied without `.exe`, the MinGW `--gc-sections` probe link,
@@ -256,6 +259,9 @@ Defects found and fixed by CI (RC1 run 49540279653 and after):
 - **Cross-drive runner test:** the R-1/R-2 runner test put its fake tool in the temp folder on another drive than the app, where no
   relative path exists (1 of 1818 failed in full (m65)). It now creates the tool inside the app folder in that case (RC2).
 - **Workflow counting:** the linux job counted nested `RESULT: PASS` lines (6 of 3). Fixed in `c56aebe6` (top-level lines only).
+- **Cancelled counted as pass:** the linux job judged an alone rerun of a failed file, and the 6.5 suite, by `# fail 0` only;
+  Node reports a test killed by --test-timeout as cancelled, so a cancelled test (solver-analysis-ui-0370m65) counted as a pass
+  (found after run 49627199083). Fixed in `dcf29f65`: an alone pass needs exit 0, `# fail 0` and `# cancelled 0`; the suite needs `# fail 0` and `# cancelled 0`; per-file --test-timeout 1,800 s (was 600 s), the largest per-test limit any test declares.
 - **UI gate:** the gate counted a skipped test by its name. Fixed in `28578ba8`.
 - **PowerShell array:** a PowerShell function returned an array. Together with the UI gate defect it failed the ui and clean jobs of
   RC1 (the tests themselves had 0 failures). Fixed in `28578ba8`.
