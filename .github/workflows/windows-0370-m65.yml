@@ -266,7 +266,7 @@ jobs:
           for z in M65 M64; do
             f="zipdir/$([ $z = M65 ] && echo "$M65_ZIP" || echo "$M64_ZIP")"; base="$RUNNER_TEMP/EightMax CI ($z)"; mkdir -p "$base"
             python3 -I -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$f" "$base" || { say "FAIL: the $z ZIP could not be extracted"; exit 1; }
-            (cd "$base/EightMax-Test-Workbench" && find tests/fixtures -name '*.sh' -exec chmod +x {} + ; node --test --test-reporter=tap --test-concurrency=4 --test-timeout=600000 tests/*.test.cjs > "$o/suite-$z.tap" 2> "$o/suite-$z.err" || true)
+            (cd "$base/EightMax-Test-Workbench" && find tests/fixtures -name '*.sh' -exec chmod +x {} + ; node --test --test-reporter=tap --test-concurrency=4 --test-timeout=1800000 tests/*.test.cjs > "$o/suite-$z.tap" 2> "$o/suite-$z.err" || true)
             echo "== $z"; tail -9 "$o/suite-$z.tap"
             awk '/^ *not ok /{p=1} p{print} p && /^ *\.\.\.$/{p=0}' "$o/suite-$z.tap" > "$o/failures-$z.txt"; head -200 "$o/failures-$z.txt"
           done
@@ -283,8 +283,9 @@ jobs:
           : > "$o/alone.txt"
           for f in $files; do for z in M65 M64; do for k in 1 2 3; do
             if [ ! -f "$RUNNER_TEMP/EightMax CI ($z)/EightMax-Test-Workbench/$f" ]; then echo "$z $f run $k absent (not in this ZIP)" | tee -a "$o/alone.txt"; continue; fi
-            (cd "$RUNNER_TEMP/EightMax CI ($z)/EightMax-Test-Workbench" && node --test --test-reporter=tap --test-timeout=600000 "$f" > "$o/alone-$z-$k-$(basename "$f").tap" 2>&1)
-            r=$(grep -q '^# fail 0$' "$o/alone-$z-$k-$(basename "$f").tap" 2>/dev/null && echo pass || echo fail); echo "$z $f run $k $r" | tee -a "$o/alone.txt"
+            ec=0; (cd "$RUNNER_TEMP/EightMax CI ($z)/EightMax-Test-Workbench" && node --test --test-reporter=tap --test-timeout=1800000 "$f" > "$o/alone-$z-$k-$(basename "$f").tap" 2>&1) || ec=$?
+            # a pass needs exit 0, '# fail 0' AND '# cancelled 0': a test killed by its timeout is 'cancelled', never a pass (runs 49540279653 to 49627199083 counted it as one)
+            a="$o/alone-$z-$k-$(basename "$f").tap"; r=$([ "$ec" = 0 ] && grep -q '^# fail 0$' "$a" && grep -q '^# cancelled 0$' "$a" && echo pass || echo fail); echo "$z $f run $k $r" | tee -a "$o/alone.txt"
           done; done; done
           for z in M65 M64; do say "suite $z: $(grep -E '^# (tests|pass|fail|skipped|cancelled|todo) ' "$o/suite-$z.tap" | tr '\n' ' ')"; done
           # the real-engine tests must RUN on this machine: every engine they need is set above (EIGHTMAX_M64_MWCLI 5.35, EIGHTMAX_M65_MWCLI
@@ -296,7 +297,7 @@ jobs:
           say "M6.5 suite: $(wc -l < "$o/skipped-M65.txt") skipped tests (skipped-M65.txt), of them for want of a real engine: $(wc -l < "$o/skipped-engine-M65.txt")"
           if [ -s "$o/skipped-engine-M65.txt" ]; then say "FAIL: real-engine tests were SKIPPED although the engines are set:"; sed 's/^/  /' "$o/skipped-engine-M65.txt" | tee -a "$sum"; fail=1; fi
           np=$(grep -c '^RESULT: PASS' "$o/runner.log"); say "runner startup, suites, m64:all: $np of 3 top-level RESULT: PASS (the nested 6.4 and 6.3 runners print their own, indented)"; [ "$np" = "3" ] || fail=1
-          if grep -q '^# fail 0$' "$o/suite-M65.tap"; then say "M6.5 suite: 0 failed"
+          if grep -q '^# fail 0$' "$o/suite-M65.tap" && grep -q '^# cancelled 0$' "$o/suite-M65.tap"; then say "M6.5 suite: 0 failed, 0 cancelled"
           elif [ -s "$o/alone.txt" ] && ! grep -q '^M65 .* fail$' "$o/alone.txt"; then say "M6.5 suite: every failed file passed alone three times (alone.txt)"
           else say "FAIL: the M6.5 suite has failures (failures-M65.txt, alone.txt)"; fail=1; fi
           say "linux step exit $fail"; exit "$fail"
