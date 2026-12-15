@@ -1,0 +1,349 @@
+{
+ "format": "eightmax-release",
+ "release": "0.37.0 Milestone 6.5",
+ "applicationVersionString": "0.37.0",
+ "applicationVersionNote": "Milestone 6.5 keeps the application version 0.37.0 (src/engine.js unchanged) and rebuilds no executable of the Workbench: the desktop host, the capture tool, the input driver, the test table, EightMaxWgc.exe, node.exe, the EightMax 5.1 engine and the EightMax 5.35 solver are byte-identical to Milestone 6.4. It adds one program: the unchanged EightMax 5.36 release mwcli.exe (solvers/eightmax-5.36), the default engine of the offline solver analysis (release-0370-m65.json).",
+ "milestone": "0.37.0 Milestone 6.5 / EightMax 5.36: engine architecture (trust store, one manifest per engine folder, install / select / rollback through ENGINES.cmd), postflop routes and linked analysis (multiway MCCFR postflop root, heads-up DCFR), quality checks with the quality gate enforced by default, persistent strategy store and checkpointed training, endurance harness, measured hardware rule v2 (provisional), release engineering (ZIP entries at most 120 characters, files under 100 MiB). Gameplay, input, capture, the simulator and the desktop host are unchanged and never use the analysis.",
+ "status": "release candidate 2: Workbench ZIP committed on branch workbench-0370-milestone-6.5 (commit 6f03ce7a); it supersedes release candidate 1 (commit ed7c5a7a), whose final validation run 49540279653 found two test/harness defects that RC2 fixes. Final validation run 49566816623 of RC2: every finished job passed except linux (FAIL only because of a workflow counting defect, fixed in commit c56aebe6) and launcher I / launcher V (exit 1 by design, items NOT RUN); the 4-hour Windows endurance in that run PASSED (240 min, 10667 jobs, 0 unexpected); the first Linux-only rerun of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test failure); the second (run 49627199083) is PENDING. 5.36 Windows CI round 4 (run 49527344216) and round 5 (run 49549142817): build, self-tests, test_windows and compat PASS, regression FAIL (18 failures classified, 0 attributed to the 5.36 program). The PC tests (choices S, E, G, V, T, D) are NOT RUN. PENDING and NOT RUN are never a pass.",
+ "statusInPackage": {
+  "file": "release-0370-m65.json in the ZIP",
+  "status": "milestone-6.5 development: acceptance open until every required check passes, including the Windows CI runs and the target-PC runs (RUN-0370-MILESTONE6.5-TESTS.cmd)"
+ },
+ "applications": {
+  "workbench": {
+   "name": "EightMax Test Workbench",
+   "version": "0.37.0 Milestone 6.5",
+   "zip": {
+    "name": "EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip",
+    "sha256": "441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65",
+    "bytes": 102291740,
+    "entries": 2299,
+    "longestEntryChars": 120,
+    "entryTime": "2026-12-11 12:00:00",
+    "filesComparedWith64": "1798 files byte-identical to Milestone 6.4, 501 new or changed",
+    "sha256File": "EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip.sha256",
+    "verified": "SHA-256, size, entry count and longest entry recomputed from the file for this record; the release team verified the ZIP after extraction into a path with spaces; final validation run 49566816623 verified 2298 of 2298 files after extraction (package job, ok true)",
+    "branch": "workbench-0370-milestone-6.5",
+    "commit": "6f03ce7a",
+    "releaseCandidate": 2,
+    "changesFromRC1": "tools and tests only, no analysis or solver change: the Windows endurance orphan check uses process identity = ID + creation time (a reused ID is dropped; a new test covers the reused-ID and the real-orphan case); the R-1/R-2 runner test creates its fake tool inside the app folder when temp is on another drive",
+    "supersedes": {
+     "releaseCandidate": 1,
+     "sha256": "32db7fd7f7a2f75d8c595cb619b85aa08de4c92d2d62e63188e06c681169426d",
+     "commit": "ed7c5a7a",
+     "why": "final validation run 49540279653 of RC1 found two test/harness defects (the Windows endurance orphan check used the process ID only, and the runner test assumed temp and the app were on the same drive) plus workflow defects; the run was cancelled and RC2 fixes the test/harness defects"
+    },
+    "standalone": "combined standalone package: bundles solvers/eightmax-5.36/mwcli.exe (byte-identical to the 5.36 release), the 5.35 legacy engine, the 5.1 rollback engine and its own Node runtime; no Python or Node install is needed"
+   },
+   "developmentTree": {
+    "branch": "master",
+    "head": "199bf55",
+    "releaseRecord": "release-0370-m65.json"
+   }
+  },
+  "solver": {
+   "name": "EightMax",
+   "version": "5.36",
+   "build": "7f8469d8a33cab7f",
+   "solverApi": "1.0.0",
+   "sourceCommit": "c80d64e (release build); tree head 8d5f383",
+   "zip": {
+    "name": "EightMax-Windows-5.36.zip",
+    "sha256": "5ebd762378bbb96bb5c34e6d1a4d444f41e9ef247b0f83d922ae6d0ee0f4fe77",
+    "bytes": 101463402,
+    "members": 10693,
+    "identity": "EightMax-Windows-5.36.identity.json",
+    "sha256File": "EightMax-Windows-5.36.sha256"
+   },
+   "evidenceBeside": {
+    "name": "EightMax-5.36-evidence-beside.zip",
+    "sha256": "364ce9afb667700d8e818a3fbf82422d0d0fe3305942be8108d195444914fc84",
+    "bytes": 10813942
+   },
+   "branch": "eightmax-5.36",
+   "folder": "release-5.36/",
+   "supersedes": {
+    "version": "5.35",
+    "build": "2e68f567199245a4"
+   },
+   "resultCompatibleWith": [
+    "2e68f567199245a4"
+   ],
+   "supersededBuilds": [
+    "d8f1e24abf9235f4",
+    "4ad76a7d1c929d0c",
+    "5a3e3ca9760c913f",
+    "ef359583d4288fdc",
+    "683c99a5df15e7a1",
+    "87daa00fc7c7fc34"
+   ]
+  }
+ },
+ "solverExecutables": {
+  "mwcli.exe": {
+   "sha256": "3f50fa09f9c815bc28ca721b3bc590b49c01807231a7f3fb505b51d56fa117bd",
+   "bytes": 5188608,
+   "platform": "windows-x64"
+  },
+  "EightMax.exe": {
+   "sha256": "fd4e01a2bb93b33d3f5435e94973d458977a65115e681966addb9ede8bfdeb9b",
+   "bytes": 7269888,
+   "platform": "windows-x64"
+  },
+  "gpustress.exe": {
+   "sha256": "8d4ad9113318c6b4d40ecd9439647b89428df6492f77c109d080ed567fca8c01",
+   "bytes": 2835456,
+   "platform": "windows-x64"
+  },
+  "eqtime.exe": {
+   "sha256": "ee2ef0b80d54b0be66409467ca997538d1964505bd48e00bb68606094c2d2a0c",
+   "bytes": 2982912,
+   "platform": "windows-x64"
+  },
+  "EightMax-Offline.html": {
+   "sha256": "116953934c2fb8c561c01dbfb82b0cdf6c8bd67ee622ed006c38a2ac44ec99ce",
+   "bytes": 2869935
+  },
+  "validation/5.36/linux-bin/mwcli": {
+   "sha256": "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34",
+   "bytes": 4641528,
+   "platform": "linux-x64"
+  },
+  "note": "SHA-256 recomputed from the members of EightMax-Windows-5.36.zip and from the 5.36 tree root for this record; they equal RELEASE-5.36.md"
+ },
+ "baseline": {
+  "archive": "EightMax-Test-Workbench-0.36.2-Milestone-4.0.zip",
+  "sha256": "ab85ee9215daedd5ad72d9bb4e10f1924b82dd719d8e6caf76f8dcf5d6b22f0e",
+  "branch": "milestone-4.0-0362",
+  "commit": "ff04ca5"
+ },
+ "previousMilestone": {
+  "archive": "EightMax-Test-Workbench-0.37.0-Milestone-6.4.zip",
+  "sha256": "adb50299cfc19cf6a51db3b472bff413de1e2fd3e53883e051844b52ee4b2fe2",
+  "branch": "workbench-0370-milestone-6.4"
+ },
+ "nativeEngine": {
+  "version": "5.1",
+  "build": "7d08acc7eb4577ee",
+  "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+  "changed": false
+ },
+ "nativeDecisionExecution": false,
+ "solverConnection": {
+  "simulatorUsesSolver": false,
+  "importedStrategiesConnectedToGameplay": false,
+  "newerEnginesConnected": false,
+  "nativeDecisionExecution": false,
+  "icmUsedInDecisions": false
+ },
+ "solverConnectionNote": "solverConnection describes GAMEPLAY (the simulator, the input path, live decisions): nothing there uses a solver in Milestone 6.5. The offline analysis is described under offlineSolverAnalysis.",
+ "offlineSolverAnalysis": {
+  "connected": true,
+  "kind": "offline replay of recorded hands; results are shown, exported and re-verified, never sent to a table",
+  "engines": "solvers/TRUSTED-ENGINES.json (shipped trust store); every program pinned in tests/fixtures/m65/pinned-engines-0370m65.cjs",
+  "engineManager": "tools/engine-manager-0370m65.cjs (ENGINES.cmd): list, verify, select, rollback, install, capabilities, hardware",
+  "defaultEngine": "eightmax-5.36 (build 7f8469d8a33cab7f, Solver API 1.0.0, status supported)",
+  "processStartedOnlyBy": "analysis/mwcli-bridge.cjs",
+  "qualityGate": "enforce (default): a failed one-run quality check makes the result insufficiently-trained",
+  "gtoClaim": false,
+  "accuracyVerified": false
+ },
+ "bundledSolverPrograms": {
+  "solvers/eightmax-5.36/mwcli.exe": {
+   "engineId": "eightmax-5.36",
+   "version": "5.36",
+   "build": "7f8469d8a33cab7f",
+   "sha256": "3f50fa09f9c815bc28ca721b3bc590b49c01807231a7f3fb505b51d56fa117bd",
+   "bytes": 5188608,
+   "status": "supported (default)",
+   "sameBytesAs": "mwcli.exe of EightMax-Windows-5.36.zip"
+  },
+  "solvers/eightmax-5.35/mwcli.exe": {
+   "engineId": "eightmax-5.35",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "sha256": "621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841",
+   "bytes": 4821504,
+   "status": "legacy"
+  },
+  "native/mwcli.exe": {
+   "engineId": "eightmax-5.1-rollback",
+   "version": "5.1",
+   "build": "7d08acc7eb4577ee",
+   "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+   "bytes": 2553344,
+   "status": "rollback"
+  }
+ },
+ "executables": {
+  "desktop/bin/EightMaxWorkbench.exe": {
+   "sha256": "8c880ae47ea0e8747bee6f7cb265f24b64c79aee244da933241ef5e3449e543c",
+   "rebuiltForMilestone65": false
+  },
+  "desktop/bin/EightMaxInput.exe": {
+   "sha256": "bcf5096ac2e8ff9e21f5a43c8dd0c0bdc595ba3b321de6cb8d8ac29be6a7ae08",
+   "rebuiltForMilestone65": false
+  },
+  "desktop/bin/EightMaxTestTable.exe": {
+   "sha256": "f0c32d70bdab78bba8ecd49b911a0dc8b5b2e33ca1578481d075d2f11a13783d",
+   "rebuiltForMilestone65": false
+  },
+  "desktop/bin/EightMaxCapture.exe": {
+   "sha256": "9ed2256cab092ba779b6367194ee2d8662d28b5de193dcc2ae32672fc0a69fd2",
+   "rebuiltForMilestone65": false
+  },
+  "desktop/bin/EightMaxWgc.exe": {
+   "sha256": "bc001504382306e180af0f76abf0836d561faa07e8c210317df73048e55cafc1",
+   "rebuiltForMilestone65": false
+  },
+  "native/mwcli.exe": {
+   "sha256": "b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72",
+   "rebuiltForMilestone65": false
+  },
+  "runtime/node/node.exe": {
+   "sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+   "bytes": 87077704,
+   "rebuiltForMilestone65": false
+  },
+  "note": "SHA-256 recomputed from the members of the Workbench ZIP for this record; they equal release-0370-m65.json"
+ },
+ "windowsBinariesRebuilt": false,
+ "acceptanceLimitsChanged": false,
+ "safetyUnchanged": [
+  "press-interlock",
+  "emergency-stop",
+  "process-ownership",
+  "no-automatic-repeat-of-rejected-or-uncertain-input",
+  "bundled-simulator-only"
+ ],
+ "memoryJudgement": {
+  "limits": "unchanged: growth <= 25 % of the first third + 64 MB, slope < 2 MB/min over the second half (Milestone 6.3)"
+ },
+ "testModes": {
+  "launcher": "RUN-0370-MILESTONE6.5-TESTS.cmd",
+  "runner": "tools/m65-0370-tests.cjs",
+  "instructions": "READ-ME-MILESTONE-0.37.0-M6.5-TESTS.txt",
+  "milestone64": "the Milestone 6.4 launcher RUN-0370-MILESTONE6.4-TESTS.cmd and its runner are unchanged and still ship"
+ },
+ "gtoClaim": false,
+ "ci": {
+  "solver536": [
+   {
+    "run": "49526134330",
+    "what": "5.36 branch Windows CI",
+    "conclusion": "test_windows.ps1 126 passed, 0 failed, 0 skipped; host tests all pass (multiway bit-identical to JavaScript); compatibility vs 5.35 success; build-linux on a clean runner rebuilt all four Windows programs byte-identical"
+   },
+   {
+    "run": "49527344216",
+    "what": "5.36 branch Windows CI round 4 (self-test fix, head 3c8b07e2), build 7f8469d8a33cab7f",
+    "conclusion": "build-windows PASS, build-linux PASS (Windows programs rebuilt byte-identical), compat PASS; self-tests 47/48/49/57/571 all exit 0 (the self-test fix worked); test_windows.ps1 126 passed, 0 failed, 0 skipped; regression suite FAIL: 898 passed, 24 failed, 112 skipped (hardware-dependent tests: 48 ran, 43 skipped)"
+   },
+   {
+    "run": "49549142817",
+    "what": "5.36 branch Windows CI round 5 (head 4edb3d77; CI environment only, outside the build fingerprint: delivered Windows 5.13/5.14/5.15 mwcli.exe pinned by SHA-256, LF line endings on Python's streams, an empty libdl.a link shim, a diagnostics step), build 7f8469d8a33cab7f",
+    "conclusion": "build, self-tests, test_windows (126 passed, 0 failed, 0 skipped) and compat PASS; regression suite FAIL: 904 passed, 18 failed, 112 skipped. Regression is FAIL as a job; it is documented, never counted as a pass"
+   },
+   {
+    "what": "classification of the 18 round 5 regression failures (release-5.36/WINDOWS-CI-REGRESSION-5.36.md on branch eightmax-5.36)",
+    "conclusion": "16 test-portability or test-assumption defects (CRLF, a program copied without .exe, the MinGW --gc-sections probe link, avx2 auto-selection by the dual-core build, the v55 desktop test missing Documents in the Windows save path), most pre-existing in 5.35; 1 known and pre-existing: c1d520 native/js exploitability check, 8.674e-3 > bound 6.4495e-3, the same value as on Linux, 29 of 30 checks passed; 1 open WARNING: v52 native host study, assert(!this.paused) fires inside Node's own HTTP client (undici), host HTTP and study code unchanged from 5.35, cause not established; 0 attributed to the 5.36 program. The tests were not corrected because tests are in the fingerprint and correcting them would change the build id (to 90ac14308d948018); a patch is prepared for the next solver release"
+   },
+   {
+    "what": "5.36 package S4 full regression with the host tests, Linux, release build 7f8469d8a33cab7f (RELEASE-5.36.md, package S4 (g))",
+    "conclusion": "1033 top-level tests, 995 PASS, 0 FAIL, 38 SKIPPED"
+   }
+  ],
+  "workbench": [
+   {
+    "what": "full Node suite (Linux, development container)",
+    "conclusion": "1949 tests, 1830 pass, 0 fail, 119 skipped"
+   },
+   {
+    "what": "development CI round 3, Linux",
+    "conclusion": "254 tests, 249 pass, 0 fail, 5 skipped"
+   },
+   {
+    "what": "development endurance round 2, 1 hour, Windows and Linux",
+    "conclusion": "PASS, 11 of 11 judged rules on each"
+   },
+   {
+    "what": "full Node suite on RC2 (Linux, development container)",
+    "conclusion": "1950 tests, 1786 passed, 0 failed, 164 skipped (engine variables unset in that container)"
+   },
+   {
+    "run": "49540279653",
+    "what": "final validation of RC1 (superseded), cancelled after its defects were found",
+    "conclusion": "passed: plan, package, pin536, launcher S, launcher 64N, launcher 64I, profile, startup, dialog, full (m64), endurance Linux 1 h. ui and clean failed only by workflow defects (the tests had 0 failures). full (m65) 1817 passed, 1 failed (runner test defect). endurance Windows 1 h FAIL only on the no-orphan rule (492 findings, all Windows system processes on a reused parent process ID; harness defect), every other rule passed, 636 jobs, 0 unexpected. linux failed only by the workflow counting defect. launcher V and launcher I NOT RUN by design"
+   },
+   {
+    "run": "49566816623",
+    "what": "final validation of RC2 (release ZIP 441582d5..., commit 6f03ce7a)",
+    "conclusion": "package PASS (2298 of 2298 files verified after extraction); pin536 PASS (EightMaxBuild=7f8469d8a33cab7f on Windows, program SHA-256 matches); ui PASS (35 tests, 31 pass, 0 fail, 4 skipped); clean PASS (5.35 standalone and 5.36 standalone RESULT OK; the engine-install item NOT RUN, not a pass); dialog PASS; startup PASS (115 passed, 0 failed, 5 skipped); profile PASS; full (m65) PASS (144 checks passed, 0 failed, 5 skipped; unit suite 1819 passed, 0 failed, 131 skipped); full (m64) PASS (144 checks passed, 0 failed, 5 skipped; unit suite 1649 passed, 0 failed, 69 skipped); launcher S PASS (5.35 alone and 5.36 alone RESULT OK, build ids 2e68f567199245a4 and 7f8469d8a33cab7f); launcher 64N PASS; launcher 64I PASS; launcher I exit 1 by design (startup and suites PASS, 62 tests skipped, choice E NOT RUN); launcher V (3840x2160 at 125 %, virtual display) exit 1 by design (ui65 NOT RUN here, it runs in the Linux job); endurance Windows 1 h PASS (60 min, 2151 jobs, 0 unexpected, 0 skipped, working set +3.2 MB of 85.1 allowed, private bytes +11.4 MB of 92 allowed, handles -0.3 of 64, threads -0.5 of 4, orphans 0, temp files 0, calc-ref drift 1880.8 -> 2060.9 ms, limit 3071.2); endurance Linux 1 h PASS (60 min, 3979 jobs, 0 unexpected, RSS +10.5 MB of 99.2 allowed, fds and threads 0 change, orphans 0, temp 0, drift 1416.7 -> 1417 ms); linux FAIL only because of the workflow counting defect (6 of 3 RESULT lines): 6.5 suite 1950 tests, 1896 pass, 1 fail, 1 cancelled, 52 skipped; 6.4 suite 1718 tests, 1666 pass, 1 fail, 51 skipped; the failed files (engine-manager-0370m65, host-slots-0370m62, solver-analysis-ui-0370m65) are load-sensitive: each passed alone three times; runner startup / suites / m64:all top-level RESULT: PASS"
+   },
+   {
+    "run": "49566816623",
+    "what": "endurance Windows 4 h on RC2",
+    "conclusion": "PASS: 240 min, 10667 jobs, 0 unexpected, 0 skipped; working set +6.2 MB of 87.7 allowed, private bytes +8.4 MB of 96 allowed, handles -0.1 of 64, threads -0.2 of 4, orphans 0, temp files 0, caches within limits; calc-ref drift 1441.3 -> 1644.3 ms, limit 2412; 11 of 11 rules"
+   },
+   {
+    "run": "49595270742",
+    "what": "first Linux-only rerun of RC2 (request ci-request-0370m65.json at workflow fix commit c56aebe6)",
+    "conclusion": "CANCELLED: first Linux-only rerun, run 49595270742 (workflow fix c56aebe6): CANCELLED by the 150-minute job limit, not a test failure. 6.5 suite 1949 tests, 1895 pass, 0 fail, 2 cancelled (linked-analysis-0370m65 and solver-analysis-ui-0370m65 hit the 600 s per-file timeout under parallel load), 52 skipped; 6.4 suite 1718 tests, 1665 pass, 2 fail (capture-029 'host keeps ONE helper session per window', a JSON parse error, and the host-slots-0370m62 Mono desktop-host eight-slots test, 'condition not reached'; both files passed alone three times), 51 skipped; the raw runner log shows the 3 expected top-level RESULT: PASS lines (startup, suites, m64:all; with 1 SKIPPED and 1 NOT RUN item, not passes) and the engines mode's RESULT: FAIL for 2 NOT RUN items, as in run 49566816623; the workflow's own count did not run before the cancellation; every failed file re-run alone passed (capture-029, host-slots-0370m62, linked-analysis-0370m65 three times each; solver-analysis-ui-0370m65 twice) until the job limit stopped it"
+   },
+   {
+    "run": "49627199083",
+    "what": "second Linux-only rerun of RC2 (linux job limit 270 minutes, commit 3a9e128b; nothing else changed)",
+    "conclusion": "PENDING"
+   }
+  ],
+  "defectsFoundByCi": [
+   "endurance Windows orphan identity: the no-orphan check identified processes by ID only, so Windows system processes whose parent ID was reused from an ended engine process were reported (492 findings in run 49540279653); fixed in RC2 (identity = ID + creation time, new test for the reused-ID and real-orphan case)",
+   "cross-drive runner test: the R-1/R-2 runner test put its fake tool in temp on C: while the app was on D:, where no relative path exists; fixed in RC2 (fake tool inside the app folder when temp is on another drive)",
+   "workflow counting: the linux job counted RESULT: PASS lines with grep -c, including the indented nested 6.4/6.3 runner lines (6 of 3); fixed in commit c56aebe6 (top-level ^RESULT: PASS only; a rerun of a failed file the 6.4 ZIP does not contain is recorded as absent)",
+   "UI gate: the workflow counted a skipped test by its name; fixed in commit 28578ba8",
+   "PowerShell array: a workflow PowerShell function returned an array; fixed in commit 28578ba8"
+  ],
+  "studies": [
+   {
+    "run": "49076111405",
+    "what": "package M2 study round a1"
+   },
+   {
+    "run": "49076974270",
+    "what": "package M2 study round a2"
+   },
+   {
+    "run": "49088290932",
+    "what": "package M2 study round a3"
+   },
+   {
+    "run": "49079929385",
+    "what": "package M2 study round b1 (134 cells, 62-decision study)"
+   },
+   {
+    "run": "49099117350",
+    "what": "package M2 study round b2 (62-decision study, preflop-rooted and hu-mccfr rows)"
+   }
+  ]
+ },
+ "pcTests": {
+  "instructions": "EightMax-0.37.0-Milestone-6.5-PC-Test-Instructions.md",
+  "S": "NOT RUN",
+  "E": "NOT RUN",
+  "G": "NOT RUN",
+  "V": "NOT RUN",
+  "T": "NOT RUN",
+  "D": "NOT RUN"
+ },
+ "documents": {
+  "development": "EightMax-0.37.0-Milestone-6.5-Development-Report.md",
+  "cpuGpuMemory": "EightMax-0.37.0-Milestone-6.5-CPU-GPU-Memory-Report.md",
+  "endurance": "EightMax-0.37.0-Milestone-6.5-Endurance-Report.md",
+  "solverApiAndEngines": "EightMax-0.37.0-Milestone-6.5-Solver-API-and-Engines.md",
+  "compatibilityAndRollback": "EightMax-0.37.0-Milestone-6.5-Compatibility-and-Rollback.md",
+  "coverageBeforeAfter": "EightMax-0.37.0-Milestone-6.5-Coverage-Before-After.md",
+  "decisions62": "EightMax-0.37.0-Milestone-6.5-62-Decisions.md",
+  "mathematical": "EightMax-0.37.0-Milestone-6.5-Mathematical-Report.md",
+  "pcTests": "EightMax-0.37.0-Milestone-6.5-PC-Test-Instructions.md",
+  "checksums": "DELIVERABLES-0.37.0-Milestone-6.5.sha256"
+ }
+}
