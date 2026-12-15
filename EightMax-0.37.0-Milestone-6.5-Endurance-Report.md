@@ -201,7 +201,8 @@ linux job of run 49566816623 still failed on the counting defect, because the fi
 of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test failure; the workflow's own RESULT count did not run before the cancellation); the second
 (run 49627199083, limit 270 minutes) is **INVALID** (GitHub success, but a cancelled test was judged as passed; 6.5 suite 1950 tests,
 1897 pass, 0 fail, 1 cancelled, 52 skipped; 6.4 suite 1718 tests, 1666 pass, 1 fail, 51 skipped); the third (run 49655342971, fix
-`dcf29f65`) is **PENDING**.
+`dcf29f65`) is **PASS** by the workflow's rule with a WARNING (6.5 suite 1950 tests, 1897 pass, 1 fail, 0 cancelled, 52 skipped;
+the failed file, engine-manager-0370m65, passed alone three times; the real-engine 4K browser test passed in the suite).
 
 ## 6. Limits of this round
 
@@ -210,5 +211,4 @@ of RC2 (run 49595270742) was cancelled by the 150-minute job limit (not a test f
 - On Linux the select / rollback part of `engine-restart` is never tried (development override). On Windows it runs, but only in the CI
   runs whose evidence is outside the tree.
 - The Windows sampler (PowerShell `Get-CimInstance`, console hosts, nvidia-smi) was first exercised on Windows in the CI runs.
-- **Remaining:** the third Linux-only rerun of RC2 (run 49655342971, PENDING; the second, run 49627199083, is INVALID) and the
-  8-hour PC run (NOT RUN).
+- **Remaining:** the 8-hour PC run (NOT RUN).
