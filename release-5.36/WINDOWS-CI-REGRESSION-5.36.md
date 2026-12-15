@@ -41,12 +41,12 @@ No failure shows a wrong result of the 5.36 program. Each one is classified belo
 | 18 | v55 desktop studies checkpointed and resumed | test portability | on Windows the host saves under `%USERPROFILE%\Documents\EightMax` (`init_save_dir`, unchanged since 5.35); the test looks for `<home>\EightMax\studies\<id>\request.json` without `Documents` | yes (test unchanged) |
 
 Summary:
-- 15 test-portability or test-assumption defects;
+- 16 test-portability or test-assumption defects (#1-4, #7-18);
 - 1 known pre-existing tolerance failure (c1d520);
 - 1 open WARNING (v52, a client-side assertion in Node's HTTP client);
 - 0 failures attributed to the 5.36 program.
 
-These counts give 17 rows in the table. Rows 3-4, 7-10, 12-13 and 14-17 cover more than one test each. In total the table covers 18 tests.
+Total: 16 + 1 + 1 = 18.
 
 ## Why the tests were not changed in 5.36
 
