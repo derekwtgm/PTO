@@ -6,7 +6,7 @@ name: EightMax 0.37.0 Milestone 6.5 - development rounds (bundled solver probe, 
 #   probe     the bundled solver programs of the assembled tree on Windows: EightMax 5.35 (solvers\eightmax-5.35\mwcli.exe, unchanged from
 #             Milestone 6.4) with the Milestone 6.4 probe (build id, SHA-256, states / node strategies / EV bits compared with the Linux build,
 #             thread counts 2, 1 and 4, refused faults, a run killed part-way) and EightMax 5.36 (solvers\eightmax-5.36\mwcli.exe) when its
-#             SHA-256 is pinned (TODO-MERGE package S; until then NOT RUN). Optionally the Milestone 5.1 rollback program (native\mwcli.exe).
+#             SHA-256 is pinned below (EightMax 5.36 release build 7f8469d8a33cab7f). Optionally the Milestone 5.1 rollback program (native\mwcli.exe).
 #   windows   node --test on the listed tests with the tree's own runtime (runtime\node\node.exe), then the listed tool commands
 #   linux     the same tests with Node 22 on Linux, EIGHTMAX_M64_MWCLI = the committed Linux build of the 5.35 mwcli (SHA-256 checked) and,
 #             once committed, EIGHTMAX_M65_MWCLI = the Linux build of 5.36
@@ -24,10 +24,9 @@ env:
   MWCLI535_SHA256: 621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841
   MWCLI51_SHA256: b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72
   LINUX_MWCLI_SHA256: 28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58
-  # TODO-MERGE (package S): the SHA-256 and build id of solvers\eightmax-5.36\mwcli.exe; while it says TODO-MERGE the 5.36 probe is NOT RUN
-  MWCLI536_SHA256: TODO-MERGE
-  # TODO-MERGE (package S): the build id of that program (16 hex); its --build-id must print EightMaxBuild=<this>
-  MWCLI536_BUILD: TODO-MERGE
+  # the SHA-256 and build id of solvers\eightmax-5.36\mwcli.exe (EightMax 5.36 release build); its --build-id must print EightMaxBuild=<build>
+  MWCLI536_SHA256: 3f50fa09f9c815bc28ca721b3bc590b49c01807231a7f3fb505b51d56fa117bd
+  MWCLI536_BUILD: 7f8469d8a33cab7f
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -114,7 +113,7 @@ jobs:
           [ "$have" = "$MWCLI535_SHA256" ] || { echo "v535 exit 1 (SHA MISMATCH)" | tee -a "$out/SUMMARY.txt"; exit 1; }
           python -I m370m64-ci/solver-probe-0370m64.py "$exe" m370m64-ci/probe "$out/v535" --threads 2,1,4 2>&1 | tee "$out/v535.log"
           echo "v535 exit ${PIPESTATUS[0]}" | tee -a "$out/SUMMARY.txt"
-      - name: Bundled 5.36 mwcli.exe - SHA-256 and build id (TODO-MERGE package S - its probe inputs and expectations)
+      - name: Bundled 5.36 mwcli.exe - SHA-256 and build id (EightMax 5.36 release build)
         shell: bash
         run: |
           set -uo pipefail
@@ -275,7 +274,7 @@ jobs:
           mw="$GITHUB_WORKSPACE/m370m64-ci/linux/mwcli"; chmod +x "$mw"; have=$(sha256sum < "$mw" | cut -d' ' -f1); [ "$have" = "$LINUX_MWCLI_SHA256" ]
           "$mw" --build-id
           echo "APP=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"; echo "EIGHTMAX_M64_MWCLI=$mw" >> "$GITHUB_ENV"
-          # TODO-MERGE (package S): the Linux build of EightMax 5.36, committed as m370m65-ci/linux/mwcli-536 with its SHA-256 in mwcli-536.sha256;
+          # the Linux build of EightMax 5.36 (release build 7f8469d8a33cab7f), committed as m370m65-ci/linux/mwcli-536 with its SHA-256 in mwcli-536.sha256;
           # until then the 5.36 tests skip with their reason (reported, never a pass)
           g="$GITHUB_WORKSPACE/m370m65-ci/linux/mwcli-536"
           if [ -f "$g" ] && [ -f "$g.sha256" ]; then [ "$(sha256sum < "$g" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$g.sha256")" ]; chmod +x "$g"; "$g" --build-id; { echo "EIGHTMAX_M65_MWCLI=$g"; echo "EIGHTMAX_M65_MWCLI_SHA256=$(cut -d' ' -f1 "$g.sha256")"; echo "EIGHTMAX_M65_HU=$g"; } >> "$GITHUB_ENV"; else echo "no Linux EightMax 5.36 build committed (NOT RUN: the 5.36 tests skip)"; fi
