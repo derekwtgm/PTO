@@ -252,7 +252,58 @@ jobs:
             "mwcli $($t.flag) $($t.args -join ' ') exit $code" | Tee-Object -FilePath (Join-Path $o 'selftests.txt') -Append; if ($code) { $rc = 1 }
           }
           exit $rc
+      - name: Test environment for the suite (CI only; outside the build fingerprint, changes no test and no shipped program)
+        # Run 49527344216 (898/24/112). Every item below is environment, never a test edit (EightMax/source/** is fingerprinted):
+        #  (1) EM_TEST_MWCLI_513/514/515: v514/v515/v516 compare 5.36 with the unchanged 5.13/5.14/5.15 program. Without these the
+        #      tests take validation/5.1x/linux-bin/mwcli (a Linux ELF, extracted from the release archive), which Windows cannot
+        #      start (status null). Here they get the delivered Windows mwcli.exe of those releases (ci/old-mwcli, SHA-256 checked).
+        #      v517/v518 (5.16/5.17) are NOT fixable this way: they copy the program to a name without .exe, which Windows never
+        #      starts; they stay failing until the tests change (known, pre-existing in 5.35).
+        #  (2) Python stdout/stderr write LF, as on Linux (sitecustomize.py in the site-packages of python3 and python): v59 and
+        #      v532 split Python's stdout on '\n'; Windows Python writes CRLF. No output is removed; only the line ending differs.
+        #      Files that Python scripts write are not affected. sitecustomize in site-packages is also read under 'python -I'.
+        #  (3) LINK SHIM: an EMPTY libdl.a on LIBRARY_PATH. Tests that link with an unconditional -ldl (v55 river enumeration,
+        #      enum55.cpp, which never calls dlopen) fail on MinGW with 'cannot find -ldl'. The empty archive only satisfies that
+        #      request; a program that really calls dlopen still fails to link. Side effect: other -ldl links that skipped on a link
+        #      failure may now build and run (more tests run; none is skipped because of this).
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $o = Join-Path $env:RUNNER_TEMP 'em536-regression'; New-Item -ItemType Directory -Force -Path $o | Out-Null; $log = Join-Path $o 'test-environment.txt'
+          # (1) the unchanged 5.13-5.15 Windows programs (EightMax/mwcli.exe of each delivered EightMax-Windows-5.1x.zip)
+          $old = @{ '513' = '4243dafd047972a55b62f71260ddd881b8b30cb91671ecbfe3a83c3684afe7b9'; '514' = 'cccf9b6ae9da1dfee26e2935dc36c358af0b3a71845a4613fc5e46830dcaa5d7'; '515' = '02db076227981c92e80513857e9ad3e535b057d7d1a46456bf6963a3bf86c8a9' }
+          foreach ($v in ($old.Keys | Sort-Object)) {
+            $p = Join-Path $env:GITHUB_WORKSPACE ('ci\old-mwcli\5.' + $v.Substring(1) + '\mwcli.exe')
+            if (-not (Test-Path $p)) { "EM_TEST_MWCLI_$v not set: $p is not on this branch" | Tee-Object -FilePath $log -Append; continue }
+            $h = (Get-FileHash -Algorithm SHA256 $p).Hash.ToLower()
+            if ($h -ne $old[$v]) { "EM_TEST_MWCLI_${v}: $p has SHA-256 $h, expected $($old[$v])" | Tee-Object -FilePath $log -Append; exit 1 }
+            "EM_TEST_MWCLI_$v=$p" | Add-Content -Encoding utf8 -Path $env:GITHUB_ENV
+            "EM_TEST_MWCLI_$v=$p (sha256 $h): $(& $p --build-id)" | Tee-Object -FilePath $log -Append
+          }
+          # (2) LF on Python's standard streams, for every interpreter the tests call ('python3' first, then 'python')
+          $sc = "# EightMax 5.36 Windows CI (PTO workflow, outside the build fingerprint): write LF on stdout/stderr as on Linux`n" +
+                "import sys`nfor _s in (sys.stdout, sys.stderr):`n    if _s is not None and hasattr(_s, 'reconfigure'): _s.reconfigure(newline='\n')`n"
+          $done = @{}
+          foreach ($py in 'python3', 'python') {
+            $c = Get-Command $py -ErrorAction SilentlyContinue; if (-not $c) { "$py is not on PATH" | Tee-Object -FilePath $log -Append; continue }
+            $pl = (& $c.Source -I -c "import sysconfig; print(sysconfig.get_paths()['purelib'])" | Out-String).Trim()
+            "$py -> $($c.Source) (purelib $pl)" | Tee-Object -FilePath $log -Append
+            if (-not $pl -or $done[$pl]) { continue }; $done[$pl] = 1
+            $f = Join-Path $pl 'sitecustomize.py'; if (Test-Path $f) { "$f exists already: not replaced, LF NOT configured for $py" | Tee-Object -FilePath $log -Append; continue }
+            [IO.File]::WriteAllText($f, $sc)
+            # what a test sees: the raw stdout bytes of '<python> -I' read by node (a sitecustomize earlier on sys.path would shadow this one)
+            $chk = (& node -e "const r=require('child_process').spawnSync(process.argv[1],['-I','-c','import sitecustomize; print(sitecustomize.__file__)']);console.log(JSON.stringify(String(r.stdout)))" $c.Source | Out-String).Trim()
+            "$py -I stdout: $chk (expected: $f followed by a bare \n, no \r)" | Tee-Object -FilePath $log -Append
+          }
+          # (3) the link shim: an empty static archive named libdl.a ("!<arch>\n", no members)
+          $shim = Join-Path $env:RUNNER_TEMP 'em536-link-shim'; New-Item -ItemType Directory -Force -Path $shim | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $shim 'libdl.a'), [Text.Encoding]::ASCII.GetBytes("!<arch>`n"))
+          $lp = if ($env:LIBRARY_PATH) { "$shim;$env:LIBRARY_PATH" } else { $shim }
+          "LIBRARY_PATH=$lp" | Add-Content -Encoding utf8 -Path $env:GITHUB_ENV
+          "LIBRARY_PATH=$lp (empty libdl.a: link shim for unconditional -ldl)" | Tee-Object -FilePath $log -Append
+          foreach ($t in 'gcc', 'g++') { $c = Get-Command $t -ErrorAction SilentlyContinue; if ($c) { "$t -> $($c.Source): $((& $c.Source --version | Select-Object -First 1))" | Tee-Object -FilePath $log -Append } else { "$t is not on PATH" | Tee-Object -FilePath $log -Append } }
       - name: The 5.36 regression suite on Windows (source/tools/run_tests.js, host tests included)
+        id: suite
         shell: powershell
         working-directory: EightMax
         run: |
@@ -264,6 +315,31 @@ jobs:
           $testExit = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
           "regression exit $testExit" | Tee-Object -FilePath (Join-Path $o 'SUMMARY.txt') -Append
           exit $testExit
+      - name: Diagnostics when the suite fails (raw TAP of v52 and v55, host stderr, the c1d520 report; does not change the job result)
+        # run_tests.js keeps only some lines of a failure (run 49527344216: v52 "5.2 native host ... /api/study/start", v55
+        # "5.5 desktop" and v520_hu c1d520 have no readable message). Here the same files run again, whole, with nothing filtered,
+        # and c1d520.js writes its full report, so every failed check is visible. The suite step above alone decides the result.
+        if: always() && steps.suite.outcome == 'failure'
+        continue-on-error: true
+        shell: powershell
+        working-directory: EightMax
+        run: |
+          $o = Join-Path (Join-Path $env:RUNNER_TEMP 'em536-regression') 'diagnostics'; New-Item -ItemType Directory -Force -Path $o | Out-Null
+          $env:EM_TEST_HOST = (Resolve-Path .\EightMax.exe).Path; $env:EM_TEST_MWCLI = (Resolve-Path .\mwcli.exe).Path; $env:EM_TEST_EQTIME = (Resolve-Path .\eqtime.exe).Path
+          $ErrorActionPreference = 'Continue'
+          foreach ($f in 'v52', 'v55') {
+            $env:EM_TEST_HOST_STDERR = Join-Path $o "$f-host-stderr.txt"
+            # Start-Process keeps the bytes as written (PowerShell 5.1 '>' would re-encode them as UTF-16)
+            $p = Start-Process node -ArgumentList '--test', '--test-reporter=tap', "source/tests/$f.test.js" -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $o "$f.tap") -RedirectStandardError (Join-Path $o "$f.stderr.txt")
+            "$f.test.js exit $($p.ExitCode)" | Tee-Object -FilePath (Join-Path $o 'diagnostics.txt') -Append
+          }
+          Remove-Item Env:\EM_TEST_HOST_STDERR
+          $p = Start-Process node -ArgumentList 'source/tools/c1d520.js', '--presets', 'Ks7d2c', '--host', "`"$env:EM_TEST_HOST`"", '--out', "`"$(Join-Path $o 'c1d520-Ks7d2c.json')`"" -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $o 'c1d520-Ks7d2c.stdout.txt') -RedirectStandardError (Join-Path $o 'c1d520-Ks7d2c.stderr.txt')
+          "c1d520.js --presets Ks7d2c --host EightMax.exe exit $($p.ExitCode)" | Tee-Object -FilePath (Join-Path $o 'diagnostics.txt') -Append
+          Get-ChildItem $o | Format-Table Name, Length -AutoSize | Out-String | Write-Output
+          foreach ($f in 'v52', 'v55') { "----- $f.tap: not ok blocks -----"; $t = Get-Content (Join-Path $o "$f.tap"); for ($i = 0; $i -lt $t.Count; $i++) { if ($t[$i] -match '^\s*not ok ') { $t[$i..([Math]::Min($i + 60, $t.Count - 1))] } } }
+          "----- c1d520 stderr -----"; Get-Content (Join-Path $o 'c1d520-Ks7d2c.stderr.txt')
+          exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
