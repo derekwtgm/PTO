@@ -66,7 +66,9 @@ The root now holds the 5.36 programs: `build/windows/EightMax.exe`, `mwcli.exe`,
 (`validation/5.36/S4/root-place.sh`, `root/root-place.txt`; `verify_build.js` on the root: exit 1 before, "Verified the
 executables, interface and source: 7f8469d8a33cab7f" after). `SHA256SUMS.txt` is regenerated with the rule of 5.35 and
 S3 (every tracked file of the release tree except itself, sorted with `LC_ALL=C`, `sha256sum` format;
-`validation/5.36/S4/sums.sh`) in the last commit of the package, after every other file; on a `git archive` copy of
+`validation/5.36/S4/sums.sh`) in the last commit of the package, after every other file (after package S4, `release536.py` rewrote it with the rule
+of `release535.py`: every member of the release archive except itself, so the 9 tracked files of
+`validation/5.36/beside-the-archive.txt` are in `SHA256SUMS-beside.txt` of the beside archive instead); on a `git archive` copy of
 that commit `sha256sum -c SHA256SUMS.txt` and `verify_build.js` at its root were run (the results are in that commit's
 message and the package report; a record inside the tree would change the tree it checks). The root of the S3 commits
 (`c91b2e2` to `6960dbb`) was not releasable (5.35 programs beside a 5.36 `BUILD-INFO.json`); the root of this
@@ -79,9 +81,16 @@ the bytes of the 5.35 release (BUILD-5.35.md, "Artifact fingerprints"; checked b
 `gpustress.exe` `67eaab9e...0c2b`, `EightMax-Offline.html` `77824476...84f7`. They remain available in the 5.35 release
 archive (`EightMax-Windows-5.35.zip`), in this repository's history (from commit `e7d1ba5`, "5.35 baseline", to
 `6960dbb`), and the 5.35 Linux mwcli stays in the tree as `validation/5.35/linux-bin/mwcli` (`28c32ebe...`, as 5.35
-shipped it).
+shipped it). (After package S4 the release archive moved that mwcli beside it, into
+`EightMax-5.36-evidence-beside.zip`; it stays tracked in the repository.)
 
-**Not done here: the release archive.** 5.33 to 5.35 made their ZIP with a release script
+**Release archive (added after package S4).** The archive was made afterwards with `validation/5.36/release536.py`
+(RELEASE-5.36.md, "Release archive"): `EightMax-Windows-5.36.zip`, with the files of
+`validation/5.36/beside-the-archive.txt` in `EightMax-5.36-evidence-beside.zip` beside it; the 5.36 Linux mwcli is
+`validation/5.36/linux-bin/mwcli` (`66869303...`). No fingerprinted file changed (build `7f8469d8a33cab7f`). The
+paragraph below is the record of package S4 as it stood before that.
+
+**Not done here (package S4): the release archive.** 5.33 to 5.35 made their ZIP with a release script
 (`validation/5.35/release535.py`): it builds the one canonical archive (deflate level 9), extracts it into an empty
 folder and checks it, and moves the files listed in `validation/<version>/beside-the-archive.txt` (among them the
 previous release's Linux mwcli) into an archive delivered beside it, to keep the release archive under the 100 MiB

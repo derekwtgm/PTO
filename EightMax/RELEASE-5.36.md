@@ -1,4 +1,4 @@
-# EightMax 5.36 (draft)
+# EightMax 5.36
 
 5.36 succeeds 5.35 (build `2e68f567199245a4`). It is the first program of the **EightMax Solver API 1.0.0**
 (`SOLVER-API-1.0.md`). **Release build `7f8469d8a33cab7f`** (package S4, BUILD-5.36.md): the S3 release-candidate
@@ -38,6 +38,57 @@ of `7f8469d8a33cab7f` to be those of `d8f1e24abf9235f4` (`--hardware` included, 
   (`det=1`) and full-precision node output (`precision=full`).
 
 Nothing here is a claim of GTO accuracy. Trained strategies stay approximate.
+
+## Release archive
+
+Made by `validation/5.36/release536.py` (`release535.py` with the 5.36 changes; the docstring lists them), run as
+`python3 -I validation/5.36/release536.py <repo> <out dir>` on the development machine (Linux, Python `zipfile`,
+deflate level 9, every entry under the top folder `EightMax/`).
+
+| File | What | SHA-256 |
+|---|---|---|
+| `EightMax-Windows-5.36.zip` | the release: root documents, launchers, the five programs below, `BUILD-INFO.json`, `SHA256SUMS.txt`, `source/`, `validation/`, `studies/`, `.github/`, `launchers/` (without the files beside) | in `EightMax-Windows-5.36.sha256` and `EightMax-Windows-5.36.identity.json`, both delivered beside the archive (an archive cannot hold its own hash, as in 5.35) |
+| `EightMax-5.36-evidence-beside.zip` | the 9 files of `validation/5.36/beside-the-archive.txt` and their `SHA256SUMS-beside.txt` | `364ce9afb667700d8e818a3fbf82422d0d0fe3305942be8108d195444914fc84` (also in `EightMax-Windows-5.36.sha256`) |
+
+**Build id** `7f8469d8a33cab7f` (BUILD-INFO.json; `source/tools/fingerprint.js` on `source/`). Programs (the tree root of
+package S4, BUILD-5.36.md "The tree root"):
+
+| Program | SHA-256 |
+|---|---|
+| `EightMax.exe` | `fd4e01a2bb93b33d3f5435e94973d458977a65115e681966addb9ede8bfdeb9b` |
+| `mwcli.exe` | `3f50fa09f9c815bc28ca721b3bc590b49c01807231a7f3fb505b51d56fa117bd` |
+| `eqtime.exe` | `ee2ef0b80d54b0be66409467ca997538d1964505bd48e00bb68606094c2d2a0c` |
+| `gpustress.exe` | `8d4ad9113318c6b4d40ecd9439647b89428df6492f77c109d080ed567fca8c01` |
+| `EightMax-Offline.html` | `116953934c2fb8c561c01dbfb82b0cdf6c8bd67ee622ed006c38a2ac44ec99ce` |
+| `validation/5.36/linux-bin/mwcli` (Linux, a copy of the release build's `build/linux/mwcli`) | `66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34` |
+
+**Beside the archive** (`EightMax-5.36-evidence-beside.zip`), so that every delivered file stays under the 100 MiB limit
+of the repository that distributes it (the whole tree as one ZIP would be 104.99 MiB, `validation/5.36/S4/zipsize.txt`):
+the Linux mwcli of 5.35 (`validation/5.35/linux-bin/mwcli`; each release since 5.27 moved its predecessor's), the Linux
+`eightmax` and `gpustress` of 5.8, 5.9 and 5.10 (`validation/5.{8,9,10}/linux-bin/`; no test, self-test or 5.36 packaging check reads them,
+the tests read only the archived Linux `mwcli`; only the historical Linux fallbacks of `release59.py` and
+`release510.py` and `write_reports510.py` name them) and the two flop-solve tarballs of the 5.19 charts
+(`validation/5.19/charts/s25/` and `s100/flop-solves.tar.gz`; nothing reads them). **To recombine**, extract both
+archives into the same folder: the beside archive adds its files under `EightMax/` and replaces nothing; its own
+`SHA256SUMS-beside.txt` checks them. The files delivered beside the 5.26 to 5.35 archives and the 5.12 evidence
+archive are not in this tree any more (it was made from the 5.35 archive) and are not delivered again.
+
+`SHA256SUMS.txt` lists every file of the release archive except itself, sorted (the rule of `release535.py`); the files
+beside are not in it. `sha256sum -c SHA256SUMS.txt` and `source/tools/verify_build.js` pass at the root of the archive.
+Every entry path is at most 120 characters, the top folder included (the script checks it).
+
+**Size margin.** The release archive is about 96.8 MiB (about 101.5 MB in decimal units; the exact byte count is in
+`EightMax-Windows-5.36.identity.json`), about 3.2 MiB below the 100 MiB (104,857,600 bytes) limit the script checks.
+A host that reads the limit as 100 MB decimal would refuse it; a later release that adds more than about 3 MiB must
+move more unread files beside the archive.
+
+What the script checked, and where: the record of its run (`EightMax-Windows-5.36.identity.json`, beside the archive)
+holds the results of the checks on the extracted copy. **The Windows programs were not executed** (NOT RUN): this
+machine has no Windows, and Wine aborts at start-up here (`free(): invalid pointer`), so the whole step-3 chain of 5.3 to 5.35 was not
+run, its static checks included (files present, kits, flop sets, page strings, launchers), nor the 5.36 `--capabilities`
+check of `mwcli.exe`. Of that chain only the byte checks of the two keep files (`validation/5.34/keep-5.33.json`,
+`validation/5.35/keep-5.34.json`) run without Windows (`staticKeepChecks` in the identity record). The Linux mwcli of the
+extracted copy was run (`--build-id`, `--capabilities`, the known-game study and `--selftest49`).
 
 ## Reserved tables
 
@@ -554,20 +605,17 @@ solutions (`1b0296b1...` sse, `09497a38...` avx2, Linux and Wine, `fix/wine-comp
 
 ## What has not been run
 
-This file stays a draft: the release archive was not made (below). The checks marked PC or CI below need a Windows PC,
-an NVIDIA GPU or the hosted runner; they are not blockers for the source release and are left to the PC and CI rounds.
+The checks marked PC or CI below need a Windows PC, an NVIDIA GPU or the hosted runner; they are not blockers for the
+source release and are left to the PC and CI rounds.
 
 * PC / CI: a Windows run on Windows (only Wine 9.0 here, functional evidence only); a hosted Windows build (GitHub
   runner); the PC thread sweep that would confirm the `--hardware` rule (`RUN-0370-MILESTONE6.5-TESTS.cmd` choice T),
   so the rule stays provisional; a real CUDA device (here the CUDA route was tested only with the test double of
   `tests/cuda_driver_fixture.cpp`).
-* The release archive (release packaging, can run here, not done): 5.33 to 5.35 made the one canonical ZIP with a
-  release script (`validation/5.35/release535.py`), which moves the files of a beside list (the previous release's
-  Linux mwcli among them) into a second archive to keep the ZIP under 100 MiB; 5.34 and 5.35 also kept their own Linux
-  mwcli as `validation/<version>/linux-bin/mwcli`. 5.36 has no such script, beside list or `validation/5.36/linux-bin/`
-  yet, and no ZIP was made; this tree (commit `b64c58f`) in a ZIP made as `release535.py` makes it (Python `zipfile`, deflate level 9) has
-  104.99 MiB (`validation/5.36/S4/zipsize.txt`), so records must move beside the
-  archive (BUILD-5.36.md, "The tree root"). The tree root itself passes `verify_build.js` and `sha256sum -c SHA256SUMS.txt` (package S4).
+* The Windows execution checks of the release script (`release536.py` step 3 natively or with `--wine`): NOT RUN
+  (no Windows here; Wine aborts at start-up in this container). The release archive itself was made and checked on its
+  extracted copy (section "Release archive"); before it, the tree as one ZIP was 104.99 MiB
+  (`validation/5.36/S4/zipsize.txt`, commit `b64c58f`).
 * The official one-file-at-a-time runner `tools/run_tests.js` (the suite was run with `node --test
   --test-concurrency=1`, one file at a time, in packages S2, S3 and S4).
 * An HTTP comparison of `/api/node` against `--hu-node` (the identity rests on the shared `VT->node_info` code path,

@@ -1,3 +1,36 @@
+EightMax 5.36
+
+Release notes: RELEASE-5.36.md. Build: BUILD-5.36.md. Contract: SOLVER-API-1.0.md
+(EightMax Solver API 1.0.0). Release build 7f8469d8a33cab7f.
+If Windows Defender has removed or blocks a program of this folder, first run
+"Allow EightMax programs in Defender.bat" (unchanged from 5.24).
+5.36 adds no launcher and asks for no long run on your PC; the launchers of earlier
+releases are shipped byte for byte. 5.35 has no section in this file: its notes are
+RELEASE-5.35.md.
+The download is EightMax-Windows-5.36.zip. A few large files that nothing in it reads are
+in EightMax-5.36-evidence-beside.zip; extract both into the same folder if you want them
+(validation/5.36/beside-the-archive.txt lists them). The SHA-256 of both archives is in
+EightMax-Windows-5.36.sha256 beside them, not inside (a file cannot hold its own hash).
+Reports: BUILD-5.36.md, TEST-EXPECTATION-CHANGES-5.36.md, validation/5.36/README.md.
+
+What 5.36 is:
+1. Reserved tables: the six growable tables of the multiway engine reserve address space
+   once and commit pages as they grow, so a table no longer needs twice its size to grow.
+   On the first-integration tree with 2048 MiB, 5.36 completes 1,000,000 deals; 5.35
+   stopped at 731,132.
+2. Same results as 5.35 for every training 5.35 completes: every state, node output, EV
+   and gain of the compatibility suite is byte for byte the one 5.35 produces (Linux;
+   under Wine after CRLF -> LF for text outputs; RELEASE-5.36.md).
+3. Three new mwcli verbs: --capabilities, --ranges, --hardware (EightMax Solver API 1.0.0).
+4. The heads-up DCFR solver of the desktop host in mwcli: --hu-estimate, --hu-solve,
+   --hu-node, --hu-check64.
+Full regression on Linux with the release build (validation/5.36/S4/regression.log):
+1033 top-level tests, 995 PASS, 0 FAIL, 38 SKIPPED. Not run for 5.36: a run on a Windows
+PC, a hosted Windows build, a real CUDA device (RELEASE-5.36.md, "What has not been run").
+Nothing here is a claim of GTO accuracy. Trained strategies stay approximate.
+
+---------------------------------------------------------------------------------------
+
 EightMax 5.34
 
 Release notes: RELEASE-5.34.md. First thing to do on your PC: WINDOWS-TESTS-5.34.md.

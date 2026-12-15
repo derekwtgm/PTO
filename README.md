@@ -21,3 +21,8 @@ This branch holds the EightMax solver source and its 5.36 development.
 - `.github/workflows/eightmax-5.36-windows.yml` (repository root, so it does not change the build id) builds 5.36 on Windows and Linux,
   compares each program with `EightMax/SHA256SUMS.txt`, and runs the regression and compatibility suites. It is started by a change to
   `ci-request-536.json`; results are pushed to `eightmax-536-results/<run id>`.
+- `release-5.36/` holds the delivered archives: `EightMax-Windows-5.36.zip` (SHA-256
+  `5ebd762378bbb96bb5c34e6d1a4d444f41e9ef247b0f83d922ae6d0ee0f4fe77`, 101,463,402 bytes) and `EightMax-5.36-evidence-beside.zip`
+  (`364ce9afb667700d8e818a3fbf82422d0d0fe3305942be8108d195444914fc84`: nine old Linux programs and two archived flop-solve files
+  moved beside the archive to keep it under 100 MiB; extract both into the same folder to get the complete tree), the identity
+  record of `validation/5.36/release536.py`, its log and the SHA-256 file (`sha256sum -c EightMax-Windows-5.36.sha256`).
