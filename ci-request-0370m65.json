@@ -1,25 +1,15 @@
 {
- "purpose": "Release candidate 2 (after run 49540279653 of RC1 32db7fd7: the Windows endurance orphan check counted system processes whose parent id Windows had reused (now id + creation time), and the R-1/R-2 runner test could not place its fake tool across drives C: and D:). Final validation of the committed Milestone 6.5 release ZIP EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip with SHA-256 441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65 (the value of EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip.sha256; the plan job refuses a request that names another SHA-256). Engines: EightMax 5.36 build 7f8469d8a33cab7f (default; bundled program checked against the workflow's own SHA-256 and build pins), 5.35 legacy, 5.1 rollback. Jobs: package verification; 5.36 pin check on Windows; Linux suites of both ZIPs with the required Linux 5.36 build (a real-engine test that skips fails); launcher I, S and V (3840 x 2160 at 125 %) and the unchanged Milestone 6.4 launcher N and I; Windows UI tests; clean machine (5.35 and 5.36 standalone checks must end RESULT OK); setup dialog; startup; full suite of both ZIPs; profile; endurance of the release ZIP 1 h on Windows and Linux and 4 h on Windows (the 8-hour run is a PC test). Expected failures, by design, judged by hand: (1) launcher I ends with exit 1 because its choice E runs without an engine folder, so the install test is NOT RUN; (2) launcher V ends with exit 1 because its 6.5 Solver Analysis panel part (ui65) is NOT RUN on Windows (the test needs Playwright and the Linux 5.35 / 5.36 builds; it runs in the Linux job). The run is complete only when every other job passes and those two jobs' SUMMARY.txt show nothing failed and no other NOT RUN item; NOT RUN is never a pass.",
+ "purpose": "Linux-only rerun of release candidate 2 (ZIP SHA-256 441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65, unchanged) after run 49566816623: every other job of that run is judged there (all passed, launcher I and V ended NOT RUN by design only, the 4-hour Windows endurance runs in it). Its linux job failed only because the workflow counted 'RESULT: PASS' lines with grep -c, which also counts the indented lines of the nested 6.4 and 6.3 runners (6 counted, 3 expected); the count now takes top-level lines only, and a failed-file rerun of a file absent from the 6.4 ZIP is recorded as absent, not as a failure. The suites, the real-engine skip check and the alone-rerun rule are unchanged; NOT RUN is never a pass.",
  "linux": true,
- "ui": true,
- "clean": true,
- "launcherDesktops": [
-  { "name": "1920x1080-100-normal-I", "w": 1920, "h": 1080, "scale": 100, "speed": "normal", "mode": "I" },
-  { "name": "1920x1080-100-normal-S", "w": 1920, "h": 1080, "scale": 100, "speed": "normal", "mode": "S" },
-  { "name": "3840x2160-125-normal-V", "w": 3840, "h": 2160, "scale": 125, "speed": "normal", "mode": "V" },
-  { "name": "1920x1080-100-normal-64N", "w": 1920, "h": 1080, "scale": 100, "speed": "normal", "mode": "64N" },
-  { "name": "1920x1080-100-normal-64I", "w": 1920, "h": 1080, "scale": 100, "speed": "normal", "mode": "64I" }
- ],
- "dialog": true,
- "startup": true,
- "profile": true,
+ "ui": false,
+ "clean": false,
+ "launcherDesktops": [],
+ "dialog": false,
+ "startup": false,
+ "profile": false,
  "probe": false,
  "stabilitySeconds": 60,
- "full": ["m65", "m64"],
+ "full": [],
  "sustained": [],
- "endurance": [
-  { "os": "windows", "duration": "1h" },
-  { "os": "linux", "duration": "1h" },
-  { "os": "windows", "duration": "4h" }
- ]
+ "endurance": []
 }
