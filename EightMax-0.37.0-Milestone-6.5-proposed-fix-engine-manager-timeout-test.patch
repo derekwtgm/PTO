@@ -1,0 +1,21 @@
+--- a/tests/engine-manager-0370m65.test.cjs
++++ b/tests/engine-manager-0370m65.test.cjs
+@@ -19,6 +19,9 @@
+ // a killed process re-parented to an init that does not reap (some containers) stays a zombie (state Z): it has terminated
+ const zombie = (pid) => { try { return /^\S+ \(.*\) Z/.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8')); } catch (e) { return false; } };
+ const alive = (pid) => { try { process.kill(pid, 0); return !zombie(pid); } catch (e) { return e.code === 'EPERM'; } };
++// a SIGKILLed process can be checked in the moment between closing its files and becoming a zombie, or be reaped between kill(pid, 0)
++// and the /proc read: wait up to 2 s for it to go (a process that survives SIGKILL still fails)
++const goneWithin = async (pid, ms = 2000) => { const end = Date.now() + ms; while (alive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 25)); return !alive(pid); };
+ const walk = (d) => { const out = []; const w = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) w(p); else out.push(path.relative(d, p) + ':' + fs.statSync(p).size); } }; if (fs.existsSync(d)) w(d); return out.sort(); };
+ 
+ // ------------------------------------------------------------------------------------------------ temporary application roots
+@@ -299,7 +302,7 @@
+     assert.ok(Date.now() - t0 < 10000, 'stopped by the timeout');
+     const pids = fs.readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number);
+     assert.equal(pids.length, 2);
+-    for (const p of pids) assert.equal(alive(p), false, 'pid ' + p + ' is gone');
++    for (const p of pids) assert.equal(await goneWithin(p), true, 'pid ' + p + ' is gone within 2 s of the kill');
+     assert.deepEqual(MB.descendantsOf(process.pid).filter((p) => { try { return /hang\.sh|sleep/.test(fs.readFileSync('/proc/' + p + '/cmdline', 'utf8')); } catch (e) { return false; } }), []);
+   } finally { w.done(); }
+ });
