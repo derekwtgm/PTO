@@ -105,6 +105,7 @@ jobs:
             "libz-mingw-w64-dev=$PIN_LIBZ_MINGW" "libz-mingw-w64=$PIN_LIBZ_MINGW" > /dev/null
           dpkg-query -W -f='${Package} ${Version}\n' g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix mingw-w64-common mingw-w64-x86-64-dev binutils-mingw-w64-x86-64 libz-mingw-w64-dev python3 nodejs | tee toolchain-wsl.txt
           x86_64-w64-mingw32-g++-posix --version | head -1 | tee -a toolchain-wsl.txt
+          echo "PATH=$PATH"; type -a node || true
         env:
           WSLENV: PIN_MINGW_GCC:PIN_MINGW_W64:PIN_BINUTILS_MINGW:PIN_LIBZ_MINGW
           PIN_MINGW_GCC: ${{ env.PIN_MINGW_GCC }}
@@ -115,6 +116,10 @@ jobs:
         shell: wsl-bash {0}
         run: |
           set -euo pipefail
+          # run 49521823217: build.sh's "node" resolved to a program WSL cannot execute ("Exec format error"), a Windows entry of
+          # the inherited PATH. Use the distribution's own programs only, and show which node runs.
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          command -v node; ls -lL "$(command -v node)"; node --version
           # build in the Linux file system of the distribution (a copy of the checkout), then copy the programs back
           rm -rf "$HOME/em" && mkdir -p "$HOME/em" && cp -a EightMax/. "$HOME/em/"
           ( cd "$HOME/em" && CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/windows" )
