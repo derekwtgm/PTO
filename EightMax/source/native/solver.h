@@ -57,6 +57,11 @@ typedef struct SolverVT {
   void (*set_threads)(int n);               // how many pool threads take work (power modes)
   int (*raked)(Game *g);                    // 5.20: the game has a rake (general-sum exploitability, EM8SOL3 saves)
   void (*check64)(Game *g, JB *out);        // 5.21: the stored average strategy scored in double (JSON; null if none)
+  // 5.36 (mwcli --hu-*; the host never calls these, so its arithmetic and its output bytes are those of 5.35):
+  void (*set_det)(int on);                  // 1: sums over the pool threads in the fixed single-thread order (repeatable)
+  void (*set_precision)(int full);          // 1: node_info prints per-combo strategy, EV, reach and equity as %.9g
+  double (*load_mem_mb)(Game *g, int iterations, int check64);   // MiB VT->load allocates for this tree (g built with
+                                            // compress=1), plus VT->check64's double buffers when check64 != 0
 } SolverVT;
 const SolverVT *solver_vt_avx2(void);
 const SolverVT *solver_vt_sse(void);

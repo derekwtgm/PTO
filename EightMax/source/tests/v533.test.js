@@ -38,7 +38,7 @@ const KEEP532 = { 'source/tools/kit532/flopset.json': '4b480a8a71b6168943f8d1f50
   'Run 5.32 Stage A on this PC.bat': '7fe5366e08f5975e8c9c3c49dac2fbfda9aa4d09392b8e5329089216ca970bc4', 'Run 5.32 three-way test on this PC.bat': '8f2b7ec9daaaf9701663a15fe9a06a59d8ec505566f6068b5c689853e02b26e7' };
 
 test('5.33: the version is 5.33; the plan is in the release folder with rules F1 to F6 of plan-5.32.json word for word and no amendment', () => {
-  assert.ok(['5.33', '5.34', '5.35'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.34: the version is 5.34
+  assert.ok(['5.33', '5.34', '5.35', '5.36'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.34: the version is 5.34
   assert.ok(planFile && plan532, 'plan-5.33.json and plan-5.32.json');
   const p = J(planFile), q = J(plan532).part2_stageA;
   assert.equal(p.release, '5.33'); assert.deepEqual(p.amendments, []); assert.ok(p.writtenBeforeMeasuring);

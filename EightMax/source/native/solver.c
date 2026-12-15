@@ -145,6 +145,18 @@ static void s_init(int threads) {
 }
 static int s_threads(void) { return POOL.n; }
 static void s_set_threads(int n) { if (n < 1) n = 1; if (n > POOL.n) n = POOL.n; __atomic_store_n(&POOL.active, n, __ATOMIC_RELAXED); }
+// 5.36 (mwcli --hu-solve det=1): the pool's per-thread partial sums depend on which thread took which item, so a
+// multi-threaded sum over chance cards (or all-in runouts) can round differently from run to run. In fixed-order
+// mode each item's vector is kept and the main thread adds them in item order, exactly as the single-thread loop
+// does, so results do not depend on the thread count or the scheduling. Off unless mwcli sets it: the host never does.
+static int DET = 0, PRECFULL = 0;
+static f32 *DETBUF = NULL; static size_t DETCAP = 0;
+static void s_set_det(int on) { DET = on != 0; }
+static void s_set_precision(int full) { PRECFULL = full != 0; }
+static f32 *det_buf(size_t n) {
+  if (n > DETCAP) { f32 *b = (f32 *)realloc(DETBUF, sizeof(f32) * n); if (!b) return NULL; DETBUF = b; DETCAP = n; }
+  return DETBUF;
+}
 
 /* ---------------- game ---------------- */
 typedef struct { u16 *ord[2], *lt[2], *le[2]; int m[2]; } Board;
@@ -549,6 +561,16 @@ static int decide_comp(Game *g) {
   return comp;
 }
 static double s_mem_mb(Game *g) { return mem_bytes(g, decide_comp(g)) / 1048576.0; }
+// 5.36 (mwcli --hu-node / --hu-check64 memMiB=, finding S2-R2): what s_load allocates for the tree of a saved
+// solution: the 16-bit strategy (2 bytes per float, no regrets), the tree, its boards, the per-node scales and stamps
+// (in the 48 bytes per node of mem_bytes), the per-thread buffers (ctx_reserve) and the iteration history
+// (cum_grow(t + 1024): t + 2048 doubles); with check64 also s_check64's double buffers ((maxDepth + 6) levels of
+// (A + 3) x N, plus 3 x N). The host never calls it.
+static double s_load_mem_mb(Game *g, int iterations, int check64) {
+  double b = mem_bytes(g, 1) - (double)g->dataSize * 2 + ((double)(iterations > 0 ? iterations : 0) + 2048) * 8;
+  if (check64) { const double N = g->maxN > 0 ? g->maxN : 1, A = g->maxA > 0 ? g->maxA : 1; b += 8.0 * ((g->maxDepth + 6) * (A + 3) * N + 3 * N); }
+  return b / 1048576.0;
+}
 static void s_stats(Game *g, JB *o) {
   int comp = g->allocated ? g->comp : decide_comp(g);
   jb_printf(o, "{\"nodes\":%d,\"decisions\":%d,\"chance\":%d,\"terminals\":%d,\"combos\":[%d,%d],\"floats\":%lld,\"boards\":%d,\"compressed\":%s,\"memMB\":",
@@ -649,9 +671,26 @@ static void allin_item(Ctx *c, int k, void *arg) {
   showdown(J->g, c, J->ids[k], J->p, J->ro, c->ALLT, J->pw, J->pl, J->ut);
   for (int h = 0; h < nP; h++) c->part[h] += c->ALLT[h];
 }
+// 5.36 fixed-order mode: item k writes its runout's showdown values to its own slot
+typedef struct { const Game *g; int p; const f32 *ro; const i32 *ids; f32 pw, pl, ut; f32 *buf; } AllinDetJob;
+static void allin_item_det(Ctx *c, int k, void *arg) {
+  AllinDetJob *J = (AllinDetJob *)arg;
+  showdown(J->g, c, J->ids[k], J->p, J->ro, J->buf + (size_t)k * J->g->N[J->p], J->pw, J->pl, J->ut);
+}
 static void allinTerm(const Game *g, Ctx *c, int node, int p, const f32 *ro, f32 *restrict out, f32 pw, f32 pl, f32 ut) {
   const Runout *R = &g->run[g->NX[node]];
   const int nP = g->N[p];
+  if (DET && !c->inPar && POOL.n > 1 && R->n >= 32) {
+    f32 *buf = det_buf((size_t)R->n * (size_t)nP);
+    if (buf) {
+      AllinDetJob J = { g, p, ro, R->ids, pw, pl, ut, buf };
+      pool_run(allin_item_det, &J, R->n, 0);
+      for (int h = 0; h < nP; h++) out[h] = 0.f;
+      for (int k = 0; k < R->n; k++) { const f32 *t = buf + (size_t)k * nP; for (int h = 0; h < nP; h++) out[h] += t[h]; }
+      for (int h = 0; h < nP; h++) out[h] *= R->w;
+      return;
+    }
+  }
   if (!c->inPar && POOL.n > 1 && R->n >= 32) {
     AllinJob J = { g, p, ro, R->ids, pw, pl, ut };
     pool_run(allin_item, &J, R->n, nP);
@@ -749,9 +788,42 @@ static void chance_item(Ctx *c, int k, void *arg) {
   ChanceJob *J = (ChanceJob *)arg;
   chance_child(J->g, c, J->node, k, J->p, J->ro, J->d, J->mode, J->br, c->part);
 }
+// 5.36 fixed-order mode: item k (a canonical card) keeps its child's values in its own slot; the main thread then adds
+// the slots, and the suit twins of each card, in the order of chance_child's single-thread loop
+typedef struct { Game *g; int node, p, d, mode, br; const f32 *ro; f32 *buf; } ChanceDetJob;
+static void chance_item_det(Ctx *c, int k, void *arg) {
+  ChanceDetJob *J = (ChanceDetJob *)arg; Game *g = J->g;
+  const int node = J->node, p = J->p, d = J->d, o = 1 - p, nO = g->N[o], nP = g->N[p], s = g->CS[node], card = g->CHC[s + k];
+  if (g->CHP[s + k]) return;
+  f32 *restrict r2 = c->RB + (size_t)d * c->N, *restrict tmp = c->TB + (size_t)d * c->N;
+  memcpy(r2, J->ro, sizeof(f32) * (size_t)nO);
+  for (int q = g->WOFF[o][card]; q < g->WOFF[o][card + 1]; q++) r2[g->WDAT[o][q]] = 0.f;
+  if (J->mode == 0) cfr(g, c, g->CHN[s + k], p, r2, tmp, d + 1); else evalT(g, c, g->CHN[s + k], p, r2, tmp, d + 1, J->br);
+  for (int q = g->WOFF[p][card]; q < g->WOFF[p][card + 1]; q++) tmp[g->WDAT[p][q]] = 0.f;
+  memcpy(J->buf + (size_t)k * nP, tmp, sizeof(f32) * (size_t)nP);
+}
 static void chanceNode(Game *g, Ctx *c, int node, int p, const f32 *ro, f32 *restrict out, int d, int mode, int br) {
   const int nP = g->N[p], nc = g->NN[node], collect = g->phase == 1;
   const f32 w = g->ST[node] == 0 ? 1.f / 45.f : 1.f / 44.f;
+  f32 *dbuf = DET && !c->inPar && POOL.n > 1 && g->phase == 0 ? det_buf((size_t)nc * (size_t)nP) : NULL;
+  if (dbuf) {
+    ChanceDetJob J = { g, node, p, d, mode, br, ro, dbuf };
+    pool_run(chance_item_det, &J, nc, 0);
+    const int s = g->CS[node];
+    for (int h = 0; h < nP; h++) out[h] = 0.f;
+    for (int k = 0; k < nc; k++) {
+      if (g->CHP[s + k]) continue;
+      const f32 *restrict tmp = dbuf + (size_t)k * nP;
+      for (int h = 0; h < nP; h++) out[h] += tmp[h];
+      const int child = g->CHN[s + k];
+      for (int k2 = k + 1; k2 < nc; k2++) if (g->CHP[s + k2] && g->CHN[s + k2] == child) {
+        const i16 *restrict ph = g->PH[g->CHP[s + k2]][p];
+        for (int h = 0; h < nP; h++) out[h] += tmp[ph[h]];
+      }
+    }
+    for (int h = 0; h < nP; h++) out[h] *= w;
+    return;
+  }
   if (!c->inPar && POOL.n > 1) {
     ChanceJob J = { g, node, p, d, mode, br, ro };
     pool_run(chance_item, &J, nc, nP);
@@ -1417,13 +1489,16 @@ static void equityInto(Game *g, const int *dealt, int nd, f32 *const r[2], f32 *
   }
   free(ids);
 }
+// 5.36 (mwcli --hu-node precision=full): a per-combo number as %.9g, enough to give back the float32 bit for bit;
+// with PRECFULL off (always in the host) exactly jb_num(dig), so the host's bytes are those of 5.35
+static void numP(JB *o, f32 v, int dig) { if (PRECFULL && isfinite(v)) jb_printf(o, "%.9g", (double)v); else jb_num(o, v, dig); }
 static void farr_m(JB *o, const f32 *a, int n, int dig, const int *mp) {
-  if (!mp) { jb_farr(o, a, n, dig); return; }
-  jb_putc(o, '['); for (int i = 0; i < n; i++) { if (i) jb_putc(o, ','); jb_num(o, a[mp[i]], dig); } jb_putc(o, ']');
+  if (!mp && !PRECFULL) { jb_farr(o, a, n, dig); return; }
+  jb_putc(o, '['); for (int i = 0; i < n; i++) { if (i) jb_putc(o, ','); numP(o, a[mp ? mp[i] : i], dig); } jb_putc(o, ']');
 }
 static void putEq(JB *o, const f32 *a, int n, const int *mp) {
   jb_putc(o, '[');
-  for (int i = 0; i < n; i++) { const f32 v = a[mp ? mp[i] : i]; if (i) jb_putc(o, ','); if (v < 0) jb_puts(o, "null"); else jb_num(o, v, 4); }
+  for (int i = 0; i < n; i++) { const f32 v = a[mp ? mp[i] : i]; if (i) jb_putc(o, ','); if (v < 0) jb_puts(o, "null"); else numP(o, v, 4); }
   jb_putc(o, ']');
 }
 // full=1: per-combo arrays (UI); full=0: range-weighted summary only (reports)
@@ -1501,15 +1576,15 @@ static int s_node_info(Game *g, const int *path, int np, int full, JB *o, char *
     for (int h = 0; h < g->N[ox]; h++) evo[h] = cmo[h] > 1e-9f ? buf[h] / cmo[h] + baseO : -1e30f;
     if (full) {
       jb_puts(o, ",\"strategy\":");
-      if (!mp[q]) jb_farr(o, st, nA * nq, 4);
-      else { jb_putc(o, '['); for (int a = 0; a < nA; a++) for (int h = 0; h < nq; h++) { if (a || h) jb_putc(o, ','); jb_num(o, st[a * nq + mp[q][h]], 4); } jb_putc(o, ']'); }
+      if (!mp[q] && !PRECFULL) jb_farr(o, st, nA * nq, 4);
+      else { jb_putc(o, '['); for (int a = 0; a < nA; a++) for (int h = 0; h < nq; h++) { if (a || h) jb_putc(o, ','); numP(o, st[a * nq + (mp[q] ? mp[q][h] : h)], 4); } jb_putc(o, ']'); }
       jb_puts(o, ",\"evActions\":[");
-      for (int a = 0; a < nA; a++) { if (a) jb_putc(o, ','); jb_putc(o, '['); for (int h = 0; h < nq; h++) { if (h) jb_putc(o, ','); f32 v = evA[a * nq + (mp[q] ? mp[q][h] : h)]; if (v < -1e29f) jb_puts(o, "null"); else jb_num(o, v, 3); } jb_putc(o, ']'); }
+      for (int a = 0; a < nA; a++) { if (a) jb_putc(o, ','); jb_putc(o, '['); for (int h = 0; h < nq; h++) { if (h) jb_putc(o, ','); f32 v = evA[a * nq + (mp[q] ? mp[q][h] : h)]; if (v < -1e29f) jb_puts(o, "null"); else numP(o, v, 3); } jb_putc(o, ']'); }
       jb_puts(o, "],\"ev\":[");
       for (int pp = 0; pp < 2; pp++) {
         const f32 *e = pp == q ? ev : evo; const int n = g->N[pp];
         if (pp) jb_putc(o, ',');
-        jb_putc(o, '['); for (int h = 0; h < n; h++) { if (h) jb_putc(o, ','); const f32 ev1 = e[mp[pp] ? mp[pp][h] : h]; if (ev1 < -1e29f) jb_puts(o, "null"); else jb_num(o, ev1, 3); } jb_putc(o, ']');
+        jb_putc(o, '['); for (int h = 0; h < n; h++) { if (h) jb_putc(o, ','); const f32 ev1 = e[mp[pp] ? mp[pp][h] : h]; if (ev1 < -1e29f) jb_puts(o, "null"); else numP(o, ev1, 3); } jb_putc(o, ']');
       }
       jb_putc(o, ']');
     } else {
@@ -1743,6 +1818,7 @@ static const SolverVT VT = {
   .name = STR(SFX), .init = s_init, .threads = s_threads, .build = s_build, .free_game = s_free, .stats = s_stats, .mem_mb = s_mem_mb,
   .alloc = s_alloc, .iterate = s_iterate, .exploit = s_exploit, .iterations = s_iterations, .reset = s_reset,
   .node_info = s_node_info, .lock = s_lock, .nlocks = s_nlocks, .save = s_save, .load = s_load, .combos = s_combos, .view_only = s_view_only, .gpu_info = s_gpu_info, .runouts = s_runouts, .set_threads = s_set_threads, .raked = s_raked,
-  .check64 = s_check64_json   // 5.21
+  .check64 = s_check64_json,  // 5.21
+  .set_det = s_set_det, .set_precision = s_set_precision, .load_mem_mb = s_load_mem_mb   // 5.36
 };
 const SolverVT *VTNAME(void) { return &VT; }

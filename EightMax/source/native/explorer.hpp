@@ -187,6 +187,60 @@ inline void checkIdentifiers(const MW &m, const Fields &F, const Resolved &R) {
     if (id != R.state) throw QueryError{409, "stateId " + std::to_string(id) + " does not match the decision reached by the path (" + std::to_string(R.state) + ")"};
   }
 }
+// 5.36: the node object of --node ("node":{...}), shared by mw_node_query and mw_ranges_query so both print the
+// same bytes. Moved here unchanged from mw_node_query.
+inline void writeNode(JB *out, const MW &m, const Game &g, const Resolved &R) {
+  const int n = m.n; const BS &t = R.trail.back(); const int state = R.state, known = R.known, needCards = R.needCards; const int *cards = R.cards;
+  const int actor = t.kind == 0 ? t.actor : -1;
+  const bool visited = state >= 0 && t.kind != 2;
+  jb_printf(out, "{\"kind\":\"%s\",\"street\":\"%s\",\"length\":%d,\"stateId\":%d,\"visited\":%s,\"actor\":%d,\"facing\":%s,\"price\":",
+    t.kind == 0 ? "decision" : t.kind == 1 ? "chance" : "terminal", streetName(t.length), t.length, state, visited ? "true" : "false", actor, t.facing ? "true" : "false");
+  jb_num(out, t.price, 10); jb_puts(out, ",\"pot\":"); jb_num(out, t.pot, 10);
+  double prior[8], totalIn[8], liveF[8];
+  for (int p = 0; p < n; p++) { prior[p] = g.rules.prior[p]; totalIn[p] = t.total[p]; liveF[p] = t.live[p]; }
+  seatArray(out, "behind", t.behind, n); seatArray(out, "streetPut", t.put, n); seatArray(out, "committed", totalIn, n); seatArray(out, "prior", prior, n);
+  jb_puts(out, ",\"live\":["); for (int p = 0; p < n; p++) jb_printf(out, "%s%s", p ? "," : "", liveF[p] ? "true" : "false"); jb_putc(out, ']');
+  jb_puts(out, ",\"allIn\":["); for (int p = 0; p < n; p++) jb_printf(out, "%s%s", p ? "," : "", t.live[p] && t.behind[p] <= EPS ? "true" : "false"); jb_putc(out, ']');
+  { double mo = 0; for (int p = 0; p < n; p++) if (t.live[p] && p != actor) mo = std::max(mo, t.behind[p]);
+    jb_puts(out, ",\"effectiveStack\":"); if (actor >= 0) jb_num(out, std::min(t.behind[actor], mo), 10); else jb_puts(out, "null"); }
+  jb_puts(out, ",\"board\":["); for (int i = 0; i < known; i++) jb_printf(out, "%s%d", i ? "," : "", cards[i]); jb_putc(out, ']');
+  if (needCards) jb_printf(out, ",\"needsCards\":%d", needCards);
+  if (t.kind == 2) {
+    LPot pots[24]; const int np = g.rules.pots(t, pots);
+    jb_puts(out, ",\"pots\":[");
+    for (int q = 0; q < np; q++) { if (q) jb_putc(out, ','); jb_puts(out, "{\"amount\":"); jb_num(out, pots[q].amount, 10); jb_puts(out, ",\"eligible\":[");
+      bool first = true; for (int j = 0; j < pots[q].count; j++) if (pots[q].seat[j] < n) { jb_printf(out, "%s%d", first ? "" : ",", pots[q].seat[j]); first = false; } jb_puts(out, "]}"); }
+    jb_putc(out, ']');
+    if (g.rules.rake.on) {   // 5.20: the rake of this terminal (0: not raked) and what the pots above are
+      es::Rules::RakeTrace tr; LPot raked[24]; g.rules.potsRaked(t, raked, &tr);
+      jb_puts(out, ",\"rake\":"); jb_num(out, tr.raked ? tr.R : 0.0, 10); jb_puts(out, ",\"potsLabel\":\"pots after rake (cash-5.20-v1)\"");
+    }
+  }
+  jb_putc(out, '}');
+}
+// 5.36: range reach of `seat` at the node of R (moved unchanged from mw_node_query; used by --node and --ranges).
+// reach[i] = combo weight * product of the seat's average-strategy probabilities for the actions it took on the
+// path (1/k where the row has no average: approx[i] = 1), 0 for hands that share a card with the known board.
+inline void seatReach(const MW &m, const Game &g, const Resolved &R, int seat, std::vector<double> &reach, std::vector<uint8_t> &approx, volatile int *cancel) {
+  const auto &range = m.hands[(size_t)seat]; const size_t N = range.size();
+  const std::vector<BS> &trail = R.trail; const std::vector<Step> &steps = R.steps; const int *cards = R.cards; const uint64_t used = R.used;
+  reach.assign(N, 0.0); approx.assign(N, 0);
+  std::vector<double> prob(8);
+  for (size_t i = 0; i < N; i++) {
+    if (!(i % 64) && cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) throw QueryError{409, "Query cancelled"};
+    const Hand &h = range[i];
+    if ((used >> h.a & 1) || (used >> h.b & 1)) { reach[i] = 0; continue; }
+    double r = h.w;
+    for (size_t s = 0; s < steps.size() && r > 0; s++) {
+      const Step &st = steps[s];
+      if (st.seat < 0) continue;
+      if (st.seat != seat) continue;
+      const int kk = trail[s].k; const Lookup L = rowOf(m, g, st.state, seat, (int)i, cards, st.length);
+      if (averageOf(m, L.row, kk, prob.data())) r *= prob[(size_t)st.slot]; else { r *= 1.0 / kk; approx[i] = 1; }
+    }
+    reach[i] = r;
+  }
+}
 } // namespace es
 } // namespace
 
@@ -204,7 +258,7 @@ extern "C" int mw_node_query(MW *m, const char *json, size_t len, JB *out, char 
     const long long rangeD = F.optInt("rangeSeat", 0, n - 1, -1);
     Resolved R = resolvePath(*m, g, path, dealt, cancel);
     checkIdentifiers(*m, F, R);
-    std::vector<BS> &trail = R.trail; std::vector<Step> &steps = R.steps; const int state = R.state, known = R.known, needCards = R.needCards;
+    std::vector<BS> &trail = R.trail; std::vector<Step> &steps = R.steps; const int state = R.state;
     int *cards = R.cards; const uint64_t used = R.used;
     const BS &t = trail.back();
     const int k = t.kind == 0 ? t.k : 0, actor = t.kind == 0 ? t.actor : -1;
@@ -214,31 +268,7 @@ extern "C" int mw_node_query(MW *m, const char *json, size_t len, JB *out, char 
       n, streetName(m->startLen), m->iterations, m->trainingDeals, m->rows.size(), g.states.parent.size(),
       g.groups.on ? (g.groups.detailed ? "detailed groups" : g.groups.ranked ? "ranked groups" : "compact groups") : !m->turnGroups.empty() ? "turn representatives" : "exact cards",
       g.dcfr ? "dcfr" : m->linear ? "linear" : "uniform", m->plus ? "plus" : "standard", m->tournament.start.empty() ? "false" : "true");
-    const bool visited = state >= 0 && t.kind != 2;
-    jb_printf(out, ",\"node\":{\"kind\":\"%s\",\"street\":\"%s\",\"length\":%d,\"stateId\":%d,\"visited\":%s,\"actor\":%d,\"facing\":%s,\"price\":",
-      t.kind == 0 ? "decision" : t.kind == 1 ? "chance" : "terminal", streetName(t.length), t.length, state, visited ? "true" : "false", actor, t.facing ? "true" : "false");
-    jb_num(out, t.price, 10); jb_puts(out, ",\"pot\":"); jb_num(out, t.pot, 10);
-    double prior[8], totalIn[8], liveF[8];
-    for (int p = 0; p < n; p++) { prior[p] = g.rules.prior[p]; totalIn[p] = t.total[p]; liveF[p] = t.live[p]; }
-    seatArray(out, "behind", t.behind, n); seatArray(out, "streetPut", t.put, n); seatArray(out, "committed", totalIn, n); seatArray(out, "prior", prior, n);
-    jb_puts(out, ",\"live\":["); for (int p = 0; p < n; p++) jb_printf(out, "%s%s", p ? "," : "", liveF[p] ? "true" : "false"); jb_putc(out, ']');
-    jb_puts(out, ",\"allIn\":["); for (int p = 0; p < n; p++) jb_printf(out, "%s%s", p ? "," : "", t.live[p] && t.behind[p] <= EPS ? "true" : "false"); jb_putc(out, ']');
-    { double mo = 0; for (int p = 0; p < n; p++) if (t.live[p] && p != actor) mo = std::max(mo, t.behind[p]);
-      jb_puts(out, ",\"effectiveStack\":"); if (actor >= 0) jb_num(out, std::min(t.behind[actor], mo), 10); else jb_puts(out, "null"); }
-    jb_puts(out, ",\"board\":["); for (int i = 0; i < known; i++) jb_printf(out, "%s%d", i ? "," : "", cards[i]); jb_putc(out, ']');
-    if (needCards) jb_printf(out, ",\"needsCards\":%d", needCards);
-    if (t.kind == 2) {
-      LPot pots[24]; const int np = g.rules.pots(t, pots);
-      jb_puts(out, ",\"pots\":[");
-      for (int q = 0; q < np; q++) { if (q) jb_putc(out, ','); jb_puts(out, "{\"amount\":"); jb_num(out, pots[q].amount, 10); jb_puts(out, ",\"eligible\":[");
-        bool first = true; for (int j = 0; j < pots[q].count; j++) if (pots[q].seat[j] < n) { jb_printf(out, "%s%d", first ? "" : ",", pots[q].seat[j]); first = false; } jb_puts(out, "]}"); }
-      jb_putc(out, ']');
-      if (g.rules.rake.on) {   // 5.20: the rake of this terminal (0: not raked) and what the pots above are
-        es::Rules::RakeTrace tr; LPot raked[24]; g.rules.potsRaked(t, raked, &tr);
-        jb_puts(out, ",\"rake\":"); jb_num(out, tr.raked ? tr.R : 0.0, 10); jb_puts(out, ",\"potsLabel\":\"pots after rake (cash-5.20-v1)\"");
-      }
-    }
-    jb_putc(out, '}');
+    jb_puts(out, ",\"node\":"); writeNode(out, *m, g, R);
     // ---- history ----
     jb_puts(out, ",\"history\":[");
     { int shown = m->startLen;
@@ -267,22 +297,8 @@ extern "C" int mw_node_query(MW *m, const char *json, size_t len, JB *out, char 
     const size_t off = (size_t)offD, lim = (size_t)limD;
     if (off > N) throw QueryError{400, "offset " + std::to_string(off) + " is past the end of the range (" + std::to_string(N) + " hands)"};
     // reach: product over the seat's decisions on the path
-    std::vector<double> reach(N); std::vector<uint8_t> approx(N, 0);
-    std::vector<double> prob(8);
-    for (size_t i = 0; i < N; i++) {
-      if (!(i % 64) && cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) throw QueryError{409, "Query cancelled"};
-      const Hand &h = range[i];
-      if ((used >> h.a & 1) || (used >> h.b & 1)) { reach[i] = 0; continue; }
-      double r = h.w;
-      for (size_t s = 0; s < steps.size() && r > 0; s++) {
-        const Step &st = steps[s];
-        if (st.seat < 0) continue;
-        if (st.seat != rangeSeat) continue;
-        const int kk = trail[s].k; const Lookup L = rowOf(*m, g, st.state, rangeSeat, (int)i, cards, st.length);
-        if (averageOf(*m, L.row, kk, prob.data())) r *= prob[(size_t)st.slot]; else { r *= 1.0 / kk; approx[i] = 1; }
-      }
-      reach[i] = r;
-    }
+    std::vector<double> reach; std::vector<uint8_t> approx;
+    seatReach(*m, g, R, rangeSeat, reach, approx, cancel);
     double mass = 0; for (double r : reach) mass += r;
     std::vector<double> aggAvg(8, 0), aggCur(8, 0); double avgMass = 0, curMass = 0; size_t withRows = 0, blocked = 0;
     jb_printf(out, ",\"hands\":{\"seat\":%d,\"actingSeat\":%s,\"total\":%zu,\"offset\":%zu,\"items\":[", rangeSeat, rangeSeat == actor ? "true" : "false", N, off);
@@ -313,6 +329,46 @@ extern "C" int mw_node_query(MW *m, const char *json, size_t len, JB *out, char 
     jb_puts(out, ",\"current\":"); if (curMass > 0) { jb_putc(out, '['); for (int a = 0; a < k; a++) { if (a) jb_putc(out, ','); jb_printf(out, "%.17g", aggCur[(size_t)a] / curMass); } jb_putc(out, ']'); } else jb_puts(out, "null");
     jb_puts(out, ",\"averageCoveredMass\":"); jb_num(out, avgMass, 12);
     jb_printf(out, ",\"coverage\":{\"hands\":%zu,\"blocked\":%zu,\"withRows\":%zu}}}", N, blocked, withRows);
+    return 200;
+  } catch (const QueryError &e) { fail(err, errlen, e.message.c_str()); return e.status; }
+  catch (const std::bad_alloc &) { fail(err, errlen, "Out of memory"); return 503; }
+}
+
+// 5.36: mwcli --ranges / mw_ranges_query: the reach of every hand of several seats at one node, from one loaded
+// state. Request {"path":[...],"board":[...],"seats":[...] (optional: all), "studyId", "stateId"}. Every reach is
+// computed by es::seatReach, the function --node uses for hands.items[i].reach, and printed with %.17g as --node
+// prints it, so the two agree bit for bit. The node object is es::writeNode (the same bytes as --node's "node").
+extern "C" int mw_ranges_query(MW *m, const char *json, size_t len, JB *out, char *err, int errlen, volatile int *cancel) {
+  using namespace es;
+  if (!m || !m->es) { fail(err, errlen, "Ranges need a native external-sampling study"); return 400; }
+  const Game &g = *m->es; const int n = m->n;
+  JV *req = nullptr;
+  try { req = parseRequest(json, len, err, errlen); } catch (const QueryError &e) { fail(err, errlen, e.message.c_str()); return e.status; }
+  struct Free { JV *v; ~Free() { json_free(v); } } freeReq{req};
+  try {
+    const Fields F(req, {"path", "board", "seats", "studyId", "stateId"});
+    const std::vector<int> path = F.intArray("path", 0, 7, MAX_DEPTH), dealt = F.intArray("board", 0, 51, 5);
+    std::vector<int> seats = F.intArray("seats", 0, n - 1, 8);
+    if (!F.has("seats")) for (int p = 0; p < n; p++) seats.push_back(p);
+    if (seats.empty()) throw QueryError{400, "seats must list at least one seat (omit it for every seat)"};
+    for (size_t i = 0; i < seats.size(); i++) for (size_t j = 0; j < i; j++) if (seats[i] == seats[j]) throw QueryError{400, "seats lists seat " + std::to_string(seats[i]) + " twice"};
+    Resolved R = resolvePath(*m, g, path, dealt, cancel);
+    checkIdentifiers(*m, F, R);
+    jb_puts(out, "{\"format\":\"eightmax-ranges\",\"node\":"); writeNode(out, *m, g, R);
+    jb_puts(out, ",\"seats\":[");
+    std::vector<double> reach; std::vector<uint8_t> approx;
+    for (size_t si = 0; si < seats.size(); si++) {
+      const int seat = seats[si]; seatReach(*m, g, R, seat, reach, approx, cancel);
+      const auto &range = m->hands[(size_t)seat]; const size_t N = range.size();
+      double mass = 0, uniformMass = 0; size_t blocked = 0;
+      for (size_t i = 0; i < N; i++) { mass += reach[i]; if (approx[i]) uniformMass += reach[i]; const Hand &h = range[i]; blocked += (R.used >> h.a & 1) || (R.used >> h.b & 1); }
+      jb_printf(out, "%s{\"seat\":%d,\"total\":%zu,\"mass\":%.17g,\"uniformMass\":%.17g,\"blockedCount\":%zu,\"reach\":[", si ? "," : "", seat, N, mass, uniformMass, blocked);
+      for (size_t i = 0; i < N; i++) jb_printf(out, "%s%.17g", i ? "," : "", reach[i]);
+      jb_puts(out, "],\"usesUniform\":[");
+      bool first = true; for (size_t i = 0; i < N; i++) if (approx[i]) { jb_printf(out, "%s%zu", first ? "" : ",", i); first = false; }
+      jb_puts(out, "]}");
+    }
+    jb_puts(out, "]}");
     return 200;
   } catch (const QueryError &e) { fail(err, errlen, e.message.c_str()); return e.status; }
   catch (const std::bad_alloc &) { fail(err, errlen, "Out of memory"); return 503; }

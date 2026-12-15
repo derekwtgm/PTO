@@ -133,6 +133,7 @@ struct Scratch {
 
 } // namespace
 #include "mw_es.hpp"
+#include "es_reserved.hpp"   // 5.36: reserved tables (growth commits pages in place, no old + new copy)
 #include "map518.hpp"   // 5.18: bet sizes outside the tree (the mapping rule; the header of a translated state)
 #include "cash520.hpp"   // 5.20: cash rules cash-5.20-v1 (rake, straddle): the spec object, the key, the reader checks
 
@@ -140,8 +141,8 @@ struct MW {
   std::atomic<size_t> tablePeak{0};
   ScratchBudget arena{SIZE_MAX,tablePeak};
   explicit MW(std::pmr::memory_resource *tableMemory=nullptr):
-    vals(tableMemory?tableMemory:&arena),delta(vals.get_allocator()),rows(vals.get_allocator()),
-    hkeys(vals.get_allocator()),hrow(vals.get_allocator()),touched(vals.get_allocator()) {}
+    vals(tableMemory?tableMemory:&arena),delta(tableMemory?tableMemory:&arena),rows(tableMemory?tableMemory:&arena),
+    hkeys(tableMemory?tableMemory:&arena),hrow(tableMemory?tableMemory:&arena),touched(tableMemory?tableMemory:&arena) {}
   es::RestoreEstimate restoreEstimate;   // 3.8: set by a native restore
   // 5.8: trained response (response58.hpp). seat >= 0 from mw_response_begin on: this engine no longer holds a
   // training state but the response problem of one seat (see the header for what each table slot then means).
@@ -209,11 +210,12 @@ struct MW {
   bool limitReached = false;
   // tables
   bool dense = true;
-  std::pmr::vector<double> vals, delta;
+  // 5.36: reserved tables (es_reserved.hpp): same layout as the 5.35 std::pmr::vector, growth commits pages in place.
+  ReservedTable<double> vals, delta;
   struct RowMeta { uint64_t key; int node; int k; size_t off; uint8_t visited, marked; uint32_t sync = 0; };   // sync: DCFR discount iteration (3.3)
-  std::pmr::vector<RowMeta> rows;
-  std::pmr::vector<int64_t> hkeys; std::pmr::vector<int32_t> hrow; size_t hcount = 0; // hash: key -> row
-  std::pmr::vector<int32_t> touched;
+  ReservedTable<RowMeta> rows;
+  ReservedTable<int64_t> hkeys; ReservedTable<int32_t> hrow; size_t hcount = 0; // hash: key -> row
+  ReservedTable<int32_t> touched;
   double budgetBytes = 0, bytes = 0, workBytesPerDeal=sizeof(DealWork);
   int lastThreads = 1;
   double secTraverse = 0, secMerge = 0, secDeal = 0;   // diagnostics
@@ -231,13 +233,33 @@ struct MW {
     size_t cap = hkeys.empty() ? 1024 : hkeys.size() * 2;
     double extra = (double)(cap - hkeys.size()) * 12;
     if (bytes + cap*12.0 > budgetBytes) return false;
-    std::pmr::vector<int64_t> k2(cap, -1, hkeys.get_allocator()); std::pmr::vector<int32_t> r2(cap, -1, hrow.get_allocator());
-    for (size_t i = 0; i < hkeys.size(); i++) if (hkeys[i] != -1) {
-      size_t j = mix((uint64_t)hkeys[i]) & (cap - 1);
-      while (k2[j] != -1) j = (j + 1) & (cap - 1);
-      k2[j] = hkeys[i]; r2[j] = hrow[i];
+    // 5.36: with reserved tables the hash is rebuilt in place from the row records (every row is in the hash:
+    // rows[i].key -> i; the rollback in es_transaction.hpp rebuilds it the same way). Both capacities are secured
+    // first (std::bad_alloc leaves both tables as they were: the first one is rolled back when the second fails);
+    // this commits pages and needs no second table. The slot layout can differ from 5.35's copy-rehash (which
+    // re-inserted from the old slots); lookups do not depend on it, so every result is the same.
+    // Without reserved tables (fallback, EIGHTMAX_RESERVED_TABLES=0, or a reservation too small for cap) this is the
+    // 5.35 copy-rehash, call for call.
+    if (hkeys.reservedFor(cap) && hrow.reservedFor(cap)) {
+      const auto mark = hkeys.mark();
+      hkeys.reserve(cap);
+      try { hrow.reserve(cap); } catch (...) { hkeys.rollback(mark); throw; }
+      hkeys.assign(cap, -1); hrow.assign(cap, -1);
+      for (size_t i = 0; i < rows.size(); i++) {
+        size_t j = mix(rows[i].key) & (cap - 1);
+        while (hkeys[j] != -1) j = (j + 1) & (cap - 1);
+        hkeys[j] = (int64_t)rows[i].key; hrow[j] = (int32_t)i;
+      }
+    } else {
+      ReservedTable<int64_t> k2(hkeys.resource()); k2.assign(cap, -1); ReservedTable<int32_t> r2(hrow.resource()); r2.assign(cap, -1);
+      for (size_t i = 0; i < hkeys.size(); i++) if (hkeys[i] != -1) {
+        size_t j = mix((uint64_t)hkeys[i]) & (cap - 1);
+        while (k2[j] != -1) j = (j + 1) & (cap - 1);
+        k2[j] = hkeys[i]; r2[j] = hrow[i];
+      }
+      hkeys.swap(k2); hrow.swap(r2);
     }
-    hkeys.swap(k2); hrow.swap(r2); bytes += extra; return true;
+    bytes += extra; return true;
   }
   // -1: budget exhausted
   long long getOrCreate(uint64_t key, int node, int k) {
@@ -1307,6 +1329,13 @@ extern "C" void mw_info(MW *m, JB *out) {
     jb_printf(out,",\"stateCache\":{\"states\":%zu,\"capStates\":%zu,\"bytes\":%.0f,\"chargedToTableBudget\":false}",g.store.size(),g.storeCap,g.storeMiB()*1048576.0);
     jb_printf(out,",\"linkCache\":{\"states\":%zu,\"terminals\":%zu,\"capTerminals\":%zu,\"bytes\":%.0f,\"chargedToTableBudget\":false}",g.links.size(),g.terms.size(),g.termCap,g.linkBytes());
     jb_printf(out,",\"tableCapacityBytes\":%zu,\"scratchPeakBytes\":%zu,\"scratchBudgetBytes\":%zu",persistent,g.scratchPeak.load(),(size_t)m->budgetBytes);
+    {   // 5.36: reserved tables (es_reserved.hpp): how this engine's six growable tables hold their memory
+      int reservedTables=0,heapTables=0; size_t reservedBytes=0,committedBytes=0,chargedBytes=0;
+      auto note=[&](const auto &t){ if(t.reservedMode())reservedTables++; else if(t.heapMode())heapTables++; reservedBytes+=t.reservedBytes(); committedBytes+=t.committedBytes(); chargedBytes+=t.chargedBytes(); };
+      note(m->vals);note(m->delta);note(m->rows);note(m->hkeys);note(m->hrow);note(m->touched);
+      jb_printf(out,",\"reservedTables\":{\"mode\":\"%s\",\"reserved\":%d,\"fallback\":%d,\"reservedBytes\":%zu,\"committedBytes\":%zu,\"chargedBytes\":%zu,\"processFallbacks\":%zu,\"processRelocations\":%zu,\"processRollbacks\":%zu}",
+        heapTables&&reservedTables?"mixed":heapTables?"fallback":reservedTables?"reserved":"empty",reservedTables,heapTables,reservedBytes,committedBytes,chargedBytes,emres::stats().fallbacks.load(),emres::stats().relocations.load(),emres::stats().rollbacks.load());
+    }
     jb_printf(out, ",\"attemptedDealsThisSession\":%lld,\"transientLimitPerDealBytes\":%zu", g.attempts, g.unitLimitBytes);
     jb_puts(out, ",\"budgetMiB\":"); jb_num(out, m->budgetBytes / 1048576.0, 1);
     jb_printf(out,",\"scoreCalibrations\":%u,\"scoreCalibrationSeconds\":%.7f,\"cpuScoreProbeSeconds\":%.7f,\"bestDeviceScoreSeconds\":%.7f",m->scoreCalibrations,m->scoreCalibrationSeconds,m->cpuScoreProbeSeconds,m->bestDeviceScoreSeconds);

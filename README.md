@@ -9,3 +9,15 @@ This branch holds the EightMax solver source and its 5.36 development.
   branch `ccr-41954eea-d8hzru`, commit `391449c`), restricted to the paths above. The 5.35 release itself is not changed.
 - `EightMax/.github/workflows/windows.yml` is part of the build fingerprint of the release tree. GitHub does not run it from this folder.
 - 5.36 work follows in later commits; `release-5.36/` holds the delivered 5.36 archive and its records.
+
+## 5.36 (build `7f8469d8a33cab7f`)
+
+- `EightMax/` now holds the 5.36 release tree source: versioned solver API 1.0.0 (`mwcli --api-info`, capabilities, engine manifest),
+  postflop-rooted and preflop-rooted heads-up DCFR studies, quality gate (enforce by default), persistent strategy store with
+  checkpoints and resume, and the fixed v510 scheduling test. `node EightMax/source/tools/fingerprint.js`-style check:
+  `require('./EightMax/source/tools/fingerprint.js')('EightMax/source').build` gives `7f8469d8a33cab7f`.
+- Results of 5.36 are compatible with 5.35 build `2e68f567199245a4` (compatibility suite); 5.35 and 5.1 stay available as rollback engines
+  in Workbench 0.37.0 Milestone 6.5.
+- `.github/workflows/eightmax-5.36-windows.yml` (repository root, so it does not change the build id) builds 5.36 on Windows and Linux,
+  compares each program with `EightMax/SHA256SUMS.txt`, and runs the regression and compatibility suites. It is started by a change to
+  `ci-request-536.json`; results are pushed to `eightmax-536-results/<run id>`.

@@ -76,6 +76,8 @@ void mw_root_policy(MW *m, JB *out);
 // strategies of its rows. Returns an HTTP-style status (200 on success) and
 // sets err otherwise. *cancel is polled. See explorer.hpp.
 int mw_node_query(MW *m, const char *json, size_t len, JB *out, char *err, int errlen, volatile int *cancel);
+// 5.36: reach of every hand of the requested seats at one node (mwcli --ranges); same reach as mw_node_query.
+int mw_ranges_query(MW *m, const char *json, size_t len, JB *out, char *err, int errlen, volatile int *cancel);
 // 3.9: action-specific EVs at one decision node (action_ev.hpp). Request
 // {path, board, hands:[acting-seat range indices], range?, policy?, missing?,
 // method?, futureActions?, samples?, seed?, maxVisits?, timeLimitMs?,

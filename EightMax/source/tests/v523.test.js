@@ -9,20 +9,37 @@ const cli = build.cli(), skip = !cli.cli && (cli.why || 'mwcli unavailable');
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'em523-'));
 const STUDIES = ['turn8-all-default', 'turn8-all-rbes', 'river8-all-default', 'river8-all-rbes'];
-const mw = (args) => cp.spawnSync(cli.cli, args, { encoding: 'utf8', maxBuffer: 1 << 26 });
+const mw = (args, env = {}) => cp.spawnSync(cli.cli, args, { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } });
+// 5.36 (TEST-EXPECTATION-CHANGES-5.36.md): these studies stop at their 48 MiB budget. 5.36's reserved tables need no
+// old + new copy to grow, so it trains further before the stop; the recorded states of 5.23 are those of the vector
+// tables, which EIGHTMAX_RESERVED_TABLES=0 selects. They are checked byte for byte in that mode, as before, and the
+// default mode must stop at the budget no earlier, with the state of an unstopped run of the same number of updates,
+// and with --monitor writing its state.
+const VECTOR = { EIGHTMAX_RESERVED_TABLES: '0' };
 const dataFile = path.join(root, 'validation/5.23/windows/data523.json');
 
 test('5.23 G1: --memory523 saves the recorded state of each study of measurement B and the final checkpoint of --monitor', { skip }, () => {
   const data = JSON.parse(fs.readFileSync(dataFile, 'utf8')), d = tmp();
-  for (const k of STUDIES) {
-    const spec = path.join(kit, 'specs', k + '.json'), st = path.join(d, k + '.state'), res = path.join(d, k + '.json'), mon = path.join(d, 'mon-' + k);
-    let r = mw(['--memory523', spec, res, 'memory=48', 'threads=1', 'seconds=3600', 'save=' + st]); assert.equal(r.status, 0, r.stderr);
+  for (const k of STUDIES) for (const env of [VECTOR, {}]) {
+    const tag = env.EIGHTMAX_RESERVED_TABLES ? '-vector' : '';
+    const spec = path.join(kit, 'specs', k + '.json'), st = path.join(d, k + tag + '.state'), res = path.join(d, k + tag + '.json'), mon = path.join(d, 'mon-' + k + tag);
+    let r = mw(['--memory523', spec, res, 'memory=48', 'threads=1', 'seconds=3600', 'save=' + st], env); assert.equal(r.status, 0, r.stderr);
     const j = JSON.parse(fs.readFileSync(res, 'utf8'));
-    assert.equal(sha(st), data.states[k].sha256, k + ': the recorded state');
-    assert.equal(j.updates, data.states[k].updates); assert.equal(j.stop.reason, 'memory budget'); assert.equal(j.limitReached, true);
-    r = mw(['--monitor', spec, mon, 'updates=10000000', 'seconds=3600', 'threads=1', 'memory=48', 'eval=none', 'keep=last']); assert.equal(r.status, 0, r.stderr);
+    if (tag) { assert.equal(sha(st), data.states[k].sha256, k + ': the recorded state'); assert.equal(j.updates, data.states[k].updates); }
+    else {
+      assert.ok(j.updates >= data.states[k].updates, k + ': reserved tables stop no earlier (' + j.updates + ')');
+      // the allowed difference (design m65 2.1): the stopped state is the state of a run of the same number of updates
+      // that the budget does not stop (vector tables, 1024 MiB)
+      const st2 = path.join(d, k + '-same.state'), res2 = path.join(d, k + '-same.json');
+      const r2 = mw(['--memory523', spec, res2, 'memory=1024', 'threads=1', 'seconds=3600', 'updates=' + j.updates, 'save=' + st2], VECTOR); assert.equal(r2.status, 0, r2.stderr);
+      const j2 = JSON.parse(fs.readFileSync(res2, 'utf8'));
+      assert.equal(j2.updates, j.updates); assert.equal(j2.limitReached, false);
+      assert.equal(sha(st2), sha(st), k + ': the stopped state is an unstopped run of ' + j.updates + ' updates');
+    }
+    assert.equal(j.stop.reason, 'memory budget'); assert.equal(j.limitReached, true);
+    r = mw(['--monitor', spec, mon, 'updates=10000000', 'seconds=3600', 'threads=1', 'memory=48', 'eval=none', 'keep=last'], env); assert.equal(r.status, 0, r.stderr);
     const a = JSON.parse(fs.readFileSync(path.join(mon, 'analytics.json'), 'utf8'));
-    assert.equal(sha(path.join(mon, path.basename(a.finalCheckpoint))), sha(st), k + ': --monitor writes the same state');
+    assert.equal(sha(path.join(mon, path.basename(a.finalCheckpoint))), sha(st), k + tag + ': --monitor writes the same state');
   }
   fs.rmSync(d, { recursive: true, force: true });
 });
@@ -61,7 +78,7 @@ test('5.23 --memory523 refuses what it cannot do (and writes nothing)', { skip }
 });
 
 test('5.23 the studies of measurement B are the ones the page makes, and the reference file holds the Linux states', { skip }, () => {
-  const r = cp.spawnSync(process.execPath, [path.join(src, 'tools/windows523_data.js'), root, cli.cli, '--check'], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  const r = cp.spawnSync(process.execPath, [path.join(src, 'tools/windows523_data.js'), root, cli.cli, '--check'], { encoding: 'utf8', maxBuffer: 1 << 24, env: { ...process.env, ...VECTOR } });   // 5.36: the recorded states are those of the vector tables
   assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /every spec and every state identical/);
 });
 

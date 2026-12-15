@@ -141,7 +141,7 @@ test('5.19 the packaged library: every chart loads into its tree and has the rec
 });
 
 test('5.19 Windows validation: the script keeps every section of the 5.18 script and adds the preflop section; launchers; workflow', () => {
-  const version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(); assert.ok(['5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35'].includes(version), version);
+  const version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(); assert.ok(['5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version);
   const ps = fs.readFileSync(path.join(src, 'tools/validate_windows519.ps1'), 'utf8'), ps518 = fs.readFileSync(path.join(src, 'tools/validate_windows518.ps1'), 'utf8');
   assert.match(ps, /\$Release = '5\.19'/); assert.match(ps518, /\$Release = '5\.18'/);
   const sections = (s) => [...s.matchAll(/Section '([^']+)'/g)].map(x => x[1]);

@@ -894,3 +894,151 @@ differ in their rake only (with the same bet sizes); the result has the target's
 `"cashFrom":"<cashKey of the source, or none>"` (a reader refuses any other value: "Bad translated state header"). Method `exact` and `exact-hu` on a raked heads-up study report
 `"exploitability":null,"exploitabilityNote":"raked game: not constant-sum"`; the utility object names the rake.
 Validation: `mwcli --selftest520` (`native/mwcli_selftest520.hpp`), `tests/v520_native.test.js`.
+
+## 5.36: reserved tables, `--ranges`, `--capabilities`, `--hardware` (EightMax Solver API 1.0)
+
+Nothing in this section changes a spec, a state, a request or a result of 5.35: the formats, every node output, EV and
+gain are byte for byte those of 5.35 (build `2e68f567199245a4`) for every training 5.35 completes. A training that 5.35
+stops at its memory limit may train further in 5.36; its state is then the state of an unstopped run of the deals it
+reached. The full contract is `SOLVER-API-1.0.md` in the release folder.
+
+### Reserved tables (`native/es_reserved.hpp`)
+* The growable tables of the external-sampling engine (`vals`, `delta`, `rows`, `hkeys`, `hrow`, `touched`) are
+  `ReservedTable<T>`: one contiguous range of address space reserved up front (Linux `mmap(PROT_NONE,
+  MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE)`, Windows `VirtualAlloc(MEM_RESERVE, PAGE_NOACCESS)`) of
+  min(the budget, 64 GiB), with pages committed on demand (`mprotect` read/write, `VirtualAlloc(MEM_COMMIT)`).
+  Growing commits more pages in place: the old and the new capacity are never held at once.
+* Charging rule (the no-regression guarantee): a reserved table charges the study's `ScratchBudget`
+  (`tryCharge`/`refund`) for at most the bytes the 5.35 vector would hold after the same calls (`capacity()` x element
+  size; 5.35 charged that plus 64 bytes of allocator allowance per block, and old + new during a reallocation). A
+  growth first tries a step of one eighth of the committed bytes (at least 64 KiB), capped at that vector size, then
+  exactly the bytes needed. So, with the same calls, the arena never holds more than 5.35's at the same point, and every
+  training that 5.35 completes also completes, with the same state. The logical byte accounting (`tableMiB`, the memory
+  limit's rows) is unchanged. `tests/v536.test.js` sweeps small budgets down to the smallest budget at which the 5.35
+  vectors complete.
+* Page rounding: pages are committed page-rounded (4 KiB on Linux and Windows x64), so a reserved table may hold up to
+  one page more than it is charged for (at most 6 pages per study, about 24 KiB, never charged to the budget; a study
+  being imported holds a second set of tables, see below). The arena limit is therefore a bound on charged bytes, and
+  the operating system may see up to that much more.
+  (5.36 build `683c99a5df15e7a1` charged whole 64 KiB granules: an AKQ study of 10 deals at 0.3 MiB stopped at 0
+  deals where 5.35 completed. Fixed before release; review finding S-R1.)
+* Element layout, row order and hash function are unchanged. When the hash table grows, 5.36 with reserved tables
+  rebuilds it in place from the rows (`rows[i].key -> i`); 5.35 re-inserted the entries from the old slots into a new
+  table. The slot layout may differ; lookups do not depend on it, and every result is identical. In the fallback
+  (heap) mode, and when a reservation is too small for the new hash, the 5.35 copy-rehash runs call for call.
+* Fallback: when the reservation fails (or the budget is unlimited, or the resource is not a `ScratchBudget`) the
+  table is the 5.35 heap block (allocate new, copy, free old). `EIGHTMAX_RESERVED_TABLES=0` forces the fallback for
+  every table; `EIGHTMAX_RESERVED_TABLES=fail` makes every reservation fail; `EIGHTMAX_RESERVED_TABLES=small` (tests
+  only) reserves just the first growth, so later growth leaves the reservation for a heap block (relocation, one copy
+  as a 5.35 reallocation). In normal use relocation needs a table larger than min(budget, 64 GiB). Training output
+  adds `"reservedTables":{"mode":"reserved|fallback|mixed|empty","reserved":R,"fallback":F,"reservedBytes":B,
+  "committedBytes":C,"chargedBytes":G,"processFallbacks":P,"processRelocations":L,"processRollbacks":K}` after
+  `tableCapacityBytes` (`committedBytes`: pages committed; `chargedBytes`: bytes charged to the budget;
+  `processRollbacks`: hash growths undone because the second table could not grow). `tableCapacityBytes` keeps its 5.35
+  meaning and value in both modes: the capacity the 5.35 vectors would have after the same calls. It changes only when
+  a growth succeeds (a refused growth leaves it as a refused vector reallocation leaves the vector's capacity), so at a
+  memory-limited stop in fallback mode it is 5.35's number too. `tablePeakBytes` is the arena's measured peak: at the same
+  point of a training it is not above 5.35's; a run that 5.36 trains further than 5.35 can end with a higher peak
+  (larger tables), always within the budget.
+* What still limits a training: the logical accounting is the one of 5.35. A hash doubling is admitted only when the
+  bytes already counted plus 12 bytes for every slot of the new hash fit in the budget (the rule assumed a copy with
+  old and new hash alive). With reserved tables the hash is rebuilt in place from the rows and needs no second table,
+  but the rule is kept unchanged (same code), so a 5.35 run with the same budget that gets that far stops at the same
+  deal (first-integration default tree at 2048 MiB: stops at 1,178,385 deals, 16,777,208 rows, where the hash would grow
+  from 2^25 to 2^26 slots; 5.35 stopped there at 731,132 deals when a vector reallocation needed old + new).
+* Peaks that remain: a fallback (heap) table still needs old + new during a reallocation, as in 5.35. Importing a
+  state into a study that already holds tables (`mw_import`, checkpoint restore into a staged copy) builds the staged
+  tables while the old ones are alive. A fresh `mwcli ... in.state` resume starts from empty tables, so its peak is
+  the staged tables alone.
+
+### `mwcli --ranges spec.json state request.json [memoryMiB]`
+Request `{"path":[...],"board":[...],"seats":[...],"studyId":...,"stateId":...}` (all optional but `path`; `seats`
+omitted = every seat; an empty list, a seat listed twice, a seat outside 0..n-1 or an unknown field: 400). Response,
+one line: `{"format":"eightmax-ranges","node":{...the --node node object, byte for byte...},"seats":[{"seat":s,
+"total":N,"mass":m,"uniformMass":u,"blockedCount":b,"reach":[N numbers, %.17g, range order],"usesUniform":[...]}]}`.
+`reach[i]` is `--node`'s `hands.items[i].reach` (combo weight x the product of the seat's own average-strategy
+probabilities on the path; uniform where the row has no average; 0 for a board-blocked hand), computed by the same
+function (`es::seatReach` in `native/explorer.hpp`). `usesUniform` lists the hands whose `reachUsesUniform` is true;
+`mass` and `uniformMass` are the sums in range order. Exit codes as `--node`.
+
+### `mwcli --capabilities`, `mwcli --hardware`
+One JSON line each (formats `eightmax-solver-capabilities` and `eightmax-hardware`, SOLVER-API-1.0.md). `--hardware`
+is advice only: the engine never applies it. Validation: `tests/v536.test.js`.
+`--hardware` prints the measured hardware rule v2 (package S3; review finding S-R4; the rule of the EightMax Test
+Workbench 0.37.0 M6.5 package M, SOLVER-API-1.0.md 3.2): `threadsShared` 1 (the shared action stream trains on one
+traversal thread, measured); `threadsDeal` = min(2, logicalProcessors), because 2 threads is the only measured useful
+count for a batch of 8 deals (1.641x on the i7-13700F PC, Windows, 5.35, 500,000 deals, one run, no load evidence;
+1.523x on the 4-processor Linux development machine, 5.36, 200,000 deals, two clean runs; a request for 4 threads ran
+about 99.6 % of the batches on 2 threads under the engine's automatic thread choice); `batchDeals` 8; `memoryMiB`
+floor(min(availableMemoryMiB * 0.5, 16384)). `basis` begins with the rule's exact text, which states these points and
+that the rule is provisional until the PC thread sweep (`RUN-0370-MILESTONE6.5-TESTS.cmd` choice T) confirms it. The keys
+and their order are unchanged. (Builds before S3 printed `threadsDeal` = min(logicalProcessors, 8), "Heuristic only".)
+
+### Heads-up DCFR verbs: `--hu-estimate`, `--hu-solve`, `--hu-node`, `--hu-check64` (5.36, package S2)
+The heads-up postflop DCFR solver of the desktop host (`native/solver.c`, `solver.h` `SolverVT`, `cfg.c`) is linked into
+mwcli (`native/mwcli_hu536.hpp`, compiled with `-DEM_HU536` by `build.sh`; a build without it answers these verbs with
+exit 2). The cfg is the host's `/api/build` body (`cfg.c` `solver_parse_cfg`: `board`, `pot`, `stack`, `ranges` [OOP, IP]
+x 1326 weights, `sizes.bet/raise/donk`, `maxBets`, `rake`, `icm`, ...). Options are `key=value` words after the files.
+`threads=N` (1..256) is clamped to the logical processor count (`--hardware` `logicalProcessors`), as the host clamps
+`EIGHTMAX_THREADS`; `--hu-estimate` and `--hu-solve` print the pool's `threads` and `threadsRequested`.
+* Cores: Linux mwcli links `gen` (the Linux host's object), `sse` and `avx2` (the flags of EightMax.exe's two objects);
+  Windows mwcli.exe links `avx2` and `sse`. `core=auto` (default) is the host's own choice (`hu_run536.h`
+  `em_hu_host_core`: EM_DUAL builds AVX2 when the processor has AVX2 and FMA, else SSE; Linux `gen`). No GPU: mwcli
+  links `hu_gpu_none536.c` and solves on the processor, as the host does without an OpenCL device.
+* Schedule: `--hu-solve` runs `em_hu_run_iterations` of `hu_run536.h`, the loop and `next_check` that `server.c` runs for
+  `/api/solve` (5.35 code, moved; `server.c` keeps only its hooks). Stop rule: the first check with exploitability <=
+  `target` (% of the pot, default 0.5) at 10 or more iterations, or `maxIter` (1..49000, default 1000; always a check).
+  Never stopped by the clock. With the host schedule (`checkEvery=0`, default) the iterations at which checks fall
+  depend on the measured cost of an iteration and of a check, so the printed checks differ from run to run and two runs
+  to a target can stop at different iteration counts; a run that ends at `maxIter` still writes the same solution
+  (a check does not change the strategy). `checkEvery=K` checks every K iterations instead (the stop iteration and
+  every check figure are then functions of the inputs). The timing fields differ on every run.
+* Fixed-order sums (`det=1`, default; `det=0` = the host's arithmetic): with more than one pool thread the host sums
+  per-thread partial vectors at the top chance node and at all-in runouts; which thread took which card depends on
+  scheduling, so float32 sums round differently from run to run (a tree with chance nodes is not repeatable at 2+
+  threads). `det=1` keeps each card's (runout's) vector and adds them on the main thread in the single-thread loop's
+  order: the result is bit for bit the 1-thread result for any thread count. The host never sets it (`SolverVT.set_det`).
+  Cost measured on the reference flop (2.57 GB, 2 threads, 6 iterations, two runs each, shared machine): `det=1` 4.69
+  and 5.02 s per iteration, `det=0` 5.54 and 5.79 (no cost visible above the noise of the machine), peak RSS +5 MiB.
+  Measured identical with `det=1` (RELEASE-5.36.md): solution file, check figures and node bytes for repeated runs and
+  threads 1/2/4 (turn tree) and 1/2 (flop trees); `avx2` repeatable but different (FMA). On Linux `gen` and `sse` are
+  the same source with the same flags (`build.sh`), identical by construction, not a measurement. With
+  `det=0` at 2 threads three turn runs gave three different solutions; river-rooted trees are identical with either.
+  Linux mwcli and mwcli.exe (Wine 9.0) give the same solution file for the same core (`sse`, `avx2`); node output at
+  the host's precision is identical after CRLF -> LF; with `precision=full`, `sse` is identical and `avx2` differs in a
+  few EV numbers by one float32 step (the EV computation of the Windows `avx2` object).
+* Memory: `memMiB=N` (alias `memoryMiB`) refuses a solve (exit 1, `error: memory: ... needs an estimated X MiB
+  (--hu-estimate stats.memMB), above memMiB=N; nothing was allocated`) when the estimate `stats.memMB` is above N,
+  after the tree is built and before the solver tables are allocated. `--hu-node` / `--hu-check64` build the solution's
+  tree and refuse (`error: memory: loading [and checking] this solution needs an estimated X MiB (...), above memMiB=N;
+  the solution was not loaded`) when `SolverVT.load_mem_mb` is above N: what `VT->load` allocates (the 16-bit average
+  strategy, 2 bytes per float, the tree, the per-thread buffers, the iteration history of the file's count), plus
+  check64's double buffers for `--hu-check64`; it is not `--hu-estimate`'s `memMB`, which counts the solve's regrets
+  and strategy (the hosts never call `load_mem_mb`). The solver's own guard `EIGHTMAX_MEMORY_MIB` (default 4096,
+  32..8192) still applies, to the solve and (5.35 code, unchanged) to loading with the compressed solve estimate. The estimate counts the solver tables, nodes, boards and the per-thread buffers, not the tree builder's
+  temporary arrays; `--hu-solve` prints both `memMB` and the measured `processPeakRssMiB`. Measured: the peak RSS is the
+  estimate plus 7 to 16 MiB (flop 2568.7 -> 2584.4 MiB, weighted flop 2055.3 -> 2065.6, turn 16.0 -> 22.7, river 0.4 ->
+  7.3); budget the estimate + 32 MiB.
+* `--hu-solve cfg out.husol` prints one line `{"format":"eightmax-hu-solve","iterations","exploitabilityPct",
+  "exploitabilityChips","targetReached","target","maxIter","seconds","secondsChecking","secondsIterating",
+  "secondsPerIteration","buildSeconds","allocSeconds","saveSeconds","memMB","memMiB","processPeakRssMiB","core","threads",
+  "threadsRequested","det","schedule","checkEvery","raked",["note"],"checks":[{"it","ex","chips","atSeconds","checkSeconds","iterSeconds",
+  "next"}],"stats":{...},"solution":{"bytes","sha256"},"build","version"}` and writes `VT->save`'s file (EM8SOL2, EM8SOL3
+  when raked; the cfg file's bytes embedded; the average strategy as 16-bit sums with a per-node scale) through a
+  temporary name and a rename (exit 4 when it cannot be written; the previous file stays).
+* `--hu-node out.husol request.json` loads with `VT->load` and prints `VT->node_info(full=1)`: the bytes of the host's
+  `/api/node` for the same solution and request (`{"path":[...]}`: at most 64 action indices 0-255; at a chance node the
+  card index). `precision=full` prints the same JSON with every per-combo number of `reach`, `strategy`, `evActions`,
+  `ev` and `equity` as `%.9g` (the float32 exactly) instead of 5/4/3/3/4 decimals; every other field is unchanged. It is a
+  flag of mwcli's solver copy (`SolverVT.set_precision`); the host's `/api/node` bytes are those of 5.35. The values
+  are those of the saved file: its 16-bit storage bounds how finely small probabilities are kept. Use `precision=full`
+  whenever probabilities are multiplied along a path (range propagation across streets): at the 4 host decimals every
+  value below 5e-5 prints as 0 (measured: 719 of 4665 positive entries at the uniform reference flop root). The
+  output ends with one LF (CRLF on Windows, C runtime text mode), as every mwcli line.
+* `--hu-check64 out.husol` prints `VT->check64` (the host's `/api/check64`: the stored strategy scored in double).
+* `--capabilities` gains a top-level `"huSolver":{"verbs":[...],"cores":[...],"autoCore","maxIter":49000,
+  "rangeWeights":true,"rake":true,"icm":"tables","gpu":false,"nodePrecision":["host","full"],"fixedOrderSums":true,
+  "schedules":["host","every"],"solutionFormats":["EM8SOL2","EM8SOL3"]}` after `limits`.
+* Exit codes: 0 ok; 1 refused (bad cfg, memory, a node request the solver refuses: `error 400: ...`); 2 usage;
+  3 the solution cannot be read; 4 the solution cannot be written. Validation: `tests/v536_hu.test.js`;
+  `tools/hu_host_check536.sh` compares the host's solve (5.35 and 5.36 code) without starting the host.

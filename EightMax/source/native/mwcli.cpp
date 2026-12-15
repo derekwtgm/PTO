@@ -1,6 +1,13 @@
 // Command-line driver for the native multiway engine (tests and benchmarks).
 // usage: mwcli <spec.json> <iterations> <threads> <out.state> [memoryMiB] [in.state]
 //        mwcli --node|--ev|--gain spec.json state request.json [memoryMiB]
+//        mwcli --ranges spec.json state request.json [memoryMiB]   (5.36) per-seat reach at one node (one state load)
+//        mwcli --capabilities          (5.36) EightMax Solver API 1.0 capability document (one JSON line)
+//        mwcli --hardware              (5.36) logical processors, memory, heuristic recommendations (one JSON line)
+//        mwcli --hu-estimate cfg.json [threads= core= memMiB=]   (5.36) the heads-up DCFR solver of the desktop host: tree size
+//        mwcli --hu-solve cfg.json out.husol [target= maxIter= threads= core= memMiB= checkEvery= det=]   (5.36) solve and save
+//        mwcli --hu-node out.husol request.json [precision=host|full ...]   (5.36) the /api/node JSON of a saved solution
+//        mwcli --hu-check64 out.husol   (5.36) the /api/check64 JSON (double-precision exploitability of the stored strategy)
 //        mwcli --session spec.json state plan.json   (4.3) several EV / response-gain requests in ONE
 //              process: cold vs warm CUDA, sequential, concurrent, idle, cancelled, budget-refused runs
 //        mwcli --cuda-info            CUDA device probe (JSON)
@@ -165,6 +172,7 @@ static std::vector<unsigned char> slurpCheckpoint(const char *path) {
 #include "map518.hpp"
 #include "mwcli_selftest518.hpp" // 5.18: --selftest518 (bet sizes outside the tree: the mapping rule, mwcli --translate, mwcli --offtree)
 #include "mwcli_selftest520.hpp" // 5.20: --selftest520 (cash rules cash-5.20-v1: the rule tables, the invariant, recorded states and bits, refusals)
+#include "mwcli_hu536.hpp"         // 5.36: --hu-estimate, --hu-solve, --hu-node, --hu-check64 (the heads-up DCFR solver, EM_HU536 builds)
 static int runSession(MW *m, const JV *plan) {
   const JV *base = jget(plan, "request"), *steps = jget(plan, "steps"); const char *mode = jstr(jget(plan, "mode"));
   if (!base || base->type != J_OBJ || !steps || steps->type != J_ARR) { std::fprintf(stderr, "error: plan needs request (object) and steps (array)\n"); return 2; }
@@ -235,8 +243,96 @@ static int runSession(MW *m, const JV *plan) {
   std::printf("%.*s\n", (int)out.n, out.s); jb_free(&out);
   return failures ? 1 : 0;
 }
+// ---- 5.36: EightMax Solver API 1.0 (SOLVER-API-1.0.md): --capabilities and --hardware ----
+#ifndef EM_VERSION
+#define EM_VERSION "unknown"
+#endif
+static const char *const API_VERSION = "1.0.0";
+// Every verb of this program (the usage text above); "train" is the positional form spec iterations threads out.
+static const char *const VERBS[] = {"train", "--node", "--ev", "--gain", "--ranges", "--hardware", "--capabilities", "--build-id",
+  "--session", "--cuda-info", "--opencl-info", "--equity", "--state-info", "--verify", "--compare", "--monitor", "--compress", "--decompress",
+  "--continuation-suite", "--restore", "--translate", "--offtree", "--satfield", "--tour515", "--study", "--response", "--memory523",
+  "--estimator-check", "--streams511", "--streams59", "--ieee", "--ieee-sweep", "--ieee-verify",
+  "--selftest47", "--selftest48", "--selftest49", "--selftest57", "--selftest571", "--selftest58", "--selftest59", "--selftest510",
+  "--selftest511", "--selftest512", "--selftest513", "--selftest514", "--selftest515", "--selftest516", "--selftest517", "--selftest518",
+  "--selftest520"
+#ifdef EM_HU536
+  , "--hu-estimate", "--hu-solve", "--hu-node", "--hu-check64"   // 5.36: the heads-up DCFR verbs (mwcli_hu536.hpp)
+#endif
+  };
+static void printCapabilities() {
+#ifdef _WIN32
+  const char *platform = "windows-x64";
+#else
+  const char *platform = "linux-x64";
+#endif
+  std::printf("{\"format\":\"eightmax-solver-capabilities\",\"apiVersion\":\"%s\",\"engine\":\"EightMax\",\"version\":\"%s\",\"build\":\"%s\",\"platform\":\"%s\",", API_VERSION, EM_VERSION, EM_BUILD_ID, platform);
+  // results byte-identical to these builds for the same input (5.35 Linux and Windows, proved by the compatibility suite)
+  std::printf("\"resultCompatibleWith\":[\"2e68f567199245a4\"],\"protocols\":{\"spec\":[1,3,4,5]},\"verbs\":[");
+  for (size_t i = 0; i < sizeof VERBS / sizeof VERBS[0]; i++) std::printf("%s\"%s\"", i ? "," : "", VERBS[i]);
+  std::printf("],\"features\":{\"preflopRoot\":true,\"postflopRoot\":true,\"weightedRanges\":true,\"maxSeats\":8,\"actionStreams\":[\"shared\",\"deal\"],"
+    "\"trainingStreams\":[\"default\",\"philox64\"],\"abstractions\":[\"exact\",\"compact\",\"detailed\",\"ranked\"],\"gainMethods\":[\"exact\",\"sampled\",\"restricted\",\"exact-hu\"],"
+    "\"evMethods\":[\"auto\",\"exact\",\"sampled\"],\"reservedTables\":true,\"rangesVerb\":true,\"hardwareVerb\":true,\"icmMaxPlayers\":16,"
+    "\"cash\":{\"model\":\"cash-5.20-v1\",\"straddleBB\":[2]},\"gpu\":{\"cuda\":\"equity-and-best-response\",\"opencl\":\"equity-and-best-response\",\"training\":false}},"
+    "\"limits\":{\"maxSizesPerList\":5,\"maxCap\":8,\"maxActionsPerNode\":8,\"maxDealsDefaultStream\":%lld,\"memoryMiBMax\":65536}", (long long)MW_MAX_UPDATES);
+  std::string hu; hu536::capabilities(hu);   // 5.36: "huSolver" (design m65 7.1), a top-level member after "limits"
+  std::printf("%s}\n", hu.c_str());
+}
+struct Hardware { long long logical = -1; double totalMiB = -1, availMiB = -1; std::string source; };
+static Hardware probeHardware() {
+  Hardware h;
+#ifdef _WIN32
+  const DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); if (n) h.logical = (long long)n;
+  MEMORYSTATUSEX ms; ms.dwLength = sizeof ms;
+  if (GlobalMemoryStatusEx(&ms)) { h.totalMiB = (double)ms.ullTotalPhys / 1048576.0; h.availMiB = (double)ms.ullAvailPhys / 1048576.0; }
+  h.source = "GetActiveProcessorCount(ALL_PROCESSOR_GROUPS), GlobalMemoryStatusEx";
+#else
+  const long n = sysconf(_SC_NPROCESSORS_ONLN); if (n > 0) h.logical = n;
+  if (FILE *f = std::fopen("/proc/meminfo", "r")) {
+    char line[256];
+    while (std::fgets(line, sizeof line, f)) {
+      unsigned long long kb = 0;
+      if (std::sscanf(line, "MemTotal: %llu kB", &kb) == 1) h.totalMiB = (double)kb / 1024.0;
+      else if (std::sscanf(line, "MemAvailable: %llu kB", &kb) == 1) h.availMiB = (double)kb / 1024.0;
+    }
+    std::fclose(f);
+  }
+  h.source = "sysconf(_SC_NPROCESSORS_ONLN), /proc/meminfo MemTotal and MemAvailable";
+#endif
+  return h;
+}
+// 5.36 S3: the measured hardware rule v2 of the Workbench's package M (review finding S-R4 of package S). The basis begins with
+// the rule's exact text (EightMax Test Workbench analysis/hardware-rule-0370m65.cjs ruleText(RULE)): threadsShared 1; threadsDeal
+// min(2, logicalProcessors), 2 threads being the only measured useful count; batchDeals 8; memoryMiB min(available * 0.5, 16384).
+// Advice only: the engine never applies it. The JSON keys and their order are those of build 4ad76a7d1c929d0c.
+static const char kHardwareRule536[] =
+  "Measured rule v2 (EightMax Test Workbench 0.37.0 M6.5 package M), advice only, never applied by the engine: threadsShared 1 (actionStreams "
+  "shared trains on one traversal thread whatever the thread argument says: measured); threadsDeal = the thread count T <= "
+  "min(logicalProcessors, batchDeals) with the highest MEASURED actionStreams deal speed-up S(T) at batchDeals 8, among the counts that shorten "
+  "the longest per-thread share of a batch (1, 2, 3, 4, 8 for batchDeals 8) and keep S(T) / T >= 0.5; a larger T only when at least 3 % faster; "
+  "a count never measured is never recommended; several measurements of one count: the lowest counts. Measured: 2 threads 1.641x (i7-13700F PC "
+  "(24 logical), Windows, EightMax 5.35, 500,000 deals, 1 run(s) per count, load evidence: none (Windows: no load average; no busy-CPU sample "
+  "in the 6.4 tool)); 2 threads 1.523x (Xeon development machine (4 logical), Linux, EightMax 5.36, 200,000 deals, 2 run(s) per count, load "
+  "evidence: clean by the timing rule (load <= 1.5 after a cool-down, <= 1.5 CPUs busy with other work before and during; about 1 CPU of other "
+  "work)) -> threadsDeal = min(2, logicalProcessors); batchDeals 8; memoryMiB min(availableMemoryMiB * 0.5, 16384). Provisional until the PC "
+  "thread sweep (RUN-0370-MILESTONE6.5-TESTS.cmd choice T: tools/thread-sweep-0370m65.cjs --threads 1,2,4,6,8,12,16,24). Every recommended "
+  "setting trains the same state at any thread count and resumes a checkpoint to the uninterrupted state (thread sweep, state SHA-256).";
+static int printHardware() {
+  const Hardware h = probeHardware();
+  if (h.logical < 1 || !(h.totalMiB > 0) || !(h.availMiB >= 0)) { std::fprintf(stderr, "error: the processor count or the memory size could not be read (%s)\n", h.source.c_str()); return 1; }
+  const long long threadsDeal = std::min<long long>(h.logical, 2);
+  const long long memoryMiB = (long long)std::min(std::floor(h.availMiB * 0.5), 16384.0);
+  std::printf("{\"format\":\"eightmax-hardware\",\"logicalProcessors\":%lld,\"physicalMemoryMiB\":%lld,\"availableMemoryMiB\":%lld,"
+    "\"recommended\":{\"threadsShared\":1,\"threadsDeal\":%lld,\"batchDeals\":8,\"memoryMiB\":%lld},"
+    "\"basis\":\"%s Measured from %s at the time of the call. The Workbench decides the budgets it uses.\"}\n",
+    h.logical, (long long)std::floor(h.totalMiB), (long long)std::floor(h.availMiB), threadsDeal, memoryMiB, kHardwareRule536, h.source.c_str());
+  return 0;
+}
 int main(int argc, char **argv) {
   if (argc == 2 && !std::strcmp(argv[1], "--build-id")) { std::puts("EightMaxBuild=" EM_BUILD_ID); return 0; }
+  if (argc == 2 && !std::strcmp(argv[1], "--capabilities")) { printCapabilities(); return 0; }   // 5.36
+  if (argc == 2 && !std::strcmp(argv[1], "--hardware")) return printHardware();                  // 5.36
+  if (argc >= 2 && (!std::strcmp(argv[1], "--hu-estimate") || !std::strcmp(argv[1], "--hu-solve") || !std::strcmp(argv[1], "--hu-node") || !std::strcmp(argv[1], "--hu-check64"))) return hu536::run(argc, argv);   // 5.36
   if (argc == 2 && !std::strcmp(argv[1], "--opencl-info")) { JB j; jb_init(&j); mw_opencl_info(&j); std::printf("%.*s\n", (int)j.n, j.s); jb_free(&j); return 0; }   // 5.17
   if (argc == 2 && !std::strcmp(argv[1], "--cuda-info")) { JB j; jb_init(&j); mw_cuda_info(&j); std::printf("%.*s\n", (int)j.n, j.s); jb_free(&j); return 0; }
   if (argc == 3 && !std::strcmp(argv[1], "--equity")) {
@@ -276,7 +372,7 @@ int main(int argc, char **argv) {
     std::printf("%.*s\n", (int)j.n, j.s); const bool bad = std::strstr(j.s, "\"identical\":false") != nullptr; jb_free(&j); return bad ? 1 : 0;
   }
   // 3.9: mwcli --ev | --gain spec.json state.emmw request.json [memoryMiB]  (action EVs, response gains)
-  if (argc >= 5 && argc <= 6 && (!std::strcmp(argv[1], "--node") || !std::strcmp(argv[1], "--ev") || !std::strcmp(argv[1], "--gain"))) {
+  if (argc >= 5 && argc <= 6 && (!std::strcmp(argv[1], "--node") || !std::strcmp(argv[1], "--ev") || !std::strcmp(argv[1], "--gain") || !std::strcmp(argv[1], "--ranges"))) {
     std::vector<unsigned char> spec = slurp(argv[2]), req = slurp(argv[4]); char err[512] = ""; double mib = 4096;
     if (argc == 6 && !numberArg(argv[5], mib)) { std::fprintf(stderr, "error: bad memoryMiB\n"); return 2; }
     if (spec.empty()) { std::fprintf(stderr, "cannot read %s\n", argv[2]); return 2; }
@@ -286,7 +382,7 @@ int main(int argc, char **argv) {
     if (f) std::fclose(f);
     if (!ok) { std::fprintf(stderr, "error: %s\n", err[0] ? err : !openWhy.empty() ? openWhy.c_str() : "Unable to open state"); return 1; }
     JB j; jb_init(&j); req.push_back(0);
-    auto *query = !std::strcmp(argv[1], "--ev") ? mw_action_ev : !std::strcmp(argv[1], "--gain") ? mw_response_gain : mw_node_query;
+    auto *query = !std::strcmp(argv[1], "--ev") ? mw_action_ev : !std::strcmp(argv[1], "--gain") ? mw_response_gain : !std::strcmp(argv[1], "--ranges") ? mw_ranges_query : mw_node_query;
     // 4.0: EM_CANCEL_AFTER_MS=N raises the cancellation flag N ms after the
     // query starts (tests measure cancellation latency); the time from the
     // request to the return is printed to stderr as "cancelLatencyMs".
@@ -473,7 +569,9 @@ int main(int argc, char **argv) {
     if (!std::filesystem::exists(suite.spec, ec)) { std::fprintf(stderr, "error: cannot read %s\n", suite.spec.c_str()); return 2; }
     return suite.run(level);
   }
-  if (argc < 5 || argc > 7) { std::fprintf(stderr, "usage: mwcli spec.json iterations threads out.state [memoryMiB] [in.state]\n"); return 2; }
+  if (argc < 5 || argc > 7) { std::fprintf(stderr, "usage: mwcli spec.json iterations threads out.state [memoryMiB] [in.state]\n"
+    "       mwcli --node|--ev|--gain|--ranges spec.json state request.json [memoryMiB]; mwcli --capabilities | --hardware | --build-id (see SOLVER-API-1.0.md)\n"
+    "       mwcli --hu-estimate|--hu-solve|--hu-node|--hu-check64 ... (heads-up DCFR solver; SOLVER-API-1.0.md section 3.6)\n"); return 2; }
   // 3.3: strict numeric arguments (atoll/atoi/atof accepted "abc" as 0 and negative thread counts).
   long long iterations = 0, threads = 0; double memoryMiB = 4096;
   // 5.11: the bound depends on the training streams of the spec (mw_max_updates): 10,000,000 for the 5.10 streams,

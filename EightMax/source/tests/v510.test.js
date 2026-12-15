@@ -248,6 +248,18 @@ test('5.10 study: estimator=rbes completes, names the algorithm, resumes from it
 // and no mode changes a state.
 const cudaWin = process.platform === 'win32';
 const cudaSkip = cudaWin ? (!process.env.EM_TEST_CUDA_FIXTURE && 'Windows: set EM_TEST_CUDA_FIXTURE to the CUDA test-double DLL (the CI workflow builds it)') : process.platform !== 'linux' ? 'needs the Linux or Windows CUDA test double' : (!build.cli().fixtureDir && 'the CUDA test double was not built');
+// The Hybrid / GPU-Preferred decision is a measurement (native/score_schedule.hpp): one calibration of the first
+// 64-deal batch, CPU time against the best device route, a device route needs under 90% of the CPU time; later
+// batches reuse it. Two processes measure separately, so their decisions are checked against their OWN measured values
+// (printed with 7 decimals: inside +-1e-7 of the crossover either decision is the rule's), and the trainers' equality
+// is checked with test-only costs that put the crossover far away (EM_TEST_CPU_SCORE_NS, EM_FIXTURE_LAUNCH_US, as v51).
+const measuredDecision = (info, device, what) => {
+  const s = info.scheduling, dev = device === 'hybrid' ? 'Hybrid' : 'CUDA', cpu = info.cpuScoreProbeSeconds, best = info.bestDeviceScoreSeconds;
+  assert.equal(s.calibrationsThisCall, 1, what + ': one calibration'); assert.deepEqual(s.recalibrationReasons, { 'first measurement in this job': 1 }, what);
+  assert.ok(cpu > 0 && best > 0, what + ': measured values ' + cpu + ' ' + best); assert.ok([dev, 'CPU after measuring CUDA'].includes(s.decision), what + ': ' + s.decision);
+  assert.match(s.reason, /^calibration: CPU [0-9.]+ s, best device route [0-9.]+ s for 64 units /, what);
+  const margin = best - 0.9 * cpu; if (Math.abs(margin) > 1e-7) assert.equal(s.decision, margin < 0 ? dev : 'CPU after measuring CUDA', what + ': the decision the scheduler must make for CPU ' + cpu + ' s, device ' + best + ' s');
+};
 test('5.10 processing modes: rbes beside the CUDA scoring route (simulated driver): CPU Only, Automatic, Hybrid and GPU-Preferred write one state; the driver is opened when it is for the default trainer and nothing leaks', { skip: cudaSkip, timeout: 900000 }, t => {
   const d = tmp(t), base = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/es-six-weighted.json'), 'utf8')); base.batchDeals = 64; const out = {};
   const driverEnv = cudaWin ? { EM_TEST_CUDA_LIBRARY: process.env.EM_TEST_CUDA_FIXTURE } : { LD_LIBRARY_PATH: build.cli().fixtureDir };
@@ -261,10 +273,22 @@ test('5.10 processing modes: rbes beside the CUDA scoring route (simulated drive
   assert.notEqual(out.rbescpu.sha, out.externalcpu.sha); assert.equal(out.rbesgpu.info.trainer.algorithm, 'rbes-5.10-v1'); assert.equal(out.rbesgpu.info.trainingDeals, 768); assert.equal(out.rbesgpu.info.limitReached, false); assert.equal(out.externalgpu.info.trainingDeals, 768);
   for (const device of ['cpu', 'auto', 'hybrid', 'gpu']) {
     const a = out['external' + device], b = out['rbes' + device];
-    assert.equal(b.driver === null, a.driver === null, device + ': the driver is loaded for rbes exactly when it is for the default trainer'); assert.equal(b.info.scheduling.trainingPath, 'external sampling'); assert.equal(b.info.scheduling.decision, a.info.scheduling.decision, device + ': scheduling decision');
+    assert.equal(b.driver === null, a.driver === null, device + ': the driver is loaded for rbes exactly when it is for the default trainer'); assert.equal(b.info.scheduling.trainingPath, 'external sampling'); if (device === 'cpu' || device === 'auto') assert.equal(b.info.scheduling.decision, a.info.scheduling.decision, device + ': scheduling decision');
+    else for (const [est, x] of [['external', a], ['rbes', b]]) measuredDecision(x.info, device, est + ' ' + device);
+    if (device === 'hybrid' || device === 'gpu') for (const k of ['calibrationsThisCall', 'batchesScored', 'batchUnitsMin', 'batchUnitsMax', 'calibrationReusesThisCall', 'cudaOpenedThisCall']) assert.equal(b.info.scheduling[k], a.info.scheduling[k], device + ': ' + k);
     if (b.driver) { assert.equal(b.driver.cuInitCalls, 1); assert.equal(b.driver.liveBytesAtExit, 0); assert.equal(b.driver.leakedBlocks, 0); assert.equal(b.driver.failedAllocations, 0); }
   }
   assert.equal(out.rbescpu.driver, null); assert.equal(out.rbesauto.driver, null, 'Automatic does not open CUDA for a small job'); assert.ok(out.rbeshybrid.driver && out.rbesgpu.driver, 'Hybrid and GPU-Preferred open the (simulated) device');
+  // the same decision for both trainers where the costs decide it: CPU 50 us a deal (Hybrid / CUDA), or 20 ms a launch (CPU)
+  for (const [costs, want] of [[{ EM_TEST_CPU_SCORE_NS: '50000' }, { hybrid: 'Hybrid', gpu: 'CUDA' }], [{ EM_FIXTURE_LAUNCH_US: '20000' }, { hybrid: 'CPU after measuring CUDA', gpu: 'CPU after measuring CUDA' }]]) for (const device of ['hybrid', 'gpu']) {
+    const got = {};
+    for (const est of ['external', 'rbes']) {
+      const tag = est + '-' + device + '-' + Object.keys(costs)[0], spec = path.join(d, tag + '.json'), state = path.join(d, tag + '.state'); fs.writeFileSync(spec, JSON.stringify({ ...base, device, ...(est === 'rbes' ? RB : {}) }));
+      const r = cp.spawnSync(cli(), [spec, '12', '2', state, '512'], { encoding: 'utf8', env: { ...process.env, ...driverEnv, ...costs }, timeout: 600000 }); assert.equal(r.status, 0, tag + ': ' + r.stderr);
+      got[est] = JSON.parse(r.stdout); measuredDecision(got[est], device, tag); assert.equal(crypto.createHash('sha256').update(fs.readFileSync(state)).digest('hex'), out[est + 'cpu'].sha, tag + ' writes the CPU Only state');
+    }
+    assert.equal(got.rbes.scheduling.decision, got.external.scheduling.decision, device + ' ' + JSON.stringify(costs) + ': scheduling decision'); assert.equal(got.rbes.scheduling.decision, want[device], device + ' ' + JSON.stringify(costs));
+  }
 });
 
 // ---------------- tools and release files ----------------
@@ -302,7 +326,7 @@ test('5.10 experiment runner: a dry run of validation/5.10/convergence/convergen
 });
 test('5.10 Windows validation: the script plans and imports every 5.10 check, the focused mode covers what 5.10 added, the launchers run the self-test first, the reference files are complete', t => {
   const file = path.join(src, 'tools/validate_windows510.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35'].includes(version), version); assert.match(ps, /\$Release = '5\.10'/);   // 5.11: the 5.10 script is kept as it ran on Windows; validate_windows511.ps1 is the script of this release (tests/v511.test.js)
+  assert.ok(['5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.10'/);   // 5.11: the 5.10 script is kept as it ran on Windows; validate_windows511.ps1 is the script of this release (tests/v511.test.js)
   assert.match(ps, /tool = 'validate_windows510\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');
   for (const s of ["Run-Section 'self-test 5.10'", "Run-Section 'estimator 5.10'", "Run-Section 'self-test 5.9'", "Run-Section 'self-test 5.8'", "Run-Section 'self-test 5.7.1'", "Run-Section 'trained response'", "Run-Section 'golden states'", "Run-Section 'threads'", "Run-Section 'GPU'", "Run-Section 'refused study'",
     "'--selftest510', $studies, $dir, 'all'", "'--estimator-check'", "validation\\5.10\\windows\\estimator", "validation\\5.9\\windows\\response", "'every expected 5.10 check is in the report'"]) assert.ok(ps.includes(s), s);

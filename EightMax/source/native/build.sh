@@ -40,7 +40,13 @@ if [ "$target" = linux ]; then
   build_verifier
   for f in server gpu selftest cfg json; do "$cc" -O2 -include "$obj/build_info.h" -I"$obj" -c $f.c -o "$obj/$f.o"; done
   "$cxx" "$obj"/q_*.o "$obj/server.o" "$obj/gpu.o" "$obj/selftest.o" "$obj/cfg.o" "$obj/json.o" "$obj/solver.o" "$obj/mw.o" -lpthread -lm -ldl -lcrypto -o "$dest/eightmax"
-  "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -I. -include "$obj/build_info.h" mwcli.cpp "$obj/mw.o" "$obj/json.o" -lpthread -ldl -lz -o "$dest/mwcli"
+  # 5.36: mwcli's heads-up verbs (--hu-*) link the host's solver core (solver.o, gen) and the two cores of EightMax.exe
+  # (same flags as the Windows objects), so the cores can be compared; no GPU (hu_gpu_none536.c). Here sse is the gen
+  # source with the same flags under another suffix: gen and sse are identical by construction on Linux
+  "$cc" -O3 -march=x86-64 -DSFX=sse -I"$obj" -c solver.c -o "$obj/sse.o"
+  "$cc" -O3 -march=x86-64 -mavx2 -mfma -DSFX=avx2 -I"$obj" -c solver.c -o "$obj/avx2.o"
+  "$cc" -O2 -c hu_gpu_none536.c -o "$obj/hu_gpu_none.o"
+  "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -I. -DEM_HU536 -include "$obj/build_info.h" mwcli.cpp "$obj/mw.o" "$obj/json.o" "$obj/cfg.o" "$obj/solver.o" "$obj/sse.o" "$obj/avx2.o" "$obj/hu_gpu_none.o" -lpthread -ldl -lz -lm -o "$dest/mwcli"
   # 4.2: in-process CUDA stress tool used by the hardware validator
   "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -I. -include "$obj/build_info.h" ../tools/gpu_stress42.cpp "$obj/mw.o" "$obj/json.o" -lpthread -ldl -o "$dest/gpustress"
   # 5.14: equal-training-time experiments (training stopped by the clock, exact NashConv in the same process)
@@ -60,7 +66,9 @@ else
   build_verifier
   for f in server gpu selftest cfg json; do "$cc" -O2 -DEM_DUAL -include "$obj/build_info.h" -I"$obj" -c $f.c -o "$obj/$f.o"; done
   "$cxx" -static -pthread "$obj"/q_*.o "$obj/server.o" "$obj/gpu.o" "$obj/selftest.o" "$obj/cfg.o" "$obj/json.o" "$obj/avx2.o" "$obj/sse.o" "$obj/mw.o" -lbcrypt -lpsapi -lws2_32 -lshell32 -lwinmm -Wl,--no-insert-timestamp -s -o "$dest/EightMax.exe"
-  "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -static -pthread -I. -include "$obj/build_info.h" mwcli.cpp "$obj/mw.o" "$obj/json.o" -lz -lbcrypt -Wl,--no-insert-timestamp -s -o "$dest/mwcli.exe"
+  # 5.36: mwcli.exe's heads-up verbs (--hu-*) link EightMax.exe's two solver cores (avx2.o, sse.o, chosen as the host chooses); no GPU
+  "$cc" -O2 -c hu_gpu_none536.c -o "$obj/hu_gpu_none.o"
+  "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -static -pthread -I. -DEM_HU536 -DEM_DUAL -include "$obj/build_info.h" mwcli.cpp "$obj/mw.o" "$obj/json.o" "$obj/cfg.o" "$obj/avx2.o" "$obj/sse.o" "$obj/hu_gpu_none.o" -lz -lbcrypt -Wl,--no-insert-timestamp -s -o "$dest/mwcli.exe"
   "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -static -pthread -I. -include "$obj/build_info.h" ../tools/gpu_stress42.cpp "$obj/mw.o" "$obj/json.o" -Wl,--no-insert-timestamp -s -o "$dest/gpustress.exe"
   "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -static -pthread -I. -include "$obj/build_info.h" ../tools/eqtime514.cpp "$obj/mw.o" "$obj/json.o" -lbcrypt -Wl,--no-insert-timestamp -s -o "$dest/eqtime.exe"
 fi

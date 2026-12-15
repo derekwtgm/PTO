@@ -28,7 +28,10 @@ function cli(){
   try{
     const dir=publish(path.join(os.tmpdir(),'eightmax-native-'+fingerprint()),work=>{
       execFileSync('gcc',['-O2','-c',path.join(native,'json.c'),'-o',path.join(work,'json.o')]);
-      execFileSync('g++',['-std=c++20','-O2','-ffp-contract=off','-I'+native,path.join(native,'mw.cpp'),path.join(native,'mwcli.cpp'),path.join(work,'json.o'),'-lpthread','-ldl','-lz','-o',path.join(work,'mwcli')]);
+      // 5.36: the heads-up verbs (--hu-*) link the DCFR solver cores with the flags of build.sh, cfg.c and no GPU
+      const hu=[['gen',[]],['sse',[]],['avx2',['-mavx2','-mfma']]].map(([sfx,f])=>{const o=path.join(work,'hu_'+sfx+'.o');execFileSync('gcc',['-O3','-march=x86-64',...f,'-DSFX='+sfx,'-c',path.join(native,'solver.c'),'-o',o]);return o;});
+      for(const f of ['cfg','hu_gpu_none536'])execFileSync('gcc',['-O2','-c',path.join(native,f+'.c'),'-o',path.join(work,f+'.o')]);
+      execFileSync('g++',['-std=c++20','-O2','-ffp-contract=off','-DEM_HU536','-I'+native,path.join(native,'mw.cpp'),path.join(native,'mwcli.cpp'),path.join(work,'json.o'),path.join(work,'cfg.o'),...hu,path.join(work,'hu_gpu_none536.o'),'-lpthread','-ldl','-lz','-lm','-o',path.join(work,'mwcli')]);
       if(process.platform==='linux')execFileSync('g++',['-std=c++20','-O2','-shared','-fPIC',path.join(__dirname,'cuda_driver_fixture.cpp'),'-o',path.join(work,'libcuda.so.1')]);
     });
     cached={cli:process.env.EM_TEST_MWCLI||path.join(dir,'mwcli'),fixtureDir:dir,why:''};

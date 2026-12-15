@@ -40,6 +40,7 @@ typedef int sock_t;
 #include "json.h"
 #include "num_safe.h"
 #include "solver.h"
+#include "hu_run536.h"   /* 5.36: the solve schedule and the core choice, shared with mwcli --hu-solve */
 #include "gpu.h"
 #include "ui_html.h"
 #include "mw.h"
@@ -241,61 +242,28 @@ static int init_save_dir(void) {
 /* ---------------- solve job ---------------- */
 typedef struct { double target; int maxIter; int reset; } SolveArgs;
 static void set_err(const char *m) { pthread_mutex_lock(&STATE_MU); snprintf(P_ERR, sizeof P_ERR, "%s", m); pthread_mutex_unlock(&STATE_MU); }
-// iterate g until target/maxIter/stop; progress written through cb
-// Exploitability checks cost about as much as an iteration, so they are scheduled: after two checks the
-// decay rate predicts when the target will be reached and the next check lands there (no wasted
-// iterations past the target), with checks kept to a small share of the time otherwise.
-static int next_check(int it, double ex, int it0, double ex0, double target, double checkCost, double iterCost) {
-  if (iterCost <= 0) iterCost = 1e-3;
-  const double r = checkCost / iterCost;
-  int gapMin = (int)(12 * r + 0.999); if (gapMin < 3) gapMin = 3;             // checks <= ~8% of the time
-  // but at least one every ~8 s, and at most +50% iterations per check: early decay rates under-predict
-  // how fast the solve speeds up, so long jumps would overshoot the target
-  int gapMax = (int)(8.0 / iterCost); if (gapMax > it / 2) gapMax = it / 2;
-  if (gapMax > 400) gapMax = 400;
-  if (gapMax < gapMin) gapMax = gapMin;
-  int gap = gapMin;
-  if (it0 > 0 && ex0 > ex && ex > target && it > it0) {
-    const double k = log(ex0 / ex) / log((double)it / it0);   // ex ~ it^-k
-    if (k > 0.2) {
-      double pred = it * pow(ex / target, 1.0 / k);
-      // a slow decay or a tiny target can predict billions of iterations; clamp before converting to int
-      if (!(pred < (double)it + 1e6)) pred = (double)it + 1e6;
-      int want = (int)ceil(pred) - it;
-      int lo = gapMin / 4; if (lo < 1) lo = 1;
-      gap = want < lo ? lo : want > gapMax ? gapMax : want;
-    }
-  }
-  return it + gap;
+// iterate g until target/maxIter/stop; progress written through the hooks. 5.36: the loop and next_check are in
+// hu_run536.h (shared with mwcli --hu-solve); these hooks are the 5.35 host-specific statements, unchanged.
+typedef struct { int report; JB gi; } HostRun;
+static double host_now(void *c) { (void)c; return now_s(); }
+static int host_stop(void *c) { (void)c; return JOB_STOP; }
+static int host_over_memory(void *c) { (void)c; if(resident_mib()>=PROCESS_LIMIT_MIB){set_err("Native process memory limit reached");JOB_STOP=1;return 1;} return 0; }
+static void host_lock(void *c) { (void)c; pthread_mutex_lock(&GAME_MU); }
+static void host_unlock(void *c) { (void)c; pthread_mutex_unlock(&GAME_MU); }
+static void host_tick(void *c, Game *g) { HostRun *h = (HostRun *)c; jb_init(&h->gi); VT->gpu_info(g, &h->gi); }
+static void host_progress(void *c, int it, int due, double ex, double chips, double t0) {
+  HostRun *h = (HostRun *)c;
+  pthread_mutex_lock(&STATE_MU);
+  snprintf(P_GPU, sizeof P_GPU, "%s", h->gi.s ? h->gi.s : ""); jb_free(&h->gi);
+  if (h->report) { R_CUR_IT = it; R_CUR_EX = ex; } else { P_IT = it; if (due) { P_EX = ex; P_CHIPS = chips; } P_ELAPSED = now_s() - t0; }
+  pthread_mutex_unlock(&STATE_MU);
 }
+static void host_pause(void *c) { (void)c; sleep_ms(1); }
 // returns 1 when the exploitability in *exOut / *chipsOut was measured at the final iteration
 static int run_iterations(Game *g, double target, int maxIter, int report, double *exOut, double *chipsOut) {
-  double t0 = now_s(), checkCost = 0, iterCost = 0, ex = -1, chips = 0, lastEx = -1; int lastIt = 0, nextCheck = 3;
-  for (;;) {
-    if (JOB_STOP) break;
-    if(resident_mib()>=PROCESS_LIMIT_MIB){set_err("Native process memory limit reached");JOB_STOP=1;return 0;}
-    pthread_mutex_lock(&GAME_MU);
-    double cs = now_s(); const int itStart = VT->iterations(g);
-    do { VT->iterate(g); } while (now_s() - cs < 0.25 && VT->iterations(g) < maxIter && VT->iterations(g) < nextCheck);
-    int it = VT->iterations(g);
-    if (it > itStart) { const double c = (now_s() - cs) / (it - itStart); iterCost = iterCost > 0 ? 0.7 * iterCost + 0.3 * c : c; }
-    JB gi; jb_init(&gi); VT->gpu_info(g, &gi);
-    int due = it >= maxIter || it >= nextCheck;
-    if (due) {
-      double c0 = now_s();
-      VT->exploit(g, &ex, &chips); checkCost = now_s() - c0;
-      nextCheck = next_check(it, ex, lastIt, lastEx, target, checkCost, iterCost);
-      lastIt = it; lastEx = ex;
-    }
-    pthread_mutex_unlock(&GAME_MU);
-    pthread_mutex_lock(&STATE_MU);
-    snprintf(P_GPU, sizeof P_GPU, "%s", gi.s ? gi.s : ""); jb_free(&gi);
-    if (report) { R_CUR_IT = it; R_CUR_EX = ex; } else { P_IT = it; if (due) { P_EX = ex; P_CHIPS = chips; } P_ELAPSED = now_s() - t0; }
-    pthread_mutex_unlock(&STATE_MU);
-    if ((due && ex <= target && it >= 10) || it >= maxIter) { *exOut = ex; *chipsOut = chips; return due; }
-    sleep_ms(1);
-  }
-  return 0;
+  HostRun h; h.report = report; h.gi.s = NULL;
+  const EmHuRunHooks hooks = { &h, host_now, host_stop, host_over_memory, host_lock, host_unlock, host_tick, host_progress, NULL, host_pause, 0 };
+  return em_hu_run_iterations(VT, g, target, maxIter, &hooks, exOut, chipsOut);
 }
 static int allocate_for_job(Game *g,char *err,int len){
   if(resident_mib()+VT->mem_mb(g)>PROCESS_LIMIT_MIB){
@@ -1028,15 +996,6 @@ static void *conn_main(void *a) {
   return NULL;
 }
 
-static int cpu_has_avx2(void) {
-#if defined(__x86_64__) || defined(_M_X64)
-  __builtin_cpu_init();
-  return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
-#else
-  return 0;
-#endif
-}
-
 int gpu_selftest(const SolverVT *VT);
 int main(int argc, char **argv) {
     if(argc==2 && !strcmp(argv[1],"--build-id")) { puts("EightMaxBuild=" EM_BUILD_ID); return 0; }
@@ -1079,11 +1038,7 @@ int main(int argc, char **argv) {
     THREADS=requested>LOGICAL_CPUS?LOGICAL_CPUS:(int)requested;
   }
   if (THREADS < 1) THREADS = 1;
-#ifdef EM_DUAL
-  VT = cpu_has_avx2() ? solver_vt_avx2() : solver_vt_sse();
-#else
-  (void)cpu_has_avx2; VT = solver_vt_gen();
-#endif
+  VT = em_hu_host_core();   // 5.36: hu_run536.h (the 5.35 choice: EM_DUAL avx2 or sse by cpu_has_avx2, else gen)
   VT->init(THREADS);
   THREADS=VT->threads();
   gpu_init();
