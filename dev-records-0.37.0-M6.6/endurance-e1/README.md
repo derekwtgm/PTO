@@ -2,7 +2,7 @@
 
 | item | class | detail |
 |---|---|---|
-| linux 1h | PASS | every rule judged and passed: 1397 jobs, 0 unexpected, 0 skipped; service RSS growth 52.7 MB (allowed 104.6), slope 1.275 MB/min: within the rule but about half the allowance; the 4 h run (below) shows the growth is warm-up (12.4 MB over 240 min, slope 0.005 MB/min) (linux-1h-summary.md) |
+| linux 1h | PASS | every rule judged and passed: 1397 jobs, 0 unexpected, 0 skipped; service RSS growth 52.7 MB (allowed 104.6), slope 1.275 MB/min: within the rule but about half the allowance; the separate 4 h run (below) grew far less (12.4 MB over 240 min, slope 0.005 MB/min), which is consistent with warm-up but does not prove it (linux-1h-summary.md) |
 | linux 4h | PASS | 240 min of samples, 7269 jobs of 20 kinds, 0 unexpected, 0 skipped; service RSS growth 12.4 MB (allowed 123.5), slope 0.005 MB/min; fds and threads bounded; no orphan process, no temp file left; per-job time drift none (calc-ref 1419.6 -> 1418.3 ms) (linux-4h-summary.md) |
 | windows 1h | NOT RUN | workflow defect: the job stopped at the archive extraction (Git Bash tar read the runner's D:\ temp path as a remote host); the tool never started |
 | windows 4h | NOT RUN | same defect |
