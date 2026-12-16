@@ -1,19 +1,19 @@
 {
  "format": "m65-study-request",
  "version": 1,
- "round": "b2",
- "comment": "0.37.0 Milestone 6.5 package M2, phase B round 2: the 62-decision study entries that round b1 could not measure - every preflop-rooted entry (b1 refused them: the --hu-* options reached the 6.4 analyzer as an unknown limit) and every hu-mccfr comparison entry (b1 ran them with huFallback mw-mccfr, which takes the DCFR route on an engine that has it; now mw-mccfr-always, the MCCFR postflop route) - with the fixed tree; same settings as b1.",
- "workbenchCommit": "5f81eca51bda4a46804f1829ca2dda7bef3f1c18",
+ "round": "m66-b0",
+ "comment": "Milestone 6.6 baseline B0: the 6.5 134-cell sample at the 6.5 defaults (profile m65-m2, --run-hu) and the complete 62-decision study, re-run with the FINAL EightMax 5.36 release build 7f8469d8a33cab7f (Linux) and the Workbench 6.5 RC2 source (commit 199bf55); the 6.5 reports used the superseded build 4ad76a7d1c929d0c. Same arguments as 6.5 round b1.",
+ "workbenchCommit": "199bf55e19bbf77a4fb90eb52f33a73fbe0dd996",
  "tree": {
   "file": "m65-study/tree.tar.gz",
-  "sha256": "3f4d07bc0b3237b3aba13b76392b657f7c3f1c4ce2ea5e5ad2678dff63dd9a94"
+  "sha256": "6ca9b6a6b83fc1b48b053011c3ad1a7ae1dd41fc7af9b7eeef4df188ab1ca8df"
  },
  "engines": {
   "mwcli": {
    "file": "m65-study/bin/mwcli",
    "version": "5.36",
-   "build": "4ad76a7d1c929d0c",
-   "sha256": "922ed2fb46285b70e059890c9f4781af74322938bcb42af66fcd61daaf190b68"
+   "build": "7f8469d8a33cab7f",
+   "sha256": "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34"
   },
   "mwcli535": {
    "file": "m65-study/bin/mwcli535",
@@ -25,10 +25,48 @@
  "maxParallel": 20,
  "sets": [
   {
+   "id": "cov134-m65",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 10,
+   "output": "jsonl",
+   "key": [
+    "profile",
+    "rowKind",
+    "id"
+   ],
+   "timeoutMinutes": 335,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m65-m2",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--dedicated",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}"
+    ]
+   }
+  },
+  {
    "id": "decisions62",
    "tool": "tools/decisions62-0370m65.cjs",
    "split": "shard",
-   "shards": 20,
+   "shards": 23,
    "output": "jsonl",
    "key": [
     "id",
@@ -39,8 +77,6 @@
    "args": [
     "--out",
     "{OUT}",
-    "--studies",
-    "preflop-rooted,hu-mccfr",
     "--budgets",
     "100000,250000,500000,1000000,2000000,4000000",
     "--threads",
