@@ -1,0 +1,83 @@
+name: "EightMax solver 5.37 - the 16 heads-up cells B0 refused (estimates; solves where they fit 8192 MiB)"
+# m66-design 4 items 1-2 and the S3 open item: the 16 cells that the B0 run (5.36, Workbench 6.5 defaults) refused with
+# hu-memory-refused. Their heads-up cfgs were exported by the Workbench tool tools/hu-cfg-export-0370m66.cjs (package P) and are
+# committed here as hu-cells-537/ (index.json, SHA256SUMS.txt, cfgs/*.json; Workbench evidence/0.37.0-m66/hu-cfgs).
+#   estimates: validation/5.37/S3/rss-537.cjs --estimate-only (both layouts) on all 16 cfgs with the 5.37 program
+#   solves:    for every cell whose compact estimate (predictedPeakRssMiB) is at most 8192 MiB, the EightMax documented maximum of
+#              EIGHTMAX_MEMORY_MIB, one rss-537.cjs run per cell (5.36 solve, then 5.37 full and compact, 30 iterations each, 2
+#              threads), so a refusal of one cell is recorded as that cell's result and does not stop the others. A cell above
+#              8192 MiB is NOT RUN (above the limit), never a pass. The runner has 16 GB, like the target PC.
+# The Linux program is built with the pinned gcc-13 (see T-CI-5.37-ROUND-2.md). Results: eightmax-537-results/<run>-hu-cells.
+on:
+  workflow_dispatch:
+  push:
+    branches: [eightmax-5.37]
+    paths: ['ci-hu-cells-537.json']
+permissions:
+  contents: write
+jobs:
+  cells:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build mwcli (pinned gcc-13) and take the 5.36 reference program from the 5.36 release archive
+        shell: bash
+        working-directory: EightMax
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zlib1g-dev libssl-dev "gcc-13=13.3.0-6ubuntu2~24.04.1" "g++-13=13.3.0-6ubuntu2~24.04.1" > /dev/null
+          node source/tools/build.js build
+          CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          unzip -q -o ../release-5.36/EightMax-Windows-5.36.zip 'EightMax/validation/5.36/linux-bin/mwcli' -d "$RUNNER_TEMP/r536"
+          mkdir -p validation/5.36/linux-bin && cp "$RUNNER_TEMP/r536/EightMax/validation/5.36/linux-bin/mwcli" validation/5.36/linux-bin/mwcli && chmod +x validation/5.36/linux-bin/mwcli
+          echo "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34  validation/5.36/linux-bin/mwcli" | sha256sum -c -
+          mkdir -p ../out
+          { build/linux/mwcli --build-id; validation/5.36/linux-bin/mwcli --build-id; sha256sum build/linux/mwcli; dpkg-query -W -f='${Package} ${Version}\n' gcc-13 g++-13; free -m; nproc; uname -a; } | tee ../out/machine.txt
+          grep -q 'EightMaxBuild=7f8469d8a33cab7f' ../out/machine.txt
+          (cd ../hu-cells-537 && sha256sum -c SHA256SUMS.txt) | tee ../out/cfgs-check.txt
+      - name: estimates (all 16 cells, both layouts)
+        shell: bash
+        working-directory: EightMax
+        env:
+          EIGHTMAX_MEMORY_MIB: "8192"
+        run: |
+          set -o pipefail
+          node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out ../out/cells-estimates.json --work "$RUNNER_TEMP/est" --trees "" --cfgdir ../hu-cells-537/cfgs --estimate-only --threads 2 2>&1 | tee ../out/cells-estimates.log
+      - name: solves (each cell whose compact estimate is at most 8192 MiB; one run per cell)
+        if: always()
+        shell: bash
+        working-directory: EightMax
+        env:
+          EIGHTMAX_MEMORY_MIB: "8192"
+        run: |
+          set +e
+          node -e '
+            const e = require(process.argv[1]); const fit = [], skip = [];
+            for (const r of e.rows) { const id = r.tree.replace(/^cfgdir:/, ""); (r.compact.predictedPeakRssMiB <= 8192 ? fit : skip).push(id + " " + r.compact.predictedPeakRssMiB); }
+            require("fs").writeFileSync("../out/cells-plan.txt", "solve (compact estimate <= 8192 MiB):\n" + fit.join("\n") + "\nNOT RUN (compact estimate above 8192 MiB):\n" + skip.join("\n") + "\n");
+          ' "$PWD/../out/cells-estimates.json"
+          cat ../out/cells-plan.txt
+          sed -n '/^solve/,/^NOT RUN/p' ../out/cells-plan.txt | grep -v -e '^solve' -e '^NOT RUN' | while read -r id est; do
+            d="$RUNNER_TEMP/one/$id"; mkdir -p "$d"; cp "../hu-cells-537/cfgs/$id.json" "$d/"
+            timeout 9000 node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out "../out/cell-$id.json" --work "$RUNNER_TEMP/w-$id" --trees "" --cfgdir "$d" --threads 2 > "../out/cell-$id.log" 2>&1
+            echo "$id exit=$?" | tee -a ../out/exits.txt
+            rm -rf "$RUNNER_TEMP/w-$id"
+          done
+          exit 0
+      - name: Push results to eightmax-537-results/<run id>-hu-cells
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp -r out/. "$dest/" 2>/dev/null || true
+          find "$dest" -type f -size +20M -delete
+          for f in "$dest"/*; do [ -f "$f" ] && sed -i -e "s#$GITHUB_WORKSPACE#<work>#g" -e "s#$RUNNER_TEMP#<tmp>#g" -e "s#$HOME#<home>#g" "$f"; done
+          printf '{"run":"%s","attempt":"%s","sha":"%s","job":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ job.status }}" > "$dest/run.json"
+          b="eightmax-537-results/$GITHUB_RUN_ID-hu-cells"; [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt-$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "EightMax 5.37 heads-up cells, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
