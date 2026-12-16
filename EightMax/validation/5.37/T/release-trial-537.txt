@@ -1,0 +1,37 @@
+release537.py draft trials (package T), 2026-12-16, Linux development machine. Trials 1 and 2: build 247e956fd84faaab;
+trial 3 and the negative checks: build 7f6da16c6019e6a4 (after the review fixes).
+Release root: a copy of the tree (git ls-files -co --exclude-standard, without build/) into <scratch>/rel/root, with
+the root programs placed as the release would (build/windows/{EightMax,mwcli,eqtime,gpustress}.exe,
+build/EightMax-Offline.html, build/build-info.json -> BUILD-INFO.json, build/linux/mwcli ->
+validation/5.37/linux-bin/mwcli). Command: python3 -I validation/5.37/release537.py <root> <out> --draft
+The archives were deleted after the trial; the final archive is NOT built.
+
+Trial 1 (beside list = the 5.36 list): exit 1, AssertionError "the release archive is 100 MiB or more", 104,890,534
+bytes (the 5.36 release archive: 101,463,402 bytes; 5.37 adds validation/5.37/linux-bin/mwcli, 2,115,903 bytes
+compressed, and the validation/5.37 records). The 100 MiB limit (104,857,600 bytes) is not changed.
+Trial 2 (beside list + validation/5.6/convergence/main/raw-merged.jsonl, which no test or check reads): exit 0, 33 s.
+  EightMax-Windows-5.37-DRAFT.zip           103,242,232 bytes (1,615,368 bytes below the limit), 11,082 members
+  EightMax-5.37-evidence-beside-DRAFT.zip    12,502,707 bytes, 11 members
+  longest entry 98 characters (limit 120); largest member 11,087,823 bytes
+  fingerprint recomputed from the extracted source: 247e956fd84faaab; root programs and Linux mwcli: match
+  Linux mwcli smoke: build id, capabilities (version 5.37, apiVersion 1.2.0, resultCompatibleWith
+  ["7f8469d8a33cab7f","2e68f567199245a4"]), known-game study, selftest49 15 of 15: passed
+  Windows chain: NOT RUN (no Windows, no --wine)
+  NOT CHECKED (draft): BUILD-5.37.md present; validation/5.37/T/README.txt present (written after the copy);
+  the regression record (null); RELEASE-5.37.md not draft; README.txt starts with "EightMax 5.37".
+Trial 3 (build 7f6da16c6019e6a4, release-inputs-537.json updated to it, same procedure and beside list as trial 2,
+release537.py with the beside check of the review fix): exit 0, 33 s.
+  EightMax-Windows-5.37-DRAFT.zip           103,260,792 bytes (1,596,808 bytes below the limit), 11,088 members
+  EightMax-5.37-evidence-beside-DRAFT.zip    12,502,707 bytes, 11 members; listedButNotInThisTree []
+  longest entry 98 characters (limit 120); largest member 11,087,823 bytes; fingerprint recomputed from the extracted
+  source: 7f6da16c6019e6a4; root programs 5 of 5 match; Linux mwcli smoke passed (identity record smokeTest)
+  NOT CHECKED (draft): BUILD-5.37.md present; the regression record (null); RELEASE-5.37.md not draft; README.txt
+  starts with "EightMax 5.37".
+Negative checks of the beside rule (a copy of the trial-3 root with validation/no-such-file.bin appended to
+validation/5.37/beside-the-archive.txt): --draft exit 0 with "every file listed beside is in the tree (listed as beside
+but not in the tree: ['validation/no-such-file.bin'])" under notChecked; without --draft exit 1, AssertionError with the
+same text, no archive written (release536.py's rule, kept in final mode).
+Identity record of trial 3: release-trial-537.identity.json (a draft record, never a release record; trial 2's record
+was replaced by it).
+Margin: the final archive adds BUILD-5.37.md, the regression record and the final records; 1.6 MB of margin is small.
+The archives of every trial were deleted; the final archive is NOT built.

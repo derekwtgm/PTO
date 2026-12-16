@@ -1,0 +1,243 @@
+name: EightMax 5.37 package T (threads, checkpoints, GPU, identity; manual)
+# DRAFT of package T (m66-design 8.1), written in the solver tree (ci-drafts/ is outside the build fingerprint). The main
+# thread installs it at the repository root as .github/workflows/eightmax-537-T.yml; every step runs with
+# working-directory EightMax (the 5.37 tree). Started by hand (workflow_dispatch); it gates nothing.
+# Needs:
+#   * runners: ubuntu-latest (job linux) and windows-latest (job windows), the standard 4-CPU hosted runners (16 GiB for
+#     public repositories; less for private ones: choose a larger runner with the inputs). Memory: at most about 1 GiB
+#     per process at scale ci (MCCFR 8-max preflop 20,000 iterations of 16 deals: 908.9 MiB measured on the development
+#     machine; heads-up flop tree 97 MiB). Time: about 30 to 60 minutes per job (an estimate; not run yet).
+#   * the 5.36 reference program for the identity tools (job linux, step identity): the same program that
+#     release-5.36/EightMax-Windows-5.36.zip holds as EightMax/validation/5.36/linux-bin/mwcli, taken from the 5.37 tree
+#     itself (EightMax/validation/5.36/linux-bin/mwcli, as hu-memory-537.yml does) so that a missing or LFS-pointer
+#     archive cannot skip it; the step checks its SHA-256 66869303c113fd2e... and build 7f8469d8a33cab7f. If the check
+#     fails the identity tools do not run and the verdict lists linux-ev-identity and linux-hu-identity as NOT RUN.
+#   * contents: write, to push the results: artifacts cannot be downloaded by the main thread, so every job pushes its
+#     result files to a new branch eightmax-537-results/<run id>-<part> (parts: linux, windows, verdict).
+# What runs (validation/5.37/T/README.txt):
+#   threads     validation/5.37/T/threads-537.cjs --scale ci --threads 1,2,4,8. Rows are labelled from the threads the
+#               engine reports it ran: on a 4-CPU runner the request of 8 is "oversubscribed" ONLY for MCCFR training
+#               (mccfr-deal); heads-up DCFR and the sampled EV clamp to the logical processors, so their 8 is a second
+#               4-thread run ("clamped to 4"), and mccfr-shared is a single-thread control (one traversal thread)
+#   checkpoint  validation/5.37/T/checkpoint-537.cjs --scale ci (MCCFR EMMW4 and heads-up EM8SOL4, threads 1 and 2)
+#   gpu         validation/5.37/T/gpu-537.cjs: hosted runners have no GPU, so the GPU checks are BLOCKED (exit 3), never PASS
+#   identity    (linux) the 5.36 compatibility suite (70 checks), validation/5.37/S2/ev-identity-537.cjs and
+#               validation/5.37/S3/hu-identity-537.cjs against the 5.36 release program: the evidence for
+#               resultCompatibleWith [7f8469d8a33cab7f, 2e68f567199245a4]
+#   compat      (windows) the compatibility suite on mwcli.exe (exit status)
+#   pc-script   (windows) validation/5.37/T/pc-537.ps1 under Windows PowerShell 5.1 at 1 and 2 threads: the PC launcher's
+#               script runs on Windows (it was run only with PowerShell 7 on Linux before)
+#   verdict     validation/5.37/T/summarize-537.cjs over both result branches: one table with a row per expected item
+#               (linux-threads, -checkpoint, -gpu, -compat, -ev-identity, -hu-identity; windows-threads, -checkpoint,
+#               -gpu, -compat, -pc-script-threads, -pc-script-gpu): compat PASS only if summary.allPass, ev-identity
+#               only if status PASS, hu-identity only if summary.allIdentical; an item whose file is missing (a step
+#               or job failed, was cancelled or timed out) is NOT RUN, never PASS; the step's exit status follows it.
+# Step status: every measuring step runs with pipefail, records its exit status in exits.txt and ends with exit 0 on
+# both systems (gpu exits 3 = BLOCKED by design); judge the run from verdict.md, not from the job colours.
+# The Windows programs are built on the runner with MSYS2 UCRT64 GCC as in windows.yml (same source, same build id;
+# the bytes may differ from the release's MinGW cross build); the result records the program's SHA-256.
+on:
+  # installed by the main thread: also started by a change of ci-537-T.json on eightmax-5.37 (inputs then take their defaults)
+  push:
+    branches: [eightmax-5.37]
+    paths: [ci-537-T.json]
+  workflow_dispatch:
+    inputs:
+      linux_runner:
+        description: 'runs-on label of the Linux job'
+        default: 'ubuntu-latest'
+      windows_runner:
+        description: 'runs-on label of the Windows job'
+        default: 'windows-latest'
+      threads:
+        description: 'thread counts of threads-537.cjs'
+        default: '1,2,4,8'
+permissions:
+  contents: write
+defaults:
+  run:
+    working-directory: EightMax
+jobs:
+  linux:
+    runs-on: ${{ inputs.linux_runner || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build (BUILD-5.36.md, Linux)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+          node source/tools/build.js build
+          sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          build/linux/mwcli --build-id; nproc; free -m
+          mkdir -p "$RUNNER_TEMP/out"
+      - name: The 5.36 reference program (validation/5.36/linux-bin/mwcli, the release-5.36 member)
+        run: |
+          set +e
+          OLD="$RUNNER_TEMP/r536/mwcli"; mkdir -p "$RUNNER_TEMP/r536" "$RUNNER_TEMP/out" && cp validation/5.36/linux-bin/mwcli "$OLD" && chmod +x "$OLD"
+          if echo "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34  $OLD" | sha256sum -c - && test "$("$OLD" --build-id)" = "EightMaxBuild=7f8469d8a33cab7f"; then
+            echo "OLD536=$OLD" >> "$GITHUB_ENV"; echo "reference 5.36 program: checked" >> "$RUNNER_TEMP/out/exits.txt"
+          else echo "reference 5.36 program: SHA-256 or build check FAILED; identity NOT RUN" | tee -a "$RUNNER_TEMP/out/exits.txt"; fi
+          exit 0
+      - name: threads
+        if: always()
+        env:
+          THREADS: ${{ inputs.threads || '1,2,4,8' }}
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/threads-537.cjs --mwcli build/linux/mwcli --scale ci --threads "$THREADS" --out "$RUNNER_TEMP/out/threads.json" --work "$RUNNER_TEMP/w-threads" --label ci-linux 2>&1 | tee "$RUNNER_TEMP/out/threads.log"
+          echo "threads exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: checkpoint
+        if: always()
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/checkpoint-537.cjs --mwcli build/linux/mwcli --scale ci --out "$RUNNER_TEMP/out/checkpoint.json" --work "$RUNNER_TEMP/w-ckpt" 2>&1 | tee "$RUNNER_TEMP/out/checkpoint.log"
+          echo "checkpoint exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: gpu (BLOCKED without a GPU)
+        if: always()
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/gpu-537.cjs --mwcli build/linux/mwcli --eightmax build/linux/eightmax --out "$RUNNER_TEMP/out/gpu.json" --work "$RUNNER_TEMP/w-gpu" 2>&1 | tee "$RUNNER_TEMP/out/gpu.log"
+          echo "gpu exit=$? (3 = BLOCKED: no GPU)" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: compat (the compatibility suite)
+        if: always()
+        run: |
+          set +e
+          node source/tests/compat/run-compat.cjs build/linux/mwcli --ranges --out "$RUNNER_TEMP/out/compat.json" --work "$RUNNER_TEMP/w-compat" > "$RUNNER_TEMP/out/compat.log" 2>&1; echo "compat exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"
+          exit 0
+      - name: identity (--ev and heads-up vs the 5.36 release program)
+        if: always() && env.OLD536 != ''
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/w-evid"
+          node validation/5.37/S2/ev-identity-537.cjs --new build/linux/mwcli --old "$OLD536" --out "$RUNNER_TEMP/out/ev-identity.json" --work "$RUNNER_TEMP/w-evid" > "$RUNNER_TEMP/out/ev-identity.log" 2>&1; echo "ev-identity exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"
+          node validation/5.37/S3/hu-identity-537.cjs --new build/linux/mwcli --old "$OLD536" --out "$RUNNER_TEMP/out/hu-identity.json" --work "$RUNNER_TEMP/w-huid" > "$RUNNER_TEMP/out/hu-identity.log" 2>&1; echo "hu-identity exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"
+          exit 0
+      - name: Push the results to eightmax-537-results/${{ github.run_id }}-linux
+        if: always()
+        run: |
+          B="eightmax-537-results/${{ github.run_id }}-linux"; P="$RUNNER_TEMP/pub"
+          for f in "$RUNNER_TEMP"/out/*; do sed -i -e "s#$GITHUB_WORKSPACE#<work>#g" -e "s#$RUNNER_TEMP#<tmp>#g" -e "s#$HOME#<home>#g" "$f"; done
+          git config --global user.name "github-actions[bot]"; git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b "$B" "$P" && mkdir -p "$P/linux" && cp "$RUNNER_TEMP"/out/* "$P/linux/"
+          printf 'run %s, job linux, commit %s, %s\n' "${{ github.run_id }}" "${{ github.sha }}" "$(build/linux/mwcli --build-id 2>/dev/null)" > "$P/linux/RUN.txt"
+          cd "$P" && git add -A && git commit -q -m "EightMax 5.37 T results, run ${{ github.run_id }}, linux" && git push -q origin "$B"
+  windows:
+    runs-on: ${{ inputs.windows_runner || 'windows-latest' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build the UI
+        shell: pwsh
+        run: |
+          node source/tools/build.js build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib
+      - name: Build the Windows programs (as windows.yml)
+        shell: msys2 {0}
+        run: |
+          CC=gcc CXX=g++ sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/fresh"
+          build/fresh/mwcli.exe --build-id
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/out"
+      - name: threads
+        if: always()
+        shell: bash
+        env:
+          THREADS: ${{ inputs.threads || '1,2,4,8' }}
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/threads-537.cjs --mwcli build/fresh/mwcli.exe --scale ci --threads "$THREADS" --out "$RUNNER_TEMP/out/threads.json" --work "$RUNNER_TEMP/w-threads" --label ci-windows 2>&1 | tee "$RUNNER_TEMP/out/threads.log"
+          echo "threads exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/checkpoint-537.cjs --mwcli build/fresh/mwcli.exe --scale ci --out "$RUNNER_TEMP/out/checkpoint.json" --work "$RUNNER_TEMP/w-ckpt" 2>&1 | tee "$RUNNER_TEMP/out/checkpoint.log"
+          echo "checkpoint exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: gpu (BLOCKED without a GPU)
+        if: always()
+        shell: bash
+        run: |
+          set +e -o pipefail
+          node validation/5.37/T/gpu-537.cjs --mwcli build/fresh/mwcli.exe --eightmax build/fresh/EightMax.exe --out "$RUNNER_TEMP/out/gpu.json" --work "$RUNNER_TEMP/w-gpu" 2>&1 | tee "$RUNNER_TEMP/out/gpu.log"
+          echo "gpu exit=$? (3 = BLOCKED: no GPU)" | tee -a "$RUNNER_TEMP/out/exits.txt"; exit 0
+      - name: compat (the compatibility suite on mwcli.exe)
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          node source/tests/compat/run-compat.cjs build/fresh/mwcli.exe --ranges --out "$RUNNER_TEMP/out/compat.json" --work "$RUNNER_TEMP/w-compat" > "$RUNNER_TEMP/out/compat.log" 2>&1; echo "compat exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"
+          exit 0
+      - name: pc-script (pc-537.ps1 under Windows PowerShell 5.1, 1 and 2 threads)
+        if: always()
+        shell: powershell
+        run: |
+          $o = Join-Path $env:RUNNER_TEMP 'pc'; New-Item -ItemType Directory -Force $o | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File validation\5.37\T\pc-537.ps1 -Scale ci -Threads 1,2 -Repeats 1 -Exe "$PWD\build\fresh\mwcli.exe" -EightMax "$PWD\build\fresh\EightMax.exe" -OutRoot $o
+          "pc-script exit=$LASTEXITCODE" | Tee-Object -Append -FilePath (Join-Path $env:RUNNER_TEMP 'out\exits.txt')
+          Get-ChildItem $o -Directory | ForEach-Object { Copy-Item -Recurse $_.FullName (Join-Path $env:RUNNER_TEMP ('out\pc-' + $_.Name)) }
+          exit 0
+      - name: Push the results to eightmax-537-results/${{ github.run_id }}-windows
+        if: always()
+        shell: bash
+        run: |
+          B="eightmax-537-results/${{ github.run_id }}-windows"; P="$RUNNER_TEMP/pub"
+          # local paths -> placeholders: JSON-escaped (\\), plain (\), mixed (C:/...) and MSYS (/c/...) spellings, any case;
+          # the workspace, the runner temp folder, TEMP (C:\Users\RUNNER~1\...: holds the user name) and the profile
+          hide() {
+            [ -n "$1" ] || return 0
+            w=$(cygpath -w "$1"); m=$(cygpath -m "$1"); u=$(cygpath -u "$1")
+            d=$(printf '%s' "$w" | sed 's#\\#\\\\\\\\#g'); s1=$(printf '%s' "$w" | sed 's#\\#\\\\#g')
+            find "$RUNNER_TEMP/out" -type f \( -name '*.json' -o -name '*.log' -o -name '*.txt' \) -exec sed -i -e "s#$d#$2#gI" -e "s#$s1#$2#gI" -e "s#$m#$2#gI" -e "s#$u#$2#gI" {} +
+          }
+          hide "$GITHUB_WORKSPACE" '<work>'; hide "$RUNNER_TEMP" '<tmp>'; hide "$TEMP" '<tmp>'; hide "$USERPROFILE" '<home>'; hide "$HOME" '<home>'
+          git config --global user.name "github-actions[bot]"; git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b "$B" "$P" && mkdir -p "$P/windows" && cp -r "$RUNNER_TEMP"/out/* "$P/windows/"
+          printf 'run %s, job windows, commit %s, %s\n' "${{ github.run_id }}" "${{ github.sha }}" "$(build/fresh/mwcli.exe --build-id 2>/dev/null)" > "$P/windows/RUN.txt"
+          cd "$P" && git add -A && git commit -q -m "EightMax 5.37 T results, run ${{ github.run_id }}, windows" && git push -q origin "$B"
+  verdict:
+    needs: [linux, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: One table from both result branches (missing parts are NOT RUN)
+        run: |
+          set +e
+          R="$RUNNER_TEMP/res"; mkdir -p "$R"
+          for p in linux windows; do
+            B="eightmax-537-results/${{ github.run_id }}-$p"
+            if git fetch -q --depth 1 origin "$B:refs/remotes/origin/$B"; then mkdir -p "$R/$p" && git --work-tree="$R/$p" checkout "origin/$B" -- . ; fi
+          done
+          echo "job results (step colours are not verdicts; every measuring step ends with exit 0): linux=${{ needs.linux.result }} windows=${{ needs.windows.result }}" | tee "$R/jobs.txt"
+          for p in linux windows; do test -f "$R/$p/$p/exits.txt" && sed "s#^#$p #" "$R/$p/$p/exits.txt"; done | tee -a "$R/jobs.txt"
+          EXPECT=linux-threads,linux-checkpoint,linux-gpu,linux-compat,linux-ev-identity,linux-hu-identity,windows-threads,windows-checkpoint,windows-gpu,windows-compat,windows-pc-script-threads,windows-pc-script-gpu
+          set -o pipefail
+          node validation/5.37/T/summarize-537.cjs --expect "$EXPECT" --md "$R/verdict.md" --json "$R/verdict.json" "$R" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "summarize exit=$? (0 every item PASS, 1 a FAIL, 3 BLOCKED or NOT RUN items: not a pass)" | tee -a "$R/jobs.txt"
+          exit 0
+      - name: Push the verdict to eightmax-537-results/${{ github.run_id }}-verdict
+        if: always()
+        run: |
+          B="eightmax-537-results/${{ github.run_id }}-verdict"; P="$RUNNER_TEMP/pub"
+          git config --global user.name "github-actions[bot]"; git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b "$B" "$P" && cp "$RUNNER_TEMP"/res/verdict.* "$RUNNER_TEMP"/res/jobs.txt "$P/" 2>/dev/null
+          cd "$P" && git add -A && git commit -q -m "EightMax 5.37 T verdict, run ${{ github.run_id }}" && git push -q origin "$B"

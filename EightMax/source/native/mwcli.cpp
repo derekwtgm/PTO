@@ -267,8 +267,10 @@ static void printCapabilities() {
   const char *platform = "linux-x64";
 #endif
   std::printf("{\"format\":\"eightmax-solver-capabilities\",\"apiVersion\":\"%s\",\"engine\":\"EightMax\",\"version\":\"%s\",\"build\":\"%s\",\"platform\":\"%s\",", API_VERSION, EM_VERSION, EM_BUILD_ID, platform);
-  // results byte-identical to these builds for the same input (5.35 Linux and Windows, proved by the compatibility suite)
-  std::printf("\"resultCompatibleWith\":[\"2e68f567199245a4\"],\"protocols\":{\"spec\":[1,3,4,5]},\"verbs\":[");
+  // results byte-identical to these builds for the same input, proved by the compatibility suite (source/tests/compat):
+  // 5.37 (package T): the 5.36 release build 7f8469d8a33cab7f (suite 70/70 on Linux; mwcli.exe 70/70 under Wine,
+  // functional only; Windows: CI), then 5.35
+  std::printf("\"resultCompatibleWith\":[\"7f8469d8a33cab7f\",\"2e68f567199245a4\"],\"protocols\":{\"spec\":[1,3,4,5]},\"verbs\":[");
   for (size_t i = 0; i < sizeof VERBS / sizeof VERBS[0]; i++) std::printf("%s\"%s\"", i ? "," : "", VERBS[i]);
   std::printf("],\"features\":{\"preflopRoot\":true,\"postflopRoot\":true,\"weightedRanges\":true,\"maxSeats\":8,\"actionStreams\":[\"shared\",\"deal\"],"
     "\"trainingStreams\":[\"default\",\"philox64\"],\"abstractions\":[\"exact\",\"compact\",\"detailed\",\"ranked\"],\"gainMethods\":[\"exact\",\"sampled\",\"restricted\",\"exact-hu\"],"

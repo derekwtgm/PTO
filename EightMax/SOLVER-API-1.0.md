@@ -153,6 +153,7 @@ One line:
    "gpu":{"cuda":"equity-and-best-response","opencl":"equity-and-best-response","training":false}},
  "limits":{"maxSizesPerList":5,"maxCap":8,"maxActionsPerNode":8,"maxDealsDefaultStream":10000000,"memoryMiBMax":65536}}
 ```
+(The example is the 5.36 line. 5.37 prints `"resultCompatibleWith":["7f8469d8a33cab7f","2e68f567199245a4"]`.)
 * `verbs` is every verb `main()` dispatches (checked by `tests/v536.test.js` against the source); `train` is the
   positional form.
 * `resultCompatibleWith`: builds whose results are byte for byte this build's for the same input, where the input
@@ -162,6 +163,9 @@ One line:
   of their sweeps that the 5.35 vectors complete, with the same state. A state that 5.35 stopped at its memory limit
   is not reproduced by 5.36 with the same budget (5.36 trains further); a caller that stores results keys them by the
   deals actually trained.
+  5.37 (package T) lists the 5.36 release build `7f8469d8a33cab7f` first, then `2e68f567199245a4`: the same suite
+  passed 70 of 70 on build `7f6da16c6019e6a4` (`validation/5.37/T/compat-linux-T.json`), and `--ev` and the heads-up
+  outputs were compared with the 5.36 release program (`ev-identity-T.json`, `hu-identity-T.json`, 0 differences).
 
 ### 3.6 Heads-up DCFR verbs: `--hu-estimate`, `--hu-solve`, `--hu-node`, `--hu-check64`
 The desktop host's heads-up postflop solver (`native/solver.c`, the `SolverVT` of `solver.h`) in mwcli. Full

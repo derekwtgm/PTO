@@ -1,3 +1,22 @@
+# EightMax 5.37 (draft)
+
+Release notes: RELEASE-5.37.md (packages S1, S2, S3 and T; draft). Development build of package T `7f6da16c6019e6a4`
+(previous `e8192df0b53af998`; the first T build `247e956fd84faaab` is superseded); the release build is recorded by the main thread (BUILD-5.37.md,
+`validation/5.37/release-inputs-537.json`).
+
+- **resultCompatibleWith** (package T): `--capabilities` lists the 5.36 release build `7f8469d8a33cab7f` first, then
+  `2e68f567199245a4`; proved by the compatibility suite (70 of 70, `validation/5.37/T/compat-linux-T.json`) and by
+  `--ev` and heads-up outputs equal to the 5.36 release program (`ev-identity-T.json`, `hu-identity-T.json`). Test
+  change: TEST-EXPECTATION-CHANGES-5.37.md section 9.
+- **Thread, checkpoint and GPU tools** (package T, `validation/5.37/T/`): `threads-537.cjs` (wall time, rate, peak
+  RSS and result hash per thread count; a hash difference is a FAIL), `checkpoint-537.cjs` (save + resume = an
+  uninterrupted run for MCCFR EMMW4 and heads-up DCFR EM8SOL4), `gpu-537.cjs` (CUDA and OpenCL against the CPU; no
+  GPU = BLOCKED), `summarize-537.cjs`; local Linux runs at 1 and 2 threads PASS, GPU BLOCKED. CI job draft
+  `ci-drafts/eightmax-537-T.yml` (NOT RUN); PC launcher "Run 5.37 thread and GPU checks on this PC.bat" with
+  PC-TESTS-5.37.md (NOT RUN). Thread defaults unchanged and provisional.
+- **Release script** `validation/5.37/release537.py` with `release-inputs-537.json` and `beside-the-archive.txt`
+  (the layout of the 5.36 release; `--draft` for a trial). The archive is not built.
+
 # EightMax 5.36
 
 Release notes: RELEASE-5.36.md. Release archive: `EightMax-Windows-5.36.zip` with `EightMax-5.36-evidence-beside.zip` beside it, made by `validation/5.36/release536.py` (RELEASE-5.36.md, "Release archive"). Contract: SOLVER-API-1.0.md (EightMax Solver API 1.0.0). Build: BUILD-5.36.md. Release build `7f8469d8a33cab7f` (package S4); superseded builds `d8f1e24abf9235f4` (package S3, the release candidate), `4ad76a7d1c929d0c`, `5a3e3ca9760c913f`, `ef359583d4288fdc`, `683c99a5df15e7a1`, `87daa00fc7c7fc34` (BUILD-5.36.md, "Superseded development builds"). Development records: `validation/5.36/`.

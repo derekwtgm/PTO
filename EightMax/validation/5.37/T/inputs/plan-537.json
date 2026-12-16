@@ -1,0 +1,126 @@
+{
+ "format": "eightmax-537-thread-plan",
+ "version": 1,
+ "design": "m66-design 8.1 item 1: per thread count wall time, deals/s or iterations/s or samples/s, peak RSS and the result hash",
+ "note": "Paths are relative to the release tree root (the folder of source/ and validation/). Read by validation/5.37/T/threads-537.cjs, checkpoint-537.cjs and pc-537.ps1. Scales: local = the development machine (1 and 2 threads, each run seconds), ci = hosted runners (4 CPUs), pc = a physical PC (6 to 24 threads).",
+ "workloads": {
+  "mccfr-deal": {
+   "what": "MCCFR training, 8-max preflop root (24.9 bb, 8 seats), actionStreams deal, batchDeals 16: the batches are trained on several threads",
+   "spec": "source/tests/fixtures/es-preflop8.json",
+   "memMiB": {
+    "local": 2048,
+    "ci": 3072,
+    "pc": 4096
+   },
+   "iterations": {
+    "local": 4000,
+    "ci": 20000,
+    "pc": 60000
+   },
+   "choices": [
+    "auto",
+    "fixed"
+   ],
+   "determinism": "claimed: states do not depend on the thread count (mw_es.hpp:19-21); result = SHA-256 of the state file"
+  },
+  "mccfr-shared": {
+   "what": "MCCFR training, the same 8-max preflop root with actionStreams shared and batchDeals 1 (the shape the Workbench sends): the engine trains it on ONE traversal thread whatever the thread argument says",
+   "spec": "validation/5.37/T/inputs/preflop8-shared.spec.json",
+   "memMiB": {
+    "local": 2048,
+    "ci": 2048,
+    "pc": 4096
+   },
+   "iterations": {
+    "local": 50000,
+    "ci": 200000,
+    "pc": 200000
+   },
+   "choices": [
+    "auto"
+   ],
+   "determinism": "claimed; result = SHA-256 of the state file"
+  },
+  "hu-dcfr": {
+   "what": "heads-up DCFR, a flop tree (Ks8d5h), checkEvery 10, det=1, target 0 (fixed iteration count), core auto",
+   "cfg": {
+    "local": "validation/5.37/T/inputs/hu-flop-f32.cfg.json",
+    "ci": "validation/5.37/T/inputs/hu-flop-f32.cfg.json",
+    "pc": "validation/5.37/T/inputs/hu-m-a.cfg.json"
+   },
+   "maxIter": {
+    "local": 60,
+    "ci": 200,
+    "pc": 200
+   },
+   "checkEvery": 10,
+   "determinism": "claimed with checkEvery set and det=1, for one core (SOLVER-API-1.0.md 3.6; the automatic core is avx2 on Windows with AVX2+FMA and gen on Linux, so Windows and Linux bits differ by design); result = SHA-256 of the solution file"
+  },
+  "ev-sampled": {
+   "what": "sampled action EV (--ev method sampled) at the hero node of the first-integration light spec (4 seats, preflop), on a state trained once per tool run (100,000 deals, 2 threads)",
+   "spec": "source/tests/compat/specs/fi-light.spec.json",
+   "train": {
+    "deals": 100000,
+    "threads": 2,
+    "memMiB": 1024
+   },
+   "request": {
+    "path": [
+     2,
+     0,
+     0
+    ],
+    "hands": [
+     585
+    ],
+    "method": "sampled",
+    "seed": 7,
+    "timeLimitMs": 3600000
+   },
+   "samples": {
+    "local": 200000,
+    "ci": 1000000,
+    "pc": 4000000
+   },
+   "volatile": [
+    "threads",
+    "execution",
+    "deadline",
+    "work",
+    "elapsedMs",
+    "cache",
+    "coverage.capacity",
+    "coverage.memory",
+    "coverage.structure"
+   ],
+   "determinism": "claimed: blocks of 256 samples with per-block seeds, reduced in block order (action_ev.hpp); result = SHA-256 of the response without the volatile fields (the thread echo, timings, work counters, memory)"
+  }
+ },
+ "threads": {
+  "local": [
+   1,
+   2
+  ],
+  "ci": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "pc": [
+   1,
+   2,
+   4,
+   6,
+   8,
+   12,
+   16,
+   24
+  ]
+ },
+ "repeats": {
+  "local": 1,
+  "ci": 2,
+  "pc": 2
+ }
+}

@@ -1,4 +1,4 @@
-# EightMax 5.37 (DRAFT: packages S1, S2 and S3)
+# EightMax 5.37 (DRAFT: packages S1, S2, S3 and T)
 
 5.37 succeeds 5.36 (release build `7f8469d8a33cab7f`). This draft holds the section of package S1; packages S2 and S3
 (m66-design sections 3 and 4) add theirs. Nothing in this file has run on Windows yet; every Windows statement is an
@@ -224,3 +224,77 @@ a heads-up request without a 5.37 option gives the 5.36 bytes.
 - Run time on this machine: the `rss` evidence is now split (`rerun-evidence.sh` steps `rss-a`, `rss-b`); `rss-a` took
   2.5 minutes but `rss-b` (m-d, m-c, m-e: 9 solves) took 22.0 minutes under a 1-minute load average of 3 to 4 (another
   agent's work), still over the 20-minute rule; a further split (m-e alone) is advised for a re-run here.
+
+## Package T: threads, checkpoints, GPU checks and release preparation
+
+Build of package T: **`7f6da16c6019e6a4`** (the only source change: `--capabilities` `resultCompatibleWith` lists the
+5.36 release build `7f8469d8a33cab7f` first, then `2e68f567199245a4`, and its source comment; previous build
+`e8192df0b53af998`; the first T build `247e956fd84faaab` is superseded because that comment claimed a Windows compat
+result that does not exist: it now reads "suite 70/70 on Linux; mwcli.exe 70/70 under Wine, functional only; Windows:
+CI"; the engine code of the two T builds is identical, and every T result was made again on `7f6da16c6019e6a4`). Evidence,
+tools and commands: `validation/5.37/T/` (README.txt). Nothing of package T has run on Windows or on a GPU yet.
+
+* **resultCompatibleWith** (design 0.4): proved on build `7f6da16c6019e6a4` by the compatibility suite, 70 of 70 on
+  Linux (`compat-linux-T.json`) and under Wine with `mwcli.exe` (`compat-wine-T.json`, functional evidence only), by
+  15 `--ev` requests equal bit for bit to the 5.36 release program (`ev-identity-T.json`) and by 40 heads-up cases
+  (120 comparisons of solution, `--hu-node`, `--hu-check64`) equal to it (`hu-identity-T.json`). Test change:
+  TEST-EXPECTATION-CHANGES-5.37.md section 9. `apiVersion` stays 1.2.0. No Windows compat result of a 5.37 T build
+  exists yet: the CI draft runs the suite on `mwcli.exe` on a Windows runner.
+* **Thread measurement tool** `validation/5.37/T/threads-537.cjs` (inputs `inputs/plan-537.json`, scales local / ci /
+  pc): wall time, rate (deals/s, iterations/s, samples/s), peak RSS and result hash per thread count for MCCFR
+  preflop 8-max (deal streams, thread choice auto and fixed; the shared stream, which the engine trains on one
+  traversal thread), heads-up DCFR on a flop tree (`checkEvery=10`, `det=1`) and sampled `--ev`; a different hash
+  at any thread count is a FAIL. Local (Linux, 4 logical processors, shared with another agent's work), 1 and 2
+  threads, `threads-linux-local.json`: PASS for every workload (one hash each); speed-up at 2 threads: MCCFR deal
+  auto 1.47, fixed 1.48; heads-up DCFR 1.86; sampled EV 1.87; MCCFR shared is a single-thread control (the engine
+  ran 1 thread at both counts; no threading tested). One run each, a timing on a shared machine, not a benchmark.
+  Rows are labelled from the threads the engine reports it ran: "oversubscribed" only above the logical processors
+  (MCCFR training); heads-up and EV clamp to the logical processors ("clamped to N"), so on a 4-CPU runner their
+  request of 8 is a second 4-thread run. A label check pinned to 2 CPUs (`threads-label-check-local.json`, not a
+  measurement) shows both labels.
+* **Checkpoints** `validation/5.37/T/checkpoint-537.cjs`: save at N and resume = uninterrupted, byte for byte, for
+  MCCFR (EMMW4; deal and shared streams; 1/1, 1/2, 2/1, 2/2 threads for save/resume) and heads-up DCFR (EM8SOL4; flop
+  and turn trees, 1 and 2 threads) and a heads-up solve killed (SIGKILL) after its first checkpoint and resumed.
+  Local: `checkpoint-linux-local.json` PASS (MCCFR 8 of 8, heads-up 8 of 8, killed 1 of 1).
+* **GPU checks** `validation/5.37/T/gpu-537.cjs`: CUDA equity against the CPU (5 cases), the OpenCL exact best
+  response against the CPU (`--selftest517 ... gpu`), `EightMax --gpu-test`; no usable GPU = BLOCKED, never a pass.
+  The `--cuda-info` and `--opencl-info` probes only say whether a device is present and are not counted as checks; a
+  usable OpenCL device with skipped or untested checks is a FAIL. Local: BLOCKED 3 of 3 checks (`gpu-linux-local.json`;
+  the machine has no GPU). No GPU result exists for 5.37.
+* **CI job draft** `ci-drafts/eightmax-537-T.yml` (Linux and Windows 4-CPU runners: threads 1, 2, 4 and 8, the last
+  oversubscribed for MCCFR only; checkpoints; GPU checks, BLOCKED on hosted runners; the compatibility suite on both
+  systems and identity against the in-tree 5.36 reference program (SHA-256 and build checked); the PC script under
+  Windows PowerShell 5.1; results pushed to branches `eightmax-537-results/<run id>-<part>`; a verdict table with
+  one row per expected item, compat and identity included, where a missing file is NOT RUN): NOT RUN.
+* **PC test** (threads 1 to 24, GPU on the RTX 4060 Ti PC): `Run 5.37 thread and GPU checks on this PC.bat` and
+  PC-TESTS-5.37.md; NOT RUN. The first version of the script ran under PowerShell 7.4 on Linux (functional check
+  only); the version after the review has not run (no PowerShell here now; the CI step pc-script runs it).
+* **Thread defaults** stay as in 5.36 (`--hardware`: threadsShared 1, threadsDeal min(2, logical processors); the
+  heads-up solver of the Workbench: threads auto) and stay **provisional until the PC results exist**.
+* **Release preparation:** `validation/5.37/release537.py` (from `release536.py`; layout of the 5.36 release:
+  `EightMax-Windows-5.37.zip`, `.sha256`, `.identity.json`, `EightMax-5.37-evidence-beside.zip`; entries at most 120
+  characters; files below 100 MiB; a file listed beside but absent stops a release, as in 5.36), its inputs
+  `validation/5.37/release-inputs-537.json` (PROVISIONAL: build `7f6da16c6019e6a4`) and
+  `validation/5.37/beside-the-archive.txt`. The final archive is not built. A draft trial
+  (`validation/5.37/T/release-trial-537.txt`) found the archive over the 100 MiB limit with the 5.36 beside list
+  (104,890,534 bytes); with `validation/5.6/convergence/main/raw-merged.jsonl` (12 MB, read by no test or check, only
+  by `source/tools/research56.py`) moved beside, the draft archive was 103,242,232 bytes; trial 3 on
+  `7f6da16c6019e6a4`: 103,260,792 bytes, 1.6 MB below the limit.
+
+### Known limitations of package T
+
+- Thread counts above 2, Windows and GPU: NOT RUN (CI draft and PC launcher written). The local speed-ups are one
+  run each on a machine shared with another agent's work.
+- Peak RSS on Linux (`getrusage` `ru_maxrss` of the child, and the engine's own `processPeakRssMiB`) includes the
+  launching process's resident set at the fork: a program whose own peak is below its parent's RSS reports the
+  parent's figure (`validation/5.37/T/rusage-floor.txt`: `mwcli --build-id` reports 9.6, 109.3 and 309.7 MiB when
+  started from a Python process of 8.6, 108.3 and 308.6 MiB). The threads tool starts programs from a small Python
+  wrapper, so a figure near the wrapper's size is a floor, not a measurement (every workload of
+  `threads-linux-local.json` is above it). The PowerShell script on Linux inherits PowerShell's much larger resident
+  set; its Linux RSS figures are not measurements of the program. Windows `PeakWorkingSet64` has no such floor but is polled every 50 ms (a lower bound).
+- `pc-537.ps1` hashes the EV result as the SHA-256 of evBits, samples and status (narrower than the Node tool's
+  canonical result); it is run under Windows PowerShell 5.1 only by the CI draft (NOT RUN).
+- The Windows build of the CI draft is the MSYS2 build of `windows.yml`, not the release's MinGW cross build.
+- Heads-up DCFR and the sampled EV cannot be oversubscribed: the engine clamps their threads to the logical processors.
+  `mccfr-shared` tests no threading. The thread-label logic was checked only on Linux under `taskset` (2 CPUs).
+- The reviewed `pc-537.ps1` (engine-thread labels, GPU probes, local-path hiding) has not run anywhere yet.

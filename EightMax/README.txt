@@ -1,3 +1,27 @@
+EightMax 5.37 (DRAFT: the main thread completes this section and removes "(DRAFT)" at the release)
+
+Release notes: RELEASE-5.37.md. Build: BUILD-5.37.md. Contract: SOLVER-API-1.0.md
+(EightMax Solver API 1.2.0). Development build of package T: 7f6da16c6019e6a4 (not the
+release build).
+If Windows Defender has removed or blocks a program of this folder, first run
+"Allow EightMax programs in Defender.bat" (unchanged from 5.24).
+What to run on your PC: "Run 5.37 thread and GPU checks on this PC.bat" (PC-TESTS-5.37.md).
+It measures 1 to 24 solver threads and runs the CUDA and OpenCL checks; an estimate of
+30 to 60 minutes, about 2.2 GB of memory; it installs nothing. Send back the
+EightMax-5.37-PC-results-<date-time>.zip it writes.
+The download is EightMax-Windows-5.37.zip, with EightMax-5.37-evidence-beside.zip beside it
+(validation/5.37/beside-the-archive.txt) and EightMax-Windows-5.37.sha256.
+
+What 5.37 is (package T; packages S1 to S3: RELEASE-5.37.md):
+1. resultCompatibleWith lists the 5.36 release build 7f8469d8a33cab7f and 5.35's
+   2e68f567199245a4: the compatibility suite passed 70 of 70 (validation/5.37/T).
+2. Tools for thread scaling, checkpoint resume and the GPU checks (validation/5.37/T);
+   the thread defaults stay those of 5.36, provisional until the PC results exist.
+No GPU and no Windows PC has run 5.37 yet.
+Nothing here is a claim of GTO accuracy. Trained strategies stay approximate.
+
+---------------------------------------------------------------------------------------
+
 EightMax 5.36
 
 Release notes: RELEASE-5.36.md. Build: BUILD-5.36.md. Contract: SOLVER-API-1.0.md

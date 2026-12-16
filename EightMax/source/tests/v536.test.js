@@ -92,7 +92,8 @@ test('5.36 --capabilities: the API 1.0 document; its build is --build-id; its ve
   assert.equal(c.format, 'eightmax-solver-capabilities'); assert.ok(['1.0.0', '1.1.0', '1.2.0'].includes(c.apiVersion)); assert.equal(c.engine, 'EightMax');
   // 5.37 S2: apiVersion 1.1.0 (TEST-EXPECTATION-CHANGES-5.37.md section 7)
   assert.equal(c.build, build); assert.equal(c.platform, process.platform === 'win32' ? 'windows-x64' : 'linux-x64');
-  assert.deepEqual(c.resultCompatibleWith, ['2e68f567199245a4']); assert.deepEqual(c.protocols, { spec: [1, 3, 4, 5] });
+  // 5.37 T (TEST-EXPECTATION-CHANGES-5.37.md section 9): the 5.36 release build is listed first, then 5.35
+  assert.deepEqual(c.resultCompatibleWith, ['7f8469d8a33cab7f', '2e68f567199245a4']); assert.deepEqual(c.protocols, { spec: [1, 3, 4, 5] });
   assert.deepEqual(c.features, { preflopRoot: true, postflopRoot: true, weightedRanges: true, maxSeats: 8, actionStreams: ['shared', 'deal'],
     trainingStreams: ['default', 'philox64'], abstractions: ['exact', 'compact', 'detailed', 'ranked'], gainMethods: ['exact', 'sampled', 'restricted', 'exact-hu'],
     // 5.37 S2 (TEST-EXPECTATION-CHANGES-5.37.md section 7): two new feature fields of --ev, evPolicies and evMaxSamples

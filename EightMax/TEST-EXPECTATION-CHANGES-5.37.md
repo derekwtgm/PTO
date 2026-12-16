@@ -150,3 +150,23 @@ change accordingly; no expectation of an earlier file changes:
 | refusals | resume and checkpoint calls without `checkEvery` | the same calls with `checkEvery=5`; five new refusals (exit 2) without `checkEvery` > 0 or with `det=0`; a new refusal (exit 3) of another `checkEvery`; the run field of the file is read and compared with `--build-id` | the new rule; stricter |
 | killed and resumed | the iteration read at a fixed offset | the offset includes the run field (u32 M + M bytes) | the format gained the run field |
 | new: resume with `target > 0` | - | 2 trees (16-bit full; float32 compact, 2 threads): the target is the check value at 45, the checkpoint at 20; resumed = uninterrupted in stop iteration, solution, exploitability and checks | the case the review reproduced (MAJOR-1) |
+
+## 9. Package T: `resultCompatibleWith` lists the 5.36 release build (`v536.test.js`)
+
+Package T (m66-design section 8.1, release preparation) adds the 5.36 release build to `--capabilities`
+`resultCompatibleWith`, because the compatibility suite proves it (build `7f6da16c6019e6a4`; first shown on `247e956fd84faaab`, which differs
+only in a source comment). One expectation changes:
+
+| file, line | before | after | reason |
+|---|---|---|---|
+| `v536.test.js`, `assert.deepEqual(c.resultCompatibleWith, ...)` | `['2e68f567199245a4']` | `['7f8469d8a33cab7f', '2e68f567199245a4']` | the 5.36 release build first, then 5.35 |
+
+Evidence (`validation/5.37/T/`): the compatibility suite (`source/tests/compat/`, the states, node outputs, EV and gain
+bits of the 5.35 build, which the 5.36 release build `7f8469d8a33cab7f` reproduced in package S4) 70 of 70 on Linux
+(`compat-linux-T.json`); the same suite under Wine with `mwcli.exe` (`compat-wine-T.json`, functional evidence only);
+`--ev` of 15 requests bit for bit equal to the 5.36 release program `validation/5.36/linux-bin/mwcli`
+(`ev-identity-T.json`, 0 differences); heads-up solutions, `--hu-node` and `--hu-check64` outputs of 40 cases equal to
+the 5.36 release program (`hu-identity-T.json`, 120 comparisons, all identical). After the change `v536.test.js` and
+`v537_ev.test.js` pass (`linux-tests/regress-T-touched.tap`, 16 of 16), as do `v537_hu.test.js` and `v536_hu.test.js`
+(`linux-tests/regress-T-hu.tap`, 14 of 14; the first T text swapped the two counts). Nothing else in any test changes; `apiVersion` stays `1.2.0` (the list's
+meaning is unchanged, only its content).
