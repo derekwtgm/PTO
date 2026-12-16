@@ -1,0 +1,76 @@
+name: EightMax solver 5.37 - heads-up memory measurements (S3, gates nothing)
+# Repository-root copy of EightMax/.github/workflows/hu-memory-537.yml (5.37 package S3, m66-design section 4 items 1-2): the
+# measurements the development machine cannot make (4096 MiB a process, 2 solver threads, 20-minute runs).
+# Differences from the EightMax/ copy: runs from EightMax/ (working-directory); the 5.36 reference program
+# validation/5.36/linux-bin/mwcli is taken from release-5.36/EightMax-Windows-5.36.zip and must report build 7f8469d8a33cab7f;
+# results go to the branch eightmax-537-results/<run id>-hu-memory (no artifact downloads needed); triggered by
+# ci-hu-memory-537.json on eightmax-5.37 or by hand. The cells job stays BLOCKED until the Workbench exports the 16 cells' cfgs.
+on:
+  workflow_dispatch:
+  push:
+    branches: [eightmax-5.37]
+    paths: ['ci-hu-memory-537.json']
+permissions:
+  contents: write
+concurrency:
+  group: em537-hu-memory
+  cancel-in-progress: false
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [trees, threads4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Request
+        id: r
+        shell: bash
+        run: |
+          python3 -c "import json;d=json.load(open('ci-hu-memory-537.json'));print('trees='+d.get('trees','m-f,m-g'))" >> "$GITHUB_OUTPUT"
+          cat ci-hu-memory-537.json
+      - name: Build mwcli (Linux) and take the 5.36 reference program from the 5.36 release archive
+        shell: bash
+        working-directory: EightMax
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev libssl-dev > /dev/null
+          node source/tools/build.js build
+          sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          unzip -q -o ../release-5.36/EightMax-Windows-5.36.zip 'EightMax/validation/5.36/linux-bin/mwcli' -d "$RUNNER_TEMP/r536"
+          mkdir -p validation/5.36/linux-bin && cp "$RUNNER_TEMP/r536/EightMax/validation/5.36/linux-bin/mwcli" validation/5.36/linux-bin/mwcli && chmod +x validation/5.36/linux-bin/mwcli
+          mkdir -p ../out
+          build/linux/mwcli --build-id | tee ../out/build-id-new.txt
+          validation/5.36/linux-bin/mwcli --build-id | tee ../out/build-id-536.txt
+          grep -q 'EightMaxBuild=7f8469d8a33cab7f' ../out/build-id-536.txt
+          (free -m; nproc; uname -a) | tee ../out/machine.txt
+      - name: trees (predicted vs measured peak RSS, 2 threads)
+        if: matrix.part == 'trees'
+        shell: bash
+        working-directory: EightMax
+        run: |
+          set -o pipefail
+          node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out ../out/rss-ci-trees.json --work "$RUNNER_TEMP/rss" --trees "${{ steps.r.outputs.trees }}" --threads 2 2>&1 | tee ../out/rss-ci-trees.log
+      - name: threads4 (m-a, m-b, m-e at 4 threads)
+        if: matrix.part == 'threads4'
+        shell: bash
+        working-directory: EightMax
+        run: |
+          set -o pipefail
+          node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out ../out/rss-ci-threads4.json --work "$RUNNER_TEMP/rss4" --trees m-a,m-b,m-e --threads 4 2>&1 | tee ../out/rss-ci-threads4.log
+      - name: Push results to eightmax-537-results/<run id>-hu-memory-<part>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          dest="$RUNNER_TEMP/branch"; mkdir -p "$dest"; cp -r out/. "$dest/" 2>/dev/null || true
+          find "$dest" -type f -size +20M -delete
+          printf '{"run":"%s","attempt":"%s","sha":"%s","part":"%s","job":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "${{ matrix.part }}" "${{ job.status }}" > "$dest/run.json"
+          b="eightmax-537-results/$GITHUB_RUN_ID-hu-memory-${{ matrix.part }}"; [ "$GITHUB_RUN_ATTEMPT" = "1" ] || b="$b-attempt$GITHUB_RUN_ATTEMPT"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "EightMax 5.37 heads-up memory, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && break; sleep $((i * 5)); done
