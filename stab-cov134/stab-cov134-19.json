@@ -1,0 +1,838 @@
+{
+ "format": "eightmax-value-stability",
+ "version": 1,
+ "createdBy": {
+  "workbench": "0.37.0-m6.6",
+  "tool": "tools/stability-0370m66.cjs"
+ },
+ "offlineOnly": true,
+ "gtoClaim": false,
+ "accuracyVerified": false,
+ "gating": false,
+ "note": "value-stability is REPORTED, not gating (analysis/quality.cjs REPORTED_CHECKS); the quality gate is the 6.5 gate",
+ "threshold": {
+  "evCi95HalfMaxPctPot": 2,
+  "actionFreqMin": 0.05,
+  "minSeeds": 3
+ },
+ "engine": {
+  "engineId": "dev-override",
+  "version": "5.37",
+  "build": "e8192df0b53af998",
+  "programSha256": "2f7cf0173ceb5bea99960f8aa423983c9183f3d913f255755f6b2c13d59ffaf8",
+  "huSolver": true
+ },
+ "machine": {
+  "cpuModel": "AMD EPYC 7763 64-Core Processor",
+  "cpus": 4,
+  "ramGiB": 16,
+  "platform": "linux-x64",
+  "node": "v22.23.5"
+ },
+ "run": {
+  "budget": 200000,
+  "threads": 1,
+  "memMiB": 4096,
+  "evSamples": "route default",
+  "evTwoStage": true,
+  "evPolicy": "auto",
+  "runHu": true,
+  "timeoutMs": 3600000,
+  "set": "cov134",
+  "shard": "19/45"
+ },
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "tally": {
+  "decisions": 3,
+  "valueStabilityPass": 0,
+  "valueStabilityFail": 2,
+  "valueStabilityNotRun": 1,
+  "seedStability65Pass": 0,
+  "multiway": 0,
+  "evStreamsEqualStarts": 0
+ },
+ "decisions": [
+  {
+   "id": "B:t8:25bb:river:4bet:first",
+   "players": 2,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 3,
+   "routes": [
+    "hu-dcfr"
+   ],
+   "potBB": 27.6,
+   "valueStability": {
+    "id": "value-stability",
+    "status": "FAIL",
+    "measured": 13.37377230328757,
+    "threshold": 0.552,
+    "unit": "bb",
+    "method": "Student-t 95 % prediction half width of one run, t975(K-1) x sd x sqrt(1 + 1/K), over 3 independent seeds (node value of the hero hand and EV of every action with mean frequency >= 0.05); reported, not gating",
+    "detail": {
+     "label": "two players, zero-sum: the game value is unique; per-hand node values and action EVs are equal across equilibria only in special cases (docs/EV-AND-FALLBACK-0.37.0-M6.6.md section 4) - a spread measures non-convergence OR several equilibria; stability, not accuracy",
+     "players": 2,
+     "zeroSum": true,
+     "route": "hu-dcfr",
+     "seeds": [
+      1,
+      2,
+      3
+     ],
+     "series": [
+      {
+       "what": "node value (hero hand)",
+       "id": null,
+       "values": [
+        11.0695665,
+        7.524,
+        5.8118278000000005
+       ],
+       "n": 3,
+       "mean": 8.135131433333333,
+       "sd": 2.681616169584205,
+       "min": 5.8118278000000005,
+       "max": 11.0695665,
+       "spread": 5.2577387,
+       "ci95": [
+        1.4730899231786312,
+        14.797172943488036
+       ],
+       "halfWidth": 6.662041510154702,
+       "predictionHalfWidth": 13.324083020309402
+      },
+      {
+       "what": "action EV",
+       "id": "check",
+       "meanFrequency": 0.9137666666666666,
+       "values": [
+        11.163,
+        7.524,
+        5.908
+       ],
+       "n": 3,
+       "mean": 8.198333333333334,
+       "sd": 2.691616676522371,
+       "min": 5.908,
+       "max": 11.163,
+       "spread": 5.255,
+       "ci95": [
+        1.5114471816895483,
+        14.88521948497712
+       ],
+       "halfWidth": 6.686886151643786,
+       "predictionHalfWidth": 13.37377230328757
+      },
+      {
+       "what": "action EV",
+       "id": "all-in",
+       "meanFrequency": 0.08623333333333333,
+       "values": [
+        9.948,
+        6.888,
+        5.379
+       ],
+       "n": 3,
+       "mean": 7.4049999999999985,
+       "sd": 2.327961984225688,
+       "min": 5.379,
+       "max": 9.948,
+       "spread": 4.569000000000001,
+       "ci95": [
+        1.6215550950647906,
+        13.188444904935206
+       ],
+       "halfWidth": 5.783444904935208,
+       "predictionHalfWidth": 11.566889809870414
+      }
+     ],
+     "skipped": [],
+     "thresholdPctPot": 2,
+     "halfWidthPctPot": 48.45569675104191,
+     "gating": false
+    }
+   },
+   "evStreams": {
+    "available": false,
+    "reason": "no EV run recorded (no --ev, or a route without it)"
+   },
+   "seedStability65": {
+    "id": "seed-stability",
+    "status": "FAIL",
+    "measured": 0.1818,
+    "threshold": 0.05,
+    "unit": "frequency (0..1)",
+    "method": "max - min of an action frequency over 3 seeds",
+    "detail": {
+     "seeds": 3,
+     "actions": [
+      {
+       "n": 3,
+       "mean": 0.9137666666666666,
+       "sd": 0.09125866168936146,
+       "min": 0.8182,
+       "max": 1,
+       "spread": 0.18179999999999996,
+       "ci95": [
+        0.6870492865913672,
+        1.140484046741966
+       ],
+       "halfWidth": 0.22671738007529937
+      },
+      {
+       "n": 3,
+       "mean": 0.08623333333333333,
+       "sd": 0.09125866168936148,
+       "min": 0,
+       "max": 0.1818,
+       "spread": 0.1818,
+       "ci95": [
+        -0.1404840467419661,
+        0.3129507134086328
+       ],
+       "halfWidth": 0.22671738007529943
+      }
+     ],
+     "maxSpread": 0.1818
+    }
+   },
+   "huExploitability": {
+    "perSeedPct": [
+     0.3179635596570872,
+     0.13338276668731291,
+     0.3385747672445008
+    ],
+    "maxPct": 0.3385747672445008,
+    "threshold": 1,
+    "rootRanges": [
+     "linked"
+    ],
+    "note": "heads-up DCFR has no random seed itself, but its root ranges come from the seeded upstream MCCFR stages (rootRanges linked): the K solves start from different ranges, so the value spread reflects the seeded upstream stages; the exploitability (exact best response within the tree, for those ranges) is the convergence measure of the DCFR stage"
+   }
+  },
+  {
+   "id": "B:c8:100bb:turn:single-raised:facing-bet",
+   "players": 2,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 0,
+   "routes": [],
+   "potBB": null,
+   "failedSeeds": [
+    {
+     "seed": 1,
+     "code": "hu-memory-refused"
+    },
+    {
+     "seed": 2,
+     "code": "hu-memory-refused"
+    },
+    {
+     "seed": 3,
+     "code": "hu-memory-refused"
+    }
+   ],
+   "valueStability": {
+    "id": "value-stability",
+    "status": "NOT RUN",
+    "detail": "no successful run with a pot"
+   },
+   "seedStability65": null
+  },
+  {
+   "id": "A:t8:5bb:BB:facing-co-open",
+   "players": 2,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 3,
+   "routes": [
+    "preflop-mccfr"
+   ],
+   "potBB": 4.3,
+   "valueStability": {
+    "id": "value-stability",
+    "status": "FAIL",
+    "measured": 0.8866239565193402,
+    "threshold": 0.086,
+    "unit": "bb",
+    "method": "Student-t 95 % prediction half width of one run, t975(K-1) x sd x sqrt(1 + 1/K), over 3 independent seeds (node value of the hero hand and EV of every action with mean frequency >= 0.05); reported, not gating",
+    "detail": {
+     "label": "two players, zero-sum: the game value is unique; per-hand node values and action EVs are equal across equilibria only in special cases (docs/EV-AND-FALLBACK-0.37.0-M6.6.md section 4) - a spread measures non-convergence OR several equilibria; stability, not accuracy",
+     "players": 2,
+     "zeroSum": true,
+     "route": "preflop-mccfr",
+     "seeds": [
+      1,
+      2,
+      3
+     ],
+     "series": [
+      {
+       "what": "node value (hero hand)",
+       "id": null,
+       "values": [
+        0.416698608847697,
+        0.4800676683050322,
+        0.28083670159470103
+       ],
+       "n": 3,
+       "mean": 0.3925343262491434,
+       "sd": 0.10178987640826735,
+       "min": 0.28083670159470103,
+       "max": 0.4800676683050322,
+       "spread": 0.1992309667103312,
+       "ci95": [
+        0.13965384706761302,
+        0.6454148054306739
+       ],
+       "halfWidth": 0.2528804791815304,
+       "predictionHalfWidth": 0.5057609583630608
+      },
+      {
+       "what": "action EV",
+       "id": "call",
+       "meanFrequency": 0.1695177151160742,
+       "values": [
+        0.6075095696335053,
+        0.4893529593714582,
+        0.25678998453428636
+       ],
+       "n": 3,
+       "mean": 0.45121750451308335,
+       "sd": 0.1784426841621237,
+       "min": 0.25678998453428636,
+       "max": 0.6075095696335053,
+       "spread": 0.35071958509921897,
+       "ci95": [
+        0.007905526253413175,
+        0.8945294827727535
+       ],
+       "halfWidth": 0.44331197825967017,
+       "predictionHalfWidth": 0.8866239565193402
+      },
+      {
+       "what": "action EV",
+       "id": "all-in",
+       "meanFrequency": 0.8211497319833846,
+       "values": [
+        0.4134379765036342,
+        0.5396310412868325,
+        0.28909652997954344
+       ],
+       "n": 3,
+       "mean": 0.41405518259000335,
+       "sd": 0.1252683960403035,
+       "min": 0.28909652997954344,
+       "max": 0.5396310412868325,
+       "spread": 0.25053451130728904,
+       "ci95": [
+        0.10284612001174481,
+        0.7252642451682618
+       ],
+       "halfWidth": 0.31120906257825853,
+       "predictionHalfWidth": 0.622418125156517
+      }
+     ],
+     "skipped": [
+      {
+       "id": "fold",
+       "meanFrequency": 0.009332552900541245,
+       "reason": "mean average frequency below 0.05"
+      }
+     ],
+     "thresholdPctPot": 2,
+     "halfWidthPctPot": 20.61916177951954,
+     "gating": false
+    }
+   },
+   "evStreams": {
+    "available": true,
+    "generator": "Weyl state += 0x6d2b79f5 (mod 2^32), mw.cpp struct Rng",
+    "runs": [
+     {
+      "stabilitySeed": 1,
+      "role": "first",
+      "seed": 2385891571,
+      "samples": 200000,
+      "hand": 1194
+     },
+     {
+      "stabilitySeed": 2,
+      "role": "first",
+      "seed": 704010012,
+      "samples": 200000,
+      "hand": 1194
+     },
+     {
+      "stabilitySeed": 3,
+      "role": "first",
+      "seed": 2633414653,
+      "samples": 200000,
+      "hand": 1194
+     }
+    ],
+    "streams": 4692,
+    "crossRunPairs": 7338288,
+    "equalStarts": 0,
+    "minCrossDistance": 542,
+    "windows": [
+     1000,
+     10000,
+     100000
+    ],
+    "crossRunWithin": {
+     "1000": 4,
+     "10000": 33,
+     "100000": 349
+    },
+    "sameRunWithin": {
+     "1000": 4,
+     "10000": 13,
+     "100000": 169
+    },
+    "note": "pairs of block streams whose starts are fewer than L generator steps apart share numbers when each draws more than that distance; the numbers drawn per block are not bounded by the Workbench, so these counts are reported for the stated L, not a guarantee",
+    "distinctSeeds": true
+   },
+   "seedStability65": {
+    "id": "seed-stability",
+    "status": "FAIL",
+    "measured": 0.4333007553998043,
+    "threshold": 0.05,
+    "unit": "frequency (0..1)",
+    "method": "max - min of an action frequency over 3 seeds",
+    "detail": {
+     "seeds": 3,
+     "actions": [
+      {
+       "n": 3,
+       "mean": 0.009332552900541245,
+       "sd": 0.012160584603186616,
+       "min": 0.0002896908199132527,
+       "max": 0.02315719854304059,
+       "spread": 0.022867507723127335,
+       "ci95": [
+        -0.02087845206469916,
+        0.039543557865781655
+       ],
+       "halfWidth": 0.030211004965240408
+      },
+      {
+       "n": 3,
+       "mean": 0.1695177151160742,
+       "sd": 0.22607426484834262,
+       "min": 0.01906029302232075,
+       "max": 0.4294935406989976,
+       "spread": 0.4104332476766768,
+       "ci95": [
+        -0.39212721896518765,
+        0.731162649197336
+       ],
+       "halfWidth": 0.5616449340812618
+      },
+      {
+       "n": 3,
+       "mean": 0.8211497319833846,
+       "sd": 0.23819274910760302,
+       "min": 0.5473492607579618,
+       "max": 0.980650016157766,
+       "spread": 0.4333007553998043,
+       "ci95": [
+        0.22939838442988192,
+        1.4129010795368873
+       ],
+       "halfWidth": 0.5917513475535027
+      }
+     ],
+     "maxSpread": 0.4333007553998043
+    }
+   }
+  }
+ ],
+ "rows": [
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "hu-dcfr",
+   "code": null,
+   "id": "B:t8:25bb:river:4bet:first",
+   "wallMs": 34847,
+   "potBB": 27.6,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 0.9231,
+     "ev": 11.163
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.0769,
+     "ev": 9.948
+    }
+   ],
+   "nodeValue": 11.0695665,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0,
+    "threshold": null
+   },
+   "huExploitabilityPct": 0.3179635596570872,
+   "evPolicy": null,
+   "evTwoStage": null,
+   "maxFallbackShare": null,
+   "evRuns": [],
+   "rootRanges": "linked",
+   "linkedStages": 4
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "hu-dcfr",
+   "code": null,
+   "id": "B:t8:25bb:river:4bet:first",
+   "wallMs": 35844,
+   "potBB": 27.6,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 1,
+     "ev": 7.524
+    },
+    {
+     "id": "all-in",
+     "frequency": 0,
+     "ev": 6.888
+    }
+   ],
+   "nodeValue": 7.524,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0,
+    "threshold": null
+   },
+   "huExploitabilityPct": 0.13338276668731291,
+   "evPolicy": null,
+   "evTwoStage": null,
+   "maxFallbackShare": null,
+   "evRuns": [],
+   "rootRanges": "linked",
+   "linkedStages": 4
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "hu-dcfr",
+   "code": null,
+   "id": "B:t8:25bb:river:4bet:first",
+   "wallMs": 36105,
+   "potBB": 27.6,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 0.8182,
+     "ev": 5.908
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.1818,
+     "ev": 5.379
+    }
+   ],
+   "nodeValue": 5.8118278000000005,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0,
+    "threshold": null
+   },
+   "huExploitabilityPct": 0.3385747672445008,
+   "evPolicy": null,
+   "evTwoStage": null,
+   "maxFallbackShare": null,
+   "evRuns": [],
+   "rootRanges": "linked",
+   "linkedStages": 4
+  },
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c8:100bb:turn:single-raised:facing-bet",
+   "wallMs": 24475
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c8:100bb:turn:single-raised:facing-bet",
+   "wallMs": 22496
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c8:100bb:turn:single-raised:facing-bet",
+   "wallMs": 22766
+  },
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "preflop-mccfr",
+   "code": null,
+   "id": "A:t8:5bb:BB:facing-co-open",
+   "wallMs": 4224,
+   "potBB": 4.3,
+   "actions": [
+    {
+     "id": "fold",
+     "frequency": 0.0002896908199132527,
+     "ev": -1.1000000000000145
+    },
+    {
+     "id": "call",
+     "frequency": 0.01906029302232075,
+     "ev": 0.6075095696335053
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.980650016157766,
+     "ev": 0.4134379765036342
+    }
+   ],
+   "nodeValue": 0.416698608847697,
+   "qualityClass": "insufficiently-trained",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.023771573354727682,
+    "threshold": 0.046
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.3368845974491549,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 2385891571,
+     "samples": 200000,
+     "hand": 1194
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 1
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "preflop-mccfr",
+   "code": null,
+   "id": "A:t8:5bb:BB:facing-co-open",
+   "wallMs": 4789,
+   "potBB": 4.3,
+   "actions": [
+    {
+     "id": "fold",
+     "frequency": 0.02315719854304059,
+     "ev": -1.1000000000000145
+    },
+    {
+     "id": "call",
+     "frequency": 0.4294935406989976,
+     "ev": 0.4893529593714582
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.5473492607579618,
+     "ev": 0.5396310412868325
+    }
+   ],
+   "nodeValue": 0.4800676683050322,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.023740124547380614,
+    "threshold": 0.046
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.2417609698262293,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 704010012,
+     "samples": 200000,
+     "hand": 1194
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 1
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "preflop-mccfr",
+   "code": null,
+   "id": "A:t8:5bb:BB:facing-co-open",
+   "wallMs": 4810,
+   "potBB": 4.3,
+   "actions": [
+    {
+     "id": "fold",
+     "frequency": 0.004550769338669893,
+     "ev": -1.1000000000000145
+    },
+    {
+     "id": "call",
+     "frequency": 0.05999931162690425,
+     "ev": 0.25678998453428636
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.9354499190344259,
+     "ev": 0.28909652997954344
+    }
+   ],
+   "nodeValue": 0.28083670159470103,
+   "qualityClass": "insufficiently-trained",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.0236616742195776,
+    "threshold": 0.046
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.3344216018639165,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 2633414653,
+     "samples": 200000,
+     "hand": 1194
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 1
+  }
+ ],
+ "partial": false,
+ "planned": [
+  "B:t8:25bb:river:4bet:first",
+  "B:c8:100bb:turn:single-raised:facing-bet",
+  "A:t8:5bb:BB:facing-co-open"
+ ]
+}

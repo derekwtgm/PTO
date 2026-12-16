@@ -1,0 +1,792 @@
+{
+ "format": "eightmax-value-stability",
+ "version": 1,
+ "createdBy": {
+  "workbench": "0.37.0-m6.6",
+  "tool": "tools/stability-0370m66.cjs"
+ },
+ "offlineOnly": true,
+ "gtoClaim": false,
+ "accuracyVerified": false,
+ "gating": false,
+ "note": "value-stability is REPORTED, not gating (analysis/quality.cjs REPORTED_CHECKS); the quality gate is the 6.5 gate",
+ "threshold": {
+  "evCi95HalfMaxPctPot": 2,
+  "actionFreqMin": 0.05,
+  "minSeeds": 3
+ },
+ "engine": {
+  "engineId": "dev-override",
+  "version": "5.37",
+  "build": "e8192df0b53af998",
+  "programSha256": "2f7cf0173ceb5bea99960f8aa423983c9183f3d913f255755f6b2c13d59ffaf8",
+  "huSolver": true
+ },
+ "machine": {
+  "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+  "cpus": 4,
+  "ramGiB": 15,
+  "platform": "linux-x64",
+  "node": "v22.23.5"
+ },
+ "run": {
+  "budget": 200000,
+  "threads": 1,
+  "memMiB": 4096,
+  "evSamples": "route default",
+  "evTwoStage": true,
+  "evPolicy": "auto",
+  "runHu": true,
+  "timeoutMs": 3600000,
+  "set": "cov134",
+  "shard": "11/45"
+ },
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "tally": {
+  "decisions": 3,
+  "valueStabilityPass": 0,
+  "valueStabilityFail": 1,
+  "valueStabilityNotRun": 2,
+  "seedStability65Pass": 0,
+  "multiway": 1,
+  "evStreamsEqualStarts": 0
+ },
+ "decisions": [
+  {
+   "id": "B:t8:25bb:flop:multiway:first",
+   "players": 3,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 3,
+   "routes": [
+    "mw-mccfr-postflop"
+   ],
+   "potBB": 7.3,
+   "valueStability": {
+    "id": "value-stability",
+    "status": "FAIL",
+    "measured": 1.0719405303319087,
+    "threshold": 0.146,
+    "unit": "bb",
+    "method": "Student-t 95 % prediction half width of one run, t975(K-1) x sd x sqrt(1 + 1/K), over 3 independent seeds (node value of the hero hand and EV of every action with mean frequency >= 0.05); reported, not gating",
+    "detail": {
+     "label": "multiway: no uniqueness theorem; stability, not accuracy",
+     "players": 3,
+     "zeroSum": false,
+     "route": "mw-mccfr-postflop",
+     "seeds": [
+      1,
+      2,
+      3
+     ],
+     "series": [
+      {
+       "what": "node value (hero hand)",
+       "id": null,
+       "values": [
+        0.7363042582328282,
+        0.4594336950342923,
+        0.35484127880633154
+       ],
+       "n": 3,
+       "mean": 0.5168597440244841,
+       "sd": 0.19710863627756872,
+       "min": 0.35484127880633154,
+       "max": 0.7363042582328282,
+       "spread": 0.38146297942649665,
+       "ci95": [
+        0.027175227729687057,
+        1.0065442603192811
+       ],
+       "halfWidth": 0.48968451629479703,
+       "predictionHalfWidth": 0.979369032589594
+      },
+      {
+       "what": "action EV",
+       "id": "check",
+       "meanFrequency": 0.969574473056603,
+       "values": [
+        0.7886390808608337,
+        0.47211224193233436,
+        0.37642908249149987
+       ],
+       "n": 3,
+       "mean": 0.545726801761556,
+       "sd": 0.21573965387255326,
+       "min": 0.37642908249149987,
+       "max": 0.7886390808608337,
+       "spread": 0.4122099983693338,
+       "ci95": [
+        0.009756536595601495,
+        1.0816970669275103
+       ],
+       "halfWidth": 0.5359702651659545,
+       "predictionHalfWidth": 1.0719405303319087
+      }
+     ],
+     "skipped": [
+      {
+       "id": "raise:241",
+       "meanFrequency": 0.028916291206870837,
+       "reason": "mean average frequency below 0.05"
+      },
+      {
+       "id": "raise:482",
+       "meanFrequency": 0.0012166773574408618,
+       "reason": "mean average frequency below 0.05"
+      },
+      {
+       "id": "raise:730",
+       "meanFrequency": 0.00020814180175560297,
+       "reason": "mean average frequency below 0.05"
+      },
+      {
+       "id": "all-in",
+       "meanFrequency": 0.00008441657732967353,
+       "reason": "mean average frequency below 0.05"
+      }
+     ],
+     "thresholdPctPot": 2,
+     "halfWidthPctPot": 14.684116853861763,
+     "gating": false
+    }
+   },
+   "evStreams": {
+    "available": true,
+    "generator": "Weyl state += 0x6d2b79f5 (mod 2^32), mw.cpp struct Rng",
+    "runs": [
+     {
+      "stabilitySeed": 1,
+      "role": "first",
+      "seed": 2385891571,
+      "samples": 200000,
+      "hand": 844
+     },
+     {
+      "stabilitySeed": 2,
+      "role": "first",
+      "seed": 704010012,
+      "samples": 200000,
+      "hand": 844
+     },
+     {
+      "stabilitySeed": 3,
+      "role": "first",
+      "seed": 2633414653,
+      "samples": 200000,
+      "hand": 844
+     }
+    ],
+    "streams": 4692,
+    "crossRunPairs": 7338288,
+    "equalStarts": 0,
+    "minCrossDistance": 296,
+    "windows": [
+     1000,
+     10000,
+     100000
+    ],
+    "crossRunWithin": {
+     "1000": 3,
+     "10000": 35,
+     "100000": 359
+    },
+    "sameRunWithin": {
+     "1000": 1,
+     "10000": 14,
+     "100000": 197
+    },
+    "note": "pairs of block streams whose starts are fewer than L generator steps apart share numbers when each draws more than that distance; the numbers drawn per block are not bounded by the Workbench, so these counts are reported for the stated L, not a guarantee",
+    "distinctSeeds": true
+   },
+   "seedStability65": {
+    "id": "seed-stability",
+    "status": "FAIL",
+    "measured": 0.056647880474190004,
+    "threshold": 0.05,
+    "unit": "frequency (0..1)",
+    "method": "max - min of an action frequency over 3 seeds",
+    "detail": {
+     "seeds": 3,
+     "actions": [
+      {
+       "n": 3,
+       "mean": 0.969574473056603,
+       "sd": 0.031221435620887097,
+       "min": 0.9336669441423124,
+       "max": 0.9903148246165024,
+       "spread": 0.056647880474190004,
+       "ci95": [
+        0.8920098676249377,
+        1.0471390784882684
+       ],
+       "halfWidth": 0.07756460543166528
+      },
+      {
+       "n": 3,
+       "mean": 0.028916291206870837,
+       "sd": 0.030476519087955675,
+       "min": 0.009593112454296485,
+       "max": 0.06404902676644884,
+       "spread": 0.05445591431215236,
+       "ci95": [
+        -0.046797689620021454,
+        0.10463027203376313
+       ],
+       "halfWidth": 0.07571398082689229
+      },
+      {
+       "n": 3,
+       "mean": 0.0012166773574408618,
+       "sd": 0.0010628290732633853,
+       "min": 0.00005207547734199819,
+       "max": 0.002134213266767889,
+       "spread": 0.0020821377894258905,
+       "ci95": [
+        -0.0014237495181838485,
+        0.003857104233065572
+       ],
+       "halfWidth": 0.0026404268756247103
+      },
+      {
+       "n": 3,
+       "mean": 0.00020814180175560297,
+       "sd": 0.0003226626591032474,
+       "min": 0.000004336354668578729,
+       "max": 0.0005801532004334433,
+       "spread": 0.0005758168457648645,
+       "ci95": [
+        -0.0005934613706536806,
+        0.0010097449741648865
+       ],
+       "halfWidth": 0.0008016031724092836
+      },
+      {
+       "n": 3,
+       "mean": 0.00008441657732967353,
+       "sd": 0.00013501089540331806,
+       "min": 5.160169411564836e-8,
+       "max": 0.00024013256259254349,
+       "spread": 0.00024008096089842785,
+       "ci95": [
+        -0.0002509961486606842,
+        0.00041982930332003124
+       ],
+       "halfWidth": 0.0003354127259903577
+      }
+     ],
+     "maxSpread": 0.056647880474190004
+    }
+   }
+  },
+  {
+   "id": "C:c8:100bb:facing-3bet",
+   "players": 2,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 1,
+   "routes": [
+    "preflop-mccfr"
+   ],
+   "potBB": 11.5,
+   "failedSeeds": [
+    {
+     "seed": 2,
+     "code": "strategy-not-trained"
+    },
+    {
+     "seed": 3,
+     "code": "strategy-not-trained"
+    }
+   ],
+   "valueStability": {
+    "id": "value-stability",
+    "status": "NOT RUN",
+    "measured": null,
+    "threshold": null,
+    "unit": "bb",
+    "method": null,
+    "detail": "1 seed(s); at least 3 independent seeds are needed"
+   },
+   "evStreams": {
+    "available": true,
+    "generator": "Weyl state += 0x6d2b79f5 (mod 2^32), mw.cpp struct Rng",
+    "runs": [
+     {
+      "stabilitySeed": 1,
+      "role": "first",
+      "seed": 2385891571,
+      "samples": 200000,
+      "hand": 350
+     },
+     {
+      "stabilitySeed": 1,
+      "role": "second",
+      "seed": 2385891572,
+      "samples": 26794091,
+      "hand": 350
+     }
+    ],
+    "streams": 210894,
+    "crossRunPairs": 327392120,
+    "equalStarts": 0,
+    "minCrossDistance": 2,
+    "windows": [
+     1000,
+     10000,
+     100000
+    ],
+    "crossRunWithin": {
+     "1000": 166,
+     "10000": 1611,
+     "100000": 15268
+    },
+    "sameRunWithin": {
+     "1000": 8309,
+     "10000": 97577,
+     "100000": 1011746
+    },
+    "note": "pairs of block streams whose starts are fewer than L generator steps apart share numbers when each draws more than that distance; the numbers drawn per block are not bounded by the Workbench, so these counts are reported for the stated L, not a guarantee",
+    "distinctSeeds": true
+   },
+   "seedStability65": {
+    "id": "seed-stability",
+    "status": "NOT RUN",
+    "measured": null,
+    "threshold": null,
+    "unit": null,
+    "method": null,
+    "detail": "1 seed(s); at least 3 independent seeds are needed"
+   }
+  },
+  {
+   "id": "B:c6:100bb:river:limped:facing-bet",
+   "players": 2,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "seedsOk": 0,
+   "routes": [],
+   "potBB": null,
+   "failedSeeds": [
+    {
+     "seed": 1,
+     "code": "hu-memory-refused"
+    },
+    {
+     "seed": 2,
+     "code": "hu-memory-refused"
+    },
+    {
+     "seed": 3,
+     "code": "hu-memory-refused"
+    }
+   ],
+   "valueStability": {
+    "id": "value-stability",
+    "status": "NOT RUN",
+    "detail": "no successful run with a pot"
+   },
+   "seedStability65": null
+  }
+ ],
+ "rows": [
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "mw-mccfr-postflop",
+   "code": null,
+   "id": "B:t8:25bb:flop:multiway:first",
+   "wallMs": 16382,
+   "potBB": 7.3,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 0.9336669441423124,
+     "ev": 0.7886390808608337
+    },
+    {
+     "id": "raise:241",
+     "frequency": 0.06404902676644884,
+     "ev": 0.03825716868816747
+    },
+    {
+     "id": "raise:482",
+     "frequency": 0.0014637433282126988,
+     "ev": -0.5500936143739996
+    },
+    {
+     "id": "raise:730",
+     "frequency": 0.0005801532004334433,
+     "ev": -2.0276532183333313
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.00024013256259254349,
+     "ev": -2.0437523333333307
+    }
+   ],
+   "nodeValue": 0.7363042582328282,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.0826930053583147,
+    "threshold": 0.146
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.0433,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 2385891571,
+     "samples": 200000,
+     "hand": 844
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 2
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "mw-mccfr-postflop",
+   "code": null,
+   "id": "B:t8:25bb:flop:multiway:first",
+   "wallMs": 16288,
+   "potBB": 7.3,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 0.9903148246165024,
+     "ev": 0.47211224193233436
+    },
+    {
+     "id": "raise:241",
+     "frequency": 0.009593112454296485,
+     "ev": -0.8228230778704986
+    },
+    {
+     "id": "raise:482",
+     "frequency": 0.00005207547734199819,
+     "ev": -1.8754743849039957
+    },
+    {
+     "id": "raise:730",
+     "frequency": 0.00003993585016478678,
+     "ev": -2.8749472316666664
+    },
+    {
+     "id": "all-in",
+     "frequency": 5.160169411564836e-8,
+     "ev": -2.771857000000001
+    }
+   ],
+   "nodeValue": 0.4594336950342923,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.08161760754405734,
+    "threshold": 0.146
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.04211,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 704010012,
+     "samples": 200000,
+     "hand": 844
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 2
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "mw-mccfr-postflop",
+   "code": null,
+   "id": "B:t8:25bb:flop:multiway:first",
+   "wallMs": 16667,
+   "potBB": 7.3,
+   "actions": [
+    {
+     "id": "check",
+     "frequency": 0.9847416504109943,
+     "ev": 0.37642908249149987
+    },
+    {
+     "id": "raise:241",
+     "frequency": 0.013106734399867183,
+     "ev": -0.7844037958334984
+    },
+    {
+     "id": "raise:482",
+     "frequency": 0.002134213266767889,
+     "ev": -2.592593394354665
+    },
+    {
+     "id": "raise:730",
+     "frequency": 0.000004336354668578729,
+     "ev": -1.7872467183333316
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.00001306556770236149,
+     "ev": -1.7027642499999982
+    }
+   ],
+   "nodeValue": 0.35484127880633154,
+   "qualityClass": "approximate",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.08055773928565735,
+    "threshold": 0.146
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "notNeeded",
+    "judged": "first"
+   },
+   "maxFallbackShare": 0.05329,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 2633414653,
+     "samples": 200000,
+     "hand": 844
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 2
+  },
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": true,
+   "resultClass": "approximate",
+   "route": "preflop-mccfr",
+   "code": null,
+   "id": "C:c8:100bb:facing-3bet",
+   "wallMs": 89707,
+   "potBB": 11.5,
+   "actions": [
+    {
+     "id": "fold",
+     "frequency": 0.18892425033360566,
+     "ev": -2.5
+    },
+    {
+     "id": "call",
+     "frequency": 0.19351050392543986,
+     "ev": -7.768450041521688
+    },
+    {
+     "id": "raise:2250",
+     "frequency": 0.18892425033360566,
+     "ev": -8.5062477773249
+    },
+    {
+     "id": "all-in",
+     "frequency": 0.42864099540734885,
+     "ev": -16.513525995339794
+    }
+   ],
+   "nodeValue": -10.660998012899068,
+   "qualityClass": "insufficiently-trained",
+   "evCi95": {
+    "status": "PASS",
+    "measured": 0.027387103531555823,
+    "threshold": 0.03
+   },
+   "huExploitabilityPct": null,
+   "evPolicy": {
+    "used": "averageThenCurrent",
+    "requested": "auto",
+    "source": "capabilities features.evPolicies",
+    "label": "average strategy; the regret-matched current strategy where a row has no positive average sum; uniform fallback only where no row exists (auto: the engine lists averageThenCurrent)",
+    "engineEvPolicies": [
+     "average",
+     "current",
+     "averageThenCurrent"
+    ],
+    "engineEvPoliciesSource": "capabilities features.evPolicies"
+   },
+   "evTwoStage": {
+    "decision": "secondRun",
+    "judged": "second"
+   },
+   "maxFallbackShare": 0.8555733799665008,
+   "evRuns": [
+    {
+     "role": "first",
+     "seed": 2385891571,
+     "samples": 200000,
+     "hand": 350
+    },
+    {
+     "role": "second",
+     "seed": 2385891572,
+     "samples": 26794091,
+     "hand": 350
+    }
+   ],
+   "rootRanges": "linked",
+   "linkedStages": 1
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": "preflop-mccfr",
+   "code": "strategy-not-trained",
+   "id": "C:c8:100bb:facing-3bet",
+   "wallMs": 19133
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": "preflop-mccfr",
+   "code": "strategy-not-trained",
+   "id": "C:c8:100bb:facing-3bet",
+   "wallMs": 18603
+  },
+  {
+   "seed": 1,
+   "streams": {
+    "seed": 9,
+    "rng": 1,
+    "evSeed": 2385891571
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c6:100bb:river:limped:facing-bet",
+   "wallMs": 24104
+  },
+  {
+   "seed": 2,
+   "streams": {
+    "seed": 2723777243,
+    "rng": 2,
+    "evSeed": 704010012
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c6:100bb:river:limped:facing-bet",
+   "wallMs": 24372
+  },
+  {
+   "seed": 3,
+   "streams": {
+    "seed": 1150358699,
+    "rng": 3,
+    "evSeed": 2633414653
+   },
+   "ok": false,
+   "resultClass": "error",
+   "route": null,
+   "code": "hu-memory-refused",
+   "id": "B:c6:100bb:river:limped:facing-bet",
+   "wallMs": 24685
+  }
+ ],
+ "partial": false,
+ "planned": [
+  "B:t8:25bb:flop:multiway:first",
+  "C:c8:100bb:facing-3bet",
+  "B:c6:100bb:river:limped:facing-bet"
+ ]
+}
