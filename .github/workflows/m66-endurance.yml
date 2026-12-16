@@ -1,0 +1,319 @@
+name: EightMax Workbench 0.37.0 Milestone 6.6 package E - endurance (Linux and Windows, 1 h and 4 h)
+# DRAFT written by package E in the Workbench tree (ci-drafts/m66-endurance.yml); the main thread installs it as
+# .github/workflows/m66-endurance.yml on the repository branch that holds the request. NOT RUN from here (design 0.2: runs over 20 minutes
+# are not run locally). Pattern: ci-drafts/m66-bench.yml (plan / engine / run / publish).
+# Trigger: a push of m66-endurance-request.json (format m66-endurance-request v1, ci-drafts/m66-endurance-request.json,
+# docs/ENDURANCE-0.37.0-M6.6.md section 4), or a manual dispatch. The branch holds:
+#   m66-endurance-request.json        the request (round, Workbench tree archive and SHA-256, runs {os, profile}, Linux engines)
+#   m66-endurance/tree.tar.gz         git archive of the committed Workbench tree (it holds the Windows engines solvers/ and runtime\node)
+#   m66-endurance/bin/mwcli536        Linux: the EightMax 5.36 Linux release build 7f8469d8a33cab7f (engine B of engine-switch, or engine A
+#                                     with select release-536)
+# Jobs:
+#   plan      checks the tree SHA-256 and the request (tools/endurance-ci-0370m66.cjs plan): one matrix entry per {os, profile} of 1h / 4h;
+#             8h entries are BLOCKED (GitHub-hosted jobs stop at 6 h; 8 h is the PC test RUN-ENDURANCE-0370M66.cmd), never run
+#   engine    Linux only: engine A = EightMax 5.37 compiled HERE from the exact commit of the request (build-537, gcc-13 as the 5.37
+#             workflow's Linux build) or the committed 5.36 program (release-536); engine B = the committed 5.36 program (SHA-256 checked)
+#   endurance-linux / endurance-windows  separate jobs (a failed Linux engine job does not stop the Windows runs), one matrix entry per
+#             {os, profile}: tools/endurance-ci-0370m66.cjs run = a 3-minute smoke of the suite m66 (must end NOT JUDGED,
+#             exit 5, every judged rule passed) and then tools/endurance-0370m65.cjs --profile 1h|4h (suite m66: the 6.5 cycle plus the
+#             9 Milestone 6.6 kinds), each with its own time limit (TIMED OUT when it fires); threads 2, memory argument 1024 MiB.
+#             Windows: the package's own engines (solvers/: 5.36 default; engine-switch selects 5.36 and 5.35 in a separate data dir),
+#             the bundled runtime\node\node.exe. Linux: Node 22 (setup-node); --engine A --engine-b B (the dev override). Pins: engine B
+#             and a release-536 engine A are checked against the SHA-256 of the request; a build-537 engine A is whatever the runner
+#             compiled from the request's commit (its SHA-256 and build id are recorded, not compared with an expected value); both
+#             SHA-256s are outputs of the engine job and are checked again after the artifact transfer.
+#   publish   always (after every endurance job): VERDICT.json / VERDICT.md (tools/endurance-ci-0370m66.cjs verdict: PASS / FAIL /
+#             WARNING / BLOCKED / SKIPPED / NOT JUDGED / CANCELLED / TIMED OUT / NOT RUN per item, only PASS is a pass; a Linux item
+#             without files after a failed engine job is BLOCKED with the engine job named) and one NEW branch per item:
+#             m66-0370-results/<run id>-endurance-<os>-<profile> (attempt > 1: -attempt-<n>), raw files pushed even without a verdict,
+#             one failed push does not stop the others; artifacts kept 30 days; the run fails unless every item is PASS
+# Only the publish job may write. No secrets; nothing is downloaded except the actions below and the Ubuntu packages of the 5.37 build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.6]
+    paths: ['m66-endurance-request.json']
+permissions:
+  contents: read
+concurrency:
+  group: m66-endurance-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  REQ: m66-endurance-request.json
+  PIN_GCC13: 13.3.0-6ubuntu2~24.04.1
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      matrixLinux: ${{ steps.p.outputs.matrixLinux }}
+      matrixWindows: ${{ steps.p.outputs.matrixWindows }}
+      windows: ${{ steps.p.outputs.windows }}
+      items: ${{ steps.p.outputs.items }}
+      blocked: ${{ steps.p.outputs.blocked }}
+      round: ${{ steps.p.outputs.round }}
+      linux: ${{ steps.p.outputs.linux }}
+      engineSelect: ${{ steps.p.outputs.engineSelect }}
+      engineCommit: ${{ steps.p.outputs.engineCommit }}
+      threads: ${{ steps.p.outputs.threads }}
+      memMiB: ${{ steps.p.outputs.memMiB }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-endurance/tree.tar.gz
+            /m66-endurance-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree (SHA-256 of the request) and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-endurance/*.tar.gz) ;; *) echo "tree.file must be m66-endurance/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+      - id: p
+        run: node "$RUNNER_TEMP/tree/tools/endurance-ci-0370m66.cjs" plan --request "$REQ" --github-output "$GITHUB_OUTPUT"
+
+  engine:
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      shaA: ${{ steps.rec.outputs.shaA }}
+      shaB: ${{ steps.rec.outputs.shaB }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-endurance/bin/
+            /m66-endurance-request.json
+      - name: engine B (and engine A for release-536) - the committed 5.36 program, SHA-256 checked
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engine"
+          node -e '
+            const r = require("./" + process.env.REQ), fs = require("fs"), c = require("crypto");
+            const put = (x, name) => { if (!x) return; if (!/^m66-endurance\/bin\//.test(x.file)) throw new Error("file must be under m66-endurance/bin/");
+              const h = c.createHash("sha256").update(fs.readFileSync(x.file)).digest("hex"); if (h !== x.sha256) throw new Error(x.file + " SHA-256 " + h + " != " + x.sha256);
+              fs.copyFileSync(x.file, process.env.RUNNER_TEMP + "/engine/" + name); fs.chmodSync(process.env.RUNNER_TEMP + "/engine/" + name, 0o755); };
+            put(r.linux.engineB, "mwcli-b"); if (r.linux.engine.select === "release-536") put(r.linux.engine, "mwcli");'
+      - name: build-537 - check out the exact EightMax 5.37 commit of the request
+        if: needs.plan.outputs.engineSelect == 'build-537'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.engineCommit }}
+          path: em
+      - name: build-537 - compile the Linux mwcli (gcc-13, EightMax/source)
+        if: needs.plan.outputs.engineSelect == 'build-537'
+        env:
+          COMMIT: ${{ needs.plan.outputs.engineCommit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C em rev-parse HEAD)" = "$COMMIT" || { echo "checked-out commit differs from the request"; exit 1; }
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zlib1g-dev libssl-dev "gcc-13=$PIN_GCC13" "g++-13=$PIN_GCC13" > /dev/null
+          cd em/EightMax
+          node source/tools/build.js build
+          CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          cp build/linux/mwcli "$RUNNER_TEMP/engine/mwcli" && chmod +x "$RUNNER_TEMP/engine/mwcli"
+      - name: record the engines (build id, SHA-256; both must exist) - the SHA-256s are job outputs the endurance job checks
+        id: rec
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/engine"
+          test -f mwcli && test -f mwcli-b
+          for f in mwcli mwcli-b; do echo "$f $(sha256sum "$f" | cut -c1-64) $(./$f --build-id)"; done | tee engines.txt
+          echo "shaA=$(sha256sum mwcli | cut -c1-64)" >> "$GITHUB_OUTPUT"
+          echo "shaB=$(sha256sum mwcli-b | cut -c1-64)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m66-endurance-${{ needs.plan.outputs.round }}-engine
+          path: ${{ runner.temp }}/engine/
+          retention-days: 30
+          if-no-files-found: error
+
+  # Linux and Windows are separate jobs: a failed Linux engine job must not take the Windows runs with it (review finding 1)
+  endurance-linux:
+    needs: [plan, engine]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.linux == 'true' && needs.engine.result == 'success'
+    name: endurance ${{ matrix.id }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeoutMinutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrixLinux) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-endurance/tree.tar.gz
+            /m66-endurance-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-endurance/*.tar.gz) ;; *) echo "tree.file must be m66-endurance/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+          mkdir -p "$GITHUB_WORKSPACE/results/m66-endurance-${{ matrix.id }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: m66-endurance-${{ needs.plan.outputs.round }}-engine
+          path: ${{ runner.temp }}/engine
+      - name: the machine; the engines as the engine job recorded them (SHA-256 pinned across the artifact transfer)
+        env:
+          SHA_A: ${{ needs.engine.outputs.shaA }}
+          SHA_B: ${{ needs.engine.outputs.shaB }}
+        run: |
+          set -euo pipefail
+          nproc; free -m; node --version; chmod +x "$RUNNER_TEMP"/engine/mwcli*; cat "$RUNNER_TEMP/engine/engines.txt"
+          echo "$SHA_A  $RUNNER_TEMP/engine/mwcli" | sha256sum -c -
+          echo "$SHA_B  $RUNNER_TEMP/engine/mwcli-b" | sha256sum -c -
+      - name: smoke (3 min, suite m66) then the ${{ matrix.profile }} profile (tools/endurance-ci-0370m66.cjs run)
+        env:
+          OUT: ${{ github.workspace }}/results/m66-endurance-${{ matrix.id }}
+          SHA_A: ${{ needs.engine.outputs.shaA }}
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/tree"
+          node tools/endurance-ci-0370m66.cjs run --os linux --profile "${{ matrix.profile }}" --out "$OUT" --threads "${{ needs.plan.outputs.threads }}" --mem-mib "${{ needs.plan.outputs.memMiB }}" \
+            --engine "$RUNNER_TEMP/engine/mwcli" --engine-sha256 "$SHA_A" --engine-b "$RUNNER_TEMP/engine/mwcli-b"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-endurance-${{ needs.plan.outputs.round }}-${{ matrix.id }}
+          path: results/
+          retention-days: 30
+          if-no-files-found: warn
+
+  endurance-windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    name: endurance ${{ matrix.id }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeoutMinutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrixWindows) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-endurance/tree.tar.gz
+            /m66-endurance-request.json
+      - name: verify the Workbench tree and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-endurance/*.tar.gz) ;; *) echo "tree.file must be m66-endurance/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+          mkdir -p "$GITHUB_WORKSPACE/results/m66-endurance-${{ matrix.id }}"
+      - name: the machine
+        run: powershell -NoProfile -Command "Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors,TotalPhysicalMemory | Format-List"
+      - name: smoke (3 min, suite m66) then the ${{ matrix.profile }} profile (tools/endurance-ci-0370m66.cjs run)
+        env:
+          OUT: ${{ github.workspace }}/results/m66-endurance-${{ matrix.id }}
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/tree"
+          # the bundled runtime only (as the 6.5 endurance job); the package's engines (solvers/)
+          "$RUNNER_TEMP/tree/runtime/node/node.exe" tools/endurance-ci-0370m66.cjs run --os windows --profile "${{ matrix.profile }}" --out "$OUT" --threads "${{ needs.plan.outputs.threads }}" --mem-mib "${{ needs.plan.outputs.memMiB }}"
+      - name: cleanup (a PowerShell sampler left by a killed run)
+        if: always()
+        run: powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*eightmax-endurance-sampler*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-endurance-${{ needs.plan.outputs.round }}-${{ matrix.id }}
+          path: results/
+          retention-days: 30
+          if-no-files-found: warn
+
+  publish:
+    needs: [plan, engine, endurance-linux, endurance-windows]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-endurance/tree.tar.gz
+            /m66-endurance-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: extract the Workbench tree
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: m66-endurance-${{ needs.plan.outputs.round }}-*
+          path: dl
+      - name: verdict (one row per requested item; 8h BLOCKED; a failed engine job named; only PASS is a pass)
+        run: |
+          mkdir -p in out
+          for d in dl/m66-endurance-*/; do cp -r "$d"/m66-endurance-* in/ 2>/dev/null || true; done
+          echo "plan ${{ needs.plan.result }}, engine ${{ needs.engine.result }}, endurance-linux ${{ needs.endurance-linux.result }}, endurance-windows ${{ needs.endurance-windows.result }}" > out/JOBS.txt
+          node "$RUNNER_TEMP/tree/tools/endurance-ci-0370m66.cjs" verdict --request "$REQ" --in in --out out --engine-result "${{ needs.engine.result }}" > out/verdict-console.log 2>&1 || echo "verdict exit $?" >> out/verdict-console.log
+          cat out/verdict-console.log
+      - name: push each item to m66-0370-results/<run id>-endurance-<os>-<profile> (new branches only; raw files even without a verdict; one failed push does not stop the others)
+        env:
+          TOKEN: ${{ github.token }}
+          ITEMS: ${{ needs.plan.outputs.items }}
+        run: |
+          set -uo pipefail
+          failed=""
+          for item in $ITEMS; do
+            BR="m66-0370-results/${GITHUB_RUN_ID}-endurance-${item}"
+            if [ "${GITHUB_RUN_ATTEMPT}" != "1" ]; then BR="${BR}-attempt-${GITHUB_RUN_ATTEMPT}"; fi
+            P="pub/$item"; mkdir -p "$P"
+            if [ -d "in/m66-endurance-$item" ]; then cp -r "in/m66-endurance-$item/." "$P/"; fi
+            for f in VERDICT.json VERDICT.md JOBS.txt verdict-console.log; do if [ -f "out/$f" ]; then cp "out/$f" "$P/"; fi; done
+            if [ ! -f out/VERDICT.json ]; then echo "the verdict step wrote no VERDICT.json: raw files only (see verdict-console.log)" > "$P/NO-VERDICT.txt"; fi
+            find "$P" -type f -size +90M -print -exec gzip -9 {} \;
+            if (cd "$P" && git init -q -b "$BR" && git add -A && git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "m66 endurance ${item}: run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT} of ${GITHUB_SHA}" && git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BR}"); then
+              echo "pushed ${BR}"
+            else
+              echo "::error::push of ${BR} failed"; failed="$failed $item"
+            fi
+          done
+          if [ -n "$failed" ]; then echo "push failed for:$failed"; exit 1; fi
+      - name: fail the run unless every item is PASS (after the push; a cancelled, timed-out, blocked, skipped or not-judged item is never green)
+        run: |
+          test -f out/VERDICT.json || { echo "no VERDICT.json: the verdict step failed (out/verdict-console.log)"; exit 1; }
+          node -e 'const v=require("./out/VERDICT.json"); console.log(require("fs").readFileSync("out/VERDICT.md","utf8")); if (!v.allPass) process.exit(1)'
