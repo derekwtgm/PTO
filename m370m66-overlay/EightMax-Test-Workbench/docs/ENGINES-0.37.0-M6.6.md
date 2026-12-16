@@ -72,6 +72,12 @@ and selectable (`ENGINES.cmd select ID`, `ENGINES.cmd rollback`).
 the label "the 6.5 behaviour". The heads-up DCFR route needs `capabilities.huSolver` (5.36 and 5.37); on 5.35 and 5.1 it is refused
 `engine-feature-missing` unless the request opts into the labelled MCCFR fallback (unchanged since 6.5).
 
+**The 5.37 release archive.** `EightMax-Windows-5.37.zip` (SHA-256 `99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01`,
+103,575,837 bytes) and `EightMax-5.37-evidence-beside.zip` (`35e326268d42b36d88c42242a6e242d482768b5f2067ac64ab484f9ea51cbd5b`),
+branch `eightmax-5.37`, folder `release-5.37/`. It ships the same programs as `solvers/eightmax-5.37/` (build 7f6da16c6019e6a4,
+`mwcli.exe` `15082670...8f96`). Its regression record is the full Linux regression of the release build (1047 tests, 1008 PASS,
+0 FAIL, 39 SKIPPED); the Windows CI regression still has the c1d520 FAIL below, so 5.37 is released but not fully accepted.
+
 **Open items that concern 5.37 (not hidden by the default).**
 
 - c1d520 (v520_hu, the heads-up host `EightMax.exe` with its automatic AVX2+FMA core): FAILS on the Windows CI runner (round 4,
