@@ -1,0 +1,58 @@
+name: EightMax 5.37 heads-up AVX2 identity probe (which side differs: the runner's build or the runner's processor)
+# T round 2 (run 49826063202): heads-up identity vs 5.36 FAILED on the AVX2 core, float32 trees only, on an AMD EPYC runner,
+# with the 5.37 program BUILT ON THE RUNNER (SHA-256 91a8665f...). On the Intel development machine the locally built 5.37
+# program (f2ba4d20...) was identical to 5.36 in all 40 cases. 5.36 itself gave the same results on both machines.
+# This probe runs hu-identity-537.cjs on one runner for both 5.37 programs (built here, and the committed local build),
+# records the processor and compiler, and pushes the runner-built program so it can be run on the development machine.
+on:
+  push:
+    branches: [eightmax-5.37]
+    paths: [ci-537-hu-probe.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+defaults:
+  run:
+    working-directory: EightMax
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build (as the T job)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+          node source/tools/build.js build
+          sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          mkdir -p "$RUNNER_TEMP/out"
+          { build/linux/mwcli --build-id; sha256sum build/linux/mwcli validation/5.37/T/probe/mwcli-local-f2ba4d20; gcc --version | head -1; ldd --version | head -1; lscpu; } > "$RUNNER_TEMP/out/machine.txt" 2>&1
+          cp build/linux/mwcli "$RUNNER_TEMP/out/mwcli-runner"
+      - name: The 5.36 reference program
+        run: |
+          OLD="$RUNNER_TEMP/r536/mwcli"; mkdir -p "$RUNNER_TEMP/r536"
+          unzip -q -o ../release-5.36/EightMax-Windows-5.36.zip 'EightMax/validation/5.36/linux-bin/mwcli' -d "$RUNNER_TEMP/r536z" && cp "$RUNNER_TEMP/r536z/EightMax/validation/5.36/linux-bin/mwcli" "$OLD" && chmod +x "$OLD"
+          echo "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34  $OLD" | sha256sum -c -
+          test "$("$OLD" --build-id)" = "EightMaxBuild=7f8469d8a33cab7f"
+          echo "OLD536=$OLD" >> "$GITHUB_ENV"
+      - name: hu-identity, both 5.37 programs
+        run: |
+          set +e
+          L=validation/5.37/T/probe/mwcli-local-f2ba4d20; chmod +x "$L"
+          echo "f2ba4d200cd11e94f20f7e4a723a721d7e3c6463713f90dadcfa6cf819c26ec3  $L" | sha256sum -c - || exit 1
+          for n in runner:build/linux/mwcli local:$L; do k=${n%%:*}; p=${n#*:}
+            node validation/5.37/S3/hu-identity-537.cjs --new "$p" --old "$OLD536" --trees river-f32,turn-f32,flop-f32,turn-16 --out "$RUNNER_TEMP/out/hu-identity-$k.json" --work "$RUNNER_TEMP/w-$k" > "$RUNNER_TEMP/out/hu-identity-$k.log" 2>&1
+            echo "$k exit=$?" | tee -a "$RUNNER_TEMP/out/exits.txt"; done
+          exit 0
+      - name: Push the results
+        if: always()
+        run: |
+          B="eightmax-537-results/${{ github.run_id }}$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-probe"; P="$RUNNER_TEMP/pub"
+          for f in "$RUNNER_TEMP"/out/*.json "$RUNNER_TEMP"/out/*.log "$RUNNER_TEMP"/out/*.txt; do [ -f "$f" ] && sed -i -e "s#$GITHUB_WORKSPACE#<work>#g" -e "s#$RUNNER_TEMP#<tmp>#g" -e "s#$HOME#<home>#g" "$f"; done
+          git config --global user.name "github-actions[bot]"; git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b "$B" "$P" && mkdir -p "$P/probe" && cp "$RUNNER_TEMP"/out/* "$P/probe/"
+          cd "$P" && git add -A && git commit -q -m "EightMax 5.37 hu probe, run ${{ github.run_id }}" && for i in 1 2 3 4; do git push -q origin "$B" && exit 0; sleep $((i*10)); done; exit 1
