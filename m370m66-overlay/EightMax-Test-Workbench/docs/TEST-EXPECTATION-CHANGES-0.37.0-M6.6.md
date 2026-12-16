@@ -375,3 +375,11 @@ adds one, none removes or loosens an assertion:
 | `tests/ci-drafts-0370m66.test.cjs` (the suite) | a gate line without `tests.tap` gave NOT RUN | a gate line is a FAIL with its text whether or not a TAP exists | MINOR-3: the reason ("the folder is not clean: ...", "native\\mwcli.exe is not the shipped 5.1 CLI") was lost from the table. |
 | `tests/ci-drafts-0370m66.test.cjs` (static) | the package job builds twice and runs `verify` | also `verify-beside` (its failure fails the package item) and `fullsize`; each matrix leg writes `job-end.json` with `judgeExit` before its artifact upload | MINOR-4, MINOR-5, MINOR-2. |
 
+## Release CI round r2 (run 49925284770): `release-consistency` on a machine without Python 3
+
+`tests/release-consistency.test.cjs`, "standalone START.html is exactly what tools/build.py produces from the sources": the
+expectation is unchanged (the rebuilt START.html must equal the shipped one byte for byte). Only the environment rule changed:
+without Python 3 the test is SKIPPED with "NOT RUN: no Python 3 on this machine" instead of failing with `ENOENT`; with
+Python 3 it also accepts the command `python`. Reason: the release CI's clean folder has no Python by design (it checks that the
+package needs none), and `tools/build.py` is a build-machine tool, not part of what the package runs (docs/SKIPPED-TESTS-0.37.0-M6.6.md).
+

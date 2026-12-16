@@ -255,3 +255,14 @@ if ($cliSkips) { $cliSkips | ForEach-Object { $_.Line }; throw ('{0} test(s) ski
 - Linux CI: the PowerShell and .NET tests, unless pwsh and the .NET SDK are installed.
 - Linux CI: the Windows fake-engine test.
 - Both CI jobs: the 5.25 folder test, because `EIGHTMAX_525_DIR` is not set.
+
+## Release CI round r2 (run 49925284770): one new skip on a machine without Python 3
+
+The clean-folder job of the release CI is the first run of the FULL unit suite on a machine with no Python (the 6.5 clean job
+ran the launcher test sets). There `tests/release-consistency.test.cjs` "standalone START.html is exactly what tools/build.py
+produces from the sources" FAILED with `spawnSync python3 ENOENT`: it starts `tools/build.py`, a build-machine tool. It now
+skips with "NOT RUN: no Python 3 on this machine" when no Python 3 is found, as the release-tool tests already do; where
+Python 3 exists it runs unchanged (it also accepts `python` when that is Python 3). On the clean folder this is one more
+SKIPPED (NOT RUN) test, never a pass. Coverage of the check: the development suite on Linux and the dev CI jobs, which have
+Python 3, on the identical tree. Linux full suite with Python: the count of skips is unchanged (146).
+
