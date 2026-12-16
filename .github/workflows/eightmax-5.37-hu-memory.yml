@@ -53,6 +53,10 @@ jobs:
         if: matrix.part == 'trees'
         shell: bash
         working-directory: EightMax
+        # Round 1 (run 49765278248): the 5.36 engine refused m-f under its default 4096 MiB storage limit (estimate 4382 MiB).
+        # The runner has 16 GB; the documented maximum 8192 MiB lets both engines solve m-f and m-g. Nothing else changes.
+        env:
+          EIGHTMAX_MEMORY_MIB: "8192"
         run: |
           set -o pipefail
           node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out ../out/rss-ci-trees.json --work "$RUNNER_TEMP/rss" --trees "${{ steps.r.outputs.trees }}" --threads 2 2>&1 | tee ../out/rss-ci-trees.log
