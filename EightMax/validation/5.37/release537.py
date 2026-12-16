@@ -1,6 +1,33 @@
 """EightMax 5.37: one canonical release ZIP and the record that ties the shipped download to the tested artifact.
 
-  python3 -I validation/5.37/release537.py <release root> <out dir> [--wine] [--evidence <the 5.12 evidence archive>] [--draft]
+  python3 -I validation/5.37/release537.py <release root> <out dir> [--build-dir DIR] [--wine] [--evidence <the 5.12 evidence archive>] [--draft] [--work-dir DIR]
+  python3 -I validation/5.37/release537.py --self-check <release root> [--build-dir DIR] [--work-dir DIR]
+  python3 -I validation/5.37/release537.py --help
+
+Release preparation (package R-S, m66-design 8.1; supersedes the root placement of package T):
+  * the programs are taken from the BUILD folder (<release root>/build, or --build-dir), never from the tree root (the
+    tree root still holds the 5.36 programs, an earlier build): build/windows/{EightMax,mwcli,eqtime,gpustress}.exe,
+    build/EightMax-Offline.html, build/build-info.json (shipped as BUILD-INFO.json) and build/linux/mwcli (shipped as
+    validation/5.37/linux-bin/mwcli). Each is checked against the SHA-256 constants of this script (EXPECTED537,
+    which release-inputs-537.json must repeat exactly); any other bytes stop the script in every mode, --draft and
+    --self-check included. build-info.json must name the release build, which must equal the fingerprint of
+    <release root>/source; source/tools/verify_build.js runs on a staging folder (the tree's source and .github, the
+    build's programs, interface and build-info.json), not on the tree root;
+  * SHA256SUMS.txt is written to that staging folder: the script writes nothing into the release tree;
+  * the identity record (.identity.json) carries "identities": build id, version, apiVersion, resultCompatibleWith,
+    the SHA-256 and size of every program, the interface and build-info.json, the toolchain and the CI evidence of
+    release-inputs-537.json; BUILD-IDENTITY-5.37.json in the tree must agree with the constants;
+  * the archive is deterministic: members in sorted order, one fixed date, fixed modes, deflate level 9; the same
+    inputs give the same ZIP bytes (validation/5.37/R-S/ records two runs);
+  * published files hide local paths: a member (of either archive) whose bytes differ from the same member of the 5.36
+    archive (the tracked SHA256SUMS.txt of the tree root, pinned by its SHA-256) and that names a local folder (a home
+    folder, the agent temp folder or the root home; LOCAL_PATH) stops the script in every mode (R-S fix);
+  * the staging and check folders go under --work-dir DIR (default $TMPDIR, else the out dir, else the system temp
+    folder) and are removed on every exit, a failed check included; the members carry the fixed date 2026-12-16;
+  * --self-check runs every check that comes before the archive is written (inputs, programs, fingerprint,
+    verify_build, the documents, entry paths at most 120 characters, files below 100 MiB) plus the document checks of
+    a release on the tree files, writes nothing, and prints one JSON line: exit 0 = ready for a release, 3 = the tool
+    checks pass but a release would refuse (the refusals are listed), any other exit = a check failed.
 
 (release536.py with the 5.37 changes; package T of m66-design 8.1. 5.37 is the solver release of the build named in
 validation/5.37/release-inputs-537.json (the main thread records the final build there after the CI; the file names a
@@ -192,8 +219,26 @@ ICM, and runs a study of the large-field satellite fixture through the shipped m
    it is delivered next to it.
 """
 import hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request, zipfile
-root = pathlib.Path(sys.argv[1]).resolve(); outdir = pathlib.Path(sys.argv[2]).resolve(); wine = '--wine' in sys.argv
-outdir.mkdir(parents=True, exist_ok=True)
+# 5.37 R-S: options with a value are skipped when the two positional arguments are read
+OPTS_WITH_VALUE = {'--evidence', '--build-dir', '--work-dir'}
+def _positional(argv):
+    out, i = [], 1
+    while i < len(argv):
+        if argv[i] in OPTS_WITH_VALUE: i += 2; continue
+        if not argv[i].startswith('--'): out.append(argv[i])
+        i += 1
+    return out
+def _opt(name):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv) else None
+selfcheck = '--self-check' in sys.argv
+POS = _positional(sys.argv)
+if '--help' in sys.argv or '-h' in sys.argv or len(POS) < (1 if selfcheck else 2):
+    print(__doc__.split('\nFrom 5.36:')[0].rstrip())
+    sys.exit(0 if ('--help' in sys.argv or '-h' in sys.argv) else 2)
+root = pathlib.Path(POS[0]).resolve(); outdir = pathlib.Path(POS[1]).resolve() if not selfcheck else None; wine = '--wine' in sys.argv
+if outdir is not None:
+    assert outdir != root and root not in outdir.parents, 'the out dir must be outside the release tree'
+    outdir.mkdir(parents=True, exist_ok=True)
 version = (root / 'source/VERSION').read_text().strip()
 LIB535_SHA = hashlib.sha256((root / 'source/web/lib_deeplib535.js').read_bytes()).hexdigest()   # 5.35: the library of pf-5.31-fs-v1-r2 this release made; B0 and the tests check it
 LIB531_SHA = hashlib.sha256((root / 'source/web/lib_deeplib531.js').read_bytes()).hexdigest()   # 5.33: the library of pf-5.31-fs-v1 this release made; B0 and the tests check it
@@ -209,7 +254,7 @@ COMPAT537 = INPUTS['resultCompatibleWith']; API537 = INPUTS['apiVersion']
 notChecked = []   # 5.37 --draft: checks whose input is not final (listed in the record; never in a release)
 def check(cond, what):
     if cond: return True
-    if draft: notChecked.append(what); return False
+    if draft or selfcheck: notChecked.append(what); return False
     raise AssertionError(what)
 BUILD536 = '7f8469d8a33cab7f'   # the 5.36 release build (resultCompatibleWith of 5.37)
 R2_STATE535 = '0a99a5f499bd59e825d794289a5e97a21a705a1e749c9abfc22d1e88755143a0'   # 5.35: the SHA-256 of chart-R2.state (same.json; validate_windows535.ps1)
@@ -217,16 +262,72 @@ PROGRAMS536 = {'EightMax.exe': 'fd4e01a2bb93b33d3f5435e94973d458977a65115e681966
                'eqtime.exe': 'ee2ef0b80d54b0be66409467ca997538d1964505bd48e00bb68606094c2d2a0c', 'gpustress.exe': '8d4ad9113318c6b4d40ecd9439647b89428df6492f77c109d080ed567fca8c01',
                'EightMax-Offline.html': '116953934c2fb8c561c01dbfb82b0cdf6c8bd67ee622ed006c38a2ac44ec99ce'}
 LINUX_MWCLI536 = ('validation/5.36/linux-bin/mwcli', '66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34')   # 5.37: the 5.36 reference program (kept in the archive)
+ZIP_DATE = (2026, 12, 16, 0, 0, 0)   # 5.37 R-S fix: the one fixed member date of the 5.37 archives (5.36 used 2026-11-25)
+# 5.37 R-S fix: published files hide local paths. Any archive member whose bytes are not those of the same member of the
+# 5.36 archive (its SHA256SUMS.txt is the tracked SHA256SUMS.txt of the tree root, pinned here) must not show a local path.
+REF536_MANIFEST = ('SHA256SUMS.txt', '6e25e55f6c2e81c7095234c7243cc949f05c18e9af2e2deebaefe5e156f4bb47')
+LOCAL_PATH = re.compile(b'/' + b'home/|/' + b'tmp/claude|(?<![A-Za-z0-9_.<>-])/' + b'root/')   # split so this file does not match itself
 MAX_ENTRY = 120          # 5.36: Windows "path too long": every entry path, the top folder EightMax/ included
 LIMIT = 100 * 1024 * 1024   # the 100 MiB file limit of the repository that distributes the release
-subprocess.run(['node', str(root / 'source/tools/verify_build.js'), str(root)], check=True)
-ROOT_NAMES = {'README.txt', 'BUILD-INFO.json', 'EightMax.exe', 'mwcli.exe', 'gpustress.exe', 'eqtime.exe', 'EightMax-Offline.html', 'plan-5.26.json', 'plan-5.27.json', 'plan-5.28.json', 'plan-5.29.json', 'plan-5.30.json', 'plan-5.31.json', 'plan-5.32.json', 'plan-5.33.json', 'plan-5.34.json', 'plan-5.35.json'}
+# ---- 5.37 R-S: the programs come from the build folder and must be these bytes (all modes) ----
+EXPECTED537 = {'build': '7f6da16c6019e6a4', 'version': '5.37',
+               'EightMax.exe': 'd0e5d98a02bc0aa98708e0b4242b0f7bf60ede2cb5d1a0437f568736bfc99c5a',
+               'mwcli.exe': '15082670bc3ca20870bc347dfdda3f2222a06a97040b5b1f5ad2b901fc2c8f96',
+               'eqtime.exe': 'ef5e4c73d8cb4e2e407aa712d709700000ffdc03a4fe3c27e85b58d1889c4ab3',
+               'gpustress.exe': 'cacef9506de6d3b5b5dc5bdea25d03fa600ca9225867e198876474b6c80cb749',
+               'linuxMwcli': 'f2ba4d200cd11e94f20f7e4a723a721d7e3c6463713f90dadcfa6cf819c26ec3'}
+WINDOWS_PROGRAMS = ['EightMax.exe', 'mwcli.exe', 'eqtime.exe', 'gpustress.exe']
+def _sha(p):
+    with open(p, 'rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()
+assert version == EXPECTED537['version'], ('source/VERSION', version)
+assert BUILD537 == EXPECTED537['build'], ('release-inputs-537.json build', BUILD537)
+assert LINUX_MWCLI537 == ('validation/5.37/linux-bin/mwcli', EXPECTED537['linuxMwcli']), ('release-inputs-537.json linuxMwcli', LINUX_MWCLI537)
+assert set(PROGRAMS537) == set(WINDOWS_PROGRAMS) | {'EightMax-Offline.html'}, sorted(PROGRAMS537)
+for n in WINDOWS_PROGRAMS: assert PROGRAMS537[n] == EXPECTED537[n], ('release-inputs-537.json names other bytes for', n)
+build_dir = pathlib.Path(_opt('--build-dir') or (root / 'build')).resolve()
+OVERLAY = {**{n: build_dir / 'windows' / n for n in WINDOWS_PROGRAMS}, 'EightMax-Offline.html': build_dir / 'EightMax-Offline.html',
+           'BUILD-INFO.json': build_dir / 'build-info.json', LINUX_MWCLI537[0]: build_dir / 'linux' / 'mwcli'}
+for n, p in OVERLAY.items(): assert p.is_file(), ('missing in the build folder', n)
+overlay_sha = {n: _sha(p) for n, p in OVERLAY.items()}
+for n in [*WINDOWS_PROGRAMS, 'EightMax-Offline.html']:
+    assert overlay_sha[n] == PROGRAMS537[n], ('REFUSED: %s of the build folder is not the recorded program' % n, overlay_sha[n])
+assert overlay_sha[LINUX_MWCLI537[0]] == LINUX_MWCLI537[1], ('REFUSED: build/linux/mwcli is not the recorded program', overlay_sha[LINUX_MWCLI537[0]])
+build_info = json.loads(OVERLAY['BUILD-INFO.json'].read_text())
+assert build_info['build'] == BUILD537 and build_info['version'] == version, ('build-info.json', build_info['build'], build_info['version'])
+fp_tree = subprocess.run(['node', '-e', 'process.stdout.write(require(process.argv[1])(process.argv[2]).build)', str(root / 'source/tools/fingerprint.js'), str(root / 'source')], capture_output=True, text=True, check=True).stdout
+assert fp_tree == BUILD537, ('the fingerprint of the tree source is not the release build', fp_tree)
+# 5.37 R-S fix: the temporary folders go under --work-dir (default: $TMPDIR, else the out dir, else the system temp
+# folder) and are removed on every exit, a failed check included
+import atexit
+work_base = pathlib.Path(_opt('--work-dir') or os.environ.get('TMPDIR') or (outdir if outdir is not None else tempfile.gettempdir()))
+work_base.mkdir(parents=True, exist_ok=True)
+stage = pathlib.Path(tempfile.mkdtemp(prefix='EightMax-release-stage-', dir=work_base))
+atexit.register(shutil.rmtree, stage, True)
+(stage / 'source').symlink_to(root / 'source', target_is_directory=True)
+if (root / '.github').is_dir(): (stage / '.github').symlink_to(root / '.github', target_is_directory=True)
+for n in [*WINDOWS_PROGRAMS, 'EightMax-Offline.html', 'BUILD-INFO.json']: shutil.copyfile(OVERLAY[n], stage / n)
+subprocess.run(['node', str(root / 'source/tools/verify_build.js'), str(stage)], check=True)
+ident_doc = root / 'BUILD-IDENTITY-5.37.json'
+if ident_doc.is_file():   # the identity document of the tree must agree with the constants
+    idd = json.loads(ident_doc.read_text())
+    assert idd['build'] == BUILD537 and idd['version'] == version, 'BUILD-IDENTITY-5.37.json build/version'
+    assert {n: idd['programs'][n]['sha256'] for n in WINDOWS_PROGRAMS} == {n: EXPECTED537[n] for n in WINDOWS_PROGRAMS}, 'BUILD-IDENTITY-5.37.json programs'
+    assert idd['linuxMwcli']['sha256'] == EXPECTED537['linuxMwcli'] and idd['resultCompatibleWith'] == COMPAT537, 'BUILD-IDENTITY-5.37.json linuxMwcli / resultCompatibleWith'
+IDENTITIES = {'build': BUILD537, 'version': version, 'apiVersion': API537, 'resultCompatibleWith': COMPAT537,
+              'programs': {n: {'sha256': overlay_sha[n], 'bytes': OVERLAY[n].stat().st_size, 'from': '<build>/windows/' + n} for n in WINDOWS_PROGRAMS},
+              'interface': {'EightMax-Offline.html': {'sha256': overlay_sha['EightMax-Offline.html'], 'bytes': OVERLAY['EightMax-Offline.html'].stat().st_size, 'from': '<build>/EightMax-Offline.html'}},
+              'buildInfo': {'BUILD-INFO.json': {'sha256': overlay_sha['BUILD-INFO.json'], 'from': '<build>/build-info.json'}},
+              'linuxMwcli': {'path': LINUX_MWCLI537[0], 'sha256': overlay_sha[LINUX_MWCLI537[0]], 'bytes': OVERLAY[LINUX_MWCLI537[0]].stat().st_size, 'from': '<build>/linux/mwcli'},
+              'fingerprintOfTheTreeSource': fp_tree, 'toolchain': INPUTS.get('toolchain'), 'ciEvidence': INPUTS.get('ciEvidence')}
+ROOT_NAMES = {'README.txt', 'BUILD-INFO.json', 'BUILD-IDENTITY-5.37.json', 'EightMax.exe', 'mwcli.exe', 'gpustress.exe', 'eqtime.exe', 'EightMax-Offline.html', 'plan-5.26.json', 'plan-5.27.json', 'plan-5.28.json', 'plan-5.29.json', 'plan-5.30.json', 'plan-5.31.json', 'plan-5.32.json', 'plan-5.33.json', 'plan-5.34.json', 'plan-5.35.json'}
 files = [p for p in root.iterdir() if p.is_file() and (p.suffix.lower() in {'.md', '.bat'} or p.name in ROOT_NAMES)]
 # 5.20: launchers/make_script520.py writes the Windows script and the launchers (tests/v520_win.test.js reads it there);
 # 5.21: launchers/make_script521.py writes validate_windows521.ps1 and the one launcher; 5.22: make_script522.py; 5.23: make_script523.py; 5.24: make_script524.py
 for folder in ['source', 'validation', 'studies', '.github', 'launchers']:
     files.extend(p for p in (root / folder).rglob('*') if p.is_file() and not {'build', '__pycache__', 'node_modules'}.intersection(p.relative_to(root).parts) and p.suffix != '.pyc')
 items = {p.relative_to(root).as_posix(): p for p in files}
+# 5.37 R-S: the build folder's programs replace whatever the tree root holds under these names (the 5.36 programs)
+items.update(OVERLAY)
 # 5.12: evidence of old releases that nothing of 5.12 reads goes into a second archive
 moved_list = root / 'validation/5.35/evidence-moved.txt'   # 5.36: the list of 5.12 as 5.35 carried it (unchanged)
 moved_all = [n for n in moved_list.read_text().split('\n') if n] if moved_list.exists() else []
@@ -259,14 +360,33 @@ too_big = sorted(n for n, p in [*items.items(), *beside.items()] if p.stat().st_
 def digest(p):
     with open(p, 'rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()
 hashes = {n: digest(p) for n, p in sorted(items.items())}
-manifest = root / 'SHA256SUMS.txt'
+ref536 = root / REF536_MANIFEST[0]
+assert ref536.is_file() and digest(ref536) == REF536_MANIFEST[1], ('the 5.36 archive manifest (tree root SHA256SUMS.txt) is not the pinned one', REF536_MANIFEST)
+SUMS536 = dict(reversed(l.split('  ', 1)) for l in ref536.read_text().split('\n') if l)
+leaks = sorted(n for n, p in [*items.items(), *beside.items()] if SUMS536.get(n) != (hashes.get(n) or digest(p)) and LOCAL_PATH.search(p.read_bytes()))
+assert not leaks, ('REFUSED: %d new or changed members show a local path (published files hide local paths)' % len(leaks), leaks[:10])
+manifest = stage / 'SHA256SUMS.txt'   # 5.37 R-S: never written into the release tree
+if selfcheck:
+    # 5.37 R-S: --self-check stops here (nothing is written); the release's document checks run on the tree files
+    rel = (root / 'RELEASE-5.37.md').read_text(); check(rel.splitlines()[0] == '# EightMax 5.37' and not re.search(r'draft', rel, re.I), 'RELEASE-5.37.md is titled "# EightMax 5.37" and not marked draft')
+    readme = (root / 'README.txt').read_text(); check(readme.splitlines()[0] == 'EightMax 5.37' and 'RELEASE-5.37.md' in readme.split('-----')[0], 'README.txt starts with EightMax 5.37 and names RELEASE-5.37.md')
+    for f in INPUTS['documents']: check(f in items, 'document %s present in the archive' % f)   # what the archive will hold, not only the tree
+    if not INPUTS.get('regression'): check(False, 'the 5.37 regression record (release-inputs-537.json "regression" is null until the CI run is recorded)')
+    longest = max(['EightMax/' + n for n in [*items, 'SHA256SUMS.txt']], key=len)
+    out = {'selfCheck': 'release537.py', 'toolChecks': 'PASS', 'build': BUILD537, 'version': version, 'fingerprint': fp_tree,
+           'programs': {n: overlay_sha[n] for n in OVERLAY}, 'archiveMembers': len(items) + 1, 'besideMembers': len(beside) + 1,
+           'longestEntry': {'path': longest, 'characters': len(longest), 'limit': MAX_ENTRY},
+           'largestMemberBytes': max(p.stat().st_size for p in items.values()), 'memberLimitBytes': LIMIT,
+           'releaseReadiness': 'READY' if not notChecked else 'NOT READY', 'refusals': notChecked}
+    shutil.rmtree(stage, ignore_errors=True)
+    print(json.dumps(out)); sys.exit(0 if not notChecked else 3)
 manifest.write_bytes(''.join(h + '  ' + n + '\n' for n, h in hashes.items()).encode())
 items[manifest.name] = manifest
 zip_path = outdir / f'EightMax-Windows-{version}{"-DRAFT" if draft else ""}.zip'
 tmp_zip = outdir / (zip_path.name + '.tmp')
 with zipfile.ZipFile(tmp_zip, 'w') as z:
     for name, p in sorted(items.items()):
-        info = zipfile.ZipInfo('EightMax/' + name, (2026, 11, 25, 0, 0, 0)); info.create_system = 3
+        info = zipfile.ZipInfo('EightMax/' + name, ZIP_DATE); info.create_system = 3
         info.external_attr = (0o100755 if name.endswith(('.sh', '.exe')) or name in (LINUX_MWCLI536[0], LINUX_MWCLI537[0]) else 0o100644) << 16   # 5.37: both Linux mwcli executable
         info.compress_type = zipfile.ZIP_DEFLATED
         info._compresslevel = 9   # 5.9: the strongest deflate level (the archive is kept below the 100 MiB limit of the repository that distributes it)
@@ -278,9 +398,9 @@ beside_record = None
 if beside:
     bz = outdir / f'EightMax-{version}-evidence-beside{"-DRAFT" if draft else ""}.zip'; bh = {n: digest(p) for n, p in sorted(beside.items())}
     with zipfile.ZipFile(bz, 'w') as z:
-        z.writestr(zipfile.ZipInfo('EightMax/SHA256SUMS-beside.txt', (2026, 11, 25, 0, 0, 0)), ''.join(h + '  ' + n + '\n' for n, h in bh.items()))
+        z.writestr(zipfile.ZipInfo('EightMax/SHA256SUMS-beside.txt', ZIP_DATE), ''.join(h + '  ' + n + '\n' for n, h in bh.items()))
         for name, p in sorted(beside.items()):
-            info = zipfile.ZipInfo('EightMax/' + name, (2026, 11, 25, 0, 0, 0)); info.create_system = 3
+            info = zipfile.ZipInfo('EightMax/' + name, ZIP_DATE); info.create_system = 3
             info.external_attr = (0o100755 if name.endswith('mwcli') else 0o100644) << 16; info.compress_type = zipfile.ZIP_DEFLATED
             with z.open(info, 'w') as dst, p.open('rb') as src: shutil.copyfileobj(src, dst, 1 << 20)
     with zipfile.ZipFile(bz) as z: assert z.testzip() is None and len(z.namelist()) == len(beside) + 1 and max(map(len, z.namelist())) <= MAX_ENTRY
@@ -295,7 +415,7 @@ if evidence:
     ev_manifest = outdir / 'SHA256SUMS-evidence.tmp'; ev_manifest.write_bytes(''.join(h + '  ' + n + '\n' for n, h in ev_hashes.items()).encode())
     with zipfile.ZipFile(ev_path, 'w') as z:
         for name, p in [('SHA256SUMS-evidence.txt', ev_manifest), *sorted(evidence.items())]:
-            info = zipfile.ZipInfo('EightMax/' + name, (2026, 11, 25, 0, 0, 0)); info.create_system = 3; info.external_attr = (0o100755 if name.endswith(('.sh', '.exe')) else 0o100644) << 16
+            info = zipfile.ZipInfo('EightMax/' + name, ZIP_DATE); info.create_system = 3; info.external_attr = (0o100755 if name.endswith(('.sh', '.exe')) else 0o100644) << 16
             info.compress_type = zipfile.ZIP_DEFLATED; info._compresslevel = 9
             if hasattr(info, 'compress_level'): info.compress_level = 9
             with z.open(info, 'w') as dst, p.open('rb') as src: shutil.copyfileobj(src, dst, 1 << 20)
@@ -311,7 +431,7 @@ else:
     evidence_record = {'archive': 'EightMax-5.12-evidence-2.3-to-5.8.zip', 'deliveredWith': '5.12 (release-5.12/); unchanged, not delivered again', 'rebuiltFromThisTree': False,
                        'why': 'none of the %d files of validation/5.35/evidence-moved.txt is in this tree (it was made from the 5.35 archive); none is in the release archive (checked below)' % moved_absent}
 # ---- everything below reads only the extracted copy of that file ----
-clean = pathlib.Path(tempfile.mkdtemp(prefix='EightMax-release-check-'))
+clean = pathlib.Path(tempfile.mkdtemp(prefix='EightMax-release-check-', dir=work_base)); atexit.register(shutil.rmtree, clean, True)
 assert zip_path.stat().st_size < LIMIT, ('the release archive is 100 MiB or more', zip_path.stat().st_size)
 record = {'archive': zip_path.name, **({'draft': True, 'draftNote': 'a trial with release inputs that are not final; never a release'} if draft else {}), 'archiveBytes': zip_path.stat().st_size, 'archiveSha256': archive_sha, 'version': version, **({'evidenceArchive': evidence_record} if evidence_record else {}), **({'besideArchive': beside_record} if beside_record else {})}
 try:
@@ -1092,6 +1212,8 @@ try:
     if draft: record['notChecked'] = notChecked
 finally:
     shutil.rmtree(clean, ignore_errors=True)
+    shutil.rmtree(stage, ignore_errors=True)
+record['identities'] = IDENTITIES   # 5.37 R-S
 record['note'] = 'Every check after the hash was made on a copy extracted from this exact file into a new empty directory.'
 (outdir / f'EightMax-Windows-{version}{"-DRAFT" if draft else ""}.identity.json').write_text(json.dumps(record, indent=1) + '\n')
 # 5.36: the archives' SHA-256 in sha256sum format, beside them (an archive cannot hold its own hash)

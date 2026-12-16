@@ -69,9 +69,17 @@ uses threads auto (4). No default is changed from the CI figures (a 4-CPU runner
   threads, scale `local`: every workload identical across thread counts (`validation/5.37/T/threads-linux-local.json`,
   verdict PASS; `mccfr-shared` a single-thread control). The first version of this PowerShell script ran under
   PowerShell 7.4 on Linux (functional check, not kept); the current version (engine-thread labels, GPU probes, local
-  paths hidden) has not run yet. Checkpoints: `validation/5.37/T/checkpoint-linux-local.json` PASS. GPU: BLOCKED (no
+  paths hidden) ran first in the CI (below). Checkpoints: `validation/5.37/T/checkpoint-linux-local.json` PASS. GPU: BLOCKED (no
   GPU).
 * CI (4-CPU hosted runners, Linux and Windows; 1, 2, 4 and 8 threads, where 8 is oversubscribed for MCCFR training
-  only and clamped to 4 for heads-up and EV; checkpoints; GPU BLOCKED; the
-  PC script under Windows PowerShell 5.1 at 1 and 2 threads): the draft workflow `ci-drafts/eightmax-537-T.yml`,
-  **NOT RUN** until the main thread runs it.
+  only and clamped to 4 for heads-up and EV; checkpoints; GPU; the PC script under Windows PowerShell 5.1 at 1 and 2
+  threads): the T job `eightmax-537-T.yml`. Round 2 (run 49826063202, build `7f6da16c6019e6a4`, T-CI-5.37-ROUND-2.md):
+  threads PASS on Linux and Windows (the same result at every thread count), checkpoints PASS, compatibility suite
+  70/70 on both, GPU **BLOCKED** (no GPU on hosted runners), and this PC script (the same bytes as in this folder)
+  under Windows PowerShell 5.1: threads PASS at 1 and 2 threads, GPU BLOCKED. Round 1: T-CI-5.37-ROUND-1.md. Round 3
+  (run 49849110349, pinned gcc-13 for the Linux build, T-CI-5.37-ROUND-3.md): PASS 21, BLOCKED 9 (GPU), FAIL 0; threads
+  PASS on both (speed-up at 4 threads: Linux x2.12 / x2.56 / x3.36, Windows x1.95 / x2.44 / x2.69 for MCCFR deal /
+  heads-up DCFR / sampled EV; Windows: the MSYS2 UCRT64 build made on the runner, not the shipped mwcli.exe),
+  checkpoints PASS, the PC script under Windows PowerShell 5.1 (run on that MSYS2 runner build, `build\fresh\mwcli.exe`)
+  threads PASS at 1 and 2 threads, GPU **BLOCKED**. These are hosted 4-CPU runners, not this PC: they do not
+  replace the PC run.

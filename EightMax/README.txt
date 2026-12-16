@@ -1,8 +1,8 @@
-EightMax 5.37 (DRAFT: the main thread completes this section and removes "(DRAFT)" at the release)
+EightMax 5.37
 
-Release notes: RELEASE-5.37.md. Build: BUILD-5.37.md. Contract: SOLVER-API-1.0.md
-(EightMax Solver API 1.2.0). Development build of package T: 7f6da16c6019e6a4 (not the
-release build).
+Release notes: RELEASE-5.37.md. Build: BUILD-IDENTITY-5.37.md (build 7f6da16c6019e6a4,
+the SHA-256 of every program, the toolchain). Contract: SOLVER-API-1.0.md (EightMax Solver
+API 1.2.0); what changed for programs that drive mwcli: API-COMPATIBILITY-5.37.md.
 If Windows Defender has removed or blocks a program of this folder, first run
 "Allow EightMax programs in Defender.bat" (unchanged from 5.24).
 What to run on your PC: "Run 5.37 thread and GPU checks on this PC.bat" (PC-TESTS-5.37.md).
@@ -12,11 +12,36 @@ EightMax-5.37-PC-results-<date-time>.zip it writes.
 The download is EightMax-Windows-5.37.zip, with EightMax-5.37-evidence-beside.zip beside it
 (validation/5.37/beside-the-archive.txt) and EightMax-Windows-5.37.sha256.
 
-What 5.37 is (package T; packages S1 to S3: RELEASE-5.37.md):
-1. resultCompatibleWith lists the 5.36 release build 7f8469d8a33cab7f and 5.35's
-   2e68f567199245a4: the compatibility suite passed 70 of 70 (validation/5.37/T).
-2. Tools for thread scaling, checkpoint resume and the GPU checks (validation/5.37/T);
-   the thread defaults stay those of 5.36, provisional until the PC results exist.
+What 5.37 is (details: RELEASE-5.37.md):
+1. Action EV: --ev accepts up to 64,000,000 samples and an opt-in policy
+   averageThenCurrent (package S2).
+2. Heads-up DCFR: an opt-in compact layout (3 to 7 % less memory on the measured trees
+   from 89 MiB up; more on small trees), a memory model, resumable checkpoints; 8-bit sums failed their validation and are
+   disabled (package S3).
+3. Windows test fixes and the host setting EIGHTMAX_HU_CORE (package S1).
+4. resultCompatibleWith lists the 5.36 release build 7f8469d8a33cab7f and 5.35's
+   2e68f567199245a4. Defaults are unchanged: the tested requests (70 compatibility checks,
+   15 --ev requests, 40 heads-up cases on Linux) gave the same bytes as 5.36; Windows
+   heads-up identity with 5.36: NOT RUN.
+CI results of this build (WINDOWS-CI-5.37-ROUND-4.md, T-CI-5.37-ROUND-2.md,
+T-CI-5.37-ROUND-3.md):
+- Windows regression 933 passed, 1 FAILED, 113 skipped. The failure, c1d520 with the
+  automatic AVX2 heads-up core, is OPEN (WINDOWS-REGRESSION-FIXES-5.37.md sections 4, 8).
+- Compatibility suite 70 of 70 on Linux with the shipped mwcli; on Windows 70 of 70 with
+  the T job's MSYS2 runner build (not the shipped mwcli.exe; for the shipped mwcli.exe:
+  Windows CI round 4 compat job exit 0, no count recorded); --ev identity with 5.36 PASS
+  (Linux); threads and checkpoints PASS on Linux and Windows (Windows: MSYS2 runner build);
+  GPU BLOCKED (no GPU on CI).
+- Heads-up identity with 5.36 holds only for the pinned compiler (gcc 13.3): the CI
+  build with gcc 15.2 differed (FAIL on record). T round 3 (run 49849110349) with the
+  pinned gcc-13: PASS 21, BLOCKED 9 (GPU), FAIL 0; heads-up identity with 5.36 PASS
+  (40 cases, 120 comparisons, Linux). The shipped mwcli.exe: heads-up identity NOT RUN.
+- Heads-up cells B0 refused (HU-CELLS-5.37-ROUND-1.md, -2.md): of 16, 2 measured (one
+  only with the 5.37 compact layout, peak 8086.1 MiB), 14 NOT RUN above 8192 MiB.
+- Thread defaults are those of 5.36, provisional until the PC results exist.
+Full regression on Linux with the release build (validation/5.37/final-regression/):
+1047 tests, 1008 PASS, 0 FAIL, 39 SKIPPED. It does not cover the Windows c1d520 FAIL:
+5.37 is not fully accepted.
 No GPU and no Windows PC has run 5.37 yet.
 Nothing here is a claim of GTO accuracy. Trained strategies stay approximate.
 

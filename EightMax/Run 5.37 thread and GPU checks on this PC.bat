@@ -5,8 +5,8 @@ echo EightMax 5.37: thread and GPU checks for this PC (PC-TESTS-5.37.md; m66-des
 echo.
 echo   1. Threads: four workloads (8-max preflop training with deal streams, the same with the shared stream, a heads-up
 echo      flop solve, a sampled action EV) at 1, 2, 4, 6, 8, 12, 16 and 24 threads, twice each: time, speed, memory and
-echo      whether every thread count gives the same result. Counts above this PC's logical processors are marked
-echo      "oversubscribed".
+echo      whether every thread count gives the same result. Training runs above this PC's logical processors are
+echo      marked "oversubscribed"; the heads-up solve and the EV are clamped by the engine to the logical processors.
 echo   2. GPU: CUDA and OpenCL against the CPU (equity, the heads-up best response, the desktop GPU self-test). Without a
 echo      usable GPU these checks are BLOCKED (nothing about a GPU was tested), never passed.
 echo.

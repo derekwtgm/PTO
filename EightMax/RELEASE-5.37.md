@@ -1,8 +1,67 @@
-# EightMax 5.37 (DRAFT: packages S1, S2, S3 and T)
+# EightMax 5.37
 
-5.37 succeeds 5.36 (release build `7f8469d8a33cab7f`). This draft holds the section of package S1; packages S2 and S3
-(m66-design sections 3 and 4) add theirs. Nothing in this file has run on Windows yet; every Windows statement is an
-expectation until the Windows CI run of 5.37 (NOT RUN).
+5.37 succeeds 5.36 (release build `7f8469d8a33cab7f`). Build **`7f6da16c6019e6a4`** (BUILD-IDENTITY-5.37.md: every
+program's SHA-256, the toolchain, `resultCompatibleWith` and its evidence). Solver API `1.2.0`, additions only
+(API-COMPATIBILITY-5.37.md, SOLVER-API-1.0.md sections 3A and 3B). The package sections below (S1, S2, S3, T) are the
+development records as each package finished; a "NOT RUN" inside them is the state at that time. The CI results that
+came later are in the next section. Nothing here is a claim of GTO accuracy; trained strategies stay approximate.
+
+## Release state: the CI results of build 7f6da16c6019e6a4
+
+Records in this folder (copied unchanged from the eightmax-5.37 branch): WINDOWS-CI-5.37-ROUND-3.md,
+WINDOWS-CI-5.37-ROUND-4.md, T-CI-5.37-ROUND-1.md, T-CI-5.37-ROUND-2.md, T-CI-5.37-ROUND-3.md, HU-CELLS-5.37-ROUND-1.md,
+HU-CELLS-5.37-ROUND-2.md. Only PASS is a pass.
+
+| item | result | source |
+|---|---|---|
+| Windows CI round 4 (run 49815438673): build | success; the pinned-toolchain build reproduces the development programs byte for byte (Linux `mwcli` `f2ba4d20...`, `mwcli.exe` `15082670...`; all four Windows programs per the main thread's comparison) | WINDOWS-CI-5.37-ROUND-4.md; BUILD-IDENTITY-5.37.md |
+| Windows CI round 4: compatibility suite on Windows | exit 0 | WINDOWS-CI-5.37-ROUND-4.md |
+| Windows CI round 4: full regression on Windows | 933 passed, **1 failed**, 113 skipped, 0 timed out | WINDOWS-CI-5.37-ROUND-4.md |
+| the failure: c1d520 (v520_hu, automatic AVX2+FMA heads-up core, preset Ks7d2c) | **FAIL, OPEN**: raked difference 8.674472795149324e-3 against the bound 6.450e-3, the same number in rounds 2, 3 and 4 (deterministic). The bound is not widened. | WINDOWS-CI-5.37-ROUND-4.md; WINDOWS-REGRESSION-FIXES-5.37.md sections 4 and 8 |
+| T round 2 (run 49826063202): threads, same result at every thread count | PASS on Linux and Windows (4-CPU hosted runners; Windows: the MSYS2 runner build, not the shipped mwcli.exe) | T-CI-5.37-ROUND-2.md |
+| T round 2: checkpoints (MCCFR 8/8, heads-up 8/8, killed 1/1) | PASS on Linux and Windows (Windows: the MSYS2 runner build, not the shipped mwcli.exe) | T-CI-5.37-ROUND-2.md |
+| T round 2: compatibility suite | PASS 70/70 on Linux and on Windows (Windows: the MSYS2 runner build, not the shipped mwcli.exe; the shipped mwcli.exe has the round 4 compat exit 0 above and 70/70 under Wine, functional only) | T-CI-5.37-ROUND-2.md |
+| T round 2: `--ev` identity with 5.36 | PASS, 15 requests, 0 differences | T-CI-5.37-ROUND-2.md |
+| T round 2: GPU (cuda-equity, opencl-brhu, gpu-test) | **BLOCKED** (no GPU on hosted runners; nothing about a GPU was tested) | T-CI-5.37-ROUND-2.md |
+| T round 2: heads-up identity with 5.36 | **FAIL**, caused by the runner's compiler: ubuntu-latest's gcc 15.2 build differs in every AVX2 float32 case; probe run 49843117542 shows the gcc 13.3 build identical to 5.36 (16 of 16) on the same kind of AMD runner. The FAIL stays on record. | T-CI-5.37-ROUND-2.md; WINDOWS-REGRESSION-FIXES-5.37.md section 8 |
+| T round 3 (run 49849110349, build 7f6da16c6019e6a4): counts | **PASS 21, BLOCKED 9, FAIL 0** (the 9 BLOCKED are GPU checks: no CUDA or OpenCL device on hosted runners) | T-CI-5.37-ROUND-3.md |
+| T round 3: heads-up identity with 5.36 (Linux, pinned gcc-13 13.3.0 on ubuntu-24.04; runner `mwcli` byte-identical to `f2ba4d20...`) | **PASS**, 40 cases, 120 comparisons, all identical | T-CI-5.37-ROUND-3.md |
+| T round 3: `--ev` identity with 5.36; compatibility suite | PASS (15 requests, 0 differences); PASS 70/70 on Linux and on Windows (Windows: the MSYS2 runner build, not the shipped mwcli.exe) | T-CI-5.37-ROUND-3.md |
+| T round 3: checkpoints; threads | PASS on Linux and Windows (MCCFR 8/8, heads-up 8/8, killed 1/1); threads PASS on both, same result at every thread count (4-CPU hosted runners, speed-ups at 4 threads Linux x2.12 / x2.56 / x3.36, Windows x1.95 / x2.44 / x2.69 for MCCFR deal / heads-up DCFR / sampled EV; Windows: MSYS2 runner build); pc-537.ps1 under Windows PowerShell 5.1 on the same MSYS2 runner build (`build\fresh\mwcli.exe`, not the shipped mwcli.exe): threads PASS at 1 and 2 threads | T-CI-5.37-ROUND-3.md |
+| T round 3: GPU | **BLOCKED** on both and in pc-537.ps1 (not a GPU result) | T-CI-5.37-ROUND-3.md |
+| heads-up identity with 5.36 of the shipped Windows `mwcli.exe` | **NOT RUN** (no CI round ran the heads-up identity on Windows) | - |
+| heads-up cells B0 refused (runs 49851343674, 49859825018; 16 GB runner, limit 8192 MiB, 30 iterations: memory measurement, not converged) | 16 cells: 2 measured (one solved by 5.36 and 5.37, compact layout saves 245.9 MiB with an identical solution; one solved only by the 5.37 compact layout, peak 8086.1 MiB), **14 NOT RUN** (compact estimate above 8192 MiB) | HU-CELLS-5.37-ROUND-1.md; HU-CELLS-5.37-ROUND-2.md |
+| full regression on Linux with the release build (2026-12-16, 4,648 s; the record the release archive is made from, as for 5.36) | **1047 tests, 1008 PASS, 0 FAIL, 39 SKIPPED** (1046 top-level results; host suite v520_js 32 tests, 29 PASS, 0 FAIL, 3 SKIPPED). Linux only: it does not change the Windows c1d520 FAIL above. An earlier run stopped by a container restart after 523 tests is kept as interrupted and not counted. | validation/5.37/final-regression/README.md |
+| PC tests (threads 1 to 24, GPU on the RTX 4060 Ti PC) | **NOT RUN** | PC-TESTS-5.37.md |
+
+What this means:
+* **The compiler matters.** The heads-up AVX2 core is compiled without `-ffp-contract=off`; GCC 15 fuses multiply-add
+  operations differently from GCC 13. The shipped programs are built with the pinned toolchain (gcc 13.3 for Linux,
+  MinGW-w64 GCC 13.2 posix for Windows; BUILD-IDENTITY-5.37.md), and the heads-up identity with 5.36 holds for that
+  toolchain only. T round 3 confirms it on CI for Linux (pinned gcc-13: 40 cases / 120 comparisons identical); the
+  heads-up identity of the shipped Windows `mwcli.exe` with 5.36 is NOT RUN.
+* **c1d520 stays a FAIL** with the automatic AVX2 core on Windows (WINDOWS-REGRESSION-FIXES-5.37.md sections 4 and 8:
+  FMA contraction is the whole difference; the `gen` core test passes). Changing the AVX2 compile flags would change
+  the Windows heads-up bits of every solve against 5.36, so it is not done in 5.37.
+* **GPU**: no GPU result exists for 5.37 (BLOCKED on CI; the PC test is NOT RUN).
+* **Thread defaults** are those of 5.36 and stay **provisional** until the PC results exist; the CI speed-ups come from
+  4-CPU hosted runners, not the target PC.
+* `resultCompatibleWith` = `["7f8469d8a33cab7f", "2e68f567199245a4"]`: compatibility suite 70/70 on Linux (shipped
+  `mwcli`) and on Windows (MSYS2 runner build; shipped `mwcli.exe`: round 4 compat exit 0), `--ev` identity PASS (Linux), heads-up identity for the pinned toolchain only (Linux: T round 3 PASS; shipped Windows
+  `mwcli.exe`: NOT RUN) (API-COMPATIBILITY-5.37.md section 4).
+
+## Release archive
+
+Made by `validation/5.37/release537.py` from this tree and the build folder (layout of the 5.36 release):
+`EightMax-Windows-5.37.zip`, `EightMax-Windows-5.37.sha256` (sha256sum format, both archives),
+`EightMax-Windows-5.37.identity.json` (with the build identities) and `EightMax-5.37-evidence-beside.zip` (files no test
+or check reads: `validation/5.37/beside-the-archive.txt`). The script takes the four Windows programs, the interface,
+`build-info.json` and the Linux `mwcli` from the build folder and refuses any other bytes; every entry path is at most
+120 characters and every file below 100 MiB; the same inputs give the same ZIP bytes. Trial runs:
+`validation/5.37/R-S/`. The release run stops while no regression record without failures is recorded in
+`validation/5.37/release-inputs-537.json`. The recorded one is the full Linux regression of the release build
+(validation/5.37/final-regression/: 1047 tests, 1008 PASS, 0 FAIL, 39 SKIPPED), the same kind of record 5.36 was released
+on. The Windows regression still has the c1d520 failure, so **5.37 is released but not fully accepted**.
 
 ## Package S1: the 18 Windows regression failures of 5.36
 
@@ -88,7 +147,7 @@ test expectations: `TEST-EXPECTATION-CHANGES-5.37.md` section 7. Solver API `1.1
   let a caller see how much rests on current rows.
 * **Variance reduction (design 3.1 item 3): not implemented** (no estimator demonstrated unbiased and better; the
   protocol for a later package is in MATHEMATICAL-VALIDATION-5.37.md section 6).
-* **Compatibility**: every request 5.36 completes gives the same bytes (requests 5.36 refuses can change: `samples`
+* **Compatibility**: the tested requests 5.36 completes gave the same bytes (Linux; requests 5.36 refuses can change: `samples`
   above 2,000,000 are accepted and the range message names 64000000). Compatibility suite 70 of 70 PASS
   (`compat-linux-S2.json`, build `94e4ca4f56a7eba9`); 15 `--ev` requests (akq, fi-light, river-hu, turn-3way; exact
   and sampled) vs the 5.36 release program `7f8469d8a33cab7f`: 0 differences outside timing and memory fields
@@ -239,7 +298,8 @@ tools and commands: `validation/5.37/T/` (README.txt). Nothing of package T has 
   15 `--ev` requests equal bit for bit to the 5.36 release program (`ev-identity-T.json`) and by 40 heads-up cases
   (120 comparisons of solution, `--hu-node`, `--hu-check64`) equal to it (`hu-identity-T.json`). Test change:
   TEST-EXPECTATION-CHANGES-5.37.md section 9. `apiVersion` stays 1.2.0. No Windows compat result of a 5.37 T build
-  exists yet: the CI draft runs the suite on `mwcli.exe` on a Windows runner.
+  existed when package T finished (T rounds 1 and 2 later gave 70/70 on Windows with the MSYS2 runner build, not the
+  shipped `mwcli.exe`: section "Release state").
 * **Thread measurement tool** `validation/5.37/T/threads-537.cjs` (inputs `inputs/plan-537.json`, scales local / ci /
   pc): wall time, rate (deals/s, iterations/s, samples/s), peak RSS and result hash per thread count for MCCFR
   preflop 8-max (deal streams, thread choice auto and fixed; the shared stream, which the engine trains on one
@@ -261,7 +321,7 @@ tools and commands: `validation/5.37/T/` (README.txt). Nothing of package T has 
   The `--cuda-info` and `--opencl-info` probes only say whether a device is present and are not counted as checks; a
   usable OpenCL device with skipped or untested checks is a FAIL. Local: BLOCKED 3 of 3 checks (`gpu-linux-local.json`;
   the machine has no GPU). No GPU result exists for 5.37.
-* **CI job draft** `ci-drafts/eightmax-537-T.yml` (Linux and Windows 4-CPU runners: threads 1, 2, 4 and 8, the last
+* **CI job** `eightmax-537-T.yml` (run by the main thread as `.github/workflows/eightmax-537-T.yml` of branch eightmax-5.37; the development tree keeps a byte-identical copy, which is not in the release archive) (Linux and Windows 4-CPU runners: threads 1, 2, 4 and 8, the last
   oversubscribed for MCCFR only; checkpoints; GPU checks, BLOCKED on hosted runners; the compatibility suite on both
   systems and identity against the in-tree 5.36 reference program (SHA-256 and build checked); the PC script under
   Windows PowerShell 5.1; results pushed to branches `eightmax-537-results/<run id>-<part>`; a verdict table with
@@ -275,15 +335,15 @@ tools and commands: `validation/5.37/T/` (README.txt). Nothing of package T has 
   `EightMax-Windows-5.37.zip`, `.sha256`, `.identity.json`, `EightMax-5.37-evidence-beside.zip`; entries at most 120
   characters; files below 100 MiB; a file listed beside but absent stops a release, as in 5.36), its inputs
   `validation/5.37/release-inputs-537.json` (PROVISIONAL: build `7f6da16c6019e6a4`) and
-  `validation/5.37/beside-the-archive.txt`. The final archive is not built. A draft trial
+  `validation/5.37/beside-the-archive.txt`. The final archive is not built. A trial
   (`validation/5.37/T/release-trial-537.txt`) found the archive over the 100 MiB limit with the 5.36 beside list
   (104,890,534 bytes); with `validation/5.6/convergence/main/raw-merged.jsonl` (12 MB, read by no test or check, only
-  by `source/tools/research56.py`) moved beside, the draft archive was 103,242,232 bytes; trial 3 on
+  by `source/tools/research56.py`) moved beside, the trial archive was 103,242,232 bytes; trial 3 on
   `7f6da16c6019e6a4`: 103,260,792 bytes, 1.6 MB below the limit.
 
 ### Known limitations of package T
 
-- Thread counts above 2, Windows and GPU: NOT RUN (CI draft and PC launcher written). The local speed-ups are one
+- Thread counts above 2, Windows and GPU: NOT RUN when package T finished (CI job and PC launcher written; CI results: section "Release state"). The local speed-ups are one
   run each on a machine shared with another agent's work.
 - Peak RSS on Linux (`getrusage` `ru_maxrss` of the child, and the engine's own `processPeakRssMiB`) includes the
   launching process's resident set at the fork: a program whose own peak is below its parent's RSS reports the
@@ -293,8 +353,10 @@ tools and commands: `validation/5.37/T/` (README.txt). Nothing of package T has 
   `threads-linux-local.json` is above it). The PowerShell script on Linux inherits PowerShell's much larger resident
   set; its Linux RSS figures are not measurements of the program. Windows `PeakWorkingSet64` has no such floor but is polled every 50 ms (a lower bound).
 - `pc-537.ps1` hashes the EV result as the SHA-256 of evBits, samples and status (narrower than the Node tool's
-  canonical result); it is run under Windows PowerShell 5.1 only by the CI draft (NOT RUN).
-- The Windows build of the CI draft is the MSYS2 build of `windows.yml`, not the release's MinGW cross build.
+  canonical result); it is run under Windows PowerShell 5.1 only by the CI job (T rounds 1 and 2: threads PASS at 1 and 2 threads).
+- The Windows build of the CI job is the MSYS2 build of `windows.yml`, not the release's MinGW cross build.
 - Heads-up DCFR and the sampled EV cannot be oversubscribed: the engine clamps their threads to the logical processors.
   `mccfr-shared` tests no threading. The thread-label logic was checked only on Linux under `taskset` (2 CPUs).
-- The reviewed `pc-537.ps1` (engine-thread labels, GPU probes, local-path hiding) has not run anywhere yet.
+- The reviewed `pc-537.ps1` (engine-thread labels, GPU probes, local-path hiding) has not run anywhere yet. (Later: T rounds 1 and 2 ran this same script, byte for byte, under Windows PowerShell 5.1 on a hosted
+  runner: threads PASS at 1 and 2 threads; GPU BLOCKED in round 2 (round 1: opencl-brhu FAIL, a job defect: its
+  fixtures were not on the branch); T-CI-5.37-ROUND-1.md, T-CI-5.37-ROUND-2.md.)

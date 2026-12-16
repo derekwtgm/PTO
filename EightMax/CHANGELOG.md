@@ -1,21 +1,37 @@
-# EightMax 5.37 (draft)
+# EightMax 5.37
 
-Release notes: RELEASE-5.37.md (packages S1, S2, S3 and T; draft). Development build of package T `7f6da16c6019e6a4`
-(previous `e8192df0b53af998`; the first T build `247e956fd84faaab` is superseded); the release build is recorded by the main thread (BUILD-5.37.md,
-`validation/5.37/release-inputs-537.json`).
+Release notes: RELEASE-5.37.md (packages S1, S2, S3, T and the release state). Build `7f6da16c6019e6a4`
+(BUILD-IDENTITY-5.37.md: program SHA-256s, toolchain, resultCompatibleWith evidence). Solver API `1.2.0`
+(API-COMPATIBILITY-5.37.md). Superseded development builds: `e8192df0b53af998` (S3), `94e4ca4f56a7eba9` (S2),
+`bb17b5fe2b7fc0b3` (S1), the first T build `247e956fd84faaab` (RELEASE-5.37.md).
 
-- **resultCompatibleWith** (package T): `--capabilities` lists the 5.36 release build `7f8469d8a33cab7f` first, then
-  `2e68f567199245a4`; proved by the compatibility suite (70 of 70, `validation/5.37/T/compat-linux-T.json`) and by
-  `--ev` and heads-up outputs equal to the 5.36 release program (`ev-identity-T.json`, `hu-identity-T.json`). Test
-  change: TEST-EXPECTATION-CHANGES-5.37.md section 9.
-- **Thread, checkpoint and GPU tools** (package T, `validation/5.37/T/`): `threads-537.cjs` (wall time, rate, peak
-  RSS and result hash per thread count; a hash difference is a FAIL), `checkpoint-537.cjs` (save + resume = an
-  uninterrupted run for MCCFR EMMW4 and heads-up DCFR EM8SOL4), `gpu-537.cjs` (CUDA and OpenCL against the CPU; no
-  GPU = BLOCKED), `summarize-537.cjs`; local Linux runs at 1 and 2 threads PASS, GPU BLOCKED. CI job draft
-  `ci-drafts/eightmax-537-T.yml` (NOT RUN); PC launcher "Run 5.37 thread and GPU checks on this PC.bat" with
-  PC-TESTS-5.37.md (NOT RUN). Thread defaults unchanged and provisional.
-- **Release script** `validation/5.37/release537.py` with `release-inputs-537.json` and `beside-the-archive.txt`
-  (the layout of the 5.36 release; `--draft` for a trial). The archive is not built.
+- **Package S1:** Windows test fixes for 17 of the 18 regression failures of 5.36; host setting
+  `EIGHTMAX_HU_CORE=gen|avx2|auto`; Windows `mwcli.exe` gains the `gen` core.
+- **Package S2 (API 1.1.0):** `--ev` `samples`/`minSamples` up to 64,000,000; `policy: "averageThenCurrent"` (opt-in);
+  capabilities `features.evPolicies`, `features.evMaxSamples`.
+- **Package S3 (API 1.2.0):** heads-up `layout=compact` (opt-in), the 5.37 memory model (`predictedPeakRssMiB`),
+  `sums8=1` (failed its validation; disabled), EM8SOL4 checkpoints `checkpoint=`/`checkpointEvery=`/`resume=`.
+- **Package T:** `resultCompatibleWith` `["7f8469d8a33cab7f", "2e68f567199245a4"]`; thread, checkpoint and GPU tools
+  (`validation/5.37/T/`), the PC launcher "Run 5.37 thread and GPU checks on this PC.bat" (PC-TESTS-5.37.md).
+- **Release preparation (package R-S):** `validation/5.37/release537.py` takes the programs from the build folder and
+  refuses other bytes, writes the build identities into the identity record, writes nothing into the tree, and has
+  `--self-check` and `--help`; the CI records are in this folder (seven: WINDOWS-CI-5.37-ROUND-3.md and -4.md,
+  T-CI-5.37-ROUND-1.md to -3.md, HU-CELLS-5.37-ROUND-1.md and -2.md); BUILD-IDENTITY-5.37.md/.json and
+  API-COMPATIBILITY-5.37.md are new.
+- **Full regression on Linux with the release build** (validation/5.37/final-regression/): 1047 tests, 1008 PASS,
+  0 FAIL, 39 SKIPPED; host suite v520_js 29 PASS, 0 FAIL, 3 SKIPPED. The release archive is made from this record (as
+  5.36 was); it does not cover the Windows c1d520 FAIL, so 5.37 is not fully accepted.
+- **CI results** (WINDOWS-CI-5.37-ROUND-4.md, T-CI-5.37-ROUND-2.md, T-CI-5.37-ROUND-3.md, HU-CELLS-5.37-ROUND-1.md and
+  -2.md): Windows regression 933 passed, 1 failed, 113 skipped, 0 timed out; the failure c1d520 (automatic AVX2 core)
+  is OPEN; compatibility suite 70/70 on Linux (shipped `mwcli`) and Windows (MSYS2 runner build, not the shipped
+  `mwcli.exe`, which has round 4 compat exit 0); `--ev` identity PASS (Linux); threads and checkpoints PASS (Windows:
+  MSYS2 runner build, pc-537.ps1 included); Windows heads-up identity NOT RUN; GPU BLOCKED (no GPU); heads-up identity FAIL with the
+  runner's gcc 15.2 build, identical with gcc 13.3 (probe run 49843117542): the identity holds for the pinned
+  toolchain only; T round 3 (run 49849110349) with the pinned gcc-13: PASS 21, BLOCKED 9 (GPU), FAIL 0, heads-up
+  identity with 5.36 PASS (40 cases, 120 comparisons, Linux), `--ev` identity PASS, compat 70/70 Linux and Windows
+  (Windows: MSYS2 runner build), checkpoints and threads PASS; heads-up identity of the shipped `mwcli.exe` NOT RUN.
+  Heads-up cells B0 refused (16): 2 measured (compact layout saves 245.9 MiB; one cell solved only by the 5.37 compact
+  layout, peak 8086.1 MiB), 14 NOT RUN above 8192 MiB. Thread defaults unchanged and provisional.
 
 # EightMax 5.36
 

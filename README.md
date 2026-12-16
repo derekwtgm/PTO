@@ -26,3 +26,20 @@ This branch holds the EightMax solver source and its 5.36 development.
   (`364ce9afb667700d8e818a3fbf82422d0d0fe3305942be8108d195444914fc84`: nine old Linux programs and two archived flop-solve files
   moved beside the archive to keep it under 100 MiB; extract both into the same folder to get the complete tree), the identity
   record of `validation/5.36/release536.py`, its log and the SHA-256 file (`sha256sum -c EightMax-Windows-5.36.sha256`).
+
+## 5.37 (build `7f6da16c6019e6a4`) - released, not fully accepted
+
+- `EightMax/` holds the 5.37 source (fingerprint `7f6da16c6019e6a4`), its documents (RELEASE-5.37.md, BUILD-IDENTITY-5.37.md,
+  API-COMPATIBILITY-5.37.md, PC-TESTS-5.37.md, the CI records) and the `validation/5.37/` records. Solver API `1.2.0`;
+  `resultCompatibleWith` `["7f8469d8a33cab7f", "2e68f567199245a4"]`.
+- `release-5.37/` holds the delivered archives, made by `EightMax/validation/5.37/release537.py` (non-draft; two runs gave the same bytes):
+  - `EightMax-Windows-5.37.zip`: SHA-256 `99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01`, 103,575,837 bytes;
+  - `EightMax-5.37-evidence-beside.zip`: SHA-256 `35e326268d42b36d88c42242a6e242d482768b5f2067ac64ab484f9ea51cbd5b`, 12,502,707 bytes
+    (files no test reads, moved beside the archive to keep it under 100 MiB; extract both into the same folder for the complete tree);
+  - `EightMax-Windows-5.37.identity.json` (build identities, program SHA-256s, CI evidence), `EightMax-Windows-5.37.sha256`
+    (`sha256sum -c`), `release537-run.log`.
+- Regression record: the full Linux regression of the release build, 1047 tests, 1008 PASS, 0 FAIL, 39 SKIPPED
+  (`EightMax/validation/5.37/final-regression/`).
+- **Not fully accepted:** the Windows CI regression has 1 FAIL, c1d520 (automatic AVX2+FMA heads-up core, raked 8.674e-3 against
+  the bound 6.450e-3; the bound is not widened). Not run: a Windows PC, a GPU, heads-up identity of the shipped `mwcli.exe`
+  with 5.36 (RELEASE-5.37.md, "Release state").

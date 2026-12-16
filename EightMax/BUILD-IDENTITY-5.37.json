@@ -1,0 +1,103 @@
+{
+ "format": "eightmax-build-identity",
+ "version": "5.37",
+ "build": "7f6da16c6019e6a4",
+ "source": {
+  "developmentCommit": "559fd0d (branch dev-5.37; the build-fingerprinted source is identical to commit fe4726e70e2034dcd76f38f2ca0df6fd438abf44 of branch eightmax-5.37)",
+  "fingerprint": "source/tools/fingerprint.js over source/VERSION, source/native, web, wasm, tools, tests, studies and .github/workflows"
+ },
+ "apiVersion": "1.2.0",
+ "programs": {
+  "EightMax.exe": {
+   "sha256": "d0e5d98a02bc0aa98708e0b4242b0f7bf60ede2cb5d1a0437f568736bfc99c5a",
+   "bytes": 7437824,
+   "platform": "windows-x64"
+  },
+  "mwcli.exe": {
+   "sha256": "15082670bc3ca20870bc347dfdda3f2222a06a97040b5b1f5ad2b901fc2c8f96",
+   "bytes": 5364736,
+   "platform": "windows-x64"
+  },
+  "eqtime.exe": {
+   "sha256": "ef5e4c73d8cb4e2e407aa712d709700000ffdc03a4fe3c27e85b58d1889c4ab3",
+   "bytes": 2989056,
+   "platform": "windows-x64"
+  },
+  "gpustress.exe": {
+   "sha256": "cacef9506de6d3b5b5dc5bdea25d03fa600ca9225867e198876474b6c80cb749",
+   "bytes": 2841088,
+   "platform": "windows-x64"
+  }
+ },
+ "interface": {
+  "EightMax-Offline.html": {
+   "sha256": "506c791b0f8401d3a29b2dbac9d74272f8902cc0f743be39c993fd457ae7f92f",
+   "bytes": 2869935
+  }
+ },
+ "buildInfo": {
+  "build/build-info.json (shipped as BUILD-INFO.json)": {
+   "sha256": "ba704f55b864fa0bc9f61f5897c6dd2abfdfc4b6a432072544b14ea54b2031c8",
+   "bytes": 46219
+  }
+ },
+ "linuxMwcli": {
+  "path": "validation/5.37/linux-bin/mwcli (in the release archive; build/linux/mwcli of the build)",
+  "sha256": "f2ba4d200cd11e94f20f7e4a723a721d7e3c6463713f90dadcfa6cf819c26ec3",
+  "bytes": 4641712,
+  "platform": "linux-x64"
+ },
+ "reproducedBy": {
+  "run": "49815438673 (5.37 Windows CI round 4, pinned toolchain)",
+  "result": "Linux mwcli and Windows mwcli.exe byte-identical to the development builds; the four Windows programs of this record reproduced byte for byte",
+  "record": "WINDOWS-CI-5.37-ROUND-4.md"
+ },
+ "notTheseFiles": "the *.exe files committed at the tree root are the 5.36 programs (byte-identical to the 5.36 release archive); they are not 5.37",
+ "toolchain": {
+  "linux": {
+   "compiler": "gcc-13 / g++-13 13.3.0-6ubuntu2~24.04.1",
+   "command": "CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux build/native.html build/linux"
+  },
+  "windows": {
+   "compiler": "MinGW-w64 GCC 13.2 posix cross compiler (x86_64-w64-mingw32-gcc-posix / g++-posix)",
+   "command": "CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix sh source/native/build.sh windows build/native.html build/windows"
+  },
+  "pinnedPackages": {
+   "PIN_MINGW_GCC": "13.2.0-6ubuntu1+26.1",
+   "PIN_MINGW_W64": "11.0.1-3build1",
+   "PIN_BINUTILS_MINGW": "2.41.90.20240122-1ubuntu1+11.4",
+   "PIN_LIBZ_MINGW": "1.3.1+dfsg-1",
+   "PIN_GCC13": "13.3.0-6ubuntu2~24.04.1",
+   "PIN_NODE": "22.23.5"
+  },
+  "pinnedPackagesSource": ".github/workflows/eightmax-5.37-windows.yml (branch eightmax-5.37), env block",
+  "interfaceBundle": "Node v22.23.5 (node source/tools/build.js build)",
+  "note": "the heads-up AVX2 core is compiled without -ffp-contract=off, so its float32 bits depend on the compiler version: gcc 15.2 gave other bits (T round 2, run 49826063202; probe run 49843117542). The identity with 5.36 holds for this pinned toolchain only (WINDOWS-REGRESSION-FIXES-5.37.md section 8)."
+ },
+ "resultCompatibleWith": [
+  "7f8469d8a33cab7f",
+  "2e68f567199245a4"
+ ],
+ "resultCompatibleWithEvidence": [
+  {
+   "what": "compatibility suite (source/tests/compat, 70 checks: states, node outputs, EV and gain bits)",
+   "linux": "PASS 70/70 (validation/5.37/T/compat-linux-T.json; T round 2 run 49826063202)",
+   "windows": "PASS 70/70 (T round 2 run 49826063202; the MSYS2 runner build, not the shipped mwcli.exe); shipped mwcli.exe: Windows CI round 4 compat job exit 0, no count recorded (run 49815438673)",
+   "wine": "70/70 (validation/5.37/T/compat-wine-T.json; functional evidence only)"
+  },
+  {
+   "what": "--ev identity against the 5.36 release program 7f8469d8a33cab7f",
+   "result": "PASS: 15 requests, 0 differences outside timing and memory fields (validation/5.37/T/ev-identity-T.json; T round 2 run 49826063202)"
+  },
+  {
+   "what": "heads-up identity against the 5.36 release program",
+   "result": "identical for the pinned toolchain only: 40 cases / 120 comparisons identical with the gcc 13.3 build (validation/5.37/T/hu-identity-T.json); probe run 49843117542: the gcc 13.3 build identical to 5.36 in 16 of 16 cases on an AMD runner; T round 2 (run 49826063202): FAIL with the runner's gcc 15.2 build (all AVX2 float32 cases differ); T round 3 (run 49849110349) with the pinned gcc-13 on ubuntu-24.04: PASS, 40 cases / 120 comparisons identical (runner mwcli byte-identical to f2ba4d20..., T-CI-5.37-ROUND-3.md); the shipped Windows mwcli.exe: NOT RUN"
+  }
+ ],
+ "openItems": [
+  "c1d520 with the automatic AVX2 core on Windows: FAIL, OPEN (WINDOWS-REGRESSION-FIXES-5.37.md sections 4 and 8)",
+  "heads-up identity with 5.36 of the shipped Windows mwcli.exe: NOT RUN (T round 3, run 49849110349: PASS 21, BLOCKED 9 (GPU), FAIL 0, Linux heads-up identity PASS)",
+  "GPU checks: BLOCKED on CI (no GPU); PC test NOT RUN",
+  "thread defaults: provisional until the PC results"
+ ]
+}
