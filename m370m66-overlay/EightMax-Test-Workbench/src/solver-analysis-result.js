@@ -104,6 +104,11 @@
     'hu-exploitability': 'Exploitability of the stored heads-up strategy within the solved bet-size tree (not a GTO claim for the real game)',
     'size-not-in-tree': 'A recorded size could not be added to the solved tree',
     'mw-route-for-heads-up': 'MCCFR postflop route used for a heads-up spot (labelled fallback: the DCFR solver was not available or not chosen)',
+    // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 1): two-stage EV
+    'ev-second-run': 'Two-stage EV: the first EV was not precise enough; an independent second EV with more samples is shown and judged alone (never pooled)',
+    'ev-samples-capped': 'Two-stage EV: the samples needed for the EV precision are above the engine maximum or the time budget; no second run (ev-ci95 FAIL)',
+    'ev-second-run-failed': 'Two-stage EV: the second EV run failed or did not complete; the first run is shown and its ev-ci95 FAIL stands',
+    'ev-second-seed-shared': 'Two-stage EV: no second seed whose block streams start at no start of the first run was found in 1,000 tries; the second run shares streams with the first (recorded)',
   });
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -364,6 +369,11 @@
   }
 
   const VOLATILE = Object.freeze(['timing', 'resources']);
+  // 0.37.0 Milestone 6.6 (package Q): the measured times of the EV runs (and what is derived from them: the time cap, the effective budget,
+  // the predictions, the cap) and the EV output hashes (each output holds its own run times) are measurements, not part of a stable result
+  const VOLATILE_66 = Object.freeze(['coverage.quality.evRuns.wallMs', 'coverage.quality.evRuns.workMs', 'coverage.quality.evRuns.outputSha256', 'reproducibility.evRuns.outputSha256',
+    'coverage.quality.evTwoStage.timeCapSamples', 'coverage.quality.evTwoStage.timeBudgetEffectiveMs', 'coverage.quality.evTwoStage.predictedPerSampleMs',
+    'coverage.quality.evTwoStage.predictedOverheadMs', 'coverage.quality.evTwoStage.predictedSecondMs', 'coverage.quality.evTwoStage.cap', 'coverage.quality.checks.detail.twoStage.cap']);
   /** Sorted-key JSON text. opts.stable: without timing, resources and machine-dependent fields (program path and hash, cache hits). */
   function canonical(result, opts) {
     const stable = !!(opts && opts.stable);
@@ -374,7 +384,7 @@
       for (const k of Object.keys(v).sort()) {
         const p = keyPath ? keyPath + '.' + k : k;
         if (stable && (VOLATILE.includes(p) || p === 'solver.program' || p === 'solver.programSha256' || p === 'solver.kind' || p === 'solver.identityMs' || p === 'source.detail.cacheHit' || p === 'source.detail.train'
-          || p === 'reproducibility.evOutputSha256' || p === 'linked.stages.measurements')) continue;   // 6.5: per-stage run times and memory   // the EV output holds its own run times
+          || p === 'reproducibility.evOutputSha256' || p === 'linked.stages.measurements' || VOLATILE_66.includes(p))) continue;   // 6.5: per-stage run times and memory   // the EV output holds its own run times
         o[k] = walk(v[k], p);
       }
       return o;

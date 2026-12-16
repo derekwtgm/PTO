@@ -103,3 +103,60 @@ named `fixpass-*`; scripts `fixpass-run-bridge-all-tests.sh.txt` and `fixpass-ru
   360 runs passed (`fixpass-bridge-all-tests-run2-exits.txt`).
 - The engine-manager "M6.5 timeout" test with the strict check at answer time (n1), at `f050891`: 360 of 360 runs passed
   (`fixpass-em-timeout-strict-exits.txt`).
+
+## Package Q (design 3.2: two-stage EV, EV policy, value stability, fallback by action)
+
+In 6.6 the linked analyzer (and so the analysis service and the panel) makes the EV in two stages by default
+(`docs/EV-AND-FALLBACK-0.37.0-M6.6.md`): when the first EV run fails `ev-ci95`, an INDEPENDENT second run with the needed samples is
+made if they fit the cap, and that run alone is judged. The `ev-ci95` threshold (2 % of the pot) is unchanged. Two real-engine tests
+asserted that a 20,000-deal preflop-rooted result fails `ev-ci95` with 2,000 EV samples; that is now true of the FIRST run only.
+Both tests need real engines: Q-2 a Linux 5.36 mwcli (`EIGHTMAX_M65_MWCLI` + `EIGHTMAX_M65_MWCLI_SHA256`), Q-1 also the pinned Linux
+5.35 mwcli (`EIGHTMAX_M64_MWCLI`) and Playwright. They are skipped in the full local suite run without those variables. They were run
+separately in the review fix pass with the 5.36 Linux release build `7f8469d8a33cab7f` (`<work>/em536/src/build/linux/mwcli`,
+SHA-256 `66869303...3a34`, a scratch copy) and the pinned 5.35 build `2e68f567199245a4` (SHA-256 `28c32ebe...6e58`); results under
+"Review fix pass" below. The behaviour with two-stage on was measured with 5.37 (`evidence/0.37.0-m66/ev-two-stage/`, see below).
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/linked-quality-0370m65.test.cjs` ("REAL 5.36 preflop at 20,000 deals ...") (Q-2) | the request had no `evTwoStage`; `ev-ci95` FAIL (the one-run 6.5 EV) | the request passes `evTwoStage: false`; the same assertions (`ev-ci95` FAIL, record keeps `approximate`, enforce and the default withhold) | Technical: this test is about the quality gate on a failed one-run check. With two-stage on, the needed 1,369,540 samples fit the 2,000,000 cap of 5.36 and the second run passed (0.0421 bb vs 0.046 bb, policy average, `real537-first-in-CO-4-average.json`), so the test would no longer test the gate. `evTwoStage: false` is the documented 6.5 behaviour, kept as an option. The two-stage path has its own tests (`tests/ev-two-stage-0370m66.test.cjs`). |
+| `tests/solver-analysis-ui-0370m65.test.cjs` (REAL panel run, preflop-rooted 20,000 deals; and its store hit) (Q-1) | the failing checks are exactly `ev-ci95` and `continuation-fallback`; the class line, the refusal text and the error message name both | the failing checks are `continuation-fallback` plus `ev-ci95` exactly when the JUDGED EV run (`coverage.quality.evRuns`, `judged: true`) did not pass it; the test also asserts that the two-stage EV acted (decision `secondRun`, `capped` or `secondFailed`, because stage 1 fails at 2,000 samples); the class, refusal and message regexes follow the same rule | Technical: the service cannot switch two-stage off (it uses the linked analyzer's default), so the panel shows the 6.6 behaviour. Measured with the 5.37 build: the second run passed `ev-ci95` (0.0422 bb vs 0.046 bb, 1,329,320 samples) and `continuation-fallback` still failed (0.452 vs 0.25), so the result stays `insufficiently-trained` and nothing is shown as a recommendation; Review m5: because the expected set is derived from the judged run, the test also checks the judged run against the gate: `ev-ci95` is PASS exactly when the judged run's half width is within its threshold, the check's measured value and threshold equal the judged run's, its status equals the run's `evCi95`, and a FAIL message names that measured value. Every other assertion of the step (withheld figures, no recommendation, gate `enforce`, `insufficiently-trained`) is unchanged. |
+
+| `tests/solver-analysis-ui-0370m65.test.cjs` (the same REAL panel test: `waitRunState` default wait and the test timeout) (Q-1b, review fix pass) | `waitRunState` waited at most 120,000 ms by default; test timeout 900,000 ms | 300,000 ms (the default of `runAndWait` in the same file); test timeout 1,800,000 ms | Technical (time only, no assertion changed): every preflop-rooted run of the panel now includes the two-stage EV. Measured with 5.36 `7f8469d8a33cab7f` at 1 thread: the second EV run (714,856 samples, seed 8, hand 585) took 116.1 s, the waits for the four preflop-rooted runs 117.5 / 120.5 / 120.8 / 138.8 s, and the whole test 1,114.5 s (the heads-up run 600.5 s of it, as in 6.5). The first run after package Q failed at the 120 s wait with the second EV still running (state `running`, phase `ev`). |
+
+Review fix pass (2026-12-16, scratch copies of the engines, outputs not committed): Q-2 with the 5.36 build `7f8469d8a33cab7f`
+(`EIGHTMAX_M65_MWCLI` + `EIGHTMAX_M65_MWCLI_SHA256`): pass (3.2 s). Q-1 with 5.35 `2e68f567199245a4` + 5.36 `7f8469d8a33cab7f`,
+Playwright, 1 thread: the first run with the old 120 s wait FAILED (timeout, second EV still running; that is Q-1b); a run of a
+diagnostic copy with long waits passed (1,114.5 s) and gave the timings of Q-1b; the committed test (commit `a8c1703`) then passed
+(1,135.8 s). In the diagnostic run the panel's first preflop-rooted result made a second EV run that PASSED `ev-ci95` (0.04189 bb vs 0.046 bb,
+714,856 samples), so the expected failing set was `continuation-fallback` alone; the Q-1 checks of the judged run held in both passing runs.
+
+New tests (no earlier expectation changed): `tests/ev-two-stage-0370m66.test.cjs` (sizing, seeds, time cap, capabilities and policy,
+every two-stage decision with a stub engine, the linked analyzer with the fake engine `tests/fixtures/m65/fake-engines/fake-ev-537.sh`
+in a 5.37 and a 5.36 profile, a stable result independent of run times, fallback by action in the result, the report HTML and the
+panel rows, and a REAL 5.37 check skipped without `EIGHTMAX_M66_MWCLI_537`) and `tests/stability-0370m66.test.cjs` (the
+`value-stability` check, never gating, and `tools/stability-0370m66.cjs` with a stub analyzer).
+
+Product changes that an existing test could notice, all without a changed expectation: `analysis/quality.cjs` adds the check
+`value-stability` (in `REPORTED_CHECKS`; `classify` never counts it; `THRESHOLDS` unchanged), so the linked analyzer's one-run check
+list has one more entry (NOT RUN: it needs several seeds); `src/solver-analysis-result.js` adds four warning codes (the fourth, `ev-second-seed-shared`, in the review fix pass) and leaves the EV
+run times and EV output hashes out of the stable canonical form (they are measurements); `tools/solver-coverage-0370m65.cjs` and
+`tools/decisions62-0370m65.cjs` keep the 6.5 one-run EV with policy average unless `--ev-two-stage` / `--ev-policy` is given (baseline
+B0 must be measured at 6.5 settings).
+
+Real check with the 5.37 build `2c03b20574616669` (`<em537>` commit `f1f6370`, built after it; the working tree
+differs only in `.md` files; SHA-256 `c5c38e392da87ea5b902446fe8e7e00193066fbb9a8e4d2aa8536ee0f0b82490`, a scratch copy; its
+`--capabilities` list `evPolicies` [average, current, averageThenCurrent] and `features.evMaxSamples` 64,000,000). The first run of
+this check used the uncommitted work-in-progress build `a60dd121cc04c9f3` (SHA-256 `89e00ce7...9d32`); the re-run on the committed
+build gave the same numbers in every cell of the table: scenario `first-in-CO`,
+2 threads, 2,048 MiB, 20,000 deals per stage, 2,000 first-stage samples, seed 7, time budget 120 s. Files
+`evidence/0.37.0-m66/ev-two-stage/real537-first-in-CO-<action>-<policy>.json`, script `real537.cjs.txt`:
+
+| decision | policy | stage 1 half width (bb) | threshold (bb) | needed N2 | stage 2 (seed 8) half width (bb) | judged ev-ci95 | largest fallback share (stage 1 / 2) | largest current share (stage 1 / 2) | quality class |
+|---|---|---:|---:|---:|---:|---|---|---|---|
+| action 8 (flop, 3-way) | auto = averageThenCurrent | 0.99779 | 0.166 | 86,711 | 0.15181 | PASS | 0.165 / 0.1727 | 0.040 / 0.0395 | approximate |
+| action 8 (flop, 3-way) | average | 1.00113 | 0.166 | 87,292 | 0.15083 | PASS | 0.2025 / 0.2134 | - | approximate |
+| action 4 (preflop) | auto = averageThenCurrent | 1.08260 | 0.046 | 1,329,320 | 0.04217 | PASS | 0.4535 / 0.4518 | 0.038 / 0.0391 | insufficiently-trained (continuation-fallback) |
+| action 4 (preflop) | average | 1.09885 | 0.046 | 1,369,540 | 0.04209 | PASS | 0.484 / 0.4906 | - | insufficiently-trained (continuation-fallback) |
+
+The policy-average first runs reproduce the 6.5 numbers of 5.36 exactly (1.0011278663484662 bb: the recorded chain
+`tests/fixtures/m65/mw-chain`; 1.099 bb: the comment of the linked-quality test).

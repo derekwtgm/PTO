@@ -48,6 +48,7 @@ const RH = require('../src/recorded-hand.js'), HR = require('../src/hand-replay.
 const DV = require('../src/decision-validator.js'), R = require('../src/solver-analysis-result.js');
 const MB = require('./mwcli-bridge.cjs'), EM = require('./engine-manager.cjs'), A = require('./analyzer.cjs');
 const HWR = require('./hardware-rule-0370m65.cjs'), os = require('node:os');
+const ET = require('./ev-two-stage-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package Q): two-stage EV, EV policy, fallback by action
 
 const TOOL = 'analysis/linked-analyzer.cjs';
 const THRESHOLDS = Object.freeze({
@@ -76,6 +77,9 @@ const DEFAULTS = Object.freeze({
   // 200,000 preflop: the slowest measured preflop EV took 58 s (A:t8:25bb:BB:facing-co-open, 1 thread; 138 s at 500,000), and a ci95
   // half width falls as N^-0.5; 200,000 postflop: every measured postflop cell passes ev-ci95 there, EV at most 2.2 s. qualityGate stays 'enforce'.
   evSamples: Object.freeze({ preflop: 200000, postflop: 200000 }),
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1 and 2): two-stage EV on (time budget of the second run 600,000 ms, configurable:
+  // evTwoStage {enabled, timeBudgetMs}); EV policy auto = averageThenCurrent on an engine that lists it (5.37), else average (6.5)
+  evTwoStage: Object.freeze({ enabled: true, timeBudgetMs: ET.DEFAULTS.timeBudgetMs }), evPolicy: 'auto',
   huFallback: 'refuse', rangeMethod: 'auto', rootStreet: 'auto', rootRanges: 'linked', overrideRangeFallback: false,
   qualityGate: 'enforce',             // package C (Q-4, fix C-R2): 'enforce' (default, design 0.3 item 2 and section 4) = a failed analysis/quality.cjs check
                                       // makes the result insufficiently-trained; 'record' (opt-in, labelled) = the checks and class are attached, the
@@ -149,7 +153,7 @@ function oneRunChecks(x) {
     checks.push(x.nodeOut ? Q.checkVisits(x.nodeOut) : nr(C.VISITS, 'no --node output'));
     const nb = x.evOut ? nonBbUtility(x.evOut, x.utility) : null;
     if (x.evOut && nb) { checks.push(nr(C.EV_CI95, nb)); checks.push(Q.checkContinuationFallback(x.evOut)); }
-    else if (x.evOut && fin(x.potBB) && x.potBB > 0) { checks.push(Q.checkEvCi95({ ev: x.evOut }, x.potBB)); checks.push(Q.checkContinuationFallback(x.evOut)); }
+    else if (x.evOut && fin(x.potBB) && x.potBB > 0) { checks.push(x.evTwoStage ? ET.annotateEvCheck(Q.checkEvCi95({ ev: x.evOut }, x.potBB), x.evTwoStage) : Q.checkEvCi95({ ev: x.evOut }, x.potBB)); checks.push(Q.checkContinuationFallback(x.evOut)); }
     else { checks.push(nr(C.EV_CI95, x.evWhy || 'no EV run')); checks.push(nr(C.CONTINUATION_FALLBACK, x.evWhy || 'no EV run')); }
   }
   const seats = [];
@@ -159,6 +163,8 @@ function oneRunChecks(x) {
   else checks.push(nr(C.HU_EXPLOITABILITY, 'not computed by one analysis (needs --gain exact-hu on two chip seats)'));
   checks.push(nr(C.MULTIWAY_DEVIATION_GAIN, 'not computed by one analysis (needs --gain sampled)'));
   checks.push(nr(C.SEED_STABILITY, STUDY_ONLY)); checks.push(nr(C.BUDGET_STABILITY, STUDY_ONLY));
+  // 0.37.0 Milestone 6.6 (design 3.2 item 3): value-stability needs >= 3 seeds (tools/stability-0370m66.cjs); reported, never gating
+  checks.push(nr(C.VALUE_STABILITY, 'needs several independent seeds of the decision: run by tools/stability-0370m66.cjs (reported, not gating), not by one analysis'));
   const classification = Q.classify({ source: 'native', checks });
   return { checks, classification };
 }
@@ -175,7 +181,9 @@ const failedChecks = (qc) => qc.checks.filter((c) => c.status === 'FAIL').map((c
 /** Checks and completes the linked options (on top of the 6.4 request). {ok, request, linked, problems}. */
 function normaliseLinked(opts) {
   const o = isObj(opts) ? opts : {}, problems = [];
-  const base = A.normaliseRequest(Object.assign({}, o, { source: o.source === undefined ? 'native' : o.source }));
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1-2): the linked analysis runs the two-stage EV and the EV policy 'auto' by default
+  // (DEFAULTS.evTwoStage / evPolicy; request.evStages); evTwoStage false gives the one-run 6.5 EV
+  const base = A.normaliseRequest(Object.assign({}, o, { source: o.source === undefined ? 'native' : o.source, evTwoStage: o.evTwoStage === undefined ? DEFAULTS.evTwoStage : o.evTwoStage, evPolicy: o.evPolicy === undefined ? DEFAULTS.evPolicy : o.evPolicy }));
   problems.push(...base.problems);
   const budgets = Object.assign({}, DEFAULTS.budgets);
   if (o.budgets !== undefined && !isObj(o.budgets)) problems.push('budgets must be an object');
@@ -582,12 +590,29 @@ function createLinkedAnalyzer(cfg) {
     if (Array.isArray(it.average) && it.average.length >= 2 && it.average.every((p) => fin(p) && Math.abs(p - 1 / it.average.length) <= THRESHOLDS.UNIFORM_TOLERANCE)) insuff.push('the stored average is exactly uniform (the starting strategy)');
     const map = Array.isArray(it.average) ? T5.mapNodeActions(dp, out) : { actions: [], notInTree: [], problems: [] };
     let evOut = null, evFull = null, evWhy = rq.ev ? 'the EV was not run (the hero row failed a required check)' : 'EV not requested';
+    const evPol = ctx.evPolicy || { policy: 'average', requested: null, source: 'the 6.5 request', label: 'average strategy (6.5)' };
+    let stg = null;
     if (rq.ev && !insuff.length) {
-      const evReq = Object.assign({}, tr.ev, { method: rq.evMethod, samples: lim.evSamples, seed: lim.evSeed, timeLimitMs: Math.min(A.DEFAULTS.evTimeLimitMs, lim.timeoutMs), threads: lim.threads });
+      // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1-2): the policy chosen from the capabilities (ctx.evPolicy) and the two-stage EV
+      const evReq = Object.assign({}, tr.ev, { method: rq.evMethod, samples: lim.evSamples, seed: lim.evSeed, timeLimitMs: Math.min(A.DEFAULTS.evTimeLimitMs, lim.timeoutMs), threads: lim.threads }, evPol.policy !== (tr.ev && tr.ev.policy) ? { policy: evPol.policy } : {});
       repro.evRequest = evReq; repro.evRequestSha256 = sha256(JSON.stringify(evReq));
-      aborted(ctx); progress(ctx, 'ev', 'action EVs (mwcli --ev)');
-      const t4 = nowMs(), ev = await ctx.bridge.ev({ specText: t.specText }, t.statePath, evReq, { memMiB: lim.memMiB, threads: lim.threads, signal: ctx.signal, timeoutMs: tmo(ctx, MB.DEFAULTS.timeoutMs.ev) });
+      aborted(ctx); progress(ctx, 'ev', 'action EVs (mwcli --ev' + (evPol.policy !== 'average' ? ', policy ' + evPol.policy : '') + ')');
+      const es = rq.evStages || { enabled: false }, t4 = nowMs();
+      stg = await ET.runEvStages({ request: evReq, potBB: tr.spec.rules.pot0, heroIndex: tr.heroRangeIndex, caps: ctx.evCaps || ET.evCapabilities(ctx.engine), options: es,
+        nonBb: (o2) => nonBbUtility(o2, tr.spec.icm ? 'icm' : 'chip'), remainingMs: () => ctx.deadline - nowMs(), bridgeTimeoutMs: tmo(ctx, MB.DEFAULTS.timeoutMs.ev),
+        runEv: async (req2, ro) => {
+          if (req2 !== evReq) { if (ctx.signal && ctx.signal.aborted) return { ok: false, code: 'solver-cancelled', message: 'The analysis was cancelled' }; progress(ctx, 'ev', 'second EV run (independent seed ' + req2.seed + ', ' + req2.samples + ' samples)'); }
+          return ctx.bridge.ev({ specText: t.specText }, t.statePath, req2, { memMiB: lim.memMiB, threads: lim.threads, signal: ctx.signal, timeoutMs: req2 === evReq ? ro.timeoutMs : tmo(ctx, ro.timeoutMs) });
+        } });
+      const ev = stg.final;
       ctx.timing.evMs = ms2(nowMs() - t4);
+      repro.evRequest = stg.finalRequest; repro.evRequestSha256 = sha256(JSON.stringify(stg.finalRequest));
+      if (rq.evStages) {
+        quality.evTwoStage = stg.twoStage; quality.evRuns = stg.runs;
+        repro.evRuns = stg.runs.map((x) => ({ role: x.role, judged: x.judged, seed: x.seed, samplesRequested: x.samplesRequested, policy: x.policy, status: x.status, requestSha256: x.requestSha256, outputSha256: x.outputSha256, evBits: x.evBits }));
+        for (const w of ET.stageWarnings(stg)) warnings.push(warn(w.code, w.message));
+      }
+      tapOut(ctx, 'ev-stages', stg);
       if (!ev.ok) { quality.evStatus = 'error'; evWhy = 'the EV query failed (' + ev.code + ')'; warnings.push(warn('ev-unavailable', 'EV query failed (' + ev.code + '): ' + ev.message)); ctx.extraErrors.push({ code: ev.code, message: 'EV query failed: ' + ev.message }); }
       else {
         repro.evOutputSha256 = ev.outputSha256; evFull = ev.output; tapOut(ctx, 'ev', ev.output);
@@ -595,6 +620,7 @@ function createLinkedAnalyzer(cfg) {
         quality.evStatus = ev.output.status; quality.evMethod = h ? h.method || ev.output.method : ev.output.method;
         quality.influence = R.INFLUENCE.includes(cov.influence) ? cov.influence : null; quality.maxFallbackShare = fin(cov.maxActionFallbackShare) ? cov.maxActionFallbackShare : null;
         quality.sampleFallbackShare = fin(cov.sampleFallbackShare) ? cov.sampleFallbackShare : null; quality.actionFallbackShare = h && Array.isArray(h.fallbackShare) ? h.fallbackShare.slice() : null;
+        quality.maxCurrentShare = fin(cov.maxActionCurrentShare) ? cov.maxActionCurrentShare : null; quality.evCoverage = { maxActionFallbackShare: quality.maxFallbackShare, maxActionCurrentShare: quality.maxCurrentShare };
         ctx.evFallback = { influence: quality.influence, maxActionFallbackShare: quality.maxFallbackShare, sampleFallbackShare: quality.sampleFallbackShare };
         if (ev.output.status !== 'completed' || !h || h.available === false || h.status === 'partial') { warnings.push(warn('ev-incomplete', 'The EV calculation ended ' + ev.output.status + ': its numbers are not used')); ctx.extraErrors.push({ code: 'ev-incomplete', message: 'mwcli --ev status ' + ev.output.status + '; EVs withheld' }); }
         else {
@@ -615,6 +641,12 @@ function createLinkedAnalyzer(cfg) {
         fallbackShare: evOk && Array.isArray(evOut.fallbackShare) && fin(evOut.fallbackShare[a.slot]) ? evOut.fallbackShare[a.slot] : null };
     });
     for (const a of actions) a.label = R.actionLabel(a);
+    // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 2 and 4): per-action shares, fallback contribution, the reported current figure
+    for (const a of actions) Object.assign(a, evOut ? ET.actionShares(evOut, a.slot) : { averageShare: null, currentShare: null });
+    quality.evPolicy = { used: evPol.policy, requested: evPol.requested, source: evPol.source, label: evPol.label, engineEvPolicies: ctx.evCaps ? ctx.evCaps.policies.slice() : null, engineEvPoliciesSource: ctx.evCaps ? ctx.evCaps.policiesSource : null };
+    quality.fallbackByAction = evOut ? ET.fallbackByAction(evOut, quality.evCoverage || null, actions, evPol.policy, quality.evTwoStage ? quality.evTwoStage.judged : 'first')
+      : { available: false, reason: rq.ev ? 'no completed EV (' + quality.evStatus + ')' : 'EV not requested', policy: evPol.policy, actions: [] };
+    quality.currentContinuation = ET.currentContinuation(quality.fallbackByAction);
     if (actions.some((a) => a.rounded)) warnings.push(warn('rounded-size'));
     for (const x of map.notInTree) warnings.push(warn('not-in-tree', x.id + ': ' + x.reason));
     const history = (out.history || []).filter((h) => !h.chance).map((h, i) => Object.assign({}, h, { historyIndex: tr.steps[i] ? tr.steps[i].historyIndex : null, tableSeat: tr.steps[i] ? tr.steps[i].tableSeat : null }));
@@ -623,7 +655,7 @@ function createLinkedAnalyzer(cfg) {
     const detail = { engine: 'EightMax ' + ctx.engine.engineVersion + ' multiway MCCFR, postflop root (' + tr.rootStreet + ')', build: ctx.engine.build, deals: st.record.budget, trainingDeals: st.record.trainingDeals, protocol: tr.spec.protocol, n: tr.spec.n,
       liveSeats: tr.liveSeats, model: tr.model, menus: tr.menus, changes: tr.changes, recordedAction: tr.recordedAction, ranges: rangeBlock(tr),
       evConvention: evOut ? 'evBB = the engine\'s action EV in big blinds: net chips of the hero relative to the postflop study root (chips committed before the root are sunk)' : null };
-    const qc = oneRunChecks({ kind: 'mccfr', nodeOut: out, heroRangeIndex: tr.heroRangeIndex, evOut: evFull, evWhy, potBB: tr.spec.rules.pot0, utility: tr.spec.icm ? 'icm' : 'chip', stages: ctx.stages.map((s) => s.record), rootStreet: tr.rootStreet });
+    const qc = oneRunChecks({ kind: 'mccfr', nodeOut: out, heroRangeIndex: tr.heroRangeIndex, evOut: evFull, evWhy, potBB: tr.spec.rules.pot0, utility: tr.spec.icm ? 'icm' : 'chip', stages: ctx.stages.map((s) => s.record), rootStreet: tr.rootStreet, evTwoStage: quality.evTwoStage || null });
     attachQuality(quality, qc, ctx.linkedOpts.qualityGate);
     return { tr, actions, quality, repro, node, detail, insuff, map, qc, heroExtra: { rangeIndex: tr.heroRangeIndex, rangeSeat: tr.node.rangeSeat, key: it.key || null } };
   }
@@ -677,6 +709,10 @@ function createLinkedAnalyzer(cfg) {
       evConvention: 'evBB = the DCFR action EV of node_info evActions in big blinds: the hero\'s expected chips at the end of the hand relative to folding at this decision (fold = 0)' };
     const quality = { visited: null, rowFound: true, keyFound: null, reachUsesUniform: null, evStatus: evs.some(fin) ? 'completed' : 'unavailable', evMethod: 'dcfr-exact-tree', influence: null, maxFallbackShare: null,
       exploitabilityPct: sol.exploitabilityPct, check64: st.record.check64 };
+    // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 4): fallbackByAction in every result; DCFR stores a row for every combo of the solved
+    // tree and has no fallback policy, so there is nothing to attribute (continuation-fallback is NOT RUN for the same reason)
+    quality.fallbackByAction = { available: false, notApplicable: true, reason: 'not applicable: the DCFR solution has a strategy row for every combo of the solved tree (no fallback policy); its action EVs are exact within the tree', policy: 'dcfr', actions: [] };
+    quality.currentContinuation = ET.currentContinuation(quality.fallbackByAction);
     st.record.heroRow = { strategyRow: raw, sum };
     const qc = oneRunChecks({ kind: 'dcfr', heroRowSum: sum, evAvailable: evs.some(fin), potBB: tr.cfg.pot, solve: { exploitabilityPct: sol.exploitabilityPct, exploitabilityChips: sol.exploitabilityChips }, check64: st.record.check64, stages: ctx.stages.map((s) => s.record), rootStreet: tr.rootStreet });
     attachQuality(quality, qc, ctx.linkedOpts.qualityGate);
@@ -736,6 +772,15 @@ function createLinkedAnalyzer(cfg) {
         if (mwStage && !(ctx.features.postflopRoot && ctx.features.weightedRanges)) return refusal(ctx, 'unsupported', 'engine-feature-missing', 'The ' + STREETS[s] + ' needs a multiway postflop root with weighted ranges (capabilities features.postflopRoot and features.weightedRanges), which engine ' + eng.engineId + ' (' + eng.engineVersion + ', build ' + eng.build + ') does not list. Nothing was trained', { stage: null, street: STREETS[s], features: Object.assign({}, ctx.features) });
         if (n === 2 && !ctx.huAvailable && nl.linked.huFallback === 'refuse') return refusal(ctx, 'unsupported', 'engine-feature-missing', 'The ' + STREETS[s] + ' is heads-up: it needs the DCFR solver (capabilities.huSolver), which engine ' + eng.engineId + ' (' + eng.engineVersion + ', build ' + eng.build + ') does not list. Nothing was trained. huFallback "mw-mccfr" uses the MCCFR postflop route instead (labelled)', { stage: null, street: STREETS[s] });
       }
+      // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 2): the EV policy from the engine's capabilities; an explicit averageThenCurrent on
+      // an engine that does not list it is refused before anything is trained when the final stage uses --ev (MCCFR; DCFR needs no --ev)
+      ctx.evCaps = ET.evCapabilities(eng);
+      if (nl.request.evStages) {
+        const pol = ET.choosePolicy(nl.request.evStages.policy, ctx.evCaps, 'engine ' + eng.engineId + ' (' + eng.engineVersion + ', build ' + eng.build + ')');
+        const nR = T6.rootOf(dp, Rs).live.length, mwFinal = nR > 2 || (nR === 2 && !ctx.huAvailable);
+        if (!pol.ok && nl.request.ev && mwFinal) return refusal(ctx, 'unsupported', pol.code, pol.message + '. Nothing was trained', { stage: null, requested: pol.requested, evPolicies: ctx.evCaps.policies.slice() });
+        ctx.evPolicy = pol.ok ? pol : null;
+      }
       // ranges at the root
       let W;
       try {
@@ -777,7 +822,7 @@ function createLinkedAnalyzer(cfg) {
     }
     if (fr.qc) {
       // range-fallback is the package T rule above (with its override); the other failed checks are gated here (Q-4)
-      const qcFail = fr.qc.checks.filter((c) => c.status === 'FAIL' && !(c.id === 'range-fallback' && (overridden || over.length)));
+      const qcFail = fr.qc.checks.filter((c) => c.status === 'FAIL' && !(c.id === 'range-fallback' && (overridden || over.length)) && !Qm().REPORTED_CHECKS.includes(c.id));   // 6.6: reported checks never gate
       if (qcFail.length && fr.qc.classification.resultClass === 'insufficiently-trained') {
         const txt = failedChecks({ checks: qcFail }).join('; ');
         if (ctx.linkedOpts.qualityGate === 'enforce') insuff.push('quality check failed (analysis/quality.cjs): ' + txt);
@@ -814,8 +859,9 @@ function createLinkedAnalyzer(cfg) {
     for (;;) {
       cap = {};
       const onOut = (kind, v) => { cap[kind] = v; tapOut(ctx, kind, v); };
+      const es = ctx.request.evStages;   // 0.37.0 Milestone 6.6 (package Q): the normalised two-stage EV / EV policy go to the 6.4 path
       r = await inner.analyze(record, k, Object.assign({}, o, { tool: ctx.tool, budgets: undefined, hu: undefined, huFallback: undefined, rangeMethod: undefined, rootStreet: undefined, rootRanges: undefined, overrideRangeFallback: undefined, heroFloor: undefined, keepFiles: undefined, qualityGate: undefined, budgetStepDown: undefined, onEngineOutputs: onOut,
-        limits: Object.assign({}, o.limits || {}, { deals }) }));
+        limits: Object.assign({}, o.limits || {}, { deals }), evTwoStage: es ? { enabled: es.enabled, timeBudgetMs: es.timeBudgetMs } : undefined, evPolicy: es ? es.policy : undefined }));
       // package M2: the table limit -> the next lower budget step, labelled and recorded (never silent)
       const code = r.errors && r.errors[0] ? r.errors[0].code : null, lim = (r.request && r.request.limits) || {};
       const next = code === MB.CODES.incomplete && isTableLimit(cap.train) && ctx.linkedOpts.budgetStepDown ? ctx.linkedOpts.budgetStepDown.find((b) => b < deals) : undefined;
@@ -840,13 +886,13 @@ function createLinkedAnalyzer(cfg) {
     let qc = null;
     if (q && (kind === 'native-calculation' || (kind === 'none' && cap.node))) {
       const tr = cap.translation;
-      qc = oneRunChecks({ kind: 'mccfr', nodeOut: cap.node || null, heroRangeIndex: tr ? tr.heroRangeIndex : undefined, evOut: cap.ev || null, evWhy: cap.node ? 'the EV was not run' : 'no fresh engine output (cache hit or no node query)',
+      qc = oneRunChecks({ kind: 'mccfr', nodeOut: cap.node || null, heroRangeIndex: tr ? tr.heroRangeIndex : undefined, evOut: cap.ev || null, evWhy: cap.node ? 'the EV was not run' : 'no fresh engine output (cache hit or no node query)', evTwoStage: q.evTwoStage || null,
         potBB: tr ? tr.spec.rules.pot0 + tr.spec.rules.posted.reduce((a, b) => a + b, 0) : null, utility: tr && tr.spec.icm ? 'icm' : 'chip', stages: [], rootStreet: 'preflop' });
       r.coverage.quality = attachQuality(Object.assign({}, q), qc, ctx.linkedOpts.qualityGate);
     }
     const parts = { source: r.source, node: r.node, hero: r.hero, actions: r.actions, betSizes: r.betSizes, aggregate: r.aggregate, coverage: r.coverage, reproducibility: r.reproducibility, resources: r.resources, validation: r.validation, errors: r.errors };
     if (kind === 'native-calculation' && qc) {
-      const qcFail = qc.checks.filter((x) => x.status === 'FAIL');
+      const qcFail = qc.checks.filter((x) => x.status === 'FAIL' && !Qm().REPORTED_CHECKS.includes(x.id));   // 6.6: reported checks never gate
       if (qcFail.length && qc.classification.resultClass === 'insufficiently-trained') {
         const txt = failedChecks({ checks: qcFail }).join('; ');
         if (ctx.linkedOpts.qualityGate === 'enforce') {

@@ -46,6 +46,7 @@ const RH = require('../src/recorded-hand.js'), HR = require('../src/hand-replay.
 const DV = require('../src/decision-validator.js'), R = require('../src/solver-analysis-result.js');
 const MB = require('./mwcli-bridge.cjs'), SI = require('./solver-identity.cjs'), CS = require('./chart-source.cjs');
 const EM = require('./engine-manager.cjs');   // 0.37.0 Milestone 6.5: engines through the manager (cfg.engine / cfg.engineManager)
+const ET = require('./ev-two-stage-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package Q): two-stage EV, EV policy, fallback by action
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const TOOL = 'analysis/analyzer.cjs';
@@ -112,6 +113,13 @@ function normaliseRequest(opts) {
   const payoff = o.payoff === undefined ? DEFAULTS.payoff : o.payoff;
   if (!['chip', 'icm'].includes(payoff)) problems.push('payoff must be chip or icm');
   const request = { source, allowApproximation: allowApproximation === true, limits: lim, evMethod, ev: ev !== false, seed, menus, payoff };
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1 and 2): evTwoStage / evPolicy (analysis/ev-two-stage-0370m66.cjs). Only when the
+  // caller gives one of them (the linked analyzer always does: two-stage on, policy auto); without them the 6.4 / 6.5 EV is unchanged
+  // (one run, policy average) and the request block keeps its 6.5 keys.
+  if (o.evTwoStage !== undefined || o.evPolicy !== undefined) { const es = ET.normaliseOptions(o.evTwoStage, o.evPolicy); problems.push(...es.problems); request.evStages = es.value; }
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 3): rng = the training deal stream seed (spec state.rng; default 1 as in 6.4/6.5). Only when
+  // given (tools/stability-0370m66.cjs varies seed AND rng so that K seeds are independent trainings); without it the request keeps its 6.5 keys.
+  if (o.rng !== undefined) { if (!(isInt(o.rng) && o.rng >= 1 && o.rng <= 4294967295)) problems.push('rng must be a whole number 1..4294967295'); else request.rng = o.rng; }
   return { ok: problems.length === 0, request, problems };
 }
 
@@ -209,8 +217,8 @@ function stableHashes(result) {
 /** The translator options of a (normalised) request: seed, payoff, menus, EV request and the training stream mode. */
 function translateOpts(rq) {
   const lim = rq.limits || {}, deal = lim.streams === 'deal';
-  return { seed: rq.seed, payoff: rq.payoff, menus: rq.menus === 'light' ? T.MENU_PRESETS.light : undefined, ev: { samples: lim.evSamples, seed: lim.evSeed },
-    actionStreams: deal ? 'deal' : undefined, batchDeals: deal ? lim.batchDeals : undefined };
+  return Object.assign({ seed: rq.seed, payoff: rq.payoff, menus: rq.menus === 'light' ? T.MENU_PRESETS.light : undefined, ev: { samples: lim.evSamples, seed: lim.evSeed },
+    actionStreams: deal ? 'deal' : undefined, batchDeals: deal ? lim.batchDeals : undefined }, rq.rng !== undefined ? { rng: rq.rng } : {});   // 6.6: rng only when given
 }
 
 // ---------------------------------------------------------------------------------------------------------------- analyzer
@@ -500,6 +508,12 @@ function createAnalyzer(cfg) {
     const resources = { peakRssMiB: null, stateBytes: null, threadsRequested: lim.threads, threadsUsed: null, streams: stream.streams, batchDeals: stream.batchDeals, trainingDeals: null, tableMiB: null, rows: null, states: null, wallSeconds: null };
     const fail = (code, message, detail) => refusal(ctx, 'error', code, message, Object.assign({ stage: detail && detail.stage }, detail || {}), { quality, warnings, reproducibility: repro, resources });
     if (aborted()) return fail('analysis-cancelled', 'The analysis was cancelled', { stage: 'translate' });
+    // 0.37.0 Milestone 6.6 (package Q): the EV policy follows the engine's capabilities; an explicit policy the engine lacks is refused
+    // BEFORE anything is trained (engine-feature-missing; never emulated). Without request.evStages: policy average, one run (6.5).
+    const evStages = rq.evStages || null, evCaps = ET.evCapabilities(eng);
+    const evPol = evStages ? ET.choosePolicy(evStages.policy, evCaps, eng ? 'engine ' + eng.engineId + ' (' + eng.engineVersion + ', build ' + eng.build + ')' : 'the pinned EightMax 5.35 program')
+      : { ok: true, policy: 'average', requested: null, source: 'the 6.4 / 6.5 request (no evPolicy)', label: 'average strategy, uniform fallback where a row has no usable average (6.5)' };
+    if (rq.ev && !evPol.ok) return refusal(ctx, 'unsupported', evPol.code, evPol.message, { stage: 'ev', requested: evPol.requested, evPolicies: evCaps.policies }, { quality, warnings, reproducibility: repro, resources });
     // state: cache or train
     let statePath = null, jobDir = null, cacheHit = false, trainInfo = null;
     let hit = null;
@@ -584,13 +598,35 @@ function createAnalyzer(cfg) {
       if (rq.ev) {
         if (aborted()) return fail('analysis-cancelled', 'The analysis was cancelled', { stage: 'ev' });
         if (remaining() < 1000) return fail('analysis-timeout', 'The analysis time limit was reached before the EV query', { stage: 'ev' });
-        const evReq = { path: tr.node.path.slice(), board: tr.node.board.slice(), hands: [tr.heroRangeIndex], policy: 'average', method: rq.evMethod, samples: lim.evSamples, seed: lim.evSeed,
+        const evReq = { path: tr.node.path.slice(), board: tr.node.board.slice(), hands: [tr.heroRangeIndex], policy: evPol.policy, method: rq.evMethod, samples: lim.evSamples, seed: lim.evSeed,
           timeLimitMs: Math.min(DEFAULTS.evTimeLimitMs, lim.timeoutMs), threads: lim.threads };
         repro.evRequest = evReq; repro.evRequestSha256 = sha256(JSON.stringify(evReq));
         { const ch = await changed('ev'); if (ch) return ch; }
-        progress(ctx, 'ev', 'action EVs (mwcli --ev, ' + rq.evMethod + ', seed ' + lim.evSeed + ', ' + lim.evSamples + ' samples)');
-        const t4 = nowMs(), ev = await bridge.ev({ specText }, statePath, evReq, { memMiB: lim.memMiB, threads: lim.threads, timeoutMs: Math.min(remaining(), MB.DEFAULTS.timeoutMs.ev), signal: ctx.signal });
+        progress(ctx, 'ev', 'action EVs (mwcli --ev, ' + rq.evMethod + ', seed ' + lim.evSeed + ', ' + lim.evSamples + ' samples' + (evPol.policy !== 'average' ? ', policy ' + evPol.policy : '') + ')');
+        // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 1): two-stage EV when request.evStages enables it (the linked analyzer); the
+        // judged run's output is used below exactly as the one 6.5 run was; both runs are recorded
+        const potBB = tr.spec.rules.pot0 + tr.spec.rules.posted.reduce((x, y) => x + y, 0);
+        const t4 = nowMs();
+        const stg = await ET.runEvStages({ request: evReq, potBB, heroIndex: tr.heroRangeIndex, caps: evCaps, options: evStages || { enabled: false },
+          nonBb: (o2) => ET.nonBbReason(o2, rq.payoff === 'icm' ? 'icm' : 'chip'), remainingMs: remaining, bridgeTimeoutMs: Math.min(remaining(), MB.DEFAULTS.timeoutMs.ev),
+          runEv: async (req2, ro) => {
+            if (req2 !== evReq) {
+              const v = await programChanged(); if (v) return { ok: false, code: v.code || 'solver-not-available', message: 'The solver program file changed after it was verified (second EV run not started): ' + v.message };
+              if (aborted()) return { ok: false, code: 'solver-cancelled', message: 'The analysis was cancelled' };
+              progress(ctx, 'ev', 'second EV run (independent seed ' + req2.seed + ', ' + req2.samples + ' samples; the first run\'s 95 % half width was above 2 % of the pot)');
+            }
+            return bridge.ev({ specText }, statePath, req2, { memMiB: lim.memMiB, threads: lim.threads, timeoutMs: Math.max(1000, Math.min(remaining(), ro.timeoutMs)), signal: ctx.signal });
+          } });
+        const ev = stg.final;
         ctx.timing.evMs = ms2(nowMs() - t4);
+        repro.evRequest = stg.finalRequest; repro.evRequestSha256 = sha256(JSON.stringify(stg.finalRequest));
+        quality.evPolicy = { used: evPol.policy, requested: evPol.requested, source: evPol.source, label: evPol.label, engineEvPolicies: evCaps.policies.slice(), engineEvPoliciesSource: evCaps.policiesSource };
+        if (evStages) {
+          quality.evTwoStage = stg.twoStage; quality.evRuns = stg.runs;
+          repro.evRuns = stg.runs.map((x) => ({ role: x.role, judged: x.judged, seed: x.seed, samplesRequested: x.samplesRequested, policy: x.policy, status: x.status, requestSha256: x.requestSha256, outputSha256: x.outputSha256, evBits: x.evBits }));
+          for (const w of ET.stageWarnings(stg)) warnings.push(warn(w.code, w.message));
+        }
+        tap(ctx, 'ev-stages', stg);
         if (!ev.ok) {
           if (aborted()) return fail('analysis-cancelled', 'The analysis was cancelled', { stage: 'ev' });
           quality.evStatus = 'error'; warnings.push(warn('ev-unavailable', 'EV query failed (' + ev.code + '): ' + ev.message + '; frequencies are shown without EVs'));
@@ -606,6 +642,8 @@ function createAnalyzer(cfg) {
           quality.sampleFallbackShare = fin(cov.sampleFallbackShare) ? cov.sampleFallbackShare : null;
           quality.actionFallbackShare = h && Array.isArray(h.fallbackShare) ? h.fallbackShare.slice() : null;
           quality.evWarning = typeof cov.warning === 'string' ? cov.warning : null;
+          quality.maxCurrentShare = fin(cov.maxActionCurrentShare) ? cov.maxActionCurrentShare : null;   // 6.6: averageThenCurrent (5.37)
+          quality.evCoverage = { maxActionFallbackShare: quality.maxFallbackShare, maxActionCurrentShare: quality.maxCurrentShare };
           repro.evMethodUsed = quality.evMethod;
           if (evOut.status !== 'completed' || !h || h.available === false || h.status === 'partial') {
             warnings.push(warn('ev-incomplete', 'The EV calculation ended ' + evOut.status + (h && h.status ? ' (hand ' + h.status + ')' : '') + ': its numbers are not used'));
@@ -631,6 +669,11 @@ function createAnalyzer(cfg) {
           fallbackShare: evOk && Array.isArray(evOut.fallbackShare) && fin(evOut.fallbackShare[a.slot]) ? evOut.fallbackShare[a.slot] : null };
       });
       for (const a of actions) a.label = R.actionLabel(a);
+      // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 2 and 4): per-action average / current shares and the fallback contribution
+      for (const a of actions) { const sh = evOut ? ET.actionShares(evOut, a.slot) : { averageShare: null, currentShare: null }; a.averageShare = sh.averageShare; a.currentShare = sh.currentShare; }
+      quality.fallbackByAction = evOut ? ET.fallbackByAction(evOut, quality.evCoverage || null, actions, evPol.policy, quality.evTwoStage ? quality.evTwoStage.judged : 'first')
+        : { available: false, reason: rq.ev ? 'no completed EV (' + quality.evStatus + ')' : 'EV not requested', policy: evPol.policy, actions: [] };
+      quality.currentContinuation = ET.currentContinuation(quality.fallbackByAction);
       if (actions.some((a) => a.rounded)) warnings.push(warn('rounded-size', 'Engine sizes shown in whole chips: ' + actions.filter((a) => a.rounded).map((a) => a.engineToBB + ' bb -> ' + a.toChips + ' chips').join(', ')));
       for (const x of map.notInTree) warnings.push(warn('not-in-tree', x.id + ': ' + x.reason));
       if (dp.tournamentContext && rq.payoff !== 'icm') warnings.push(warn('icm-context'));
@@ -674,7 +717,7 @@ function createAnalyzer(cfg) {
       if (closed) return refusal(ctx, 'error', 'analyzer-closed', 'The analyzer was closed');
       if (!nr.ok) {
         // the result's request block holds valid values only (the defaults); what was asked is kept in source.detail.given
-        let given = null; try { given = JSON.parse(JSON.stringify({ source: o.source, allowApproximation: o.allowApproximation, limits: o.limits, evMethod: o.evMethod, ev: o.ev, seed: o.seed, menus: o.menus, payoff: o.payoff })); } catch (e) { given = null; }
+        let given = null; try { given = JSON.parse(JSON.stringify({ source: o.source, allowApproximation: o.allowApproximation, limits: o.limits, evMethod: o.evMethod, ev: o.ev, seed: o.seed, rng: o.rng, menus: o.menus, payoff: o.payoff, evTwoStage: o.evTwoStage, evPolicy: o.evPolicy })); } catch (e) { given = null; }
         ctx.request = Object.assign({}, normaliseRequest({}).request, { useCache: o.useCache !== false });
         return refusal(ctx, 'error', 'invalid-request', 'Invalid request: ' + nr.problems.join('; '), { problems: nr.problems, given });
       }

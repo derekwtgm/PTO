@@ -1,0 +1,19 @@
+// Package Q short real check (scratch): linked analysis with the 5.37 WIP mwcli (copy), 2 threads, 20,000 deals per stage.
+const path=require('path'),fs=require('fs'),os=require('os'),crypto=require('crypto');
+const ROOT='<work>/dev66/EightMax-Test-Workbench', PROG=path.join(__dirname,'mwcli537');
+const L=require(ROOT+'/analysis/linked-analyzer.cjs'),EM=require(ROOT+'/analysis/engine-manager.cjs'),REC=require(ROOT+'/tools/record-hands-0370m64.cjs');
+const SCEN=JSON.parse(fs.readFileSync(ROOT+'/tests/fixtures/m64/translate/scenarios.json','utf8')).scenarios;
+const [scen, k, pol] = [process.argv[2]||'first-in-CO', Number(process.argv[3]||8), process.argv[4]||'auto'];
+const s=SCEN.find(x=>x.name===scen); const rec=REC.runScenario(Object.assign({label:s.name},s.script)).record;
+(async()=>{const base=fs.mkdtempSync(path.join(__dirname,'w-')),data=path.join(base,'d'),work=path.join(base,'w');fs.mkdirSync(data);fs.mkdirSync(work);
+const sha=crypto.createHash('sha256').update(fs.readFileSync(PROG)).digest('hex');
+const m=EM.createManager({root:ROOT,dataDir:data,workBase:work,env:{EIGHTMAX_M65_MWCLI:PROG,EIGHTMAX_M65_MWCLI_SHA256:sha},buildIdTimeoutMs:8000,capabilitiesTimeoutMs:8000});
+const t0=Date.now();
+const r=await L.analyzeLinked(rec,k,{source:'native',qualityGate:'record',evPolicy:pol,evTwoStage:{timeBudgetMs:120000},budgets:{preflop:20000,flop:20000,turn:20000,river:20000},limits:{threads:2,memMiB:2048,evSamples:2000,evSeed:7}},{engineManager:m,root:ROOT,workBase:work});
+const q=r.coverage.quality||{};
+const out={scenario:scen,actionIndex:k,policyRequested:pol,program:PROG,programSha256:sha,wallMs:Date.now()-t0,resultClass:r.resultClass,route:r.route,errors:r.errors,qualityClass:q.qualityClass,
+ checks:(q.checks||[]).map(c=>({id:c.id,status:c.status,measured:c.measured,threshold:c.threshold})),evPolicy:q.evPolicy,evTwoStage:q.evTwoStage,evRuns:q.evRuns,fallbackByAction:q.fallbackByAction,currentContinuation:q.currentContinuation,
+ actions:(r.actions||[]).map(a=>({id:a.id,frequency:a.frequency,evBB:a.evBB,fallbackShare:a.fallbackShare,currentShare:a.currentShare,averageShare:a.averageShare})),warnings:(r.coverage.warnings||[]).map(w=>w.code),peakRss:r.resources&&r.resources.peakRssMiB};
+fs.writeFileSync(path.join(__dirname,'real537-'+scen+'-'+k+'-'+pol+'.json'),JSON.stringify(out,null,1));
+console.log(JSON.stringify({so:q.evTwoStage&&q.evTwoStage.streamOverlap&&[q.evTwoStage.streamOverlap.equalStarts,q.evTwoStage.streamOverlap.crossRunWithin],resultClass:out.resultClass,q:out.qualityClass,policy:q.evPolicy&&q.evPolicy.used,ts:q.evTwoStage&&[q.evTwoStage.decision,q.evTwoStage.firstHalfWidthBB,q.evTwoStage.thresholdBB,q.evTwoStage.neededSamples,q.evTwoStage.cap,q.evTwoStage.capBy],runs:(q.evRuns||[]).map(x=>[x.role,x.samplesRequested,x.seed,x.status,x.halfWidthBB,x.evCi95,x.maxActionFallbackShare,x.maxActionCurrentShare,x.wallMs]),wallMs:out.wallMs,err:out.errors&&out.errors[0]&&out.errors[0].code}));
+fs.rmSync(base,{recursive:true,force:true});})();

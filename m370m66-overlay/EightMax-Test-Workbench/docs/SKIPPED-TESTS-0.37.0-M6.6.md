@@ -107,6 +107,40 @@ Some tests may also skip for want of a browser: the Playwright and Chromium dash
 
 The Milestone 6.5 Linux CI job did not install FFmpeg, so the file skipped there.
 
+## Package Q (review fix pass): the new real-engine skip, and 165 vs 119
+
+Package Q adds one test that needs a real engine: `tests/ev-two-stage-0370m66.test.cjs` "M6.6 Q EV REAL 5.37 ...", skipped with
+"EIGHTMAX_M66_MWCLI_537 (a Linux 5.37 mwcli) not set". It needs a Linux 5.37 mwcli whose `--capabilities` lists `averageThenCurrent`
+in `features.evPolicies`. No 6.6 CI job supplies one yet (CI does not build 5.37; the CI change must add it, and the real-engine skip
+gate above already matches `EIGHTMAX_M66_MWCLI`). It was run separately with the 5.37 build `2c03b20574616669` (em537 commit
+`f1f6370`): pass (1.4 s).
+
+The full local suite of the package Q review fix pass (tree at commit `a8c1703`, 2026-12-16 05:55 to 06:09Z;
+`node --test --test-concurrency=2 --test-timeout=1800000 tests/*.test.cjs`) was run WITHOUT any real-engine variable
+(`EIGHTMAX_M64_MWCLI`, `EIGHTMAX_M65_MWCLI`, `EIGHTMAX_M65_HU`, `EIGHTMAX_M66_MWCLI_537`, `EIGHTMAX_TEST_CLI` unset), unlike the W1 run
+above: tests 1996, pass 1831, fail 0, cancelled 0, skipped 165. 165 = 119 + 46:
+
+- the 119 skips of the table above (same dependencies: 5.1 CLI, Mono, pwsh, .NET SDK, other);
+- 45 tests that need the real 5.35 / 5.36 engines (`EIGHTMAX_M64_MWCLI`, `EIGHTMAX_M65_MWCLI` with or without
+  `EIGHTMAX_M65_MWCLI_SHA256`, `EIGHTMAX_M65_HU`), which the W1 run had set. Reasons as printed (counts): "EIGHTMAX_M64_MWCLI is not
+  set to the pinned Linux mwcli build of EightMax 5.35" 11, "no runnable EightMax 5.35 mwcli here (...)" 6, "no real mwcli: No runnable EightMax 5.35 mwcli on linux ..." 1, "EIGHTMAX_M65_MWCLI
+  is not set to an EightMax 5.36 (Linux) mwcli / a Linux 5.36 mwcli" 6, "EIGHTMAX_M65_MWCLI + EIGHTMAX_M65_MWCLI_SHA256 (a 5.36
+  mwcli) not set" 3, "needs EIGHTMAX_M65_MWCLI (Linux 5.36 mwcli)" 3, "needs Linux and EIGHTMAX_M64_MWCLI = the pinned 5.35 Linux
+  mwcli ..." 3, "needs the real EightMax 5.35 program ..." 3, "EIGHTMAX_M64_MWCLI (Linux build of the EightMax 5.35 mwcli) not set:
+  NOT RUN" 2, "no EightMax 5.36 mwcli that lists capabilities.huSolver ..." 2, "needs EIGHTMAX_M64_MWCLI (pinned Linux 5.35 mwcli)
+  and EIGHTMAX_M65_MWCLI_536 / EIGHTMAX_M65_MWCLI (Linux 5.36 mwcli)" 1 (the panel test Q-1), and one each of "neither
+  EIGHTMAX_M64_MWCLI nor EIGHTMAX_M65_MWCLI is set", "no Linux mwcli (set EIGHTMAX_M65_MWCLI or EIGHTMAX_M64_MWCLI)", "no Linux
+  mwcli", "no heads-up DCFR program with the design 7.1 verbs (set EIGHTMAX_M65_HU)";
+- 1 new: the REAL 5.37 test above.
+
+The set of skipped tests is identical (by name and reason) to that of the package Q implementation run (165 skips; that run also had
+1 fail and 1 cancelled in `tests/solver-pool.test.cjs`, which passed in this run; no source of that area changed).
+
+The real-engine tests that package Q changed or added were run separately with real engines (scratch copies, 2026-12-16): Q-2
+(`tests/linked-quality-0370m65.test.cjs` REAL 5.36, build `7f8469d8a33cab7f`): pass; Q-1 (`tests/solver-analysis-ui-0370m65.test.cjs`
+real engines in the browser, 5.35 `2e68f567199245a4` + 5.36 `7f8469d8a33cab7f`, Playwright): see `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md`
+Package Q; the REAL 5.37 test: pass.
+
 ## CI changes for Milestone 6.6 (design 5.5)
 
 Package W1 does not edit the workflow files; they live in the PTO repository. The changes below are written for `windows-0370-m66.yml`. Until those workflow changes run on CI, the skips they would remove are still SKIPPED there.

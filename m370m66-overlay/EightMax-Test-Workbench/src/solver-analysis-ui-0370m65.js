@@ -431,6 +431,11 @@
         t.id = 'sa65-actions';
       }
       const fb = el('p', 'Fallback influence on the EVs: ' + (q.influence || '-') + (fin(q.maxFallbackShare) ? ' (largest action fallback share ' + pct(q.maxFallbackShare) + ')' : '') + (q.reachUsesUniform !== undefined && q.reachUsesUniform !== null ? '; hero reach uses the uniform start: ' + (q.reachUsesUniform ? 'yes' : 'no') : '')); fb.id = 'sa65-fallback'; b.appendChild(fb);
+      // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1, 2 and 4): fallback by action and the EV runs (two-stage EV, EV policy)
+      const fba = REP.fallbackByActionRows(r), fbp = el('p', fba.text, fba.available ? '' : 'muted'); fbp.id = 'sa66-fallback-text'; b.appendChild(fbp);
+      if (fba.rows.length) table(b, fba.head, fba.rows).id = 'sa66-fallback-by-action';
+      const evr = REP.evRunRows(r), evp = el('p', evr.text, evr.decision === 'capped' || evr.decision === 'secondFailed' ? 'sa-warn' : evr.available ? '' : 'muted'); evp.id = 'sa66-ev-runs-text'; b.appendChild(evp);
+      if (evr.rows.length) table(b, evr.head, evr.rows).id = 'sa66-ev-runs';
       // linked stages
       const rows = REP.stageRows(r);
       b.appendChild(el('h4', 'Linked analysis: every street stage with its route and figures'));

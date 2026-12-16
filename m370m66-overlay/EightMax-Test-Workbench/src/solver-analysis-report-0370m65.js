@@ -84,6 +84,30 @@
 
   /** The 95 % interval of an action EV from the engine's standard error (normal approximation), or null. */
   function evInterval(a) { return isObj(a) && fin(a.evBB) && fin(a.evStdErr) ? [a.evBB - Z95 * a.evStdErr, a.evBB + Z95 * a.evStdErr] : null; }
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1, 2 and 4): the rows shown by the report and the panel (one definition for both)
+  const FBA_HEAD = Object.freeze(['Action', 'Frequency', 'Fallback share', 'Current-strategy share', 'Average-only share', 'Contribution (frequency x fallback)']);
+  /** Fallback by action of a result (coverage.quality.fallbackByAction): {available, text, head, rows}. */
+  function fallbackByActionRows(r) {
+    const q = isObj(r) && isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {}, f = isObj(q.fallbackByAction) ? q.fallbackByAction : null;
+    if (!f) return { available: false, text: 'Fallback by action: not recorded (a result made before 0.37.0 Milestone 6.6)', head: FBA_HEAD, rows: [] };
+    if (!f.available) return { available: false, text: 'Fallback by action: ' + (f.reason || 'not available'), head: FBA_HEAD, rows: [] };
+    const rows = arr(f.actions).map((a) => [a.label || a.id, pct(a.frequency), pct(a.fallbackShare), pct(a.currentShare), pct(a.averageShare) + (a.averageShareSource && a.averageShareSource !== 'engine' ? ' (derived)' : ''), pct(a.contribution)]);
+    const text = 'EV policy ' + f.policy + ' (EV run: ' + (f.evRun || 'first') + '). Largest action fallback share ' + pct(f.maxActionFallbackShare) + ' (the continuation-fallback check, threshold 25 %); hero fallback share at this node ' + pct(f.nodeFallbackShare)
+      + '; largest current-strategy share ' + pct(f.maxActionCurrentShare) + ' (reported, not a gate).'
+      + (f.policy === 'averageThenCurrent' ? ' Under averageThenCurrent a row with no positive average sum but trained regrets is a current-strategy row, not a fallback: the fallback share measures a smaller set than under policy average and is not comparable with 0.37.0 Milestone 6.5 figures.' : '');
+    return { available: true, text, head: FBA_HEAD, rows, policy: f.policy };
+  }
+  const EVR_HEAD = Object.freeze(['Run', 'Judged', 'Samples', 'Seed', 'Policy', 'Status', '95 % half width (bb)', 'Threshold (bb)', 'ev-ci95', 'Largest fallback share', 'Time (s)']);
+  /** The EV runs of a two-stage EV (coverage.quality.evRuns / evTwoStage): {available, text, head, rows}. */
+  function evRunRows(r) {
+    const q = isObj(r) && isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {}, ts = isObj(q.evTwoStage) ? q.evTwoStage : null, runs = arr(q.evRuns);
+    const pol = isObj(q.evPolicy) ? 'EV policy ' + q.evPolicy.used + ' - ' + (q.evPolicy.label || '') : null;
+    if (!ts) return { available: false, text: (pol ? pol + '. ' : '') + 'Two-stage EV: not used for this result (one EV run, as in 6.5).', head: EVR_HEAD, rows: [] };
+    const rows = runs.map((x) => [x.role, x.judged ? 'yes' : 'no', int(x.samplesRequested), x.seed, x.policy || '-', x.ok ? x.status : 'failed (' + (x.code || '?') + ')', fmtNum(x.halfWidthBB, 4), fmtNum(x.thresholdBB, 4), x.evCi95 || '-', pct(x.maxActionFallbackShare), fin(x.wallMs) ? (x.wallMs / 1000).toFixed(2) : '-']);
+    const text = (pol ? pol + '. ' : '') + 'Two-stage EV: ' + (ts.decisionText || ts.decision) + (fin(ts.neededSamples) ? '. Samples needed ' + int(ts.neededSamples) + ' (' + ts.formula + ')' : '') + (fin(ts.cap) ? ', cap ' + int(ts.cap) + (ts.capBy ? ' (' + ts.capBy + ')' : '') : '')
+      + '. Engine maximum ' + int(ts.engineMaxSamples) + ' (' + ts.engineMaxSamplesSource + '); time budget ' + (fin(ts.timeBudgetMs) ? (ts.timeBudgetMs / 1000) + ' s' : '-') + '. The runs are never pooled.';
+    return { available: true, text, head: EVR_HEAD, rows, decision: ts.decision };
+  }
 
   /** What the result does not establish. ctx: {convergence:{checks}, verification:{checks}, gpu:{used:false, text}, notRun:[text]}. */
   function limitations(result, ctx) {
@@ -219,6 +243,9 @@
       parts.push('<h3>Action frequencies and EVs</h3>' + actionsHtml(r));
       const q = isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {};
       parts.push('<h3>Fallback influence</h3>' + kvTable([['EV fallback influence', q.influence], ['Largest EV fallback share', fin(q.maxFallbackShare) ? pct(q.maxFallbackShare) : '-'], ['EV status', q.evStatus], ['EV method', q.evMethod]]));
+      const fba = fallbackByActionRows(r), evr = evRunRows(r);   // 0.37.0 Milestone 6.6 (package Q)
+      parts.push('<h3>Fallback by action</h3><p>' + esc(fba.text) + '</p>' + (fba.rows.length ? htmlTable(fba.head, fba.rows) : ''));
+      parts.push('<h3>EV runs</h3><p>' + esc(evr.text) + '</p>' + (evr.rows.length ? htmlTable(evr.head, evr.rows) : ''));
     }
     if (arr(rp.stages).length) parts.push('<h2>Linked stages</h2>' + htmlTable(['#', 'Street', 'Route', 'Budget', 'Deals', 'Train (s)', 'Peak RSS (MiB)', 'Rows', 'Range fallback (max)', 'Store', 'State SHA-256'],
       rp.stages.map((s) => [s.index, s.street, s.routeText || s.route, int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
@@ -245,5 +272,5 @@
   }
 
   return Object.freeze({ REPORT_FORMAT, REPORT_VERSION, WORKBENCH, SOURCE_KINDS, SOURCE_TEXT, ROUTE_TEXT, HONESTY, Z95, fmtNum, pct, int, short, esc,
-    stagesOf, engineOf, budgetsOf, strategySource, evInterval, limitations, stageRows, compareResults, buildReport, reportHtml });
+    stagesOf, engineOf, budgetsOf, strategySource, evInterval, fallbackByActionRows, evRunRows, limitations, stageRows, compareResults, buildReport, reportHtml });
 });

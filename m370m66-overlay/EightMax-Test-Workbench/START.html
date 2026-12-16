@@ -26656,6 +26656,11 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     'hu-exploitability': 'Exploitability of the stored heads-up strategy within the solved bet-size tree (not a GTO claim for the real game)',
     'size-not-in-tree': 'A recorded size could not be added to the solved tree',
     'mw-route-for-heads-up': 'MCCFR postflop route used for a heads-up spot (labelled fallback: the DCFR solver was not available or not chosen)',
+    // 0.37.0 Milestone 6.6 (package Q, design 3.2 item 1): two-stage EV
+    'ev-second-run': 'Two-stage EV: the first EV was not precise enough; an independent second EV with more samples is shown and judged alone (never pooled)',
+    'ev-samples-capped': 'Two-stage EV: the samples needed for the EV precision are above the engine maximum or the time budget; no second run (ev-ci95 FAIL)',
+    'ev-second-run-failed': 'Two-stage EV: the second EV run failed or did not complete; the first run is shown and its ev-ci95 FAIL stands',
+    'ev-second-seed-shared': 'Two-stage EV: no second seed whose block streams start at no start of the first run was found in 1,000 tries; the second run shares streams with the first (recorded)',
   });
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -26916,6 +26921,11 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
   }
 
   const VOLATILE = Object.freeze(['timing', 'resources']);
+  // 0.37.0 Milestone 6.6 (package Q): the measured times of the EV runs (and what is derived from them: the time cap, the effective budget,
+  // the predictions, the cap) and the EV output hashes (each output holds its own run times) are measurements, not part of a stable result
+  const VOLATILE_66 = Object.freeze(['coverage.quality.evRuns.wallMs', 'coverage.quality.evRuns.workMs', 'coverage.quality.evRuns.outputSha256', 'reproducibility.evRuns.outputSha256',
+    'coverage.quality.evTwoStage.timeCapSamples', 'coverage.quality.evTwoStage.timeBudgetEffectiveMs', 'coverage.quality.evTwoStage.predictedPerSampleMs',
+    'coverage.quality.evTwoStage.predictedOverheadMs', 'coverage.quality.evTwoStage.predictedSecondMs', 'coverage.quality.evTwoStage.cap', 'coverage.quality.checks.detail.twoStage.cap']);
   /** Sorted-key JSON text. opts.stable: without timing, resources and machine-dependent fields (program path and hash, cache hits). */
   function canonical(result, opts) {
     const stable = !!(opts && opts.stable);
@@ -26926,7 +26936,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       for (const k of Object.keys(v).sort()) {
         const p = keyPath ? keyPath + '.' + k : k;
         if (stable && (VOLATILE.includes(p) || p === 'solver.program' || p === 'solver.programSha256' || p === 'solver.kind' || p === 'solver.identityMs' || p === 'source.detail.cacheHit' || p === 'source.detail.train'
-          || p === 'reproducibility.evOutputSha256' || p === 'linked.stages.measurements')) continue;   // 6.5: per-stage run times and memory   // the EV output holds its own run times
+          || p === 'reproducibility.evOutputSha256' || p === 'linked.stages.measurements' || VOLATILE_66.includes(p))) continue;   // 6.5: per-stage run times and memory   // the EV output holds its own run times
         o[k] = walk(v[k], p);
       }
       return o;
@@ -27699,6 +27709,30 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
 
   /** The 95 % interval of an action EV from the engine's standard error (normal approximation), or null. */
   function evInterval(a) { return isObj(a) && fin(a.evBB) && fin(a.evStdErr) ? [a.evBB - Z95 * a.evStdErr, a.evBB + Z95 * a.evStdErr] : null; }
+  // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1, 2 and 4): the rows shown by the report and the panel (one definition for both)
+  const FBA_HEAD = Object.freeze(['Action', 'Frequency', 'Fallback share', 'Current-strategy share', 'Average-only share', 'Contribution (frequency x fallback)']);
+  /** Fallback by action of a result (coverage.quality.fallbackByAction): {available, text, head, rows}. */
+  function fallbackByActionRows(r) {
+    const q = isObj(r) && isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {}, f = isObj(q.fallbackByAction) ? q.fallbackByAction : null;
+    if (!f) return { available: false, text: 'Fallback by action: not recorded (a result made before 0.37.0 Milestone 6.6)', head: FBA_HEAD, rows: [] };
+    if (!f.available) return { available: false, text: 'Fallback by action: ' + (f.reason || 'not available'), head: FBA_HEAD, rows: [] };
+    const rows = arr(f.actions).map((a) => [a.label || a.id, pct(a.frequency), pct(a.fallbackShare), pct(a.currentShare), pct(a.averageShare) + (a.averageShareSource && a.averageShareSource !== 'engine' ? ' (derived)' : ''), pct(a.contribution)]);
+    const text = 'EV policy ' + f.policy + ' (EV run: ' + (f.evRun || 'first') + '). Largest action fallback share ' + pct(f.maxActionFallbackShare) + ' (the continuation-fallback check, threshold 25 %); hero fallback share at this node ' + pct(f.nodeFallbackShare)
+      + '; largest current-strategy share ' + pct(f.maxActionCurrentShare) + ' (reported, not a gate).'
+      + (f.policy === 'averageThenCurrent' ? ' Under averageThenCurrent a row with no positive average sum but trained regrets is a current-strategy row, not a fallback: the fallback share measures a smaller set than under policy average and is not comparable with 0.37.0 Milestone 6.5 figures.' : '');
+    return { available: true, text, head: FBA_HEAD, rows, policy: f.policy };
+  }
+  const EVR_HEAD = Object.freeze(['Run', 'Judged', 'Samples', 'Seed', 'Policy', 'Status', '95 % half width (bb)', 'Threshold (bb)', 'ev-ci95', 'Largest fallback share', 'Time (s)']);
+  /** The EV runs of a two-stage EV (coverage.quality.evRuns / evTwoStage): {available, text, head, rows}. */
+  function evRunRows(r) {
+    const q = isObj(r) && isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {}, ts = isObj(q.evTwoStage) ? q.evTwoStage : null, runs = arr(q.evRuns);
+    const pol = isObj(q.evPolicy) ? 'EV policy ' + q.evPolicy.used + ' - ' + (q.evPolicy.label || '') : null;
+    if (!ts) return { available: false, text: (pol ? pol + '. ' : '') + 'Two-stage EV: not used for this result (one EV run, as in 6.5).', head: EVR_HEAD, rows: [] };
+    const rows = runs.map((x) => [x.role, x.judged ? 'yes' : 'no', int(x.samplesRequested), x.seed, x.policy || '-', x.ok ? x.status : 'failed (' + (x.code || '?') + ')', fmtNum(x.halfWidthBB, 4), fmtNum(x.thresholdBB, 4), x.evCi95 || '-', pct(x.maxActionFallbackShare), fin(x.wallMs) ? (x.wallMs / 1000).toFixed(2) : '-']);
+    const text = (pol ? pol + '. ' : '') + 'Two-stage EV: ' + (ts.decisionText || ts.decision) + (fin(ts.neededSamples) ? '. Samples needed ' + int(ts.neededSamples) + ' (' + ts.formula + ')' : '') + (fin(ts.cap) ? ', cap ' + int(ts.cap) + (ts.capBy ? ' (' + ts.capBy + ')' : '') : '')
+      + '. Engine maximum ' + int(ts.engineMaxSamples) + ' (' + ts.engineMaxSamplesSource + '); time budget ' + (fin(ts.timeBudgetMs) ? (ts.timeBudgetMs / 1000) + ' s' : '-') + '. The runs are never pooled.';
+    return { available: true, text, head: EVR_HEAD, rows, decision: ts.decision };
+  }
 
   /** What the result does not establish. ctx: {convergence:{checks}, verification:{checks}, gpu:{used:false, text}, notRun:[text]}. */
   function limitations(result, ctx) {
@@ -27834,6 +27868,9 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       parts.push('<h3>Action frequencies and EVs</h3>' + actionsHtml(r));
       const q = isObj(r.coverage) && isObj(r.coverage.quality) ? r.coverage.quality : {};
       parts.push('<h3>Fallback influence</h3>' + kvTable([['EV fallback influence', q.influence], ['Largest EV fallback share', fin(q.maxFallbackShare) ? pct(q.maxFallbackShare) : '-'], ['EV status', q.evStatus], ['EV method', q.evMethod]]));
+      const fba = fallbackByActionRows(r), evr = evRunRows(r);   // 0.37.0 Milestone 6.6 (package Q)
+      parts.push('<h3>Fallback by action</h3><p>' + esc(fba.text) + '</p>' + (fba.rows.length ? htmlTable(fba.head, fba.rows) : ''));
+      parts.push('<h3>EV runs</h3><p>' + esc(evr.text) + '</p>' + (evr.rows.length ? htmlTable(evr.head, evr.rows) : ''));
     }
     if (arr(rp.stages).length) parts.push('<h2>Linked stages</h2>' + htmlTable(['#', 'Street', 'Route', 'Budget', 'Deals', 'Train (s)', 'Peak RSS (MiB)', 'Rows', 'Range fallback (max)', 'Store', 'State SHA-256'],
       rp.stages.map((s) => [s.index, s.street, s.routeText || s.route, int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
@@ -27860,7 +27897,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
   }
 
   return Object.freeze({ REPORT_FORMAT, REPORT_VERSION, WORKBENCH, SOURCE_KINDS, SOURCE_TEXT, ROUTE_TEXT, HONESTY, Z95, fmtNum, pct, int, short, esc,
-    stagesOf, engineOf, budgetsOf, strategySource, evInterval, limitations, stageRows, compareResults, buildReport, reportHtml });
+    stagesOf, engineOf, budgetsOf, strategySource, evInterval, fallbackByActionRows, evRunRows, limitations, stageRows, compareResults, buildReport, reportHtml });
 });
 
 </script>
@@ -28298,6 +28335,11 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
         t.id = 'sa65-actions';
       }
       const fb = el('p', 'Fallback influence on the EVs: ' + (q.influence || '-') + (fin(q.maxFallbackShare) ? ' (largest action fallback share ' + pct(q.maxFallbackShare) + ')' : '') + (q.reachUsesUniform !== undefined && q.reachUsesUniform !== null ? '; hero reach uses the uniform start: ' + (q.reachUsesUniform ? 'yes' : 'no') : '')); fb.id = 'sa65-fallback'; b.appendChild(fb);
+      // 0.37.0 Milestone 6.6 (package Q, design 3.2 items 1, 2 and 4): fallback by action and the EV runs (two-stage EV, EV policy)
+      const fba = REP.fallbackByActionRows(r), fbp = el('p', fba.text, fba.available ? '' : 'muted'); fbp.id = 'sa66-fallback-text'; b.appendChild(fbp);
+      if (fba.rows.length) table(b, fba.head, fba.rows).id = 'sa66-fallback-by-action';
+      const evr = REP.evRunRows(r), evp = el('p', evr.text, evr.decision === 'capped' || evr.decision === 'secondFailed' ? 'sa-warn' : evr.available ? '' : 'muted'); evp.id = 'sa66-ev-runs-text'; b.appendChild(evp);
+      if (evr.rows.length) table(b, evr.head, evr.rows).id = 'sa66-ev-runs';
       // linked stages
       const rows = REP.stageRows(r);
       b.appendChild(el('h4', 'Linked analysis: every street stage with its route and figures'));
