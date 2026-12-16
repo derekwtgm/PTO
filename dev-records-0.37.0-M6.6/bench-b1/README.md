@@ -104,8 +104,9 @@ decisions.
 
 All counts are out of 62 decisions. In B1, 2 own-route entries at budget 100,000 and 2 at budget 500,000 belong to the
 two unfinished shards. They are counted as not run, so B1's figures at those budgets are lower bounds. Availability
-falls at the larger budgets in both B0 and B1 because the decisions reach the per-decision time limit, not because of
-a fault. Preflop is 0 of 5 approved at every budget in both runs.
+falls at the larger budgets in both B0 and B1 because the training reaches the table (memory) budget before the requested
+deals (`solver-training-incomplete`, mwcli `limitReached`; corrected: an earlier version of this record said "the per-decision
+time limit"), not because of a fault. Preflop is 0 of 5 approved at every budget in both runs.
 
 ### 2,776-situation matrix (static support classes, not trained)
 

@@ -66,7 +66,7 @@ Notes:
 - Round 3 is the round of record. Its Linux job used the pinned gcc-13 13.3.0. Its counts are PASS 21, BLOCKED 9 (all GPU),
   FAIL 0 (T3). Round 1 counted PASS 19, BLOCKED 6, FAIL 3, NOT RUN 2. Round 2 counted PASS 20, BLOCKED 9, FAIL 1. The failures in
   rounds 1 and 2 were job defects and a compiler difference. They were not thread failures: the thread check passed in all three
-  rounds (T1, T2).
+  rounds (T1, T2, T3).
 - The Windows thread figures come from the MSYS2 UCRT64 build made on the runner, not from the shipped `mwcli.exe` (T3, REL).
 - The PC script `pc-537.ps1` ran under Windows PowerShell 5.1 on the hosted runner: **threads PASS at 1 and 2 threads** in every
   round (T1, T2, T3).
@@ -160,7 +160,8 @@ exploitability. The option ships disabled (REL, S3).
 
 ### 2.3 The 16 heads-up cells that B0 refused
 
-In B0, all 16 of these cells were refused at the 6.5 limit of 6,000 MiB. Their 5.36 estimates are 6,819 to 22,669 MiB, all
+In B0, all 16 of these cells were refused at the 6.5 limit of 6,000 MiB, all at the first heads-up stage, the flop (STORE section 6;
+RECON solver.md 2.6). Their 5.36 estimates are 6,819 to 22,669 MiB, all
 16-bit trees (REL, S3). The 16 trees were exported by `tools/hu-cfg-export-0370m66.cjs` (16 of 16 PASS; STORE section 6). They
 were then measured on a 16 GB runner with `EIGHTMAX_MEMORY_MIB=8192`, at 30 iterations per solve. These are memory
 measurements, not converged solves (HU1, HU2):
@@ -191,8 +192,10 @@ B1 ran with `--hu-mem 6000`, `--hu-threads 4`, `--timeout-s 7200` and the labell
 
 - The 3 abstracted results are counted separately and never as produced (BENCH section 4).
 - The B1 README describes the 9 cells that now start as the effect of "the larger memory limit". However, the B1 request records
-  `--hu-mem 6000` for the 134 cells, the same value as the 6.5 default. All 9 cells that start are turn or river decisions, which
-  is where the upstream abstraction applies. This report therefore does not attribute the change to a larger memory limit.
+  `--hu-mem 6000` for the 134 cells, the same value as the 6.5 default. All 9 cells that start are turn or river decisions. In B0
+  these 9 were refused at their flop stage, which for a turn or river decision is an intermediate stage (RECON solver.md, finding 3;
+  STORE section 6), and `--abstract-upstream` abstracts exactly such a stage when it is over the memory limit (RL section 2). This
+  report therefore does not attribute the change to a larger memory limit.
 
 ### 2.5 The 16 GB, CPU-only target
 
@@ -250,6 +253,9 @@ Limits of the model, as stated in RL:
 - float32 was measured only up to 112,764,288 floats, and 16-bit only up to 660,422,784 floats.
 - OPEN: a CI measurement of 2 to 8 GB trees in both storages.
 - A stop by the limit is a labelled `solver-timeout`, never a silent partial result.
+
+Effect on B1 (this report's reading of RL section 1 and the B1 request, not a statement of RL):
+
 - Because the default is `cap`, the per-cell budget `--timeout-s 7200` of the benchmark bounded every B1 solve. That is why
   6 B1 cells stopped at about 7,200 s (section 2.4).
 
@@ -276,7 +282,9 @@ Limits:
   5.37 heads-up checkpoint format (STORE section 8). A heads-up solve that times out is therefore not resumed by the Workbench.
 - The Workbench `run-checkpoint` kind checks one request on one engine build at one thread count (Workbench
   `docs/ENDURANCE-0.37.0-M6.6.md`).
-- In round e1, Windows endurance was NOT RUN (a workflow defect) and the 8 h run was BLOCKED (E1).
+- In round e1, Windows endurance (1 h and 4 h) was NOT RUN (a workflow defect) and the 8 h run was BLOCKED (E1). The E1 README
+  says that round e2 repeats Windows 1 h and 4 h; no Windows endurance result is in these records, so no Windows `run-checkpoint`
+  result exists here.
 
 ## 6. GPU (CUDA and OpenCL)
 
@@ -306,3 +314,4 @@ Sources: T1, T2, T3, REL (package T, `gpu-linux-local.json`), PC.
 | 14 of the 16 refused heads-up cells | NOT RUN: above the 8,192 MiB engine maximum | HU1, HU2 |
 | B1: 7 flop `hu-memory-refused`, 6 `solver-timeout` at 7,200 s | open (P4 / P5) | B1 |
 | heads-up identity of the shipped Windows `mwcli.exe` with 5.36 | NOT RUN | REL |
+| Windows endurance 1 h and 4 h (includes the `run-checkpoint` kind); 8 h | NOT RUN in round e1 (workflow defect); 8 h BLOCKED (hosted jobs stop at 6 h) | E1 |

@@ -12,8 +12,9 @@ Milestone 6.6 and solver 5.37 change how EVs are estimated and judged. They do n
   - A Workbench two-stage EV: if the first EV fails `ev-ci95`, an independent second run with more samples is made, and
     that run is judged alone.
 - **Variance reduction: not implemented.** No estimator was shown to be unbiased and better.
-- **Value stability is new.** It is an equilibrium-invariant stability measure, reported but not used by the gate. In
-  benchmark B1 it gave PASS 10, FAIL 90 and NOT RUN 98 of 198 planned decisions.
+- **Value stability is new.** It measures how far node values and action EVs spread over independent runs, and it is
+  reported but not used by the gate. Per-hand values are not unique across equilibria in general (section 6.1), so it is
+  not an equilibrium-invariant measure. In benchmark B1 it gave PASS 10, FAIL 90 and NOT RUN 98 of 198 planned decisions.
 - **Heads-up memory:**
   - The compact heads-up layout is proved and tested to give the same results bit for bit.
   - 8-bit strategy sums FAILED their validation and ship disabled.
@@ -55,7 +56,8 @@ The benchmark trained the same amounts in B0 and B1 (`dev-records-0.37.0-M6.6/be
 | MCCFR deals, 134 cells | 74,276,608 | 74,276,608 |
 | DCFR iterations, 134 cells | 5,830 | 8,680 |
 
-The extra DCFR iterations come from heads-up cells that B1 could run and B0 refused (section 9). The improvement in
+The extra 2,850 DCFR iterations all come from the 3 heads-up cells that B0 refused and B1 solved on a labelled abstracted
+tree (`approximate-abstracted`: 1,200 + 1,310 + 340 iterations; per-cell tables of the same file; section 9). The improvement in
 quality approval from B0 to B1 therefore comes from the EV side (sections 2 to 4), not from more MCCFR training.
 
 The heads-up DCFR time limit is now derived from a measured time model of the tree:
@@ -137,7 +139,9 @@ If the first run (N1 samples, half width h1) fails `ev-ci95`, the Workbench asks
 | first-in-CO, preflop | average | 1.09885 | 0.046 | 1,369,540 | 0.04209 | PASS |
 
 - The measured second half widths are within 0.5 % of the predicted t / sqrt(1.2) (-0.47 % to +0.42 %).
-- The preflop decision still FAILS `continuation-fallback` under both policies (0.4535 and 0.484, both above 0.25).
+- The preflop decision still FAILS `continuation-fallback` under both policies. Its largest action fallback share was
+  0.4535 (stage 1) and 0.4518 (stage 2, the judged run) under `averageThenCurrent`, and 0.484 and 0.4906 under
+  `average`; all are above 0.25.
   Under the default gate it is therefore `insufficiently-trained` and shows no recommendation.
 - These are four runs of one scenario: an illustration of the mechanics, not a benchmark.
 
@@ -151,6 +155,10 @@ If the first run (N1 samples, half width h1) fails `ev-ci95`, the Workbench asks
 | `notNeeded` | 15 |
 | `notApplicable` | 2 |
 | `capped` | 2 |
+
+In the B1 per-cell table, 24 of the 62 judged second runs used more than 2,000,000 samples (the 5.35/5.36 maximum); the
+largest used 55,844,524. The 2 `capped` cells (`C:c8:100bb:facing-4bet` and `C:c6:100bb:facing-4bet`) had no second run
+and keep their stage-1 `ev-ci95` FAIL.
 
 Counted from the per-cell table of the same file:
 
@@ -272,7 +280,9 @@ measured set is therefore strictly smaller, and a 6.6 fallback share is not dire
   second EV run.
 
 Other sets (`bench-b1/README.md`):
-- Unseen set (64 decisions, B1): median 13.6 % over 35 measured decisions.
+- Unseen set (64 decisions, B1): median 13.6 % over 35 measured decisions. This is below the 15 % target, but only 35
+  of 64 decisions have a measured share, and availability (17 of 64) and approval (10 of 64) on this set are far below
+  their targets (section 9).
 - 62-decision study, B1: median 6.5 %, 2.6 %, 1.6 %, 1.0 % and 0.5 % at budgets 100,000 to 2,000,000. The B0 medians
   were 13.2 %, 21.8 %, 14.3 %, 17.9 % and 9.0 %.
 
@@ -324,7 +334,8 @@ are still NOT RUN inside a single analysis (`analysis/quality.cjs` `THRESHOLDS`)
 
 ### 6.2 Results
 
-Benchmark B1, 3 seeds, 198 planned decisions (`bench-b1/README.md`, "Value stability"):
+Benchmark B1, 3 seeds, 198 planned decisions (`bench-b1/README.md`, "Value stability"; the multiway column is from
+`bench-b1/BENCH-REPORT.md`, "Value stability"):
 
 | street | decisions | PASS | FAIL | NOT RUN | of which multiway |
 |---|---:|---:|---:|---:|---:|
@@ -395,7 +406,7 @@ Values are exploitability in % of the pot.
 
 - 8 of 11 trees pass and 3 fail.
 - sums8 is worse than 16-bit on 10 of 11 trees, up to 2.54 times its exploitability (flop-f32).
-- The memory saving over 16-bit would have been 19.0 to 23.3 %.
+- The estimated memory saving over 16-bit would have been 19.0 to 23.3 % on the five trees of 13 MiB and more.
 - **Decision:** `sums8=1` is refused (exit 1) unless the re-validation switch `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1` is
   set, and `--capabilities` reports `validated: false`.
 - Not measured: whether the gap changes with more iterations.
@@ -510,7 +521,7 @@ js_plain| + 1e-4 at exactly 100 iterations.
 | run | core | native plain | native raked | c1d520 |
 |---|---|---|---|---|
 | Windows CI 5.36 / Linux host 5.37 with `EIGHTMAX_HU_CORE=avx2` / Wine auto | avx2 | 0.3783443524176976 | 0.3006263503086691 | FAIL 29/30 |
-| Linux host 5.37 with `gen` / Wine with `gen` / Linux record 5.20 | gen | 0.379962948403994 | 0.31054493360792584 | PASS 30/30 |
+| Linux host 5.37 with `gen` / Wine with `gen` / Linux record 5.20 | gen | 0.379962948403994 | 0.31054493360792584 | PASS 30/30 (the 5.20 record: pass) |
 
 - The Linux AVX2 run reproduces the Windows figures bit for bit, so neither Windows nor MinGW causes the failure.
 - An AVX2 object compiled with `-ffp-contract=off` gives exactly the gen bits.
@@ -537,8 +548,8 @@ exploitability at every iteration, an independent JS core as a third implementat
   float32 case, while the gcc 13.3 build is identical.
 - The release programs use the pinned toolchain (gcc 13.3 for Linux, MinGW-w64 GCC 13.2 posix for Windows). The
   heads-up identity with 5.36 holds for that toolchain only.
-- Turning contraction off would change the Windows heads-up bits of every solve against 5.36, so it was not done in
-  5.37.
+- Compiling the AVX2 core with `-ffp-contract=off` would make it independent of the compiler version, but it would change
+  its results against 5.36 (built with GCC 13's contraction) and end the identity with 5.36, so it was not done in 5.37.
 
 ## 11. Frozen thresholds: unchanged
 

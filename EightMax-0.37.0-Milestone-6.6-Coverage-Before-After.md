@@ -27,8 +27,11 @@ In short:
 - Quality approval on the 134 cells rose from 46 to 76. Most of the gain is preflop (6 to 31).
 - Availability on the 134 cells did not change (115 of 134).
 - The median continuation fallback fell from 36.1 % to 23.9 % but stays above the 15 % target.
-- **Every availability and quality target is missed, on every set and every street.** The only target that is met is the
-  median continuation fallback on the unseen set and on the 62-decision study.
+- **Every availability and quality target is missed on the 134 cells and on the unseen set, overall and on every street.**
+  On the 62-decision study, availability, overall approval, preflop and river are missed at every budget. Only flop
+  (81.3 % at 250,000 and 500,000) and turn (75 % at 500,000 only) reach their per-street figures, at single budgets on 16
+  and 20 decisions (section 4.1).
+- The median continuation-fallback target is met on the unseen set and on the 62-decision study, and missed on the 134 cells.
 - **The B1 run is INCOMPLETE.** Two shards of the 62-decision study (`d62-b1` shards 13 and 15) did not finish. Their 4
   own-route entries are counted as not run (section 4.2).
 - These are development targets, not acceptance thresholds. A target is never reported as a pass.
@@ -46,7 +49,7 @@ The classes are those of `tools/bench-report-0370m66.cjs`, as printed at the top
 | refused | the analyzer or solver refused the decision, with a reason code |
 | not run | no result: by design (outside every route), or because the shard did not finish (absent) |
 
-The quality thresholds are frozen and did not change in 6.6 (`dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md`, line 34):
+The quality thresholds are frozen and did not change in 6.6 (`dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md`, section 0.3, lines 33 and 34):
 
 - EV 95 % confidence half width at most 2 % of the pot;
 - continuation fallback below 0.25;
@@ -55,7 +58,8 @@ The quality thresholds are frozen and did not change in 6.6 (`dev-records-0.37.0
 The **continuation-fallback share** is the part of the continuation strategy that came from the fallback, not from training.
 It is reported for every multiway postflop and preflop decision that has one. It is not reported for heads-up DCFR decisions.
 
-**The targets** come from the 6.6 design. They are not tests:
+**The targets** come from the 6.6 design ("design 6", as quoted in `docs/BENCHMARKS-0.37.0-M6.6.md`, section 4, of the dev
+tree). They are not tests:
 
 - availability (produced) >= 95 %;
 - quality-approved >= 75 % overall, and 80 / 75 / 75 / 90 % on preflop / flop / turn / river;
@@ -106,14 +110,15 @@ Source: `dev-records-0.37.0-M6.6/bench-b1/BENCH-REPORT.md`, sections "134 cells 
 The fallback counts above 0.25 and the largest values were counted from the per-cell tables of `BENCH-REPORT.md`. B0's figures
 (53 of 81, maximum 1.0) agree with `dev-records-0.37.0-M6.6/b0/README.md`.
 
-B1 needed about 2.8 times the analysis time of B0 (90,858 s against 32,128 s). One cause is the two-stage EV runs:
+B1 needed about 2.8 times the analysis time of B0 (90,858 s against 32,128 s). Summed by class from the per-cell table
+"134 cells B1" in `BENCH-REPORT.md`, most of the extra time is in the heads-up cells that B0 refused:
 
-- 62 decisions ran a second stage;
-- 15 did not need one;
-- 2 were capped;
-- 2 were not applicable.
+- the 6 `solver-timeout` cells took 43,202 s;
+- the 3 approximate-abstracted cells took 16,166 s;
+- the 76 quality-approved cells took 25,838 s and the 39 produced, not approved cells 5,171 s.
 
-These counts are from the B1 aggregates line.
+B1 also ran two-stage EV (from the B1 aggregates line): 62 decisions ran a second stage, 15 did not need one, 2 were capped
+and 2 were not applicable.
 
 ### 3.2 Against the targets
 
@@ -142,9 +147,9 @@ Source: `BENCH-REPORT.md`, the "B0 -> B1 class moves" line.
 | refused to approximate-abstracted | 3 |
 | **any move down** | **0** |
 
-### 3.4 Why produced cells are still not approved (B1)
+### 3.4 Why produced cells are still not approved (B0 and B1)
 
-Counted from the per-cell table "134 cells B1" in `BENCH-REPORT.md`, which has one row per cell.
+Counted from the per-cell tables "134 cells B0" and "134 cells B1" in `BENCH-REPORT.md`, which have one row per cell.
 
 | | B0 (69 produced, not approved) | B1 (39 produced, not approved) |
 |---|---:|---:|
@@ -197,9 +202,12 @@ Notes on the table:
 
 - (n) is the number of decisions with a measured continuation-fallback share. These medians rest on 6 to 15 decisions.
 - B0 has 0 approximate-abstracted and 0 not run at every budget.
-- Availability falls at the larger budgets in both runs. Decisions reach their per-decision time limit and are refused as
-  `solver-training-incomplete` (51 of 62 at 2,000,000 and 62 of 62 at 4,000,000, in both runs). This is a limit of the
-  study design, not a fault.
+- Availability falls at the larger budgets in both runs. The MCCFR training reaches the study's table (memory) budget before
+  the requested deals and is refused as `solver-training-incomplete` (51 of 62 at 2,000,000 and 62 of 62 at 4,000,000, in
+  both runs). The code fixes the cause: the Workbench gives this code only when mwcli reports `limitReached`
+  (`analysis/mwcli-bridge.cjs`), and mwcli sets `limitReached` only when its table budget is reached (EightMax source
+  `native/mw.cpp`, the training loop; `native/mwcli_analytics.hpp`: stop reason "memory budget"), not on a time limit. It is
+  a refusal, never counted as produced.
 
 **Preflop is 0 of 5 approved at every budget, in B0 and in B1.**
 
@@ -207,8 +215,9 @@ Against the targets, at the best budget of B1 (250,000 and 500,000):
 
 - produced is 47 and 46 of 62 (75.8 % and 74.2 %), against >= 95 %: **missed**;
 - approved is 43 of 62 (69.4 %), against >= 75 %: **missed**;
-- by street at 500,000, approval is 0 / 81.3 / 75 / 71.4 % against 80 / 75 / 75 / 90 %. Preflop and river are **missed**;
-  flop and turn are at or above their figures at this budget only.
+- by street at 500,000, approval is 0 / 81.3 / 75 / 71.4 % against 80 / 75 / 75 / 90 %. Preflop and river are **missed**
+  at every budget. Flop is at or above its figure at 250,000 and 500,000 (81.3 %); turn reaches its figure at 500,000 only
+  (75 %, 70 % at 250,000). These are single-budget figures on 16 and 20 decisions, not a pass.
 - the median fallback is below 15 % at every budget with a measured value.
 
 ### 4.2 The INCOMPLETE shards of `d62-b1`
@@ -234,7 +243,7 @@ Sources: `dev-records-0.37.0-M6.6/bench-b1/README.md`, `SHARDS.json`, `SUMMARY.j
 
 These four were found by comparing the per-decision tables of B0 and B1 in `BENCH-REPORT.md`.
 
-B1's river figures at 100,000 and 500,000 are therefore lower bounds. At those budgets the rake decision was quality-approved
+B1's river and total figures at 100,000 and 500,000 are therefore lower bounds. At those budgets the rake decision was quality-approved
 in B0, and in B1 at 250,000 and 1,000,000. Every other set of the run is complete. No shard timed out, failed or went missing.
 
 ### 4.3 Moves between classes, B0 to B1 (the 368 entries present in both)
@@ -340,8 +349,10 @@ decision by the design owner: either a sample or a dedicated machine (`docs/BENC
 the dev tree; `dev-records-0.37.0-M6.6/bench-b1/README.md`).
 
 The 6.5 coverage report (`EightMax-0.37.0-Milestone-6.5-Coverage-Before-After.md`) gives 1974 / 0 / 706 / 96 for the same
-matrix. That figure came from an earlier 6.5 run and is not the B0 of this report. None of the records read for this report explains the
-difference, so the two are not compared here.
+matrix. That figure came from an earlier 6.5 run and is not the B0 of this report. The 6.5 report states that its matrix was
+built with the recorded capabilities of 5.36 build `ef359583d4288fdc`, which has no `huSolver`, so heads-up postflop cells
+counted as "approximate (opt-in only)" there. B0 and B1 here use engines that list `huSolver` (`docs/BENCHMARKS-0.37.0-M6.6.md`,
+section 1, of the dev tree). The two figures are therefore not compared cell by cell here.
 
 ## 7. Value stability (reported, not gating)
 
@@ -367,8 +378,8 @@ Source: `BENCH-REPORT.md`, section "Value stability". There are 198 planned deci
 | availability >= 95 % | **missed** (85.8 %) | **missed** (26.6 %) | **missed** (75.8 % at 250,000) |
 | quality-approved >= 75 % | **missed** (56.7 %) | **missed** (15.6 %) | **missed** (69.4 % at 250,000 and 500,000) |
 | preflop >= 80 % | **missed** (43.7 %) | **missed** (6.3 %) | **missed** (0 of 5 at every budget) |
-| flop >= 75 % | **missed** (68.2 %) | **missed** (18.8 %) | 81.3 % at 250,000 and 500,000 |
-| turn >= 75 % | **missed** (70 %) | **missed** (6.3 %) | 75 % at 500,000 only |
+| flop >= 75 % | **missed** (68.2 %) | **missed** (18.8 %) | reached at 250,000 and 500,000 (81.3 %, 16 decisions); missed at the other budgets |
+| turn >= 75 % | **missed** (70 %) | **missed** (6.3 %) | reached at 500,000 only (75 %, 20 decisions); missed at the other budgets |
 | river >= 90 % | **missed** (76.2 %) | **missed** (31.3 %) | **missed** (at most 76.2 %) |
 | median continuation fallback < 15 % | **missed** (23.9 %) | met (13.6 %) | met at every budget with a measured value |
 
