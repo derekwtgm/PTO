@@ -305,19 +305,52 @@ test('5.20 HU: native against the JS core by the agreement rules A1-A3 (plan C1(
   assert.deepEqual(fails, []);
 });
 
-test('5.20 HU: tools/c1d520.js, plan C1(d), on the first preset (Ks7d2c): every check passes', { timeout: 1800000 }, async (t) => {
+// 5.37: c1d520 runs twice with the native host (WINDOWS-REGRESSION-FIXES-5.37.md #6): with the host's automatic core
+// (Linux gen; Windows avx2 on an AVX2+FMA processor, else sse) and with EIGHTMAX_HU_CORE=gen. The bound of the tool is
+// the same in both runs (unchanged). With gen the native figures must also equal the Linux gen record of 5.20
+// (validation/5.20/c1d/c1d520.json, unchanged through 5.36) bit for bit, on every platform.
+async function c1d520Run(t, huCore) {
   const out = path.join(home(t), 'c1d.json'), exe = hostSkip ? null : hostExe();
   if (!exe) t.diagnostic('no native host: ' + hostSkip);
-  const args = [path.join(__dirname, '../tools/c1d520.js'), '--presets', 'Ks7d2c', '--out', out].concat(exe ? ['--host', exe] : ['--no-native']);
+  const args = [path.join(__dirname, '../tools/c1d520.js'), '--presets', 'Ks7d2c', '--out', out].concat(exe ? ['--host', exe] : ['--no-native']).concat(exe && huCore ? ['--hu-core', huCore] : []);
   const r = await new Promise((resolve) => require('node:child_process').execFile(process.execPath, args, { maxBuffer: 1 << 26 }, (e, so, se) => resolve({ code: e ? e.code : 0, se })));
   const rep = JSON.parse(fs.readFileSync(out, 'utf8')), kinds = (re) => rep.checks.filter(c => re.test(c.name)).length;
   for (const c of rep.checks.filter(c => !c.passed)) t.diagnostic('FAILED ' + c.name);
+  if (exe) t.diagnostic('host core ' + (rep.hostInfo && rep.hostInfo.engine) + ' (asked: ' + (huCore || 'nothing, the automatic choice') + '); native ' + JSON.stringify(rep.spots.Ks7d2c.native));
+  return { r, rep, kinds, exe };
+}
+function c1d520Checks(t, { r, rep, kinds, exe }) {
   assert.equal(r.code, 0, r.se.split('\n').filter(l => /^FAILED/.test(l)).join('\n'));
   assert.equal(rep.passed, true); assert.equal(rep.failed, 0);
   assert.equal(kinds(/read one rake array/), 1); assert.equal(kinds(/root values of the uniform strategy/), 12);
   assert.equal(kinds(/^Ks7d2c (js|simd)\/(simd|scalar): exploitability after 100/), 3); assert.equal(kinds(/^closed form, (js|simd|scalar),/), 9);
   if (exe) { assert.equal(kinds(/^Ks7d2c native\/js: exploitability after 100/), 1); assert.equal(kinds(/^closed form, native,/), 3); }
   t.diagnostic(`${rep.count} checks in ${rep.seconds} s`);
+}
+// the automatic core of this machine, as the 5.37 programs choose it (em_hu_host_core): Linux gen; Windows avx2 on an
+// AVX2+FMA processor, else sse. mwcli reports the same function's choice as capabilities.huSolver.autoCore.
+function autoCoreExpected() {
+  if (process.platform !== 'win32') return { one: 'gen' };
+  const m = process.env.EM_TEST_MWCLI;
+  if (m) return { one: JSON.parse(require('node:child_process').execFileSync(m, ['--capabilities'], { encoding: 'utf8' })).huSolver.autoCore };
+  return { any: ['avx2', 'sse'] };
+}
+test('5.20 HU: tools/c1d520.js, plan C1(d), on the first preset (Ks7d2c): every check passes', { timeout: 1800000 }, async (t) => {
+  // 5.37 review: the automatic core is asked for explicitly (EIGHTMAX_HU_CORE=auto), so an EIGHTMAX_HU_CORE in the
+  // runner's environment cannot turn this run into another core, and the core that ran is checked before the bound.
+  const run = await c1d520Run(t, 'auto');
+  if (run.exe) {
+    const want = autoCoreExpected(), got = run.rep.hostInfo && run.rep.hostInfo.engine;
+    if (want.one) assert.equal(got, want.one, 'the host ran the automatic core'); else assert.ok(want.any.includes(got), 'the host ran an automatic core: ' + got);
+  }
+  c1d520Checks(t, run);   // the host's automatic core, judged by the unchanged bound
+});
+test('5.37 HU: tools/c1d520.js on Ks7d2c with EIGHTMAX_HU_CORE=gen: every check passes, and the native figures are the Linux gen record bit for bit', { skip: hostSkip, timeout: 1800000 }, async (t) => {
+  const run = await c1d520Run(t, 'gen'), rec = JSON.parse(fs.readFileSync(path.join(__dirname, '../../validation/5.20/c1d/c1d520.json'), 'utf8'));
+  assert.equal(run.rep.hostInfo.engine, 'gen', 'the host ran the gen core');
+  const bitsOf = (x) => { const b = Buffer.alloc(8); b.writeDoubleBE(x); return b.toString('hex'); }, nat = run.rep.spots.Ks7d2c.native, want = rec.spots.Ks7d2c.native;
+  for (const kind of ['plain', 'raked']) assert.equal(bitsOf(nat[kind].ex), bitsOf(want[kind].ex), kind + ': ' + nat[kind].ex + ' vs the Linux record ' + want[kind].ex);
+  c1d520Checks(t, run);
 });
 
 test('5.20 HU: EM8SOL3 save, load and re-solve keep the rake; mixed files are refused; 5.19 refuses EM8SOL3', { skip: hostSkip }, async (t) => {

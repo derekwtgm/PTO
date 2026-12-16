@@ -20,7 +20,7 @@ const planFile = [path.join(root, 'plan-5.29.json'), path.join(root, 'release-5.
 const NC = 169, pi = EM.initPushFoldTables().pi;
 
 test('5.29: the version is 5.29 and the plan is in the release folder, written before measuring, with amendment 1 (the budget a flop and the action streams, written after the pipeline check) and no other', () => {
-  assert.ok(['5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.30: the version is 5.30
+  assert.ok(['5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.30: the version is 5.30
   assert.ok(planFile, 'plan-5.29.json'); const plan = J(planFile);
   assert.equal(plan.release, '5.29'); assert.match(plan.writtenBeforeMeasuring, /before any flop of the eight pots/);
   assert.equal(plan.amendments.length, 1); const a = plan.amendments[0];

@@ -132,7 +132,7 @@ test('5.24 T5/T6: the launchers and the validation script are those make_script5
 });
 
 test('5.24 the plan ships with the release and the version is 5.24 or later', () => {
-  assert.ok(['5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.25: the version is 5.25
+  assert.ok(['5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.25: the version is 5.25
   const plan = JSON.parse(fs.readFileSync(path.join(src, 'tools/plan-5.24.json'), 'utf8'));
   for (const k of ['general', 'inputs', 'changes', 'unchanged', 'B0', 'new tests (decide the release)', 'amendment 1']) assert.ok(plan[k], k);
   assert.match(plan.inputs.M1, /the 1,536 MiB cap is removed/);

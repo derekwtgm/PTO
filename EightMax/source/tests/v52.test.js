@@ -186,7 +186,8 @@ test('5.2 mwcli --study refuses bad input with a reason and writes nothing', { s
   // a fixture saved by a Windows editor with a byte-order mark is read
   fs.writeFileSync(bad, '﻿' + fs.readFileSync(fx, 'utf8')); assert.equal(run(['--study', bad, out, 'quiet=1', 'seeds=1', 'budgets=100']).status, 0);
   // more than 10,000,000 committed updates are refused by the engine: the study names the limit instead of reporting numbers
-  const r3 = run(['--study', fx, path.join(dir, 'big.json'), 'quiet=1', 'seeds=1', 'budgets=10000001', 'trainingStreams=5.10']); assert.equal(r3.status, 1);   // 5.11: the limit of the 5.10 streams, selected by name assert.match(r3.stderr, /10 million iteration limit/);
+  const r3 = run(['--study', fx, path.join(dir, 'big.json'), 'quiet=1', 'seeds=1', 'budgets=10000001', 'trainingStreams=5.10']); assert.equal(r3.status, 1);   // 5.11: the limit of the 5.10 streams, selected by name
+  assert.match(r3.stderr, /10 million iteration limit/);
 });
 
 // ---------------- interface report functions ----------------

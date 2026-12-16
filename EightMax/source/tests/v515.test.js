@@ -25,7 +25,7 @@ const fixture = id => JSON.parse(fs.readFileSync(path.join(studies, id + '.emfix
 const specOf = (id, variant = 0, extra = {}) => ({ ...fixture(id).variants[variant].nativeSpec, ...extra });
 const write = (dir, name, spec) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(spec)); return f; };
 const header = f => fs.readFileSync(f).subarray(0, 900).toString('latin1');
-const old514 = () => process.env.EM_TEST_MWCLI_514 || path.join(root, 'validation/5.14/linux-bin/mwcli');
+const old514 = () => process.env.EM_TEST_MWCLI_514 || (process.platform === 'linux' && process.arch === 'x64' ? path.join(root, 'validation/5.14/linux-bin/mwcli') : '');   // 5.37: the archived program is a Linux x86-64 program; elsewhere only EM_TEST_MWCLI_514 names one
 const fg = (d, t, at = 'bba', ante = 1) => ({ depth: d, table: t, smallBlind: 0.5, bigBlind: 1, ante, anteType: at });
 const REQUESTS = [
   { seats: 4, start: [4, 20, 15, 11], prizes: [50, 30, 20], bounty: { share: 0.5, heads: [10, 10, 25, 5] }, outcomes: [{ final: [4, 20, 15, 11] }, { final: [0, 24, 15, 11], won: [2] }, { final: [0, 22, 17, 11], won: [6] }, { final: [0, 0, 39, 11], won: [4, 4] }] },
@@ -126,7 +126,7 @@ test('5.15 engine: training under the model, the header, continuation, refusals;
   const q = write(dir, 'gain.json', { method: 'exact', policy: 'average', device: 'cpu', threads: 1, timeLimitMs: 600000, maxVisits: 2000000000, memoryMiB: 512 }), gr = run(['--gain', pko, st('a'), q]); assert.equal(gr.status, 0, gr.stderr);
   const seats = JSON.parse(gr.stdout).seats; assert.equal(seats.length, 3); for (const s of seats) assert.ok(s.bestResponseValue >= s.policyValue - 1e-9 && s.policyValue > 0 && s.bestResponseValue < 104);
   // the unchanged 5.14 program
-  const old = old514(); if (!fs.existsSync(old)) { t.diagnostic('no 5.14 mwcli at ' + old + ': the comparison with 5.14 was not run'); return; }
+  const old = old514(); if (!old) return t.skip('the archived 5.14 binary is a Linux x86-64 program (set EM_TEST_MWCLI_514 to the 5.14 mwcli.exe)'); if (!fs.existsSync(old)) { t.skip('no 5.14 mwcli at ' + old + ': the comparison with 5.14 was not run'); return; }   // 5.37 review: a SKIP, not a silent pass
   const o1 = run([pko, 5, 1, st('o1')], {}, old); assert.equal(o1.status, 1); assert.match(o1.stderr, /Unknown icm\.model/); assert.ok(!fs.existsSync(st('o1')));
   const o2 = run([plain, 5, 1, st('o2'), 512, st('a')], {}, old); assert.equal(o2.status, 1, o2.stdout); assert.match(o2.stderr, /payoff model|different study/i); assert.ok(!fs.existsSync(st('o2')));
   for (const [id, extra, updates, threads] of [['pko6-bb-call-small', {}, 3000, 1], ['icm8-bb-call-small', {}, 3000, 1], ['flop3-kings-small', batch, 150, 3], ['flop6-jack-small', { estimator: 'rbes', ...batch }, 100, 2], ['sat5-bubble-bb-call-small', { trainingStreams: 'philox64' }, 3000, 1]]) {
@@ -145,7 +145,9 @@ test('5.15 self-test: mwcli --selftest515 passes every check under three section
 });
 test('5.15 Windows validation: the script keeps every section of the 5.14 script, plans and imports every 5.15 check, the launchers run the self-tests first, the reference files are complete', () => {
   const file = path.join(src, 'tools/validate_windows515.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.15'/);   // 5.16: the 5.15 script is kept as it ran; validate_windows516.ps1 is the current one assert.match(ps, /tool = 'validate_windows515\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII'); assert.ok(ps.includes('$count -gt 1000'));
+  assert.ok(['5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.15'/);   // 5.16: the 5.15 script is kept as it ran; validate_windows516.ps1 is the current one
+  // 5.37 review: the next three assertions were inside the comment above and never ran
+  assert.match(ps, /tool = 'validate_windows515\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII'); assert.ok(ps.includes('$count -gt 1000'));
   for (const s of ["Run-Section 'self-test 5.15'", "Run-Section 'tournament 5.15'", "Run-Section 'self-test 5.14'", "Run-Section 'equal time 5.14'", "Run-Section 'GPU'", "'--selftest515', $studies, $dir, 'all'", "'--tour515'", "foreach ($o in @($doc.outcomes))"]) assert.ok(ps.includes(s), s);
   for (const id of IDS) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);
   const plans = [...ps.matchAll(/^Plan '([^']+)' '([^']+)' '([^']+)'/gm)];

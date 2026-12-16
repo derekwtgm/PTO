@@ -44,7 +44,8 @@ test('5.10 self-test: every check passes, the report lists each of them once, an
   const d = tmp(t), r = run(['--selftest510', studies, d, 'all']);
   assert.equal(r.status, 0, r.stdout + r.stderr.slice(-3000));
   const doc = JSON.parse(fs.readFileSync(path.join(d, 'selftest510.json'), 'utf8')), line = JSON.parse(r.stdout);
-  assert.equal(doc.tool, 'mwcli selftest510'); assert.ok([fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(), 'development'].includes(doc.version), doc.version);   // a build without build_info.h calls itself development assert.equal(doc.failed, 0); assert.equal(doc.untested, 0); assert.equal(doc.passed, IDS.length);
+  assert.equal(doc.tool, 'mwcli selftest510'); assert.ok([fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(), 'development'].includes(doc.version), doc.version);   // a build without build_info.h calls itself development
+  assert.equal(doc.failed, 0); assert.equal(doc.untested, 0); assert.equal(doc.passed, IDS.length);
   assert.deepEqual(doc.checks.map(c => c.section + ' ' + c.id), IDS); assert.ok(doc.checks.every(c => c.status === 'passed' && c.name.length > 20 && c.detail.length > 5));
   assert.equal(line.passed, doc.passed); assert.equal(line.failed, 0);
   // the work folder holds the report and nothing else: every state and spec the checks wrote was removed
@@ -326,7 +327,7 @@ test('5.10 experiment runner: a dry run of validation/5.10/convergence/convergen
 });
 test('5.10 Windows validation: the script plans and imports every 5.10 check, the focused mode covers what 5.10 added, the launchers run the self-test first, the reference files are complete', t => {
   const file = path.join(src, 'tools/validate_windows510.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.10'/);   // 5.11: the 5.10 script is kept as it ran on Windows; validate_windows511.ps1 is the script of this release (tests/v511.test.js)
+  assert.ok(['5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.10'/);   // 5.11: the 5.10 script is kept as it ran on Windows; validate_windows511.ps1 is the script of this release (tests/v511.test.js)
   assert.match(ps, /tool = 'validate_windows510\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');
   for (const s of ["Run-Section 'self-test 5.10'", "Run-Section 'estimator 5.10'", "Run-Section 'self-test 5.9'", "Run-Section 'self-test 5.8'", "Run-Section 'self-test 5.7.1'", "Run-Section 'trained response'", "Run-Section 'golden states'", "Run-Section 'threads'", "Run-Section 'GPU'", "Run-Section 'refused study'",
     "'--selftest510', $studies, $dir, 'all'", "'--estimator-check'", "validation\\5.10\\windows\\estimator", "validation\\5.9\\windows\\response", "'every expected 5.10 check is in the report'"]) assert.ok(ps.includes(s), s);

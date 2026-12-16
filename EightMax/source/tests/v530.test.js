@@ -28,7 +28,7 @@ const NC = 169, pi = EM.initPushFoldTables().pi;
 const kit = path.join(src, 'tools/kit530/flopset.json'), refs526 = path.join(root, 'validation/5.26/benchmark/refs.json'), flops526 = path.join(root, 'validation/5.26/benchmark/flops.json');
 
 test('5.30: the version is 5.30 and the plan is in the release folder, written before measuring, with no amendment', () => {
-  assert.ok(['5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.31: the version is 5.31
+  assert.ok(['5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.31: the version is 5.31
   assert.ok(planFile, 'plan-5.30.json'); const plan = J(planFile);
   assert.equal(plan.release, '5.30'); assert.match(plan.writtenBeforeMeasuring, /before any flop set was built, before any flop equity was computed/);
   assert.deepEqual(plan.amendments, []);

@@ -55,7 +55,7 @@ test('5.36 hu: capabilities.huSolver and the verb list', { skip }, () => {
   assert.deepEqual(c.huSolver.verbs, ['--hu-estimate', '--hu-solve', '--hu-node', '--hu-check64']);
   for (const v of c.huSolver.verbs) assert.ok(c.verbs.includes(v), v);
   assert.equal(c.huSolver.maxIter, 49000); assert.equal(c.huSolver.rangeWeights, true); assert.equal(c.huSolver.rake, true); assert.equal(c.huSolver.icm, 'tables');
-  assert.deepEqual(c.huSolver.cores, process.platform === 'win32' ? ['avx2', 'sse'] : ['gen', 'sse', 'avx2']);
+  assert.deepEqual(c.huSolver.cores, process.platform === 'win32' ? ['avx2', 'sse', 'gen'] : ['gen', 'sse', 'avx2']);   // 5.37: the Windows programs also link gen (EIGHTMAX_HU_CORE=gen)
   assert.ok(c.huSolver.cores.includes(c.huSolver.autoCore)); if (process.platform !== 'win32') assert.equal(c.huSolver.autoCore, 'gen');
   assert.deepEqual(c.huSolver.nodePrecision, ['host', 'full']); assert.equal(c.huSolver.gpu, false);
   assert.deepEqual(Object.keys(c).slice(-2), ['limits', 'huSolver']);   // a member appended after the 5.36 S document
@@ -135,7 +135,9 @@ test('5.36 hu: a river spot solved to a target; node JSON, rows sum to 1, precis
   }
   // check64 of the saved strategy (16-bit average-strategy sums) against the solve's float32 figure of the in-memory strategy
   const c = JSON.parse(ok(['--hu-check64', 'r.husol'], d));
-  assert.equal(c.iterations, s.iterations); assert.equal(c.zeroSum, true); assert.equal(c.build, 'gen');
+  assert.equal(c.iterations, s.iterations); assert.equal(c.zeroSum, true);
+  // 5.37: check64 names the core it ran on, the automatic one as the solve: gen on Linux, avx2 or sse in the Windows programs (EM_DUAL)
+  assert.equal(c.build, s.core); if (process.platform !== 'win32') assert.equal(s.core, 'gen');
   assert.ok(Math.abs(c.double.pct - c.float32.pct) < 1e-4, 'double vs float32 of the stored strategy');
   assert.ok(Math.abs(c.double.pct - s.exploitabilityPct) <= Math.max(2e-3, 0.05 * s.exploitabilityPct), 'check64 ' + c.double.pct + ' vs solve ' + s.exploitabilityPct);
 });
@@ -148,13 +150,20 @@ test('5.36 hu: determinism: repeated runs, threads 1/2/4 with det=1, det=0 at 1 
   assert.equal(ref.iterations, 40); assert.equal(ref.schedule, 'every'); assert.deepEqual(ref.checks.map(c => c.it), [10, 20, 30, 40]);
   const refNode = [node(d, 't1.husol', 'root.json'), node(d, 't1.husol', 'p00.json')];
   // 'sse': on Linux the gen source with the same flags (a build check); on Windows core=sse is the host's SSE object
+  // 5.37: in the Windows programs the automatic core is avx2 on an AVX2+FMA processor, numerically different from sse by
+  // design (FMA contraction), so there the sse run is compared with an sse reference at 1 thread (threads 1 vs 2 on sse);
+  // on Linux (automatic core gen) the reference stays the automatic one, as before
+  const sseRef = ref.core === 'gen' || ref.core === 'sse' ? ref : solve(d, 'turn.cfg.json', 'tsse1.husol', [...opt, 'threads=1', 'core=sse']);
+  const sseNode = sseRef === ref ? refNode : [node(d, 'tsse1.husol', 'root.json'), node(d, 'tsse1.husol', 'p00.json')];
+  assert.equal(sseRef.core, ref.core === 'gen' ? 'gen' : 'sse'); assert.equal(sseRef.iterations, 40);
   for (const [name, more] of [['again', ['threads=1']], ['t2', ['threads=2']], ['t4', ['threads=4']], ['t2b', ['threads=2']], ['det0', ['threads=1', 'det=0']], ['sse', ['threads=2', 'core=sse']]]) {
     const s = solve(d, 'turn.cfg.json', name + '.husol', [...opt, ...more]);
+    const R = name === 'sse' ? sseRef : ref, RN = name === 'sse' ? sseNode : refNode;
     const asked = Number(more.find(x => x.startsWith('threads=')).slice(8));
     assert.equal(s.threadsRequested, asked, name); assert.equal(s.threads, Math.min(asked, logical), name + ': the threads the pool ran');
-    assert.equal(s.solution.sha256, ref.solution.sha256, name); assert.equal(s.exploitabilityPct, ref.exploitabilityPct, name);
-    assert.deepEqual(s.checks.map(c => c.ex), ref.checks.map(c => c.ex), name);
-    assert.equal(node(d, name + '.husol', 'root.json', ['threads=2']), refNode[0], name); assert.equal(node(d, name + '.husol', 'p00.json'), refNode[1], name);
+    assert.equal(s.solution.sha256, R.solution.sha256, name); assert.equal(s.exploitabilityPct, R.exploitabilityPct, name);
+    assert.deepEqual(s.checks.map(c => c.ex), R.checks.map(c => c.ex), name);
+    assert.equal(node(d, name + '.husol', 'root.json', ['threads=2']), RN[0], name); assert.equal(node(d, name + '.husol', 'p00.json'), RN[1], name);
   }
   // the host schedule (checkEvery=0) ending at maxIter (target 0 is never reached): the same solution bytes at threads 1
   // and 2 with det=1; the check iterations come from measured times and are not compared (S2-R1)
@@ -166,7 +175,8 @@ test('5.36 hu: determinism: repeated runs, threads 1/2/4 with det=1, det=0 at 1 
   if (r1.iterations === r2.iterations) assert.equal(r1.solution.sha256, r2.solution.sha256);
   // the host's solve loop is the shared one (hu_run536.h): server.c has no schedule of its own
   const server = fs.readFileSync(path.join(native, 'server.c'), 'utf8');
-  assert.match(server, /#include "hu_run536.h"/); assert.match(server, /em_hu_run_iterations\(VT, g, target, maxIter, &hooks/); assert.match(server, /VT = em_hu_host_core\(\);/);
+  assert.match(server, /#include "hu_run536.h"/); assert.match(server, /em_hu_run_iterations\(VT, g, target, maxIter, &hooks/); assert.match(server, /VT = em_hu_host_core_env\(&why\);/);   // 5.37: through EIGHTMAX_HU_CORE, whose default (unset, empty, auto) is em_hu_host_core()
+  { const h = fs.readFileSync(path.join(__dirname, '../native/hu_run536.h'), 'utf8'); assert.match(h, /if \(!v \|\| !\*v \|\| !strcmp\(v, "auto"\)\) return em_hu_host_core\(\);/); }
   assert.doesNotMatch(server, /static int next_check|cpu_has_avx2\(void\)/);
 });
 
@@ -218,11 +228,11 @@ test('5.36 hu: memMiB of --hu-node / --hu-check64 is the load estimate; threads=
   const want = est.stats.memMB - F * 8 / MiB + F * 2 / MiB + (s.iterations + 2048) * 8 / MiB;
   const fig = (r) => Number(/needs an estimated ([0-9.]+) MiB/.exec(r.stderr)[1]);
   const n = fig(refused(['--hu-node', 't.husol', 'root.json', 'memMiB=1'], d, 1,
-    /^error: memory: loading this solution needs an estimated [0-9.]+ MiB \(16-bit strategy, tree and thread buffers\), above memMiB=1; the solution was not loaded\n$/));
+    /^error: memory: loading this solution needs an estimated [0-9.]+ MiB \(16-bit strategy, tree and thread buffers\), above memMiB=1; the solution was not loaded\r?\n$/));   // 5.37: CRLF on Windows (text-mode stderr)
   assert.ok(Math.abs(n - want) < 0.1, n + ' vs ' + want);
   assert.ok(n < est.stats.memMB / 2 && n < F * 4 / MiB, 'below the compressed solve estimate of 5.36 S2 (' + F * 4 / MiB + ')');
   const c = fig(refused(['--hu-check64', 't.husol', 'memMiB=1'], d, 1,
-    /^error: memory: loading and checking this solution needs an estimated [0-9.]+ MiB \(16-bit strategy, tree, thread buffers and check64's double buffers\), above memMiB=1; the solution was not loaded\n$/));
+    /^error: memory: loading and checking this solution needs an estimated [0-9.]+ MiB \(16-bit strategy, tree, thread buffers and check64's double buffers\), above memMiB=1; the solution was not loaded\r?\n$/));   // 5.37: CRLF on Windows (text-mode stderr)
   assert.ok(c > n, 'check64 needs more than a node query');
   // at the estimate (rounded up) both run and print what they print without memMiB
   assert.equal(node(d, 't.husol', 'root.json', ['memMiB=' + Math.ceil(n + 0.05)]), node(d, 't.husol', 'root.json'));

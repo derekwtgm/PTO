@@ -75,7 +75,7 @@ function compareRanges(dir, request, mib, state = 'a.state') {
 }
 
 test('5.36: the version is 5.36; the six growable tables of the multiway engine are reserved tables with the 5.35 vector as fallback', () => {
-  assert.equal(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(), '5.36');
+  assert.ok(['5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.37: the version is 5.37
   const r = fs.readFileSync(path.join(native, 'es_reserved.hpp'), 'utf8'), mw = fs.readFileSync(path.join(native, 'mw.cpp'), 'utf8');
   for (const s of ['PROT_NONE', 'MAP_NORESERVE', 'mprotect', 'MEM_RESERVE', 'MEM_COMMIT', 'MEM_RELEASE', 'EIGHTMAX_RESERVED_TABLES', 'tryCharge', 'is_trivially_copyable'])
     assert.ok(r.includes(s), s);

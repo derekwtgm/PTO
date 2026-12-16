@@ -1,0 +1,72 @@
+## trajectories (checkEvery=1, 1000 iterations, threads 1)
+== plain: first iteration where the gen and avx2 exploitability bits differ: 1
+it gen avx2 js |gen-avx2| |gen-js| |avx2-js|
+1 103.8090447 103.8090364 103.8090276 8.254e-06 1.705e-05 8.799e-06
+2 109.6027374 109.6175975 - 1.486e-02 - -
+3 113.7406719 113.7421902 - 1.518e-03 - -
+5 78.65503791 78.66830162 - 1.326e-02 - -
+10 22.60173024 22.5714435 22.60623984 3.029e-02 4.510e-03 3.480e-02
+20 8.657544807 8.676454046 8.679841105 1.891e-02 2.230e-02 3.387e-03
+50 1.459038141 1.482580677 1.436661107 2.354e-02 2.238e-02 4.592e-02
+100 0.3799629484 0.3783443524 0.3815191034 1.619e-03 1.556e-03 3.175e-03
+200 0.1235451347 0.1235275437 0.1232390394 1.759e-05 3.061e-04 2.885e-04
+300 0.0656691224 0.06578516477 - 1.160e-04 - -
+500 0.03147685133 0.03121982676 0.03120642467 2.570e-04 2.704e-04 1.340e-05
+700 0.01902399905 0.01938648897 - 3.625e-04 - -
+1000 0.01111806419 0.01114606858 0.01120116944 2.800e-05 8.311e-05 5.510e-05
+iterations 1-100: max |gen-avx2| 4.877e-02, max relative 2.930e-02, mean relative 7.362e-03; avx2 below gen at 31 of 100
+iterations 101-1000: max |gen-avx2| 1.359e-02, max relative 6.433e-02, mean relative 1.020e-02; avx2 below gen at 206 of 900
+iterations 500-1000: max |gen-avx2| 7.778e-04, max relative 3.569e-02, mean relative 8.812e-03; avx2 below gen at 90 of 501
+== raked: first iteration where the gen and avx2 exploitability bits differ: 1
+it gen avx2 js |gen-avx2| |gen-js| |avx2-js|
+1 93.60769366 93.60769391 93.60761728 2.494e-07 7.638e-05 7.663e-05
+2 91.75003456 91.75003317 - 1.391e-06 - -
+3 112.2643039 112.2461575 - 1.815e-02 - -
+5 72.78183803 72.78154513 - 2.929e-04 - -
+10 21.94646571 21.91489405 22.06595238 3.157e-02 1.195e-01 1.511e-01
+20 7.210054422 7.099222279 7.241922301 1.108e-01 3.187e-02 1.427e-01
+50 1.231168197 1.222681273 1.208763657 8.487e-03 2.240e-02 1.392e-02
+100 0.3105449336 0.3006263503 0.3093008231 9.919e-03 1.244e-03 8.674e-03
+200 0.08609014328 0.09622458847 0.1039361105 1.013e-02 1.785e-02 7.712e-03
+300 0.04698556936 0.04783445601 - 8.489e-04 - -
+500 0.02114246827 0.01921966117 0.01862170628 1.923e-03 2.521e-03 5.980e-04
+700 0.0138490121 0.01110861023 - 2.740e-03 - -
+1000 0.006107530662 0.006373574526 0.006793240259 2.660e-04 6.857e-04 4.197e-04
+iterations 1-100: max |gen-avx2| 1.461e-01, max relative 9.169e-02, mean relative 1.930e-02; avx2 below gen at 65 of 100
+iterations 101-1000: max |gen-avx2| 1.901e-02, max relative 2.395e-01, mean relative 8.180e-02; avx2 below gen at 737 of 900
+iterations 500-1000: max |gen-avx2| 4.913e-03, max relative 2.395e-01, mean relative 1.032e-01; avx2 below gen at 484 of 501
+## the c1d520 rule |native_raked - js_raked| <= 2|native_plain - js_plain| + 1e-4 at the iterations where the JS core was measured
+1 gen du 1.705e-05 dr 7.638e-05 bound 1.341e-04 pass
+10 gen du 4.510e-03 dr 1.195e-01 bound 9.119e-03 FAIL
+20 gen du 2.230e-02 dr 3.187e-02 bound 4.469e-02 pass
+50 gen du 2.238e-02 dr 2.240e-02 bound 4.485e-02 pass
+100 gen du 1.556e-03 dr 1.244e-03 bound 3.212e-03 pass
+200 gen du 3.061e-04 dr 1.785e-02 bound 7.122e-04 FAIL
+500 gen du 2.704e-04 dr 2.521e-03 bound 6.409e-04 FAIL
+1000 gen du 8.311e-05 dr 6.857e-04 bound 2.662e-04 FAIL
+1 avx2 du 8.799e-06 dr 7.663e-05 bound 1.176e-04 pass
+10 avx2 du 3.480e-02 dr 1.511e-01 bound 6.969e-02 FAIL
+20 avx2 du 3.387e-03 dr 1.427e-01 bound 6.874e-03 FAIL
+50 avx2 du 4.592e-02 dr 1.392e-02 bound 9.194e-02 pass
+100 avx2 du 3.175e-03 dr 8.674e-03 bound 6.450e-03 FAIL
+200 avx2 du 2.885e-04 dr 7.712e-03 bound 6.770e-04 FAIL
+500 avx2 du 1.340e-05 dr 5.980e-04 bound 1.268e-04 FAIL
+1000 avx2 du 5.510e-05 dr 4.197e-04 bound 2.102e-04 FAIL
+## iterates: max |gen - avx2| of the per-hand action probabilities and of the EVs (precision=full)
+plain 1: root (1 actions) strategy 0.000e+00 ev 1.900e-06 | p0 (2 actions) strategy 0.000e+00 ev 1.900e-06 | p01 (3 actions) strategy 0.000e+00 ev 1.669e-06
+plain 10: root (1 actions) strategy 0.000e+00 ev 3.302e-03 | p0 (2 actions) strategy 1.289e-03 ev 3.302e-03 | p01 (3 actions) strategy 2.483e-03 ev 2.588e-03
+plain 100: root (1 actions) strategy 0.000e+00 ev 4.427e-03 | p0 (2 actions) strategy 7.169e-04 ev 4.427e-03 | p01 (3 actions) strategy 3.629e-03 ev 4.173e-03
+plain 1000: root (1 actions) strategy 6.000e-08 ev 7.534e-04 | p0 (2 actions) strategy 1.705e-04 ev 7.534e-04 | p01 (3 actions) strategy 4.564e-04 ev 7.420e-04
+raked 1: root (1 actions) strategy 0.000e+00 ev 2.860e-06 | p0 (2 actions) strategy 0.000e+00 ev 1.910e-06 | p01 (3 actions) strategy 0.000e+00 ev 4.770e-06
+raked 10: root (1 actions) strategy 0.000e+00 ev 6.684e-03 | p0 (2 actions) strategy 9.373e-04 ev 6.684e-03 | p01 (3 actions) strategy 9.787e-03 ev 9.265e-03
+raked 100: root (1 actions) strategy 0.000e+00 ev 3.663e-03 | p0 (2 actions) strategy 5.288e-03 ev 3.663e-03 | p01 (3 actions) strategy 9.379e-03 ev 4.068e-03
+raked 1000: root (1 actions) strategy 6.000e-08 ev 1.122e-03 | p0 (2 actions) strategy 6.236e-04 ev 1.122e-03 | p01 (3 actions) strategy 1.337e-03 ev 1.082e-03
+## check64 (double evaluation of the stored strategy)
+plain 100 gen double 0.3798344668 float32 0.379834585 interval [-0.85859726259324, -0.8130171265829396]
+plain 100 avx2 double 0.3782226675 float32 0.3782197958 interval [-0.8583466831340673, -0.8129599630360684]
+plain 1000 gen double 0.01111775069 float32 0.01111852072 interval [-0.8330939064451164, -0.8317597763619226]
+plain 1000 avx2 double 0.01114196451 float32 0.01114179983 interval [-0.8330967859827975, -0.8317597502419091]
+raked 100 gen double 0.3104306136 float32 0.3104304543 interval None
+raked 100 avx2 double 0.300548171 float32 0.3005481516 interval None
+raked 1000 gen double 0.006107684942 float32 0.00610684965 interval None
+raked 1000 avx2 double 0.00638208041 float32 0.006382723412 interval None

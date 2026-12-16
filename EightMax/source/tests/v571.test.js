@@ -260,7 +260,8 @@ test('5.7.1 against the unchanged 5.7 binary: studies give the same measurements
     ['three-way flop, sampled evaluation', DETAILED, ['seeds=1', 'budgets=2000,12000', 'threads=2', 'quiet=1', 'processingMode=cpu', 'evaluationSamples=2000', 'checkpoint=off']]]) {
     const a = path.join(d, 'a.json'), b = path.join(d, 'b.json'); let r = old(['--study', fixture, a, ...opt]); assert.equal(r.status, 0, name + ' (5.7): ' + r.stderr); r = run(['--study', fixture, b, ...opt, 'trainingStreams=5.10']); assert.equal(r.status, 0, name + ': ' + r.stderr);   // 5.11: the 5.7 program trains with the 32-bit streams; this build is asked for them by name
    
-    const x = doc(a), y = doc(b); assert.equal(x.version, '5.7'); if (process.env.EM_TEST_MWCLI) assert.equal(y.version, fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim());   // 5.8: was the literal '5.7.1' assert.equal(y.completion.complete, true); assert.deepEqual(points(y), points(x), name + ': identical measurements');
+    const x = doc(a), y = doc(b); assert.equal(x.version, '5.7'); if (process.env.EM_TEST_MWCLI) assert.equal(y.version, fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim());   // 5.8: was the literal '5.7.1'
+    assert.equal(y.completion.complete, true); assert.deepEqual(points(y), points(x), name + ': identical measurements');
     assert.equal(y.calculationVersion, x.calculationVersion); assert.equal(y.replicationCalculation, x.replicationCalculation);
   }
   // a study checkpoint written by 5.7 is tied to its build: 5.7.1 refuses it, says why, and changes nothing

@@ -23,7 +23,9 @@ const run = (args, env = {}, exe = null) => cp.spawnSync(exe || cli(), args.map(
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const fixture = id => JSON.parse(fs.readFileSync(path.join(studies, id + '.emfix.json'), 'utf8').replace(/^\ufeff/, ''));
 const write = (dir, name, value) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof value === 'string' ? value : JSON.stringify(value)); return f; };
-const old516 = () => process.env.EM_TEST_MWCLI_516 || path.join(root, 'validation/5.16/linux-bin/mwcli');
+const old516 = () => process.env.EM_TEST_MWCLI_516 || (process.platform === 'linux' && process.arch === 'x64' ? path.join(root, 'validation/5.16/linux-bin/mwcli') : '');   // 5.37: the archived program is a Linux x86-64 program; elsewhere only EM_TEST_MWCLI_516 names one
+// 5.37: why the comparison with 5.16 cannot run here (a SKIP, counted as such, never a pass)
+const NO516 = 'no Windows 5.16 program: validation/5.16/linux-bin/mwcli is a Linux x86-64 program, and EM_TEST_MWCLI_516 is not set (EightMax/mwcli.exe of EightMax-Windows-5.16.zip from the release history; on CI ci/old-mwcli/5.16/mwcli.exe)';
 const cases = path.join(root, 'validation/5.17/windows/brhu');
 const CPU = ['cpu S1', 'cpu B1', 'cpu B2', 'cpu B3', 'cpu B4', 'cpu B5', 'cpu B6'], GPU = ['gpu G1', 'gpu G2', 'gpu G3', 'gpu G4', 'gpu G5', 'gpu G6'];
 const gain = (dir, spec, state, request, env = {}) => { const r = run(['--gain', spec, state, write(dir, 'rq.json', request), 4096], env); let j = null; try { j = JSON.parse(r.stdout); } catch { /* an error text */ } return { r, j }; };
@@ -127,8 +129,8 @@ test('5.17 the games: twelve heads-up postflop games, whole ranges where they sa
 });
 
 test('5.17 the 5.16 program: the same states for every grouping, and it does not know the new method', { timeout: 3600000 }, t => {
-  if (!fs.existsSync(old516())) { t.skip('validation/5.16/linux-bin/mwcli is not in this tree'); return; }
-  const old = path.join(os.tmpdir(), 'em517-mwcli516-' + process.pid); fs.copyFileSync(old516(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true }));
+  if (!old516()) return t.skip(NO516); if (process.env.EM_TEST_MWCLI_516) assert.ok(fs.existsSync(old516()), 'EM_TEST_MWCLI_516 names no file: ' + old516()); if (!fs.existsSync(old516())) { t.skip('validation/5.16/linux-bin/mwcli is not in this tree'); return; }
+  const old = path.join(os.tmpdir(), 'em517-mwcli516-' + process.pid + (process.platform === 'win32' ? '.exe' : '')); fs.copyFileSync(old516(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true }));
   const dir = tmp(t);
   for (const [key, grouping] of [['rg-hu-turn', 'compact'], ['ho-hu-turn', 'ranked'], ['mx-turn', 'detailed'], ['rg-hu-flop', 'exact']]) {
     const spec = write(dir, key + '.json', g517.spec(key, grouping, 5171)), a = path.join(dir, 'a.state'), b = path.join(dir, 'b.state');
@@ -152,7 +154,7 @@ test('5.17 mwcli --selftest517: every check passes; the device checks pass or ar
 
 test('5.17 Windows validation: the script keeps every section of the 5.16 script, plans and imports every 5.17 check, the launchers run the self-tests first, the reference files are complete', () => {
   const file = path.join(src, 'tools/validate_windows517.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.17'/);   // 5.18: the 5.17 script is kept as it ran; validate_windows518.ps1 is the current one
+  assert.ok(['5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.17'/);   // 5.18: the 5.17 script is kept as it ran; validate_windows518.ps1 is the current one
   assert.match(ps, /tool = 'validate_windows517\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII'); assert.ok(ps.includes('$count -gt 1000'));
   for (const s of ["Run-Section 'self-test 5.17'", "Run-Section 'exact best response 5.17'", "Run-Section 'self-test 5.16'", "Run-Section 'grouping 5.16'", "Run-Section 'GPU'", "'--selftest517', $cases, $studies, $dir, 'cpu'", "'--selftest517', $cases, $studies, $dir, 'gpu'", "'--opencl-info'", '$report.physicalOpenclGpu', '$report.exactHuTiming']) assert.ok(ps.includes(s), s);
   for (const id of [...CPU, 'gpu G0', ...GPU]) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);

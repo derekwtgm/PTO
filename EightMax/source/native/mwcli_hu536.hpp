@@ -26,7 +26,7 @@ namespace hu536 {
 #ifdef EM_HU536
 struct Core { const char *name; const SolverVT *(*vt)(void); bool avx2; };
 #if defined(EM_DUAL)
-static const Core CORES[] = {{"avx2", solver_vt_avx2, true}, {"sse", solver_vt_sse, false}};   // the cores of EightMax.exe
+static const Core CORES[] = {{"avx2", solver_vt_avx2, true}, {"sse", solver_vt_sse, false}, {"gen", solver_vt_gen, false}};   // the cores of EightMax.exe (5.37: + gen, the Linux host's core, for EIGHTMAX_HU_CORE=gen)
 #else
 static const Core CORES[] = {{"gen", solver_vt_gen, false}, {"sse", solver_vt_sse, false}, {"avx2", solver_vt_avx2, true}};   // gen = the Linux host's core
 #endif
@@ -66,7 +66,7 @@ static int usage(const char *why) {
     "       mwcli --hu-node out.husol request.json [precision=host|full] [threads=N] [core=...] [memMiB=N] [det=0|1]\n"
     "       mwcli --hu-check64 out.husol [threads=N] [core=...] [memMiB=N]\n", why,
 #ifdef EM_DUAL
-    "avx2|sse"
+    "avx2|sse|gen"
 #else
     "gen|sse|avx2"
 #endif

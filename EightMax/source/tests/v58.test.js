@@ -92,13 +92,15 @@ test('5.8 response: the result says what was measured and in which direction, an
   const d = tmp(t), g = trained(d, 'river3-chip', 20000);
   const { r, doc } = respond(d, g, { responseDeals: 200000, samples: 51200, seed: 58, exact: true });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(doc.tool, 'mwcli response 5.9'); assert.equal(doc.players, 3);   // 5.9: the tool names its release (tests/v59.test.js covers what 5.9 added to the result) assert.equal(doc.sourceDeals, 20000); assert.equal(doc.responseDealsPerSeat, 200000);
+  assert.equal(doc.tool, 'mwcli response 5.9'); assert.equal(doc.players, 3);   // 5.9: the tool names its release (tests/v59.test.js covers what 5.9 added to the result)
+  assert.equal(doc.sourceDeals, 20000); assert.equal(doc.responseDealsPerSeat, 200000);
   assert.match(doc.direction, /lower bound of that seat's best-response gain.*lower bound of NashConv.*Not an upper bound; not exploitability/);
   assert.equal(doc.seats.length, 3);
   let sumGain = 0, sumBest = 0;
   for (const s of doc.seats) {
     const b = s.sampled, e = s.exact;
-    assert.equal(b.calculation, 'response-5.9-paired-v2'); assert.equal(b.samples, 51200);   // 5.9: the default evaluation streams changed (the 5.8 streams give 'response-5.8-paired-v1': tests/v59.test.js) assert.equal(b.blockDeals, 1024);
+    assert.equal(b.calculation, 'response-5.9-paired-v2'); assert.equal(b.samples, 51200);   // 5.9: the default evaluation streams changed (the 5.8 streams give 'response-5.8-paired-v1': tests/v59.test.js)
+    assert.equal(b.blockDeals, 1024);
     assert.match(b.estimand, /gain of one fixed response strategy of this seat/); assert.match(b.direction, /lower bound of this seat's best-response gain.*not an upper bound and not exploitability/);
     assert.ok(['sampled', 'enumerated'].includes(b.opponentActions));
     // exact: the response never gains more than the best response, and the best response is the same from both profiles

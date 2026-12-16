@@ -11,10 +11,13 @@ const run=(args,opt={})=>cp.spawnSync(cli(),args.map(String),{encoding:'utf8',ti
 function study(t,f,opts=[]){const d=tmp(t),input=path.join(d,'fixture.json'),out=path.join(d,'result.json');fs.writeFileSync(input,JSON.stringify(f));const r=run(['--study',input,out,'quiet=1',...opts]);assert.equal(r.status,0,r.stderr+r.stdout);return {doc:JSON.parse(fs.readFileSync(out)),text:r.stdout,dir:d,input,out};}
 let probeExe=null;
 function probe(t,data){
- if(!probeExe){const d=fs.mkdtempSync(path.join(os.tmpdir(),'em55p-')),obj=path.join(d,'json.o');probeExe=path.join(d,'probe'+(process.platform==='win32'?'.exe':''));
+ if(!probeExe){const d=fs.mkdtempSync(path.join(os.tmpdir(),'em55p-')),obj=path.join(d,'json.o'),exe=path.join(d,'probe'+(process.platform==='win32'?'.exe':''));
+  process.on('exit',()=>fs.rmSync(d,{recursive:true,force:true}));
   cp.execFileSync(process.env.EM_TEST_CC||'gcc',['-O2','-c',path.join(src,'native/json.c'),'-o',obj]);
-  cp.execFileSync(process.env.EM_TEST_CXX||'g++',['-std=c++20','-O2','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-I'+path.join(src,'native'),path.join(__dirname,'study53_probe.cpp'),obj,'-o',probeExe]);
-  process.on('exit',()=>fs.rmSync(d,{recursive:true,force:true}));}
+  // 5.37: on Windows (PE ld) the probe is linked with the link-only stand-ins of study53_probe_stubs.cpp; the program is
+  // remembered only once it was built, so a failed build is reported by every test that needs it, not as a missing file
+  cp.execFileSync(process.env.EM_TEST_CXX||'g++',['-std=c++20','-O2','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-I'+path.join(src,'native'),path.join(__dirname,'study53_probe.cpp'),...(process.platform==='win32'?[path.join(__dirname,'study53_probe_stubs.cpp')]:[]),obj,'-o',exe]);
+  probeExe=exe;}
  const r=cp.spawnSync(probeExe,[],{input:data.map(x=>JSON.stringify(x)).join('\n')+'\n',encoding:'utf8',maxBuffer:64<<20});assert.equal(r.status,0,r.stderr);return r.stdout.trim().split('\n').map(x=>JSON.parse(x));}
 // independent re-statement of the Maurer-Pontil two-sided half-width
 const eb=(V,R,n,delta)=>Math.min(R,Math.sqrt(2*V*Math.log(4/delta)/n)+7*R*Math.log(4/delta)/(3*(n-1)));
@@ -211,15 +214,15 @@ test('5.5 Study Accuracy and Recovery helpers: flags, warnings and progress text
  assert.match(E.study.progressText({ phase: 'training', checkpoint: { enabled: true, commits: 1, lastCommitStudyElapsedSeconds: 1, lastError: 'disk full' } }).lines.map(l => l.join(' ')).join(' '), /LAST WRITE FAILED: disk full/);
 });
 // ---------------- desktop host ----------------
-const { withHost, home } = require('./checkpoint_host');
+const { withHost, home, saveDir } = require('./checkpoint_host');
 const hostSkip = !(process.env.EM_TEST_HOST || build.host().exe) && (build.host().why || 'no native host');
 test('5.5 desktop: studies are checkpointed, listed, resumed after Stop and after the host process is killed, and discarded, without the command line', { skip: hostSkip, timeout: 600000 }, async t => {
  const h = home(t), fixture = JSON.parse(fs.readFileSync(F6)), options = { variants: 'baseline', seeds: [101, 102, 103], budgets: [8000, 32000], threads: 3, evaluationSamples: 1000, qualitySamples: 128, checkpointSeconds: 0.05 };
  const wait = async api => { let st; for (let i = 0; i < 6000; i++) { st = await (await api('study/status')).json(); if (!st.running) break; await new Promise(r => setTimeout(r, 20)); } return st; };
  const strip = x => { const d = path.join(tmp(t), 'x.json'); fs.writeFileSync(d, JSON.stringify(x)); return d; };
- let id;
+ let id, hostSaveDir = null;
  await withHost(h, {}, async api => {
-  const info = await (await api('info')).json(); assert.equal(info.studyApi, 1); assert.equal(info.studyCheckpoints, 1);
+  const info = await (await api('info')).json(); assert.equal(info.studyApi, 1); assert.equal(info.studyCheckpoints, 1); hostSaveDir = info.saveDir;
   assert.deepEqual((await (await api('study/checkpoints')).json()).checkpoints, []);
   assert.equal((await api('study/start', { fixture, options, checkpointId: '../x' })).status, 400); assert.equal((await api('study/resume', { checkpointId: 'missing' })).status, 404); assert.equal((await api('study/discard', { checkpointId: 'missing' })).status, 404);
   const started = await (await api('study/start', { fixture, options })).json(); id = started.checkpointId; assert.match(id, /^flop6-jack-\d+$/);
@@ -233,7 +236,8 @@ test('5.5 desktop: studies are checkpointed, listed, resumed after Stop and afte
   // resume, then kill the whole host process while it runs
   assert.equal((await (await api('study/resume', { checkpointId: id })).json()).resumed, true); await new Promise(r => setTimeout(r, 600));
  });   // withHost kills the host here (SIGTERM) while the study is running
- const dir = path.join(h, 'EightMax', 'studies', id); assert.ok(fs.existsSync(path.join(dir, 'request.json'))); JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
+ // 5.37: where the host saves, by its own rule (Windows: %USERPROFILE%\Documents\EightMax; checkpoint_host.saveDir), and the folder it reports
+ const dir = path.join(saveDir(h), 'studies', id); assert.equal(path.resolve(hostSaveDir), path.resolve(saveDir(h))); assert.ok(fs.existsSync(path.join(dir, 'request.json'))); JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
  await withHost(h, {}, async api => {
   const list = (await (await api('study/checkpoints')).json()).checkpoints; assert.equal(list.length, 1); assert.equal(list[0].resumable, true); assert.equal(list[0].hasRequest, true);
   assert.equal((await api('study/resume', { checkpointId: id, options: { threads: 2 } })).status, 200); const st = await wait(api); assert.equal(st.error, null);
@@ -248,9 +252,9 @@ test('5.5 desktop: studies are checkpointed, listed, resumed after Stop and afte
  });
 });
 test('5.5 river enumeration has the default estimator\'s expected regret and average-strategy increments (frozen table) and lower variance', { timeout: 600000 }, t => {
- const d = tmp(t), exe = path.join(d, 'enum55'), obj = path.join(d, 'json.o');
+ const d = tmp(t), exe = path.join(d, 'enum55' + (process.platform === 'win32' ? '.exe' : '')), obj = path.join(d, 'json.o');
  cp.execFileSync(process.env.EM_TEST_CC || 'gcc', ['-O2', '-c', path.join(src, 'native/json.c'), '-o', obj]);
- cp.execFileSync(process.env.EM_TEST_CXX || 'g++', ['-std=c++20', '-O2', '-march=x86-64', '-ffp-contract=off', '-I' + path.join(src, 'native'), path.join(__dirname, 'enum55.cpp'), obj, '-lpthread', '-ldl', '-o', exe], { stdio: 'pipe' });
+ cp.execFileSync(process.env.EM_TEST_CXX || 'g++', ['-std=c++20', '-O2', '-march=x86-64', '-ffp-contract=off', '-I' + path.join(src, 'native'), path.join(__dirname, 'enum55.cpp'), obj, '-lpthread', ...(process.platform === 'win32' ? ['-static'] : ['-ldl']), '-o', exe], { stdio: 'pipe' });   // 5.37: MinGW has no libdl (as v56)
  for (const g of ['hu-river', 'river3-chip']) { const sp = path.join(d, g + '.json'); cp.execFileSync('node', [path.join(src, 'tools/games48.js'), 'spec', g, sp, '901', JSON.stringify({ batchDeals: 1, device: 'cpu' })]);
   const r = JSON.parse(cp.execFileSync(exe, [sp, '5000', '300000'], { encoding: 'utf8' })), c = JSON.parse(cp.execFileSync(exe, [sp, '5000', '300000', 'control'], { encoding: 'utf8' }));
   assert.equal(r.deterministicMismatches, 0); assert.ok(r.regret.tested > 50 && r.average.tested > 50);

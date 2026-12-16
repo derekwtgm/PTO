@@ -6,6 +6,8 @@
 #ifndef EM_HU_RUN536_H
 #define EM_HU_RUN536_H
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include "solver.h"
 
 typedef struct EmHuRunHooks {
@@ -81,8 +83,8 @@ static int em_hu_run_iterations(const SolverVT *vt, Game *g, double target, int 
   return 0;
 }
 
-// The core the host runs: the Windows host (built with EM_DUAL) runs AVX2 when the processor has AVX2 and FMA, else
-// SSE; the Linux host has one core, gen.
+// The host's automatic core: the Windows host (built with EM_DUAL) runs AVX2 when the processor has AVX2 and FMA, else
+// SSE; the Linux host runs gen. 5.37: both hosts also link the other cores, chosen by EIGHTMAX_HU_CORE (below).
 static int em_hu_cpu_has_avx2(void) {
 #if defined(__x86_64__) || defined(_M_X64)
   __builtin_cpu_init();
@@ -97,5 +99,22 @@ static const SolverVT *em_hu_host_core(void) {
 #else
   return solver_vt_gen();
 #endif
+}
+
+// 5.37: the desktop host's core override, environment variable EIGHTMAX_HU_CORE=gen|avx2|auto. Unset, empty or auto:
+// em_hu_host_core() above, unchanged. gen: the generic x86-64 core (solver.c built with -O3 -march=x86-64 -DSFX=gen,
+// no FMA), the Linux host's core; the 5.37 Windows programs link it too, so both hosts can run the same core. avx2:
+// the AVX2+FMA core (refused when the processor lacks AVX2 or FMA). Anything else is refused: NULL, with the reason
+// in *why; the host then does not start (never a silent substitute). mwcli is not affected (it has core=).
+static const SolverVT *em_hu_host_core_env(const char **why) {
+  const char *v = getenv("EIGHTMAX_HU_CORE");
+  *why = 0;
+  if (!v || !*v || !strcmp(v, "auto")) return em_hu_host_core();
+  if (!strcmp(v, "gen")) return solver_vt_gen();
+  if (!strcmp(v, "avx2")) {
+    if (em_hu_cpu_has_avx2()) return solver_vt_avx2();
+    *why = "EIGHTMAX_HU_CORE=avx2: this processor lacks AVX2 or FMA"; return 0;
+  }
+  *why = "EIGHTMAX_HU_CORE must be gen, avx2 or auto"; return 0;
 }
 #endif

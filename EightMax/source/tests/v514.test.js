@@ -24,7 +24,7 @@ const IDS = ['pruning P1', 'pruning P2', 'pruning P3', 'pruning P4', 'pruning P5
 const specOf = (id, extra = {}) => ({ ...JSON.parse(fs.readFileSync(path.join(studies, id + '.emfix.json'), 'utf8').replace(/^﻿/, '')).variants[0].nativeSpec, ...extra });
 const write = (dir, name, spec) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(spec)); return f; };
 const header = f => fs.readFileSync(f).subarray(0, 900).toString('latin1');
-const old513 = () => process.env.EM_TEST_MWCLI_513 || path.join(root, 'validation/5.13/linux-bin/mwcli');
+const old513 = () => process.env.EM_TEST_MWCLI_513 || (process.platform === 'linux' && process.arch === 'x64' ? path.join(root, 'validation/5.13/linux-bin/mwcli') : '');   // 5.37: the archived program is a Linux x86-64 program; elsewhere only EM_TEST_MWCLI_513 names one
 const eqtime = () => { for (const f of [process.env.EM_TEST_EQTIME, path.join(root, 'build/linux/eqtime')]) if (f && fs.existsSync(f)) return f; return null; };
 
 test('5.14 pruning: both algorithms train, name themselves with their parameters in the information and in the state header, continue to the uninterrupted state, and prune', { timeout: 1800000 }, t => {
@@ -57,7 +57,7 @@ test('5.14 pruning: what is refused before training, and which states continue u
   const same = run([a4, 5, 1, out, 512, sa]); assert.equal(same.status, 0, 'the defaults written out are the same settings: ' + same.stderr);
 });
 test('5.14 against the unchanged 5.13 program: the default trainer and rbes write the same bytes (one deal per update; frozen batches spread over 1 to 4 threads); 5.13 refuses a pruned state and ignores a pruning setting it does not know', { timeout: 1800000 }, t => {
-  const old = old513(); if (!fs.existsSync(old)) return t.skip('no 5.13 program at ' + old);
+  const old = old513(); if (!fs.existsSync(old)) return t.skip(old ? 'no 5.13 program at ' + old : 'the archived 5.13 binary is a Linux x86-64 program (set EM_TEST_MWCLI_513 to the 5.13 mwcli.exe)');
   const dir = tmp(t), fixed = { EIGHTMAX_THREAD_CHOICE: 'fixed' }; let n = 0;
   for (const [id, extra, updates, threads] of [['flop3-kings-small', {}, 6000, [1]], ['flop6-jack-small', { trainingStreams: 'philox64' }, 6000, [1]], ['flop3-kings-small', { estimator: 'rbes' }, 3000, [1]], ['icm6-bb-call-small', {}, 6000, [1]], ['satfield-bb-call-small', {}, 3000, [1]],
     ['flop6-jack-small', { batchDeals: 16, actionStreams: 'deal' }, 300, [1, 2, 3, 4]], ['flop3-kings-small', { batchDeals: 16, actionStreams: 'deal', estimator: 'rbes', trainingStreams: 'philox64' }, 300, [1, 2, 3, 4]], ['flop6-jack-small', { batchDeals: 64, actionStreams: 'deal', estimator: 'rbes' }, 100, [1, 4]],
@@ -95,7 +95,8 @@ test('5.14 eqtime: spec and reference files are complete; the program names the 
   const specs = path.join(src, 'tools/eqtime-specs'), files = fs.readdirSync(specs); const games = ['hu-river', 'hu-turn', 'river3-chip', 'turn4', 'flop6', 'final8', 'bubble4', 'rg-hu-river', 'rg-river3', 'rg-hu-turn', 'rg-turn3', 'rg-turn4', 'rg-icm3-river', 'rg-bubble4', 'rg-flop6c', 'early3-flop', 'mid3-turn', 'short8-push', 'bubble5-icm', 'sidepot3-icm'];
   for (const g of games) for (let s = 5141; s <= 5160; s++) assert.ok(files.includes(g + '-' + s + '.json'), g + ' ' + s);
   for (const g of ['hu-river', 'rg-turn4', 'mid3-turn']) for (const s of [9001, 9002, 9003]) assert.ok(files.includes(g + '-' + s + '.json'));
-  assert.equal(files.length, 400 + 9 + 2 + 2 + 60 + 1);   // 5.22: + the WIDE seeds 5131-5140 of the six games and reference513.txt for (const f of ['fixture-flop6-jack.json', 'fixture-flop3-kings.json']) assert.equal(JSON.parse(fs.readFileSync(path.join(specs, f), 'utf8')).protocol, 4);
+  assert.equal(files.length, 400 + 9 + 2 + 2 + 60 + 1);   // 5.22: + the WIDE seeds 5131-5140 of the six games and reference513.txt
+  for (const f of ['fixture-flop6-jack.json', 'fixture-flop3-kings.json']) assert.equal(JSON.parse(fs.readFileSync(path.join(specs, f), 'utf8')).protocol, 4);
   const one = JSON.parse(fs.readFileSync(path.join(specs, 'rg-turn3-5141.json'), 'utf8')), two = JSON.parse(fs.readFileSync(path.join(specs, 'rg-turn3-5142.json'), 'utf8')); assert.notEqual(one.actionSeed, two.actionSeed); assert.equal(one.batchDeals, 1); assert.equal(one.actionStreams, 'shared'); assert.equal(one.estimator, undefined); assert.equal(one.pruning, undefined);
   const ref = JSON.parse(fs.readFileSync(path.join(specs, 'reference.json'), 'utf8')), quick = JSON.parse(fs.readFileSync(path.join(specs, 'reference-quick.json'), 'utf8'));
   const wide = ['rg-hu-river', 'rg-river3', 'rg-hu-turn', 'rg-turn3', 'rg-turn4', 'rg-icm3-river'];
@@ -104,7 +105,8 @@ test('5.14 eqtime: spec and reference files are complete; the program names the 
   assert.equal(Object.keys(ref).length, 60 + 42); assert.equal(Object.keys(quick).length, 9 + 7); for (const g of wide) assert.equal(ref[g + ' default'], ref[g + ' default-b1'], 'one program, one value');
   const exe = eqtime(); if (!exe) return t.skip('no eqtime program (build/linux/eqtime or EM_TEST_EQTIME)');
   const dir = tmp(t), q = a => cp.spawnSync(exe, a, { encoding: 'utf8', timeout: 1700000 });
-  assert.match(q(['--build-id']).stdout, /^EightMaxBuild=[0-9a-f]{16}\n$/); for (const a of [[], ['fast'], ['pruning', '--nope']]) assert.equal(q(a).status, 2);
+  assert.match(q(['--build-id']).stdout, /^EightMaxBuild=[0-9a-f]{16}\r?\n$/);   // 5.37: Windows text-mode stdout ends the line with CRLF
+  for (const a of [[], ['fast'], ['pruning', '--nope']]) assert.equal(q(a).status, 2);
   const out = path.join(dir, 'th'), r = q(['threads', '--quick', '--threads', '2', '--out', out]); assert.equal(r.status, 0, r.stdout.slice(-600) + r.stderr);
   const sum = JSON.parse(fs.readFileSync(path.join(out, 'summary.json'), 'utf8')), plan = JSON.parse(fs.readFileSync(path.join(out, 'plan.json'), 'utf8'));
   assert.equal(sum.part, 'threads'); assert.equal(sum.quick, true); assert.equal(sum.errors, 0); assert.equal(sum.equalDealsCheck.passed, true); assert.equal(sum.equalDealsCheck.compared, 4); assert.equal(sum.baseline, 'rbes-b1-t1');
@@ -126,7 +128,7 @@ test('5.14 self-test: mwcli --selftest514 passes every check under two sections;
 });
 test('5.14 Windows validation: the script keeps every section of the 5.13 script, plans and imports every 5.14 check, the launchers run the self-tests first, the equal-time launchers start eqtime.exe, the build verifies four programs', () => {
   const file = path.join(src, 'tools/validate_windows514.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.14'/);   // 5.15: the 5.14 script is kept as it ran; validate_windows515.ps1 is the current one
+  assert.ok(['5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.14'/);   // 5.15: the 5.14 script is kept as it ran; validate_windows515.ps1 is the current one
   assert.match(ps, /tool = 'validate_windows514\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII'); assert.ok(ps.includes('$count -gt 1000'));
   for (const s of ["Run-Section 'self-test 5.14'", "Run-Section 'equal time 5.14'", "Run-Section 'self-test 5.13'", "Run-Section 'satellite 5.13'", "Run-Section 'GPU'", "'--selftest514', $studies, $dir, 'all'", "'eqtime.exe'", "'--quick'"]) assert.ok(ps.includes(s), s);
   for (const id of IDS) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);

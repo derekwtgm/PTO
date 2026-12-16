@@ -29,7 +29,7 @@ const KEEP533 = { 'source/tools/kit533r/pots.json': null, 'source/tools/kit533r/
 const keepFile = path.join(V, 'keep-5.33.json'), KEEP = fs.existsSync(keepFile) ? J(keepFile) : null;
 
 test('5.34: the version is 5.34; the plan is in the release folder, written before measuring, with G534, the retest, the launcher and no amendment', () => {
-  assert.ok(['5.34', '5.35', '5.36'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.35: the version is 5.35
+  assert.ok(['5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.35: the version is 5.35
   assert.ok(planFile, 'plan-5.34.json'); const p = J(planFile);
   assert.equal(p.release, '5.34'); assert.deepEqual(p.amendments, []); assert.ok(p.writtenBeforeMeasuring);
   assert.match(p.referenceFlops.method, /mulberry32\(5340001\)/); assert.match(p.referenceFlops.identifier, /^refset-5\.34-v1 \(NEW\)/);

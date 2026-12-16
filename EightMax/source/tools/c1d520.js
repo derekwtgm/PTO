@@ -3,6 +3,9 @@
 //
 //   node c1d520.js --host <eightmax> [--presets Ks7d2c,Qh8s4d,...] [--out <file.json>]
 //   node c1d520.js --no-native [--presets ...] [--out <file.json>]      (the JS core and the WebAssembly cores only)
+//   --hu-core gen|avx2|auto   (5.37) the host's heads-up core, passed as EIGHTMAX_HU_CORE; without it the host chooses
+//                             (auto: Linux gen, Windows avx2 on an AVX2+FMA processor, else sse). The report records the
+//                             core the host ran (/api/info engine). The checks and their bounds do not depend on it.
 //
 // Spots: the four app presets Ks7d2c, Qh8s4d, Jc9c3h, Td6s5s with tree fast and the ranges of tools/hu520_bits.js
 // (pot 6, stack 40, maxBets 3, all-in re-raises, forceAllin 0.2, suit isomorphism on), each with rake
@@ -101,10 +104,10 @@ function runCore(cfg, mode) {
   return out;
 }
 
-async function withHost(exe, fn) {
+async function withHost(exe, fn, huCore) {
   const port = await new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'c1d520-'));
-  const child = spawn(exe, ['--no-browser', '--port=' + port], { env: { ...process.env, EIGHTMAX_GPU: 'off', EIGHTMAX_THREADS: '1', HOME: home, USERPROFILE: home }, stdio: 'ignore' });
+  const child = spawn(exe, ['--no-browser', '--port=' + port], { env: { ...process.env, EIGHTMAX_GPU: 'off', EIGHTMAX_THREADS: '1', HOME: home, USERPROFILE: home, ...(huCore ? { EIGHTMAX_HU_CORE: huCore } : {}) }, stdio: 'ignore' });
   const api = async (route, body) => {
     const r = await fetch(`http://127.0.0.1:${port}/api/${route}`, body === undefined ? {} : { method: 'POST', headers: { 'X-EightMax': '1' }, body: JSON.stringify(body) });
     const t = await r.text(); if (r.status !== 200) throw new Error(route + ' ' + r.status + ' ' + t); return JSON.parse(t);
@@ -124,11 +127,12 @@ async function withHost(exe, fn) {
 
 async function main() {
   const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : undefined; };
-  const host = opt('--host'), noNative = a.includes('--no-native'), outFile = opt('--out');
+  const host = opt('--host'), noNative = a.includes('--no-native'), outFile = opt('--out'), huCore = opt('--hu-core');
+  if (huCore !== undefined && !['gen', 'avx2', 'auto'].includes(huCore)) { console.error('--hu-core must be gen, avx2 or auto'); process.exit(2); }
   const presets = opt('--presets') ? opt('--presets').split(',') : PRESETS;
   if (!host && !noNative) { console.error('usage: node c1d520.js --host <eightmax> | --no-native [--presets Ks7d2c,...] [--out <file.json>]'); process.exit(2); }
   if (presets.some(p => !PRESETS.includes(p))) { console.error('presets: ' + PRESETS.join(', ')); process.exit(2); }
-  const t0 = Date.now(), report = { tool: 'c1d520', rule: 'C1(d)', rake: RAKE, iterations: ITER, presets, cores: MODES, native: host ? path.resolve(host) : null, spots: {}, closedForm: {} };
+  const t0 = Date.now(), report = { tool: 'c1d520', rule: 'C1(d)', rake: RAKE, iterations: ITER, presets, cores: MODES, native: host ? path.resolve(host) : null, huCoreAsked: huCore || null, spots: {}, closedForm: {} };
   // the 5.19 B0(d) recording of the JS core (ex bits after 60 iterations of the unraked spots)
   const b0d = path.join(__dirname, '../../validation/5.20/b0d/js-519.json'), rec = fs.existsSync(b0d) ? JSON.parse(fs.readFileSync(b0d, 'utf8')) : null;
   for (const name of presets) {
@@ -175,7 +179,7 @@ async function main() {
   // native against the JS core
   if (host) {
     await withHost(host, async (api, solve) => {
-      report.hostInfo = { version: (await api('info')).version };
+      { const info = await api('info'); report.hostInfo = { version: info.version, build: info.build, engine: info.engine }; }   // 5.37: build and the core (engine) too
       for (const name of presets) {
         const spot = report.spots[name], nat = spot.native = {};
         for (const kind of ['plain', 'raked']) {
@@ -199,7 +203,7 @@ async function main() {
         report.closedForm.native.push(row);
         check(`closed form, native, ${c.name}: call ${f.call.toFixed(4)} (${c.call}), KT bluff ${f.bluff.toFixed(4)} (${c.bluff}), AA bets`, Math.abs(f.call - c.call) <= 0.015 && Math.abs(f.bluff - c.bluff) <= 0.015 && f.value > 0.995 && (st.raked === true) === !!c.rake, row);
       }
-    });
+    }, huCore);
   }
   const failed = checks.filter(c => !c.passed).length;
   Object.assign(report, { checks, count: checks.length, failed, passed: failed === 0 && checks.length > 0, seconds: (Date.now() - t0) / 1000 });

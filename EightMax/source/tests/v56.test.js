@@ -22,10 +22,12 @@ const compilerSkip = process.platform === 'win32' && !process.env.EM_TEST_CXX ? 
 let probeExe = null;
 function probe(t, data) {
   if (!probeExe) {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'em56p-')), obj = path.join(d, 'json.o'); probeExe = path.join(d, 'probe' + (process.platform === 'win32' ? '.exe' : ''));
-    cp.execFileSync(process.env.EM_TEST_CC || 'gcc', ['-O2', '-c', path.join(src, 'native/json.c'), '-o', obj]);
-    cp.execFileSync(process.env.EM_TEST_CXX || 'g++', ['-std=c++20', '-O2', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-I' + path.join(src, 'native'), path.join(__dirname, 'study53_probe.cpp'), obj, '-o', probeExe]);
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'em56p-')), obj = path.join(d, 'json.o'), exe = path.join(d, 'probe' + (process.platform === 'win32' ? '.exe' : ''));
     process.on('exit', () => fs.rmSync(d, { recursive: true, force: true }));
+    cp.execFileSync(process.env.EM_TEST_CC || 'gcc', ['-O2', '-c', path.join(src, 'native/json.c'), '-o', obj]);
+    // 5.37: Windows (PE ld) links the link-only stand-ins (study53_probe_stubs.cpp); remembered only once built
+    cp.execFileSync(process.env.EM_TEST_CXX || 'g++', ['-std=c++20', '-O2', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-I' + path.join(src, 'native'), path.join(__dirname, 'study53_probe.cpp'), ...(process.platform === 'win32' ? [path.join(__dirname, 'study53_probe_stubs.cpp')] : []), obj, '-o', exe]);
+    probeExe = exe;
   }
   const r = cp.spawnSync(probeExe, [], { input: data.map(x => JSON.stringify(x)).join('\n') + '\n', encoding: 'utf8', maxBuffer: 64 << 20 }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split('\n').map(x => JSON.parse(x));
 }

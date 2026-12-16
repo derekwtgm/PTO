@@ -77,7 +77,7 @@ test('5.9 statistics and streams: an independent Python implementation agrees (P
     const g = trained(d, key, updates), { r: rr, doc } = respond(d, g, request); assert.equal(rr.status, 0, rr.stderr); const f = path.join(d, key + '.result.json'); fs.writeFileSync(f, JSON.stringify(doc)); files.push(f);
   }
   r = cp.spawnSync(py, [tool, 'check', ...files], { encoding: 'utf8', timeout: 600000 }); assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const line of r.stdout.trim().split('\n')) assert.match(line, /: agrees$/);
+  for (const line of r.stdout.trim().split(/\r?\n/)) assert.match(line, /: agrees$/);   // 5.37: Windows Python writes CRLF
 });
 test('5.9 streams: mwcli --streams59 prints the known-answer block for the zero address of the key it would use, and refuses addresses outside its ranges', t => {
   let r = run(['--streams59', 0, 0, 0, 0, 8]); assert.equal(r.status, 0, r.stderr); const a = JSON.parse(r.stdout);
@@ -234,7 +234,7 @@ test('5.9 reference responses: this build reproduces the recorded bits (validati
 // ---------------- the Windows validation of 5.9 ----------------
 test('5.9 Windows validation: the script plans and imports every 5.9 check, the launchers run the self-tests first, the workflow gates on them', t => {
   const file = path.join(src, 'tools/validate_windows59.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.9', '5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.9'/); assert.match(ps, /tool = 'validate_windows59\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');   // 5.10: the 5.9 script is kept as it ran on Windows; validate_windows510.ps1 is the script of this release (tests/v510.test.js)
+  assert.ok(['5.9', '5.10', '5.11', '5.12', '5.13', '5.14', '5.15', '5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.9'/); assert.match(ps, /tool = 'validate_windows59\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');   // 5.10: the 5.9 script is kept as it ran on Windows; validate_windows510.ps1 is the script of this release (tests/v510.test.js)
   for (const s of ["Run-Section 'self-test 5.9'", "Run-Section 'self-test 5.8'", "Run-Section 'self-test 5.7.1'", "Run-Section 'trained response'", "Run-Section 'refused study'", "Run-Section 'golden states'", "Run-Section 'GPU'", "'--selftest59', $studies, $dir, 'all'", "validation\\5.9\\windows\\response", "validation\\5.8\\windows\\response", "'every expected 5.9 check is in the report'", 'refusedStudyFolder']) assert.ok(ps.includes(s), s);
   for (const id of ['engine E1', 'engine E3', 'statistics S1', 'statistics S6', 'response incomplete', 'response family', 'response requests']) assert.ok(ps.includes("'" + id + "'"), id);
   const plans = [...ps.matchAll(/^Plan '([^']+)' '([^']+)' '([^']+)'/gm)]; assert.ok(plans.length >= 55, plans.length + ' planned checks');

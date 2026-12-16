@@ -9,7 +9,7 @@ const run=(args)=>cp.spawnSync(cli(),args.map(String),{encoding:'utf8',timeout:6
 function study(t,f,opts=[]){const d=tmp(t),input=path.join(d,'fixture.json'),out=path.join(d,'result.json');fs.writeFileSync(input,JSON.stringify(f));const r=run(['--study',input,out,'quiet=1',...opts]);assert.equal(r.status,0,r.stderr+r.stdout);return {doc:JSON.parse(fs.readFileSync(out)),text:r.stdout,dir:d,input};}
 function probe(t,data){const d=tmp(t),obj=path.join(d,'json.o'),exe=path.join(d,'probe'+(process.platform==='win32'?'.exe':''));
  cp.execFileSync(process.env.EM_TEST_CC||'gcc',['-O2','-c',path.join(src,'native/json.c'),'-o',obj]);
- cp.execFileSync(process.env.EM_TEST_CXX||'g++',['-std=c++20','-O2','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-I'+path.join(src,'native'),path.join(__dirname,'study53_probe.cpp'),obj,'-o',exe]);
+ cp.execFileSync(process.env.EM_TEST_CXX||'g++',['-std=c++20','-O2','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-I'+path.join(src,'native'),path.join(__dirname,'study53_probe.cpp'),...(process.platform==='win32'?[path.join(__dirname,'study53_probe_stubs.cpp')]:[]),obj,'-o',exe]);   // 5.37: Windows (PE ld) needs the link-only stand-ins
  const r=cp.spawnSync(exe,[],{input:data.map(JSON.stringify).join('\n')+'\n',encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim().split('\n').map(JSON.parse);}
 const synthetic=(independent=true,n=5)=>({values:Array.from({length:n},()=>[.1,0]),errors:Array.from({length:n},()=>[.2,0]),pairErrors:Array.from({length:n},()=>[[0,.2],[.2,0]]),samples:1000,independent,family:1});
 test('5.3 reproduced zero-width defect: independent evaluation floor and shared covariance bound retain uncertainty',t=>{

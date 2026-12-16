@@ -1038,7 +1038,9 @@ int main(int argc, char **argv) {
     THREADS=requested>LOGICAL_CPUS?LOGICAL_CPUS:(int)requested;
   }
   if (THREADS < 1) THREADS = 1;
-  VT = em_hu_host_core();   // 5.36: hu_run536.h (the 5.35 choice: EM_DUAL avx2 or sse by cpu_has_avx2, else gen)
+  { const char *why = 0;   // 5.37: EIGHTMAX_HU_CORE=gen|avx2|auto (hu_run536.h); unset or auto: the 5.36 choice
+    VT = em_hu_host_core_env(&why);   // 5.36: hu_run536.h (the 5.35 choice: EM_DUAL avx2 or sse by cpu_has_avx2, else gen)
+    if (!VT) { fprintf(stderr, "%s\n", why); return 2; } }
   VT->init(THREADS);
   THREADS=VT->threads();
   gpu_init();

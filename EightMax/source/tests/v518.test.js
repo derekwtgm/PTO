@@ -20,7 +20,9 @@ const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'em518-')); t
 const run = (args, env = {}, exe = null) => cp.spawnSync(exe || cli(), args.map(String), { encoding: 'utf8', timeout: 3600000, maxBuffer: 256 << 20, env: { ...process.env, EIGHTMAX_THREAD_CHOICE: 'fixed', ...env } });
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const write = (dir, name, value) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof value === 'string' ? value : JSON.stringify(value)); return f; };
-const old517 = () => process.env.EM_TEST_MWCLI_517 || path.join(root, 'validation/5.17/linux-bin/mwcli');
+const old517 = () => process.env.EM_TEST_MWCLI_517 || (process.platform === 'linux' && process.arch === 'x64' ? path.join(root, 'validation/5.17/linux-bin/mwcli') : '');   // 5.37: the archived program is a Linux x86-64 program; elsewhere only EM_TEST_MWCLI_517 names one
+// 5.37: why the checks against 5.17 cannot run here (a SKIP, counted as such, never a pass)
+const NO517 = 'no Windows 5.17 program: validation/5.17/linux-bin/mwcli is a Linux x86-64 program, and EM_TEST_MWCLI_517 is not set (EightMax/mwcli.exe of EightMax-Windows-5.17.zip from the release history; on CI ci/old-mwcli/5.17/mwcli.exe)';
 const cases = path.join(root, 'validation/5.18/windows/offtree');
 const IDS = ['off-tree M1', 'off-tree T1', 'off-tree T2', 'off-tree T3', 'off-tree T4', 'off-tree T5', 'off-tree T6', 'off-tree T7'];
 const RULES = ['nearest', 'harmonic', 'blend'];
@@ -64,7 +66,7 @@ test('5.18 mwcli --translate: unchanged in its own tree; with a size added no se
   for (const v of ['+200', '+15']) { assert.equal(nc[v].nearest, nc[v].harmonic); assert.equal(nc[v].blend, nc[v].harmonic); }
 });
 
-test('5.18 a translated state: evaluated, never trained; refused by the 5.17 program and by the JavaScript engine; what --translate refuses', { timeout: 3600000 }, t => {
+test('5.18 a translated state: evaluated, never trained; refused by the 5.17 program and by the JavaScript engine; what --translate refuses', { timeout: 3600000 }, async t => {
   const dir = tmp(t), A = specOf(dir, 'ot-river', 'base', 'exact'), B = specOf(dir, 'ot-river', '+66', 'exact'), st = path.join(dir, 'a.state'), out = path.join(dir, 'b.state'); assert.equal(run([A, 50000, 1, st, 1024]).status, 0);
   assert.equal(translate(A, st, B, out, 'harmonic').r.status, 0);
   const more = path.join(dir, 'more.state'), r = run([B, 100, 1, more, 1024, out]); assert.notEqual(r.status, 0); assert.match(r.stderr, /translated from another study/); assert.ok(!fs.existsSync(more));
@@ -76,7 +78,10 @@ test('5.18 a translated state: evaluated, never trained; refused by the 5.17 pro
   { const Ts = path.join(dir, 't.state'); assert.equal(run([T, 5000, 1, Ts, 1024]).status, 0); const Tc = write(dir, 'turn-compact.json', g518.spec('ot-turn', '+t33', 'compact', 5181)); assert.match(translate(T, Ts, Tc, path.join(dir, 'c.state'), 'harmonic').r.stderr, /different hand groupings/); }
   const raw = fs.readFileSync(out), at = raw.indexOf('"mapping":"harmonic"'); assert.ok(at > 0); const bad = Buffer.from(raw); bad.write('"mapping":"nearest" ', at, 'latin1'); const altered = write(dir, 'altered.state', ''); fs.writeFileSync(altered, bad);
   const g = gain(dir, B, altered); assert.notEqual(g.r.status, 0);
-  if (fs.existsSync(old517())) { const old = path.join(os.tmpdir(), 'em518-mwcli517-' + process.pid); fs.copyFileSync(old517(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true }));
+  // 5.37: without a 5.17 program for this platform the refusal by 5.17 is a skipped subtest (counted), not a silent pass
+  if (process.env.EM_TEST_MWCLI_517) assert.ok(fs.existsSync(old517()), 'EM_TEST_MWCLI_517 names no file: ' + old517());
+  if (!old517() || !fs.existsSync(old517())) await t.test('refused by the 5.17 program', { skip: old517() ? 'validation/5.17/linux-bin/mwcli is not in this tree' : NO517 }, () => {});
+  else { const old = path.join(os.tmpdir(), 'em518-mwcli517-' + process.pid + (process.platform === 'win32' ? '.exe' : '')); fs.copyFileSync(old517(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true }));
     const o = run(['--gain', B, out, write(dir, 'rq.json', { method: 'exact-hu' }), 1024], {}, old); assert.notEqual(o.status, 0); assert.match(o.stderr, /different study/);
     const o2 = run([B, 100, 1, more, 1024, out], {}, old); assert.notEqual(o2.status, 0); assert.ok(!fs.existsSync(more)); }
   const js = fs.readFileSync(path.join(src, 'web/lib_wide.js'), 'utf8'); assert.ok(js.includes("if(head.translated)throw Error('This state was translated from another study"));
@@ -120,8 +125,8 @@ test('5.18 the games: a variant differs from its base in one list of sizes, and 
   for (const [key, g] of Object.entries(g518.GAMES)) { const base = g518.spec(key, 'base', g.grouping, 5181);
     for (const v of g.variants) { const s = g518.spec(key, v[0], g.grouping, 5181); assert.notEqual(s.studyId, base.studyId); const a = JSON.parse(JSON.stringify(s)), b = JSON.parse(JSON.stringify(base)); delete a.studyId; delete b.studyId; assert.notDeepEqual(a.rules.sizes, b.rules.sizes); a.rules.sizes = b.rules.sizes = null; assert.deepEqual(a, b, key + v[0]);
       const st = { river: '5', turn: '4', flop: '3' }[v[1]], la = s.rules.sizes[st][v[2]], lb = base.rules.sizes[st][v[2]]; assert.equal(la.length, lb.length + 1); assert.ok(la.some(x => x[0] === 2 && Math.abs(x[1] * 100 - parseFloat(v[3])) < 1e-9)); } }
-  if (!fs.existsSync(old517())) { t.diagnostic('validation/5.17/linux-bin/mwcli is not in this tree'); return; }
-  const old = path.join(os.tmpdir(), 'em518-mwcli517b-' + process.pid); fs.copyFileSync(old517(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true })); const dir = tmp(t);
+  if (!old517()) return t.skip(NO517); if (process.env.EM_TEST_MWCLI_517) assert.ok(fs.existsSync(old517()), 'EM_TEST_MWCLI_517 names no file: ' + old517()); if (!fs.existsSync(old517())) { t.skip('validation/5.17/linux-bin/mwcli is not in this tree'); return; }   // 5.37 review: a SKIP with the reason, not a silent pass
+  const old = path.join(os.tmpdir(), 'em518-mwcli517b-' + process.pid + (process.platform === 'win32' ? '.exe' : '')); fs.copyFileSync(old517(), old); fs.chmodSync(old, 0o755); t.after(() => fs.rmSync(old, { force: true })); const dir = tmp(t);
   for (const [key, variant] of [['ot-river', '+66'], ['ot-turn', 'base'], ['ot-flop', '+f100'], ['ot-turn3', '+t100']]) { const spec = specOf(dir, key, variant, g518.GAMES[key].grouping), a = path.join(dir, 'a.state'), b = path.join(dir, 'b.state');
     assert.equal(run([spec, 20000, 1, a, 1024]).status, 0); assert.equal(run([spec, 20000, 1, b, 1024], {}, old).status, 0); assert.equal(sha(a), sha(b), key + variant); }
 });
@@ -136,7 +141,7 @@ test('5.18 mwcli --selftest518: every check passes; usage', { timeout: 7200000 }
 
 test('5.18 Windows validation: the script keeps every section of the 5.17 script, plans and imports every 5.18 check, the launchers run the self-tests first, the reference files are complete', () => {
   const file = path.join(src, 'tools/validate_windows518.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.18'/);   // 5.19: the 5.18 script is kept as it ran; validate_windows519.ps1 is the current one
+  assert.ok(['5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.18'/);   // 5.19: the 5.18 script is kept as it ran; validate_windows519.ps1 is the current one
   assert.match(ps, /tool = 'validate_windows518\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');
   for (const s of ["Run-Section 'self-test 5.18'", "Run-Section 'self-test 5.17'", "Run-Section 'exact best response 5.17'", "Run-Section 'GPU'", "'--selftest518', $cases, $dir, 'all'", "'validation\\5.18\\windows\\offtree'", "'off-tree' = 'off-tree 5.18 (self-test)'"]) assert.ok(ps.includes(s), s);
   for (const id of IDS) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);

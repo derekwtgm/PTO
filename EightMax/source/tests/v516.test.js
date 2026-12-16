@@ -23,7 +23,7 @@ const specOf = (id, extra = {}) => ({ ...fixture(id).variants[0].nativeSpec, ...
 const regroup = (spec, grouping) => ({ ...spec, abstraction: grouping, groupKeys: { ...spec.groupKeys, abstraction: grouping } });
 const write = (dir, name, spec) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(spec)); return f; };
 const header = f => fs.readFileSync(f).subarray(0, 900).toString('latin1');
-const old515 = () => process.env.EM_TEST_MWCLI_515 || path.join(root, 'validation/5.15/linux-bin/mwcli');
+const old515 = () => process.env.EM_TEST_MWCLI_515 || (process.platform === 'linux' && process.arch === 'x64' ? path.join(root, 'validation/5.15/linux-bin/mwcli') : '');   // 5.37: the archived program is a Linux x86-64 program; elsewhere only EM_TEST_MWCLI_515 names one
 const IDS = ['training T1', 'training T2', 'training T3', 'checkpoint C1', 'checkpoint C2', 'checkpoint C3'];
 
 test('5.16 Ranked grouping in the engine: training, the header, continuation, threads, refusals and the explorer', { timeout: 1800000 }, t => {
@@ -81,7 +81,7 @@ test('5.16 the JavaScript engine and the native engine write the same Ranked tab
 });
 
 test('5.16 against the unchanged 5.15 program: it refuses a Ranked study, and Compact, Detailed and Exact cards train to the same bytes', { timeout: 1800000 }, t => {
-  const old = old515(); if (!fs.existsSync(old)) { t.diagnostic('no 5.15 mwcli at ' + old + ': the comparison with 5.15 was not run'); return; }
+  const old = old515(); if (!old) return t.skip('the archived 5.15 binary is a Linux x86-64 program (set EM_TEST_MWCLI_515 to the 5.15 mwcli.exe)'); if (!fs.existsSync(old)) { t.skip('no 5.15 mwcli at ' + old + ': the comparison with 5.15 was not run'); return; }   // 5.37 review: a SKIP, not a silent pass
   const dir = tmp(t), st = n => path.join(dir, n + '.state'), base = specOf('flop3-kings');
   const rk = write(dir, 'ranked.json', regroup(base, 'ranked')), o1 = run([rk, 5, 1, st('o1')], {}, old); assert.equal(o1.status, 1); assert.match(o1.stderr, /Compact or Detailed/); assert.ok(!fs.existsSync(st('o1')));
   const batch = { batchDeals: 16, actionStreams: 'deal' };
@@ -104,7 +104,7 @@ test('5.16 mwcli --selftest516: every check passes; sections and usage', { timeo
 
 test('5.16 Windows validation: the script keeps every section of the 5.15 script, plans and imports every 5.16 check, the launchers run the self-tests first, the reference files are complete', () => {
   const file = path.join(src, 'tools/validate_windows516.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36'].includes(version), version); assert.match(ps, /\$Release = '5\.16'/);   // 5.17: the 5.16 script is kept as it ran; validate_windows517.ps1 is the current one
+  assert.ok(['5.16', '5.17', '5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.16'/);   // 5.17: the 5.16 script is kept as it ran; validate_windows517.ps1 is the current one
   assert.match(ps, /tool = 'validate_windows516\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII'); assert.ok(ps.includes('$count -gt 1000'));
   for (const s of ["Run-Section 'self-test 5.16'", "Run-Section 'grouping 5.16'", "Run-Section 'self-test 5.15'", "Run-Section 'tournament 5.15'", "Run-Section 'GPU'", "'--selftest516', $studies, $dir, 'all'", "$i.handGroups.abstraction"]) assert.ok(ps.includes(s), s);
   for (const id of IDS) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);

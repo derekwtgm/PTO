@@ -1,0 +1,19 @@
+S1 c1d520 investigation, build 2b6167bfda156b94 (Linux build/linux, Windows build/windows), 2026-12-16, development machine
+(4 logical CPUs, AVX2+FMA), shared with other work. Working folder: <scratch>/S1/inv. M = build/linux/mwcli.
+cfg:          node mkcfg.cjs   -> Ks7d2c-plain.json, Ks7d2c-raked.json (tools/c1d520.js presetCfg + gpu 0, compress -1)
+100 its:      M --hu-solve Ks7d2c-<k>.json s-<c>-<k>-100.husol maxIter=100 target=0 threads=1 core=<c> checkEvery=100   (c = gen, sse, avx2)
+trajectory:   M --hu-solve Ks7d2c-<k>.json s-<c>-<k>-1000.husol maxIter=1000 target=0 threads=1 core=<c> checkEvery=1 > traj-<c>-<k>.json
+iterates:     the same at maxIter 1 and 10 (s-<c>-<k>-<n>.json); M --hu-node s-<c>-<k>-<n>.husol <root|p0|p01|p00>.json precision=full threads=1 core=<c>
+              > nodes/node-<c>-<k>-<n>-<r>.json (p00 is not a node of this tree: empty file {})
+check64:      M --hu-check64 s-<c>-<k>-<n>.husol threads=1 core=<c> > c64-<c>-<k>-<n>.json (n = 100, 1000)
+JS core:      node jstraj.cjs -> js-traj.json (EM.PostflopGame engine js, same cfg)
+Wine:         env -i HOME=<scratch>/whome PATH=/usr/bin:/bin WINEPREFIX=<scratch>/wine2 WINEDEBUG=-all wine build/windows/mwcli.exe --hu-solve
+              ... core=<gen|sse|avx2> (100 its) > w-<c>-<k>-100.json
+no-FMA:       a scratch mwcli (not a product build: build id 0000000000000000) whose avx2 object was compiled with
+              gcc -O3 -march=x86-64 -mavx2 -mfma -ffp-contract=off -DSFX=avx2 -> nf-<k>.json (100 its, core=avx2)
+summaries:    analysis.txt = python3 -I analyze.py <this folder> (all tables below in one file); the first-pass files traj-summary.txt,
+              iterates-summary.txt, rule-by-iteration.txt (same numbers), wine-mwcli-cores.txt, avx2-nofma.txt (python3 one-off scripts
+              printed into these files; their code is in the S1 session log, the inputs are the JSON files here)
+c1d520:       ../c1d520/: node tools/c1d520.js --host <host> --presets Ks7d2c --hu-core <gen|avx2|auto> --out c1d520-<where>-<core>.json
+              Linux host build/linux/eightmax (gen, avx2); Wine host build/windows/EightMax.exe through wine-host.sh, node -r
+              winepath-preload.cjs (maps the Wine host's C:\ save path into the Wine prefix) (gen, auto = avx2 on this processor)
