@@ -211,6 +211,11 @@ jobs:
     name: endurance ${{ matrix.id }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeoutMinutes }}
+    # round e3: contents write for the progress heartbeat only (branch m66-0370-results/<run id>-progress-<id>, force-pushed every
+    # 5 min): in round e2 both Windows runners were lost ("the hosted runner lost communication") near the end of the profile and
+    # nothing was left to read
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrixWindows) }}
@@ -240,11 +245,45 @@ jobs:
       - name: smoke (3 min, suite m66) then the ${{ matrix.profile }} profile (tools/endurance-ci-0370m66.cjs run)
         env:
           OUT: ${{ github.workspace }}/results/m66-endurance-${{ matrix.id }}
+          HB_TOKEN: ${{ github.token }}
+          HB_REPO: ${{ github.repository }}
+          HB_ID: ${{ matrix.id }}
         run: |
-          set -uo pipefail
-          T=$(cygpath -u "$RUNNER_TEMP"); cd "$T/tree"
+          set +e; set -uo pipefail   # GitHub runs bash with -e; the exit code of the run is recorded below
+          T=$(cygpath -u "$RUNNER_TEMP"); O=$(cygpath -u "$OUT"); mkdir -p "$O"
+          HB="m66-0370-results/${GITHUB_RUN_ID}-progress-${HB_ID}"
+          if [ "${GITHUB_RUN_ATTEMPT}" != "1" ]; then HB="${HB}-attempt-${GITHUB_RUN_ATTEMPT}"; fi
+          # the machine snapshot of the heartbeat (PowerShell file: no bash expansion of $_)
+          cat > "$T/hb-machine.ps1" <<'PSEOF'
+          $os = Get-CimInstance Win32_OperatingSystem
+          "utc $((Get-Date).ToUniversalTime().ToString('o'))"
+          "memory MiB: total $([math]::Round($os.TotalVisibleMemorySize/1024)) free $([math]::Round($os.FreePhysicalMemory/1024)); commit MiB: limit $([math]::Round($os.TotalVirtualMemorySize/1024)) free $([math]::Round($os.FreeVirtualMemory/1024))"
+          "processes $(@(Get-Process).Count); handles $((Get-Process | Measure-Object HandleCount -Sum).Sum)"
+          "runner: " + ((Get-Process -Name 'Runner.Listener','Runner.Worker' -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + ':' + $_.Id + ':' + [math]::Round($_.WorkingSet64/1MB) + 'MiB' }) -join ' ')
+          "--- top 20 by working set (MiB, name, pid, handles)"
+          Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 20 | ForEach-Object { '{0,8} {1} {2} {3}' -f [math]::Round($_.WorkingSet64/1MB), $_.ProcessName, $_.Id, $_.HandleCount }
+          "--- process counts by name (top 15)"
+          Get-Process | Group-Object ProcessName | Sort-Object Count -Descending | Select-Object -First 15 | ForEach-Object { '{0,5} {1}' -f $_.Count, $_.Name }
+          $d = Get-PSDrive -Name C,D -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ': free ' + [math]::Round($_.Free/1GB,1) + ' GiB' }; "disks: " + ($d -join '; ')
+          PSEOF
+          hb_push() {
+            local P="$T/hb-$1"; rm -rf "$P"; mkdir -p "$P/p"
+            for f in STARTED.json EXIT.json smoke-console.log run-console.log; do [ -f "$O/$f" ] && tail -c 200000 "$O/$f" > "$P/p/$f"; done
+            for d in smoke run; do for f in status.json events.jsonl samples.jsonl jobs.jsonl host.log judgement.json; do [ -f "$O/$d/$f" ] && tail -n 300 "$O/$d/$f" > "$P/p/$d-$f"; done; done
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$T/hb-machine.ps1")" > "$P/p/machine.txt" 2>&1
+            echo "$1 $(date -u +%FT%TZ)" > "$P/p/HEARTBEAT.txt"
+            ( cd "$P" && git init -q && git checkout -q -b hb && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "progress $HB_ID $1" \
+              && git push -q -f "https://x-access-token:${HB_TOKEN}@github.com/${HB_REPO}.git" "HEAD:refs/heads/$HB" ) || echo "heartbeat push failed ($1)"
+          }
+          ( n=0; while :; do sleep 300; n=$((n+1)); hb_push "beat-$n"; done ) & HBPID=$!
+          hb_push start
+          cd "$T/tree"
           # the bundled runtime only (as the 6.5 endurance job); the package's engines (solvers/)
           "$T/tree/runtime/node/node.exe" tools/endurance-ci-0370m66.cjs run --os windows --profile "${{ matrix.profile }}" --out "$OUT" --threads "${{ needs.plan.outputs.threads }}" --mem-mib "${{ needs.plan.outputs.memMiB }}"
+          rc=$?
+          kill "$HBPID" 2>/dev/null; wait "$HBPID" 2>/dev/null
+          hb_push "end-exit-$rc"
+          exit $rc
       - name: cleanup (a PowerShell sampler left by a killed run)
         if: always()
         # round e1: under bash the $_ of the PowerShell command was expanded by bash; run it in PowerShell directly
