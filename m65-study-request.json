@@ -1,0 +1,112 @@
+{
+ "format": "m65-study-request",
+ "version": 1,
+ "round": "m66-b0",
+ "comment": "Milestone 6.6 baseline B0: the 6.5 134-cell sample at the 6.5 defaults (profile m65-m2, --run-hu) and the complete 62-decision study, re-run with the FINAL EightMax 5.36 release build 7f8469d8a33cab7f (Linux) and the Workbench 6.5 RC2 source (commit 199bf55); the 6.5 reports used the superseded build 4ad76a7d1c929d0c. Same arguments as 6.5 round b1.",
+ "workbenchCommit": "199bf55e19bbf77a4fb90eb52f33a73fbe0dd996",
+ "tree": {
+  "file": "m65-study/tree.tar.gz",
+  "sha256": "6ca9b6a6b83fc1b48b053011c3ad1a7ae1dd41fc7af9b7eeef4df188ab1ca8df"
+ },
+ "engines": {
+  "mwcli": {
+   "file": "m65-study/bin/mwcli",
+   "version": "5.36",
+   "build": "7f8469d8a33cab7f",
+   "sha256": "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34"
+  },
+  "mwcli535": {
+   "file": "m65-study/bin/mwcli535",
+   "version": "5.35",
+   "build": "2e68f567199245a4",
+   "sha256": "28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58"
+  }
+ },
+ "maxParallel": 20,
+ "sets": [
+  {
+   "id": "cov134-m65",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 10,
+   "output": "jsonl",
+   "key": [
+    "profile",
+    "rowKind",
+    "id"
+   ],
+   "timeoutMinutes": 335,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m65-m2",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--dedicated",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}"
+    ]
+   }
+  },
+  {
+   "id": "decisions62",
+   "tool": "tools/decisions62-0370m65.cjs",
+   "split": "shard",
+   "shards": 23,
+   "output": "jsonl",
+   "key": [
+    "id",
+    "study",
+    "budget"
+   ],
+   "timeoutMinutes": 340,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--budgets",
+    "100000,250000,500000,1000000,2000000,4000000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--dedicated",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--ev-samples",
+    "default",
+    "--timeout-s",
+    "7200"
+   ],
+   "report": {
+    "args": [
+     "--report-only",
+     "--out",
+     "{IN}",
+     "--report",
+     "{REPORT}",
+     "--md",
+     "{MD}",
+     "--plan-budgets",
+     "100000,250000,500000,1000000,2000000,4000000"
+    ]
+   }
+  }
+ ]
+}
