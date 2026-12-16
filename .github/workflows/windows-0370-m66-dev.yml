@@ -135,9 +135,10 @@ jobs:
           src="$RUNNER_TEMP/m66-probe"; dest="$RUNNER_TEMP/m66-probe-branch"; mkdir -p "$dest/probe"
           [ -d "$src" ] && cp -r "$src/." "$dest/probe/"
           find "$dest" -name '*.state' -size +20M -delete
-          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m66-probe"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
-          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID-probe" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.5 solver probe, run $GITHUB_RUN_ID ($GITHUB_SHA)"
-          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID-probe" && break; sleep $((i * 5)); done
+          printf '{"run":"%s","attempt":"'"$GITHUB_RUN_ATTEMPT"'","sha":"%s","ref":"%s","kind":"m66-probe"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-probe" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.5 solver probe, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-probe" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
       - name: Fail when a probe failed
         shell: bash
         run: |
@@ -231,9 +232,10 @@ jobs:
           src="$RUNNER_TEMP/m66-windows"; dest="$RUNNER_TEMP/m66-windows-branch"; mkdir -p "$dest/windows"
           [ -d "$src" ] && cp -r "$src/." "$dest/windows/"
           find "$dest" -name '*.state' -size +20M -delete
-          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m66-windows"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
-          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID-windows" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 Windows development run $GITHUB_RUN_ID ($GITHUB_SHA)"
-          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID-windows" && break; sleep $((i * 5)); done
+          printf '{"run":"%s","attempt":"'"$GITHUB_RUN_ATTEMPT"'","sha":"%s","ref":"%s","kind":"m66-windows"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-windows" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 Windows development run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-windows" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
       - name: Fail when a test or command failed
         shell: bash
         run: |
@@ -315,9 +317,10 @@ jobs:
           set -u
           src="$RUNNER_TEMP/m66-linux"; dest="$RUNNER_TEMP/m66-linux-branch"; mkdir -p "$dest/linux"
           [ -d "$src" ] && cp -r "$src/." "$dest/linux/"
-          printf '{"run":"%s","sha":"%s","ref":"%s","kind":"m66-linux"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
-          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID-linux" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 Linux development run $GITHUB_RUN_ID ($GITHUB_SHA)"
-          for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID-linux" && break; sleep $((i * 5)); done
+          printf '{"run":"%s","attempt":"'"$GITHUB_RUN_ATTEMPT"'","sha":"%s","ref":"%s","kind":"m66-linux"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-linux" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 Linux development run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-linux" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
       - name: Fail when a test failed
         shell: bash
         run: |
