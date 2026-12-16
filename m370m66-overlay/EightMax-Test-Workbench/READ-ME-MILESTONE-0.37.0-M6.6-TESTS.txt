@@ -1,0 +1,50 @@
+EightMax Test Workbench 0.37.0 Milestone 6.6 - TESTS ON YOUR COMPUTER
+=====================================================================
+
+Nothing needs to be installed. Python is NOT needed and Node.js does not need to be installed: the tests use only the
+Node.js that ships inside this folder (runtime\node\node.exe). The standalone solver check (choice S) uses no Node.js at all.
+EightMax 5.37 is bundled (solvers\eightmax-5.37, build 7f6da16c6019e6a4) and is the default engine; EightMax 5.36, 5.35 (legacy)
+and the 5.1 rollback stay selectable with ENGINES.cmd.
+
+1. Extract the whole ZIP (right-click, Extract All) into a new folder with a short path, for example C:\EightMax\.
+   Every path in the ZIP is at most 120 characters (with the top folder EightMax-Test-Workbench\), so Windows Explorer can
+   extract it; a very deep target folder can still be too long - choose a short one.
+2. Double-click RUN-0370-MILESTONE6.6-TESTS.cmd in the extracted EightMax-Test-Workbench folder.
+3. Choose a letter. Start with I (everything short: A, X, E and S; 15-45 minutes).
+
+  A  Startup verification        the Milestone 6.6 files and release record, every program identical to Milestone 6.5, the
+                                 bundled engines (5.37, 5.36, 5.35, 5.1) the same as the trust store and the record, every path
+                                 at most 120 characters, the release integrity check, and that every launcher uses only the
+                                 bundled Node.js. 1-3 minutes.
+  X  Milestone 6.6 test suites   every Milestone 6.6 test suite with the solver engines of this computer. 10-30 minutes.
+  E  Engine compatibility        each bundled engine in turn (EightMax 5.37, 5.36, 5.35 and the 5.1 rollback), in a data folder
+                                 of its own inside the results folder - your own engine selection is not changed: ENGINES.cmd
+                                 select, RUN-SOLVER-ANALYSIS.cmd identity and a short analysis (the first-integration decision,
+                                 20,000 deals, 2 threads). The 5.1 rollback may refuse that analysis with an engine-* code (a
+                                 feature it lacks is refused, never emulated); that is reported as "PASS (refused as designed)".
+                                 3-10 minutes.
+  S  Standalone check            EightMax 5.37 ALONE (no Workbench code, no Node.js): the program trains the committed
+                                 first-integration decision and reads it; the state, node output and EV bits are compared with
+                                 the committed expectations (5.37 must give exactly the 5.36 and 5.35 results). 1-3 minutes.
+  D  8-hour endurance            RUN-ENDURANCE-0370M66.cmd 8h (docs\ENDURANCE-0.37.0-M6.6.md). About 8 hours 30 minutes. Start it
+                                 in the evening; the computer must not sleep.
+  I  Everything short            A, X, E and S. 15-45 minutes.
+  O  The Milestone 6.5 tests     opens the unchanged Milestone 6.5 menu (RUN-0370-MILESTONE6.5-TESTS.cmd: thread sweep T, GPU
+                                 benchmark G, 4K user interface V and the others).
+
+The thread and GPU checks of the EightMax 5.37 solver itself (6 to 24 threads, CUDA and OpenCL) are described in
+PC-TESTS-5.37.md of the EightMax 5.37 release (in the combined package: the folder EightMax-5.37 beside this one).
+
+Results: LOCALAPPDATA\EightMax-Test-Workbench\TestResults\Milestone0.37.0-M6.6-(date)-(time)-(mode)\ with SUMMARY.txt,
+results.json and progress.log: send back the folder of every run as a ZIP. The standalone check writes
+StandaloneSolverCheck-5.37\result.txt in the same TestResults folder.
+
+How results are reported: PASS only when the test ran and passed. NOT RUN, SKIPPED, BLOCKED, CANCELLED and TIMED OUT are
+never a pass; SUMMARY.txt lists each part with its class and reason.
+Exit codes: 0 PASS, 1 FAIL or NOT RUN, 2 the test runner failed or was interrupted, 4 the standalone check could not run,
+5 the launcher could not start (for example: started from inside the ZIP, or files missing).
+
+Solver analysis is offline: recorded hands are analysed; nothing is sent to a table, gameplay never uses a solver and decision
+execution stays disabled. No percentage of GTO accuracy is stated.
+
+Without the menu (advanced):  RUN-0370-MILESTONE6.6-TESTS.cmd A|X|E|S|I ["results folder"]

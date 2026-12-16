@@ -59,10 +59,15 @@ test('M6.5 shipped engines: trust store, 5.35 manifest, 5.1 rollback manifest (n
   assert.equal(byId['eightmax-5.35'].status, 'legacy'); assert.equal(byId['eightmax-5.1-rollback'].status, 'rollback');
   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md) - 5.36 bundled: the shipped store
   // also has the final EightMax 5.36 (supported, API 1.0.0, results compatible with 5.35), with the program and manifest pinned in the tests
-  assert.deepEqual(t.engines.map((e) => e.engineId).sort(), ['eightmax-5.1-rollback', 'eightmax-5.35', 'eightmax-5.36']);
+  // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md) - 5.37 bundled: the shipped store also has
+  // the final EightMax 5.37 (supported, the newest supported engine = the default), pinned in the tests like 5.36
+  assert.deepEqual(t.engines.map((e) => e.engineId).sort(), ['eightmax-5.1-rollback', 'eightmax-5.35', 'eightmax-5.36', 'eightmax-5.37']);   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
   const PIN65 = require('./fixtures/m65/pinned-engines-0370m65.cjs'); assert.deepEqual(PIN65.trustProblems(t), []);
   assert.deepEqual([byId['eightmax-5.36'].status, byId['eightmax-5.36'].build, byId['eightmax-5.36'].apiVersion, byId['eightmax-5.36'].platform], ['supported', B536, '1.0.0', 'windows-x64']);
-  assert.equal(t.engines.filter((e) => e.status === 'supported').length, 1, 'exactly one supported engine: 5.36 is the default (design 2.3)');
+  // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): two supported engines (5.36 and 5.37); the default is the
+  // newest supported one (design 2.3), 5.37; 5.36 stays supported and selectable (m66-design 0.4)
+  assert.deepEqual(t.engines.filter((e) => e.status === 'supported').map((e) => e.engineId).sort(), ['eightmax-5.36', 'eightmax-5.37'], 'the supported engines');   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
+  assert.equal(t.engines.filter((e) => e.status === 'supported').sort((a, b) => EM.versionCompare(b.engineVersion, a.engineVersion))[0].engineId, 'eightmax-5.37', 'the newest supported engine is 5.37');   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
   for (const e of t.engines) {
     const mf = path.join(ROOT, 'solvers', e.engineId, EM.MANIFEST_FILE); assert.equal(shaFile(mf), e.manifestSha256, e.engineId + ': the trust entry pins its manifest');
     const m = JSON.parse(fs.readFileSync(mf, 'utf8')); assert.deepEqual(EM.checkManifest(m), [], e.engineId); assert.equal(EM.trustDisagrees(e, m), null, e.engineId);
@@ -116,17 +121,20 @@ test('M6.5 shipped engines on this computer: listed, files checked, never starte
     const byId = Object.fromEntries(l.engines.map((e) => [e.engineId, e]));
     assert.ok(byId['eightmax-5.35'] && byId['eightmax-5.1-rollback']);
     assert.ok(byId['eightmax-5.36'], 'the bundled 5.36 is listed');   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md) - 5.36 bundled
+    assert.ok(byId['eightmax-5.37'], 'the bundled 5.37 is listed');   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md) - 5.37 bundled
     if (HOST !== 'windows-x64') {
-      for (const id of ['eightmax-5.35', 'eightmax-5.1-rollback', 'eightmax-5.36']) {   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md) - 5.36 bundled
+      for (const id of ['eightmax-5.35', 'eightmax-5.1-rollback', 'eightmax-5.36', 'eightmax-5.37']) {   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md) - 5.36 bundled; 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md) - 5.37 bundled
         assert.equal(byId[id].code, 'engine-platform-mismatch', id); assert.match(byId[id].checks.files, /^ok/, id + ': the files are verified first');
         assert.equal(byId[id].checks.buildId, 'not-run', id + ': a Windows program is never started here');
       }
       assert.equal(l.current.code, 'engine-none-usable');
     } else {
       // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md) - 5.36 bundled: on Windows the three
-      // shipped engines verify; nothing selected -> the default is 5.36 (the only supported engine); 5.35 (legacy) and 5.1 (rollback) stay usable
-      for (const id of ['eightmax-5.36', 'eightmax-5.35', 'eightmax-5.1-rollback']) assert.equal(byId[id].usable, true, id + ' ' + JSON.stringify(byId[id].code));
-      assert.deepEqual([l.current.engineId, l.current.how], ['eightmax-5.36', 'default']);
+      // shipped engines verified and the default was 5.36 (then the only supported engine). Replaced in Milestone 6.6:
+      // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md) - 5.37 bundled: the four shipped engines verify;
+      // nothing selected -> the default is 5.37 (the newest supported engine); 5.36 (supported), 5.35 (legacy) and 5.1 (rollback) stay usable
+      for (const id of ['eightmax-5.37', 'eightmax-5.36', 'eightmax-5.35', 'eightmax-5.1-rollback']) assert.equal(byId[id].usable, true, id + ' ' + JSON.stringify(byId[id].code));   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
+      assert.deepEqual([l.current.engineId, l.current.how], ['eightmax-5.37', 'default']);   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
     }
     assert.equal(l.selectionFile, path.join(data, 'engine-selection.json')); assert.ok(!MB.isInside(l.selectionFile, ROOT));
     assert.deepEqual(walk(path.join(ROOT, 'solvers')), before, 'nothing written into the package');

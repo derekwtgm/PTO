@@ -1,0 +1,445 @@
+name: EightMax Test Workbench 0.37.0 Milestone 6.6 - release (build the ZIP in CI, clean-folder full suite, compatibility matrix, verdict)
+# Milestone 6.6 RELEASE workflow (package R-W2, design m66 sections 1 and 7), derived from windows-0370-m66-dev.yml (assembly of the tree,
+# results branches, push loop) and windows-0370-m65.yml (clean machine, pinned programs). Started by a change of ci-request-0370m66.json
+# on workbench-0370-milestone-6.6 (or by hand). Draft in the Workbench tree: ci-drafts/windows-0370-m66.yml; the main thread copies it to
+# .github/workflows/ of the PTO repository. It never edits ci-request-0370m64.json or defender-request-0370m64.json.
+#   plan      reads ci-request-0370m66.json and m370m66-overlay/BASE.txt: the request must name the overlay head (workbenchCommit); every
+#             value placed into a job script is checked; writes the plan of the verdict (which items were requested)
+#   package   windows-latest: the 6.6 tree = the Milestone 6.5 RC2 ZIP (SHA-256 checked) + m370m66-overlay (- DELETED.txt); the ZIP
+#             EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip built TWICE from it by tools/make-release-0370m66.py package --tree
+#             (the two must be byte-identical), verified from a fresh extraction (verify, with BUILD-IDENTITY-0.37.0-Milestone-6.6.json);
+#             with "combined": the combined standalone package from the same tree + m370m66-ci/solver-537-docs/ (a missing 5.37
+#             document is a refusal, FAIL, never a skip), also built twice and verified
+#   clean     windows-latest: the ZIP extracted into a NEW folder (spaces, non-ASCII); PATH = the Windows folders only (no Node.js, no
+#             Python, no Git), py.exe hidden; the FULL unit suite (tests/*.test.cjs) with the ZIP's own runtime\node\node.exe;
+#             EIGHTMAX_TEST_CLI = the shipped 5.1 CLI native\mwcli.exe (SHA-256 checked); a skip for want of that CLI fails (as the
+#             dev workflow); the step's own timer stops the run before the job limit (TIMED OUT, never a pass)
+#   matrix    windows-latest, one machine per cell: WB 6.5 + 5.36 (the 6.5 RC2 ZIP as released), WB 6.6 + 5.36, WB 6.6 + 5.37,
+#             WB 6.6 + 5.35 (legacy), WB 6.6 + 5.1 (rollback). Each: ENGINES.cmd select ID (data folder of the job), the launcher
+#             identity RUN-SOLVER-ANALYSIS.cmd identity and a short analysis (first-integration decision, 20,000 deals, 2 threads).
+#             Milestone 6.6: both through RUN-SOLVER-ANALYSIS.cmd (it uses the engine manager by default). Milestone 6.5: its
+#             RUN-SOLVER-ANALYSIS.cmd has no engine selection (it checks the pinned 5.35 program; recorded, must pass), so the
+#             selected 5.36 is checked and used through the 6.5 tool's own engine-manager entry (tools\solver-analysis-0370m64.cjs
+#             identity / analyze --engine-manager, run by the 6.5 ZIP's bundled Node.js). Judged by tools/ci-verdict-0370m66.cjs cell.
+#   verdict   ubuntu-latest, always: reads every job's outcome (needs) and result file and prints ONE table: PASS / FAIL / WARNING /
+#             BLOCKED / SKIPPED / CANCELLED / TIMED OUT / NOT RUN per item. A cancelled or timed-out job is never PASS; a missing
+#             result is NOT RUN; a result file that says PASS from a job that did not succeed is FAIL. The job fails unless every
+#             requested item is PASS.
+# Results: artifacts m66-res-<part> and branches m66-0370-results/<run id>[-attempt-N]-<part> (push loop: four tries, then the step fails).
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.6]
+    paths: ['ci-request-0370m66.json']
+permissions:
+  contents: write
+env:
+  M65_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
+  M65_SHA256: 441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65
+  M66_ZIP: EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip
+  M66_IDENTITY: BUILD-IDENTITY-0.37.0-Milestone-6.6.json
+  M66_BESIDE: EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip
+  COMBINED_ZIP: EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip
+  MWCLI51_SHA256: b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72
+  # the bundled programs, pinned HERE (independent of every pin inside the ZIP): 5.37 build 7f6da16c6019e6a4 (Windows CI round 4, run
+  # 49815438673, reproduced byte for byte), 5.36 release build 7f8469d8a33cab7f, 5.35 build 2e68f567199245a4
+  MWCLI537_SHA256: 15082670bc3ca20870bc347dfdda3f2222a06a97040b5b1f5ad2b901fc2c8f96
+  MWCLI536_SHA256: 3f50fa09f9c815bc28ca721b3bc590b49c01807231a7f3fb505b51d56fa117bd
+  MWCLI535_SHA256: 621f81b13ddfd69b30ad144f3a6f83dabadb167b578ef6352e1704f6cf43a841
+  VERDICT_TOOL: m370m66-overlay/EightMax-Test-Workbench/tools/ci-verdict-0370m66.cjs
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      req: ${{ steps.p.outputs.req }}
+      head: ${{ steps.p.outputs.head }}
+      matrix: ${{ steps.p.outputs.matrix }}
+      plan: ${{ steps.p.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ci-request-0370m66.json
+            m370m66-overlay/BASE.txt
+          sparse-checkout-cone-mode: false
+      - id: p
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PYEOF'
+          import json, os, re
+          d = json.load(open('ci-request-0370m66.json', encoding='utf-8'))
+          base = open('m370m66-overlay/BASE.txt', encoding='utf-8').read()
+          m = re.search(r'head: ([0-9a-f]{40})', base)
+          if not m:
+              raise SystemExit('m370m66-overlay/BASE.txt names no 40-character head commit')
+          head = m.group(1)
+          # the request names the tree it is for: a request for another overlay is refused (the ZIP is built from THIS overlay)
+          if d.get('workbenchCommit') != head:
+              raise SystemExit('request refused: workbenchCommit %r is not the overlay head %s (m370m66-overlay/BASE.txt)' % (d.get('workbenchCommit'), head))
+          CELLS = {
+            'wb65-536': {'wb': '6.5', 'engineId': 'eightmax-5.36', 'build': '7f8469d8a33cab7f', 'expect': 'result', 'identityFrom': 'tool'},
+            'wb66-536': {'wb': '6.6', 'engineId': 'eightmax-5.36', 'build': '7f8469d8a33cab7f', 'expect': 'result', 'identityFrom': 'launcher'},
+            'wb66-537': {'wb': '6.6', 'engineId': 'eightmax-5.37', 'build': '7f6da16c6019e6a4', 'expect': 'result', 'identityFrom': 'launcher'},
+            'wb66-535': {'wb': '6.6', 'engineId': 'eightmax-5.35', 'build': '2e68f567199245a4', 'expect': 'result', 'identityFrom': 'launcher'},
+            'wb66-51':  {'wb': '6.6', 'engineId': 'eightmax-5.1-rollback', 'build': '7d08acc7eb4577ee', 'expect': 'result-or-refusal', 'identityFrom': 'launcher'},
+          }
+          want = d.get('matrix', 'ALL')
+          if want == 'ALL':
+              want = list(CELLS)
+          if not (isinstance(want, list) and all(c in CELLS for c in want) and len(set(want)) == len(want)):
+              raise SystemExit('request refused: matrix must be "ALL" or a list of ' + ', '.join(CELLS))
+          for k in ('clean', 'combined'):
+              if type(d.get(k, False)) is not bool:
+                  raise SystemExit('request refused: %s must be true or false' % k)
+          clean, comb = d.get('clean', True), d.get('combined', False)
+          items = [{'item': 'package: ZIP built twice (identical), verified', 'job': 'package', 'file': 'm66-res-package/package-result.json', 'requested': True}]
+          items.append({'item': 'combined package: built twice (identical), verified', 'job': 'package', 'file': 'm66-res-package/combined-result.json', 'requested': comb})
+          items.append({'item': 'clean folder: full suite with the bundled runtime only', 'job': 'clean', 'file': 'm66-res-clean/suite-result.json', 'requested': clean, 'dependsOn': ['package']})
+          for c in CELLS:
+              items.append({'item': 'matrix ' + c + ': WB ' + CELLS[c]['wb'] + ' + ' + CELLS[c]['engineId'], 'job': 'matrix', 'file': 'm66-res-matrix-' + c + '/cell-result.json',
+                            'requested': c in want, 'matrix': True, 'dependsOn': ['package'] if CELLS[c]['wb'] == '6.6' else []})
+          mx = [dict({'cell': c}, **CELLS[c]) for c in want] or [{'cell': 'none'}]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('req=' + json.dumps({'clean': clean, 'combined': comb, 'matrix': want}, separators=(',', ':')) + '\n')
+              o.write('head=' + head + '\n')
+              o.write('matrix=' + json.dumps({'include': mx}, separators=(',', ':')) + '\n')
+              o.write('plan=' + json.dumps({'items': items}, separators=(',', ':')) + '\n')
+          print(json.dumps(d, indent=1)); print('overlay head', head)
+          PYEOF
+
+  package:
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      zip_sha256: ${{ steps.pkg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
+            /m370m66-overlay/
+            /m370m66-ci/solver-537-docs/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble the 6.6 tree (6.5 RC2 ZIP + m370m66-overlay) in a folder with spaces and non-ASCII characters
+        shell: bash
+        run: |
+          set -euo pipefail
+          have=$(sha256sum < "$M65_ZIP" | cut -d' ' -f1); echo "6.5 zip sha256 $have (expected $M65_SHA256)"; [ "$have" = "$M65_SHA256" ]
+          base="$RUNNER_TEMP/EightMax CI (M6.6 release) $(printf '\303\251')"; mkdir -p "$base"
+          python -I -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); b=z.testzip(); assert b is None, b; z.extractall(sys.argv[2])" "$M65_ZIP" "$base"
+          cp -a m370m66-overlay/EightMax-Test-Workbench/. "$base/EightMax-Test-Workbench/"
+          if [ -f m370m66-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$base/EightMax-Test-Workbench/$f"; done < m370m66-overlay/DELETED.txt; fi
+          find "$base/EightMax-Test-Workbench" -depth -type d -empty -delete
+          echo "TREE=$base/EightMax-Test-Workbench" >> "$GITHUB_ENV"
+      - name: Build the ZIP twice from the assembled tree (must be byte-identical), verify it from a fresh extraction; the combined package when requested
+        id: pkg
+        shell: bash
+        env:
+          COMBINED: ${{ fromJSON(needs.plan.outputs.req).combined }}
+          HEAD_COMMIT: ${{ needs.plan.outputs.head }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/m66-package"; mkdir -p "$out/a" "$out/b" "$out/zips"
+          export EIGHTMAX_NODE="$TREE/runtime/node/node.exe"
+          tool="$TREE/tools/make-release-0370m66.py"
+          python -I "$tool" package "$out/a/$M66_ZIP" --tree "$TREE" --workbench-commit "$HEAD_COMMIT" > "$out/package-a.log" 2>&1; ra=$?
+          python -I "$tool" package "$out/b/$M66_ZIP" --tree "$TREE" --workbench-commit "$HEAD_COMMIT" > "$out/package-b.log" 2>&1; rb=$?
+          cat "$out/package-a.log" "$out/package-b.log"
+          rv=1; if [ "$ra" = 0 ] && [ "$rb" = 0 ]; then python -I "$tool" verify "$out/a/$M66_ZIP" "$out/a/$M66_IDENTITY" "$out/zip-verification.json" > "$out/verify.log" 2>&1; rv=$?; tail -5 "$out/verify.log"; fi
+          # the evidence-beside archive: exactly the recorded files and SHA-256s, and ZIP + beside archive = the tree manifest (treeManifestSha256)
+          rbv=1; if [ "$ra" = 0 ]; then python -I "$tool" verify-beside "$out/a/$M66_BESIDE" "$out/a/$M66_ZIP" "$out/a/$M66_IDENTITY" "$out/beside-verification.json" > "$out/verify-beside.log" 2>&1; rbv=$?; tail -5 "$out/verify-beside.log"; fi
+          # the measurement behind the split: one ZIP of the whole payload (beside files included) on this runner
+          python -I "$tool" fullsize --tree "$TREE" --workbench-commit "$HEAD_COMMIT" --json "$out/full-payload-size.json" > "$out/fullsize.log" 2>&1; echo "fullsize exit $?
+          ha=$(sha256sum < "$out/a/$M66_ZIP" 2>/dev/null | cut -d' ' -f1); hb=$(sha256sum < "$out/b/$M66_ZIP" 2>/dev/null | cut -d' ' -f1)
+          ia=$(sha256sum < "$out/a/$M66_IDENTITY" 2>/dev/null | cut -d' ' -f1); ib=$(sha256sum < "$out/b/$M66_IDENTITY" 2>/dev/null | cut -d' ' -f1)
+          ea=$(sha256sum < "$out/a/$M66_BESIDE" 2>/dev/null | cut -d' ' -f1); eb=$(sha256sum < "$out/b/$M66_BESIDE" 2>/dev/null | cut -d' ' -f1)
+          python -I - "$out/package-result.json" "$ra" "$rb" "$rv" "${ha:-}" "${hb:-}" "${ia:-}" "${ib:-}" "${ea:-}" "${eb:-}" "$rbv" <<'PYEOF'
+          import json, sys
+          f, ra, rb, rv, ha, hb, ia, ib, ea, eb, rbv = sys.argv[1:]
+          reasons = []
+          if ra != '0' or rb != '0': reasons.append('package exit %s / %s' % (ra, rb))
+          if not ha or ha != hb: reasons.append('the two builds differ: %s / %s' % (ha or 'none', hb or 'none'))
+          if not ia or ia != ib: reasons.append('the two identity files differ')
+          if not ea or ea != eb: reasons.append('the two evidence-beside archives differ (or are missing)')
+          if rv != '0': reasons.append('verify exit %s (zip-verification.json)' % rv)
+          if rbv != '0': reasons.append('verify-beside exit %s (beside-verification.json)' % rbv)
+          cls = 'FAIL' if reasons else 'PASS'
+          if not reasons: reasons.append('ZIP %s built twice byte-identical; identity and evidence-beside archive identical; verified from a fresh extraction; ZIP + evidence-beside archive = the tree manifest' % ha)
+          json.dump({'format': 'eightmax-ci-package', 'version': 1, 'item': 'package', 'class': cls, 'reasons': reasons, 'zipSha256': ha}, open(f, 'w'), indent=1)
+          print(cls, reasons)
+          PYEOF
+          if grep -q '"class": "PASS"' "$out/package-result.json"; then cp "$out/a/$M66_ZIP" "$out/a/$M66_IDENTITY" "$out/a/$M66_BESIDE" "$out/zips/"; echo "sha=$ha" >> "$GITHUB_OUTPUT"; fi
+          if [ "$COMBINED" = "true" ]; then
+            docs="$GITHUB_WORKSPACE/m370m66-ci/solver-537-docs"; mkdir -p "$out/ca" "$out/cb"
+            python -I "$tool" combined "$out/ca/$COMBINED_ZIP" --solver-docs "$docs" --tree "$TREE" --workbench-commit "$HEAD_COMMIT" > "$out/combined-a.log" 2>&1; ca=$?
+            python -I "$tool" combined "$out/cb/$COMBINED_ZIP" --solver-docs "$docs" --tree "$TREE" --workbench-commit "$HEAD_COMMIT" > "$out/combined-b.log" 2>&1; cb=$?
+            cat "$out/combined-a.log" "$out/combined-b.log"; cid="${COMBINED_ZIP%.zip}.identity.json"
+            cv=1; if [ "$ca" = 0 ] && [ "$cb" = 0 ]; then python -I "$tool" verify "$out/ca/$COMBINED_ZIP" "$out/ca/$cid" "$out/combined-verification.json" > "$out/combined-verify.log" 2>&1; cv=$?; tail -5 "$out/combined-verify.log"; fi
+            ca_h=$(sha256sum < "$out/ca/$COMBINED_ZIP" 2>/dev/null | cut -d' ' -f1); cb_h=$(sha256sum < "$out/cb/$COMBINED_ZIP" 2>/dev/null | cut -d' ' -f1)
+            python -I -c "import json,sys; r=[]; a,b,v,x,y=sys.argv[2:7]; (a!='0' or b!='0') and r.append('combined exit %s / %s (a missing 5.37 document is a refusal)'%(a,b)); (not x or x!=y) and r.append('the two builds differ'); v!='0' and r.append('verify exit '+v); json.dump({'format':'eightmax-ci-package','version':1,'item':'combined','class':'FAIL' if r else 'PASS','reasons':r or ['built twice byte-identical ('+x+'), verified'],'zipSha256':x},open(sys.argv[1],'w'),indent=1)" "$out/combined-result.json" "$ca" "$cb" "$cv" "${ca_h:-}" "${cb_h:-}"
+            cat "$out/combined-result.json"
+            if grep -q '"class": "PASS"' "$out/combined-result.json"; then cp "$out/ca/$COMBINED_ZIP" "$out/ca/$cid" "$out/zips/"; fi
+          fi
+          grep -q '"class": "PASS"' "$out/package-result.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.pkg.outcome == 'success'
+        with:
+          name: m66-zips
+          path: ${{ runner.temp }}/m66-package/zips/
+          retention-days: 14
+      - name: Result files (artifact m66-res-package)
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/m66-res-package"; cd "$RUNNER_TEMP/m66-package" 2>/dev/null && cp -- *.json *.log "$RUNNER_TEMP/m66-res-package/" 2>/dev/null; ls "$RUNNER_TEMP/m66-res-package"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-res-package
+          path: ${{ runner.temp }}/m66-res-package/
+          retention-days: 30
+      - name: Push the results to branch m66-0370-results/<run id>-package
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          part=package; src="$RUNNER_TEMP/m66-res-$part"; dest="$RUNNER_TEMP/branch-$part"; mkdir -p "$dest/$part"; [ -d "$src" ] && cp -r "$src/." "$dest/$part/"
+          b="m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-$part"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","ref":"%s","kind":"m66-release-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_REF" "$part" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 release $part, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
+
+  clean:
+    needs: [plan, package]
+    if: fromJSON(needs.plan.outputs.req).clean
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            m370m66-overlay/EightMax-Test-Workbench/tools/ci-verdict-0370m66.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: m66-zips
+          path: zipdir
+      - name: Extract the ZIP (SHA-256 checked) into a NEW folder (spaces, non-ASCII)
+        shell: powershell
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M66_ZIP); $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne '${{ needs.package.outputs.zip_sha256 }}') { throw 'the ZIP differs from the one the package job built' }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.6 clean) ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, ("APP=" + (Join-Path $base 'EightMax-Test-Workbench') + "`n"), (New-Object Text.UTF8Encoding($false)))
+      - name: "Clean folder: Node.js, Python and Git removed from PATH, the Python launcher hidden; the full suite with runtime\\node\\node.exe only"
+        id: clean
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'm66-res-clean'; New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $env:PATH = (@("$env:SystemRoot\System32", $env:SystemRoot, "$env:SystemRoot\System32\Wbem", "$env:SystemRoot\System32\WindowsPowerShell\v1.0") -join ';')
+          foreach ($n in 'py.exe', 'pyw.exe') { $f = Join-Path $env:SystemRoot $n; if (Test-Path -LiteralPath $f) { Rename-Item -LiteralPath $f -NewName ($n + '.hidden-by-ci'); "hidden: $f" | Add-Content (Join-Path $out 'environment.txt') } }
+          Remove-Item Env:PYTHONHOME, Env:PYTHONPATH, Env:NODE_PATH, Env:NODE_OPTIONS -ErrorAction SilentlyContinue
+          $left = @('node', 'npm', 'npx', 'python', 'python3', 'py', 'pyw', 'git' | ForEach-Object { Get-Command $_ -ErrorAction SilentlyContinue } | ForEach-Object { $_.Source })
+          "programs still found: $($left.Count) $($left -join '; ')" | Add-Content (Join-Path $out 'environment.txt')
+          if ($left.Count) { 'the folder is not clean: ' + ($left -join '; ') | Set-Content (Join-Path $out 'gate.txt'); exit 1 }
+          $node = Join-Path $env:APP 'runtime\node\node.exe'; Set-Location $env:APP
+          $cli = Join-Path $env:APP 'native\mwcli.exe'
+          if ((Get-FileHash $cli -Algorithm SHA256).Hash -ne $env:MWCLI51_SHA256.ToUpper()) { 'native\mwcli.exe is not the shipped 5.1 CLI' | Set-Content (Join-Path $out 'gate.txt'); exit 1 }
+          $env:EIGHTMAX_TEST_CLI = (Resolve-Path $cli).Path; "EIGHTMAX_TEST_CLI=$env:EIGHTMAX_TEST_CLI" | Add-Content (Join-Path $out 'environment.txt')
+          $tests = @(Get-ChildItem (Join-Path $env:APP 'tests') -Filter '*.test.cjs' | Sort-Object Name | ForEach-Object { 'tests\' + $_.Name })
+          $log = Join-Path $out 'tests.tap'; $err = Join-Path $out 'tests.stderr.txt'
+          $p = Start-Process -FilePath $node -ArgumentList ((@('--test', '--test-reporter=tap', '--test-concurrency=2', '--test-timeout=1800000') + $tests) -join ' ') -WorkingDirectory $env:APP -RedirectStandardOutput $log -RedirectStandardError $err -NoNewWindow -PassThru; $null = $p.Handle
+          # the step's own timer (270 min) ends the run before the job limit (300 min): the result is then TIMED OUT, never a pass
+          if (-not $p.WaitForExit(270 * 60000)) { & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $p.Id | Out-Null; 'the full suite ran longer than 270 minutes' | Set-Content (Join-Path $out 'timeout.txt'); '-1' | Set-Content (Join-Path $out 'tests.exit') }
+          else { "$($p.ExitCode)" | Set-Content (Join-Path $out 'tests.exit') }
+          Get-Content $log | Where-Object { $_ -match '^not ok|^# ' } | Select-Object -Last 120
+          $cliSkips = Select-String -Path $log -Pattern '# SKIP.*(EIGHTMAX_TEST_CLI|native EightMax CLI not available|native engine required|native CLI)'
+          if ($cliSkips) { $cliSkips | ForEach-Object { $_.Line } | Set-Content (Join-Path $out 'skipped-cli.txt'); "CLI-SKIP: $(@($cliSkips).Count) test(s) skipped for want of the native 5.1 CLI although EIGHTMAX_TEST_CLI is set" | Add-Content (Join-Path $out 'gate.txt') }
+          foreach ($n in 'py.exe', 'pyw.exe') { $f = Join-Path $env:SystemRoot ($n + '.hidden-by-ci'); if (Test-Path -LiteralPath $f) { Rename-Item -LiteralPath $f -NewName $n } }
+      - name: Judge the suite (tools/ci-verdict-0370m66.cjs suite; PATH restored for this step only)
+        if: always()
+        shell: bash
+        run: |
+          node "$VERDICT_TOOL" suite "$RUNNER_TEMP/m66-res-clean" "clean folder: full suite with the bundled runtime only"; echo "judge exit $?"
+          printf '{"cleanStep":"%s"}\n' "${{ steps.clean.outcome }}" > "$RUNNER_TEMP/m66-res-clean/job-end.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-res-clean
+          path: ${{ runner.temp }}/m66-res-clean/
+          retention-days: 30
+      - name: Push the results to branch m66-0370-results/<run id>-clean
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          part=clean; src="$RUNNER_TEMP/m66-res-$part"; dest="$RUNNER_TEMP/branch-$part"; mkdir -p "$dest/$part"; [ -d "$src" ] && cp -r "$src/." "$dest/$part/"
+          find "$dest" -type f -size +20M -delete
+          b="m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-$part"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","ref":"%s","kind":"m66-release-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_REF" "$part" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 release $part, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: |
+          grep -q '"class": "PASS"' "$RUNNER_TEMP/m66-res-clean/suite-result.json"
+
+  matrix:
+    needs: [plan, package]
+    # the 6.5 cell does not need the 6.6 ZIP: it runs even when the package job failed
+    if: always() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.matrix).include[0].cell != 'none'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
+            /m370m66-overlay/EightMax-Test-Workbench/tools/ci-verdict-0370m66.cjs
+      - uses: actions/download-artifact@v4
+        if: matrix.wb == '6.6' && needs.package.result == 'success'
+        with:
+          name: m66-zips
+          path: zipdir
+      - name: "Cell ${{ matrix.cell }}: WB ${{ matrix.wb }} + ${{ matrix.engineId }} - extract, select, launcher identity, short analysis"
+        id: cell
+        continue-on-error: true
+        shell: powershell
+        env:
+          CELL: ${{ matrix.cell }}
+          WB: ${{ matrix.wb }}
+          ENGINE_ID: ${{ matrix.engineId }}
+          BUILD: ${{ matrix.build }}
+          EXPECT: ${{ matrix.expect }}
+          IDENTITY_FROM: ${{ matrix.identityFrom }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP ('m66-res-matrix-' + $env:CELL); New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $params = [ordered]@{ item = $env:CELL; workbench = $env:WB; engineId = $env:ENGINE_ID; build = $env:BUILD; expect = $env:EXPECT; identityFrom = $env:IDENTITY_FROM }
+          [IO.File]::WriteAllText((Join-Path $out 'params.json'), (ConvertTo-Json $params), (New-Object Text.UTF8Encoding($false)))
+          if ($env:WB -eq '6.5') { $zip = Join-Path $env:GITHUB_WORKSPACE $env:M65_ZIP; $want = $env:M65_SHA256 } else { $zip = Join-Path $env:GITHUB_WORKSPACE ('zipdir\' + $env:M66_ZIP); $want = '${{ needs.package.outputs.zip_sha256 }}' }
+          if (-not (Test-Path -LiteralPath $zip) -or -not $want) { 'the Workbench ZIP is not available (package job did not succeed)' | Set-Content (Join-Path $out 'not-run.txt'); exit 1 }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $want) { 'the Workbench ZIP has another SHA-256' | Set-Content (Join-Path $out 'not-run.txt'); exit 1 }
+          $base = Join-Path $env:RUNNER_TEMP ('EightMax CI (M6.6 matrix ' + $env:CELL + ') ' + [char]0x00e9); Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $base)
+          $app = Join-Path $base 'EightMax-Test-Workbench'; $node = Join-Path $app 'runtime\node\node.exe'; $tool = Join-Path $app 'tools\solver-analysis-0370m64.cjs'
+          # the bundled program of the selected engine against this workflow's pin
+          $pins = @{ 'eightmax-5.37' = @('solvers\eightmax-5.37\mwcli.exe', $env:MWCLI537_SHA256); 'eightmax-5.36' = @('solvers\eightmax-5.36\mwcli.exe', $env:MWCLI536_SHA256); 'eightmax-5.35' = @('solvers\eightmax-5.35\mwcli.exe', $env:MWCLI535_SHA256); 'eightmax-5.1-rollback' = @('native\mwcli.exe', $env:MWCLI51_SHA256) }
+          $pin = $pins[$env:ENGINE_ID]; $have = (Get-FileHash -LiteralPath (Join-Path $app $pin[0]) -Algorithm SHA256).Hash.ToLowerInvariant()
+          "program $($pin[0]) sha256 $have (pinned $($pin[1]))" | Add-Content (Join-Path $out 'environment.txt')
+          if ($have -ne $pin[1]) { 'select: the bundled program is not the pinned one' | Set-Content (Join-Path $out 'select.out.txt'); '1' | Set-Content (Join-Path $out 'select.exit'); exit 1 }
+          # a data folder and a LOCALAPPDATA of the job: the selection and the analysis results never touch another folder
+          $env:EIGHTMAX_WB_DATA = Join-Path $out 'data'; $env:LOCALAPPDATA = Join-Path $out 'localappdata'; $env:EIGHTMAX_NONINTERACTIVE = '1'
+          New-Item -ItemType Directory -Force -Path $env:EIGHTMAX_WB_DATA, $env:LOCALAPPDATA | Out-Null
+          function Step([string]$name, [string]$file, [string]$argline, [string]$stdout, [int]$minutes) {
+            $stdin = Join-Path $out 'stdin-empty.txt'; Set-Content -Path $stdin -Value '' -NoNewline
+            "$file $argline" | Add-Content (Join-Path $out 'commands.txt')
+            $p = Start-Process -FilePath $file -ArgumentList $argline -WorkingDirectory $app -RedirectStandardOutput (Join-Path $out $stdout) -RedirectStandardError (Join-Path $out ($name + '.err.txt')) -RedirectStandardInput $stdin -NoNewWindow -PassThru; $null = $p.Handle
+            if (-not $p.WaitForExit($minutes * 60000)) { & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $p.Id | Out-Null; "$name ran longer than $minutes minutes" | Add-Content (Join-Path $out 'timeout.txt'); return $null }
+            "$($p.ExitCode)" | Set-Content (Join-Path $out ($name + '.exit')); return [int]$p.ExitCode
+          }
+          $cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+          $hands = Join-Path $app 'examples\solver-analysis\hands\first-integration-bb-vs-co-open-2.5.jsonl'
+          $s = Step 'select' $cmd ('/d /c ""' + (Join-Path $app 'ENGINES.cmd') + '" select ' + $env:ENGINE_ID + '"') 'select.out.txt' 5
+          if ($s -ne 0) { exit 1 }
+          $i = Step 'identity' $cmd ('/d /c ""' + (Join-Path $app 'RUN-SOLVER-ANALYSIS.cmd') + '" identity"') 'identity.out.txt' 10
+          if ($null -eq $i) { exit 1 }
+          Get-Content (Join-Path $out 'identity.out.txt')
+          if ($env:WB -eq '6.5') {
+            # Milestone 6.5: RUN-SOLVER-ANALYSIS.cmd checks the pinned 5.35 program (no engine selection); the selected engine through the tool's engine-manager entry
+            $t = Step 'identity-tool' $node ('"' + $tool + '" identity --engine-manager --json') 'identity-tool.json' 10
+            if ($null -eq $t) { exit 1 }
+            $a = Step 'analyze' $node ('"' + $tool + '" analyze --hands "' + $hands + '" --hand 1 --action 7 --deals 20000 --threads 2 --engine-manager --json --out "' + (Join-Path $out 'analysis') + '"') 'analyze.json' 20
+          } else {
+            $a = Step 'analyze' $cmd ('/d /c ""' + (Join-Path $app 'RUN-SOLVER-ANALYSIS.cmd') + '" analyze "' + $hands + '" 1 7 --deals 20000 --threads 2 --json"') 'analyze.json' 20
+          }
+          Get-Content (Join-Path $out 'analyze.err.txt') -ErrorAction SilentlyContinue | Select-Object -Last 20
+      - name: Judge the cell (tools/ci-verdict-0370m66.cjs cell)
+        if: always()
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/m66-res-matrix-${{ matrix.cell }}"; mkdir -p "$d"
+          node "$VERDICT_TOOL" cell "$d"; je=$?; echo "judge exit $je"
+          # the end marker of THIS leg (the verdict needs it: the matrix job result is that of all legs): a cell PASS stands only with cellStep success
+          printf '{"cellStep":"%s","judgeExit":%s}\n' "${{ steps.cell.outcome }}" "$je" > "$d/job-end.json"
+          rm -rf "$d/data/cache" 2>/dev/null; find "$d" -type f -size +20M -delete
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-res-matrix-${{ matrix.cell }}
+          path: ${{ runner.temp }}/m66-res-matrix-${{ matrix.cell }}/
+          retention-days: 30
+      - name: Push the results to branch m66-0370-results/<run id>-matrix-<cell>
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          part="matrix-${{ matrix.cell }}"; src="$RUNNER_TEMP/m66-res-$part"; dest="$RUNNER_TEMP/branch-$part"; mkdir -p "$dest/$part"; [ -d "$src" ] && cp -r "$src/." "$dest/$part/"
+          b="m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-$part"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","ref":"%s","kind":"m66-release-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_REF" "$part" > "$dest/run.json"
+          cd "$dest" && git init -q && git config core.longpaths true && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 release $part, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
+      - name: Outcome
+        if: always()
+        shell: bash
+        run: |
+          grep -q '"class": "PASS"' "$RUNNER_TEMP/m66-res-matrix-${{ matrix.cell }}/cell-result.json"
+
+  verdict:
+    needs: [plan, package, clean, matrix]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            m370m66-overlay/EightMax-Test-Workbench/tools/ci-verdict-0370m66.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: m66-res-*
+          path: results
+      - name: One table - PASS / FAIL / WARNING / BLOCKED / SKIPPED / CANCELLED / TIMED OUT / NOT RUN per item
+        id: v
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          set -u
+          mkdir -p results out
+          printf '%s' "$NEEDS" > out/needs.json
+          if [ -z "$PLAN" ]; then printf '{"items":[{"item":"plan: the CI request","job":"plan","file":"none","requested":true}]}' > out/plan.json; else printf '%s' "$PLAN" > out/plan.json; fi
+          node "$VERDICT_TOOL" verdict --plan out/plan.json --needs out/needs.json --results results --out out; rc=$?
+          cat out/verdict.md >> "$GITHUB_STEP_SUMMARY"
+          echo "verdict exit $rc"; echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Push the verdict to branch m66-0370-results/<run id>-verdict
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          part=verdict; dest="$RUNNER_TEMP/branch-$part"; mkdir -p "$dest/$part"; cp out/* "$dest/$part/" 2>/dev/null
+          b="m66-0370-results/$GITHUB_RUN_ID$([ "$GITHUB_RUN_ATTEMPT" = "1" ] || echo "-attempt-$GITHUB_RUN_ATTEMPT")-$part"
+          printf '{"run":"%s","attempt":"%s","sha":"%s","ref":"%s","kind":"m66-release-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$GITHUB_REF" "$part" > "$dest/run.json"
+          cd "$dest" && git init -q && git checkout -q -b "$b" && git add -A && git -c user.name="eightmax-ci" -c user.email="eightmax-ci@users.noreply.github.com" commit -q -m "Milestone 6.6 release verdict, run $GITHUB_RUN_ID ($GITHUB_SHA)"
+          ok=0; for i in 1 2 3 4; do git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/$b" && { ok=1; break; }; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "results push FAILED (four tries)"; exit 1; }
+      - name: Fail unless every requested item is PASS
+        if: always()
+        shell: bash
+        run: '[ "${{ steps.v.outputs.rc }}" = "0" ]'

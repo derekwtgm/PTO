@@ -1,0 +1,20 @@
+Package R-W1: full suite with the real engines on the committed tree 2205993 (Linux, Node 22, 4 shared CPUs)
+Command: node --test --test-concurrency=2 --test-timeout=1800000 --test-reporter=tap tests/*.test.cjs
+Environment: EIGHTMAX_M66_MWCLI_537 = Linux mwcli of 5.37 build 7f6da16c6019e6a4 (SHA-256 f2ba4d20...6ec3);
+             EIGHTMAX_M65_MWCLI / EIGHTMAX_M65_HU = Linux mwcli of 5.36 build 7f8469d8a33cab7f (SHA-256 66869303...3a34)
+
+Run 1 (INVALID as a result of the tree): tests 2104, pass 1947, fail 11, cancelled 0, skipped 146.
+  All 11 failures name one stray file, tools/__pycache__/make-release-0370m65.cpython-313.pyc, that this package's
+  own check (an import of tools/make-release-0370m65.py, before the run) left in the tree; the release-integrity,
+  manifest and isolation tests correctly refused it as an unlisted executable. The file was removed; it is not committed.
+
+Run 2 (after removing it, same commit): tests 2104, pass 1957, fail 1, cancelled 0, skipped 146. FAIL.
+  The failure: tests/solver-analysis-ui-0370m66.test.cjs "M6.6 U browser (3840 x 2160 at 125 %, stub engine) ..."
+  line 454, database table rows 3 !== 2 after a confirmed remove (a stub engine in a temporary root; no bundled engine is used).
+  The same test PASSED in run 1, and the file alone passed 3 of 3 reruns (6/6 tests each). Intermittent; not changed here; OPEN.
+
+Skips: 146 in both runs = the 145 of the base run (merge-sp, 075a79a) + 1 new:
+  "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies ..." (Windows only: the bundled programs are windows-x64).
+  One renamed: "M6.6 P REAL Windows: the bundled 5.37, 5.36, 5.35 and 5.1 rollback engines ..." (was "the bundled 5.36, 5.35 and 5.1
+  rollback engines"; 5.37 added to that Windows-only test). No other skip differs.
+A skip is not a pass.

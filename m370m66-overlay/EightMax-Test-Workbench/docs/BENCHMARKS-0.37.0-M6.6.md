@@ -35,7 +35,7 @@ every tool locally on 2 or 3 small cells with the 5.36 Linux build (section 7). 
 
 | | B0 | B1 |
 |---|---|---|
-| engine | EightMax 5.36 Linux release build `7f8469d8a33cab7f` (SHA-256 `66869303...0a43a34`) | EightMax 5.37 compiled in the job from the commit of branch `eightmax-5.37` named in the request (`EightMax/source`, gcc-13 `13.3.0-6ubuntu2~24.04.1`) |
+| engine | EightMax 5.36 Linux release build `7f8469d8a33cab7f` (SHA-256 `66869303...3a34`) | EightMax 5.37 compiled in the job from the commit of branch `eightmax-5.37` named in the request (`EightMax/source`, gcc-13 `13.3.0-6ubuntu2~24.04.1`) |
 | settings | the 6.5 settings (one-run EV with policy average, no abstraction) | `--ev-two-stage` (two-stage EV, default time budget 600 s), `--ev-policy auto` (averageThenCurrent when the engine lists it in `capabilities.features.evPolicies`, else average, recorded in `bench.evPolicy`), `--abstract-upstream` (abstraction ON, the result class `approximate-abstracted` is counted SEPARATELY), the resource-aware limits of package H |
 | 134 cells | `m65-study-results/49688348770-attempt-2` `cov134-m65/cov134-m65.jsonl` (134 lines, SHA-256 `011b169a...`; the same bytes in attempt 1) | set `cov134-b1` |
 | 62 decisions | `m65-study-results/49688348770-attempt-2` `decisions62/decisions62.jsonl` (978 lines, SHA-256 `1fe3fc77...`, every shard; review fix B-1: the attempt-1 file, 936 lines, misses shard 13 and is not used) | set `d62-b1` |

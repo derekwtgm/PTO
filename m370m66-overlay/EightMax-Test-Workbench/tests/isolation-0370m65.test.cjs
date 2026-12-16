@@ -64,7 +64,8 @@ test('M6.5 isolation: no Milestone 6.4 application file outside the analysis ref
   // nothing outside tests/ names the fake engines; the shipped trust store trusts no fake build
   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md): the release record release-0370-m65.json lists every new
   // file of the package by name (the test fixtures included); it is read only by the release tool and the release tests, never by the engine manager
-  for (const f of treeFiles().filter((x) => /\.(js|cjs|cs|ps1|cmd|py|json|html)$/.test(x) && !x.startsWith('tests/') && !x.startsWith('docs/') && !x.startsWith('evidence/') && x !== 'release-0370-m65.json')) {   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
+  for (const f of treeFiles().filter((x) => /\.(js|cjs|cs|ps1|cmd|py|json|html)$/.test(x) && !x.startsWith('tests/') && !x.startsWith('docs/') && !x.startsWith('evidence/') && x !== 'release-0370-m65.json' && x !== 'release-0370-m66.json')) {   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): the 6.6 release record lists every new file by name, as the 6.5 one does
+      // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
     assert.ok(!/fake-engines|536fa4e000000001|536fbad000000002/.test(rd(f)), f + ' does not name the fake engines');
   }
 });
@@ -74,6 +75,26 @@ test('M6.5 isolation: no Milestone 6.4 application file outside the analysis ref
 // execFileSync, fork, exec, execSync, also destructured or through another name): child_process is required exactly once, as cp; cp is
 // used only as cp.spawn( / cp.spawnSync(; no other process function is called; and the three calls are the ones pinned below.
 const PROC_FN = /(?<![\w$.])(spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)\s*\(/g;   // a bare call (destructured or imported by name)
+// 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): the Milestone 6.6 PC test runner tools/m66-0370-tests.cjs (behind
+// RUN-0370-MILESTONE6.6-TESTS.cmd, package R-W2) starts processes too: the bundled Node.js (process.execPath) with a test suite, a tool or the
+// unchanged 6.5 runner, and on Windows %SystemRoot%\System32\cmd.exe /d /c with a launcher of the application folder (ENGINES.cmd,
+// RUN-SOLVER-ANALYSIS.cmd) and fixed arguments, because the compatibility cells test those launchers; never a solver program, never with shell: true
+function runner66ProcessProblems(c) {
+  const out = [], req = [...c.matchAll(/require\(\s*['"](?:node:)?child_process['"]\s*\)/g)];
+  if (req.length !== 1 || !/\bcp = require\('node:child_process'\)/.test(c)) out.push("child_process must be required exactly once, as cp = require('node:child_process')");
+  if (/worker_threads|\bprocess\.binding\b|\bprocess\.dlopen\b|\bimport\s*\(/.test(c)) out.push('no worker threads, bindings or dynamic import');
+  const members = [...c.matchAll(/\bcp\s*\.\s*(\w+)/g)].map((m) => m[1]), calls = [...c.matchAll(/\bcp\.spawnSync\(([^,]+),/g)].map((m) => m[1].trim());
+  if ([...c.matchAll(/\bcp\b(?!\s*=\s*require\('node:child_process'\))(?!\.spawnSync\()/g)].length) out.push('a use of cp other than cp.spawnSync(');
+  if ([...c.matchAll(PROC_FN)].length) out.push('bare process function calls');
+  if (JSON.stringify(members) !== JSON.stringify(['spawnSync', 'spawnSync']) || JSON.stringify(calls.sort()) !== JSON.stringify(['argv[0]', 'process.execPath'])) out.push('expected exactly two calls: cp.spawnSync(argv[0], ...) in runToFiles and cp.spawnSync(process.execPath, ...): ' + members.join(', ') + ' / ' + calls.join(', '));
+  const firsts = [...c.matchAll(/runToFiles\(\[([^,\]]+)/g)].map((m) => m[1].trim()).filter((x) => x !== 'argv');
+  if (!firsts.length || !firsts.every((x) => x === 'process.execPath' || x === 'cmd')) out.push('every child of runToFiles is the bundled Node.js or cmd: ' + firsts.join(', '));
+  if (!/cmd = path\.join\(process\.env\.SystemRoot \|\| 'C:\\\\Windows', 'System32', 'cmd\.exe'\)/.test(c)) out.push('cmd is %SystemRoot%\\System32\\cmd.exe');
+  if (c.split('\n').some((l) => /mwcli/i.test(l) && /spawn|runToFiles/.test(l))) out.push('no solver program is started by the runner');
+  if (SHELL.test(c)) out.push('nothing with shell: true or exec');
+  return out;
+}
+
 function runnerProcessProblems(c) {
   const out = [], req = [...c.matchAll(/require\(\s*['"](?:node:)?child_process['"]\s*\)/g)];
   if (req.length !== 1 || !/\bcp = require\('node:child_process'\)/.test(c)) out.push('child_process must be required exactly once, as cp = require(\'node:child_process\')');
@@ -137,6 +158,7 @@ test('M6.5 isolation: only analysis/mwcli-bridge.cjs starts a process; the engin
   const RUNNER65 = 'tools/m65-0370-tests.cjs';   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
   for (const f of tools65) {
     const c = code(rd(f));
+    if (f === 'tools/m66-0370-tests.cjs') { assert.deepEqual(runner66ProcessProblems(c), [], f); continue; }   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
     if (f === RUNNER65) {   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
       assert.deepEqual(runnerProcessProblems(c), [], f);   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
       continue;
@@ -189,7 +211,8 @@ test('M6.5 isolation: new browser modules are pure; new programs are only the fa
   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md): and the Milestone 6.5 test launcher
   // RUN-0370-MILESTONE6.5-TESTS.cmd (design: the PC launcher of package R), checked below and by tests/runner-0370m65.test.cjs
   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): RUN-ENDURANCE-0370M66.cmd is the Milestone 6.6 PC launcher of the endurance run (package E, design 8.2; checked by tests/endurance-0370m66.test.cjs)
-  assert.deepEqual(nf.filter((f) => /\.cmd$/i.test(f) && f !== 'RUN-ENDURANCE-0370M66.cmd').sort(), ['ENGINES.cmd', 'RUN-0370-MILESTONE6.5-TESTS.cmd']);   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
+  // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): RUN-0370-MILESTONE6.6-TESTS.cmd is the Milestone 6.6 PC test launcher (package R-W2; checked by tests/release-0370m66.test.cjs)
+  assert.deepEqual(nf.filter((f) => /\.cmd$/i.test(f) && f !== 'RUN-ENDURANCE-0370M66.cmd' && f !== 'RUN-0370-MILESTONE6.6-TESTS.cmd').sort(), ['ENGINES.cmd', 'RUN-0370-MILESTONE6.5-TESTS.cmd']);   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
   {   // 0.37.0 Milestone 6.5 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md)
     const b = fs.readFileSync(path.join(ROOT, 'RUN-0370-MILESTONE6.5-TESTS.cmd')), t = b.toString('latin1'), cmdCode = t.replace(/^\s*(rem|::).*$/gim, '');
     assert.ok([...b].every((x) => x < 0x80) && !/[^\r]\n/.test(t), 'RUN-0370-MILESTONE6.5-TESTS.cmd is ASCII with CRLF line ends');

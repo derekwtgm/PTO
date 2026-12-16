@@ -451,6 +451,9 @@ test('M6.6 U browser (3840 x 2160 at 125 %, stub engine): active solver, strateg
     await page.uncheck('#sa66-db-incompat'); await page.waitForSelector('#sa66-db-table');
     await page.selectOption('#sa66-db-entry', (await page.$$eval('#sa66-db-entry option', (o) => o.map((x) => x.value).filter(Boolean)))[0]); await page.click('#sa66-db-remove');
     await waitText(page, '#sa66-db-result', /^Pruned: 1 state\(s\) removed, 0 skipped; 1 state\(s\) left/);
+    // R-W1 fix pass (review MINOR-7): dbPrune writes the result text BEFORE dbRefresh redraws the table, so wait for the redraw (at most
+    // the page's default timeout); the expected count is unchanged and still asserted
+    await page.waitForFunction(() => document.querySelectorAll('#sa66-db-table tr').length === 2).catch(() => {});
     assert.equal((await page.$$('#sa66-db-table tr')).length, 2);
     assert.deepEqual(await layoutProblems(page), [], 'database page after prune');
     // the intentional refusals above (export of an existing name: 409; a relative bundle path: 400) are the only failed requests

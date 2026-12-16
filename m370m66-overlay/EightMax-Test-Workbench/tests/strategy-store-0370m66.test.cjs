@@ -298,7 +298,7 @@ const M36 = absEnv('EIGHTMAX_M65_MWCLI'), M37 = absEnv('EIGHTMAX_M66_MWCLI_537')
 const LINUX = process.platform === 'linux';
 const NO36 = M36 && LINUX ? false : 'EIGHTMAX_M65_MWCLI is not set to an EightMax 5.36 Linux mwcli (absolute path)';
 const NO37 = M37 && LINUX ? false : 'EIGHTMAX_M66_MWCLI_537 is not set to an EightMax 5.37 Linux mwcli (absolute path)';
-const NOWIN = process.platform === 'win32' ? false : 'the bundled Windows engines (5.36, 5.35, 5.1 rollback) run on Windows only (Windows CI)';
+const NOWIN = process.platform === 'win32' ? false : 'the bundled Windows engines (5.37, 5.36, 5.35, 5.1 rollback) run on Windows only (Windows CI)';
 const EVIDENCE = { format: 'eightmax-store-resume-evidence', version: 1, tool: 'tests/strategy-store-0370m66.test.cjs', platform: process.platform + '-' + process.arch,
   note: 'cross: the 5.36 -> 5.37 continuation is ACCEPTED only because the 5.37 program claims 7f8469d8a33cab7f in resultCompatibleWith; that acceptance is provisional until the claim is proven (package T compatibility suite) and repeated with a committed 5.37 build. The equal state bytes are measured.',
   engines: [], cases: [], cross: [] };
@@ -420,10 +420,10 @@ test('M6.6 P REAL 5.36 + 5.37: a 5.36 run continued by 5.37 == 5.36 uninterrupte
     }
   } finally { rm(base); }
 });
-test('M6.6 P REAL Windows: the bundled 5.36, 5.35 and 5.1 rollback engines - chunked, paused + resumed, store-continued, killed + recovered == uninterrupted', { skip: NOWIN, timeout: 1800000 }, async (t) => {
+test('M6.6 P REAL Windows: the bundled 5.37, 5.36, 5.35 and 5.1 rollback engines - chunked, paused + resumed, store-continued, killed + recovered == uninterrupted', { skip: NOWIN, timeout: 1800000 }, async (t) => {
   const base = tmp('m66-realwin-');
   try {
-    for (const id of ['eightmax-5.36', 'eightmax-5.35', 'eightmax-5.1-rollback']) {
+    for (const id of ['eightmax-5.37', 'eightmax-5.36', 'eightmax-5.35', 'eightmax-5.1-rollback']) {   // package R-W1: 5.37 bundled
       const e = await trustedEngine(id, path.join(base, id));
       await t.test(id, async (tt) => { await proveEngine(tt, e, path.join(base, id)); });
     }

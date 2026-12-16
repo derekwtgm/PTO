@@ -200,6 +200,14 @@ same 145 skips; the 18 without reason text are listed there by test name). The f
 `tests/solver-pool.test.cjs` ("a factory that fails to initialise is reported, not hidden": missing expected rejection; then the file
 timed out after 1,800 s), the known load-sensitive failure that another package investigates; that run is a FAIL, not a pass.
 
+## Package R-W1: one new Windows-only skip, 146 = 145 + 1
+
+EightMax 5.37 bundled (`docs/ENGINES-0.37.0-M6.6.md`). New skip on Linux: "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies ..."
+(`tests/engines-537-0370m66.test.cjs`; reason "Windows only: the bundled programs are windows-x64"). The Windows-only test "M6.6 P REAL
+Windows: the bundled 5.37, 5.36, 5.35 and 5.1 rollback engines ..." (`tests/strategy-store-0370m66.test.cjs`) now also covers 5.37 (its
+name and reason changed; still one skip on Linux). The real Linux 5.36 + 5.37 test of `tests/engines-537-0370m66.test.cjs` RAN.
+Full suite on the committed tree `2205993`: `evidence/0.37.0-m66/engine-bundle-537/full-suite-2205993.txt`.
+
 ## CI changes for Milestone 6.6 (design 5.5)
 
 Package W1 does not edit the workflow files; they live in the PTO repository. The changes below are written for `windows-0370-m66.yml`. Until those workflow changes run on CI, the skips they would remove are still SKIPPED there.

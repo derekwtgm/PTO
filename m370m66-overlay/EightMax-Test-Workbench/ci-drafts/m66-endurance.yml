@@ -232,7 +232,8 @@ jobs:
           W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
           case "$F" in m66-endurance/*.tar.gz) ;; *) echo "tree.file must be m66-endurance/*.tar.gz"; exit 1;; esac
           echo "$W  $F" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+          # round e1 (run 49815970913): Git Bash tar read "D:\a\_temp/tree" as a remote host ("Cannot open"); use the POSIX path
+          T=$(cygpath -u "$RUNNER_TEMP"); mkdir -p "$T/tree" && tar -xzf "$F" -C "$T/tree"
           mkdir -p "$GITHUB_WORKSPACE/results/m66-endurance-${{ matrix.id }}"
       - name: the machine
         run: powershell -NoProfile -Command "Get-CimInstance Win32_ComputerSystem | Select-Object NumberOfLogicalProcessors,TotalPhysicalMemory | Format-List"
@@ -241,12 +242,14 @@ jobs:
           OUT: ${{ github.workspace }}/results/m66-endurance-${{ matrix.id }}
         run: |
           set -uo pipefail
-          cd "$RUNNER_TEMP/tree"
+          T=$(cygpath -u "$RUNNER_TEMP"); cd "$T/tree"
           # the bundled runtime only (as the 6.5 endurance job); the package's engines (solvers/)
-          "$RUNNER_TEMP/tree/runtime/node/node.exe" tools/endurance-ci-0370m66.cjs run --os windows --profile "${{ matrix.profile }}" --out "$OUT" --threads "${{ needs.plan.outputs.threads }}" --mem-mib "${{ needs.plan.outputs.memMiB }}"
+          "$T/tree/runtime/node/node.exe" tools/endurance-ci-0370m66.cjs run --os windows --profile "${{ matrix.profile }}" --out "$OUT" --threads "${{ needs.plan.outputs.threads }}" --mem-mib "${{ needs.plan.outputs.memMiB }}"
       - name: cleanup (a PowerShell sampler left by a killed run)
         if: always()
-        run: powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*eightmax-endurance-sampler*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        # round e1: under bash the $_ of the PowerShell command was expanded by bash; run it in PowerShell directly
+        shell: powershell
+        run: Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*eightmax-endurance-sampler*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

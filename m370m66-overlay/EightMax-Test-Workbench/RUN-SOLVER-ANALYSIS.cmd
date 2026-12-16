@@ -2,7 +2,7 @@
 rem ==============================================================================================================================
 rem EightMax Test Workbench 0.37.0 Milestone 6.6 - SOLVER ANALYSIS (offline: recorded hands analysed with the engine in effect)
 rem The engine is the one of the engine manager: the engine selected with ENGINES.cmd select ID, else the default engine (the newest
-rem supported trusted engine: EightMax 5.36 in this package). Put 5.35 first to use the pinned EightMax 5.35 program of Milestone 6.4
+rem supported trusted engine: EightMax 5.37 in this package). Put 5.35 first to use the pinned EightMax 5.35 program of Milestone 6.4
 rem instead (example: RUN-SOLVER-ANALYSIS.cmd 5.35 serve). The window prints the engine in effect: id, version, build, how chosen.
 rem   RUN-SOLVER-ANALYSIS.cmd                          serve (the default): starts the local analysis service in its own window on
 rem                                                    http://127.0.0.1:48764/ (this computer only) and opens START.html from it, with

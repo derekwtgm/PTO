@@ -67,8 +67,8 @@ skipped 1 (the Windows test, not a pass). The REAL tests are "M6.6 P REAL 5.36",
 The first pass of package P committed a run with the same hashes. That run's file was replaced by this one, so the claim rests on the
 current file only.
 
-Engines: 5.36 build 7f8469d8a33cab7f (program SHA-256 66869303...3f34); 5.37 build 7f6da16c6019e6a4 (program SHA-256
-f2ba4d20...6c26ec3). Each engine row of the evidence carries `provenance`, a statement given by the runner (env
+Engines: 5.36 build 7f8469d8a33cab7f (program SHA-256 66869303...3a34); 5.37 build 7f6da16c6019e6a4 (program SHA-256
+f2ba4d20...9c26ec3). Each engine row of the evidence carries `provenance`, a statement given by the runner (env
 `EIGHTMAX_M66_PROVENANCE_<build>`; NOT measured). For 5.37 it reads "LOCAL build of the EightMax 5.37 work tree ... with an uncommitted
 change of the solver package in progress; not a committed 5.37 build". `resultCompatibleWithBasis` says that the compatibility list
 is the engine's claim, which the test uses but does not prove. **The mixed-build acceptance (5.36 -> 5.37) is PROVISIONAL** (review
@@ -131,7 +131,11 @@ refused with `hu-memory`), so that the 5.37 solver CI job can estimate and solve
 - For the solver CI job (EightMax 5.37 `.github/workflows/hu-memory-537.yml`, input `cell_cfgs`): it unzips into one folder and
   `rss-537.cjs --cfgdir` reads the `*.json` files directly in it, so the zip must hold the 16 files at its root:
   `cd evidence/0.37.0-m66/hu-cfgs/cfgs && zip ../hu-cells-16.zip *.json`, host the zip, pass its URL. Package P does not host it (no
-  push); the cells job stays BLOCKED until that is done.
+  push). Later: the cells job ran as `.github/workflows/eightmax-5.37-hu-cells.yml`, with the 16 cfgs committed in the solver
+  repository as `hu-cells-537/` (SHA256SUMS.txt 16 OK in the job), runs 49851343674 and 49859825018 (EightMax 5.37 records
+  HU-CELLS-5.37-ROUND-1.md and -2.md, 16 GB runner, limit 8192 MiB, 30 iterations, a memory measurement and not a quality result):
+  2 cells measured (one solved by 5.36 and 5.37, compact layout saving 245.9 MiB with identical solutions; one solved only by the
+  5.37 compact layout, peak 8086.1 MiB), 14 NOT RUN (compact estimate 8722.7 to 21863.9 MiB, above 8192).
 
 ## 7. CI
 

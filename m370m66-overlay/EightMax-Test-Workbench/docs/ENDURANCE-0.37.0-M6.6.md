@@ -138,7 +138,7 @@ first: the time-drift rule compares the run with itself.
 ## 5. Results of this round
 
 Linux container (4 CPUs, shared with another job), Node 22, threads 2, memory argument 1024 MiB, development override engine
-(`--engine` + `--engine-sha256`) with the other build as `--engine-b`. Engines: 5.36 build `7f8469d8a33cab7f` (SHA-256 `66869303...0a34`)
+(`--engine` + `--engine-sha256`) with the other build as `--engine-b`. Engines: 5.36 build `7f8469d8a33cab7f` (SHA-256 `66869303...3a34`)
 and 5.37 build `7f6da16c6019e6a4` (SHA-256 `f2ba4d20...6ec3`), the Linux builds `<work>/em536/src/build/linux/mwcli` and `<work>/em537/src/build/linux/mwcli`, copied to `<scratch>`.
 Provenance of the "5.37" engine: it is the development build of package T (wave 4), not the wave-start head of design section 8
 (dev-5.37 `18105b1`, build `e8192df0b53af998`). The em537 tree's head at the time of the smokes was `a0da227`, whose RELEASE-5.37.md
