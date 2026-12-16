@@ -5,6 +5,10 @@
  *        [--build HEX16] [--api-version 1.0.0|null] [--result-compatible-with B1,B2] [--source-json FILE] [--source-note TEXT]
  *        [--files-relative-to folder|application --file REL ...] [--root APP] [--out FILE | --stdout] [--no-run] [--json]
  *        [--workbench 0.37.0-m6.6]   (createdBy.workbench; default 0.37.0-m6.5, the stamp of the bundled manifests - 0.37.0 M6.6 fix pass)
+ *        [--check-embedded-build]    (0.37.0 M6.6 package H review finding 8, opt-in: a program that is NOT started here - e.g. a Windows
+ *                                    mwcli.exe on Linux - is scanned for the string EightMaxBuild=<hex16> the engine embeds; one distinct
+ *                                    id equal to --build is recorded in source.buildEmbeddedCheck, a different or ambiguous id is refused
+ *                                    build-mismatch, none found is refused build-not-embedded; the API version cannot be read statically)
  *
  * files: every file under <folder> (sorted, '/' paths, the manifest itself excluded; links refused), each with bytes and SHA-256; or, with
  *        --files-relative-to application, exactly the --file paths relative to the application folder (the 5.1 rollback: native/mwcli.exe
@@ -67,6 +71,7 @@ async function makeManifest(folder, opts) {
     let build = o.build || null, buildSource = build ? 'given (--build)' : null, apiVersion = o.apiVersion, apiSource = apiVersion !== undefined ? 'given (--api-version)' : null;
     let rcw = Array.isArray(o.resultCompatibleWith) ? o.resultCompatibleWith.slice() : null, caps = null;
     const runLog = [];
+    let embedded = null;
     if (runnable) {
       const b = MB.create({ program: programAbs, env: o.childEnv || {}, appRoot: root });
       const bi = await b.buildId({ timeoutMs: o.timeoutMs || 10000 });
@@ -90,6 +95,13 @@ async function makeManifest(folder, opts) {
       if (apiVersion === undefined) return no('api-required', 'The program does not run on this computer: give --api-version (null for a legacy engine)');
       // host-independent wording: the same folder and arguments give the same manifest bytes on every computer
       buildSource = buildSource + ': the program was not started by the tool'; runLog.push('not started: ' + (o.run === false ? '--no-run' : platform + ' program on ' + host));
+      if (o.checkEmbeddedBuild) {
+        const ids = [...new Set([...fs.readFileSync(programAbs).toString('latin1').matchAll(/EightMaxBuild=([0-9a-f]{16})(?![0-9a-f])/g)].map((m) => m[1]))];
+        if (!ids.length) return no('build-not-embedded', 'The program file holds no EightMaxBuild=<hex16> string (--check-embedded-build)');
+        if (ids.length !== 1 || ids[0] !== build) return no('build-mismatch', '--build ' + build + ' but the program file embeds EightMaxBuild=' + ids.join(', '));
+        embedded = 'the program file embeds exactly one build string, EightMaxBuild=' + build + ' (static check, --check-embedded-build; the program was not started; the API version is not checked statically)';
+        runLog.push('embedded: EightMaxBuild=' + build);
+      }
     }
     // an API engine (apiVersion not null) is accepted by the manager only when its --capabilities resultCompatibleWith equals the manifest
     // exactly: when it was not read from the program here, it must be given (never written as [] silently, e.g. a Windows engine on Linux)
@@ -97,7 +109,7 @@ async function makeManifest(folder, opts) {
     const manifest = { format: EM.FORMATS.manifest, version: 1, engineId: o.engineId, engineVersion: o.engineVersion, build, apiVersion: apiVersion === undefined ? null : apiVersion,
       program, platform };
     if (rel === 'application') manifest.filesRelativeTo = 'application';
-    Object.assign(manifest, { files, resultCompatibleWith: rcw || [], source: Object.assign({ buildIdFrom: buildSource, apiVersionFrom: apiSource }, o.source || {}), createdBy: { tool: TOOL, workbench: o.workbench || '0.37.0-m6.5' } });   // 0.37.0 M6.6 fix pass (review m7): --workbench names the Workbench that makes the manifest (a 5.37 manifest made by 6.6: --workbench 0.37.0-m6.6); the default stays 0.37.0-m6.5, the stamp of the three bundled manifests, which tests/engine-manager-0370m65.test.cjs regenerates byte for byte
+    Object.assign(manifest, { files, resultCompatibleWith: rcw || [], source: Object.assign({ buildIdFrom: buildSource }, embedded ? { buildEmbeddedCheck: embedded } : {}, { apiVersionFrom: apiSource }, o.source || {}), createdBy: { tool: TOOL, workbench: o.workbench || '0.37.0-m6.5' } });   // 0.37.0 M6.6 fix pass (review m7): --workbench names the Workbench that makes the manifest (a 5.37 manifest made by 6.6: --workbench 0.37.0-m6.6); the default stays 0.37.0-m6.5, the stamp of the three bundled manifests, which tests/engine-manager-0370m65.test.cjs regenerates byte for byte
     const p = EM.checkManifest(manifest);
     if (p.length) return no('manifest-invalid', 'The manifest would be invalid: ' + p.join('; '), { problems: p });
     if (manifest.engineId !== path.basename(path.resolve(folder))) return no('manifest-invalid', 'engineId ' + manifest.engineId + ' must be the folder name ' + path.basename(path.resolve(folder)));
@@ -119,6 +131,7 @@ function parseArgs(argv) {
     else if (k === '--exclude') o.exclude.push(need(k));
     else if (k === '--workbench') { const v = need(k); if (!/^0\.\d+\.\d+(-m\d+(\.\d+)?)?$/.test(v)) throw new Error('--workbench must look like 0.37.0-m6.6'); o.workbench = v; }   // 0.37.0 M6.6 fix pass (review m7)
     else if (k === '--root') o.root = path.resolve(need(k)); else if (k === '--out') o.out = path.resolve(need(k));
+    else if (k === '--check-embedded-build') o.checkEmbeddedBuild = true;   // 0.37.0 M6.6 package H review finding 8 (opt-in)
     else if (k === '--stdout') o.stdout = true; else if (k === '--no-run') o.run = false; else if (k === '--json') o.json = true;
     else if (k.startsWith('--')) throw new Error('unknown option ' + k);
     else if (!o.folder) o.folder = path.resolve(k); else throw new Error('one folder only');

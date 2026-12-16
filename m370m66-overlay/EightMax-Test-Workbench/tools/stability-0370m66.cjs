@@ -31,6 +31,11 @@
  *   node tools/stability-0370m66.cjs --out OUT.json (--ids a,b | --cells CELLS.json [--ids a,b]) [--seeds 1,2,3] [--budget 200000]
  *        [--threads 1] [--mem 1024] [--ev-samples N] [--no-ev-two-stage] [--ev-policy auto|average|averageThenCurrent] [--run-hu]
  *        [--timeout-s 3600] [--md OUT.md] [--quiet]
+ *   package B (design 6): --set-file SET.json (the decisions of an unseen set, tools/bench-unseen-0370m66.cjs) or --subset cov134 (the
+ *   134-cell native sample of tools/solver-coverage-0370m65.cjs) instead of --ids / --cells; --shard i/n keeps every n-th decision from i
+ *   (1-based) so CI shards cover a set without overlap. The output is REWRITTEN AFTER EVERY DECISION (atomically: a temporary file and
+ *   a rename) with partial true and the planned ids of the run, and once more at the end with partial false, so a shard stopped at its
+ *   time limit keeps every decision it finished (review finding B-5).
  * Library: seedOptions(seed), playersOf(dp), nodeValueOf(actions), seedRow(result, seed, extra), summariseDecision(decision, rows),
  *          runStability({analyze, decisions, seeds, options, log}), buildReport(rows, meta), renderMarkdown(report), parseArgs, main. */
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
@@ -142,6 +147,7 @@ async function runStability(a) {
       log(d.id + ' seed ' + s + ': ' + (row.ok ? 'node value ' + (fin(row.nodeValue) ? row.nodeValue.toFixed(4) : '-') + ' bb, class ' + row.resultClass : 'no result (' + row.code + ')'));
     }
     decisions.push(summariseDecision(d, per));
+    if (a.onDecision) a.onDecision({ decisions, rows });
   }
   return { decisions, rows };
 }
@@ -183,16 +189,31 @@ function parseArgs(argv) {
     else if (a === '--no-ev-two-stage') o.evTwoStage = false;
     else if (a === '--ev-policy') { o.evPolicy = next(); if (!['auto', 'average', 'averageThenCurrent'].includes(o.evPolicy)) throw usage('--ev-policy auto|average|averageThenCurrent'); }
     else if (a === '--run-hu') o.runHu = true; else if (a === '--quiet') o.quiet = true;
+    else if (a === '--set-file') o.setFile = next();   // package B
+    else if (a === '--subset') { o.subset = next(); if (o.subset !== 'cov134') throw usage('--subset cov134'); }
+    else if (a === '--shard') { const m = /^(\d+)\/(\d+)$/.exec(next()); if (!m || +m[1] < 1 || +m[1] > +m[2]) throw usage('--shard i/n with 1 <= i <= n'); o.shard = { i: +m[1], n: +m[2] }; }
     else if (a === '--timeout-s') { o.timeoutMs = Number(next()) * 1000; if (!(Number.isInteger(o.timeoutMs) && o.timeoutMs >= 60000 && o.timeoutMs <= 14400000)) throw usage('--timeout-s 60..14400'); }
     else throw usage('unknown argument ' + a);
   }
   if (!o.out) throw usage('--out OUT.json is required');
-  if (!o.ids && !o.cells) throw usage('--ids or --cells is required');
+  if (!o.ids && !o.cells && !o.setFile && !o.subset) throw usage('--ids, --cells, --set-file or --subset is required');
+  if (o.setFile && (o.cells || o.subset)) throw usage('--set-file goes alone (with --ids to pick from it)');
   for (const f of [o.out, o.md].filter(Boolean)) { const rel = path.relative(ROOT, path.resolve(f)); if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw usage('outputs go outside the application folder: ' + f); }
   return o;
 }
 /** Decisions of the 6.4 matrix (cell ids), optionally restricted to a decisions62 cells file. */
 function decisionsOf(o) {
+  const all = decisionsAll(o);
+  return o.shard ? all.filter((_, i) => i % o.shard.n === o.shard.i - 1) : all;
+}
+function decisionsAll(o) {
+  if (o.setFile) {   // package B: an unseen set (the records are in the file)
+    const U = require('./bench-unseen-0370m66.cjs'), doc = U.loadSet(o.setFile), HR = require('../src/hand-replay.js');
+    const ds = doc.decisions.filter((x) => !o.ids || o.ids.includes(x.id));
+    if (o.ids) { const unknown = o.ids.filter((id) => !ds.some((x) => x.id === id)); if (unknown.length) throw usage('unknown decision id(s) in the set: ' + unknown.join(', ')); }
+    return ds.map((x) => { const dp = HR.decisionPoint(x.record, x.actionIndex); return { id: x.id, record: x.record, actionIndex: x.actionIndex, payoff: x.payoff || 'chip', rake: !!(x.blinds && x.blinds.rake), players: playersOf(dp), street: dp.street }; });
+  }
+  if (o.subset === 'cov134' && !o.ids) o = Object.assign({}, o, { ids: require('./solver-coverage-0370m65.cjs').cellsOf().subset });
   const RHT = require('./record-hands-0370m64.cjs'), C64 = require('./solver-coverage-0370m64.cjs'), HR = require('../src/hand-replay.js');
   const matrix = new Map(C64.buildMatrix().cells.map((c) => [c.id, c]));
   let ids = o.ids;
@@ -201,6 +222,10 @@ function decisionsOf(o) {
   return ids.map((id) => { const cell = matrix.get(id), rec = RHT.runScenario(cell.script), k = rec.summary.heroActionIndex, dp = HR.decisionPoint(rec.record, k);
     return { id, record: rec.record, actionIndex: k, payoff: cell.payoff, rake: Array.isArray(cell.features) && cell.features.includes('rake'), players: playersOf(dp), street: dp.street }; });
 }
+function metaOf(o, engine) {
+  return { engine, machine: machine(), seeds: o.seeds, run: { budget: o.budget, threads: o.threads, memMiB: o.memMiB, evSamples: o.evSamples || 'route default', evTwoStage: o.evTwoStage, evPolicy: o.evPolicy, runHu: o.runHu === true, timeoutMs: o.timeoutMs, set: o.setFile ? 'set-file ' + path.basename(o.setFile) : o.subset || (o.cells ? 'cells ' + path.basename(o.cells) : 'ids'), shard: o.shard ? o.shard.i + '/' + o.shard.n : null } };
+}
+function writeAtomic(file, text) { const t = file + '.part'; fs.writeFileSync(t, text); fs.renameSync(t, file); }
 function machine() { const c = os.cpus(); return { cpuModel: c[0] ? c[0].model.trim() : null, cpus: c.length, ramGiB: Math.round(os.totalmem() / 2 ** 30), platform: process.platform + '-' + process.arch, node: process.version }; }
 async function main(argv, io) {
   const out = (io && io.out) || ((t) => process.stdout.write(t)), err = (io && io.err) || ((t) => process.stderr.write(t));
@@ -218,16 +243,17 @@ async function main(argv, io) {
     const budgets = { preflop: o.budget, flop: o.budget, turn: o.budget, river: o.budget };
     const options = { source: 'native', budgets, budgetStepDown: false, tool: TOOL, evTwoStage: o.evTwoStage, evPolicy: o.evPolicy,
       limits: Object.assign({ threads: o.threads, memMiB: o.memMiB, timeoutMs: o.timeoutMs }, o.evSamples ? { evSamples: o.evSamples } : {}), huFallback: o.runHu ? 'mw-mccfr' : 'mw-mccfr-always' };
-    try { res = await runStability({ analyze: (rec, k, op) => la.analyze(rec, k, op), decisions, seeds: o.seeds, options, log: o.quiet ? null : (t) => err(t + '\n') }); }
+    const partial = (r) => writeAtomic(o.out, JSON.stringify(Object.assign(buildReport(r, metaOf(o, engine)), { partial: true, planned: decisions.map((d) => d.id) }), null, 1) + '\n');
+    try { res = await runStability({ analyze: (rec, k, op) => la.analyze(rec, k, op), decisions, seeds: o.seeds, options, log: o.quiet ? null : (t) => err(t + '\n'), onDecision: partial }); }
     finally { la.close(); }
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
-  const rep = buildReport(res, { engine, machine: machine(), seeds: o.seeds, run: { budget: o.budget, threads: o.threads, memMiB: o.memMiB, evSamples: o.evSamples || 'route default', evTwoStage: o.evTwoStage, evPolicy: o.evPolicy, runHu: o.runHu === true, timeoutMs: o.timeoutMs } });
-  fs.writeFileSync(o.out, JSON.stringify(rep, null, 1) + '\n');
+  const rep = Object.assign(buildReport(res, metaOf(o, engine)), { partial: false, planned: decisions.map((d) => d.id) });
+  writeAtomic(o.out, JSON.stringify(rep, null, 1) + '\n');
   if (o.md) fs.writeFileSync(o.md, renderMarkdown(rep));
   out('RESULT: value stability: ' + rep.tally.decisions + ' decisions, value-stability PASS ' + rep.tally.valueStabilityPass + ', FAIL ' + rep.tally.valueStabilityFail + ', NOT RUN ' + rep.tally.valueStabilityNotRun + ' (reported, not gating)\n');
   return 0;
 }
 
-module.exports = Object.freeze({ TOOL, FORMAT, VERSION, DEFAULTS, evSeedOf, seedOptions, evStreamsOf, playersOf, nodeValueOf, seedRow, summariseDecision, runStability, buildReport, renderMarkdown, parseArgs, decisionsOf, main });
+module.exports = Object.freeze({ TOOL, FORMAT, VERSION, DEFAULTS, evSeedOf, seedOptions, evStreamsOf, playersOf, nodeValueOf, seedRow, summariseDecision, runStability, buildReport, renderMarkdown, parseArgs, decisionsOf, decisionsAll, main });
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.stderr.write(String(e && e.stack || e) + '\n'); process.exitCode = 2; });

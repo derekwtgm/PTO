@@ -1,0 +1,7 @@
+# review finding B-5: the stability tool rewrites its output after every decision; stopped after the first decision
+export EIGHTMAX_M65_MWCLI=<work>/em536/src/build/linux/mwcli EIGHTMAX_M65_MWCLI_SHA256=66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34
+node tools/stability-0370m66.cjs --out <scratch>/stab-kill.json --set-file tests/fixtures/m66/bench/unseen-set-0370m66.json \
+     --ids U66:t8:preflop:03,U66:t6:river:02 --seeds 1,2,3 --budget 100000 --threads 2 --mem 1024 --ev-samples 2000 --timeout-s 300 &
+# poll every 2 s; the first write appeared after 42 s; then: kill -TERM <pid> (exit 143)
+# result: partial true, planned [U66:t8:preflop:03, U66:t6:river:02], decisions [U66:t8:preflop:03 NOT RUN (no result on any seed)]
+# note: the engine child of the stopped run kept running and was stopped by hand (kill <pid>), and its temporary folder was removed by hand

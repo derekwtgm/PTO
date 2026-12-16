@@ -58,6 +58,10 @@ const VERBS_65 = Object.freeze(['capabilities', 'hardware', 'ranges']);   // 0.3
 const VERBS_HU = Object.freeze(['huEstimate', 'huSolve', 'huNode', 'huCheck64']);
 const HU_DEFAULTS = Object.freeze({
   timeoutMs: Object.freeze({ huEstimate: 300000, huSolve: 3600000, huNode: 600000, huCheck64: 1800000 }),
+  // 0.37.0 Milestone 6.6 (package H, design 4 item 6): the linked analyzer sets the --hu-solve limit from a measured time model
+  // (analysis/hu-time-limit-0370m66.cjs: floor 3,600 s, ceiling 4 h); the bridge accepts a --hu-solve timeout up to that ceiling (every other
+  // verb keeps LIMITS.timeoutMs, at most 2 h). timeoutMs.huSolve (3,600 s, the floor) applies only to a direct caller that passes none.
+  solveTimeoutMaxMs: 14400000,
   maxIter: Object.freeze({ min: 1, max: 49000 }), targetPct: Object.freeze({ min: 0.001, max: 100 }),
   cores: Object.freeze(['auto', 'avx2', 'sse', 'gen']),
 });
@@ -804,8 +808,11 @@ function create(options) {
   // 0.37.0 Milestone 6.5 (package T, design 7.1): heads-up DCFR verbs. cfg is a cfg.c JSON object (src/solver-translate-536.js huCfg) or
   // {cfgText}; the solution file (.husol) is written in a job dir that is kept only with opts.keep (cleanup(jobDir) removes it).
   function huTimeout(verb, op) {
-    const t = op.timeoutMs !== undefined ? op.timeoutMs : HU_DEFAULTS.timeoutMs[verb], v = validateLimits({ timeoutMs: t });
-    return v.ok ? { ok: true, timeoutMs: t } : fail(CODES.limits, v.problems.join('; '), { problems: v.problems });
+    const t = op.timeoutMs !== undefined ? op.timeoutMs : HU_DEFAULTS.timeoutMs[verb];
+    // package H: --hu-solve up to HU_DEFAULTS.solveTimeoutMaxMs (4 h); the other verbs as before (LIMITS.timeoutMs)
+    if (verb === 'huSolve' && Number.isInteger(t) && t > LIMITS.timeoutMs.max && t <= HU_DEFAULTS.solveTimeoutMaxMs) return { ok: true, timeoutMs: t };
+    const v = validateLimits({ timeoutMs: t });
+    return v.ok ? { ok: true, timeoutMs: t } : fail(CODES.limits, v.problems.join('; ') + (verb === 'huSolve' ? ' (--hu-solve: up to ' + HU_DEFAULTS.solveTimeoutMaxMs + ')' : ''), { problems: v.problems });
   }
   function huCfgSource(c) {
     if (isObj(c) && typeof c.cfgText === 'string') { const p = parseStrict(c.cfgText); return p.ok ? { ok: true, text: c.cfgText, value: p.value } : fail(CODES.badRequest, 'cfgText is not a JSON object'); }

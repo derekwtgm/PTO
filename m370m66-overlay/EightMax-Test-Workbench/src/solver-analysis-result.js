@@ -47,6 +47,10 @@
  *   as its status. makeV2(parts), validate() dispatches on version; KEYS_V2, RESULT_CLASSES, ROUTES, VERSION_2, WORKBENCH_65.
  * 0.37.0 Milestone 6.6: makeV2 writes createdBy.workbench '0.37.0-m6.6' (WORKBENCH_CURRENT); validate accepts every version of
  *   WORKBENCHES_V2 ('0.37.0-m6.5', '0.37.0-m6.6'). Version 1 results keep WORKBENCH '0.37.0-m6.4' exactly as before.
+ * 0.37.0 Milestone 6.6 (package H, design 4 item 4): the result class 'approximate-abstracted' (ABSTRACTED) for a native result solved on,
+ *   or with ranges propagated through, an EXPLICITLY ABSTRACTED heads-up tree (opt-in, analysis/abstraction-0370m66.cjs). Rules: a native
+ *   result is approximate-abstracted iff linked.abstraction.applied (isAbstracted); it must list its abstracted stages and every mapping
+ *   (linked.stages[i].abstraction.mappings: sizeLists, maxBets, recordedActions). Warning codes 'abstracted-tree' and 'hu-time-limit'.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -67,7 +71,12 @@
   // accepts the SET of Workbench versions whose version 2 results it reads (6.5 results stay valid; was: equal to WORKBENCH_65)
   const WORKBENCH_66 = '0.37.0-m6.6', WORKBENCH_CURRENT = WORKBENCH_66, WORKBENCHES_V2 = Object.freeze([WORKBENCH_65, WORKBENCH_66]);
   const STATUS_2 = Object.freeze(['exact', 'approximate', 'unsupported', 'error', 'insufficiently-trained']);
-  const RESULT_CLASSES = Object.freeze(['exact', 'approximate', 'precomputed', 'insufficiently-trained', 'unsupported', 'error']);
+  // 0.37.0 Milestone 6.6 (package H, design 4 item 4): 'approximate-abstracted' = a native strategy solved on (or with ranges propagated
+  // through) an EXPLICITLY ABSTRACTED heads-up tree (opt-in, labelled; linked.abstraction lists every mapping). Never 'approximate'.
+  const RESULT_CLASSES = Object.freeze(['exact', 'approximate', 'precomputed', 'insufficiently-trained', 'unsupported', 'error', 'approximate-abstracted']);
+  const ABSTRACTED = 'approximate-abstracted';
+  /** true when a version 2 result used an abstracted tree (linked.abstraction.applied), whatever its class (package H). */
+  const isAbstracted = (r) => isObj(r) && isObj(r.linked) && isObj(r.linked.abstraction) && r.linked.abstraction.applied === true;
   const ROUTES = Object.freeze(['preflop-mccfr', 'mw-mccfr-postflop', 'hu-dcfr']);
   const ROOT_STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river']);
   // the two claims every result makes, whatever produced it: no claim of game-theory-optimal play, accuracy not verified
@@ -109,6 +118,9 @@
     'ev-samples-capped': 'Two-stage EV: the samples needed for the EV precision are above the engine maximum or the time budget; no second run (ev-ci95 FAIL)',
     'ev-second-run-failed': 'Two-stage EV: the second EV run failed or did not complete; the first run is shown and its ev-ci95 FAIL stands',
     'ev-second-seed-shared': 'Two-stage EV: no second seed whose block streams start at no start of the first run was found in 1,000 tries; the second run shares streams with the first (recorded)',
+    // 0.37.0 Milestone 6.6 (package H, design 4 items 4 and 6)
+    'abstracted-tree': 'A heads-up DCFR stage did not fit memory and was solved on an explicitly abstracted tree (opt-in setting; every mapping in linked.abstraction): result class approximate-abstracted',
+    'hu-time-limit': 'The heads-up DCFR solve limit was set from the measured time model (prediction x safety, floor and ceiling; the model is recorded in the stage)',
   });
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -215,7 +227,7 @@
   /** The default result class of a v2 result from its source and status (a native calculation is a trained strategy: approximate). */
   function classOf(r) {
     const kind = isObj(r.source) ? r.source.kind : 'none', st = isObj(r.coverage) ? r.coverage.status : null;
-    if (kind === 'native-calculation') return 'approximate';
+    if (kind === 'native-calculation') return isAbstracted(r) ? ABSTRACTED : 'approximate';
     if (kind === 'precomputed-strategy') return 'precomputed';
     if (kind === 'approximation') return 'approximate';
     return st === 'insufficiently-trained' ? 'insufficiently-trained' : st === 'unsupported' ? 'unsupported' : 'error';
@@ -230,11 +242,21 @@
     const kind = isObj(r.source) ? r.source.kind : undefined, st = isObj(r.coverage) ? r.coverage.status : undefined, rc = r.resultClass;
     if (!RESULT_CLASSES.includes(rc)) bad('result-class', 'resultClass ' + JSON.stringify(rc));
     else if (kind) {
-      const ok = kind === 'native-calculation' ? rc === 'exact' || rc === 'approximate' : kind === 'precomputed-strategy' ? rc === 'precomputed' : kind === 'approximation' ? rc === 'approximate'
+      const ok = kind === 'native-calculation' ? (isAbstracted(r) ? rc === ABSTRACTED : rc === 'exact' || rc === 'approximate') : kind === 'precomputed-strategy' ? rc === 'precomputed' : kind === 'approximation' ? rc === 'approximate'
         : (st === 'unsupported' && rc === 'unsupported') || (st === 'error' && rc === 'error') || (st === 'insufficiently-trained' && rc === 'insufficiently-trained');
       if (!ok) bad('result-class', 'resultClass ' + rc + ' does not fit source ' + kind + ' / status ' + st);
     }
     if (st === 'insufficiently-trained' && kind !== 'none') bad('status-source', 'an insufficiently trained result has source none (no recommendation)');
+    // package H: an abstracted tree is never silent - the class says so and linked.abstraction lists the stages and their mappings
+    if (rc === ABSTRACTED && !isAbstracted(r)) bad('abstraction', 'resultClass approximate-abstracted needs linked.abstraction.applied true');
+    if (isAbstracted(r)) {
+      const A = r.linked.abstraction, stg = Array.isArray(r.linked.stages) ? r.linked.stages : [];
+      if (!Array.isArray(A.stages) || !A.stages.length) bad('abstraction', 'linked.abstraction.stages must list the abstracted stages');
+      else for (const a of A.stages) {
+        const s = isObj(a) ? stg.find((x) => isObj(x) && x.index === a.index) : null, m = s && isObj(s.abstraction) ? s.abstraction.mappings : null;
+        if (!m || !Array.isArray(m.sizeLists) || !m.sizeLists.length || !Array.isArray(m.recordedActions) || !isObj(m.maxBets)) bad('abstraction', 'abstracted stage ' + (isObj(a) ? a.index : '?') + ' must list every mapping (linked.stages[i].abstraction.mappings: sizeLists, maxBets, recordedActions)');
+      }
+    }
     const L = r.linked;
     if (L !== null) {
       if (!isObj(L) || !Array.isArray(L.stages)) bad('linked', 'linked must be null or {stages[]}');
@@ -429,7 +451,7 @@
   return Object.freeze({ FORMAT, VERSION, WORKBENCH, CLAIMS, SOURCE_KINDS, STATUS, REQUEST_SOURCES, KINDS, INFLUENCE, WARNING_CODES, KEYS, FREQ_TOL,
     make, validate, canonical, summary, decisionPointSummary, actionLabel, heroClassName, statusOf,
     // 0.37.0 Milestone 6.5 (package T)
-    VERSION_2, WORKBENCH_65, STATUS_2, RESULT_CLASSES, ROUTES, ROOT_STREETS, KEYS_V2, makeV2, classOf,
+    VERSION_2, WORKBENCH_65, STATUS_2, RESULT_CLASSES, ROUTES, ROOT_STREETS, KEYS_V2, makeV2, classOf, ABSTRACTED, isAbstracted,
     // 0.37.0 Milestone 6.6 (package W1)
     WORKBENCH_66, WORKBENCH_CURRENT, WORKBENCHES_V2 });
 });

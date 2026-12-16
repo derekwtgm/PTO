@@ -1,0 +1,67 @@
+{
+ "format": "m66-bench-request",
+ "version": 1,
+ "round": "m66-q537",
+ "comment": "Milestone 6.6: value stability (3 seeds, reported, not gating) on six decisions of the 62-decision smoke subset and the real 5.37 tests of packages Q and H (EIGHTMAX_M66_MWCLI_537 = the 5.37 mwcli compiled in the job).",
+ "_fillIn": [
+  "workbenchCommit and tree.sha256: git archive --format=tar.gz -o m66-bench/tree.tar.gz <commit> -- $(node tools/bench-ci-0370m66.cjs pack-paths); sha256sum m66-bench/tree.tar.gz",
+  "engine.commit: the full commit of branch eightmax-5.37 to build (expectBuild: its build id when known, else null)",
+  "tests/engine-manifest-537-0370m66.test.cjs compares the CI-built program byte for byte with the committed Linux manifest (build 94e4ca4f56a7eba9) ONLY when the SHA-256 is the same; another build makes that one test SKIP (it is not in requireTests, so the job does not fail on it). Set expectBuild to 94e4ca4f56a7eba9 only when building that commit"
+ ],
+ "workbenchCommit": "0000000000000000000000000000000000000000",
+ "tree": {
+  "file": "m66-bench/tree.tar.gz",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "engine": {
+  "select": "build-537",
+  "ref": "eightmax-5.37",
+  "commit": "0000000000000000000000000000000000000000",
+  "expectBuild": null
+ },
+ "maxParallel": 6,
+ "sets": [
+  {
+   "id": "stab-smoke",
+   "tool": "tools/stability-0370m66.cjs",
+   "split": "shard",
+   "shards": 6,
+   "output": "json",
+   "timeoutMinutes": 285,
+   "engineVersion": "5.37",
+   "args": [
+    "--out",
+    "{OUT}",
+    "--ids",
+    "C:t8:25bb:facing-3bet,B:t8:25bb:flop:3bet:facing-bet,B:t8:25bb:flop:multiway:first,B:t8:25bb:turn:multiway:facing-bet,B:t8:25bb:river:single-raised:first,C:c6:100bb:rake:river-multiway-facing-bet",
+    "--seeds",
+    "1,2,3",
+    "--budget",
+    "200000",
+    "--threads",
+    "2",
+    "--mem",
+    "4096",
+    "--run-hu",
+    "--timeout-s",
+    "3600"
+   ]
+  }
+ ],
+ "realTests": [
+  "tests/ev-two-stage-0370m66.test.cjs",
+  "tests/stability-0370m66.test.cjs",
+  "tests/abstraction-0370m66.test.cjs",
+  "tests/engine-manifest-537-0370m66.test.cjs"
+ ],
+ "requireTests": [
+  "M6.6 Q EV REAL 5.37",
+  "M6.6 H abstraction REAL 5.37"
+ ],
+ "report": {
+  "title": "EightMax Test Workbench 0.37.0 Milestone 6.6: value stability on 5.37",
+  "stability": [
+   "stab-smoke"
+  ]
+ }
+}

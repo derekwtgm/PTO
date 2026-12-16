@@ -30,7 +30,15 @@
  *   node tools/decisions62-0370m65.cjs --out RUN.jsonl [--cells F] [--ids a,b] [--budgets 100000,250000] [--studies a,b] [--shard i/n]
  *        [--threads 1] [--mem 2048] [--ev-samples 2000] [--run-hu] [--data DIR] [--limit N] [--dedicated] [--timeout-s 3600]
  *        [--ev-two-stage] [--ev-policy auto|average|averageThenCurrent]   (0.37.0 Milestone 6.6: default is the 6.5 one-run EV, policy average)
- *        [--hu-mem auto|hardware|N] [--hu-threads auto|N] [--hu-max-iter N] [--hu-target X] [--hu-check-every N]
+ *        [--hu-mem auto|hardware|N] [--hu-threads auto|N] [--hu-max-iter N] [--hu-target X] [--hu-check-every N] [--abstract-upstream] [--hu-time-exempt]
+ *   0.37.0 Milestone 6.6 (package H): --abstract-upstream = abstractUpstreamWhenOverMemory (the labelled benchmark setting; default OFF);
+ *   rows carry usableAbstracted / abstraction / huTimeLimits; the report counts abstracted results in tallyAbstracted, never in tally.
+ *   --hu-time-exempt (labelled opt-in, review of package H finding 1): huTimeLimit.analysisDeadline exempt (a DCFR solve is bounded by its
+ *   resource-aware limit, up to 4 h, not by --timeout-s); default cap (the 6.5 rule). Rows record huTimeDeadline.
+ *   0.37.0 Milestone 6.6 (package B, design 6): every entry carries settings (the options given to the analyzer and the request it
+ *   recorded) and bench (tools/bench-row-0370m66.cjs). --ev-two-stage / --ev-policy now also reach the preflop-rooted study (the 6.4
+ *   analyzer takes them since package Q; without the flags its request is the 6.5 request, byte for byte); --ev-time-budget-s N sets
+ *   evTwoStage.timeBudgetMs (default 600 s; only with --ev-two-stage).
  *   package M2: --dedicated (a machine that runs nothing else: the CI runners) allows --mem up to 16384 MiB (this shared machine: 2048);
  *   --hu-* are the DCFR options of the hu-dcfr stages (default: analysis/linked-analyzer.cjs DEFAULTS.hu; hu.memMiB auto = the --mem
  *   argument); the linked studies run with budgetStepDown false (the requested budget is what is measured; a table limit is recorded).
@@ -45,6 +53,8 @@
  * This tool starts no process itself: the engine manager and the bridge start mwcli, one run at a time. */
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
 const ROOT = path.join(__dirname, '..');
+const R = require('../src/solver-analysis-result.js'), ABS = require('../analysis/abstraction-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package H)
+const BR = require('./bench-row-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package B): per-entry settings and benchmark fields
 
 const TOOL = 'tools/decisions62-0370m65.cjs';
 const REPORT_FORMAT = 'eightmax-workbench-decisions62-m65', REPORT_VERSION = 1;
@@ -122,6 +132,12 @@ function summariseEntry(entry, r, cap, kind, wallMs, oneRun, limits) {
   if (kind === 'v1') { e.status = r.coverage ? r.coverage.status : null; e.resultClass = r.source && r.source.kind === 'native-calculation' && !e.errors.length ? 'approximate' : e.error ? 'error' : null; }
   else e.resultClass = r.resultClass;
   e.usable = !!(r.actions && r.actions.length && !e.errors.length && (kind === 'v1' ? r.source.kind === 'native-calculation' : ['approximate', 'exact', 'precomputed'].includes(r.resultClass)));
+  // package H: a recommendation on an abstracted heads-up tree (approximate-abstracted) is never usable above; it is counted apart
+  e.usableAbstracted = !!(kind === 'v2' && r.actions && r.actions.length && !e.errors.length && r.resultClass === ABS.RESULT_CLASS);
+  const A = kind === 'v2' && r.linked ? r.linked.abstraction : null;
+  e.abstraction = A ? { applied: A.applied === true, stages: (A.stages || []).map((x) => ({ index: x.index, street: x.street, scope: x.scope, level: x.level, label: x.label })), notFitting: (A.notFitting || []).length } : null;
+  const hs = kind === 'v2' && r.linked && Array.isArray(r.linked.stages) ? r.linked.stages.filter((x) => x.route === 'hu-dcfr' && x.timeLimit) : [];
+  e.huTimeLimits = hs.length ? hs.map((x) => ({ stage: x.index, seconds: x.timeLimit.seconds, mode: x.timeLimit.mode, clamped: x.timeLimit.clamped })) : null;
   e.actions = freqOf(r.actions && r.actions.length ? r.actions : r.source && r.source.detail && r.source.detail.withheld ? r.source.detail.withheld.actions : []);
   e.actionsWithheld = !(r.actions && r.actions.length) && e.actions.length > 0;
   const trains = cap.trains || [];
@@ -229,17 +245,25 @@ function buildReport(lines, cellsDoc, meta) {
   }
   const tally = {};
   for (const r of lines) { const k = r.study + ' @ ' + r.budget; const t = tally[k] || (tally[k] = { entries: 0, ran: 0, usable: 0, usableWithQuality: 0, notRun: 0, limitReached: 0 }); t.entries++; if (r.ran) t.ran++; else t.notRun++; if (r.usable) t.usable++; if (usableQ(r)) t.usableWithQuality++; if (r.limitReached) t.limitReached++; }
+  // package H: results on an abstracted heads-up tree, SEPARATE from the tally above (which counts exact trees only)
+  const tallyAbstracted = {};
+  for (const r of lines.filter((x) => x.ran && (x.abstraction || x.usableAbstracted))) { const k = r.study + ' @ ' + r.budget; const t = tallyAbstracted[k] || (tallyAbstracted[k] = { ranAbstracted: 0, usableAbstracted: 0, notFitting: 0 }); if (r.abstraction && r.abstraction.applied) t.ranAbstracted++; if (r.usableAbstracted) t.usableAbstracted++; if (r.abstraction && !r.abstraction.applied) t.notFitting++; }
   const reasons = {};
   for (const r of lines.filter((x) => !x.usable)) { const k = r.study + ': ' + String(r.ran ? reasonOf(r) : r.reason).replace(/\b[0-9][0-9.,]*/g, 'N'); reasons[k] = (reasons[k] || 0) + 1; }
-  return { format: REPORT_FORMAT, version: REPORT_VERSION, createdBy: { workbench: '0.37.0-m6.5', tool: TOOL }, offlineOnly: true, gtoClaim: false, accuracyVerified: false,
-    cellsSource: cellsDoc.source, cells: cells.length, engine: m.engine || null, machine: m.machine || null, run: runOf(lines, m.run), entries: lines.length, tally, reasons, perCell, huDcfrBudget: HU_DCFR_BUDGET,
+  return { format: REPORT_FORMAT, version: REPORT_VERSION, createdBy: { workbench: R.WORKBENCH_CURRENT, tool: TOOL }, offlineOnly: true, gtoClaim: false, accuracyVerified: false,
+    cellsSource: cellsDoc.source, cells: cells.length, engine: m.engine || null, machine: m.machine || null, run: runOf(lines, m.run), entries: lines.length, tally, tallyAbstracted,
+    abstractionSetting: lines.some((x) => x.abstractUpstream) ? ABS.BENCHMARK_SETTINGS.label : 'off (abstractUpstreamWhenOverMemory false: no tree was abstracted)', reasons, perCell, huDcfrBudget: HU_DCFR_BUDGET,
     cost: costEstimate(lines, m.costCells || cells, m.planBudgets || BUDGETS), costCells: (m.costCells || cells).length, limitCheck: m.limitCheck || null };
 }
 function renderMarkdown(rep) {
-  const o = ['# 62-decision study - EightMax Test Workbench 0.37.0 Milestone 6.5', ''];
+  const o = ['# 62-decision study - EightMax Test Workbench ' + ((rep.createdBy && rep.createdBy.workbench) || R.WORKBENCH_CURRENT), ''];
   o.push('Generated by `' + TOOL + '`. OFFLINE replay. gtoClaim false, accuracyVerified false; no GTO percentage. Cells: ' + rep.cells + ' (`' + rep.cellsSource + '`). Engine: ' + (rep.engine ? 'EightMax ' + rep.engine.version + ' build `' + rep.engine.build + '` (huSolver ' + rep.engine.huSolver + ')' : 'not recorded') + '. Run settings: ' + JSON.stringify(rep.run) + '.', '');
   o.push('## Entries by study and budget', '', '"usable (T rule)": a recommendation with class approximate (qualityGate record). "with quality checks": and no one-run quality check failed (what the default qualityGate enforce shows). hu-dcfr: ' + rep.huDcfrBudget + '.', '', '| study @ budget | entries | ran | usable (T rule) | usable with quality checks | NOT RUN | table limit reached |', '|---|---:|---:|---:|---:|---:|---:|');
   for (const [k, t] of Object.entries(rep.tally)) o.push('| ' + k + ' | ' + t.entries + ' | ' + t.ran + ' | ' + t.usable + ' | ' + (t.usableWithQuality === undefined ? '-' : t.usableWithQuality) + ' | ' + t.notRun + ' | ' + t.limitReached + ' |');
+  o.push('', '## Abstracted heads-up trees (package H; counted SEPARATELY, never in the columns above)', '', 'Setting: ' + (rep.abstractionSetting || 'off') + '. A result on an abstracted tree has the class approximate-abstracted and lists every mapping (linked.abstraction); its quality checks are computed as usual.', '');
+  const ta = Object.entries(rep.tallyAbstracted || {});
+  if (ta.length) { o.push('| study @ budget | ran on an abstracted tree | usable (approximate-abstracted) | no level fitted |', '|---|---:|---:|---:|'); for (const [k, t] of ta) o.push('| ' + k + ' | ' + t.ranAbstracted + ' | ' + t.usableAbstracted + ' | ' + t.notFitting + ' |'); }
+  else o.push('None.');
   o.push('', '## Not usable: reasons', '');
   for (const [k, v] of Object.entries(rep.reasons).sort((a, b) => b[1] - a[1])) o.push('- ' + v + ' ' + k);
   o.push('', '## Per cell', '', '| cell | street | live | study | budget: outcome (quality class, analysis wall s, peak RSS MiB) | budget stability (B -> 2B) |', '|---|---|---:|---|---|---|');
@@ -274,20 +298,25 @@ async function runEntries(entries, o) {
     // package M2: --ev-samples default = the 6.5 route default (preflop-rooted: DEFAULTS.evSamples.preflop given explicitly to the 6.4
     // analyzer; linked studies: no evSamples, the linked analyzer applies its route default and records it in request.limits)
     const evDefault = o.evSamples === 'default', evPre = evDefault ? LA.DEFAULTS.evSamples.preflop : o.evSamples;
-    const t0 = Date.now(); let r, kind, oneRun = null;
+    const t0 = Date.now(); let r, kind, oneRun = null, aopts;
+    // package B: the EV options only when given (--ev-two-stage / --ev-policy), so a B0 request keeps its 6.5 bytes
+    const evOpts = Object.assign({}, o.evTwoStage === true ? { evTwoStage: o.evTimeBudgetMs ? { enabled: true, timeBudgetMs: o.evTimeBudgetMs } : true } : {}, o.evPolicy ? { evPolicy: o.evPolicy } : {});
     if (en.study === 'preflop-rooted') {
-      r = await o.analyzer64.analyze(rec.record, k, { source: 'native', payoff: cell.payoff, limits: Object.assign({}, limNoHu(lim), { evSamples: evPre }), useCache: false, embedRecord: false, tool: TOOL, onEngineOutputs: tap });
+      aopts = Object.assign({ source: 'native', payoff: cell.payoff, limits: Object.assign({}, limNoHu(lim), { evSamples: evPre }), useCache: false, embedRecord: false, tool: TOOL, onEngineOutputs: tap }, evOpts);
+      r = await o.analyzer64.analyze(rec.record, k, aopts);
       kind = 'v1';
       if (cap.node && cap.translation) oneRun = LA.oneRunChecks({ kind: 'mccfr', nodeOut: cap.node, heroRangeIndex: cap.translation.heroRangeIndex, evOut: cap.ev || null, evWhy: 'the EV was not run',
         potBB: cap.translation.spec.rules.pot0 + cap.translation.spec.rules.posted.reduce((a, b) => a + b, 0), utility: cap.translation.spec.icm ? 'icm' : 'chip', stages: [], rootStreet: 'preflop' });
     } else {
       const budgets = { preflop: en.budget, flop: en.budget, turn: en.budget, river: en.budget };
-      r = await o.linked.analyze(rec.record, k, Object.assign({ source: 'native', payoff: cell.payoff, limits: Object.assign({ threads: lim.threads, memMiB: lim.memMiB, evSeed: lim.evSeed, timeoutMs: lim.timeoutMs }, evDefault ? {} : { evSamples: lim.evSamples }), budgets, qualityGate: 'record', budgetStepDown: false, tool: TOOL, onEngineOutputs: tap,
-        evTwoStage: o.evTwoStage === true, evPolicy: o.evPolicy || 'average' },   // 0.37.0 Milestone 6.6: the 6.5 one-run EV (policy average) unless --ev-two-stage / --ev-policy
-        o.hu ? { hu: o.hu } : {}, en.study === 'hu-mccfr' ? { huFallback: 'mw-mccfr-always' } : {}));   // package M2: 'mw-mccfr' would run DCFR on an engine that has it
+      aopts = Object.assign({ source: 'native', payoff: cell.payoff, limits: Object.assign({ threads: lim.threads, memMiB: lim.memMiB, evSeed: lim.evSeed, timeoutMs: lim.timeoutMs }, evDefault ? {} : { evSamples: lim.evSamples }), budgets, qualityGate: 'record', budgetStepDown: false, tool: TOOL, onEngineOutputs: tap,
+        evTwoStage: o.evTwoStage === true ? (o.evTimeBudgetMs ? { enabled: true, timeBudgetMs: o.evTimeBudgetMs } : true) : false, evPolicy: o.evPolicy || 'average' },   // 0.37.0 Milestone 6.6: the 6.5 one-run EV (policy average) unless --ev-two-stage / --ev-policy
+        o.hu ? { hu: o.hu } : {}, o.abstractUpstream ? { abstractUpstreamWhenOverMemory: true } : {}, o.huTimeExempt ? { huTimeLimit: { analysisDeadline: 'exempt' } } : {}, en.study === 'hu-mccfr' ? { huFallback: 'mw-mccfr-always' } : {});
+      r = await o.linked.analyze(rec.record, k, aopts);   // package M2: 'mw-mccfr' would run DCFR on an engine that has it
       kind = 'v2';
     }
-    const row = summariseEntry(Object.assign({}, en, { label: en.study === 'hu-mccfr' ? 'heads-up by the MCCFR postflop route (huFallback mw-mccfr-always): the comparison row, NOT the hu-dcfr route' : null, recordKey: rec.summary.recordKey, actionIndex: k, decisionStreet: dp.street }), r, cap, kind, Date.now() - t0, oneRun, en.study === 'preflop-rooted' && evDefault ? Object.assign({}, lim, { evSamples: evPre }) : lim);
+    const row = summariseEntry(Object.assign({}, en, { abstractUpstream: o.abstractUpstream === true && en.study !== 'preflop-rooted', huTimeDeadline: o.huTimeExempt ? 'exempt' : 'cap', label: en.study === 'hu-mccfr' ? 'heads-up by the MCCFR postflop route (huFallback mw-mccfr-always): the comparison row, NOT the hu-dcfr route' : null, recordKey: rec.summary.recordKey, actionIndex: k, decisionStreet: dp.street }), r, cap, kind, Date.now() - t0, oneRun, en.study === 'preflop-rooted' && evDefault ? Object.assign({}, lim, { evSamples: evPre }) : lim);
+    row.settings = BR.settingsOf(aopts, r); row.bench = BR.benchOf(r);   // package B
     if (evDefault) row.evSamplesSource = 'the 6.5 route default (analysis/linked-analyzer.cjs DEFAULTS.evSamples: preflop ' + LA.DEFAULTS.evSamples.preflop + ', postflop ' + LA.DEFAULTS.evSamples.postflop + ')';
     append(o.out, row); ran++;
     log(entryKey(en) + ' ' + (row.usable ? 'usable' : 'NOT usable: ' + row.reasonUnresolved) + ' q ' + (row.quality ? row.quality.qualityClass : '-') + ' ' + (row.wallMs / 1000).toFixed(1) + ' s rss ' + row.peakRssMiB);
@@ -351,7 +380,8 @@ function parseArgs(argv) {
     else if (a === '--shard') { const m = /^(\d+)\/(\d+)$/.exec(next()); if (!m || +m[1] < 1 || +m[1] > +m[2]) throw usage('--shard i/n with 1 <= i <= n'); o.shard = { i: +m[1], n: +m[2] }; }
     else if (a === '--threads') { o.threads = Number(next()); if (!(Number.isInteger(o.threads) && o.threads >= 1 && o.threads <= 64)) throw usage('--threads 1..64'); }
     else if (a === '--mem') { o.memMiB = Number(next()); if (!(Number.isInteger(o.memMiB) && o.memMiB >= 64 && o.memMiB <= 16384)) throw usage('--mem 64..2048 (MiB; at most 2048 on this shared machine; up to 16384 with --dedicated)'); }
-    else if (a === '--dedicated') o.dedicated = true;
+    else if (a === '--dedicated') o.dedicated = true; else if (a === '--abstract-upstream') o.abstractUpstream = true;   // package H: labelled benchmark setting
+    else if (a === '--hu-time-exempt') o.huTimeExempt = true;   // package H review finding 1: labelled opt-in, default cap
     else if (a === '--timeout-s') { o.timeoutMs = Number(next()) * 1000; if (!(Number.isInteger(o.timeoutMs) && o.timeoutMs >= 60000 && o.timeoutMs <= 7200000)) throw usage('--timeout-s 60..7200'); }
     else if (a === '--hu-mem') { const v = next(); (o.hu = o.hu || {}).memMiB = v === 'auto' || v === 'hardware' ? v : Number(v); if (!(typeof o.hu.memMiB === 'string' || (Number.isInteger(o.hu.memMiB) && o.hu.memMiB >= 64 && o.hu.memMiB <= 16384))) throw usage('--hu-mem auto|hardware|64..16384'); }
     else if (a === '--hu-threads') { const v = next(); (o.hu = o.hu || {}).threads = v === 'auto' ? v : Number(v); if (!(o.hu.threads === 'auto' || (Number.isInteger(o.hu.threads) && o.hu.threads >= 1 && o.hu.threads <= 64))) throw usage('--hu-threads auto|1..64'); }
@@ -359,12 +389,14 @@ function parseArgs(argv) {
     else if (a === '--hu-target') { (o.hu = o.hu || {}).targetPct = Number(next()); if (!(o.hu.targetPct > 0 && o.hu.targetPct <= 100)) throw usage('--hu-target 0..100'); }
     else if (a === '--hu-check-every') { (o.hu = o.hu || {}).checkEvery = Number(next()); if (!(Number.isInteger(o.hu.checkEvery) && o.hu.checkEvery >= 1 && o.hu.checkEvery <= 49000)) throw usage('--hu-check-every 1..49000'); }
     else if (a === '--ev-samples') { const v = next(); o.evSamples = v === 'default' ? 'default' : Number(v); if (!(o.evSamples === 'default' || (Number.isInteger(o.evSamples) && o.evSamples >= 1))) throw usage('--ev-samples N|default'); } else if (a === '--run-hu') o.runHu = true; else if (a === '--data') o.data = next(); else if (a === '--limit') o.limit = Number(next());
+    else if (a === '--ev-time-budget-s') { o.evTimeBudgetMs = Number(next()) * 1000; if (!(Number.isInteger(o.evTimeBudgetMs) && o.evTimeBudgetMs >= 1000 && o.evTimeBudgetMs <= 3600000)) throw usage('--ev-time-budget-s 1..3600'); }
     else if (a === '--ev-two-stage') o.evTwoStage = true; else if (a === '--ev-policy') { o.evPolicy = next(); if (!['auto', 'average', 'averageThenCurrent'].includes(o.evPolicy)) throw usage('--ev-policy auto|average|averageThenCurrent'); }
     else if (a === '--report-only') o.reportOnly = true; else if (a === '--report') o.report = next(); else if (a === '--md') o.md = next();
     else if (a === '--limit-check') o.limitCheck = next(); else if (a === '--limit-check-file') o.limitCheckFile = next(); else if (a === '--mwcli535') o.mwcli535 = next(); else if (a === '--mwcli536') o.mwcli536 = next(); else if (a === '--spot') o.spot = next();
     else if (a === '--deals') o.deals = list(next(), a)[0]; else if (a === '--quiet') o.quiet = true;
     else throw usage('unknown argument ' + a);
   }
+  if (o.evTimeBudgetMs && !o.evTwoStage) throw usage('--ev-time-budget-s needs --ev-two-stage');
   if (o.smoke) { o.ids = o.ids || SMOKE.ids.slice(); if (!argv.includes('--budgets')) o.budgets = SMOKE.budgets.slice(); }
   if (o.limitCheck) { if (!o.mwcli535 || !o.mwcli536 || !path.isAbsolute(o.mwcli535) || !path.isAbsolute(o.mwcli536)) throw usage('--limit-check needs --mwcli535 and --mwcli536 (absolute paths)'); }
   else if (!o.out) throw usage('--out RUN.jsonl is required');
@@ -399,7 +431,7 @@ async function main(argv, io) {
       if (!cur.ok) { err('no engine: ' + cur.code + ' ' + (cur.message || '') + '\n'); return 3; }
       const e = cur.engine; engine = { engineId: e.engineId, version: e.engineVersion || (e.capabilities && e.capabilities.version) || null, build: e.build, programSha256: e.programSha256 || null, huSolver: e.has('huSolver') };
       const a64 = A.createAnalyzer65({ engineManager: mgr, root: ROOT, workBase: work, cache: false }), la = LA.createLinkedAnalyzer({ engineManager: mgr, root: ROOT, workBase: work, tool: TOOL });
-      try { await runEntries(entries, { out: o.out, analyzer64: a64, linked: la, engine, evTwoStage: o.evTwoStage, evPolicy: o.evPolicy, runHu: o.runHu, limit: o.limit, threads: o.threads, memMiB: o.memMiB, evSamples: o.evSamples, hu: o.hu || null, timeoutMs: o.timeoutMs, log: o.quiet ? null : (t) => err(t + '\n') }); }
+      try { await runEntries(entries, { out: o.out, analyzer64: a64, linked: la, engine, evTwoStage: o.evTwoStage, evTimeBudgetMs: o.evTimeBudgetMs, evPolicy: o.evPolicy, runHu: o.runHu, abstractUpstream: o.abstractUpstream === true, huTimeExempt: o.huTimeExempt === true, limit: o.limit, threads: o.threads, memMiB: o.memMiB, evSamples: o.evSamples, hu: o.hu || null, timeoutMs: o.timeoutMs, log: o.quiet ? null : (t) => err(t + '\n') }); }
       finally { a64.close(); la.close(); }
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
   }

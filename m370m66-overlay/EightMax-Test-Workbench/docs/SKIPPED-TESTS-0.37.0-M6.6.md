@@ -141,6 +141,19 @@ The real-engine tests that package Q changed or added were run separately with r
 real engines in the browser, 5.35 `2e68f567199245a4` + 5.36 `7f8469d8a33cab7f`, Playwright): see `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md`
 Package Q; the REAL 5.37 test: pass.
 
+## Package H: one new real-engine skip, 166 = 165 + 1
+
+Package H adds one test that needs a real engine: `tests/engine-manifest-537-0370m66.test.cjs` "M6.6 H P1: a REAL 5.37 Linux mwcli
+(temporary copy) gives the committed Linux manifest byte for byte", skipped with "set EIGHTMAX_M66_MWCLI_537 to a Linux 5.37 mwcli"
+(the same variable as the package Q test; it needs the 5.37 build `94e4ca4f56a7eba9` of the evidence
+`evidence/0.37.0-m66/engine-manifest-537/`, and skips with a stated reason for another 5.37 binary). It was run separately with a
+scratch copy of that build (SHA-256 `1851a014...76c1`): pass. The other new package H tests (`tests/hu-limits-0370m66.test.cjs`,
+`tests/abstraction-0370m66.test.cjs`) use stub engines and skip only on Windows (POSIX shell fakes).
+
+The full local suite of package H (tree at commit `768e827`, 2026-12-16; `node --test --test-concurrency=2 --test-timeout=1800000
+tests/*.test.cjs`, no real-engine variable set, as in the package Q run above): tests 2013, pass 1847, fail 0, cancelled 0, skipped
+166 = the 165 of the package Q run + the new skip above.
+
 ## CI changes for Milestone 6.6 (design 5.5)
 
 Package W1 does not edit the workflow files; they live in the PTO repository. The changes below are written for `windows-0370-m66.yml`. Until those workflow changes run on CI, the skips they would remove are still SKIPPED there.

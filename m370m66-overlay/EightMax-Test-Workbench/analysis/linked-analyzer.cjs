@@ -42,6 +42,13 @@
  *      or a smaller stored state of that spec is resumed to the stage budget; trained states are stored (copied). The outcome is in
  *      stage.measurements.store {hit: exact|resumed|trained, key, fromKey, fromDeals, origin, entryBuild, stored}; DCFR solutions and preflop decisions
  *      (6.4 path) are not stored. MCCFR stage thread counts are measurements (threadsRequested / threadsUsed of this analysis, null on a stored state).
+ * 0.37.0 Milestone 6.6 (package H): opts.huTimeLimit {mode resource|fixed, safety, floorSeconds, ceilingSeconds, fixedSeconds,
+ *      analysisDeadline exempt|cap} (analysis/hu-time-limit-0370m66.cjs; default: 1.5 x the measured time model, 3,600..14,400 s, the solve
+ *      at most the remaining analysis time limits.timeoutMs (analysisDeadline cap, default; exempt = labelled opt-in of the benchmark
+ *      tools); was a fixed 3,600 s), recorded in stage.timeLimit; opts.abstractUpstreamWhenOverMemory /
+ *      abstractLaterStreetsWhenOverMemory (default false; analysis/abstraction-0370m66.cjs): a heads-up tree over memory is solved on a
+ *      LABELLED abstracted tree (result class approximate-abstracted, warning abstracted-tree, every mapping in stage.abstraction and
+ *      linked.abstraction); nothing fitting -> hu-memory-refused with every attempt listed.
  * No process is started here: the bridge starts mwcli. Never rejects. */
 const path = require('node:path'), crypto = require('node:crypto');
 const RH = require('../src/recorded-hand.js'), HR = require('../src/hand-replay.js'), T5 = require('../src/solver-translate-535.js'), T6 = require('../src/solver-translate-536.js');
@@ -49,6 +56,7 @@ const DV = require('../src/decision-validator.js'), R = require('../src/solver-a
 const MB = require('./mwcli-bridge.cjs'), EM = require('./engine-manager.cjs'), A = require('./analyzer.cjs');
 const HWR = require('./hardware-rule-0370m65.cjs'), os = require('node:os');
 const ET = require('./ev-two-stage-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package Q): two-stage EV, EV policy, fallback by action
+const HT = require('./hu-time-limit-0370m66.cjs'), AB = require('./abstraction-0370m66.cjs');   // 0.37.0 Milestone 6.6 (package H): DCFR time limit, labelled abstraction
 
 const TOOL = 'analysis/linked-analyzer.cjs';
 const THRESHOLDS = Object.freeze({
@@ -81,6 +89,13 @@ const DEFAULTS = Object.freeze({
   // evTwoStage {enabled, timeBudgetMs}); EV policy auto = averageThenCurrent on an engine that lists it (5.37), else average (6.5)
   evTwoStage: Object.freeze({ enabled: true, timeBudgetMs: ET.DEFAULTS.timeBudgetMs }), evPolicy: 'auto',
   huFallback: 'refuse', rangeMethod: 'auto', rootStreet: 'auto', rootRanges: 'linked', overrideRangeFallback: false,
+  // 0.37.0 Milestone 6.6 (package H, design 4 item 6): the DCFR solve limit from the measured time model (analysis/hu-time-limit-0370m66.cjs:
+  // mode resource, safety 1.5, floor 3,600 s, ceiling 4 h, the solve at most the remaining limits.timeoutMs: analysisDeadline cap; exempt is a labelled opt-in); huTimeLimit {mode: 'fixed', fixedSeconds}
+  // gives a fixed limit (6.5: 3,600 s)
+  huTimeLimit: HT.DEFAULTS,
+  // 0.37.0 Milestone 6.6 (package H, design 4 item 4): labelled abstraction of a heads-up tree that does not fit memory, OFF in the product
+  // (analysis/abstraction-0370m66.cjs; BENCHMARK_SETTINGS turns the upstream one on for the package B benchmark, labelled)
+  abstractUpstreamWhenOverMemory: AB.SETTINGS_DEFAULTS.abstractUpstreamWhenOverMemory, abstractLaterStreetsWhenOverMemory: AB.SETTINGS_DEFAULTS.abstractLaterStreetsWhenOverMemory,
   qualityGate: 'enforce',             // package C (Q-4, fix C-R2): 'enforce' (default, design 0.3 item 2 and section 4) = a failed analysis/quality.cjs check
                                       // makes the result insufficiently-trained; 'record' (opt-in, labelled) = the checks and class are attached, the
                                       // package T class is kept and a failed check is only the warning quality-check-failed (study tools, comparisons)
@@ -214,8 +229,13 @@ function normaliseLinked(opts) {
   if (base.request.source === 'precomputed') problems.push('the linked analysis is native (source auto or native)');
   const budgetStepDown = o.budgetStepDown === undefined ? true : o.budgetStepDown;
   if (typeof budgetStepDown !== 'boolean') problems.push('budgetStepDown must be true or false');
+  // 0.37.0 Milestone 6.6 (package H): the DCFR time limit and the opt-in abstraction settings
+  const htl = HT.normalise(o.huTimeLimit); problems.push(...htl.problems);
+  const abFlag = (k) => { const v = o[k] === undefined ? DEFAULTS[k] : o[k]; if (typeof v !== 'boolean') problems.push(k + ' must be true or false'); return v === true; };
+  const abstractUpstreamWhenOverMemory = abFlag('abstractUpstreamWhenOverMemory'), abstractLaterStreetsWhenOverMemory = abFlag('abstractLaterStreetsWhenOverMemory');
   const linked = { budgets, hu, huFallback, rangeMethod, rootStreet, rootRanges: isObj(rootRanges) ? 'given' : rootRanges, overrideRangeFallback, heroFloor: o.heroFloor === undefined ? T6.HERO_FLOOR : o.heroFloor, qualityGate,
-    budgetStepDown: budgetStepDown ? DEFAULTS.budgetStepDown.slice() : false };
+    budgetStepDown: budgetStepDown ? DEFAULTS.budgetStepDown.slice() : false,
+    huTimeLimit: Object.assign({}, htl.value, htl.value.model ? { model: htl.value.model } : {}), abstractUpstreamWhenOverMemory, abstractLaterStreetsWhenOverMemory };
   return { ok: problems.length === 0, request: base.request, linked, givenRanges: isObj(rootRanges) ? rootRanges : null, problems };
 }
 
@@ -283,7 +303,9 @@ function createLinkedAnalyzer(cfg) {
   function linkedBlock(ctx) {
     return { mode: ctx.linkedOpts ? ctx.linkedOpts.rootRanges : null, stages: ctx.stages.map((s) => s.record), thresholds: Object.assign({}, THRESHOLDS),
       rangeFallbackMax: ctx.stages.reduce((m, s) => Math.max(m, s.record.rangeFallbackMaxShare || 0), 0), lineCoverage: ctx.lineCoverage || null,
-      fallbackMeasures: { rangeConstruction: ctx.stages.map((s) => ({ index: s.record.index, street: s.record.street, rangeFallbackShare: s.record.rangeFallbackShare || null })), evContinuation: ctx.evFallback || null } };
+      fallbackMeasures: { rangeConstruction: ctx.stages.map((s) => ({ index: s.record.index, street: s.record.street, rangeFallbackShare: s.record.rangeFallbackShare || null })), evContinuation: ctx.evFallback || null },
+      // 0.37.0 Milestone 6.6 (package H): the abstracted stages (or the levels tried when none fitted); null when no stage needed one
+      abstraction: AB.summary(ctx.stages.map((s) => s.record), ctx.linkedOpts ? { abstractUpstreamWhenOverMemory: ctx.linkedOpts.abstractUpstreamWhenOverMemory, abstractLaterStreetsWhenOverMemory: ctx.linkedOpts.abstractLaterStreetsWhenOverMemory } : null) };
   }
   function finish(ctx, parts) {
     ctx.timing.totalMs = ms2(nowMs() - ctx.t0);
@@ -422,7 +444,7 @@ function createLinkedAnalyzer(cfg) {
     const route = hu && !(ctx.huAvailable) && ctx.linkedOpts.huFallback !== 'refuse' ? 'mw-mccfr-postflop' : hu ? 'hu-dcfr' : 'mw-mccfr-postflop';
     if (hu && route === 'hu-dcfr' && !ctx.huAvailable) refuseStage('unsupported', 'engine-feature-missing', 'The ' + s + ' is heads-up: it needs the DCFR solver (capabilities.huSolver), which engine ' + ctx.engine.engineId + ' (' + ctx.engine.engineVersion + ') does not list; huFallback "mw-mccfr" uses the MCCFR postflop route instead (labelled)');
     const topts = Object.assign(A.translateOpts(ctx.request), { rootStreet: s, ranges: W, heroFloor: DEFAULTS.intermediateHeroFloor, route, features: Object.assign({}, ctx.features) });
-    const tr = T6.translate536(dpN, topts);
+    let tr = T6.translate536(dpN, topts);
     if (!tr.ok) refuseStage('unsupported', tr.code, 'Stage ' + ctx.stages.length + ' (' + s + ' root): ' + tr.reason, { stage: ctx.stages.length, details: tr.details || null });
     if (hu && route === 'mw-mccfr-postflop') ctx.warnings.push(warn('mw-route-for-heads-up', 'Stage ' + ctx.stages.length + ' (' + s + '): heads-up solved with the MCCFR postflop route (' + (ctx.huForcedMw ? 'huFallback mw-mccfr-always: chosen by the caller for a comparison, the DCFR solver is not used' : 'huFallback mw-mccfr; the DCFR solver is not available') + ')'));
     if (route === 'mw-mccfr-postflop') {
@@ -437,7 +459,10 @@ function createLinkedAnalyzer(cfg) {
     }
     // heads-up: DCFR stage, ranges propagated along the recorded actions of the street
     const st = newStage(ctx, s, 'hu-dcfr', 'dcfr');
-    const sol = await solveHU(ctx, st, tr);
+    // 0.37.0 Milestone 6.6 (package H): an upstream tree above the memory -> a labelled abstracted tree when abstractUpstreamWhenOverMemory is on
+    const fit = await fitTree(ctx, st, tr, 'upstream', (x) => T6.translate536(dpN, Object.assign({}, topts, x)), s);
+    tr = fit.tr;
+    const sol = await solveHU(ctx, st, tr, fit);
     const sb = tr.streets.find((x) => x.street === s);
     const w0 = [tr.cfg.ranges[0].slice(), tr.cfg.ranges[1].slice()];
     let w = [w0[0].slice(), w0[1].slice()];
@@ -504,19 +529,65 @@ function createLinkedAnalyzer(cfg) {
     ctx.bridge.cleanup(sol.jobDir);
     return out;
   }
-  async function solveHU(ctx, st, tr) {
+  /** 0.37.0 Milestone 6.6 (package H, design 4 item 4): the tree of a heads-up stage, abstracted (labelled) when it does not fit memory and
+   *  the setting of its scope is on. scope 'upstream' (an intermediate stage) or 'later-streets' (the final stage); retranslate(extraOpts) ->
+   *  a translate536 result with opts.huSizes / opts.maxBets; street: the stage street (upstream) or the decision street (later-streets: only the
+   *  streets after it are abstracted). Returns {tr, est} (est = the --hu-estimate of the tree used). */
+  async function fitTree(ctx, st, tr, scope, retranslate, street) {
+    const on = scope === 'upstream' ? ctx.linkedOpts.abstractUpstreamWhenOverMemory : ctx.linkedOpts.abstractLaterStreetsWhenOverMemory;
+    const estOf = (t) => ctx.bridge.huEstimate({ cfgText: JSON.stringify(t.cfg) }, { signal: ctx.signal, timeoutMs: tmo(ctx, MB.HU_DEFAULTS.timeoutMs.huEstimate) });
+    const est = await estOf(tr);
+    if (!on || !est.ok || !(est.output.stats && fin(est.output.stats.memMB))) return { tr, est };
+    const res = await huResources(ctx), limitMiB = Math.min(res.memMiB, MB.HU_GUARD.maxMiB), mem0 = est.output.stats.memMB;
+    if (mem0 <= limitMiB) return { tr, est };
+    const attempts = [{ level: 'exact', estimateMiB: mem0, fits: false, cfgSha256: sha256(JSON.stringify(tr.cfg)) }];
+    for (const lv of AB.ladder(scope, street, T6.HU_DEFAULT_SIZES, T6.HU_DEFAULTS.maxBets)) {
+      aborted(ctx);
+      const t2 = retranslate({ huSizes: lv.huSizes, maxBets: lv.maxBets });
+      if (!t2.ok) { attempts.push({ level: lv.id, translated: false, code: t2.code, reason: t2.reason }); continue; }
+      const e2 = await estOf(t2), m2 = e2.ok && e2.output.stats && fin(e2.output.stats.memMB) ? e2.output.stats.memMB : null;
+      attempts.push({ level: lv.id, estimateMiB: m2, fits: m2 !== null && m2 <= limitMiB, cfgSha256: sha256(JSON.stringify(t2.cfg)), maxBets: t2.maxBets, code: e2.ok ? null : e2.code });
+      if (m2 !== null && m2 <= limitMiB) {
+        const rec = AB.record(scope, lv, tr, t2, attempts, limitMiB);
+        if (!rec.mappings.allRecordedActionsExact) refuseStage('error', 'abstraction-mapping-failed', 'Stage ' + st.index + ': the abstracted tree (level ' + lv.id + ') does not keep every recorded action at its exact amount', { stage: st.index, mappings: rec.mappings.recordedActions });
+        st.record.abstraction = Object.assign(rec, { exactCfgSha256: attempts[0].cfgSha256, exactEstimateMiB: mem0, memMiB: res.memMiB, memorySource: res.memorySource });
+        ctx.warnings.push(warn('abstracted-tree', 'Stage ' + st.index + ' (' + st.street + '): ' + rec.label + '. The exact tree needs an estimated ' + mem0 + ' MiB, above ' + limitMiB + ' MiB; the abstracted tree ' + m2 + ' MiB. Setting '
+          + rec.setting + ' (opt-in). Every mapping is listed in linked.stages[' + st.index + '].abstraction; the result class is approximate-abstracted'));
+        return { tr: t2, est: e2 };
+      }
+    }
+    // nothing fits: recorded, then the exact tree goes to the engine, which refuses it as without the setting (hu-memory-refused)
+    st.record.abstraction = { applied: false, scope, setting: scope === 'upstream' ? 'abstractUpstreamWhenOverMemory' : 'abstractLaterStreetsWhenOverMemory', memoryLimitMiB: limitMiB, attempts,
+      note: 'no abstraction level fits; the exact tree is sent and refused by the engine (no smaller tree substituted silently)' };
+    return { tr, est };
+  }
+  async function solveHU(ctx, st, tr, pre) {
     const lim = ctx.request.limits, h = ctx.linkedOpts.hu, cfgText = JSON.stringify(tr.cfg);
     aborted(ctx); progress(ctx, 'hu-solve', 'stage ' + st.index + ' (' + st.street + '): DCFR, at most ' + h.maxIter + ' iterations, target ' + h.targetPct + ' % of the pot');
     const t0 = nowMs();
-    const est = await ctx.bridge.huEstimate({ cfgText }, { signal: ctx.signal, timeoutMs: tmo(ctx, MB.HU_DEFAULTS.timeoutMs.huEstimate) });
+    const est = pre && pre.est ? pre.est : await ctx.bridge.huEstimate({ cfgText }, { signal: ctx.signal, timeoutMs: tmo(ctx, MB.HU_DEFAULTS.timeoutMs.huEstimate) });
     if (est.ok) st.record.estimate = est.output.stats || null;
     const res = await huResources(ctx);
     st.record.memory = { memMiB: res.memMiB, source: res.memorySource, rule: res.rule ? { base: res.rule.base, ceiling: res.rule.ceiling, floorMiB: res.rule.floorMiB, floorApplied: res.rule.floorApplied, availableMemoryMiB: res.rule.availableMemoryMiB, machineSource: res.rule.machine.source } : null,
       estimateMiB: est.ok && est.output.stats && fin(est.output.stats.memMB) ? est.output.stats.memMB : null };
     st.record.threadChoice = { threads: res.threads, source: res.threadsSource, rule: res.threadRule ? { threads: res.threadRule.threads, speedup: res.threadRule.speedup, logicalProcessors: res.threadRule.logicalProcessors, machineSource: res.threadRule.machine.source } : null };
-    const r = await ctx.bridge.huSolve({ cfgText }, { maxIter: h.maxIter, targetPct: h.targetPct, checkEvery: h.checkEvery, core: h.core, threads: res.threads, memMiB: res.memMiB, keep: true, signal: ctx.signal, timeoutMs: tmo(ctx, MB.HU_DEFAULTS.timeoutMs.huSolve) });
+    // 0.37.0 Milestone 6.6 (package H, design 4 item 6): the solve limit from the measured time model (was a fixed 3,600 s), recorded
+    const tl = HT.limitFor({ stats: est.ok ? est.output.stats : null, threads: res.threads, maxIter: h.maxIter, checkEvery: h.checkEvery }, ctx.linkedOpts.huTimeLimit);
+    st.record.timeLimit = tl;
+    let solveTimeoutMs = tl.timeoutMs, limitedBy = null;
+    if (tl.analysisDeadline === 'cap') { const rem = remaining(ctx); if (rem < 1000) refuseStage('error', 'analysis-timeout', 'The analysis time limit (' + lim.timeoutMs + ' ms) was reached'); if (rem < solveTimeoutMs) { solveTimeoutMs = rem; limitedBy = 'the remaining analysis time (limits.timeoutMs; huTimeLimit.analysisDeadline cap)'; } }
+    else aborted(ctx);
+    st.measurements.timeLimitApplied = { timeoutMs: solveTimeoutMs, limitedBy, chargedToAnalysisLimit: tl.analysisDeadline === 'cap' };
+    // the warning is part of the stable form: it names the computed limit only (no wall-clock value); the applied limit (cut to the remaining
+    // analysis time under cap) is in measurements.timeLimitApplied (review of package H, finding 5)
+    ctx.warnings.push(warn('hu-time-limit', 'Stage ' + st.index + ' (' + st.street + ') DCFR time limit ' + tl.seconds + ' s: ' + tl.basis + (tl.analysisDeadline === 'exempt'
+      ? '; huTimeLimit.analysisDeadline exempt (labelled opt-in): the solve time is not charged to the analysis time limit limits.timeoutMs'
+      : '; at most the remaining analysis time (limits.timeoutMs, huTimeLimit.analysisDeadline cap); the applied limit is in measurements.timeLimitApplied')));
+    const ts = nowMs();
+    const r = await ctx.bridge.huSolve({ cfgText }, { maxIter: h.maxIter, targetPct: h.targetPct, checkEvery: h.checkEvery, core: h.core, threads: res.threads, memMiB: res.memMiB, keep: true, signal: ctx.signal, timeoutMs: solveTimeoutMs });
+    if (tl.analysisDeadline === 'exempt') ctx.deadline += nowMs() - ts;   // the solve is governed by its own limit (design 4 item 6)
     st.measurements.solveMs = ms2(nowMs() - t0);
-    tapOut(ctx, 'huSolve', { stage: st.index, street: st.street, ok: r.ok, code: r.ok ? null : r.code, message: r.ok ? null : r.message, output: r.ok ? r.output : null, estimate: est.ok ? est.output : null, memMiB: res.memMiB, memorySource: res.memorySource, engineGuardMiB: fin(r.engineGuardMiB) ? r.engineGuardMiB : null, threads: res.threads, solveMs: st.measurements.solveMs });
+    tapOut(ctx, 'huSolve', { stage: st.index, street: st.street, ok: r.ok, code: r.ok ? null : r.code, message: r.ok ? null : r.message, output: r.ok ? r.output : null, estimate: est.ok ? est.output : null, memMiB: res.memMiB, memorySource: res.memorySource, engineGuardMiB: fin(r.engineGuardMiB) ? r.engineGuardMiB : null, threads: res.threads, solveMs: st.measurements.solveMs, timeoutMs: solveTimeoutMs, timeLimit: tl });
     // package M2: the engine refuses before allocating when its estimate is above the memory argument: a LABELLED refusal (never a smaller tree)
     st.record.memory.engineGuardMiB = fin(r.engineGuardMiB) ? r.engineGuardMiB : null;
     const guardHit = !r.ok && r.code === MB.CODES.refused && /exceeds EIGHTMAX_MEMORY_MIB limit/.test(String(r.message || ''));
@@ -525,10 +596,20 @@ function createLinkedAnalyzer(cfg) {
       refuseStage('error', 'hu-memory-refused', 'Stage ' + st.index + ' (' + st.street + ') DCFR refused by the engine before allocating: the solve needs an estimated ' + st.record.memory.estimateMiB + ' MiB (--hu-estimate), above '
         + (st.record.memory.estimateMiB > res.memMiB ? 'the memory argument ' + res.memMiB + ' MiB (' + res.memorySource + ')' : 'the solver allocation guard ' + st.record.memory.engineGuardMiB + ' MiB (EIGHTMAX_MEMORY_MIB)')
         + (beyond ? '; the engine guard accepts at most ' + MB.HU_GUARD.maxMiB + ' MiB, so this tree cannot be solved by this engine at any memory setting' : '')
-        + '. Nothing was allocated and no smaller tree is substituted' + (beyond ? '' : '; more memory (hu.memMiB) is needed') + '. Engine: ' + r.message,
-        { stage: st.index, street: st.street, estimateMiB: st.record.memory.estimateMiB, memMiB: res.memMiB, memorySource: res.memorySource, engineGuardMiB: st.record.memory.engineGuardMiB, aboveEngineMaximum: beyond });
+        + '. Nothing was allocated and no smaller tree is substituted' + (beyond ? '' : '; more memory (hu.memMiB) is needed')
+        + (!st.record.abstraction ? '' : st.record.abstraction.applied
+          // review of package H, finding 4: a level fitted the Workbench limit but the engine still refused the abstracted tree
+          ? '; ' + st.record.abstraction.setting + ' is on and the abstracted tree of level ' + st.record.abstraction.level + ' (estimated ' + st.record.memory.estimateMiB + ' MiB, within the Workbench limit '
+            + st.record.abstraction.memoryLimitMiB + ' MiB) was sent, but the engine refused it (its allocation guard EIGHTMAX_MEMORY_MIB'
+            + (st.record.memory.engineGuardMiB !== null ? ' ' + st.record.memory.engineGuardMiB + ' MiB' : '') + ' or its memory argument is lower); attempts: '
+            + st.record.abstraction.attempts.map((a) => a.level + ' ' + (a.estimateMiB === undefined ? 'not translated' : a.estimateMiB + ' MiB')).join(', ')
+          : '; ' + st.record.abstraction.setting + ' is on but no abstraction level fits (' + st.record.abstraction.attempts.map((a) => a.level + ' ' + (a.estimateMiB === undefined ? 'not translated' : a.estimateMiB + ' MiB')).join(', ') + ', limit ' + st.record.abstraction.memoryLimitMiB + ' MiB)')
+        + '. Engine: ' + r.message,
+        { stage: st.index, street: st.street, estimateMiB: st.record.memory.estimateMiB, memMiB: res.memMiB, memorySource: res.memorySource, engineGuardMiB: st.record.memory.engineGuardMiB, aboveEngineMaximum: beyond,
+          abstraction: st.record.abstraction || null });
     }
-    if (!r.ok) refuseStage('error', r.code, 'Stage ' + st.index + ' DCFR solve failed: ' + r.message, { stage: st.index, stderr: String(r.stderr || '').slice(0, 400) });
+    if (!r.ok) refuseStage('error', r.code, 'Stage ' + st.index + ' DCFR solve failed: ' + r.message + (r.code === MB.CODES.timeout ? ' (time limit ' + Math.round(solveTimeoutMs / 1000) + ' s: ' + tl.basis + (limitedBy ? '; cut to ' + limitedBy : '') + ')' : ''),
+      { stage: st.index, stderr: String(r.stderr || '').slice(0, 400), timeLimit: r.code === MB.CODES.timeout ? Object.assign({}, tl, { appliedTimeoutMs: solveTimeoutMs, limitedBy }) : undefined, abstraction: st.record.abstraction || undefined });
     ctx.jobDirs.push(r.jobDir);
     const c64 = await ctx.bridge.huCheck64(r.solutionPath, { memMiB: res.memMiB, signal: ctx.signal, timeoutMs: tmo(ctx, MB.HU_DEFAULTS.timeoutMs.huCheck64) });
     Object.assign(st.record, { cfgSha256: sha256(cfgText), cfgCanonicalSha256: sha256(tr.cfgCanonical), solutionSha256: r.solutionSha256, solutionBytes: r.solutionBytes, iterations: r.iterations,
@@ -554,7 +635,9 @@ function createLinkedAnalyzer(cfg) {
     const live = T6.rootOf(dp, Rs).live, hu = live.length === 2;
     const route = hu && !ctx.huAvailable && ctx.linkedOpts.huFallback !== 'refuse' ? 'mw-mccfr-postflop' : undefined;
     if (hu && !route && !ctx.huAvailable) refuseStage('unsupported', 'engine-feature-missing', 'The decision is heads-up on the ' + Rs + ': it needs the DCFR solver (capabilities.huSolver), which engine ' + ctx.engine.engineId + ' (' + ctx.engine.engineVersion + ') does not list; huFallback "mw-mccfr" uses the MCCFR postflop route instead (labelled)');
-    const tr = T6.translate536(dp, Object.assign(A.translateOpts(rq), { rootStreet: Rs, ranges: W, heroFloor: ctx.linkedOpts.heroFloor, route, features: Object.assign({}, ctx.features) }));
+    const fopts = Object.assign(A.translateOpts(rq), { rootStreet: Rs, ranges: W, heroFloor: ctx.linkedOpts.heroFloor, route, features: Object.assign({}, ctx.features) });
+    const tr = T6.translate536(dp, fopts);
+    ctx.retranslateFinal = (x) => T6.translate536(dp, Object.assign({}, fopts, x));   // package H: the final tree with abstracted later streets
     if (!tr.ok) refuseStage('unsupported', tr.code, 'Final stage (' + Rs + ' root): ' + tr.reason, { stage: ctx.stages.length, details: tr.details || null });
     ctx.route = tr.route;
     if (hu && tr.route === 'mw-mccfr-postflop') warnings.push(ctx.huForcedMw ? warn('mw-route-for-heads-up', 'MCCFR postflop route used for a heads-up spot (huFallback mw-mccfr-always: chosen by the caller for a comparison, the DCFR solver is not used)') : warn('mw-route-for-heads-up'));
@@ -663,8 +746,11 @@ function createLinkedAnalyzer(cfg) {
   async function finalHU(ctx, tr) {
     const dp = ctx.dp, bb = dp.format.bb, warnings = ctx.warnings;
     const st = newStage(ctx, tr.rootStreet, 'hu-dcfr', 'dcfr'); st.record.final = true;
+    // 0.37.0 Milestone 6.6 (package H): a final tree above the memory -> later streets abstracted (labelled) when abstractLaterStreetsWhenOverMemory is on
+    const fit = await fitTree(ctx, st, tr, 'later-streets', ctx.retranslateFinal, ctx.dp.street);
+    tr = fit.tr;
     st.record.rangesIn = rangeBlock(tr); st.record.line = tr.steps.map((x) => x.historyIndex); st.record.assumptions = tr.model.assumptions.slice();
-    const sol = await solveHU(ctx, st, tr);
+    const sol = await solveHU(ctx, st, tr, fit);
     const t3 = nowMs(), nd = await huNode(ctx, st, sol.solutionPath, tr.node.path); ctx.timing.nodeMs = ms2(nowMs() - t3);
     ctx.bridge.cleanup(sol.jobDir);
     const out = nd.output; st.record.nodeOutputSha256 = nd.outputSha256;
@@ -831,8 +917,10 @@ function createLinkedAnalyzer(cfg) {
     }
     if (ctx.linkedOpts.rootRanges !== 'linked') warnings.push(warn('model-assumption', 'root ranges ' + (ctx.linkedOpts.rootRanges === 'uniform' ? 'uniform (assumption: uniform ranges; the recorded line before the ' + R0 + ' is not solved)' : 'given by the caller (not solved here)')));
     const stableStages = ctx.stages.map((s) => s.record);
+    const abst = ctx.stages.filter((s) => s.record.abstraction && s.record.abstraction.applied === true);   // package H: never silent
     const label = 'EightMax ' + ctx.engine.engineVersion + ' ' + (fr.tr.route === 'hu-dcfr' ? 'heads-up DCFR' : 'MCCFR postflop') + ' native calculation, ' + R0 + ' root' + (ctx.linkedOpts.rootRanges === 'linked' ? ', linked over ' + ctx.stages.length + ' stage' + (ctx.stages.length === 1 ? '' : 's') : ', ' + ctx.linkedOpts.rootRanges + ' ranges')
-      + ' (mwcli build ' + ctx.engine.build + (ctx.engine.devOverride ? ', dev-override' : '') + ')' + (overridden ? ' / OVERRIDE: range fallback above threshold' : '');
+      + ' (mwcli build ' + ctx.engine.build + (ctx.engine.devOverride ? ', dev-override' : '') + ')' + (overridden ? ' / OVERRIDE: range fallback above threshold' : '')
+      + (abst.length ? ' / ' + abst.map((s) => 'stage ' + s.index + ' ' + s.record.abstraction.label).join('; ') + ' (approximate-abstracted)' : '');
     const source = { kind: 'native-calculation', label, detail: Object.assign({}, fr.detail, { stages: stableStages.length }) };
     if (insuff.length) {
       return refusal(ctx, 'insufficiently-trained', 'insufficiently-trained', 'The quality checks failed: ' + insuff.join('; ') + '. No recommendation is shown (raise the budgets)',
@@ -840,7 +928,7 @@ function createLinkedAnalyzer(cfg) {
     }
     const parts = {
       source, node: fr.node, hero: heroOf(dp, fr.heroExtra), actions: fr.actions, betSizes: fr.actions.filter((a) => a.kind === 'raise' || a.kind === 'all-in').map((a) => a.toBB), aggregate: null,
-      resultClass: 'approximate', coverage: { status: 'exact', quality: fr.quality, warnings }, reproducibility: fr.repro, resources: { stages: ctx.stages.length },
+      resultClass: abst.length ? AB.RESULT_CLASS : 'approximate', coverage: { status: 'exact', quality: fr.quality, warnings }, reproducibility: fr.repro, resources: { stages: ctx.stages.length },
       errors: ctx.extraErrors.slice(),
     };
     const v = DV.validate(dp, parts, { rootStreet: R0 }), problems = v.problems.concat(fr.map.problems.filter((p) => p.code !== 'engine-action-illegal'));

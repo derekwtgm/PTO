@@ -160,3 +160,56 @@ build gave the same numbers in every cell of the table: scenario `first-in-CO`,
 
 The policy-average first runs reproduce the 6.5 numbers of 5.36 exactly (1.0011278663484662 bb: the recorded chain
 `tests/fixtures/m65/mw-chain`; 1.099 bb: the comment of the linked-quality test).
+
+## Package H (design 4 items 4 and 6: resource-aware DCFR time limit, labelled abstraction; P1 leftovers)
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/linked-analysis-0370m65.test.cjs` ("exports, thresholds, defaults, option checks": `R.RESULT_CLASSES`) | the result classes are exactly `exact, approximate, precomputed, insufficiently-trained, unsupported, error` | the same six in the same order, then `approximate-abstracted` | Design 4 item 4: a native result solved on (or with ranges propagated through) an explicitly abstracted heads-up tree must carry its own class, never `approximate`, so that it can be counted SEPARATELY in every coverage table. The class is only produced with the opt-in settings (`abstractUpstreamWhenOverMemory` / `abstractLaterStreetsWhenOverMemory`, both off by default); with the defaults no result changes class. Every other assertion of the test is unchanged (`DEFAULTS.hu` is still compared whole: the new settings sit beside it). |
+
+Nothing else changed in an earlier test. The new behaviour is covered by new test files:
+
+- `tests/hu-limits-0370m66.test.cjs`: the time-limit options; the prediction and the speed-up rule; floor / ceiling / fixed / no
+  estimate; the committed model `analysis/hu-time-model-0370m66.json` equals the fit of the committed evidence
+  (`evidence/0.37.0-m66/hu-time-model/`) and, IN-SAMPLE, is never below one of the fitted runs (every predicted / measured ratio >= 1;
+  true by construction, not a bound for other runs or larger trees); the bridge accepts
+  a `--hu-solve` limit up to 14,400,000 ms and refuses 14,400,001 (other verbs keep 7,200,000); the analyzer with the STUB engine
+  `tests/fixtures/m65/fake-engines/fake-hu-time.sh`: the limit recorded in the stage and passed to the bridge (3,600 s at the floor,
+  14,400 s at the ceiling with `exempt`, 900 s in fixed mode), and the deadline rule (`cap`, the default: the same request is cut to
+  the remaining analysis time and refused, a 4 h limit is recorded but the applied one is the remaining time, the warning names the
+  computed limit only; `exempt`, the labelled opt-in: a 3 s solve completes under `limits.timeoutMs` 2,500); `--hu-time-exempt` of the
+  two coverage tools.
+- `tests/abstraction-0370m66.test.cjs`: settings default off; the ladders; the mappings; the STUB engine
+  `tests/fixtures/m65/fake-engines/fake-hu-abs.sh` (logic in `tests/fixtures/m66/fake-engines/fake-hu-abs.cjs`): off -> `hu-memory-refused`
+  as in 6.5; on -> level U2 sent to the engine with every mapping and attempt listed; on with nothing fitting -> `hu-memory-refused`
+  listing every attempt, the EXACT tree sent; a fitting level refused by a lower engine guard (message names the level sent); the
+  success path with the fake answering the abstracted tree from the recorded exact-tree solve (class `approximate-abstracted`, label,
+  propagation, CLI exit 4); the result rules of `approximate-abstracted`; the report rows and HTML; a REAL 5.37 run gated on
+  `EIGHTMAX_M66_MWCLI_537`.
+- `tests/engine-manifest-537-0370m66.test.cjs`: the 5.37 manifests made with `--workbench 0.37.0-m6.6` (evidence
+  `evidence/0.37.0-m66/engine-manifest-537/`), and a byte-for-byte regeneration from a REAL Linux 5.37 mwcli when
+  `EIGHTMAX_M66_MWCLI_537` is set (skipped otherwise).
+
+Product changes an existing test could notice, without a changed expectation: the DCFR solve limit is no longer a fixed 3,600 s
+(`docs/RESOURCE-LIMITS-AND-ABSTRACTION-0.37.0-M6.6.md`); as in 6.5 the solve is charged to `limits.timeoutMs` by default
+(`analysisDeadline: 'cap'`; `exempt` is a labelled opt-in, `--hu-time-exempt` in the coverage tools; `{mode: 'fixed', fixedSeconds:
+3600}` is the 6.5 limit); the hand CLI exits 4 (was 1) for the new class `approximate-abstracted`, which only the opt-in settings
+produce; every heads-up stage has a
+`timeLimit` record and the warning `hu-time-limit`; `tools/solver-coverage-0370m65.cjs` and `tools/decisions62-0370m65.cjs` add
+separate abstracted counts (`P.abstracted`, `tallyAbstracted`; the existing `total`, `tally`, `perStreet` keys are unchanged except
+that `perStreet` rows gain `usableAbstracted` only when such a result exists) and a table column; six measurement tools name the
+running Workbench version in `createdBy.workbench` and their titles (were the literal `0.37.0-m6.5`).
+
+### Package H review fix pass (adversarial review, findings 1-9)
+
+Only package H's OWN new tests changed; no earlier test and no threshold changed.
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/hu-limits-0370m66.test.cjs` (options) | `HT.DEFAULTS.analysisDeadline` is `exempt` | `cap` | Review finding 1: `exempt` as the default silently lifted `limits.timeoutMs` (service default and operator maximum, coverage-tool cell budgets) from every DCFR solve; the design asked only to replace the fixed 3,600 s bridge limit. |
+| same file (limit recorded / passed) | runs with the analyzer default `limits.timeoutMs` (900,000 ms) and expects the bridge to get 3,600,000 / 14,400,000 / 900,000 ms | the floor and fixed runs give `limits.timeoutMs` 7,200,000 (so the remaining time does not cut them); the 4 h ceiling run uses the opt-in `exempt`; a new check: under `cap` the 4 h limit is recorded and the applied one is the remaining time | follows from the default `cap`; the expected numbers are unchanged |
+| same file (deadline rule) | "exempt (default) ... cap does" | "cap (default) ... exempt (labelled opt-in) does not" | the same two runs with the default swapped |
+| same file (warning) | the warning matched `3600 s` | also matches `analysisDeadline cap`; under `cap` it names the computed limit and never the applied, wall-clock dependent value | review finding 5: warnings are part of the stable form |
+| same file (model) | "never predicts less than a measured run" | "in-sample it never predicts less than a measured run (the fitted runs only)"; the same assertion | review finding 2: wording; the assertion is unchanged |
+| `tests/abstraction-0370m66.test.cjs` | - | new tests (success path, engine guard message, real 5.37 gated) | review findings 3, 4, 6 |
+| `tests/engine-manifest-537-0370m66.test.cjs` | - | the Windows manifest records `buildEmbeddedCheck`; a new test of `--check-embedded-build` | review finding 8 |

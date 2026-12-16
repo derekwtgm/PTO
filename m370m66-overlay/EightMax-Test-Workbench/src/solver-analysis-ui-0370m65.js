@@ -436,12 +436,18 @@
       if (fba.rows.length) table(b, fba.head, fba.rows).id = 'sa66-fallback-by-action';
       const evr = REP.evRunRows(r), evp = el('p', evr.text, evr.decision === 'capped' || evr.decision === 'secondFailed' ? 'sa-warn' : evr.available ? '' : 'muted'); evp.id = 'sa66-ev-runs-text'; b.appendChild(evp);
       if (evr.rows.length) table(b, evr.head, evr.rows).id = 'sa66-ev-runs';
+      // 0.37.0 Milestone 6.6 (package H, design 4 items 4 and 6): an ABSTRACTED heads-up tree (never silent) and the DCFR time limit
+      const ab = REP.abstractionRows(r), abp = el('p', ab.text, ab.abstracted ? 'sa-warn' : 'muted'); abp.id = 'sa66-abstraction-text'; b.appendChild(abp);
+      if (ab.rows.length) table(b, ab.head, ab.rows).id = 'sa66-abstraction';
+      if (ab.attempts.length) table(b, ['Stage', 'Street', 'Level tried', 'Estimate', 'Fits', 'Memory limit'], ab.attempts).id = 'sa66-abstraction-attempts';
+      const tl = REP.timeLimitRows(r), tlp = el('p', tl.text, tl.available ? '' : 'muted'); tlp.id = 'sa66-time-limit-text'; b.appendChild(tlp);
+      if (tl.rows.length) table(b, tl.head, tl.rows).id = 'sa66-time-limit';
       // linked stages
       const rows = REP.stageRows(r);
       b.appendChild(el('h4', 'Linked analysis: every street stage with its route and figures'));
       if (rows.length) {
         const t = table(b, ['Stage', 'Street', 'Route', 'Budget', 'Deals / iterations', 'Store', 'Time', 'Peak memory', 'Threads req. / used', 'Rows / table', 'Range fallback (largest seat share)', 'Exploitability', 'State SHA-256'],
-          rows.map((s) => [s.index + (s.final ? ' (final)' : ''), s.street, s.routeText, int(s.budget), int(s.deals) + (fin(s.iterations) ? ' / ' + int(s.iterations) : ''), s.store || '-', secs(s.trainMs), mib(s.peakRssMiB),
+          rows.map((s) => [s.index + (s.final ? ' (final)' : ''), s.street, s.routeText + (s.abstraction ? ' - ABSTRACTED tree (' + s.abstraction + ')' : ''), int(s.budget), int(s.deals) + (fin(s.iterations) ? ' / ' + int(s.iterations) : ''), s.store || '-', secs(s.trainMs), mib(s.peakRssMiB),
             (fin(s.threadsRequested) ? s.threadsRequested : '-') + ' / ' + (fin(s.threadsUsed) ? s.threadsUsed : '-'), int(s.rows) + (fin(s.tableMiB) ? ' / ' + mib(s.tableMiB) : ''), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-',
             fin(s.exploitabilityPct) ? s.exploitabilityPct + ' % of the pot' + (s.targetReached === false ? ' (target not reached)' : '') : '-', REP.short(s.stateSha256)]));
         t.id = 'sa65-stages';

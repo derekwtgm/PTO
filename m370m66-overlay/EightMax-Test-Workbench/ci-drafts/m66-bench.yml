@@ -1,0 +1,244 @@
+name: EightMax Workbench 0.37.0 Milestone 6.6 package B - sharded benchmark (134 cells, 62 decisions, unseen set, value stability)
+# DRAFT written by package B in the Workbench tree (ci-drafts/m66-bench.yml); the main thread installs it as .github/workflows/m66-bench.yml
+# on the repository branch that holds the request. Pattern: the 6.5 study workflow m65-study.yml (plan / run / merge), plus an engine job.
+# Trigger: a push of m66-bench-request.json (format m66-bench-request v1, see ci-drafts/m66-bench-request.json and
+# docs/BENCHMARKS-0.37.0-M6.6.md), or a manual dispatch. The branch holds:
+#   m66-bench-request.json        the request (round, Workbench tree archive and SHA-256, engine selection, sets, report inputs)
+#   m66-bench/tree.tar.gz         git archive of the committed Workbench tree (git archive of tools/bench-ci-0370m66.cjs pack-paths)
+#   m66-bench/bin/mwcli536        only for engine.select release-536: the EightMax 5.36 Linux release build 7f8469d8a33cab7f
+#   m66-bench/b0/*.jsonl          optional: the B0 outputs the report compares with (report.files)
+# Jobs:
+#   plan     checks the tree SHA-256, validates the request (tools/bench-ci-0370m66.cjs plan) and makes the matrix (set x shard)
+#   engine   ONE engine for every shard: release-536 = the committed program (SHA-256 and build checked against the request);
+#            build-537 = EightMax 5.37 compiled HERE from the exact commit named in the request (branch eightmax-5.37, EightMax/source,
+#            gcc-13 as the 5.37 workflow's Linux build); its build id and SHA-256 are recorded (engine.json), expectBuild checked if given
+#   run      one job per shard on ubuntu-latest (Linux), at most 300 minutes; the tool itself is stopped at the set's timeoutMinutes
+#            (<= 285) so that the partial JSONL, the log and the meta are still uploaded; a stopped or failed shard is RECORDED, never
+#            hidden (SUMMARY.json shardsTimedOut / shardsFailed / shardsMissing)
+#   merge    concatenates the shard outputs, builds the tables (tools/bench-report-0370m66.cjs: produced / quality-approved /
+#            approximate-abstracted / refused per street, B0 vs B1, the unseen set, per-cell tables; targets shown, never passes) and
+#            pushes everything as JSONL + reports to a NEW branch m66-0370-results/<run id>-<round> (design 6.3: <run>-<job>, job = the request round) (attempt > 1: -attempt-<n>); nothing else
+# Only the merge job may write. No secrets; nothing is downloaded except the actions below and the Ubuntu packages of the 5.37 build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [workbench-0370-milestone-6.6]
+    paths: ['m66-bench-request.json']
+permissions:
+  contents: read
+concurrency:
+  group: m66-bench-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  REQ: m66-bench-request.json
+  PIN_GCC13: 13.3.0-6ubuntu2~24.04.1
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      maxParallel: ${{ steps.p.outputs.maxParallel }}
+      round: ${{ steps.p.outputs.round }}
+      engineSelect: ${{ steps.p.outputs.engineSelect }}
+      engineCommit: ${{ steps.p.outputs.engineCommit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-bench/tree.tar.gz
+            /m66-bench-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree (SHA-256 of the request) and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-bench/*.tar.gz) ;; *) echo "tree.file must be m66-bench/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+      - id: p
+        run: node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" plan --repo "$GITHUB_WORKSPACE" --request "$REQ"
+
+  engine:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-bench/
+            /m66-bench-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-bench/*.tar.gz) ;; *) echo "tree.file must be m66-bench/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+          mkdir -p "$RUNNER_TEMP/engine"
+      - name: release-536 - the committed EightMax 5.36 Linux release program
+        if: needs.plan.outputs.engineSelect == 'release-536'
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).engine.file))')
+          case "$F" in m66-bench/*) ;; *) echo "engine.file must be under m66-bench/"; exit 1;; esac
+          cp "$F" "$RUNNER_TEMP/engine/mwcli" && chmod +x "$RUNNER_TEMP/engine/mwcli"
+          echo "release-536: $F" > "$RUNNER_TEMP/engine/source.txt"
+      - name: build-537 - check out the exact EightMax 5.37 commit of the request
+        if: needs.plan.outputs.engineSelect == 'build-537'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.engineCommit }}
+          path: em
+      - name: build-537 - compile the Linux mwcli (gcc-13, EightMax/source)
+        if: needs.plan.outputs.engineSelect == 'build-537'
+        env:
+          COMMIT: ${{ needs.plan.outputs.engineCommit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C em rev-parse HEAD)" = "$COMMIT" || { echo "checked-out commit differs from the request"; exit 1; }
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zlib1g-dev libssl-dev "gcc-13=$PIN_GCC13" "g++-13=$PIN_GCC13" > /dev/null
+          dpkg-query -W -f='${Package} ${Version}\n' gcc-13 g++-13 zlib1g-dev libssl-dev | tee "$RUNNER_TEMP/engine/toolchain.txt"
+          node --version | tee -a "$RUNNER_TEMP/engine/toolchain.txt"
+          cd em/EightMax
+          cat source/VERSION
+          node source/tools/build.js build
+          CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          cp build/linux/mwcli "$RUNNER_TEMP/engine/mwcli" && chmod +x "$RUNNER_TEMP/engine/mwcli"
+          echo "build-537: commit $COMMIT" > "$RUNNER_TEMP/engine/source.txt"
+      - name: record the engine (build id, version, SHA-256; checked against the request)
+        run: node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" engine-info --repo "$GITHUB_WORKSPACE" --request "$REQ" --mwcli "$RUNNER_TEMP/engine/mwcli" --out "$RUNNER_TEMP/engine/engine.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m66-${{ needs.plan.outputs.round }}-engine
+          path: ${{ runner.temp }}/engine/
+          retention-days: 14
+          if-no-files-found: error
+
+  run:
+    needs: [plan, engine]
+    name: run ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.maxParallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-bench/tree.tar.gz
+            /m66-bench-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-bench/*.tar.gz) ;; *) echo "tree.file must be m66-bench/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+      - uses: actions/download-artifact@v4
+        with:
+          name: m66-${{ needs.plan.outputs.round }}-engine
+          path: ${{ runner.temp }}/engine
+      - name: the machine
+        run: |
+          chmod +x "$RUNNER_TEMP/engine/mwcli"
+          nproc; free -m; uptime; cat "$RUNNER_TEMP/engine/engine.json"
+      - name: prepare the shard (engine checked; arguments, meta and environment written)
+        run: |
+          chmod +x "$RUNNER_TEMP/engine/mwcli"; nproc; free -m
+          node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" prepare --repo "$GITHUB_WORKSPACE" --request "$REQ" --set "${{ matrix.set }}" --shard "${{ matrix.shard }}/${{ matrix.n }}" --results "$GITHUB_WORKSPACE/results" --engine "$RUNNER_TEMP/engine/engine.json" --mwcli "$RUNNER_TEMP/engine/mwcli"
+      - name: run the shard (the tool stops at the set's timeoutMinutes; the job at 300)
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/tree"
+          mapfile -t A < "$BENCH_ARGS"
+          S=$SECONDS
+          timeout --kill-after=30s "${BENCH_TIMEOUT_MIN}m" node "$BENCH_TOOL" "${A[@]}" 2>&1 | tee -a "$BENCH_LOG"
+          C=${PIPESTATUS[0]}
+          node tools/bench-ci-0370m66.cjs finish --repo "$GITHUB_WORKSPACE" --request "$GITHUB_WORKSPACE/$REQ" --set "${{ matrix.set }}" --shard "${{ matrix.shard }}/${{ matrix.n }}" --results "$GITHUB_WORKSPACE/results" --exit-code "$C" --wall-seconds "$((SECONDS - S))"
+          exit "$C"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-${{ needs.plan.outputs.round }}-${{ matrix.name }}
+          path: results/
+          retention-days: 14
+          if-no-files-found: warn
+
+  merge:
+    needs: [plan, engine, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-bench/
+            /m66-bench-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree and extract it
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-bench/*.tar.gz) ;; *) echo "tree.file must be m66-bench/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: m66-${{ needs.plan.outputs.round }}-*
+          path: dl
+      - name: merge the shard outputs and build the tables
+        run: |
+          E="dl/m66-${{ needs.plan.outputs.round }}-engine/engine.json"
+          node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" merge --repo "$GITHUB_WORKSPACE" --request "$REQ" --in dl --out out --engine "$E"
+          cp -r "dl/m66-${{ needs.plan.outputs.round }}-engine" out/engine || true
+          rm -f out/engine/mwcli
+          echo "plan ${{ needs.plan.result }}, engine job ${{ needs.engine.result }}, shard jobs ${{ needs.run.result }}" > out/JOBS.txt
+      - name: push the results to m66-0370-results/<run id>-<round> (that new branch only; design 6.3 name)
+        env:
+          TOKEN: ${{ github.token }}
+          ROUND: ${{ needs.plan.outputs.round }}
+        run: |
+          set -euo pipefail
+          BR="m66-0370-results/${GITHUB_RUN_ID}-${ROUND}"
+          if [ "${GITHUB_RUN_ATTEMPT}" != "1" ]; then BR="${BR}-attempt-${GITHUB_RUN_ATTEMPT}"; fi
+          find out -type f -size +90M -print -exec gzip -9 {} \;
+          cd out
+          git init -q -b "$BR"
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "m66 benchmark results: round ${{ needs.plan.outputs.round }}, run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT} of ${GITHUB_SHA}"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BR}"
+          echo "pushed ${BR}"
+      - name: fail the run when a planned shard is missing, timed out, failed or unfinished (after the push; never green when incomplete)
+        run: |
+          node -e 'const s=require("./out/SUMMARY.json"); if (s.complete !== true) { console.log("INCOMPLETE: " + s.sets.filter((x) => x.shardsMissing.length || x.shardsTimedOut.length || x.shardsFailed.length || x.shardsUnfinished.length).map((x) => x.id).join(", ")); process.exit(1); } console.log("every planned shard finished")'

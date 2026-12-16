@@ -1,0 +1,20 @@
+#!/bin/bash
+# local replay of the run job steps of ci-drafts/m66-bench.yml (prepare / run / finish), one shard after the other
+T=<work>/dev66/EightMax-Test-Workbench
+E2E=<scratch>/B/e2e
+cd $E2E/repo
+for job in unseen-b1:1:2 unseen-b1:2:2 stab-unseen:1:1; do
+  IFS=: read SET I N <<< "$job"
+  export GITHUB_ENV=$E2E/env-$SET-$I; : > $GITHUB_ENV
+  node $T/tools/bench-ci-0370m66.cjs prepare --repo . --request m66-bench-request.json --set $SET --shard $I/$N --results $E2E/results --engine $E2E/engine/engine.json --mwcli $E2E/engine/mwcli || { echo PREPARE FAIL; continue; }
+  ( set -a; . $GITHUB_ENV; set +a
+    cd $T
+    mapfile -t A < "$BENCH_ARGS"
+    S=$SECONDS
+    timeout --kill-after=30s "${BENCH_TIMEOUT_MIN}m" node "$BENCH_TOOL" "${A[@]}" 2>&1 | tee -a "$BENCH_LOG"
+    C=${PIPESTATUS[0]}
+    node tools/bench-ci-0370m66.cjs finish --repo $E2E/repo --request $E2E/repo/m66-bench-request.json --set $SET --shard $I/$N --results $E2E/results --exit-code "$C" --wall-seconds "$((SECONDS - S))"
+    echo "SHARD $SET $I/$N exit $C" )
+done
+node $T/tools/bench-ci-0370m66.cjs merge --repo . --request m66-bench-request.json --in $E2E/results --out $E2E/out --engine $E2E/engine/engine.json > $E2E/merge.log; echo MERGE $?
+echo DONE

@@ -1,0 +1,6 @@
+set -x
+export EIGHTMAX_M65_MWCLI=<work>/em536/src/build/linux/mwcli EIGHTMAX_M65_MWCLI_SHA256=66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34
+cd <work>/dev66/EightMax-Test-Workbench
+timeout 1500 node tools/solver-coverage-0370m65.cjs --out <scratch>/B/smoke/unseen-b1.jsonl --profile m64 --set-file tests/fixtures/m66/bench/unseen-set-0370m66.json --ids 'U66:t8:preflop:03,U66:t6:river:02,U66:t8:river:03' --run-hu --hu-mem 2048 --hu-threads 2 --ev-two-stage --ev-time-budget-s 30 --ev-policy auto --abstract-upstream --timeout-s 600 --report <scratch>/B/smoke/unseen-b1-report.json --md <scratch>/B/smoke/unseen-b1.md; echo EXIT $?
+timeout 1500 node tools/decisions62-0370m65.cjs --out <scratch>/B/smoke/d62-b1.jsonl --ids 'B:t8:25bb:flop:multiway:first' --budgets 100000 --studies preflop-rooted,postflop-rooted --threads 1 --mem 2048 --ev-samples 2000 --ev-two-stage --ev-time-budget-s 30 --ev-policy auto --abstract-upstream --timeout-s 600; echo EXIT $?
+timeout 1500 node tools/stability-0370m66.cjs --out <scratch>/B/smoke/stab-unseen.json --set-file tests/fixtures/m66/bench/unseen-set-0370m66.json --ids 'U66:t6:river:02' --seeds 1,2,3 --budget 20000 --threads 1 --mem 1024 --ev-samples 2000 --timeout-s 600 --md <scratch>/B/smoke/stab-unseen.md; echo EXIT $?

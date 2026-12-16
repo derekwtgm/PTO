@@ -10,6 +10,8 @@
  *   compareResults(a, b, labels)   -> side by side figures of two results of the SAME decision and every difference found
  *   buildReport(parts)             -> the complete report document {format eightmax-workbench-analysis-report, version 1, ...}
  *   reportHtml(report)             -> one self-contained HTML page (inline CSS, no script, no external asset, no link)
+ *   abstractionRows(result)        -> 0.37.0 Milestone 6.6 (package H): every size-list mapping and attempt of an ABSTRACTED heads-up tree
+ *   timeLimitRows(result)          -> 0.37.0 Milestone 6.6 (package H): the DCFR time limit of every heads-up stage (model, safety, clamp)
  * Nothing here claims game-theory-optimal play: every report carries gtoClaim false and accuracyVerified false. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -109,11 +111,39 @@
     return { available: true, text, head: EVR_HEAD, rows, decision: ts.decision };
   }
 
+  // 0.37.0 Milestone 6.6 (package H, design 4 items 4 and 6): the abstraction of a heads-up tree and the DCFR time limit, for the report
+  // and the panel (one definition for both). An abstracted result is never shown as an exact-tree result.
+  const ABS_HEAD = Object.freeze(['Stage', 'Street', 'Scope', 'Level', 'Street / side / list', 'Exact sizes', 'Abstracted sizes', 'Removed (mapped to nothing)']);
+  /** {abstracted, text, head, rows, attempts}: every size-list mapping of every abstracted stage (linked.stages[i].abstraction). */
+  function abstractionRows(r) {
+    const A = isObj(r) && isObj(r.linked) && isObj(r.linked.abstraction) ? r.linked.abstraction : null;
+    if (!A) return { abstracted: false, text: 'Abstraction: none (every heads-up tree was the exact tree; the settings abstractUpstreamWhenOverMemory / abstractLaterStreetsWhenOverMemory are off by default).', head: ABS_HEAD, rows: [], attempts: [] };
+    const rows = [], attempts = [];
+    for (const s of stagesOf(r)) {
+      const a = isObj(s.abstraction) ? s.abstraction : null; if (!a) continue;
+      for (const x of arr(a.attempts)) attempts.push([s.index, s.street, x.level, fin(x.estimateMiB) ? x.estimateMiB + ' MiB' : x.translated === false ? 'not translated (' + (x.code || '?') + ')' : '-', x.fits ? 'fits' : 'does not fit', fin(a.memoryLimitMiB) ? a.memoryLimitMiB + ' MiB' : '-']);
+      if (!a.applied || !isObj(a.mappings)) continue;
+      for (const l of arr(a.mappings.sizeLists).filter((x) => x.changed)) rows.push([s.index, s.street, a.scope, a.level, l.street + ' / ' + l.side + ' / ' + l.which, l.exact || '(none)', l.abstracted || '(none)', arr(l.removed).map((x) => x.size).join(', ') || '-']);
+      if (isObj(a.mappings.maxBets) && a.mappings.maxBets.exact !== a.mappings.maxBets.abstracted) rows.push([s.index, s.street, a.scope, a.level, 'raise cap (bets per street)', a.mappings.maxBets.exact, a.mappings.maxBets.abstracted, '-']);
+    }
+    const text = A.applied ? 'ABSTRACTED heads-up tree (result class approximate-abstracted; opt-in setting ' + Object.keys(A.settings || {}).filter((k) => A.settings[k] === true).join(', ') + '): '
+      + arr(A.stages).map((x) => x.label).join('; ') + '. Every recorded action stays at its exact amount; the sizes removed do not exist in the abstracted tree. The quality checks are computed as for any result. Counted SEPARATELY from exact-tree results in every coverage table.'
+      : 'Abstraction was tried but no level fitted the memory: the exact tree was sent and refused (no smaller tree was substituted).';
+    return { abstracted: A.applied === true, text, head: ABS_HEAD, rows, attempts };
+  }
+  const TL_HEAD = Object.freeze(['Stage', 'Street', 'Mode', 'Limit (s)', 'Predicted (s)', 'Safety', 'Floor / ceiling (s)', 'Clamped', 'Charged to the analysis limit', 'Basis']);
+  /** The DCFR time limit of every heads-up stage (linked.stages[i].timeLimit): {available, text, head, rows}. */
+  function timeLimitRows(r) {
+    const rows = stagesOf(r).filter((s) => isObj(s.timeLimit)).map((s) => { const t = s.timeLimit, m = isObj(s.measurements) && isObj(s.measurements.timeLimitApplied) ? s.measurements.timeLimitApplied : {};
+      return [s.index, s.street, t.mode, fin(m.timeoutMs) ? fmtNum(m.timeoutMs / 1000, 0) : fmtNum(t.seconds, 0), isObj(t.predicted) ? fmtNum(t.predicted.seconds, 1) : '-', t.mode === 'fixed' ? '-' : t.safety, t.floorSeconds + ' / ' + t.ceilingSeconds, t.clamped || '-', m.chargedToAnalysisLimit === true ? 'yes (cap)' : 'no (exempt)', t.basis + (m.limitedBy ? '; cut to ' + m.limitedBy : '')]; });
+    return { available: rows.length > 0, text: rows.length ? 'Heads-up DCFR time limit: the measured time model (analysis/hu-time-model-0370m66.json) x safety, between the floor and the ceiling (0.37.0 Milestone 6.6; was a fixed 3,600 s).' : 'Heads-up DCFR time limit: no heads-up DCFR stage (or a result made before 0.37.0 Milestone 6.6).', head: TL_HEAD, rows };
+  }
+
   /** What the result does not establish. ctx: {convergence:{checks}, verification:{checks}, gpu:{used:false, text}, notRun:[text]}. */
   function limitations(result, ctx) {
     const c = isObj(ctx) ? ctx : {}, r = isObj(result) ? result : {};
     const assumptions = [], seen = new Set(), add = (t) => { const s = String(t); if (!seen.has(s)) { seen.add(s); assumptions.push(s); } };
-    for (const w of warningsOf(r)) if (w && w.code === 'model-assumption') add(w.message);
+    for (const w of warningsOf(r)) if (w && (w.code === 'model-assumption' || w.code === 'abstracted-tree')) add(w.message);   // package H: an abstracted tree is an assumption
     for (const s of stagesOf(r)) for (const a of arr(s.assumptions)) add('stage ' + s.index + ' (' + s.street + '): ' + a);
     const det = isObj(r.source) && isObj(r.source.detail) ? r.source.detail : {};
     if (isObj(det.model) && Array.isArray(det.model.assumptions)) for (const a of det.model.assumptions) add(a);
@@ -147,7 +177,8 @@
         trainMs: fin(m.trainMs) ? m.trainMs : fin(m.solveMs) ? m.solveMs : null, peakRssMiB: m.peakRssMiB, rows: s.rows, tableMiB: s.tableMiB, threadsRequested: m.threadsRequested, threadsUsed: m.threadsUsed, specSha256: s.specSha256 || s.cfgSha256 || null,
         stateSha256: s.stateSha256 || s.solutionSha256 || null, rangeFallback: sh, rangeFallbackMax: s.rangeFallbackMaxShare, rangeMasses: s.rangeMasses || null, rangesMethod: s.rangesMethod || null,
         store: isObj(m.store) ? m.store.hit + (m.store.origin ? ' (' + m.store.origin + ')' : '') : null, storeKey: isObj(m.store) ? m.store.key : null,
-        exploitabilityPct: fin(s.exploitabilityPct) ? s.exploitabilityPct : null, targetReached: s.targetReached === undefined ? null : s.targetReached, heroRow: s.heroRow || null, final: s.final === true };
+        exploitabilityPct: fin(s.exploitabilityPct) ? s.exploitabilityPct : null, targetReached: s.targetReached === undefined ? null : s.targetReached, heroRow: s.heroRow || null, final: s.final === true,
+        abstraction: isObj(s.abstraction) && s.abstraction.applied ? s.abstraction.level : null, timeLimitSeconds: isObj(s.timeLimit) && fin(s.timeLimit.seconds) ? s.timeLimit.seconds : null };   // package H
     });
   }
 
@@ -246,9 +277,12 @@
       const fba = fallbackByActionRows(r), evr = evRunRows(r);   // 0.37.0 Milestone 6.6 (package Q)
       parts.push('<h3>Fallback by action</h3><p>' + esc(fba.text) + '</p>' + (fba.rows.length ? htmlTable(fba.head, fba.rows) : ''));
       parts.push('<h3>EV runs</h3><p>' + esc(evr.text) + '</p>' + (evr.rows.length ? htmlTable(evr.head, evr.rows) : ''));
+      const ab = abstractionRows(r), tl = timeLimitRows(r);   // 0.37.0 Milestone 6.6 (package H)
+      parts.push('<h3>Tree abstraction</h3><p' + (ab.abstracted ? ' class="banner"' : '') + '>' + esc(ab.text) + '</p>' + (ab.rows.length ? htmlTable(ab.head, ab.rows) : '') + (ab.attempts.length ? htmlTable(['Stage', 'Street', 'Level tried', 'Estimate', 'Fits', 'Memory limit'], ab.attempts) : ''));
+      parts.push('<h3>Heads-up DCFR time limit</h3><p>' + esc(tl.text) + '</p>' + (tl.rows.length ? htmlTable(tl.head, tl.rows) : ''));
     }
     if (arr(rp.stages).length) parts.push('<h2>Linked stages</h2>' + htmlTable(['#', 'Street', 'Route', 'Budget', 'Deals', 'Train (s)', 'Peak RSS (MiB)', 'Rows', 'Range fallback (max)', 'Store', 'State SHA-256'],
-      rp.stages.map((s) => [s.index, s.street, s.routeText || s.route, int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
+      rp.stages.map((s) => [s.index, s.street, (s.routeText || s.route) + (s.abstraction ? ' - ABSTRACTED tree (' + s.abstraction + ')' : ''), int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
     if (isObj(rp.convergence)) {
       const cv = rp.convergence;
       parts.push('<h2>Convergence (quality checks)</h2><p>Result class by the checks: ' + esc(cv.classification ? cv.classification.resultClass : '-') + (cv.classification ? ' - ' + esc(cv.classification.rule) : '') + '</p>'
@@ -272,5 +306,5 @@
   }
 
   return Object.freeze({ REPORT_FORMAT, REPORT_VERSION, WORKBENCH, SOURCE_KINDS, SOURCE_TEXT, ROUTE_TEXT, HONESTY, Z95, fmtNum, pct, int, short, esc,
-    stagesOf, engineOf, budgetsOf, strategySource, evInterval, fallbackByActionRows, evRunRows, limitations, stageRows, compareResults, buildReport, reportHtml });
+    stagesOf, engineOf, budgetsOf, strategySource, evInterval, fallbackByActionRows, evRunRows, abstractionRows, timeLimitRows, limitations, stageRows, compareResults, buildReport, reportHtml });
 });

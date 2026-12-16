@@ -62,7 +62,7 @@ test('M6.5 T linked: exports, thresholds, defaults, option checks', () => {
 });
 
 test('M6.5 T linked: result version 2 constants; the 6.4 example results still validate unchanged', () => {
-  assert.deepEqual([...R.RESULT_CLASSES], ['exact', 'approximate', 'precomputed', 'insufficiently-trained', 'unsupported', 'error']);
+  assert.deepEqual([...R.RESULT_CLASSES], ['exact', 'approximate', 'precomputed', 'insufficiently-trained', 'unsupported', 'error', 'approximate-abstracted']);   // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)
   assert.deepEqual([...R.ROUTES], ['preflop-mccfr', 'mw-mccfr-postflop', 'hu-dcfr']);
   assert.ok(R.STATUS_2.includes('insufficiently-trained'));
   for (const c of ['range-fallback', 'range-fallback-override', 'hero-floor', 'frequencies-renormalised', 'hu-exploitability', 'size-not-in-tree', 'mw-route-for-heads-up']) assert.ok(R.WARNING_CODES[c], c);
