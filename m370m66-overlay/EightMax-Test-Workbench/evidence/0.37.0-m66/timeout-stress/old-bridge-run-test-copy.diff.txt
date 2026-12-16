@@ -1,0 +1,36 @@
+# 0.37.0 Milestone 6.6 fix pass (review m3): the test copy the OLD-bridge stress runs used (run-bridge-m66-tests.sh.txt with tree=old).
+# The old tree was $SCRATCH/old; its analysis/mwcli-bridge.cjs below is compared with the Milestone 6.5 bridge (199bf55).
+# The copy is old-bridge-run-test-copy.test.cjs.txt; the only difference from the committed test (735cac6) is the removal of the three leftoverPids assertions (the 6.5 bridge has no such field):
+
+--- tests/mwcli-bridge-0370m66.test.cjs@735cac6
++++ old-run copy
+@@ -27,7 +27,7 @@
+   try {
+     const pf = path.join(d, 'pids'), r = await run(pf, { timeoutMs: 1000 });
+     assert.equal(r.ok, false); assert.equal(r.code, MB.CODES.timeout); assert.equal(r.killedFor, 'timeout');
+-    assert.deepEqual(r.leftoverPids, []);
++    
+     const pids = pidsOf(pf); assert.equal(pids.length, 3, 'sh and its two children');
+     for (const p of pids) assert.equal(running(p), false, 'pid ' + p + ' has terminated when the bridge answers');
+   } finally { fs.rmSync(d, { recursive: true, force: true }); }
+@@ -39,14 +39,14 @@
+     const pf = path.join(d, 'pids'), ac = new AbortController(), p = run(pf, { timeoutMs: 60000, signal: ac.signal });
+     const pids = await untilPids(pf, 3); assert.equal(pids.length, 3, 'the tree started');
+     ac.abort(); const r = await p;
+-    assert.equal(r.code, MB.CODES.cancelled); assert.equal(r.killedFor, 'cancel'); assert.deepEqual(r.leftoverPids, []);
++    assert.equal(r.code, MB.CODES.cancelled); assert.equal(r.killedFor, 'cancel'); 
+     for (const q of pids) assert.equal(running(q), false, 'pid ' + q + ' has terminated when the bridge answers');
+   } finally { fs.rmSync(d, { recursive: true, force: true }); }
+ });
+ 
+ test('M6.6 bridge: a process that ends by itself is not killed; leftoverPids is [] and killTree of an ended child resolves at once', { skip: NO_LINUX }, async () => {
+   const r = await MB.runProcess({ program: '/bin/sh', args: ['-c', 'exit 0'], timeoutMs: 10000 });
+-  assert.equal(r.ok, true); assert.equal(r.killedFor, null); assert.deepEqual(r.leftoverPids, []);
++  assert.equal(r.ok, true); assert.equal(r.killedFor, null); 
+   const c = cp.spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' }); await new Promise((res) => c.on('exit', res));
+   assert.deepEqual(await MB.killTree(c), { leftoverPids: [] });
+   assert.deepEqual(await MB.killTree(null), { leftoverPids: [] });
+
+# sha256 of the old tree's analysis/mwcli-bridge.cjs and of 199bf55:analysis/mwcli-bridge.cjs:
+726c4ea2ddb9b2a8ab27f3c3cb25b6f146db6ea36cef3cb16dfc409379112c81  analysis/mwcli-bridge.cjs
+726c4ea2ddb9b2a8ab27f3c3cb25b6f146db6ea36cef3cb16dfc409379112c81  199bf55:analysis/mwcli-bridge.cjs

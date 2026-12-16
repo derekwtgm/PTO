@@ -1,0 +1,156 @@
+# Skipped tests - EightMax Test Workbench 0.37.0 Milestone 6.6
+
+A skipped test is SKIPPED, never PASS. This page lists every test that skips. For each skip it gives:
+
+- the reason, as the test prints it after `# SKIP`;
+- what the test needs to run;
+- whether a 6.6 CI job supplies that.
+
+## Source of the list
+
+The source is a full local unit-suite run on Linux:
+
+- Command: `node --test --test-concurrency=2 --test-timeout=1800000 tests/*.test.cjs`
+- Tree: dev tree at commit 7f6df0c, 2026-12-16 01:14:38Z to 01:44:40Z.
+- Real-engine environment:
+  - the 5.35 Linux build in `EIGHTMAX_M64_MWCLI`;
+  - the 5.36 Linux build in `EIGHTMAX_M65_MWCLI` and `EIGHTMAX_M65_HU`;
+  - no `EIGHTMAX_TEST_CLI`.
+- Totals: tests 1961, pass 1842, fail 0, cancelled 0, skipped 119.
+
+This machine has no Mono, no PowerShell 7 (pwsh) and no .NET SDK. FFmpeg is present at `/usr/bin/ffmpeg`. That explains the difference in skip counts:
+
+- This local run skipped 119 tests.
+- The Milestone 6.5 Linux CI job skipped 52, because it installs Mono, Xvfb and openbox.
+- On CI, no test may skip for want of a real 5.35 or 5.36 engine. The Linux job's gate fails on any such skip, and no such skip occurred in this run.
+
+## Every skip, by dependency
+
+### No `EIGHTMAX_TEST_CLI`: 44 tests
+
+These tests need the native EightMax 5.1 CLI named by `EIGHTMAX_TEST_CLI`. The Workbench ships the Windows build as `native/mwcli.exe` (SHA-256 `b3e675bfe2ae231e7d637de07886af6b511905d5225db96fe12ce2c3ccab2f72`). There is no Linux build of the 5.1 CLI, so these tests stay SKIPPED on Linux.
+
+18 of these tests print no reason. They are written as `skip: !native`.
+
+| File | Tests | Reason printed |
+|---|---|---|
+| convergence.test.cjs | 7 | (none; `skip: !native`) |
+| cpu-checkpoints.test.cjs | 1 | (none; `skip: !native`) |
+| native-archive.test.cjs | 2 | (none; `skip: !native`) |
+| native-management.test.cjs | 2 | (none; `skip: !native`) |
+| native-reviewed.test.cjs | 4 | (none; `skip: !native`) |
+| reviewed-study.test.cjs | 1 | (none; `skip: !native`) |
+| solver.test.cjs | 1 | (none; `skip: !native`) |
+| multiway-033.test.cjs | 1 | native EightMax CLI not available (set EIGHTMAX_TEST_CLI) |
+| preflop-033.test.cjs | 4 | native EightMax CLI not available (set EIGHTMAX_TEST_CLI) |
+| release-033.test.cjs | 1 | native EightMax CLI not available (set EIGHTMAX_TEST_CLI) |
+| precompute-030.test.cjs | 3 | native engine required; native engine required (linked preflop study); native engine (EIGHTMAX_TEST_CLI) required for checkpointed training |
+| preflop-032.test.cjs | 7 | native engine (EIGHTMAX_TEST_CLI) required |
+| quality-031.test.cjs | 2 | native engine (EIGHTMAX_TEST_CLI) required |
+| solver-tree.test.cjs | 1 | native CLI (EIGHTMAX_TEST_CLI) not available: native postflop training not verified in this run |
+| strategy-memory-026.test.cjs | 7 | native EightMax engine not available (set EIGHTMAX_TEST_CLI) |
+
+### No Mono, no input driver: 34 tests
+
+These tests need `desktop/bin/EightMaxInput.exe` on Windows, or Mono `mcs` and `mono` on Linux. The printed reason is "needs desktop/bin/EightMaxInput.exe (Windows) or Mono mcs+mono (Linux)".
+
+| File | Tests |
+|---|---|
+| input-driver-035.test.cjs | 7 |
+| input-driver-0362m40.test.cjs | 9 |
+| input-safety-0370m6.test.cjs | 5 |
+| press-trace-0370m61.test.cjs | 2 |
+| raise-modes-0370m62.test.cjs | 11 |
+
+### No Mono (other reasons): 16 tests
+
+| File | Tests | Reason printed |
+|---|---|---|
+| capture-029.test.cjs | 1 | Mono not installed |
+| http-029.test.cjs | 1 | Mono not installed |
+| host-slots-0370m62.test.cjs | 2 | Mono not installed; Mono mcs not installed |
+| windows-repairs-028.test.cjs | 7 | Mono not installed (6); Mono mcs not installed (1) |
+| windows-025.test.cjs | 1 | Mono mcs not installed |
+| windows-release.test.cjs | 1 | Mono mcs not installed: C# compilation NOT verified in this run |
+| netfx-029.test.cjs | 2 | monodis (Mono) not installed |
+| start-desktop-0362m3.test.cjs | 1 | needs Mono (mcs) with the 4.8 reference assemblies |
+
+### No PowerShell 7 (pwsh): 21 tests
+
+| File | Tests | Reason printed |
+|---|---|---|
+| runner-0362m31.test.cjs | 14 | pwsh not installed |
+| windows-repairs-028.test.cjs | 7 | pwsh not installed |
+
+### No .NET SDK: 2 tests
+
+| File | Tests | Reason printed |
+|---|---|---|
+| wgc-027.test.cjs | 2 | .NET SDK not installed; .NET SDK not installed: WGC compilation NOT verified in this run |
+
+### Other: 2 tests
+
+| File | Tests | Reason printed |
+|---|---|---|
+| engine-manager-0370m65.test.cjs | 1 | the Windows fake engine runs on Windows only (Linux CI uses the shell fakes; Wine was used as functional evidence) |
+| engine-inspector-0370m4.test.cjs | 1 | EIGHTMAX_525_DIR does not name an unpacked 5.25 release folder here (the release is not part of the Workbench package) |
+
+### Total: 119 tests
+
+The table above sums to 119 = 44 + 34 + 16 + 21 + 2 + 2. That matches the `# skipped 119` line of the run.
+
+Some tests may also skip for want of a browser: the Playwright and Chromium dashboard tests skip without one. No test skipped for that reason in this run. The Milestone 6.5 Windows full job counts them separately.
+
+### FFmpeg tests
+
+`tests/video-replay-026.test.cjs` skips without FFmpeg, with the reason "FFmpeg not available (put ffmpeg in tools/ffmpeg, set EIGHTMAX_FFMPEG or PATH)". FFmpeg was present in this run, so the file ran and did not skip.
+
+The Milestone 6.5 Linux CI job did not install FFmpeg, so the file skipped there.
+
+## CI changes for Milestone 6.6 (design 5.5)
+
+Package W1 does not edit the workflow files; they live in the PTO repository. The changes below are written for `windows-0370-m66.yml`. Until those workflow changes run on CI, the skips they would remove are still SKIPPED there.
+
+### 1. Linux job: install FFmpeg, and make an FFmpeg skip a failure
+
+Install step, next to Mono, Xvfb and openbox:
+
+```yaml
+run: sudo apt-get update -q && sudo apt-get install -y -q mono-devel xvfb openbox ffmpeg > /dev/null && mono --version | head -1 && ffmpeg -version | head -1
+```
+
+In the gate that turns a real-engine skip into a failure, also count a skip for want of FFmpeg:
+
+```bash
+grep -E '# SKIP.*(EIGHTMAX_M6[456]_MWCLI|EIGHTMAX_M65_HU|5\.36|[Ll]inux mwcli|huSolver|heads-up DCFR program|FFmpeg not available)' "$o/skipped-M66.txt" > "$o/skipped-engine-M66.txt"
+```
+
+### 2. Windows full job: set `EIGHTMAX_TEST_CLI` to the shipped 5.1 CLI
+
+Before the unit suite runs, set the variable to the shipped CLI, as `windows-0361.yml` line 44 did:
+
+```powershell
+$env:EIGHTMAX_TEST_CLI = (Resolve-Path (Join-Path $env:APP 'native\mwcli.exe')).Path
+```
+
+Check it before use, so that a wrong file fails instead of skipping:
+
+```powershell
+if ((Get-FileHash $env:EIGHTMAX_TEST_CLI -Algorithm SHA256).Hash -ne 'B3E675BFE2AE231E7D637DE07886AF6B511905D5225DB96FE12CE2C3CCAB2F72') { throw 'native/mwcli.exe is not the shipped 5.1 CLI' }
+```
+
+The 44 tests listed above then run on Windows. They have never run on Windows CI (the Milestone 6.5 jobs did not set the variable), so their first outcome there is NOT RUN until measured; real failures are possible.
+
+The gate should also fail on a skip whose reason names `EIGHTMAX_TEST_CLI` or the native CLI. It must not fail on the 18 tests that print no reason; count those from the totals instead. After the unit suite, with its TAP in `$tap`:
+
+```powershell
+$cliSkips = Select-String -Path $tap -Pattern '# SKIP.*(EIGHTMAX_TEST_CLI|native EightMax CLI not available|native engine required|native CLI)'
+if ($cliSkips) { $cliSkips | ForEach-Object { $_.Line }; throw ('{0} test(s) skipped for want of the native 5.1 CLI although EIGHTMAX_TEST_CLI is set' -f @($cliSkips).Count) }
+```
+
+### 3. What stays SKIPPED on CI
+
+- Linux CI: the 44 tests that need `EIGHTMAX_TEST_CLI`, because no Linux 5.1 CLI exists.
+- Linux CI: the PowerShell and .NET tests, unless pwsh and the .NET SDK are installed.
+- Linux CI: the Windows fake-engine test.
+- Both CI jobs: the 5.25 folder test, because `EIGHTMAX_525_DIR` is not set.

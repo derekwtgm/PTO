@@ -1,0 +1,105 @@
+# 0.37.0 Milestone 6.6 - test expectation changes
+
+This lists every expectation of an earlier test that changed in Milestone 6.6, why it changed, and what still holds. No test was
+disabled, skipped or removed, and no acceptance threshold changed. Every changed line carries the comment
+`// 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md)`.
+
+Milestone 6.6 changes no gameplay, capture, recognition, input, simulator or desktop-host module and rebuilds no executable.
+
+## Package W1 item 2 (the timeout race of the engine manager test)
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/engine-manager-0370m65.test.cjs` (helper `alive`) | a pid is alive when `kill(pid, 0)` succeeds and `/proc/<pid>/stat` does not show `Z`; a failed `/proc` read counted as alive | the same, except that a `/proc` read failing with `ENOENT` after a successful `kill(pid, 0)` means gone, and state `X` (dead) counts like `Z` | Technical: the pid was reaped between the two calls (a SIGKILLed child is reaped by Node, a re-parented grandchild by init), so its `/proc` entry vanished. The 6.5 helper reported such a process **alive**, a false positive. A process that is really running still has its `/proc` entry and is still reported alive. Other errors of the read (none expected) still count as alive. |
+| `tests/engine-manager-0370m65.test.cjs` ("M6.5 timeout: a hanging engine and its child are killed ...") | every pid written by `hang.sh` is not alive at the moment the manager answers | (a) NEW, stricter: the manager's answer carries `run.leftoverPids` = `[]`, i.e. the bridge itself saw every killed process terminate before it answered (product fix, design 5.2); (b) then every pid is not alive at that moment, with no wait (review fix pass n1: the first version kept the 2 s bounded wait of the 6.5 proposed test patch; the product now guarantees termination, so the strict 6.5 check applies again, with the corrected `alive`) | Technical: SIGKILL is delivered asynchronously. The kernel closes a dying process's files (which ends the bridge's wait for the pipes' `close`) before the process becomes a zombie, so a check in that window saw a live state (2 of 4 6.5 CI suite runs). The product now waits for termination (`killTree` returns a promise, `runProcess` awaits it), and the test checks at answer time, as 6.5 did. A process that survives SIGKILL still fails both (a) and (b). |
+
+Evidence (all produced on the development machine, Node 22.23.5, 4 CPUs; files in `evidence/0.37.0-m66/timeout-stress/`):
+
+- The engine-manager timeout test, 360 runs at 24-way parallel: 360 of 360 pass with the 6.6 bridge and test
+  (`em-timeout-test-new-exits.txt`). The unchanged 6.5 bridge and test also passed 360 of 360 here
+  (`em-timeout-test-old-exits.txt`): this test alone does not reproduce the CI failure on this machine, as in 6.5 (0 of 360).
+- The new bridge test `tests/mwcli-bridge-0370m66.test.cjs` (timeout and cancel of a tree whose second child does not hold the
+  output pipes, strict checks without waiting), 360 runs at 24-way parallel: with the 6.5 bridge (`killTree` not awaited; the test copy without its two `leftoverPids` assertions, which the 6.5 bridge does
+  not report) 64 of 360
+  runs FAIL (68 failed tests: 23 timeout, 45 cancel; `bridge-m66-tests-old-bridge-failures.txt`, messages "pid N has terminated when the bridge
+  answers"); with the 6.6 bridge 360 of 360 pass (`bridge-m66-tests-new-bridge-exits.txt`). This reproduces the race class
+  and shows the product fix removes it.
+- The stress scripts are `run-em-timeout-test.sh.txt` and `run-bridge-m66-tests.sh.txt` (stored as text; `$SCRATCH` is a scratch
+  folder with a copy of the 6.5 tree for the "old" runs, `$WORKBENCH` this tree). An earlier run of the bridge test, with the fake engine
+  as a fixture file instead of written at run time (same script), gave 43 of 360 failing runs on the 6.5 bridge and 360 of 360 passing
+  on the 6.6 bridge; the files here are from the final test.
+
+## Package W1 item 4 (version 0.37.0-m6.6)
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/linked-analysis-0370m65.test.cjs` ("... analyze-hand tool ..." `createdBy`) | a linked result made by `tools/analyze-hand-0370m65.cjs` names `createdBy.workbench` = `R.WORKBENCH_65` (`0.37.0-m6.5`) | it names `R.WORKBENCH_CURRENT`, which is `0.37.0-m6.6` | Technical: the result is made by the Milestone 6.6 Workbench, so it carries the 6.6 release identity (design 5.4). The result format (version 2) is unchanged, and the validator now accepts the set {`0.37.0-m6.5`, `0.37.0-m6.6`} instead of equality with `0.37.0-m6.5`, so saved 6.5 results stay valid; any other value is still refused (`tests/version-0370m66.test.cjs`). |
+
+## Package W1 (release chain): the Milestone 6.5 payload is frozen
+
+Milestone 6.6 changes Milestone 6.5 files, so the tests that checked the Milestone 6.5 release on the working tree now read the
+Milestone 6.5 payload from the frozen manifest `evidence/0.37.0-m66/milestone-6.5-SHA256SUMS.txt` (SHA-256 `0fcf91a8...c960`: the
+`SHA256SUMS.txt` inside `EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip`, SHA-256 `441582d5...4a65`; extracted from that ZIP and
+compared with the file of the 6.5 tree, identical). The working tree is checked against it with the HAND-WRITTEN list
+`tests/fixtures/m66/allowed-changes-0370m66.cjs` (every changed 6.5 file with its reason; a changed test must be named here and carry
+the marker; no 6.5 file removed; gameplay, capture, input, simulator and desktop-host files never; the 535 translation and the three
+bundled engine manifests byte-identical). This is the treatment Milestone 6.5 gave `tests/release-0370m64.test.cjs`.
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/release-0370m65.test.cjs` ("every Milestone 6.4 file is present and unchanged ...") | the WORKING TREE: every 6.4 file present and unchanged or named by the 6.5 record; the record's changed files = the tree's difference to 6.4; every file of the tree's `SHA256SUMS.txt` that is new since 6.4 is named by the record | the same checks on the FROZEN 6.5 payload (the 6.5 release against 6.4, unchanged rules), PLUS the working tree against the frozen 6.5 payload and the hand-written 6.6 list (stricter than before: the tree is now judged twice) | Technical: the working tree is Milestone 6.6; the 6.5 record describes the 6.5 ZIP and must not be regenerated for 6.6 changes. Without this, any 6.6 change of a file reads as an unrecorded 6.5 change. |
+| `tests/release-0370m64.test.cjs` ("every Milestone 6.3 file is present and unchanged ..." - working-tree part) | a 6.3 file of the tree that differs from 6.4 must be on the 6.5 hand-written list | a difference made in 6.5 (frozen 6.5 manifest vs 6.4) is judged by the 6.5 list as before; a difference made since 6.5 (tree vs frozen 6.5 manifest) by the 6.6 list | Technical: `READ-ME-FIRST.txt` and `docs/CHANGELOG.md` (6.3 files) change in 6.6 (design 5.3); the 6.5 list cannot name 6.6 changes. |
+| `tests/release-0370m64.test.cjs` ("versions: ... first READ-ME-FIRST / CHANGELOG entry is Milestone 6.4 ...") | the FIRST entry of `READ-ME-FIRST.txt` and `docs/CHANGELOG.md` is Milestone 6.4 | the Milestone 6.4 entries are present (now below the 6.6 and 6.5 entries) and the 6.4 README entry still says that gameplay does not use the solver | Design 5.3: these files named Milestone 6.4 as the current release (6.5 left them unchanged). `tests/version-0370m66.test.cjs` checks that the first entry is Milestone 6.6. |
+
+The package manifest `SHA256SUMS.txt` of the tree is regenerated with `python3 -I tools/make-release-0370m65.py manifest` (it lists
+the payload files of the tree with their SHA-256; the 6.5 tool's rule, unchanged). The Milestone 6.6 release record and its release
+tool are package R work (design section 7), not part of W1.
+
+## Package W1 review fix pass
+
+Changes made after the adversarial review of package W1. Only the first row changes an expectation of a Milestone 6.5 test; the rest
+are new checks in Milestone 6.6 test files.
+
+| Test | Change | Why |
+|---|---|---|
+| `tests/engine-manager-0370m65.test.cjs` ("M6.5 timeout ...") | the 2 s bounded wait (`goneWithin`) is removed; every pid must be not alive when the manager answers (the 6.5 check, with the corrected `alive`) | Stricter (review n1). The product awaits the kill, so the bounded wait is no longer needed. |
+| `tests/mwcli-bridge-0370m66.test.cjs` (new tests) | (1) a JavaScript fake engine with two node children, timeout and cancel, no process left: runs on Linux AND on Windows, where it exercises the Windows branch of `killTree`; (2) `descendantsFromTable` parses the Windows process list; (3) the engine ends with 0 while a grandchild holds its output, a timeout then kills the grandchild and the bridge answers before the 3 s grace, result `ok`, `killedFor` null, `leftoverPids` []; (4) `taggedProcesses` finds exactly the processes with the run tag | Review m1 and m2. Test (3) fails on the bridge of commit 735cac6 (answered at 3007.58 ms, after the 3 s grace, the grandchild still running; scratch run of this test against `735cac6:analysis/mwcli-bridge.cjs`) and passes now. |
+| `tests/no-engine-0370m66.test.cjs` (new) | with an engine manager whose selected engine is rejected: analyzer identity and an analyze refusal carry `kind: 'no-engine'`, no version, the manager's code and message; the service status carries them; the panel shows `none usable (engine-selected-rejected)` and the reason | Review m6: these paths were untested. The panel's identity row now names the reason (it said only "NOT verified"). |
+| `tests/version-0370m66.test.cjs` (new test) | the group headings of `docs/SKIPPED-TESTS-0.37.0-M6.6.md` equal the sums of their tables and add up to the stated total and equation | Review M1: the doc said 49 for the `EIGHTMAX_TEST_CLI` group; its own table and the TAP give 44. |
+| `tests/launcher-0370m66.test.cjs` (new assertions) | `analyze` and `verify` print the engine choice on stderr; `verify` with the engine manager names `RUN-SOLVER-ANALYSIS.cmd 5.35 verify FILE.json --recompute` | Review n2 and m5. |
+
+Product changes of the fix pass:
+
+- `analysis/mwcli-bridge.cjs`, Windows (review m1): `killTree` lists the process tree first (one `Win32_Process` listing through
+  Windows PowerShell, at most 3 s; a Windows process keeps its ParentProcessId after its parent died), then runs `taskkill /PID /T /F`,
+  then polls every listed pid (not only mwcli) and SIGKILLs (TerminateProcess) any still running, cap 2 s; `leftoverPids` lists the
+  rest. **NOT RUN on Windows here**; the Windows CI job runs `tests/mwcli-bridge-0370m66.test.cjs`, whose node fake-engine test covers it.
+- `analysis/mwcli-bridge.cjs`, run tag (review m2): every engine process gets `EIGHTMAX_BRIDGE_RUN=<pid>-<n>-<random>` in its
+  environment (no `EM_` hook; no effect on the engine). If the engine has already ended but its output is still held open (a
+  re-parented grandchild) when a timeout or cancel fires, the processes carrying the tag are found in `/proc/<n>/environ`, killed, and
+  the answer waits for them (cap 2 s). The engine's own result stands (it was not killed). Node's stdio pipes are socketpairs, so the
+  holders cannot be found by pipe inode. Limits: Linux only (Windows: not handled, as before); a helper that clears its environment
+  is not found; a grandchild still running after the 3 s grace with no timeout or cancel is not killed (unchanged from 6.5).
+- `tools/engine-manifest-0370m65.cjs` (review m7): new option `--workbench VERSION` (API: `o.workbench`) sets
+  `createdBy.workbench`; the package that writes the 5.37 manifest passes `--workbench 0.37.0-m6.6`. The default stays `0.37.0-m6.5`:
+  a first version of this fix stamped `R.WORKBENCH_CURRENT` by default, and `tests/engine-manager-0370m65.test.cjs` ("M6.5 shipped
+  engines: ... regenerated by the tool") then failed, because it regenerates the three bundled manifests with the tool and compares
+  them byte for byte (they carry `0.37.0-m6.5`, and `allowed-changes-0370m66.cjs` keeps them UNCHANGED). Checked by a new test in
+  `tests/version-0370m66.test.cjs`.
+- `RUN-SOLVER-ANALYSIS.cmd` (review n2, m5): see the launcher row above.
+- `evidence/0.37.0-m66/timeout-stress/old-bridge-run-test-copy.test.cjs.txt` and `old-bridge-run-test-copy.diff.txt` (review m3): the
+  test copy the old-bridge stress runs used, and its diff against the committed test (only the three `leftoverPids` assertions removed),
+  with the SHA-256 of the old tree's bridge (equal to `199bf55:analysis/mwcli-bridge.cjs`).
+
+Stress of the fix pass (Node `/opt/node22/bin/node`, 360 runs each, 24 at a time, files in `evidence/0.37.0-m66/timeout-stress/`
+named `fixpass-*`; scripts `fixpass-run-bridge-all-tests.sh.txt` and `fixpass-run-em-timeout.sh.txt`):
+
+- Run 1, the whole `tests/mwcli-bridge-0370m66.test.cjs` (all 8 tests, the new m1/m2 tests included) at commit `f050891`: 352 of 360
+  runs passed. The 8 failing runs all failed in ONE test, "terminated() ... a zombie counts as terminated" (W1's own fixture, not
+  stressed before: the first stress ran only the timeout and cancel tests): the `sleep 0` child of `sh -c 'sleep 0 & ...; exec sleep 3'`
+  was gone within 100 ms instead of a zombie (`fixpass-bridge-all-tests-run1-failures.txt`). The timeout, cancel, node fake-engine and
+  pipe-holder tests passed in all 360 runs. Fix (test fixture only): `sleep 1 & ...; exec sleep 30`, wait up to 5 s for the Z state.
+- Run 2, the same file after that fix (the product code unchanged since `f050891`; the same script, output folder `stress2`): 360 of
+  360 runs passed (`fixpass-bridge-all-tests-run2-exits.txt`).
+- The engine-manager "M6.5 timeout" test with the strict check at answer time (n1), at `f050891`: 360 of 360 runs passed
+  (`fixpass-em-timeout-strict-exits.txt`).

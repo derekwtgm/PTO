@@ -1,0 +1,69 @@
+'use strict';
+// 0.37.0 Milestone 6.6 (package W1, design 5.2): the bridge's kill of a process tree is awaited. After a timeout or a cancel,
+// runProcess resolves only once every killed process has terminated (gone, or a zombie that only its parent can reap), and reports
+// the ones still running in leftoverPids. The checks after the call are strict (no waiting): what the bridge answered must already
+// hold. Fake engine: a /bin/sh script written at run time (Linux; skipped elsewhere).
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process');
+const MB = require('../analysis/mwcli-bridge.cjs');
+
+// the fake engine is written to a temporary folder at run time (no new script ships): it never answers; it starts two children, one
+// that inherits the output pipes and one that does NOT hold them (stdio on /dev/null, like a helper process), and writes its own pid
+// and both children's pids to $M66_FAKE_PIDFILE
+const HANG_TREE = ['#!/bin/sh', '# EightMax Test Workbench 0.37.0 Milestone 6.6 TEST FIXTURE - a FAKE engine, not a solver (written by tests/mwcli-bridge-0370m66.test.cjs)',
+  'echo $$ >> "$M66_FAKE_PIDFILE"', 'sleep 300 &', 'echo $! >> "$M66_FAKE_PIDFILE"', 'sleep 301 </dev/null >/dev/null 2>&1 &', 'echo $! >> "$M66_FAKE_PIDFILE"', 'wait', ''].join('\n');
+let FIX = null;
+const fixture = () => { if (!FIX) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'm66-fake-')); FIX = path.join(d, 'hang-tree.sh'); fs.writeFileSync(FIX, HANG_TREE, { mode: 0o755 }); } return FIX; };
+test.after(() => { if (FIX) fs.rmSync(path.dirname(FIX), { recursive: true, force: true }); });
+const NO_LINUX = process.platform !== 'linux' ? 'the fake engine is a /bin/sh script and the checks read /proc (Linux)' : false;
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'm66-bridge-'));
+// strict: running = kill(pid, 0) succeeds and /proc shows neither a zombie nor a dead task; a vanished /proc entry (ENOENT) = gone
+const running = (pid) => { try { process.kill(pid, 0); } catch (e) { return e.code === 'EPERM'; } try { return !/^\S+ \(.*\) [ZX]/.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8')); } catch (e) { return e.code !== 'ENOENT'; } };
+const pidsOf = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+async function untilPids(f, n) { const end = Date.now() + 5000; while (pidsOf(f).length < n && Date.now() < end) await new Promise((r) => setTimeout(r, 10)); return pidsOf(f); }
+const run = (pidFile, o) => MB.runProcess(Object.assign({ program: '/bin/sh', args: [fixture()], env: Object.assign({}, process.env, { M66_FAKE_PIDFILE: pidFile }) }, o));
+
+test('M6.6 bridge: a timeout resolves only after the whole tree terminated; leftoverPids is empty; no process is left', { skip: NO_LINUX }, async () => {
+  const d = tmp();
+  try {
+    const pf = path.join(d, 'pids'), r = await run(pf, { timeoutMs: 1000 });
+    assert.equal(r.ok, false); assert.equal(r.code, MB.CODES.timeout); assert.equal(r.killedFor, 'timeout');
+    
+    const pids = pidsOf(pf); assert.equal(pids.length, 3, 'sh and its two children');
+    for (const p of pids) assert.equal(running(p), false, 'pid ' + p + ' has terminated when the bridge answers');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('M6.6 bridge: a cancel (AbortSignal) resolves only after the whole tree terminated', { skip: NO_LINUX }, async () => {
+  const d = tmp();
+  try {
+    const pf = path.join(d, 'pids'), ac = new AbortController(), p = run(pf, { timeoutMs: 60000, signal: ac.signal });
+    const pids = await untilPids(pf, 3); assert.equal(pids.length, 3, 'the tree started');
+    ac.abort(); const r = await p;
+    assert.equal(r.code, MB.CODES.cancelled); assert.equal(r.killedFor, 'cancel'); 
+    for (const q of pids) assert.equal(running(q), false, 'pid ' + q + ' has terminated when the bridge answers');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('M6.6 bridge: a process that ends by itself is not killed; leftoverPids is [] and killTree of an ended child resolves at once', { skip: NO_LINUX }, async () => {
+  const r = await MB.runProcess({ program: '/bin/sh', args: ['-c', 'exit 0'], timeoutMs: 10000 });
+  assert.equal(r.ok, true); assert.equal(r.killedFor, null); 
+  const c = cp.spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' }); await new Promise((res) => c.on('exit', res));
+  assert.deepEqual(await MB.killTree(c), { leftoverPids: [] });
+  assert.deepEqual(await MB.killTree(null), { leftoverPids: [] });
+});
+
+test('M6.6 bridge: terminated() - this process is running; a reaped pid is gone; a zombie counts as terminated', { skip: NO_LINUX }, async () => {
+  assert.equal(MB.terminated(process.pid), false);
+  const c = cp.spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' }); const pid = c.pid; await new Promise((res) => c.on('exit', res));
+  assert.equal(MB.terminated(pid), true, 'reaped by node: no such process');
+  // a zombie: a child of a shell that does not wait for it (sh -c 'sleep 0 & exec sleep 2'): the sleep 0 child stays Z until sh exits
+  const pf = path.join(tmp(), 'z');
+  const z = cp.spawn('/bin/sh', ['-c', 'sleep 0 & echo $! > ' + pf + '; exec sleep 3'], { stdio: 'ignore' });
+  try {
+    const zp = (await untilPids(pf, 1))[0]; assert.ok(zp > 0);
+    const end = Date.now() + 2000; let st = '';
+    while (Date.now() < end) { try { st = fs.readFileSync('/proc/' + zp + '/stat', 'utf8'); } catch (e) { st = 'gone'; } if (/\) Z/.test(st) || st === 'gone') break; await new Promise((r) => setTimeout(r, 10)); }
+    assert.match(st, /\) Z/, 'the child became a zombie');
+    assert.equal(MB.terminated(zp), true, 'a zombie has terminated');
+  } finally { try { z.kill('SIGKILL'); } catch (e) { /* gone */ } fs.rmSync(path.dirname(pf), { recursive: true, force: true }); }
+});
