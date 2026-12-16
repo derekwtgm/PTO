@@ -145,7 +145,8 @@ jobs:
           COMBINED: ${{ fromJSON(needs.plan.outputs.req).combined }}
           HEAD_COMMIT: ${{ needs.plan.outputs.head }}
         run: |
-          set -uo pipefail
+          # GitHub runs bash with -e: switched off here, because this step records every exit code itself (run 49923812397)
+          set +e; set -uo pipefail
           out="$RUNNER_TEMP/m66-package"; mkdir -p "$out/a" "$out/b" "$out/zips"
           export EIGHTMAX_NODE="$TREE/runtime/node/node.exe"
           tool="$TREE/tools/make-release-0370m66.py"
@@ -156,7 +157,7 @@ jobs:
           # the evidence-beside archive: exactly the recorded files and SHA-256s, and ZIP + beside archive = the tree manifest (treeManifestSha256)
           rbv=1; if [ "$ra" = 0 ]; then python -I "$tool" verify-beside "$out/a/$M66_BESIDE" "$out/a/$M66_ZIP" "$out/a/$M66_IDENTITY" "$out/beside-verification.json" > "$out/verify-beside.log" 2>&1; rbv=$?; tail -5 "$out/verify-beside.log"; fi
           # the measurement behind the split: one ZIP of the whole payload (beside files included) on this runner
-          python -I "$tool" fullsize --tree "$TREE" --workbench-commit "$HEAD_COMMIT" --json "$out/full-payload-size.json" > "$out/fullsize.log" 2>&1; echo "fullsize exit $?
+          python -I "$tool" fullsize --tree "$TREE" --workbench-commit "$HEAD_COMMIT" --json "$out/full-payload-size.json" > "$out/fullsize.log" 2>&1; echo "fullsize exit $?"
           ha=$(sha256sum < "$out/a/$M66_ZIP" 2>/dev/null | cut -d' ' -f1); hb=$(sha256sum < "$out/b/$M66_ZIP" 2>/dev/null | cut -d' ' -f1)
           ia=$(sha256sum < "$out/a/$M66_IDENTITY" 2>/dev/null | cut -d' ' -f1); ib=$(sha256sum < "$out/b/$M66_IDENTITY" 2>/dev/null | cut -d' ' -f1)
           ea=$(sha256sum < "$out/a/$M66_BESIDE" 2>/dev/null | cut -d' ' -f1); eb=$(sha256sum < "$out/b/$M66_BESIDE" 2>/dev/null | cut -d' ' -f1)
@@ -268,6 +269,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          set +e   # GitHub runs bash with -e; the end marker below must be written whatever the judge exit
           node "$VERDICT_TOOL" suite "$RUNNER_TEMP/m66-res-clean" "clean folder: full suite with the bundled runtime only"; echo "judge exit $?"
           printf '{"cleanStep":"%s"}\n' "${{ steps.clean.outcome }}" > "$RUNNER_TEMP/m66-res-clean/job-end.json"
       - uses: actions/upload-artifact@v4
@@ -371,6 +373,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          set +e   # GitHub runs bash with -e; without this a FAIL from the judge left no job-end.json (run 49923812397)
           d="$RUNNER_TEMP/m66-res-matrix-${{ matrix.cell }}"; mkdir -p "$d"
           node "$VERDICT_TOOL" cell "$d"; je=$?; echo "judge exit $je"
           # the end marker of THIS leg (the verdict needs it: the matrix job result is that of all legs): a cell PASS stands only with cellStep success
@@ -421,7 +424,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           PLAN: ${{ needs.plan.outputs.plan }}
         run: |
-          set -u
+          set +e; set -u   # GitHub runs bash with -e; rc is recorded and judged by the next step
           mkdir -p results out
           printf '%s' "$NEEDS" > out/needs.json
           if [ -z "$PLAN" ]; then printf '{"items":[{"item":"plan: the CI request","job":"plan","file":"none","requested":true}]}' > out/plan.json; else printf '%s' "$PLAN" > out/plan.json; fi

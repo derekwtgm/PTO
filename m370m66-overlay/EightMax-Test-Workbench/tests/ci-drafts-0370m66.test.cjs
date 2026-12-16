@@ -79,6 +79,31 @@ test('M6.6 release CI: results branches m66-0370-results/<run id>[-attempt-N]-<p
   assert.match(v, /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
 });
 
+test('M6.6 release CI: every bash step of the workflow parses (bash -n); a lost quote stopped the package step of run 49923812397', (t) => {
+  const py = ['python3', 'python'].find((p) => cp.spawnSync(p, ['-I', '-c', 'import yaml'], { encoding: 'utf8' }).status === 0);
+  if (!py) { t.skip('NOT RUN: no Python 3 with the yaml module on this machine'); return; }
+  const sh = cp.spawnSync('bash', ['--version'], { encoding: 'utf8' });
+  if (sh.status !== 0) { t.skip('NOT RUN: no bash on this machine'); return; }
+  const r = cp.spawnSync(py, ['-I', '-c', 'import sys, yaml, json; d = yaml.safe_load(open(sys.argv[1], encoding="utf-8")); print(json.dumps([[j, i, s["run"]] for j, v in d["jobs"].items() for i, s in enumerate(v.get("steps", [])) if "run" in s and (s.get("shell") or v.get("defaults", {}).get("run", {}).get("shell") or "bash") == "bash"]))', path.join(ROOT, Y)], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const steps = JSON.parse(r.stdout);
+  assert.ok(steps.length >= 4, 'bash steps found: ' + steps.length);
+  for (const [job, i, run] of steps) {
+    const c = cp.spawnSync('bash', ['-n'], { input: run, encoding: 'utf8' });
+    assert.equal(c.status, 0, job + ' step ' + i + ': ' + c.stderr);
+  }
+  // GitHub's bash shell is "bash -e": a step that records an exit code with $? must switch -e off before it, or a failing command
+  // ends the step before its result is written (run 49923812397: the judge FAIL left no end marker)
+  for (const [job, i, run] of steps) {
+    const cap = run.search(/=\$\?/);
+    if (cap < 0) continue;
+    const off = run.search(/set \+e/);
+    assert.ok(off >= 0 && off < cap, job + ' step ' + i + ' records an exit code with $? but does not run "set +e" first');
+  }
+  const mut = cp.spawnSync('bash', ['-n'], { input: 'echo "fullsize exit $?\nif a and b; then :; fi\n', encoding: 'utf8' });
+  assert.notEqual(mut.status, 0, 'the check finds an unterminated quote');
+});
+
 test('M6.6 release CI: the workflow parses as YAML (Python yaml, isolated mode)', (t) => {
   const py = ['python3', 'python'].find((p) => cp.spawnSync(p, ['-I', '-c', 'import yaml'], { encoding: 'utf8' }).status === 0);
   if (!py) { t.skip('NOT RUN: no Python 3 with the yaml module on this machine'); return; }
@@ -130,8 +155,13 @@ test('M6.6 CI judges: the 5.1 rollback cell - a documented engine-* refusal is P
   const p65 = Object.assign({}, P537, { item: 'matrix wb65-536', workbench: '6.5', engineId: 'eightmax-5.36', build: '7f8469d8a33cab7f', identityFrom: 'tool' });
   const an536 = Object.assign({}, AN537, { solver: { build: '7f8469d8a33cab7f', engineId: 'eightmax-5.36' } });
   const t65 = { 'params.json': p65, 'select.exit': '0', 'identity.exit': '0', 'identity.out.txt': 'VERIFIED EightMax 5.35 build 2e68f567199245a4\n', 'identity-tool.exit': '0',
-    'identity-tool.json': { ok: true, engine: { engineId: 'eightmax-5.36' }, solver: { build: '7f8469d8a33cab7f', version: '5.36' } }, 'analyze.exit': '0', 'analyze.json': an536 };
+    // the shape of the tool's real output (CI run 49923812397, matrix wb65-536, identity-tool.json): the engine id is solver.engineId
+    'identity-tool.json': { ok: true, code: null, message: 'verified', solver: { name: 'EightMax', version: '5.36', build: '7f8469d8a33cab7f', engineId: 'eightmax-5.36', identityVerified: true, status: 'supported', apiVersion: '1.0.0' } }, 'analyze.exit': '0', 'analyze.json': an536 };
   assert.equal(judge(t65).class, 'PASS');
+  const wrongEngine = Object.assign({}, t65, { 'identity-tool.json': { ok: true, solver: { version: '5.35', build: '7f8469d8a33cab7f', engineId: 'eightmax-5.35' } } });
+  assert.equal(judge(wrongEngine).class, 'FAIL', 'another engine id in solver.engineId is a FAIL');
+  const noEngine = Object.assign({}, t65, { 'identity-tool.json': { ok: true, engine: { engineId: 'eightmax-5.36' }, solver: { build: '7f8469d8a33cab7f', version: '5.36' } } });
+  assert.equal(judge(noEngine).class, 'FAIL', 'an engine id outside solver.engineId is not accepted');
   assert.equal(judge(Object.assign({}, t65, { 'identity.exit': '1' })).class, 'FAIL', 'the 6.5 launcher identity must still pass');
   const noTool = Object.assign({}, t65); delete noTool['identity-tool.exit']; assert.equal(judge(noTool).class, 'NOT RUN');
 });

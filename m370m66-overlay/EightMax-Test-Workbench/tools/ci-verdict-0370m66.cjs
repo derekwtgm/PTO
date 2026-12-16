@@ -65,11 +65,13 @@ function judgeCell(dir) {
   } else {
     const te = readExit(path.join(dir, 'identity-tool.exit')), tj = readJson(path.join(dir, 'identity-tool.json'));
     if (te === null) { reasons.push('the engine-manager identity did not run (no identity-tool.exit)'); return out('NOT RUN'); }
-    const d = tj.doc || {}, eng = d.engine || {}, sol = d.solver || {};
-    details.identityToolExit = te; details.toolIdentity = { ok: d.ok, engineId: eng.engineId, build: sol.build, version: sol.version };
+    // the engine id is solver.engineId in the tool's real output (CI run 49923812397, matrix wb65-536); an earlier draft read engine.engineId,
+    // a field the tool does not write, so a correct identity was judged FAIL
+    const d = tj.doc || {}, sol = d.solver || {};
+    details.identityToolExit = te; details.toolIdentity = { ok: d.ok, engineId: sol.engineId, build: sol.build, version: sol.version };
     // the launcher identity of this Workbench is recorded (Milestone 6.5: it checks the pinned 5.35 program; it must still pass)
-    idOk = idExit === 0 && te === 0 && d.ok === true && eng.engineId === p.engineId && sol.build === p.build;
-    if (!idOk) reasons.push('identity: launcher exit ' + idExit + '; engine manager exit ' + te + ', ok ' + d.ok + ', engine ' + eng.engineId + ' (expected ' + p.engineId + '), build ' + sol.build + ' (expected ' + p.build + ')');
+    idOk = idExit === 0 && te === 0 && d.ok === true && sol.engineId === p.engineId && sol.build === p.build;
+    if (!idOk) reasons.push('identity: launcher exit ' + idExit + '; engine manager exit ' + te + ', ok ' + d.ok + ', engine ' + sol.engineId + ' (expected ' + p.engineId + '), build ' + sol.build + ' (expected ' + p.build + ')');
   }
   // the short analysis
   const anExit = readExit(path.join(dir, 'analyze.exit'));
