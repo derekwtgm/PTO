@@ -39,7 +39,7 @@ test('every new module is wired into the standalone build and the dashboard', ()
 
 test('standalone START.html is exactly what tools/build.py produces from the sources', (t) => {
   const cp = require('node:child_process');
-  // 0.37.0 Milestone 6.6 (release CI run 49925284770, clean folder): tools/build.py is a build-machine tool. On a machine without
+  // 0.37.0 Milestone 6.6 (justified expectation change, docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md): release CI run 49925284770, clean folder: tools/build.py is a build-machine tool. On a machine without
   // Python 3 (the clean-folder job of the release CI hides it on purpose) this check cannot run: NOT RUN, recorded as a skip, never a
   // pass. Where Python 3 exists (development machines, the dev CI jobs) it runs exactly as before.
   const py = ['python3', 'python'].find((p) => { const r = cp.spawnSync(p, ['--version'], { encoding: 'utf8' }); return r.status === 0 && /Python 3\./.test(String(r.stdout) + String(r.stderr)); });
