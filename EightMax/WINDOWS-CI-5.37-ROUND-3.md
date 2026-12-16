@@ -24,3 +24,11 @@ Development checkpoint 3, commit adb4f7ce. Build id e8192df0b53af998 on Linux an
 | trees (m-f, m-g at 2 threads) | FAILED: the 5.36 engine refused m-f, estimate 4382 MiB above its default EIGHTMAX_MEMORY_MIB limit of 4096 MiB |
 
 The trees failure is a harness setting, not a solver result. Round 2 (commit 4be80f7c) sets EIGHTMAX_MEMORY_MIB=8192 for that part only.
+
+## Heads-up memory measurements, round 2 (run 49782180150, commit 4be80f7c, EIGHTMAX_MEMORY_MIB=8192)
+
+| part | outcome |
+|---|---|
+| threads4 | success |
+| trees, m-f (1,033,914 nodes) | MEASURED. 5.36: 4402.2 MiB peak RSS. 5.37 full layout: predicted 4397.4, measured 4402.2 MiB (error -0.11 %, within 5 %). 5.37 compact layout: predicted 4241.2, measured 4245.9 MiB (-0.11 %); saves 156.3 MiB (3.55 %). Both layouts give the same solution SHA-256 as 5.36. |
+| trees, m-g | NOT RUN: estimate 10,513 MiB is above the engines' maximum storage limit (8,192 MiB). The job stopped there (counted as a job failure). It cannot be measured on a 16 GB machine with either engine; the engine refuses it with this reason. |
