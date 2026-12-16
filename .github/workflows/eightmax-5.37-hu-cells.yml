@@ -64,7 +64,15 @@ jobs:
           sed -n '/^solve/,/^NOT RUN/p' ../out/cells-plan.txt | grep -v -e '^solve' -e '^NOT RUN' | while read -r id est; do
             d="$RUNNER_TEMP/one/$id"; mkdir -p "$d"; cp "../hu-cells-537/cfgs/$id.json" "$d/"
             timeout 9000 node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out "../out/cell-$id.json" --work "$RUNNER_TEMP/w-$id" --trees "" --cfgdir "$d" --threads 2 > "../out/cell-$id.log" 2>&1
-            echo "$id exit=$?" | tee -a ../out/exits.txt
+            rc=$?; echo "$id exit=$rc" | tee -a ../out/exits.txt
+            # round 2: rss-537.cjs solves with 5.36 first and stops when 5.36 refuses (round 1: B_t8_25bb_river_limped_facing-bet,
+            # 8363 MiB above 8192). Then the 5.37 program solves the same cfg alone (compact, then full; 30 iterations, 2 threads),
+            # so the cell gets a 5.37 result; there is no 5.36 solution to compare with (recorded as such).
+            if [ "$rc" != 0 ] && grep -q "linux-bin/mwcli --hu-solve.*exceeds EIGHTMAX_MEMORY_MIB" "../out/cell-$id.log"; then
+              for L in compact full; do
+                (cd "$d" && timeout 4500 "$GITHUB_WORKSPACE/EightMax/build/linux/mwcli" --hu-solve "$id.json" new.husol target=0 maxIter=30 checkEvery=10 threads=2 layout=$L > "$GITHUB_WORKSPACE/out/cell-$id-537only-$L.json" 2> "$GITHUB_WORKSPACE/out/cell-$id-537only-$L.stderr.txt"; echo "$id 5.37-only layout=$L exit=$?" | tee -a "$GITHUB_WORKSPACE/out/exits.txt"; rm -f new.husol)
+              done
+            fi
             rm -rf "$RUNNER_TEMP/w-$id"
           done
           exit 0
