@@ -1,0 +1,19 @@
+# 5.37 S2 (review finding 4): memory and time of sampled --ev on a non-degenerate game. maxrss of the child via getrusage (rss.py). Script: memory-537.sh
+# game: offpath-ev-537.cjs specOf(GAMES.deep, 1) (8 vs 8 hands, river), state trained by the new build: 100000 deals, 2 threads
+# new EightMaxBuild=94e4ca4f56a7eba9 old (5.36 release, validation/5.36/linux-bin/mwcli) EightMaxBuild=7f8469d8a33cab7f; host load 3.60 2.93 2.50
+request (samples N): {"path":[0],"hands":[0,1,2,3,4,5,6,7],"method":"sampled","futureActions":"sample","samples":N,"seed":11,"threads":2,"timeLimitMs":600000}
+old 2M: exit 0 seconds 3.56 maxrssKiB 14000
+new 2M: exit 0 seconds 2.77 maxrssKiB 13472
+new 16M: exit 0 seconds 22.06 maxrssKiB 13484
+new 64M: exit 0 seconds 89.27 maxrssKiB 14040
+2M old vs new: status completed completed evBits equal for all 8 hands true stdErr equal true
+2M-new status completed samples 2000000 elapsedMs 2762.6 stdErr hand 0 per action [0.002588141871387013,0.013692961120128185,0.013689008935868323]
+16M-new status completed samples 16000000 elapsedMs 22056.6 stdErr hand 0 per action [0.0009151322095550579,0.004837567313132495,0.004842838111638993]
+64M-new status completed samples 64000000 elapsedMs 89267.7 stdErr hand 0 per action [0.0004575297268914369,0.002418226332342684,0.0024217884363532524]
+stdErr ratio 2M/64M (hand 0, action 1): 5.662  sqrt(32) = 5.657
+sizeof(Moments) 5.36 / 5.37 (moments-sizeof.cpp): 760 824
+# Reading: the new build's peak does not grow with samples (2M ... 64M: the maxrssKiB above).
+# 5.36 kept one Moments accumulator per block of 256 samples for the whole evaluation (760 bytes each in 5.36), so
+# 2,000,000 samples = 7,813 blocks = 5.9 MB and 64,000,000 samples = 250,000 blocks = 190 MB (206 MB with the 5.37 struct).
+# These are COMPUTED, not measured: 5.36 refuses samples above 2,000,000, and at 2,000,000 its 5.9 MB does not show in the
+# peak above (probably because freed heap of earlier phases is reused; not verified).

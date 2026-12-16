@@ -109,7 +109,15 @@
 namespace {
 namespace es {
 struct EvUnavailable { std::string why; };
-enum class Pol { Average, Current };
+// 5.37: AverageThenCurrent (--ev only, design m66 3.1 item 2): per information set the normalized average strategy where its
+// sums are positive; else, where the row exists, the regret-matched current strategy (uniform where every regret is <= 0,
+// as in training: the trained current strategy, not a fallback); else (row missing) the fallback policy. See trainedCurrentOf().
+enum class Pol { Average, Current, AverageThenCurrent };
+// 5.37: the current strategy of an existing row, as regret matching defines it (currentOf: positive regrets normalized,
+// uniform where every regret is <= 0, including a row whose regrets are all exactly 0). Design m66 3.1 item 2: an existing
+// row is never the fallback; only a missing row is (S2 review finding 2: the first S2 builds treated an all-zero row as
+// fallback, which changed the policy played under fallback foldCheck / callCheck).
+inline bool trainedCurrentOf(const MW &m, long long row, int k, double *p) { return row >= 0 && currentOf(m, row, k, p); }
 enum class Fallback { Uniform, FoldCheck, CallCheck };
 inline const char *fallbackName(Fallback f) { return f == Fallback::Uniform ? "uniform" : f == Fallback::FoldCheck ? "foldCheck" : "callCheck"; }
 inline const char *fallbackText(Fallback f) { return f == Fallback::Uniform ? "uniform over the legal actions" : f == Fallback::FoldCheck ? "fold when facing a bet, otherwise check (slot 0)" : "call when facing a bet, otherwise check"; }
@@ -242,6 +250,9 @@ struct Evaluator {
   int hand[8] = {}; int cards[5] = {}; uint64_t used = 0;
   long long visits = 0; bool exact = true, sampleActions = false;
   Rng rng{1}; double fbMass = 0, totMass = 0;
+  // 5.37 (policy averageThenCurrent): terminal mass reached through a current-strategy row and no fallback; whether the
+  // last policy() call used the current strategy; how many lookups did
+  double curMass = 0; bool lastCurrent = false; long long curLookups = 0;
   PathTree tree;   // 5.7: the betting states and terminal pot layouts this evaluator has built (see PathTree)
   Poller poller; Coverage cov; emcov::WorkerFilter covFilter;   // 4.4: cov holds only visit counters when sh->covSet is set
   // 4.2: EM_COVERAGE_AUDIT=1 records every lookup's raw identity tuple in a
@@ -307,7 +318,9 @@ struct Evaluator {
   bool policy(int state, int k, int seat, int idx, int len, double *p, const BS *t = nullptr) {
     long long row = -1; Key kk{0, 0, false};
     if (state >= 0) { kk = key(seat, idx, len); if (kk.ok) row = m.findRow(rowKey((uint32_t)state, kk.hand, kk.code)); }
-    const bool ok = pol == Pol::Average ? averageOf(m, row, k, p) : (row >= 0 && currentOf(m, row, k, p));
+    bool ok;
+    if (pol != Pol::AverageThenCurrent) ok = pol == Pol::Average ? averageOf(m, row, k, p) : (row >= 0 && currentOf(m, row, k, p));
+    else { ok = averageOf(m, row, k, p); lastCurrent = false; if (!ok && trainedCurrentOf(m, row, k, p)) { ok = true; lastCurrent = true; curLookups++; } }
     const emcov::Key ck = state >= 0 && kk.ok ? emcov::rowKeyOf(rowKey((uint32_t)state, kk.hand, kk.code), seat) : emcov::synthKeyOf(state, seat, idx);
     if (emcov::SharedCoverage *cs = sh->covSet.get()) {   // 4.4: no merge after the workers stop
       cov.countOnly(ok); const uint8_t what = ok ? Coverage::STORED : Coverage::FALLBACK; const uint64_t h = cs->hash(ck);
@@ -315,7 +328,7 @@ struct Evaluator {
     } else cov.note(ck, ok);
     if (audit) audit->insert({state >= 0 && kk.ok ? 0 : 1, seat, state, state >= 0 && kk.ok ? kk.hand : idx, state >= 0 && kk.ok ? kk.code : 0u, ok});
     if (ok) return true;
-    if (refuseMissing) throw EvUnavailable{"seat " + std::to_string(seat) + " has no stored " + std::string(pol == Pol::Average ? "average" : "current") + " strategy at betting state " + std::to_string(state) + " for one of the evaluated hands"};
+    if (refuseMissing) throw EvUnavailable{"seat " + std::to_string(seat) + " has no stored " + std::string(pol == Pol::Average ? "average" : pol == Pol::Current ? "current" : "average or current") + " strategy at betting state " + std::to_string(state) + " for one of the evaluated hands"};
     fallbackPolicy(t, k, p);
     return false;
   }
@@ -863,8 +876,9 @@ struct Evaluator {
   }
   // 5.7: `rec` is the terminal's pot layout in the evaluator's PathTree when the state came from there: the layout
   // Rules::pots returns for this state (amounts and seat masks, the only fields read below).
-  double terminal(const BS &t, int len, double prob, bool fb, const PathTree::TermPots *rec = nullptr) {
-    totMass += prob; if (fb) fbMass += prob;
+  // fb: bit 1 = a fallback policy was used on the path, bit 2 = a current-strategy row (averageThenCurrent) and no fallback
+  double terminal(const BS &t, int len, double prob, int fb, const PathTree::TermPots *rec = nullptr) {
+    totMass += prob; if (fb & 1) fbMass += prob; else if (fb & 2) curMass += prob;
     int np;
     if (rec) { np = rec->np; for (int q = 0; q < np; q++) { pots[q].amount = rec->pot[q].amount; pots[q].mask = rec->pot[q].mask; } }
     else np = g.rules.pots(t, pots);
@@ -912,7 +926,7 @@ struct Evaluator {
     }
     return false;
   }
-  double value(int state, const BS &t, int len, double prob, bool fb, const PathTree::TermPots *trec = nullptr, int node = -1) {
+  double value(int state, const BS &t, int len, double prob, int fb, const PathTree::TermPots *trec = nullptr, int node = -1) {
     visits++; poll(SITE_TREE);
     if (t.kind == 2) return terminal(t, len, prob, fb, trec);
     BS buf; int cs, cn; const PathTree::TermPots *rec;
@@ -937,7 +951,7 @@ struct Evaluator {
       return count ? sum / count : 0;
     }
     if (t.k == 1) { const BS &c = *childAt(state, node, t, 0, buf, cs, rec, cn); return value(cs, c, len, prob, fb, rec, cn); }
-    double p[8]; const bool stored = policy(state, t.k, t.actor, hand[t.actor], len, p, &t); bool fb2 = fb || !stored;
+    double p[8]; const bool stored = policy(state, t.k, t.actor, hand[t.actor], len, p, &t); int fb2 = stored ? (lastCurrent && pol == Pol::AverageThenCurrent ? fb | 2 : fb) : fb | 1;
     if (dev && t.actor == devSeat && state >= 0) {
       auto it = dev->find(devKey(state, hand[t.actor]));
       if (it != dev->end()) { for (int a = 0; a < t.k; a++) p[a] = a == it->second ? 1.0 : 0.0; fb2 = fb; }
@@ -1009,21 +1023,23 @@ struct EvalPool {
 };
 
 // Reach weight of every range hand of `seat` at the node: w * prod sigma(own path actions); 0 if blocked by `blocked`.
-inline std::vector<double> reachWeights(Evaluator &E, const Resolved &R, int seat, uint64_t blocked, size_t &fallbacks, double *fbWeight = nullptr, double *allWeight = nullptr) {
+// 5.37: curWeight (averageThenCurrent) adds the weight of hands whose path used a current-strategy row and no fallback.
+inline std::vector<double> reachWeights(Evaluator &E, const Resolved &R, int seat, uint64_t blocked, size_t &fallbacks, double *fbWeight = nullptr, double *allWeight = nullptr, double *curWeight = nullptr) {
   const auto &range = E.m.hands[(size_t)seat]; std::vector<double> r(range.size(), 0.0); double p[8];
   std::copy_n(R.cards, 5, E.cards);
   for (size_t i = 0; i < range.size(); i++) {
     E.poll(SITE_REACH);
     const Hand &h = range[i]; if ((blocked >> h.a & 1) || (blocked >> h.b & 1)) continue;
-    double x = h.w; bool fb = false;
+    double x = h.w; bool fb = false, cur = false;
     for (size_t s = 0; s < R.steps.size() && x > 0; s++) {
       const Step &st = R.steps[s]; if (st.seat != seat) continue;
-      if (!E.policy(st.state, R.trail[s].k, seat, (int)i, st.length, p, &R.trail[s])) fb = true;
+      if (!E.policy(st.state, R.trail[s].k, seat, (int)i, st.length, p, &R.trail[s])) fb = true; else if (E.lastCurrent) cur = true;
       x *= p[(size_t)st.slot];
     }
     fallbacks += fb; r[i] = x;
     if (allWeight) *allWeight += x;
     if (fb && fbWeight) *fbWeight += x;
+    if (!fb && cur && curWeight) *curWeight += x;
   }
   return r;
 }
@@ -1049,16 +1065,17 @@ inline void utilityBounds(const MW &m, const Game &g, int seat, bool chip, doubl
   for (int p = 0; p < n; p++) if (p != seat) hi += equal ? std::min(r.stacks[p], r.stacks[seat]) : r.stacks[p];
 }
 struct Moments {
-  int k = 0; long long n = 0, affected = 0; double s[8] = {}, ss[8][8] = {}, mix = 0, mix2 = 0, vm[8] = {}, fb[8] = {};
+  int k = 0; long long n = 0, affected = 0; double s[8] = {}, ss[8][8] = {}, mix = 0, mix2 = 0, vm[8] = {}, fb[8] = {}, cu[8] = {};   // 5.37 cu: current shares
   double mn = INFINITY, mx = -INFINITY;   // 5.5: smallest/largest per-sample action value seen (checked against the proven payoff bound)
-  void add(const double *v, const double *sigma, const double *fbShare) {
+  void add(const double *v, const double *sigma, const double *fbShare, const double *curShare = nullptr) {
+    if (curShare) for (int a = 0; a < k; a++) cu[a] += curShare[a];
     n++; double mx = 0; bool any = false; for (int a = 0; a < k; a++) mx += sigma[a] * v[a];
     for (int a = 0; a < k; a++) { s[a] += v[a]; vm[a] += v[a] * mx; fb[a] += fbShare[a]; any |= fbShare[a] > 0; for (int b = 0; b < k; b++) ss[a][b] += v[a] * v[b]; if (v[a] < mn) mn = v[a]; if (v[a] > this->mx) this->mx = v[a]; }
     mix += mx; mix2 += mx * mx; affected += any;
   }
   void merge(const Moments &o) {
     n += o.n; affected += o.affected; mix += o.mix; mix2 += o.mix2; mn = std::min(mn, o.mn); mx = std::max(mx, o.mx);
-    for (int a = 0; a < k; a++) { s[a] += o.s[a]; vm[a] += o.vm[a]; fb[a] += o.fb[a]; for (int b = 0; b < k; b++) ss[a][b] += o.ss[a][b]; }
+    for (int a = 0; a < k; a++) { s[a] += o.s[a]; vm[a] += o.vm[a]; fb[a] += o.fb[a]; cu[a] += o.cu[a]; for (int b = 0; b < k; b++) ss[a][b] += o.ss[a][b]; }
   }
   double mean(int a) const { return s[a] / (double)n; }
   double var(double sum, double sq) const { if (n < 2) return NAN; const double mu = sum / n; return std::max(0.0, (sq - n * mu * mu) / (n - 1)); }
@@ -1099,6 +1116,8 @@ struct Sampler {
     return false;
   }
 };
+// 5.37 (design m66 3.1 item 1): the largest --ev sample count (5.36: 2,000,000); --capabilities features.evMaxSamples
+constexpr long long EV_MAX_SAMPLES = 64000000;
 struct EvParams {
   Pol pol = Pol::Average; bool refuse = false; std::string method = "auto", future = "auto";
   long long samples = 20000, seed = 1, maxVisits = 20000000, timeMs = 60000, enumerateCap = 4096, minSamples = 100, threads = 0, memoryMiB = 512, coverageMiB = 64, gpuMiB = 512, gpuBudgetBytes = 0, gpuWaitMs = 2000;
@@ -1116,15 +1135,15 @@ inline Device deviceOf(const Fields &F) { const std::string d = F.choice("device
 inline Fallback fallbackOf(const Fields &F) { const std::string f = F.choice("fallback", {"uniform", "foldCheck", "callCheck"}, "uniform"); return f == "foldCheck" ? Fallback::FoldCheck : f == "callCheck" ? Fallback::CallCheck : Fallback::Uniform; }
 inline EvParams evParams(const Fields &F, long long defaultTime) {
   EvParams P;
-  P.pol = F.choice("policy", {"average", "current"}, "average") == "average" ? Pol::Average : Pol::Current;
+  { const std::string pol = F.choice("policy", {"average", "current", "averageThenCurrent"}, "average"); P.pol = pol == "average" ? Pol::Average : pol == "current" ? Pol::Current : Pol::AverageThenCurrent; }   // 5.37: averageThenCurrent
   P.refuse = F.choice("missing", {"uniform", "refuse"}, "uniform") == "refuse";
   P.method = F.choice("method", {"auto", "exact", "sampled"}, "auto");
   P.future = F.choice("futureActions", {"auto", "enumerate", "sample"}, "auto");
-  P.samples = F.optInt("samples", 16, 2000000, 20000);
+  P.samples = F.optInt("samples", 16, EV_MAX_SAMPLES, 20000);   // 5.37: up to 64,000,000 (5.36: 2,000,000)
   P.seed = F.optInt("seed", 0, 4294967295LL, 1);
   P.maxVisits = F.optInt("maxVisits", 1000, 2000000000LL, 20000000);
   P.timeMs = F.optInt("timeLimitMs", 100, 3600000, defaultTime);
-  P.minSamples = F.optInt("minSamples", 16, 2000000, 100);
+  P.minSamples = F.optInt("minSamples", 16, EV_MAX_SAMPLES, 100);   // 5.37: same meaning, range follows samples
   P.threads = F.optInt("threads", 1, 64, 0);
   P.memoryMiB = F.optInt("memoryMiB", 16, 4096, 512);
   P.coverageMiB = F.optInt("coverageMiB", 1, 4096, std::clamp<long long>(P.memoryMiB / 4, 4, 64));   // 4.3
@@ -1147,6 +1166,7 @@ inline int effectiveThreads(long long requested) {
 }
 struct HandResult {
   int index = -1; bool exact = false, unreachable = false, partial = false; double opponentMass = 0, reach = 0;
+  double cu[8] = {};   // 5.37: probability-weighted current share per action (policy averageThenCurrent)
   double ev[8], se[8], fb[8], sigma[8], mix = NAN, seMix = NAN, diff[8], seDiffMix[8], seVsBest[8]; bool sigmaStored = true;
   long long samples = 0, visits = 0, affected = 0; std::string note; int best = -1; bool tie[8] = {};
   const char *cls[8] = {}; bool supported[8] = {}, equivalent[8] = {};
@@ -1163,7 +1183,7 @@ inline void exactHand(EvalPool &pool, const Resolved &R, const std::vector<std::
   const Hand &own = pool.m.hands[(size_t)actor][(size_t)h];
   std::vector<int> opp; for (int p = 0; p < n; p++) if (p != actor) opp.push_back(p);
   const uint64_t base = R.used | (1ULL << own.a) | (1ULL << own.b);
-  struct Item { int a, i0; double W = 0, v = 0, fbm = 0, tot = 0; long long visits = 0; };
+  struct Item { int a, i0; double W = 0, v = 0, fbm = 0, tot = 0, cum = 0; long long visits = 0; };
   std::vector<Item> items; const auto &r0 = pool.m.hands[(size_t)opp[0]];
   for (int a = 0; a < k; a++) for (size_t i = 0; i < r0.size(); i++) {
     if (!(reach[(size_t)opp[0]][i] > 0)) continue; const uint64_t b = (1ULL << r0[i].a) | (1ULL << r0[i].b); if (base & b) continue;
@@ -1184,8 +1204,8 @@ inline void exactHand(EvalPool &pool, const Resolved &R, const std::vector<std::
     std::function<void(size_t, uint64_t, double)> rec = [&](size_t j, uint64_t u, double wgt) {
       E.poll(SITE_OPPONENTS);
       if (j == opp.size()) {
-        std::copy_n(R.cards, 5, E.cards); E.used = u; it.W += wgt; E.fbMass = E.totMass = 0;
-        it.v += wgt * E.value(cs, c, R.known, wgt, false); it.fbm += E.fbMass; it.tot += E.totMass;
+        std::copy_n(R.cards, 5, E.cards); E.used = u; it.W += wgt; E.fbMass = E.totMass = E.curMass = 0;
+        it.v += wgt * E.value(cs, c, R.known, wgt, 0); it.fbm += E.fbMass; it.tot += E.totMass; it.cum += E.curMass;
         return;
       }
       const int p = opp[j]; const auto &range = E.m.hands[(size_t)p];
@@ -1198,12 +1218,12 @@ inline void exactHand(EvalPool &pool, const Resolved &R, const std::vector<std::
     rec(1, base | b0, reach[(size_t)opp[0]][(size_t)it.i0]);
     it.visits = E.visits - v0; ctl.unitsDone++;
   });
-  double W = 0, v[8] = {}, fbm[8] = {}, tot[8] = {}; long long vis = 0;
-  for (const Item &it : items) { if (it.a == 0) W += it.W; v[it.a] += it.v; fbm[it.a] += it.fbm; tot[it.a] += it.tot; vis += it.visits; }
+  double W = 0, v[8] = {}, fbm[8] = {}, tot[8] = {}, cum[8] = {}; long long vis = 0;
+  for (const Item &it : items) { if (it.a == 0) W += it.W; v[it.a] += it.v; fbm[it.a] += it.fbm; tot[it.a] += it.tot; cum[it.a] += it.cum; vis += it.visits; }
   if (vis > maxVisits) throw EvBudget{};
   out.exact = true; out.opponentMass = W; out.visits = vis;
   if (!(W > 0)) { out.unreachable = true; out.note = "No compatible opponent holdings reach this node under the policy"; return; }
-  for (int a = 0; a < k; a++) { out.ev[a] = v[a] / W; out.se[a] = 0; out.fb[a] = tot[a] > 0 ? fbm[a] / tot[a] : 0; }
+  for (int a = 0; a < k; a++) { out.ev[a] = v[a] / W; out.se[a] = 0; out.fb[a] = tot[a] > 0 ? fbm[a] / tot[a] : 0; out.cu[a] = tot[a] > 0 ? cum[a] / tot[a] : 0; }
 }
 inline long long countNonzero(const std::vector<double> &r) { long long c = 0; for (double x : r) c += x > 0; return c; }
 // Upper estimate of exact work for one hand (opponent tuples x runouts x subtree).
@@ -1227,7 +1247,7 @@ inline double exactCost(Evaluator &E, const Resolved &R, const std::vector<std::
 
 namespace {
 namespace es {
-inline const char *policyName(Pol p) { return p == Pol::Average ? "average" : "current"; }
+inline const char *policyName(Pol p) { return p == Pol::Average ? "average" : p == Pol::Current ? "current" : "averageThenCurrent"; }
 inline void nodeJson(JB *out, const MW &m, const Resolved &R) {
   const BS &t = R.node();
   jb_printf(out, "{\"stateId\":%d,\"street\":\"%s\",\"kind\":\"%s\",\"actor\":%d,\"facing\":%s,\"pot\":", R.state, streetName(t.length), t.kind == 0 ? "decision" : t.kind == 1 ? "chance" : "terminal", t.kind == 0 ? t.actor : -1, t.facing ? "true" : "false");
@@ -1260,7 +1280,7 @@ inline const char *interpretation(const char *c) {
   if (!std::strcmp(c, "insufficientSamples")) return "too few samples for a statistical comparison";
   return "";
 }
-inline void handJson(JB *out, const MW &m, const BS &t, int actor, const HandResult &r, double sunk, bool chip, double margin) {
+inline void handJson(JB *out, const MW &m, const BS &t, int actor, const HandResult &r, double sunk, bool chip, double margin, bool shares = false) {
   const int k = t.k;
   if (r.index >= 0) { const Hand &h = m.hands[(size_t)actor][(size_t)r.index]; jb_printf(out, "{\"i\":%d,\"cards\":[%d,%d],\"weight\":", r.index, h.a, h.b); jb_num(out, h.w, 10); }
   else jb_puts(out, "{\"i\":null");
@@ -1288,6 +1308,10 @@ inline void handJson(JB *out, const MW &m, const BS &t, int actor, const HandRes
   jb_puts(out, ",\"practicallyEquivalent\":"); if (std::isfinite(margin)) { jb_putc(out, '['); for (int a = 0; a < k; a++) jb_printf(out, "%s%s", a ? "," : "", r.equivalent[a] ? "true" : "false"); jb_putc(out, ']'); } else jb_puts(out, "null");
   jb_puts(out, ",\"equivalentToBest\":["); for (int a = 0; a < k; a++) jb_printf(out, "%s%s", a ? "," : "", r.tie[a] ? "true" : "false"); jb_putc(out, ']');
   jb_puts(out, ",\"fallbackShare\":"); jarr(out, r.fb, k);
+  if (shares) {   // 5.37 (averageThenCurrent): the three shares of each action's terminal probability mass add up to 1
+    double av[8]; for (int a = 0; a < k; a++) av[a] = std::max(0.0, 1.0 - r.fb[a] - r.cu[a]);
+    jb_puts(out, ",\"averageShare\":"); jarr(out, av, k); jb_puts(out, ",\"currentShare\":"); jarr(out, r.cu, k);
+  }
   if (!r.exact && r.hasMc) {
     // 4.1: simultaneous (family-wise 95%) comparisons; see action_stats.hpp.
     const emstats::Result &c = r.mc;
@@ -1344,7 +1368,7 @@ inline void finishResult(HandResult &r, int k, double margin, long long minSampl
 }
 inline void fromMoments(HandResult &r, const Moments &M, int k) {
   r.samples = M.n; r.affected = M.affected;
-  for (int a = 0; a < k; a++) { r.ev[a] = M.mean(a); r.se[a] = M.se(a); r.fb[a] = M.fb[a] / M.n; r.seDiffMix[a] = M.seVsMix(a); }
+  for (int a = 0; a < k; a++) { r.ev[a] = M.mean(a); r.se[a] = M.se(a); r.fb[a] = M.fb[a] / M.n; r.cu[a] = M.cu[a] / M.n; r.seDiffMix[a] = M.seVsMix(a); }
   r.mix = M.mix / M.n; r.seMix = M.seMix();
   int best = 0; for (int a = 1; a < k; a++) if (r.ev[a] > r.ev[best]) best = a;
   for (int a = 0; a < k; a++) r.seVsBest[a] = a == best ? 0 : M.seDiff(a, best);
@@ -1353,9 +1377,9 @@ inline void fromMoments(HandResult &r, const Moments &M, int k) {
   r.hasCov = true;
 }
 // One sampled world's action values at the node (all actions share the cards).
-inline void sampleValues(Evaluator &E, const Resolved &R, double *v, double *fbs) {
+inline void sampleValues(Evaluator &E, const Resolved &R, double *v, double *fbs, double *curs = nullptr) {
   const BS &t = R.node();
-  for (int a = 0; a < t.k; a++) { BS buf; int cs, cn; const PathTree::TermPots *rec; const BS &c = *E.childAt(R.state, -1, t, a, buf, cs, rec, cn); E.fbMass = E.totMass = 0; v[a] = E.value(cs, c, R.known, 1.0, false, rec, cn); fbs[a] = E.totMass > 0 ? E.fbMass / E.totMass : 0; }
+  for (int a = 0; a < t.k; a++) { BS buf; int cs, cn; const PathTree::TermPots *rec; const BS &c = *E.childAt(R.state, -1, t, a, buf, cs, rec, cn); E.fbMass = E.totMass = E.curMass = 0; v[a] = E.value(cs, c, R.known, 1.0, 0, rec, cn); fbs[a] = E.totMass > 0 ? E.fbMass / E.totMass : 0; if (curs) curs[a] = E.totMass > 0 ? E.curMass / E.totMass : 0; }
 }
 // 4.3: how the distinct counts may be read: exact, or exact lower bounds plus a
 // labelled HyperLogLog estimate once the coverage table hit its key limit or byte budget.
@@ -1498,8 +1522,9 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
     S.shareCoverage(threads);   // 4.4; 4.5: strict byte ledger
     EvalPool pool(*m, g, P.pol, P.refuse, actor, &S, threads); Evaluator &E = pool.main();
     S.ctl.stage = SITE_REACH;
-    std::vector<std::vector<double>> reach((size_t)n); std::vector<size_t> reachFb((size_t)n, 0); std::vector<double> reachFbW((size_t)n, 0), reachAllW((size_t)n, 0);
-    for (int p = 0; p < n; p++) reach[(size_t)p] = reachWeights(E, R, p, R.used, reachFb[(size_t)p], &reachFbW[(size_t)p], &reachAllW[(size_t)p]);
+    std::vector<std::vector<double>> reach((size_t)n); std::vector<size_t> reachFb((size_t)n, 0); std::vector<double> reachFbW((size_t)n, 0), reachAllW((size_t)n, 0), reachCurW((size_t)n, 0);
+    for (int p = 0; p < n; p++) reach[(size_t)p] = reachWeights(E, R, p, R.used, reachFb[(size_t)p], &reachFbW[(size_t)p], &reachAllW[(size_t)p], &reachCurW[(size_t)p]);
+    const bool shares = P.pol == Pol::AverageThenCurrent;   // 5.37: the average/current/fallback shares are reported for this policy only
     std::vector<int> opp; for (int p = 0; p < n; p++) if (p != actor) opp.push_back(p);
     for (int p : opp) if (!(countNonzero(reach[(size_t)p]) > 0)) throw QueryError{422, "Seat " + std::to_string(p) + " reaches this node with probability 0 under the " + std::string(policyName(P.pol)) + " policy; no EV is defined"};
     const double units = (double)hands.size() + (range ? (double)countNonzero(reach[(size_t)actor]) : 0);
@@ -1516,17 +1541,17 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
         if (!r.unreachable) { r.sigmaStored = E.policy(R.state, k, actor, h, R.known, r.sigma, &t); r.mix = 0; for (int a = 0; a < k; a++) r.mix += r.sigma[a] * r.ev[a]; finishResult(r, k, P.margin, P.minSamples); }
         results.push_back(r); }
       if (range) {
-        double W = 0, ev[8] = {}, mix = 0, fb[8] = {}; long long vis = 0;
+        double W = 0, ev[8] = {}, mix = 0, fb[8] = {}, cu[8] = {}; long long vis = 0;
         for (size_t h = 0; h < arange.size(); h++) {
           const double rh = reach[(size_t)actor][h]; if (!(rh > 0)) continue;
           HandResult r; exactHand(pool, R, reach, (int)h, r, P.maxVisits); vis += r.visits; if (r.unreachable) continue;
           double sg[8]; E.policy(R.state, k, actor, (int)h, R.known, sg, &t);
           const double w = rh * r.opponentMass; W += w;
-          for (int a = 0; a < k; a++) { ev[a] += w * r.ev[a]; mix += w * sg[a] * r.ev[a]; fb[a] += w * r.fb[a]; }
+          for (int a = 0; a < k; a++) { ev[a] += w * r.ev[a]; mix += w * sg[a] * r.ev[a]; fb[a] += w * r.fb[a]; cu[a] += w * r.cu[a]; }
         }
         agg.exact = true; agg.visits = vis; agg.reach = W;
         if (!(W > 0)) { agg.unreachable = true; agg.note = "The acting seat's range cannot reach this node"; }
-        else { for (int a = 0; a < k; a++) { agg.ev[a] = ev[a] / W; agg.fb[a] = fb[a] / W; } agg.mix = mix / W; finishResult(agg, k, P.margin, P.minSamples); }
+        else { for (int a = 0; a < k; a++) { agg.ev[a] = ev[a] / W; agg.fb[a] = fb[a] / W; agg.cu[a] = cu[a] / W; } agg.mix = mix / W; finishResult(agg, k, P.margin, P.minSamples); }
       }
     };
     // Sampled evaluation in fixed blocks; returns false if stopped by the time limit.
@@ -1534,8 +1559,11 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
     auto runSampled = [&](HandResult &r, const Sampler &Sm, uint64_t base, uint32_t seedA, uint32_t seedB, int fixedHand) {
       if (!Sm.feasible()) { r.unreachable = true; r.note = "No holdings reach this node under the policy"; return; }
       const long long blocks = (P.samples + BLOCK - 1) / BLOCK;
-      std::vector<Moments> part((size_t)blocks); std::vector<char> rare((size_t)blocks, 0); std::vector<long long> vis((size_t)blocks, 0);
-      for (auto &M : part) M.k = k;
+      // 5.37: a block's moments are allocated when the block starts and merged into M as soon as every earlier block is
+      // finished (5.36 kept all blocks until the end: about 190 MB at 64,000,000 samples). The merges are the same
+      // M.merge calls in the same block order (blocks without samples skipped), so the sums are bit-identical.
+      std::vector<std::unique_ptr<Moments>> part((size_t)blocks); std::vector<char> rare((size_t)blocks, 0), done((size_t)blocks, 0); std::vector<long long> vis((size_t)blocks, 0);
+      Moments M; M.k = k; size_t merged = 0; std::mutex mergeMu;
       std::atomic<bool> timeUp{false};
       // 4.4: samples in progress when the stop arrives are discarded whole (never half-counted);
       // inFlight counts them (at most one per worker) for the partial-result report.
@@ -1545,6 +1573,8 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
       try {
         parallelFor(S.ctl, threads, (size_t)blocks, [&](int w, size_t b) {
           Evaluator &X = pool.at(w); X.exact = false; X.sampleActions = sampleActions; X.dev = nullptr;
+          { auto blk = std::make_unique<Moments>(); blk->k = k; std::lock_guard<std::mutex> lk(mergeMu); part[b] = std::move(blk); }
+          Moments &mb = *part[b];
           Rng rng{deriveSeed(seedA, (long long)b, 2)}; X.rng = Rng{deriveSeed(seedB, (long long)b, 3)};
           const long long count = std::min(BLOCK, P.samples - (long long)b * BLOCK); const long long v0 = X.visits;
           for (long long s = 0; s < count; s++) {
@@ -1552,18 +1582,22 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
             if (!Sm.draw(X, rng, base, R.known, 200000)) { rare[b] = 1; break; }
             if (fixedHand >= 0) X.hand[actor] = fixedHand;
             X.poll(SITE_SAMPLE);
-            double v[8], fbs[8], sg[8];
+            double v[8], fbs[8], sg[8], cus[8];
             inFlight.fetch_add(1, std::memory_order_relaxed);
-            sampleValues(X, R, v, fbs);
-            X.policy(R.state, k, actor, X.hand[actor], R.known, sg, &t); part[b].add(v, sg, fbs); S.ctl.samples++;
+            sampleValues(X, R, v, fbs, shares ? cus : nullptr);
+            X.policy(R.state, k, actor, X.hand[actor], R.known, sg, &t); mb.add(v, sg, fbs, shares ? cus : nullptr); S.ctl.samples++;
             inFlight.fetch_sub(1, std::memory_order_relaxed);
           }
           vis[b] = X.visits - v0; S.ctl.unitsDone++;
+          std::lock_guard<std::mutex> lk(mergeMu); done[b] = 1;
+          for (; merged < (size_t)blocks && done[merged]; merged++) { if (part[merged]->n) M.merge(*part[merged]); part[merged].reset(); }
         });
       } catch (const EvStop &e) { if (e.code != 2 && e.code != 6) throw; timeUp = true; if (e.code == 6) boardBudgetHit = true; }
-      Moments M; M.k = k; bool anyRare = false; long long visits = 0;
+      bool anyRare = false; long long visits = 0;
       // 4.4: only blocks that hold samples are merged (a partial run touches a small prefix of the blocks)
-      for (long long b = 0; b < blocks; b++) { if (part[(size_t)b].n) M.merge(part[(size_t)b]); anyRare |= rare[(size_t)b]; visits += vis[(size_t)b]; }
+      for (size_t b = merged; b < (size_t)blocks; b++) if (part[b] && part[b]->n) M.merge(*part[b]);
+      part.clear();
+      for (long long b = 0; b < blocks; b++) { anyRare |= rare[(size_t)b]; visits += vis[(size_t)b]; }
       if (timeUp) { stopped = true; r.partial = true; S.ctl.stop = 0; discardedInProgress += inFlight.load(); }
       if (!M.n) { r.unreachable = true; r.note = anyRare ? "Compatible holdings are too rare to sample at this node" : "No sample was completed within the time limit"; return; }
       if (timeUp && M.n < P.minSamples) { r.unreachable = true; r.note = "Only " + std::to_string(M.n) + " samples were completed within the time limit (minSamples " + std::to_string(P.minSamples) + "); no estimate is reported"; return; }
@@ -1631,7 +1665,7 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
     JB body; jb_init(&body); JB *o = &body;
     jb_puts(o, "{\"engine\":\"native action EV\",\"version\":\"4.0\",\"node\":"); nodeJson(o, *m, R);
     jb_printf(o, ",\"policy\":\"%s\",\"missing\":\"%s\",\"fallback\":\"%s\"", policyName(P.pol), P.refuse ? "refuse" : "uniform", fallbackName(P.fallback));
-    jb_printf(o, ",\"policyNote\":\"%s\"", P.pol == Pol::Average ? "Every seat (including the actor after this decision, and every seat's earlier actions that define the opponent ranges) follows the stored AVERAGE strategy." : "Every seat follows the CURRENT regret-matching strategy of the stored regrets (uniform where all regrets are non-positive, as in training).");
+    jb_printf(o, ",\"policyNote\":\"%s\"", P.pol == Pol::AverageThenCurrent ? "5.37 averageThenCurrent: at every information set of every seat, the normalized stored AVERAGE strategy where its sums are positive; else, where the row exists, the CURRENT regret-matching strategy (uniform where all regrets are non-positive, as in training); else (row missing) the fallback policy. Below an action a seat never takes, its own reach is 0, the average there is 0/0 and undefined, while external sampling still updates its regrets (weighted by the opponents' reach): using the current strategy there is a heuristic (no theorem makes it a best response; see MATHEMATICAL-VALIDATION-5.37.md for the measured errors). averageShare, currentShare and fallbackShare split each action's terminal probability mass by the most substituted policy on its path (fallback before current before average)." : P.pol == Pol::Average ? "Every seat (including the actor after this decision, and every seat's earlier actions that define the opponent ranges) follows the stored AVERAGE strategy." : "Every seat follows the CURRENT regret-matching strategy of the stored regrets (uniform where all regrets are non-positive, as in training).");
     utilityJson(o, *m, S.forceChip);
     jb_puts(o, ",\"actions\":["); for (int a = 0; a < k; a++) { jb_printf(o, "%s{\"slot\":%d,\"name\":\"%s\",\"to\":", a ? "," : "", a, actionName(t, a)); jb_num(o, t.to[a], 10); jb_putc(o, '}'); } jb_putc(o, ']');
     jb_printf(o, ",\"method\":\"%s\",\"status\":\"%s\",\"futureActions\":\"%s\",\"seed\":%lld,\"samplesRequested\":%lld,\"minSamples\":%lld,\"threads\":%d,\"exactCostEstimate\":", useExact ? "exact" : "sampled", stopped ? "partial" : "completed", useExact ? "enumerated" : sampleActions ? "sampled from the policy" : "enumerated", P.seed, useExact ? 0LL : P.samples, P.minSamples, threads);
@@ -1650,10 +1684,18 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
     jb_puts(o, ",\"rowCoverage\":"); jnumOrNull(o, cov.lookups ? (double)cov.stored / (double)cov.lookups : 1.0);
     jb_puts(o, ",\"maxActionFallbackShare\":"); jnumOrNull(o, maxFb); jb_puts(o, ",\"maxOpponentReachFallbackShare\":"); jnumOrNull(o, maxReachFb);
     jb_puts(o, ",\"opponentReachFallbackShare\":["); for (int p = 0; p < n; p++) { if (p) jb_putc(o, ','); jnumOrNull(o, reachAllW[(size_t)p] > 0 ? reachFbW[(size_t)p] / reachAllW[(size_t)p] : 0); } jb_putc(o, ']');
+    if (shares) {   // 5.37 (averageThenCurrent): maxActionFallbackShare above keeps its meaning (true fallback only)
+      double maxCur = 0; auto scanCur = [&](const HandResult &r) { if (!r.unreachable) for (int a = 0; a < k; a++) maxCur = std::max(maxCur, r.cu[a]); };
+      for (auto &r : results) scanCur(r); if (range) scanCur(agg);
+      long long curLookups = 0; for (auto &e : pool.ev) if (e) curLookups += e->curLookups;
+      jb_printf(o, ",\"currentLookups\":%lld,\"averageLookups\":%lld,\"maxActionCurrentShare\":", curLookups, cov.stored - curLookups); jnumOrNull(o, maxCur);
+      jb_puts(o, ",\"opponentReachCurrentShare\":["); for (int p = 0; p < n; p++) { if (p) jb_putc(o, ','); jnumOrNull(o, reachAllW[(size_t)p] > 0 ? reachCurW[(size_t)p] / reachAllW[(size_t)p] : 0); } jb_putc(o, ']');
+      jb_puts(o, ",\"policyShares\":\"averageThenCurrent: storedLookups and rowCoverage include currentLookups (rows used through their current strategy); averageLookups = storedLookups - currentLookups counts the rows used through their average; fallbackLookups, fallbackShare, maxActionFallbackShare and the influence level count only the fallback policy (row missing). currentShare / maxActionCurrentShare: the share of an action's terminal probability mass whose path used a current-strategy row and no fallback; opponentReachCurrentShare: the posterior weight of opponent hands whose path reach used a current-strategy row and no fallback.\"");
+    }
     if (!useExact) { jb_printf(o, ",\"samplesEvaluated\":%lld,\"samplesWithFallback\":%lld,\"sampleFallbackShare\":", sampledN, affected); jnumOrNull(o, sampledN ? (double)affected / (double)sampledN : 0); }
     jb_printf(o, ",\"warnShare\":%.6g,\"severeShare\":%.6g,\"influence\":\"%s\",\"warning\":", P.warnShare, P.severeShare, level);
     if (!std::strcmp(level, "substantial") || !std::strcmp(level, "notable")) {
-      char msg[512]; std::snprintf(msg, sizeof msg, "Up to %.1f%% of the probability mass of this evaluation passed through states with no stored %s strategy, where the %s fallback policy was substituted. These EVs depend on that assumption and do not represent a fully trained strategy.", 100 * influence, policyName(P.pol), fallbackName(P.fallback));
+      char msg[512]; std::snprintf(msg, sizeof msg, "Up to %.1f%% of the probability mass of this evaluation passed through states with no stored %s strategy, where the %s fallback policy was substituted. These EVs depend on that assumption and do not represent a fully trained strategy.", 100 * influence, P.pol == Pol::AverageThenCurrent ? "average or trained current" : policyName(P.pol), fallbackName(P.fallback));
       jb_str(o, msg);
     } else jb_puts(o, "null");
     jb_puts(o, ",\"note\":\"rowCoverage counts policy lookups (visits); distinct* fields count information sets once each however often they are visited (an information set used both with and without a stored row, possible only with the current policy, counts in both distinct subsets); the shares are probability-weighted (fallback share of each action's terminal probability mass, and posterior weight of opponent hands whose path reach used the fallback).\"}");
@@ -1669,8 +1711,8 @@ static int actionEvImpl(MW *m, const char *json, size_t len, JB *out, char *err,
       jb_printf(o, "],\"bestActionChanges\":%s}", changes ? "true" : "false");
     }
     if (chip) { jb_puts(o, ",\"sunk\":"); jb_num(o, sunk, 10); }
-    jb_puts(o, ",\"hands\":["); for (size_t i = 0; i < results.size(); i++) { if (i) jb_putc(o, ','); handJson(o, *m, t, actor, results[i], sunk, chip, P.margin); } jb_putc(o, ']');
-    jb_puts(o, ",\"range\":"); if (range) handJson(o, *m, t, actor, agg, sunk, false, P.margin); else jb_puts(o, "null");
+    jb_puts(o, ",\"hands\":["); for (size_t i = 0; i < results.size(); i++) { if (i) jb_putc(o, ','); handJson(o, *m, t, actor, results[i], sunk, chip, P.margin, shares); } jb_putc(o, ']');
+    jb_puts(o, ",\"range\":"); if (range) handJson(o, *m, t, actor, agg, sunk, false, P.margin, shares); else jb_puts(o, "null");
     pool.flushWork();
     if (useExact && S.ctl.boardEvals.load() > S.ctl.maxBoards) throw EvStop{6, SITE_TREE};   // never publish an exact result past its budget
     showdownJson(o, S); deadlineJson(o, S, P.timeMs); workJson(o, S, P.maxVisits, useExact ? 0 : P.samples, P.timeMs, P.memoryMiB);

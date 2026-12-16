@@ -49,7 +49,8 @@ async function alive(api) { const r = await api('info'); assert.equal(r.status, 
 test('4.1 numeric safety: background-job fields are validated before conversion (4.0: memoryMiB 1e300 -> UB in ev_jobs.h)', { skip }, async t => {
   await withHost(home(t), {}, async api => {
     await trained(api, 'huRiver', 200);
-    const evFields = { memoryMiB: [16, 4096], timeLimitMs: [100, 3600000], maxVisits: [1000, 2000000000], samples: [16, 2000000], minSamples: [16, 2000000], threads: [1, 64], seed: [0, 4294967295], gpuMiB: [16, 6144] };
+    const evFields = { memoryMiB: [16, 4096], timeLimitMs: [100, 3600000], maxVisits: [1000, 2000000000], samples: [16, 64000000], minSamples: [16, 64000000],   // 5.37 S2: the --ev cap is 64,000,000 (TEST-EXPECTATION-CHANGES-5.37.md section 7)
+                     threads: [1, 64], seed: [0, 4294967295], gpuMiB: [16, 6144] };
     for (const kind of ['ev', 'response-gain'])
       for (const field of [...Object.keys(evFields), 'equivalenceMargin', 'fallbackWarnShare']) {
         if (kind === 'response-gain' && ['minSamples', 'threads', 'gpuMiB', 'equivalenceMargin', 'fallbackWarnShare'].includes(field)) continue;

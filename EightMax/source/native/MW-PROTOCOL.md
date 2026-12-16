@@ -259,10 +259,12 @@ POST /api/mw/node (mwcli --node): `path` int[0..7] (<= 480), `board` int[0..51]
 
 POST /api/mw/ev (mwcli --ev): `path`, `board` as above, ending at a decision;
 `hands` (<= 64 distinct indices of the acting seat's range, not board-blocked)
-and/or `range: true`; `policy` "average" (default) | "current"; `missing`
+and/or `range: true`; `policy` "average" (default) | "current" |
+"averageThenCurrent" (5.37, section "5.37" below); `missing`
 "uniform" (default; substitution reported as fallbackShare) | "refuse" (422);
 `method` "auto" (default) | "exact" | "sampled"; `futureActions` "auto" |
-"enumerate" | "sample"; `samples` 16..2,000,000 (default 20,000); `seed`
+"enumerate" | "sample"; `samples` 16..64,000,000 (default 20,000; 5.36 and
+earlier: 16..2,000,000); `seed`
 0..2^32-1 (default 1); `maxVisits` 1,000..2e9 (default 2e7, exact budget);
 `timeLimitMs` 100..3,600,000 (default 60,000). Response: node, policy,
 utility {model chip|icm, unit, convention}, actions, method, per hand: ev[],
@@ -324,7 +326,7 @@ The node-cancel endpoint also cancels EV and response-gain calculations.
 | `device` | `auto`, `cpu`, `gpu`, `hybrid` | `auto` | processing of showdown tables (see below) |
 | `gpuMiB` | 16..6144 | 512 | VRAM budget for showdown tables |
 | `utility` | `study`, `chip`, `icm` | `study` | `chip` evaluates net chips in an ICM study; `icm` requires a payout table |
-| `minSamples` | 16..2,000,000 | 100 | samples needed for a partial estimate and for statistical classification |
+| `minSamples` | 16..64,000,000 (5.36: 16..2,000,000) | 100 | samples needed for a partial estimate and for statistical classification |
 | `equivalenceMargin` | > 0 | none | enables the TOST equivalence test, in utility units |
 | `fallback` | `uniform`, `foldCheck`, `callCheck` | `uniform` | policy substituted where no strategy is stored |
 | `fallbackWarnShare`, `fallbackSevereShare` | 0..1 | 0.05, 0.25 | coverage warning thresholds |
@@ -1042,3 +1044,67 @@ x 1326 weights, `sizes.bet/raise/donk`, `maxBets`, `rake`, `icm`, ...). Options 
 * Exit codes: 0 ok; 1 refused (bad cfg, memory, a node request the solver refuses: `error 400: ...`); 2 usage;
   3 the solution cannot be read; 4 the solution cannot be written. Validation: `tests/v536_hu.test.js`;
   `tools/hu_host_check536.sh` compares the host's solve (5.35 and 5.36 code) without starting the host.
+
+## 5.37: action EV with `policy: "averageThenCurrent"`, `samples` up to 64,000,000 (EightMax Solver API 1.1.0)
+
+Both changes apply to the `--ev` request (and `POST /api/mw/ev`) only. Every request that 5.36 completes gives the same
+output bytes (the compatibility suite and `validation/5.37/S2/ev-identity-537.cjs`, run against the 5.36 release build
+`7f8469d8a33cab7f`, check this). Requests 5.36 refuses can change: `samples` or `minSamples` 2,000,001..64,000,000 are
+now accepted, and the out-of-range message names the new bound ("16 to 64000000"); `--gain` keeps its
+limits (`samples` 64..2,000,000).
+
+### `samples` and `minSamples`: 16..64,000,000
+
+The cap of `samples` is 64,000,000 (5.36: 2,000,000); `minSamples` takes the same range and keeps its meaning (the
+samples a partial sampled estimate needs, and the samples needed for statistical classification). The sampled method
+keeps its block-seeded determinism (blocks of 256 samples, each with its own seed): the result does not depend on the
+thread count. The per-block accumulators are allocated when a block starts and merged into the total in block order
+as soon as all earlier blocks are done, so the memory of a sampled evaluation no longer grows with `samples` (5.36
+held one accumulator per block until the end); the merge order is the 5.36 order, so results are bit-identical.
+Time is still bounded by `timeLimitMs` (a large `samples` with the default 60 s limit can return `partial`).
+`--capabilities` reports the cap as `features.evMaxSamples` (64000000).
+
+### `policy: "averageThenCurrent"`
+
+At every information set of every seat (the actor after the evaluated decision, every opponent, and every seat's
+earlier actions that define the opponent ranges), the policy is:
+
+1. the normalized stored AVERAGE strategy where the row exists and its strategy sums are positive (this is exactly
+   `policy: "average"`);
+2. else, where the row exists, the CURRENT regret-matching strategy of that row: positive regrets normalized, uniform
+   where all regrets are <= 0, including a row whose regrets are all exactly 0 (the rule training uses, i.e. the trained
+   current strategy, not a substitution; design m66 3.1 item 2);
+3. else (no row) the fallback policy (`fallback`, default uniform; or 422 with `missing: "refuse"`).
+
+Build `2c03b20574616669` (the first S2 builds) counted a row whose regrets were all exactly 0 as rule 3; that changed
+the policy played under `fallback: "foldCheck"` / `"callCheck"` and was corrected after review.
+
+Why (a heuristic, not a theorem): below an action a seat never takes, that seat's own reach is 0, so the average
+strategy there (the reach-weighted sum of current strategies, `mw_es_impl.hpp` average update) is 0/0 and undefined,
+and `policy: "average"` substitutes the fallback policy. External-sampling MCCFR still traverses those nodes for the
+traverser and updates its regrets there, weighted by the opponents' reach (counterfactual regrets do not depend on the
+traverser's own reach), so the current strategy there is the strategy training produced. No-regret guarantees hold for
+the average, not for the current strategy, so this is not a best response; the measured errors against exact
+references are in `MATHEMATICAL-VALIDATION-5.37.md` section 4.
+
+Response additions (only with this policy; the output of `average` and `current` is unchanged):
+
+* per hand and in the range aggregate: `averageShare[]` and `currentShare[]` next to `fallbackShare[]`. The three
+  split each action's terminal probability mass by the most substituted policy on its path: fallback if any lookup
+  on the path used the fallback policy, else current if any used rule 2, else average. They sum to 1 per action (up
+  to rounding; `averageShare` is printed as max(0, 1 - fallbackShare - currentShare)).
+* `coverage`: `currentLookups` (lookups that used rule 2; they are included in `storedLookups` and therefore in
+  `rowCoverage`), `averageLookups` (= `storedLookups` - `currentLookups`, the lookups that used rule 1; a caller that
+  wants the average coverage of an `averageThenCurrent` EV reads this, not `rowCoverage`),
+  `maxActionCurrentShare` (the largest `currentShare` over actions and evaluated hands), `opponentReachCurrentShare[]`
+  (per seat, the posterior weight of opponent hands whose path reach used rule 2 and no fallback) and `policyShares`
+  (a sentence describing these fields). `fallbackLookups`, `fallbackShare`, `maxActionFallbackShare`,
+  `opponentReachFallbackShare` and `influence` keep their 5.36 meaning: they count only the fallback policy (rule 3).
+* `policy` is `"averageThenCurrent"`; `policyNote` states the rule.
+
+`--capabilities` lists the policies in `features.evPolicies` (`["average","current","averageThenCurrent"]`). A
+program without `evPolicies` supports `average` and `current` only.
+
+Reference-game validation (AKQ, two small exhaustively solvable river trees; LP equilibria, best-response and
+equilibrium-continuation references): `validation/5.37/S2/` and `MATHEMATICAL-VALIDATION-5.37.md`.
+

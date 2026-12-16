@@ -84,3 +84,40 @@ pass on Linux with build `bb17b5fe2b7fc0b3` (`validation/5.37/S1/review/regress-
 
 Found by a scan of `source/tests/*.js` for code after a trailing `//` (strings and regular expressions removed first);
 no other case was found.
+
+## 7. Package S2: `--capabilities` of 5.37 (`v536.test.js`) and the EV `samples` range (`v41.test.js`)
+
+Package S2 (m66-design 3.1) adds the `--ev` policy `averageThenCurrent` and raises the `--ev` `samples` cap to
+64,000,000. Following SOLVER-API-1.0.md section 6 (a new optional value and new feature flags are a MINOR change)
+`apiVersion` becomes `1.1.0`, and `features` gains two fields after `evMethods`. Two expectations of the 5.36 test
+change; every other assertion of that test (format, engine, build, platform, `resultCompatibleWith`, protocols,
+every other feature, limits, verbs) is unchanged:
+
+| line | 5.36 expectation | 5.37 expectation | reason |
+|---|---|---|---|
+| `assert.equal(c.apiVersion, '1.0.0')` | `1.0.0` | one of `1.0.0`, `1.1.0` | MINOR version of the API: additions only (the exact value `1.1.0` is asserted by the new `v537_ev.test.js`) |
+| `assert.deepEqual(c.features, {...})` | without the two fields | adds `evPolicies: ['average','current','averageThenCurrent']` and `evMaxSamples: 64000000` | the two new feature fields; the object is still compared exactly (deepEqual), so no other change can pass unnoticed |
+
+One more expectation follows from the same change, in `v41.test.js` ("4.1 numeric safety: background-job fields are
+validated before conversion"): the desktop host's `POST /api/mw/jobs/ev` validates its request with the same `--ev`
+parser (`action_ev.hpp` `evParams`), and the test checks that the value just outside each documented range is refused
+(400). The documented upper bounds of `samples` and `minSamples` for EV are now 64,000,000, so the table entries
+became `samples: [16, 64000000]`, `minSamples: [16, 64000000]` (5.36: 2,000,000): 64,000,001 must be refused, as
+2,000,001 was. With the old entry the test asked that 2,000,001 be refused, which is now a valid request (the host
+answered 202). The response-gain part of the test, the malformed-number loop and every other range are unchanged.
+
+New tests (stricter, nothing loosened): `source/tests/v537_ev.test.js` (capabilities and limits; the bounds of
+`samples`; `averageThenCurrent` shares, an independent exact evaluator, sampled vs exact, thread independence, and
+the unchanged output of `policy: "average"`).
+
+After the adversarial review of S2 (build `94e4ca4f56a7eba9`), within the same new file:
+- the thread-independence check of the 2,100,000-sample run compares 1 and 2 threads (was 1 and 3; the 2-thread rule of
+  design m66 0.2). The check stays a cross-thread-count bit comparison;
+- the `missing: "refuse"` message is "no stored average or current strategy" (the rule no longer has a "trained"
+  sub-case: an existing row is always the current strategy);
+- added: `coverage.averageLookups` = `storedLookups` - `currentLookups` with `averageThenCurrent`, absent with `average`;
+- added test 4: on a second ladder state (seed 2, 1,000 deals) that reaches rows with no average and a uniform current
+  strategy, `averageThenCurrent` with `fallback: "foldCheck"` and `"uniform"` equals the independent evaluator (average,
+  else the `--node` current strategy wherever the row exists, else the fallback), with 0 fallback lookups; and
+  `missing: "refuse"` completes with the same bits. Build `2c03b20574616669` fails it (foldCheck, hand 1 action 1:
+  5.012419357544507 vs 4.960308313948044), which is the deviation from design 3.1 item 2 the review found.

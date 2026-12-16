@@ -247,7 +247,7 @@ static int runSession(MW *m, const JV *plan) {
 #ifndef EM_VERSION
 #define EM_VERSION "unknown"
 #endif
-static const char *const API_VERSION = "1.0.0";
+static const char *const API_VERSION = "1.1.0";   // 5.37 S2: MINOR (new --ev policy value, samples range, two feature fields)
 // Every verb of this program (the usage text above); "train" is the positional form spec iterations threads out.
 static const char *const VERBS[] = {"train", "--node", "--ev", "--gain", "--ranges", "--hardware", "--capabilities", "--build-id",
   "--session", "--cuda-info", "--opencl-info", "--equity", "--state-info", "--verify", "--compare", "--monitor", "--compress", "--decompress",
@@ -272,7 +272,7 @@ static void printCapabilities() {
   for (size_t i = 0; i < sizeof VERBS / sizeof VERBS[0]; i++) std::printf("%s\"%s\"", i ? "," : "", VERBS[i]);
   std::printf("],\"features\":{\"preflopRoot\":true,\"postflopRoot\":true,\"weightedRanges\":true,\"maxSeats\":8,\"actionStreams\":[\"shared\",\"deal\"],"
     "\"trainingStreams\":[\"default\",\"philox64\"],\"abstractions\":[\"exact\",\"compact\",\"detailed\",\"ranked\"],\"gainMethods\":[\"exact\",\"sampled\",\"restricted\",\"exact-hu\"],"
-    "\"evMethods\":[\"auto\",\"exact\",\"sampled\"],\"reservedTables\":true,\"rangesVerb\":true,\"hardwareVerb\":true,\"icmMaxPlayers\":16,"
+    "\"evMethods\":[\"auto\",\"exact\",\"sampled\"],\"evPolicies\":[\"average\",\"current\",\"averageThenCurrent\"],\"evMaxSamples\":64000000,\"reservedTables\":true,\"rangesVerb\":true,\"hardwareVerb\":true,\"icmMaxPlayers\":16,"
     "\"cash\":{\"model\":\"cash-5.20-v1\",\"straddleBB\":[2]},\"gpu\":{\"cuda\":\"equity-and-best-response\",\"opencl\":\"equity-and-best-response\",\"training\":false}},"
     "\"limits\":{\"maxSizesPerList\":5,\"maxCap\":8,\"maxActionsPerNode\":8,\"maxDealsDefaultStream\":%lld,\"memoryMiBMax\":65536}", (long long)MW_MAX_UPDATES);
   std::string hu; hu536::capabilities(hu);   // 5.36: "huSolver" (design m65 7.1), a top-level member after "limits"

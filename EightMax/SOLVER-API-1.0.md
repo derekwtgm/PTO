@@ -1,4 +1,4 @@
-# EightMax Solver API 1.0.0
+# EightMax Solver API 1.0.0 (1.1.0 since 5.37)
 
 The contract between the EightMax solver program `mwcli` (`mwcli.exe` on Windows) and any program that drives it, such
 as the EightMax Test Workbench. First implemented by EightMax 5.36. The formats of specs, states and results are those of
@@ -203,6 +203,39 @@ mwcli --hu-check64 out.husol [threads=N] [core=...] [memMiB=N]
   on a processor without AVX2 and FMA. No GPU.
 * `--capabilities` gains `huSolver` (verbs, cores, `autoCore`, `maxIter`, `nodePrecision`, `fixedOrderSums`,
   `schedules`, `solutionFormats`) after `limits`; `verbs` lists the four verbs.
+
+## 3A. New in 1.1.0 (5.37, package S2): `--ev` policy `averageThenCurrent`, `samples` up to 64,000,000
+
+A MINOR version (section 6): additions only. `apiVersion` is `1.1.0`; every request 5.36 completes gives the same
+bytes as on 5.36 (the 70 checks of the compatibility suite pass; `validation/5.37/S2/ev-identity-537.json` compares 15
+`--ev` requests of the new program with the 5.36 release program `7f8469d8a33cab7f`: no difference outside timing and
+memory fields). Requests 5.36 refuses can change: `--ev` `samples` / `minSamples` 2,000,001..64,000,000 are accepted,
+and the out-of-range message names the new bound ("samples must be from 16 to 64000000").
+
+* `--ev` `samples`: 16..64,000,000 (1.0: 16..2,000,000); `minSamples` the same range, same meaning. `--gain` keeps
+  64..2,000,000. The sampled method keeps the block-seeded determinism (results do not depend on `threads`); its
+  accumulators are merged in block order as blocks finish, so memory does not grow with `samples` (measured:
+  `validation/5.37/S2/memory-64M.txt`).
+* `--ev` `policy`: `average` (default) | `current` | `averageThenCurrent` (new). With `averageThenCurrent` every
+  information set uses the normalized average strategy where its sums are positive, else the regret-matching current
+  strategy of the row where the row exists (uniform where all its regrets are <= 0, the training rule, including a
+  row whose regrets are all exactly 0), else (no row) the fallback policy. Justification (a heuristic, not a theorem):
+  below an action a seat never takes, its own reach is 0 and the average strategy there is 0/0 (undefined), while
+  external sampling still updates that seat's regrets there with the opponents' reach as weight, so the current
+  strategy is what training produced there; no-regret guarantees cover the average, not the current strategy. The
+  measured errors against exact references decide its use (`MATHEMATICAL-VALIDATION-5.37.md` section 4).
+  The output adds per hand and in the range aggregate `averageShare[]` and `currentShare[]` (with `fallbackShare[]`
+  they split each action's terminal probability mass by the most substituted policy on its path, fallback before
+  current before average), and in `coverage` `currentLookups`, `averageLookups`, `maxActionCurrentShare`,
+  `opponentReachCurrentShare[]` and `policyShares`. With this policy `storedLookups` and `rowCoverage` include the
+  current-strategy lookups; the average coverage is `averageLookups` / `policyLookups`. `fallbackShare`, `maxActionFallbackShare` and the coverage influence count only the true
+  fallback, as in 1.0. Full text: MW-PROTOCOL.md section "5.37".
+* `--capabilities` `features` gains `"evPolicies":["average","current","averageThenCurrent"]` and
+  `"evMaxSamples":64000000` (after `evMethods`). A caller uses `averageThenCurrent` only when `evPolicies` lists it,
+  and caps `samples` by `evMaxSamples` (absent: 2,000,000).
+* Validation on reference games (AKQ and two small river trees solved exactly by linear programming): the EV of
+  actions an average strategy never takes, under `averageThenCurrent`, against the best-response continuation and the
+  range of equilibrium continuations: `MATHEMATICAL-VALIDATION-5.37.md`.
 
 ## 4. Exit codes and errors
 
