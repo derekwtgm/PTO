@@ -30,6 +30,9 @@ typedef struct GameCfg {
   // 5.20: rake (cash-5.20-v1) at every terminal: R = rate * T, at most the cap when capped; computed on the CPU
   int rake, rakeCapped; double rakeRate, rakeCap;
   const char *gpuOff;                       // 5.20: why cfg.c turned the GPU off (NULL: the request did)
+  // 5.37 (set by mwcli from layout= / sums8=, never parsed from the cfg JSON, never set by the host; 0 = the 5.36 storage):
+  int layout;                               // 1: compact (strategy sums, and float32 regrets, only for unblocked hands)
+  int sums8;                                // 1: strategy sums in 8 bits (regrets 16-bit), a reduced-precision option
 } GameCfg;
 typedef struct Game Game;
 typedef struct SolverVT {
@@ -62,6 +65,12 @@ typedef struct SolverVT {
   void (*set_precision)(int full);          // 1: node_info prints per-combo strategy, EV, reach and equity as %.9g
   double (*load_mem_mb)(Game *g, int iterations, int check64);   // MiB VT->load allocates for this tree (g built with
                                             // compress=1), plus VT->check64's double buffers when check64 != 0
+  // 5.37 (mwcli --hu-*; the host never calls these):
+  double (*rss_mb)(Game *g);                // predicted process peak RSS (MiB) of mwcli --hu-solve of this tree (5.37 model)
+  void (*storage)(Game *g, JB *out);        // the storage: layout, sums8, regret/sum slots and bytes, map bytes (JSON object)
+  // resumable checkpoint (EM8SOL4): regrets, sums, scales, visit stamps, iteration count and locks of a solve in progress
+  int (*ckpt_save)(Game *g, const char *file, const char *cfgJson, const char *core, const char *run, char *err, int errlen);
+  Game *(*ckpt_load)(const char *file, const GameCfg *cfg, const char *cfgJson, const char *core, const char *run, char *err, int errlen);
 } SolverVT;
 const SolverVT *solver_vt_avx2(void);
 const SolverVT *solver_vt_sse(void);

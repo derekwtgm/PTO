@@ -121,3 +121,32 @@ After the adversarial review of S2 (build `94e4ca4f56a7eba9`), within the same n
   else the `--node` current strategy wherever the row exists, else the fallback), with 0 fallback lookups; and
   `missing: "refuse"` completes with the same bits. Build `2c03b20574616669` fails it (foldCheck, hand 1 action 1:
   5.012419357544507 vs 4.960308313948044), which is the deviation from design 3.1 item 2 the review found.
+
+## 8. Package S3: `apiVersion` 1.2.0 (`v536.test.js`, `v537_ev.test.js`)
+
+Package S3 (m66-design section 4) adds heads-up options and `--capabilities` `huSolver` members, a MINOR change
+(SOLVER-API-1.0.md section 6): `apiVersion` becomes `1.2.0`. Two expectations change; nothing else in either file:
+
+| file, line | before | after | reason |
+|---|---|---|---|
+| `v536.test.js`, `assert.ok([...].includes(c.apiVersion))` | one of `1.0.0`, `1.1.0` | one of `1.0.0`, `1.1.0`, `1.2.0` | MINOR version of the API |
+| `v537_ev.test.js`, `apiVersion` | `assert.equal(c.apiVersion, '1.1.0')` | one of `1.1.0`, `1.2.0` | the same; the S2 features it checks are unchanged (the exact value is asserted nowhere else: `v537_hu.test.js` checks the S3 members of `huSolver`) |
+
+`v536_hu.test.js` and `v520_hu.test.js` are unchanged: `huSolver` is compared member by member there, and S3 only
+appends members. New tests (stricter): `source/tests/v537_hu.test.js` (7 tests: S3 options, bit identity of the
+layouts and with the 5.36 release program, refusals, the disabled sums8, checkpoint resume after a normal end and
+after SIGKILL).
+
+### 8.1 S3 review fixes (`v537_hu.test.js`, build `e8192df0b53af998`)
+
+The review found that a resume with mwcli's default check schedule (`checkEvery` 0) is not bit-identical to the
+uninterrupted solve (MAJOR-1). `checkpoint=` and `resume=` now need `checkEvery` > 0 and `det=1`, and the checkpoint
+records the build, det and checkEvery. Expectations of the S3 file `v537_hu.test.js` (new in 5.37, never released)
+change accordingly; no expectation of an earlier file changes:
+
+| test | before | after | reason |
+|---|---|---|---|
+| capabilities | `checkpoint` = `{format, resume}` | adds `requires` (the six conditions) | the condition of the bit identity is published |
+| refusals | resume and checkpoint calls without `checkEvery` | the same calls with `checkEvery=5`; five new refusals (exit 2) without `checkEvery` > 0 or with `det=0`; a new refusal (exit 3) of another `checkEvery`; the run field of the file is read and compared with `--build-id` | the new rule; stricter |
+| killed and resumed | the iteration read at a fixed offset | the offset includes the run field (u32 M + M bytes) | the format gained the run field |
+| new: resume with `target > 0` | - | 2 trees (16-bit full; float32 compact, 2 threads): the target is the check value at 45, the checkpoint at 20; resumed = uninterrupted in stop iteration, solution, exploitability and checks | the case the review reproduced (MAJOR-1) |

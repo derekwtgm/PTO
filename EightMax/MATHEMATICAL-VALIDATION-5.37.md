@@ -1,6 +1,7 @@
 # EightMax 5.37: mathematical validation
 
-Package S2 (m66-design section 3.1): the `--ev` policy `averageThenCurrent` and the `samples` cap of 64,000,000.
+Package S2 (m66-design section 3.1): the `--ev` policy `averageThenCurrent` and the `samples` cap of 64,000,000. Package S3 (m66-design
+section 4): sections 8 (the compact heads-up layout is exact) and 9 (8-bit strategy sums: failed, disabled).
 Build **`94e4ca4f56a7eba9`** (Linux `build/linux/mwcli`, sha256 in `validation/5.37/S2/programs-sha256.txt`; it replaces
 `2c03b20574616669` after the adversarial review of package S2, whose findings are answered in this file: section 1
 rule, section 2 wording, section 4 own-model references, section 5 identity and memory evidence). Every number
@@ -219,3 +220,100 @@ references; its summary on build `8dfab8f026bccd3d` (same engine code, earlier f
 version 1 with `--threads 1` (development build `a60dd121cc04c9f3`) gave the same summary numbers as on 2 threads.
 The rest of the S2 evidence of the final build: `validation/5.37/S2/rerun-evidence.sh` (compatibility suite,
 ev-identity, off-path) and `memory-537.sh`.
+
+## 8. Package S3: the compact heads-up layout is exact
+
+Package S3 (m66-design section 4 item 1), build **`e8192df0b53af998`** (after the review; first S3 build
+`9b2a6872974ce265`); evidence under `validation/5.37/S3/`, re-run on `e8192df0b53af998`.
+
+**Setting.** The heads-up DCFR solver (`solver.c`) runs vector CFR over the full tree. At a decision node of player p
+it keeps, per action a and hand h of p's range, a regret r(a,h) and a strategy sum s(a,h). Below a chance node that
+deals a card c, a hand h containing c (or a board card) is *blocked*: it cannot exist in that subtree. Its reach
+vector entry is never set from the deal: the chance node passes the opponent's reach with the blocked entries set to
+exactly 0, and the hand's own reach likewise.
+
+**Claim 1 (sums).** For a blocked hand h, s(a,h) = 0 at every iteration in both storages. The sum update adds
+w_t x pi_p(h) x sigma_t(a,h), with pi_p(h) the player's own reach, which is exactly 0.0f for a blocked hand (a
+product with an exact 0 factor). So s(a,h) stays at its initial 0 in float32; in 16-bit storage the quantized value
+of 0 is 0 whatever the node scale, and the node scale is a maximum over slots that are all non-negative, so the
+blocked slots do not raise it. Dropping these slots and reading them as 0 changes no bit: the average strategy of a
+blocked hand is the 0/0 case (uniform, as in `layout=full`) and every unblocked slot is computed by the same
+expression on the same operands.
+
+**Claim 2 (float32 regrets).** A blocked hand's regret r(a,h) can be non-zero (a fold terminal pays it a value even
+with zero reach), but it is used only to form sigma_t(.,h) of that same hand, which multiplies only that hand's
+(zero) reach and counterfactual values. In the vector form no unblocked hand reads it: the regret-matching of hand h
+reads r(.,h) only; the node value of hand h is sum_a sigma(a,h) v(a,h); the opponent's reach at a child is
+pi(h) x sigma(a,h) per hand. So the unblocked hands' arithmetic is independent of the blocked regrets, and the
+compact layout runs, for each unblocked hand, the same float32 operations in the same order (the scatter to the full
+index fills the blocked positions with 0, then the 5.36 loop runs over all hands; the regret update gathers the
+unblocked hands in ascending order, which is the 5.36 order). Exact equality follows, not approximate equality.
+
+**Scope of the claim (S3 review).** The claims are per iteration: after every iteration the compact state expands to
+the full state bit for bit. The solution of a solve is therefore identical when the iterations where the checks fall,
+and so where the solve stops, do not depend on speed: under a fixed check schedule (`checkEvery` > 0, the Workbench
+uses 10) or with `target=0`. With mwcli's default host schedule (`checkEvery` 0) the checks are placed by measured
+time; float32 compact iterations are about 20 to 25 % slower, so the checks fall at other iterations, and with a target above 0 the solve can stop at another iteration
+and so give another solution, as any change of machine speed can with that schedule.
+
+**Why 16-bit regrets stay full.** In 16-bit storage a node's regrets share a scale max|r| / 32767 over every slot.
+A blocked hand's non-zero regret can be the maximum, so dropping it would change the scale and so the rounding of
+every unblocked regret of that node. The compact layout therefore keeps 16-bit regrets in the full layout.
+
+**Checked.** (1) `hu-identity-537.json`: 10 trees (river, turn, flop; float32 and 16-bit; rake; ICM tables; all-in
+runouts; two suit-isomorphic flops) x cores gen and avx2 x 1 and 2 threads = 40 cases, each compared with the 5.36
+release program `7f8469d8a33cab7f` three times (no option, `layout=full`, `layout=compact`): solution file sha256,
+every check's exploitability, `--hu-node precision=full` at 7 or 8 paths per tree (through chance nodes on the turn
+and flop trees) and `--hu-check64`: 120 of 120 identical. (2) `rss-537.json`: the solution files of the 9 memory
+trees at 30 iterations, 2 threads, both layouts: identical to 5.36. (3) `source/tests/v537_hu.test.js`.
+(4) The 5.36 compatibility suite: `compat-linux-S3.json`, 70 of 70 PASS.
+
+## 9. Package S3: 8-bit strategy sums (`sums8`) failed their validation and ship disabled
+
+Design m66 section 4 item 3: precision below 16 bits only with an independent numerical validation. Tool
+`validation/5.37/S3/precision-537.cjs`, result `precision-537.json` (build `e8192df0b53af998`, the same exploitability
+bits as the first S3 build `9b2a6872974ce265`; 300 iterations, an
+exact exploitability every 50, `target=0`, core gen, 2 threads). Each of 11 trees (river, turn and flop trees of
+`hu-cfgs-537.cjs`, float32 and 16-bit, rake, ICM tables, all-in runouts, two suit-isomorphic flops, and the 417 MiB
+flop `m-a`) is solved three ways: float32 storage (cfg `compress: 0`), 16-bit storage (`compress: 1`) and 16-bit
+regrets with 8-bit sums (`sums8=1`, under `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1`). The exploitability of each final
+average strategy is measured twice, independently of the storage being judged: by the solver's float32 evaluation of
+the saved strategy and by `--hu-check64` (a double-precision re-evaluation of the solution file).
+
+**Rule (fixed after the development pilots).** The 0.05-point threshold was set after the development pilots
+(`dev/precision-pilot-*.json`) had produced the figures the final build reproduces, so it was chosen with the outcome
+known (S3 review); the outcome is FAIL and sums8 ships disabled, so no approval rests on it. sums8 passes only if on every tree its final exploitability (both
+evaluations) is at most the 16-bit one + 0.05 points of the pot AND at most the float32 one + 0.05 points.
+
+**8-bit design.** Per node a scale max/255 and stochastic rounding with a deterministic dither (a hash of node,
+action, iteration and slot). Plain round-to-nearest was tried first on a development build (`dev0000000000000`, not a product
+build) and was much worse (turn-f32: 3.89 % of the pot at 300 iterations against 0.072 % for 16-bit;
+`validation/5.37/S3/dev/precision-pilot-nearest.json`; with the dither on the same build:
+`dev/precision-pilot-dither.json`, the figures the final build reproduces): a small entry never decays, since
+v x (1 - 3/t) rounds back to v. The dither makes the rounding unbiased; the remaining error is its variance.
+
+| tree | float32 | 16-bit | sums8 | sums8 - 16-bit | sums8 - float32 | worst of check64 | memMB f32 / 16 / 8 | rule |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| river-f32 | 0.0276 | 0.0389 | 0.0458 | +0.0069 | +0.0183 | +0.0183 | 0.3 / 0.3 / 0.3 | pass |
+| turn-f32 | 0.0423 | 0.0725 | 0.1002 | +0.0277 | +0.0578 | +0.0578 | 3 / 1.7 / 1.3 | **FAIL** |
+| turn-16 | 0.0356 | 0.0499 | 0.0689 | +0.0190 | +0.0333 | +0.0333 | 6.7 / 3.6 / 2.8 | pass |
+| turn-rake | 0.0353 | 0.0496 | 0.0621 | +0.0125 | +0.0268 | +0.0268 | 2.7 / 1.5 / 1.2 | pass |
+| turn-icm | 0.0114 | 0.0403 | 0.0438 | +0.0035 | +0.0325 | +0.0325 | 2.4 / 1.3 / 1.1 | pass |
+| flop-allin | 0.0004 | 0.0012 | 0.0007 | -0.0005 | +0.0004 | +0.0004 | 5.2 / 3.4 / 3 | pass |
+| flop-f32 | 0.0171 | 0.0272 | 0.0689 | +0.0418 | +0.0518 | +0.0518 | 89.5 / 50.4 / 40.7 | **FAIL** |
+| flop-16 | 0.0293 | 0.0461 | 0.0926 | +0.0465 | +0.0633 | +0.0633 | 101.9 / 56.7 / 45.4 | **FAIL** |
+| flop-iso | 0.0171 | 0.0310 | 0.0632 | +0.0321 | +0.0461 | +0.0461 | 95.4 / 51.7 / 40.7 | pass |
+| flop-iso16 | 0.0334 | 0.0209 | 0.0302 | +0.0093 | -0.0032 | +0.0093 | 24.2 / 13.7 / 11.1 | pass |
+| m-a | 0.0185 | 0.0301 | 0.0394 | +0.0092 | +0.0208 | +0.0208 | 417.3 / 216 / 165.7 | pass |
+
+Exploitability in % of the pot (float32 evaluation; "worst of check64" is the larger of the two check64 differences).
+The float32 and check64 evaluations agree to within 5.3e-5 points on every variant. Result: 8 of 11 trees pass, 3 fail
+(turn-f32, flop-f32, flop-16); sums8 is worse than 16-bit on 10 of 11 trees, up to 2.54 times its exploitability
+(flop-f32; flop-16 2.01, flop-iso 2.04). The estimated memory saving over 16-bit is 19.0 to 23.3 % (stats.memMB) on
+the five trees from 13 MiB up.
+
+**Decision.** sums8 FAILED, so it is disabled: `sums8=1` exits 1 with the reason, `--capabilities` reports
+`"sums8":{"default":false,"enabled":false,"validated":false,...}`, and the switch `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1`
+exists only to re-run this validation (its output carries `precisionLabel`, "validated: false; experimental run").
+Not tried in this package: 8-bit regrets, sums with a shared exponent per block, or more iterations (the gap could
+change with the iteration count; this was not measured).

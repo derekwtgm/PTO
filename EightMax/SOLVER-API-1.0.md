@@ -1,4 +1,4 @@
-# EightMax Solver API 1.0.0 (1.1.0 since 5.37)
+# EightMax Solver API 1.0.0 (1.1.0 and 1.2.0 since 5.37)
 
 The contract between the EightMax solver program `mwcli` (`mwcli.exe` on Windows) and any program that drives it, such
 as the EightMax Test Workbench. First implemented by EightMax 5.36. The formats of specs, states and results are those of
@@ -236,6 +236,56 @@ and the out-of-range message names the new bound ("samples must be from 16 to 64
 * Validation on reference games (AKQ and two small river trees solved exactly by linear programming): the EV of
   actions an average strategy never takes, under `averageThenCurrent`, against the best-response continuation and the
   range of equilibrium continuations: `MATHEMATICAL-VALIDATION-5.37.md`.
+
+## 3B. New in 1.2.0 (5.37, package S3): heads-up storage layout, memory model, 8-bit sums (disabled), checkpoints
+
+A MINOR version (section 6): additions only. `apiVersion` is `1.2.0`. A heads-up request without a 5.37 option
+(`layout=`, `sums8=`, `checkpoint=`, `checkpointEvery=`, `resume=`) prints the 5.36 fields only and gives the 5.36
+bits: `validation/5.37/S3/hu-identity-537.json` compares the new program with the 5.36 release program
+`7f8469d8a33cab7f` on 10 river, turn and flop trees, cores gen and avx2, 1 and 2 threads (solution file, every check,
+`--hu-node precision=full` at up to 8 paths, `--hu-check64`): identical, also with `layout=full` and `layout=compact`.
+
+* `--hu-estimate` and `--hu-solve` accept `layout=full|compact` (default full) and `sums8=0|1` (default 0).
+  `layout=compact` stores the strategy sums, and in float32 storage also the regrets, only for the hands no card dealt
+  below the root (turn, river) blocks; the bits are those of `layout=full` per iteration, and the solution is identical
+  under a fixed check schedule (`checkEvery` > 0) or `target=0` (MATHEMATICAL-VALIDATION-5.37.md section 8). With the
+  default host schedule (`checkEvery` 0) the checks are placed by measured time and compact float32 is slower, so with
+  a target above 0 the solve can stop at another iteration and give another solution.
+  16-bit regrets stay in the full layout. The saving is that of the blocked hands minus the hand maps and 12 bytes a
+  node: 3 to 7 % on the measured flop trees from 89 MiB up; on small trees (all-in runouts, isomorphic 16-bit flops
+  below about 20 MiB) compact can need more memory than full, and the estimate says so. Float32 compact iterations
+  are slower (measured +20 to +25 %; 16-bit +2 to +3 %): RELEASE-5.37.md S3.
+* With any 5.37 option the output adds `storage` {`layout`, `sums8`, `regretBits`, `sumBits`, `fullSlots`,
+  `regretSlots`, `sumSlots`, `mapBytes`, `dataMiB`, `fullLayoutDataMiB`} and `predictedPeakRssMiB` (the 5.37 memory
+  model of the peak resident memory of `--hu-solve`; `validation/5.37/S3/rss-537.json` gives a verdict per size band
+  of the 5.36 estimate: PASS (within 5 % on every run) for the medium (10 to 100 MiB) and large (from 100 MiB) bands,
+  FAIL for the small band (below 10 MiB, where the process base dominates); measured at 2 threads only).
+  `--hu-solve` also adds `layout` and `sums8`. `stats.memMB` is the 5.36 estimate unless `layout=compact` or `sums8=1`.
+* `sums8=1` (8-bit strategy sums, stochastic rounding, 16-bit regrets required): FAILED its numerical validation
+  (`validation/5.37/S3/precision-537.json`), so it is disabled: `sums8=1` exits 1 ("sums8=1 is disabled in this build: it
+  failed its numerical validation ...") unless the environment has `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1`, which exists
+  only to re-run that validation; such a result carries `precisionLabel`
+  ("reduced precision: 8-bit strategy sums ...; validated: false; experimental run ..."). A float32 cfg (`compress: 0`)
+  with `sums8=1` exits 1.
+* `--hu-solve ... checkpoint=FILE [checkpointEvery=K]` writes an EM8SOL4 checkpoint (regrets, sums, scales, iteration,
+  and the run: build id, det and checkEvery; MW-PROTOCOL.md section "5.37 heads-up") at the first check at or after
+  each multiple of K and at the end, through a temporary file and a rename. `checkpoint=` and `resume=` need a fixed
+  check schedule, `checkEvery=K` with K > 0, and `det=1` (exit 2 otherwise): with the host schedule the checks, and so
+  the stop of a solve with a target, depend on measured time. `resume=FILE` continues a solve from a checkpoint: the
+  cfg file, core, build, det, checkEvery, layout and sums8 must be those of the solve that wrote it (the thread count
+  may differ: `validation/5.37/S3/resume-537.json`), and `maxIter` must be above its iteration. The resumed solve gives
+  the uninterrupted solve's bits (the iteration where it stops, solution file, exploitability, the checks after the
+  resume point), also after the process was killed and when a target stops it (`source/tests/v537_hu.test.js`). Output: `checkpoint` {`file`, `every`, `written`,
+  `lastIteration`, `seconds`, `bytes`, `sha256`} (or `error`) and `resumedFrom` {`iterations`, `sha256`}.
+* Errors: `checkpointEvery` without `checkpoint`, `checkpoint=` or `resume=` without `checkEvery` > 0 or with
+  `det=0`, an empty file name or an unknown layout: exit 2 (usage); a checkpoint that is missing, not EM8SOL4,
+  truncated, damaged (checksum), from another cfg, core, build, det, checkEvery, layout or sums8:
+  exit 3; `maxIter` not above the checkpoint's iteration: exit 2; a checkpoint that cannot be written: the solution
+  is saved and printed, then exit 4.
+* `--capabilities` `huSolver` gains `"layouts":["full","compact"]`, `"sums8":{"default":false,"enabled":false,
+  "validated":false,"experimentalEnv":"EIGHTMAX_HU_SUMS8_EXPERIMENTAL"}`, `"rssModel":"5.37"` and
+  `"checkpoint":{"format":"EM8SOL4","resume":"bit-identical","requires":["checkEvery>0","det=1","same build",
+  "same core","same cfg bytes","same layout and sums8"]}`. A caller uses these options only when listed.
 
 ## 4. Exit codes and errors
 

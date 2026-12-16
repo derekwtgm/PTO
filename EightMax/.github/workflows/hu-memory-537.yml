@@ -1,0 +1,72 @@
+name: Heads-up memory 5.37 (S3, manual)
+# 5.37 package S3 (m66-design section 4 items 1 and 2): the measurements the development machine cannot make (4096 MiB a
+# process, 2 solver threads, 20-minute runs). Started by hand only (workflow_dispatch); it gates nothing.
+#   trees:      validation/5.37/S3/rss-537.cjs on the trees above 4096 MiB (m-f: 4382 MiB, m-g: 10513 MiB estimated for
+#               5.36): the predicted vs measured peak RSS of --hu-solve in both layouts, and the 5.36 program's solve.
+#               Runner memory: at least 12 GiB for m-g (m-f alone: 6 GiB). GitHub's standard Linux runner for public
+#               repositories has 16 GiB (4 CPUs); a private repository's standard runner has less: choose a larger runner
+#               with the "runner" input.
+#   threads4:   the same tool at 4 threads on m-a, m-b and m-e (the Workbench default is 4 threads; the development
+#               machine measured 2 only, S3 review MINOR-4). Runner memory: at least 4 GiB.
+#   cells:      the 16 heads-up cells B0 refused (ci-cells-537.cjs): estimates of both layouts, then the solves where the
+#               runner has the memory. BLOCKED until the Workbench exports the cells' heads-up cfgs (ci-cells-537.cjs
+#               header): the job needs the input cell_cfgs (a URL of a zip of the cfg JSON files) and is skipped without it.
+#               Runner memory for the solves: up to 25 GiB (the largest cell: 22668.7 MiB estimated for 5.36, plus 10 %).
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'runs-on label (memory: see the header)'
+        default: 'ubuntu-latest'
+      trees:
+        description: 'trees of the "trees" job (hu-cfgs-537.cjs names)'
+        default: 'm-f,m-g'
+      cell_cfgs:
+        description: 'URL of a zip of the 16 cells heads-up cfgs (empty: the cells job is skipped, BLOCKED)'
+        default: ''
+      cell_solves:
+        description: 'also solve the cells (needs the runner memory of the header)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build mwcli (BUILD-5.36.md, Linux)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+          node source/tools/build.js build
+          sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          build/linux/mwcli --build-id; validation/5.36/linux-bin/mwcli --build-id
+          free -m; nproc
+      - name: trees (predicted vs measured peak RSS, 2 threads)
+        env:
+          TREES: ${{ inputs.trees }}
+        run: node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out rss-ci-trees.json --work "$RUNNER_TEMP/rss" --trees "$TREES" --threads 2
+      - name: threads4 (m-a, m-b, m-e at 4 threads)
+        if: always()
+        run: node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out rss-ci-threads4.json --work "$RUNNER_TEMP/rss4" --trees m-a,m-b,m-e --threads 4
+      - name: cells (BLOCKED without cell_cfgs)
+        if: always() && inputs.cell_cfgs != ''
+        env:
+          CELL_CFGS: ${{ inputs.cell_cfgs }}
+          CELL_SOLVES: ${{ inputs.cell_solves }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cells" && curl -fsSL "$CELL_CFGS" -o "$RUNNER_TEMP/cells.zip" && unzip -q "$RUNNER_TEMP/cells.zip" -d "$RUNNER_TEMP/cells"
+          node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out rss-ci-cells-estimates.json --work "$RUNNER_TEMP/rssC" --trees "" --cfgdir "$RUNNER_TEMP/cells" --estimate-only --threads 2
+          if [ "$CELL_SOLVES" = true ]; then
+            node validation/5.37/S3/rss-537.cjs --new build/linux/mwcli --old validation/5.36/linux-bin/mwcli --out rss-ci-cells.json --work "$RUNNER_TEMP/rssCS" --trees "" --cfgdir "$RUNNER_TEMP/cells" --threads 2
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hu-memory-537
+          path: rss-ci-*.json

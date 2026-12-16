@@ -22,6 +22,7 @@ typedef struct EmHuRunHooks {
   void (*checked)(void *ctx, int it, double ex, double chips, double checkSeconds, double iterSeconds, int nextCheck);   // after each check (mwcli log)
   void (*pause)(void *ctx);                    // between blocks (host: sleep_ms(1)); NULL = none
   int checkEvery;                              // 0: the host schedule (em_hu_next_check); k > 0: a check every k iterations
+  int firstCheck;                              // 5.37 (mwcli resume=): > 0: the first check at this iteration; 0 (the host): as 5.36
 } EmHuRunHooks;
 
 // Exploitability checks cost about as much as an iteration, so they are scheduled: after two checks the
@@ -57,7 +58,7 @@ static int em_hu_next_check(int it, double ex, int it0, double ex0, double targe
 // and how many iterations run between two looks at the stop flag.
 static int em_hu_run_iterations(const SolverVT *vt, Game *g, double target, int maxIter, const EmHuRunHooks *h, double *exOut, double *chipsOut) {
   const int every = h->checkEvery > 0 ? h->checkEvery : 0;
-  double t0 = h->now(h->ctx), checkCost = 0, iterCost = 0, ex = -1, chips = 0, lastEx = -1; int lastIt = 0, nextCheck = every ? every : 3;
+  double t0 = h->now(h->ctx), checkCost = 0, iterCost = 0, ex = -1, chips = 0, lastEx = -1; int lastIt = 0, nextCheck = h->firstCheck > 0 ? h->firstCheck : every ? every : 3;
   for (;;) {
     if (h->stop && h->stop(h->ctx)) break;
     if (h->over_memory && h->over_memory(h->ctx)) return 0;

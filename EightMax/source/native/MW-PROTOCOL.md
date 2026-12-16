@@ -1108,3 +1108,53 @@ program without `evPolicies` supports `average` and `current` only.
 Reference-game validation (AKQ, two small exhaustively solvable river trees; LP equilibria, best-response and
 equilibrium-continuation references): `validation/5.37/S2/` and `MATHEMATICAL-VALIDATION-5.37.md`.
 
+
+## 5.37 heads-up: storage layout, memory model, 8-bit sums (disabled), checkpoints (EightMax Solver API 1.2.0)
+
+Package S3 (m66-design section 4). Every heads-up request without one of the options below gives the 5.36 output bytes
+and solution files (`validation/5.37/S3/hu-identity-537.json`, against the 5.36 release build `7f8469d8a33cab7f`).
+
+### `layout=full|compact` (`--hu-estimate`, `--hu-solve`)
+`full` (default) is the 5.36 storage: for every decision node `nActions x N[player]` regret and strategy-sum slots.
+`compact` keeps, below a turn or river card dealt in the tree, only the hands that card (and the board) does not block.
+One map per board (map id: the turn card on a flop tree's turn, else 52 + the board id) lists the unblocked hand
+indices in ascending order (u16); nodes of the same board share it. Strategy sums are always compact; regrets are
+compact in float32 storage only (16-bit regrets keep the full layout: their per-node scale is the maximum over every
+slot, blocked hands included). Saved solutions (EM8SOL2/EM8SOL3), `--hu-node` and `--hu-check64` expand the compact
+sums to the full layout (blocked hands: 0), so the files and outputs are those of `layout=full`. Exactness:
+MATHEMATICAL-VALIDATION-5.37.md section 8. Identical per iteration; the solution is identical under a fixed check
+schedule (`checkEvery` > 0). With the host schedule (`checkEvery` 0) the checks are placed by measured time, and
+float32 compact iterations are slower, so the checks fall at other iterations; with a target above 0 the solve can
+then stop at another iteration, and so give another solution (as any change of speed can with the host schedule).
+
+### `sums8=0|1` (disabled)
+8-bit strategy sums with a per-node scale and deterministic stochastic rounding (a hash of node, action, iteration and
+slot); needs 16-bit regrets. Failed its validation (MATHEMATICAL-VALIDATION-5.37.md section 9): refused with exit 1
+unless `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1`. A solution saved from 8-bit sums is an ordinary EM8SOL2/3 file (16-bit sums
+whose values are the 8-bit values).
+
+### Output fields (only with a 5.37 option)
+`storage` {`layout`, `sums8`, `regretBits`, `sumBits`, `fullSlots`, `regretSlots`, `sumSlots`, `mapBytes`, `dataMiB`,
+`fullLayoutDataMiB`}, `predictedPeakRssMiB`, `precisionLabel` (sums8 only); `--hu-solve` also `layout`, `sums8`,
+`checkpoint`, `resumedFrom`. `predictedPeakRssMiB` (`solver.c` `s_rss_mb`): regret and sum data, per node 35 + 16
+bytes (+4 with rake, +12 compact), per child 11 bytes, the hand maps, the board tables, the per-thread buffers
+(4 x (2 D N + 2 D A N + 4 N) floats, D the depth, A the maximum actions, N the larger range), the deterministic-mode
+buffer, the check history, and a process base of 6.3 MiB (measured on Linux, `validation/5.37/S3/rss-537.json`).
+
+### EM8SOL4 checkpoint (`checkpoint=FILE`, `checkpointEvery=K`, `resume=FILE`)
+Little-endian: `"EM8SOL4\0"`; u32 L; the cfg file's bytes (L); u32 K; the core name (K); u32 M; the run (M bytes,
+`build=<build id>;det=<0|1>;checkEvery=<K>`); i32 flags (1 suit isomorphism,
+2 16-bit regrets, 4 compact, 8 sums8, 16 compact regrets, 32 rake); i64 full slots; i64 regret slots; i64 sum slots;
+i32 nodes; i32 iteration; f32[nodes] regret scales; f32[nodes] sum scales; i32[nodes] the last iteration that
+updated each node's regrets; i32[nodes] the same for its sums (lazy DCFR discounting);
+the regrets (i16 or f32 per regret slot); the sums (u8, u16 or f32 per sum slot); u32 count of locked nodes and per locked node
+{i32 node, i32 n, f32[n] its locked strategy}; u64 FNV-1a of every preceding byte. The file ends there. A checkpoint is written at the
+first check at or after each multiple of K, and at the end of the solve (temporary file, then rename). `checkpoint=`
+and `resume=` need a fixed check schedule, `checkEvery=K` with K > 0, and `det=1` (exit 2 otherwise): the host
+schedule (`checkEvery` 0) places the checks by measured time, so a resumed solve would check, and with a target stop,
+at other iterations than the uninterrupted solve. `resume=` rebuilds the tree from the cfg file, checks the cfg bytes,
+core, run (the same build, det and checkEvery), flags, sizes and checksum (exit 3 otherwise), loads the state and
+continues the DCFR iterations from the checkpoint's iteration; the checks continue on the uninterrupted solve's grid
+(the next multiple of checkEvery), so the iteration where the solve stops, the solution file and every later check are
+the uninterrupted solve's bits (`source/tests/v537_hu.test.js`, also with a target that stops the solve after the
+resume point). A checkpoint of the first S3 build 9b2a6872974ce265 (no run field) does not resume: the bytes after its core name are read as the run and do not match (exit 3).

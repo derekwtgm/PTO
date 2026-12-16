@@ -89,7 +89,7 @@ test('5.36: the version is 5.36; the six growable tables of the multiway engine 
 test('5.36 --capabilities: the API 1.0 document; its build is --build-id; its verbs are exactly the verbs main() dispatches', { skip }, () => {
   const text = ok(['--capabilities']); assert.equal(text.split('\n').filter(Boolean).length, 1);
   const c = JSON.parse(text), build = ok(['--build-id']).trim().replace('EightMaxBuild=', '');
-  assert.equal(c.format, 'eightmax-solver-capabilities'); assert.ok(['1.0.0', '1.1.0'].includes(c.apiVersion)); assert.equal(c.engine, 'EightMax');
+  assert.equal(c.format, 'eightmax-solver-capabilities'); assert.ok(['1.0.0', '1.1.0', '1.2.0'].includes(c.apiVersion)); assert.equal(c.engine, 'EightMax');
   // 5.37 S2: apiVersion 1.1.0 (TEST-EXPECTATION-CHANGES-5.37.md section 7)
   assert.equal(c.build, build); assert.equal(c.platform, process.platform === 'win32' ? 'windows-x64' : 'linux-x64');
   assert.deepEqual(c.resultCompatibleWith, ['2e68f567199245a4']); assert.deepEqual(c.protocols, { spec: [1, 3, 4, 5] });

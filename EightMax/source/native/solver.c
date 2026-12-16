@@ -184,6 +184,17 @@ struct Game {
   i64 riverData; int riverSlots, riverMaxSub;   // river part of the tree (GPU memory estimate)
   int walkShared;                // the last walk() passed a turn/river card whose subtree is shared with suit twins
   int rake; f32 *RK;             // 5.20: raked game (cash-5.20-v1): the rake of every terminal node
+  // 5.37 (mwcli --hu-estimate / --hu-solve layout=compact, sums8=1; never set by the host, never by VT->load):
+  // compact: the strategy sums of a decision node are stored only for the acting player's hands that hold none of the
+  // cards dealt after the root (a turn and/or river card); with float32 regrets (cr) the regrets too. Those hands' reach
+  // is 0 below the chance node that deals the card, so their sums stay exactly 0 and their regrets are never read for
+  // an unblocked hand. 16-bit regrets stay in the full layout: the node's 16-bit scale is the largest |regret| over
+  // every hand, blocked ones included, so dropping them would change the scale and the bits (RELEASE-5.37.md).
+  int compact, cr, s8;           // s8: strategy sums in 8 bits (u8 with a per-node scale, max/255), regrets 16-bit
+  i64 *SO; i64 rData, sData;     // sum offsets (DO when not compact); regret and sum element counts
+  i32 *HM;                       // per node: hand map (-1: every hand of N[q]); map m, player p: MIX[2m+p], MN[2m+p]
+  int nMaps; u16 **MIX; int *MN; i64 mapBytes;
+  u8 *S8;
 };
 
 static double memory_limit_mb(void);
@@ -407,9 +418,67 @@ static void game_free_impl(Game *g) {
   if (g->LOCK) { for (int i = 0; i < g->nNodes; i++) free(g->LOCK[i]); free(g->LOCK); }
   free(g->OUT0); free(g->OUT1);
   free(g->RK);
+  free(g->SO); free(g->HM); free(g->S8);   // 5.37
+  if (g->MIX) for (int i = 0; i < 2 * g->nMaps; i++) free(g->MIX[i]);
+  free(g->MIX); free(g->MN);
   free(g);
 }
 
+static int decide_comp(Game *g);
+static int boardIdOf(Game *g, const int *dealt, int nd);
+// 5.37: the compact layout (struct Game): every decision node gets its hand map (the cards dealt below the root, from a
+// depth-first walk; a suit twin's subtree is its canonical card's) and its offset in the compact sum array, in node order
+static int layout_setup(Game *g) {
+  const int nn = g->nNodes;
+  g->HM = (i32 *)malloc(sizeof(i32) * (size_t)nn); g->SO = (i64 *)malloc(sizeof(i64) * (size_t)nn);
+  g->nMaps = 52 + g->nBoards;
+  g->MIX = (u16 **)calloc((size_t)g->nMaps * 2, sizeof(u16 *)); g->MN = (int *)calloc((size_t)g->nMaps * 2, sizeof(int));
+  if (!g->HM || !g->SO || !g->MIX || !g->MN) return 0;
+  for (int i = 0; i < nn; i++) { g->HM[i] = -1; g->SO[i] = -1; }
+  typedef struct { i32 node; i16 nd, d0, d1; } Fr;
+  int cap = 4096, sp = 0; Fr *stk = (Fr *)malloc(sizeof(Fr) * (size_t)cap);
+  if (!stk) return 0;
+  stk[sp++] = (Fr){ 0, 0, -1, -1 };
+  int ok = 1;
+  while (sp && ok) {
+    const Fr f = stk[--sp]; const int n = f.node, ty = g->TY[n];
+    if (ty != T_PLAYER && ty != T_CHANCE) continue;
+    if (sp + 64 > cap) { cap *= 2; Fr *t = (Fr *)realloc(stk, sizeof(Fr) * (size_t)cap); if (!t) { ok = 0; break; } stk = t; }
+    const int s0 = g->CS[n], nc = g->NN[n];
+    if (ty == T_PLAYER) {
+      int hm = -1;
+      if (f.nd) { const int dealt[2] = { f.d0, f.d1 }; hm = (g->nb == 3 && f.nd == 1) ? f.d0 : 52 + boardIdOf(g, dealt, f.nd); }
+      g->HM[n] = hm;
+      if (hm >= 0 && !g->MIX[2 * hm]) for (int p = 0; p < 2 && ok; p++) {
+        u16 *ix = (u16 *)malloc(sizeof(u16) * (size_t)g->N[p]); int m = 0;
+        if (!ix) { ok = 0; break; }
+        for (int h = 0; h < g->N[p]; h++) {
+          const int a = g->L1[p][h], b = g->L2[p][h];
+          if (a == f.d0 || b == f.d0 || (f.nd > 1 && (a == f.d1 || b == f.d1))) continue;
+          ix[m++] = (u16)h;
+        }
+        { u16 *t = (u16 *)realloc(ix, sizeof(u16) * (size_t)(m ? m : 1)); if (t) ix = t; }   // keep the m entries mapBytes counts (S3 review)
+        g->MIX[2 * hm + p] = ix; g->MN[2 * hm + p] = m; g->mapBytes += (i64)m * 2;
+      }
+      for (int k = 0; k < nc; k++) stk[sp++] = (Fr){ g->CHN[s0 + k], f.nd, f.d0, f.d1 };
+    } else for (int k = 0; k < nc; k++) {
+      if (g->CHP[s0 + k]) continue;
+      const int card = g->CHC[s0 + k];
+      stk[sp++] = (Fr){ g->CHN[s0 + k], (i16)(f.nd + 1), (i16)(f.nd ? f.d0 : card), (i16)(f.nd ? card : -1) };
+    }
+  }
+  free(stk);
+  if (!ok) return 0;
+  i64 so = 0;
+  for (int n = 0; n < nn; n++) if (g->TY[n] == T_PLAYER) {
+    const int q = g->PL[n], hm = g->HM[n], m = hm >= 0 ? g->MN[2 * hm + q] : g->N[q];
+    g->SO[n] = so; so += (i64)g->NN[n] * m;
+  }
+  g->sData = so;
+  g->cr = !decide_comp(g);   // float32 regrets: compact too (16-bit regrets: full layout, see struct Game)
+  if (g->cr) { for (int n = 0; n < nn; n++) if (g->TY[n] == T_PLAYER) g->DO[n] = g->SO[n]; g->rData = so; }
+  return 1;
+}
 static Game *s_build(const GameCfg *cfg, char *err, int errlen) {
   Game *g = (Game *)calloc(1, sizeof(Game));
   if (!g) { snprintf(err, (size_t)errlen, "Out of memory"); return NULL; }
@@ -494,6 +563,13 @@ static Game *s_build(const GameCfg *cfg, char *err, int errlen) {
   bAction(g, st, 0);
   if (g->failed) { snprintf(err, (size_t)errlen, "Tree allocation exceeds available memory or the configured node/storage limit. Use fewer bet sizes or start from a later street."); game_free_impl(g); return NULL; }
   g->LOCK = (f32 **)calloc((size_t)g->nNodes, sizeof(f32 *));
+  g->rData = g->sData = g->dataSize;
+  if (cfg->layout || cfg->sums8) {
+    // 5.37 (mwcli only): compact layout and/or 8-bit sums; the CPU path only (the GPU river phase uses the full layout)
+    g->compact = cfg->layout == 1; g->s8 = cfg->sums8 != 0; g->cfg.gpu = 0;
+    if (g->s8 && cfg->compress == 0) { snprintf(err, (size_t)errlen, "8-bit strategy sums need 16-bit regrets; the cfg asks for float32 (compress 0)"); game_free_impl(g); return NULL; }
+    if (g->compact && !layout_setup(g)) { snprintf(err, (size_t)errlen, "Out of memory"); game_free_impl(g); return NULL; }
+  }
   if (cfg->rake) {
     // 5.20: the rake of every terminal, T and R in double from the pot and the stored contributions, rounded once:
     // fold T = pot + 2 min(c0, c1), showdown and all-in T = pot + c0 + c1; R = rate T, at most the cap
@@ -538,6 +614,9 @@ static void s_free(Game *g) { game_free_impl(g); }
 
 static double mem_bytes(Game *g, int comp) {
   double b = (double)g->dataSize * (comp ? 4 : 8) + (double)g->nNodes * 48 + (double)g->nCh * 10;
+  if (g->compact || g->s8)   // 5.37: the regret and sum arrays as stored, the hand maps, the per-node map ids and sum offsets
+    b = (double)g->rData * (comp ? 2 : 4) + (double)g->sData * (g->s8 ? 1 : comp ? 2 : 4) + (double)g->mapBytes
+      + (g->compact ? (double)g->nNodes * 12 : 0) + (double)g->nNodes * 48 + (double)g->nCh * 10;
   for (int i = 0; i < g->nBoards; i++) b += (double)(g->boards[i].m[0] + g->boards[i].m[1]) * 6;
   b += (double)POOL.n * (g->maxDepth + 4) * g->maxN * 4.0 * (2 + 2 * g->maxA);
   return b;
@@ -554,6 +633,7 @@ static int gpu_fits(const Game *g, int eb) {
   return gpu_need(g, eb) <= budget;
 }
 static int decide_comp(Game *g) {
+  if (g->s8) return 1;   // 5.37: 8-bit sums go with 16-bit regrets
   if (g->cfg.compress >= 0) return g->cfg.compress;
   int comp = (double)g->dataSize * 8 > g->cfg.compressAboveMB * 1048576.0;
   // the GPU is several times faster than the CPU: store the tree in 16-bit when only that fits the graphics card
@@ -579,6 +659,36 @@ static void s_stats(Game *g, JB *o) {
   if (g->riverSlots && g->nb < 5) { jb_puts(o, ",\"gpuMB\":"); jb_num(o, gpu_need(g, comp ? 2 : 4) / 1048576.0, 1); }
   jb_printf(o, ",\"threads\":%d}", POOL.n);
 }
+// 5.37 (mwcli --hu-estimate / --hu-solve predictedPeakRssMiB): the process peak resident memory of mwcli --hu-solve,
+// modelled from what the solve touches: the regrets and sums as stored, the per-node arrays of the tree and of the
+// solver (TY ST PL NC0 NC1 BASE CS NN NX DO; RSC SSC LR LS; RK when raked; HM SO when compact), the child arrays, the
+// boards, the hand maps, the suit-twin maps, the per-thread buffers, the fixed-order buffer (det with more than one
+// thread), the iteration history, and a base for the program itself. The base and the per-node allowance were measured
+// (RELEASE-5.37.md "Heads-up memory model"); the LOCK pointer array is never written by mwcli and costs no resident page.
+#define RSS_BASE_MIB 6.3   // Linux mwcli, chosen from the development measurements (RELEASE-5.37.md "Heads-up memory model"); the residuals of validation/5.37/S3/rss-537.json are 5.3 to 8.5 MiB
+static double s_rss_mb(Game *g) {
+  const int comp = g->allocated ? g->comp : decide_comp(g);
+  const double N = g->maxN, D = g->maxDepth + 4, A = g->maxA;
+  double b = (double)g->rData * (comp ? 2 : 4) + (double)g->sData * (g->s8 ? 1 : comp ? 2 : 4);
+  b += (double)g->nNodes * (35 + 16 + (g->rake ? 4 : 0) + (g->compact ? 12 : 0)) + (double)g->nCh * 11 + (double)g->mapBytes;
+  for (int i = 0; i < g->nBoards; i++) b += (double)(g->boards[i].m[0] + g->boards[i].m[1]) * 6;
+  for (int si = 1; si < 24; si++) if (g->symOK[si]) b += (double)(g->N[0] + g->N[1]) * 2;
+  b += (double)(g->N[0] + g->N[1]) * 8;
+  b += (double)POOL.n * 4.0 * (2 * D * N + 2 * D * A * N + 4 * N);
+  if (DET && POOL.n > 1) { double k = 52; for (int i = 0; i < g->nRun; i++) if (g->run[i].n >= 32 && g->run[i].n > k) k = g->run[i].n; b += k * N * 4; }
+  b += (double)(g->t + 2048) * 8;
+  return b / 1048576.0 + RSS_BASE_MIB;
+}
+// 5.37 (mwcli): the storage of this tree as a solve allocates it
+static void s_storage(Game *g, JB *o) {
+  const int comp = g->allocated ? g->comp : decide_comp(g);
+  jb_printf(o, "{\"layout\":\"%s\",\"sums8\":%s,\"regretBits\":%d,\"sumBits\":%d,\"fullSlots\":%lld,\"regretSlots\":%lld,\"sumSlots\":%lld,\"mapBytes\":%lld,\"dataMiB\":",
+    g->compact ? "compact" : "full", g->s8 ? "true" : "false", comp ? 16 : 32, g->s8 ? 8 : comp ? 16 : 32,
+    (long long)g->dataSize, (long long)g->rData, (long long)g->sData, (long long)g->mapBytes);
+  jb_num(o, ((double)g->rData * (comp ? 2 : 4) + (double)g->sData * (g->s8 ? 1 : comp ? 2 : 4)) / 1048576.0, 1);
+  jb_puts(o, ",\"fullLayoutDataMiB\":"); jb_num(o, (double)g->dataSize * (comp ? 4 : 8) / 1048576.0, 1);
+  jb_putc(o, '}');
+}
 static void cum_grow(Game *g, int need) {
   if (g->cumCap > need) return;
   int cap = need + 1024;
@@ -601,13 +711,14 @@ static int s_alloc(Game *g, char *err, int errlen) {
   }
   if (g->allocated && (g->R32 || g->R16)) return 1;
   int comp = g->allocated ? g->comp : decide_comp(g);
-  size_t n = (size_t)g->dataSize;
+  size_t n = (size_t)g->rData, ns = (size_t)g->sData;   // 5.37: both dataSize unless compact
   if (!g->allocated) {
     g->comp = comp;
-    if (comp) { g->S16 = (u16 *)calloc(n ? n : 1, 2); } else { g->S32 = (f32 *)calloc(n ? n : 1, 4); }
+    if (g->s8) g->S8 = (u8 *)calloc(ns ? ns : 1, 1);
+    else if (comp) { g->S16 = (u16 *)calloc(ns ? ns : 1, 2); } else { g->S32 = (f32 *)calloc(ns ? ns : 1, 4); }
     g->RSC = (f32 *)malloc(sizeof(f32) * (size_t)g->nNodes); g->SSC = (f32 *)malloc(sizeof(f32) * (size_t)g->nNodes);
     g->LR = (i32 *)calloc((size_t)g->nNodes, sizeof(i32)); g->LS = (i32 *)calloc((size_t)g->nNodes, sizeof(i32));
-    if ((comp ? (void *)g->S16 : (void *)g->S32) == NULL || !g->RSC || !g->SSC || !g->LR || !g->LS) {
+    if ((g->s8 ? (void *)g->S8 : comp ? (void *)g->S16 : (void *)g->S32) == NULL || !g->RSC || !g->SSC || !g->LR || !g->LS) {
       snprintf(err, (size_t)errlen, "Not enough memory for this tree (%.0f MB). Use fewer bet sizes or narrower ranges.", mem_bytes(g, comp) / 1048576.0); return 0;
     }
     for (int i = 0; i < g->nNodes; i++) { g->RSC[i] = 1; g->SSC[i] = 1; }
@@ -736,10 +847,17 @@ static void terminalRaked(const Game *g, Ctx *c, int node, int p, const f32 *ro,
   const f32 cc = g->NC0[node], pw = g->P0H + cc - 0.5f * R, pl = -(g->P0H + cc) + 0.5f * R, ut = -0.5f * R;
   if (ty == T_SHOW) showdown(g, c, g->NX[node], p, ro, out, pw, pl, ut); else allinTerm(g, c, node, p, ro, out, pw, pl, ut);
 }
-static void regretMatch(const Game *g, Ctx *cx, i64 off, int nA, int nq, f32 *restrict st) {
+static void regretMatch(const Game *g, Ctx *cx, i64 off, int nA, int nq, f32 *restrict st, const u16 *ix, int m) {
   f32 *restrict sum = cx->SUMB;
   for (int h = 0; h < nq; h++) sum[h] = 0.f;
-  if (g->comp) for (int a = 0; a < nA; a++) {
+  // 5.37 compact float32 regrets: slot j holds hand ix[j]; the row is spread to the full layout with 0 for a hand without a
+  // slot (sum 0, hence the uniform row below), then the 5.36 loop runs on it
+  if (ix) for (int a = 0; a < nA; a++) {
+    const f32 *restrict r = g->R32 + off + (i64)a * m; f32 *restrict s = st + a * nq;
+    for (int h = 0; h < nq; h++) s[h] = 0.f;
+    for (int j = 0; j < m; j++) s[ix[j]] = r[j];
+    for (int h = 0; h < nq; h++) { const f32 v = s[h]; const f32 x = v > 0.f ? v : 0.f; s[h] = x; sum[h] += x; }
+  } else if (g->comp) for (int a = 0; a < nA; a++) {
     const i16 *restrict r = g->R16 + off + (i64)a * nq; f32 *restrict s = st + a * nq;
     for (int h = 0; h < nq; h++) { const f32 v = (f32)r[h]; const f32 x = v > 0.f ? v : 0.f; s[h] = x; sum[h] += x; }
   } else for (int a = 0; a < nA; a++) {
@@ -750,10 +868,47 @@ static void regretMatch(const Game *g, Ctx *cx, i64 off, int nA, int nq, f32 *re
   for (int h = 0; h < nq; h++) sum[h] = sum[h] > 0.f ? 1.f / sum[h] : 0.f;
   for (int a = 0; a < nA; a++) { f32 *restrict s = st + a * nq; for (int h = 0; h < nq; h++) s[h] = sum[h] > 0.f ? s[h] * sum[h] : u; }
 }
+// 5.37: the stored strategy sums of a decision node in the full layout (nA x N[q], 0 for the hands the compact layout
+// keeps no sum for), as stored (no scale): u8, u16 or float32 values, each exact in float32
+static void sumsFull(const Game *g, int node, f32 *restrict dst) {
+  const int q = g->PL[node], nA = g->NN[node], nq = g->N[q], hm = g->HM ? g->HM[node] : -1;
+  const u16 *ix = hm >= 0 ? g->MIX[2 * hm + q] : NULL; const int m = ix ? g->MN[2 * hm + q] : nq;
+  const i64 so = g->SO ? g->SO[node] : g->DO[node];
+  if (ix) for (int i = 0; i < nA * nq; i++) dst[i] = 0.f;
+  for (int a = 0; a < nA; a++) for (int j = 0; j < m; j++) {
+    const i64 k = so + (i64)a * m + j; const int h = ix ? ix[j] : j;
+    dst[a * nq + h] = g->s8 ? (f32)g->S8[k] : g->comp ? (f32)g->S16[k] : g->S32[k];
+  }
+}
+// 5.37 average strategy of the compact layout or 8-bit sums: per unblocked hand the same float32 operations in the same
+// order as the 5.36 code below; a hand without a slot has sum 0, so its row is uniform (as in the full layout)
+static void avgStrat537(const Game *g, Ctx *cx, int node, f32 *restrict dst) {
+  const int q = g->PL[node], nA = g->NN[node], nq = g->N[q], hm = g->HM ? g->HM[node] : -1;
+  const u16 *ix = hm >= 0 ? g->MIX[2 * hm + q] : NULL; const int m = ix ? g->MN[2 * hm + q] : nq;
+  const i64 so = g->SO ? g->SO[node] : g->DO[node];
+  f32 *restrict sum = cx->SUMB;
+  for (int h = 0; h < nq; h++) sum[h] = 0.f;
+  for (int a = 0; a < nA; a++) for (int j = 0; j < m; j++) {
+    const i64 k = so + (i64)a * m + j; const int h = ix ? ix[j] : j;
+    sum[h] += g->s8 ? (f32)g->S8[k] : g->comp ? (f32)g->S16[k] : g->S32[k];
+  }
+  const f32 u = 1.f / (f32)nA;
+  for (int h = 0; h < nq; h++) sum[h] = sum[h] > 0.f ? 1.f / sum[h] : 0.f;
+  for (int a = 0; a < nA; a++) {
+    f32 *restrict o = dst + a * nq;
+    if (ix) for (int h = 0; h < nq; h++) o[h] = u;
+    for (int j = 0; j < m; j++) {
+      const i64 k = so + (i64)a * m + j; const int h = ix ? ix[j] : j;
+      const f32 v = g->s8 ? (f32)g->S8[k] : g->comp ? (f32)g->S16[k] : g->S32[k];
+      o[h] = sum[h] > 0.f ? v * sum[h] : u;
+    }
+  }
+}
 static void avgStrat(const Game *g, Ctx *cx, int node, f32 *restrict dst) {
   const int q = g->PL[node], nA = g->NN[node], nq = g->N[q];
   const i64 off = g->DO[node];
   if (g->LOCK[node]) { memcpy(dst, g->LOCK[node], sizeof(f32) * (size_t)(nA * nq)); return; }
+  if (g->compact || g->s8) { avgStrat537(g, cx, node, dst); return; }
   f32 *restrict sum = cx->SUMB;
   for (int h = 0; h < nq; h++) sum[h] = 0.f;
   if (g->comp) for (int a = 0; a < nA; a++) { const u16 *restrict s = g->S16 + off + (i64)a * nq; for (int h = 0; h < nq; h++) sum[h] += (f32)s[h]; }
@@ -849,7 +1004,10 @@ static void cfr(Game *g, Ctx *c, int node, int p, const f32 *ro, f32 *restrict o
   const int N = c->N;
   f32 *restrict st = c->SB + (size_t)d * c->A * N;
   const f32 *lk = g->LOCK[node];
-  if (lk) memcpy(st, lk, sizeof(f32) * (size_t)(nA * nq)); else regretMatch(g, c, off, nA, nq, st);
+  // 5.37 compact layout: the acting player's hand map (NULL: every hand); regrets use it only when float32 (cr)
+  const int hm = g->HM ? g->HM[node] : -1;
+  const u16 *ix = hm >= 0 ? g->MIX[2 * hm + q] : NULL; const int m = ix ? g->MN[2 * hm + q] : nq;
+  if (lk) memcpy(st, lk, sizeof(f32) * (size_t)(nA * nq)); else regretMatch(g, c, off, nA, nq, st, g->cr ? ix : NULL, m);
   if (q == p) {
     f32 *ob = c->OB + (size_t)d * c->A * N;
     for (int a = 0; a < nA; a++) cfr(g, c, g->CHN[s0 + a], p, ro, ob + (size_t)a * N, d + 1);
@@ -861,7 +1019,11 @@ static void cfr(Game *g, Ctx *c, int node, int p, const f32 *ro, f32 *restrict o
     f32 fn = 1.f; if (last > 0) { const int e = g->t - last; fn = e >= 60 ? 0.f : (f32)(1.0 / (f64)(1ULL << e)); }
     g->LR[node] = g->t;
     if (!g->comp) {
-      for (int a = 0; a < nA; a++) {
+      if (g->cr && ix) for (int a = 0; a < nA; a++) {   // 5.37 compact float32 regrets: the same update per unblocked hand
+        const f32 *restrict o = ob + (size_t)a * N; f32 *restrict r = g->R32 + off + (i64)a * m; f32 *restrict dv = c->RB + (size_t)d * N;
+        for (int j = 0; j < m; j++) { const int h = ix[j]; dv[j] = o[h] - out[h]; }
+        for (int j = 0; j < m; j++) { const f32 x = r[j]; r[j] = (x > 0.f ? x * fp : x * fn) + dv[j]; }
+      } else for (int a = 0; a < nA; a++) {
         const f32 *restrict o = ob + (size_t)a * N; f32 *restrict r = g->R32 + off + (i64)a * nq;
         for (int h = 0; h < nq; h++) { const f32 x = r[h]; r[h] = (x > 0.f ? x * fp : x * fn) + (o[h] - out[h]); }
       }
@@ -882,7 +1044,48 @@ static void cfr(Game *g, Ctx *c, int node, int p, const f32 *ro, f32 *restrict o
       const int last = g->LS[node];
       f32 fs = 0.f; if (last > 0) { const f64 x = (f64)last / (f64)g->t; fs = (f32)(g->cfg.gamma == 3 ? x * x * x : g->cfg.gamma == 2 ? x * x : pow(x, g->cfg.gamma)); }
       g->LS[node] = g->t;
-      if (!g->comp) {
+      if (g->compact || g->s8) {
+        // 5.37: compact sums (slot j = hand ix[j]) and/or 8-bit sums; per stored hand the 5.36 operations. A hand without
+        // a slot has reach 0 here (its card was dealt above), so in the full layout its sum stays 0 and never raises the
+        // node maximum: the 16-bit scale is the same
+        // the reach and the strategy are gathered into slot order first (into ALLT and SDT, scratch vectors of the
+        // terminals, unused here), so each slot is computed by the 5.36 expression
+        const i64 so = g->SO ? g->SO[node] : off;
+        f32 *rg = c->ALLT, *sg = c->SDT;
+        if (ix) for (int j = 0; j < m; j++) rg[j] = ro[ix[j]]; else for (int j = 0; j < m; j++) rg[j] = ro[j];
+        if (!g->comp) {
+          for (int a = 0; a < nA; a++) {
+            const f32 *restrict s = st + a * nq; f32 *restrict ss = g->S32 + so + (i64)a * m;
+            if (ix) for (int j = 0; j < m; j++) sg[j] = s[ix[j]]; else for (int j = 0; j < m; j++) sg[j] = s[j];
+            for (int j = 0; j < m; j++) ss[j] = ss[j] * fs + rg[j] * sg[j];
+          }
+        } else {
+          const f32 sc = g->SSC[node] * fs; f32 *restrict tmpS = c->OB + (size_t)d * c->A * N; f32 mx = 0.f;
+          for (int a = 0; a < nA; a++) {
+            const f32 *restrict s = st + a * nq; f32 *restrict ts = tmpS + a * m;
+            if (ix) for (int j = 0; j < m; j++) sg[j] = s[ix[j]]; else for (int j = 0; j < m; j++) sg[j] = s[j];
+            if (g->s8) { const u8 *restrict ss = g->S8 + so + (i64)a * m; for (int j = 0; j < m; j++) { const f32 x = (f32)ss[j] * sc + rg[j] * sg[j]; ts[j] = x; mx = x > mx ? x : mx; } }
+            else { const u16 *restrict ss = g->S16 + so + (i64)a * m; for (int j = 0; j < m; j++) { const f32 x = (f32)ss[j] * sc + rg[j] * sg[j]; ts[j] = x; mx = x > mx ? x : mx; } }
+          }
+          const f32 ns = mx > 0.f ? mx / (g->s8 ? 255.f : 65535.f) : 1.f, inv = 1.f / ns;
+          for (int a = 0; a < nA; a++) {
+            const f32 *restrict ts = tmpS + a * m;
+            if (g->s8) {
+              // unbiased (stochastic) rounding with a dither from a hash of (node, action, slot, iteration): round-to-nearest
+              // keeps a small entry from ever decaying (v (1 - 3/t) rounds back to v), which biases the average strategy
+              u8 *restrict ss = g->S8 + so + (i64)a * m;
+              const uint32_t kn = (uint32_t)node * 0x9E3779B1u ^ (uint32_t)a * 0x85EBCA77u ^ (uint32_t)g->t * 0x27D4EB2Fu;
+              for (int j = 0; j < m; j++) {
+                uint32_t hh = kn ^ (uint32_t)j * 0xC2B2AE3Du; hh ^= hh >> 16; hh *= 0x7FEB352Du; hh ^= hh >> 15; hh *= 0x846CA68Bu; hh ^= hh >> 16;
+                f32 v = ts[j] * inv + (f32)(hh >> 8) * (1.f / 16777216.f); if (v > 255.f) v = 255.f;
+                ss[j] = (u8)v;
+              }
+            }
+            else { u16 *restrict ss = g->S16 + so + (i64)a * m; for (int j = 0; j < m; j++) ss[j] = (u16)(ts[j] * inv + 0.5f); }
+          }
+          g->SSC[node] = ns;
+        }
+      } else if (!g->comp) {
         for (int a = 0; a < nA; a++) { const f32 *restrict s = st + a * nq; f32 *restrict ss = g->S32 + off + (i64)a * nq; for (int h = 0; h < nq; h++) ss[h] = ss[h] * fs + ro[h] * s[h]; }
       } else {
         const f32 sc = g->SSC[node] * fs; f32 *restrict tmpS = c->OB + (size_t)d * c->A * N; f32 mx = 0.f;
@@ -1245,6 +1448,7 @@ done:
 #undef GNEW
 // GPU active for this game (sets it up on first use); 0 = use the CPU engine
 static int gpu_use(Game *g) {
+  if (g->compact || g->s8) return 0;   // 5.37: the GPU river phase uses the full layout
   if (g->gs) {
     if (gpu_eligible(g)) return 1;
     gpu_sync(g); gpu_teardown(g); return 0;
@@ -1340,7 +1544,7 @@ static void debug_dump(Game *g) {
   // test hook: EIGHTMAX_DUMP=prefix writes regrets, strategy sums and visit times after every iteration
   static const char *pre = (const char *)1;
   if (pre == (const char *)1) pre = getenv("EIGHTMAX_DUMP");
-  if (!pre || g->comp) return;
+  if (!pre || g->comp || g->compact || g->s8) return;   // 5.37: full float32 layout only
   if (g->gs) gpu_sync(g);
   char fn[512]; snprintf(fn, sizeof fn, "%s.%d", pre, g->t);
   FILE *f = fopen(fn, "wb"); if (!f) return;
@@ -1400,7 +1604,13 @@ static void s_reset(Game *g) {
   size_t n = (size_t)g->dataSize;
   gpu_teardown(g); g->gpuFailed = 0;
   if (!g->allocated) return;
-  if (g->comp) { if (g->R16) memset(g->R16, 0, n * 2); memset(g->S16, 0, n * 2); }
+  if (g->compact || g->s8) {   // 5.37
+    const size_t nr = (size_t)g->rData, ns = (size_t)g->sData;
+    if (g->R16) memset(g->R16, 0, nr * 2);
+    if (g->R32) memset(g->R32, 0, nr * 4);
+    if (g->S8) memset(g->S8, 0, ns); else if (g->S16) memset(g->S16, 0, ns * 2); else if (g->S32) memset(g->S32, 0, ns * 4);
+  }
+  else if (g->comp) { if (g->R16) memset(g->R16, 0, n * 2); memset(g->S16, 0, n * 2); }
   else { if (g->R32) memset(g->R32, 0, n * 4); memset(g->S32, 0, n * 4); }
   for (int i = 0; i < g->nNodes; i++) { g->RSC[i] = 1; g->SSC[i] = 1; g->LR[i] = 0; g->LS[i] = 0; }
   g->t = 0; g->viewOnly = 0;
@@ -1737,6 +1947,30 @@ static int s_save(Game *g, const char *file, const char *cfgJson, double ex, cha
   f32 *sc = (f32 *)malloc(sizeof(f32) * (size_t)nn);
   u16 *buf = (u16 *)malloc(sizeof(u16) * (size_t)(g->maxA * g->maxN));
   for (int i = 0; i < nn; i++) sc[i] = g->comp ? g->SSC[i] : 1.f;
+  if (g->compact || g->s8) {
+    // 5.37: the same file from the compact layout or 8-bit sums: every node in the full layout (0 for the hands without a
+    // slot, which are 0 in the full layout too), 16-bit values with the per-node scale (8-bit sums: their own values and
+    // scale, exactly). Same bytes as the full layout for the same sums.
+    f32 *full = (f32 *)malloc(sizeof(f32) * (size_t)(g->maxA * g->maxN));
+    if (!full) { free(sc); free(buf); fclose(f); snprintf(err, (size_t)errlen, "Out of memory"); return 0; }
+    if (!g->comp) for (int i = 0; i < nn; i++) {
+      if (g->TY[i] != T_PLAYER) continue;
+      const int n = g->NN[i] * g->N[g->PL[i]]; f32 mx = 0;
+      sumsFull(g, i, full);
+      for (int k = 0; k < n; k++) if (full[k] > mx) mx = full[k];
+      sc[i] = mx > 0 ? mx / 65535.f : 1.f;
+    }
+    fwrite(sc, 4, (size_t)nn, f);
+    for (int i = 0; i < nn; i++) {
+      if (g->TY[i] != T_PLAYER) continue;
+      const int n = g->NN[i] * g->N[g->PL[i]];
+      sumsFull(g, i, full);
+      if (g->comp) for (int k = 0; k < n; k++) buf[k] = (u16)full[k];
+      else { const f32 inv = 1.f / sc[i]; for (int k = 0; k < n; k++) buf[k] = (u16)(full[k] * inv + 0.5f); }
+      fwrite(buf, 2, (size_t)n, f);
+    }
+    free(full);
+  } else {
   if (!g->comp) for (int i = 0; i < nn; i++) {
     if (g->TY[i] != T_PLAYER) continue;
     const i64 off = g->DO[i]; const int n = g->NN[i] * g->N[g->PL[i]]; f32 mx = 0;
@@ -1749,6 +1983,7 @@ static int s_save(Game *g, const char *file, const char *cfgJson, double ex, cha
     const i64 off = g->DO[i]; const int n = g->NN[i] * g->N[g->PL[i]];
     if (g->comp) fwrite(g->S16 + off, 2, (size_t)n, f);
     else { const f32 inv = 1.f / sc[i]; for (int k = 0; k < n; k++) buf[k] = (u16)(g->S32[off + k] * inv + 0.5f); fwrite(buf, 2, (size_t)n, f); }
+  }
   }
   uint32_t nl = (uint32_t)g->nLocks; fwrite(&nl, 4, 1, f);
   for (int i = 0; i < nn; i++) if (g->LOCK[i]) { i32 id = i, n = g->NN[i] * g->N[g->PL[i]]; fwrite(&id, 4, 1, f); fwrite(&n, 4, 1, f); fwrite(g->LOCK[i], 4, (size_t)n, f); }
@@ -1809,6 +2044,88 @@ static Game *s_load(const char *file, char **cfgJson, double *ex, char *err, int
   *cfgJson = js; *ex = e;
   return g;
 }
+/* ---------------- 5.37: resumable checkpoint (EM8SOL4) ---------------- */
+// "EM8SOL4\0", u32 L, the cfg JSON (L bytes), u32 K, the core name (K bytes), u32 M, the run (M bytes: mwcli's
+// "build=ID;det=D;checkEvery=K", S3 review), i32 flags (1 iso, 2 16-bit regrets, 4 compact,
+// 8 8-bit sums, 16 compact regrets, 32 raked), i64 dataSize, i64 regret slots, i64 sum slots, i32 nodes, i32 iterations,
+// f32 RSC[nodes], f32 SSC[nodes], i32 LR[nodes], i32 LS[nodes], the regrets and the sums as stored (little-endian
+// machine layout), u32 locks, per lock (i32 node, i32 n, f32[n]), and u64 FNV-1a of every byte before it. Everything an
+// iteration reads, so a solve resumed from it continues bit for bit as the uninterrupted solve (same core, build, det
+// and fixed check schedule: the run string, compared byte for byte on load).
+typedef struct { FILE *f; uint64_t h; int bad; } CkIo;
+static void ck_hash(CkIo *c, const void *p, size_t n) { const u8 *b = (const u8 *)p; uint64_t h = c->h; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ULL; } c->h = h; }
+static void ck_w(CkIo *c, const void *p, size_t n) { if (!n) return; ck_hash(c, p, n); if (fwrite(p, 1, n, c->f) != n) c->bad = 1; }
+static int ck_r(CkIo *c, void *p, size_t n) { if (!n) return 1; if (fread(p, 1, n, c->f) != n) return 0; ck_hash(c, p, n); return 1; }
+static int ck_flags(const Game *g) { return (g->iso ? 1 : 0) | (g->comp ? 2 : 0) | (g->compact ? 4 : 0) | (g->s8 ? 8 : 0) | (g->cr ? 16 : 0) | (g->rake ? 32 : 0); }
+static int s_ckpt_save(Game *g, const char *file, const char *cfgJson, const char *core, const char *run, char *err, int errlen) {
+  if (!g->allocated || g->viewOnly || !(g->R16 || g->R32)) { snprintf(err, (size_t)errlen, "Nothing to checkpoint (no solve in progress)"); return 0; }
+  FILE *f = fopen(file, "wb");
+  if (!f) { snprintf(err, (size_t)errlen, "Cannot write %s", file); return 0; }
+  CkIo c = { f, 1469598103934665603ULL, 0 };
+  const uint32_t L = (uint32_t)strlen(cfgJson), K = (uint32_t)strlen(core), M = (uint32_t)strlen(run);
+  const i32 flags = ck_flags(g), nn = g->nNodes, t = g->t; const i64 ds = g->dataSize, rd = g->rData, sd = g->sData;
+  ck_w(&c, "EM8SOL4", 8); ck_w(&c, &L, 4); ck_w(&c, cfgJson, L); ck_w(&c, &K, 4); ck_w(&c, core, K); ck_w(&c, &M, 4); ck_w(&c, run, M);
+  ck_w(&c, &flags, 4); ck_w(&c, &ds, 8); ck_w(&c, &rd, 8); ck_w(&c, &sd, 8); ck_w(&c, &nn, 4); ck_w(&c, &t, 4);
+  ck_w(&c, g->RSC, 4 * (size_t)nn); ck_w(&c, g->SSC, 4 * (size_t)nn); ck_w(&c, g->LR, 4 * (size_t)nn); ck_w(&c, g->LS, 4 * (size_t)nn);
+  if (g->comp) ck_w(&c, g->R16, 2 * (size_t)rd); else ck_w(&c, g->R32, 4 * (size_t)rd);
+  if (g->s8) ck_w(&c, g->S8, (size_t)sd); else if (g->comp) ck_w(&c, g->S16, 2 * (size_t)sd); else ck_w(&c, g->S32, 4 * (size_t)sd);
+  const uint32_t nl = (uint32_t)g->nLocks; ck_w(&c, &nl, 4);
+  for (int i = 0; i < nn; i++) if (g->LOCK[i]) { const i32 id = i, n = g->NN[i] * g->N[g->PL[i]]; ck_w(&c, &id, 4); ck_w(&c, &n, 4); ck_w(&c, g->LOCK[i], 4 * (size_t)n); }
+  const uint64_t h = c.h; if (fwrite(&h, 8, 1, f) != 1) c.bad = 1;
+  if (ferror(f)) c.bad = 1;
+  if (fclose(f)) c.bad = 1;
+  if (c.bad) { snprintf(err, (size_t)errlen, "Write failed (disk full?)"); return 0; }
+  return 1;
+}
+// cfg: the caller's parsed cfg (with layout and sums8); cfgJson must be the checkpoint's cfg bytes and core its core
+static Game *s_ckpt_load(const char *file, const GameCfg *cfg, const char *cfgJson, const char *core, const char *run, char *err, int errlen) {
+  FILE *f = fopen(file, "rb");
+  if (!f) { snprintf(err, (size_t)errlen, "Cannot open %s", file); return NULL; }
+  CkIo c = { f, 1469598103934665603ULL, 0 };
+  char magic[8]; uint32_t L = 0, K = 0, M = 0; Game *g = NULL; char *js = NULL, *cn = NULL, *rn = NULL;
+#define CKFAIL(...) do { snprintf(err, (size_t)errlen, __VA_ARGS__); goto fail; } while (0)
+  if (!ck_r(&c, magic, 8) || memcmp(magic, "EM8SOL4", 8) || !ck_r(&c, &L, 4) || L > 50000000) CKFAIL("Not an EightMax checkpoint (EM8SOL4)");
+  js = (char *)malloc((size_t)L + 1); if (!js) CKFAIL("Out of memory");
+  if (!ck_r(&c, js, L)) CKFAIL("Checkpoint is truncated");
+  js[L] = 0;
+  if (strlen(cfgJson) != L || memcmp(js, cfgJson, L)) CKFAIL("The checkpoint was made from another cfg (its embedded cfg bytes differ from this cfg file)");
+  if (!ck_r(&c, &K, 4) || K > 64) CKFAIL("Checkpoint is damaged");
+  cn = (char *)calloc((size_t)K + 1, 1); if (!cn || !ck_r(&c, cn, K)) CKFAIL("Checkpoint is truncated");
+  if (strcmp(cn, core)) CKFAIL("The checkpoint was made by core %s; resume with core=%s (another core rounds differently)", cn, cn);
+  if (!ck_r(&c, &M, 4) || M > 256) CKFAIL("Checkpoint is damaged");
+  rn = (char *)calloc((size_t)M + 1, 1); if (!rn || !ck_r(&c, rn, M)) CKFAIL("Checkpoint is truncated");
+  if (strcmp(rn, run)) CKFAIL("The checkpoint was written by the run '%s'; this run is '%s' (a resume needs the same build, det and checkEvery)", rn, run);
+  i32 flags, nn, t; i64 ds, rd, sd;
+  if (!ck_r(&c, &flags, 4) || !ck_r(&c, &ds, 8) || !ck_r(&c, &rd, 8) || !ck_r(&c, &sd, 8) || !ck_r(&c, &nn, 4) || !ck_r(&c, &t, 4)) CKFAIL("Checkpoint is truncated");
+  g = s_build(cfg, err, errlen);
+  if (!g) goto fail;
+  g->comp = decide_comp(g);
+  if (flags != ck_flags(g) || ds != g->dataSize || rd != g->rData || sd != g->sData || nn != g->nNodes || t < 1 || t > 10000000)
+    CKFAIL("The checkpoint does not match this tree and storage (layout=, sums8= and the cfg must be those of the solve that wrote it)");
+  if (!s_alloc(g, err, errlen)) goto fail;
+  int ok = ck_r(&c, g->RSC, 4 * (size_t)nn) && ck_r(&c, g->SSC, 4 * (size_t)nn) && ck_r(&c, g->LR, 4 * (size_t)nn) && ck_r(&c, g->LS, 4 * (size_t)nn);
+  if (ok) ok = g->comp ? ck_r(&c, g->R16, 2 * (size_t)rd) : ck_r(&c, g->R32, 4 * (size_t)rd);
+  if (ok) ok = g->s8 ? ck_r(&c, g->S8, (size_t)sd) : g->comp ? ck_r(&c, g->S16, 2 * (size_t)sd) : ck_r(&c, g->S32, 4 * (size_t)sd);
+  uint32_t nl = 0;
+  if (ok) ok = ck_r(&c, &nl, 4) && nl <= (uint32_t)nn;
+  for (uint32_t k = 0; ok && k < nl; k++) {
+    i32 id, n;
+    if (!ck_r(&c, &id, 4) || !ck_r(&c, &n, 4) || id < 0 || id >= nn || g->TY[id] != T_PLAYER || g->LOCK[id] || n != g->NN[id] * g->N[g->PL[id]]) { ok = 0; break; }
+    g->LOCK[id] = (f32 *)malloc(sizeof(f32) * (size_t)n);
+    if (!g->LOCK[id] || !ck_r(&c, g->LOCK[id], 4 * (size_t)n)) { ok = 0; break; }
+    g->nLocks++; if (g->ST[id] == 2) g->nRiverLocks++;
+  }
+  if (!ok) CKFAIL("Checkpoint is damaged or truncated");
+  { const uint64_t want = c.h; uint64_t h = 0; char extra;
+    if (fread(&h, 8, 1, f) != 1 || h != want || fread(&extra, 1, 1, f) == 1) CKFAIL("Checkpoint is damaged (checksum)"); }
+  fclose(f); free(js); free(cn); free(rn);
+  g->t = t; cum_grow(g, t + 2);
+  return g;
+fail:
+#undef CKFAIL
+  fclose(f); free(js); free(cn); free(rn); if (g) game_free_impl(g);
+  return NULL;
+}
 static int s_combos(Game *g, int p, const uint16_t **out) { *out = g->G[p]; return g->N[p]; }
 static int s_view_only(Game *g) { return g->viewOnly; }
 static int s_raked(Game *g) { return g->rake; }
@@ -1819,6 +2136,7 @@ static const SolverVT VT = {
   .alloc = s_alloc, .iterate = s_iterate, .exploit = s_exploit, .iterations = s_iterations, .reset = s_reset,
   .node_info = s_node_info, .lock = s_lock, .nlocks = s_nlocks, .save = s_save, .load = s_load, .combos = s_combos, .view_only = s_view_only, .gpu_info = s_gpu_info, .runouts = s_runouts, .set_threads = s_set_threads, .raked = s_raked,
   .check64 = s_check64_json,  // 5.21
-  .set_det = s_set_det, .set_precision = s_set_precision, .load_mem_mb = s_load_mem_mb   // 5.36
+  .set_det = s_set_det, .set_precision = s_set_precision, .load_mem_mb = s_load_mem_mb,   // 5.36
+  .rss_mb = s_rss_mb, .storage = s_storage, .ckpt_save = s_ckpt_save, .ckpt_load = s_ckpt_load   // 5.37
 };
 const SolverVT *VTNAME(void) { return &VT; }

@@ -87,7 +87,7 @@ test('5.37 --capabilities: evPolicies and evMaxSamples (the engine constant)', {
   const c = JSON.parse(ok(['--capabilities']));
   assert.deepEqual(c.features.evPolicies, ['average', 'current', 'averageThenCurrent']);
   assert.equal(c.features.evMaxSamples, 64000000);
-  assert.equal(c.apiVersion, '1.1.0');   // MINOR: additions only (SOLVER-API-1.0.md section 6)
+  assert.ok(['1.1.0', '1.2.0'].includes(c.apiVersion));   // MINOR: additions only (SOLVER-API-1.0.md section 6); 1.2.0 from S3 (TEST-EXPECTATION-CHANGES-5.37.md section 8)
   const ev = fs.readFileSync(path.join(native, 'action_ev.hpp'), 'utf8');
   assert.match(ev, /constexpr long long EV_MAX_SAMPLES = 64000000;/);
   assert.match(ev, /P\.samples = F\.optInt\("samples", 16, EV_MAX_SAMPLES, 20000\)/);

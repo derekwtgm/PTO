@@ -1,4 +1,4 @@
-# EightMax 5.37 (DRAFT: packages S1 and S2)
+# EightMax 5.37 (DRAFT: packages S1, S2 and S3)
 
 5.37 succeeds 5.36 (release build `7f8469d8a33cab7f`). This draft holds the section of package S1; packages S2 and S3
 (m66-design sections 3 and 4) add theirs. Nothing in this file has run on Windows yet; every Windows statement is an
@@ -127,3 +127,100 @@ test expectations: `TEST-EXPECTATION-CHANGES-5.37.md` section 7. Solver API `1.1
 - The desktop UI (`web/lib_explorer.js`, `web/lib_river_ui.js`) still clamps EV samples at 2,000,000 and offers no
   `averageThenCurrent` choice; Workbench gating belongs to package Q.
 
+## Package S3: heads-up DCFR memory (compact layout, memory model), 8-bit sums (disabled), resumable checkpoints
+
+Build of package S3: **`e8192df0b53af998`** after the adversarial review (first S3 build `9b2a6872974ce265`; S2 build
+`94e4ca4f56a7eba9`). Design: m66-design section 4, items 1, 2, 3 and 5. Evidence: `validation/5.37/S3/` (README.txt),
+all re-run on `e8192df0b53af998`; exactness and the precision validation: MATHEMATICAL-VALIDATION-5.37.md sections 8
+and 9; changed test expectations: TEST-EXPECTATION-CHANGES-5.37.md section 8 (8.1: the review fixes). Solver API
+`1.2.0` (MINOR: additions only; SOLVER-API-1.0.md section 3B; MW-PROTOCOL.md "5.37 heads-up"). Defaults are unchanged:
+a heads-up request without a 5.37 option gives the 5.36 bytes.
+
+* **`layout=compact`** (opt-in; default `full`): strategy sums, and float32 regrets, only for the hands no dealt turn
+  or river card blocks, with one hand map per board. Bit-identical to 5.36 per iteration (`hu-identity-537.json`: 40
+  cases, 120 comparisons with the 5.36 release program, all identical; the compatibility suite 70/70). The solution is
+  identical under a fixed check schedule (`checkEvery` > 0, as the Workbench uses) or `target=0`; with mwcli's default
+  host schedule the checks are placed by measured time and compact float32 is slower, so with a target the solve can
+  stop elsewhere (MATHEMATICAL-VALIDATION-5.37.md section 8, "Scope of the claim"). Measured at 30 iterations, 2
+  threads (`rss-537.json`; peak RSS, MiB):
+
+  | tree | storage | 5.36 estimate | full: predicted / measured | compact: predicted / measured | saving measured | s/it full -> compact |
+  |---|---|---:|---:|---:|---:|---|
+  | flop-f32 | float32 | 89.5 | 96.5 / 96.7 | 92.7 / 92.6 | 4.1 (4.24 %) | 0.0650 -> 0.0841 |
+  | m-a | float32 | 417.3 | 424.5 / 424.6 | 395.6 / 396.3 | 28.3 (6.67 %) | 0.3184 -> 0.3824 |
+  | m-b | float32 | 1285.2 | 1292.9 / 1293.9 | 1197.6 / 1198.1 | 95.8 (7.40 %) | 0.9424 -> 1.1198 |
+  | m-d | 16-bit | 1810.9 | 1823.3 / 1825.2 | 1762.8 / 1764.8 | 60.4 (3.31 %) | 4.1104 -> 4.1641 |
+  | m-c | 16-bit | 2218.8 | 2227.4 / 2228.3 | 2151.0 / 2152.3 | 76.0 (3.41 %) | 4.1955 -> 4.2850 |
+  | m-e | 16-bit | 2568.7 | 2582.6 / 2583.5 | 2493.5 / 2494.8 | 88.7 (3.43 %) | 5.0033 -> 5.1407 |
+
+  The saving is smaller in 16-bit storage (sums only; regrets stay full, MATHEMATICAL-VALIDATION-5.37.md section 8).
+  Float32 compact iterations were 19 to 29 % slower in this run (the gathers and scatters), 16-bit 1 to 3 %. On small
+  trees compact costs memory: river-f32, turn-16 and flop-allin measured 0.1 to 0.5 MiB more (flop-allin 5.2 -> 5.4 MiB
+  estimated: the all-in runouts need many maps). The timing figures are wall-clock per iteration on a shared machine
+  (another agent's work ran; 1-minute load average up to 4).
+* **The 16 refused cells (B0, hu.memMiB 6000)**: compaction alone rescues none. Their 5.36 estimates are 6,819 to
+  22,669 MiB, all 16-bit trees (the durable B0 record: Workbench `dev-records-0.37.0-M6.6/b0/cov134-m65.md`, sha256 in
+  `ci-cells-537.json`); the compact/full estimate ratio of the three large 16-bit trees is 0.9636 to 0.9653
+  (`rss-537-estimates-large.json`), which PROJECTS the smallest cell from 6,819.2 to about 6,571 MiB, still above 6,000
+  (`ci-cells-537.json`: per cell before, projected after, and the runner memory a solve needs). **The exact figures are
+  BLOCKED**: the cells' cfgs are not in the B0 record (only their sha256) and no Workbench tool exports them; a cfg
+  export (for example a coverage-tool `--dump-hu-cfgs DIR`) is a Workbench change (packages H/B). The CI job is ready:
+  `.github/workflows/hu-memory-537.yml` (manual; input `cell_cfgs`), NOT RUN.
+* **Memory model** (`predictedPeakRssMiB`, rssModel "5.37"), the 5 % target per size band of the 5.36 estimate
+  (`rss-537.json` summary): small (< 10 MiB: river-f32, turn-16, flop-allin) **FAIL**, 3 of 6 runs within 5 % (river-f32
+  +13.6 % full, +11.7 % compact; turn-16 +7.5 % full), where the process base (6.3 MiB) and page granularity dominate;
+  medium (10 to 100 MiB: flop-f32) PASS, 2 of 2, largest error 0.21 %; large (>= 100 MiB: m-a, m-b, m-d, m-c, m-e) PASS,
+  10 of 10, largest error 0.18 %. 15 of 18 runs overall. The design's "6 trees of different sizes" is met by 7 trees
+  (5.2 to 2,568.7 MiB) with both layouts within 5 %. Measured at 2 threads only (this machine's limit for solver runs);
+  4 threads (the Workbench default) and the trees above 4096 MiB (m-f 4,381.8 MiB, m-g 10,513 MiB estimated): the CI job
+  above, NOT RUN. 5.36's `stats.memMB` stays the admission estimate (unchanged).
+* **`sums8=1`** (8-bit strategy sums, stochastic rounding): FAILED its validation (8 of 11 trees within the rule,
+  3 not: turn-f32, flop-f32, flop-16; up to 2.54 times the 16-bit exploitability; `precision-537.json` re-run on
+  `e8192df0b53af998`: the same exploitability bits as the first S3 build), so it ships disabled: refused with exit 1
+  unless `EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1` (re-validation only; labelled output). The 0.05-point rule was fixed after
+  the development pilots (MATHEMATICAL-VALIDATION-5.37.md section 9).
+* **Checkpoints**: `checkpoint=FILE [checkpointEvery=K]` writes EM8SOL4 (regrets, sums, scales, lazy-discount
+  iterations, locks, and the run: build id, det, checkEvery; FNV-1a checksum); `resume=FILE` continues it. Both need
+  `checkEvery` > 0 and `det=1` (exit 2 otherwise): the review showed that with the default host schedule a resumed solve
+  with a target can stop at another iteration than the uninterrupted one. With a fixed schedule the resumed solve gives the uninterrupted solve's bits (stop iteration, solution,
+  exploitability, later checks): after a normal end, after SIGKILL and with a target that stops the solve after the
+  resume point (`v537_hu.test.js`; `resume-537.json`: 6 target cases on two trees, and a 1-thread checkpoint resumed at
+  2 threads). Wrong cfg, core, build, det, checkEvery, layout, a truncated or damaged file: refused (exit 3).
+* **c1d520 on Windows (S1 failure #6)**: unchanged by S3 and left FAILING with the automatic avx2 core, as package S1
+  established: FMA contraction in the avx2 object is the entire difference (an avx2 object compiled with
+  `-ffp-contract=off` gives the gen bits), the 100-iteration bound is fragile on every core, and the avx2 core shows no
+  sign of being wrong (WINDOWS-REGRESSION-FIXES-5.37.md section 4). Not a defect; the bound is not widened. Changing the
+  avx2 compile flags would change the Windows default bits of every heads-up solve against 5.36. The decision belongs to
+  the main thread.
+* **Tests** (Linux, build `e8192df0b53af998`, `validation/5.37/S3/linux-tests/`, `final.sh`): the five self-tests of
+  the CI request pass (10, 9, 15, 28 and 24 checks); the heads-up files v537_hu, v536_hu, v520_hu and v521: 36 tests,
+  35 pass, 0 fail, 1 skipped (v520_hu "the 5.19 host refuses the EM8SOL3 save": no 5.19 host here; pre-existing); v537_hu
+  8 of 8 (the new test: resume with a target); the touched files v536 and v537_ev: 16 of 16. c1d520 with
+  `EIGHTMAX_HU_CORE=avx2` on this build: 29 of 30, the same native figures (0.3783443524176976 plain,
+  0.3006263503086691 raked) and the same failed check as S1 (`c1d520-linux-avx2-S3.json`). Evidence re-run on this
+  build: `hu-identity-537.json` 120 of 120 identical, `compat-linux-S3.json` 70 of 70 PASS, `resume-537.json` all
+  identical and every refusal as specified.
+* **Windows**: `build/windows/*.exe` built with MinGW (sha256 in `validation/5.37/S3/programs-sha256.txt`). Under Wine
+  (functional evidence only, not a Windows result; `wine/wine-S3.txt`): `--capabilities` shows apiVersion 1.2.0 and
+  the S3 members; `layout=compact` solves of two trees with cores gen and avx2 give the Linux solution sha256 and
+  exploitability bits; `sums8=1` is refused with exit 1; `checkpoint=` without `checkEvery` is refused with exit 2; a
+  checkpoint at 15 resumed to 30 (`checkEvery=5`) gives the uninterrupted solution. Windows tests and CI: NOT RUN.
+
+### Known limitations of package S3
+- Compact saves 3 to 7 % on the measured trees: far less than the 16 refused cells need. 8-bit sums would have saved
+  19 to 23 % more but failed their validation.
+- Float32 compact iterations are about 20 to 30 % slower; compact is therefore opt-in and not chosen automatically.
+- The memory model fails the 5 % target below 10 MiB; it is measured at 2 threads only; its process base (6.3 MiB) was
+  measured on Linux only (the Windows base is unmeasured).
+- Checkpoints need `checkEvery` > 0 and `det=1`, and are tied to the build, core, cfg file's bytes, layout and sums8.
+  A checkpoint of the first S3 build `9b2a6872974ce265` (no run field) does not resume on this build.
+- No GPU path for compact or sums8 (they run on the CPU; `gpu` is turned off for them).
+- RSS of trees above 4096 MiB, at 4 threads, and the exact figures of the 16 cells: CI job written, NOT RUN (the cells
+  BLOCKED on the cfg export).
+- The comment on `RSS_BASE_MIB` in `solver.c` (corrected in this build, review MINOR-5) gives the residual range of the
+  first S3 run (`rss-537.json` of build `9b2a6872974ce265`, commit 812446f: 5.3 to 8.5 MiB); the re-run on
+  `e8192df0b53af998` gives 5.5 to 8.3 MiB (measured minus the model without its base), larger on the larger trees, so
+  the model is 1 to 2 MiB low there (still within 0.18 %).
+- Run time on this machine: the `rss` evidence is now split (`rerun-evidence.sh` steps `rss-a`, `rss-b`); `rss-a` took
+  2.5 minutes but `rss-b` (m-d, m-c, m-e: 9 solves) took 22.0 minutes under a 1-minute load average of 3 to 4 (another
+  agent's work), still over the 20-minute rule; a further split (m-e alone) is advised for a re-run here.

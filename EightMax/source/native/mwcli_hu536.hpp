@@ -4,6 +4,13 @@
 //   mwcli --hu-solve cfg.json out.husol [target=] [maxIter=] [threads=] [core=] [memMiB=] [checkEvery=] [det=]
 //   mwcli --hu-node out.husol request.json [precision=host|full] [threads=] [core=] [memMiB=] [det=]
 //   mwcli --hu-check64 out.husol [threads=] [core=] [memMiB=]
+// 5.37 (package S3, m66-design 4 items 1, 2, 3, 5; every new output field appears only when a new option is given, so
+// the 5.36 requests keep their bytes): --hu-estimate and --hu-solve take layout=full|compact (compact: strategy sums, and
+// float32 regrets, only for the hands a dealt card does not block; the same bits as full) and sums8=0|1 (8-bit strategy
+// sums, a reduced-precision option, default off, labelled); with either the output adds "storage" and
+// "predictedPeakRssMiB". --hu-solve takes checkpoint=FILE [checkpointEvery=K] (EM8SOL4: regrets and sums, written at the
+// first check at or after every K iterations and at the end) and resume=FILE (continue that checkpoint's solve; the
+// same bits as the uninterrupted solve with the same cfg, options, core and build; both need checkEvery > 0 and det=1).
 // The solve schedule is the host's (hu_run536.h, shared with server.c); the core is chosen as the host chooses it
 // unless core= names one; the solution file is VT->save's (the cfg bytes embedded), read back by VT->load.
 // threads= is clamped to the logical processor count (as the host clamps EIGHTMAX_THREADS); memMiB= refuses a solve
@@ -23,6 +30,12 @@ extern "C" {
 }
 #endif
 namespace hu536 {
+#ifndef EM_HU_SUMS8_VALIDATED
+#define EM_HU_SUMS8_VALIDATED "false"   // JSON literal: whether sums8 passed its numerical validation (MATHEMATICAL-VALIDATION-5.37.md)
+#endif
+// sums8=1 runs only when it passed its validation, or with EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1 (to re-run the validation)
+static bool sums8Experimental() { const char *e = std::getenv("EIGHTMAX_HU_SUMS8_EXPERIMENTAL"); return e && !std::strcmp(e, "1"); }
+static bool sums8Enabled() { return !std::strcmp(EM_HU_SUMS8_VALIDATED, "true") || sums8Experimental(); }
 #ifdef EM_HU536
 struct Core { const char *name; const SolverVT *(*vt)(void); bool avx2; };
 #if defined(EM_DUAL)
@@ -41,7 +54,11 @@ inline void capabilities(std::string &out) {
   for (size_t i = 0; i < NCORES; i++) { if (i) out += ","; out += "\""; out += CORES[i].name; out += "\""; }
   out += "],\"autoCore\":\""; out += em_hu_host_core()->name;
   out += "\",\"maxIter\":49000,\"rangeWeights\":true,\"rake\":true,\"icm\":\"tables\",\"gpu\":false,\"nodePrecision\":[\"host\",\"full\"],"
-         "\"fixedOrderSums\":true,\"schedules\":[\"host\",\"every\"],\"solutionFormats\":[\"EM8SOL2\",\"EM8SOL3\"]}";
+         "\"fixedOrderSums\":true,\"schedules\":[\"host\",\"every\"],\"solutionFormats\":[\"EM8SOL2\",\"EM8SOL3\"],"
+         // 5.37 (S3): storage layouts, the reduced-precision option (default off; validation: MATHEMATICAL-VALIDATION-5.37.md),
+         // the peak-RSS model of --hu-estimate, and the resumable checkpoint
+         "\"layouts\":[\"full\",\"compact\"],\"sums8\":{\"default\":false,\"enabled\":" EM_HU_SUMS8_VALIDATED ",\"validated\":" EM_HU_SUMS8_VALIDATED ",\"experimentalEnv\":\"EIGHTMAX_HU_SUMS8_EXPERIMENTAL\"},\"rssModel\":\"5.37\","
+         "\"checkpoint\":{\"format\":\"EM8SOL4\",\"resume\":\"bit-identical\",\"requires\":[\"checkEvery>0\",\"det=1\",\"same build\",\"same core\",\"same cfg bytes\",\"same layout and sums8\"]}}";
 #else
   (void)out;
 #endif
@@ -51,6 +68,9 @@ inline void capabilities(std::string &out) {
 struct Opts {
   double target = 0.5, memMiB = 0; long long maxIter = 1000, threads = 1, threadsAsked = 1, checkEvery = 0, det = 1; bool full = false;
   const SolverVT *vt = nullptr; std::string coreAsked = "auto";
+  // 5.37 (S3): -1 = not given (5.36 output bytes)
+  long long layout = -1, sums8 = -1, ckptEvery = 0; std::string ckpt, resume;
+  bool s537() const { return layout >= 0 || sums8 >= 0 || !ckpt.empty() || !resume.empty(); }
 };
 // the logical processor count of mwcli --hardware; threads= is clamped to it as the host clamps EIGHTMAX_THREADS (S2-R6)
 static long long logicalProcessors() {
@@ -64,7 +84,8 @@ static int usage(const char *why) {
   std::fprintf(stderr, "error: %s\nusage: mwcli --hu-estimate cfg.json [threads=N] [core=auto|%s] [memMiB=N]\n"
     "       mwcli --hu-solve cfg.json out.husol [target=PCT] [maxIter=1..49000] [threads=N] [core=...] [memMiB=N] [checkEvery=K] [det=0|1]\n"
     "       mwcli --hu-node out.husol request.json [precision=host|full] [threads=N] [core=...] [memMiB=N] [det=0|1]\n"
-    "       mwcli --hu-check64 out.husol [threads=N] [core=...] [memMiB=N]\n", why,
+    "       mwcli --hu-check64 out.husol [threads=N] [core=...] [memMiB=N]\n"
+    "  5.37: --hu-estimate and --hu-solve also [layout=full|compact] [sums8=0|1]; --hu-solve also [checkpoint=FILE] [checkpointEvery=K] [resume=FILE]\n", why,
 #ifdef EM_DUAL
     "avx2|sse|gen"
 #else
@@ -92,6 +113,11 @@ static int parseOpts(int argc, char **argv, int first, const std::vector<std::st
     else if (k == "checkEvery") { if (!wholeArg(v, 0, MAX_ITER, o.checkEvery)) return usage("checkEvery must be a whole number from 0 (the host schedule) to 49000"); }
     else if (k == "det") { if (!wholeArg(v, 0, 1, o.det)) return usage("det must be 0 or 1"); }
     else if (k == "memMiB") { double d = 0; if (!numberArg(v, d) || d < 1) return usage("memMiB must be a number from 1 to 65536"); o.memMiB = d; }
+    else if (k == "layout") { if (!std::strcmp(v, "full")) o.layout = 0; else if (!std::strcmp(v, "compact")) o.layout = 1; else return usage("layout must be full or compact"); }
+    else if (k == "sums8") { if (!wholeArg(v, 0, 1, o.sums8)) return usage("sums8 must be 0 or 1"); }
+    else if (k == "checkpoint") { if (!*v) return usage("checkpoint needs a file name"); o.ckpt = v; }
+    else if (k == "resume") { if (!*v) return usage("resume needs a file name"); o.resume = v; }
+    else if (k == "checkpointEvery") { if (!wholeArg(v, 1, MAX_ITER, o.ckptEvery)) return usage("checkpointEvery must be a whole number from 1 to 49000"); }
     else if (k == "precision") { if (!std::strcmp(v, "full")) o.full = true; else if (!std::strcmp(v, "host")) o.full = false; else return usage("precision must be host or full"); }
     else if (k == "core") {
       o.coreAsked = v;
@@ -104,7 +130,26 @@ static int parseOpts(int argc, char **argv, int first, const std::vector<std::st
   }
   if (!o.vt) o.vt = em_hu_host_core();
   o.threadsAsked = o.threads; o.threads = std::min(o.threads, logicalProcessors());
+  if (o.ckptEvery > 0 && o.ckpt.empty()) return usage("checkpointEvery needs checkpoint=FILE");
+  // 5.37 (S3 review): a resume continues the uninterrupted solve bit for bit only on a fixed check schedule (the host
+  // schedule, checkEvery 0, places checks by measured time, so a resumed solve can stop at another iteration) and with
+  // the fixed-order sums (det=1); checkpoint= and resume= are refused otherwise
+  if ((!o.ckpt.empty() || !o.resume.empty()) && (o.checkEvery <= 0 || o.det != 1))
+    return usage("checkpoint= and resume= need checkEvery=K (K > 0) and det=1: only a fixed check schedule makes a resumed solve the uninterrupted solve bit for bit");
+  if (o.sums8 > 0 && !sums8Enabled()) {   // 5.37 (S3): sums8 failed its validation, so it ships disabled (exit 1, as a refused cfg)
+    std::fprintf(stderr, "error: sums8=1 is disabled in this build: it failed its numerical validation (MATHEMATICAL-VALIDATION-5.37.md, "
+                 "validation/5.37/S3/precision-537.json); set EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1 only to re-run that validation\n");
+    return 1;
+  }
   return 0;
+}
+// 5.37: the storage options into the cfg (cfg.c never reads them from the JSON)
+static void applyStorage(const Opts &o, GameCfg &cfg) { cfg.layout = o.layout > 0 ? 1 : 0; cfg.sums8 = o.sums8 > 0 ? 1 : 0; }
+// 5.37: the fields every request with a 5.37 option adds (after "core"/"threads" of --hu-estimate, before "checks" of --hu-solve)
+static void storageFields(const Opts &o, Game *g, JB &b) {
+  jb_puts(&b, ",\"storage\":"); o.vt->storage(g, &b);
+  jb_puts(&b, ",\"predictedPeakRssMiB\":"); jb_num(&b, o.vt->rss_mb(g), 1);
+  if (o.sums8 > 0) jb_printf(&b, ",\"precisionLabel\":\"reduced precision: 8-bit strategy sums (sums8=1, off by default); validated: " EM_HU_SUMS8_VALIDATED "%s\"", sums8Experimental() && std::strcmp(EM_HU_SUMS8_VALIDATED, "true") ? "; experimental run (EIGHTMAX_HU_SUMS8_EXPERIMENTAL=1)" : "");
 }
 static double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void startCore(const Opts &o) { o.vt->init((int)o.threads); o.vt->set_det((int)o.det); o.vt->set_precision(o.full ? 1 : 0); }
@@ -155,27 +200,55 @@ static Game *loadSolution(const Opts &o, const char *file, bool forCheck64, int 
   return g;
 }
 
-struct SolveLog { double t0 = 0, checkSeconds = 0; std::string checks; int nChecks = 0; };
+struct SolveLog {
+  double t0 = 0, checkSeconds = 0; std::string checks; int nChecks = 0;
+  // 5.37 checkpoints (written from the check hook, the solve state at that check's iteration)
+  const Opts *o = nullptr; Game *g = nullptr; const std::string *cfg = nullptr; long long nextCk = 0; int written = 0, lastCk = 0;
+  double ckSeconds = 0; std::string ckErr;
+};
+// 5.37 (S3 review): what a checkpoint records of the run besides the cfg bytes and the core, and a resume must repeat:
+// the program's build (another build may round differently), det and checkEvery (the check schedule)
+static std::string ckptRun(const Opts &o) { return "build=" EM_BUILD_ID ";det=" + std::to_string(o.det) + ";checkEvery=" + std::to_string(o.checkEvery); }
+// 5.37: VT->ckpt_save to a temporary name next to the target, then a rename (the previous checkpoint stays on failure)
+static bool writeCheckpoint(SolveLog *L) {
+  const std::string &out = L->o->ckpt, tmpName = out + ".tmp-" + std::to_string((long long)
+#ifdef _WIN32
+    GetCurrentProcessId()
+#else
+    getpid()
+#endif
+  );
+  char err[512] = ""; const double c0 = nowSec(); const std::string run = ckptRun(*L->o);
+  if (!L->o->vt->ckpt_save(L->g, tmpName.c_str(), L->cfg->c_str(), L->o->vt->name, run.c_str(), err, sizeof err)) { std::remove(tmpName.c_str()); L->ckErr = err; return false; }
+  std::error_code ec; std::filesystem::rename(tmpName, out, ec);
+  if (ec) { std::remove(tmpName.c_str()); L->ckErr = "rename: " + ec.message(); return false; }
+  L->written++; L->lastCk = L->o->vt->iterations(L->g); L->ckSeconds += nowSec() - c0; return true;
+}
 static double hookNow(void *) { return nowSec(); }
 static void hookChecked(void *c, int it, double ex, double chips, double checkSec, double iterSec, int nextCheck) {
   SolveLog *L = (SolveLog *)c; L->checkSeconds += checkSec;
   char b[256]; std::snprintf(b, sizeof b, "%s{\"it\":%d,\"ex\":%.17g,\"chips\":%.17g,\"atSeconds\":%.3f,\"checkSeconds\":%.3f,\"iterSeconds\":%.4f,\"next\":%d}",
     L->nChecks ? "," : "", it, ex, chips, nowSec() - L->t0, checkSec, iterSec, nextCheck);
   L->checks += b; L->nChecks++;
+  if (L->o && L->o->ckptEvery > 0 && L->ckErr.empty() && it >= L->nextCk) {
+    writeCheckpoint(L); L->nextCk = ((long long)it / L->o->ckptEvery + 1) * L->o->ckptEvery;
+  }
 }
 
 static int estimate(int argc, char **argv) {
   if (argc < 3) return usage("--hu-estimate needs cfg.json");
-  Opts o; if (int rc = parseOpts(argc, argv, 3, {"threads", "core", "memMiB"}, o)) return rc;
+  Opts o; if (int rc = parseOpts(argc, argv, 3, {"threads", "core", "memMiB", "layout", "sums8"}, o)) return rc;
   bool ok = false; const std::string js = readText(argv[2], ok);
   if (!ok) { std::fprintf(stderr, "error: cannot read %s\n", argv[2]); return 2; }
   startCore(o);
   GameCfg cfg; char err[512] = "";
   if (!solver_parse_cfg(js.c_str(), &cfg, err, sizeof err)) { std::fprintf(stderr, "error: cfg: %s\n", err); return 1; }
+  applyStorage(o, cfg);
   const double b0 = nowSec(); Game *g = o.vt->build(&cfg, err, sizeof err); const double bs = nowSec() - b0;
   if (!g) { std::fprintf(stderr, "error: cfg: %s\n", err); return 1; }
   JB b; jb_init(&b); jb_puts(&b, "{\"format\":\"eightmax-hu-estimate\",\"stats\":"); o.vt->stats(g, &b);
   jb_printf(&b, ",\"core\":\"%s\",\"threads\":%d,\"threadsRequested\":%lld,\"buildSeconds\":%.3f,\"processPeakRssMiB\":%.1f", o.vt->name, o.vt->threads(), o.threadsAsked, bs, peakRssMiB());
+  if (o.s537()) storageFields(o, g, b);
   if (o.memMiB > 0) jb_printf(&b, ",\"memMiB\":%.17g,\"fitsMemMiB\":%s", o.memMiB, o.vt->mem_mb(g) <= o.memMiB ? "true" : "false");
   jb_putc(&b, '}'); o.vt->free_game(g);
   std::printf("%.*s\n", (int)b.n, b.s); jb_free(&b); return 0;
@@ -183,25 +256,39 @@ static int estimate(int argc, char **argv) {
 
 static int solve(int argc, char **argv) {
   if (argc < 4) return usage("--hu-solve needs cfg.json and out.husol");
-  Opts o; if (int rc = parseOpts(argc, argv, 4, {"target", "maxIter", "threads", "core", "memMiB", "checkEvery", "det"}, o)) return rc;
+  Opts o; if (int rc = parseOpts(argc, argv, 4, {"target", "maxIter", "threads", "core", "memMiB", "checkEvery", "det", "layout", "sums8", "checkpoint", "checkpointEvery", "resume"}, o)) return rc;
   bool ok = false; const std::string js = readText(argv[2], ok);
   if (!ok) { std::fprintf(stderr, "error: cannot read %s\n", argv[2]); return 2; }
   startCore(o);
   GameCfg cfg; char err[512] = "";
   if (!solver_parse_cfg(js.c_str(), &cfg, err, sizeof err)) { std::fprintf(stderr, "error: cfg: %s\n", err); return 1; }
+  applyStorage(o, cfg);
   const double b0 = nowSec(); Game *g = o.vt->build(&cfg, err, sizeof err); const double buildSec = nowSec() - b0;
   if (!g) { std::fprintf(stderr, "error: cfg: %s\n", err); return 1; }
   const double memMB = o.vt->mem_mb(g);
   if (int rc = memRefused(o, memMB, "this solve", "--hu-estimate stats.memMB", "nothing was allocated")) { o.vt->free_game(g); return rc; }
   const double a0 = nowSec();
-  if (!o.vt->alloc(g, err, sizeof err)) { std::fprintf(stderr, "error: memory: %s\n", err); o.vt->free_game(g); return 1; }
+  int resumedAt = 0; std::string resumeSha;
+  if (!o.resume.empty()) {
+    // 5.37: the tree above only checked memMiB; the checkpoint's tree is built and allocated by VT->ckpt_load
+    o.vt->free_game(g); uint64_t rb = 0; resumeSha = emsha::fileHex(o.resume.c_str(), &rb);
+    g = o.vt->ckpt_load(o.resume.c_str(), &cfg, js.c_str(), o.vt->name, ckptRun(o).c_str(), err, sizeof err);
+    if (!g) { const bool memory = std::strstr(err, "exceeds") || std::strstr(err, "Not enough memory"); std::fprintf(stderr, "error: %sresume: %s\n", memory ? "memory: " : "", err); return memory ? 1 : 3; }
+    resumedAt = o.vt->iterations(g);
+    if (resumedAt >= o.maxIter) { std::fprintf(stderr, "error: resume: the checkpoint is at iteration %d; maxIter (%lld) must be above it\n", resumedAt, o.maxIter); o.vt->free_game(g); return 2; }
+  } else if (!o.vt->alloc(g, err, sizeof err)) { std::fprintf(stderr, "error: memory: %s\n", err); o.vt->free_game(g); return 1; }
   const double allocSec = nowSec() - a0;
-  SolveLog L; L.t0 = nowSec();
-  const EmHuRunHooks hooks = { &L, hookNow, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, hookChecked, nullptr, (int)o.checkEvery };
+  SolveLog L; L.t0 = nowSec(); L.o = &o; L.g = g; L.cfg = &js;
+  L.nextCk = o.ckptEvery > 0 ? ((long long)resumedAt / o.ckptEvery + 1) * o.ckptEvery : 0;
+  // 5.37 resume: the checks continue on the uninterrupted solve's grid (checkEvery k: the next multiple of k)
+  const int firstCheck = resumedAt > 0 ? (int)((resumedAt / o.checkEvery + 1) * o.checkEvery) : 0;   // resume= needs checkEvery > 0 (parseOpts)
+  const EmHuRunHooks hooks = { &L, hookNow, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, hookChecked, nullptr, (int)o.checkEvery, firstCheck };
   double ex = -1, chips = 0;
   const int measured = em_hu_run_iterations(o.vt, g, o.target, (int)o.maxIter, &hooks, &ex, &chips);
   if (!measured) { const double c0 = nowSec(); o.vt->exploit(g, &ex, &chips); L.checkSeconds += nowSec() - c0; }   // as solve_job (never reached: maxIter is a check)
   const double secs = nowSec() - L.t0; const int it = o.vt->iterations(g), raked = o.vt->raked(g);
+  // 5.37: the final checkpoint (the state at the last iteration), unless the last periodic one is already there
+  if (!o.ckpt.empty() && L.ckErr.empty() && L.lastCk != it) writeCheckpoint(&L);
   // the solution: VT->save to a temporary name next to the target, then a rename (the previous file stays on failure)
   const std::string out = argv[3], tmpName = out + ".tmp-" + std::to_string((long long)
 #ifdef _WIN32
@@ -226,10 +313,25 @@ static int solve(int argc, char **argv) {
   jb_printf(&b, ",\"processPeakRssMiB\":%.1f,\"core\":\"%s\",\"threads\":%d,\"threadsRequested\":%lld,\"det\":%lld,\"schedule\":\"%s\",\"checkEvery\":%lld,\"raked\":%s,",
     peakRssMiB(), o.vt->name, o.vt->threads(), o.threadsAsked, o.det, o.checkEvery ? "every" : "host", o.checkEvery, raked ? "true" : "false");
   if (raked && it >= o.maxIter && ex > o.target) jb_puts(&b, "\"note\":\"raked game: target not reached; no convergence guarantee\",");   // as the host (5.20)
+  if (o.s537()) {   // 5.37 (S3): only with a 5.37 option, so 5.36 requests keep their bytes
+    jb_printf(&b, "\"layout\":\"%s\",\"sums8\":%s", o.layout > 0 ? "compact" : "full", o.sums8 > 0 ? "true" : "false");
+    storageFields(o, g, b);
+    if (!o.ckpt.empty()) {
+      jb_puts(&b, ",\"checkpoint\":{\"file\":"); jb_str(&b, o.ckpt.c_str());
+      jb_printf(&b, ",\"every\":%lld,\"written\":%d,\"lastIteration\":%d,\"seconds\":%.3f", o.ckptEvery, L.written, L.lastCk, L.ckSeconds);
+      if (L.ckErr.empty()) { uint64_t cb = 0; const std::string cs = emsha::fileHex(o.ckpt.c_str(), &cb); jb_printf(&b, ",\"bytes\":%llu,\"sha256\":\"%s\"", (unsigned long long)cb, cs.c_str()); }
+      else { jb_puts(&b, ",\"error\":"); jb_str(&b, L.ckErr.c_str()); }
+      jb_putc(&b, '}');
+    }
+    if (resumedAt > 0) jb_printf(&b, ",\"resumedFrom\":{\"iterations\":%d,\"sha256\":\"%s\"}", resumedAt, resumeSha.c_str());
+    jb_putc(&b, ',');
+  }
   jb_printf(&b, "\"checks\":[%s],\"stats\":", L.checks.c_str()); o.vt->stats(g, &b);
   jb_printf(&b, ",\"solution\":{\"bytes\":%llu,\"sha256\":\"%s\"},\"build\":\"%s\",\"version\":\"%s\"}", (unsigned long long)bytes, fileSha.c_str(), EM_BUILD_ID, EM_VERSION);
   o.vt->free_game(g);
-  std::printf("%.*s\n", (int)b.n, b.s); jb_free(&b); return 0;
+  std::printf("%.*s\n", (int)b.n, b.s); jb_free(&b);
+  if (!L.ckErr.empty()) { std::fprintf(stderr, "error: cannot write the checkpoint '%s': %s. The solution was saved.\n", o.ckpt.c_str(), L.ckErr.c_str()); return 4; }
+  return 0;
 }
 
 static int node(int argc, char **argv) {

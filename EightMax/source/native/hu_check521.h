@@ -79,6 +79,14 @@ static void c64_avg(const Game *g, int node, f64 *dst) {
   const int q = g->PL[node], nA = g->NN[node], nq = g->N[q]; const i64 off = g->DO[node];
   if (g->LOCK[node]) { for (int i = 0; i < nA * nq; i++) dst[i] = g->LOCK[node][i]; return; }
   const f64 sc = g->comp ? (f64)g->SSC[node] : 1.0;
+  if (g->compact || g->s8) {   // 5.37: the sums in the full layout (each stored value exact in float32), same arithmetic
+    f32 *full = (f32 *)malloc(sizeof(f32) * (size_t)(nA * nq)); sumsFull(g, node, full);
+    for (int h = 0; h < nq; h++) {
+      f64 s = 0; for (int a = 0; a < nA; a++) s += (f64)full[a * nq + h] * sc;
+      for (int a = 0; a < nA; a++) { const f64 x = (f64)full[a * nq + h] * sc; dst[a * nq + h] = s > 0 ? x / s : 1.0 / nA; }
+    }
+    free(full); return;
+  }
   for (int h = 0; h < nq; h++) {
     f64 s = 0; for (int a = 0; a < nA; a++) s += (g->comp ? (f64)g->S16[off + (i64)a * nq + h] : (f64)g->S32[off + (i64)a * nq + h]) * sc;
     for (int a = 0; a < nA; a++) { const f64 x = (g->comp ? (f64)g->S16[off + (i64)a * nq + h] : (f64)g->S32[off + (i64)a * nq + h]) * sc; dst[a * nq + h] = s > 0 ? x / s : 1.0 / nA; }
