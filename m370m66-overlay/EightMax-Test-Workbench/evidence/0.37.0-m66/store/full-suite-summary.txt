@@ -1,0 +1,30 @@
+EightMax Test Workbench 0.37.0 Milestone 6.6, package P review fix pass: full local unit suite (Linux, 2026-12-16)
+tree: commit be7b7aa (branch dev-m66); no real-engine variable set
+command: node --test --test-concurrency=2 --test-timeout=1800000 --test-reporter=tap tests/*.test.cjs
+TAP file: <scratch>/P66r/full.tap (not committed; 603,164 bytes, holds local paths), SHA-256 8e8b3ceff1bf5c3a9f5c035d4e2d63b5eea5c8263f7fb86eb209cd0550f07eff
+exit code: 1
+
+summary lines of the TAP file:
+# tests 2072
+# suites 0
+# pass 1897
+# fail 1
+# cancelled 1
+# skipped 173
+# todo 0
+# duration_ms 2557465.590991
+
+not ok lines of the TAP file:
+not ok 1697 - a factory that fails to initialise is reported, not hidden
+not ok 197 - tests/solver-pool.test.cjs
+
+RESULT: FAIL (1 fail, 1 cancelled). Both are in tests/solver-pool.test.cjs, a Milestone 6.4 test whose files
+(tests/solver-pool.test.cjs, src/solver-pool.js, tools/solver-factory.cjs) no commit after the 6.4 baseline de98874 changed: the test 'a factory that
+fails to initialise is reported, not hidden' failed ('Missing expected rejection.') and the file then hung until the 1,800,000 ms file
+timeout (one worker at about 98 % CPU for 30 min; another agent's endurance run was using the CPUs at the same time).
+The same file run alone afterwards, three times (node --test --test-reporter=tap tests/solver-pool.test.cjs; TAP files
+<scratch>/P66r/pool-1.tap .. pool-3.tap):
+  run 1: tests 8, pass 8, fail 0, cancelled 0, skipped 0
+  run 2: tests 8, pass 8, fail 0, cancelled 0, skipped 0
+  run 3: tests 8, pass 8, fail 0, cancelled 0, skipped 0
+Those passes do not turn the full-suite run into a PASS: the full suite is FAIL for this run. Every other test file passed or was skipped.

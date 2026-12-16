@@ -27644,6 +27644,533 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
 
 </script>
 <!-- 0.37.0 Milestone 6.5 package U: section 7 of the Solver analysis panel (engines, runs, store, compare, report export; pure, no request of its own) -->
+<!-- 0.37.0 Milestone 6.6 package U: the plain-language explanation table and the view helpers (pure; loaded before the report module) -->
+<script>
+/* EightMax Test Workbench 0.37.0 Milestone 6.6 (package U, design 8.3): PLAIN-LANGUAGE EXPLANATIONS of every warning, refusal, error
+ * and quality-check code of the offline solver analysis - ONE table (pure; Node and the browser; no I/O, no network, no timers).
+ *
+ * Every code the analysis can emit (analysis/*.cjs: string literals, the CODES objects of the modules; the warning codes of
+ * src/solver-analysis-result.js; the refusal codes of the translators src/solver-translate-535.js / -536.js and of
+ * src/decision-validator.js; the check ids of analysis/quality.cjs; the codes of the panel's own request function; the code-position
+ * literals of src/solver-analysis-ui.js and the default validation problem of src/solver-analysis-result.js) has an entry here.
+ * NOT covered (shown as "no plain-language explanation", never guessed): the field-level shape problems of the result-file check
+ * (src/solver-analysis-result.js validate) and the internal self-check codes of the translators and src/solver-tree.js;
+ * tests/solver-explain-0370m66.test.cjs greps the sources and fails for a code without one, and for an entry that names no code.
+ *   explain(code)              -> {code, known, kind, kindText, meaning, action}   (an unknown code is reported as unknown, never guessed)
+ *   explainList(items)         -> the same for a list of codes or {code|id, message} objects, each code once, in the order given
+ *   CODES                      -> the sorted list of the codes in the table
+ * kind: refusal (no strategy is shown), warning (a strategy is shown with a caveat), error (something failed; nothing is shown),
+ *       check (a quality check of analysis/quality.cjs), class (a result class), engine (the engine manager), store (the strategy store),
+ *       service (the local analysis service), info (a note; nothing is wrong).
+ * The texts explain what a code means and what the user can do. They never claim game-theory-optimal play and never give an accuracy
+ * percentage: the analysis keeps gtoClaim false and accuracyVerified false. Nothing here is sent anywhere. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.WorkbenchSolverExplain66 = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const KINDS = Object.freeze({ refusal: 'refusal (no strategy is shown)', warning: 'warning (shown with a caveat)', error: 'error (nothing is shown)', check: 'quality check',
+    class: 'result class', engine: 'engine', store: 'strategy store', service: 'analysis service', info: 'note' });
+  const RAISE = 'Raise the deal budget of the stage (Run: Budget ...) or use Compare to run it again at twice the budget.';
+  const MORE_MEM = 'Give the run more memory (Run: Memory) if the computer has it, or choose a smaller decision.';
+  const NOTHING = 'Nothing to do: it is shown so that you know.';
+  const RETRY = 'Try again; if it repeats, keep the report (Export) and the service window text for the developers.';
+  const ENGINES = 'See 7.1 Engines: choose another usable engine, or repair this one (ENGINES.cmd verify / install with its trust file).';
+  const E = (kind, meaning, action) => Object.freeze({ kind, meaning, action });
+
+  const TABLE = Object.freeze({
+    // ---------------------------------------------------------------- result classes (src/solver-analysis-result.js, analysis/quality.cjs)
+    'exact': E('class', 'Exact: the numbers come from an exact calculation of the model (a closed-form game or an exact best response).', NOTHING),
+    'approximate': E('class', 'Approximate: a trained strategy; the required quality checks passed and no check failed, but some checks may be NOT RUN (seed, budget and value stability usually are: see the convergence summary). It is the solver\'s answer for its own model at this budget, not a verified optimum.', 'Read the convergence checks and the fallback figures before you rely on it.'),
+    'approximate-abstracted': E('class', 'Approximate on an ABSTRACTED tree: a heads-up tree did not fit memory and was solved with fewer bet sizes or a lower raise cap (opt-in setting). Every mapping is listed; it is counted separately from exact-tree results.', 'Read the abstraction table (which sizes were removed). For an exact-tree answer give the heads-up solve more memory and switch the abstraction setting off.'),
+    'precomputed': E('class', 'Precomputed: the strategy comes from a bundled chart, not from a calculation of this hand.', 'Check the chart label: a chart answers its own situation (stack, positions, payout).'),
+    'insufficiently-trained': E('refusal', 'Insufficiently trained: the quality checks failed for this budget, so no recommendation is shown. Any figures are shown only as WITHHELD for inspection.', RAISE),
+    'unsupported': E('refusal', 'Unsupported: the model cannot represent this hand or decision (the reason code says why).', 'Nothing in the settings changes it; the reason code names the missing feature.'),
+    'error': E('error', 'Error: the analysis failed; no figures are shown.', RETRY),
+    // ---------------------------------------------------------------- quality checks (analysis/quality.cjs CHECKS)
+    'row-trained': E('check', 'Row trained: the hero hand has a stored strategy row at the decision that is not just the untrained uniform start.', 'If it fails: ' + RAISE),
+    'visits': E('check', 'Visits: the training reached the hero decision (the node was visited while training).', 'If it fails: ' + RAISE),
+    'seed-stability': E('check', 'Seed stability: the strategy is similar when the same decision is trained with different random seeds. One analysis has one seed, so it is NOT RUN here (the study tools run several seeds).', 'Run tools/convergence-0370m65.cjs or tools/stability-0370m66.cjs for several seeds.'),
+    'budget-stability': E('check', 'Budget stability: the action frequencies change little when the budget is doubled (budgets B and 2B, same engine).', 'Use Compare: "Run A again at twice its budgets", then compare A and B.'),
+    'ev-ci95': E('check', 'EV precision: the 95 % interval of every action EV is narrow enough (half width at most 2 % of the pot; the threshold is fixed and never loosened).', 'If it fails: more EV samples (Run: EV samples); the two-stage EV already runs a larger second EV when the engine allows it.'),
+    'continuation-fallback': E('check', 'Continuation fallback: at most 25 % of an action\'s EV probability mass passed through situations with no trained strategy (where the uniform fallback was used). The threshold is fixed.', 'If it fails: ' + RAISE),
+    'range-fallback': E('check', 'Range fallback: the ranges built for later streets used little of the uniform fallback.', 'If it fails: raise the budget of the earlier stages (preflop, flop ...).'),
+    'hu-exploitability': E('check', 'Heads-up exploitability: how much a perfect opponent could win against the stored strategy, within the solved bet-size tree, as a share of the pot (at most 1 % to pass). It is a property of the solved tree, not of the real game.', 'If it fails: more DCFR iterations, or more memory so the exact tree fits.'),
+    'multiway-deviation-gain': E('check', 'Multiway deviation gain: how much one player could gain by deviating, estimated by sampling. Not run by one analysis.', 'Run the study tools with --gain sampled.'),
+    'value-stability': E('check', 'Value stability (reported, never a gate): the node value and the action EVs agree across at least 3 independent seeds (95 % prediction half width at most 2 % of the pot). In two-player zero-sum games these values are unique; for multiway it is stability, not accuracy.', 'Run tools/stability-0370m66.cjs for the decision (it is not run by one analysis).'),
+    // ---------------------------------------------------------------- warnings of a result (src/solver-analysis-result.js WARNING_CODES)
+    'node-not-visited': E('refusal', 'The training never reached the hero decision: there is no trained strategy for it.', RAISE),
+    'row-missing': E('refusal', 'The hero hand has no stored strategy row at this decision.', RAISE),
+    'key-not-found': E('refusal', 'The hero hand\'s abstraction key is not in the trained table.', RAISE),
+    'reach-uses-uniform': E('warning', 'The hero\'s own earlier decisions in this hand had no trained strategy, so the hand\'s reach used the uniform fallback.', 'Raise the budget of the earlier stages.'),
+    'influence-notable': E('warning', 'Between 5 % and 25 % of the EV probability mass passed through situations without a stored strategy (uniform fallback).', 'Read the fallback-by-action table; ' + RAISE),
+    'influence-substantial': E('warning', '25 % or more of the EV probability mass passed through situations without a stored strategy: the EVs depend a lot on the uniform fallback.', RAISE),
+    'fallback-share-high': E('warning', 'An action\'s EV relies on the uniform fallback for 25 % or more of its probability mass (the continuation-fallback threshold).', RAISE),
+    'ev-not-run': E('info', 'Action EVs were not requested for this analysis.', 'Set EV samples above 0 to get EVs.'),
+    'ev-incomplete': E('warning', 'The EV calculation did not complete; its numbers are not used.', 'Give the run more time (Run: Time limit) or fewer EV samples.'),
+    'ev-unavailable': E('warning', 'The engine reported no EV for the hero hand.', RAISE),
+    'rounded-size': E('info', 'An engine bet size is not whole chips; it is shown rounded to whole chips.', NOTHING),
+    'not-in-tree': E('warning', 'A Workbench action is not part of the solved tree, so it has no frequency.', 'The tree has a fixed list of sizes; the missing action cannot be judged here.'),
+    'identity-not-verified': E('warning', 'The solver program\'s identity (SHA-256 and build) was not verified.', ENGINES),
+    'approximation': E('warning', 'APPROXIMATION: the answer belongs to a nearby situation (a chart), not to this exact hand. Every mapping is listed.', 'Read the mappings; a native calculation answers this hand itself.'),
+    'chart-warning': E('info', 'A note of the precomputed chart.', 'Read the note.'),
+    'model-assumption': E('info', 'An assumption of the translation into the engine model (for example the payout or the bet-size menu).', 'Read the assumption: the result holds only under it.'),
+    'icm-context': E('info', 'The hand has a tournament payout, but this result is chip EV (no ICM).', 'Keep in mind that chip EV and tournament equity can differ near pay jumps.'),
+    'cache-hit': E('info', 'The trained state came from the analysis cache (same spec and deals): nothing was trained again.', NOTHING),
+    'threads-not-used': E('info', 'The engine trained on fewer threads than requested (the shared action stream trains on one thread).', 'Use Training streams "deal" to train on more threads.'),
+    'range-fallback-override': E('warning', 'OVERRIDE: a range fallback above the threshold was accepted on request. The quality is not established.', 'Remove the override and raise the budgets of the earlier stages.'),
+    'hero-floor': E('info', 'The hero hand had almost no weight in its range, so it was raised to a small floor so that the engine reports it.', 'The hero line is unlikely under the trained ranges; read the result with care.'),
+    'frequencies-renormalised': E('info', 'The engine printed rounded frequencies; they were rescaled to sum to 1.', NOTHING),
+    'size-not-in-tree': E('warning', 'A recorded bet size could not be added to the solved tree.', 'The decision cannot be judged at its exact size.'),
+    'mw-route-for-heads-up': E('warning', 'A heads-up spot was solved with the multiway MCCFR route (labelled fallback) because the heads-up DCFR solver was not available or not chosen.', 'Choose "DCFR only" and an engine with the heads-up solver (5.36 or newer) for the exact heads-up route.'),
+    'ev-second-run': E('info', 'Two-stage EV: the first EV was not precise enough, so an independent second EV with more samples was run; only the second run is judged (the runs are never pooled).', NOTHING),
+    'ev-samples-capped': E('warning', 'Two-stage EV: the samples needed for the EV precision are above the engine maximum or the time budget; no second run was made and ev-ci95 stays FAIL.', 'Use an engine with a higher EV sample limit (5.37: 64,000,000) or allow more time.'),
+    'ev-second-run-failed': E('warning', 'Two-stage EV: the second EV run failed; the first run is shown and its ev-ci95 FAIL stands.', RETRY),
+    'ev-second-seed-shared': E('warning', 'Two-stage EV: no fully independent second seed was found; the second run shares some random streams with the first (recorded).', NOTHING),
+    'abstracted-tree': E('warning', 'A heads-up stage did not fit memory and was solved on an explicitly abstracted tree (opt-in). Result class approximate-abstracted; every mapping is listed.', 'Read the abstraction table; give more memory for the exact tree.'),
+    'hu-time-limit': E('info', 'The time limit of the heads-up DCFR solve was set from the measured time model (prediction x safety, between the floor and the ceiling).', NOTHING),
+    'budget-reduced-table-limit': E('warning', 'The deal budget of a stage was reduced because the strategy table reached its memory limit.', MORE_MEM),
+    'quality-check-failed': E('warning', 'A quality check failed, but the quality gate was set to "record": the result class was NOT changed.', 'Treat the result as insufficiently trained; ' + RAISE),
+    'range-fallback': E('warning', 'A linked stage built a range partly from the uniform fallback (situations without a stored strategy).', 'Raise the budget of the earlier stages.'),
+    // ---------------------------------------------------------------- refusals and errors of the analyzers (analysis/analyzer.cjs, linked-analyzer.cjs)
+    'analysis-cancelled': E('error', 'The analysis was cancelled.', NOTHING),
+    'analysis-timeout': E('error', 'The analysis time limit was reached before the result was complete.', 'Raise the time limit (Run: Time limit) or lower the budgets.'),
+    'analyzer-closed': E('error', 'The analyzer was closed (the service is stopping).', 'Start the service again (RUN-SOLVER-ANALYSIS.cmd).'),
+    'analyzer-error': E('error', 'An unexpected error inside the analyzer.', RETRY),
+    'abstraction-mapping-failed': E('error', 'The abstracted tree would not keep every recorded action at its exact amount, so it was not used.', 'Give the heads-up solve more memory for the exact tree.'),
+    'decision-validation-failed': E('error', 'The engine output failed the decision validation (an action or amount does not fit the recorded decision); it is not shown.', RETRY),
+    'engine-action-illegal': E('error', 'The engine offered an action the recorded rules do not allow.', RETRY),
+    'hu-memory-refused': E('refusal', 'The heads-up DCFR solve needs more memory than allowed; the engine refused before allocating. No smaller tree was substituted.', MORE_MEM + ' Or switch on the labelled abstraction setting.'),
+    'invalid-action-index': E('error', 'The action index does not name a decision of the recorded hand.', 'Choose a decision point from the list.'),
+    'translation-error': E('error', 'The offline translation check of the decision point failed with an unexpected error (src/solver-analysis-ui.js); nothing was sent to the engine.', RETRY),
+    'not-validated': E('refusal', 'The result was not validated against the decision (it carries no validation block), so its numbers are not trusted.', 'Run the analysis again, or import a result file that carries its validation.'),
+    'invalid-decision-point': E('refusal', 'The decision point cannot be rebuilt from the recorded hand.', 'Check the recorded hand (section 2); it may be incomplete.'),
+    'invalid-record': E('error', 'The recorded hand is not valid.', 'Record or import the hand again.'),
+    'invalid-request': E('error', 'A setting of the request is out of range or malformed (the message names it).', 'Correct the named setting.'),
+    'line-not-covered': E('error', 'The linked stages do not cover every recorded action of the line.', RETRY),
+    'no-decision': E('refusal', 'The recorded decision has no other player to act against in the tree.', NOTHING),
+    'no-strategy-row': E('refusal', 'The hero hand has no stored strategy at this decision after the budget.', RAISE),
+    'node-mismatch': E('error', 'The engine node is not the recorded decision (pot, price, board or line differ).', RETRY),
+    'range-empty': E('refusal', 'A player\'s range has no weight left at this street under the trained strategy.', 'The recorded line is (almost) never played by the trained strategy; raise the earlier budgets.'),
+    'range-propagation-failed': E('error', 'The ranges could not be carried from one stage to the next.', RETRY),
+    'range-propagation-mismatch': E('error', 'A propagated range weight is inconsistent with the stored strategy.', RETRY),
+    'ranges-failed': E('error', 'Reading the ranges from the engine failed.', RETRY),
+    'ranges-node-mismatch': E('error', 'The ranges were read at another node than expected.', RETRY),
+    'ranges-seat-missing': E('error', 'The engine returned no range for a seat.', RETRY),
+    'ranges-shape': E('error', 'A range from the engine has the wrong number of hands.', RETRY),
+    'result-invalid': E('error', 'The result failed the result-format and honesty validation; it is not shown.', RETRY),
+    'solver-identity-error': E('error', 'Checking the solver program identity failed.', ENGINES),
+    'state-cache-failed': E('error', 'The trained state could not be stored in the analysis cache.', 'Check the free disk space of the work folder.'),
+    'strategy-invalid': E('error', 'The stored hero strategy row does not sum to 1.', RETRY),
+    'strategy-not-trained': E('refusal', 'The stored strategy of the hero hand is exactly the uniform start: it was never trained.', RAISE),
+    // ---------------------------------------------------------------- translation into the engine model (src/solver-translate-535.js / -536.js)
+    'invalid-options': E('error', 'The translation options are malformed.', RETRY),
+    'unsupported-players': E('refusal', 'Too many or too few players for the route (preflop: at most 8 live seats; postflop: at most 6).', 'Nothing in the settings changes it.'),
+    'unsupported-street-root': E('refusal', 'The root street does not fit the decision (it is after the decision street, or the engine has only a preflop root).', 'Use an engine with postflop roots (5.36 or newer), or the preflop-rooted mode.'),
+    'unsupported-limp-line': E('refusal', 'A limp on the line cannot be represented in the engine tree.', 'Nothing in the settings changes it.'),
+    'unsupported-size': E('refusal', 'A recorded bet size cannot be put exactly into the tree.', 'Nothing in the settings changes it; no nearby size is substituted.'),
+    'unsupported-payoff': E('refusal', 'The payout (bounty, satellite, ICM without context, ICM for cash, more than 16 players) is not supported.', 'Nothing in the settings changes it.'),
+    'unsupported-cash-feature': E('refusal', 'A cash-game rule the engine cannot model (for example a straddle other than 2 bb).', 'Nothing in the settings changes it.'),
+    'engine-rules-mismatch': E('refusal', 'The engine rules reach another player, street or amount than the recorded hand.', 'Nothing in the settings changes it.'),
+    'unsupported-ante-side-pot': E('refusal', 'A big-blind-ante hand with a stack below the big blind plus the ante: the engine splits the ante differently.', 'Nothing in the settings changes it.'),
+    'missing-ranges': E('error', 'A postflop root needs a range for every live seat.', RETRY),
+    'invalid-ranges': E('refusal', 'A range is malformed or has no weight on this board.', 'Raise the budgets of the earlier stages.'),
+    'unsupported-dead-money': E('refusal', 'More folded wagers than the engine takes (folded plus live players above 8).', 'Nothing in the settings changes it.'),
+    'engine-feature-missing': E('refusal', 'The engine lacks a feature this route or option needs (for example the heads-up DCFR solver, or the EV policy averageThenCurrent).', 'Choose a newer engine in 7.1 Engines (the route list shows which engine can run what). The feature is never emulated silently.'),
+    'invalid-route': E('error', 'The requested route does not fit the decision.', 'Use the default route.'),
+    // ---------------------------------------------------------------- decision validation (src/decision-validator.js)
+    'invalid-result': E('error', 'Validation: the result is not an object.', RETRY),
+    'actions-missing': E('error', 'Validation: the result lists no actions.', RETRY),
+    'action-malformed': E('error', 'Validation: an action has no id or kind.', RETRY),
+    'unknown-kind': E('error', 'Validation: an action kind is not fold, check, call, raise or all-in.', RETRY),
+    'id-mismatch': E('error', 'Validation: an action id does not match its kind and amount.', RETRY),
+    'duplicate-action': E('error', 'Validation: the same action is listed twice.', RETRY),
+    'illegal-fold': E('error', 'Validation: a fold the decision does not offer.', RETRY),
+    'fold-when-check-free': E('error', 'Validation: a fold although checking is free.', RETRY),
+    'illegal-check': E('error', 'Validation: a check facing a bet.', RETRY),
+    'illegal-call': E('error', 'Validation: a call with nothing to call.', RETRY),
+    'call-amount': E('error', 'Validation: the call does not put in the call amount.', RETRY),
+    'raise-not-allowed': E('error', 'Validation: a raise although raising is not open.', RETRY),
+    'raise-below-min': E('error', 'Validation: a raise below the minimum that is not all-in.', RETRY),
+    'raise-above-max': E('error', 'Validation: a raise above the hero\'s stack.', RETRY),
+    'all-in-amount': E('error', 'Validation: the all-in amount is not the hero\'s whole stack.', RETRY),
+    'non-integer-chips': E('error', 'Validation: an amount is not whole chips.', RETRY),
+    'bb-mismatch': E('error', 'Validation: an amount in big blinds does not match its amount in chips.', RETRY),
+    'amount-mismatch': E('error', 'Validation: a fold or check changes the wager.', RETRY),
+    'legal-flag-mismatch': E('error', 'Validation: an action\'s legal flag disagrees with the rules.', RETRY),
+    'frequency-missing': E('error', 'Validation: a frequency is missing.', RETRY),
+    'frequency-not-finite': E('error', 'Validation: a frequency is not a number.', RETRY),
+    'frequency-out-of-range': E('error', 'Validation: a frequency is outside 0..1.', RETRY),
+    'frequency-sum': E('error', 'Validation: the frequencies do not sum to 1.', RETRY),
+    'ev-not-finite': E('error', 'Validation: an EV is not a finite number.', RETRY),
+    'stderr-invalid': E('error', 'Validation: an EV standard error is invalid.', RETRY),
+    'bet-sizes-invalid': E('error', 'Validation: the bet-size list is malformed.', RETRY),
+    'bet-size-illegal': E('error', 'Validation: a bet size is not a legal raise.', RETRY),
+    'bet-sizes-mismatch': E('error', 'Validation: the bet sizes are not the raise sizes of the actions.', RETRY),
+    'node-missing': E('error', 'Validation: the result has no node.', RETRY),
+    'node-street': E('error', 'Validation: the node is on another street.', RETRY),
+    'node-pot': E('error', 'Validation: the node pot differs from the recorded decision.', RETRY),
+    'node-price': E('error', 'Validation: the price to call differs from the recorded decision.', RETRY),
+    'node-hero-stack': E('error', 'Validation: the hero stack differs from the recorded decision.', RETRY),
+    'node-board': E('error', 'Validation: the board differs from the recorded decision.', RETRY),
+    'node-history-length': E('error', 'Validation: the node history has another length than the recorded line.', RETRY),
+    'node-history-index': E('error', 'Validation: the node history names recorded actions out of order.', RETRY),
+    'node-line-mismatch': E('error', 'Validation: the node does not match the recorded line.', RETRY),
+    'source-missing': E('error', 'Validation: the result has no source.', RETRY),
+    'source-kind-unknown': E('error', 'Validation: the source kind is unknown.', RETRY),
+    'source-label-missing': E('error', 'Validation: the source has no label.', RETRY),
+    'gto-claim': E('error', 'Validation: the result claims game-theory-optimal play, which this Workbench never does; it is refused.', RETRY),
+    // ---------------------------------------------------------------- precomputed charts (analysis/chart-source.cjs)
+    'no-exact-precomputed-strategy': E('refusal', 'No bundled chart answers exactly this situation.', 'Use the native calculation, or allow a labelled approximation.'),
+    'chart-file-hash-mismatch': E('error', 'A bundled chart file does not match its recorded SHA-256 (damaged or changed).', 'Extract the Workbench again from its release ZIP.'),
+    'chart-file-missing': E('error', 'A bundled chart file is missing.', 'Extract the Workbench again from its release ZIP.'),
+    'chart-identity-mismatch': E('error', 'A chart file is not the recorded chart.', 'Extract the Workbench again from its release ZIP.'),
+    'chart-load-failed': E('error', 'A chart file could not be loaded.', 'Extract the Workbench again from its release ZIP.'),
+    'approximation-not-allowed': E('refusal', 'Only a nearby chart situation exists, and approximations were not allowed.', 'Allow the labelled approximation, or use the native calculation.'),
+    'no-approximation': E('refusal', 'No chart situation is near enough for an approximation.', 'Use the native calculation.'),
+    'unknown-chart-library': E('error', 'The chart library named is not bundled.', 'Choose a bundled chart library.'),
+    'chart-lookup-error': E('error', 'The chart lookup failed.', RETRY),
+    // ---------------------------------------------------------------- the engine manager of the analysis service
+    'engine-untrusted': E('engine', 'The engine is not in the trust store: its manifest SHA-256 is not listed, so it is never run.', 'Install it with ENGINES.cmd install and the release\'s own trust file.'),
+    'engine-file-mismatch': E('engine', 'A file of the engine folder does not match its manifest (size or SHA-256): changed or damaged.', 'Install the engine again from its release archive.'),
+    'engine-build-mismatch': E('engine', 'The program reports another build than its manifest.', 'Install the engine again from its release archive.'),
+    'engine-api-incompatible': E('engine', 'The program speaks another Solver API version than this Workbench.', 'Use an engine of a supported version.'),
+    'engine-not-runnable': E('engine', 'The program does not run on this computer, crashed or did not answer in time.', 'Check that it is the program for this system; try ENGINES.cmd verify.'),
+    'engine-platform-mismatch': E('engine', 'The engine is built for another system (for example Windows on Linux).', 'Install the engine for this system.'),
+    'engine-duplicate': E('engine', 'Two engine folders claim the same engine id.', 'Remove one of the folders.'),
+    'engine-unknown': E('engine', 'No engine with this id is installed.', 'Refresh the engine list and choose a listed engine.'),
+    'engine-none-usable': E('engine', 'No installed engine passed the checks.', ENGINES),
+    'engine-selected-rejected': E('engine', 'The selected engine failed its checks. It is NOT replaced by another engine silently.', 'Select another engine or roll back (7.1 Engines).'),
+    'engine-no-previous': E('engine', 'There is no previous engine to roll back to.', 'Select an engine instead.'),
+    'engine-data-dir-refused': E('engine', 'The Workbench data folder is not usable (inside the application folder, or not writable).', 'Set EIGHTMAX_WB_DATA to a writable folder outside the application.'),
+    'engine-selection-write-failed': E('engine', 'The engine selection could not be saved in the data folder.', 'Check that the data folder is writable.'),
+    'engine-not-selectable': E('engine', 'This engine cannot be selected (rejected or not installed).', ENGINES),
+    'engine-already-installed': E('engine', 'An engine with this id is already installed.', 'Nothing to do, or remove the old folder first.'),
+    'engine-install-failed': E('engine', 'Installing the engine failed; everything was undone.', 'Read the message; check the trust file and the folder.'),
+    'engine-trust-file-invalid': E('engine', 'The trust file given for the install is invalid.', 'Use the trust-addition file that came with the engine release.'),
+    'engine-bad-request': E('engine', 'The engine request is malformed.', RETRY),
+    'engine-list-failed': E('engine', 'The engine list could not be made.', RETRY),
+    'engines-not-configured': E('service', 'The service runs without the engine manager (5.35 choice of RUN-SOLVER-ANALYSIS.cmd), so engines, runs and the store are not available.', 'Start RUN-SOLVER-ANALYSIS.cmd without the 5.35 choice.'),
+    // ---------------------------------------------------------------- solver program identity (analysis/solver-identity.cjs)
+    'identity-record-missing': E('error', 'The record of the bundled solver identity is missing.', 'Extract the Workbench again from its release ZIP.'),
+    'identity-record-mismatch': E('error', 'The record of the bundled solver identity does not match.', 'Extract the Workbench again from its release ZIP.'),
+    'solver-not-available': E('error', 'No solver program is available.', ENGINES),
+    'solver-program-missing': E('error', 'The solver program file is missing.', 'Extract the Workbench again from its release ZIP.'),
+    'solver-sha256-mismatch': E('error', 'The solver program does not have its recorded SHA-256 (changed or damaged).', 'Extract the Workbench again from its release ZIP.'),
+    'solver-build-mismatch': E('error', 'The solver program reports another build than recorded.', 'Extract the Workbench again from its release ZIP.'),
+    'solver-not-runnable-here': E('error', 'The solver program does not run on this system.', 'Use the engine for this system.'),
+    'bundled-file-mismatch': E('error', 'A bundled file differs from its recorded SHA-256.', 'Extract the Workbench again from its release ZIP.'),
+    // ---------------------------------------------------------------- the solver process (analysis/mwcli-bridge.cjs)
+    'solver-timeout': E('error', 'The solver did not finish within its time limit and was stopped (its process tree was killed).', 'Raise the time limit, or lower the budget / iterations.'),
+    'solver-cancelled': E('error', 'The solver run was cancelled.', NOTHING),
+    'solver-output-too-large': E('error', 'The solver printed more output than allowed.', RETRY),
+    'solver-crashed': E('error', 'The solver program crashed.', RETRY),
+    'solver-output-corrupt': E('error', 'The solver output could not be read.', RETRY),
+    'solver-refused': E('error', 'The solver refused the request (for example its memory guard).', 'Read the message; often: more memory or a smaller budget.'),
+    'solver-usage-error': E('error', 'The solver did not accept its command line.', RETRY),
+    'solver-checkpoint-unreadable': E('error', 'The solver could not read a saved state.', 'The stored state may be damaged: verify the strategy database.'),
+    'solver-save-failed': E('error', 'The solver could not save its state.', 'Check the free disk space of the work folder.'),
+    'solver-spawn-failed': E('error', 'The solver program could not be started.', ENGINES),
+    'solver-program-invalid': E('error', 'The solver program path is not a valid program.', ENGINES),
+    'solver-limits-refused': E('error', 'A limit (threads, memory, deals, time) is outside the allowed range.', 'Correct the setting named in the message.'),
+    'solver-busy': E('error', 'The solver is already running another job.', 'Wait for it to end.'),
+    'solver-workdir-refused': E('error', 'The work folder is not usable (inside the application folder, or not writable).', 'Use a writable work folder outside the application.'),
+    'solver-bad-request': E('error', 'The solver request is malformed.', RETRY),
+    'solver-training-incomplete': E('error', 'The training ended before reaching its deal budget.', 'Raise the time limit or the memory.'),
+    'solver-bridge-error': E('error', 'An unexpected error while running the solver.', RETRY),
+    'ok': E('info', 'The solver run ended normally.', NOTHING),
+    'file-unreadable': E('error', 'A solver output file could not be read.', RETRY),
+    // ---------------------------------------------------------------- strategy store (the persistent store of the analysis service)
+    'cache-corrupt': E('store', 'A stored state failed its SHA-256 check (damaged): it was removed (unless in use) and is never trusted.', 'Nothing to do: it is trained again when needed.'),
+    'cache-incompatible': E('store', 'A stored state was made by an engine build whose results this engine cannot reuse.', 'Use the engine that made it, or prune incompatible entries.'),
+    'cache-miss': E('store', 'No stored state for this key.', NOTHING),
+    'cache-conflict': E('store', 'The store already holds another state for this key (a training that is not reproducible).', 'Keep the report for the developers.'),
+    'cache-in-use': E('store', 'The entry is in use by a running job and is not changed now.', 'Wait for the job to end.'),
+    'cache-engine-unverified': E('store', 'Only states of an engine with a verified identity are stored.', ENGINES),
+    'cache-deals-mismatch': E('store', 'The deals are not a multiple of the batch size.', 'Correct the deals.'),
+    'cache-mixed-builds': E('store', 'The state was trained in part by an engine build whose results this engine cannot reuse (its training history names that build): it is not stored or reused.', 'Continue it with an engine that lists every build of its history in resultCompatibleWith, or train it again.'),
+    'same-state': E('info', 'Compare: the two stored states are byte-identical (same state SHA-256).', NOTHING),
+    'a-is-intermediate-of-b': E('info', 'Compare: state A is a recorded intermediate state of B (B continued the training of A with more deals).', NOTHING),
+    'b-is-intermediate-of-a': E('info', 'Compare: state B is a recorded intermediate state of A (A continued the training of B with more deals).', NOTHING),
+    'store-bad-request': E('store', 'The store request is malformed (for example a key that is not 64 hex digits, or a relative path).', 'Correct the named field.'),
+    'store-data-dir-refused': E('store', 'The data folder for the store is not usable.', 'Set EIGHTMAX_WB_DATA to a writable folder outside the application.'),
+    'store-io-error': E('store', 'Reading or writing the store failed.', 'Check the disk space and the folder permissions.'),
+    'store-locked': E('store', 'Another process holds the store index lock.', 'Wait a moment and try again.'),
+    'store-invalid': E('store', 'The store folder has another format.', 'Use another data folder, or move the old store away.'),
+    'bundle-invalid': E('store', 'The strategy bundle failed its checks (manifest, a file hash, an extra file, a key or a state hash); nothing was imported.', 'Export the bundle again from its source.'),
+    'bundle-exists': E('store', 'An export bundle with this name exists already.', 'Choose another name.'),
+    // ---------------------------------------------------------------- checkpointed trainings (the training runner of the analysis service)
+    'run-bad-request': E('error', 'The training run request is malformed.', RETRY),
+    'run-unknown': E('error', 'No such training run.', NOTHING),
+    'run-active': E('error', 'The training run is active already.', 'Wait for it to end.'),
+    'run-not-resumable': E('error', 'The training run cannot be resumed (no complete checkpoint).', 'Start the run again.'),
+    'run-checkpoint-corrupt': E('error', 'A run checkpoint failed its SHA-256 check; partial files are never trusted.', 'Start the run again.'),
+    'run-deals-mismatch': E('error', 'The checkpoint has another deal count than the run expects.', 'Start the run again.'),
+    'run-store-failed': E('error', 'The finished training could not be stored.', 'Check the disk space of the data folder.'),
+    'run-engine-incompatible': E('error', 'The checkpoint was made by an engine build this engine cannot continue.', 'Resume with the engine that made it, or start again.'),
+    'run-io-error': E('error', 'Reading or writing the training run failed.', 'Check the disk space and the folder permissions.'),
+    'run-failed': E('error', 'The training run failed.', RETRY),
+    // ---------------------------------------------------------------- the analysis service (analysis/service.cjs, service-0370m65.cjs)
+    'busy': E('service', 'Another analysis, a hardware probe or a store change is running: one engine run at a time.', 'Wait for it to end (or cancel it), then try again.'),
+    'job-paused': E('info', 'The job is paused at a chunk boundary; its checkpoint is kept.', 'Press Resume to continue.'),
+    'job-cancelled': E('info', 'The job was cancelled; its partial run was removed.', NOTHING),
+    'job-pause': E('info', 'The job is stopping for a pause (an internal step of the store lookup; the job then shows paused).', 'Press Resume to continue.'),
+    'job-cancel': E('info', 'The job is stopping because it was cancelled (an internal step of the store lookup).', NOTHING),
+    'job-finished': E('service', 'The job has already ended.', NOTHING),
+    'job-not-paused': E('service', 'The job is not paused, so it cannot be resumed.', NOTHING),
+    'job-not-running': E('service', 'The job is not running, so it cannot be paused.', NOTHING),
+    'no-result': E('service', 'The job has no result yet.', 'Wait for the job to end.'),
+    'unknown-run': E('service', 'No run with this id (finished runs are kept for this session only).', NOTHING),
+    'unknown-result': E('service', 'No saved result with this id.', 'Load the store contents again.'),
+    'unknown-job': E('service', 'No analysis job with this id.', NOTHING),
+    'save-failed': E('service', 'The result could not be saved.', 'Check that the data folder is writable.'),
+    'workdir-failed': E('service', 'The job folder could not be created.', 'Check the disk space of the work folder.'),
+    'service-error': E('service', 'An unexpected error in the analysis service.', RETRY),
+    'method-not-allowed': E('service', 'The request used a method the service does not answer.', RETRY),
+    'not-found': E('service', 'The service has no such path.', RETRY),
+    'limits-refused': E('service', 'A setting is above the service maximum.', 'Lower the setting (the maximum is shown in the run section).'),
+    'host-refused': E('service', 'The request did not come to the local address of the service.', 'Open the panel from the address the service window shows.'),
+    'origin-refused': E('service', 'The request came from another web page; the service answers only its own page.', 'Open the panel from the address the service window shows.'),
+    'token-refused': E('service', 'The page token is missing or wrong (an old page).', 'Reload the page from the service address.'),
+    'body-too-large': E('service', 'The request is too large.', 'Import fewer hands at once.'),
+    'body-unreadable': E('service', 'The request could not be read.', RETRY),
+    'invalid-json': E('service', 'The request is not valid JSON.', RETRY),
+    'invalid-port': E('service', 'The port number is not valid.', 'Use a port between 1024 and 65535.'),
+    'listen-failed': E('service', 'The service could not open its port.', 'Use another port.'),
+    'port-in-use': E('service', 'The port is used by another program.', 'Use another port, or close the other program.'),
+    'page-missing': E('service', 'START.html could not be read.', 'Extract the Workbench again from its release ZIP.'),
+    // the panel's own request function (src/solver-analysis-ui-0370m65.js)
+    'no-service': E('service', 'The page was opened without the local analysis service.', 'Start RUN-SOLVER-ANALYSIS.cmd and open the address it shows.'),
+    'no-answer': E('service', 'The local analysis service did not answer.', 'Check that the service window is still open.'),
+    'no-json': E('service', 'The service answer was not JSON.', RETRY),
+  });
+  const CODES = Object.freeze(Object.keys(TABLE).sort());
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  /** The explanation of one code. An unknown code is reported as such (known false), never guessed. */
+  function explain(code) {
+    const c = String(code === undefined || code === null ? '' : code), e = Object.prototype.hasOwnProperty.call(TABLE, c) ? TABLE[c] : null;
+    if (!e) return { code: c, known: false, kind: 'unknown', kindText: 'unknown code', meaning: 'No plain-language explanation is recorded for this code.', action: 'Read the message next to the code.' };
+    return { code: c, known: true, kind: e.kind, kindText: KINDS[e.kind], meaning: e.meaning, action: e.action };
+  }
+  /** Explanations of a list of codes or {code|id, message} objects, each code once, in the order given (a message is kept). */
+  function explainList(items) {
+    const out = [], seen = new Set();
+    for (const it of Array.isArray(items) ? items : []) {
+      const code = isObj(it) ? (it.code !== undefined ? it.code : it.id) : it;
+      if (code === undefined || code === null || code === '' || seen.has(String(code))) continue;
+      seen.add(String(code)); out.push(Object.assign(explain(code), isObj(it) && it.message ? { message: String(it.message) } : {}));
+    }
+    return out;
+  }
+  return Object.freeze({ VERSION: 1, KINDS, TABLE, CODES, explain, explainList });
+});
+
+</script>
+<script>
+/* EightMax Test Workbench 0.37.0 Milestone 6.6 (package U, design 7 and 8.3): VIEW HELPERS of the Solver analysis panel and the offline
+ * report (pure; Node and the browser; no I/O, no network, no timers). They turn the job views of analysis/service-0370m65.cjs and the
+ * results of src/solver-analysis-result.js into rows of text; the panel (src/solver-analysis-ui-0370m65.js) and the report
+ * (src/solver-analysis-report-0370m65.js) show the same rows.
+ *   engineInEffect(comp)            the active solver: id, version, build and HOW it was chosen (selected / default / developer override)
+ *   progressEta(view, nowMs?)       ETA rows: the current training (deals/s from the training runner), the heads-up DCFR solve (the time
+ *                                   model's prediction and the resource-aware limit) and the per-call time limit. Every ETA names its
+ *                                   basis; an unknown rate gives no ETA (never guessed)
+ *   stageRates(result, trainings)   measured rates per stage after it ran: deals/s (MCCFR), iterations/s (DCFR); a state the job
+ *                                   trained itself is rated from that training
+ *   evJudged(result)                which EV run was judged (first / independent second, never pooled), samples, seed, policy
+ *   convergenceRows(result, conv)   the convergence summary: heads-up exploitability, value stability (present, or NOT RUN with the
+ *                                   reason), ev-ci95, continuation fallback, budget stability - status, measured, threshold
+ *   classText(cls)                  a result class in words (approximate-abstracted keeps its label)
+ *   explanationRows(result, conv, extra)  every code of a result (warnings, refusals, validation problems, failed / NOT RUN checks, the class) with its
+ *                                   plain-language meaning and what to do (src/solver-explain-0370m66.js)
+ *   storeRows(list) / storeCompareRows(cmp)  the strategy database page
+ * Nothing here claims game-theory-optimal play; no accuracy percentage. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-explain-0370m66.js'));
+  else root.WorkbenchSolverAnalysisView66 = factory(root.WorkbenchSolverExplain66);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (X) {
+  'use strict';
+
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const int = (x) => (fin(x) ? String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '-');
+  const num = (x, d) => (fin(x) ? x.toFixed(d === undefined ? 1 : d) : '-');
+  const pct = (f, d) => (fin(f) ? (f * 100).toFixed(d === undefined ? 2 : d) + ' %' : '-');
+  const short = (h) => (typeof h === 'string' && h.length > 16 ? h.slice(0, 12) + '...' : h || '-');
+  /** A duration in words: 0.47 s, 42 s, 3 min 05 s, 1 h 02 min. */
+  function dur(s) {
+    if (!fin(s)) return '-';
+    if (s > 0 && s < 0.995) return s.toFixed(2) + ' s';   // a sub-second time keeps its decimals (0.47 s, never 0 s)
+    const t = Math.max(0, Math.round(s));
+    if (t < 60) return t + ' s';
+    if (t < 3600) return Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0') + ' s';
+    return Math.floor(t / 3600) + ' h ' + String(Math.floor((t % 3600) / 60)).padStart(2, '0') + ' min';
+  }
+
+  // ------------------------------------------------------------------------------------------------ the active solver
+  const HOW = Object.freeze({
+    selected: 'chosen by you (Select this engine, or ENGINES.cmd select); kept in the Workbench data folder',
+    default: 'the default: no engine is selected, so the newest supported trusted engine is used',
+    'dev-override': 'developer override (EIGHTMAX_M65_MWCLI, Linux test runs only; never on Windows)',
+  });
+  /** comp: GET engines/compatibility. -> {ok, engineId, version, build, status, how, howText, text} */
+  function engineInEffect(comp) {
+    const c = isObj(comp) ? comp : null, cur = c && isObj(c.current) ? c.current : null;
+    if (!c) return { ok: false, text: 'Active solver: not known (no engine list; the service runs without the engine manager or is not reached).' };
+    if (!cur || !cur.engineId) {
+      const code = cur && cur.code ? cur.code : 'engine-none-usable';
+      return { ok: false, code, text: 'Active solver: none usable (' + code + ': ' + X.explain(code).meaning + ')' };
+    }
+    const e = arr(c.engines).find((x) => x.engineId === cur.engineId) || {};
+    const how = cur.how || 'default', howText = HOW[how] || how;
+    return { ok: true, engineId: cur.engineId, version: e.engineVersion || null, build: e.build || null, status: e.status || null, how, howText,
+      text: 'Active solver: ' + cur.engineId + ' - EightMax ' + (e.engineVersion || '?') + ', build ' + (e.build || '?') + (e.status ? ' (' + e.status + ')' : '') + '. How it was chosen: ' + howText + '.' };
+  }
+
+  // ------------------------------------------------------------------------------------------------ progress and ETA
+  /** ETA rows of a job view (analysis/service-0370m65.cjs jobView). nowMs is not needed: the service reports elapsed times. */
+  function progressEta(view) {
+    const v = isObj(view) ? view : {}, p = isObj(v.progress) ? v.progress : {}, run = isObj(p.run) ? p.run : null, hu = isObj(p.hu) ? p.hu : null;
+    const rows = [], req = isObj(v.request) ? v.request : {};
+    let etaSeconds = null, basis = null;
+    const phase = v.phase || p.phase || null;   // 'train' while a training runs (the runner's figures are current), 'hu-solve' while a DCFR solve runs
+    if (v.state === 'running' && phase === 'train' && run && fin(run.dealsDone) && fin(run.dealsTarget)) {
+      const left = Math.max(0, run.dealsTarget - run.dealsDone);
+      if (fin(run.dealsPerSecond) && run.dealsPerSecond > 0) { etaSeconds = left / run.dealsPerSecond; basis = 'current training: ' + int(left) + ' deals left at the measured ' + int(run.dealsPerSecond) + ' deals/s'; }
+      rows.push(['Training speed (measured)', fin(run.dealsPerSecond) && run.dealsPerSecond > 0 ? int(run.dealsPerSecond) + ' deals/s' : 'not measured yet (after the first chunk)']);
+      rows.push(['Time left for this training (estimate)', etaSeconds === null ? 'not known yet (no measured speed)' : 'about ' + dur(etaSeconds) + ' (' + int(left) + ' of ' + int(run.dealsTarget) + ' deals left at the measured speed; the later stages and the EV runs are not included)']);
+    } else if (v.state === 'running' && phase === 'hu-solve' && hu && fin(hu.limitSeconds)) {
+      const el = fin(hu.elapsedMs) ? hu.elapsedMs / 1000 : null;
+      // The time model gives an ESTIMATE, not a bound: a machine slower than every measured one can exceed it
+      // (analysis/hu-time-limit-0370m66.cjs); the resource-aware time limit is the safety net. Past the prediction no ETA is shown.
+      let over = false;
+      if (fin(hu.predictedSeconds) && el !== null) {
+        basis = 'heads-up DCFR: estimate from the measured time model, ' + num(hu.predictedSeconds) + ' s for ' + int(hu.maxIter) + ' iterations (not a bound; it can be exceeded; the time limit is the safety net)';
+        if (el >= hu.predictedSeconds) over = true; else etaSeconds = hu.predictedSeconds - el;
+      }
+      rows.push(['Heads-up DCFR speed (time model)', fin(hu.iterationsPerSecond) ? num(hu.iterationsPerSecond, 2) + ' iterations/s predicted by the measured model (the solve reports its real speed when it ends)' : 'no model prediction (' + (hu.basis || 'no estimate') + ')']);
+      rows.push(['Time left for the heads-up solve (estimate)', over ? 'longer than predicted: ' + dur(el) + ' elapsed, the time model estimated ' + dur(hu.predictedSeconds) + ' for ' + int(hu.maxIter) + ' iterations (not a bound; the time limit below is the safety net)'
+        : etaSeconds === null ? 'not known (no model prediction)' : 'about ' + dur(etaSeconds) + ' (estimate from the time model at ' + int(hu.maxIter) + ' iterations; not a bound, it can be exceeded; the time limit is the safety net; the solver may stop earlier at its exploitability target)']);
+      rows.push(['Heads-up solve time limit (resource-aware)', dur(hu.limitSeconds) + ' (' + (hu.mode === 'fixed' ? 'fixed' : 'prediction x safety ' + hu.safety + ', between ' + dur(hu.floorSeconds) + ' and ' + dur(hu.ceilingSeconds)) + (hu.appliedSeconds && hu.appliedSeconds !== hu.limitSeconds ? '; applied ' + dur(hu.appliedSeconds) + ', ' + (hu.limitedBy || 'cut') : '') + ')']);
+    } else if (v.state === 'running') rows.push(['Time left (estimate)', 'not known in this phase (' + (p.stage || v.phase || '-') + '): an ETA is shown while a training reports its speed or a heads-up solve has its time model']);
+    if (fin(req.timeoutMs)) rows.push(['Time limit of each engine call', dur(req.timeoutMs / 1000) + ' (Run: Time limit); a heads-up DCFR solve uses its own resource-aware limit']);
+    return { rows, etaSeconds, basis, overPrediction: v.state === 'running' && phase === 'hu-solve' && hu && fin(hu.predictedSeconds) && fin(hu.elapsedMs) ? hu.elapsedMs / 1000 >= hu.predictedSeconds : false };
+  }
+  /** Measured rates of each stage of a finished result (deals/s for MCCFR, iterations/s for DCFR). trainings: the job's trainings
+   *  (analysis/service-0370m65.cjs jobView): a stage whose state the JOB trained just before the analyzer read it from the store is
+   *  rated from that training (deals trained in this job / its wall time), never shown as "nothing trained". */
+  function stageRates(result, trainings) {
+    const st = isObj(result) && isObj(result.linked) ? arr(result.linked.stages) : [];
+    const TRAINED = ['trained', 'continued', 'resumed'];
+    return st.map((s) => {
+      const m = isObj(s.measurements) ? s.measurements : {}, dcfr = s.route === 'hu-dcfr';
+      const hit = isObj(m.store) && m.store.hit === 'exact';
+      const job = hit && m.store.key ? arr(trainings).find((t) => isObj(t) && t.key === m.store.key && TRAINED.includes(t.how)) : null;
+      if (job) {
+        const n = fin(job.deals) ? job.deals - (fin(job.resumedFromStoredDeals) ? job.resumedFromStoredDeals : 0) : null;
+        const rate = fin(job.ms) && job.ms > 0 && fin(n) && n > 0 ? n / (job.ms / 1000) : null;
+        return [s.index, s.street, 'deals/s', rate === null ? '-' : int(rate) + ' (trained in this job: ' + int(n) + ' deals, ' + job.how + ')', fin(job.ms) ? dur(job.ms / 1000) : '-', '-'];
+      }
+      const ms = dcfr ? m.solveMs : m.trainMs, n = dcfr ? s.iterations : (fin(s.trainingDeals) ? s.trainingDeals : s.deals);
+      const rate = !hit && fin(ms) && ms > 0 && fin(n) && n > 0 ? n / (ms / 1000) : null;
+      return [s.index, s.street, dcfr ? 'iterations/s' : 'deals/s', rate === null ? (hit ? 'store hit (nothing trained)' : '-') : (dcfr ? num(rate, 2) : int(rate)), fin(ms) ? dur(ms / 1000) : '-',
+        dcfr && isObj(s.timeLimit) ? dur(s.timeLimit.seconds) + ' (' + s.timeLimit.mode + ')' : '-'];
+    });
+  }
+  const RATE_HEAD = Object.freeze(['Stage', 'Street', 'Unit', 'Measured rate', 'Time', 'Time limit (heads-up, resource-aware)']);
+
+  // ------------------------------------------------------------------------------------------------ EV, convergence, class
+  /** Which EV run of a result was judged. -> {available, text, judged} */
+  function evJudged(result) {
+    const q = isObj(result) && isObj(result.coverage) && isObj(result.coverage.quality) ? result.coverage.quality : {};
+    const ts = isObj(q.evTwoStage) ? q.evTwoStage : null, runs = arr(q.evRuns), pol = isObj(q.evPolicy) ? q.evPolicy.used : null;
+    if (!ts) return { available: false, judged: null, text: q.evStatus === 'completed' ? 'EVs: one EV run (as in 6.5)' + (q.evMethod ? ', method ' + q.evMethod : '') + (pol ? ', policy ' + pol : '') + '; that run is judged.' : 'EVs: ' + (q.evStatus || 'none') + '.' };
+    const j = runs.find((r) => r.judged) || null;
+    // a refusal that carries WITHHELD figures (source.detail.withheld): the EVs are no recommendation, only shown labelled WITHHELD
+    const withheld = isObj(result.source) && isObj(result.source.detail) && isObj(result.source.detail.withheld);
+    const text = (withheld ? 'EVs WITHHELD (the quality checks failed: no recommendation, shown labelled WITHHELD for inspection only); judged: ' : 'EVs shown and judged: ') + (ts.judged === 'second' ? 'the independent SECOND EV run' : ts.judged === 'first' ? 'the first EV run' : 'no run (' + (ts.decisionText || ts.decision) + ')')
+      + (j ? ' (' + int(j.samplesRequested) + ' samples, seed ' + j.seed + (j.policy ? ', policy ' + j.policy : '') + ')' : '') + '. The two runs are never pooled' + (ts.decision === 'capped' ? '; the samples needed (' + int(ts.neededSamples) + ') are above the cap, so ev-ci95 stays FAIL' : '') + '.';
+    return { available: true, judged: ts.judged || null, withheld, text };
+  }
+  const CONV_HEAD = Object.freeze(['Measure', 'Status', 'Measured', 'Threshold', 'Gate', 'Note']);
+  /** The convergence summary of a result: conv (the service's convergence block) first, else the result's own checks. */
+  function convergenceRows(result, conv) {
+    const own = isObj(result) && isObj(result.coverage) && isObj(result.coverage.quality) ? arr(result.coverage.quality.checks) : [];
+    const svc = isObj(conv) ? arr(conv.checks) : [];
+    const find = (id) => svc.find((c) => c && c.id === id) || own.find((c) => c && c.id === id) || null;
+    const meas = (c) => (!c || c.measured === null || c.measured === undefined ? '-' : fin(c.measured) ? num(c.measured, 4) + (c.unit ? ' ' + c.unit : '') : JSON.stringify(c.measured).slice(0, 60));
+    const thr = (c) => (!c || c.threshold === null || c.threshold === undefined ? '-' : fin(c.threshold) ? num(c.threshold, 4) + (c.unit ? ' ' + c.unit : '') : JSON.stringify(c.threshold).slice(0, 60));
+    const row = (label, id, gate, note) => { const c = find(id); return [label, c ? c.status : 'NOT RUN', meas(c), thr(c), gate, c && typeof c.detail === 'string' ? c.detail.slice(0, 160) : note]; };
+    const hu = isObj(result) && isObj(result.linked) ? arr(result.linked.stages).find((s) => s.final && s.route === 'hu-dcfr') : null;
+    return [
+      row('Heads-up exploitability (DCFR, within the solved tree)', 'hu-exploitability', 'gate', hu ? 'exploitability ' + hu.exploitabilityPct + ' % of the pot' : 'no heads-up DCFR stage in this result'),
+      row('Value stability (>= 3 independent seeds)', 'value-stability', 'reported, never a gate', 'NOT RUN by one analysis: tools/stability-0370m66.cjs runs several seeds'),
+      row('EV precision (ev-ci95)', 'ev-ci95', 'gate', '-'),
+      row('Continuation fallback (true fallback share)', 'continuation-fallback', 'gate', '-'),
+      row('Budget stability (B vs 2B)', 'budget-stability', 'gate', 'needs a second run at twice the budget (Compare)'),
+      row('Seed stability of the strategy (6.5 measure)', 'seed-stability', 'gate', 'needs several seeds (study tools)'),
+    ];
+  }
+  /** A result class in words. */
+  function classText(cls) {
+    if (cls === 'approximate-abstracted') return 'approximate-abstracted (ABSTRACTED heads-up tree: fewer bet sizes or a lower raise cap, every mapping listed; counted separately from exact-tree results)';
+    const e = X.explain(cls);
+    return cls ? cls + (e.known ? ' - ' + e.meaning : '') : '-';
+  }
+  const EXPL_HEAD = Object.freeze(['Code', 'Kind', 'Where', 'What it means', 'What you can do']);
+  /** Every code of a result with its explanation. extra: [{code, where, message}] (e.g. refusals of the service). */
+  function explanationRows(result, conv, extra) {
+    const r = isObj(result) ? result : {}, items = [];
+    const cls = r.resultClass || (isObj(conv) && isObj(conv.classification) ? conv.classification.resultClass : null);
+    if (cls) items.push({ code: cls, where: 'result class' });
+    for (const e of arr(r.errors)) if (isObj(e) && e.code) items.push({ code: e.code, where: 'refusal / error', message: e.message });
+    const det = isObj(r.source) && isObj(r.source.detail) ? r.source.detail : {};
+    if (det.code) items.push({ code: det.code, where: 'refusal / error', message: det.reason });
+    for (const w of isObj(r.coverage) ? arr(r.coverage.warnings) : []) if (isObj(w) && w.code) items.push({ code: w.code, where: 'warning', message: w.message });
+    for (const pr of isObj(r.validation) ? arr(r.validation.problems) : []) if (isObj(pr) && pr.code) items.push({ code: pr.code, where: 'validation problem', message: pr.message });
+    const checks = (isObj(conv) ? arr(conv.checks) : []).concat(isObj(r.coverage) && isObj(r.coverage.quality) ? arr(r.coverage.quality.checks) : []);
+    for (const c of checks) if (isObj(c) && c.id && c.status !== 'PASS') items.push({ code: c.id, where: 'quality check ' + c.status });
+    for (const x of arr(extra)) if (isObj(x) && x.code) items.push(x);
+    const seen = new Set(), rows = [];
+    for (const it of items) {
+      const k = it.code + '|' + it.where; if (seen.has(k)) continue; seen.add(k);
+      const e = X.explain(it.code);
+      rows.push([it.code, e.kindText, it.where, e.meaning, e.action]);
+    }
+    return { head: EXPL_HEAD, rows };
+  }
+
+  // ------------------------------------------------------------------------------------------------ strategy database
+  const STORE_HEAD = Object.freeze(['State key', 'Deals', 'Engine build', 'Streams', 'Size', 'Origin', 'Last used', 'In use']);
+  /** Rows of the strategy store list (GET store: persistent.entries). */
+  function storeRows(list) {
+    const p = isObj(list) && isObj(list.persistent) ? list.persistent : {};
+    return arr(p.entries).map((x) => [short(x.key), int(x.deals), x.build || '-', x.actionStreams || '-', fin(x.bytes) ? (Math.round(x.bytes / 104857.6) / 10) + ' MiB' : '-', x.origin || '-', x.lastUsed || '-', x.inUse ? 'yes' : 'no']);
+  }
+  /** Rows of a store comparison (POST store/compare). */
+  function storeCompareRows(cmp) {
+    const c = isObj(cmp) ? cmp : {}, a = isObj(c.a) ? c.a : {}, b = isObj(c.b) ? c.b : {};
+    const fa = isObj(a.keyFields) ? a.keyFields : {}, fb = isObj(b.keyFields) ? b.keyFields : {};
+    const keys = [...new Set(Object.keys(fa).concat(Object.keys(fb)))].sort();
+    const t = (v) => (v === undefined || v === null ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const rows = [['State key', short(a.key), short(b.key), a.key === b.key ? 'same' : 'differs'], ['State SHA-256', short(a.stateSha256), short(b.stateSha256), a.stateSha256 && a.stateSha256 === b.stateSha256 ? 'identical (bit for bit)' : 'differs'],
+      ['Check when compared', a.ok ? 'present, SHA-256 checked' : 'FAILED ' + (a.code || ''), b.ok ? 'present, SHA-256 checked' : 'FAILED ' + (b.code || ''), '']];
+    for (const k of keys) rows.push(['Key field ' + k, t(fa[k]), t(fb[k]), t(fa[k]) === t(fb[k]) ? 'same' : 'differs']);
+    rows.push(['Origin', t(a.origin), t(b.origin), t(a.origin) === t(b.origin) ? 'same' : 'differs'], ['Reusable by the active engine', t(a.reusableByActive), t(b.reusableByActive), '']);
+    // package P (design 8.4): the training history of each state (segments: deals and engine build) and how the two states relate
+    const hist = (s) => (!s.ok ? '-' : Array.isArray(s.history) ? s.history.map((g) => g.fromDeals + '..' + g.toDeals + ' ' + g.how + ' by ' + g.engineBuild).join('; ') : 'not recorded (Milestone 6.5 entry)');
+    const REL = { 'same-state': 'the same state', 'a-is-intermediate-of-b': 'A is a recorded intermediate state of B', 'b-is-intermediate-of-a': 'B is a recorded intermediate state of A', unrelated: 'no recorded link (not a proof that the trainings differ)' };
+    rows.push(['Training history', hist(a), hist(b), [a, b].map((s, i) => (s.mixedBuilds ? (i ? 'B' : 'A') + ': mixed builds, allowed when stored by ' + (s.keyBuild || '?') + ' (its resultCompatibleWith)' : '')).filter(Boolean).join('; ')], ['Relation', REL[c.relation] || '-', '', '']);
+    return { head: ['', 'A', 'B', ''], rows };
+  }
+
+  return Object.freeze({ VERSION: 1, HOW, RATE_HEAD, CONV_HEAD, EXPL_HEAD, STORE_HEAD, dur, engineInEffect, progressEta, stageRates, evJudged, convergenceRows, classText, explanationRows, storeRows, storeCompareRows });
+});
+
+</script>
 <script>
 /* EightMax Test Workbench 0.37.0 Milestone 6.5 (package U): REPORT HELPERS of the Solver Analysis panel (pure; Node and the browser).
  *
@@ -27659,11 +28186,15 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
  *   reportHtml(report)             -> one self-contained HTML page (inline CSS, no script, no external asset, no link)
  *   abstractionRows(result)        -> 0.37.0 Milestone 6.6 (package H): every size-list mapping and attempt of an ABSTRACTED heads-up tree
  *   timeLimitRows(result)          -> 0.37.0 Milestone 6.6 (package H): the DCFR time limit of every heads-up stage (model, safety, clamp)
+ *   0.37.0 Milestone 6.6 (package U): the report also carries the active solver and how it was chosen, which EV run was judged, the
+ *   convergence summary (heads-up exploitability, value stability), the measured rates per stage and the plain-language explanation of
+ *   every code of the result (src/solver-explain-0370m66.js, src/solver-analysis-view-0370m66.js); the HTML page shows them
  * Nothing here claims game-theory-optimal play: every report carries gtoClaim false and accuracyVerified false. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.WorkbenchSolverAnalysisReport65 = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  // 0.37.0 Milestone 6.6 (package U): the explanation table and the view helpers (pure modules, loaded before this one)
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-explain-0370m66.js'), require('./solver-analysis-view-0370m66.js'));
+  else root.WorkbenchSolverAnalysisReport65 = factory(root.WorkbenchSolverExplain66, root.WorkbenchSolverAnalysisView66);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (X, V) {
   'use strict';
 
   const REPORT_FORMAT = 'eightmax-workbench-analysis-report', REPORT_VERSION = 1, WORKBENCH = '0.37.0-m6.6';   // 0.37.0 Milestone 6.6 (was '0.37.0-m6.5'; the report format is unchanged)
@@ -27836,7 +28367,12 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       sourceKind: isObj(r.source) ? r.source.kind : null, sourceLabel: isObj(r.source) ? r.source.label : null, status: isObj(r.coverage) ? r.coverage.status : null, budgets: budgetsOf(r),
       stateSha256s: stagesOf(r).length ? stagesOf(r).map((s) => s.stateSha256 || null) : [isObj(r.reproducibility) ? r.reproducibility.stateSha256 || null : null],
       specSha256s: stagesOf(r).length ? stagesOf(r).map((s) => s.specSha256 || null) : [isObj(r.reproducibility) ? r.reproducibility.specSha256 || null : null],
-      totalMs: isObj(r.timing) ? r.timing.totalMs : null, influence: q.influence || null, maxFallbackShare: fin(q.maxFallbackShare) ? q.maxFallbackShare : null, evStatus: q.evStatus || null };
+      totalMs: isObj(r.timing) ? r.timing.totalMs : null, influence: q.influence || null, maxFallbackShare: fin(q.maxFallbackShare) ? q.maxFallbackShare : null, evStatus: q.evStatus || null,
+      // 0.37.0 Milestone 6.6 (package U): the EV run judged, the EV policy, the true fallback share by action, abstraction and heads-up exploitability
+      evJudged: V ? V.evJudged(r).judged : null, evPolicy: isObj(q.evPolicy) ? q.evPolicy.used || null : null,
+      maxActionFallbackShare: isObj(q.fallbackByAction) && fin(q.fallbackByAction.maxActionFallbackShare) ? q.fallbackByAction.maxActionFallbackShare : null,
+      abstracted: isObj(r.linked) && isObj(r.linked.abstraction) ? r.linked.abstraction.applied === true : false,
+      huExploitabilityPct: (() => { const h = stagesOf(r).find((s) => s.final && s.route === 'hu-dcfr'); return h && fin(h.exploitabilityPct) ? h.exploitabilityPct : null; })() };
   }
   /** Side by side figures of two results of the same decision and every difference. Never throws. */
   function compareResults(a, b, labels) {
@@ -27855,6 +28391,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     out.statesIdentical = sa.stateSha256s.length === sb.stateSha256s.length && sa.stateSha256s.every((h, i) => h && h === sb.stateSha256s[i]);
     D('spec SHA-256 per stage', sa.specSha256s.map(short), sb.specSha256s.map(short)); D('state SHA-256 per stage', sa.stateSha256s.map(short), sb.stateSha256s.map(short));
     D('EV fallback influence', sa.influence, sb.influence);
+    D('EV run judged', sa.evJudged, sb.evJudged); D('EV policy', sa.evPolicy, sb.evPolicy); D('abstracted tree', sa.abstracted, sb.abstracted);   // 0.37.0 Milestone 6.6 (package U)
     const acts = (r) => (Array.isArray(r.actions) && r.actions.length ? r.actions : isObj(r.source) && isObj(r.source.detail) && isObj(r.source.detail.withheld) ? arr(r.source.detail.withheld.actions) : []);
     const A = acts(a), B = acts(b), ids = [...new Set(A.map((x) => x.id).concat(B.map((x) => x.id)))];
     let mf = null, me = null;
@@ -27884,6 +28421,10 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       decision: r && isObj(r.input) ? { recordKey: r.input.recordKey, recordSha256: r.input.recordSha256, actionIndex: r.input.actionIndex, decisionPoint: r.input.decisionPoint || null } : p.compare ? p.compare.decision : null,
       engine: r ? engineOf(r) : null, engines: p.engines || null, hardware: p.hardware || null, gpu: p.gpu || null, job: p.job || null, strategySource: src, stages: r ? stageRows(r) : [],
       convergence: p.convergence || null, verification: p.verification || null, limitations: lim, compare: p.compare || null, result: r, results: arr(p.results),
+      // 0.37.0 Milestone 6.6 (package U): additive fields (the report format version stays 1)
+      engineInEffect: p.engineInEffect || null, evJudged: r && V ? V.evJudged(r) : null, convergenceSummary: r && V ? { head: V.CONV_HEAD, rows: V.convergenceRows(r, p.convergence) } : null,
+      stageRates: r && V ? { head: V.RATE_HEAD, rows: V.stageRates(r, isObj(p.job) ? p.job.trainings : null) } : null,
+      explanations: V ? V.explanationRows(r, p.convergence, lim ? lim.refusals.map((x) => ({ code: x.code, where: 'refusal / error', message: x.message })) : []) : null,
       honesty: HONESTY, gtoClaim: false, accuracyVerified: false };
   }
 
@@ -27907,6 +28448,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     parts.push('<h2>Decision</h2>' + kvTable([['Record key', d.recordKey], ['Record SHA-256', d.recordSha256], ['Action index', d.actionIndex], ['Street', isObj(d.decisionPoint) ? d.decisionPoint.street : null],
       ['Hero', isObj(d.decisionPoint) && isObj(d.decisionPoint.hero) ? d.decisionPoint.hero.position + ' ' + arr(d.decisionPoint.hero.cards).join('') : null], ['Report created', rp.createdAt]]));
     if (rp.engine) parts.push('<h2>Engine</h2>' + kvTable([['Engine', (rp.engine.engineId || '-') + ' (EightMax ' + (rp.engine.version || '?') + ', build ' + (rp.engine.build || '?') + ')'], ['Label', rp.engine.label], ['Identity verified', rp.engine.identityVerified ? 'yes' : 'no']]));
+    if (isObj(rp.engineInEffect)) parts.push('<h2>Active solver</h2><p>' + esc(rp.engineInEffect.text) + '</p>');   // 0.37.0 Milestone 6.6 (package U)
     if (isObj(rp.job)) {
       const j = rp.job, pr = isObj(j.progress) ? j.progress : {};
       parts.push('<h2>Calculation</h2>' + kvTable([['Job', j.id], ['State', j.state], ['Mode', j.mode], ['Budgets (deals)', isObj(j.request) ? textOf(j.request.budgets) : null], ['Threads requested / used', (pr.threadsRequested === undefined ? '-' : pr.threadsRequested) + ' / ' + (pr.threadsUsed === null || pr.threadsUsed === undefined ? '-' : pr.threadsUsed)],
@@ -27924,12 +28466,15 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const fba = fallbackByActionRows(r), evr = evRunRows(r);   // 0.37.0 Milestone 6.6 (package Q)
       parts.push('<h3>Fallback by action</h3><p>' + esc(fba.text) + '</p>' + (fba.rows.length ? htmlTable(fba.head, fba.rows) : ''));
       parts.push('<h3>EV runs</h3><p>' + esc(evr.text) + '</p>' + (evr.rows.length ? htmlTable(evr.head, evr.rows) : ''));
+      if (isObj(rp.evJudged)) parts.push('<p>' + esc(rp.evJudged.text) + '</p>');   // 0.37.0 Milestone 6.6 (package U)
       const ab = abstractionRows(r), tl = timeLimitRows(r);   // 0.37.0 Milestone 6.6 (package H)
       parts.push('<h3>Tree abstraction</h3><p' + (ab.abstracted ? ' class="banner"' : '') + '>' + esc(ab.text) + '</p>' + (ab.rows.length ? htmlTable(ab.head, ab.rows) : '') + (ab.attempts.length ? htmlTable(['Stage', 'Street', 'Level tried', 'Estimate', 'Fits', 'Memory limit'], ab.attempts) : ''));
       parts.push('<h3>Heads-up DCFR time limit</h3><p>' + esc(tl.text) + '</p>' + (tl.rows.length ? htmlTable(tl.head, tl.rows) : ''));
     }
     if (arr(rp.stages).length) parts.push('<h2>Linked stages</h2>' + htmlTable(['#', 'Street', 'Route', 'Budget', 'Deals', 'Train (s)', 'Peak RSS (MiB)', 'Rows', 'Range fallback (max)', 'Store', 'State SHA-256'],
       rp.stages.map((s) => [s.index, s.street, (s.routeText || s.route) + (s.abstraction ? ' - ABSTRACTED tree (' + s.abstraction + ')' : ''), int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
+    if (isObj(rp.stageRates) && arr(rp.stageRates.rows).length) parts.push('<h2>Measured speed per stage</h2>' + htmlTable(rp.stageRates.head, rp.stageRates.rows));   // 0.37.0 Milestone 6.6 (package U)
+    if (isObj(rp.convergenceSummary)) parts.push('<h2>Convergence summary</h2><p>Heads-up exploitability is measured within the solved bet-size tree; value stability is reported and never a gate.</p>' + htmlTable(rp.convergenceSummary.head, rp.convergenceSummary.rows));
     if (isObj(rp.convergence)) {
       const cv = rp.convergence;
       parts.push('<h2>Convergence (quality checks)</h2><p>Result class by the checks: ' + esc(cv.classification ? cv.classification.resultClass : '-') + (cv.classification ? ' - ' + esc(cv.classification.rule) : '') + '</p>'
@@ -27939,7 +28484,9 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const c = rp.compare;
       parts.push('<h2>Comparison</h2>' + htmlTable(['', c.sides[0] ? c.sides[0].label : 'A', c.sides[1] ? c.sides[1].label : 'B'], [
         ['Engine', ...c.sides.map((s) => (s.engine.engineId || '-') + ' ' + (s.engine.version || '') + ' build ' + (s.engine.build || '?'))], ['Route', ...c.sides.map((s) => s.route)], ['Result class', ...c.sides.map((s) => s.resultClass)],
-        ['Budgets', ...c.sides.map((s) => s.budgets.map((x) => x.street + ' ' + x.budget).join(', '))], ['State SHA-256', ...c.sides.map((s) => s.stateSha256s.map(short).join(', '))]])
+        ['Budgets', ...c.sides.map((s) => s.budgets.map((x) => x.street + ' ' + x.budget).join(', '))], ['State SHA-256', ...c.sides.map((s) => s.stateSha256s.map(short).join(', '))],
+        ['EV run judged / policy', ...c.sides.map((s) => (s.evJudged || '-') + ' / ' + (s.evPolicy || '-'))], ['Largest action fallback share', ...c.sides.map((s) => (fin(s.maxActionFallbackShare) ? pct(s.maxActionFallbackShare) : fin(s.maxFallbackShare) ? pct(s.maxFallbackShare) : '-'))],
+        ['Abstracted tree', ...c.sides.map((s) => (s.abstracted ? 'yes (approximate-abstracted)' : 'no'))], ['Heads-up exploitability', ...c.sides.map((s) => (fin(s.huExploitabilityPct) ? s.huExploitabilityPct + ' % of the pot' : '-'))]])
         + htmlTable(['Action', 'Frequency A', 'Frequency B', 'Difference', 'EV A', 'EV B', 'Difference', '95 % intervals overlap'], c.actions.map((x) => [x.label, pct(x.freqA), pct(x.freqB), fin(x.freqDiff) ? pct(x.freqDiff) : '-', fmtNum(x.evA, 4), fmtNum(x.evB, 4), fmtNum(x.evDiff, 4), x.intervalsOverlap === null ? '-' : x.intervalsOverlap ? 'yes' : 'no']))
         + '<p>States identical: ' + esc(c.statesIdentical ? 'yes' : 'no') + '. Differences: ' + esc(c.differences.length) + '.</p>' + htmlTable(['What', 'A', 'B'], c.differences.map((x) => [x.what, textOf(x.a), textOf(x.b)])));
     }
@@ -27947,6 +28494,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const l = rp.limitations, li = (xs) => '<ul>' + (xs.length ? xs.map((x) => '<li>' + esc(x) + '</li>').join('') : '<li>(none)</li>') + '</ul>';
       parts.push('<h2>Limitations</h2><h3>Assumptions</h3>' + li(l.assumptions) + '<h3>Refusals and errors (reason codes)</h3>' + li(l.refusals.map((x) => x.code + ': ' + x.message)) + '<h3>NOT RUN</h3>' + li(l.notRun));
     }
+    if (isObj(rp.explanations) && arr(rp.explanations.rows).length) parts.push('<h2>What the codes mean</h2>' + htmlTable(rp.explanations.head, rp.explanations.rows));   // 0.37.0 Milestone 6.6 (package U)
     parts.push('<h2>Raw report (JSON)</h2><pre>' + esc(JSON.stringify(Object.assign({}, rp, { result: r ? '(see the JSON report)' : null }), null, 1).slice(0, 200000)) + '</pre>');
     const css = 'body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#111;background:#fff;max-width:1800px}table{border-collapse:collapse;margin:6px 0 14px}th,td{border:1px solid #bbb;padding:3px 8px;text-align:left;vertical-align:top}th{background:#eee}pre{white-space:pre-wrap;word-break:break-word;background:#f6f6f6;padding:8px}.banner{border:1px solid #888;padding:8px}';
     return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>EightMax Workbench analysis report</title><style>' + css + '</style></head><body>' + parts.join('\n') + '</body></html>\n';
@@ -27978,12 +28526,18 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
  *   7.6 Store        stored states and saved results (load / save);
  *   7.7 Compare      two engines or two budgets on the same decision, side by side, with the differences;
  *   7.8 Export       the complete report as JSON and as one self-contained HTML page (no script, no external asset).
+ *   0.37.0 Milestone 6.6 (package U, design 7 and 8.3): the active solver with HOW it was chosen; progress with an ETA (deals/s of the
+ *                    training, the heads-up solve's time model and its resource-aware limit; never guessed); the measured speed per stage;
+ *                    which EV run was judged; a convergence summary (heads-up exploitability, value stability); a plain-language table
+ *                    for every code (src/solver-explain-0370m66.js) in the result and in every refusal message; the abstracted class with
+ *                    its label; compare rows for the EV run, policy, fallback, abstraction and exploitability;
+ *   7.9 Strategy database  list, verify, export / import, prune and compare of the persistent strategy store.
  * Nothing here touches the simulator, its controls, capture or input; no decision is executed; nothing is sent to a table.
  * Pure helpers are exported for Node tests (global WorkbenchSolverAnalysisUI65 in the browser). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-analysis-report-0370m65.js'), require('./solver-analysis-result.js'), require('./hand-replay.js'), require('./decision-validator.js'));
-  else root.WorkbenchSolverAnalysisUI65 = factory(root.WorkbenchSolverAnalysisReport65, root.WorkbenchSolverAnalysisResult, root.WorkbenchHandReplay, root.WorkbenchDecisionValidator);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (REP, R, HR, DV) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-analysis-report-0370m65.js'), require('./solver-analysis-result.js'), require('./hand-replay.js'), require('./decision-validator.js'), require('./solver-explain-0370m66.js'), require('./solver-analysis-view-0370m66.js'));
+  else root.WorkbenchSolverAnalysisUI65 = factory(root.WorkbenchSolverAnalysisReport65, root.WorkbenchSolverAnalysisResult, root.WorkbenchHandReplay, root.WorkbenchDecisionValidator, root.WorkbenchSolverExplain66, root.WorkbenchSolverAnalysisView66);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (REP, R, HR, DV, X, V) {
   'use strict';
 
   const VERSION = 1;
@@ -27994,7 +28548,13 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
   const ROUTE_FEATURES = Object.freeze({ 'preflop-mccfr': 'preflop MCCFR', 'mw-mccfr-postflop': 'postflop multiway MCCFR', 'hu-dcfr': 'heads-up DCFR' });
   const CSS = '#sa65 h4{margin:12px 0 4px}#sa65 .sa65-grid{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}#sa65 progress{width:100%;height:24px}'
     + '#sa-panel button,#sa-panel select,#sa-panel input{min-height:24px;box-sizing:border-box}#sa-panel input[type=checkbox]{min-width:24px}#sa-panel button{min-width:24px}#sa-panel summary{min-height:24px;line-height:24px}'
-    + '#sa65 input[type=number]{width:120px}#sa65 td,#sa65 th{overflow-wrap:anywhere}#sa65 .sa65-mono{font-family:monospace}#sa65 .sa65-diff{color:#e6b45c;font-weight:700}';
+    + '#sa65 input[type=number]{width:120px}#sa65 td,#sa65 th{overflow-wrap:anywhere}#sa65 .sa65-mono{font-family:monospace}#sa65 .sa65-diff{color:#e6b45c;font-weight:700}'
+    + '#sa65 input[type=text]{width:420px;max-width:100%}#sa65 .sa66-explain td:nth-child(4),#sa65 .sa66-explain td:nth-child(5){min-width:260px}';   // 0.37.0 Milestone 6.6 (package U)
+  /** 0.37.0 Milestone 6.6 (package U): a refusal of the service in words: 'what (status code): message - what it means; what you can do'. */
+  function refusalText(what, status, json) {
+    const j = isObj(json) ? json : {}, e = X.explain(j.code);
+    return what + ' (' + status + ' ' + (j.code || '') + '): ' + (j.message || '') + (j.code ? ' - ' + (e.known ? e.meaning + ' What you can do: ' + e.action : 'no plain-language explanation for this code') : '');
+  }
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const fin = (v) => typeof v === 'number' && Number.isFinite(v);
   const isInt = Number.isSafeInteger;
@@ -28101,7 +28661,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     const sv = R.validate(result);
     return { ok: sv.ok, verdict: sv.ok ? 'structure-verified' : 'rejected', checks: [{ name: 'result format and honesty rules', ok: sv.ok, notCheckable: false, detail: sv.problems.slice(0, 6).map((x) => x.code + ': ' + x.message).join('; ') }] };
   }
-  const helpers = Object.freeze({ VERSION, MODES, DEFAULT_RUN, QUICK, STREETS, readRun, engineRows, progressRows, progressFraction, budgetStabilityText, budgetDetailText, verifyResult65 });
+  const helpers = Object.freeze({ VERSION, MODES, DEFAULT_RUN, QUICK, STREETS, readRun, engineRows, progressRows, progressFraction, budgetStabilityText, budgetDetailText, verifyResult65, refusalText });
 
   // ------------------------------------------------------------------------------------------------------------ the section
   function mount(win, doc) {
@@ -28110,7 +28670,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     const api = typeof P.api === 'function' ? P.api : null, U64 = win.WorkbenchSolverAnalysisUI || null;
     const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
     const $ = (id) => doc.getElementById(id);
-    const S = { comp: null, engines: null, hw: null, runs: [], view: null, poll: null, store: null, saved: [], shown: null, compare: null, status: null, inited: false };
+    const S = { comp: null, engines: null, hw: null, runs: [], view: null, poll: null, store: null, saved: [], shown: null, compare: null, status: null, inited: false, db: null, dbOut: null };
 
     function kv(parent, rows) { const t = el('table'); for (const [k, v] of rows) { const tr = el('tr'); tr.appendChild(el('th', k)); tr.appendChild(el('td', v)); t.appendChild(tr); } parent.appendChild(t); return t; }
     function table(parent, head, rows) { const t = el('table'), h = el('tr'); for (const x of head) h.appendChild(el('th', x)); t.appendChild(h); for (const r of rows) { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', x === null || x === undefined ? '-' : x)); t.appendChild(tr); } parent.appendChild(t); return t; }
@@ -28137,6 +28697,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     // 7.1 engines
     part('sa65-s-engines', '7.1 Engines');
     const act = el('p', 'Active engine: -'); act.id = 'sa65-active'; cur.appendChild(act);
+    const how = el('p', '', 'muted'); how.id = 'sa66-active-how'; cur.appendChild(how);   // 0.37.0 Milestone 6.6: id, version, build and how chosen
     const eng = el('div'); eng.id = 'sa65-engines'; cur.appendChild(eng);
     let row = el('div', null, 'action-row');
     const engSel = field(row, 'Engine', select('sa65-engine-choice', []));
@@ -28209,7 +28770,36 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     row.appendChild(button('sa65-export-json', 'Export report (.json)', 'quiet', () => exportReport('json')));
     row.appendChild(button('sa65-export-html', 'Export report (.html, offline, no external assets)', 'quiet', () => exportReport('html')));
     cur.appendChild(row);
-    const st = el('p', '', 'muted'); st.id = 'sa65-status'; st.setAttribute('role', 'status'); cur.appendChild(st);
+    // 7.9 strategy database (0.37.0 Milestone 6.6, package U)
+    part('sa66-s-database', '7.9 Strategy database: list, verify, export / import, prune and compare stored states');
+    cur.appendChild(el('p', 'The persistent strategy store of the Workbench data folder. Verify checks every state\'s SHA-256 and REMOVES a state that fails (unless in use); prune removes states; import checks a bundle completely before anything is copied. Changes wait while an engine run is active.', 'muted'));
+    row = el('div', null, 'sa65-grid');
+    row.appendChild(button('sa66-db-refresh', 'Load the list', 'quiet', () => dbRefresh()));
+    const dbEntry = field(row, 'Entry', select('sa66-db-entry', [['', '(all entries)']]));
+    row.appendChild(button('sa66-db-verify', 'Verify (removes states that fail)', 'quiet', () => dbVerify()));
+    row.appendChild(button('sa66-db-remove', 'Remove the chosen entry', 'danger', () => dbPrune('remove')));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbName = el('input'); dbName.type = 'text'; dbName.id = 'sa66-db-name'; dbName.value = 'strategies-' + new Date().toISOString().slice(0, 10); field(row, 'Export name', dbName);
+    row.appendChild(button('sa66-db-export', 'Export the chosen entry (or all) as a bundle', 'quiet', () => dbExport()));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbBundle = el('input'); dbBundle.type = 'text'; dbBundle.id = 'sa66-db-bundle'; dbBundle.placeholder = 'absolute path of an exported bundle folder (made by Export) on the service computer'; field(row, 'Bundle to import', dbBundle);
+    const dbAll = el('input'); dbAll.type = 'checkbox'; dbAll.id = 'sa66-db-all'; field(row, 'also states the active engine cannot reuse', dbAll);
+    row.appendChild(button('sa66-db-import', 'Import the bundle', 'quiet', () => dbImport()));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbMaxN = field(row, 'Keep at most (entries)', inputNum('sa66-db-max-entries', '', 1)), dbMaxMiB = field(row, 'Keep at most (MiB)', inputNum('sa66-db-max-mib', '', 1));
+    const dbIncompat = el('input'); dbIncompat.type = 'checkbox'; dbIncompat.id = 'sa66-db-incompat'; field(row, 'remove states the active engine cannot reuse', dbIncompat);
+    row.appendChild(button('sa66-db-prune', 'Prune', 'danger', () => dbPrune('limits')));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbA = field(row, 'State A', select('sa66-db-a', [])), dbB = field(row, 'State B', select('sa66-db-b', []));
+    row.appendChild(button('sa66-db-compare', 'Compare A and B', 'quiet', () => dbCompare()));
+    cur.appendChild(row);
+    const dbList = el('div'); dbList.id = 'sa66-db-list'; cur.appendChild(dbList);
+    const dbOut = el('div'); dbOut.id = 'sa66-db-out'; cur.appendChild(dbOut);
+    const st = el('p', '', 'muted'); st.id = 'sa65-status'; st.setAttribute('role', 'status'); sec.appendChild(st);   // 0.37.0 Milestone 6.6: after 7.9 (was the end of 7.8)
     panel.insertBefore(sec, honesty);
 
     // ---- engines ----
@@ -28227,12 +28817,13 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       if (!serviceOk()) { renderEngines(); return; }
       const r = await call('engines/compatibility');
       S.comp = r.status === 200 ? r.json : null;
-      if (!S.comp) say('Engine list: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error');
+      if (!S.comp) say(refusalText('Engine list', r.status, r.json), 'error');
       renderEngines();
     }
     function renderEngines() {
       const b = box('sa65-engines'); engSel.textContent = ''; runEng.textContent = ''; const o0 = el('option', 'the active engine'); o0.value = ''; runEng.appendChild(o0);
       const c = S.comp;
+      const ie = V.engineInEffect(c); how.textContent = ie.text; how.dataset.how = ie.ok ? ie.how : '';   // 0.37.0 Milestone 6.6: id, version, build, how chosen
       if (!c) { act.textContent = 'Active engine: - (' + (serviceOk() ? 'not loaded' : 'no engine manager') + ')'; act.dataset.engine = ''; b.appendChild(el('p', 'No engine list.', 'muted')); renderButtons(); return; }
       const cur = isObj(c.current) && c.current.engineId ? c.current : null, ce = cur ? arr(c.engines).find((e) => e.engineId === cur.engineId) : null;
       act.textContent = 'Active engine: ' + (cur ? cur.engineId + (ce ? ' (EightMax ' + ce.engineVersion + ', build ' + ce.build + ', ' + ce.status + ', ' + (ce.label || '') + ')' : '') + ' - ' + cur.how : 'none (' + (c.current && c.current.code) + ': ' + (c.current && c.current.message) + ')');
@@ -28242,12 +28833,15 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const sel = arr(c.engines).find((e) => e.usable && !e.active); if (sel) engSel.value = sel.engineId;
       const sl = isObj(c.selection) ? c.selection : {};
       b.appendChild(el('p', 'Selection: ' + (sl.selected ? sl.selected : 'none (the default engine is used)') + '; previous: ' + (sl.previous || 'none') + '. Selecting or rolling back changes only the Workbench data dir, never the package; a rejected engine is never replaced silently.', 'muted'));
+      // 0.37.0 Milestone 6.6: what the rejection codes mean
+      const rej = arr(c.engines).filter((e) => !e.usable && e.code).map((e) => ({ code: e.code, where: 'engine ' + e.engineId }));
+      if (rej.length) { const t2 = table(b, V.EXPL_HEAD, X.explainList(rej).map((x) => [x.code, x.kindText, rej.filter((y) => y.code === x.code).map((y) => y.where).join(', '), x.meaning, x.action])); t2.id = 'sa66-engine-explain'; t2.className = 'sa66-explain'; }
       renderButtons();
     }
     async function engineChange(what) {
       const r = what === 'select' ? await call('engines/select', 'POST', { engineId: engSel.value }) : await call('engines/rollback', 'POST', {});
       if (r.status === 200) say((what === 'select' ? 'Selected ' : 'Rolled back to ') + r.json.selected + ' (previous ' + (r.json.previous || 'none') + ').', 'ok');
-      else say((what === 'select' ? 'Select' : 'Roll back') + ' refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      else say(refusalText((what === 'select' ? 'Select' : 'Roll back') + ' refused', r.status, r.json), 'error');
       S.hw = null; await refreshEngines(); renderHardware();
     }
 
@@ -28257,7 +28851,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const id = runEng.value || (S.comp && S.comp.current ? S.comp.current.engineId : '');
       const r = await call('hardware?refresh=1' + (id ? '&engineId=' + encodeURIComponent(id) : ''));   // the button always probes again
       if (r.status === 200) { S.hw = r.json; say('Hardware probed for ' + (r.json.engineId || 'the active engine') + (r.json.hardwareCode ? ' (no --hardware: ' + r.json.hardwareCode + ')' : '') + '.', 'ok'); }
-      else say('Hardware: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error');
+      else say(refusalText('Hardware', r.status, r.json), 'error');
       renderHardware();
     }
     function renderHardware() {
@@ -28305,7 +28899,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const rr = readRun(formValues(), S.status.limits.maximum); if (!rr.ok) { say('Not started: ' + rr.problems.join('; '), 'error'); return; }
       const body = Object.assign(rr.body, over || {}, { record: d.rec, actionIndex: d.k });
       const r = await call('runs', 'POST', body);
-      if (r.status !== 202) { say('Run refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; }
+      if (r.status !== 202) { say(refusalText('Run refused', r.status, r.json), 'error'); return; }
       S.view = { id: r.json.runId, state: 'running', progress: {} }; say('Run ' + r.json.runId + ' started (' + body.mode + ', action ' + d.k + (body.label ? ', ' + body.label : '') + ').', 'ok');
       renderProgress(); renderButtons(); poll();
     }
@@ -28321,7 +28915,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     async function control(what) {
       if (!S.view) return;
       const r = await call('runs/' + S.view.id + '/' + what, 'POST', {});
-      if (r.status === 200 || r.status === 202) say(what + ': ' + r.json.state + '.', 'ok'); else say(what + ' refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      if (r.status === 200 || r.status === 202) say(what + ': ' + r.json.state + '.', 'ok'); else say(refusalText(what + ' refused', r.status, r.json), 'error');
       if (what === 'resume' && (r.status === 202)) { S.view.state = 'running'; poll(); }
       if (what === 'cancel' && r.status === 200) await fetchView();
       renderButtons();
@@ -28344,7 +28938,9 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const b = box('sa65-progress'), v = S.view;
       if (!v) { b.appendChild(el('p', 'No run yet.', 'muted')); bar.value = 0; return; }
       bar.value = progressFraction(v); b.dataset.state = v.state || '';
-      const t = kv(b, [['Run', v.id + (v.engine ? ' on ' + v.engine.engineId + ' (' + v.engine.engineVersion + ')' : '')]].concat(progressRows(v))); t.id = 'sa65-progress-table';
+      const t = kv(b, [['Run', v.id + (v.engine ? ' on ' + v.engine.engineId + ' (EightMax ' + v.engine.engineVersion + ', build ' + (v.engine.build || '?') + ')' : '')]].concat(progressRows(v))); t.id = 'sa65-progress-table';
+      // 0.37.0 Milestone 6.6: speed, ETA (with its basis; never guessed) and the time limits
+      const eta = V.progressEta(v); if (eta.rows.length) { const te = kv(b, eta.rows); te.id = 'sa66-eta'; te.dataset.eta = eta.etaSeconds === null ? '' : String(Math.round(eta.etaSeconds)); }
       if (arr(v.trainings).length) { const tt = table(b, ['State', 'How', 'Deals', 'Chunks', 'Threads requested / used', 'Peak memory', 'Time'], v.trainings.map((x) => [REP.short(x.key), x.how, int(x.deals), x.chunks || '-', (x.threadsRequested || '-') + ' / ' + (fin(x.threadsUsed) ? x.threadsUsed : '-'), mib(x.peakRssMiB), secs(x.ms)])); tt.id = 'sa65-trainings'; }
     }
     async function refreshRuns() {
@@ -28360,6 +28956,11 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       $('sa65-run-2b').disabled = !(on && ((S.shown && S.shown.view) || String(cmpA.value).startsWith('run:'))) || running || paused; $('sa65-run-other').disabled = $('sa65-run-2b').disabled;
       $('sa65-export-json').disabled = !S.shown && !S.compare; $('sa65-export-html').disabled = $('sa65-export-json').disabled;
       for (const i of [modeSel, runEng, thr, mem, tmo, evs, chk, str, bat, sto, huf].concat(Object.values(bud))) i.disabled = !on || running;
+      // 0.37.0 Milestone 6.6 (package U): the strategy database (changes wait while an engine run is active; the service refuses them too)
+      const dbn = S.db && isObj(S.db.persistent) ? arr(S.db.persistent.entries).length : 0;
+      $('sa66-db-refresh').disabled = !on; $('sa66-db-verify').disabled = !on || running || !S.db; $('sa66-db-remove').disabled = !on || running || !dbn; $('sa66-db-export').disabled = !on || running || !dbn;
+      $('sa66-db-import').disabled = !on || running; $('sa66-db-prune').disabled = !on || running || !S.db; $('sa66-db-compare').disabled = !on || dbn < 1;
+      for (const i of [dbEntry, dbName, dbBundle, dbAll, dbMaxN, dbMaxMiB, dbIncompat, dbA, dbB]) i.disabled = !on;
     }
 
     // ---- result ----
@@ -28378,7 +28979,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const e0 = REP.engineOf(r);
       kv(b, [['Engine', (e0.engineId || '-') + ' (EightMax ' + (e0.version || '?') + ', build ' + (e0.build || '?') + ', ' + (e0.label || '') + ', identity ' + (e0.identityVerified ? 'verified' : 'NOT verified') + ')'],
         ['Route / root street', (REP.ROUTE_TEXT[r.route] || r.route || '-') + ' / ' + (r.rootStreet || '-')],
-        ['Result class (analyzer)', r.resultClass || '-'], ['Result class (quality checks)', conv && conv.classification ? conv.classification.resultClass + ' - ' + conv.classification.rule : 'NOT RUN (computed by the service for its runs)'],
+        ['Result class (analyzer)', V.classText(r.resultClass)], ['Result class (quality checks)', conv && conv.classification ? conv.classification.resultClass + ' - ' + conv.classification.rule : 'NOT RUN (computed by the service for its runs)'],
         ['Coverage status', isObj(r.coverage) ? r.coverage.status : '-']]).id = 'sa65-summary';
       const kind = isObj(r.source) ? r.source.kind : 'none';
       const withheld = isObj(r.source) && isObj(r.source.detail) && isObj(r.source.detail.withheld) ? arr(r.source.detail.withheld.actions) : [];
@@ -28396,6 +28997,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       if (fba.rows.length) table(b, fba.head, fba.rows).id = 'sa66-fallback-by-action';
       const evr = REP.evRunRows(r), evp = el('p', evr.text, evr.decision === 'capped' || evr.decision === 'secondFailed' ? 'sa-warn' : evr.available ? '' : 'muted'); evp.id = 'sa66-ev-runs-text'; b.appendChild(evp);
       if (evr.rows.length) table(b, evr.head, evr.rows).id = 'sa66-ev-runs';
+      const ej = V.evJudged(r), ejp = el('p', ej.text); ejp.id = 'sa66-ev-judged'; ejp.dataset.judged = ej.judged || ''; b.appendChild(ejp);   // package U: which EV run was judged
       // 0.37.0 Milestone 6.6 (package H, design 4 items 4 and 6): an ABSTRACTED heads-up tree (never silent) and the DCFR time limit
       const ab = REP.abstractionRows(r), abp = el('p', ab.text, ab.abstracted ? 'sa-warn' : 'muted'); abp.id = 'sa66-abstraction-text'; b.appendChild(abp);
       if (ab.rows.length) table(b, ab.head, ab.rows).id = 'sa66-abstraction';
@@ -28412,8 +29014,11 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
             fin(s.exploitabilityPct) ? s.exploitabilityPct + ' % of the pot' + (s.targetReached === false ? ' (target not reached)' : '') : '-', REP.short(s.stateSha256)]));
         t.id = 'sa65-stages';
       } else b.appendChild(el('p', 'No stage was calculated (' + (isObj(r.coverage) ? r.coverage.status : '-') + ').', 'muted')).id = 'sa65-stages';
+      const rates = V.stageRates(r, v ? v.trainings : null); if (rates.length) { b.appendChild(el('h4', 'Measured speed per stage (after it ran)')); table(b, V.RATE_HEAD, rates).id = 'sa66-rates'; }   // package U
       // convergence
       b.appendChild(el('h4', 'Convergence (analysis/quality.cjs)'));
+      // 0.37.0 Milestone 6.6 (package U): the summary - heads-up exploitability (within the solved tree), value stability (reported, never a gate)
+      table(b, V.CONV_HEAD, V.convergenceRows(r, conv)).id = 'sa66-convergence-summary';
       if (conv && arr(conv.checks).length) {
         const t = table(b, ['Check', 'Status', 'Measured', 'Threshold', 'Detail'], conv.checks.map((c) => [c.id, c.status, c.measured === null || c.measured === undefined ? '-' : clip(JSON.stringify(c.measured), 120), c.threshold === null || c.threshold === undefined ? '-' : (typeof c.threshold === 'object' ? clip(JSON.stringify(c.threshold), 80) : String(c.threshold)) + (c.unit ? ' ' + c.unit : ''), (typeof c.detail === 'string' ? c.detail : c.detail === null || c.detail === undefined ? '' : c.id === 'budget-stability' ? budgetDetailText(c) : clip(JSON.stringify(c.detail), 200)) + (c.method ? ' [' + c.method + ']' : '')]));
         t.id = 'sa65-convergence';
@@ -28427,6 +29032,10 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       b.appendChild(el('p', 'Refusals and errors (reason codes):')); list(b, lim.refusals.map((x) => x.code + ': ' + x.message), 'none').id = 'sa65-refusals';
       b.appendChild(el('p', 'NOT RUN / not checkable here:')); list(b, lim.notRun, 'none').id = 'sa65-notrun';
       const warn = list(b, (isObj(r.coverage) ? arr(r.coverage.warnings) : []).filter((w) => w.code !== 'model-assumption').map((w) => 'WARNING ' + w.code + ': ' + w.message), 'No other warnings.'); warn.id = 'sa65-warnings';
+      // 0.37.0 Milestone 6.6 (package U): every code of this result in plain language (one table, src/solver-explain-0370m66.js)
+      b.appendChild(el('h4', 'What the codes mean (plain language)'));
+      const ex = V.explanationRows(r, conv, lim.refusals.map((x) => ({ code: x.code, where: 'refusal / error', message: x.message })));
+      const xt = table(b, ex.head, ex.rows); xt.id = 'sa66-explain'; xt.className = 'sa66-explain';
       const hp = el('p', REP.HONESTY, 'sa-banner'); hp.id = 'sa65-honesty'; b.appendChild(hp);
     }
 
@@ -28434,7 +29043,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     async function refreshStore() {
       if (!serviceOk()) return;
       const r = await call('store'); S.store = r.status === 200 ? r.json : null;
-      if (!S.store) say('Store: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error'); else S.saved = arr(S.store.results);
+      if (!S.store) say(refusalText('Store', r.status, r.json), 'error'); else S.saved = arr(S.store.results);
       renderStore(); renderCompareChoices();
     }
     function renderStore() {
@@ -28453,12 +29062,12 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     async function saveShown() {
       if (!S.shown || !S.shown.view) return;
       const r = await call('store/results', 'POST', { runId: S.shown.view.id });
-      if (r.status === 200) say('Saved as ' + r.json.id + ' (store states kept: ' + arr(r.json.storeKeys).length + ').', 'ok'); else say('Save refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      if (r.status === 200) say('Saved as ' + r.json.id + ' (store states kept: ' + arr(r.json.storeKeys).length + ').', 'ok'); else say(refusalText('Save refused', r.status, r.json), 'error');
       await refreshStore();
     }
     async function loadSaved(id) {
       const r = await call('store/results/' + encodeURIComponent(id));
-      if (r.status !== 200) { say('Load refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; }
+      if (r.status !== 200) { say(refusalText('Load refused', r.status, r.json), 'error'); return; }
       const s = r.json.saved, sc = arr(r.json.storeChecks);
       show({ result: s.result, origin: 'saved result ' + s.id, convergence: s.convergence, saved: s, storeChecks: sc, view: null });
       say('Loaded ' + s.id + ': store states ' + (sc.length ? sc.map((c) => REP.short(c.key) + ' ' + (c.ok ? 'present and intact' : c.code)).join(', ') : 'not kept (scratch store)') + '.', sc.every((c) => c.ok) ? 'ok' : 'error');
@@ -28490,7 +29099,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const ref = (v) => { const [k, id] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)]; return k === 'run' ? { runId: id } : k === 'saved' ? { savedId: id } : { entry: id }; };
       const a = ref(cmpA.value), b = ref(cmpB.value);
       let c = null;
-      if (!a.entry && !b.entry && serviceOk()) { const r = await call('compare', 'POST', { a, b }); if (r.status === 200) c = r.json.compare; else { say('Compare refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; } }
+      if (!a.entry && !b.entry && serviceOk()) { const r = await call('compare', 'POST', { a, b }); if (r.status === 200) c = r.json.compare; else { say(refusalText('Compare refused', r.status, r.json), 'error'); return; } }
       else {
         const res = async (x) => { if (x.entry) { const e = arr(P.entries).find((y) => String(y.id) === x.entry); return e ? e.result : null; } const r = await call(x.runId ? 'runs/' + x.runId : 'store/results/' + x.savedId); return r.status === 200 ? (x.runId ? r.json.result : r.json.saved.result) : null; };
         c = REP.compareResults(await res(a), await res(b), [cmpA.options[cmpA.selectedIndex].text, cmpB.options[cmpB.selectedIndex].text]);
@@ -28505,13 +29114,81 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       const [x, y] = c.sides;
       const t = table(b, ['', 'A', 'B'], [['Label', x.label, y.label], ['Engine', x.engine.engineId + ' ' + x.engine.version + ' build ' + x.engine.build, y.engine.engineId + ' ' + y.engine.version + ' build ' + y.engine.build],
         ['Route / root', x.route + ' / ' + x.rootStreet, y.route + ' / ' + y.rootStreet], ['Budgets', x.budgets.map((s) => s.street + ' ' + int(s.budget)).join(', '), y.budgets.map((s) => s.street + ' ' + int(s.budget)).join(', ')],
-        ['Result class', x.resultClass, y.resultClass], ['Strategy source', x.sourceKind, y.sourceKind], ['EV fallback influence', x.influence, y.influence], ['State SHA-256 per stage', x.stateSha256s.map(REP.short).join(', '), y.stateSha256s.map(REP.short).join(', ')]]);
+        ['Result class', x.resultClass, y.resultClass], ['Strategy source', x.sourceKind, y.sourceKind], ['EV fallback influence', x.influence, y.influence], ['State SHA-256 per stage', x.stateSha256s.map(REP.short).join(', '), y.stateSha256s.map(REP.short).join(', ')],
+        // 0.37.0 Milestone 6.6 (package U)
+        ['EV run judged / policy', (x.evJudged || '-') + ' / ' + (x.evPolicy || '-'), (y.evJudged || '-') + ' / ' + (y.evPolicy || '-')], ['Largest action fallback share', pct(fin(x.maxActionFallbackShare) ? x.maxActionFallbackShare : x.maxFallbackShare), pct(fin(y.maxActionFallbackShare) ? y.maxActionFallbackShare : y.maxFallbackShare)],
+        ['Abstracted tree', x.abstracted ? 'yes (approximate-abstracted)' : 'no', y.abstracted ? 'yes (approximate-abstracted)' : 'no'], ['Heads-up exploitability', fin(x.huExploitabilityPct) ? x.huExploitabilityPct + ' % of the pot' : '-', fin(y.huExploitabilityPct) ? y.huExploitabilityPct + ' % of the pot' : '-']]);
       t.id = 'sa65-compare-sides';
       const t2 = table(b, ['Action', 'Frequency A', 'Frequency B', 'Difference', 'EV A (bb)', 'EV B (bb)', 'Difference', '95 % A', '95 % B', 'Intervals overlap'], c.actions.map((a) => [a.label, pct(a.freqA), pct(a.freqB), fin(a.freqDiff) ? pct(a.freqDiff) : '-', f3(a.evA), f3(a.evB), fin(a.evDiff) ? REP.fmtNum(a.evDiff, 4) : '-', ci(a.ciA), ci(a.ciB), a.intervalsOverlap === null ? '-' : a.intervalsOverlap ? 'yes' : 'NO']));
       t2.id = 'sa65-compare-actions';
       b.appendChild(el('p', 'States identical: ' + (c.statesIdentical ? 'yes (bit for bit)' : 'no') + '; specs identical: ' + (c.specsIdentical ? 'yes' : 'no') + '; largest frequency difference ' + (fin(c.maxFreqDiff) ? pct(c.maxFreqDiff) : '-') + ', largest EV difference ' + (fin(c.maxEvDiff) ? REP.fmtNum(c.maxEvDiff, 4) + ' bb' : '-') + '.')).id = 'sa65-compare-summary';
       const bs = c.budgetStability || {}; b.appendChild(el('p', budgetStabilityText(bs), bs.status === 'PASS' ? 'sa-good' : 'sa-warn')).id = 'sa65-budget-stability';
       const dl = list(b, c.differences.map((d) => d.what + ': ' + (d.a === null ? '' : 'A ' + (typeof d.a === 'string' ? d.a : JSON.stringify(d.a)) + ', ') + 'B ' + (typeof d.b === 'string' ? d.b : JSON.stringify(d.b))), 'No differences.'); dl.id = 'sa65-differences';
+    }
+
+    // ---- 7.9 strategy database (0.37.0 Milestone 6.6, package U) ----
+    async function dbRefresh() {
+      if (!serviceOk()) return;
+      const r = await call('store'); S.db = r.status === 200 ? r.json : null;
+      if (!S.db) say(refusalText('Strategy database', r.status, r.json), 'error'); else say('Strategy database: ' + arr(S.db.persistent && S.db.persistent.entries).length + ' stored state(s).', 'ok');
+      renderDb(); renderButtons();
+    }
+    function renderDb() {
+      const b = box('sa66-db-list'), d = S.db, p = d && isObj(d.persistent) && !d.persistent.code ? d.persistent : null, keep = [dbEntry.value, dbA.value, dbB.value];
+      for (const sel of [dbEntry, dbA, dbB]) sel.textContent = '';
+      const o0 = el('option', '(all entries)'); o0.value = ''; dbEntry.appendChild(o0);
+      if (!p) { b.appendChild(el('p', d ? 'The store is not usable: ' + (d.persistent && d.persistent.code ? refusalText('store', 409, d.persistent) : 'no answer') : 'Not loaded (Load the list).', 'muted')); return; }
+      b.appendChild(el('p', 'Store ' + (p.dir || '-') + ': ' + arr(p.entries).length + ' state(s), ' + mib(fin(p.totalBytes) ? p.totalBytes / 1048576 : null) + (isObj(p.limits) ? ' (limits ' + int(p.limits.maxEntries) + ' entries, ' + mib(p.limits.maxBytes / 1048576) + ')' : '') + '; paused or interrupted training runs: ' + arr(p.runs).length + '.'));
+      const t = table(b, V.STORE_HEAD, V.storeRows(d)); t.id = 'sa66-db-table';
+      for (const x of arr(p.entries)) for (const sel of [dbEntry, dbA, dbB]) { const o = el('option', REP.short(x.key) + ' - ' + int(x.deals) + ' deals, build ' + x.build + ', ' + x.origin); o.value = x.key; sel.appendChild(o); }
+      [dbEntry.value, dbA.value, dbB.value] = keep.map((k, i) => (k && arr(p.entries).some((x) => x.key === k) ? k : i === 0 ? '' : arr(p.entries)[Math.min(i - 1, arr(p.entries).length - 1)] ? arr(p.entries)[Math.min(i - 1, arr(p.entries).length - 1)].key : ''));
+    }
+    function dbShow(title, rows, cls) { const b = box('sa66-db-out'); const h = el('p', title, cls || ''); h.id = 'sa66-db-result'; b.appendChild(h); if (rows && rows.length) list(b, rows).id = 'sa66-db-details'; }
+    async function dbVerify() {
+      const keys = dbEntry.value ? [dbEntry.value] : [];
+      const r = await call('store/verify', 'POST', { keys });
+      if (r.status !== 200) { say(refusalText('Verify refused', r.status, r.json), 'error'); dbShow(refusalText('Verify refused', r.status, r.json), [], 'sa-bad'); return; }
+      const v = r.json.verify;
+      dbShow('Verified ' + v.checked + ' state(s): ' + v.good.length + ' intact, ' + v.removed.length + ' removed, ' + v.kept.length + ' not removed (in use, or intact but trained in part by a build the active engine cannot reuse; each is listed).', v.removed.concat(v.kept).map((x) => REP.short(x.key) + ' ' + x.code + ': ' + x.message + ' - ' + X.explain(x.code).meaning), v.ok ? 'sa-good' : 'sa-bad');
+      say('Verify done.', v.ok ? 'ok' : 'error'); await dbRefresh();
+    }
+    async function dbPrune(kind) {
+      const body = {};
+      if (kind === 'remove') { if (!dbEntry.value) { say('Choose an entry to remove.', 'error'); return; } body.keys = [dbEntry.value]; }
+      else {
+        const n = String(dbMaxN.value).trim(), m = String(dbMaxMiB.value).trim();
+        if (n) body.maxEntries = Number(n); if (m) body.maxBytes = Number(m) * 1048576; if (dbIncompat.checked) body.incompatibleWithActive = true;
+        if (!n && !m && !dbIncompat.checked) { say('Prune: give a limit or tick "remove states the active engine cannot reuse".', 'error'); return; }
+      }
+      if (typeof win.confirm === 'function' && !win.confirm(kind === 'remove' ? 'Remove the stored state ' + REP.short(dbEntry.value) + '?' : 'Prune the strategy store with these settings?')) return;
+      const r = await call('store/prune', 'POST', body);
+      if (r.status !== 200) { say(refusalText('Prune refused', r.status, r.json), 'error'); dbShow(refusalText('Prune refused', r.status, r.json), [], 'sa-bad'); return; }
+      const x = r.json.prune;
+      dbShow('Pruned: ' + x.removed.length + ' state(s) removed, ' + x.skipped.length + ' skipped; ' + int(x.entries) + ' state(s) left, ' + mib(x.totalBytes / 1048576) + '.', x.removed.map((y) => 'removed ' + REP.short(y.key) + ': ' + y.reason).concat(x.skipped.map((y) => 'skipped ' + REP.short(y.key) + ': ' + y.reason)), 'sa-good');
+      say('Prune done.', 'ok'); await dbRefresh();
+    }
+    async function dbExport() {
+      const r = await call('store/export', 'POST', { name: String(dbName.value).trim(), keys: dbEntry.value ? [dbEntry.value] : [] });
+      if (r.status !== 200) { say(refusalText('Export refused', r.status, r.json), 'error'); dbShow(refusalText('Export refused', r.status, r.json), [], 'sa-bad'); return; }
+      const x = r.json.export;
+      dbShow('Exported ' + x.entries.length + ' state(s) to ' + x.bundle + ' (' + x.files + ' files, manifest SHA-256 ' + REP.short(x.manifestSha256) + '). Copy the whole folder; import checks every file.', x.entries.map((y) => REP.short(y.key) + ' - ' + int(y.deals) + ' deals, build ' + y.engineBuild), 'sa-good');
+      say('Export done.', 'ok');
+    }
+    async function dbImport() {
+      const r = await call('store/import', 'POST', { bundle: String(dbBundle.value).trim(), all: dbAll.checked });
+      if (r.status !== 200) { say(refusalText('Import refused', r.status, r.json), 'error'); dbShow(refusalText('Import refused', r.status, r.json), arr(r.json.problems), 'sa-bad'); return; }
+      const x = r.json.import;
+      dbShow('Imported ' + x.imported.length + ' state(s); ' + x.existed.length + ' were present already; ' + x.skipped.length + ' skipped' + (x.engineJudged ? ' (the active engine ' + x.engineJudged + ' cannot reuse them)' : ' (no active engine: nothing was judged, every state was imported as asked)') + '.', x.skipped.map((y) => 'skipped ' + REP.short(y.key) + ' (build ' + y.build + '): ' + y.code + ' - ' + X.explain(y.code).meaning), 'sa-good');
+      say('Import done.', 'ok'); await dbRefresh();
+    }
+    async function dbCompare() {
+      const r = await call('store/compare', 'POST', { a: dbA.value, b: dbB.value });
+      if (r.status !== 200) { say(refusalText('Compare refused', r.status, r.json), 'error'); dbShow(refusalText('Compare refused', r.status, r.json), [], 'sa-bad'); return; }
+      const c = r.json.compare, sc = V.storeCompareRows(c), b = box('sa66-db-out');
+      const h = el('p', 'Stored states compared: ' + (c.statesIdentical ? 'IDENTICAL states (bit for bit)' : 'different states') + '; same spec: ' + (c.sameSpec === null ? '-' : c.sameSpec ? 'yes' : 'no') + '; key fields that differ: ' + (c.keyFieldsDiffering.join(', ') || 'none') + '. ' + c.note + '.'); h.id = 'sa66-db-result'; b.appendChild(h);
+      table(b, sc.head, sc.rows).id = 'sa66-db-compare-table';
+      for (const x of [c.a, c.b]) if (!x.ok) b.appendChild(el('p', refusalText('State ' + REP.short(x.key), 409, x), 'sa-bad'));
+      say('Compared two stored states.', 'ok'); await dbRefresh();
     }
 
     // ---- export ----
@@ -28522,6 +29199,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
       if (!rep) rep = REP.buildReport({ result: e ? e.result : null, convergence: e ? e.convergence : null, verification: e ? e.verification : null, origin: e && e.saved ? 'saved' : 'file', saved: e && e.saved ? { storeKeys: e.saved.storeKeys, storeChecks: e.storeChecks } : null, job: e && e.view ? e.view : null, createdAt: new Date().toISOString(), tool: 'src/solver-analysis-ui-0370m65.js' });
       rep.verification = e ? { verdict: e.verification.verdict, checks: e.verification.checks } : null;
       rep.engines = S.comp ? { current: S.comp.current, engines: engineRows(S.comp) } : null; if (!rep.hardware && S.hw) rep.hardware = S.hw;
+      if (S.comp) rep.engineInEffect = V.engineInEffect(S.comp);   // 0.37.0 Milestone 6.6 (package U)
       if (S.compare) rep.compare = S.compare;
       const name = 'solver-analysis-report-' + String(rep.decision ? rep.decision.recordKey : 'compare').replace(/[^A-Za-z0-9.-]+/g, '_') + (rep.decision ? '-a' + rep.decision.actionIndex : '');
       if (kind === 'json') download(name + '.json', JSON.stringify(rep, null, 1) + '\n', 'application/json'); else download(name + '.html', REP.reportHtml(rep), 'text/html');
@@ -28532,7 +29210,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     async function init() {
       if (S.inited) return; S.inited = true;
       for (const id of ['sa-hand', 'sa-dp']) { const n = $(id); if (n) n.addEventListener('change', renderDecision); }
-      renderEngines(); renderHardware(); renderProgress(); renderResult(); renderStore(); renderCompareChoices(); renderDecision();
+      renderEngines(); renderHardware(); renderProgress(); renderResult(); renderStore(); renderCompareChoices(); renderDecision(); renderDb();
       await refreshStatus();
       if (serviceOk()) { await refreshEngines(); await refreshRuns(); }
       renderButtons();
@@ -28547,7 +29225,7 @@ window.WorkbenchSimulatorControlsUi = { state: st, refresh, settings, applySetti
     return view;
   }
 
-  if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('sa-panel') && REP && R && DV) mount(window, document);
+  if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('sa-panel') && REP && R && DV && X && V) mount(window, document);
   return helpers;
 });
 

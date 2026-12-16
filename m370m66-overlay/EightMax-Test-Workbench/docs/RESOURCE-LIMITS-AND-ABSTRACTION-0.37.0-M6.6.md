@@ -58,39 +58,58 @@ other verb keeps the 6.4 maximum `LIMITS.timeoutMs.max` = 7,200,000 ms (pinned b
 Tool: `tools/hu-time-model-0370m66.cjs` (`measure`, `estimate`, `import-sweep`, `fit`; engines through the engine manager and the
 bridge, at most 2 threads, `--hu-mem` at most 3,072 MiB unless `--dedicated`). Evidence: `evidence/0.37.0-m66/hu-time-model/`.
 
-- `measure-local.json`: this development machine (Intel Xeon, 4 logical CPUs, 16 GiB, Linux), the 5.37 Linux mwcli build
-  `94e4ca4f56a7eba9` (SHA-256 `1851a014...76c1`, a scratch copy), threads 1 and 2, every configuration twice: 20 runs. The plan
-  and the cfgs are in `plan/` (`plan.json`: turnroot 120 it, turnroot_deep 60 it, noriver 8 it, noriver16 8 it, flop-uniform 4 it).
+- `measure-local.json`: this development machine (Intel Xeon, 4 logical CPUs, 16 GiB, Linux), the FINAL 5.37 Linux mwcli build
+  `7f6da16c6019e6a4` (SHA-256 `f2ba4d20...6ec3`, a scratch copy; package I, 2026-12-16), threads 1 and 2, every configuration twice:
+  20 runs (`measure-local.log`: the tool's progress lines). The plan and the cfgs are in `plan/` (`plan.json`: turnroot 120 it,
+  turnroot_deep 60 it, noriver 8 it, noriver16 8 it, flop-uniform 4 it), unchanged since package H.
 - `runs-ci-sweep-a2.json`: the 27 runs of the Milestone 6.5 CI thread sweep (`evidence/0.37.0-m65/m2-study/a2/thread-sweep/thread-sweep-1.json`,
   5.36 build `4ad76a7d1c929d0c`, INTEL XEON PLATINUM 8573C, 4 CPUs, threads 1, 2, 4), matched to their tree sizes by the estimates of
-  the same cfgs in `estimates-sweep-cfgs.json` (made here with the 5.37 build; the tree builder is the same `cfg.c` tree for these cfgs).
-- `model.json` / `model.md`: the fit (`--id m66-h-1`), copied unchanged to `analysis/hu-time-model-0370m66.json`.
+  the same cfgs in `estimates-sweep-cfgs.json` (made here with the final 5.37 build; the tree builder is the same `cfg.c` tree for these
+  cfgs; the 27 imported runs are byte-identical to package H's import except `statsFrom.engine`).
+- `model.json` / `model.md`: the fit (`--id m66-i-1`), copied unchanged to `analysis/hu-time-model-0370m66.json`.
+- `earlier-build-94e4ca4f56a7eba9/`: package H's files of the same names (build `94e4ca4f56a7eba9`, model `m66-h-1`), kept as the record
+  of that run; they are NOT of the final build and the Workbench does not use them (their `evidence` paths name the files before the move).
 
 Fit rules (conservative): ns per float and iteration = the MAXIMUM over all one-thread runs of a storage; the speed-up of T threads =
 the LOWEST measured (per source and cfg, best one-thread over best T-thread s/it); a thread count that was not measured uses the
 largest measured count below it (1 thread if none); check cost and fixed time = the maximum over the runs.
 
-| quantity | value | from |
-|---|---:|---|
-| float32 ns per float and iteration (1 thread) | 14.658896 | local noriver (112,764,288 floats) |
-| compressed16 ns per float and iteration (1 thread) | 18.052065 | CI sweep flop-weighted (527,657,088 floats) |
-| check cost | 1.124319 iterations | max over 47 runs |
-| fixed time (build + allocation + save) | 0.888 s | max over the runs |
-| speed-up 2 threads (lowest) | 1.545051 | local flop-uniform (660,422,784 floats, compressed) |
-| speed-up 4 threads (lowest) | 2.195349 | CI sweep turn-2c |
+| quantity | `m66-i-1` (final build, package I) | `m66-h-1` (build 94e4ca4f56a7eba9, package H) | from (`m66-i-1`) |
+|---|---:|---:|---|
+| float32 ns per float and iteration (1 thread) | 14.946 | 14.658896 | local noriver (112,764,288 floats) |
+| compressed16 ns per float and iteration (1 thread) | 18.052065 | 18.052065 | CI sweep flop-weighted (527,657,088 floats; 5.36, unchanged input) |
+| check cost | 1.109662 iterations | 1.124319 iterations | max over 47 runs |
+| fixed time (build + allocation + save) | 0.946 s | 0.888 s | max over the runs |
+| speed-up 2 threads (lowest) | 1.512927 | 1.545051 | local flop-uniform (660,422,784 floats, compressed) |
+| speed-up 4 threads (lowest) | 2.195349 | 2.195349 | CI sweep turn-2c (5.36, unchanged input) |
 
-IN-SAMPLE, every FITTED run is at or below the model: predicted / measured seconds per iteration is 1.000 to 1.753 over the 47 fitted
+IN-SAMPLE, every FITTED run is at or below the model: predicted / measured seconds per iteration is 1.000 to 1.921 over the 47 fitted
 runs (table in `model.md`; checked by `tests/hu-limits-0370m66.test.cjs`). This holds by construction of the max rules and is NOT a
 bound for other runs: a re-measurement of a fitted configuration on the same machine and build can be slower than its fitted run. Examples with the defaults (maxIter 1,000, checkEvery 10), computed by
 `limitFor` from this model:
 
 | tree | threads | predicted | 1.5 x predicted | limit |
 |---|---:|---:|---:|---|
-| flop uniform, 660,422,784 floats, compressed | 2 | 8,584.7 s | 12,877.0 s | 12,877 s |
-| flop weighted, 527,657,088 floats, compressed | 2 | 6,859.1 s | 10,288.6 s | 10,289 s |
-| flop uniform, 660,422,784 floats, compressed | 1 | 13,263.3 s | 19,894.9 s | 14,400 s (ceiling: the solve may stop by time) |
-| no-river tree, 112,764,288 floats | 2 | 1,191.0 s | 1,786.6 s | 3,600 s (floor) |
-| turn root, 3,271,200 floats | 2 | 35.4 s | 53.1 s | 3,600 s (floor) |
+| flop uniform, 660,422,784 floats, compressed | 2 | 8,755.5 s | 13,133.2 s | 13,133 s (`m66-h-1`: 12,877 s) |
+| flop weighted, 527,657,088 floats, compressed | 2 | 6,995.5 s | 10,493.3 s | 10,493 s (`m66-h-1`: 10,289 s) |
+| flop uniform, 660,422,784 floats, compressed | 1 | 13,245.9 s | 19,868.8 s | 14,400 s (ceiling: the solve may stop by time) |
+| no-river tree, 112,764,288 floats | 2 | 1,238.5 s | 1,857.8 s | 3,600 s (floor) |
+| turn root, 3,271,200 floats | 2 | 36.8 s | 55.3 s | 3,600 s (floor) |
+
+Re-measurement on the final build (package I, release blocker of section 4). The same plan, cfgs, tool, settings (threads 1 and 2,
+repeat 2, `--hu-mem` 3,072, core `gen`, target 0.001 %) and fit rules as package H; no rule was changed. Engine code: the native
+sources DID change between the builds (`git diff 5181bd9 0ec2342 -- source/native` in em537: `solver.c` +340 lines, `solver.h`,
+`mwcli_hu536.hpp`, `hu_run536.h`, `hu_check521.h`, `mwcli.cpp`: package S3's compact heads-up layout and checkpoints, package T's
+`resultCompatibleWith`); `5181bd9` has the build id `94e4ca4f56a7eba9` and `0ec2342` (= PTO eightmax-5.37 `fe4726e7`) `7f6da16c6019e6a4`
+(`source/tools/fingerprint.js` run on both commits). Observed: for all 20 runs the solution SHA-256, the `--hu-estimate` stats and the
+peak RSS (within 0.5 MiB) equal package H's runs of the same cfg and thread count; seconds per iteration are 0.94 to 1.03 times H's.
+The 1-thread float32 cost rose 2.0 % (noriver 1.6854 s/it in run 1), the lowest 2-thread speed-up fell from 1.545 to 1.513
+(flop-uniform); both make the limit LONGER (more conservative). Load: the runs recorded load averages of 1.06 to 1.29 for turnroot,
+turnroot_deep and noriver, and 1.29 to 4.84 for noriver16 and flop-uniform (another agent's processes ran on the shared machine at the
+time; `loadAvgStart` / `loadAvgEnd` per run). The flop-uniform 2-thread speed-up may therefore be lowered by that load; the model keeps it
+as measured (the conservative direction).
+NOT re-measured on the final build: the two CI-sweep terms (compressed16 ns per float 18.052065 and the 4-thread speed-up
+2.195349) are still the 5.36 inputs of the Milestone 6.5 CI sweep; the final build's cost on the CI machine is unmeasured (section 4).
 
 ### Limits of the model (stated, not hidden)
 
@@ -106,9 +125,10 @@ bound for other runs: a re-measurement of a fitted configuration on the same mac
   model is the fit of the committed evidence.
 - The long flop solves of the examples above (hours) were NOT run end to end; the limit for them is an extrapolation of measured
   seconds per iteration (4 iterations per local flop run), stated as such.
-- Tree size is extrapolated: the measured cost per float rises with the tree (float32: turnroot, 3,271,200 floats, 0.033042 s/it at
-  1 thread = about 10.1 ns per float; noriver, 112,764,288 floats, 14.66 ns), float32 was measured only up to 112,764,288 floats and
-  compressed16 only up to 660,422,784 floats, while the analyzer accepts estimates up to 8,192 MiB; the fixed time (0.888 s) comes from
+- Tree size is extrapolated: the measured cost per float rises with the tree (model `m66-i-1`, float32: turnroot, 3,271,200 floats,
+  0.03245 s/it at 1 thread = about 9.9 ns per float; noriver, 112,764,288 floats, 14.946 ns; package H's `m66-h-1` had 0.033042 s/it,
+  about 10.1 ns, and 14.66 ns), float32 was measured only up to 112,764,288 floats and
+  compressed16 only up to 660,422,784 floats, while the analyzer accepts estimates up to 8,192 MiB; the fixed time (0.946 s; `m66-h-1`: 0.888 s) comes from
   the measured trees only. For larger trees the constant ns per float may under-predict; the safety factor, the floor and the labelled
   `solver-timeout` are the mitigation. OPEN (not run, a CI job on a dedicated runner; planned in the header of
   `tools/hu-time-model-0370m66.cjs`): measure trees of 2 to 8 GB in both storages, then decide whether ns per float should be a
@@ -185,6 +205,8 @@ it, so every recorded action stays in the abstracted tree at its exact amount; t
   the builds `94e4ca4f56a7eba9` and `9b2a6872974ce265` (both: flop exact 4,090.3 MiB, U1 3,166.6, U2 3,056.4, U3 2,281, U4 669.3, U5
   189.6 MiB = the level used; turn 48 MiB and river 0.6 MiB exact; 44.7 s and 42.1 s; evidence
   `evidence/0.37.0-m66/abstraction-real/river-bet-13.json`).
+  Package I ran the same test with the FINAL build `7f6da16c6019e6a4`: pass (`evidence/0.37.0-m66/integration-537/`; the evidence file
+  above stays the record of the two earlier builds).
 - Not covered by a test: the refusal `abstraction-mapping-failed` through the analyzer (the translator always keeps the recorded
   amounts, so no input reaches it; `AB.mappings` detecting a changed amount is unit-tested).
 - NOT RUN: the effect of abstraction on the downstream ranges and on the decision's strategy (a benchmark question for package B, on
@@ -192,15 +214,18 @@ it, so every recorded action stays in the abstracted tree at its exact amount; t
 
 ## 3. P1 leftovers
 
-- `tools/engine-manifest-0370m65.cjs --workbench 0.37.0-m6.6` builds the 5.37 manifest: made from TEMPORARY copies of the 5.37 build
-  `94e4ca4f56a7eba9` (`<em537>/src/build/linux/mwcli` run here for `--build-id` and `--capabilities`; `<em537>/src/build/windows/mwcli.exe`
-  with `--build`, `--api-version 1.1.0` and the `--capabilities` list read from the Linux program of the same build). No binary is
+- `tools/engine-manifest-0370m65.cjs --workbench 0.37.0-m6.6` builds the 5.37 manifest: made (package I) from TEMPORARY copies of the
+  FINAL 5.37 build `7f6da16c6019e6a4` (`<em537>/src/build/linux/mwcli`, SHA-256 `f2ba4d20...6ec3`, run here for `--build-id` and
+  `--capabilities`; `<em537>/src/build/windows/mwcli.exe`, SHA-256 `15082670...8f96`, not started, with `--build`, `--api-version 1.2.0`
+  and the `--capabilities` list `7f8469d8a33cab7f, 2e68f567199245a4` read from the Linux program of the same build). Package H made
+  them from the earlier build `94e4ca4f56a7eba9` (API 1.1.0, list `2e68f567199245a4`); those bytes are replaced. No binary is
   committed; the manifests are `evidence/0.37.0-m66/engine-manifest-537/`. `tests/engine-manifest-537-0370m66.test.cjs` checks them and
   regenerates the Linux one byte for byte when `EIGHTMAX_M66_MWCLI_537` names that program. The default of the tool stays
   `0.37.0-m6.5` (it regenerates the three bundled 6.5 manifests byte for byte).
   The Windows build id is also checked STATICALLY (review finding 8): the tool's opt-in `--check-embedded-build` scans a program that it
-  does not start for the string `EightMaxBuild=<hex16>` the engine embeds; `mwcli.exe` of the evidence (SHA-256 `7cddcf50...`) embeds
-  exactly `EightMaxBuild=94e4ca4f56a7eba9`, recorded in `source.buildEmbeddedCheck` of the Windows manifest. The API version of the
+  does not start for the string `EightMaxBuild=<hex16>` the engine embeds; `mwcli.exe` of the evidence (SHA-256 `15082670...8f96`)
+  embeds exactly `EightMaxBuild=7f6da16c6019e6a4`, recorded in `source.buildEmbeddedCheck` of the Windows manifest (package H: the
+  earlier `mwcli.exe`, SHA-256 `7cddcf50...`, embedded `EightMaxBuild=94e4ca4f56a7eba9`). The API version of the
   Windows program cannot be read statically; it is still taken from the Linux program of the same build (stated in `source.note`).
 - Current-version stamps: `createdBy.workbench` and the report titles of `tools/solver-coverage-0370m65.cjs`,
   `tools/decisions62-0370m65.cjs`, `tools/hu-budgets-0370m65.cjs`, `tools/coverage-matrix-0370m65.cjs`, `tools/ev-samples-0370m65.cjs`,
@@ -213,7 +238,13 @@ it, so every recorded action stays in the abstracted tree at its exact amount; t
 
 ## 4. Release blockers and notes (review of package H)
 
-- RELEASE BLOCKER (finding 7): the 5.37 manifests (`evidence/0.37.0-m66/engine-manifest-537/`) and the time model
+- RESOLVED by package I for the manifests and the LOCAL model terms (was: RELEASE BLOCKER, finding 7): the manifests and the local
+  runs were made again on the final 5.37 build `7f6da16c6019e6a4` (section 1 "Re-measurement on the final build" and section 3). NOT
+  measured on the final build: the CI-sweep terms of the model, i.e. the compressed16 ns per float (18.052065, which sets every
+  flop-tree limit) and the 4-thread speed-up (2.195349); both remain inputs from the Milestone 6.5 CI sweep of 5.36 build
+  `4ad76a7d1c929d0c` (INTEL XEON PLATINUM 8573C), as in package H's procedure. The local compressed16 one-thread runs on the final build
+  cost less per float than that input (noriver16 about 16.7 ns, flop-uniform about 10.6 ns per float and iteration; `model.md`), which points in the conservative direction but is
+  not a CI measurement. OPEN: repeat the CI thread sweep with the final 5.37 build. The text of the finding as written by package H: the 5.37 manifests (`evidence/0.37.0-m66/engine-manifest-537/`) and the time model
   (`analysis/hu-time-model-0370m66.json`, local runs) pin the 5.37 build `94e4ca4f56a7eba9`. The 5.37 tree has since been rebuilt
   (`9b2a6872974ce265`, package S3: compact heads-up DCFR layout). Before the release both must be made again on the FINAL 5.37 build:
   the manifests with `tools/engine-manifest-0370m65.cjs --workbench 0.37.0-m6.6` (Windows with `--check-embedded-build`), the local

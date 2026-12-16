@@ -18,12 +18,18 @@
  *   7.6 Store        stored states and saved results (load / save);
  *   7.7 Compare      two engines or two budgets on the same decision, side by side, with the differences;
  *   7.8 Export       the complete report as JSON and as one self-contained HTML page (no script, no external asset).
+ *   0.37.0 Milestone 6.6 (package U, design 7 and 8.3): the active solver with HOW it was chosen; progress with an ETA (deals/s of the
+ *                    training, the heads-up solve's time model and its resource-aware limit; never guessed); the measured speed per stage;
+ *                    which EV run was judged; a convergence summary (heads-up exploitability, value stability); a plain-language table
+ *                    for every code (src/solver-explain-0370m66.js) in the result and in every refusal message; the abstracted class with
+ *                    its label; compare rows for the EV run, policy, fallback, abstraction and exploitability;
+ *   7.9 Strategy database  list, verify, export / import, prune and compare of the persistent strategy store.
  * Nothing here touches the simulator, its controls, capture or input; no decision is executed; nothing is sent to a table.
  * Pure helpers are exported for Node tests (global WorkbenchSolverAnalysisUI65 in the browser). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-analysis-report-0370m65.js'), require('./solver-analysis-result.js'), require('./hand-replay.js'), require('./decision-validator.js'));
-  else root.WorkbenchSolverAnalysisUI65 = factory(root.WorkbenchSolverAnalysisReport65, root.WorkbenchSolverAnalysisResult, root.WorkbenchHandReplay, root.WorkbenchDecisionValidator);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (REP, R, HR, DV) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-analysis-report-0370m65.js'), require('./solver-analysis-result.js'), require('./hand-replay.js'), require('./decision-validator.js'), require('./solver-explain-0370m66.js'), require('./solver-analysis-view-0370m66.js'));
+  else root.WorkbenchSolverAnalysisUI65 = factory(root.WorkbenchSolverAnalysisReport65, root.WorkbenchSolverAnalysisResult, root.WorkbenchHandReplay, root.WorkbenchDecisionValidator, root.WorkbenchSolverExplain66, root.WorkbenchSolverAnalysisView66);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (REP, R, HR, DV, X, V) {
   'use strict';
 
   const VERSION = 1;
@@ -34,7 +40,13 @@
   const ROUTE_FEATURES = Object.freeze({ 'preflop-mccfr': 'preflop MCCFR', 'mw-mccfr-postflop': 'postflop multiway MCCFR', 'hu-dcfr': 'heads-up DCFR' });
   const CSS = '#sa65 h4{margin:12px 0 4px}#sa65 .sa65-grid{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}#sa65 progress{width:100%;height:24px}'
     + '#sa-panel button,#sa-panel select,#sa-panel input{min-height:24px;box-sizing:border-box}#sa-panel input[type=checkbox]{min-width:24px}#sa-panel button{min-width:24px}#sa-panel summary{min-height:24px;line-height:24px}'
-    + '#sa65 input[type=number]{width:120px}#sa65 td,#sa65 th{overflow-wrap:anywhere}#sa65 .sa65-mono{font-family:monospace}#sa65 .sa65-diff{color:#e6b45c;font-weight:700}';
+    + '#sa65 input[type=number]{width:120px}#sa65 td,#sa65 th{overflow-wrap:anywhere}#sa65 .sa65-mono{font-family:monospace}#sa65 .sa65-diff{color:#e6b45c;font-weight:700}'
+    + '#sa65 input[type=text]{width:420px;max-width:100%}#sa65 .sa66-explain td:nth-child(4),#sa65 .sa66-explain td:nth-child(5){min-width:260px}';   // 0.37.0 Milestone 6.6 (package U)
+  /** 0.37.0 Milestone 6.6 (package U): a refusal of the service in words: 'what (status code): message - what it means; what you can do'. */
+  function refusalText(what, status, json) {
+    const j = isObj(json) ? json : {}, e = X.explain(j.code);
+    return what + ' (' + status + ' ' + (j.code || '') + '): ' + (j.message || '') + (j.code ? ' - ' + (e.known ? e.meaning + ' What you can do: ' + e.action : 'no plain-language explanation for this code') : '');
+  }
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const fin = (v) => typeof v === 'number' && Number.isFinite(v);
   const isInt = Number.isSafeInteger;
@@ -141,7 +153,7 @@
     const sv = R.validate(result);
     return { ok: sv.ok, verdict: sv.ok ? 'structure-verified' : 'rejected', checks: [{ name: 'result format and honesty rules', ok: sv.ok, notCheckable: false, detail: sv.problems.slice(0, 6).map((x) => x.code + ': ' + x.message).join('; ') }] };
   }
-  const helpers = Object.freeze({ VERSION, MODES, DEFAULT_RUN, QUICK, STREETS, readRun, engineRows, progressRows, progressFraction, budgetStabilityText, budgetDetailText, verifyResult65 });
+  const helpers = Object.freeze({ VERSION, MODES, DEFAULT_RUN, QUICK, STREETS, readRun, engineRows, progressRows, progressFraction, budgetStabilityText, budgetDetailText, verifyResult65, refusalText });
 
   // ------------------------------------------------------------------------------------------------------------ the section
   function mount(win, doc) {
@@ -150,7 +162,7 @@
     const api = typeof P.api === 'function' ? P.api : null, U64 = win.WorkbenchSolverAnalysisUI || null;
     const el = (tag, text, cls) => { const n = doc.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
     const $ = (id) => doc.getElementById(id);
-    const S = { comp: null, engines: null, hw: null, runs: [], view: null, poll: null, store: null, saved: [], shown: null, compare: null, status: null, inited: false };
+    const S = { comp: null, engines: null, hw: null, runs: [], view: null, poll: null, store: null, saved: [], shown: null, compare: null, status: null, inited: false, db: null, dbOut: null };
 
     function kv(parent, rows) { const t = el('table'); for (const [k, v] of rows) { const tr = el('tr'); tr.appendChild(el('th', k)); tr.appendChild(el('td', v)); t.appendChild(tr); } parent.appendChild(t); return t; }
     function table(parent, head, rows) { const t = el('table'), h = el('tr'); for (const x of head) h.appendChild(el('th', x)); t.appendChild(h); for (const r of rows) { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', x === null || x === undefined ? '-' : x)); t.appendChild(tr); } parent.appendChild(t); return t; }
@@ -177,6 +189,7 @@
     // 7.1 engines
     part('sa65-s-engines', '7.1 Engines');
     const act = el('p', 'Active engine: -'); act.id = 'sa65-active'; cur.appendChild(act);
+    const how = el('p', '', 'muted'); how.id = 'sa66-active-how'; cur.appendChild(how);   // 0.37.0 Milestone 6.6: id, version, build and how chosen
     const eng = el('div'); eng.id = 'sa65-engines'; cur.appendChild(eng);
     let row = el('div', null, 'action-row');
     const engSel = field(row, 'Engine', select('sa65-engine-choice', []));
@@ -249,7 +262,36 @@
     row.appendChild(button('sa65-export-json', 'Export report (.json)', 'quiet', () => exportReport('json')));
     row.appendChild(button('sa65-export-html', 'Export report (.html, offline, no external assets)', 'quiet', () => exportReport('html')));
     cur.appendChild(row);
-    const st = el('p', '', 'muted'); st.id = 'sa65-status'; st.setAttribute('role', 'status'); cur.appendChild(st);
+    // 7.9 strategy database (0.37.0 Milestone 6.6, package U)
+    part('sa66-s-database', '7.9 Strategy database: list, verify, export / import, prune and compare stored states');
+    cur.appendChild(el('p', 'The persistent strategy store of the Workbench data folder. Verify checks every state\'s SHA-256 and REMOVES a state that fails (unless in use); prune removes states; import checks a bundle completely before anything is copied. Changes wait while an engine run is active.', 'muted'));
+    row = el('div', null, 'sa65-grid');
+    row.appendChild(button('sa66-db-refresh', 'Load the list', 'quiet', () => dbRefresh()));
+    const dbEntry = field(row, 'Entry', select('sa66-db-entry', [['', '(all entries)']]));
+    row.appendChild(button('sa66-db-verify', 'Verify (removes states that fail)', 'quiet', () => dbVerify()));
+    row.appendChild(button('sa66-db-remove', 'Remove the chosen entry', 'danger', () => dbPrune('remove')));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbName = el('input'); dbName.type = 'text'; dbName.id = 'sa66-db-name'; dbName.value = 'strategies-' + new Date().toISOString().slice(0, 10); field(row, 'Export name', dbName);
+    row.appendChild(button('sa66-db-export', 'Export the chosen entry (or all) as a bundle', 'quiet', () => dbExport()));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbBundle = el('input'); dbBundle.type = 'text'; dbBundle.id = 'sa66-db-bundle'; dbBundle.placeholder = 'absolute path of an exported bundle folder (made by Export) on the service computer'; field(row, 'Bundle to import', dbBundle);
+    const dbAll = el('input'); dbAll.type = 'checkbox'; dbAll.id = 'sa66-db-all'; field(row, 'also states the active engine cannot reuse', dbAll);
+    row.appendChild(button('sa66-db-import', 'Import the bundle', 'quiet', () => dbImport()));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbMaxN = field(row, 'Keep at most (entries)', inputNum('sa66-db-max-entries', '', 1)), dbMaxMiB = field(row, 'Keep at most (MiB)', inputNum('sa66-db-max-mib', '', 1));
+    const dbIncompat = el('input'); dbIncompat.type = 'checkbox'; dbIncompat.id = 'sa66-db-incompat'; field(row, 'remove states the active engine cannot reuse', dbIncompat);
+    row.appendChild(button('sa66-db-prune', 'Prune', 'danger', () => dbPrune('limits')));
+    cur.appendChild(row);
+    row = el('div', null, 'sa65-grid');
+    const dbA = field(row, 'State A', select('sa66-db-a', [])), dbB = field(row, 'State B', select('sa66-db-b', []));
+    row.appendChild(button('sa66-db-compare', 'Compare A and B', 'quiet', () => dbCompare()));
+    cur.appendChild(row);
+    const dbList = el('div'); dbList.id = 'sa66-db-list'; cur.appendChild(dbList);
+    const dbOut = el('div'); dbOut.id = 'sa66-db-out'; cur.appendChild(dbOut);
+    const st = el('p', '', 'muted'); st.id = 'sa65-status'; st.setAttribute('role', 'status'); sec.appendChild(st);   // 0.37.0 Milestone 6.6: after 7.9 (was the end of 7.8)
     panel.insertBefore(sec, honesty);
 
     // ---- engines ----
@@ -267,12 +309,13 @@
       if (!serviceOk()) { renderEngines(); return; }
       const r = await call('engines/compatibility');
       S.comp = r.status === 200 ? r.json : null;
-      if (!S.comp) say('Engine list: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error');
+      if (!S.comp) say(refusalText('Engine list', r.status, r.json), 'error');
       renderEngines();
     }
     function renderEngines() {
       const b = box('sa65-engines'); engSel.textContent = ''; runEng.textContent = ''; const o0 = el('option', 'the active engine'); o0.value = ''; runEng.appendChild(o0);
       const c = S.comp;
+      const ie = V.engineInEffect(c); how.textContent = ie.text; how.dataset.how = ie.ok ? ie.how : '';   // 0.37.0 Milestone 6.6: id, version, build, how chosen
       if (!c) { act.textContent = 'Active engine: - (' + (serviceOk() ? 'not loaded' : 'no engine manager') + ')'; act.dataset.engine = ''; b.appendChild(el('p', 'No engine list.', 'muted')); renderButtons(); return; }
       const cur = isObj(c.current) && c.current.engineId ? c.current : null, ce = cur ? arr(c.engines).find((e) => e.engineId === cur.engineId) : null;
       act.textContent = 'Active engine: ' + (cur ? cur.engineId + (ce ? ' (EightMax ' + ce.engineVersion + ', build ' + ce.build + ', ' + ce.status + ', ' + (ce.label || '') + ')' : '') + ' - ' + cur.how : 'none (' + (c.current && c.current.code) + ': ' + (c.current && c.current.message) + ')');
@@ -282,12 +325,15 @@
       const sel = arr(c.engines).find((e) => e.usable && !e.active); if (sel) engSel.value = sel.engineId;
       const sl = isObj(c.selection) ? c.selection : {};
       b.appendChild(el('p', 'Selection: ' + (sl.selected ? sl.selected : 'none (the default engine is used)') + '; previous: ' + (sl.previous || 'none') + '. Selecting or rolling back changes only the Workbench data dir, never the package; a rejected engine is never replaced silently.', 'muted'));
+      // 0.37.0 Milestone 6.6: what the rejection codes mean
+      const rej = arr(c.engines).filter((e) => !e.usable && e.code).map((e) => ({ code: e.code, where: 'engine ' + e.engineId }));
+      if (rej.length) { const t2 = table(b, V.EXPL_HEAD, X.explainList(rej).map((x) => [x.code, x.kindText, rej.filter((y) => y.code === x.code).map((y) => y.where).join(', '), x.meaning, x.action])); t2.id = 'sa66-engine-explain'; t2.className = 'sa66-explain'; }
       renderButtons();
     }
     async function engineChange(what) {
       const r = what === 'select' ? await call('engines/select', 'POST', { engineId: engSel.value }) : await call('engines/rollback', 'POST', {});
       if (r.status === 200) say((what === 'select' ? 'Selected ' : 'Rolled back to ') + r.json.selected + ' (previous ' + (r.json.previous || 'none') + ').', 'ok');
-      else say((what === 'select' ? 'Select' : 'Roll back') + ' refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      else say(refusalText((what === 'select' ? 'Select' : 'Roll back') + ' refused', r.status, r.json), 'error');
       S.hw = null; await refreshEngines(); renderHardware();
     }
 
@@ -297,7 +343,7 @@
       const id = runEng.value || (S.comp && S.comp.current ? S.comp.current.engineId : '');
       const r = await call('hardware?refresh=1' + (id ? '&engineId=' + encodeURIComponent(id) : ''));   // the button always probes again
       if (r.status === 200) { S.hw = r.json; say('Hardware probed for ' + (r.json.engineId || 'the active engine') + (r.json.hardwareCode ? ' (no --hardware: ' + r.json.hardwareCode + ')' : '') + '.', 'ok'); }
-      else say('Hardware: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error');
+      else say(refusalText('Hardware', r.status, r.json), 'error');
       renderHardware();
     }
     function renderHardware() {
@@ -345,7 +391,7 @@
       const rr = readRun(formValues(), S.status.limits.maximum); if (!rr.ok) { say('Not started: ' + rr.problems.join('; '), 'error'); return; }
       const body = Object.assign(rr.body, over || {}, { record: d.rec, actionIndex: d.k });
       const r = await call('runs', 'POST', body);
-      if (r.status !== 202) { say('Run refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; }
+      if (r.status !== 202) { say(refusalText('Run refused', r.status, r.json), 'error'); return; }
       S.view = { id: r.json.runId, state: 'running', progress: {} }; say('Run ' + r.json.runId + ' started (' + body.mode + ', action ' + d.k + (body.label ? ', ' + body.label : '') + ').', 'ok');
       renderProgress(); renderButtons(); poll();
     }
@@ -361,7 +407,7 @@
     async function control(what) {
       if (!S.view) return;
       const r = await call('runs/' + S.view.id + '/' + what, 'POST', {});
-      if (r.status === 200 || r.status === 202) say(what + ': ' + r.json.state + '.', 'ok'); else say(what + ' refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      if (r.status === 200 || r.status === 202) say(what + ': ' + r.json.state + '.', 'ok'); else say(refusalText(what + ' refused', r.status, r.json), 'error');
       if (what === 'resume' && (r.status === 202)) { S.view.state = 'running'; poll(); }
       if (what === 'cancel' && r.status === 200) await fetchView();
       renderButtons();
@@ -384,7 +430,9 @@
       const b = box('sa65-progress'), v = S.view;
       if (!v) { b.appendChild(el('p', 'No run yet.', 'muted')); bar.value = 0; return; }
       bar.value = progressFraction(v); b.dataset.state = v.state || '';
-      const t = kv(b, [['Run', v.id + (v.engine ? ' on ' + v.engine.engineId + ' (' + v.engine.engineVersion + ')' : '')]].concat(progressRows(v))); t.id = 'sa65-progress-table';
+      const t = kv(b, [['Run', v.id + (v.engine ? ' on ' + v.engine.engineId + ' (EightMax ' + v.engine.engineVersion + ', build ' + (v.engine.build || '?') + ')' : '')]].concat(progressRows(v))); t.id = 'sa65-progress-table';
+      // 0.37.0 Milestone 6.6: speed, ETA (with its basis; never guessed) and the time limits
+      const eta = V.progressEta(v); if (eta.rows.length) { const te = kv(b, eta.rows); te.id = 'sa66-eta'; te.dataset.eta = eta.etaSeconds === null ? '' : String(Math.round(eta.etaSeconds)); }
       if (arr(v.trainings).length) { const tt = table(b, ['State', 'How', 'Deals', 'Chunks', 'Threads requested / used', 'Peak memory', 'Time'], v.trainings.map((x) => [REP.short(x.key), x.how, int(x.deals), x.chunks || '-', (x.threadsRequested || '-') + ' / ' + (fin(x.threadsUsed) ? x.threadsUsed : '-'), mib(x.peakRssMiB), secs(x.ms)])); tt.id = 'sa65-trainings'; }
     }
     async function refreshRuns() {
@@ -400,6 +448,11 @@
       $('sa65-run-2b').disabled = !(on && ((S.shown && S.shown.view) || String(cmpA.value).startsWith('run:'))) || running || paused; $('sa65-run-other').disabled = $('sa65-run-2b').disabled;
       $('sa65-export-json').disabled = !S.shown && !S.compare; $('sa65-export-html').disabled = $('sa65-export-json').disabled;
       for (const i of [modeSel, runEng, thr, mem, tmo, evs, chk, str, bat, sto, huf].concat(Object.values(bud))) i.disabled = !on || running;
+      // 0.37.0 Milestone 6.6 (package U): the strategy database (changes wait while an engine run is active; the service refuses them too)
+      const dbn = S.db && isObj(S.db.persistent) ? arr(S.db.persistent.entries).length : 0;
+      $('sa66-db-refresh').disabled = !on; $('sa66-db-verify').disabled = !on || running || !S.db; $('sa66-db-remove').disabled = !on || running || !dbn; $('sa66-db-export').disabled = !on || running || !dbn;
+      $('sa66-db-import').disabled = !on || running; $('sa66-db-prune').disabled = !on || running || !S.db; $('sa66-db-compare').disabled = !on || dbn < 1;
+      for (const i of [dbEntry, dbName, dbBundle, dbAll, dbMaxN, dbMaxMiB, dbIncompat, dbA, dbB]) i.disabled = !on;
     }
 
     // ---- result ----
@@ -418,7 +471,7 @@
       const e0 = REP.engineOf(r);
       kv(b, [['Engine', (e0.engineId || '-') + ' (EightMax ' + (e0.version || '?') + ', build ' + (e0.build || '?') + ', ' + (e0.label || '') + ', identity ' + (e0.identityVerified ? 'verified' : 'NOT verified') + ')'],
         ['Route / root street', (REP.ROUTE_TEXT[r.route] || r.route || '-') + ' / ' + (r.rootStreet || '-')],
-        ['Result class (analyzer)', r.resultClass || '-'], ['Result class (quality checks)', conv && conv.classification ? conv.classification.resultClass + ' - ' + conv.classification.rule : 'NOT RUN (computed by the service for its runs)'],
+        ['Result class (analyzer)', V.classText(r.resultClass)], ['Result class (quality checks)', conv && conv.classification ? conv.classification.resultClass + ' - ' + conv.classification.rule : 'NOT RUN (computed by the service for its runs)'],
         ['Coverage status', isObj(r.coverage) ? r.coverage.status : '-']]).id = 'sa65-summary';
       const kind = isObj(r.source) ? r.source.kind : 'none';
       const withheld = isObj(r.source) && isObj(r.source.detail) && isObj(r.source.detail.withheld) ? arr(r.source.detail.withheld.actions) : [];
@@ -436,6 +489,7 @@
       if (fba.rows.length) table(b, fba.head, fba.rows).id = 'sa66-fallback-by-action';
       const evr = REP.evRunRows(r), evp = el('p', evr.text, evr.decision === 'capped' || evr.decision === 'secondFailed' ? 'sa-warn' : evr.available ? '' : 'muted'); evp.id = 'sa66-ev-runs-text'; b.appendChild(evp);
       if (evr.rows.length) table(b, evr.head, evr.rows).id = 'sa66-ev-runs';
+      const ej = V.evJudged(r), ejp = el('p', ej.text); ejp.id = 'sa66-ev-judged'; ejp.dataset.judged = ej.judged || ''; b.appendChild(ejp);   // package U: which EV run was judged
       // 0.37.0 Milestone 6.6 (package H, design 4 items 4 and 6): an ABSTRACTED heads-up tree (never silent) and the DCFR time limit
       const ab = REP.abstractionRows(r), abp = el('p', ab.text, ab.abstracted ? 'sa-warn' : 'muted'); abp.id = 'sa66-abstraction-text'; b.appendChild(abp);
       if (ab.rows.length) table(b, ab.head, ab.rows).id = 'sa66-abstraction';
@@ -452,8 +506,11 @@
             fin(s.exploitabilityPct) ? s.exploitabilityPct + ' % of the pot' + (s.targetReached === false ? ' (target not reached)' : '') : '-', REP.short(s.stateSha256)]));
         t.id = 'sa65-stages';
       } else b.appendChild(el('p', 'No stage was calculated (' + (isObj(r.coverage) ? r.coverage.status : '-') + ').', 'muted')).id = 'sa65-stages';
+      const rates = V.stageRates(r, v ? v.trainings : null); if (rates.length) { b.appendChild(el('h4', 'Measured speed per stage (after it ran)')); table(b, V.RATE_HEAD, rates).id = 'sa66-rates'; }   // package U
       // convergence
       b.appendChild(el('h4', 'Convergence (analysis/quality.cjs)'));
+      // 0.37.0 Milestone 6.6 (package U): the summary - heads-up exploitability (within the solved tree), value stability (reported, never a gate)
+      table(b, V.CONV_HEAD, V.convergenceRows(r, conv)).id = 'sa66-convergence-summary';
       if (conv && arr(conv.checks).length) {
         const t = table(b, ['Check', 'Status', 'Measured', 'Threshold', 'Detail'], conv.checks.map((c) => [c.id, c.status, c.measured === null || c.measured === undefined ? '-' : clip(JSON.stringify(c.measured), 120), c.threshold === null || c.threshold === undefined ? '-' : (typeof c.threshold === 'object' ? clip(JSON.stringify(c.threshold), 80) : String(c.threshold)) + (c.unit ? ' ' + c.unit : ''), (typeof c.detail === 'string' ? c.detail : c.detail === null || c.detail === undefined ? '' : c.id === 'budget-stability' ? budgetDetailText(c) : clip(JSON.stringify(c.detail), 200)) + (c.method ? ' [' + c.method + ']' : '')]));
         t.id = 'sa65-convergence';
@@ -467,6 +524,10 @@
       b.appendChild(el('p', 'Refusals and errors (reason codes):')); list(b, lim.refusals.map((x) => x.code + ': ' + x.message), 'none').id = 'sa65-refusals';
       b.appendChild(el('p', 'NOT RUN / not checkable here:')); list(b, lim.notRun, 'none').id = 'sa65-notrun';
       const warn = list(b, (isObj(r.coverage) ? arr(r.coverage.warnings) : []).filter((w) => w.code !== 'model-assumption').map((w) => 'WARNING ' + w.code + ': ' + w.message), 'No other warnings.'); warn.id = 'sa65-warnings';
+      // 0.37.0 Milestone 6.6 (package U): every code of this result in plain language (one table, src/solver-explain-0370m66.js)
+      b.appendChild(el('h4', 'What the codes mean (plain language)'));
+      const ex = V.explanationRows(r, conv, lim.refusals.map((x) => ({ code: x.code, where: 'refusal / error', message: x.message })));
+      const xt = table(b, ex.head, ex.rows); xt.id = 'sa66-explain'; xt.className = 'sa66-explain';
       const hp = el('p', REP.HONESTY, 'sa-banner'); hp.id = 'sa65-honesty'; b.appendChild(hp);
     }
 
@@ -474,7 +535,7 @@
     async function refreshStore() {
       if (!serviceOk()) return;
       const r = await call('store'); S.store = r.status === 200 ? r.json : null;
-      if (!S.store) say('Store: ' + r.status + ' ' + (r.json.code || '') + ' ' + (r.json.message || ''), 'error'); else S.saved = arr(S.store.results);
+      if (!S.store) say(refusalText('Store', r.status, r.json), 'error'); else S.saved = arr(S.store.results);
       renderStore(); renderCompareChoices();
     }
     function renderStore() {
@@ -493,12 +554,12 @@
     async function saveShown() {
       if (!S.shown || !S.shown.view) return;
       const r = await call('store/results', 'POST', { runId: S.shown.view.id });
-      if (r.status === 200) say('Saved as ' + r.json.id + ' (store states kept: ' + arr(r.json.storeKeys).length + ').', 'ok'); else say('Save refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error');
+      if (r.status === 200) say('Saved as ' + r.json.id + ' (store states kept: ' + arr(r.json.storeKeys).length + ').', 'ok'); else say(refusalText('Save refused', r.status, r.json), 'error');
       await refreshStore();
     }
     async function loadSaved(id) {
       const r = await call('store/results/' + encodeURIComponent(id));
-      if (r.status !== 200) { say('Load refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; }
+      if (r.status !== 200) { say(refusalText('Load refused', r.status, r.json), 'error'); return; }
       const s = r.json.saved, sc = arr(r.json.storeChecks);
       show({ result: s.result, origin: 'saved result ' + s.id, convergence: s.convergence, saved: s, storeChecks: sc, view: null });
       say('Loaded ' + s.id + ': store states ' + (sc.length ? sc.map((c) => REP.short(c.key) + ' ' + (c.ok ? 'present and intact' : c.code)).join(', ') : 'not kept (scratch store)') + '.', sc.every((c) => c.ok) ? 'ok' : 'error');
@@ -530,7 +591,7 @@
       const ref = (v) => { const [k, id] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)]; return k === 'run' ? { runId: id } : k === 'saved' ? { savedId: id } : { entry: id }; };
       const a = ref(cmpA.value), b = ref(cmpB.value);
       let c = null;
-      if (!a.entry && !b.entry && serviceOk()) { const r = await call('compare', 'POST', { a, b }); if (r.status === 200) c = r.json.compare; else { say('Compare refused (' + r.status + ' ' + (r.json.code || '') + '): ' + (r.json.message || ''), 'error'); return; } }
+      if (!a.entry && !b.entry && serviceOk()) { const r = await call('compare', 'POST', { a, b }); if (r.status === 200) c = r.json.compare; else { say(refusalText('Compare refused', r.status, r.json), 'error'); return; } }
       else {
         const res = async (x) => { if (x.entry) { const e = arr(P.entries).find((y) => String(y.id) === x.entry); return e ? e.result : null; } const r = await call(x.runId ? 'runs/' + x.runId : 'store/results/' + x.savedId); return r.status === 200 ? (x.runId ? r.json.result : r.json.saved.result) : null; };
         c = REP.compareResults(await res(a), await res(b), [cmpA.options[cmpA.selectedIndex].text, cmpB.options[cmpB.selectedIndex].text]);
@@ -545,13 +606,81 @@
       const [x, y] = c.sides;
       const t = table(b, ['', 'A', 'B'], [['Label', x.label, y.label], ['Engine', x.engine.engineId + ' ' + x.engine.version + ' build ' + x.engine.build, y.engine.engineId + ' ' + y.engine.version + ' build ' + y.engine.build],
         ['Route / root', x.route + ' / ' + x.rootStreet, y.route + ' / ' + y.rootStreet], ['Budgets', x.budgets.map((s) => s.street + ' ' + int(s.budget)).join(', '), y.budgets.map((s) => s.street + ' ' + int(s.budget)).join(', ')],
-        ['Result class', x.resultClass, y.resultClass], ['Strategy source', x.sourceKind, y.sourceKind], ['EV fallback influence', x.influence, y.influence], ['State SHA-256 per stage', x.stateSha256s.map(REP.short).join(', '), y.stateSha256s.map(REP.short).join(', ')]]);
+        ['Result class', x.resultClass, y.resultClass], ['Strategy source', x.sourceKind, y.sourceKind], ['EV fallback influence', x.influence, y.influence], ['State SHA-256 per stage', x.stateSha256s.map(REP.short).join(', '), y.stateSha256s.map(REP.short).join(', ')],
+        // 0.37.0 Milestone 6.6 (package U)
+        ['EV run judged / policy', (x.evJudged || '-') + ' / ' + (x.evPolicy || '-'), (y.evJudged || '-') + ' / ' + (y.evPolicy || '-')], ['Largest action fallback share', pct(fin(x.maxActionFallbackShare) ? x.maxActionFallbackShare : x.maxFallbackShare), pct(fin(y.maxActionFallbackShare) ? y.maxActionFallbackShare : y.maxFallbackShare)],
+        ['Abstracted tree', x.abstracted ? 'yes (approximate-abstracted)' : 'no', y.abstracted ? 'yes (approximate-abstracted)' : 'no'], ['Heads-up exploitability', fin(x.huExploitabilityPct) ? x.huExploitabilityPct + ' % of the pot' : '-', fin(y.huExploitabilityPct) ? y.huExploitabilityPct + ' % of the pot' : '-']]);
       t.id = 'sa65-compare-sides';
       const t2 = table(b, ['Action', 'Frequency A', 'Frequency B', 'Difference', 'EV A (bb)', 'EV B (bb)', 'Difference', '95 % A', '95 % B', 'Intervals overlap'], c.actions.map((a) => [a.label, pct(a.freqA), pct(a.freqB), fin(a.freqDiff) ? pct(a.freqDiff) : '-', f3(a.evA), f3(a.evB), fin(a.evDiff) ? REP.fmtNum(a.evDiff, 4) : '-', ci(a.ciA), ci(a.ciB), a.intervalsOverlap === null ? '-' : a.intervalsOverlap ? 'yes' : 'NO']));
       t2.id = 'sa65-compare-actions';
       b.appendChild(el('p', 'States identical: ' + (c.statesIdentical ? 'yes (bit for bit)' : 'no') + '; specs identical: ' + (c.specsIdentical ? 'yes' : 'no') + '; largest frequency difference ' + (fin(c.maxFreqDiff) ? pct(c.maxFreqDiff) : '-') + ', largest EV difference ' + (fin(c.maxEvDiff) ? REP.fmtNum(c.maxEvDiff, 4) + ' bb' : '-') + '.')).id = 'sa65-compare-summary';
       const bs = c.budgetStability || {}; b.appendChild(el('p', budgetStabilityText(bs), bs.status === 'PASS' ? 'sa-good' : 'sa-warn')).id = 'sa65-budget-stability';
       const dl = list(b, c.differences.map((d) => d.what + ': ' + (d.a === null ? '' : 'A ' + (typeof d.a === 'string' ? d.a : JSON.stringify(d.a)) + ', ') + 'B ' + (typeof d.b === 'string' ? d.b : JSON.stringify(d.b))), 'No differences.'); dl.id = 'sa65-differences';
+    }
+
+    // ---- 7.9 strategy database (0.37.0 Milestone 6.6, package U) ----
+    async function dbRefresh() {
+      if (!serviceOk()) return;
+      const r = await call('store'); S.db = r.status === 200 ? r.json : null;
+      if (!S.db) say(refusalText('Strategy database', r.status, r.json), 'error'); else say('Strategy database: ' + arr(S.db.persistent && S.db.persistent.entries).length + ' stored state(s).', 'ok');
+      renderDb(); renderButtons();
+    }
+    function renderDb() {
+      const b = box('sa66-db-list'), d = S.db, p = d && isObj(d.persistent) && !d.persistent.code ? d.persistent : null, keep = [dbEntry.value, dbA.value, dbB.value];
+      for (const sel of [dbEntry, dbA, dbB]) sel.textContent = '';
+      const o0 = el('option', '(all entries)'); o0.value = ''; dbEntry.appendChild(o0);
+      if (!p) { b.appendChild(el('p', d ? 'The store is not usable: ' + (d.persistent && d.persistent.code ? refusalText('store', 409, d.persistent) : 'no answer') : 'Not loaded (Load the list).', 'muted')); return; }
+      b.appendChild(el('p', 'Store ' + (p.dir || '-') + ': ' + arr(p.entries).length + ' state(s), ' + mib(fin(p.totalBytes) ? p.totalBytes / 1048576 : null) + (isObj(p.limits) ? ' (limits ' + int(p.limits.maxEntries) + ' entries, ' + mib(p.limits.maxBytes / 1048576) + ')' : '') + '; paused or interrupted training runs: ' + arr(p.runs).length + '.'));
+      const t = table(b, V.STORE_HEAD, V.storeRows(d)); t.id = 'sa66-db-table';
+      for (const x of arr(p.entries)) for (const sel of [dbEntry, dbA, dbB]) { const o = el('option', REP.short(x.key) + ' - ' + int(x.deals) + ' deals, build ' + x.build + ', ' + x.origin); o.value = x.key; sel.appendChild(o); }
+      [dbEntry.value, dbA.value, dbB.value] = keep.map((k, i) => (k && arr(p.entries).some((x) => x.key === k) ? k : i === 0 ? '' : arr(p.entries)[Math.min(i - 1, arr(p.entries).length - 1)] ? arr(p.entries)[Math.min(i - 1, arr(p.entries).length - 1)].key : ''));
+    }
+    function dbShow(title, rows, cls) { const b = box('sa66-db-out'); const h = el('p', title, cls || ''); h.id = 'sa66-db-result'; b.appendChild(h); if (rows && rows.length) list(b, rows).id = 'sa66-db-details'; }
+    async function dbVerify() {
+      const keys = dbEntry.value ? [dbEntry.value] : [];
+      const r = await call('store/verify', 'POST', { keys });
+      if (r.status !== 200) { say(refusalText('Verify refused', r.status, r.json), 'error'); dbShow(refusalText('Verify refused', r.status, r.json), [], 'sa-bad'); return; }
+      const v = r.json.verify;
+      dbShow('Verified ' + v.checked + ' state(s): ' + v.good.length + ' intact, ' + v.removed.length + ' removed, ' + v.kept.length + ' not removed (in use, or intact but trained in part by a build the active engine cannot reuse; each is listed).', v.removed.concat(v.kept).map((x) => REP.short(x.key) + ' ' + x.code + ': ' + x.message + ' - ' + X.explain(x.code).meaning), v.ok ? 'sa-good' : 'sa-bad');
+      say('Verify done.', v.ok ? 'ok' : 'error'); await dbRefresh();
+    }
+    async function dbPrune(kind) {
+      const body = {};
+      if (kind === 'remove') { if (!dbEntry.value) { say('Choose an entry to remove.', 'error'); return; } body.keys = [dbEntry.value]; }
+      else {
+        const n = String(dbMaxN.value).trim(), m = String(dbMaxMiB.value).trim();
+        if (n) body.maxEntries = Number(n); if (m) body.maxBytes = Number(m) * 1048576; if (dbIncompat.checked) body.incompatibleWithActive = true;
+        if (!n && !m && !dbIncompat.checked) { say('Prune: give a limit or tick "remove states the active engine cannot reuse".', 'error'); return; }
+      }
+      if (typeof win.confirm === 'function' && !win.confirm(kind === 'remove' ? 'Remove the stored state ' + REP.short(dbEntry.value) + '?' : 'Prune the strategy store with these settings?')) return;
+      const r = await call('store/prune', 'POST', body);
+      if (r.status !== 200) { say(refusalText('Prune refused', r.status, r.json), 'error'); dbShow(refusalText('Prune refused', r.status, r.json), [], 'sa-bad'); return; }
+      const x = r.json.prune;
+      dbShow('Pruned: ' + x.removed.length + ' state(s) removed, ' + x.skipped.length + ' skipped; ' + int(x.entries) + ' state(s) left, ' + mib(x.totalBytes / 1048576) + '.', x.removed.map((y) => 'removed ' + REP.short(y.key) + ': ' + y.reason).concat(x.skipped.map((y) => 'skipped ' + REP.short(y.key) + ': ' + y.reason)), 'sa-good');
+      say('Prune done.', 'ok'); await dbRefresh();
+    }
+    async function dbExport() {
+      const r = await call('store/export', 'POST', { name: String(dbName.value).trim(), keys: dbEntry.value ? [dbEntry.value] : [] });
+      if (r.status !== 200) { say(refusalText('Export refused', r.status, r.json), 'error'); dbShow(refusalText('Export refused', r.status, r.json), [], 'sa-bad'); return; }
+      const x = r.json.export;
+      dbShow('Exported ' + x.entries.length + ' state(s) to ' + x.bundle + ' (' + x.files + ' files, manifest SHA-256 ' + REP.short(x.manifestSha256) + '). Copy the whole folder; import checks every file.', x.entries.map((y) => REP.short(y.key) + ' - ' + int(y.deals) + ' deals, build ' + y.engineBuild), 'sa-good');
+      say('Export done.', 'ok');
+    }
+    async function dbImport() {
+      const r = await call('store/import', 'POST', { bundle: String(dbBundle.value).trim(), all: dbAll.checked });
+      if (r.status !== 200) { say(refusalText('Import refused', r.status, r.json), 'error'); dbShow(refusalText('Import refused', r.status, r.json), arr(r.json.problems), 'sa-bad'); return; }
+      const x = r.json.import;
+      dbShow('Imported ' + x.imported.length + ' state(s); ' + x.existed.length + ' were present already; ' + x.skipped.length + ' skipped' + (x.engineJudged ? ' (the active engine ' + x.engineJudged + ' cannot reuse them)' : ' (no active engine: nothing was judged, every state was imported as asked)') + '.', x.skipped.map((y) => 'skipped ' + REP.short(y.key) + ' (build ' + y.build + '): ' + y.code + ' - ' + X.explain(y.code).meaning), 'sa-good');
+      say('Import done.', 'ok'); await dbRefresh();
+    }
+    async function dbCompare() {
+      const r = await call('store/compare', 'POST', { a: dbA.value, b: dbB.value });
+      if (r.status !== 200) { say(refusalText('Compare refused', r.status, r.json), 'error'); dbShow(refusalText('Compare refused', r.status, r.json), [], 'sa-bad'); return; }
+      const c = r.json.compare, sc = V.storeCompareRows(c), b = box('sa66-db-out');
+      const h = el('p', 'Stored states compared: ' + (c.statesIdentical ? 'IDENTICAL states (bit for bit)' : 'different states') + '; same spec: ' + (c.sameSpec === null ? '-' : c.sameSpec ? 'yes' : 'no') + '; key fields that differ: ' + (c.keyFieldsDiffering.join(', ') || 'none') + '. ' + c.note + '.'); h.id = 'sa66-db-result'; b.appendChild(h);
+      table(b, sc.head, sc.rows).id = 'sa66-db-compare-table';
+      for (const x of [c.a, c.b]) if (!x.ok) b.appendChild(el('p', refusalText('State ' + REP.short(x.key), 409, x), 'sa-bad'));
+      say('Compared two stored states.', 'ok'); await dbRefresh();
     }
 
     // ---- export ----
@@ -562,6 +691,7 @@
       if (!rep) rep = REP.buildReport({ result: e ? e.result : null, convergence: e ? e.convergence : null, verification: e ? e.verification : null, origin: e && e.saved ? 'saved' : 'file', saved: e && e.saved ? { storeKeys: e.saved.storeKeys, storeChecks: e.storeChecks } : null, job: e && e.view ? e.view : null, createdAt: new Date().toISOString(), tool: 'src/solver-analysis-ui-0370m65.js' });
       rep.verification = e ? { verdict: e.verification.verdict, checks: e.verification.checks } : null;
       rep.engines = S.comp ? { current: S.comp.current, engines: engineRows(S.comp) } : null; if (!rep.hardware && S.hw) rep.hardware = S.hw;
+      if (S.comp) rep.engineInEffect = V.engineInEffect(S.comp);   // 0.37.0 Milestone 6.6 (package U)
       if (S.compare) rep.compare = S.compare;
       const name = 'solver-analysis-report-' + String(rep.decision ? rep.decision.recordKey : 'compare').replace(/[^A-Za-z0-9.-]+/g, '_') + (rep.decision ? '-a' + rep.decision.actionIndex : '');
       if (kind === 'json') download(name + '.json', JSON.stringify(rep, null, 1) + '\n', 'application/json'); else download(name + '.html', REP.reportHtml(rep), 'text/html');
@@ -572,7 +702,7 @@
     async function init() {
       if (S.inited) return; S.inited = true;
       for (const id of ['sa-hand', 'sa-dp']) { const n = $(id); if (n) n.addEventListener('change', renderDecision); }
-      renderEngines(); renderHardware(); renderProgress(); renderResult(); renderStore(); renderCompareChoices(); renderDecision();
+      renderEngines(); renderHardware(); renderProgress(); renderResult(); renderStore(); renderCompareChoices(); renderDecision(); renderDb();
       await refreshStatus();
       if (serviceOk()) { await refreshEngines(); await refreshRuns(); }
       renderButtons();
@@ -587,6 +717,6 @@
     return view;
   }
 
-  if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('sa-panel') && REP && R && DV) mount(window, document);
+  if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('sa-panel') && REP && R && DV && X && V) mount(window, document);
   return helpers;
 });

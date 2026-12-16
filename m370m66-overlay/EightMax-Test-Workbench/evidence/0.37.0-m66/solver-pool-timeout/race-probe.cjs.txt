@@ -1,0 +1,6 @@
+const path=require('path');const {WorkerThreadSource}=require('<work>/dev66-sp/src/solver-pool.js');
+(async()=>{let fail=0,ok=0;const N=+process.argv[2]||50;const delay=+process.argv[3]||0;
+for(let i=0;i<N;i++){const p=new WorkerThreadSource({factory:path.join('/nonexistent','does-not-exist.cjs'),size:1});
+ if(delay){const e=Date.now()+delay;while(Date.now()<e);} // block main thread like a loaded machine would
+ try{await p.ready();fail++;}catch(e){ok++;} await new Promise(r=>setTimeout(r,20)); const s=p.info(); await p.close(); if(i<3||!(i%10))console.log(i,JSON.stringify({crashes:s.crashes,respawns:s.respawns}));}
+console.log('rejected',ok,'resolved(BUG)',fail);})();

@@ -16,8 +16,8 @@
  * This shared development machine: --hu-mem at most 3072 MiB and at most 2 threads unless --dedicated. Long measurements (large trees,
  * many iterations) belong on CI. This tool starts no process itself (the bridge starts mwcli). Exit 0 ok, 2 usage, 3 no engine.
  * SCOPE OF THE MODEL (review of package H, finding 2): the max rules make every FITTED run lie at or below the model (in-sample only); a
- * re-measurement of a fitted cfg can be slower, and the measured cost per float rises with tree size (turnroot 3.27M floats about 10 ns,
- * noriver 112.8M floats 14.66 ns, float32), so trees larger than the measured ones (float32 above 112,764,288 floats, compressed16 above
+ * re-measurement of a fitted cfg can be slower, and the measured cost per float rises with tree size (model m66-i-1, final 5.37 build,
+ * float32: turnroot 3.27M floats about 9.9 ns, noriver 112.8M floats 14.95 ns), so trees larger than the measured ones (float32 above 112,764,288 floats, compressed16 above
  * 660,422,784 floats; the analyzer allows estimates up to 8,192 MiB) are EXTRAPOLATED. Planned CI measurement (OPEN, not run; a
  * dedicated runner, not this machine): `measure --dedicated --hu-mem 16384 --threads-list 1,2,4 --plan PLAN.json` with cfgs whose
  * --hu-estimate is 2 to 8 GB in BOTH storages (float32 and compressed16; pick them with `estimate` first), a few iterations each, then

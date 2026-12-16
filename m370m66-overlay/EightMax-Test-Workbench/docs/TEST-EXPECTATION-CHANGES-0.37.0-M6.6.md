@@ -213,3 +213,84 @@ Only package H's OWN new tests changed; no earlier test and no threshold changed
 | same file (model) | "never predicts less than a measured run" | "in-sample it never predicts less than a measured run (the fitted runs only)"; the same assertion | review finding 2: wording; the assertion is unchanged |
 | `tests/abstraction-0370m66.test.cjs` | - | new tests (success path, engine guard message, real 5.37 gated) | review findings 3, 4, 6 |
 | `tests/engine-manifest-537-0370m66.test.cjs` | - | the Windows manifest records `buildEmbeddedCheck`; a new test of `--check-embedded-build` | review finding 8 |
+
+## Package U (design 8.3: the Solver analysis panel, strategy database page, explanations, offline report)
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/isolation-0370m65.test.cjs` (the pages load no Node-only module) | `dashboard.html` and `START.html` contain none of the strings `engine-manager`, `ENGINE-MANIFEST`, `TRUSTED-ENGINES`, `engine-selection` anywhere (substring) | the same substring rule, after the one whitelisted string `engine-selection-write-failed` is taken out of the page text | The one table of plain-language explanations (`src/solver-explain-0370m66.js`, design 7 and 8.3) must explain every code the analysis emits, including the engine manager's reason code `engine-selection-write-failed`. That code is a reason code, not the selection file. Review fix: the first version of this change loosened the check to whole tokens for every name (so `engine-selection-backup.json` would no longer have been caught); it now whitelists exactly that one code and keeps the substring rule for everything else. |
+| `tests/solver-analysis-ui-0370m66.test.cjs` (heads-up ETA) | "predicts at most ... s", "at most about N s (an upper bound ...)" | "estimate from the measured time model ... (not a bound; it can be exceeded; the time limit is the safety net)", "about N s (estimate ...)"; at or past the prediction no ETA (`etaSeconds` null) and "longer than predicted: ..." | Review major 1: the time model is not an upper bound (`analysis/hu-time-limit-0370m66.cjs`: a machine slower than every measured one can exceed it; the limit has a safety factor and a floor for that reason). The old text clamped the ETA to 0 and showed "at most about 0 s" while the solve was still running. |
+| same file (durations) | `dur` rounds to whole seconds | a time below one second keeps two decimals (`0.47 s`); whole seconds from 1 s on, as before | Review minor 7: a 0.47 s stage was shown as "0 s". |
+| same file (store endpoints) | with no active engine `store/import` imports every build (200, `engineJudged` null) | with no active engine `store/import` is refused (409 `engine-none-usable`) unless `all` is true; with `all` it imports every build (200, `engineJudged` null) | Review minor 3: the panel's checkbox "also states the active engine cannot reuse" was ignored with no active engine. |
+| same file (store endpoints, new checks) | - | compare changes no `lastUsed` and removes no failing state (it reports it); a store change makes the service busy (a second change meanwhile is 409 `busy`, "(a strategy database verify) is running") | Review minors 2 and 1. |
+| same file (browser evidence) | one `ui-run-0370m66.json` written in `finally` for all four shots, no outcome | `ui-stub-0370m66.json` (stub engine, shots 01 and 02) and `ui-run-0370m66.json` (real 5.37, shots 03 and 04); every shot names its test and engine; `outcome` is PASS only when set after the test's last assertion; local paths are masked (`<tmp>`, `<workbench>`, `<home>`) while a picture is taken, and the test asserts none is left | Review majors 2 and 3. |
+| `tests/solver-explain-0370m66.test.cjs` | codes of `analysis/`, the CODES objects, result / translators / validator / quality, `src/solver-analysis-ui-0370m65.js` | also the code-position literals of `src/solver-analysis-ui.js` (`translation-error`) and the default validation problem of `src/solver-analysis-result.js` (`not-validated`); the claim is narrowed in the header: the field-level shape problems of the result-file check and the translators' internal self-check codes are NOT covered (shown as "no plain-language explanation") | Review minor 5. |
+
+New tests (no earlier expectation): `tests/solver-explain-0370m66.test.cjs` (every code emitted anywhere in `analysis/` and the panel has
+an entry; every entry is a real code; plain ASCII, no GTO claim) and `tests/solver-analysis-ui-0370m66.test.cjs` (view helpers, report
+sections, the strategy database endpoints, the heads-up progress detail of the linked analyzer, the 3840 x 2160 at 125 % layout of the
+6.6 parts with a stub engine, and a REAL 5.37 browser run gated on `EIGHTMAX_M66_MWCLI_537`).
+
+Product changes an existing test could notice, without a changed expectation: section 7.9 "Strategy database" is new in the panel and
+the status line of section 7 now follows it (it was the last element of 7.8); the progress event `hu-solve` of the linked analyzer gains
+a second event with `detail.hu` right before the DCFR solve (other events carry no `detail`); the job view's `progress` gains `hu`
+(null unless a heads-up solve runs); the offline report gains the sections "Active solver", "Measured speed per stage", "Convergence
+summary" and "What the codes mean" and the fields `engineInEffect`, `evJudged`, `convergenceSummary`, `stageRates`, `explanations`
+(the report format version stays 1); the service answers `POST api/analysis/store/{verify,prune,export,import,compare}`.
+
+## Package E (design 8.2: endurance, the PC launcher of the 8-hour run)
+
+Design 8.2 keeps the 8-hour endurance run a PC test (GitHub-hosted jobs stop at 6 h) and asks for a launcher. Package E adds ONE new
+launcher, `RUN-ENDURANCE-0370M66.cmd`. Two earlier isolation tests list the new `.cmd` files exactly; each now takes this one launcher out
+of its list by name. The lists stay exact: any other new `.cmd` still fails them. No other expectation and no threshold changed.
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/isolation-0370m64.test.cjs` ("the bundled EightMax 5.35 program is exactly the pinned one; no other new program or script type ships ...") | the new `.cmd` files except `ENGINES.cmd` and `RUN-0370-MILESTONE6.5-TESTS.cmd` are exactly `RUN-0370-MILESTONE6.4-TESTS.cmd`, `RUN-SOLVER-ANALYSIS.cmd`, `STANDALONE-SOLVER-CHECK.cmd` | the same list, `RUN-ENDURANCE-0370M66.cmd` also taken out by name | the Milestone 6.6 endurance launcher (package E) |
+| `tests/isolation-0370m65.test.cjs` ("M6.5 isolation: new browser modules are pure; ... one new launcher") | the new `.cmd` files since 6.4 are exactly `ENGINES.cmd`, `RUN-0370-MILESTONE6.5-TESTS.cmd` | the same list, `RUN-ENDURANCE-0370M66.cmd` taken out by name | the same |
+
+What still holds for the new launcher (`tests/endurance-0370m66.test.cjs`, "M6.6 endurance CI draft and PC launcher"): ASCII with CRLF
+line ends; what it runs (comments and printed texts removed) names exactly two files, the bundled `runtime\node\node.exe` and
+`tools\endurance-0370m65.cjs`; no PowerShell, `start`, `call` or `cmd /c`; the profile 1h / 4h / 8h, threads 2 and memory 1024 MiB; the
+result lines PASS / FAIL / BLOCKED / NOT RUN (NOT JUDGED is never a pass); "8 h is BLOCKED on CI". The tool it runs starts processes only
+through `analysis/mwcli-bridge.cjs` (6.5 rule, unchanged).
+
+## Package I (integration of the final 5.37 build 7f6da16c6019e6a4)
+
+The 5.37 manifests of `evidence/0.37.0-m66/engine-manifest-537/` were made again from temporary copies of the final 5.37 build
+(`docs/RESOURCE-LIMITS-AND-ABSTRACTION-0.37.0-M6.6.md` section 3). That program prints a different build id, API version and
+`resultCompatibleWith` list than the build package H used, so the test that checks the committed manifests follows what the program
+prints. No threshold or tolerance changed; one assertion was added.
+
+| Test | Old expectation | New expectation | Why |
+|---|---|---|---|
+| `tests/engine-manifest-537-0370m66.test.cjs` ("the 5.37 manifests of the evidence are valid and stamped 0.37.0-m6.6") | `build` `94e4ca4f56a7eba9`, `apiVersion` `1.1.0`, `resultCompatibleWith` `['2e68f567199245a4']`; Windows `buildEmbeddedCheck` names `EightMaxBuild=94e4ca4f56a7eba9` | `build` `7f6da16c6019e6a4`, `apiVersion` `1.2.0`, `resultCompatibleWith` `['7f8469d8a33cab7f', '2e68f567199245a4']`; `EightMaxBuild=7f6da16c6019e6a4`; NEW: the program SHA-256 of each manifest is the final build's (Linux `f2ba4d20...6ec3`, Windows `15082670...8f96`) | technical: these are the values `--build-id` / `--capabilities` of the final Linux program print (API 1.2.0 since package S3; the 5.36 release build added to the list by package T, proved by its compatibility suite 70/70 on Linux) and the build string embedded in the final `mwcli.exe`; the manifests describe that program |
+| same file ("--workbench is parsed ..." and "review finding 8: --check-embedded-build ...", stub programs that are not run) | the stub options and the embedded stub string use build `94e4ca4f56a7eba9`, API `1.1.0`, list `['2e68f567199245a4']` | the same checks with build `7f6da16c6019e6a4`, API `1.2.0`, list `['7f8469d8a33cab7f', '2e68f567199245a4']`; the mismatch cases (`9b2a6872974ce265`, two ids, none) are unchanged | the stubs mirror the real manifest options; the checked behaviour (accepted, `build-mismatch`, `build-not-embedded`) is the same |
+
+The REAL test of that file ("a REAL 5.37 Linux mwcli (temporary copy) gives the committed Linux manifest byte for byte") RAN with the
+final build and passed (it skips, with its reason, for any other binary; a skip is not a pass).
+
+`tests/hu-limits-0370m66.test.cjs` is unchanged: it checks that the committed model `analysis/hu-time-model-0370m66.json` is the fit of
+the committed evidence and in-sample never below a fitted run; the evidence and the model were re-measured on the final build (model
+`m66-i-1`, was `m66-h-1`; coefficients in the resource-limits document section 1) and the test passes on them unchanged.
+
+Left unchanged on purpose: synthetic build strings in test inputs that do not name the engine the Workbench uses
+(`tests/bench-0370m66.test.cjs`: `5.37:94e4ca4f56a7eba9` as a report label and a matrix fixture build; `tests/solver-analysis-ui-0370m66.test.cjs`:
+`e8192df0b53af998` in the active-solver text helper) and recorded results (`tests/fixtures/m66/abstraction-result-base.json`, which
+records the `m66-h-1` model reference of the run it was taken from).
+
+## Package SP (P1: the solver-pool failure and hang under load; `docs/SOLVER-POOL-TIMEOUT-0.37.0-M6.6.md`)
+
+No assertion, timeout, wall-clock bound or skip condition changed. The changes only guarantee that a test that fails releases what it
+started (worker threads, driver processes), so a failure is reported at once instead of hanging the file until the runner's timeout.
+
+| Test | Old | New | Why |
+|---|---|---|---|
+| `tests/solver-pool.test.cjs` ("a factory that fails to initialise is reported, not hidden") | `await assert.rejects(p.ready(), /failed to initialise/); await p.close();` | the same assertion; `p.close()` in `finally` | Technical: when the assertion failed (the pool race, `docs/SOLVER-POOL-TIMEOUT-0.37.0-M6.6.md` section 1.1), `close()` never ran and the 6.5 pool respawned the failing worker forever: the file hung 1,800,000 ms. |
+| `tests/solver-pool.test.cjs` (the other six pool tests) | `await p.ready()` before the `try` whose `finally` closes the pool | `await p.ready()` as the first statement inside that `try` | Technical: a rejected `ready()` left the pool open. The timing measurements start after `ready()` as before (`t0` unchanged). |
+| `tests/input-driver-035.test.cjs` ("driver: wrong token is refused ...") | no cleanup | the same requests and assertions inside `try`, `finally closeDriver(s, t)` | Technical: a first request that timed out (8,000 ms, unchanged) left the driver running; its pipes kept the file alive (CI round 3: 8 s, then 1800 s). |
+| `tests/input-driver-035.test.cjs`, `tests/input-driver-0362m40.test.cjs`, `tests/input-safety-0370m6.test.cjs`, `tests/press-trace-0370m61.test.cjs`, `tests/raise-modes-0370m62.test.cjs` (`open()` and every `close`) | `open()` awaited `hello` / `arm` / `register-target` with no cleanup on failure; `close` = `DriverSession.close()` | a failed setup calls `closeDriver(s, t)` and rethrows; `close` = `closeDriver(s, t)` (`tests/driver-close-0370m66.cjs`: `DriverSession.close()`, then SIGKILL if the process has not ended after 2 s) | Technical: `DriverSession.close()` ends only stdin; a driver that does not end on EOF stayed alive. `src/windows-input-driver.js` (an input module) is not changed. |
+
+Review fix pass (package SP): `tests/solver-pool-race-0370m66.test.cjs` is new in this milestone (no existing expectation). Its test 3
+gained the assertions `crashes` 0, `initFailures` 1, `alive` 0 (stricter, review finding 2) and tests 7-9 were added (review finding 1:
+a replacement worker that fails before it is ready is respawned a bounded number of times). No existing test changed in the fix pass.

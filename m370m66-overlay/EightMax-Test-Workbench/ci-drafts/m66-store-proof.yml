@@ -1,0 +1,131 @@
+name: EightMax Workbench 0.37.0 Milestone 6.6 - strategy store resume proofs (REAL 5.36 + 5.37 on Linux)
+# DRAFT written by package P in the Workbench tree (ci-drafts/m66-store-proof.yml); the main thread installs it as
+# .github/workflows/m66-store-proof.yml in the PTO repository. Not run by package P (a draft is not a result: NOT RUN until it runs).
+# Inputs (manual dispatch):
+#   engine537Commit  the exact EightMax 5.37 commit to compile (branch eightmax-5.37, EightMax/source, gcc-13), as in m66-q537.yml
+# Uses the same branch layout as m66-bench.yml: m66-bench/tree.tar.gz (the Workbench tree, SHA-256 in m66-bench-request.json) and
+# m66-bench/bin/mwcli536 (the EightMax 5.36 Linux release build 7f8469d8a33cab7f; its SHA-256 is checked below).
+#   linux    runs tests/strategy-store-0370m66.test.cjs and tests/hu-cfg-export-0370m66.test.cjs with
+#            EIGHTMAX_M65_MWCLI = 5.36 and EIGHTMAX_M66_MWCLI_537 = 5.37 (compiled here); EIGHTMAX_M66_STORE_EVIDENCE writes the hashes;
+#            tools/bench-ci-0370m66.cjs tap-summary --require fails the job when a REQUIRED real test failed, was skipped or is missing
+#            (a skipped real-engine test is not a pass).
+# Results: artifact m66-store-proof-<run id> (14 days) and the branch m66-0370-results/<run id>-store-proof (job push).
+# The tree archive must be packed from tools/bench-ci-0370m66.cjs pack-paths of a commit that has evidence/0.37.0-m66/hu-cfgs in
+# PACK_PATHS (the hu-cfg-export tests read it; tests/ci-drafts-0370m66.test.cjs checks that every evidence folder those tests read is packed).
+# Windows: the "M6.6 P REAL Windows" test (bundled 5.36, 5.35, 5.1 rollback through the engine manager) needs no extra job: it runs
+# inside the full unit suite of windows-0370-m66.yml (the portable package), where it is not skipped on win32. Its result is read from
+# that job's TAP; until that job runs it is NOT RUN.
+on:
+  workflow_dispatch:
+    inputs:
+      engine537Commit:
+        description: full 40-hex commit of EightMax 5.37 to compile
+        required: true
+permissions:
+  contents: read
+env:
+  REQ: m66-bench-request.json
+  PIN_GCC13: 13.3.0-6ubuntu2~24.04.1
+  SHA536: 66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34
+  REQUIRED: "M6.6 P REAL 5.36: chunked|M6.6 P REAL 5.37: chunked|M6.6 P REAL 5.36 + 5.37|M6.6 P hu-cfg-export REAL 5.36"
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /m66-bench/tree.tar.gz
+            /m66-bench/bin/mwcli536
+            /m66-bench-request.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: verify the Workbench tree (SHA-256 of the request) and extract it; check the 5.36 program
+        run: |
+          set -euo pipefail
+          F=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.file))')
+          W=$(node -e 'process.stdout.write(String(require("./" + process.env.REQ).tree.sha256))')
+          case "$F" in m66-bench/*.tar.gz) ;; *) echo "tree.file must be m66-bench/*.tar.gz"; exit 1;; esac
+          echo "$W  $F" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tree" "$RUNNER_TEMP/engine" && tar -xzf "$F" -C "$RUNNER_TEMP/tree"
+          echo "$SHA536  m66-bench/bin/mwcli536" | sha256sum -c -
+          cp m66-bench/bin/mwcli536 "$RUNNER_TEMP/engine/mwcli536" && chmod +x "$RUNNER_TEMP/engine/mwcli536"
+      - name: check out the exact EightMax 5.37 commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.engine537Commit }}
+          path: em
+      - name: compile the Linux 5.37 mwcli (gcc-13, EightMax/source)
+        env:
+          COMMIT: ${{ inputs.engine537Commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C em rev-parse HEAD)" = "$COMMIT" || { echo "checked-out commit differs from the input"; exit 1; }
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zlib1g-dev libssl-dev "gcc-13=$PIN_GCC13" "g++-13=$PIN_GCC13" > /dev/null
+          cd em/EightMax
+          node source/tools/build.js build
+          CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          cp build/linux/mwcli "$RUNNER_TEMP/engine/mwcli537" && chmod +x "$RUNNER_TEMP/engine/mwcli537"
+          mkdir -p "$GITHUB_WORKSPACE/results"
+          for e in 536 537; do echo "mwcli$e $("$RUNNER_TEMP/engine/mwcli$e" --build-id | tail -1) $(sha256sum "$RUNNER_TEMP/engine/mwcli$e" | cut -c1-64)"; done | tee "$GITHUB_WORKSPACE/results/engines.txt"
+          echo "5.37 commit $COMMIT" >> "$GITHUB_WORKSPACE/results/engines.txt"
+      - name: the store resume proofs and the heads-up cfg export check (2 threads at most, 1 test file at a time)
+        run: |
+          set -uo pipefail
+          nproc; free -m
+          A="$RUNNER_TEMP/engine/mwcli536"; B="$RUNNER_TEMP/engine/mwcli537"; R="$GITHUB_WORKSPACE/results"
+          cd "$RUNNER_TEMP/tree"
+          EIGHTMAX_M65_MWCLI="$A" EIGHTMAX_M65_MWCLI_SHA256=$(sha256sum "$A" | cut -c1-64) EIGHTMAX_M66_MWCLI_537="$B" \
+          EIGHTMAX_M66_STORE_EVIDENCE="$R/store-resume-evidence-linux.json" \
+            node --test --test-concurrency=1 --test-timeout=3600000 --test-reporter=tap \
+              tests/strategy-store-0370m66.test.cjs tests/hu-cfg-export-0370m66.test.cjs > "$R/store-proof.tap" 2> "$R/store-proof.stderr.txt"
+          echo "node --test exit $?" | tee "$R/exit.txt"
+      - name: judge the TAP (a failure, or a required real test that was skipped or not found, fails the job)
+        # set -euo pipefail: the exit code of tap-summary (1 on a failure or a skipped / missing required test, 2 on an unreadable TAP)
+        # is the exit code of this step. Without pipefail a "| tee" would return tee's 0 and the job would be green (review finding 1).
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" tap-summary --tap results/store-proof.tap --require "$REQUIRED" > results/tap-summary.json
+          cat results/tap-summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m66-store-proof-${{ github.run_id }}
+          path: results/
+          retention-days: 14
+          if-no-files-found: warn
+
+  push:
+    # The results also go to a new results branch (as m66-bench / m66-q537), so they outlive the 14-day artifact. This job only copies
+    # what the linux job wrote; it judges nothing, and a red linux job stays red.
+    needs: [linux]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: m66-store-proof-${{ github.run_id }}
+          path: out
+      - name: push the results to m66-0370-results/<run id>-store-proof (that new branch only)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BR="m66-0370-results/${GITHUB_RUN_ID}-store-proof"
+          if [ "${GITHUB_RUN_ATTEMPT}" != "1" ]; then BR="${BR}-attempt-${GITHUB_RUN_ATTEMPT}"; fi
+          echo "linux job ${{ needs.linux.result }}" > out/JOBS.txt
+          cd out
+          git init -q -b "$BR"
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "m66 store resume proofs: run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT} of ${GITHUB_SHA}"
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BR}"
+          echo "pushed ${BR}"

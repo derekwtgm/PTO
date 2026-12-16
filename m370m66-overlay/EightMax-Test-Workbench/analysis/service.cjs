@@ -192,7 +192,7 @@ function createService(cfg) {
     if (rest === 'analyze' && req.method === 'POST') {
       if (!isObj(body)) return err(res, 400, 'invalid-request', 'The body must be a JSON object');
       if (current) return err(res, 409, 'busy', 'Another analysis is running (one job at a time)', { jobId: current.id });
-      if (jobs65 && jobs65.busy()) return err(res, 409, 'busy', 'A Milestone 6.5 run is in progress (one engine run at a time)', { runId: jobs65.currentId() });
+      if (jobs65 && jobs65.busy()) return err(res, 409, 'busy', 'A Milestone 6.5 run, hardware probe or strategy database change is in progress (one engine run at a time)', { runId: jobs65.currentId() });
       const k = body.actionIndex;
       if (!isInt(k) || k < 0) return err(res, 400, 'invalid-request', 'actionIndex must be a whole number >= 0');
       if (!(isObj(body.record) || typeof body.record === 'string')) return err(res, 400, 'invalid-request', 'record must be a recorded hand object or one JSON line');
@@ -219,7 +219,7 @@ function createService(cfg) {
       if (rest === 'engines/compatibility') { const r = await jobs65.handle(rest, req.method, body, null); return send(res, r.status, r.body); }
       if ((rest === 'engines/select' || rest === 'engines/rollback') && req.method === 'POST') {
         if (current) return err(res, 409, 'busy', 'An analysis is running; the engine can be changed when it has ended', { jobId: current.id });
-        if (jobs65 && jobs65.busy()) return err(res, 409, 'busy', 'A Milestone 6.5 run is in progress; the engine can be changed when it has ended', { runId: jobs65.currentId() });
+        if (jobs65 && jobs65.busy()) return err(res, 409, 'busy', 'A Milestone 6.5 run, hardware probe or strategy database change is in progress; the engine can be changed when it has ended', { runId: jobs65.currentId() });
         if (rest === 'engines/select' && !(isObj(body) && typeof body.engineId === 'string')) return err(res, 400, 'invalid-request', 'engineId must be a string');
         const r = rest === 'engines/select' ? await engineManager.select(body.engineId) : await engineManager.rollback();
         if (!r.ok) return err(res, 409, r.code, r.message, { rejection: r.rejection || null });

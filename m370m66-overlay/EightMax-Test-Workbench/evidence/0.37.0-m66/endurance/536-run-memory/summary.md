@@ -1,0 +1,31 @@
+# Endurance run (tools/endurance-0370m65.cjs)
+
+- verdict: **NOT JUDGED**
+- run: 2 min of samples, platform linux, engine dev-override 5.36 build 7f8469d8a33cab7f
+- jobs: 74, unexpected 0, skipped 0
+- run shorter than 10 minutes: the trend rules are recorded, not judged (tools/resource-sampler-040.cjs rule)
+
+| rule | judged | result | detail |
+|---|---|---|---|
+| memory: service working set / RSS (growthOf, unchanged) | no | recorded | run shorter than 10 minutes: recorded, not judged |
+| memory: service private bytes (growthOf, unchanged) | no | recorded | run shorter than 10 minutes: recorded, not judged |
+| fds of the service bounded | no | recorded | run shorter than 10 minutes: recorded, not judged |
+| threads of the service bounded | no | recorded | run shorter than 10 minutes: recorded, not judged |
+| no orphan process (after every job and at the end) | yes | PASS | 0 finding(s) |
+| no temp file left (after every job and at the end) | yes | PASS | 0 finding(s) |
+| caches and the store within their limits | yes | PASS | 0 finding(s) |
+| every job with its expected outcome; the service answers after every job | yes | PASS | 74 jobs, 0 unexpected, 0 without an answer |
+| no skipped job (a skipped job is never counted as passed) | yes | PASS | 0 skipped |
+| per-job time drift (calc-ref total) | no | recorded | run shorter than 10 minutes: recorded, not judged |
+| every job kind of the cycle ran (suite m66) | yes | PASS | 1 kinds ran |
+| per-job time drift (calc-ref Workbench side) | no | recorded | run shorter than 10 minutes: recorded, not judged |
+
+| job kind | jobs | ok | median ms | outcomes |
+|---|---|---|---|---|
+| run-memory | 74 | 74 | 1644.7 | failed:error:solver-training-incomplete x74 |
+
+## Per-kind verdicts (suite m66)
+
+| job kind | verdict | jobs | ok | unexpected | skipped | orphan / temp findings | fd or handle change per job (min..max) | median RSS change per job (MB) | median ms (first -> last third) |
+|---|---|---|---|---|---|---|---|---|---|
+| run-memory | PASS | 74 | 74 | 0 | 0 | 0 / 0 | 0..0 | 0.1 | 1644.7 (1645.7 -> 1645) |

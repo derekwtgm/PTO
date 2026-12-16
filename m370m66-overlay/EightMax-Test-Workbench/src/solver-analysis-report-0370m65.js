@@ -12,11 +12,15 @@
  *   reportHtml(report)             -> one self-contained HTML page (inline CSS, no script, no external asset, no link)
  *   abstractionRows(result)        -> 0.37.0 Milestone 6.6 (package H): every size-list mapping and attempt of an ABSTRACTED heads-up tree
  *   timeLimitRows(result)          -> 0.37.0 Milestone 6.6 (package H): the DCFR time limit of every heads-up stage (model, safety, clamp)
+ *   0.37.0 Milestone 6.6 (package U): the report also carries the active solver and how it was chosen, which EV run was judged, the
+ *   convergence summary (heads-up exploitability, value stability), the measured rates per stage and the plain-language explanation of
+ *   every code of the result (src/solver-explain-0370m66.js, src/solver-analysis-view-0370m66.js); the HTML page shows them
  * Nothing here claims game-theory-optimal play: every report carries gtoClaim false and accuracyVerified false. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.WorkbenchSolverAnalysisReport65 = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  // 0.37.0 Milestone 6.6 (package U): the explanation table and the view helpers (pure modules, loaded before this one)
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./solver-explain-0370m66.js'), require('./solver-analysis-view-0370m66.js'));
+  else root.WorkbenchSolverAnalysisReport65 = factory(root.WorkbenchSolverExplain66, root.WorkbenchSolverAnalysisView66);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (X, V) {
   'use strict';
 
   const REPORT_FORMAT = 'eightmax-workbench-analysis-report', REPORT_VERSION = 1, WORKBENCH = '0.37.0-m6.6';   // 0.37.0 Milestone 6.6 (was '0.37.0-m6.5'; the report format is unchanged)
@@ -189,7 +193,12 @@
       sourceKind: isObj(r.source) ? r.source.kind : null, sourceLabel: isObj(r.source) ? r.source.label : null, status: isObj(r.coverage) ? r.coverage.status : null, budgets: budgetsOf(r),
       stateSha256s: stagesOf(r).length ? stagesOf(r).map((s) => s.stateSha256 || null) : [isObj(r.reproducibility) ? r.reproducibility.stateSha256 || null : null],
       specSha256s: stagesOf(r).length ? stagesOf(r).map((s) => s.specSha256 || null) : [isObj(r.reproducibility) ? r.reproducibility.specSha256 || null : null],
-      totalMs: isObj(r.timing) ? r.timing.totalMs : null, influence: q.influence || null, maxFallbackShare: fin(q.maxFallbackShare) ? q.maxFallbackShare : null, evStatus: q.evStatus || null };
+      totalMs: isObj(r.timing) ? r.timing.totalMs : null, influence: q.influence || null, maxFallbackShare: fin(q.maxFallbackShare) ? q.maxFallbackShare : null, evStatus: q.evStatus || null,
+      // 0.37.0 Milestone 6.6 (package U): the EV run judged, the EV policy, the true fallback share by action, abstraction and heads-up exploitability
+      evJudged: V ? V.evJudged(r).judged : null, evPolicy: isObj(q.evPolicy) ? q.evPolicy.used || null : null,
+      maxActionFallbackShare: isObj(q.fallbackByAction) && fin(q.fallbackByAction.maxActionFallbackShare) ? q.fallbackByAction.maxActionFallbackShare : null,
+      abstracted: isObj(r.linked) && isObj(r.linked.abstraction) ? r.linked.abstraction.applied === true : false,
+      huExploitabilityPct: (() => { const h = stagesOf(r).find((s) => s.final && s.route === 'hu-dcfr'); return h && fin(h.exploitabilityPct) ? h.exploitabilityPct : null; })() };
   }
   /** Side by side figures of two results of the same decision and every difference. Never throws. */
   function compareResults(a, b, labels) {
@@ -208,6 +217,7 @@
     out.statesIdentical = sa.stateSha256s.length === sb.stateSha256s.length && sa.stateSha256s.every((h, i) => h && h === sb.stateSha256s[i]);
     D('spec SHA-256 per stage', sa.specSha256s.map(short), sb.specSha256s.map(short)); D('state SHA-256 per stage', sa.stateSha256s.map(short), sb.stateSha256s.map(short));
     D('EV fallback influence', sa.influence, sb.influence);
+    D('EV run judged', sa.evJudged, sb.evJudged); D('EV policy', sa.evPolicy, sb.evPolicy); D('abstracted tree', sa.abstracted, sb.abstracted);   // 0.37.0 Milestone 6.6 (package U)
     const acts = (r) => (Array.isArray(r.actions) && r.actions.length ? r.actions : isObj(r.source) && isObj(r.source.detail) && isObj(r.source.detail.withheld) ? arr(r.source.detail.withheld.actions) : []);
     const A = acts(a), B = acts(b), ids = [...new Set(A.map((x) => x.id).concat(B.map((x) => x.id)))];
     let mf = null, me = null;
@@ -237,6 +247,10 @@
       decision: r && isObj(r.input) ? { recordKey: r.input.recordKey, recordSha256: r.input.recordSha256, actionIndex: r.input.actionIndex, decisionPoint: r.input.decisionPoint || null } : p.compare ? p.compare.decision : null,
       engine: r ? engineOf(r) : null, engines: p.engines || null, hardware: p.hardware || null, gpu: p.gpu || null, job: p.job || null, strategySource: src, stages: r ? stageRows(r) : [],
       convergence: p.convergence || null, verification: p.verification || null, limitations: lim, compare: p.compare || null, result: r, results: arr(p.results),
+      // 0.37.0 Milestone 6.6 (package U): additive fields (the report format version stays 1)
+      engineInEffect: p.engineInEffect || null, evJudged: r && V ? V.evJudged(r) : null, convergenceSummary: r && V ? { head: V.CONV_HEAD, rows: V.convergenceRows(r, p.convergence) } : null,
+      stageRates: r && V ? { head: V.RATE_HEAD, rows: V.stageRates(r, isObj(p.job) ? p.job.trainings : null) } : null,
+      explanations: V ? V.explanationRows(r, p.convergence, lim ? lim.refusals.map((x) => ({ code: x.code, where: 'refusal / error', message: x.message })) : []) : null,
       honesty: HONESTY, gtoClaim: false, accuracyVerified: false };
   }
 
@@ -260,6 +274,7 @@
     parts.push('<h2>Decision</h2>' + kvTable([['Record key', d.recordKey], ['Record SHA-256', d.recordSha256], ['Action index', d.actionIndex], ['Street', isObj(d.decisionPoint) ? d.decisionPoint.street : null],
       ['Hero', isObj(d.decisionPoint) && isObj(d.decisionPoint.hero) ? d.decisionPoint.hero.position + ' ' + arr(d.decisionPoint.hero.cards).join('') : null], ['Report created', rp.createdAt]]));
     if (rp.engine) parts.push('<h2>Engine</h2>' + kvTable([['Engine', (rp.engine.engineId || '-') + ' (EightMax ' + (rp.engine.version || '?') + ', build ' + (rp.engine.build || '?') + ')'], ['Label', rp.engine.label], ['Identity verified', rp.engine.identityVerified ? 'yes' : 'no']]));
+    if (isObj(rp.engineInEffect)) parts.push('<h2>Active solver</h2><p>' + esc(rp.engineInEffect.text) + '</p>');   // 0.37.0 Milestone 6.6 (package U)
     if (isObj(rp.job)) {
       const j = rp.job, pr = isObj(j.progress) ? j.progress : {};
       parts.push('<h2>Calculation</h2>' + kvTable([['Job', j.id], ['State', j.state], ['Mode', j.mode], ['Budgets (deals)', isObj(j.request) ? textOf(j.request.budgets) : null], ['Threads requested / used', (pr.threadsRequested === undefined ? '-' : pr.threadsRequested) + ' / ' + (pr.threadsUsed === null || pr.threadsUsed === undefined ? '-' : pr.threadsUsed)],
@@ -277,12 +292,15 @@
       const fba = fallbackByActionRows(r), evr = evRunRows(r);   // 0.37.0 Milestone 6.6 (package Q)
       parts.push('<h3>Fallback by action</h3><p>' + esc(fba.text) + '</p>' + (fba.rows.length ? htmlTable(fba.head, fba.rows) : ''));
       parts.push('<h3>EV runs</h3><p>' + esc(evr.text) + '</p>' + (evr.rows.length ? htmlTable(evr.head, evr.rows) : ''));
+      if (isObj(rp.evJudged)) parts.push('<p>' + esc(rp.evJudged.text) + '</p>');   // 0.37.0 Milestone 6.6 (package U)
       const ab = abstractionRows(r), tl = timeLimitRows(r);   // 0.37.0 Milestone 6.6 (package H)
       parts.push('<h3>Tree abstraction</h3><p' + (ab.abstracted ? ' class="banner"' : '') + '>' + esc(ab.text) + '</p>' + (ab.rows.length ? htmlTable(ab.head, ab.rows) : '') + (ab.attempts.length ? htmlTable(['Stage', 'Street', 'Level tried', 'Estimate', 'Fits', 'Memory limit'], ab.attempts) : ''));
       parts.push('<h3>Heads-up DCFR time limit</h3><p>' + esc(tl.text) + '</p>' + (tl.rows.length ? htmlTable(tl.head, tl.rows) : ''));
     }
     if (arr(rp.stages).length) parts.push('<h2>Linked stages</h2>' + htmlTable(['#', 'Street', 'Route', 'Budget', 'Deals', 'Train (s)', 'Peak RSS (MiB)', 'Rows', 'Range fallback (max)', 'Store', 'State SHA-256'],
       rp.stages.map((s) => [s.index, s.street, (s.routeText || s.route) + (s.abstraction ? ' - ABSTRACTED tree (' + s.abstraction + ')' : ''), int(s.budget), int(s.deals), fin(s.trainMs) ? (s.trainMs / 1000).toFixed(2) : '-', fin(s.peakRssMiB) ? s.peakRssMiB : '-', int(s.rows), fin(s.rangeFallbackMax) ? pct(s.rangeFallbackMax) : '-', s.store || '-', short(s.stateSha256)])));
+    if (isObj(rp.stageRates) && arr(rp.stageRates.rows).length) parts.push('<h2>Measured speed per stage</h2>' + htmlTable(rp.stageRates.head, rp.stageRates.rows));   // 0.37.0 Milestone 6.6 (package U)
+    if (isObj(rp.convergenceSummary)) parts.push('<h2>Convergence summary</h2><p>Heads-up exploitability is measured within the solved bet-size tree; value stability is reported and never a gate.</p>' + htmlTable(rp.convergenceSummary.head, rp.convergenceSummary.rows));
     if (isObj(rp.convergence)) {
       const cv = rp.convergence;
       parts.push('<h2>Convergence (quality checks)</h2><p>Result class by the checks: ' + esc(cv.classification ? cv.classification.resultClass : '-') + (cv.classification ? ' - ' + esc(cv.classification.rule) : '') + '</p>'
@@ -292,7 +310,9 @@
       const c = rp.compare;
       parts.push('<h2>Comparison</h2>' + htmlTable(['', c.sides[0] ? c.sides[0].label : 'A', c.sides[1] ? c.sides[1].label : 'B'], [
         ['Engine', ...c.sides.map((s) => (s.engine.engineId || '-') + ' ' + (s.engine.version || '') + ' build ' + (s.engine.build || '?'))], ['Route', ...c.sides.map((s) => s.route)], ['Result class', ...c.sides.map((s) => s.resultClass)],
-        ['Budgets', ...c.sides.map((s) => s.budgets.map((x) => x.street + ' ' + x.budget).join(', '))], ['State SHA-256', ...c.sides.map((s) => s.stateSha256s.map(short).join(', '))]])
+        ['Budgets', ...c.sides.map((s) => s.budgets.map((x) => x.street + ' ' + x.budget).join(', '))], ['State SHA-256', ...c.sides.map((s) => s.stateSha256s.map(short).join(', '))],
+        ['EV run judged / policy', ...c.sides.map((s) => (s.evJudged || '-') + ' / ' + (s.evPolicy || '-'))], ['Largest action fallback share', ...c.sides.map((s) => (fin(s.maxActionFallbackShare) ? pct(s.maxActionFallbackShare) : fin(s.maxFallbackShare) ? pct(s.maxFallbackShare) : '-'))],
+        ['Abstracted tree', ...c.sides.map((s) => (s.abstracted ? 'yes (approximate-abstracted)' : 'no'))], ['Heads-up exploitability', ...c.sides.map((s) => (fin(s.huExploitabilityPct) ? s.huExploitabilityPct + ' % of the pot' : '-'))]])
         + htmlTable(['Action', 'Frequency A', 'Frequency B', 'Difference', 'EV A', 'EV B', 'Difference', '95 % intervals overlap'], c.actions.map((x) => [x.label, pct(x.freqA), pct(x.freqB), fin(x.freqDiff) ? pct(x.freqDiff) : '-', fmtNum(x.evA, 4), fmtNum(x.evB, 4), fmtNum(x.evDiff, 4), x.intervalsOverlap === null ? '-' : x.intervalsOverlap ? 'yes' : 'no']))
         + '<p>States identical: ' + esc(c.statesIdentical ? 'yes' : 'no') + '. Differences: ' + esc(c.differences.length) + '.</p>' + htmlTable(['What', 'A', 'B'], c.differences.map((x) => [x.what, textOf(x.a), textOf(x.b)])));
     }
@@ -300,6 +320,7 @@
       const l = rp.limitations, li = (xs) => '<ul>' + (xs.length ? xs.map((x) => '<li>' + esc(x) + '</li>').join('') : '<li>(none)</li>') + '</ul>';
       parts.push('<h2>Limitations</h2><h3>Assumptions</h3>' + li(l.assumptions) + '<h3>Refusals and errors (reason codes)</h3>' + li(l.refusals.map((x) => x.code + ': ' + x.message)) + '<h3>NOT RUN</h3>' + li(l.notRun));
     }
+    if (isObj(rp.explanations) && arr(rp.explanations.rows).length) parts.push('<h2>What the codes mean</h2>' + htmlTable(rp.explanations.head, rp.explanations.rows));   // 0.37.0 Milestone 6.6 (package U)
     parts.push('<h2>Raw report (JSON)</h2><pre>' + esc(JSON.stringify(Object.assign({}, rp, { result: r ? '(see the JSON report)' : null }), null, 1).slice(0, 200000)) + '</pre>');
     const css = 'body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#111;background:#fff;max-width:1800px}table{border-collapse:collapse;margin:6px 0 14px}th,td{border:1px solid #bbb;padding:3px 8px;text-align:left;vertical-align:top}th{background:#eee}pre{white-space:pre-wrap;word-break:break-word;background:#f6f6f6;padding:8px}.banner{border:1px solid #888;padding:8px}';
     return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>EightMax Workbench analysis report</title><style>' + css + '</style></head><body>' + parts.join('\n') + '</body></html>\n';

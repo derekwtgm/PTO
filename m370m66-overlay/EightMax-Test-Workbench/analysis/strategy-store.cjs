@@ -31,7 +31,18 @@
  * MANIFEST.json.sha256, index.json and entries/<key>/...; import verifies the manifest hash, every file, that there is no other file,
  * every key and state hash, and (with an engine) the compatibility, before anything is copied.
  * API: createStore(opts) -> store; fieldsFromSpec; keyOf; canonicalJson; analysisHook(store, opts) (the linked analyzer's opts.store);
- *      CODES, FORMATS, DEFAULTS. Every store method resolves to {ok, code?, message?, ...} and never throws. */
+ *      CODES, FORMATS, DEFAULTS. Every store method resolves to {ok, code?, message?, ...} and never throws.
+ * 0.37.0 Milestone 6.6 (package P, design 8.4):
+ *   TRAINING HISTORY: entry.json `history` = the training segments of the stored state, in order: [{index, fromDeals, toDeals, deals,
+ *     engineBuild, engineVersion, engineId, how ('trained' | 'continued'), chunks (count or null), compatibility}]. A continued state
+ *     (resumed from a stored entry, or a run resumed by another build) carries the segments of its parent first. put() takes q.history
+ *     (the training runner) or derives it (a fresh training: one segment; q.resumed.fromKey: the parent entry's history + one segment).
+ *     Entries of Milestone 6.5 have no history (history null, historyNote says so); nothing is guessed for them.
+ *   MIXED BUILDS: a state is stored only when EVERY segment build is reusable by the engine that stores it (the same build, or listed in
+ *     its resultCompatibleWith, design 2.4); otherwise put refuses `cache-mixed-builds` and stores nothing. Each segment records why it
+ *     was accepted (compatibility 'same build' | 'listed in resultCompatibleWith of <build>').
+ *   compare(a, b, {engine}): a read-only comparison of two entries (key fields, state SHA-256 (fully re-hashed), histories, and whether
+ *     one state is a recorded intermediate state of the other's training: relation); the service and the CLI use it. */
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), os = require('node:os');
 const MB = require('./mwcli-bridge.cjs'), EM = require('./engine-manager.cjs');
 
@@ -47,6 +58,7 @@ const CODES = Object.freeze({
   corrupt: 'cache-corrupt', incompatible: 'cache-incompatible', miss: 'cache-miss', conflict: 'cache-conflict', inUse: 'cache-in-use', unverified: 'cache-engine-unverified',
   dealsMismatch: 'cache-deals-mismatch', badRequest: 'store-bad-request', dataDir: 'store-data-dir-refused', io: 'store-io-error', locked: 'store-locked', invalid: 'store-invalid',
   bundleInvalid: 'bundle-invalid', bundleExists: 'bundle-exists',
+  mixedBuilds: 'cache-mixed-builds',   // 0.37.0 Milestone 6.6 (package P): a segment build the storing engine cannot reuse
 });
 const HEX64 = /^[0-9a-f]{64}$/, HEX16 = /^[0-9a-f]{16}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -117,7 +129,64 @@ function engineRecord(e) {
     programSha256: e.programSha256 || null, manifestSha256: e.manifestSha256 || null };
 }
 const reusable = (engine, build) => !!engine && (typeof engine.canReuse === 'function' ? engine.canReuse(build) : build === engine.build || (engine.resultCompatibleWith || []).includes(build));
+/** 0.37.0 Milestone 6.6 (package P): the builds an entry depends on (its key build and every build of its training history; an entry.json
+ *  or an index row) and whether the engine can reuse ALL of them (an entry trained in part by a build the engine cannot reuse is not reused). */
+const buildsOfEntry = (e) => [...new Set([e.keyFields && e.keyFields.engineBuild].concat(Array.isArray(e.history) ? e.history.map((g) => g.engineBuild) : Array.isArray(e.historyBuilds) ? e.historyBuilds : []).filter(Boolean))];
+const entryReusable = (engine, e) => buildsOfEntry(e).every((b) => reusable(engine, b));
 const buildsFor = (engine) => [engine.build].concat((engine.resultCompatibleWith || []).filter((b) => b !== engine.build));
+
+// ------------------------------------------------------------------------------------------------- training history (0.37.0 M6.6, package P)
+const HOW = Object.freeze(['trained', 'continued']);
+/** Structural problems of a history for a state of `deals` deals (contiguous segments from 0 to deals, builds of 16 hex digits). */
+function historyProblems(h, deals) {
+  if (!Array.isArray(h) || !h.length) return ['history must be a non-empty array'];
+  const p = []; let at = 0;
+  h.forEach((g, i) => {
+    if (!isObj(g)) { p.push('segment ' + i + ' is not an object'); return; }
+    if (g.index !== i) p.push('segment ' + i + ': index ' + g.index);
+    if (!(isInt(g.fromDeals) && isInt(g.toDeals) && g.fromDeals === at && g.toDeals > g.fromDeals)) p.push('segment ' + i + ': deals ' + g.fromDeals + '..' + g.toDeals + ' do not continue at ' + at);
+    if (g.deals !== g.toDeals - g.fromDeals) p.push('segment ' + i + ': deals is not toDeals - fromDeals');
+    if (!(typeof g.engineBuild === 'string' && HEX16.test(g.engineBuild))) p.push('segment ' + i + ': engineBuild must be 16 hex digits');
+    if (!HOW.includes(g.how)) p.push('segment ' + i + ': how must be ' + HOW.join(' or '));
+    if (isInt(g.toDeals)) at = g.toDeals;
+  });
+  if (isInt(deals) && at !== deals) p.push('the segments end at ' + at + ' deals, the state has ' + deals);
+  return p;
+}
+/** Review finding 9 (package P review): a structurally valid history must also agree with the rest of entry.json, so that a hand-edited
+ *  history cannot drop a build (entry.json is not covered by the state SHA-256): the last segment is the key build (the build that wrote the
+ *  state), mixedBuilds is (more than one build), and every recorded chunk lies in a segment of its own build. */
+function historyConsistency(e) {
+  const p = [], h = e.history, last = h[h.length - 1];
+  if (last.engineBuild !== e.keyFields.engineBuild) p.push('the last segment was trained by ' + last.engineBuild + ', the state is keyed to build ' + e.keyFields.engineBuild);
+  const mixed = new Set(h.map((g) => g.engineBuild)).size > 1;
+  if (e.mixedBuilds !== mixed) p.push('mixedBuilds is ' + e.mixedBuilds + ', the segments name ' + new Set(h.map((g) => g.engineBuild)).size + ' build(s)');
+  const ch = isObj(e.chunks) && Array.isArray(e.chunks.chunks) ? e.chunks.chunks : [];
+  ch.forEach((c, i) => {
+    if (!isObj(c) || !isInt(c.totalDeals) || typeof c.engineBuild !== 'string') return;   // chunks without a build (Milestone 6.5 shape): nothing to compare
+    const g = h.find((x) => c.totalDeals > x.fromDeals && c.totalDeals <= x.toDeals);
+    if (!g) p.push('chunk ' + (i + 1) + ' (' + c.totalDeals + ' deals) lies in no segment');
+    else if (g.engineBuild !== c.engineBuild) p.push('chunk ' + (i + 1) + ' (' + c.totalDeals + ' deals) was trained by ' + c.engineBuild + ', its segment names ' + g.engineBuild);
+  });
+  return p;
+}
+/** One segment record (engine: an engine object or {build, engineVersion, engineId}). */
+function segmentOf(index, fromDeals, toDeals, engine, how, chunks) {
+  const e = engine || {};
+  return { index, fromDeals, toDeals, deals: toDeals - fromDeals, engineBuild: e.build || e.engineBuild, engineVersion: e.engineVersion || e.version || null, engineId: e.engineId || null,
+    how: how || (fromDeals === 0 ? 'trained' : 'continued'), chunks: isInt(chunks) ? chunks : null };
+}
+/** Appends segments to a parent history (renumbered; adjacent segments of one build stay separate: each is a training session). */
+function joinHistory(parent, more) { return (parent || []).concat(more || []).map((g, i) => Object.assign({}, g, { index: i })); }
+/** The builds of a history the engine cannot reuse (design 2.4): [] when mixing is allowed. Each kept segment gets its compatibility basis. */
+function judgeHistory(h, engine) {
+  const bad = [], out = h.map((g) => {
+    const same = g.engineBuild === engine.build, ok = same || reusable(engine, g.engineBuild);
+    if (!ok) bad.push(g.engineBuild);
+    return Object.assign({}, g, { compatibility: same ? 'same build' : ok ? 'listed in resultCompatibleWith of ' + engine.build : 'NOT reusable by ' + engine.build });
+  });
+  return { history: out, notReusable: [...new Set(bad)], mixed: new Set(h.map((g) => g.engineBuild)).size > 1 };
+}
 
 async function hashFile(file) {
   return new Promise((resolve) => {
@@ -186,6 +255,12 @@ async function checkEntryDir(dir, key, o) {
     else if (k.ok && canonicalJson(f.fields) !== canonicalJson(entry.keyFields)) problems.push('the key fields do not match spec.json');
   }
   if (!(typeof entry.stateSha256 === 'string' && HEX64.test(entry.stateSha256)) || !isInt(entry.stateBytes)) problems.push('stateSha256 / stateBytes missing');
+  // 0.37.0 Milestone 6.6 (package P): a recorded history must be complete (Milestone 6.5 entries have none: allowed)
+  if (entry.history !== undefined && entry.history !== null) {
+    const hps = historyProblems(entry.history, k.ok ? entry.keyFields.deals : undefined);
+    for (const hp of hps) problems.push('history: ' + hp);
+    if (!hps.length && k.ok) for (const hp of historyConsistency(entry)) problems.push('history: ' + hp);
+  }
   const sp = path.join(dir, FILES.state);
   let st = null; try { st = fs.lstatSync(sp); } catch (e) { problems.push('state.bin missing'); }
   if (st && !st.isFile()) problems.push('state.bin is not a regular file');
@@ -311,7 +386,8 @@ function createStore(opts) {
   }
   function summaryOf(e, bytes, useSeq, origin) {
     return { keyFields: e.keyFields, bytes, stateBytes: e.stateBytes, stateSha256: e.stateSha256, created: e.created, lastUsed: e.created, useSeq, origin: origin || e.origin || null,
-      engineId: e.engine ? e.engine.engineId : null, resumed: e.resumed ? { fromKey: e.resumed.fromKey, fromDeals: e.resumed.fromDeals } : null };
+      engineId: e.engine ? e.engine.engineId : null, resumed: e.resumed ? { fromKey: e.resumed.fromKey, fromDeals: e.resumed.fromDeals } : null,
+      segments: Array.isArray(e.history) ? e.history.length : null, historyBuilds: Array.isArray(e.history) ? [...new Set(e.history.map((g) => g.engineBuild))] : null };
   }
 
   // ------------------------------------------------------------------------------------------------- leases (entries in use)
@@ -373,24 +449,32 @@ function createStore(opts) {
   }
 
   // ------------------------------------------------------------------------------------------------- public API
-  /** Loads an entry by key: full verification; on failure the entry is deleted (unless in use elsewhere). opts: {engine, lease (default true)}. */
+  /** Loads an entry by key: full verification; on failure the entry is deleted (unless in use elsewhere). opts: {engine, lease (default true),
+   *  readOnly (0.37.0 M6.6: a PEEK - full verification, but nothing is written: no lease, no lastUsed / LRU update, an entry that fails
+   *  its check is reported and NOT removed, a missing entry stays in the index until a normal get or verify)}. */
   async function get(key, opts) {
     const x = opts || {}, en = ensure(); if (!en.ok) return en;
     if (!validKey(key)) return no(CODES.badRequest, 'key must be 64 hex digits');
+    const ro = x.readOnly === true;
     try {
       const d = entryDir(key);
-      if (!fs.existsSync(d)) { withIndex((idx) => { delete idx.entries[key]; }); return no(CODES.miss, 'No entry ' + key.slice(0, 12) + '...'); }
+      if (!fs.existsSync(d)) { if (!ro) withIndex((idx) => { delete idx.entries[key]; }); return no(CODES.miss, 'No entry ' + key.slice(0, 12) + '...'); }
       const chk = await checkEntryDir(d, key);
+      if (!chk.ok && ro) return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed: false, message: chk.message + ' (read-only check: not removed; Verify removes it)' });
       if (!chk.ok) {
         const busy = held.has(key) || inUse(key), removed = busy ? false : removeEntry(key);
         return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : '') });
       }
       const e = chk.entry;
-      if (x.engine && !reusable(x.engine, e.keyFields.engineBuild)) {
-        const busy = held.has(key) || inUse(key), removed = x.removeIncompatible === false || busy ? false : removeEntry(key);
+      if (x.engine && !entryReusable(x.engine, e)) {
+        // 0.37.0 M6.6: an entry whose KEY build this engine can reuse but whose history has another build it cannot is refused and KEPT
+        // (another engine may reuse it); only a key build the engine cannot reuse removes it, as in Milestone 6.5
+        const keyOk = reusable(x.engine, e.keyFields.engineBuild);
+        const busy = held.has(key) || inUse(key), removed = ro || keyOk || x.removeIncompatible === false || busy ? false : removeEntry(key);
         return no(CODES.incompatible, 'Entry ' + key.slice(0, 12) + '... was trained by build ' + e.keyFields.engineBuild + ', which engine ' + (x.engine.engineId || '?') + ' (build ' + x.engine.build
-          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (removed ? ' (entry removed)' : ''), { key, removed, entryBuild: e.keyFields.engineBuild });
+          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (buildsOfEntry(e).length > 1 ? ' (builds of its training history: ' + buildsOfEntry(e).join(', ') + ')' : '') + (removed ? ' (entry removed)' : ''), { key, removed, entryBuild: e.keyFields.engineBuild });
       }
+      if (ro) return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release: () => {}, origin: chk.origin, imported: chk.imported, readOnly: true };
       const release = x.lease === false ? () => {} : acquire(key);
       touch(key);
       return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release, origin: chk.origin, imported: chk.imported };
@@ -418,7 +502,7 @@ function createStore(opts) {
     const f = fieldsFromSpec(x.specText, { engineBuild: x.engine.build, deals: x.deals }); if (!f.ok) return f;
     const min = isInt(x.minRemainder) ? x.minRemainder : DEFAULTS.minResumeDeals, target = f.fields.deals, removed = [];
     const idx = loadIndex().index;
-    const cands = Object.entries(idx.entries).filter(([, s]) => isObj(s.keyFields) && sameExceptDeals(s.keyFields, f.fields) && reusable(x.engine, s.keyFields.engineBuild)
+    const cands = Object.entries(idx.entries).filter(([, s]) => isObj(s.keyFields) && sameExceptDeals(s.keyFields, f.fields) && entryReusable(x.engine, s)
       && s.keyFields.deals < target && target - s.keyFields.deals >= min).sort((a, b) => b[1].keyFields.deals - a[1].keyFields.deals);
     for (const [k] of cands) {
       const g = await get(k, { engine: x.engine, lease: x.lease });
@@ -438,6 +522,28 @@ function createStore(opts) {
     const f = fieldsFromSpec(x.specText, { engineBuild: eng.build, deals: x.deals }); if (!f.ok) return f;
     if (f.fields.deals !== x.deals) return no(CODES.dealsMismatch, 'deals ' + x.deals + ' is not a multiple of batchDeals ' + f.fields.batchDeals + ' (pass the deals trained)');
     const k = keyOf(f.fields); if (!k.ok) return k;
+    // 0.37.0 Milestone 6.6 (package P): the training history and the mixed-build rule (nothing is written when it refuses)
+    // entry.resumed keeps its 6.5 shape {fromKey, fromDeals}; the parent's state SHA-256 (compare: relation) is entry.parentStateSha256
+    let hist, resumedRec = x.resumed ? Object.assign({}, x.resumed) : null, parentSha = null;
+    if (resumedRec) delete resumedRec.fromStateSha256;
+    if (x.resumed && HEX64.test(String(x.resumed.fromStateSha256))) parentSha = x.resumed.fromStateSha256;
+    else if (resumedRec && validKey(resumedRec.fromKey)) {
+      const pe = readJson(path.join(entryDir(resumedRec.fromKey), FILES.entry));
+      if (isObj(pe) && pe.key === resumedRec.fromKey && typeof pe.stateSha256 === 'string') parentSha = pe.stateSha256;
+    }
+    if (x.history !== undefined && x.history !== null) hist = x.history;
+    else if (x.resumed && validKey(x.resumed.fromKey)) {
+      const pe = readJson(path.join(entryDir(x.resumed.fromKey), FILES.entry));
+      if (!isObj(pe) || pe.key !== x.resumed.fromKey) return no(CODES.badRequest, 'The parent entry ' + String(x.resumed.fromKey).slice(0, 12) + '... of a continued state is not in the store: its history cannot be recorded (pass history)');
+      const ph = Array.isArray(pe.history) ? pe.history : [segmentOf(0, 0, pe.keyFields.deals, { build: pe.keyFields.engineBuild, engineVersion: pe.engine && pe.engine.engineVersion, engineId: pe.engine && pe.engine.engineId }, 'trained', null)];
+      hist = joinHistory(ph.map((g) => { const c = Object.assign({}, g); delete c.compatibility; return c; }), [segmentOf(0, pe.keyFields.deals, x.deals, eng, 'continued', x.chunks && isInt(x.chunks.count) ? x.chunks.count : null)]);
+      if (!Array.isArray(pe.history)) hist[0].note = 'parent entry of Milestone 6.5 (no history recorded): one segment of its build assumed for its ' + pe.keyFields.deals + ' deals';
+    } else hist = [segmentOf(0, 0, x.deals, eng, 'trained', x.chunks && isInt(x.chunks.count) ? x.chunks.count : null)];
+    const hp = historyProblems(hist, x.deals);
+    if (hp.length) return no(CODES.badRequest, 'Invalid training history: ' + hp.join('; '), { problems: hp });
+    const jh = judgeHistory(hist, eng);
+    if (jh.notReusable.length) return no(CODES.mixedBuilds, 'Refused: the state was trained in part by build(s) ' + jh.notReusable.join(', ') + ', which engine ' + (eng.engineId || '?') + ' (build ' + eng.build
+      + ') cannot reuse (design 2.4: mixing engine builds only where resultCompatibleWith allows it); nothing stored', { builds: jh.notReusable });
     const key = k.key, stage = path.join(P.tmp, 'put-' + process.pid + '-' + rnd());
     try {
       fs.mkdirSync(stage, { mode: 0o700 });
@@ -450,7 +556,8 @@ function createStore(opts) {
         format: FORMATS.entry, version: STORE_VERSION, key, keyFields: f.fields, stateFile: FILES.state, encoding: 'raw', stateSha256: h.sha256, stateBytes: h.bytes,
         specFile: FILES.spec, specTextSha256: sha256(x.specText), specBytes: Buffer.byteLength(x.specText), created: new Date().toISOString(),
         engine: engineRecord(eng), resultCompatibleWith: (eng.resultCompatibleWith || []).slice(), origin: x.origin || 'trained',
-        resumed: x.resumed || null, chunks: x.chunks || null, upstream: Array.isArray(x.upstream) ? x.upstream.filter(validKey) : [], train: x.train || null,
+        resumed: resumedRec, parentStateSha256: parentSha, chunks: x.chunks || null, upstream: Array.isArray(x.upstream) ? x.upstream.filter(validKey) : [], train: x.train || null,
+        history: jh.history, mixedBuilds: jh.mixed,
         createdBy: { tool: 'analysis/strategy-store.cjs', workbench: WORKBENCH },
       };
       writeAtomic(path.join(stage, FILES.entry), JSON.stringify(entry, null, 1) + '\n');
@@ -492,7 +599,13 @@ function createStore(opts) {
       if (!fs.existsSync(entryDir(k))) { out.removed.push({ key: k, code: CODES.miss, message: 'no such entry' }); continue; }
       out.checked++;
       let chk = await checkEntryDir(entryDir(k), k);
-      if (chk.ok && x.engine && !reusable(x.engine, chk.entry.keyFields.engineBuild)) chk = no(CODES.incompatible, 'build ' + chk.entry.keyFields.engineBuild + ' is not reusable by ' + x.engine.engineId);
+      if (chk.ok && x.engine && !entryReusable(x.engine, chk.entry)) {
+        const bs = buildsOfEntry(chk.entry);
+        // the keep rule of get (review finding 8): an intact entry whose KEY build the engine can reuse, refused only because of an older
+        // history build, is reported as incompatible but KEPT (another engine may reuse it); only a key build the engine cannot reuse removes it
+        if (reusable(x.engine, chk.entry.keyFields.engineBuild)) { out.kept.push({ key: k, code: CODES.incompatible, message: 'the builds ' + bs.join(', ') + ' of its training history are not all reusable by ' + x.engine.engineId + ' (intact; its key build is reusable: kept, another engine may reuse it)' }); continue; }
+        chk = no(CODES.incompatible, bs.length === 1 ? 'build ' + bs[0] + ' is not reusable by ' + x.engine.engineId : 'the builds ' + bs.join(', ') + ' of its training history are not all reusable by ' + x.engine.engineId);
+      }
       if (chk.ok) { out.good.push(k); continue; }
       if (held.has(k) || inUse(k)) { out.kept.push({ key: k, code: chk.code, message: chk.message + ' (in use: not removed)' }); continue; }
       removeEntry(k); out.removed.push({ key: k, code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, message: chk.message });
@@ -524,8 +637,9 @@ function createStore(opts) {
         const drop = (k, why) => { if (held.has(k) || inUse(k)) { skipped.push({ key: k, reason: 'in use' }); return; } if (removeEntry(k, idx)) removed.push({ key: k, reason: why }); };
         for (const k of x.keys || []) { if (!validKey(k)) skipped.push({ key: k, reason: 'not a key' }); else if (idx.entries[k] || fs.existsSync(entryDir(k))) drop(k, 'requested'); else skipped.push({ key: k, reason: 'no such entry' }); }
         if (Array.isArray(x.incompatibleWith)) for (const [k, s] of Object.entries(idx.entries)) {
-          const b = s.keyFields && s.keyFields.engineBuild;
-          if (!x.incompatibleWith.some((e) => reusable(e, b))) drop(k, 'incompatible: build ' + b + ' is reusable by none of ' + x.incompatibleWith.map((e) => e.engineId + ' (' + e.build + ')').join(', '));
+          const bs = buildsOfEntry(s), by = x.incompatibleWith.map((e) => e.engineId + ' (' + e.build + ')').join(', ');
+          if (!x.incompatibleWith.some((e) => entryReusable(e, s))) drop(k, bs.length === 1 ? 'incompatible: build ' + bs[0] + ' is reusable by none of ' + by
+            : 'incompatible: the builds ' + bs.join(', ') + ' of its training history are not all reusable by any of ' + by);
         }
         const lim = enforce(idx, [], { maxBytes: x.maxBytes, maxEntries: x.maxEntries });
         for (const ev of lim.evicted) removed.push({ key: ev.key, reason: 'least recently used (limits)' });
@@ -618,7 +732,7 @@ function createStore(opts) {
       const chk = await checkEntryDir(path.join(bundle, FILES.entries, me.key), me.key);
       if (!chk.ok) { problems.push('entry ' + me.key.slice(0, 12) + '...: ' + chk.message); continue; }
       if (chk.entry.stateSha256 !== me.stateSha256 || chk.entry.keyFields.deals !== me.deals || chk.entry.keyFields.engineBuild !== me.engineBuild) problems.push('entry ' + me.key.slice(0, 12) + '... disagrees with the manifest');
-      ents.push({ key: me.key, entry: chk.entry, compatible: x.engine ? reusable(x.engine, chk.entry.keyFields.engineBuild) : null });
+      ents.push({ key: me.key, entry: chk.entry, compatible: x.engine ? entryReusable(x.engine, chk.entry) : null });
     }
     const keyDirs = new Set(onDisk.filter((r) => r.startsWith(FILES.entries + '/')).map((r) => r.split('/')[1]));
     for (const k of keyDirs) if (!man.entries.some((e) => isObj(e) && e.key === k)) problems.push('entry folder ' + k.slice(0, 12) + '... not named in the manifest entries');
@@ -652,6 +766,32 @@ function createStore(opts) {
       return { ok: true, imported, existed, skipped, evicted: lim.evicted, overLimit: lim.overLimit, manifestSha256: cb.manifestSha256 };
     } catch (e) { return ioNo(e, 'Import failed: ', { imported }); }
   }
+  /** 0.37.0 Milestone 6.6 (package P): read-only comparison of two entries (no lease, no LRU update, nothing removed). opts: {engine}.
+   *  Each side is fully verified (state SHA-256 re-hashed). relation: 'same-state' | 'a-is-intermediate-of-b' | 'b-is-intermediate-of-a'
+   *  (the earlier state's SHA-256 is recorded in the other's training at the same deal count: a chunk state, or the stored state it was
+   *  continued from) | 'unrelated' (no such record; NOT a proof that the trainings differ) | null (a side failed its check). */
+  async function compare(a, b, opts) {
+    const x = opts || {}, en = ensure(); if (!en.ok) return en;
+    if (!validKey(a) || !validKey(b)) return no(CODES.badRequest, 'a and b must be 64-hex-digit state keys');
+    const side = async (k) => {
+      const g = await get(k, { readOnly: true });
+      if (!g.ok) return { key: k, ok: false, code: g.code, message: g.message };
+      const e = g.entry, bld = e.keyFields.engineBuild;
+      return { key: k, ok: true, keyFields: e.keyFields, stateSha256: e.stateSha256, stateBytes: e.stateBytes, specTextSha256: e.specTextSha256, created: e.created, origin: g.origin || e.origin || 'trained',
+        engine: e.engine || null, train: e.train || null, history: Array.isArray(e.history) ? e.history : null, historyNote: Array.isArray(e.history) ? null : 'no training history recorded (an entry of Milestone 6.5)',
+        mixedBuilds: e.mixedBuilds === true, resumed: e.resumed || null, parentStateSha256: e.parentStateSha256 || null, chunkStates: e.chunks && Array.isArray(e.chunks.chunks) ? e.chunks.chunks.map((c) => ({ totalDeals: c.totalDeals, stateSha256: c.stateSha256 })) : [],
+        reusableByEngine: x.engine ? entryReusable(x.engine, e) : null, builds: buildsOfEntry(e), keyBuild: bld };
+    };
+    const A = await side(a), B = await side(b), both = A.ok && B.ok;
+    const fields = both ? [...new Set(Object.keys(A.keyFields).concat(Object.keys(B.keyFields)))].sort().filter((k) => JSON.stringify(A.keyFields[k]) !== JSON.stringify(B.keyFields[k])) : [];
+    const inter = (lo, hi) => sameExceptDeals(lo.keyFields, hi.keyFields) && lo.keyFields.deals < hi.keyFields.deals
+      && (hi.chunkStates.some((c) => c.totalDeals === lo.keyFields.deals && c.stateSha256 === lo.stateSha256)
+        || !!(hi.resumed && hi.resumed.fromDeals === lo.keyFields.deals && hi.parentStateSha256 === lo.stateSha256));
+    const relation = !both ? null : A.stateSha256 === B.stateSha256 ? 'same-state' : inter(A, B) ? 'a-is-intermediate-of-b' : inter(B, A) ? 'b-is-intermediate-of-a' : 'unrelated';
+    for (const s of [A, B]) delete s.chunkStates;
+    return { ok: true, a: A, b: B, keyFieldsDiffering: fields, sameSpec: both ? A.keyFields.specSha256 === B.keyFields.specSha256 : null, statesIdentical: both ? A.stateSha256 === B.stateSha256 : null, relation,
+      note: 'metadata of the two stored states (key fields, state SHA-256 re-hashed now, origin, engine, training history); the strategies themselves are compared through two results of the same decision (7.7)' };
+  }
   function remove(key) {
     const en = ensure(); if (!en.ok) return en;
     if (!validKey(key)) return no(CODES.badRequest, 'key must be 64 hex digits');
@@ -662,7 +802,7 @@ function createStore(opts) {
   return Object.freeze({
     dir, problem, paths: P ? Object.freeze(Object.assign({}, P)) : null, ensure, limits: () => (ensure().ok ? limits() : null),
     get, lookup, findResumable, put, list, verify, prune, setLimits, remove, inUse: (k) => validKey(k) && (held.has(k) || inUse(k)), acquire: (k) => (validKey(k) ? acquire(k) : null),
-    exportBundle, checkBundle, importBundle,
+    exportBundle, checkBundle, importBundle, compare,
   });
 }
 
@@ -706,4 +846,5 @@ function analysisHook(store, opts) {
   });
 }
 
-module.exports = Object.freeze({ STORE_VERSION, STORE_DIR_NAME, FORMATS, FILES, DEFAULTS, CODES, KEY_FIELDS, canonicalJson, fieldsFromSpec, keyOf, checkEntryDir, hashFile, createStore, analysisHook, pidAlive, procIdentity, selfOwner, writeAtomic });
+module.exports = Object.freeze({ STORE_VERSION, STORE_DIR_NAME, FORMATS, FILES, DEFAULTS, CODES, KEY_FIELDS, canonicalJson, fieldsFromSpec, keyOf, checkEntryDir, hashFile, createStore, analysisHook, pidAlive, procIdentity, selfOwner, writeAtomic,
+  historyProblems, historyConsistency, segmentOf, joinHistory, judgeHistory, buildsOfEntry, entryReusable });

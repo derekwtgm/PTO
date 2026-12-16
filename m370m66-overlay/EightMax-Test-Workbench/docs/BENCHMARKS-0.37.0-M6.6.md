@@ -187,7 +187,8 @@ program (`node --test --test-concurrency=1 --test-reporter=tap`), and `tap-summa
 real test (`requireTests`: "M6.6 Q EV REAL 5.37", "M6.6 H abstraction REAL 5.37") was skipped or not found - a skipped real-engine
 test is not a pass. `merge` pushes to `m66-0370-results/<run id>-<round>` and fails after the push when the run is incomplete.
 The engine-manifest test (`tests/engine-manifest-537-0370m66.test.cjs`) compares the built program with the committed Linux manifest
-(build 94e4ca4f56a7eba9) only when the SHA-256 is the same and SKIPS otherwise; it is not in `requireTests`, so another 5.37 commit
+(since package I: the final 5.37 build 7f6da16c6019e6a4, mwcli SHA-256 `f2ba4d20...6ec3`; before: 94e4ca4f56a7eba9) only when the
+SHA-256 is the same and SKIPS otherwise (a SKIP is not a pass); it is not in `requireTests`, so another 5.37 commit or another compiler
 does not fail the job (review finding B-8: rejected as a failure cause, the note is in the request's `_fillIn`).
 
 ### 5.3 Request (`format` `m66-bench-request`, `version` 1)

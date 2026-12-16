@@ -292,7 +292,8 @@ function createLinkedAnalyzer(cfg) {
     if (!r.ok) return { ok: false, code: r.code || 'engine-none-usable', message: r.message || 'No usable engine' };
     return { ok: true, engine: r.engine };
   }
-  function progress(ctx, stage, message) { if (typeof ctx.onProgress === 'function') { try { ctx.onProgress({ stage, message, atMs: ms2(nowMs() - ctx.t0) }); } catch (e) { /* listener errors never break the analysis */ } } }
+  // 0.37.0 Milestone 6.6 (package U, design 8.3): an optional detail object (the heads-up solve limit and its time model, for the panel's ETA)
+  function progress(ctx, stage, message, detail) { if (typeof ctx.onProgress === 'function') { try { ctx.onProgress(Object.assign({ stage, message, atMs: ms2(nowMs() - ctx.t0) }, detail ? { detail } : {})); } catch (e) { /* listener errors never break the analysis */ } } }
 
   // ---------------------------------------------------------------------------------------------------------- result builders
   function base(ctx) {
@@ -578,6 +579,11 @@ function createLinkedAnalyzer(cfg) {
     if (tl.analysisDeadline === 'cap') { const rem = remaining(ctx); if (rem < 1000) refuseStage('error', 'analysis-timeout', 'The analysis time limit (' + lim.timeoutMs + ' ms) was reached'); if (rem < solveTimeoutMs) { solveTimeoutMs = rem; limitedBy = 'the remaining analysis time (limits.timeoutMs; huTimeLimit.analysisDeadline cap)'; } }
     else aborted(ctx);
     st.measurements.timeLimitApplied = { timeoutMs: solveTimeoutMs, limitedBy, chargedToAnalysisLimit: tl.analysisDeadline === 'cap' };
+    // 0.37.0 Milestone 6.6 (package U): the panel shows the resource-aware limit and the model's prediction while the solve runs (ETA, labelled)
+    const pd = isObj(tl.predicted) && tl.predicted.ok !== false ? tl.predicted : null;
+    progress(ctx, 'hu-solve', 'stage ' + st.index + ' (' + st.street + '): DCFR solving, time limit ' + Math.round(solveTimeoutMs / 1000) + ' s (' + tl.mode + ')', { hu: { stage: st.index, street: st.street, maxIter: h.maxIter, targetPct: h.targetPct,
+      threads: res.threads, mode: tl.mode, limitSeconds: tl.seconds, appliedSeconds: Math.round(solveTimeoutMs / 1000), limitedBy, safety: tl.safety, floorSeconds: tl.floorSeconds, ceilingSeconds: tl.ceilingSeconds,
+      predictedSeconds: pd && fin(pd.seconds) ? pd.seconds : null, iterationsPerSecond: pd && fin(pd.iterationsPerSecond) ? pd.iterationsPerSecond : null, basis: tl.basis || null } });
     // the warning is part of the stable form: it names the computed limit only (no wall-clock value); the applied limit (cut to the remaining
     // analysis time under cap) is in measurements.timeLimitApplied (review of package H, finding 5)
     ctx.warnings.push(warn('hu-time-limit', 'Stage ' + st.index + ' (' + st.street + ') DCFR time limit ' + tl.seconds + ' s: ' + tl.basis + (tl.analysisDeadline === 'exempt'

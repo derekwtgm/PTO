@@ -52,7 +52,7 @@
  *   settings (the options given to the analyzer and the request it recorded) and bench (tools/bench-row-0370m66.cjs: engine build, checks,
  *   EV policy, two-stage decision, EV runs, fallback by action, average / current shares), read by tools/bench-report-0370m66.cjs.
  * Exit codes: 0 ok; 1 a cell failed to replay / an id or record key differs from the PC file; 2 usage error; 3 no engine.
- * Exports: TOOL, PROFILES, ROUTE_OF, cellsOf, routeFor, usableOf, usableAbstractedOf, abstractionOf, rowOf, runCells, readJsonl, beforeFromPc, buildReport, renderMarkdown, main.
+ * Exports: TOOL, PROFILES, ROUTE_OF, cellsOf, routeFor, budgetsOf, analyzeOptionsOf (package P: the options of one attempt), usableOf, usableAbstractedOf, abstractionOf, rowOf, runCells, readJsonl, beforeFromPc, buildReport, renderMarkdown, main.
  * This tool starts no process itself: the engine manager and the bridge start mwcli (one at a time). */
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
 const ROOT = path.join(__dirname, '..');
@@ -175,6 +175,19 @@ function readJsonl(file) {
 const rowKey = (x) => x.profile + '|' + x.rowKind + '|' + x.id;
 
 /** Run the cells (ids) one at a time; append one JSONL line per (cell, row kind). o: {profile, gate, runHu, huMwFallback, limit, analyzer, engine, out, log}. */
+/** The analyze options of one attempt of a cell (profile prof, budget step, run options o, row-kind options kdOpts, engine-output tap).
+ *  0.37.0 Milestone 6.6 (package P): a function of its own (was inline in runCells, unchanged) so that tools/hu-cfg-export-0370m66.cjs
+ *  sends the analyzer EXACTLY the options of a coverage row. */
+function analyzeOptionsOf(prof, cell, step, o, kdOpts, tap) {
+  const lim = Object.assign({}, LIMITS, { memMiB: prof.memMiB }, o.timeoutMs ? { timeoutMs: o.timeoutMs } : {});
+  if (prof.defaultEvSamples) delete lim.evSamples;   // package M2: the analyzer default (DEFAULTS.evSamples by route)
+  const hu = Object.assign({}, prof.hu || {}, o.hu || {});
+  return Object.assign({ source: 'native', payoff: cell.payoff, limits: lim, budgets: budgetsOf(step), qualityGate: o.gate || 'record', budgetStepDown: prof.stepDown === true, tool: TOOL, onEngineOutputs: tap,
+    evTwoStage: o.evTwoStage === true ? (o.evTimeBudgetMs ? { enabled: true, timeBudgetMs: o.evTimeBudgetMs } : true) : false, evPolicy: o.evPolicy || 'average' },   // 0.37.0 Milestone 6.6: the 6.5 EV unless asked
+    o.abstractUpstream ? { abstractUpstreamWhenOverMemory: true } : {},   // package H: the labelled benchmark setting (--abstract-upstream), off by default
+    o.huTimeExempt ? { huTimeLimit: { analysisDeadline: 'exempt' } } : {},   // package H review finding 1: labelled opt-in (--hu-time-exempt)
+    Object.keys(hu).length ? { hu } : {}, kdOpts || {});
+}
 async function runCells(cells, ids, o) {
   const prof = PROFILES[o.profile || 'm64'], log = o.log || (() => {}), done = new Set(readJsonl(o.out).filter((x) => !x.bad).map(rowKey));
   const huAvail = !!(o.engine && o.engine.huSolver);
@@ -200,14 +213,7 @@ async function runCells(cells, ids, o) {
       for (const step of prof.ladder) {
         const t0 = Date.now(), trains = [];
         const tap = (kind, v) => { if (kind === 'train' && v) trains.push(v); };
-        const lim = Object.assign({}, LIMITS, { memMiB: prof.memMiB }, o.timeoutMs ? { timeoutMs: o.timeoutMs } : {});
-        if (prof.defaultEvSamples) delete lim.evSamples;   // package M2: the analyzer default (DEFAULTS.evSamples by route)
-        const hu = Object.assign({}, prof.hu || {}, o.hu || {});
-        aopts = Object.assign({ source: 'native', payoff: cell.payoff, limits: lim, budgets: budgetsOf(step), qualityGate: o.gate || 'record', budgetStepDown: prof.stepDown === true, tool: TOOL, onEngineOutputs: tap,
-          evTwoStage: o.evTwoStage === true ? (o.evTimeBudgetMs ? { enabled: true, timeBudgetMs: o.evTimeBudgetMs } : true) : false, evPolicy: o.evPolicy || 'average' },   // 0.37.0 Milestone 6.6: the 6.5 EV unless asked
-          o.abstractUpstream ? { abstractUpstreamWhenOverMemory: true } : {},   // package H: the labelled benchmark setting (--abstract-upstream), off by default
-          o.huTimeExempt ? { huTimeLimit: { analysisDeadline: 'exempt' } } : {},   // package H review finding 1: labelled opt-in (--hu-time-exempt)
-          Object.keys(hu).length ? { hu } : {}, kd.opts);
+        aopts = analyzeOptionsOf(prof, cell, step, o, kd.opts, tap);
         r = await o.analyzer.analyze(rec.record, k, aopts);
         attempts.push(attemptOf(r, step, Date.now() - t0, trains));
         const c = errCode(r);
@@ -416,6 +422,6 @@ async function main(argv, io) {
   return rep.problems.length ? 1 : 0;
 }
 
-module.exports = Object.freeze({ TOOL, PROFILES, ROUTE_OF, BUDGET_CODES, LIMITS, cellsOf, setCellsOf, routeFor, usableOf, usableWithQualityOf, usableAbstractedOf, abstractionOf, trainingOf, rowOf, attemptOf, runCells, readJsonl, beforeFromPc, buildReport, renderMarkdown, parseArgs, main });
+module.exports = Object.freeze({ TOOL, PROFILES, ROUTE_OF, BUDGET_CODES, LIMITS, cellsOf, setCellsOf, routeFor, budgetsOf, analyzeOptionsOf, usableOf, usableWithQualityOf, usableAbstractedOf, abstractionOf, trainingOf, rowOf, attemptOf, runCells, readJsonl, beforeFromPc, buildReport, renderMarkdown, parseArgs, main });
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.stderr.write(String(e && e.stack || e) + '\n'); process.exitCode = 2; });

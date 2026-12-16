@@ -1,0 +1,113 @@
+EightMax Test Workbench 0.37.0 Milestone 6.6, package I fix pass: the full unit suite (238 files) with the REAL engines on a COMMITTED tree
+(Linux, Node v22.23.5, 2026-12-16, started 15:19 UTC, ended 16:10 UTC)
+tree: dev-m66 commit 1b8d64b (clean working tree during the run; the fix-pass commit after c706edb: docs, a README, a tool header
+      comment and SHA256SUMS.txt; no runtime code or test changed against c706edb). This file, the README of this folder and
+      docs/SKIPPED-TESTS-0.37.0-M6.6.md were changed after the run (next commit), then SHA256SUMS.txt was regenerated.
+engines (scratch copies): EIGHTMAX_M66_MWCLI_537 = <scratch>/lin/eightmax-5.37/mwcli (5.37 build 7f6da16c6019e6a4, SHA-256 f2ba4d200cd11e94f20f7e4a723a721d7e3c6463713f90dadcfa6cf819c26ec3)
+         EIGHTMAX_M65_MWCLI = EIGHTMAX_M65_HU = <scratch>/eng536/mwcli (5.36 release build 7f8469d8a33cab7f), EIGHTMAX_M65_MWCLI_SHA256 = 66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34
+         no other EIGHTMAX_* variable set
+command: node --test --test-concurrency=2 --test-timeout=1800000 --test-reporter=tap tests/*.test.cjs
+TAP file: <scratch>/tap/full.tap (not committed: it holds local paths)
+machine: shared with another agent (4 CPUs, 1-minute load average 1.5 to 2.9 and 15-minute 3.5 to 4.1 at the checks made during the run); solver processes at most 2 threads
+
+RESULT: FAIL (fail 1, cancelled 1). Both are in tests/solver-pool.test.cjs, the known load-sensitive failure that another package
+investigates (the file was NOT changed):
+  - not ok 1710 "a factory that fails to initialise is reported, not hidden": AssertionError "Missing expected rejection." (23 ms);
+  - not ok 198 tests/solver-pool.test.cjs: the test FILE timed out after 1,800,000 ms (testTimeoutFailure; counted as cancelled). The
+    other 7 tests of the file passed (ok 1704 to 1709, 1711). The file process stayed alive at about 97 % CPU until the timeout.
+  No other test failed, was cancelled or timed out. The earlier package I run (full-suite-summary.txt, tree 2972d2a + uncommitted
+  changes) had passed this file; a single pass or fail says nothing more about the load-sensitive defect.
+  Re-run of that file ALONE afterwards on the same tree (node --test --test-timeout=600000 tests/solver-pool.test.cjs, load average
+  0.8): tests 8, pass 8, fail 0, cancelled 0, skipped 0 (TAP <scratch>/tap/solver-pool-alone.tap). That re-run does NOT turn the
+  full-suite result into a pass.
+Skips: 145, a skip is NOT a pass; listed below with their reasons (local paths replaced).
+
+TAP file: size 607849 bytes, SHA-256 7320948a379dcf0923f122910b1b1ac4e99d91e1336af22c4ca3e2b6c09a7858
+
+summary lines of the TAP file:
+# tests 2085
+# suites 0
+# pass 1938
+# fail 1
+# cancelled 1
+# skipped 145
+# todo 0
+# duration_ms 3088792.590291
+
+not ok lines of the TAP file:
+not ok 1710 - a factory that fails to initialise is reported, not hidden
+not ok 198 - tests/solver-pool.test.cjs
+
+top-level tests with REAL in the name that RAN and passed (21):
+ok 16 - M6.6 H abstraction REAL 5.37: river-bet decision 13, hu.memMiB 200, abstractUpstreamWhenOverMemory on -> approximate-abstracted (about 30-45 s, 2 threads)
+ok 223 - M6.5 C 62: REAL 5.36 - one preflop-rooted entry at 100,000 deals (1 thread, 2048 MiB)
+ok 289 - M6.5 endurance: a REAL 2-minute run (Linux mwcli): every job kind as expected, no orphan, no temp file, trend rules recorded only
+ok 306 - M6.6 endurance REAL: the 9 new kinds, one after another, with their expected outcomes; no orphan, no temp file; engine-switch SKIPPED without a second engine
+ok 344 - M6.6 H P1: a REAL 5.37 Linux mwcli (temporary copy) gives the committed Linux manifest byte for byte
+ok 371 - M6.6 Q EV REAL 5.37: the linked flop decision first-in-CO action 8 with policy auto = averageThenCurrent (2 threads, 20,000 deals per stage): shares recorded, runs never pooled
+ok 581 - M6.6 P hu-cfg-export REAL 5.36: one cell exported again gives the same cfg bytes as the evidence and passes every check
+ok 729 - M6.5 T linked: REAL 5.36 linked preflop -> flop (ranges by --ranges)
+ok 732 - M6.5 T linked: REAL 5.36 with capabilities.huSolver: huFallback mw-mccfr is not taken, the heads-up turn goes to DCFR (no mw-route-for-heads-up)
+ok 733 - M6.5 T linked: REAL heads-up DCFR (--hu-solve / --hu-node) linked preflop -> flop
+ok 739 - M6.5 C quality: REAL 5.36 preflop at 20,000 deals: a failed one-run check is a warning under record and withholds the result under enforce
+ok 1618 - M6.6 U browser with the REAL 5.37 engine (3840 x 2160 at 125 %): training ETA, pause / resume / cancel, linked result with EV judged, rates, convergence, explanations; database; report
+ok 1636 - M6.5 C 134: REAL 5.36 - one preflop cell at the 6.4 settings (20,000 deals, 1 thread, 1024 MiB)
+ok 1865 - M6.5 P REAL 5.36: saved state bytes of chunked, paused + resumed, store-resumed and 2-thread-resumed runs == uninterrupted (shared and deal streams)
+ok 1866 - M6.5 P REAL 5.36: interrupted recovery with the real mwcli (training process killed mid-chunk) == uninterrupted
+ok 1867 - M6.5 P REAL 5.36: cancel kills mwcli mid-chunk and removes the partial state
+ok 1869 - M6.5 P REAL 5.36: linked analysis with opts.store - stages stored, reused (stable result identical) and resumed to a larger budget (== fresh training)
+ok 1879 - M6.6 P REAL 5.36: chunked, paused + resumed, store-continued and killed + recovered == uninterrupted (state bytes)
+ok 1880 - M6.6 P REAL 5.37: chunked, paused + resumed, store-continued and killed + recovered == uninterrupted (state bytes)
+ok 1881 - M6.6 P REAL 5.36 + 5.37: a 5.36 run continued by 5.37 == 5.36 uninterrupted, stored with both builds; 5.36 cannot continue a 5.37 run (refused)
+ok 1956 - REAL BROWSER RASTERISATION (Chromium): calibrate on labelled screenshots, read held-out play at several device pixel ratios, zero false acceptances
+
+skip reasons (count, reason):
+   34  needs desktop/bin/EightMaxInput.exe (Windows) or Mono mcs+mono (Linux)
+   21  pwsh not installed
+   10  EIGHTMAX_M64_MWCLI is not set to the pinned Linux mwcli build of EightMax 5.35
+    9  Mono not installed
+    9  native engine (EIGHTMAX_TEST_CLI) required
+    7  native EightMax engine not available (set EIGHTMAX_TEST_CLI)
+    6  native EightMax CLI not available (set EIGHTMAX_TEST_CLI)
+    6  no runnable EightMax 5.35 mwcli here (No runnable EightMax 5.35 mwcli on linux: the bundled mwcli.exe is a Windows program; set EIGHTMAX_M64_MWCLI to a Linux mwcli built from the 5.35 source (SHA-256 28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58))
+    3  Mono mcs not installed
+    3  needs the real EightMax 5.35 program (EIGHTMAX_M64_MWCLI set to the pinned Linux mwcli build, or the bundled mwcli.exe on Windows)
+    2  monodis (Mono) not installed
+    2  EIGHTMAX_M64_MWCLI (Linux build of the EightMax 5.35 mwcli) not set: NOT RUN
+    1  EIGHTMAX_525_DIR does not name an unpacked 5.25 release folder here (the release is not part of the Workbench package)
+    1  EIGHTMAX_M64_MWCLI is not set to the pinned Linux mwcli build of EightMax 5.35 (28c32ebe60e1...)
+    1  EIGHTMAX_M65_MWCLI lists capabilities.huSolver, so the MCCFR fallback is not taken; set EIGHTMAX_M64_MWCLI to the pinned 5.35 mwcli
+    1  native engine (EIGHTMAX_TEST_CLI) required for checkpointed training
+    1  native engine required
+    1  native engine required (linked preflop study)
+    1  needs EIGHTMAX_M64_MWCLI (pinned Linux 5.35 mwcli) and EIGHTMAX_M65_MWCLI_536 / EIGHTMAX_M65_MWCLI (Linux 5.36 mwcli)
+    1  no real mwcli: No runnable EightMax 5.35 mwcli on linux: the bundled mwcli.exe is a Windows program; set EIGHTMAX_M64_MWCLI to a Linux mwcli built from the 5.35 source (SHA-256 28c32ebe60e17a069703a3502ea8eb2b56022e5b7c9e30ac14907d0651666e58)
+    1  native CLI (EIGHTMAX_TEST_CLI) not available: native postflop training not verified in this run
+    1  needs Mono (mcs) with the 4.8 reference assemblies
+    1  the bundled Windows engines (5.36, 5.35, 5.1 rollback) run on Windows only (Windows CI)
+    1  .NET SDK not installed: WGC compilation NOT verified in this run
+    1  .NET SDK not installed
+    1  Mono mcs not installed: C\# compilation NOT verified in this run
+   18  (no reason text: boolean skip option); by test name:
+       - heads-up exact convergence falls with training and reports exploitability
+       - three-seat exact check reports per-seat gains and keeps training below an unmet target
+       - auto falls back to a lower bound on trees too large for exact and never claims convergence
+       - a check that cannot run is reported as unavailable without failing the study
+       - training continues past the former 50,000-update cap through chunked checkpoints
+       - tampered or inconsistent convergence blocks are refused
+       - dashboard exports convergence controls, shows the verdict on import and keeps it in workspace backups
+       - exported CPU state also resumes through the independent native engine at the same policy
+       - a disk-saved native checkpoint reopens without mutation and explicitly resumes to matching policies
+       - sequential Linux native studies save distinct root/reviewed results accepted by archive readers
+       - native checkpoint chunks/resume reproduce uninterrupted root policies and cumulative targets
+       - native restore rejects an incompatible study without modifying the last completed checkpoint
+       - native chunked continuation preserves the non-root policy and full reviewed exchange
+       - native multi-street exchange retains exact history and excludes new-board blocked hands
+       - native linked preflop 2/6/8-seat roots reach the same reviewed flop actor
+       - native exchange preserves tiny explicit input weights instead of rounded printed weights
+       - mapped non-root policies match the separate native engine at the same action path
+       - native CLI root policies match the browser reference on three real studies
+
+top-level ok/not ok lines: 2084
+
+solver-pool-alone.tap: size 2093 bytes, SHA-256 cde16a87cd2df8324f48d1e304d4f31b7f65687c23ebdd7b35cbcd91407e3087

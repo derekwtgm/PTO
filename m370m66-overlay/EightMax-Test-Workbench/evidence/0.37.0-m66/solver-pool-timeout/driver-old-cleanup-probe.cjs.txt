@@ -1,0 +1,3 @@
+const D=require('<work>/dev66-sp/src/windows-input-driver.js');
+const t=D.spawnTransport({exe:process.execPath,args:['-e',"process.stdin.resume(); process.stdin.on('end', () => {}); setInterval(() => {}, 1000);"],parentPid:false}),s=new D.DriverSession(t,{timeoutMs:300});
+(async()=>{const r=await s.request('status');console.log('first request:',r.code);await s.close();console.log('after DriverSession.close(): exited=',!!t.exited,'pid',t.pid);setTimeout(()=>{console.log('10 s later exited=',!!t.exited,'- the process keeps this file alive');t.child.kill('SIGKILL');},10000).unref();})();

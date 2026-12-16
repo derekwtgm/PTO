@@ -154,6 +154,52 @@ The full local suite of package H (tree at commit `768e827`, 2026-12-16; `node -
 tests/*.test.cjs`, no real-engine variable set, as in the package Q run above): tests 2013, pass 1847, fail 0, cancelled 0, skipped
 166 = the 165 of the package Q run + the new skip above.
 
+## Package P: five new real-engine skips, 173 = 168 + 5
+
+Package P (design 8.4) adds five tests that need a real engine; without it each is SKIPPED with its reason (a skip is not a pass):
+
+- `tests/strategy-store-0370m66.test.cjs` "M6.6 P REAL 5.36: ..." and "M6.6 P REAL 5.36 + 5.37: ..." (reason names `EIGHTMAX_M65_MWCLI`),
+  "M6.6 P REAL 5.37: ..." (reason names `EIGHTMAX_M66_MWCLI_537`), "M6.6 P REAL Windows: ..." (runs on win32 only: the bundled 5.36,
+  5.35 and 5.1 rollback engines; on Windows CI it runs inside the full unit suite);
+- `tests/hu-cfg-export-0370m66.test.cjs` "M6.6 P hu-cfg-export REAL 5.36: ..." (reason names `EIGHTMAX_M65_MWCLI`; since the review fix
+  pass the test computes `EIGHTMAX_M65_MWCLI_SHA256` from that program itself, so `EIGHTMAX_M65_MWCLI` alone runs it, as for the store
+  REAL tests).
+
+The four Linux tests were run separately with 5.36 (build 7f8469d8a33cab7f) and a local 5.37 build (7f6da16c6019e6a4): pass
+(`evidence/0.37.0-m66/store/real-linux.tap`, re-run in the review fix pass: tests 21, pass 20, fail 0, skipped 1 = the Windows test). The CI draft `ci-drafts/m66-store-proof.yml` runs them
+with a compiled 5.37 and fails on a skip of a required test. The real-engine skip gate of section "CI changes" below already matches
+`EIGHTMAX_M6[456]_MWCLI` and `5\.36`, so on a Linux CI job without a 5.37 mwcli the 5.37 test counts as a gate failure, as the package
+Q and H tests do.
+
+Full local suite of package P: the first pass reported tests 2064, pass 1891, fail 0, skipped 173 for commit `93d171d` without a
+committed file; that figure is withdrawn (review finding 7). The review fix pass ran the suite again and committed its summary:
+`evidence/0.37.0-m66/store/full-suite-summary.txt` (commit `be7b7aa`): tests 2072, pass 1897, fail 1, cancelled 1, skipped 173 =
+FAIL. The failure and the cancellation are both in `tests/solver-pool.test.cjs`, a 6.4 test whose files no later commit changed.
+One test failed and the file then hung until its 30 min timeout, while another agent's endurance run shared the CPUs. Run alone
+three times afterwards, that file passed 8 of 8 each time. Those runs do not make the full-suite run a pass. The 173 skips are the 168
+of the package U run + the five skips above.
+
+## Package I: the full suite with the real 5.36 and final 5.37 engines, 145 skips
+
+Package I ran the full suite with `EIGHTMAX_M66_MWCLI_537` = the final 5.37 build `7f6da16c6019e6a4` and `EIGHTMAX_M65_MWCLI` /
+`EIGHTMAX_M65_HU` = the 5.36 release build `7f8469d8a33cab7f` (`evidence/0.37.0-m66/integration-537/full-suite-summary.txt`): tests 2084,
+pass 1939, fail 0, cancelled 0, skipped 145. The real-engine tests of packages Q, H, U, P and E that skip without those variables RAN
+(21 real-engine tests, listed in that file); among them the package H manifest test, which now compares the committed manifest with the
+FINAL build (it was run before with `94e4ca4f56a7eba9`, section "Package H"). The 145 skips are the dependency skips of the list above
+(no `EIGHTMAX_TEST_CLI`, Mono, pwsh, .NET), the tests that need the pinned Linux 5.35 mwcli (`EIGHTMAX_M64_MWCLI`, not set: NOT RUN),
+the Windows-only tests and the 5.25 folder test. The summary file counts the skips by their reason text; 18 of them have NO reason
+text (a boolean `skip` option) and are listed there only as "(no reason text ...)". Those 18 were classified by test name afterwards
+(review of package I, nit 4): all are `{skip: !native}` with `native = process.env.EIGHTMAX_TEST_CLI` (no native 5.1 test engine set),
+i.e. the same dependency skip as the "native engine (EIGHTMAX_TEST_CLI)" reasons: `tests/convergence.test.cjs` 7,
+`tests/native-reviewed.test.cjs` 4, `tests/native-archive.test.cjs` 2, `tests/native-management.test.cjs` 2,
+`tests/cpu-checkpoints.test.cjs` 1, `tests/reviewed-study.test.cjs` 1, `tests/solver.test.cjs` 1. A skip is not a pass.
+
+That run was on 2972d2a plus uncommitted changes. The package I fix pass ran the full suite again on the COMMITTED tree `1b8d64b`
+(`evidence/0.37.0-m66/integration-537/full-suite-summary-1b8d64b.txt`): tests 2085, pass 1938, fail 1, cancelled 1, skipped 145 (the
+same 145 skips; the 18 without reason text are listed there by test name). The failure and the cancellation are both in
+`tests/solver-pool.test.cjs` ("a factory that fails to initialise is reported, not hidden": missing expected rejection; then the file
+timed out after 1,800 s), the known load-sensitive failure that another package investigates; that run is a FAIL, not a pass.
+
 ## CI changes for Milestone 6.6 (design 5.5)
 
 Package W1 does not edit the workflow files; they live in the PTO repository. The changes below are written for `windows-0370-m66.yml`. Until those workflow changes run on CI, the skips they would remove are still SKIPPED there.

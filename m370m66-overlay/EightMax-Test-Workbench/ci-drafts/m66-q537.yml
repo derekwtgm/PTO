@@ -213,7 +213,12 @@ jobs:
           echo "node --test exit $?" | tee "$GITHUB_WORKSPACE/results/real-tests/exit.txt"
           cp "$RUNNER_TEMP/engine/engine.json" "$GITHUB_WORKSPACE/results/real-tests/"
       - name: judge the TAP (a failed test, or a required real test that was skipped or not found, fails the job)
-        run: node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" tap-summary --tap results/real-tests/real-tests.tap --request "$REQ" | tee results/real-tests/tap-summary.json
+        # set -euo pipefail: the exit code of tap-summary is the exit code of this step (a "| tee" without pipefail returned tee's 0;
+        # found by the package P review, finding 1)
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/tree/tools/bench-ci-0370m66.cjs" tap-summary --tap results/real-tests/real-tests.tap --request "$REQ" > results/real-tests/tap-summary.json
+          cat results/real-tests/tap-summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

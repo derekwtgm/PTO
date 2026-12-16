@@ -53,7 +53,11 @@ const TOOL = 'tools/bench-ci-0370m66.cjs';
 const FORMAT = 'm66-bench-request', VERSION = 1;
 const TOOLS = Object.freeze({ 'tools/solver-coverage-0370m65.cjs': { key: ['profile', 'rowKind', 'id'] }, 'tools/decisions62-0370m65.cjs': { key: ['id', 'study', 'budget'] }, 'tools/stability-0370m66.cjs': { key: null },
   'tools/coverage-matrix-0370m65.cjs': { key: null } });   // the 2,776-situation matrix (static; review finding B-3)
-const PACK_PATHS = Object.freeze(['analysis', 'engine-profiles', 'examples', 'solvers', 'src', 'tests', 'tools', 'vendor']);
+// evidence/0.37.0-m66/engine-manifest-537 is read by tests/engine-manifest-537-0370m66.test.cjs (m66-q537 real-tests; round 1, run
+// 49765498724, failed with ENOENT because the archive had no evidence folder). evidence/0.37.0-m66/hu-cfgs (about 0.9 MB) is read by
+// tests/hu-cfg-export-0370m66.test.cjs in ci-drafts/m66-store-proof.yml (package P review finding 2). Only those small folders are
+// added, not all of evidence/; tests/ci-drafts-0370m66.test.cjs checks that every evidence folder a CI-run test reads is packed.
+const PACK_PATHS = Object.freeze(['analysis', 'engine-profiles', 'evidence/0.37.0-m66/engine-manifest-537', 'evidence/0.37.0-m66/hu-cfgs', 'examples', 'solvers', 'src', 'tests', 'tools', 'vendor']);
 const LIMITS = Object.freeze({ jobMinutes: 300, toolMinutesMax: 285, shardsMax: 64, setsMax: 16 });
 const REPORT_INPUTS = Object.freeze(['cov134-b0', 'cov134-b1', 'unseen-b0', 'unseen-b1', 'd62-b0', 'd62-b1', 'matrix-b0', 'matrix-b1']);
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/, ARG = /^[A-Za-z0-9_.,=:/{}+-]*$/, HEX64 = /^[0-9a-f]{64}$/, HEX40 = /^[0-9a-f]{40}$/, HEX16 = /^[0-9a-f]{16}$/, REL = /^m66-bench\/[A-Za-z0-9_./-]+$/;

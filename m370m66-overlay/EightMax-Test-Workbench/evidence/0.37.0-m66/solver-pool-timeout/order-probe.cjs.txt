@@ -1,0 +1,5 @@
+const {Worker}=require('worker_threads');
+const w=new Worker("require('worker_threads').parentPort.postMessage('initError')",{eval:true});
+const log=[];w.on('message',()=>{log.push('message');Promise.resolve().then(()=>log.push('microtask-after-message'))});
+w.on('exit',()=>{log.push('exit');setImmediate(()=>console.log(log.join(' -> ')))});
+if(process.argv[2]){const e=Date.now()+500;while(Date.now()<e);}

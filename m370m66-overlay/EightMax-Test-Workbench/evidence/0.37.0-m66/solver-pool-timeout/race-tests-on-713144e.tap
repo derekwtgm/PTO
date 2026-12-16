@@ -1,0 +1,121 @@
+TAP version 13
+# Subtest: initError and the worker exit in the SAME turn (main thread busy): ready() rejects, nothing is respawned
+ok 1 - initError and the worker exit in the SAME turn (main thread busy): ready() rejects, nothing is respawned
+  ---
+  duration_ms: 1.475642
+  type: 'test'
+  ...
+# Subtest: initError handled first, exit later: same verdict, still no respawn (the old code respawned endlessly here)
+ok 2 - initError handled first, exit later: same verdict, still no respawn (the old code respawned endlessly here)
+  ---
+  duration_ms: 3.533915
+  type: 'test'
+  ...
+# Subtest: a worker that exits during initialisation without an initError message: ready() rejects instead of hanging
+not ok 3 - a worker that exits during initialisation without an initError message: ready() rejects instead of hanging
+  ---
+  duration_ms: 0.972548
+  type: 'test'
+  location: '<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:47:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:55:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: jobs never wait forever on a pool whose workers failed to initialise
+ok 4 - jobs never wait forever on a pool whose workers failed to initialise
+  ---
+  duration_ms: 0.428034
+  type: 'test'
+  ...
+# Subtest: close() settles a pending ready(), answers RUNNING jobs and clears their timers; a crash after ready is still respawned
+ok 5 - close() settles a pending ready(), answers RUNNING jobs and clears their timers; a crash after ready is still respawned
+  ---
+  duration_ms: 0.593474
+  type: 'test'
+  ...
+# Subtest: real worker threads: a failing factory is not respawned in a loop, even when the main thread is busy while it fails
+ok 6 - real worker threads: a failing factory is not respawned in a loop, even when the main thread is busy while it fails
+  ---
+  duration_ms: 704.19578
+  type: 'test'
+  ...
+# Subtest: a replacement worker that dies before it is ready is respawned (bounded); the pool recovers its full size
+not ok 7 - a replacement worker that dies before it is ready is respawned (bounded); the pool recovers its full size
+  ---
+  duration_ms: 0.811265
+  type: 'test'
+  location: '<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:101:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    the slot is respawned once more
+    
+    3 !== 4
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 4
+  actual: 3
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:109:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: a replacement that keeps failing before it is ready: bounded retries, then ready() rejects, no respawn loop, other slots still serve
+not ok 8 - a replacement that keeps failing before it is ready: bounded retries, then ready() rejects, no respawn loop, other slots still serve
+  ---
+  duration_ms: 2.234233
+  type: 'test'
+  location: '<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:117:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    2 initial + 1 replacement + 2 retries, then no more
+    
+    3 !== 5
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 5
+  actual: 3
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:126:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: the retry count of a slot is reset once a replacement becomes ready
+not ok 9 - the retry count of a slot is reset once a replacement becomes ready
+  ---
+  duration_ms: 0.654792
+  type: 'test'
+  location: '<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:135:1'
+  failureType: 'testCodeFailure'
+  error: 'Worker failed to initialise: Worker exited with code 134 during initialisation'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    WorkerThreadSource.ready (<scratch>/tree-713144e/src/solver-pool.js:83:33)
+    TestContext.<anonymous> (<scratch>/tree-713144e/tests/solver-pool-race-0370m66.test.cjs:144:27)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 5
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 758.253183
