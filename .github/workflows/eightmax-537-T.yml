@@ -8,8 +8,8 @@ name: EightMax 5.37 package T (threads, checkpoints, GPU, identity; manual)
 #     per process at scale ci (MCCFR 8-max preflop 20,000 iterations of 16 deals: 908.9 MiB measured on the development
 #     machine; heads-up flop tree 97 MiB). Time: about 30 to 60 minutes per job (an estimate; not run yet).
 #   * the 5.36 reference program for the identity tools (job linux, step identity): the same program that
-#     release-5.36/EightMax-Windows-5.36.zip holds as EightMax/validation/5.36/linux-bin/mwcli, taken from the 5.37 tree
-#     itself (EightMax/validation/5.36/linux-bin/mwcli, as hu-memory-537.yml does) so that a missing or LFS-pointer
+#     release-5.36/EightMax-Windows-5.36.zip holds as EightMax/validation/5.36/linux-bin/mwcli, EXTRACTED from that archive
+#     (it is not committed in the 5.37 tree; round 1 found that), as hu-memory-537.yml does, so that a missing or LFS-pointer
 #     archive cannot skip it; the step checks its SHA-256 66869303c113fd2e... and build 7f8469d8a33cab7f. If the check
 #     fails the identity tools do not run and the verdict lists linux-ev-identity and linux-hu-identity as NOT RUN.
 #   * contents: write, to push the results: artifacts cannot be downloaded by the main thread, so every job pushes its
@@ -77,11 +77,33 @@ jobs:
       - name: The 5.36 reference program (validation/5.36/linux-bin/mwcli, the release-5.36 member)
         run: |
           set +e
-          OLD="$RUNNER_TEMP/r536/mwcli"; mkdir -p "$RUNNER_TEMP/r536" "$RUNNER_TEMP/out" && cp validation/5.36/linux-bin/mwcli "$OLD" && chmod +x "$OLD"
+          # round 1 (run 49815438305): validation/5.36/linux-bin/mwcli is NOT committed in the 5.37 tree; take it from the 5.36 release
+          # archive exactly as eightmax-5.37-hu-memory.yml does, then check its SHA-256 and build id as before
+          OLD="$RUNNER_TEMP/r536/mwcli"; mkdir -p "$RUNNER_TEMP/r536" "$RUNNER_TEMP/out"
+          unzip -q -o ../release-5.36/EightMax-Windows-5.36.zip 'EightMax/validation/5.36/linux-bin/mwcli' -d "$RUNNER_TEMP/r536z" && cp "$RUNNER_TEMP/r536z/EightMax/validation/5.36/linux-bin/mwcli" "$OLD" && chmod +x "$OLD"
           if echo "66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34  $OLD" | sha256sum -c - && test "$("$OLD" --build-id)" = "EightMaxBuild=7f8469d8a33cab7f"; then
             echo "OLD536=$OLD" >> "$GITHUB_ENV"; echo "reference 5.36 program: checked" >> "$RUNNER_TEMP/out/exits.txt"
           else echo "reference 5.36 program: SHA-256 or build check FAILED; identity NOT RUN" | tee -a "$RUNNER_TEMP/out/exits.txt"; fi
           exit 0
+      - name: validation/ and studies/ of the delivered 5.36 archive (not committed on this branch; existing files are kept)
+        shell: bash
+        run: |
+          # round 1 (run 49815438305): opencl-brhu ran --selftest517 on validation/5.17/windows/brhu, which is not on this branch
+          # (only validation/5.37 is), and exited 2 with no report. eightmax-5.37-windows.yml extracts the same folders this way.
+          set -euo pipefail
+          PY=python; if [ "$RUNNER_OS" = "Linux" ]; then PY=python3; fi
+          "$PY" -I - ../release-5.36/EightMax-Windows-5.36.zip . <<'PYEOF'
+          import os, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1]); n = k = 0
+          for m in z.infolist():
+              if not m.filename.startswith('EightMax/') or m.is_dir(): continue
+              rel = m.filename[len('EightMax/'):]
+              if rel.split('/')[0] not in ('validation', 'studies'): continue
+              if os.path.exists(os.path.join(sys.argv[2], rel)): k += 1; continue
+              m.filename = rel; z.extract(m, sys.argv[2]); n += 1
+          print('extracted', n, 'files of validation/ and studies/; kept', k, 'files already on the branch')
+          PYEOF
+          test -f validation/5.17/windows/brhu/reference.json
       - name: threads
         if: always()
         env:
@@ -151,6 +173,25 @@ jobs:
           CC=gcc CXX=g++ sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/fresh"
           build/fresh/mwcli.exe --build-id
           mkdir -p "$(cygpath -u "$RUNNER_TEMP")/out"
+      - name: validation/ and studies/ of the delivered 5.36 archive (not committed on this branch; existing files are kept)
+        shell: bash
+        run: |
+          # round 1 (run 49815438305): opencl-brhu ran --selftest517 on validation/5.17/windows/brhu, which is not on this branch
+          # (only validation/5.37 is), and exited 2 with no report. eightmax-5.37-windows.yml extracts the same folders this way.
+          set -euo pipefail
+          PY=python; if [ "$RUNNER_OS" = "Linux" ]; then PY=python3; fi
+          "$PY" -I - ../release-5.36/EightMax-Windows-5.36.zip . <<'PYEOF'
+          import os, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1]); n = k = 0
+          for m in z.infolist():
+              if not m.filename.startswith('EightMax/') or m.is_dir(): continue
+              rel = m.filename[len('EightMax/'):]
+              if rel.split('/')[0] not in ('validation', 'studies'): continue
+              if os.path.exists(os.path.join(sys.argv[2], rel)): k += 1; continue
+              m.filename = rel; z.extract(m, sys.argv[2]); n += 1
+          print('extracted', n, 'files of validation/ and studies/; kept', k, 'files already on the branch')
+          PYEOF
+          test -f validation/5.17/windows/brhu/reference.json
       - name: threads
         if: always()
         shell: bash
