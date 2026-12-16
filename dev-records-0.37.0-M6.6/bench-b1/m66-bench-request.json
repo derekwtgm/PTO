@@ -1,0 +1,205 @@
+{
+ "format": "m66-bench-request",
+ "version": 1,
+ "round": "m66-b1",
+ "comment": "Milestone 6.6 benchmark B1: the 134 cells, the 62 decisions and the unseen set with the 6.6 settings (two-stage EV, EV policy auto = averageThenCurrent where the engine lists it, fallback by action, the resource-aware DCFR limit (default cap), abstraction ON and labelled) on EightMax 5.37 compiled in the job, plus value stability (3 seeds, reported, not gating) and the 2,776-situation matrix (STATIC support classes, no training: B0 = the recorded 5.36 7f8469d8 capabilities, B1 = the capabilities of the engine of the run). B0 (6.5 settings, 5.36 7f8469d8a33cab7f) is compared from m66-bench/b0/. Arguments of the 6.5 round m66-b0 plus the 6.6 flags.",
+ "workbenchCommit": "df2f4cc9339dea9411e83c138a3bf145497dff2c",
+ "tree": {
+  "file": "m66-bench/tree.tar.gz",
+  "sha256": "b5782d967fa39fd961c5b1009faf5328fc86f9176663a70a285872e2525dc644"
+ },
+ "engine": {
+  "select": "build-537",
+  "ref": "eightmax-5.37",
+  "commit": "31f0c8a969be99a3ad91766137bf116aa597d085",
+  "expectBuild": "e8192df0b53af998"
+ },
+ "maxParallel": 20,
+ "sets": [
+  {
+   "id": "cov134-b1",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 40,
+   "output": "jsonl",
+   "timeoutMinutes": 285,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m65-m2",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--dedicated",
+    "--timeout-s",
+    "7200",
+    "--ev-two-stage",
+    "--ev-policy",
+    "auto",
+    "--abstract-upstream"
+   ]
+  },
+  {
+   "id": "unseen-b1",
+   "tool": "tools/solver-coverage-0370m65.cjs",
+   "split": "shard",
+   "shards": 16,
+   "output": "jsonl",
+   "timeoutMinutes": 285,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--profile",
+    "m65-m2",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--dedicated",
+    "--timeout-s",
+    "7200",
+    "--ev-two-stage",
+    "--ev-policy",
+    "auto",
+    "--abstract-upstream",
+    "--set-file",
+    "tests/fixtures/m66/bench/unseen-set-0370m66.json"
+   ]
+  },
+  {
+   "id": "d62-b1",
+   "tool": "tools/decisions62-0370m65.cjs",
+   "split": "shard",
+   "shards": 60,
+   "output": "jsonl",
+   "timeoutMinutes": 285,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--budgets",
+    "100000,250000,500000,1000000,2000000,4000000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--dedicated",
+    "--run-hu",
+    "--hu-mem",
+    "6000",
+    "--hu-threads",
+    "4",
+    "--ev-samples",
+    "default",
+    "--timeout-s",
+    "7200",
+    "--ev-two-stage",
+    "--ev-policy",
+    "auto",
+    "--abstract-upstream"
+   ]
+  },
+  {
+   "id": "matrix-b0",
+   "tool": "tools/coverage-matrix-0370m65.cjs",
+   "split": "none",
+   "shards": 1,
+   "output": "json",
+   "timeoutMinutes": 30,
+   "args": [
+    "--capabilities",
+    "tests/fixtures/m66/bench/capabilities-5.36-7f8469d8a33cab7f.json",
+    "--json",
+    "{OUT}",
+    "--quiet"
+   ]
+  },
+  {
+   "id": "matrix-b1",
+   "tool": "tools/coverage-matrix-0370m65.cjs",
+   "split": "none",
+   "shards": 1,
+   "output": "json",
+   "timeoutMinutes": 30,
+   "args": [
+    "--engine",
+    "--json",
+    "{OUT}",
+    "--quiet"
+   ]
+  },
+  {
+   "id": "stab-cov134",
+   "tool": "tools/stability-0370m66.cjs",
+   "split": "shard",
+   "shards": 45,
+   "output": "json",
+   "timeoutMinutes": 285,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--subset",
+    "cov134",
+    "--seeds",
+    "1,2,3",
+    "--budget",
+    "200000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--run-hu",
+    "--timeout-s",
+    "3600"
+   ]
+  },
+  {
+   "id": "stab-unseen",
+   "tool": "tools/stability-0370m66.cjs",
+   "split": "shard",
+   "shards": 22,
+   "output": "json",
+   "timeoutMinutes": 285,
+   "args": [
+    "--out",
+    "{OUT}",
+    "--set-file",
+    "tests/fixtures/m66/bench/unseen-set-0370m66.json",
+    "--seeds",
+    "1,2,3",
+    "--budget",
+    "200000",
+    "--threads",
+    "1",
+    "--mem",
+    "4096",
+    "--run-hu",
+    "--timeout-s",
+    "3600"
+   ]
+  }
+ ],
+ "report": {
+  "title": "EightMax Test Workbench 0.37.0 Milestone 6.6 benchmark B0 (6.5 settings, 5.36) vs B1 (6.6 settings, 5.37)",
+  "sets": {
+   "cov134-b1": "cov134-b1",
+   "unseen-b1": "unseen-b1",
+   "d62-b1": "d62-b1",
+   "matrix-b0": "matrix-b0",
+   "matrix-b1": "matrix-b1"
+  },
+  "files": {
+   "cov134-b0": "m66-bench/b0/cov134-m65.jsonl",
+   "d62-b0": "m66-bench/b0/decisions62.jsonl"
+  },
+  "stability": [
+   "stab-cov134",
+   "stab-unseen"
+  ],
+  "engineB0": "5.36:7f8469d8a33cab7f"
+ },
+ "_shards": "cov134-b1 40 shards: worst-case BOUND per shard (B0 seconds of round m66-b0 attempt 2 + 7200 s per B0 hu-memory-refused cell, which B1 sends to the abstracted solve with --timeout-s 7200, + 600 s per cell for the second EV run) at most 16614 s < 17100 s (285 min); at 20 shards it was 23009 s (2 such cells in one shard). unseen-b1 16 shards (4 decisions each). A BOUND from limits, not a measurement (tools/bench-ci-0370m66.cjs estimate gives the B0-based estimate)."
+}
