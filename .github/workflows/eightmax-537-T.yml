@@ -3,7 +3,7 @@ name: EightMax 5.37 package T (threads, checkpoints, GPU, identity; manual)
 # thread installs it at the repository root as .github/workflows/eightmax-537-T.yml; every step runs with
 # working-directory EightMax (the 5.37 tree). Started by hand (workflow_dispatch); it gates nothing.
 # Needs:
-#   * runners: ubuntu-latest (job linux) and windows-latest (job windows), the standard 4-CPU hosted runners (16 GiB for
+#   * runners: ubuntu-24.04 (job linux; round 3: was ubuntu-latest, see below) and windows-latest (job windows), the standard 4-CPU hosted runners (16 GiB for
 #     public repositories; less for private ones: choose a larger runner with the inputs). Memory: at most about 1 GiB
 #     per process at scale ci (MCCFR 8-max preflop 20,000 iterations of 16 deals: 908.9 MiB measured on the development
 #     machine; heads-up flop tree 97 MiB). Time: about 30 to 60 minutes per job (an estimate; not run yet).
@@ -34,6 +34,11 @@ name: EightMax 5.37 package T (threads, checkpoints, GPU, identity; manual)
 #               or job failed, was cancelled or timed out) is NOT RUN, never PASS; the step's exit status follows it.
 # Step status: every measuring step runs with pipefail, records its exit status in exits.txt and ends with exit 0 on
 # both systems (gpu exits 3 = BLOCKED by design); judge the run from verdict.md, not from the job colours.
+# The Linux programs are built with the PINNED gcc-13 13.3.0-6ubuntu2~24.04.1 on ubuntu-24.04, as eightmax-5.37-windows.yml
+# does. Round 2 (run 49826063202) built with the runner's default compiler: ubuntu-latest had become gcc 15.2 (glibc 2.43),
+# and the heads-up AVX2 core (solver.c, -O3 -mavx2 -mfma, GCC's default floating-point contraction) rounded differently:
+# hu-identity FAILED on the AVX2 float32 trees. Probe run 49843117542 ran the locally built program (gcc 13.3) on the same
+# AMD runner: identical to 5.36 in every case. The toolchain is recorded in toolchain.txt.
 # The Windows programs are built on the runner with MSYS2 UCRT64 GCC as in windows.yml (same source, same build id;
 # the bytes may differ from the release's MinGW cross build); the result records the program's SHA-256.
 on:
@@ -45,7 +50,7 @@ on:
     inputs:
       linux_runner:
         description: 'runs-on label of the Linux job'
-        default: 'ubuntu-latest'
+        default: 'ubuntu-24.04'
       windows_runner:
         description: 'runs-on label of the Windows job'
         default: 'windows-latest'
@@ -59,7 +64,7 @@ defaults:
     working-directory: EightMax
 jobs:
   linux:
-    runs-on: ${{ inputs.linux_runner || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.linux_runner || 'ubuntu-24.04' }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
@@ -69,11 +74,13 @@ jobs:
           package-manager-cache: false
       - name: Build (BUILD-5.36.md, Linux)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+          set -euo pipefail
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zlib1g-dev "gcc-13=13.3.0-6ubuntu2~24.04.1" "g++-13=13.3.0-6ubuntu2~24.04.1" > /dev/null
           node source/tools/build.js build
-          sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
+          CC=gcc-13 CXX=g++-13 sh source/native/build.sh linux "$PWD/build/native.html" "$PWD/build/linux"
           build/linux/mwcli --build-id; nproc; free -m
           mkdir -p "$RUNNER_TEMP/out"
+          { dpkg-query -W -f='${Package} ${Version}\n' gcc-13 g++-13 zlib1g-dev; sha256sum build/linux/mwcli; } | tee "$RUNNER_TEMP/out/toolchain.txt"
       - name: The 5.36 reference program (validation/5.36/linux-bin/mwcli, the release-5.36 member)
         run: |
           set +e

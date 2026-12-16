@@ -277,3 +277,32 @@ Reproducibility (a second build from a clean copy) was not repeated in S1. `buil
 | 6 | Windows mwcli usage text omitted `gen` | fixed | `mwcli_hu536.hpp`: `avx2|sse|gen`; Wine `review/wine-mwcli-R.txt` |
 | 7 | stale comment; uncommitted one-off scripts; scratch paths | fixed / documented | `hu_run536.h` comment; section 4.3 provenance note; section 5 note on the scripts |
 | 8 | probe stub link checked with MinGW 13, CI uses 15.2 | no change | as the reviewer says, nothing to do before CI; if #7-10 or #14 fail on CI, check this first |
+
+## 8. The AVX2 core depends on the compiler version (T job round 2, probe run 49843117542)
+
+The FMA contraction that section 4.1 describes is chosen by the compiler. `source/native/build.sh` compiles the AVX2 core
+(`solver.c` with `-O3 -march=x86-64 -mavx2 -mfma`) without `-ffp-contract=off`, so GCC fuses multiply and add where its own
+rules say, and those rules changed between GCC 13 and GCC 15. The generic core (`-march=x86-64`, no FMA instructions) and
+the 16-bit trees are not affected.
+
+| program (build 7f6da16c6019e6a4) | compiler | processor | heads-up identity vs 5.36 (hu-identity-537.cjs) |
+|---|---|---|---|
+| local build, SHA-256 f2ba4d20... | gcc 13.3.0-6ubuntu2~24.04.1 | Intel Xeon (development machine) | identical, 40 of 40 cases (validation/5.37/T/hu-identity-T.json) |
+| the same file | gcc 13.3 | AMD EPYC 9V74 (probe runner) | identical, 16 of 16 cases (river, turn, flop float32 and turn 16-bit) |
+| runner build, SHA-256 91a8665f... | gcc 15.2.0-16ubuntu1 (ubuntu-latest, glibc 2.43) | AMD EPYC (T round 2 and the probe runner) | DIFFERENT: every AVX2 float32 case (solution, exploitability, checks); gen and 16-bit identical |
+
+So the processor does not matter and the compiler does. The 5.36 reference program gave the same results on both
+processors. What follows:
+- **The release programs are not affected.** The Linux program and the Windows programs of 5.37 are built with the pinned
+  toolchain (gcc-13 13.3.0-6ubuntu2~24.04.1; MinGW-w64 GCC 13.2 posix, `eightmax-5.37-windows.yml`), the toolchain of 5.36.
+  The identity claim (`resultCompatibleWith` 7f8469d8a33cab7f) holds for programs built with it, and only for those.
+- **The T job built with the runner's default compiler.** That was a defect of the job: from round 3 it runs on ubuntu-24.04
+  with the pinned gcc-13 and records `toolchain.txt`. The T job's Windows programs are built with the current MSYS2 UCRT64
+  GCC, so they are not identity evidence (that job runs no identity check on Windows).
+- **The build id does not identify the compiler.** It is a fingerprint of the source, so a gcc 15 build prints the same
+  build id. That is a known limit, not changed here: changing `build.sh` would change the fingerprint and the results.
+- **Not done, and not proposed for 5.37:** compiling the AVX2 core with `-ffp-contract=off` would make it independent of the
+  compiler version, but it would change its results against 5.36 (built with GCC 13's contraction). That would end the
+  identity with 5.36, so it is left for a release that may change results.
+- **Is the gcc 15 build wrong?** Not judged: only identity was compared, not exploitability bounds. Section 4.3 shows that
+  rounding differences of this core have shown no evidence of error; the 1,000-iteration check was not repeated for gcc 15.
