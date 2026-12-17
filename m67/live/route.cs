@@ -3,7 +3,8 @@
         if(r.Body.Length<1||r.Body.Length>512)throw new RequestError(400,"bad-state","Invalid simulator request.");
         string line=Encoding.ASCII.GetString(r.Body);
         if(!System.Text.RegularExpressions.Regex.IsMatch(line,@"\A[0-9 ]+\z"))throw new RequestError(400,"bad-state","Numeric fields required.");
-        if(!nativeSlots538.WaitOne(0))throw new RequestError(503,"busy","Solver capacity reached.");
+        object response;
+        if(!nativeSlots538.WaitOne(200))throw new RequestError(503,"busy","Solver capacity reached.");
         try{
             string file=Path.Combine(root,"solvers","eightmax-5.38","mwcli.exe");
             using(var dataFile=File.OpenRead(file))
@@ -17,9 +18,10 @@
                         p.StandardInput.Close();
                         if(!p.WaitForExit(1400)||p.ExitCode!=0)throw new RequestError(400,"solver-refusal","Invalid or expired solver request.");
                         string result=p.StandardOutput.ReadToEnd();
-                        JSON(stream,200,Tjson.DeserializeObject(result));
+                        response=Tjson.DeserializeObject(result);
                     }finally{if(!p.HasExited)p.Kill();}
                 }
             }
         }finally{nativeSlots538.Release();}
+        JSON(stream,200,response);
     }

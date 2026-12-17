@@ -92,7 +92,7 @@ let live
 async function request(wire){
  check(host,'Use START-DESKTOP.cmd')
  const res=await fetch('/api/simulator/live538',{method:'POST',headers:{'X-EightMax-Session':host.secret,'Content-Type':'text/plain'},body:wire,signal:AbortSignal.timeout(3000)})
- check(res.ok,'Native solver refused request ('+res.status+')')
+ if(!res.ok){const info=await res.json().catch(()=>({}));throw Error('Native request '+res.status+' '+(info.code||'refused'))}
  return res.json()
 }
 function render(){
