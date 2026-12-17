@@ -1995,3 +1995,6 @@ extern "C" int mw_selftest57(JB *out) {
 #include "es_rbes510_check.hpp"   // 5.10: mw_rbes_check (exact check of the experimental estimator)
 #include "streams511_check.hpp"   // 5.11: mw_selftest511, mw_stream511, the counter audit
 #include "cash520_check.hpp"   // 5.20: mw_cash520_pots, mw_cash520_node, mw_cash520_terminals (mwcli --selftest520)
+
+// Shared seven-card evaluator for the simulator's sampled best response.
+int liveScore538(const int *board,int a,int b){ return evalSeven(board,a,b); }

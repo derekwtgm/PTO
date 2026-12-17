@@ -330,7 +330,9 @@ static int printHardware() {
     h.logical, (long long)std::floor(h.totalMiB), (long long)std::floor(h.availMiB), threadsDeal, memoryMiB, kHardwareRule536, h.source.c_str());
   return 0;
 }
+#include "live538.hpp"
 int main(int argc, char **argv) {
+  if(argc==2 && !std::strcmp(argv[1],"--live538")) return live538();
   if (argc == 2 && !std::strcmp(argv[1], "--build-id")) { std::puts("EightMaxBuild=" EM_BUILD_ID); return 0; }
   if (argc == 2 && !std::strcmp(argv[1], "--capabilities")) { printCapabilities(); return 0; }   // 5.36
   if (argc == 2 && !std::strcmp(argv[1], "--hardware")) return printHardware();                  // 5.36
