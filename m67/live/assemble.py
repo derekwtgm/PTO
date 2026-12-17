@@ -16,14 +16,17 @@ exe=folder/'mwcli.exe'
 shutil.copy(sys.argv[1],exe)
 build='6c98cd727a915fec'
 assert subprocess.check_output([exe,'--build-id']).decode().strip()=='EightMaxBuild='+build
-api=json.loads(subprocess.check_output([exe,'--capabilities']))['apiVersion']
+caps=json.loads(subprocess.check_output([exe,'--capabilities']))
+api=caps['apiVersion']
+assert caps['version']=='5.38' and caps['build']==build and caps['platform']=='windows-x64'
+assert caps['resultCompatibleWith']==['7f8469d8a33cab7f','2e68f567199245a4']
 assert api=='1.2.0',api
 identity=dict(engineId=folder.name,engineVersion='5.38',build=build,platform='windows-x64',apiVersion=api)
 manifest=folder/'ENGINE-MANIFEST.json'
-write(manifest,dict(identity,format='eightmax-engine-manifest',version=1,program=exe.name,files=[dict(path=exe.name,bytes=exe.stat().st_size,sha256=sha(exe))],resultCompatibleWith=[],source=dict(kind='Native 5.38 build 84e7891'),createdBy=dict(tool='m67/live/assemble.py',workbench='0.37.0-m6.7')))
+write(manifest,dict(identity,format='eightmax-engine-manifest',version=1,program=exe.name,files=[dict(path=exe.name,bytes=exe.stat().st_size,sha256=sha(exe))],resultCompatibleWith=caps['resultCompatibleWith'],source=dict(kind='Native 5.38 build 84e7891'),createdBy=dict(tool='m67/live/assemble.py',workbench='0.37.0-m6.7')))
 store=Path('solvers/TRUSTED-ENGINES.json')
 trust=json.loads(store.read_bytes())
-trust['note']='M6.7 native simulator candidate. No cross-build result reuse granted for 5.38.'
+trust['note']='M6.7 native simulator candidate. Study compatibility matches the native API. Live decisions use no saved results.'
 trust['engines'].append(dict(identity,manifestSha256=sha(manifest),programSha256=sha(exe),status='supported'))
 write(store,trust)
 host=Path('desktop/DesktopHost.cs')
@@ -61,9 +64,9 @@ for file in ['START.html','dashboard.html','src/app.js']:
  p.write_text(s,encoding='utf8')
 shutil.copytree(here,'m67/live',dirs_exist_ok=True)
 # Pin independently measured Windows bytes from solver run 50073000884
-# and the manifest downloaded from Workbench run 50073863932.
+# and the corrected manifest with the native API compatibility list.
 programHash='98ef7fec6e66b79b2dd1f5e03219ad3dfa3967bf1ffc5fee14bc448803fc09c5'
-manifestHash='9b11262321fe8eeeb7796e167cfff9fd6e163b4d5d88095a344e3e57d4874595'
+manifestHash='7600e41394eba080b61581ea2089bec940002de339483f8afae5ccd386ae2377'
 assert sha(exe)==programHash and sha(manifest)==manifestHash
 p=Path('tests/fixtures/m65/pinned-engines-0370m65.cjs')
 mark='const ENGINES = Object.freeze({'
@@ -79,4 +82,23 @@ s=p.read_text(encoding='utf8')
 s=s.replace("'eightmax-5.37:supported']","'eightmax-5.37:supported', 'eightmax-5.38:supported']")
 pos=s.index("tmp('m66-rw1-win-')")
 s=s[:pos]+s[pos:].replace("['eightmax-5.37', 'default']","['eightmax-5.38', 'default']").replace(r'eightmax-5\.37 \(EightMax 5\.37, build 7f6da16c6019e6a4',r'eightmax-5\.38 \(EightMax 5\.38, build 6c98cd727a915fec').replace("for (const id of ['eightmax-5.37',","for (const id of ['eightmax-5.38', 'eightmax-5.37',")
+p.write_text(s,encoding='utf8')
+# The M6.6 notes are historical. Show the current default in operator-facing surfaces.
+for name in ('ENGINES.cmd','RUN-SOLVER-ANALYSIS.cmd','START.html','dashboard.html'):
+ p=Path(name)
+ s=p.read_text(encoding='utf8')
+ s=s.replace('supported trusted engine: EightMax 5.37','supported trusted engine: EightMax 5.38').replace('default engine, EightMax 5.37','default engine, EightMax 5.38').replace('default engine (EightMax 5.37)','default engine (EightMax 5.38)')
+ p.write_text(s,encoding='utf8')
+p=Path('READ-ME-FIRST.txt')
+p.write_text((here/'README.md').read_text(encoding='utf8')+r"""
+Study engine selection uses ENGINES.cmd, else the default engine, EightMax 5.38 (solvers\eightmax-5.38\mwcli.exe, build 6c98cd727a915fec).
+
+Historical notes for previous installations follow. They describe older defaults.
+
+"""+p.read_text(encoding='utf8'),encoding='utf8')
+p=Path('tests/engines-537-0370m66.test.cjs')
+s=p.read_text(encoding='utf8')
+a=s.index('test(\'M6.6 R-W1: RUN-SOLVER')
+b=s.index('  const doc =',a)
+s=s[:a]+s[a:b].replace('5.37','5.38').replace(r'5\.37',r'5\.38').replace('7f6da16c6019e6a4',build).replace('5.36','5.37')+s[b:]
 p.write_text(s,encoding='utf8')

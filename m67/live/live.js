@@ -56,6 +56,7 @@ class Live {
      if(c.tables.every(table=>table.tournamentComplete)){this.stop();this.state='Tournament complete';this.render()}
      return
     }
+    check(!t.audit||t.audit.ok,'Independent deal audit failed')
     c.record(t,'Deal')
     if(t.status==='complete'){t.due=this.now()+150;return}
    }
@@ -71,17 +72,18 @@ class Live {
    const actions=t.actions,paid=d.type==='call'?s.l.callAmount:d.type==='raise'?d.amount-t.players[t.actor].bet:0
    t.execute({...r,type:d.type,amount:d.amount},this.now())
    t.validate()
+   check(!t.audit||t.audit.ok,'Independent action audit failed')
    check(t.revision>r.revision&&t.actions===actions+1&&
     (t.status==='complete'?t.awards.reduce((a,b)=>a+b,0):t.pot())===before.pot+paid,'Action confirmation failed')
    const latency=this.now()-t.due
    const entry={...before,...d,paid,latency,stacksAfter:t.players.map(p=>p.stack),mode:t.persistentStacks?'tournament':'independent',after:t.revision,potAfter:t.pot(),completed:t.completed,awards:t.awards,applied:true}
    this.log.push(entry);if(this.log.length>10000)this.log.shift()
    c.totalActions++
-   const label='5.38 • '+d.type+(d.amount?' to '+d.amount/100:d.type==='call'?' '+paid/100:'')+' BB • '+latency.toFixed(0)+' ms'
+   const label='5.38 • '+d.type+(d.amount?' to '+d.amount/100+' BB':d.type==='call'?' '+paid/100+' BB':'')+' • '+latency.toFixed(0)+' ms'
    c.event('native',t.id,label);c.record(t,label);t.due=this.now()+150
    this.render(entry)
   }catch(e){if(version===this.version&&epoch===t.epoch)this.fault(e)}
-  finally{this.busy.delete(t)}
+  finally{this.busy.delete(t);if(c.running&&c.tables.length>3)queueMicrotask(()=>this.tick())}
  }
 }
 if(typeof module==='object'&&module.exports){module.exports={Live,capture};return}
@@ -122,6 +124,7 @@ $('start').onclick=()=>{
    const tournament=$('mode538').value==='tournament'
    c.tables=c.tables.map(t=>new root.WorkbenchSimTournament.TournamentTable(t.id,t.rng.state,8,{persistentStacks:tournament}))
    for(const t of c.tables)t.setNextStacks(stacks.length===1?Array(8).fill(stacks[0]):stacks)
+   if(tournament)for(const t of c.tables)root.WorkbenchSimAudit.attach(t)
    live=new Live(c,request,render)
    root.live538=live
   }
