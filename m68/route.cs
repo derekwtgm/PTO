@@ -35,8 +35,12 @@
         if(tickets68!=null)Array.Clear(tickets68,0,tickets68.Length);
         if(close){
             if(owner68!=null)retired68.Add(owner68);
-            owner68=null;Kill68(target68);
-            if(target68!=null)target68.Dispose();
+            owner68=null;
+            Process prior=target68;
+            if(prior!=null){
+                // Keep the window available briefly to finish reading already dispatched receipts.
+                ThreadPool.QueueUserWorkItem(delegate{Thread.Sleep(550);Kill68(prior);prior.Dispose();});
+            }
             target68=null;
             if(watchdog68!=null)watchdog68.Dispose();watchdog68=null;
         }
@@ -82,9 +86,18 @@
             }else if(q.op=="stop"||q.op=="emergency"){
                 retired68.Add(q.session);
                 if(q.session==owner68||q.op=="emergency")Cancel68(true);
+                if(q.op=="emergency")input.EmergencyStop("live emergency stop");
             }else{
                 Require68(q.session==owner68,"session-ended");
-                if(q.op=="ping"){
+                if(q.op=="cancel"){
+                    int i=q.table;
+                    Require68(q.version==generation68&&i>0&&i<=count68,"session-changed");
+                    if(q.id>=high68[i]){
+                        high68[i]=q.id;tickets68[i]=null;
+                        Process p;
+                        if(workers68.TryGetValue(i,out p)){Kill68(p);workers68.Remove(i);}
+                    }
+                }else if(q.op=="ping"){
                     Require68(q.version==generation68,"control-changed");
                     lease68=(long)GetTickCount64();
                     if(screen68&&target68.HasExited){Cancel68(true);Require68(false,"target-exited");}

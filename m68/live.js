@@ -66,7 +66,17 @@ class Live {
   for(const t of c.tables){
    const resume=t.resume.bind(t),hold=t.pause.bind(t)
    t.resume=()=>{if(t.error||t.tournamentComplete)return;resume();t.due=this.now()}
-   t.pause=()=>{hold();this.busy.get(t)?.abort()}
+   t.pause=()=>{
+    hold()
+    const a=this.busy.get(t)
+    if(a&&!a.signal.aborted&&c.running&&!t.error&&a.requestId){
+     const v=this.version
+     t.cancelling=this.api(this.message('cancel',{table:t.id,id:a.requestId})).catch(e=>{
+      if(v===this.version){t.error='Cancellation unresolved • '+e.message;hold()}
+     }).finally(()=>{t.cancelling=null;t.due=this.now()})
+    }
+    a?.abort()
+   }
   }
   c.tick=()=>this.tick()
   c.pause=()=>{if(['Running','Starting'].includes(this.state))this.halt('pause');else pause()}
@@ -107,7 +117,7 @@ class Live {
   if(!c.running||c.stopped||this.state!=='Running')return
   for(let j=0;j<c.tables.length&&this.busy.size<3;j++){
    const t=c.tables[this.cursor++%c.tables.length]
-   if(!t.paused&&!t.error&&!this.busy.has(t)&&this.now()>=t.due)this.step(t)
+   if(!t.paused&&!t.error&&!t.cancelling&&!this.busy.has(t)&&this.now()>=t.due)this.step(t)
   }
  }
  async step(t){
@@ -134,7 +144,7 @@ class Live {
     if(t.status==='complete'){t.due=this.now()+150;return}
    }
    stillCurrent()
-   id=++this.id
+   id=++this.id;abort.requestId=id
    let s=this.local?null:capture(t,id)
    const request=this.local?null:t.request('check',0,due)
    const q={table,id,due:Math.floor(Date.now()-(this.now()-due))}
@@ -156,14 +166,13 @@ class Live {
    const key=[table,t.hand,t.revision,t.actor].join()
    check(t.lastSent!==key,'Duplicate action')
    stillCurrent()
-   t.lastSent=key
    let receipt
    if(this.local){
     uncertain=true
     // Once submitted, keep reading the receipt even when Pause cancels future work.
     const ack=await this.api(this.message('commit',q))
     uncertain=false
-    if(ack.sent){this.stats.sent++;dispatched=true}
+    if(ack.sent){t.lastSent=key;this.stats.sent++;dispatched=true}
     receipt=ack.receipt
     check(ack.sent&&ack.confirmed&&receipt&&receipt[17]===id&&receipt[18]===['','check','call','fold','raise'].indexOf(d.type)&&
      receipt[19]===d.amount&&receipt[20]===t.hand&&receipt[21]===t.revision&&receipt[22]===f[4]&&receipt[3]===t.revision+1,'Missing or incorrect screen receipt')
@@ -172,7 +181,7 @@ class Live {
     showFrame(t,receipt);t.lastReceipt=id;t.actions++;t.note('Confirmed '+d.type+' #'+id)
    }else{
     const seq=t.noteSequence,actions=t.actions
-    this.stats.sent++;dispatched=true
+    t.lastSent=key;this.stats.sent++;dispatched=true
     t.execute({...request,type:d.type,amount:d.amount},this.now())
     receipt=targetAck(t,d,before,paid,actions,seq)
    }
@@ -231,6 +240,7 @@ function render(){
  $('depth538').disabled=!!active||local
  $('liveStop').disabled=!active||!['Starting','Running','Paused'].includes(live.state)
  $('history538').disabled=!active
+ if(active&&live.state.startsWith('Disconnected'))$('start').disabled=true
  if(active&&live.state==='Paused')$('start').textContent='Resume'
  if(active&&live.state==='Running')$('start').textContent='Running 5.38'
 }
