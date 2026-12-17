@@ -281,3 +281,53 @@ test('M6.6 R-W1 REAL Windows: the bundled 5.37 verifies (build, --capabilities 1
     assert.equal(ET.choosePolicy('averageThenCurrent', ET.evCapabilities(c.engine), c.engine.engineId).code, 'engine-feature-missing');
   } finally { rm(data); }
 });
+
+// ------------------------------------------------------------------------------------------------ release CI r4: Windows rename sharing error
+const eperm = (code) => Object.assign(new Error(code + ': operation not permitted, rename (test)'), { code });
+test('M6.6 release CI r4: renameDir retries a Windows sharing error (EPERM, EACCES, EBUSY) a bounded number of times and reports each retry; nothing else is retried', async () => {
+  for (const code of EM.RENAME_RETRY_CODES) {
+    let calls = 0; const seen = [];
+    const r = await EM.renameDir('a', 'b', { platform: 'win32', delays: [1, 1, 1], rename: () => { if (++calls <= 2) throw eperm(code); }, onRetry: (n, c, ms) => seen.push([n, c, ms]) });
+    assert.deepEqual([r.retries, calls, seen], [2, 3, [[1, code, 1], [2, code, 1]]], code);
+  }
+  // still failing after the last delay: the error is thrown unchanged (4 attempts with 3 delays)
+  let calls = 0; const e1 = eperm('EPERM');
+  await assert.rejects(EM.renameDir('a', 'b', { platform: 'win32', delays: [1, 1, 1], rename: () => { calls++; throw e1; } }), (e) => e === e1); assert.equal(calls, 4);
+  // another platform, or another error: one attempt only
+  for (const [platform, code] of [['linux', 'EPERM'], ['darwin', 'EACCES'], ['win32', 'ENOENT'], ['win32', 'EXDEV']]) {
+    let n = 0; await assert.rejects(EM.renameDir('a', 'b', { platform, delays: [1, 1, 1], rename: () => { n++; throw eperm(code); } }), { code }); assert.equal(n, 1, platform + ' ' + code);
+  }
+  assert.equal(EM.renameDir.length, 3); assert.deepEqual(EM.RENAME_RETRY_CODES, ['EPERM', 'EACCES', 'EBUSY']);
+});
+
+test('M6.6 release CI r4 install (fake engine): a passing sharing error on the final rename is retried and named in the steps; a lasting one rolls the install back', { skip: NO_SH }, async () => {
+  const base = tmp('m66-r4-'), src = path.join(base, 'src'), root = path.join(base, 'app'), trustFile = path.join(base, 'trust.json');
+  try {
+    fs.mkdirSync(path.join(root, 'solvers'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'solvers', 'TRUSTED-ENGINES.json'), JSON.stringify({ format: EM.FORMATS.trust, version: 1, engines: [] }) + '\n');   // the shipped store: nothing
+    const items = [{ manifest: await fakeEngine(src, 'eightmax-5.37', '5.37', B537, CAPS537), status: 'supported' }];
+    const t = await TE.makeTrust(items); assert.equal(t.ok, true, JSON.stringify(t)); fs.writeFileSync(trustFile, t.text);
+    const folder = path.join(src, 'eightmax-5.37');
+    const flaky = (fails) => { let n = 0; return (a, b) => { if (path.basename(a).startsWith('.install-') && n++ < fails) throw eperm('EPERM'); fs.renameSync(a, b); }; };
+    // (1) two failures, then the rename succeeds: installed, and both retries are in the steps
+    let data = path.join(base, 'data1'); fs.mkdirSync(data);
+    let m = EM.createManager({ root, dataDir: data, env: {}, buildIdTimeoutMs: 8000, capabilitiesTimeoutMs: 8000 });
+    let r = await m.install(folder, trustFile, { to: 'user', renameForTest: { platform: 'win32', delays: [5, 5, 5], rename: flaky(2) } });
+    assert.equal(r.ok, true, JSON.stringify(r)); const s = r.steps.join('\n');
+    assert.match(s, /new folder: rename attempt 1 failed with EPERM \(a file still in use\); retrying in 5 ms\nnew folder: rename attempt 2 failed with EPERM \(a file still in use\); retrying in 5 ms\nrenamed into place/);
+    assert.ok(fs.existsSync(path.join(r.folder, 'mwcli'))); assert.deepEqual(fs.readdirSync(path.dirname(r.folder)).filter((n) => n.startsWith('.')), [], 'no .install-* folder left');
+    // (2) the rename keeps failing: refused engine-install-failed, rolled back, nothing installed, no trust entry kept
+    data = path.join(base, 'data2'); fs.mkdirSync(data);
+    m = EM.createManager({ root, dataDir: data, env: {}, buildIdTimeoutMs: 8000, capabilitiesTimeoutMs: 8000 });
+    r = await m.install(folder, trustFile, { to: 'user', renameForTest: { platform: 'win32', delays: [5, 5, 5], rename: flaky(99) } });
+    assert.equal(r.ok, false); assert.equal(r.code, 'engine-install-failed'); assert.match(r.message, /^Install failed and was rolled back: EPERM/);
+    assert.equal((r.steps.join('\n').match(/new folder: rename attempt \d failed with EPERM/g) || []).length, 3);
+    const eng = path.join(data, 'engines'); assert.deepEqual(fs.existsSync(eng) ? fs.readdirSync(eng) : [], [], 'nothing left in the user engines');
+    assert.equal(fs.existsSync(path.join(data, EM.USER_TRUST_FILE)), false, 'user trust store restored (it did not exist)');
+    // (3) the same error on Linux is not retried (one attempt, then rolled back)
+    data = path.join(base, 'data3'); fs.mkdirSync(data);
+    m = EM.createManager({ root, dataDir: data, env: {}, buildIdTimeoutMs: 8000, capabilitiesTimeoutMs: 8000 });
+    r = await m.install(folder, trustFile, { to: 'user', renameForTest: { platform: 'linux', delays: [5, 5, 5], rename: flaky(1) } });
+    assert.equal(r.code, 'engine-install-failed'); assert.doesNotMatch(r.steps.join('\n'), /rename attempt/);
+  } finally { rm(base); }
+});

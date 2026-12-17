@@ -259,6 +259,22 @@ function runFailure(r, what) {
     leftoverPids: Array.isArray(r.leftoverPids) ? r.leftoverPids : [] };   // 0.37.0 Milestone 6.6 (W1): processes still running after the kill
 }
 
+/** 0.37.0 Milestone 6.6 (release CI r4): renames a folder; on Windows a sharing error (EPERM, EACCES, EBUSY: a file of the folder
+ *  still open, e.g. by a virus scanner reading a program just copied) is retried a bounded number of times (about 6 s in all), and
+ *  every retry is reported through onRetry. Any other error, an error on another platform, or the last failure is thrown unchanged. */
+const RENAME_RETRY_CODES = ['EPERM', 'EACCES', 'EBUSY'], RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1000, 1500, 2000];
+async function renameDir(from, to, opts) {
+  const o = opts || {}, rename = o.rename || fs.renameSync, platform = o.platform || process.platform, delays = o.delays || RENAME_RETRY_DELAYS_MS;
+  for (let i = 0; ; i++) {
+    try { rename(from, to); return { retries: i }; }
+    catch (e) {
+      if (platform !== 'win32' || !RENAME_RETRY_CODES.includes(e && e.code) || i >= delays.length) throw e;
+      if (typeof o.onRetry === 'function') o.onRetry(i + 1, e.code, delays[i]);
+      await new Promise((r) => setTimeout(r, delays[i]));
+    }
+  }
+}
+
 /** Runs --build-id and checks it. {ok, build, buildIdLine} or {ok:false, code, reason}. */
 async function probeBuild(program, expected, o) {
   const b = MB.create({ program, env: o.childEnv || {}, workBase: o.workBase, appRoot: o.root, maxStdoutBytes: DEFAULTS.probeMaxStdoutBytes });
@@ -739,8 +755,10 @@ function createManager(cfg) {
         const cc = await checkFiles(tmp, m), mc = await MB.sha256File(path.join(tmp, MANIFEST_FILE));
         if (!cc.ok || !mc.ok || mc.sha256 !== mr.sha256) return undo('the copy does not match the manifest: ' + cc.problems.concat(mc.ok && mc.sha256 === mr.sha256 ? [] : ['manifest copy differs']).slice(0, 3).join('; '));
         step('copy verified');
-        if (fs.existsSync(dest)) { backup = path.join(parent, '.replaced-' + m.engineId + '-' + crypto.randomBytes(4).toString('hex')); fs.renameSync(dest, backup); step('previous folder moved aside'); }
-        fs.renameSync(tmp, dest); moved = true; step('renamed into place');
+        const rt = op.renameForTest || {};   // tests only: { rename, platform, delays }
+        const retried = (what) => (n, code, ms) => step(what + ': rename attempt ' + n + ' failed with ' + code + ' (a file still in use); retrying in ' + ms + ' ms');
+        if (fs.existsSync(dest)) { backup = path.join(parent, '.replaced-' + m.engineId + '-' + crypto.randomBytes(4).toString('hex')); await renameDir(dest, backup, { rename: rt.rename, platform: rt.platform, delays: rt.delays, onRetry: retried('previous folder') }); step('previous folder moved aside'); }
+        await renameDir(tmp, dest, { rename: rt.rename, platform: rt.platform, delays: rt.delays, onRetry: retried('new folder') }); moved = true; step('renamed into place');
         // trust entry -> user trust store (the shipped trust store is never changed)
         const ut = userTrustBefore ? (() => { try { const v = JSON.parse(userTrustBefore.toString('utf8')); return checkTrust(v).length ? null : v; } catch (e) { return null; } })() : null;
         const store = ut || { format: FORMATS.trust, version: 1, engines: [] };
@@ -769,5 +787,5 @@ function createManager(cfg) {
 module.exports = Object.freeze({
   MANAGER_VERSION, ENGINE_API, APP_ROOT, SOLVERS_DIR, MANIFEST_FILE, TRUST_FILE, USER_TRUST_FILE, SELECTION_FILE, USER_ENGINES_DIR, DATA_DIR_NAME, ENV, FORMATS, STATUSES, PLATFORMS,
   CODES, REJECTION_CODES, DEFAULTS, LEGACY_PROFILES, DEV_OVERRIDE_ID, DEV_LABEL,
-  createManager, dataDirOf, hostPlatform, versionCompare, checkManifest, checkTrust, trustDisagrees, trustEntryFor, featureOf, compatibility, engineSummary, safeRel,
+  createManager, renameDir, RENAME_RETRY_CODES, dataDirOf, hostPlatform, versionCompare, checkManifest, checkTrust, trustDisagrees, trustEntryFor, featureOf, compatibility, engineSummary, safeRel,
 });

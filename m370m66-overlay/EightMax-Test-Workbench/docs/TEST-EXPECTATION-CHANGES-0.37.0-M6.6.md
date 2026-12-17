@@ -383,3 +383,14 @@ without Python 3 the test is SKIPPED with "NOT RUN: no Python 3 on this machine"
 Python 3 it also accepts the command `python`. Reason: the release CI's clean folder has no Python by design (it checks that the
 package needs none), and `tools/build.py` is a build-machine tool, not part of what the package runs (docs/SKIPPED-TESTS-0.37.0-M6.6.md).
 
+## Endurance round e3 (run 49928377328): orphan rule on Windows and process-id reuse
+
+`tests/endurance-0370m65.test.cjs` gains one test (no existing assertion changed). The Windows 1 h run of round e3 ended FAIL on
+"no orphan process" with 228 findings, every one a `sleep.exe` of the CI progress heartbeat (Git Bash `sleep 300`): its parent, an
+MSYS process that had already exited, held a process id that Windows had earlier given to a console host of the run, and the
+harness still listed that id as part of the run's tree. Fix in `tools/endurance-0370m65.cjs` (`winTree`): the time a seen
+process of the tree is first found gone is recorded (the time the sample was in hand, so at or after its end); a process created
+after that moment is not counted as its child. A real orphan of the run is created while its parent is alive and is still
+found (the new test checks both, and fails without the fix). The judged rule itself ("no orphan process after every job and at
+the end") is unchanged.
+

@@ -130,3 +130,20 @@ Not changed, recorded here: `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.5.md` (a Mi
 `evidence/0.37.0-m66/store/store-resume-linux-536-537.json` (a runner statement recorded by package P, not measured) writes the wrong suffix `3f34`;
 the full value is `66869303c113fd2eea4526e4c643bfaf813cda4a0040d98844d74adc10f43a34`.
 `tests/engines-537-0370m66.test.cjs` checks every abbreviation in this package's texts against the full values it knows.
+
+## 7. Release CI round r4: install rename on Windows (fixed)
+
+In release CI round r4 (run 49939472685) the clean-folder suite had one failure: the 6.5 runner test that installs the extracted 5.36
+release into a user data folder was refused `engine-install-failed` with `EPERM: operation not permitted, rename
+'...\data\engines\.install-eightmax-5.36-release-XXXX' -> '...\data\engines\eightmax-5.36-release'`, after "copy verified", and was
+rolled back correctly. The same test passed in rounds r1 to r3 on the same code. A folder that holds a program copied a moment ago can
+be held open briefly on Windows (typically by the virus scanner reading the new `mwcli.exe`), and renaming the folder then fails with a
+sharing error. A user's install could fail the same way, so this was a product defect, not a test defect.
+
+Fix (`analysis/engine-manager.cjs`, `renameDir`): on Windows only, a rename of the install folder (and of the previous folder moved
+aside on `replace`) that fails with `EPERM`, `EACCES` or `EBUSY` is tried again after 50, 100, 200, 400, 800, 1000, 1500 and 2000 ms
+(at most 9 attempts, about 6 s). Every retry is a line of the install steps (`new folder: rename attempt N failed with EPERM (a file
+still in use); retrying in M ms`). Any other error, any error on Linux or macOS, and a failure of the last attempt are reported as
+before (`engine-install-failed`, rolled back). No check of the install was removed or weakened; the copy is verified before the rename
+and the installed engine is verified after it, as before. Tests: two new tests in `tests/engines-537-0370m66.test.cjs` (the helper,
+and an install with an injected rename failing twice, always, and on Linux); both fail without the fix (mutation check).

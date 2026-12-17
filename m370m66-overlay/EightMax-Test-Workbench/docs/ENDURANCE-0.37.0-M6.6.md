@@ -258,3 +258,14 @@ ran after that change.
   no leak verdict of the new kinds exists until a 1 h / 4 h / 8 h run is judged.
 - `docs/CHANGELOG.md` and `READ-ME-FIRST.txt` do not name the endurance suite yet (files of package W1; left to the merge).
 - A 5.37 Windows engine is not in the package yet; the Windows CI runs use the package's 5.36 / 5.35 until it is.
+
+## Windows CI rounds e2 and e3
+
+- Round e2 (run 49878968193): both Windows runners were lost ("the hosted runner lost communication with the server") near the
+  end of the 1 h and 4 h profiles; no files survived: NOT RUN. The 8 h profile is BLOCKED on hosted runners (6 h job limit).
+- Round e3 (run 49928377328) added a progress heartbeat to the CI job (every 5 minutes: harness status, events and samples tails,
+  machine memory, commit and top processes). The 1 h run completed: 860 jobs, 0 unexpected, verdict **FAIL** on the orphan rule
+  (228 findings, all the heartbeat's `sleep.exe`, attributed to the run through a reused process id). This was a harness defect,
+  fixed in `tools/endurance-0370m65.cjs` (docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, "Endurance round e3"). The FAIL stays on
+  record; the 1 h and 4 h runs are repeated with the fixed harness.
+

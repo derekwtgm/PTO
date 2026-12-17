@@ -203,15 +203,25 @@ function parseWinSample(text) {
  *  Identity is the process id AND its creation time (Windows reuses ids quickly): a seen id now held by a process with another creation
  *  time is no longer of the run, so it is dropped from seenTree and a child of that new process is not an orphan of the run (6.5 CI run
  *  49540279653: system processes started by reused ids were counted as orphans). */
-function winTree(procs, hostPid, seenTree, startedMs, selfPid) {
+// 0.37.0 Milestone 6.6 (endurance round e3, run 49928377328): pid -> the time a seen process of the tree was first found gone, per seenTree
+const GONE = new WeakMap();
+function winTree(procs, hostPid, seenTree, startedMs, selfPid, nowMs) {
   for (const p of procs) if (seenTree.has(p.pid) && p.pid !== hostPid && p.createdMs !== null && seenTree.get(p.pid) !== null && seenTree.get(p.pid) !== undefined && seenTree.get(p.pid) !== p.createdMs) seenTree.delete(p.pid);
+  // A seen process that is gone ended at or before nowMs (the time this sample was in hand). A process created AFTER that moment cannot
+  // be its child, even when its ParentProcessId names the old id: Windows reuses ids, and a process whose parent has exited keeps the
+  // parent's id (round e3: a CI helper's sleep.exe, whose parent - an MSYS process that had exited - held the id of a console host of
+  // the run seen earlier, was counted as an orphan 228 times). A real orphan of the run is created while its parent is alive, so it is
+  // still found. Without nowMs (older callers) nothing is recorded and the rule is as before.
+  let gone = GONE.get(seenTree); if (!gone) { gone = new Map(); GONE.set(seenTree, gone); }
+  if (Number.isFinite(nowMs)) { const live = new Set(procs.map((p) => p.pid)); for (const pid of seenTree.keys()) if (!live.has(pid) && !gone.has(pid)) gone.set(pid, nowMs); for (const pid of [...gone.keys()]) if (live.has(pid) || !seenTree.has(pid)) gone.delete(pid); }
+  const bornAfterParentGone = (p) => gone.has(p.ppid) && p.createdMs !== null && p.createdMs > gone.get(p.ppid);
   const isCon = (p) => /^conhost\.exe$/i.test(p.name || ''), hp = procs.find((p) => p.pid === hostPid) || null;
   const all = [], q = hp ? [hp] : [];
   while (q.length) { const x = q.shift(); for (const c of procs) if (c.ppid === x.pid && c.pid !== x.pid && (c.createdMs === null || x.createdMs === null || c.createdMs >= x.createdMs) && !all.includes(c)) { all.push(c); q.push(c); } }
   const consoleHosts = all.filter((p) => isCon(p) && (p.ppid === hostPid || all.some((x) => x.pid === p.ppid && !isCon(x)))), tree = all.filter((p) => !consoleHosts.includes(p));
   for (const c of all) seenTree.set(c.pid, c.createdMs);
   if (hp) seenTree.set(hostPid, hp.createdMs);
-  const foreign = procs.filter((p) => p.pid !== hostPid && !all.includes(p) && p.pid !== selfPid && (p.marked || (seenTree.has(p.ppid) && p.createdMs !== null && p.createdMs >= (seenTree.get(p.ppid) || 0) && p.createdMs >= startedMs && !seenTree.has(p.pid))));
+  const foreign = procs.filter((p) => p.pid !== hostPid && !all.includes(p) && p.pid !== selfPid && (p.marked || (seenTree.has(p.ppid) && p.createdMs !== null && p.createdMs >= (seenTree.get(p.ppid) || 0) && p.createdMs >= startedMs && !seenTree.has(p.pid) && !bornAfterParentGone(p))));
   return { host: hp, tree, consoleHosts, foreign };
 }
 function createWinSampler(dir, mark, timeoutMs) {
@@ -673,7 +683,7 @@ async function runMain(o) {
     }
     if (win) {
       const s = await win.sample(); if (!s.ok) return { ok: false, message: s.message };
-      const w = winTree(s.procs, hostPid, seenTree, Date.parse(run.startedAt), process.pid), hp = w.host, alive = !!hp, tree = w.tree;
+      const w = winTree(s.procs, hostPid, seenTree, Date.parse(run.startedAt), process.pid, Date.now()), hp = w.host, alive = !!hp, tree = w.tree;
       const foreign = w.foreign;
       return { ok: true, alive, host: hp ? { pid: hostPid, wsMB: hp.wsMB, privateMB: hp.privateMB, handles: hp.handles, threads: hp.threads, children: s.procs.filter((p) => p.ppid === hostPid && !w.consoleHosts.includes(p)).length } : null,
         engines: tree.map((p) => ({ pid: p.pid, name: p.name, wsMB: p.wsMB, privateMB: p.privateMB, handles: p.handles, threads: p.threads, ppid: p.ppid })), foreign: foreign.map((p) => ({ pid: p.pid, name: p.name, ppid: p.ppid })), tree: tree.map((p) => p.pid),
