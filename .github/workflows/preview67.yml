@@ -1,11 +1,12 @@
-name: Workbench 6.7 simulator preview
+name: Workbench 6.7 native execution
 on:
   push:
     branches: [workbench-0370-milestone-6.7]
 permissions:
   contents: read
+  actions: read
 jobs:
-  preview:
+  package:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,24 +14,55 @@ jobs:
           filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
-            /m370m66-overlay/
-            /m67/
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip
+            /m67/live/
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver538
+          run-id: 50073000884
+          github-token: ${{ github.token }}
+          path: solver
       - shell: bash
         run: |
-          set -euo pipefail
-          file=EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
-          echo "441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65  $file" | sha256sum -c -
-          python -m zipfile -e "$file" preview
-          app=preview/EightMax-Test-Workbench
-          cp -a m370m66-overlay/EightMax-Test-Workbench/. "$app/"
-          if [ -f m370m66-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$app/$f"; done < m370m66-overlay/DELETED.txt; fi
-          cp -r m67 "$app/"
-          cd "$app/m67"
-          ../runtime/node/node.exe harness.cjs 60
+          set -eu
+          (cd solver/windows && sha256sum -c SHA256SUMS)
+          file=EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip
+          echo "5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9  $file" | sha256sum -c -
+          python -m zipfile -e "$file" stage
+          cd stage/EightMax-Test-Workbench
+          python ../../m67/live/assemble.py ../../solver/windows/mwcli.exe
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Build-Executables.ps1 -SkipWgc
+          python ../../m67/live/assemble.py seal
           cd ..
-          find . -type f ! -name PREVIEW.sha256 -print0 | sort -z | xargs -0 sha256sum > PREVIEW.sha256
+          python -m zipfile -c ../EightMax-M67-Windows.zip EightMax-Test-Workbench
+          cd ..
+          sha256sum EightMax-M67-Windows.zip > EightMax-M67-Windows.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: EightMax-Workbench-6.7-preview
-          path: preview/
+          name: EightMax-M67-candidate
+          path: EightMax-M67-Windows.zip*
+          compression-level: 0
+  acceptance:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EightMax-M67-candidate
+      - shell: bash
+        run: |
+          set -eu
+          mkdir proof
+          sha256sum -c EightMax-M67-Windows.zip.sha256
+          python -m zipfile -e EightMax-M67-Windows.zip extracted
+          npm install --no-save playwright-core@1.56.1
+          cd extracted/EightMax-Test-Workbench
+          sha256sum --quiet -c SHA256SUMS.txt
+          runtime/node/node.exe m67/live/windows.cjs
+          runtime/node/node.exe m67/live/test.cjs
+          mv native-*.json ../../proof/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Native-execution-proof
+          path: proof/
