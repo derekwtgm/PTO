@@ -36,7 +36,8 @@ jobs:
           python -m zipfile -e "$file" stage
           cd stage/EightMax-Test-Workbench
           python ../../m67/live/assemble.py ../../solver/windows/mwcli.exe
-          powershell.exe -NoProfile -Command '& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:desktop/bin/EightMaxScreenTable.exe ../../m68/ScreenTable.cs; exit $LASTEXITCODE'
+          powershell.exe -NoProfile -Command '& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:EightMaxScreenTable.exe "$env:GITHUB_WORKSPACE\m68\ScreenTable.cs"; exit $LASTEXITCODE'
+          mv EightMaxScreenTable.exe desktop/bin/
           python ../../m68/assemble.py patch
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Build-Executables.ps1 -SkipWgc
           python ../../m68/assemble.py seal
