@@ -250,7 +250,7 @@ static int runSession(MW *m, const JV *plan) {
 static const char *const API_VERSION = "1.2.0";   // 5.37 S3: MINOR (HU layout=, sums8= (disabled), checkpoint=/resume=, storage fields); 5.37 S2: 1.1.0
 // Every verb of this program (the usage text above); "train" is the positional form spec iterations threads out.
 static const char *const VERBS[] = {"train", "--node", "--ev", "--gain", "--ranges", "--hardware", "--capabilities", "--build-id",
-  "--live538", "--session", "--cuda-info", "--opencl-info", "--equity", "--state-info", "--verify", "--compare", "--monitor", "--compress", "--decompress",
+  "--live539", "--live538", "--session", "--cuda-info", "--opencl-info", "--equity", "--state-info", "--verify", "--compare", "--monitor", "--compress", "--decompress",
   "--continuation-suite", "--restore", "--translate", "--offtree", "--satfield", "--tour515", "--study", "--response", "--memory523",
   "--estimator-check", "--streams511", "--streams59", "--ieee", "--ieee-sweep", "--ieee-verify",
   "--selftest47", "--selftest48", "--selftest49", "--selftest57", "--selftest571", "--selftest58", "--selftest59", "--selftest510",
@@ -331,7 +331,9 @@ static int printHardware() {
   return 0;
 }
 #include "live538.hpp"
+#include "live539.hpp"
 int main(int argc, char **argv) {
+  if(argc==2 && !std::strcmp(argv[1],"--live539")) return live539();
   if(argc==2 && !std::strcmp(argv[1],"--live538")) return live538();
   if (argc == 2 && !std::strcmp(argv[1], "--build-id")) { std::puts("EightMaxBuild=" EM_BUILD_ID); return 0; }
   if (argc == 2 && !std::strcmp(argv[1], "--capabilities")) { printCapabilities(); return 0; }   // 5.36
