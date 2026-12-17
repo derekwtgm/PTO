@@ -1,3 +1,15 @@
+# EightMax Workbench 0.37.0 • Milestone 6.9
+
+[Windows report](BUILD-0.37.0-M6.9.md) · [PC guide](m69/GUIDE.txt) · [Interface](m69/INTEGRATION.md) · [Example exchange](INTEGRATION-EXAMPLE-6.9.json) · [Workflow](.github/workflows/m69.yml) · [Solver 5.39](https://github.com/derekwtgm/PTO/tree/eightmax-5.39)
+
+Extract the Windows x64 ZIP and run `START-DESKTOP.cmd`. In Table control choose Tournament, Independent hands or Local screen test and press Start. The local reference target controls all eight simulated seats. No third-party client is enabled. The interface for a future private environment is documented and tested against the reference application only.
+
+[Windows tests](https://github.com/derekwtgm/PTO/actions/runs/50141068222) recorded 4,967 target confirmations for 4,967 sends across the normal runs. See [verified counts](VALIDATION-0.37.0-M6.9.json) and [package checksums](EightMax-M69-SHA256.txt). Fault injection and scripted endurance tests are reported separately.
+
+The [6.9 source overlay](m69) builds on the archived 6.8 package and pins 5.39 for live decisions. Offline study keeps 5.38 as its default. The solver uses a one-round response model with optional single-table ICM. The previous release notes below are historical.
+
+---
+
 # EightMax Workbench 0.37.0 • Milestone 6.8
 
 [Windows build and execution report](BUILD-0.37.0-M6.8.md) · [PC instructions](m68/GUIDE.txt) · [Windows workflow](.github/workflows/m68.yml)
