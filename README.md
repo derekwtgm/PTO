@@ -1,3 +1,13 @@
+# EightMax Workbench 0.37.0 • Milestone 6.8
+
+[Windows build and execution report](BUILD-0.37.0-M6.8.md) · [PC instructions](m68/GUIDE.txt) · [Windows workflow](.github/workflows/m68.yml)
+
+Extract the entire Windows x64 package and run `START-DESKTOP.cmd`. In Table control choose Tournament, Independent hands or Local screen test, set the table count and press Start. The live session uses the pinned 5.38 native solver. The local screen test launches a separate play-chip fixture with a single authorized seat. No third-party client is enabled or verified.
+
+This branch builds from the archived 6.6 ZIP, the 6.7 assembly and the [6.8 source changes](m68). The experimental decision model has one opening size and no re-raises. Use the report for target confirmations, limits and separate fault tests. The older text below is retained as historical documentation.
+
+---
+
 # EightMax Test Workbench 0.37.0 - Milestone 6.6 (EightMax 5.37 as the default engine)
 
 Branch `workbench-0370-milestone-6.6`, built on `workbench-0370-milestone-6.5`. Not merged into `main`.
