@@ -43,7 +43,7 @@ async function test(){
    }
    assert.equal(data.state,'Emergency stop');assert.equal(data.total,data.log.length)
    assert.equal(new Set(data.log.map(x=>[x.table,x.hand,x.revision].join())).size,data.total)
-   assert(data.log.every(x=>x.applied&&x.after>x.revision&&x.build==='6c98cd727a915fec'))
+   assert(data.log.every(x=>x.applied&&x.after>x.revision&&x.build==='87c58f3920659021'))
    const times=data.log.map(x=>x.latency).sort((a,b)=>a-b)
    const summary={n,hands:data.hands,applied:data.total,paused,stopped,streets:[...new Set(data.log.map(x=>x.street))],median:times[Math.floor(times.length/2)],p95:times[Math.floor(times.length*.95)],max:times.at(-1)}
    console.log(JSON.stringify(summary))
@@ -71,6 +71,23 @@ async function test(){
   assert.equal(await page.evaluate(()=>live538.log.length),len)
   assert.equal(await page.evaluate(()=>live538.state),'Stopped')
   console.log('Normal stop passed')
+  // Mutate the state while an actual native response is in flight.
+  await page.click('#reset')
+  await page.waitForTimeout(250)
+  await page.route('**/api/simulator/live538',async route=>{
+   const response=await route.fetch()
+   assert.equal(response.status(),200)
+   await page.evaluate(()=>{live538.c.tables[0].players[0].stack++})
+   await route.fulfill({response})
+  },{times:1})
+  await page.click('#start')
+  await page.waitForFunction(()=>live538.state.startsWith('Fault'))
+  await page.waitForTimeout(500)
+  const fault=await page.evaluate(()=>({state:live538.state,stopped:live538.c.stopped,actions:live538.c.totalActions,logged:live538.log.length}))
+  assert.match(fault.state,/Chip conservation failed/)
+  assert(fault.stopped&&fault.actions===0&&fault.logged===0)
+  fs.writeFileSync('../../proof/invalid-state.json',JSON.stringify(fault))
+  console.log('Invalid state stopped before application')
  }catch(e){if(browser){const p=browser.contexts()[0]?.pages()[0];if(p){console.error(await p.locator('#liveStatus').textContent({timeout:2000}));await p.screenshot({path:'../../proof/error.png'})}}throw e}
  finally{proc.kill();if(browser)await browser.close()}
 }

@@ -1,6 +1,6 @@
 (function(root){
 'use strict'
-const BUILD='6c98cd727a915fec'
+const BUILD='87c58f3920659021'
 const check=(ok,reason)=>{if(!ok)throw Error(reason)}
 function capture(t,id){
  t.validate()
