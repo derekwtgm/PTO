@@ -49,7 +49,7 @@ jobs:
           cd extracted/EightMax-Test-Workbench
           sha256sum --quiet -c SHA256SUMS.txt
           cp evidence/{build-evidence,M68-inventory}.json ../../proof/
-          runtime/node/node.exe m68/smoke.cjs
+          runtime/node/node.exe m68/smoke.cjs > ../../proof/smoke.log || { cat ../../proof/smoke.log; exit 1; }
       - name: Test extracted dashboard and native solver
         shell: bash
         run: |
@@ -57,6 +57,7 @@ jobs:
           npm install --no-save playwright-core@1.56.1
           cd extracted/EightMax-Test-Workbench
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Start-Desktop.ps1 -BuildOnly
+          runtime/node/node.exe m68/interruption.cjs | tee ../../proof/interruption.log
           runtime/node/node.exe m68/guards.cjs | tee ../../proof/guards.log
           runtime/node/node.exe m67/live/model.cjs | tee ../../proof/model.log
           runtime/node/node.exe m68/windows.cjs | tee ../../proof/matrix.log

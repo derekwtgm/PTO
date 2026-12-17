@@ -60,12 +60,24 @@
         }catch{file.Dispose();throw;}
     }
     const string solver68="82a127965bc809b13cebf946e248a2d56295cd2370c457dd647511c0dba45617";
+    int[] RunningWorkers68(){
+        var pids=new List<int>();
+        foreach(Process p in workers68.Values)if(!p.HasExited)pids.Add(p.Id);
+        return pids.ToArray();
+    }
     object Control68(LiveRequest68 q){
         lock(liveGate){
+            int[] interrupted=new int[0];
             Require68(q.session!=null&&System.Text.RegularExpressions.Regex.IsMatch(q.session,@"\A[0-9a-f-]{36}\z"),"session-id");
             if(q.op=="start"){
                 Require68(!closing&&owner68==null&&!retired68.Contains(q.session)&&q.version==1,"session-busy");
                 Require68((q.mode=="local"||q.mode=="integrated")&&q.count>=1&&q.count<=10,"unsupported-profile");
+                if(input.Running){
+                    var status=Obj(Tjson.DeserializeObject(input.Status()));
+                    var driver=Obj(status["driver"]);
+                    Require68(!driver.ContainsKey("armed")||!Convert.ToBoolean(driver["armed"]),"disarm-practice-first");
+                    Require68(!driver.ContainsKey("estop")||driver["estop"]==null,"reset-driver-estop");
+                }
                 using(Pinned68(Exe68(),solver68)){}
                 screen68=q.mode=="local";owner68=q.session;generation68=1;count68=q.count;
                 tickets68=new Ticket68[count68+1];high68=new int[count68+1];blocked68=new bool[count68+1];
@@ -84,6 +96,7 @@
                     },null,1000,1000);
                 }catch{Cancel68(true);throw;}
             }else if(q.op=="stop"||q.op=="emergency"){
+                interrupted=RunningWorkers68();
                 retired68.Add(q.session);
                 if(q.session==owner68||q.op=="emergency")Cancel68(true);
                 if(q.op=="emergency")input.EmergencyStop("live emergency stop");
@@ -106,7 +119,7 @@
                     Cancel68(false);generation68=q.version;running68=q.op=="resume";
                 }
             }
-            return new{running=running68,version=generation68,workers=workers68.Count,screen=target68!=null,pid=target68==null?0:target68.Id};
+            return new{running=running68,pids=RunningWorkers68(),interrupted=interrupted,version=generation68,workers=workers68.Count,screen=target68!=null,pid=target68==null?0:target68.Id};
         }
     }
     static string Recognize68(int[] f,int id,out int raise){

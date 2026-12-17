@@ -289,6 +289,19 @@ $('history538').onclick=()=>{
  a.href=URL.createObjectURL(new Blob([JSON.stringify({path:live.local?'screen':'integrated',stats:live.stats,log:live.log,events:live.events})],{type:'application/json'}))
  a.download='EightMax-session-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
+$('native68').onclick=()=>{
+ if(!live&&!w.coordinator.running)$('liveEnable').checked=true
+ $('liveEnable').scrollIntoView({block:'center'})
+}
+for(const [id,action] of Object.entries({'simc-pause':()=>live.c.pause(),'simc-stop':()=>live.stop(),
+ 'simc-resume':()=>{if(live.state==='Paused')$('start').click()},'simc-cancel':()=>live.c.pause(),
+ 'simc-start':()=>$('native68').click()})){
+ $(id)?.addEventListener('click',e=>{
+  if(live&&['Starting','Running','Paused'].includes(live.state)){
+   e.stopImmediatePropagation();action()
+  }
+ },true)
+}
 $('replay-nav').addEventListener('click',()=>live?.c.pause(),true)
 $('simc-estop')?.addEventListener('click',()=>live?.c.stop(),true)
 addEventListener('pagehide',()=>live?.stop())

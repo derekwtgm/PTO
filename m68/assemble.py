@@ -42,12 +42,28 @@ s=s[:s.index('    readonly Semaphore nativeSlots538')]+read(src/'route.cs').repl
 s=swap(s,'void Stop(){lock(gate)','void Stop(){Shutdown68();lock(gate)')
 s=swap(s,'reply=input.EmergencyStop(', 'Shutdown68();reply=input.EmergencyStop(')
 s=s.replace('0.37.0-m6.3','0.37.0-m6.8').replace('0.37.0.9','0.37.0.14')
+s=swap(s,'reply=input.Command(body);','''
+                string command=Str(Get(Obj(Tjson.DeserializeObject(body)),"cmd"),80);
+                if(command=="arm"){
+                    lock(liveGate){
+                        if(owner68!=null)throw new Exception("Stop the live session before starting legacy practice.");
+                        reply=input.Command(body);
+                    }
+                }else{if(command=="estop")Shutdown68();reply=input.Command(body);}
+                ''')
+s=swap(s,'input.Hotkey=InputSettingsHotkey();\n        Directory.CreateDirectory(Path.Combine', 'input.Hotkey=InputSettingsHotkey();input.LiveStop=Shutdown68;\n        Directory.CreateDirectory(Path.Combine')
 put(p,s)
 for name,add in [('CaptureService','capture'),('InputBroker','broker')]:
  p='desktop/'+name+'.cs';s=read(p)
  mark='class '+name+' {'
  put(p,swap(s,mark,mark+'\n'+read(src/(add+'.cs'))))
-put('START-WINDOWS.cmd',read('START-EIGHTMAX.cmd'))
+p='desktop/InputBroker.cs'
+s=swap(read(p),'if (m.ContainsKey("event")) { lock (gate)','''if (m.ContainsKey("event")) {
+                if ((string)m["event"]=="estop" && LiveStop!=null)
+                    ThreadPool.QueueUserWorkItem(delegate{LiveStop();});
+                lock (gate)''')
+put(p,s)
+put('START-WINDOWS.cmd' ,read('START-EIGHTMAX.cmd'))
 if (src/'live.js').exists():
  old=read('src/live538.js')
  new=read(src/'live.js')
@@ -58,5 +74,7 @@ if (src/'live.js').exists():
   s=swap(s,'Integrated simulator only','M6.8')
   s=swap(s,'<option value="tournament">','<option value="local">Local screen test · Seat 1 · 25 BB</option><option value="tournament" selected>')
   s=swap(s,'<p id="liveStatus"', '<div id="process68" style="line-height:1.6;white-space:pre-wrap;margin-top:12px"></div><p id="liveStatus"')
+  s=swap(s,'<h3>4 · Legacy practice controls · 0.36</h3>','<h3>4 · Simulation</h3><button id="native68" class="quiet">Open native 5.38 table control</button>')
+  s=swap(s,'▶ Start automated simulation','▶ Start legacy practice')
   put(p,s)
 if (src/'GUIDE.txt').exists():put('READ-ME-FIRST.txt',read(src/'GUIDE.txt'))
