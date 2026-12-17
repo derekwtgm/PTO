@@ -2,6 +2,8 @@ name: Solver 539 candidate
 on:
   push:
     branches: [eightmax-5.39]
+    paths: ["EightMax/source/**"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -16,6 +18,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y g++-mingw-w64-x86-64-posix libz-mingw-w64-dev
+          python3 validation/5.39/check-icm.py
+          g++ -O2 -std=c++20 -Isource/native validation/5.39/check-pots.cpp -o /tmp/pot539
+          /tmp/pot539
           node source/tools/build.js build
           CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/windows"
           cd build/windows && sha256sum *.exe > SHA256SUMS

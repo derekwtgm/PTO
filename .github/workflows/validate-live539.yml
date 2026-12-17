@@ -1,0 +1,17 @@
+name: Validate live539 settlement and ICM
+on:
+  push:
+    branches: [eightmax-5.39]
+    paths: ['EightMax/validation/5.39/**', '.github/workflows/validate-live539.yml']
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: EightMax
+        run: |
+          python3 validation/5.39/check-icm.py
+          g++ -O2 -std=c++20 -Isource/native validation/5.39/check-pots.cpp -o /tmp/pot539
+          /tmp/pot539
