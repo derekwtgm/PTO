@@ -24,21 +24,26 @@ async function run(n){
  fs.writeFileSync('native-'+n+'.json',JSON.stringify(l.log))
 }
 async function guards(){
- for(const mode of ['stale','pause','emergency','illegal','duplicate','expired','badstate']){
+ for(const mode of ['stale','pause','emergency','illegal','duplicate','expired','badstate','queue','epoch','removed','wrong-build','low-samples','table-resume']){
   let release,now=0
   const c=new Coordinator(1),t=c.tables[0],l=new Live(c,()=>new Promise(r=>release=r),()=>{},()=>now)
-  l.start();const pending=l.step(t)
+  l.start();if(mode==='queue')now=1400;const pending=l.step(t)
   const d=await solve(capture(t,1).wire)
   if(mode==='pause'){c.pause();l.start()}
+  if(mode==='table-resume'){t.pause();now=2000;t.resume();assert.equal(t.due,now)}
   if(mode==='emergency')c.stop()
   if(mode==='stale')t.revision++
   if(mode==='illegal')d.type='check'
   if(mode==='duplicate')d.id=0
-  if(mode==='expired')now=1501
+  if(mode==='epoch')t.epoch++
+  if(mode==='removed')c.tables=[]
+  if(mode==='wrong-build')d.build='other'
+  if(mode==='low-samples')d.samples=8192
+  if(mode==='expired'||mode==='queue')now=1501
   if(mode==='badstate')t.players[0].stack++
   release(d);await pending
-  assert.equal(t.actions,0,mode);assert.equal(c.stopped,mode!=='pause',mode)
+  assert.equal(t.actions,0,mode);assert.equal(c.stopped,mode!=='pause'&&mode!=='table-resume',mode)
  }
- console.log('7 rejection checks passed')
+ console.log('13 rejection checks passed')
 }
 ;(async()=>{await guards();for(const n of [1,2,5,10])await run(n)})().catch(e=>{console.error(e);process.exitCode=1})

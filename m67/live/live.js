@@ -5,7 +5,7 @@ const check=(ok,reason)=>{if(!ok)throw Error(reason)}
 function capture(t,id){
  t.validate()
  const l=t.legal(),p=t.players[t.actor]
- check(l&&t.pending.has(t.actor)&&!t.error&&t.seats===8&&t.players.length===8&&
+ check(t.status==='playing'&&l&&t.pending.has(t.actor)&&!t.error&&t.seats===8&&t.players.length===8&&
   t.blinds.ante===10&&t.blinds.sb===50&&t.blinds.bb===100&&
   ({preflop:0,flop:3,turn:4,river:5})[t.street]===t.board.length,'Invalid table or street')
  check(t.players.filter(q=>!q.folded).length>=2&&t.players.every(q=>(q.cards.length===2||(t.persistentStacks&&q.folded&&q.stack===0&&q.total===0&&q.cards.length===0))&&
@@ -22,6 +22,11 @@ class Live {
   this.c=c;this.solve=solve;this.render=render;this.now=now;this.id=0;this.version=0
   this.log=[];this.busy=new Set();this.cursor=0;this.state='Ready'
   // Keep the dashboard timer, replace the scripted policy for this coordinator only.
+  const nowForResume=()=>this.now()
+  for(const t of c.tables){
+   const resume=t.resume.bind(t)
+   t.resume=()=>{resume();t.resumedEpoch=t.epoch;t.due=nowForResume()}
+  }
   c.tick=()=>this.tick()
   const pause=c.pause.bind(c),stop=c.stop.bind(c)
   c.pause=()=>{pause();this.version++;if(this.state==='Running')this.state='Paused';this.render()}
@@ -61,9 +66,13 @@ class Live {
     if(t.status==='complete'){t.due=this.now()+150;return}
    }
    const id=++this.id,s=capture(t,id),start=this.now(),r=t.request('check',0,start)
+   check(start-t.due<=1500,'Expired in queue')
+   r.expires=Math.min(r.expires,t.due+1500)
    const before={id,table:t.id,hand:t.hand,actor:t.actor,street:t.street,revision:t.revision,pot:t.pot(),request:s.wire}
    const d=await this.solve(s.wire)
-   if(version!==this.version||t.epoch!==epoch||!c.running||c.stopped||t.paused)return
+   if(version!==this.version||t.paused||!c.running||c.stopped)return
+   if(t.epoch!==epoch&&t.resumedEpoch===t.epoch)return
+   check(t.epoch===epoch&&c.tables.includes(t),'Session or table changed')
    check(capture(t,id).key===s.key,'Stale decision')
    check(d&&d.build===BUILD&&d.id===id&&d.samples===16384&&Number.isFinite(d.continueEV)&&
     Number.isFinite(d.se)&&d.se>=0&&Number.isFinite(d.ms)&&d.ms>=0,'Solver identity or result mismatch')
@@ -82,7 +91,7 @@ class Live {
    const label='5.38 • '+d.type+(d.amount?' to '+d.amount/100+' BB':d.type==='call'?' '+paid/100+' BB':'')+' • '+latency.toFixed(0)+' ms'
    c.event('native',t.id,label);c.record(t,label);t.due=this.now()+150
    this.render(entry)
-  }catch(e){if(version===this.version&&epoch===t.epoch)this.fault(e)}
+  }catch(e){if(version===this.version&&!t.paused&&!(epoch!==t.epoch&&t.resumedEpoch===t.epoch))this.fault(e)}
   finally{this.busy.delete(t);if(c.running&&c.tables.length>3)queueMicrotask(()=>this.tick())}
  }
 }
@@ -98,7 +107,7 @@ async function request(wire){
 function render(){
  const d=live?.log.at(-1)
  $('liveStatus').textContent=(host?'Desktop • ':'Desktop disconnected • ')+(live?.state||'Ready')+
-  (d?' | 5.38 connected • T'+d.table+' H'+d.hand+' '+d.street+' • '+d.type+
+  (d?(live.state.startsWith('Fault')?' | Last confirmed • T':' | 5.38 connected • T')+d.table+' H'+d.hand+' '+d.street+' • '+d.type+
    (d.amount?' to '+d.amount/100+' BB':d.paid?' '+d.paid/100+' BB':'')+
    ' • native '+d.ms.toFixed(1)+' ms • total '+d.latency.toFixed(0)+' ms • continue EV '+(d.continueEV/100).toFixed(3)+' ± '+(d.se/100).toFixed(3)+' BB (1 SE)':' | 5.38 awaiting first decision')
  w.render()
