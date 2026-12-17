@@ -1,0 +1,96 @@
+name: M6.9 Windows native integration
+on:
+  push:
+    branches: [workbench-0370-milestone-6.9]
+    paths: ['m69/**', '.github/workflows/m69.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /m69/
+      - uses: actions/download-artifact@v4
+        with:
+          name: M68-Windows
+          run-id: 50120698923
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver539
+          run-id: 50137999558
+          github-token: ${{ github.token }}
+          path: solver
+      - name: Compile windows programs and seal
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd solver/windows && sha256sum -c SHA256SUMS)
+          file=EightMax-M68-Windows-x64.zip
+          echo "09bb9f16ce92f52e8c750e3f3894e146be3a6ef805242cd9fef7ee6a9c7c3c93  $file" | sha256sum -c -
+          python -m zipfile -e "$file" stage
+          cd stage/EightMax-Test-Workbench
+          sha256sum --quiet -c SHA256SUMS.txt
+          powershell.exe -NoProfile -Command '& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /r:System.Web.Extensions.dll /out:EightMaxScreenTable.exe "$env:GITHUB_WORKSPACE\m69\ScreenTable.cs"; exit $LASTEXITCODE'
+          mv -f EightMaxScreenTable.exe desktop/bin/
+          python ../../m69/assemble.py patch ../../solver/windows/mwcli.exe
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Build-Executables.ps1 -SkipWgc
+          python ../../m69/assemble.py seal
+          cd ..
+          python -m zipfile -c ../EightMax-M69-Windows-x64.zip EightMax-Test-Workbench
+          cd ..
+          sha256sum EightMax-M69-Windows-x64.zip > EightMax-M69-Windows-x64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M69-Windows
+          path: EightMax-M69-Windows-x64.zip*
+          compression-level: 0
+  validate:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, tables, stability]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: M69-Windows
+      - name: Extract final package and run selected suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir proof
+          sha256sum -c EightMax-M69-Windows-x64.zip.sha256
+          python -m zipfile -e EightMax-M69-Windows-x64.zip extracted
+          npm install --no-save playwright-core@1.56.1
+          cd extracted/EightMax-Test-Workbench
+          sha256sum --quiet -c SHA256SUMS.txt
+          nodebin=runtime/node/node.exe
+          if [ "${{ matrix.suite }}" = core ]; then
+            cp evidence/{build-evidence,M69-inventory,live539-capabilities}.json ../../proof/
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Start-Desktop.ps1 -BuildOnly
+            "$nodebin" m69/guards.cjs | tee ../../proof/guards.log
+            "$nodebin" m69/contract.cjs | tee ../../proof/contract.log
+            "$nodebin" m69/interruption.cjs | tee ../../proof/interruption.log
+            "$nodebin" m69/benchmark.cjs | tee ../../proof/benchmark.log
+            "$nodebin" m69/smoke.cjs | tee ../../proof/smoke.log
+            "$nodebin" --test tests/engine-manager-0370m65.test.cjs tests/engines-537-0370m66.test.cjs tests/simulator-decision-036.test.cjs tests/sim-tournament-0370m2.test.cjs > ../../proof/compatibility.log
+          elif [ "${{ matrix.suite }}" = tables ]; then
+            "$nodebin" m69/windows.cjs | tee ../../proof/matrix.log
+            "$nodebin" m69/replay.cjs . ../../proof --native | tee ../../proof/replay.log
+          else
+            "$nodebin" m69/windows.cjs --soak | tee ../../proof/stability.log
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M69-${{ matrix.suite }}
+          path: proof/
