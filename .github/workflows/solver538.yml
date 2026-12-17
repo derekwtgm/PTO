@@ -1,0 +1,62 @@
+name: Solver 538 candidate
+on:
+  push:
+    branches: [eightmax-5.38]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: EightMax/source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: EightMax
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix
+          node source/tools/build.js build
+          CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/windows"
+          cd build/windows && sha256sum *.exe > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver538
+          path: EightMax/build/
+  regression:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: EightMax/source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver538
+          path: EightMax/build
+      - working-directory: EightMax
+        run: |
+          Copy-Item build/windows/*.exe .
+          node source/tools/c1d520.js --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c1d520
+          path: EightMax/check.json
+      - working-directory: EightMax
+        if: always()
+        run: |
+          $env:EM_TEST_HOST = "$pwd\EightMax.exe"
+          $env:EM_TEST_MWCLI = "$pwd\mwcli.exe"
+          $env:EM_TEST_EQTIME = "$pwd\eqtime.exe"
+          node source/tools/run_tests.js regression.json --limit=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression
+          path: EightMax/regression.json
