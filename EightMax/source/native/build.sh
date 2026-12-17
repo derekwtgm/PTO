@@ -35,7 +35,7 @@ if [ "$target" = linux ]; then
   cc=${CC:-gcc}
   "$cc" -O3 -march=x86-64 -DSFX=gen -I"$obj" -c solver.c -o "$obj/solver.o"
   # 5.37: the host also links the AVX2+FMA core (EIGHTMAX_HU_CORE=avx2; the default stays gen)
-  "$cc" -O3 -march=x86-64 -mavx2 -mfma -DSFX=avx2 -I"$obj" -c solver.c -o "$obj/avx2.o"
+  "$cc" -O3 -march=x86-64 -mavx2 -mfma -ffp-contract=off -DSFX=avx2 -I"$obj" -c solver.c -o "$obj/avx2.o"
   cxx=${CXX:-g++}
   # Multiway engine: C++20, strict IEEE arithmetic (no fast-math, no FMA contraction) for JS parity.
   "$cxx" -std=c++20 -O2 -march=x86-64 -ffp-contract=off -I. -c mw.cpp -o "$obj/mw.o"
@@ -59,7 +59,7 @@ else
   elif command -v x86_64-w64-mingw32-gcc-posix >/dev/null; then cc=x86_64-w64-mingw32-gcc-posix
   elif command -v x86_64-w64-mingw32-gcc >/dev/null; then cc=x86_64-w64-mingw32-gcc
   else echo 'Set CC to a 64-bit MinGW-w64 C compiler with winpthreads.' >&2; exit 1; fi
-  "$cc" -O3 -march=x86-64 -mavx2 -mfma -DSFX=avx2 -I"$obj" -c solver.c -o "$obj/avx2.o"
+  "$cc" -O3 -march=x86-64 -mavx2 -mfma -ffp-contract=off -DSFX=avx2 -I"$obj" -c solver.c -o "$obj/avx2.o"
   "$cc" -O3 -march=x86-64 -DSFX=sse -I"$obj" -c solver.c -o "$obj/sse.o"
   # 5.37: the generic core with the Linux host's flags (EIGHTMAX_HU_CORE=gen, mwcli core=gen); the default stays avx2/sse
   "$cc" -O3 -march=x86-64 -DSFX=gen -I"$obj" -c solver.c -o "$obj/gen.o"
