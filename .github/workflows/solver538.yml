@@ -38,19 +38,78 @@ jobs:
       - working-directory: EightMax
         run: |
           Copy-Item build/windows/*.exe .
-          node source/tools/c1d520.js --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check.json"
+          node source/tools/c1d520.js --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check-default.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node source/tools/c1d520.js --hu-core avx2 --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: c1d520
-          path: EightMax/check.json
+          path: EightMax/check*.json
+      - name: Restore validation and study fixtures
+        shell: powershell
+        run: |
+          $a = Get-ChildItem release-5.36 -Filter 'EightMax-Windows-5.36*.zip' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($a) {
+            $py = Join-Path $env:RUNNER_TEMP 'extract-537.py'
+            Set-Content -Encoding ascii -Path $py -Value @'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          top = min((m for m in z.namelist() if m.split('/')[-1] == 'BUILD-INFO.json'), key=len)[:-len('BUILD-INFO.json')]
+          n = 0
+          for m in z.infolist():
+              rel = m.filename[len(top):]
+              if m.filename.startswith(top) and rel.split('/')[0] in ('validation', 'studies') and not m.is_dir():
+                  m.filename = rel; z.extract(m, sys.argv[2]); n += 1
+          print('extracted', n, 'files of validation/ and studies/ from', sys.argv[1], '(top folder %r)' % top)
+          '@
+            python -I $py $a.FullName 'EightMax'; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          else { throw "Missing validation archive" }
+      - name: Verify reference executables and set test environment
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $o = Join-Path $env:RUNNER_TEMP 'em537-regression'; New-Item -ItemType Directory -Force -Path $o | Out-Null; $log = Join-Path $o 'test-environment.txt'
+          # (1) the unchanged 5.13-5.15 Windows programs (EightMax/mwcli.exe of each delivered EightMax-Windows-5.1x.zip)
+          $old = @{ '513' = '4243dafd047972a55b62f71260ddd881b8b30cb91671ecbfe3a83c3684afe7b9'; '514' = 'cccf9b6ae9da1dfee26e2935dc36c358af0b3a71845a4613fc5e46830dcaa5d7'; '515' = '02db076227981c92e80513857e9ad3e535b057d7d1a46456bf6963a3bf86c8a9'; '516' = 'b07d8e33948b89b16c7f6b47ee449f87233a04a9144a52fe4838b39405752411'; '517' = 'f89905914df8b63024c1b45af434f004d2f135ae4b6be00d0b744df12f6525df' }
+          foreach ($v in ($old.Keys | Sort-Object)) {
+            $p = Join-Path $env:GITHUB_WORKSPACE ('ci\old-mwcli\5.' + $v.Substring(1) + '\mwcli.exe')
+            if (-not (Test-Path $p)) { "EM_TEST_MWCLI_$v not set: $p is not on this branch" | Tee-Object -FilePath $log -Append; continue }
+            $h = (Get-FileHash -Algorithm SHA256 $p).Hash.ToLower()
+            if ($h -ne $old[$v]) { "EM_TEST_MWCLI_${v}: $p has SHA-256 $h, expected $($old[$v])" | Tee-Object -FilePath $log -Append; exit 1 }
+            "EM_TEST_MWCLI_$v=$p" | Add-Content -Encoding utf8 -Path $env:GITHUB_ENV
+            "EM_TEST_MWCLI_$v=$p (sha256 $h): $(& $p --build-id)" | Tee-Object -FilePath $log -Append
+          }
+          # (2) LF on Python's standard streams, for every interpreter the tests call ('python3' first, then 'python')
+          $sc = "# EightMax 5.37 Windows CI (PTO workflow, outside the build fingerprint): write LF on stdout/stderr as on Linux`n" +
+                "import sys`nfor _s in (sys.stdout, sys.stderr):`n    if _s is not None and hasattr(_s, 'reconfigure'): _s.reconfigure(newline='\n')`n"
+          $done = @{}
+          foreach ($py in 'python3', 'python') {
+            $c = Get-Command $py -ErrorAction SilentlyContinue; if (-not $c) { "$py is not on PATH" | Tee-Object -FilePath $log -Append; continue }
+            $pl = (& $c.Source -I -c "import sysconfig; print(sysconfig.get_paths()['purelib'])" | Out-String).Trim()
+            "$py -> $($c.Source) (purelib $pl)" | Tee-Object -FilePath $log -Append
+            if (-not $pl -or $done[$pl]) { continue }; $done[$pl] = 1
+            $f = Join-Path $pl 'sitecustomize.py'; if (Test-Path $f) { "$f exists already: not replaced, LF NOT configured for $py" | Tee-Object -FilePath $log -Append; continue }
+            [IO.File]::WriteAllText($f, $sc)
+            # what a test sees: the raw stdout bytes of '<python> -I' read by node (a sitecustomize earlier on sys.path would shadow this one)
+            $chk = (& node -e "const r=require('child_process').spawnSync(process.argv[1],['-I','-c','import sitecustomize; print(sitecustomize.__file__)']);console.log(JSON.stringify(String(r.stdout)))" $c.Source | Out-String).Trim()
+            "$py -I stdout: $chk (expected: $f followed by a bare \n, no \r)" | Tee-Object -FilePath $log -Append
+          }
+          # (3) the link shim: an empty static archive named libdl.a ("!<arch>\n", no members)
+          $shim = Join-Path $env:RUNNER_TEMP 'em537-link-shim'; New-Item -ItemType Directory -Force -Path $shim | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $shim 'libdl.a'), [Text.Encoding]::ASCII.GetBytes("!<arch>`n"))
+          $lp = if ($env:LIBRARY_PATH) { "$shim;$env:LIBRARY_PATH" } else { $shim }
+          "LIBRARY_PATH=$lp" | Add-Content -Encoding utf8 -Path $env:GITHUB_ENV
+          "LIBRARY_PATH=$lp (empty libdl.a: link shim for unconditional -ldl)" | Tee-Object -FilePath $log -Append
+          foreach ($t in 'gcc', 'g++') { $c = Get-Command $t -ErrorAction SilentlyContinue; if ($c) { "$t -> $($c.Source): $((& $c.Source --version | Select-Object -First 1))" | Tee-Object -FilePath $log -Append } else { "$t is not on PATH" | Tee-Object -FilePath $log -Append } }
       - working-directory: EightMax
         if: always()
         run: |
           $env:EM_TEST_HOST = "$pwd\EightMax.exe"
           $env:EM_TEST_MWCLI = "$pwd\mwcli.exe"
           $env:EM_TEST_EQTIME = "$pwd\eqtime.exe"
-          node source/tools/run_tests.js regression.json --limit=2
+          node source/tools/run_tests.js regression.json --retry-load-sensitive
       - uses: actions/upload-artifact@v4
         if: always()
         with:
