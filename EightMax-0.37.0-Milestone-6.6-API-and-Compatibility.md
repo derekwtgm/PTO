@@ -20,7 +20,10 @@ for a 5.37-only feature refuses it with `engine-feature-missing`. The Workbench 
   It FAILED with the runner's gcc 15.2 in T round 2. Heads-up identity of the shipped Windows `mwcli.exe`: **NOT RUN**.
 - 5.37 is released but **not fully accepted**. Its Windows CI round 4 has 1 open FAIL (c1d520).
 - Workbench CI combination matrix: release CI round r1 (run 49923812397) recorded **FAIL** (FAIL 1, BLOCKED 5, NOT RUN 2, PASS 0)
-  because of workflow and judge defects. The current release CI round is **PENDING** (section 8).
+  because of workflow and judge defects. Rounds r2 to r6 are on record too (r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS
+  on a superseded tree). The current release CI round is **r7** (run 49964783825): **PASS** (PASS 8), all five matrix cells PASS;
+  it built the published Workbench 6.6 ZIP (section 8). A PASS of the release CI is not full acceptance: endurance and the PC
+  hardware tests are separate, and the Workbench 6.6 release is published but **not fully accepted**.
 
 Nothing in this document is a claim of GTO accuracy. Trained strategies stay approximate.
 
@@ -34,7 +37,9 @@ Nothing in this document is a claim of GTO accuracy. Trained strategies stay app
   `evidence/0.37.0-m66/engine-bundle-537/full-suite-2205993.txt`.
 - This branch: `dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md` (sections 0.4, 1 and 7), `dev-records-0.37.0-M6.6/DEV-CI-ROUND-4.md`,
   `dev-records-0.37.0-M6.6/STORE-PROOF-ROUND-1.md`, `dev-records-0.37.0-M6.6/release-ci-r1/` (`README.md`, `verdict.md`,
-  `wb65-536-cell-result.json`, `wb65-536-identity-tool.json`), `ci-request-0370m66.json`.
+  `wb65-536-cell-result.json`, `wb65-536-identity-tool.json`), `dev-records-0.37.0-M6.6/release-ci-r2/` to `release-ci-r7/`
+  (`README.md`, `verdict.md`; r7 also `clean-suite-result.json`, `clean-skip-reasons.txt`), `ci-request-0370m66.json` (round r7),
+  `BUILD-IDENTITY-0.37.0-Milestone-6.6.json`.
 
 ## 1. Version and version rules
 
@@ -175,12 +180,14 @@ What this means:
 | 5.37 run resumed by 5.36 | Refused with `run-engine-incompatible` | same |
 | Store proof in CI, round 1 (run 49850387900): 5.36 release build and the 5.37 build compiled in the job from `eightmax-5.37` commit `fe4726e7` with the pinned gcc-13 (byte-identical to `f2ba4d20...6ec3`) | 21 tests: PASS 20, FAIL 0, SKIPPED 1. Required items "REAL 5.36", "REAL 5.37", "REAL 5.36 + 5.37" and "hu-cfg-export REAL 5.36": PASS. The Windows item was SKIPPED on Linux. | dev-records-0.37.0-M6.6/STORE-PROOF-ROUND-1.md |
 | Windows store proof with the bundled 5.36, 5.35 and 5.1 rollback | PASS in development CI round 4 (ok 1892). That tree did not bundle 5.37 yet. | dev-records-0.37.0-M6.6/DEV-CI-ROUND-4.md |
-| Windows store proof with the bundled 5.37 | **NOT RUN** so far (Windows CI only) | docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
+| Windows store proof with the bundled 5.37 | **PASS** on a hosted Windows runner: the test "M6.6 P REAL Windows: the bundled 5.37, 5.36, 5.35 and 5.1 rollback engines - chunked, paused + resumed, store-continued, killed + recovered == uninterrupted" ran and passed in the clean-folder suite of release CI round r7 (run 49964783825). On the PC: NOT RUN. | dev-records-0.37.0-M6.6/release-ci-r7/README.md; docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
 
 The store document calls the 5.36 -> 5.37 mixed-build acceptance **provisional** until CI repeats it with a committed 5.37 build
 (docs/STRATEGY-STORE-0.37.0-M6.6.md sections 5 and 8). STORE-PROOF-ROUND-1 ran the same tests in CI on Linux with a 5.37 build compiled
 in the job from the committed `fe4726e7` (PASS, see the table). No record withdraws the word "provisional": the store document
-still names the CI repetition as open, and STORE-PROOF-ROUND-1 does not say that it lifts it. The Windows part is NOT RUN.
+still names the CI repetition as open, and STORE-PROOF-ROUND-1 does not say that it lifts it. The Windows store proof of the
+bundled engines passed in release CI round r7 (see the table); it proves each bundled engine on its own, and no record says that it
+repeats the 5.36 -> 5.37 mixed-build case, so it does not lift the word "provisional" either.
 
 ## 5. The engine manager in the Workbench 6.6
 
@@ -221,9 +228,11 @@ Why 5.37 is the default (docs/ENGINES-0.37.0-M6.6.md section 2):
 ### 5.3 Launcher
 
 With nothing selected, `RUN-SOLVER-ANALYSIS.cmd` names `eightmax-5.37 (EightMax 5.37, build 7f6da16c6019e6a4, supported, trusted) -
-chosen: the default engine`. This was checked with fake engines on Linux; the check with the bundled program on Windows CI is
-**NOT RUN** so far. `RUN-SOLVER-ANALYSIS.cmd 5.35 ...` keeps the pinned 5.35 program of Milestone 6.4 (docs/ENGINES-0.37.0-M6.6.md
-section 3).
+chosen: the default engine`. This was checked with fake engines on Linux, and with the bundled program on a hosted Windows runner
+in the clean-folder suite of release CI round r7 (run 49964783825): the test "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies
+(build, --capabilities 1.2.0) and is the default; the launcher identity names it; 5.36 selectable" ran and passed
+(dev-records-0.37.0-M6.6/release-ci-r7/README.md). On your PC it is NOT RUN.
+`RUN-SOLVER-ANALYSIS.cmd 5.35 ...` keeps the pinned 5.35 program of Milestone 6.4 (docs/ENGINES-0.37.0-M6.6.md section 3).
 
 In development CI round 4 (run 49850386087) the Windows launcher identity named `eightmax-5.36` as the default. That tree did not
 bundle 5.37 yet (dev-records-0.37.0-M6.6/DEV-CI-ROUND-4.md). It is therefore not evidence for 5.37 as the default on Windows.
@@ -246,8 +255,9 @@ user asked for.
 
 These refusals are tested by `tests/engines-537-0370m66.test.cjs`: `averageThenCurrent` is refused on 5.36 and on the 5.35 / 5.1
 profiles, `huSolver` is refused on 5.35 / 5.1, and with REAL Linux 5.36 + 5.37 builds a selected 5.36 refuses `averageThenCurrent`
-before training. The same file's REAL Windows checks (bundled 5.37 verifies, is the default, the launcher names it) are **NOT RUN**
-outside Windows CI (docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md).
+before training. The same file's REAL Windows checks (bundled 5.37 verifies, is the default, the launcher names it) run only on
+Windows (docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md). They ran and passed in the clean-folder suite of release CI round r7 on a
+hosted Windows runner (dev-records-0.37.0-M6.6/release-ci-r7/README.md); on the PC they are NOT RUN.
 
 The full Linux suite with the real 5.36 and 5.37 engines on tree 2205993 (evidence/0.37.0-m66/engine-bundle-537/full-suite-2205993.txt):
 
@@ -258,10 +268,12 @@ The full Linux suite with the real 5.36 and 5.37 engines on tree 2205993 (eviden
 
 Later, the R-W1 fix pass found a race in that test, not in the page: the test counted the table rows before the page redrew the
 table. The test now waits until the table shows 2 rows, then asserts exactly 2 rows as before; the expected count is unchanged
-(docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, package R-W1 fix pass). No full-suite run after that fix is recorded in the sources of
-this document, so run 2 stays a FAIL on record.
+(docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, package R-W1 fix pass). Run 2 stays a FAIL on record. Later full suites ran on later
+trees: the published tree 1cd9a8e gave, on Linux with the real 5.36 and 5.37 engines, 2154 tests, 2008 pass, 0 fail, 146 skipped
+(dev-records-0.37.0-M6.6/release-ci-r7/README.md).
 
-The one new skip is the Windows-only test "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies ...". A skip is not a pass.
+The one new skip is the Windows-only test "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies ...". A skip is not a pass. On Windows
+that test ran and passed in the clean-folder suite of release CI round r7 (section 5.3).
 
 ## 7. Heads-up checkpoints and other engines
 
@@ -273,13 +285,13 @@ solve again (API-COMPATIBILITY-5.37.md section 5). The Workbench 6.6 does not us
 The design asks for these combinations in CI: WB 6.5 + 5.36, WB 6.6 + 5.36, WB 6.6 + 5.37, WB 6.6 + 5.35 (legacy) and WB 6.6 + 5.1
 (rollback) (dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md section 7; `ci-request-0370m66.json`).
 
-| Combination | Expected engine and build | Release CI round r1, run 49923812397 (recorded) | Release CI, current round (requested round r2, Workbench commit `46a842ac`; no run id recorded) |
+| Combination | Expected engine and build | Release CI round r1, run 49923812397 (recorded) | Release CI, current round r7, run 49964783825 (Workbench dev commit `1cd9a8e`, the published build) |
 |---|---|---|---|
-| WB 6.5 + 5.36 (`wb65-536`) | `eightmax-5.36`, `7f8469d8a33cab7f` | **FAIL** (judge defect, see below) | **PENDING** |
-| WB 6.6 + 5.36 (`wb66-536`) | `eightmax-5.36`, `7f8469d8a33cab7f` | BLOCKED (no 6.6 ZIP from the package job) | **PENDING** |
-| WB 6.6 + 5.37 (`wb66-537`) | `eightmax-5.37`, `7f6da16c6019e6a4` | BLOCKED (same) | **PENDING** |
-| WB 6.6 + legacy 5.35 (`wb66-535`) | `eightmax-5.35`, `2e68f567199245a4` | BLOCKED (same) | **PENDING** |
-| WB 6.6 + 5.1 rollback (`wb66-51`) | `eightmax-5.1-rollback`, `7d08acc7eb4577ee` | BLOCKED (same) | **PENDING** |
+| WB 6.5 + 5.36 (`wb65-536`) | `eightmax-5.36`, `7f8469d8a33cab7f` | **FAIL** (judge defect, see below) | **PASS** |
+| WB 6.6 + 5.36 (`wb66-536`) | `eightmax-5.36`, `7f8469d8a33cab7f` | BLOCKED (no 6.6 ZIP from the package job) | **PASS** |
+| WB 6.6 + 5.37 (`wb66-537`) | `eightmax-5.37`, `7f6da16c6019e6a4` | BLOCKED (same) | **PASS** |
+| WB 6.6 + legacy 5.35 (`wb66-535`) | `eightmax-5.35`, `2e68f567199245a4` | BLOCKED (same) | **PASS** |
+| WB 6.6 + 5.1 rollback (`wb66-51`) | `eightmax-5.1-rollback`, `7d08acc7eb4577ee` | BLOCKED (same) | **PASS** |
 
 Source of the r1 column: dev-records-0.37.0-M6.6/release-ci-r1/README.md and verdict.md. The r1 verdict over all items: **FAIL**
 (FAIL 1, BLOCKED 5, NOT RUN 2, PASS 0). The other items of r1 are: package and combined package NOT RUN, clean folder BLOCKED. Only PASS
@@ -297,7 +309,26 @@ What happened in r1 (dev-records-0.37.0-M6.6/release-ci-r1/README.md):
   fixed, and a new test runs `bash -n` on every bash step.
 - No Workbench program, test threshold or solver changed for the fixes.
 
-So far, no CI run has measured WB 6.6 with any engine in this matrix. The current-round column is filled in when that run ends.
+Source of the r7 column: dev-records-0.37.0-M6.6/release-ci-r7/README.md and verdict.md. The r7 verdict over all items: **PASS**
+(PASS 8): package (the 6.6 ZIP `5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9`, 95,675,811 bytes, 2696 entries,
+the longest 120 characters, built twice byte-identical and verified from a fresh extraction), combined package
+(`abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c`, built twice byte-identical, verified), the clean folder and the
+five matrix cells. The clean folder (Windows, a path with spaces and a non-ASCII character, bundled Node.js only, no Python): 2158
+tests, 1973 pass, 0 fail, 0 cancelled, 185 skipped (`clean-suite-result.json`). The 185 skipped tests are **not passes**; their
+reasons, counted, are in `clean-skip-reasons.txt`.
+
+Rounds r2 to r6, between r1 and r7 (each recorded in `dev-records-0.37.0-M6.6/release-ci-r<N>/`):
+
+| Round | Run | Overlay head | Verdict | Matrix (5 cells) | What stopped it |
+|---|---|---|---|---|---|
+| r2 | 49925284770 | 46a842a | **FAIL** (PASS 7, FAIL 1) | 5 of 5 PASS | clean folder: 1 fail, a test that started `tools/build.py` with `python3` on a folder with no Python by design |
+| r3 | 49930959218 | cbcb9dd | **CANCELLED** by hand | the jobs had finished with result success; nothing of r3 is used | the local full suite found the release record did not name the changed test (3 fails) |
+| r4 | 49939472685 | cd5aeb7 | **FAIL** (PASS 7, FAIL 1) | 5 of 5 PASS | clean folder: 1 fail, the 5.36 install refused with `EPERM` on the install folder rename (product defect, fixed in f8bfb9b; docs/ENGINES-0.37.0-M6.6.md section 7) |
+| r5 | 49949006792 | aa44e6c | **NOT PASS** (PASS 7, CANCELLED 1) | 5 of 5 PASS | clean folder CANCELLED by hand: the local full suite found the standalone `START.html` stale (fixed in 5037b5d) |
+| r6 | 49953024645 | 5037b5d | **PASS** (PASS 8) | 5 of 5 PASS | not the release tree: endurance round e4 found a strategy-store defect (docs/STRATEGY-STORE-0.37.0-M6.6.md section 9); the fix changed the tree |
+
+CANCELLED is not a pass. The FAIL and CANCELLED rounds stay on record. The first CI run of WB 6.6 with every engine in this matrix
+was r2 (5 of 5 PASS); r7 is the round of the published build.
 
 Related results outside this matrix:
 
@@ -318,9 +349,10 @@ Related results outside this matrix:
 | `predictedPeakRssMiB`, small band (below 10 MiB) | FAIL | SOLVER-API-1.0.md 3B |
 | `sums8=1` | failed its validation; disabled | SOLVER-API-1.0.md 3B |
 | `--hardware` thread defaults | provisional until the PC thread results exist | API-COMPATIBILITY-5.37.md section 3 |
-| Bundled 5.37 on Windows: verify, default, launcher identity, store proof | NOT RUN (Windows CI only; under Wine only so far, which is functional evidence) | docs/ENGINES-0.37.0-M6.6.md section 2; docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
+| Bundled 5.37 on Windows: verify, default, launcher identity, store proof | PASS on a hosted Windows runner: both REAL Windows tests ("M6.6 R-W1 REAL Windows ..." and "M6.6 P REAL Windows ...") ran and passed in the clean-folder suite of release CI round r7 (run 49964783825). On the PC: NOT RUN. | dev-records-0.37.0-M6.6/release-ci-r7/README.md; docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
 | Release CI round r1 (run 49923812397) | FAIL (FAIL 1, BLOCKED 5, NOT RUN 2) | dev-records-0.37.0-M6.6/release-ci-r1/verdict.md |
-| Release CI, current round | PENDING | section 8 |
-| Linux full suite on tree 2205993, run 2 | FAIL (1 intermittent test; the test was later changed for a race in the test, no full-suite rerun recorded) | evidence/0.37.0-m66/engine-bundle-537/full-suite-2205993.txt; docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
+| Release CI rounds r2 to r6 | r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED (NOT PASS), r6 PASS on a superseded tree; on record | dev-records-0.37.0-M6.6/release-ci-r2/ to release-ci-r6/ |
+| Release CI, current round r7 (run 49964783825) | PASS (PASS 8); 185 skipped tests in its clean folder are not passes; not full acceptance (endurance and the PC tests are separate) | section 8; dev-records-0.37.0-M6.6/release-ci-r7/verdict.md |
+| Linux full suite on tree 2205993, run 2 | FAIL (1 intermittent test; the test was later changed for a race in the test; stays a FAIL on record; the full suite of the published tree 1cd9a8e: 2154 tests, 2008 pass, 0 fail, 146 skipped) | evidence/0.37.0-m66/engine-bundle-537/full-suite-2205993.txt; docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md |
 | `IDENTITY.json` of `solvers/eightmax-5.37/` still says "PENDING / NOT RUN" for heads-up identity. That note predates T round 3 and is left unchanged, because a change would need a new manifest and trust entry. | recorded, not changed | docs/ENGINES-0.37.0-M6.6.md section 2 |
-| Top folder of the 6.6 ZIP: under `EightMax-Test-Workbench-0.37.0-Milestone-6.6/`, 341 of 2,738 files would exceed 120 characters (docs/ENGINES-0.37.0-M6.6.md section 4). Package R-W2 decided to keep the 6.5 top folder `EightMax-Test-Workbench/`, with which every entry is at most 120 characters. The ZIP built in release CI r1 had 2696 entries, the longest 120 characters, but the r1 package item has no result file. | decided (6.5 top folder kept); r1 package item NOT RUN | docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, package R-W2; docs/ENGINES-0.37.0-M6.6.md section 4; dev-records-0.37.0-M6.6/release-ci-r1/README.md |
+| Top folder of the 6.6 ZIP: under `EightMax-Test-Workbench-0.37.0-Milestone-6.6/`, 341 of 2,738 files would exceed 120 characters (docs/ENGINES-0.37.0-M6.6.md section 4). Package R-W2 decided to keep the 6.5 top folder `EightMax-Test-Workbench/`, with which every entry is at most 120 characters. The ZIP built in release CI r1 had 2696 entries, the longest 120 characters, but the r1 package item has no result file. The published ZIP of round r7 (`5f4a8198...6fe9`, 95,675,811 bytes) has 2696 entries, the longest 120 characters, top folder `EightMax-Test-Workbench/`; its package item is PASS. | decided (6.5 top folder kept); r1 package item NOT RUN; r7 package item PASS | docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, package R-W2; docs/ENGINES-0.37.0-M6.6.md section 4; dev-records-0.37.0-M6.6/release-ci-r1/README.md; dev-records-0.37.0-M6.6/release-ci-r7/README.md; BUILD-IDENTITY-0.37.0-Milestone-6.6.json |

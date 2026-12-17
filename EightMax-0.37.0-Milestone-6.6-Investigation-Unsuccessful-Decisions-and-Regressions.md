@@ -355,7 +355,7 @@ Evidence:
 | Windows dev CI round 1 | `RUN-SOLVER-ANALYSIS.cmd identity` printed VERIFIED EightMax 5.36 build 7f8469d8a33cab7f chosen by the engine manager; `5.35 identity` printed build 2e68f567199245a4 | `dev-records-0.37.0-M6.6/DEV-CI-ROUND-1.md` |
 | Windows dev CI round 4 | exit 0; "Active engine: eightmax-5.36 (EightMax 5.36, build 7f8469d8a33cab7f, supported, trusted) - chosen: the default engine"; 5.35 identity exit 0 (5.37 was not yet bundled in that tree) | `dev-records-0.37.0-M6.6/DEV-CI-ROUND-4.md` |
 | launcher names 5.37 as the default | checked with fake engines on Linux | `docs/ENGINES-0.37.0-M6.6.md`, section 3 |
-| launcher names the **bundled 5.37** on Windows | **NOT RUN** yet | same |
+| launcher names the **bundled 5.37** on Windows | PASS on a hosted Windows runner: "M6.6 R-W1 REAL Windows: the bundled 5.37 verifies (build, --capabilities 1.2.0) and is the default; the launcher identity names it; 5.36 selectable" ran and passed in the clean-folder suite of release CI round r7 (run 49964783825). On the PC: NOT RUN | `dev-records-0.37.0-M6.6/release-ci-r7/README.md` |
 
 ### 5.2 The timeout race of the engine-manager test
 
@@ -501,7 +501,7 @@ None of these widens a numerical tolerance on a result. Several are stricter tha
 | 2 EV-capped 4-bet cells (also among the 39 above) | produced, not approved | same |
 | unseen set: 34 refusals, 13 NOT RUN by design | refused / NOT RUN | same |
 | 4 own-route entries of `d62-b1` | NOT RUN (INCOMPLETE run) | bench-b1/README.md |
-| launcher with the bundled 5.37 on Windows | NOT RUN | `docs/ENGINES-0.37.0-M6.6.md` |
+| launcher with the bundled 5.37 on the PC | NOT RUN (on a hosted Windows runner: PASS in release CI round r7, section 5.1) | `docs/ENGINES-0.37.0-M6.6.md`; `dev-records-0.37.0-M6.6/release-ci-r7/README.md` |
 | Windows branch of the new `killTree` (local evidence) | NOT RUN locally; covered only by the Windows CI test | `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md` |
 | cause of the 8 s first-request timeout of the input driver (dev CI round 3) | not established | `DEV-CI-ROUND-3.md`, `DEV-CI-ROUND-4.md` |
 | heads-up time model: CI-sweep terms on the final build, 2 to 8 GB trees | NOT RUN | `docs/RESOURCE-LIMITS-AND-ABSTRACTION-0.37.0-M6.6.md` |

@@ -38,6 +38,7 @@ it yet.
 | STORE | Workbench `docs/STRATEGY-STORE-0.37.0-M6.6.md` |
 | B1 | `dev-records-0.37.0-M6.6/bench-b1/README.md`, `BENCH-REPORT.md`, `m66-bench-request.json` |
 | E1 | `dev-records-0.37.0-M6.6/endurance-e1/README.md`, `VERDICT.md` |
+| E2-E4 | `dev-records-0.37.0-M6.6/endurance-e2/README.md`, `endurance-e3/README.md`; Workbench `docs/ENDURANCE-0.37.0-M6.6.md` "Windows CI round e4"; `m66-endurance-request.json` (round e5) |
 | RECON | `dev-records-0.37.0-M6.6/recon/solver.md`, `recon/critique.md` |
 | DESIGN | `dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md` |
 
@@ -282,9 +283,11 @@ Limits:
   5.37 heads-up checkpoint format (STORE section 8). A heads-up solve that times out is therefore not resumed by the Workbench.
 - The Workbench `run-checkpoint` kind checks one request on one engine build at one thread count (Workbench
   `docs/ENDURANCE-0.37.0-M6.6.md`).
-- In round e1, Windows endurance (1 h and 4 h) was NOT RUN (a workflow defect) and the 8 h run was BLOCKED (E1). The E1 README
-  says that round e2 repeats Windows 1 h and 4 h; no Windows endurance result is in these records, so no Windows `run-checkpoint`
-  result exists here.
+- In round e1, Windows endurance (1 h and 4 h) was NOT RUN (a workflow defect) and the 8 h run was BLOCKED (E1). Later Windows
+  rounds (E2-E4): e2 1 h and 4 h NOT RUN (runner lost); e3 1 h FAIL (harness defect, false orphans) and 4 h CANCELLED; e4 (run
+  49940381417) 1 h FAIL on the rule "caches and the store within their limits" (a strategy-store product defect, fixed in the
+  published tree 1cd9a8e), 4 h PENDING. Round e5 on the published tree is PENDING. No Windows endurance run has passed, and no
+  Windows `run-checkpoint` per-kind result is in these records.
 
 ## 6. GPU (CUDA and OpenCL)
 
@@ -314,4 +317,4 @@ Sources: T1, T2, T3, REL (package T, `gpu-linux-local.json`), PC.
 | 14 of the 16 refused heads-up cells | NOT RUN: above the 8,192 MiB engine maximum | HU1, HU2 |
 | B1: 7 flop `hu-memory-refused`, 6 `solver-timeout` at 7,200 s | open (P4 / P5) | B1 |
 | heads-up identity of the shipped Windows `mwcli.exe` with 5.36 | NOT RUN | REL |
-| Windows endurance 1 h and 4 h (includes the `run-checkpoint` kind); 8 h | NOT RUN in round e1 (workflow defect); 8 h BLOCKED (hosted jobs stop at 6 h) | E1 |
+| Windows endurance 1 h and 4 h (includes the `run-checkpoint` kind); 8 h | no PASS: e1 NOT RUN (workflow defect), e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL (store defect, fixed) and 4 h PENDING; round e5 on the published tree PENDING; 8 h BLOCKED (hosted jobs stop at 6 h), a PC test | E1, E2-E4 |

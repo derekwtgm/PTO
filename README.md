@@ -1,3 +1,68 @@
+# EightMax Test Workbench 0.37.0 - Milestone 6.6 (EightMax 5.37 as the default engine)
+
+Branch `workbench-0370-milestone-6.6`, built on `workbench-0370-milestone-6.5`. Not merged into `main`.
+
+- The Workbench analyses recorded simulator hands **offline**. Milestone 6.6 bundles **EightMax 5.37** (build `7f6da16c6019e6a4`,
+  Solver API 1.2.0, `solvers/eightmax-5.37/mwcli.exe`, SHA-256 `15082670bc3ca20870bc347dfdda3f2222a06a97040b5b1f5ad2b901fc2c8f96`) as the
+  default engine. 5.36 (supported), 5.35 (legacy) and the 5.1 rollback stay installed and selectable with `ENGINES.cmd`.
+- Nothing the solver returns is sent to a table. Decision execution stays disabled. The desktop programs, `node.exe` (Node.js v22.23.5)
+  and the 5.1 `mwcli.exe` are byte-identical to Milestone 6.5 (`BUILD-IDENTITY-0.37.0-Milestone-6.6.json`).
+- No percentage of GTO accuracy is claimed. Every analysis result carries `gtoClaim: false` and `accuracyVerified: false`. Every
+  availability and quality development target of the milestone was missed on the 134 cells and on the unseen set (Development Report).
+
+**Status: published, NOT fully accepted.** Release CI round r7 ([49964783825](https://github.com/derekwtgm/PTO/actions/runs/49964783825),
+Workbench dev commit `1cd9a8e`) is **PASS** (PASS 8): the 6.6 ZIP and the combined package each built twice byte-identical and verified,
+the clean-folder full suite on a hosted Windows runner (2158 tests, 1973 pass, 0 fail, 185 skipped; skipped tests are not passes) and the
+five-cell compatibility matrix (WB 6.5 + 5.36, WB 6.6 + 5.36, WB 6.6 + 5.37, WB 6.6 + 5.35 legacy, WB 6.6 + 5.1 rollback). The rounds
+before it stay on record: r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS on a superseded tree
+(`dev-records-0.37.0-M6.6/release-ci-r1/` to `release-ci-r7/`). A release CI PASS is not full acceptance. EightMax 5.37 itself is released
+but not fully accepted (c1d520 OPEN on Windows). Your PC tests are NOT RUN.
+
+Outstanding (none of these is a pass):
+
+- endurance round e5 on the published tree (run [49964783859](https://github.com/derekwtgm/PTO/actions/runs/49964783859): Linux 1 h,
+  Windows 1 h and 4 h): PENDING. No Windows endurance run has passed yet; round e4's Windows 1 h run FAILED on a strategy-store defect
+  that is fixed in the published build;
+- 8-hour endurance: BLOCKED on CI (hosted jobs stop at 6 h); a PC test, NOT RUN;
+- GPU checks (CUDA, OpenCL) on the RTX 4060 Ti: NOT RUN (no GPU result exists for 5.37);
+- the 1-to-24-thread sweep on the i7-13700F: NOT RUN; the thread defaults stay **provisional**;
+- heads-up identity of the shipped Windows `mwcli.exe` against 5.36: NOT RUN;
+- 4K UI check on the real 3840 x 2160 monitor of the PC: NOT RUN;
+- c1d520 in EightMax 5.37 (the automatic AVX2+FMA heads-up core on Windows): FAIL, OPEN; the bound is not widened;
+- the trained run of the 2,776-situation matrix (about 185 machine hours): NOT RUN;
+- 14 heads-up cells whose estimate is above 8192 MiB: NOT RUN.
+
+## Download (Milestone 6.6)
+
+| File | Contents |
+|---|---|
+| [`EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip) | The complete standalone Windows package with the bundled Node.js and the engines 5.37 (default), 5.36, 5.35 and the 5.1 rollback. 95,675,811 bytes, 2,696 entries. SHA-256 `5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9` ([`.sha256`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip.sha256)) |
+| [`EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip) | Optional: development evidence that no program needs (extract into its own folder, never into the Workbench folder). 13,240,511 bytes. SHA-256 `6185343f55134dec98ef946fb4f1fc7a4bbdcfa3c0472ecdb56ac3e23d596d8b` |
+| [`EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip) | Optional combined package: the same Workbench files as the 6.6 ZIP plus five 5.37 documents (not the 5.37 programs). 95,745,180 bytes. SHA-256 `abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c` ([`.sha256`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip.sha256), [`.identity.json`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.identity.json)) |
+| [`EightMax-Windows-5.37.zip`](https://github.com/derekwtgm/PTO/raw/eightmax-5.37/release-5.37/EightMax-Windows-5.37.zip) | The EightMax 5.37 release (branch `eightmax-5.37`, `release-5.37/`), with the thread and GPU check for the PC. 103,575,837 bytes. SHA-256 `99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01` ([`.sha256`](https://github.com/derekwtgm/PTO/raw/eightmax-5.37/release-5.37/EightMax-Windows-5.37.sha256)); beside archive [`EightMax-5.37-evidence-beside.zip`](https://github.com/derekwtgm/PTO/raw/eightmax-5.37/release-5.37/EightMax-5.37-evidence-beside.zip) `35e326268d42b36d88c42242a6e242d482768b5f2067ac64ab484f9ea51cbd5b` |
+| [`DELIVERABLES-0.37.0-Milestone-6.6.sha256`](https://github.com/derekwtgm/PTO/raw/workbench-0370-milestone-6.6/DELIVERABLES-0.37.0-Milestone-6.6.sha256) | The SHA-256 of every 6.6 deliverable, of the 5.37 release files and of the programs inside the 6.6 ZIP |
+| [`EightMax-0.37.0-Milestone-6.6-PC-Test-Instructions.md`](EightMax-0.37.0-Milestone-6.6-PC-Test-Instructions.md) | What to run on your PC, in order, with the expected results |
+| [`RUN-0370-MILESTONE6.6-TESTS.cmd`](m370m66-overlay/EightMax-Test-Workbench/RUN-0370-MILESTONE6.6-TESTS.cmd), [`READ-ME-MILESTONE-0.37.0-M6.6-TESTS.txt`](m370m66-overlay/EightMax-Test-Workbench/READ-ME-MILESTONE-0.37.0-M6.6-TESTS.txt), [`RUN-ENDURANCE-0370M66.cmd`](m370m66-overlay/EightMax-Test-Workbench/RUN-ENDURANCE-0370M66.cmd), [`ENGINES.cmd`](m370m66-overlay/EightMax-Test-Workbench/ENGINES.cmd) | The test launcher and its instructions, the 8-hour endurance launcher and the engine manager (all also inside the ZIP) |
+
+## Reports (Milestone 6.6)
+
+| Report | Contents |
+|---|---|
+| [`EightMax-0.37.0-Milestone-6.6-Development-Report.md`](EightMax-0.37.0-Milestone-6.6-Development-Report.md) | Scope, deliverables, every round in order (release CI r1 to r7, endurance), defects and fixes, test totals, what is outstanding |
+| [`EightMax-0.37.0-Milestone-6.6-API-and-Compatibility.md`](EightMax-0.37.0-Milestone-6.6-API-and-Compatibility.md) | Solver API 1.2.0, `resultCompatibleWith` and its evidence, the engine manager, the CI combination matrix |
+| [`EightMax-0.37.0-Milestone-6.6-Coverage-Before-After.md`](EightMax-0.37.0-Milestone-6.6-Coverage-Before-After.md) | B0 (6.5 with 5.36) against B1 (6.6 with 5.37): the 134 cells, the 62-decision study, the unseen set, the 2,776-situation matrix |
+| [`EightMax-0.37.0-Milestone-6.6-Mathematical-Report.md`](EightMax-0.37.0-Milestone-6.6-Mathematical-Report.md) | Training, EV estimation, `averageThenCurrent`, fallback, stability measures, heads-up DCFR storage, reference games, the c1d520 analysis |
+| [`EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md`](EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md) | Threads, memory, GPU; the open PC items |
+| [`EightMax-0.37.0-Milestone-6.6-Investigation-Unsuccessful-Decisions-and-Regressions.md`](EightMax-0.37.0-Milestone-6.6-Investigation-Unsuccessful-Decisions-and-Regressions.md) | Unsuccessful decisions and their classes, the 18 Windows regression failures of 5.36, the 6.6 P1 defects, what remains open |
+| [`BUILD-IDENTITY-0.37.0-Milestone-6.6.json`](BUILD-IDENTITY-0.37.0-Milestone-6.6.json) | Build identity of the 6.6 ZIP (dev commit `1cd9a8e`, engines, executables) |
+| [`dev-records-0.37.0-M6.6/`](dev-records-0.37.0-M6.6/) | Design, reconnaissance, every CI, benchmark and endurance round record |
+| [`m370m66-overlay/EightMax-Test-Workbench/`](m370m66-overlay/EightMax-Test-Workbench/) | Every file that Milestone 6.6 adds to or changes in the Milestone 6.5 ZIP |
+| [`.github/workflows/windows-0370-m66.yml`](.github/workflows/windows-0370-m66.yml), [`ci-request-0370m66.json`](ci-request-0370m66.json), [`.github/workflows/m66-endurance.yml`](.github/workflows/m66-endurance.yml), [`m66-endurance-request.json`](m66-endurance-request.json) | Release CI (round r7) and endurance (round e5) of the committed tree. Results are on the branches `m66-0370-results/<run id>-*` |
+
+The Milestone 6.4 landing text follows unchanged.
+
+---
+
 # EightMax Test Workbench 0.37.0 - Milestone 6.4 (native solver integration and decision validation)
 
 Branch `workbench-0370-milestone-6.4`, created from `workbench-0370-milestone-6.3`. Not merged into `main`.

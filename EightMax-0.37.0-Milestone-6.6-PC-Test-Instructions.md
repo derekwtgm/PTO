@@ -21,8 +21,8 @@ come back.
 | 5.37 thread and GPU checks: threads part | Thread sweep 1, 2, 4, 6, 8, 12, 16 and 24 threads on the i7-13700F: time, speed, memory, and whether every thread count gives the same result | NOT RUN. The CI ran only 4-CPU hosted runners (1, 2, 4 and 8 threads). The thread defaults stay provisional until the PC results exist | branch eightmax-5.37, `EightMax/PC-TESTS-5.37.md`; `EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md` section 7 |
 | 5.37 thread and GPU checks: GPU part | CUDA and OpenCL on the RTX 4060 Ti, each compared with the CPU, plus the desktop program's GPU self-test (`EightMax.exe --gpu-test`) | NOT RUN. No GPU result exists for 5.37 (BLOCKED on CI: hosted runners have no GPU) | branch eightmax-5.37, `EightMax/RELEASE-5.37.md`; `EightMax/T-CI-5.37-ROUND-3.md` |
 | 5.37 thread and GPU checks: heads-up workload | Heads-up DCFR solves of the **shipped** `mwcli.exe` on your PC, at every thread count, with the core it used and the solution SHA-256 | NOT RUN. The CI thread and checkpoint results on Windows came from a build made on the runner (MSYS2), not from the shipped `mwcli.exe` | branch eightmax-5.37, `EightMax/RELEASE-5.37.md` (release state table) |
-| Workbench 6.6 choice I (A, X, E, S) | The Milestone 6.6 checks on Windows 11 with the bundled 5.37: startup verification, every 6.6 test suite, one compatibility cell per bundled engine (5.37, 5.36, 5.35, 5.1 rollback), and 5.37 alone without any Workbench code | Release CI round r1 did not produce these: package NOT RUN (workflow defect), the four Workbench 6.6 engine cells BLOCKED | `dev-records-0.37.0-M6.6/release-ci-r1/README.md` |
-| 8-hour endurance | Eight unattended hours of the analysis service with 22 jobs per cycle, resource sampling and leak rules | BLOCKED on CI (hosted jobs stop at 6 hours). Linux 1 h and 4 h PASS; Windows 1 h and 4 h in round e1 NOT RUN (workflow defect). Round e2 repeats Windows 1 h and 4 h; no e2 result is in these records | `docs/ENDURANCE-0.37.0-M6.6.md` section 4 in the package; `dev-records-0.37.0-M6.6/endurance-e1/README.md` |
+| Workbench 6.6 choice I (A, X, E, S) | The Milestone 6.6 checks on Windows 11 with the bundled 5.37: startup verification, every 6.6 test suite, one compatibility cell per bundled engine (5.37, 5.36, 5.35, 5.1 rollback), and 5.37 alone without any Workbench code | NOT RUN on your PC. On CI, release CI round r7 (run 49964783825, the published build) is PASS 8: the clean-folder full suite on a hosted Windows runner (2158 tests, 1973 pass, 0 fail, 185 skipped; skipped tests are not passes) and the five engine cells. A hosted runner is not your PC: it has no GPU, only 4 CPUs and no 4K monitor | `dev-records-0.37.0-M6.6/release-ci-r7/README.md`; rounds r1 to r6 in `release-ci-r1/` to `release-ci-r6/` |
+| 8-hour endurance | Eight unattended hours of the analysis service with 22 jobs per cycle, resource sampling and leak rules | BLOCKED on CI (hosted jobs stop at 6 hours). Linux 1 h and 4 h PASS (round e1). No Windows endurance run has passed yet: e1 NOT RUN (workflow defect), e2 NOT RUN (runner lost), e3 1 h FAIL (harness defect) and 4 h CANCELLED, e4 1 h FAIL (a strategy-store product defect, fixed in the published build) and 4 h PENDING. Round e5 on the published build's tree (Linux 1 h, Windows 1 h and 4 h) is PENDING | `docs/ENDURANCE-0.37.0-M6.6.md` section 4 and "Windows CI round e4" in the package; `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e3/` |
 | 4K display check (choice V of the 6.5 menu) | The Milestone 6.4 simulator display check on your real monitor at 3840 x 2160 and 125 % | NOT RUN for 6.6: only a PC with a 3840 x 2160 monitor can run it | `READ-ME-MILESTONE-0.37.0-M6.6-TESTS.txt` (choice O); `READ-ME-MILESTONE-0.37.0-M6.5-TESTS.txt` (choice V) |
 | A look at the 6.6 Solver Analysis panel at 4K (manual) | Your own view of the new 6.6 panel parts on the real monitor. This is a note from you, not a test result | The automated 4K panel test is a browser test that runs on Linux only (3072 x 1728 CSS px at scale 1.25) | `docs/UI-0.37.0-M6.6.md` in the package |
 
@@ -54,8 +54,8 @@ Download these files into one folder, for example `Downloads`:
 
 About the combined package: its `EightMax-Test-Workbench\` folder holds the same files, byte for byte, as the 6.6 ZIP. Beside that
 folder it has an `EightMax-5.37\` folder with five 5.37 documents, and at its top level a `READ-ME.txt`
-(`tools/make-release-0370m66.py` in the 6.6 package). Release CI round r1 did not build the combined package (NOT RUN,
-`dev-records-0.37.0-M6.6/release-ci-r1/README.md`); use it only if it is published beside the 6.6 ZIP. It does **not** contain the 5.37 programs
+(`tools/make-release-0370m66.py` in the 6.6 package). Release CI round r7 built it twice byte-identical and verified it (PASS,
+`dev-records-0.37.0-M6.6/release-ci-r7/README.md`), and it is published beside the 6.6 ZIP. It does **not** contain the 5.37 programs
 or the thread and GPU check, so you need `EightMax-Windows-5.37.zip` either way. This page uses the 6.6 ZIP. If you use the
 combined package instead, extract it to `C:\EM66` too: the Workbench folder is then `C:\EM66\EightMax-Test-Workbench` as well.
 
@@ -73,17 +73,20 @@ Check every other file you downloaded the same way. Each `Hash` must equal its e
 
 | File | Expected SHA-256 |
 |---|---|
-| `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip` | <SHA-256 in DELIVERABLES-0.37.0-Milestone-6.6.sha256> |
-| `EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip` (if downloaded) | <SHA-256 in DELIVERABLES-0.37.0-Milestone-6.6.sha256> |
-| `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip` (if downloaded) | <SHA-256 in DELIVERABLES-0.37.0-Milestone-6.6.sha256> |
+| `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip` (95,675,811 bytes) | `5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9` |
+| `EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip` (if downloaded; 13,240,511 bytes) | `6185343f55134dec98ef946fb4f1fc7a4bbdcfa3c0472ecdb56ac3e23d596d8b` |
+| `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip` (if downloaded; 95,745,180 bytes) | `abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c` |
 | `EightMax-Windows-5.37.zip` (103,575,837 bytes) | `99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01` |
 | `EightMax-5.37-evidence-beside.zip` (not needed for these runs) | `35e326268d42b36d88c42242a6e242d482768b5f2067ac64ab484f9ea51cbd5b` |
 
-(The 5.37 values: branch eightmax-5.37, `release-5.37/EightMax-Windows-5.37.sha256` and `EightMax/RELEASE-5.37.md`.)
+(The 6.6 values: `DELIVERABLES-0.37.0-Milestone-6.6.sha256`, `BUILD-IDENTITY-0.37.0-Milestone-6.6.json` and
+`EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.identity.json`; release CI round r7, `dev-records-0.37.0-M6.6/release-ci-r7/README.md`.
+The 5.37 values: branch eightmax-5.37, `release-5.37/EightMax-Windows-5.37.sha256` and `EightMax/RELEASE-5.37.md`.)
 
 To let PowerShell compare a value for you (`True` means equal):
 
 ```
+(Get-FileHash .\EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip -Algorithm SHA256).Hash -eq '5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9'
 (Get-FileHash .\EightMax-Windows-5.37.zip -Algorithm SHA256).Hash -eq '99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01'
 ```
 
@@ -93,7 +96,7 @@ To let PowerShell compare a value for you (`True` means equal):
 
 Use **short folders directly on drive C:**. A deep target folder once made Windows Explorer fail with "Path too long" (Milestone
 6.4). Every path in the 6.6 ZIP is at most 120 characters, including its top folder (`READ-ME-MILESTONE-0.37.0-M6.6-TESTS.txt`;
-`dev-records-0.37.0-M6.6/release-ci-r1/README.md`: longest 120). Every entry path in the 5.37 ZIP is at most 120 characters
+`BUILD-IDENTITY-0.37.0-Milestone-6.6.json`: 2696 entries, the longest 120 characters). Every entry path in the 5.37 ZIP is at most 120 characters
 (branch eightmax-5.37, `EightMax/RELEASE-5.37.md`, "Release archive").
 
 1. Right-click `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip`, choose "Extract All...", and change the destination to exactly
@@ -300,8 +303,9 @@ kept their engine data in folders of their own, and your own engine selection wa
 | Default engine, bundled 5.37, open 5.37 items | `docs/ENGINES-0.37.0-M6.6.md` in the 6.6 package |
 | 4K panel test (Linux browser test) | `docs/UI-0.37.0-M6.6.md` in the 6.6 package |
 | 4K display check and the 6.5 panel check on Windows, choice V duration | `READ-ME-MILESTONE-0.37.0-M6.5-TESTS.txt`, `RUN-0370-MILESTONE6.5-TESTS.cmd` and `tools/m65-0370-tests.cjs` in the 6.6 package |
-| Release CI round r1 | `dev-records-0.37.0-M6.6/release-ci-r1/README.md` |
-| Endurance round e1 | `dev-records-0.37.0-M6.6/endurance-e1/README.md` |
+| Release CI rounds r1 to r7 (r7: the published build) | `dev-records-0.37.0-M6.6/release-ci-r1/README.md` to `release-ci-r7/README.md` |
+| Published 6.6 files and their SHA-256 | `DELIVERABLES-0.37.0-Milestone-6.6.sha256`; `BUILD-IDENTITY-0.37.0-Milestone-6.6.json`; `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.identity.json` |
+| Endurance rounds e1 to e3; round e4 | `dev-records-0.37.0-M6.6/endurance-e1/README.md` to `endurance-e3/README.md`; `docs/ENDURANCE-0.37.0-M6.6.md` "Windows CI round e4" in the package |
 | Open PC items | `EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md` section 7 |
 | 5.37 PC test, verdicts, runtime, memory | branch eightmax-5.37, `EightMax/PC-TESTS-5.37.md` |
 | 5.37 release state, archive SHA-256 | branch eightmax-5.37, `EightMax/RELEASE-5.37.md`; `release-5.37/EightMax-Windows-5.37.sha256` |

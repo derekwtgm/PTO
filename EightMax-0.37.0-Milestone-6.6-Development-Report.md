@@ -22,11 +22,14 @@ Results on the 134-cell sample (B0 = Workbench 6.5 with 5.36, B1 = Workbench 6.6
 **Every availability and quality development target is missed on the 134 cells and on the unseen set.** The B1 run itself is
 INCOMPLETE (sources: `dev-records-0.37.0-M6.6/bench-b1/README.md`, `EightMax-0.37.0-Milestone-6.6-Coverage-Before-After.md`).
 
-**Status: development complete; the release is NOT fully accepted.**
-- The release CI has run four rounds. None passed: r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL. Round r5 is to follow on the
-  fixed tree (dev commit f8bfb9b) and is PENDING; the committed request file still names round r4 (section 7).
-- Windows endurance has no PASS yet: e1 NOT RUN, e2 NOT RUN, e3 FAIL / CANCELLED. Round e4 runs with the fixed harness
-  (section 6).
+**Status: development complete; the release is published but NOT fully accepted.**
+- The release CI has run seven rounds: r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS (superseded tree), r7
+  **PASS** (run 49964783825, PASS 8, Workbench dev commit 1cd9a8e). The published Workbench 6.6 ZIP
+  (`5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9`) and the combined package
+  (`abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c`) are the r7 builds; the committed request file names round
+  r7 (section 7). A PASS of the release CI is not full acceptance.
+- Windows endurance has no PASS yet: e1 NOT RUN, e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL (a strategy-store product defect,
+  fixed in 1cd9a8e), e4 4 h PENDING. Round e5 on the published tree is PENDING (section 6).
 - c1d520 is an **OPEN FAIL** on Windows: raked difference 8.674e-3 against the bound 6.450e-3. The bound was not widened.
 - Hardware tests on the target PC are **NOT RUN**: 8-hour endurance, GPU on the RTX 4060 Ti, the 24-thread sweep, the Windows
   heads-up identity of the shipped `mwcli.exe`, and the 4K UI check.
@@ -40,9 +43,12 @@ NOT RUN, SKIPPED, BLOCKED, CANCELLED, TIMED OUT, INCOMPLETE and PENDING are neve
 
 **Sources.**
 - PTO branch `workbench-0370-milestone-6.6`: `dev-records-0.37.0-M6.6/**`, the six 6.6 reports at the root,
-  `m66-endurance-request.json`, `ci-request-0370m66.json` and the git log (head `665ac61b`).
-- Workbench dev tree (branch `dev-m66`, head `f8bfb9b`, 57 commits after 199bf55): `docs/*-0.37.0-M6.6.md`,
-  `release-0370-m66.json`, `evidence/0.37.0-m66/` and the git log.
+  `m66-endurance-request.json`, `ci-request-0370m66.json` and the git log (head `665ac61b` for the draft; `85228790` for the
+  release CI and published-build additions).
+- Workbench dev tree (branch `dev-m66`, head `f8bfb9b` for the draft, 57 commits after 199bf55; the published build is dev commit
+  `1cd9a8e`): `docs/*-0.37.0-M6.6.md`, `release-0370-m66.json`, `evidence/0.37.0-m66/` and the git log.
+- Published files at the PTO root: `BUILD-IDENTITY-0.37.0-Milestone-6.6.json`,
+  `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.identity.json`, `DELIVERABLES-0.37.0-Milestone-6.6.sha256`.
 - EightMax 5.37 dev tree (branch `dev-5.37`, head `8ed533e`, 47 commits after 8d5f383): `RELEASE-5.37.md`, `CHANGELOG.md`,
   `validation/5.37/release-inputs-537.json`, `WINDOWS-CI-5.37-ROUND-3.md` / `-4.md`, `HU-CELLS-5.37-ROUND-2.md`,
   `validation/5.37/**`.
@@ -81,7 +87,8 @@ The design restates the 6.5 honesty rules unchanged (section 0.3) and adds the 5
 ## 2. Deliverables and builds
 
 Sources: Workbench dev tree `release-0370-m66.json`, `docs/ENGINES-0.37.0-M6.6.md`; 5.37 tree `RELEASE-5.37.md`,
-`validation/5.37/release-inputs-537.json`; `dev-records-0.37.0-M6.6/release-ci-r4/README.md`.
+`validation/5.37/release-inputs-537.json`; `dev-records-0.37.0-M6.6/release-ci-r4/README.md`, `release-ci-r7/README.md`;
+`BUILD-IDENTITY-0.37.0-Milestone-6.6.json`.
 
 | item | identity | state |
 |---|---|---|
@@ -89,7 +96,10 @@ Sources: Workbench dev tree `release-0370-m66.json`, `docs/ENGINES-0.37.0-M6.6.m
 | `EightMax-Windows-5.37.zip` | SHA-256 `99363813d434a2aa373ced99b5d188de09aa0892a30e7ffc6d5c15e9ffd44f01`, 103,575,837 bytes; beside archive `35e32626...cd5b` | built (branch `eightmax-5.37`, `release-5.37/`) |
 | 5.37 `mwcli.exe` | `15082670bc3ca20870bc347dfdda3f2222a06a97040b5b1f5ad2b901fc2c8f96` | bundled as `solvers/eightmax-5.37/mwcli.exe` |
 | 5.37 Linux `mwcli` | `f2ba4d200cd11e94f20f7e4a723a721d7e3c6463713f90dadcfa6cf819c26ec3` | pinned gcc-13 13.3.0 toolchain |
-| Workbench 6.6 ZIP | release CI r4 built `ee9fa98f570bf7a8ad94195d1d5eb8d36df9c2d25ad3fdf95a29df80b1e7f466` twice from tree cd5aeb7; combined package `1bd4d958...4f73` | **not the deliverable**: the r4 fix f8bfb9b changes the package; the deliverable comes from round r5 |
+| Workbench 6.6 ZIP (earlier builds) | release CI r4 built `ee9fa98f570bf7a8ad94195d1d5eb8d36df9c2d25ad3fdf95a29df80b1e7f466` twice from tree cd5aeb7; combined package `1bd4d958...4f73`; r5 and r6 built `cdfd3af8...2614` and `7651a71d...d40f` | **not the deliverable** (superseded by later fixes) |
+| Workbench 6.6 ZIP (published) | `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip`, SHA-256 `5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9`, 95,675,811 bytes, 2696 entries, the longest 120 characters; dev commit 1cd9a8e; release CI r7 built it twice byte-identical, equal to the local build | **published**, not fully accepted |
+| evidence-beside archive (published) | `EightMax-Test-Workbench-0.37.0-Milestone-6.6-evidence-beside.zip`, SHA-256 `6185343f55134dec98ef946fb4f1fc7a4bbdcfa3c0472ecdb56ac3e23d596d8b`, 13,240,511 bytes, 55 files | published; no program needs it |
+| combined package (published) | `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip`, SHA-256 `abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c`, 95,745,180 bytes, 2702 entries; the same Workbench files as the 6.6 ZIP plus five 5.37 documents (no 5.37 programs) | published |
 
 No Workbench executable was rebuilt. The desktop host, capture tool, input driver, test table, `EightMaxWgc.exe`,
 `node.exe` and the 5.1 engine are byte-identical to 6.5, and `src/engine.js` is unchanged (`release-0370-m66.json`). The
@@ -198,8 +208,11 @@ Sources: PTO git log; the records named in each row.
 | 16 | endurance e3 (tree 46a842a) | 49928377328 | Windows 1 h **FAIL** (harness), 4 h **CANCELLED**, 8 h BLOCKED | `endurance-e3/README.md` |
 | 17 | release CI r3 (overlay cbcb9dd) | 49930959218 | **CANCELLED** by hand | `release-ci-r3/README.md` |
 | 18 | release CI r4 (overlay cd5aeb7) | 49939472685 | **FAIL**: PASS 7, FAIL 1 | `release-ci-r4/README.md` |
-| 19 | endurance e4 (tree 7120f32) | - | requested (Windows 1 h, 4 h; 8 h BLOCKED by plan); **PENDING** | `m66-endurance-request.json` |
-| 20 | release CI r5 (overlay f8bfb9b) | - | **PENDING** | section 7 |
+| 19 | endurance e4 (tree 7120f32) | 49940381417 | Windows 1 h **FAIL** (1108 jobs, 0 unexpected; rule "caches and the store within their limits", 238 findings: a strategy-store product defect, fixed in aa46c6e and 1cd9a8e); Windows 4 h **PENDING** (still running when this was written); 8 h BLOCKED | `docs/ENDURANCE-0.37.0-M6.6.md` "Windows CI round e4"; no record folder yet |
+| 20 | release CI r5 (overlay aa44e6c) | 49949006792 | **CANCELLED** (PASS 7, CANCELLED 1): clean folder cancelled by hand, `START.html` stale | `release-ci-r5/README.md` |
+| 21 | release CI r6 (overlay 5037b5d) | 49953024645 | **PASS** (PASS 8); superseded by the strategy-store fix of e4 | `release-ci-r6/README.md` |
+| 22 | release CI r7 (overlay 1cd9a8e) | 49964783825 | **PASS** (PASS 8): the published build | `release-ci-r7/README.md` |
+| 23 | endurance e5 (tree 1cd9a8e, the published build's tree) | 49964783859 | Linux 1 h, Windows 1 h and 4 h **PENDING** (running when this was written); 8 h BLOCKED (6 h hosted limit) | `m66-endurance-request.json` |
 
 Test counts in this table are tests / pass / fail / cancelled / skipped.
 
@@ -288,14 +301,17 @@ Notes:
 - The e1 1 h RSS slope is consistent with warm-up, but this is not proven.
 - The e3 harness defect is fixed in dev commit 7120f32: a process created after its parent id was seen gone is not counted as
   the run's child. The rule itself is unchanged, and a test with a real-orphan control was added.
-- Round e4 (Windows 1 h and 4 h, tree 7120f32, heartbeat on) is requested. No Windows endurance run has passed yet.
+- Round e4 (run 49940381417, Windows 1 h and 4 h, tree 7120f32, heartbeat on): the 1 h run is a **FAIL** (a strategy-store product
+  defect, section 8); the 4 h run is PENDING. Round e5 (run 49964783859, tree 1cd9a8e) is PENDING. No Windows endurance run has
+  passed yet.
 
 <!-- ENDURANCE: filled after round e4 -->
 
 ## 7. Release CI
 
 Sources: `dev-records-0.37.0-M6.6/release-ci-r1/README.md` and `verdict.md`, `release-ci-r2/README.md` and `verdict.md`,
-`release-ci-r3/README.md`, `release-ci-r4/README.md` and `verdict.md`; `ci-request-0370m66.json`.
+`release-ci-r3/README.md`, `release-ci-r4/README.md` and `verdict.md`, `release-ci-r5/` to `release-ci-r7/` (`README.md`,
+`verdict.md`; r6 and r7 `clean-suite-result.json`; r7 `clean-skip-reasons.txt`); `ci-request-0370m66.json` (round r7).
 
 The release workflow `windows-0370-m66.yml` has these jobs:
 - package: the 6.6 ZIP built twice and verified;
@@ -323,7 +339,34 @@ The fix is in dev commit f8bfb9b (`analysis/engine-manager.cjs` `renameDir`, `do
 No check was weakened. Two new tests fail without the fix. No round r1 to r4 is a pass, and none of their ZIPs is the
 deliverable.
 
-<!-- RELEASE-CI: filled after round r5 -->
+| round | run | overlay | verdict | what failed and the fix |
+|---|---|---|---|---|
+| r5 | 49949006792 | aa44e6c | **NOT PASS** (PASS 7, CANCELLED 1) | ZIP `cdfd3af8...2614` and combined `e7a29522...d8af`, both equal to the local builds; matrix 5 of 5 PASS. Clean folder **CANCELLED** by hand: the local full suite of aa44e6c (2128 / 1981 / **1 fail** / 146) found the standalone `START.html` stale (it embeds `src/solver-explain-0370m66.js`, changed in aa44e6c). That check needs Python and is NOT RUN in the clean folder, so r5 would have shipped a `START.html` without the three new explanations. Fixed in 5037b5d (rebuilt with `tools/build.py`) |
+| r6 | 49953024645 | 5037b5d | **PASS** (PASS 8) | ZIP `7651a71d...d40f` (95,653,371 bytes) and combined `b2844aba...3ca2`, both equal to the local builds; clean folder 2132 / 1947 / 0 / - / 185; matrix 5 of 5 PASS. **Not the release tree**: endurance e4 found the strategy-store defect (section 8), and its fix changes the tree. The local full suite of 5037b5d was stopped part-way and is NOT RUN |
+| r7 | 49964783825 | 1cd9a8e | **PASS** (PASS 8) | the published build; see below |
+
+The r5 to r7 rows come from `release-ci-r5/README.md` to `release-ci-r7/README.md` and their `verdict.md`.
+
+**Round r7, the published build** (Workbench dev commit `1cd9a8e8a62d6b0ca00b4116ca08fc86841e22e9`: the r4 to r6 fixes and the
+strategy-store fix of endurance e4 with its review fixes):
+- package: ZIP `5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9` (95,675,811 bytes; 2696 entries, the longest 120
+  characters), built twice byte-identical and verified from a fresh extraction; evidence-beside archive
+  `6185343f55134dec98ef946fb4f1fc7a4bbdcfa3c0472ecdb56ac3e23d596d8b` (13,240,511 bytes, 55 files); ZIP + beside archive = the tree
+  manifest. PASS;
+- combined package `abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c` (95,745,180 bytes), built twice byte-identical,
+  verified. PASS;
+- both are equal, byte for byte, to the local build of the same tree; the published files are those local files;
+- clean folder (Windows, a path with spaces and a non-ASCII character, bundled Node.js only, no Python): 2158 tests, 1973 pass,
+  0 fail, 0 cancelled, 185 skipped. PASS of every test that ran; the 185 skipped tests are **not passes** (reasons counted in
+  `clean-skip-reasons.txt`). Among the tests that ran and passed on Windows: "M6.6 R-W1 REAL Windows" (the bundled 5.37 verifies, is
+  the default, the launcher identity names it, 5.36 selectable) and "M6.6 P REAL Windows" (the bundled 5.37, 5.36, 5.35 and 5.1
+  rollback engines: chunked, paused + resumed, store-continued, killed + recovered equal to uninterrupted);
+- matrix: WB 6.5 + 5.36, WB 6.6 + 5.36, WB 6.6 + 5.37, WB 6.6 + 5.35 legacy, WB 6.6 + 5.1 rollback: all PASS;
+- local full suite of the same commit (Linux, real 5.36 and 5.37 engines): 2154 tests, 2008 pass, 0 fail, 146 skipped.
+
+Release CI history (every round recorded in its folder): r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS
+(superseded tree), r7 PASS. No ZIP of r1 to r6 is the deliverable. A PASS of the release CI is **not full acceptance**: endurance
+(round e5 PENDING, no Windows endurance PASS yet) and the PC hardware tests are separate (section 10).
 
 ## 8. Defects found and fixed during development
 
@@ -341,6 +384,9 @@ sections 4 and 5; Workbench `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md`, `doc
 | `tools/make-manifest.py` left out every `SHA256SUMS.txt`, not only the top-level one | dev CI round 3, Linux scenario M | df306c6 |
 | heads-up time limit default `exempt` silently lifted the analysis limit | package H review, finding 1 | default `cap` |
 | Windows install rename EPERM | release CI r4 | f8bfb9b |
+| three error codes reachable in an install message (`EPERM`, `EACCES`, `EBUSY`) had no plain-language explanation | local full suite of f8bfb9b (1 fail of 2128) | aa44e6c |
+| standalone `START.html` stale (did not embed the changed `src/solver-explain-0370m66.js`) | local full suite of aa44e6c (1 fail of 2128), before the r5 clean folder ended | 5037b5d |
+| strategy store: `removeEntry` dropped an entry's index record although Windows refused the rename of its folder to `trash/`, so the folder stayed unindexed and no limit counted it (the same in every removal path) | endurance e4, Windows 1 h (run 49940381417): rule "caches and the store within their limits", 238 findings | aa46c6e; review fixes 1cd9a8e (the fix was reviewed adversarially). Store folder renames retry Windows sharing errors within a bounded budget per lock hold and stop when the entry is leased meanwhile; a failed removal keeps its record and is reported; unindexed folders are recovered; `hashFile` resolves at `close`. Linux full suite of 1cd9a8e: 2154 / 2008 / 0 / 146 skipped (`docs/STRATEGY-STORE-0.37.0-M6.6.md` section 9; `release-ci-r7/README.md`) |
 
 **Product defects (solver).** Package S1 established the cause of c1d520: FMA contraction in the AVX2 core. It is not fixed,
 by decision: the bound is not widened, and changing the AVX2 flags would change the Windows heads-up bits of every solve
@@ -360,6 +406,8 @@ against 5.36. The heads-up identity with 5.36 holds only for the pinned gcc 13 t
   - end markers lost under `bash -e`;
   - no Python in the clean folder, so the test is now NOT RUN (skip);
   - the release-record entry and marker comment were missing.
+- Endurance e4: the harness records more for the store (`storePut`, `entryRemoval`, `indexEntries`, `unindexed`); no rule or
+  expected job outcome changed (`docs/ENDURANCE-0.37.0-M6.6.md`, "Windows CI round e4").
 
 **Defects in tests.**
 - 5.36 patch: v514's bad-usage refusal loop had been turned into a comment.
@@ -388,10 +436,15 @@ Workbench full unit suite, Linux, local (tests / pass / fail / cancelled / skipp
 | 5701d3b | 2124 / 1978 / 0 / 0 / 146 | PASS of every test that ran |
 | cbcb9dd | 2125 / 1976 / 3 / - / 146 | **FAIL** (release-record checks) |
 | cd5aeb7 | 2125 / 1979 / 0 / 0 / 146 | PASS of every test that ran |
+| f8bfb9b | 2128 / 1981 / 1 / - / 146 | **FAIL** (missing explanations, fixed in aa44e6c) |
+| aa44e6c | 2128 / 1981 / 1 / - / 146 | **FAIL** (`START.html` stale, fixed in 5037b5d) |
+| 5037b5d | stopped part-way | NOT RUN |
+| 1cd9a8e (the published build) | 2154 / 2008 / 0 / - / 146 | PASS of every test that ran |
 
 Workbench CI:
 - Dev CI round 4: Windows 2098 / 1946 / 0 / 0 / 152; Linux 2095 / 2042 / 0 / 0 / 53.
-- Release CI clean folder: r2 2129 / 1945 / 1 / - / 183; r4 2129 / 1944 / 1 / - / 184.
+- Release CI clean folder: r2 2129 / 1945 / 1 / - / 183; r4 2129 / 1944 / 1 / - / 184; r5 CANCELLED; r6 2132 / 1947 / 0 / - / 185;
+  r7 2158 / 1973 / 0 / 0 / 185.
 
 Real-engine sets:
 - q537 r2: 39 PASS, 0 FAIL, 0 SKIPPED.
@@ -411,8 +464,8 @@ Sources: 5.37 `RELEASE-5.37.md` "Release state"; `EightMax-0.37.0-Milestone-6.6-
 
 | item | class |
 |---|---|
-| release CI round r5 on f8bfb9b | PENDING |
-| endurance round e4, Windows 1 h and 4 h | PENDING; no Windows endurance PASS exists |
+| endurance round e4, Windows 4 h (tree 7120f32) | PENDING (the e4 1 h run is a FAIL on record) |
+| endurance round e5 on the published tree 1cd9a8e (Linux 1 h, Windows 1 h and 4 h) | PENDING; no Windows endurance PASS exists |
 | 8-hour endurance (PC) | NOT RUN (BLOCKED on hosted CI) |
 | GPU (CUDA, OpenCL) on the RTX 4060 Ti | NOT RUN; BLOCKED on CI; no GPU result exists for 5.37 |
 | 1-to-24-thread sweep on the i7-13700F | NOT RUN; thread defaults unchanged from 5.36 and **provisional** |
@@ -427,7 +480,8 @@ Sources: 5.37 `RELEASE-5.37.md` "Release state"; `EightMax-0.37.0-Milestone-6.6-
 | heads-up memory model below 10 MiB (3 of 6 runs within 5 %) | FAIL |
 | memory model above 4096 MiB: m-f (4,402.2 MiB) measured on CI, error -0.11 % in both layouts; m-g (estimate 10,513 MiB) above the 8,192 MiB engine maximum | m-f measured; m-g NOT RUN |
 | memory model at 4 threads (m-a, m-b, m-e): CI job ran with result success, not judged against the model in the records | not judged |
-| launcher naming the bundled 5.37 on Windows; Windows branch of `killTree` locally | NOT RUN |
+| launcher naming the bundled 5.37 on the PC | NOT RUN (on a hosted Windows runner: PASS in the r7 clean folder) |
+| Windows branch of `killTree` locally | NOT RUN |
 | cause of the e2 runner losses; cause of the round 3 input-driver timeout | not established |
 | B1 README "larger memory limit" statement | needs correction or explanation |
 
@@ -442,8 +496,9 @@ All paths are on PTO branch `workbench-0370-milestone-6.6` unless named otherwis
 | `dev-records-0.37.0-M6.6/DEV-CI-ROUND-1.md` to `-4.md` | dev CI rounds 1 to 4 |
 | `dev-records-0.37.0-M6.6/b0/`, `b0-unseen/`, `bench-b1/` | B0 baseline, B0 on the unseen set, benchmark B1 |
 | `dev-records-0.37.0-M6.6/q537-r1/`, `q537-r2/`, `STORE-PROOF-ROUND-1.md` | real 5.37 tests, value stability, store proofs |
-| `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e3/` | endurance rounds; VERDICT files for e1 and e2 only (e3: README and heartbeat copies) |
-| `dev-records-0.37.0-M6.6/release-ci-r1/` to `release-ci-r4/` | release CI rounds and verdicts |
+| `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e3/` | endurance rounds; VERDICT files for e1 and e2 only (e3: README and heartbeat copies); no record folder for e4 and e5 yet |
+| `dev-records-0.37.0-M6.6/release-ci-r1/` to `release-ci-r7/` | release CI rounds and verdicts (r3: README only) |
+| `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip`, `-evidence-beside.zip`, `BUILD-IDENTITY-0.37.0-Milestone-6.6.json`, `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip` and its `.identity.json`, `DELIVERABLES-0.37.0-Milestone-6.6.sha256` | the published build and its SHA-256 list |
 | `ci-request-0370m66.json`, `ci-dev-request-0370m66.json`, `m66-*-request.json` | CI requests |
 | `EightMax-0.37.0-Milestone-6.6-*.md` (six reports) | companion reports |
 | Workbench dev tree: `release-0370-m66.json`, `docs/*-0.37.0-M6.6.md`, `evidence/0.37.0-m66/` | release record, package docs, evidence |
