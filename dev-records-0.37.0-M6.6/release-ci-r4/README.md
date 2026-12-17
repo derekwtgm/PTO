@@ -20,3 +20,7 @@ EPERM, EACCES or EBUSY is retried after 50 ... 2000 ms (at most 9 attempts, abou
 anything else, and the last failure, is refused and rolled back as before. No check was removed or weakened and the test is
 unchanged. Two new tests (helper; install with an injected failing rename: twice, always, on Linux) fail without the fix.
 Documented in `docs/ENGINES-0.37.0-M6.6.md` section 7. Round r5 follows on the fixed tree.
+
+Before round r5, the full suite of f8bfb9b (2128 tests, 1981 pass, **1 fail**, 146 skipped) found that the three error codes now
+reachable in an install message had no plain-language explanation (`tests/solver-explain-0370m66.test.cjs`); fixed in dev commit
+aa44e6c (entries `EPERM`, `EACCES`, `EBUSY`). Round r5 runs on aa44e6c.

@@ -147,3 +147,6 @@ still in use); retrying in M ms`). Any other error, any error on Linux or macOS,
 before (`engine-install-failed`, rolled back). No check of the install was removed or weakened; the copy is verified before the rename
 and the installed engine is verified after it, as before. Tests: two new tests in `tests/engines-537-0370m66.test.cjs` (the helper,
 and an install with an injected rename failing twice, always, and on Linux); both fail without the fix (mutation check).
+The three error codes have plain-language entries in `src/solver-explain-0370m66.js` (`EPERM`, `EACCES`, `EBUSY`), because an install
+message can name them; the full suite of dev commit f8bfb9b found them missing (`tests/solver-explain-0370m66.test.cjs`, 1 fail of
+2128), fixed in the next commit.
