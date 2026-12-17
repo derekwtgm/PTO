@@ -50,3 +50,25 @@ jobs:
           sha256sum --quiet -c SHA256SUMS.txt
           cp evidence/{build-evidence,M68-inventory}.json ../../proof/
           runtime/node/node.exe m68/smoke.cjs
+      - name: Test extracted dashboard and native solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core@1.56.1
+          cd extracted/EightMax-Test-Workbench
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Start-Desktop.ps1 -BuildOnly
+          runtime/node/node.exe m68/guards.cjs | tee ../../proof/guards.log
+          runtime/node/node.exe m67/live/model.cjs | tee ../../proof/model.log
+          runtime/node/node.exe m68/windows.cjs | tee ../../proof/matrix.log
+          runtime/node/node.exe m68/replay.cjs . ../../proof --native | tee ../../proof/replay.log
+          runtime/node/node.exe --test tests/engine-manager-0370m65.test.cjs tests/engines-537-0370m66.test.cjs tests/simulator-decision-036.test.cjs tests/sim-tournament-0370m2.test.cjs > ../../proof/compatibility.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: M68-proof
+          path: proof/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M68-Windows
+          path: EightMax-M68-Windows-x64.zip*
+          compression-level: 0
