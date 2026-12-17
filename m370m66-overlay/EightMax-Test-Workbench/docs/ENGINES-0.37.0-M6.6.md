@@ -149,4 +149,5 @@ and the installed engine is verified after it, as before. Tests: two new tests i
 and an install with an injected rename failing twice, always, and on Linux); both fail without the fix (mutation check).
 The three error codes have plain-language entries in `src/solver-explain-0370m66.js` (`EPERM`, `EACCES`, `EBUSY`), because an install
 message can name them; the full suite of dev commit f8bfb9b found them missing (`tests/solver-explain-0370m66.test.cjs`, 1 fail of
-2128), fixed in the next commit.
+2128), fixed in dev commit aa44e6c. The standalone `START.html` embeds that file and was rebuilt with `tools/build.py` in the next commit
+(the full suite of aa44e6c found it stale: `tests/release-consistency.test.cjs`, 1 fail of 2128).
