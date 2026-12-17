@@ -200,7 +200,8 @@ function createRunner(cfg) {
         writeRun(r); emit(h, 'failed', r.error); return finish('failed', Object.assign({ ok: false }, r.error));
       }
       r.status = 'completed';
-      const final = { key: p.key, existed: p.existed, stateSha256: r.checkpoint.sha256, stateBytes: r.checkpoint.bytes, evicted: p.evicted || [] };
+      // 0.37.0 Milestone 6.6 (Windows endurance round e4): the put's failed evictions and its limit state are passed on (endurance records them)
+      const final = { key: p.key, existed: p.existed, stateSha256: r.checkpoint.sha256, stateBytes: r.checkpoint.bytes, evicted: p.evicted || [], notRemoved: p.notRemoved || [], overLimit: p.overLimit === true };
       emit(h, 'completed', { key: p.key });
       fs.rmSync(runDir(r.runId), { recursive: true, force: true });
       return finish('completed', Object.assign(final, { checkpoint: null }));

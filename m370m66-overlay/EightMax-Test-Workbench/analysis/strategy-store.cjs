@@ -42,7 +42,15 @@
  *     its resultCompatibleWith, design 2.4); otherwise put refuses `cache-mixed-builds` and stores nothing. Each segment records why it
  *     was accepted (compatibility 'same build' | 'listed in resultCompatibleWith of <build>').
  *   compare(a, b, {engine}): a read-only comparison of two entries (key fields, state SHA-256 (fully re-hashed), histories, and whether
- *     one state is a recorded intermediate state of the other's training: relation); the service and the CLI use it. */
+ *     one state is a recorded intermediate state of the other's training: relation); the service and the CLI use it.
+ *   FAILED REMOVALS (Windows endurance round e4, docs/STRATEGY-STORE-0.37.0-M6.6.md): the folder renames of the store (entries/<key> ->
+ *     trash/, tmp/<stage> -> entries/<key>) retry a Windows sharing error (EPERM, EACCES, EBUSY) a bounded number of times (opts.rename,
+ *     opts.platform, opts.removeRetryDelaysMs; about 1.6 s in all); an entry whose folder could not be moved away KEEPS its index record
+ *     (it was dropped before, leaving a folder no limit counted) and every caller reports it (get: removed false + removeCode; enforce:
+ *     notRemoved + an honest overLimit, the next least recently used entry is tried; verify: kept; prune: skipped; remove: store-io-error;
+ *     put / import: the damaged entry is not replaced); enforce first indexes entry folders that have no index record (orphans of older
+ *     versions), as the least recently used; a new folder is renamed into entries/ under the index lock; hashFile resolves once its file
+ *     is closed. */
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), os = require('node:os');
 const MB = require('./mwcli-bridge.cjs'), EM = require('./engine-manager.cjs');
 
@@ -69,6 +77,8 @@ const no = (code, message, extra) => Object.assign({ ok: false, code, message: S
 const rnd = () => crypto.randomBytes(6).toString('hex');
 /** An exception as an answer: store-locked when the index lock could not be taken, store-io-error otherwise. */
 const ioNo = (e, prefix, extra) => no(e && e.code === CODES.locked ? CODES.locked : CODES.io, prefix + msgOf(e), extra);
+/** 0.37.0 Milestone 6.6 (Windows endurance round e4): the Windows sharing errors a store folder rename retries, and the waits between tries. */
+const RENAME_RETRY_CODES = Object.freeze(['EPERM', 'EACCES', 'EBUSY']), REMOVE_RETRY_DELAYS_MS = Object.freeze([20, 50, 100, 200, 400, 800]);
 const sleepSync = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { /* no wait available */ } };
 
 /** Sorted-key JSON (numbers and strings as JSON.stringify writes them). */
@@ -188,13 +198,17 @@ function judgeHistory(h, engine) {
   return { history: out, notReusable: [...new Set(bad)], mixed: new Set(h.map((g) => g.engineBuild)).size > 1 };
 }
 
+/** SHA-256 and size of a file. 0.37.0 Milestone 6.6 (Windows endurance round e4): resolves once the file is CLOSED ('close'), not at
+ *  'end' (the close then still ran in the background: on Windows a folder cannot be renamed while a file in it is open). */
 async function hashFile(file) {
   return new Promise((resolve) => {
-    const h = crypto.createHash('sha256'); let bytes = 0;
+    const h = crypto.createHash('sha256'); let bytes = 0, res = null, done = false;
+    const fin = (v) => { if (!done) { done = true; resolve(v); } };
     const s = fs.createReadStream(file, { highWaterMark: 4 * 1024 * 1024 });
     s.on('data', (b) => { bytes += b.length; h.update(b); });
-    s.on('error', (e) => resolve({ ok: false, message: msgOf(e) }));
-    s.on('end', () => resolve({ ok: true, sha256: h.digest('hex'), bytes }));
+    s.on('error', (e) => { if (!res) res = { ok: false, message: msgOf(e) }; if (typeof s.fd !== 'number') fin(res); });   // never opened: nothing to close
+    s.on('end', () => { if (!res) res = { ok: true, sha256: h.digest('hex'), bytes }; });
+    s.on('close', () => fin(res || { ok: false, message: 'the file was closed before it was read to its end' }));
   });
 }
 function writeAtomic(file, text) {
@@ -282,7 +296,8 @@ async function checkEntryDir(dir, key, o) {
 /** trained | imported, from the entry folder (imported.json present) without the full check (index rows). */
 function originOfDir(dir, e) { return fs.existsSync(path.join(dir, FILES.imported)) ? 'imported' : (e && e.origin) || 'trained'; }
 
-/** createStore(opts) -> store. opts: {dir (absolute store dir) | dataDir, env, platform, appRoot, maxBytes, maxEntries, lockWaitMs}. */
+/** createStore(opts) -> store. opts: {dir (absolute store dir) | dataDir, env, platform, appRoot, maxBytes, maxEntries, lockWaitMs,
+ *  rename (default fs.renameSync), removeRetryDelaysMs (default REMOVE_RETRY_DELAYS_MS; the folder rename retry, win32 only)}. */
 function createStore(opts) {
   const o = isObj(opts) ? opts : {};
   const appRoot = path.resolve(o.appRoot || MB.APP_ROOT);
@@ -296,6 +311,14 @@ function createStore(opts) {
   } : null;
   const held = new Map();   // key -> count of leases held by this store object
   let leaseSeq = 0, ready = false;
+  // 0.37.0 Milestone 6.6 (Windows endurance round e4): the folder renames, injectable (tests run the Windows retry on any system)
+  const renameFn = typeof o.rename === 'function' ? o.rename : (a, b) => fs.renameSync(a, b);
+  const platformOf = typeof o.platform === 'string' ? o.platform : process.platform;
+  const retryDelays = Array.isArray(o.removeRetryDelaysMs) && o.removeRetryDelaysMs.every((v) => isInt(v) && v >= 0) ? o.removeRetryDelaysMs.slice() : REMOVE_RETRY_DELAYS_MS.slice();
+  // The retry budget of one index lock hold (set by withIndex): the retries stop at retryDeadline (a quarter of lockWaitMs after the lock
+  // was taken, so a waiter in another process gets the lock in time), and once one folder has failed after its retries (retrySpent)
+  // every further folder of the same hold gets one try only. Outside the lock: no deadline (one folder, about 1.6 s at most).
+  let retryDeadline = Infinity, retrySpent = false;
 
   function ensure() {
     if (problem) return no(CODES.dataDir, problem);
@@ -382,7 +405,8 @@ function createStore(opts) {
   }
   function withIndex(fn) {
     lock();
-    try { const li = loadIndex(), r = fn(li.index, li.rebuilt); writeAtomic(P.index, JSON.stringify(li.index) + '\n'); return r; } finally { unlock(); }
+    retryDeadline = Date.now() + Math.floor((o.lockWaitMs || DEFAULTS.lockWaitMs) / 4); retrySpent = false;
+    try { const li = loadIndex(), r = fn(li.index, li.rebuilt); writeAtomic(P.index, JSON.stringify(li.index) + '\n'); return r; } finally { retryDeadline = Infinity; retrySpent = false; unlock(); }
   }
   function summaryOf(e, bytes, useSeq, origin) {
     return { keyFields: e.keyFields, bytes, stateBytes: e.stateBytes, stateSha256: e.stateSha256, created: e.created, lastUsed: e.created, useSeq, origin: origin || e.origin || null,
@@ -413,33 +437,115 @@ function createStore(opts) {
   }
 
   // ------------------------------------------------------------------------------------------------- removal
-  /** Moves the entry folder to trash/ and removes it; drops it from the index (idx given: inside withIndex). */
+  /** 0.37.0 Milestone 6.6 (Windows endurance round e4): renames a store folder; on Windows a sharing error (EPERM, EACCES, EBUSY: a file
+   *  in the folder still open, e.g. by a virus scanner) is retried after each of the retryDelays. Under the index lock the retries are
+   *  bounded by the hold's budget (retryDeadline, retrySpent). Any other error, an error on another platform, or the last failure is
+   *  thrown (err.retries = the retries made). -> {retries} */
+  function retryWaitOf(e, i) {   // ms to wait before the next try, or -1: give up
+    if (platformOf !== 'win32' || !RENAME_RETRY_CODES.includes(e && e.code)) return -1;
+    if (retrySpent || i >= retryDelays.length || Date.now() + retryDelays[i] > retryDeadline) { if (retryDeadline !== Infinity) retrySpent = true; return -1; }
+    return retryDelays[i];
+  }
+  function renameRetrySync(from, to) {
+    for (let i = 0; ; i++) {
+      try { renameFn(from, to); return { retries: i }; } catch (e) {
+        const w = retryWaitOf(e, i); if (w < 0) { if (e && typeof e === 'object') e.retries = i; throw e; }
+        sleepSync(w);
+      }
+    }
+  }
+  /** The same outside the index lock in the async operations (get, verify, import): the wait does not block the event loop. */
+  async function renameRetryAsync(from, to) {
+    for (let i = 0; ; i++) {
+      try { renameFn(from, to); return { retries: i }; } catch (e) {
+        const w = retryWaitOf(e, i); if (w < 0) { if (e && typeof e === 'object') e.retries = i; throw e; }
+        await new Promise((r) => setTimeout(r, w));
+      }
+    }
+  }
+  /** Moves the entry folder to trash/ and removes it. -> {ok, retries} | {ok:false, code (the rename error code), message, retries}.
+   *  A folder that is gone (before or during the rename) counts as removed; a trash copy that cannot be deleted is swept by verify.
+   *  removeEntryFilesAsync: the same with renameRetryAsync. */
+  const trashOf = (k) => path.join(P.trash, k + '-' + process.pid + '-' + rnd());
+  function removalFailed(e, d) {
+    const n = e && isInt(e.retries) ? e.retries : 0;
+    if (e && e.code === 'ENOENT' && !fs.existsSync(d)) return { ok: true, retries: n };
+    return { ok: false, code: (e && e.code) || 'EUNKNOWN', message: msgOf(e), retries: n };
+  }
+  function removalDone(t, retries) { try { fs.rmSync(t, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { /* trash is swept by verify */ } return { ok: true, retries }; }
   function removeEntryFiles(k) {
-    const d = entryDir(k);
-    if (!fs.existsSync(d)) return true;
-    const t = path.join(P.trash, k + '-' + process.pid + '-' + rnd());
-    try { fs.renameSync(d, t); } catch (e) { return false; }
-    try { fs.rmSync(t, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { /* trash is swept by verify */ }
+    const d = entryDir(k); if (!fs.existsSync(d)) return { ok: true, retries: 0 };
+    const t = trashOf(k); let retries = 0;
+    try { retries = renameRetrySync(d, t).retries; } catch (e) { return removalFailed(e, d); }
+    return removalDone(t, retries);
+  }
+  async function removeEntryFilesAsync(k) {
+    const d = entryDir(k); if (!fs.existsSync(d)) return { ok: true, retries: 0 };
+    const t = trashOf(k); let retries = 0;
+    try { retries = (await renameRetryAsync(d, t)).retries; } catch (e) { return removalFailed(e, d); }
+    return removalDone(t, retries);
+  }
+  /** Indexes the entry folder k (entry.json readable and naming k) when idx has no record of it: least recently used (useSeq 0). */
+  function indexDir(idx, k) {
+    if (idx.entries[k]) return false;
+    const e = readJson(path.join(entryDir(k), FILES.entry));
+    if (!isObj(e) || e.key !== k) return false;
+    idx.entries[k] = summaryOf(e, dirSize(entryDir(k)), 0, originOfDir(entryDir(k), e));
     return true;
   }
-  function removeEntry(k, idx) {
-    const ok = removeEntryFiles(k);
-    if (idx) delete idx.entries[k]; else withIndex((ix) => { delete ix.entries[k]; });
-    return ok;
+  const unindexedDirs = (idx) => { let names = []; try { names = fs.readdirSync(P.entries); } catch (e) { return []; } return names.filter((k) => validKey(k) && !idx.entries[k]); };
+  /** Indexes every entry folder without an index record (verify's reconcile; enforce, Windows endurance round e4). -> the keys added */
+  function indexOrphans(idx) { return unindexedDirs(idx).filter((k) => indexDir(idx, k)); }
+  /** An entry folder indexDir cannot index: entry.json missing, or readable but not an object naming its key (it is never served: get
+   *  checks every entry). A read error other than ENOENT / ENOTDIR (e.g. a Windows sharing error) does NOT make it junk. */
+  function junkDir(k) {
+    let text; try { text = fs.readFileSync(path.join(entryDir(k), FILES.entry), 'utf8'); } catch (e) { return !!e && (e.code === 'ENOENT' || e.code === 'ENOTDIR'); }
+    let v = null; try { v = JSON.parse(text); } catch (e) { return true; }
+    return !isObj(v) || v.key !== k;
   }
+  /** Removes an entry (folder, then index record; idx given: inside withIndex). 0.37.0 Milestone 6.6 (Windows endurance round e4): the
+   *  index record is dropped ONLY when the folder was removed; a folder that stays keeps (or gets) its record, so the limits count it.
+   *  Outside the lock the record is dropped only while no folder of that key exists (another process may have placed a new one since).
+   *  -> the result of removeEntryFiles. removeEntryAsync (outside the lock only): the same with the async retry. */
+  function indexAfterRemoval(k, idx, r) {
+    if (r.ok) { if (idx) delete idx.entries[k]; else withIndex((ix) => { if (!fs.existsSync(entryDir(k))) delete ix.entries[k]; else indexDir(ix, k); }); }
+    else if (idx) indexDir(idx, k);
+    else { try { withIndex((ix) => { indexDir(ix, k); }); } catch (e) { /* the index is rebuilt or reconciled later */ } }
+    return r;
+  }
+  function removeEntry(k, idx) { return indexAfterRemoval(k, idx, removeEntryFiles(k)); }
+  async function removeEntryAsync(k) { return indexAfterRemoval(k, null, await removeEntryFilesAsync(k)); }
+
+  /** The removal fields of a result: removeCode (a removal that failed) and removeRetries (Windows sharing retries made). */
+  const removalOf = (rr) => Object.assign({}, rr && !rr.ok ? { removeCode: rr.code } : {}, rr && rr.retries ? { removeRetries: rr.retries } : {});
 
   // ------------------------------------------------------------------------------------------------- limits / LRU
+  /** Applies the limits (inside withIndex). 0.37.0 Milestone 6.6 (Windows endurance round e4): entry folders without an index record are
+   *  indexed first (as the least recently used: recovered); an entry whose folder cannot be removed keeps its record, is listed in
+   *  notRemoved {key, code, retries, bytes}, and the next least recently used entry is tried; overLimit is judged on what remains.
+   *  An unindexed folder that cannot be indexed (junkDir: no valid entry.json; never served) is removed (discarded {key, bytes}); one that
+   *  cannot be removed is listed in notRemoved (unindexed: true) and counted in the totals, so the limits still hold for the folders. */
   function enforce(idx, protect, over) {
-    const lim = limits(over), evicted = [], keep = new Set(protect || []);
-    const total = () => Object.values(idx.entries).reduce((a, x) => a + (x.bytes || 0), 0);
+    const lim = limits(over), evicted = [], notRemoved = [], discarded = [], keep = new Set(protect || []);
+    const recovered = indexOrphans(idx);
+    let stuckN = 0, stuckBytes = 0;
+    for (const k of unindexedDirs(idx)) {
+      if (keep.has(k) || held.has(k) || inUse(k) || !junkDir(k)) continue;
+      const b = dirSize(entryDir(k)), r = removeEntryFiles(k);
+      if (r.ok) discarded.push({ key: k, bytes: b });
+      else { stuckN += 1; stuckBytes += b; notRemoved.push({ key: k, code: r.code, retries: r.retries, bytes: b, unindexed: true }); }
+    }
+    const total = () => Object.values(idx.entries).reduce((a, x) => a + (x.bytes || 0), 0) + stuckBytes, count = () => Object.keys(idx.entries).length + stuckN;
     const order = Object.entries(idx.entries).sort((a, b) => (a[1].useSeq - b[1].useSeq) || String(a[1].lastUsed).localeCompare(String(b[1].lastUsed)) || a[0].localeCompare(b[0]));
     for (const [k, x] of order) {
-      if (total() <= lim.maxBytes && Object.keys(idx.entries).length <= lim.maxEntries) break;
+      if (total() <= lim.maxBytes && count() <= lim.maxEntries) break;
       if (keep.has(k) || held.has(k) || inUse(k)) continue;
-      if (removeEntry(k, idx)) evicted.push({ key: k, bytes: x.bytes, lastUsed: x.lastUsed });
+      const r = removeEntry(k, idx);
+      if (r.ok) evicted.push(Object.assign({ key: k, bytes: x.bytes, lastUsed: x.lastUsed }, r.retries ? { retries: r.retries } : {}));
+      else notRemoved.push({ key: k, code: r.code, retries: r.retries, bytes: x.bytes });
     }
-    const t = total(), n = Object.keys(idx.entries).length;
-    return { evicted, totalBytes: t, entries: n, limits: lim, overLimit: t > lim.maxBytes || n > lim.maxEntries };
+    const t = total(), n = count();
+    return { evicted, notRemoved, recovered, discarded, totalBytes: t, entries: n, limits: lim, overLimit: t > lim.maxBytes || n > lim.maxEntries };
   }
   function touch(k) {
     withIndex((idx) => {
@@ -462,17 +568,20 @@ function createStore(opts) {
       const chk = await checkEntryDir(d, key);
       if (!chk.ok && ro) return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed: false, message: chk.message + ' (read-only check: not removed; Verify removes it)' });
       if (!chk.ok) {
-        const busy = held.has(key) || inUse(key), removed = busy ? false : removeEntry(key);
-        return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : '') });
+        // 0.37.0 Milestone 6.6 (Windows endurance round e4): a folder that could not be removed keeps its index record and is reported
+        const busy = held.has(key) || inUse(key), rr = busy ? null : (await removeEntryAsync(key)), removed = !!(rr && rr.ok);
+        return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : ' (not removed: ' + rr.code + '; a later get or Verify removes it)') },
+          removalOf(rr));
       }
       const e = chk.entry;
       if (x.engine && !entryReusable(x.engine, e)) {
         // 0.37.0 M6.6: an entry whose KEY build this engine can reuse but whose history has another build it cannot is refused and KEPT
         // (another engine may reuse it); only a key build the engine cannot reuse removes it, as in Milestone 6.5
         const keyOk = reusable(x.engine, e.keyFields.engineBuild);
-        const busy = held.has(key) || inUse(key), removed = ro || keyOk || x.removeIncompatible === false || busy ? false : removeEntry(key);
+        const busy = held.has(key) || inUse(key), rr = ro || keyOk || x.removeIncompatible === false || busy ? null : (await removeEntryAsync(key)), removed = !!(rr && rr.ok);
         return no(CODES.incompatible, 'Entry ' + key.slice(0, 12) + '... was trained by build ' + e.keyFields.engineBuild + ', which engine ' + (x.engine.engineId || '?') + ' (build ' + x.engine.build
-          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (buildsOfEntry(e).length > 1 ? ' (builds of its training history: ' + buildsOfEntry(e).join(', ') + ')' : '') + (removed ? ' (entry removed)' : ''), { key, removed, entryBuild: e.keyFields.engineBuild });
+          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (buildsOfEntry(e).length > 1 ? ' (builds of its training history: ' + buildsOfEntry(e).join(', ') + ')' : '') + (removed ? ' (entry removed)' : rr ? ' (not removed: ' + rr.code + '; a later get or Verify removes it)' : ''),
+          Object.assign({ key, removed, entryBuild: e.keyFields.engineBuild }, removalOf(rr)));
       }
       if (ro) return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release: () => {}, origin: chk.origin, imported: chk.imported, readOnly: true };
       const release = x.lease === false ? () => {} : acquire(key);
@@ -567,11 +676,25 @@ function createStore(opts) {
         if (chk.ok && chk.entry.stateSha256 === h.sha256) { fs.rmSync(stage, { recursive: true, force: true }); touch(key); return { ok: true, key, entry: chk.entry, existed: true, evicted: [], statePath: path.join(d, FILES.state) }; }
         if (chk.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.conflict, 'Entry ' + key.slice(0, 12) + '... already holds state ' + chk.entry.stateSha256.slice(0, 12) + '..., the new training gave ' + h.sha256.slice(0, 12) + '... (a determinism failure: both kept out of reuse is not possible; the stored one is kept)', { key, storedSha256: chk.entry.stateSha256, newSha256: h.sha256 }); }
         if (held.has(key) || inUse(key)) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... failed its checks but is in use: not replaced now (' + chk.message + ')', { key }); }
-        removeEntryFiles(key);
+        // 0.37.0 Milestone 6.6 (Windows endurance round e4): a damaged entry that cannot be moved away is not replaced (it keeps its record)
+        const rr = removeEntryFiles(key);
+        if (!rr.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.io, 'The damaged entry ' + key.slice(0, 12) + '... could not be replaced: ' + rr.code + ' (' + chk.message + ')', { key, removeCode: rr.code, removeRetries: rr.retries }); }
       }
-      fs.renameSync(stage, d);
-      const lim = withIndex((idx) => { idx.seq += 1; idx.entries[key] = Object.assign(summaryOf(entry, dirSize(d), idx.seq), { lastUsed: entry.created }); return enforce(idx, [key].concat(x.protect || [])); });
-      return { ok: true, key, entry, existed: false, evicted: lim.evicted, overLimit: lim.overLimit, statePath: path.join(d, FILES.state) };
+      // the new folder appears under the index lock (an enforce of another process never takes it for an orphan)
+      // (a folder of this key placed by another process since the check above is not renamed onto: it is checked like an existing one)
+      let placed = 0;
+      const lim = withIndex((idx) => {
+        if (fs.existsSync(d)) return null;
+        placed = renameRetrySync(stage, d).retries; idx.seq += 1; idx.entries[key] = Object.assign(summaryOf(entry, dirSize(d), idx.seq), { lastUsed: entry.created }); return enforce(idx, [key].concat(x.protect || []));
+      });
+      if (!lim) {
+        fs.rmSync(stage, { recursive: true, force: true });
+        const chk = await checkEntryDir(d, key);
+        if (chk.ok && chk.entry.stateSha256 === h.sha256) { touch(key); return { ok: true, key, entry: chk.entry, existed: true, evicted: [], statePath: path.join(d, FILES.state) }; }
+        if (chk.ok) return no(CODES.conflict, 'Entry ' + key.slice(0, 12) + '... was stored meanwhile with state ' + chk.entry.stateSha256.slice(0, 12) + '..., this training gave ' + h.sha256.slice(0, 12) + '... (a determinism failure; the stored one is kept)', { key, storedSha256: chk.entry.stateSha256, newSha256: h.sha256 });
+        return no(CODES.io, 'Entry ' + key.slice(0, 12) + '... appeared meanwhile (another process) and fails its checks: not replaced now (' + chk.message + ')', { key });
+      }
+      return Object.assign({ ok: true, key, entry, existed: false, evicted: lim.evicted, notRemoved: lim.notRemoved, overLimit: lim.overLimit, statePath: path.join(d, FILES.state) }, placed ? { renameRetries: placed } : {}, lim.discarded.length ? { discarded: lim.discarded } : {});
     } catch (e) {
       try { fs.rmSync(stage, { recursive: true, force: true }); } catch (e2) { /* gone */ }
       return ioNo(e, 'Store put failed: ');
@@ -608,12 +731,14 @@ function createStore(opts) {
       }
       if (chk.ok) { out.good.push(k); continue; }
       if (held.has(k) || inUse(k)) { out.kept.push({ key: k, code: chk.code, message: chk.message + ' (in use: not removed)' }); continue; }
-      removeEntry(k); out.removed.push({ key: k, code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, message: chk.message });
+      const rr = await removeEntryAsync(k), code = chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt;
+      if (rr.ok) out.removed.push({ key: k, code, message: chk.message });
+      else out.kept.push({ key: k, code, message: chk.message + ' (not removed: ' + rr.code + ')', removeCode: rr.code });   // Windows endurance round e4
     }
     try {
       withIndex((idx) => {   // reconcile: drop index rows without a folder; add folders missing from the index
         for (const k of Object.keys(idx.entries)) if (!fs.existsSync(entryDir(k))) delete idx.entries[k];
-        for (const k of fs.readdirSync(P.entries).filter(validKey)) if (!idx.entries[k]) { const e = readJson(path.join(entryDir(k), FILES.entry)); if (e && e.key === k) idx.entries[k] = summaryOf(e, dirSize(entryDir(k)), 0, originOfDir(entryDir(k), e)); }
+        for (const k of fs.readdirSync(P.entries).filter(validKey)) indexDir(idx, k);
       });
       for (const n of fs.readdirSync(dir)) {   // index.lock.new-<pid>-* / index.lock.stale-<pid>-* of ended processes
         const m = /^index\.lock\.(?:new|stale)-(\d+)-/.exec(n);
@@ -634,7 +759,11 @@ function createStore(opts) {
     try {
       return withIndex((idx) => {
         const removed = [], skipped = [];
-        const drop = (k, why) => { if (held.has(k) || inUse(k)) { skipped.push({ key: k, reason: 'in use' }); return; } if (removeEntry(k, idx)) removed.push({ key: k, reason: why }); };
+        const drop = (k, why) => {
+          if (held.has(k) || inUse(k)) { skipped.push({ key: k, reason: 'in use' }); return; }
+          const rr = removeEntry(k, idx);
+          if (rr.ok) removed.push({ key: k, reason: why }); else skipped.push({ key: k, reason: 'not removed: ' + rr.code, code: rr.code });   // Windows endurance round e4
+        };
         for (const k of x.keys || []) { if (!validKey(k)) skipped.push({ key: k, reason: 'not a key' }); else if (idx.entries[k] || fs.existsSync(entryDir(k))) drop(k, 'requested'); else skipped.push({ key: k, reason: 'no such entry' }); }
         if (Array.isArray(x.incompatibleWith)) for (const [k, s] of Object.entries(idx.entries)) {
           const bs = buildsOfEntry(s), by = x.incompatibleWith.map((e) => e.engineId + ' (' + e.build + ')').join(', ');
@@ -643,7 +772,8 @@ function createStore(opts) {
         }
         const lim = enforce(idx, [], { maxBytes: x.maxBytes, maxEntries: x.maxEntries });
         for (const ev of lim.evicted) removed.push({ key: ev.key, reason: 'least recently used (limits)' });
-        return { ok: true, removed, skipped, totalBytes: lim.totalBytes, entries: lim.entries, limits: lim.limits, overLimit: lim.overLimit };
+        for (const dz of lim.discarded) removed.push({ key: dz.key, reason: 'unindexed folder without a valid entry.json' });
+        return { ok: true, removed, skipped, notRemoved: lim.notRemoved, totalBytes: lim.totalBytes, entries: lim.entries, limits: lim.limits, overLimit: lim.overLimit };
       });
     } catch (e) { return ioNo(e, 'prune failed: '); }
   }
@@ -748,7 +878,12 @@ function createStore(opts) {
       for (const it of cb.entries) {
         if (x.engine && !it.compatible && !x.all) { skipped.push({ key: it.key, code: CODES.incompatible, build: it.entry.keyFields.engineBuild }); continue; }
         const d = entryDir(it.key);
-        if (fs.existsSync(d)) { const chk = await checkEntryDir(d, it.key); if (chk.ok) { existed.push(it.key); continue; } removeEntry(it.key); }
+        if (fs.existsSync(d)) {
+          const chk = await checkEntryDir(d, it.key); if (chk.ok) { existed.push(it.key); continue; }
+          // 0.37.0 Milestone 6.6 (Windows endurance round e4): a damaged entry that cannot be moved away is not overwritten
+          const rr = await removeEntryAsync(it.key);
+          if (!rr.ok) { skipped.push({ key: it.key, code: CODES.io, removeCode: rr.code, build: it.entry.keyFields.engineBuild, message: 'the damaged stored entry could not be removed: ' + rr.code }); continue; }
+        }
         const stage = path.join(P.tmp, 'imp-' + process.pid + '-' + rnd()); fs.mkdirSync(stage, { mode: 0o700 });
         for (const n of [FILES.state, FILES.spec, FILES.entry]) fs.copyFileSync(path.join(bundle, FILES.entries, it.key, n), path.join(stage, n));
         // durable provenance: the entry.json of the bundle is kept as it is (its engine record describes the PRODUCING machine)
@@ -758,12 +893,17 @@ function createStore(opts) {
           identityVerifiedHere: false, importedBy: { tool: 'analysis/strategy-store.cjs', workbench: WORKBENCH } }, null, 1) + '\n');
         const again = await checkEntryDir(stage, it.key);   // the copy is checked again before it becomes visible
         if (!again.ok || again.origin !== 'imported') { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.io, 'The copy of ' + it.key.slice(0, 12) + '... failed its check: ' + (again.message || 'provenance'), { imported }); }
-        fs.renameSync(stage, d);
-        withIndex((idx) => { idx.seq += 1; idx.entries[it.key] = Object.assign(summaryOf(again.entry, dirSize(d), idx.seq, 'imported'), { lastUsed: at }); });
+        const placed = withIndex((idx) => { if (fs.existsSync(d)) return false; renameRetrySync(stage, d); idx.seq += 1; idx.entries[it.key] = Object.assign(summaryOf(again.entry, dirSize(d), idx.seq, 'imported'), { lastUsed: at }); return true; });
+        if (!placed) {   // placed by another process since the check above: checked like an existing one, never renamed onto
+          fs.rmSync(stage, { recursive: true, force: true });
+          const now = await checkEntryDir(d, it.key);
+          if (now.ok) existed.push(it.key); else skipped.push({ key: it.key, code: CODES.io, build: it.entry.keyFields.engineBuild, message: 'an entry of this key appeared meanwhile and fails its checks: ' + now.message });
+          continue;
+        }
         imported.push(it.key);
       }
       const lim = withIndex((idx) => enforce(idx, imported.concat(existed)));
-      return { ok: true, imported, existed, skipped, evicted: lim.evicted, overLimit: lim.overLimit, manifestSha256: cb.manifestSha256 };
+      return { ok: true, imported, existed, skipped, evicted: lim.evicted, notRemoved: lim.notRemoved, overLimit: lim.overLimit, manifestSha256: cb.manifestSha256 };
     } catch (e) { return ioNo(e, 'Import failed: ', { imported }); }
   }
   /** 0.37.0 Milestone 6.6 (package P): read-only comparison of two entries (no lease, no LRU update, nothing removed). opts: {engine}.
@@ -796,7 +936,10 @@ function createStore(opts) {
     const en = ensure(); if (!en.ok) return en;
     if (!validKey(key)) return no(CODES.badRequest, 'key must be 64 hex digits');
     if (held.has(key) || inUse(key)) return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... is in use');
-    try { return { ok: removeEntry(key), key }; } catch (e) { return ioNo(e, 'remove failed: '); }
+    try {
+      const rr = removeEntry(key);   // Windows endurance round e4: a folder that stays keeps its index record
+      return rr.ok ? { ok: true, key } : no(CODES.io, 'Entry ' + key.slice(0, 12) + '... could not be removed: ' + rr.code + ' (kept in the index)', { key, removeCode: rr.code, removeRetries: rr.retries });
+    } catch (e) { return ioNo(e, 'remove failed: '); }
   }
 
   return Object.freeze({
@@ -846,5 +989,5 @@ function analysisHook(store, opts) {
   });
 }
 
-module.exports = Object.freeze({ STORE_VERSION, STORE_DIR_NAME, FORMATS, FILES, DEFAULTS, CODES, KEY_FIELDS, canonicalJson, fieldsFromSpec, keyOf, checkEntryDir, hashFile, createStore, analysisHook, pidAlive, procIdentity, selfOwner, writeAtomic,
+module.exports = Object.freeze({ STORE_VERSION, STORE_DIR_NAME, FORMATS, FILES, DEFAULTS, CODES, KEY_FIELDS, RENAME_RETRY_CODES, REMOVE_RETRY_DELAYS_MS, canonicalJson, fieldsFromSpec, keyOf, checkEntryDir, hashFile, createStore, analysisHook, pidAlive, procIdentity, selfOwner, writeAtomic,
   historyProblems, historyConsistency, segmentOf, joinHistory, judgeHistory, buildsOfEntry, entryReusable });

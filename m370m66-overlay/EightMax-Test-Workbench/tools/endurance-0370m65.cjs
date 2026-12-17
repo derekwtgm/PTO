@@ -269,6 +269,18 @@ async function sampleGpu(smi) {
 // ------------------------------------------------------------------------------------------------------------- temp folders
 function walkDir(d) { let files = 0, bytes = 0, dirs = 0; const w = (x) => { let es = []; try { es = fs.readdirSync(x, { withFileTypes: true }); } catch (e) { return; } for (const e of es) { const p = path.join(x, e.name); if (e.isDirectory()) { dirs++; w(p); } else { files++; try { bytes += fs.statSync(p).size; } catch (e2) { /* gone */ } } } }; w(d); return { files, bytes, dirs }; }
 const ls = (d) => { try { return fs.readdirSync(d); } catch (e) { return []; } };
+/** 0.37.0 Milestone 6.6 (Windows CI round e4, diagnostics only: no rule reads them): the records of the store index (index.json read
+ *  as it is, without the lock: null when it cannot be read) and the entry folders that have no record (unindexed: their names). */
+function storeIndexDiag(st) {
+  let idx = null; try { const v = JSON.parse(fs.readFileSync(path.join(st, 'index.json'), 'utf8')); if (v && typeof v.entries === 'object' && v.entries) idx = Object.keys(v.entries); } catch (e) { /* none or being replaced */ }
+  return { indexEntries: idx ? idx.length : null, unindexed: idx ? ls(path.join(st, 'entries')).filter((n) => /^[0-9a-f]{64}$/.test(n) && !idx.includes(n)) : null };
+}
+/** 0.37.0 Milestone 6.6 (Windows CI round e4, diagnostics only): what the store put of a completed training did to the limits. */
+const putDiag = (r) => ({ evicted: Array.isArray(r && r.evicted) ? r.evicted.length : null, notRemoved: Array.isArray(r && r.notRemoved) ? r.notRemoved.map((x) => ({ key: String(x.key).slice(0, 16), code: x.code, retries: x.retries })) : null,
+  overLimit: r && typeof r.overLimit === 'boolean' ? r.overLimit : null, evictRetries: Array.isArray(r && r.evicted) ? r.evicted.reduce((a, x) => a + (x.retries || 0), 0) : null });
+/** 0.37.0 Milestone 6.6 (Windows CI round e4, diagnostics only): the removal of an entry that failed its check in store.get. */
+const removalDiag = (g) => ({ removed: g && typeof g.removed === 'boolean' ? g.removed : null, removeCode: (g && g.removeCode) || null, retries: (g && g.removeRetries) || 0 });
+
 /** The run's temp and work folders. leftovers = what must not exist while the service is idle. */
 function tempScan(L) {
   const work = path.join(L.tmp, MB.WORK_DIR_NAME), cacheDir = path.join(work, 'state-cache'), out = { leftovers: [], jobDirs: 0, stateCache: { entries: 0, files: 0, bytes: 0 }, store: null, tmpFiles: 0, tmpBytes: 0 };
@@ -287,6 +299,7 @@ function tempScan(L) {
   if (fs.existsSync(st)) {
     const e = walkDir(path.join(st, 'entries'));
     out.store = { entries: ls(path.join(st, 'entries')).length, bytes: e.bytes, tmp: ls(path.join(st, 'tmp')).length, trash: ls(path.join(st, 'trash')).length, leases: ls(path.join(st, 'leases')).reduce((a, k) => a + ls(path.join(st, 'leases', k)).length, 0), runs: ls(path.join(st, 'runs')).length };
+    Object.assign(out.store, storeIndexDiag(st));   // 0.37.0 Milestone 6.6 (Windows CI round e4): diagnostics only, judged by no rule
     for (const k of ['tmp', 'trash', 'runs']) for (const n of ls(path.join(st, k))) out.leftovers.push('data/strategy-store/' + k + '/' + n);
     for (const k of ls(path.join(st, 'leases'))) for (const n of ls(path.join(st, 'leases', k))) out.leftovers.push('data/strategy-store/leases/' + k + '/' + n);
   }
@@ -466,7 +479,8 @@ async function hostMain(ctl) {
       const h2 = track(await runner.resume(handle.runId, { engine })); if (!h2.ok) return { outcome: 'resume-refused:' + h2.code, first: r1x.status };
       const r2x = await h2.done;
       let got = null; if (r2x.status === 'completed') { const g = await store.get(r2x.key, { engine }); got = g.ok; if (g.ok) g.release(); }
-      return { outcome: r1x.status + '>' + r2x.status + (got === true ? '>stored' : got === false ? '>store-get-failed' : ''), chunkLost: !!r1x.chunkLost, engineMs: [].concat(r1x.chunks || [], r2x.chunks || []).reduce((s, x) => s + (x.ms || 0), 0), ms: mono() - t0 };
+      return { outcome: r1x.status + '>' + r2x.status + (got === true ? '>stored' : got === false ? '>store-get-failed' : ''), chunkLost: !!r1x.chunkLost, engineMs: [].concat(r1x.chunks || [], r2x.chunks || []).reduce((s, x) => s + (x.ms || 0), 0), ms: mono() - t0,
+        storePut: r2x.status === 'completed' ? putDiag(r2x) : null };   // 0.37.0 Milestone 6.6 (Windows CI round e4): diagnostics only
     },
     async 'train-corrupt'(a) {
       const engine = await engineNow(); if (!engine) return { outcome: 'engine-unavailable' };
@@ -480,11 +494,12 @@ async function hostMain(ctl) {
       if (h2.ok) { await h2.done; resumeCode = 'resumed-corrupt-checkpoint'; }
       const d = runner.discard(handle.runId);
       // a stored entry with a corrupted state: the least recently used one that is not in use
-      const l = store.list(); let entryCode = 'no-entry';
+      const l = store.list(); let entryCode = 'no-entry', entryRemoval = null;
       const victim = l.ok ? l.entries.filter((e) => !e.inUse).slice(-1)[0] : null;
       if (victim) { const f = path.join(store.paths.entries, victim.key, 'state.bin'); try { const fd2 = fs.openSync(f, 'r+'); try { fs.writeSync(fd2, Buffer.alloc(64, 0x5a), 0, 64, 0); } finally { fs.closeSync(fd2); } } catch (e) { entryCode = 'corrupt-write-failed'; }
-        if (entryCode === 'no-entry') { const g = await store.get(victim.key, { engine }); entryCode = g.ok ? 'served-corrupt-entry' : g.code; if (g.ok) g.release(); const l2 = store.list(); if (l2.ok && l2.entries.some((e) => e.key === victim.key)) entryCode += '+kept'; } }
-      return { outcome: 'checkpoint:' + resumeCode + ',discard:' + (d.ok ? 'removed' : d.code) + ',entry:' + entryCode, engineMs: (r.chunks || []).reduce((s, x) => s + (x.ms || 0), 0), ms: mono() - t0 };
+        if (entryCode === 'no-entry') { const g = await store.get(victim.key, { engine }); entryCode = g.ok ? 'served-corrupt-entry' : g.code; if (g.ok) g.release(); else entryRemoval = Object.assign({ key: victim.key.slice(0, 16) }, removalDiag(g)); const l2 = store.list(); if (l2.ok && l2.entries.some((e) => e.key === victim.key)) entryCode += '+kept'; } }
+      return { outcome: 'checkpoint:' + resumeCode + ',discard:' + (d.ok ? 'removed' : d.code) + ',entry:' + entryCode, engineMs: (r.chunks || []).reduce((s, x) => s + (x.ms || 0), 0), ms: mono() - t0,
+        entryRemoval };   // 0.37.0 Milestone 6.6 (Windows CI round e4): diagnostics only
     },
     async 'train-cancel'(a) {
       const engine = await engineNow(); if (!engine) return { outcome: 'engine-unavailable' };
@@ -839,6 +854,6 @@ function jobRecord(base, r, j) {
   return Object.assign({}, base, rest, { hostOk: hostOk === undefined ? null : hostOk, expected: j.expected,
     ok: j.ok === null ? null : !!j.ok && j.pingStatus === 200, pingAfter: j.pingStatus === 200, settleMs: j.settleMs, ms: j.ms });
 }
-module.exports = Object.freeze({ TOOL, FORMAT, RULES, DEFAULTS, CYCLE, LEGIT_REFUSALS, PS_SAMPLER, parseDuration, parseArgs, procTable, treeOf, procDetail, parseWinSample, winTree, sweepStale, parseNvidia, tempScan, countGrowth, driftOf, judge, judgeDir, summaryMd, exitOf, jobRecord });
+module.exports = Object.freeze({ TOOL, FORMAT, RULES, DEFAULTS, CYCLE, LEGIT_REFUSALS, PS_SAMPLER, parseDuration, parseArgs, procTable, treeOf, procDetail, parseWinSample, winTree, sweepStale, parseNvidia, tempScan, countGrowth, driftOf, judge, judgeDir, summaryMd, exitOf, jobRecord, storeIndexDiag, putDiag, removalDiag });
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.stderr.write('endurance error: ' + (e && e.stack || e) + '\n'); process.exitCode = 1; });

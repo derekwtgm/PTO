@@ -259,3 +259,29 @@ test('M6.6 endurance REAL: the 9 new kinds, one after another, with their expect
     assert.ok(!fs.readdirSync(os.tmpdir()).some((n) => n === 'em-endurance-' + JSON.parse(fs.readFileSync(path.join(d, 'out', 'run.json'), 'utf8')).runId), 'the temp root is removed');
   } finally { rm(d); }
 });
+
+test('M6.6 endurance (Windows CI round e4): diagnostics only - the temp scan names index records and unindexed entry folders; put and removal details; no rule reads them', () => {
+  const d = tmp('m66-endur-e4-');
+  try {
+    const L = { tmp: path.join(d, 'tmp'), data: path.join(d, 'data') }, st = path.join(L.data, 'strategy-store'), k1 = 'a'.repeat(64), k2 = 'b'.repeat(64);
+    fs.mkdirSync(path.join(L.tmp, MB.WORK_DIR_NAME, 'state-cache'), { recursive: true });
+    for (const k of [k1, k2]) { fs.mkdirSync(path.join(st, 'entries', k), { recursive: true }); fs.writeFileSync(path.join(st, 'entries', k, 'state.bin'), 'x'); }
+    let s = E.tempScan(L);
+    assert.equal(s.store.entries, 2); assert.equal(s.store.indexEntries, null, 'no index file: unknown'); assert.equal(s.store.unindexed, null);
+    fs.writeFileSync(path.join(st, 'index.json'), JSON.stringify({ format: 'eightmax-strategy-store-index', version: 1, seq: 1, entries: { [k1]: { bytes: 1 } } }));
+    s = E.tempScan(L);
+    assert.equal(s.store.entries, 2, 'the judged count is unchanged (folders under entries/)'); assert.equal(s.store.indexEntries, 1); assert.deepEqual(s.store.unindexed, [k2]);
+    assert.deepEqual(s.leftovers, [], 'an unindexed folder is no leftover (the limits rule judges the folder count as before)');
+    assert.deepEqual(E.putDiag({ evicted: [{ key: k1, retries: 2 }], notRemoved: [{ key: k2, code: 'EPERM', retries: 6 }], overLimit: false }),
+      { evicted: 1, notRemoved: [{ key: k2.slice(0, 16), code: 'EPERM', retries: 6 }], overLimit: false, evictRetries: 2 });
+    assert.deepEqual(E.putDiag({}), { evicted: null, notRemoved: null, overLimit: null, evictRetries: null });
+    assert.deepEqual(E.removalDiag({ ok: false, removed: false, removeCode: 'EPERM', removeRetries: 6 }), { removed: false, removeCode: 'EPERM', retries: 6 });
+    assert.deepEqual(E.removalDiag({ ok: false, removed: true }), { removed: true, removeCode: null, retries: 0 });
+    // the rule and the expected outcomes are unchanged
+    const src = read('tools/endurance-0370m65.cjs');
+    assert.ok(src.includes("bounded.push({ t: s.t, what: 'store entries ' + s.temp.store.entries + ' > '"), 'the limits rule still counts the entry folders');
+    assert.ok(src.includes("ok = /^checkpoint:run-checkpoint-corrupt,discard:removed,entry:(cache-corrupt|no-entry)$/.test(r.o"), 'train-corrupt stays strict (+kept fails the job)');
+    assert.ok(src.includes("expected = 'paused>completed>stored'"), 'train-interrupt expected outcome unchanged');
+    assert.ok(!/unindexed|indexEntries/.test(src.slice(src.indexOf('function judge('), src.indexOf('function judgeDir('))), 'judge reads no diagnostic');
+  } finally { rm(d); }
+});

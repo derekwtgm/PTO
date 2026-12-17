@@ -269,3 +269,17 @@ ran after that change.
   fixed in `tools/endurance-0370m65.cjs` (docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md, "Endurance round e3"). The FAIL stays on
   record; the 1 h and 4 h runs are repeated with the fixed harness.
 
+
+## Windows CI round e4
+
+Round e4 (run 49940381417) completed the 1 h profile with every job as expected, but the rule "caches and the store within their
+limits" had 238 findings: the store held 5 entry folders against a limit of 4 after each train-interrupt job. This was a product
+defect, not a harness defect. One folder rename to `trash/` failed on Windows during the corrupt removal of a train-corrupt job, and
+the store dropped the entry's index record although its folder stayed, so no limit counted that folder again. The store now retries
+Windows sharing errors on its folder renames, keeps the record of a folder it could not remove, reports every failed removal, and
+indexes such leftover folders so that they are evicted (`docs/STRATEGY-STORE-0.37.0-M6.6.md`, section 9). The rule, its limits and the
+expected job outcomes are unchanged. The harness only records more: train-interrupt jobs record the put's evictions (`storePut`:
+evicted, notRemoved, overLimit, eviction retries), train-corrupt jobs record the removal of the corrupted entry (`entryRemoval`:
+removed, removeCode, retries), and each sample's `temp.store` adds `indexEntries` (the records of `index.json`) and `unindexed` (entry
+folders without a record). No rule reads these fields. The retries of one store lock hold are bounded (a quarter of the lock wait),
+so a store with folders that cannot be removed never locks the other processes of the run out. The FAIL of e4 stays on record; the 1 h and 4 h runs are repeated with the fix.

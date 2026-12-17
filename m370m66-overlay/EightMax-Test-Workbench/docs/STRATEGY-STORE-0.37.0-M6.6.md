@@ -162,3 +162,119 @@ Review fixes in the draft:
 - `entry.json` is not hashed: a consistent rewrite of history, `mixedBuilds` and chunks is not detected (section 1).
 - The store keeps MCCFR training states; heads-up DCFR solutions are not stored (the 5.37 heads-up checkpoint format is not used).
 - The heads-up cfgs of later stages (turn / river roots after a heads-up flop) cannot be exported without the earlier solve.
+
+## 9. Failed removals on Windows (endurance round e4)
+
+### Defect
+
+Windows endurance round e4 (run 49940381417, 1 h profile) reported 238 findings of the rule "caches and the store within their limits".
+Every job still had its expected outcome. The number of folders under `entries/` alternated between 4 and 5 against a limit of 4 entries,
+while the index alternated between 3 and 4. The run samples show three folders with a constant total size and one extra folder of the
+size of a train-interrupt entry (about 11.3 MB) that no limit counted: one entry folder had no index record.
+
+The cause was in `analysis/strategy-store.cjs`. `removeEntry` dropped the index record even when `removeEntryFiles` could not rename the
+entry folder to `trash/` (it returned false and the folder stayed). In e4 one such rename failed early in the run, during the corrupt
+removal of `get()` in a train-corrupt job. The record was dropped and the folder stayed. From then on the folder was invisible to
+`list()`, to the least-recently-used eviction and to the harness's `+kept` check; only `verify()` re-indexes such a folder, and the
+endurance harness does not call it. The same defect applied to every other removal path: an eviction in `enforce()` (the record was
+dropped and the totals and `overLimit` then understated the store), `put()` replacing a damaged entry and `importBundle` (the result was
+ignored), `verify()` and `remove()` (reported inconsistently).
+
+The Windows error code and the process that held a file open were not recorded. Two causes are plausible: a handle of the store's own
+`hashFile`, which resolved at the read stream's `end` event before its file was closed (the check in `get()` is the last step before
+the rename), or a virus scanner or the search indexer reading the `state.bin` that the harness had just rewritten.
+
+### Fix
+
+- Store folder renames (`entries/<key>` to `trash/`, the staged folder of `put()` and `importBundle` to `entries/<key>`) go through
+  `renameRetrySync`: on Windows a sharing error (EPERM, EACCES, EBUSY) is retried after 20, 50, 100, 200, 400 and 800 ms (about 1.6 s;
+  synchronous under the index lock, asynchronous in `get()`, `verify()` and `importBundle`, which remove outside the lock). Any other
+  error, any error on another system, or the last failure is reported. One index lock hold has a retry budget: its retries stop a
+  quarter of `lockWaitMs` after the lock was taken (3.75 s by default), and once one folder has failed after its retries, every further
+  folder of the same hold is tried once. A store with many folders that cannot be removed therefore never holds the lock long enough
+  for another process to give up with `store-locked`. The rename, the platform and the waits can be injected (`createStore({rename, platform, removeRetryDelaysMs})`), so the
+  Windows path is tested on Linux. The pattern is the one of the engine installer's `renameDir`.
+- `removeEntryFiles` returns `{ok, code, retries}`. A folder that is already gone counts as removed.
+- `removeEntry` drops the index record only when the folder was removed. A folder that stays keeps its record (or gets one), so the
+  limits count it and a later removal finds it.
+- `enforce()` (put, prune, setLimits, import): an entry that cannot be removed is listed in `notRemoved` (`{key, code, retries, bytes}`)
+  and the next least recently used entry is tried. `overLimit` is judged on what really remains and is true when nothing could be
+  removed. Entries in use, held or protected are skipped as before.
+- `get()`: an entry that failed its check and could not be removed is answered `removed: false` with `removeCode` (and
+  `removeRetries`); the message says "not removed: CODE; a later get or Verify removes it". The harness's `+kept` check therefore
+  reports a removal that still fails after the retries.
+- `put()` over a damaged entry that cannot be moved away is refused with `store-io-error` (`removeCode`); the stage is removed and the old
+  folder keeps its record. `importBundle` skips such an item (`code: store-io-error`, `removeCode`) and overwrites nothing.
+- `verify()` lists a failed removal under `kept` with `removeCode`, not under `removed`. `prune({keys})` lists it under `skipped`
+  (`reason: 'not removed: CODE'`). `remove(key)` answers `store-io-error` with `removeCode`. `prune` and `setLimits` also return
+  `notRemoved`. The store CLI prints the kept entries of `verify` and the entries `prune` could not remove.
+- `hashFile` resolves when its file is closed (`close` event), not at `end`.
+- Folders that an earlier version left without a record are recovered: at the start of `enforce()`, under the index lock, every
+  entry folder with a valid key and a readable `entry.json` naming that key, but no index record, is indexed as the least recently used
+  (`useSeq` 0, the same code as the reconcile step of `verify()`), so the next eviction removes it. A corrupt orphan is never served:
+  `get()` checks every entry before it serves it. A new folder is now renamed into `entries/` under the index lock, so the recovery of
+  another process never mistakes a folder being added for an orphan. If a folder of the same key appeared after `put()` or
+  `importBundle` checked for one (another process stored it), nothing is renamed onto it: it is checked like an existing entry (`put`
+  answers `existed`, `importBundle` lists it under `existed`), where it previously failed with ENOTEMPTY or EPERM.
+- An unindexed entry folder that cannot be indexed (no `entry.json`, or one that is not an object naming its key; a read error other
+  than ENOENT does not count) is removed by `enforce()` (`discarded`; `prune` lists it under `removed`). One that cannot be removed is
+  listed in `notRemoved` (`unindexed: true`) and counted in the totals, so the next least recently used entry is evicted for it.
+- A removal outside the lock (`get`, `verify`, `remove`, import) drops the index record only while no folder of that key exists: a
+  valid folder that another process placed after the rename keeps its record.
+- `analysis/training-runner.cjs` passes on the put's `notRemoved` and `overLimit` in a completed run's result.
+- On Linux and macOS no retry is made. The changes that apply on every system are: failed removals are reported and keep their
+  records; `enforce()` indexes orphan folders (`recovered`) and removes junk folders (`discarded`); the staged folders of `put()` and
+  `importBundle` are renamed into `entries/` under the index lock, and a folder that appeared meanwhile is checked instead; `hashFile`
+  resolves at `close`; the results of put, prune and import gain `notRemoved` (and the runner's completed result `notRemoved` and
+  `overLimit`).
+- Trade-off: `remove(key)` is synchronous and its retries (about 1.6 s at most, one folder, outside the lock) block the calling
+  process's event loop; it has no caller in the service.
+
+The endurance rule and the expected job outcomes are unchanged (`docs/ENDURANCE-0.37.0-M6.6.md`, "Windows CI round e4").
+
+### Tests
+
+`tests/strategy-store-0370m66.test.cjs`, tests named "M6.6 P e4: ...". They run on any system with an injected rename and the platform
+set to win32, and check after every operation that the entry folders and the index records are the same set:
+
+- get() with a rename that always fails (EPERM): `removed: false`, `removeCode`, 3 retries, the record kept; a later get removes it;
+- a sharing error that clears after two tries (EPERM, EACCES, EBUSY): removed, `removeRetries: 2`;
+- no retry for EPERM on linux, EBUSY on darwin or EINVAL on win32;
+- enforce at put with the least recently used entry not removable: the next one is evicted, `notRemoved` names the first, 4 folders;
+- enforce with no removable candidate: `overLimit: true`, `notRemoved` lists every candidate, `prune` reports the same;
+- a replay of the endurance cycle (put of a new entry, then corrupt and get the least recently used entry) with one failed removal in
+  get, one failed eviction, and a victim that cannot be moved for two cycles: the folders never exceed the limit;
+- put over a damaged entry that cannot be removed; remove, prune, verify and import with a failing removal;
+- orphan recovery (a valid and a corrupt orphan): indexed as least recently used, evicted first, the corrupt one never served;
+- hashFile: the read stream is closed when the promise resolves;
+- the training runner passes `notRemoved` and `overLimit` on.
+
+Tests named "M6.6 P e4 review: ..." (the review of the fix):
+
+- one lock hold retries one folder only: 10 folders that cannot be removed take at most (retries + 1) + 9 renames; the next hold and a
+  get outside the lock retry in full;
+- with waits of 30 x 100 ms and `lockWaitMs` 2000 a prune of 6 such folders returns in less than 1.5 s, and a second process that lists
+  the store at the same time (waiting at most 1.5 s) gets the lock;
+- the stage renames of put and import are retried (`renameRetries: 2`);
+- a folder that disappears during the rename (ENOENT) counts as removed;
+- a removal in get keeps the record of a valid folder placed meanwhile, which is then served; `remove()` of an unindexed folder that
+  stays indexes it;
+- a folder placed after put's or import's check is reported as existed and nothing is renamed onto it;
+- junk folders are discarded; one that cannot be removed counts in the limits and is never served;
+- the store CLI prints the entries that could not be removed and the over-limit note on the totals line;
+- the retry of get waits asynchronously (timers run meanwhile).
+
+Mutation checks (each reverted change made the named tests fail, and each file was restored byte for byte): dropping the record
+unconditionally in `removeEntry` (7 tests fail), no retry (4), no win32 gate (1), `hashFile` resolving at `end` (1), no orphan
+recovery (1), `enforce` stopping at the first failed removal (3), `put` ignoring the failed removal (1), `verify` reporting it as
+removed (1), the runner dropping `notRemoved` (1), the temp scan without the index diagnostics (the endurance e4 test in
+tests/endurance-0370m66.test.cjs, 1). The review fixes were checked the same way: no retry budget per lock hold (1 test fails), no
+deadline (1), the synchronous retry in get (1), dropping the record unconditionally after a removal outside the lock (1), no record
+for an unindexed folder whose removal fails outside the lock (1), no appeared-meanwhile check in put (1) or import (1), no junk
+removal (1), a junk folder that stays not counted (1), the stage rename of put (1) or import (1) without retry, the ENOENT race as a
+failure (1), the CLI note on the wrong line (1), the CLI without the injection (1); in the final code, dropping the record of a failed
+removal fails 12 tests, no retry 7, and `enforce` stopping at the first failure 6.
+
+One behaviour has no test of its own: the record that `removeEntry` adds under the index lock for an unindexed folder it could not
+remove. Every caller under the lock (`prune`, `enforce`) runs the orphan recovery of `enforce()` in the same lock hold, which adds the
+same record, so the result cannot differ.

@@ -429,3 +429,424 @@ test('M6.6 P REAL Windows: the bundled 5.37, 5.36, 5.35 and 5.1 rollback engines
     }
   } finally { rm(base); }
 });
+
+// ------------------------------------------------------------------------------------------------ Windows endurance round e4: failed removals
+// Windows endurance round e4 (run 49940381417): one entry folder stayed under entries/ after a failed rename in get()'s corrupt removal,
+// and its index record was dropped (238 findings of 'caches and the store within their limits'). These tests run the Windows path on any
+// system through createStore({platform: 'win32', rename, removeRetryDelaysMs}) (docs/STRATEGY-STORE-0.37.0-M6.6.md).
+const E4_DELAYS = [0, 0, 0];
+/** A rename that throws `code` for the moves of an entry folder to trash/ while fail(key, nth try of that key) says so. */
+function e4Rename(fail, code) {
+  const tries = new Map(), calls = [];
+  const fn = (from, to) => {
+    const k = path.basename(from), toTrash = path.basename(path.dirname(from)) === 'entries' && path.basename(path.dirname(to)) === 'trash';
+    calls.push({ key: k, toTrash });
+    if (toTrash) { const n = (tries.get(k) || 0) + 1; tries.set(k, n); if (fail(k, n)) { const e = new Error((code || 'EPERM') + ': operation not permitted, rename'); e.code = code || 'EPERM'; throw e; } }
+    return fs.renameSync(from, to);
+  };
+  return { fn, calls, tries };
+}
+function e4World(rename, extra) {
+  const base = tmp('m66-store-e4-'), dir = path.join(base, 'store');
+  const store = SS.createStore(Object.assign({ dir, platform: 'win32', rename, removeRetryDelaysMs: E4_DELAYS }, extra || {}));
+  return { base, dir, store, done: () => rm(base) };
+}
+/** Puts a state of `deals` deals (random bytes) for engine A. */
+let e4Seq = 0;
+async function e4Put(w, deals, extra) {
+  const f = path.join(w.base, 'state-' + (++e4Seq) + '.bin'); fs.writeFileSync(f, crypto.randomBytes(2048));
+  const p = await w.store.put(Object.assign({ specText: SPEC.shared, deals, engine: fakeEngine(BA), statePath: f, move: false }, extra || {}));
+  return p;
+}
+const e4Dirs = (w) => fs.readdirSync(path.join(w.dir, 'entries')).filter((n) => /^[0-9a-f]{64}$/.test(n)).sort();
+const e4Listed = (w) => w.store.list().entries.map((e) => e.key).sort();
+/** The invariant: every entry folder has an index record and every record a folder. */
+function e4Invariant(w, what) { assert.deepEqual(e4Dirs(w), e4Listed(w), 'entry folders == index records (' + (what || '') + ')'); }
+function e4Corrupt(w, key) { const f = path.join(w.dir, 'entries', key, 'state.bin'), fd = fs.openSync(f, 'r+'); try { fs.writeSync(fd, Buffer.alloc(64, 0x5a), 0, 64, 0); } finally { fs.closeSync(fd); } }
+
+test('M6.6 P e4: get() of a corrupted entry whose folder rename always fails (win32 EPERM): removed false, removeCode, the record is KEPT', async () => {
+  const R = e4Rename(() => true), w = e4World(R.fn);
+  try {
+    const p = await e4Put(w, 1000); assert.equal(p.ok, true, p.message);
+    e4Corrupt(w, p.key);
+    const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+    assert.equal(g.ok, false); assert.equal(g.code, SS.CODES.corrupt); assert.equal(g.removed, false); assert.equal(g.removeCode, 'EPERM');
+    assert.equal(g.removeRetries, E4_DELAYS.length, 'every retry was made'); assert.equal(R.tries.get(p.key), E4_DELAYS.length + 1);
+    assert.match(g.message, /not removed: EPERM; a later get or Verify removes it/);
+    assert.ok(e4Listed(w).includes(p.key), 'the entry keeps its index record'); e4Invariant(w, 'after the failed removal');
+    // once the folder can be moved, a later get removes it (and its record)
+    const w2 = SS.createStore({ dir: w.dir, platform: 'win32', removeRetryDelaysMs: E4_DELAYS });
+    const g2 = await w2.get(p.key, { engine: fakeEngine(BA) }); assert.equal(g2.removed, true); assert.deepEqual(e4Dirs(w), []); e4Invariant(w, 'after the later get');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4: a win32 sharing error that clears (EPERM twice, then the rename works) is retried: the entry is removed, retries 2', async () => {
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    const R = e4Rename((k, n) => n <= 2, code), w = e4World(R.fn);
+    try {
+      const p = await e4Put(w, 1000); e4Corrupt(w, p.key);
+      const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+      assert.equal(g.removed, true, code + ': ' + g.message); assert.equal(g.removeRetries, 2); assert.equal(g.removeCode, undefined);
+      assert.deepEqual(e4Dirs(w), []); e4Invariant(w, code);
+    } finally { w.done(); }
+  }
+});
+
+test('M6.6 P e4: the retry is for win32 sharing errors only - EPERM on linux and EINVAL on win32 fail at once; the record is kept', async () => {
+  const cases = [['linux', 'EPERM'], ['win32', 'EINVAL'], ['darwin', 'EBUSY']];
+  for (const [platform, code] of cases) {
+    const R = e4Rename(() => true, code), w = e4World(R.fn, { platform });
+    try {
+      const p = await e4Put(w, 1000); e4Corrupt(w, p.key);
+      const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+      assert.equal(R.tries.get(p.key), 1, platform + ' ' + code + ': one try, no retry'); assert.equal(g.removed, false); assert.equal(g.removeCode, code); assert.equal(g.removeRetries, undefined);
+      assert.ok(e4Listed(w).includes(p.key)); e4Invariant(w, platform + ' ' + code);
+    } finally { w.done(); }
+  }
+});
+
+test('M6.6 P e4: enforce at put - the LRU entry cannot be removed: it stays indexed (notRemoved), the next LRU entry is evicted, the folders stay within maxEntries', async () => {
+  let lru = null; const R = e4Rename((k) => k === lru), w = e4World(R.fn);
+  try {
+    w.store.setLimits({ maxEntries: 4 });
+    const k = []; for (const d of [1000, 2000, 3000, 4000]) { const p = await e4Put(w, d); assert.equal(p.ok, true); k.push(p.key); }
+    lru = k[0];
+    const p5 = await e4Put(w, 5000);
+    assert.equal(p5.ok, true, p5.message);
+    assert.deepEqual(p5.evicted.map((x) => x.key), [k[1]], 'the next least recently used entry is evicted instead');
+    assert.deepEqual(p5.notRemoved.map((x) => [x.key, x.code, x.retries]), [[k[0], 'EPERM', E4_DELAYS.length]]);
+    assert.equal(p5.overLimit, false);
+    assert.equal(e4Dirs(w).length, 4, 'four entry folders'); assert.ok(e4Dirs(w).includes(k[0])); e4Invariant(w, 'after the put');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4: enforce when no candidate can be removed - overLimit true, notRemoved lists every candidate, folders == index records', async () => {
+  let failAll = false; const R = e4Rename(() => failAll), w = e4World(R.fn);
+  try {
+    w.store.setLimits({ maxEntries: 4 });
+    const k = []; for (const d of [1000, 2000, 3000, 4000]) k.push((await e4Put(w, d)).key);
+    failAll = true;
+    const p5 = await e4Put(w, 5000);
+    assert.equal(p5.ok, true); assert.deepEqual(p5.evicted, []); assert.equal(p5.overLimit, true, 'honestly over the limit');
+    assert.deepEqual(p5.notRemoved.map((x) => x.key).sort(), k.slice().sort(), 'every candidate tried (the new entry is protected)');
+    assert.equal(e4Dirs(w).length, 5); e4Invariant(w, 'over the limit');
+    // prune reports the same honestly
+    const pr = w.store.prune({ maxEntries: 4 }); assert.equal(pr.ok, true); assert.equal(pr.overLimit, true); assert.equal(pr.entries, 5); assert.equal(pr.notRemoved.length, 5);
+    // once the folders can be moved, the next put evicts down to the limit
+    failAll = false; const p6 = await e4Put(w, 6000); assert.equal(p6.overLimit, false); assert.equal(e4Dirs(w).length, 4); e4Invariant(w, 'after the injection is lifted');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4: replay of the endurance cycle (train-interrupt put + train-corrupt get of the LRU entry) - one failed removal leaves no unindexed folder', async () => {
+  // where: 'get' (the e4 trigger: train-corrupt's get fails once), 'evict' (an eviction of a train-interrupt put fails once), 'always'
+  // (the victim's folder cannot be moved for two cycles: it stays indexed; the next get removes it once the folder can be moved)
+  for (const where of ['get', 'evict', 'always']) {
+    const st = { on: false, key: null, left: 0 }, max = where === 'evict' ? 3 : 4;
+    const R = e4Rename((k) => st.on && (st.key === null || st.key === k) && st.left-- > 0), w = e4World(R.fn);
+    try {
+      w.store.setLimits({ maxEntries: max });
+      for (const d of where === 'evict' ? [100, 200, 300] : [100, 200]) await e4Put(w, d);   // the run-cache style entries
+      const seen = { evict: 0, get: [] };
+      for (let c = 0; c < 6; c++) {
+        if (where === 'evict' && !seen.evict) { st.on = true; st.key = null; st.left = E4_DELAYS.length + 1; }
+        const p = await e4Put(w, 1000 * (c + 1)); assert.equal(p.ok, true, p.message);
+        if (where === 'evict') { seen.evict += p.notRemoved.length; st.on = false; }
+        assert.ok(e4Dirs(w).length <= max, where + ' cycle ' + c + ': folders within maxEntries after the put (' + e4Dirs(w).length + ')'); e4Invariant(w, where + ' cycle ' + c + ' put');
+        const l = w.store.list(), victim = l.entries.filter((e) => !e.inUse).slice(-1)[0];
+        e4Corrupt(w, victim.key);
+        if (where === 'get' && c === 0) { st.on = true; st.key = victim.key; st.left = E4_DELAYS.length + 1; }
+        if (where === 'always' && c === 0) { st.on = true; st.key = victim.key; st.left = Infinity; }
+        if (where === 'always' && c === 2) st.on = false;   // the injection is lifted
+        const g = await w.store.get(victim.key, { engine: fakeEngine(BA) });
+        assert.equal(g.code, SS.CODES.corrupt);
+        seen.get.push([victim.key, g.removed]);
+        if (!g.removed) { assert.equal(g.removeCode, 'EPERM'); assert.ok(e4Listed(w).includes(victim.key), 'kept in the index'); }
+        if (where === 'get') st.on = false;
+        assert.ok(e4Dirs(w).length <= max, where + ' cycle ' + c + ': folders within maxEntries after the get'); e4Invariant(w, where + ' cycle ' + c + ' get');
+        assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), []); assert.deepEqual(fs.readdirSync(path.join(w.dir, 'trash')), []);
+      }
+      if (where === 'evict') { assert.equal(seen.evict, 1, 'one eviction failed'); assert.ok(seen.get.every((x) => x[1] === true)); }
+      if (where === 'get') { assert.deepEqual(seen.get.map((x) => x[1]), [false, true, true, true, true, true]); assert.equal(seen.get[1][0], seen.get[0][0], 'the kept victim is removed by the next get'); }
+      if (where === 'always') { assert.deepEqual(seen.get.map((x) => x[1]), [false, false, true, true, true, true]); assert.equal(new Set(seen.get.slice(0, 3).map((x) => x[0])).size, 1, 'the same victim until it could be removed'); }
+    } finally { w.done(); }
+  }
+});
+
+test('M6.6 P e4: put over a damaged entry whose folder cannot be removed - store-io-error, tmp/ empty, the old folder stays indexed', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn);
+  try {
+    const p = await e4Put(w, 1000); e4Corrupt(w, p.key); const before = shaFile(path.join(w.dir, 'entries', p.key, 'state.bin'));
+    on = true;
+    const p2 = await e4Put(w, 1000);
+    assert.equal(p2.ok, false); assert.equal(p2.code, SS.CODES.io); assert.equal(p2.removeCode, 'EPERM'); assert.match(p2.message, /could not be replaced: EPERM/);
+    assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), [], 'the stage is removed');
+    assert.equal(shaFile(path.join(w.dir, 'entries', p.key, 'state.bin')), before, 'the old folder is untouched'); assert.ok(e4Listed(w).includes(p.key)); e4Invariant(w, 'put refused');
+    on = false; const p3 = await e4Put(w, 1000); assert.equal(p3.ok, true, 'replaced once the folder can be moved'); e4Invariant(w, 'replaced');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4: remove, prune {keys}, verify and import report a failed removal honestly and keep the index record', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn);
+  try {
+    const a = (await e4Put(w, 1000)).key, b = (await e4Put(w, 2000)).key, c = (await e4Put(w, 3000)).key;
+    const out = path.join(w.base, 'e4.emstore'); const ex = await w.store.exportBundle(out, { keys: [c] }); assert.equal(ex.ok, true, ex.message);
+    on = true;
+    const r = w.store.remove(a);
+    assert.equal(r.ok, false); assert.equal(r.code, SS.CODES.io); assert.equal(r.removeCode, 'EPERM'); assert.equal(r.key, a); assert.ok(e4Listed(w).includes(a)); e4Invariant(w, 'remove');
+    const pr = w.store.prune({ keys: [b] });
+    assert.equal(pr.ok, true); assert.deepEqual(pr.removed, []); assert.deepEqual(pr.skipped, [{ key: b, reason: 'not removed: EPERM', code: 'EPERM' }]); assert.ok(e4Listed(w).includes(b)); e4Invariant(w, 'prune');
+    e4Corrupt(w, a);
+    const v = await w.store.verify();
+    assert.ok(!v.removed.some((x) => x.key === a), 'not reported as removed'); assert.deepEqual(v.kept.filter((x) => x.key === a).map((x) => [x.code, x.removeCode]), [[SS.CODES.corrupt, 'EPERM']]);
+    assert.equal(v.ok, false); assert.ok(e4Listed(w).includes(a)); e4Invariant(w, 'verify');
+    e4Corrupt(w, c); const damaged = shaFile(path.join(w.dir, 'entries', c, 'state.bin'));
+    const im = await w.store.importBundle(out, {});
+    assert.equal(im.ok, true, im.message); assert.deepEqual(im.imported, []);
+    assert.deepEqual(im.skipped.map((x) => [x.key, x.code, x.removeCode]), [[c, SS.CODES.io, 'EPERM']]);
+    assert.equal(shaFile(path.join(w.dir, 'entries', c, 'state.bin')), damaged, 'nothing overwritten'); e4Invariant(w, 'import');
+    on = false;
+    assert.equal(w.store.remove(a).ok, true); assert.ok(!e4Dirs(w).includes(a)); e4Invariant(w, 'remove after');
+    const im2 = await w.store.importBundle(out, {}); assert.deepEqual(im2.imported, [c]); e4Invariant(w, 'import after');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4: orphan recovery - entry folders without an index record are indexed by enforce as least recently used and evicted first; a corrupt orphan is never served', async () => {
+  const src = world(), w = e4World(undefined, { platform: 'linux' });
+  try {
+    // two entries made in another store, copied into entries/ without index records (the e4 leftover); the second one corrupted
+    const o = [];
+    for (const d of [7000, 8000]) { const f = path.join(src.base, 's' + d); fs.writeFileSync(f, crypto.randomBytes(1024)); const p = await src.store.put({ specText: SPEC.shared, deals: d, engine: fakeEngine(BA), statePath: f }); assert.equal(p.ok, true); o.push(p.key); }
+    w.store.ensure(); w.store.setLimits({ maxEntries: 3 });
+    for (const k of o) fs.cpSync(path.join(src.dir, 'entries', k), path.join(w.dir, 'entries', k), { recursive: true });
+    e4Corrupt(w, o[1]);
+    const p1 = await e4Put(w, 1000);
+    assert.equal(p1.ok, true); e4Invariant(w, 'the first put indexes the orphans');
+    const rows = w.store.list().entries; assert.deepEqual(rows.filter((x) => o.includes(x.key)).map((x) => x.useSeq), [0, 0], 'indexed as least recently used');
+    const g = await w.store.get(o[1], { engine: fakeEngine(BA) }); assert.equal(g.ok, false); assert.equal(g.code, SS.CODES.corrupt); assert.equal(g.removed, true, 'the corrupt orphan is never served');
+    // copy it back as an orphan again: the puts over the limit evict the orphans first
+    fs.cpSync(path.join(src.dir, 'entries', o[1]), path.join(w.dir, 'entries', o[1]), { recursive: true }); e4Corrupt(w, o[1]);
+    const p2 = await e4Put(w, 2000), p3 = await e4Put(w, 3000);
+    assert.deepEqual([].concat(p2.evicted, p3.evicted).map((x) => x.key).sort(), o.slice().sort(), 'the orphans are evicted first');
+    assert.deepEqual(e4Dirs(w), [p1.key, p2.key, p3.key].sort()); e4Invariant(w, 'after the evictions');
+  } finally { src.done(); w.done(); }
+});
+
+test('M6.6 P e4: hashFile resolves only after its file is closed (Windows: no handle stays open in a folder about to be renamed)', async () => {
+  const d = tmp('m66-hash-'), f = path.join(d, 'x.bin'), real = fs.createReadStream; let s = null;
+  try {
+    fs.writeFileSync(f, crypto.randomBytes(9 * 1024 * 1024));
+    fs.createReadStream = function () { s = real.apply(this, arguments); return s; };
+    const h = await SS.hashFile(f);
+    const closed = s.closed, fd = s.fd;
+    fs.createReadStream = real;
+    assert.equal(h.ok, true); assert.equal(h.sha256, shaFile(f)); assert.equal(h.bytes, 9 * 1024 * 1024);
+    assert.equal(closed, true, 'the read stream is closed when hashFile resolves'); assert.ok(typeof fd !== 'number', 'no file descriptor left');
+    const miss = await SS.hashFile(path.join(d, 'missing.bin')); assert.equal(miss.ok, false); assert.match(miss.message, /ENOENT/);
+    const dirErr = await SS.hashFile(d); assert.equal(dirErr.ok, false, 'a folder cannot be read: an error, resolved once');
+  } finally { fs.createReadStream = real; rm(d); }
+});
+
+test('M6.6 P e4: the training runner passes on the put\'s failed evictions and limit state (notRemoved, overLimit; endurance records them)', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn);
+  try {
+    w.store.setLimits({ maxEntries: 1 });
+    const r1 = await train(w, fakeEngine(BA), SPEC.shared, 1000);
+    assert.equal(r1.status, 'completed'); assert.deepEqual(r1.notRemoved, []); assert.equal(r1.overLimit, false);
+    on = true;
+    const r2 = await train(w, fakeEngine(BA), SPEC.shared, 2000);
+    assert.equal(r2.status, 'completed'); assert.deepEqual(r2.evicted, []); assert.deepEqual(r2.notRemoved.map((x) => [x.key, x.code]), [[r1.key, 'EPERM']]); assert.equal(r2.overLimit, true);
+    e4Invariant(w, 'runner');
+  } finally { w.done(); }
+});
+
+// ------------------------------------------------------------------------------------------------ e4 review: lock budget, races, junk folders, CLI
+/** A rename like e4Rename, plus `onStage(from, to, nth)`: called for the moves of a tmp/ stage into entries/ (it may throw). */
+function e4StageRename(onStage) {
+  let n = 0; const calls = [];
+  const fn = (from, to) => {
+    const st = path.basename(path.dirname(from)) === 'tmp' && path.basename(path.dirname(to)) === 'entries';
+    calls.push({ from: path.basename(from), stage: st });
+    if (st) onStage(from, to, ++n);
+    return fs.renameSync(from, to);
+  };
+  return { fn, calls };
+}
+const e4Eperm = () => { const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; return e; };
+
+test('M6.6 P e4 review: one lock hold retries one folder only - every further folder that cannot be removed gets one try (bounded rename calls)', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn);
+  try {
+    const k = []; for (let d = 1; d <= 10; d++) k.push((await e4Put(w, d * 1000)).key);
+    on = true; R.calls.length = 0;
+    const pr = w.store.prune({ maxEntries: 1 });
+    assert.equal(pr.ok, true); assert.equal(pr.overLimit, true); assert.equal(pr.notRemoved.length, 10);
+    const tries = R.calls.filter((c) => c.toTrash).length;
+    assert.ok(tries <= (E4_DELAYS.length + 1) + 9, 'at most (retries + 1) + 9 renames for 10 folders, got ' + tries);
+    assert.deepEqual(pr.notRemoved.map((x) => x.retries), [E4_DELAYS.length].concat(Array(9).fill(0)), 'the first folder is retried, the others tried once');
+    e4Invariant(w, 'prune');
+    // the next lock hold starts with a fresh budget
+    R.calls.length = 0; const pr2 = w.store.prune({ maxEntries: 1 }); assert.equal(pr2.notRemoved[0].retries, E4_DELAYS.length);
+    // outside the lock (get) the single folder gets its full retries
+    e4Corrupt(w, k[0]); const g = await w.store.get(k[0], { engine: fakeEngine(BA) }); assert.equal(g.removed, false); assert.equal(g.removeRetries, E4_DELAYS.length);
+    e4Invariant(w, 'get');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 review: the retries of one lock hold stop at a quarter of lockWaitMs - a put or prune never holds the lock long enough to lock out another process', async () => {
+  // delays of 100 ms x 30 (3 s for one folder) and lockWaitMs 2000: the hold's retry budget is 500 ms
+  const R = e4Rename(() => true), base = tmp('m66-store-e4l-'), dir = path.join(base, 'store');
+  const store = SS.createStore({ dir, platform: 'win32', rename: R.fn, removeRetryDelaysMs: Array(30).fill(100), lockWaitMs: 2000 });
+  const plain = SS.createStore({ dir });
+  let child = null;
+  try {
+    for (let d = 1; d <= 6; d++) { const f = path.join(base, 's' + d); fs.writeFileSync(f, crypto.randomBytes(512)); assert.equal((await plain.put({ specText: SPEC.shared, deals: d * 1000, engine: fakeEngine(BA), statePath: f })).ok, true); }
+    // a second process lists the store while this one prunes (all removals fail): it waits for the lock at most 1500 ms
+    const code = 'const SS = require(' + JSON.stringify(path.join(ROOT, 'analysis', 'strategy-store.cjs')) + '); const s = SS.createStore({ dir: ' + JSON.stringify(dir) + ', lockWaitMs: 1500 });'
+      + 'process.stdout.write("ready\\n"); process.stdin.once("data", () => { setTimeout(() => { const t0 = Date.now(), l = s.list(); process.stdout.write(JSON.stringify({ ok: l.ok, code: l.code, ms: Date.now() - t0 }) + "\\n"); process.exit(0); }, 30); });';
+    child = cp.spawn(process.execPath, ['-e', code], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = ''; child.stdout.on('data', (b) => { out += b; });
+    const t0 = Date.now(); while (!/ready/.test(out) && Date.now() - t0 < 10000) await delay(10);
+    assert.match(out, /ready/);
+    child.stdin.write('go\n'); await delay(5);
+    const t1 = Date.now(), pr = store.prune({ maxEntries: 1 }), held = Date.now() - t1;
+    assert.equal(pr.ok, true); assert.equal(pr.overLimit, true); assert.equal(pr.notRemoved.length, 6);
+    assert.ok(held < 1500, 'the prune held the lock ' + held + ' ms (budget 500 ms + one try per folder)');
+    const t2 = Date.now(); while (!/\{.*\}/.test(out) && Date.now() - t2 < 10000) await delay(10);
+    const r = JSON.parse(out.split('\n').find((l) => l.startsWith('{')));
+    assert.equal(r.ok, true, 'the other process got the lock: ' + JSON.stringify(r));
+  } finally { if (child && child.exitCode === null) child.kill(); rm(base); }
+});
+
+test('M6.6 P e4 review: the stage renames of put and import are retried on win32 sharing errors (renameRetries)', async () => {
+  const R = e4StageRename((from, to, n) => { if (n <= 2) throw e4Eperm(); }), w = e4World(R.fn);
+  const src = world();
+  try {
+    const p = await e4Put(w, 1000);
+    assert.equal(p.ok, true, p.message); assert.equal(p.renameRetries, 2); assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), []); e4Invariant(w, 'put');
+    const f = path.join(src.base, 's'); fs.writeFileSync(f, crypto.randomBytes(512));
+    const q = await src.store.put({ specText: SPEC.shared, deals: 2000, engine: fakeEngine(BA), statePath: f }); assert.equal(q.ok, true);
+    const out = path.join(src.base, 'b.emstore'); assert.equal((await src.store.exportBundle(out, { keys: [q.key] })).ok, true);
+    R.calls.length = 0; let m = 0; const R2 = e4StageRename((from, to, n) => { m = n; if (n <= 2) throw e4Eperm(); });
+    const w2 = { base: w.base, dir: w.dir, store: SS.createStore({ dir: w.dir, platform: 'win32', rename: R2.fn, removeRetryDelaysMs: E4_DELAYS }) };
+    const im = await w2.store.importBundle(out, {});
+    assert.equal(im.ok, true, im.message); assert.deepEqual(im.imported, [q.key]); assert.equal(m, 3, 'the import stage rename was tried 3 times (2 retries)'); e4Invariant(w, 'import');
+  } finally { src.done(); w.done(); }
+});
+
+test('M6.6 P e4 review: a folder that disappears during the rename (ENOENT) counts as removed; its record is dropped', async () => {
+  const fn = (from, to) => {
+    if (path.basename(path.dirname(to)) === 'trash') { fs.rmSync(from, { recursive: true, force: true }); const e = new Error('ENOENT: no such file or directory, rename'); e.code = 'ENOENT'; throw e; }
+    return fs.renameSync(from, to);
+  };
+  const w = e4World(fn);
+  try {
+    const p = await e4Put(w, 1000); e4Corrupt(w, p.key);
+    const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+    assert.equal(g.ok, false); assert.equal(g.removed, true); assert.equal(g.removeCode, undefined); assert.deepEqual(e4Dirs(w), []); e4Invariant(w, 'ENOENT');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 review: a removal outside the lock keeps the record of a new folder another process placed meanwhile; remove() of an unindexed folder that stays indexes it', async () => {
+  let fresh = null, on = false;
+  const fn = (from, to) => {
+    const toTrash = path.basename(path.dirname(to)) === 'trash';
+    if (toTrash && on) { const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; throw e; }
+    fs.renameSync(from, to);
+    if (toTrash && fresh) { fs.cpSync(fresh, from, { recursive: true }); fresh = null; }   // "another process" places a valid entry of the same key
+  };
+  const w = e4World(fn);
+  try {
+    const p = await e4Put(w, 1000);
+    const copy = path.join(w.base, 'copy'); fs.cpSync(path.join(w.dir, 'entries', p.key), copy, { recursive: true });
+    e4Corrupt(w, p.key); fresh = copy;
+    const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+    assert.equal(g.removed, true, 'the damaged folder was moved away');
+    assert.deepEqual(e4Dirs(w), [p.key]); assert.ok(e4Listed(w).includes(p.key), 'the new folder keeps its record'); e4Invariant(w, 'after the race');
+    const g2 = await w.store.get(p.key, { engine: fakeEngine(BA) }); assert.equal(g2.ok, true, 'the new entry is served'); g2.release();
+    // an unindexed folder whose removal fails gets a record (remove: no lock held during the removal)
+    const src = world();
+    try {
+      const f = path.join(src.base, 's'); fs.writeFileSync(f, crypto.randomBytes(512));
+      const q = await src.store.put({ specText: SPEC.shared, deals: 9000, engine: fakeEngine(BA), statePath: f });
+      fs.cpSync(path.join(src.dir, 'entries', q.key), path.join(w.dir, 'entries', q.key), { recursive: true });
+      on = true;
+      const r = w.store.remove(q.key);
+      assert.equal(r.ok, false); assert.equal(r.removeCode, 'EPERM'); assert.ok(e4Listed(w).includes(q.key), 'indexed'); e4Invariant(w, 'remove of an unindexed folder');
+    } finally { src.done(); }
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 review: an entry folder placed by another process after put\'s or import\'s check is not renamed onto - put reports existed, import lists it as existed', async () => {
+  const w = e4World(e4Rename(() => false).fn), src = world(), realExists = fs.existsSync;
+  const hideOnce = (p) => { let hidden = false; fs.existsSync = function (q) { if (!hidden && q === p) { hidden = true; return false; } return realExists.apply(this, arguments); }; };
+  try {
+    const f = path.join(w.base, 'same.bin'); fs.writeFileSync(f, crypto.randomBytes(1024));
+    const p = await w.store.put({ specText: SPEC.shared, deals: 1000, engine: fakeEngine(BA), statePath: f, move: false }); assert.equal(p.ok, true);
+    hideOnce(path.join(w.dir, 'entries', p.key));   // the first check does not see the folder (it "appears" before the lock is taken)
+    const p2 = await w.store.put({ specText: SPEC.shared, deals: 1000, engine: fakeEngine(BA), statePath: f, move: false });
+    fs.existsSync = realExists;
+    assert.equal(p2.ok, true, p2.message); assert.equal(p2.existed, true); assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), []); e4Invariant(w, 'put');
+    const g = await src.store.ensure(); assert.equal(g.ok, true);
+    const fs2 = path.join(src.base, 's'); fs.writeFileSync(fs2, crypto.randomBytes(512));
+    const q = await src.store.put({ specText: SPEC.shared, deals: 2000, engine: fakeEngine(BA), statePath: fs2 });
+    const out = path.join(src.base, 'b.emstore'); assert.equal((await src.store.exportBundle(out, { keys: [q.key] })).ok, true);
+    fs.cpSync(path.join(src.dir, 'entries', q.key), path.join(w.dir, 'entries', q.key), { recursive: true });
+    assert.equal(w.store.prune({}).ok, true);   // indexes the copy (enforce)
+    hideOnce(path.join(w.dir, 'entries', q.key));
+    const im = await w.store.importBundle(out, {});
+    fs.existsSync = realExists;
+    assert.equal(im.ok, true, im.message); assert.deepEqual(im.imported, []); assert.deepEqual(im.existed, [q.key]); assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), []); e4Invariant(w, 'import');
+  } finally { fs.existsSync = realExists; src.done(); w.done(); }
+});
+
+test('M6.6 P e4 review: an unindexed entry folder without a valid entry.json is removed by enforce (discarded); one that cannot be removed counts in the limits', async () => {
+  let junkFail = null; const R = e4Rename((k) => k === junkFail), w = e4World(R.fn);
+  try {
+    w.store.ensure(); w.store.setLimits({ maxEntries: 3 });
+    const J1 = 'a'.repeat(64), J2 = 'b'.repeat(64), J3 = 'c'.repeat(64);
+    fs.mkdirSync(path.join(w.dir, 'entries', J1)); fs.writeFileSync(path.join(w.dir, 'entries', J1, 'entry.json'), '{not json');
+    fs.mkdirSync(path.join(w.dir, 'entries', J2)); fs.writeFileSync(path.join(w.dir, 'entries', J2, 'state.bin'), 'x');   // no entry.json
+    const a = await e4Put(w, 1000);
+    assert.deepEqual(a.discarded.map((x) => x.key).sort(), [J1, J2]); assert.deepEqual(e4Dirs(w), [a.key]); e4Invariant(w, 'discarded');
+    const b = await e4Put(w, 2000);
+    assert.equal(b.discarded, undefined);
+    fs.mkdirSync(path.join(w.dir, 'entries', J3)); fs.writeFileSync(path.join(w.dir, 'entries', J3, 'entry.json'), JSON.stringify({ key: 'd'.repeat(64) }));   // names another key
+    junkFail = J3;
+    const c = await e4Put(w, 3000);
+    assert.equal(c.ok, true); assert.deepEqual(c.notRemoved.map((x) => [x.key, x.unindexed]), [[J3, true]]); assert.deepEqual(c.evicted.map((x) => x.key), [a.key], 'one more LRU entry is evicted for the folder that stays');
+    assert.equal(c.overLimit, false); assert.ok(e4Dirs(w).length <= 3, 'the entry folders stay within maxEntries');
+    assert.deepEqual(e4Dirs(w), e4Listed(w).concat([J3]).sort(), 'only the junk folder is unindexed');
+    const gj = await w.store.get(J3, { engine: fakeEngine(BA) }); assert.equal(gj.ok, false, 'never served');
+    junkFail = null; const pr = w.store.prune({});
+    assert.ok(pr.removed.some((x) => x.key === J3 && /unindexed/.test(x.reason))); e4Invariant(w, 'after the junk is gone');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 review: the store CLI prints entries that could not be removed (prune, verify) and the over-limit note on the totals line', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn);
+  const io = () => { const o = { out: '', err: '' }; return Object.assign(o, { io: { out: (t) => { o.out += t; }, err: (t) => { o.err += t; }, engine: fakeEngine(BA), appRoot: ROOT, storeOptions: { platform: 'win32', rename: R.fn, removeRetryDelaysMs: E4_DELAYS } } }); };
+  try {
+    const k = []; for (const d of [1000, 2000]) k.push((await e4Put(w, d)).key);
+    on = true;
+    let x = io(); assert.equal(await CLI.main(['prune', '--store', w.dir, '--max-entries', '1'], x.io), 0);
+    const lines = x.out.trim().split('\n');
+    assert.match(lines.find((l) => l.startsWith('now ')), /in 2 entries \(still over the limits: entries in use or not removable\)$/);
+    assert.match(lines.find((l) => l.startsWith('not removed')), /\(EPERM\)$/); assert.ok(k.every((key) => x.out.includes(key + ' (EPERM)')));
+    e4Corrupt(w, k[0]);
+    x = io(); assert.equal(await CLI.main(['verify', '--store', w.dir], x.io), 1);
+    assert.match(x.out, /1 failed but kept \(in use, not removable now, or reusable by another engine\)/); assert.match(x.out, new RegExp('kept ' + k[0] + ': cache-corrupt: .*\\(not removed: EPERM\\)'));
+    e4Invariant(w, 'cli');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 review: outside the index lock (get) the retry waits asynchronously - the event loop keeps running', async () => {
+  const R = e4Rename(() => true), w = e4World(R.fn, { removeRetryDelaysMs: [60, 60, 60, 60, 60] });
+  try {
+    const p = await e4Put(w, 1000); e4Corrupt(w, p.key);
+    let ticks = 0; const iv = setInterval(() => { ticks++; }, 10);
+    const g = await w.store.get(p.key, { engine: fakeEngine(BA) });
+    clearInterval(iv);
+    assert.equal(g.removed, false); assert.equal(g.removeRetries, 5);
+    assert.ok(ticks >= 5, 'timers ran during the 300 ms of retries (' + ticks + ' ticks)'); e4Invariant(w, 'async get');
+  } finally { w.done(); }
+});

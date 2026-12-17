@@ -55,7 +55,9 @@ async function main(argv, io) {
   const VERBS = ['list', 'verify', 'export', 'import', 'prune', 'limits', 'runs', 'resume', 'discard', 'show', 'compare'];
   if (bad.length || !VERBS.includes(o.verb)) { err((bad.length ? bad.join('; ') + '\n' : '') + USAGE + '\n'); return 2; }
   if (o.flags['--store'] && !path.isAbsolute(o.flags['--store'])) { err('--store must be an absolute path\n'); return 2; }
-  const store = SS.createStore(o.flags['--store'] ? { dir: o.flags['--store'], appRoot: x.appRoot || APP } : { dataDir: o.flags['--data-dir'], env, appRoot: x.appRoot || APP });
+  // io.storeOptions (tests, Windows endurance round e4): only the folder rename injection of createStore (rename, platform, removeRetryDelaysMs)
+  const inj = Object.fromEntries(Object.entries(x.storeOptions || {}).filter(([k]) => ['rename', 'platform', 'removeRetryDelaysMs'].includes(k)));
+  const store = SS.createStore(Object.assign(o.flags['--store'] ? { dir: o.flags['--store'], appRoot: x.appRoot || APP } : { dataDir: o.flags['--data-dir'], env, appRoot: x.appRoot || APP }, inj));
   const en = store.ensure();
   if (!en.ok) { say(en, 'refused: ' + en.code + ': ' + en.message); return 1; }
   const manager = () => x.manager || EM.createManager({ root: x.appRoot || APP, dataDir: o.flags['--data-dir'], env });
@@ -99,8 +101,8 @@ async function main(argv, io) {
     }
     case 'verify': {
       const v = await store.verify({ keys: o.pos });
-      say(v, 'checked ' + v.checked + ': ' + v.good.length + ' good, ' + v.removed.length + ' removed' + (v.kept && v.kept.length ? ', ' + v.kept.length + ' failed but in use' : '')
-        + v.removed.map((r) => '\n  removed ' + r.key + ': ' + r.code + ': ' + r.message).join('') + (v.swept && v.swept.length ? '\n  swept ' + v.swept.join(', ') : ''));
+      say(v, 'checked ' + v.checked + ': ' + v.good.length + ' good, ' + v.removed.length + ' removed' + (v.kept && v.kept.length ? ', ' + v.kept.length + ' failed but kept (in use, not removable now, or reusable by another engine)' : '')
+        + v.removed.map((r) => '\n  removed ' + r.key + ': ' + r.code + ': ' + r.message).join('') + (v.kept || []).map((r) => '\n  kept ' + r.key + ': ' + r.code + ': ' + r.message).join('') + (v.swept && v.swept.length ? '\n  swept ' + v.swept.join(', ') : ''));
       return v.ok ? 0 : 1;
     }
     case 'export': {
@@ -126,7 +128,7 @@ async function main(argv, io) {
       }
       const r = store.prune({ keys: o.keys, incompatibleWith: engines, maxBytes: o.num.maxBytes, maxEntries: o.num.maxEntries });
       say(r, r.ok ? 'removed ' + r.removed.length + r.removed.map((z) => '\n  ' + z.key + ': ' + z.reason).join('') + (r.skipped.length ? '\nskipped ' + r.skipped.map((z) => z.key + ' (' + z.reason + ')').join(', ') : '')
-        + '\nnow ' + fmtB(r.totalBytes) + ' in ' + r.entries + ' entries' + (r.overLimit ? ' (still over the limits: entries in use)' : '') : 'refused: ' + r.message);
+        + '\nnow ' + fmtB(r.totalBytes) + ' in ' + r.entries + ' entries' + (r.overLimit ? ' (still over the limits: entries in use or not removable)' : '') + (r.notRemoved && r.notRemoved.length ? '\nnot removed (kept in the index; a later prune or put tries again): ' + r.notRemoved.map((z) => z.key + ' (' + z.code + ')').join(', ') : '') : 'refused: ' + r.message);
       return r.ok ? 0 : 1;
     }
     case 'limits': {
