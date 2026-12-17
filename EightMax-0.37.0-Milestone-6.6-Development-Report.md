@@ -28,8 +28,11 @@ INCOMPLETE (sources: `dev-records-0.37.0-M6.6/bench-b1/README.md`, `EightMax-0.3
   (`5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9`) and the combined package
   (`abfc6716a61353207241de1ebd80a4ae198ff880f5032f9abed9653bd1b4471c`) are the r7 builds; the committed request file names round
   r7 (section 7). A PASS of the release CI is not full acceptance.
-- Windows endurance has no PASS yet: e1 NOT RUN, e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL (a strategy-store product defect,
-  fixed in 1cd9a8e), e4 4 h PENDING. Round e5 on the published tree is PENDING (section 6).
+- Endurance round e5 on the published tree 1cd9a8e (run 49964783859) is PASS 3, FAIL 0, BLOCKED 1: Linux 1 h, Windows 1 h and
+  Windows 4 h PASS; the 8-hour profile is BLOCKED on hosted runners (6 h limit) and NOT RUN on the PC. Earlier rounds stay on
+  record: e1 Windows NOT RUN, e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL and 4 h FAIL (a strategy-store product defect, fixed in
+  1cd9a8e; one `run-store-failed` job, cause likely, not proven, did not recur in e5) (section 6;
+  `EightMax-0.37.0-Milestone-6.6-Endurance-Report.md`).
 - c1d520 is an **OPEN FAIL** on Windows: raked difference 8.674e-3 against the bound 6.450e-3. The bound was not widened.
 - Hardware tests on the target PC are **NOT RUN**: 8-hour endurance, GPU on the RTX 4060 Ti, the 24-thread sweep, the Windows
   heads-up identity of the shipped `mwcli.exe`, and the 4K UI check.
@@ -42,7 +45,7 @@ No result is claimed to be game-theory optimal, and no GTO accuracy percentage i
 NOT RUN, SKIPPED, BLOCKED, CANCELLED, TIMED OUT, INCOMPLETE and PENDING are never counted as passes.
 
 **Sources.**
-- PTO branch `workbench-0370-milestone-6.6`: `dev-records-0.37.0-M6.6/**`, the six 6.6 reports at the root,
+- PTO branch `workbench-0370-milestone-6.6`: `dev-records-0.37.0-M6.6/**`, the seven companion 6.6 reports at the root,
   `m66-endurance-request.json`, `ci-request-0370m66.json` and the git log (head `665ac61b` for the draft; `85228790` for the
   release CI and published-build additions).
 - Workbench dev tree (branch `dev-m66`, head `f8bfb9b` for the draft, 57 commits after 199bf55; the published build is dev commit
@@ -55,7 +58,7 @@ NOT RUN, SKIPPED, BLOCKED, CANCELLED, TIMED OUT, INCOMPLETE and PENDING are neve
 
 Companion reports (PTO root): `EightMax-0.37.0-Milestone-6.6-Mathematical-Report.md`, `-Coverage-Before-After.md`,
 `-Investigation-Unsuccessful-Decisions-and-Regressions.md`, `-CPU-GPU-Memory-Report.md`, `-API-and-Compatibility.md`,
-`-PC-Test-Instructions.md`.
+`-Endurance-Report.md`, `-PC-Test-Instructions.md`.
 
 ## 1. Scope and priorities
 
@@ -208,11 +211,11 @@ Sources: PTO git log; the records named in each row.
 | 16 | endurance e3 (tree 46a842a) | 49928377328 | Windows 1 h **FAIL** (harness), 4 h **CANCELLED**, 8 h BLOCKED | `endurance-e3/README.md` |
 | 17 | release CI r3 (overlay cbcb9dd) | 49930959218 | **CANCELLED** by hand | `release-ci-r3/README.md` |
 | 18 | release CI r4 (overlay cd5aeb7) | 49939472685 | **FAIL**: PASS 7, FAIL 1 | `release-ci-r4/README.md` |
-| 19 | endurance e4 (tree 7120f32) | 49940381417 | Windows 1 h **FAIL** (1108 jobs, 0 unexpected; rule "caches and the store within their limits", 238 findings: a strategy-store product defect, fixed in aa46c6e and 1cd9a8e); Windows 4 h **PENDING** (still running when this was written); 8 h BLOCKED | `docs/ENDURANCE-0.37.0-M6.6.md` "Windows CI round e4"; no record folder yet |
+| 19 | endurance e4 (tree 7120f32) | 49940381417 | Windows 1 h **FAIL** (1108 jobs, 0 unexpected; rule "caches and the store within their limits", 238 findings: a strategy-store product defect, fixed in aa46c6e and 1cd9a8e); Windows 4 h **FAIL** (4703 jobs, 1 unexpected: one `run-linked` job `run-store-failed`, cause likely, not proven; the same store rule, 337 findings); 8 h BLOCKED | `endurance-e4/README.md`, `VERDICT.md` |
 | 20 | release CI r5 (overlay aa44e6c) | 49949006792 | **CANCELLED** (PASS 7, CANCELLED 1): clean folder cancelled by hand, `START.html` stale | `release-ci-r5/README.md` |
 | 21 | release CI r6 (overlay 5037b5d) | 49953024645 | **PASS** (PASS 8); superseded by the strategy-store fix of e4 | `release-ci-r6/README.md` |
 | 22 | release CI r7 (overlay 1cd9a8e) | 49964783825 | **PASS** (PASS 8): the published build | `release-ci-r7/README.md` |
-| 23 | endurance e5 (tree 1cd9a8e, the published build's tree) | 49964783859 | Linux 1 h, Windows 1 h and 4 h **PENDING** (running when this was written); 8 h BLOCKED (6 h hosted limit) | `m66-endurance-request.json` |
+| 23 | endurance e5 (tree 1cd9a8e, the published build's tree) | 49964783859 | **PASS 3**, FAIL 0, BLOCKED 1: Linux 1 h PASS (1389 jobs), Windows 1 h PASS (1064 jobs), Windows 4 h PASS (4959 jobs), each 0 unexpected, 0 skipped, every rule judged and passed; 8 h BLOCKED (6 h hosted limit; a PC test) | `endurance-e5/README.md`, `VERDICT.md` |
 
 Test counts in this table are tests / pass / fail / cancelled / skipped.
 
@@ -284,8 +287,13 @@ gating. It measures stability between runs, not accuracy.
 
 ## 6. Endurance
 
-Sources: `dev-records-0.37.0-M6.6/endurance-e1/README.md`, `VERDICT.md`, `linux-1h-summary.md`, `linux-4h-summary.md`;
-`endurance-e2/README.md`, `VERDICT.md`; `endurance-e3/README.md`; `m66-endurance-request.json`.
+Sources: `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e5/` (each `README.md`; `VERDICT.md` for e1, e2, e4 and e5; the run
+summaries of e1, e4 and e5; e4 `4h-unexpected-job.json`); `m66-endurance-request.json`. The full account, with the rules, the job
+cycle and every figure, is `EightMax-0.37.0-Milestone-6.6-Endurance-Report.md`.
+
+The 6.6 suite `m66` runs 22 jobs per cycle of 20 distinct kinds (the 6.5 cycle plus nine new kinds) and is judged by 12 rules: the
+6.5 rules, unchanged, plus "every job kind of the cycle ran". Each CI item first runs a 3-minute smoke, which must end NOT JUDGED
+(exit 5) with no failing rule; then the profile run (threads 2, memory argument 1024 MiB).
 
 | round | run | tree | item | class | detail |
 |---|---|---|---|---|---|
@@ -295,17 +303,33 @@ Sources: `dev-records-0.37.0-M6.6/endurance-e1/README.md`, `VERDICT.md`, `linux-
 | e2 | 49878968193 | 075a79a (5.36 default) | Windows 1 h, 4 h | NOT RUN | "The hosted runner lost communication with the server" after 69 min / 244 min; no log or artifact survived; cause unknown |
 | e3 | 49928377328 | 46a842a (5.37 default) | Windows 1 h | **FAIL** | 60.1 min, 860 jobs, 0 unexpected; one rule failed, "no orphan process", 228 findings, all the heartbeat's own `sleep.exe` (process-id reuse); harness defect |
 | e3 | | | Windows 4 h | **CANCELLED** | by hand at about 70 min (964 jobs, 0 unexpected), because the same false orphans were already in its window |
-| e1 to e3 | | | Windows 8 h | BLOCKED | hosted jobs stop at 6 h; the 8 h run is a PC test (`RUN-ENDURANCE-0370M66.cmd`) |
+| e4 | 49940381417 | 7120f32 (e3 harness fix) | Windows 1 h | **FAIL** | 60.1 min, 1108 jobs, 0 unexpected; rule "caches and the store within their limits", 238 findings: the store held 5 entry folders against `maxEntries` 4 (product defect, fixed in aa46c6e and 1cd9a8e) |
+| e4 | | | Windows 4 h | **FAIL** | 240 min, 4703 jobs, 1 unexpected; the same store rule (337 findings) and "every job with its expected outcome": job 1086 (`run-linked`) ended `failed:error` with `run-store-failed`; cause likely (an unretried stage rename on Windows), not proven |
+| e5 | 49964783859 | 1cd9a8e (the published build's tree) | Linux 1 h | **PASS** | 60 min, 1389 jobs, 0 unexpected, 0 skipped; RSS growth 24.1 MB (allowed 102.5), slope 0.026 MB/min; fds 24 -> 24; threads 11 -> 11 |
+| e5 | | | Windows 1 h | **PASS** | 60 min, 1064 jobs, 0 unexpected, 0 skipped; working set growth 28.5 MB (allowed 86.8), slope 1.072 MB/min; private bytes 36.4 MB (allowed 93.1), slope 1.213 MB/min; handles -0.2 (allowed 64); threads -0.5 (allowed 4) |
+| e5 | | | Windows 4 h | **PASS** | 240 min, 4959 jobs, 0 unexpected, 0 skipped; working set growth -2.1 MB (allowed 90.9), slope -0.072 MB/min; private bytes 8.8 MB (allowed 98.8); handles -0.1 (allowed 64); threads -0.1 (allowed 4); `calc-ref` 1650.1 -> 1747.6 ms (limit 2725.1) |
+| e1 to e5 | | | Windows 8 h | BLOCKED | hosted jobs stop at 6 h; the 8 h run is a PC test (`RUN-ENDURANCE-0370M66.cmd`), NOT RUN |
+
+Round counts: e1 PASS 2, BLOCKED 1, NOT RUN 2; e2 BLOCKED 1, NOT RUN 2; e3 FAIL 1, CANCELLED 1, BLOCKED 1; e4 FAIL 2, BLOCKED 1;
+e5 PASS 3, FAIL 0, BLOCKED 1.
 
 Notes:
-- The e1 1 h RSS slope is consistent with warm-up, but this is not proven.
+- The e1 1 h RSS slope and the e5 Windows 1 h slopes are within the rule but about half of the 2 MB/min limit. The 4 h runs on the
+  same trees show no such trend. This is consistent with warm-up, but it is not proven; the 8-hour run decides.
 - The e3 harness defect is fixed in dev commit 7120f32: a process created after its parent id was seen gone is not counted as
   the run's child. The rule itself is unchanged, and a test with a real-orphan control was added.
-- Round e4 (run 49940381417, Windows 1 h and 4 h, tree 7120f32, heartbeat on): the 1 h run is a **FAIL** (a strategy-store product
-  defect, section 8); the 4 h run is PENDING. Round e5 (run 49964783859, tree 1cd9a8e) is PENDING. No Windows endurance run has
-  passed yet.
+- What e5 settles from e4: in e5 the idle store never held more than 4 entries and no unindexed folder appeared in any sample of the
+  three runs, so the store fix holds on the normal path. All 336 `train-corrupt` entry removals show `removed: true`, `retries: 0`, and all 336 `train-interrupt` puts show `evicted: 0`, `evictRetries: 0`: the new Windows retry
+  path was not exercised by endurance (it is covered by unit and cross-process tests with mutation checks). The `run-store-failed`
+  failure did not recur in 7,412 jobs (338 of them `run-linked`); its cause remains likely, not proven, because the store's message
+  was not recorded in e4.
+- The smoke's exit 5 is labelled `solver-crashed` in the `-EXIT.json` files of e4 and e5. That is the generic name of exit code 5 in
+  the CI tool's exit-code table, a misleading but harmless label: no solver crashed, the smoke verdict is NOT JUDGED by design, and its
+  failing list is empty.
+- The cause of the e2 runner losses is not established.
 
-<!-- ENDURANCE: filled after round e4 -->
+**Endurance acceptance.** On hosted runners the 1 h and 4 h profiles pass on the published tree (e5). The 8 h profile is
+outstanding (BLOCKED on CI, NOT RUN on the PC), so endurance is not fully accepted and neither is the release.
 
 ## 7. Release CI
 
@@ -366,7 +390,8 @@ strategy-store fix of endurance e4 with its review fixes):
 
 Release CI history (every round recorded in its folder): r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS
 (superseded tree), r7 PASS. No ZIP of r1 to r6 is the deliverable. A PASS of the release CI is **not full acceptance**: endurance
-(round e5 PENDING, no Windows endurance PASS yet) and the PC hardware tests are separate (section 10).
+(round e5 on the same tree: 1 h and 4 h PASS; the 8 h profile BLOCKED on CI and NOT RUN on the PC) and the PC hardware tests are
+separate (section 10).
 
 ## 8. Defects found and fixed during development
 
@@ -386,7 +411,7 @@ sections 4 and 5; Workbench `docs/TEST-EXPECTATION-CHANGES-0.37.0-M6.6.md`, `doc
 | Windows install rename EPERM | release CI r4 | f8bfb9b |
 | three error codes reachable in an install message (`EPERM`, `EACCES`, `EBUSY`) had no plain-language explanation | local full suite of f8bfb9b (1 fail of 2128) | aa44e6c |
 | standalone `START.html` stale (did not embed the changed `src/solver-explain-0370m66.js`) | local full suite of aa44e6c (1 fail of 2128), before the r5 clean folder ended | 5037b5d |
-| strategy store: `removeEntry` dropped an entry's index record although Windows refused the rename of its folder to `trash/`, so the folder stayed unindexed and no limit counted it (the same in every removal path) | endurance e4, Windows 1 h (run 49940381417): rule "caches and the store within their limits", 238 findings | aa46c6e; review fixes 1cd9a8e (the fix was reviewed adversarially). Store folder renames retry Windows sharing errors within a bounded budget per lock hold and stop when the entry is leased meanwhile; a failed removal keeps its record and is reported; unindexed folders are recovered; `hashFile` resolves at `close`. Linux full suite of 1cd9a8e: 2154 / 2008 / 0 / 146 skipped (`docs/STRATEGY-STORE-0.37.0-M6.6.md` section 9; `release-ci-r7/README.md`) |
+| strategy store: `removeEntry` dropped an entry's index record although Windows refused the rename of its folder to `trash/`, so the folder stayed unindexed and no limit counted it (the same in every removal path) | endurance e4 (run 49940381417), Windows 1 h and 4 h: rule "caches and the store within their limits", 238 and 337 findings; not seen in e5 (run 49964783859) on 1cd9a8e | aa46c6e; review fixes 1cd9a8e (the fix was reviewed adversarially). Store folder renames retry Windows sharing errors within a bounded budget per lock hold and stop when the entry is leased meanwhile; a failed removal keeps its record and is reported; unindexed folders are recovered; `hashFile` resolves at `close`. Linux full suite of 1cd9a8e: 2154 / 2008 / 0 / 146 skipped (`docs/STRATEGY-STORE-0.37.0-M6.6.md` section 9; `release-ci-r7/README.md`) |
 
 **Product defects (solver).** Package S1 established the cause of c1d520: FMA contraction in the AVX2 core. It is not fixed,
 by decision: the bound is not widened, and changing the AVX2 flags would change the Windows heads-up bits of every solve
@@ -464,9 +489,8 @@ Sources: 5.37 `RELEASE-5.37.md` "Release state"; `EightMax-0.37.0-Milestone-6.6-
 
 | item | class |
 |---|---|
-| endurance round e4, Windows 4 h (tree 7120f32) | PENDING (the e4 1 h run is a FAIL on record) |
-| endurance round e5 on the published tree 1cd9a8e (Linux 1 h, Windows 1 h and 4 h) | PENDING; no Windows endurance PASS exists |
-| 8-hour endurance (PC) | NOT RUN (BLOCKED on hosted CI) |
+| 8-hour endurance (PC) | NOT RUN (BLOCKED on hosted CI). The 1 h and 4 h profiles of round e5 on the published tree passed (Linux 1 h, Windows 1 h, Windows 4 h); the e4 Windows 1 h and 4 h FAILs stay on record (section 6) |
+| cause of the e4 `run-store-failed` job (did not recur in e5) | likely, not proven |
 | GPU (CUDA, OpenCL) on the RTX 4060 Ti | NOT RUN; BLOCKED on CI; no GPU result exists for 5.37 |
 | 1-to-24-thread sweep on the i7-13700F | NOT RUN; thread defaults unchanged from 5.36 and **provisional** |
 | heads-up identity with 5.36 of the shipped Windows `mwcli.exe` | NOT RUN |
@@ -496,10 +520,10 @@ All paths are on PTO branch `workbench-0370-milestone-6.6` unless named otherwis
 | `dev-records-0.37.0-M6.6/DEV-CI-ROUND-1.md` to `-4.md` | dev CI rounds 1 to 4 |
 | `dev-records-0.37.0-M6.6/b0/`, `b0-unseen/`, `bench-b1/` | B0 baseline, B0 on the unseen set, benchmark B1 |
 | `dev-records-0.37.0-M6.6/q537-r1/`, `q537-r2/`, `STORE-PROOF-ROUND-1.md` | real 5.37 tests, value stability, store proofs |
-| `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e3/` | endurance rounds; VERDICT files for e1 and e2 only (e3: README and heartbeat copies); no record folder for e4 and e5 yet |
+| `dev-records-0.37.0-M6.6/endurance-e1/` to `endurance-e5/` | endurance rounds; VERDICT files for e1, e2, e4 and e5 (e3: README and heartbeat copies); e4 and e5 also hold the run summaries, judgements and EXIT files |
 | `dev-records-0.37.0-M6.6/release-ci-r1/` to `release-ci-r7/` | release CI rounds and verdicts (r3: README only) |
 | `EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip`, `-evidence-beside.zip`, `BUILD-IDENTITY-0.37.0-Milestone-6.6.json`, `EightMax-Workbench-0.37.0-M6.6-with-EightMax-5.37.zip` and its `.identity.json`, `DELIVERABLES-0.37.0-Milestone-6.6.sha256` | the published build and its SHA-256 list |
 | `ci-request-0370m66.json`, `ci-dev-request-0370m66.json`, `m66-*-request.json` | CI requests |
-| `EightMax-0.37.0-Milestone-6.6-*.md` (six reports) | companion reports |
+| `EightMax-0.37.0-Milestone-6.6-*.md` (seven reports) | companion reports |
 | Workbench dev tree: `release-0370-m66.json`, `docs/*-0.37.0-M6.6.md`, `evidence/0.37.0-m66/` | release record, package docs, evidence |
 | 5.37 tree: `RELEASE-5.37.md`, `CHANGELOG.md`, `BUILD-IDENTITY-5.37.md`, `API-COMPATIBILITY-5.37.md`, `MATHEMATICAL-VALIDATION-5.37.md`, `WINDOWS-REGRESSION-FIXES-5.37.md`, `WINDOWS-CI-5.37-ROUND-3.md` / `-4.md`, `T-CI-5.37-ROUND-1.md` to `-3.md`, `HU-CELLS-5.37-ROUND-1.md` / `-2.md`, `PC-TESTS-5.37.md`, `validation/5.37/` | solver records |

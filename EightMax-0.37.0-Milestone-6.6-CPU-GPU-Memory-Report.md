@@ -38,7 +38,7 @@ it yet.
 | STORE | Workbench `docs/STRATEGY-STORE-0.37.0-M6.6.md` |
 | B1 | `dev-records-0.37.0-M6.6/bench-b1/README.md`, `BENCH-REPORT.md`, `m66-bench-request.json` |
 | E1 | `dev-records-0.37.0-M6.6/endurance-e1/README.md`, `VERDICT.md` |
-| E2-E4 | `dev-records-0.37.0-M6.6/endurance-e2/README.md`, `endurance-e3/README.md`; Workbench `docs/ENDURANCE-0.37.0-M6.6.md` "Windows CI round e4"; `m66-endurance-request.json` (round e5) |
+| E2-E5 | `dev-records-0.37.0-M6.6/endurance-e2/README.md`, `endurance-e3/README.md`, `endurance-e4/README.md` and `VERDICT.md`, `endurance-e5/README.md` and `VERDICT.md`; `EightMax-0.37.0-Milestone-6.6-Endurance-Report.md` |
 | RECON | `dev-records-0.37.0-M6.6/recon/solver.md`, `recon/critique.md` |
 | DESIGN | `dev-records-0.37.0-M6.6/DESIGN-0.37.0-M6.6-and-5.37.md` |
 
@@ -273,7 +273,7 @@ The tournament default blinds are **SB 0.5 / BB 1 / ante 0.1 BB** (chips 50 / 10
 | 5.37 heads-up DCFR save and resume (EM8SOL4; flop and turn trees, 1 and 2 threads) | PASS 8 of 8, Linux and Windows | T3 |
 | heads-up solve killed (SIGKILL) after its first checkpoint, then resumed | PASS 1 of 1: identical to the uninterrupted solve | T3 |
 | conditions | EM8SOL4 needs `checkEvery` > 0 and `det=1`. A wrong cfg, core, build, layout, or a damaged file is refused (exit 3) | REL, S3 |
-| Workbench `run-checkpoint` endurance kind (pause, resume, result equal to the uninterrupted run) | PASS: 63 of 63 jobs (Linux 1 h), 330 of 330 (Linux 4 h) | E1 `VERDICT.md` |
+| Workbench `run-checkpoint` endurance kind (pause, resume, result equal to the uninterrupted run) | PASS: round e1 63 of 63 jobs (Linux 1 h), 330 of 330 (Linux 4 h); round e5 on the published tree 63 of 63 (Linux 1 h), 48 of 48 (Windows 1 h), 225 of 225 (Windows 4 h) | E1 `VERDICT.md`; E2-E5 (`endurance-e5/VERDICT.md`) |
 | Workbench store, process tree killed after a checkpoint, then resumed | state equal to the uninterrupted state, for 5.36 and 5.37 | STORE section 5 |
 
 Limits:
@@ -284,10 +284,12 @@ Limits:
 - The Workbench `run-checkpoint` kind checks one request on one engine build at one thread count (Workbench
   `docs/ENDURANCE-0.37.0-M6.6.md`).
 - In round e1, Windows endurance (1 h and 4 h) was NOT RUN (a workflow defect) and the 8 h run was BLOCKED (E1). Later Windows
-  rounds (E2-E4): e2 1 h and 4 h NOT RUN (runner lost); e3 1 h FAIL (harness defect, false orphans) and 4 h CANCELLED; e4 (run
-  49940381417) 1 h FAIL on the rule "caches and the store within their limits" (a strategy-store product defect, fixed in the
-  published tree 1cd9a8e), 4 h PENDING. Round e5 on the published tree is PENDING. No Windows endurance run has passed, and no
-  Windows `run-checkpoint` per-kind result is in these records.
+  rounds (E2-E5): e2 1 h and 4 h NOT RUN (runner lost); e3 1 h FAIL (harness defect, false orphans) and 4 h CANCELLED; e4 (run
+  49940381417) 1 h FAIL and 4 h FAIL (rule "caches and the store within their limits": a strategy-store product defect, fixed in the
+  published tree 1cd9a8e; the 4 h run also had one unexpected `run-linked` job, `run-store-failed`, cause likely, not proven). Round
+  e5 (run 49964783859) on the published tree 1cd9a8e: Linux 1 h, Windows 1 h and Windows 4 h **PASS**, every rule judged and passed,
+  including the memory, handle / fd and thread rules; the 8 h run is BLOCKED on CI and NOT RUN on the PC. The Windows `run-checkpoint`
+  results above come from e5. They are 1 h and 4 h results on hosted runners, not the 8-hour PC run.
 
 ## 6. GPU (CUDA and OpenCL)
 
@@ -317,4 +319,4 @@ Sources: T1, T2, T3, REL (package T, `gpu-linux-local.json`), PC.
 | 14 of the 16 refused heads-up cells | NOT RUN: above the 8,192 MiB engine maximum | HU1, HU2 |
 | B1: 7 flop `hu-memory-refused`, 6 `solver-timeout` at 7,200 s | open (P4 / P5) | B1 |
 | heads-up identity of the shipped Windows `mwcli.exe` with 5.36 | NOT RUN | REL |
-| Windows endurance 1 h and 4 h (includes the `run-checkpoint` kind); 8 h | no PASS: e1 NOT RUN (workflow defect), e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL (store defect, fixed) and 4 h PENDING; round e5 on the published tree PENDING; 8 h BLOCKED (hosted jobs stop at 6 h), a PC test | E1, E2-E4 |
+| 8-hour endurance (includes the `run-checkpoint` kind) on the PC | NOT RUN; BLOCKED on CI (hosted jobs stop at 6 h). The 1 h and 4 h profiles passed in round e5 on the published tree (Linux 1 h, Windows 1 h, Windows 4 h); earlier rounds stay on record: e1 Windows NOT RUN, e2 NOT RUN, e3 FAIL / CANCELLED, e4 1 h FAIL and 4 h FAIL (store defect, fixed) | E1, E2-E5 |

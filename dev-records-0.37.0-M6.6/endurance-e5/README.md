@@ -26,8 +26,10 @@ rule or limit was changed for this round.
 
 - **Finding 1 of e4 (store held one entry folder more than its limit): fixed.** The idle store never exceeded `maxEntries` 4,
   and no unindexed folder appeared in any sample of the three runs. All 336 `train-interrupt` job records (63 + 48 + 225)
-  show `retries: 0`, so in this round no removal needed the new Windows retry. The fix is therefore shown not to break the
-  normal path. The retry path itself is covered by the unit and cross-process tests with mutation checks, not by this round.
+  show `storePut` with `evicted: 0` and `evictRetries: 0`, and all 336 `train-corrupt` job records show `entryRemoval` with
+  `removed: true` and `retries: 0`. So in this round no removal needed the new Windows retry and no `train-interrupt` put
+  evicted an entry. The fix is therefore shown not to break the normal path. The retry path itself is covered by the unit
+  and cross-process tests with mutation checks, not by this round.
 - **Finding 2 of e4 (one `run-linked` job failed with `run-store-failed`): did not recur.** None of the 7,412 jobs of the three
   runs (226 + 49 + 63 `run-linked` jobs among them) ended unexpectedly, and the code `run-store-failed` appears in no job
   record. This fits the likely cause named in e4: an unretried stage rename, fixed in 1cd9a8e. It is still not a proof of

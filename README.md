@@ -16,14 +16,18 @@ the clean-folder full suite on a hosted Windows runner (2158 tests, 1973 pass, 0
 five-cell compatibility matrix (WB 6.5 + 5.36, WB 6.6 + 5.36, WB 6.6 + 5.37, WB 6.6 + 5.35 legacy, WB 6.6 + 5.1 rollback). The rounds
 before it stay on record: r1 FAIL, r2 FAIL, r3 CANCELLED, r4 FAIL, r5 CANCELLED, r6 PASS on a superseded tree
 (`dev-records-0.37.0-M6.6/release-ci-r1/` to `release-ci-r7/`). A release CI PASS is not full acceptance. EightMax 5.37 itself is released
-but not fully accepted (c1d520 OPEN on Windows). Your PC tests are NOT RUN.
+but not fully accepted (c1d520 OPEN on Windows). Endurance round e5 on the published tree (run
+[49964783859](https://github.com/derekwtgm/PTO/actions/runs/49964783859), dev commit `1cd9a8e`) is PASS 3, FAIL 0, BLOCKED 1: Linux 1 h
+PASS (1389 jobs), Windows 1 h PASS (1064 jobs), Windows 4 h PASS (4959 jobs), each with 0 unexpected and 0 skipped jobs and every rule
+judged and passed; the 8-hour profile is BLOCKED on hosted runners and NOT RUN on the PC. The earlier rounds stay on record, including
+round e4's Windows 1 h and 4 h FAILs (a strategy-store defect, fixed in the published build; e4's one `run-store-failed` job did not
+recur in e5, and its cause remains likely, not proven) ([Endurance Report](EightMax-0.37.0-Milestone-6.6-Endurance-Report.md)). Your PC
+tests are NOT RUN.
 
 Outstanding (none of these is a pass):
 
-- endurance round e5 on the published tree (run [49964783859](https://github.com/derekwtgm/PTO/actions/runs/49964783859): Linux 1 h,
-  Windows 1 h and 4 h): PENDING. No Windows endurance run has passed yet; round e4's Windows 1 h run FAILED on a strategy-store defect
-  that is fixed in the published build;
-- 8-hour endurance: BLOCKED on CI (hosted jobs stop at 6 h); a PC test, NOT RUN;
+- 8-hour endurance: BLOCKED on CI (hosted jobs stop at 6 h); a PC test, NOT RUN
+  ([Endurance Report](EightMax-0.37.0-Milestone-6.6-Endurance-Report.md) section 8);
 - GPU checks (CUDA, OpenCL) on the RTX 4060 Ti: NOT RUN (no GPU result exists for 5.37);
 - the 1-to-24-thread sweep on the i7-13700F: NOT RUN; the thread defaults stay **provisional**;
 - heads-up identity of the shipped Windows `mwcli.exe` against 5.36: NOT RUN;
@@ -52,6 +56,7 @@ Outstanding (none of these is a pass):
 | [`EightMax-0.37.0-Milestone-6.6-API-and-Compatibility.md`](EightMax-0.37.0-Milestone-6.6-API-and-Compatibility.md) | Solver API 1.2.0, `resultCompatibleWith` and its evidence, the engine manager, the CI combination matrix |
 | [`EightMax-0.37.0-Milestone-6.6-Coverage-Before-After.md`](EightMax-0.37.0-Milestone-6.6-Coverage-Before-After.md) | B0 (6.5 with 5.36) against B1 (6.6 with 5.37): the 134 cells, the 62-decision study, the unseen set, the 2,776-situation matrix |
 | [`EightMax-0.37.0-Milestone-6.6-Mathematical-Report.md`](EightMax-0.37.0-Milestone-6.6-Mathematical-Report.md) | Training, EV estimation, `averageThenCurrent`, fallback, stability measures, heads-up DCFR storage, reference games, the c1d520 analysis |
+| [`EightMax-0.37.0-Milestone-6.6-Endurance-Report.md`](EightMax-0.37.0-Milestone-6.6-Endurance-Report.md) | Endurance purpose and rules, the 22-job cycle, rounds e1 to e5 (e5 on the published tree: Linux 1 h, Windows 1 h and 4 h PASS; 8 h BLOCKED, a PC test), what e5 settles from e4, acceptance |
 | [`EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md`](EightMax-0.37.0-Milestone-6.6-CPU-GPU-Memory-Report.md) | Threads, memory, GPU; the open PC items |
 | [`EightMax-0.37.0-Milestone-6.6-Investigation-Unsuccessful-Decisions-and-Regressions.md`](EightMax-0.37.0-Milestone-6.6-Investigation-Unsuccessful-Decisions-and-Regressions.md) | Unsuccessful decisions and their classes, the 18 Windows regression failures of 5.36, the 6.6 P1 defects, what remains open |
 | [`BUILD-IDENTITY-0.37.0-Milestone-6.6.json`](BUILD-IDENTITY-0.37.0-Milestone-6.6.json) | Build identity of the 6.6 ZIP (dev commit `1cd9a8e`, engines, executables) |
