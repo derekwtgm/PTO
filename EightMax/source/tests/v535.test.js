@@ -36,7 +36,7 @@ function assemble(withR2 = true) {
 }
 
 test('5.35: the version is 5.35; the plan is in the release folder, written before measuring, with F4, F3, the shown-first rule with G534, the new identifier, and no amendment', () => {
-  assert.ok(['5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.36: the version is 5.36
+  assert.ok(['5.35', '5.36', '5.37', '5.38'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.36: the version is 5.36
   assert.ok(planFile, 'plan-5.35.json'); const p = J(planFile);
   assert.equal(p.release, '5.35'); assert.deepEqual(p.amendments, []); assert.ok(p.writtenBeforeMeasuring);
   assert.match(p.step2_R2.F4, /d\(R2, R1\) < d\(C1, C2\)/); assert.match(p.step2_R2.F3, /0\.0015/);

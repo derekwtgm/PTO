@@ -68,7 +68,7 @@ test('5.25 item 6: WINDOWS-CI-5.24.md and the Defender reporting steps are in th
 });
 
 test('5.25 the plan ships with the release and the version is 5.25', () => {
-  assert.ok(['5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.26: the version is 5.26
+  assert.ok(['5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37', '5.38'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.26: the version is 5.26
   const plan = JSON.parse(fs.readFileSync(path.join(src, 'tools/plan-5.25.json'), 'utf8'));
   for (const k of ['general', 'item 1 C1(d)', 'item 2 rbes blow-ups', 'item 3 rbes with hand groups', 'item 4 Detailed memory', 'item 5 interface', 'item 6 housekeeping', 'B0', 'amendment 1']) assert.ok(plan[k], k);
   assert.match(plan.general, /back in scope/); assert.ok(!/out of scope/.test(plan.general));

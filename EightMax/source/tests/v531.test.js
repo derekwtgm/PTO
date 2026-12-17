@@ -34,7 +34,7 @@ const KIT530_SHA = '23f6f3a5d8981fce5838770dff2a181749b016edf744f99938f23be26856
 const quiet = (f) => { const log = console.log; console.log = () => {}; try { return f(); } finally { console.log = log; } };
 
 test('5.31: the version is 5.31 and the plan is in the release folder, written before measuring, with no amendment', () => {
-  assert.ok(['5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.32: the version is 5.32
+  assert.ok(['5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37', '5.38'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.32: the version is 5.32
   assert.ok(planFile, 'plan-5.31.json'); const plan = J(planFile);
   assert.equal(plan.release, '5.31'); assert.match(plan.writtenBeforeMeasuring, /before flopset-5.31-v1 was built at any size, before any flop equity was computed or recomputed, and before any flop of it was solved/);
   assert.deepEqual(plan.amendments, []);

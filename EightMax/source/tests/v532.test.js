@@ -36,7 +36,7 @@ const KEEP = { 'source/tools/kit530/flopset.json': '23f6f3a5d8981fce5838770dff2a
 const OLD_LIBS = { 'lib_deeplib.js': '310e3a3492c35c8d46b7a69c49265d07a61acbb71982bfeb3fc8def367b74383', 'lib_deeplib6.js': '3dc6519c5e289927ed4663e90149b1e7ef3ce2fc74c58b9c90bf05516dcc9e65', 'lib_deeplib519.js': '952903f3bddc2fd2ba9b79d0141f5b4894900ad3d0bc826124261fe1908fd582', 'lib_deeplib520.js': '901c30a781b2130b581a775e5b537ec2dec796545aec4d8d432c0dd0a7283cce', 'lib_deeplib528.js': '563694e62909feb2fcc67ad593382b149c4079bd2ac7d31943b64c83895fd928' };
 
 test('5.32: the version is 5.32 and the plan is in the release folder, written before measuring, with every rule of the four parts', () => {
-  assert.ok(['5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.33: the version is 5.33
+  assert.ok(['5.32', '5.33', '5.34', '5.35', '5.36', '5.37', '5.38'].includes(fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim()));   // 5.33: the version is 5.33
   assert.ok(planFile, 'plan-5.32.json'); const plan = J(planFile), t = JSON.stringify(plan);
   assert.equal(plan.release, '5.32'); assert.ok(Array.isArray(plan.amendments));
   for (const k of ['part1', 'part2_stageA', 'part3_threeway', 'part4_status']) assert.ok(plan[k], k);

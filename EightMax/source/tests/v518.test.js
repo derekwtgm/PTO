@@ -141,7 +141,7 @@ test('5.18 mwcli --selftest518: every check passes; usage', { timeout: 7200000 }
 
 test('5.18 Windows validation: the script keeps every section of the 5.17 script, plans and imports every 5.18 check, the launchers run the self-tests first, the reference files are complete', () => {
   const file = path.join(src, 'tools/validate_windows518.ps1'), ps = fs.readFileSync(file, 'utf8'), version = fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim();
-  assert.ok(['5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37'].includes(version), version); assert.match(ps, /\$Release = '5\.18'/);   // 5.19: the 5.18 script is kept as it ran; validate_windows519.ps1 is the current one
+  assert.ok(['5.18', '5.19', '5.20', '5.21', '5.22', '5.23', '5.24', '5.25', '5.26', '5.27', '5.28', '5.29', '5.30', '5.31', '5.32', '5.33', '5.34', '5.35', '5.36', '5.37', '5.38'].includes(version), version); assert.match(ps, /\$Release = '5\.18'/);   // 5.19: the 5.18 script is kept as it ran; validate_windows519.ps1 is the current one
   assert.match(ps, /tool = 'validate_windows518\.ps1'/); assert.ok(!/[^\x00-\x7f]/.test(ps), 'the script is ASCII');
   for (const s of ["Run-Section 'self-test 5.18'", "Run-Section 'self-test 5.17'", "Run-Section 'exact best response 5.17'", "Run-Section 'GPU'", "'--selftest518', $cases, $dir, 'all'", "'validation\\5.18\\windows\\offtree'", "'off-tree' = 'off-tree 5.18 (self-test)'"]) assert.ok(ps.includes(s), s);
   for (const id of IDS) assert.ok(ps.includes("'" + id + "'"), 'expected check ' + id);

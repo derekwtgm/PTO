@@ -24,6 +24,10 @@ jobs:
           name: solver538
           path: EightMax/build/
   regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11]
     needs: build
     runs-on: windows-latest
     steps:
@@ -36,13 +40,15 @@ jobs:
           name: solver538
           path: EightMax/build
       - working-directory: EightMax
+        run: Copy-Item build/windows/*.exe .
+      - working-directory: EightMax
+        if: matrix.shard == 0
         run: |
-          Copy-Item build/windows/*.exe .
           node source/tools/c1d520.js --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check-default.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node source/tools/c1d520.js --hu-core avx2 --presets Ks7d2c --host "$pwd/EightMax.exe" --out "$pwd/check.json"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.shard == 0
         with:
           name: c1d520
           path: EightMax/check*.json
@@ -109,9 +115,40 @@ jobs:
           $env:EM_TEST_HOST = "$pwd\EightMax.exe"
           $env:EM_TEST_MWCLI = "$pwd\mwcli.exe"
           $env:EM_TEST_EQTIME = "$pwd\eqtime.exe"
-          node source/tools/run_tests.js regression.json --retry-load-sensitive
+          $env:EM_CI_SHARD = "${{ matrix.shard }}/12"
+          node source/tools/run_tests.js regression-${{ matrix.shard }}.json --retry-load-sensitive
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-${{ matrix.shard }}
+          path: |
+            EightMax/regression-*.json
+            EightMax/*.test.js.tap
+          if-no-files-found: error
+
+  coverage:
+    if: always()
+    needs: regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: regression-*
+          merge-multiple: true
+          path: results
+      - run: |
+          python - <<'PY'
+          import json, pathlib
+          rows = [row for p in pathlib.Path('results').glob('regression-*.json') for row in json.loads(p.read_text())['files']]
+          assert sorted(r['file'] for r in rows)==sorted(p.name for p in pathlib.Path('EightMax/source/tests').glob('*.test.js'))
+          totals = {k:sum(r[k] for r in rows) for k in ('passed','failed','skipped','timedOut','todo')}
+          print(totals)
+          pathlib.Path('regression.json').write_text(json.dumps(dict(totals=totals,files=rows),indent=2))
+          assert totals['failed']==totals['timedOut']==0
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: regression
-          path: EightMax/regression.json
+          path: regression.json
