@@ -1,0 +1,51 @@
+name: M6.8 Windows release and target confirmation
+on:
+  push:
+    branches: [workbench-0370-milestone-6.8]
+    paths: ['m68/**', '.github/workflows/m68.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip
+            /m67/live/
+            /m68/
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver538
+          run-id: 50091755190
+          github-token: ${{ github.token }}
+          path: solver
+      - name: Reconstruct M6.7 and compile M6.8
+        shell: bash
+        run: |
+          set -eu
+          mkdir proof
+          (cd solver/windows && sha256sum -c SHA256SUMS)
+          file=EightMax-Test-Workbench-0.37.0-Milestone-6.6.zip
+          echo "5f4a819873fc09b5c448fe3ff1c9128f3e2bba08a4006ab916e8b70233bd6fe9  $file" | sha256sum -c -
+          python -m zipfile -e "$file" stage
+          cd stage/EightMax-Test-Workbench
+          python ../../m67/live/assemble.py ../../solver/windows/mwcli.exe
+          powershell.exe -NoProfile -Command '& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:desktop/bin/EightMaxScreenTable.exe ../../m68/ScreenTable.cs; exit $LASTEXITCODE'
+          python ../../m68/assemble.py patch
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File windows/Build-Executables.ps1 -SkipWgc
+          python ../../m68/assemble.py seal
+          cd ..
+          python -m zipfile -c ../EightMax-M68-Windows-x64.zip EightMax-Test-Workbench
+          cd ..
+          sha256sum EightMax-M68-Windows-x64.zip > EightMax-M68-Windows-x64.zip.sha256
+          python -m zipfile -e EightMax-M68-Windows-x64.zip extracted
+          cd extracted/EightMax-Test-Workbench
+          sha256sum --quiet -c SHA256SUMS.txt
+          cp evidence/{build-evidence,M68-inventory}.json ../../proof/
+          runtime/node/node.exe m68/smoke.cjs
