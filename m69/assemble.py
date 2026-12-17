@@ -51,6 +51,9 @@ s=read(p)
 route=read(src/'route.cs').replace('__TARGET__',sha(target)).replace('__ADAPTER__',sha('m69/environment.cjs')).replace('__NODE__',sha('runtime/node/node.exe'))
 s=s[:s.index('    [DllImport("kernel32.dll")] static extern ulong GetTickCount64();')]+route+s[s.index('    void Route(NetworkStream'):]
 s=s.replace('0.37.0-m6.8','0.37.0-m6.9').replace('0.37.0.14','0.37.0.15')
+s=s[:s.index('    void Serve(TcpClient client,Action release){')]+read(src/'persistent.cs')+s[s.index('    int exitStarted;'):]
+s=swap(s,r'body.Length+"\r\nConnection: close\r\nCache-Control:',r'body.Length+"\r\nConnection: "+(keep69&&status==200?"keep-alive":"close")+"\r\nCache-Control:')
+s=swap(s,'return new{slots=8,inFlight=', 'return new{reusedLiveConnections=Interlocked.Read(ref reused69),slots=8,inFlight=')
 put(p,s)
 for name,add in [('CaptureService','capture'),('InputBroker','broker')]:
  p='desktop/'+name+'.cs'

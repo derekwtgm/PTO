@@ -251,5 +251,11 @@
             result=q.op=="solve"?Solve68(q):q.op=="commit"?Commit68(q):Control68(q);
         }catch(RequestError){throw;}
         catch(Exception e){throw new RequestError(503,"live-unavailable",e.Message);}
+        string opt,connection;
+        if(messages69<256&&!r.ViaProxy&&r.Headers.TryGetValue("X-EightMax-Live",out opt)&&opt=="69"&&
+           (!r.Headers.TryGetValue("Connection",out connection)||connection.IndexOf("close",StringComparison.OrdinalIgnoreCase)<0)){
+            if(!pooled69)pooled69=persistent69.WaitOne(0);
+            keep69=pooled69;
+        }
         JSON(stream,200,result);
     }

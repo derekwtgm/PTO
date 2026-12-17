@@ -52,7 +52,12 @@ async function run(){
    const times=d.log.map(x=>x.latency).sort((a,b)=>a-b)
    const summary={elapsed:Date.now()-started,...d.stats,hands:d.hands,p95:times[Math.floor(times.length*.95)],max:times.at(-1),retained:d.log.length}
    console.log(summary,d.errors)
+   const diagnostics=await (await fetch(session.origin+'/api/desktop/requests',{headers:{'X-EightMax-Session':session.token}})).json()
+   const transport=diagnostics.connections
+   write('transport-stats',transport)
+   console.log(transport)
    write('stability',{summary,...d})
+   assert(transport.reusedLiveConnections>d.stats.confirmed,'live connections not reused')
    assert.equal(samples.length,36);assert.equal(d.stats.failed,0);assert.equal(d.stats.unknown,0)
    assert(d.stats.confirmed===d.stats.sent&&d.hands.every(x=>x>=3)&&summary.max<1500)
    return

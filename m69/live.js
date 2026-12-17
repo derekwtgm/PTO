@@ -240,7 +240,7 @@ let live,pinging=false,closing=Promise.resolve()
 async function api(message,signal){
  check(host,'Use START-DESKTOP.cmd')
  let res,body
- try{res=await fetch('/api/simulator/live538',{method:'POST',headers:{'X-EightMax-Session':host.secret,'Content-Type':'text/plain'},
+ try{res=await fetch('/api/simulator/live538',{method:'POST',headers:{'X-EightMax-Session':host.secret,'X-EightMax-Live':'69','Content-Type':'text/plain'},
   body:JSON.stringify(message),keepalive:['stop','emergency'].includes(message.op),
   signal:signal?AbortSignal.any([signal,AbortSignal.timeout(2300)]):AbortSignal.timeout(5000)})
  body=await res.json()
