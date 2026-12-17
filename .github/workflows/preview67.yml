@@ -1,0 +1,36 @@
+name: Workbench 6.7 simulator preview
+on:
+  push:
+    branches: [workbench-0370-milestone-6.7]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
+            /m370m66-overlay/
+            /m67/
+      - shell: bash
+        run: |
+          set -euo pipefail
+          file=EightMax-Test-Workbench-0.37.0-Milestone-6.5.zip
+          echo "441582d54785c96cb0fd0047f36ac65096a1b743ca0faa05681e332934444a65  $file" | sha256sum -c -
+          python -m zipfile -e "$file" preview
+          app=preview/EightMax-Test-Workbench
+          cp -a m370m66-overlay/EightMax-Test-Workbench/. "$app/"
+          if [ -f m370m66-overlay/DELETED.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f "$app/$f"; done < m370m66-overlay/DELETED.txt; fi
+          cp -r m67 "$app/"
+          cd "$app/m67"
+          ../runtime/node/node.exe harness.cjs 60
+          cd ..
+          find . -type f ! -name PREVIEW.sha256 -print0 | sort -z | xargs -0 sha256sum > PREVIEW.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EightMax-Workbench-6.7-preview
+          path: preview/
