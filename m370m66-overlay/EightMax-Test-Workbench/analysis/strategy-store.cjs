@@ -446,24 +446,38 @@ function createStore(opts) {
     if (retrySpent || i >= retryDelays.length || Date.now() + retryDelays[i] > retryDeadline) { if (retryDeadline !== Infinity) retrySpent = true; return -1; }
     return retryDelays[i];
   }
-  function renameRetrySync(from, to) {
+  /** guard (the removal of an entry folder only; review of round e4): () => true while the entry is held or leased. A reader may take a
+   *  lease while a removal waits to retry (on Windows its open state.bin is a common cause of the sharing error), so the guard runs
+   *  before every wait and again just before every retried rename; when it is true the removal stops with code EINUSE (err.retries =
+   *  the retries made) and the folder stays. The stage renames of put and import (tmp/ -> entries/) have no guard. */
+  function leasedMeanwhile(guard, from, i) {
+    if (!guard || !guard()) return;
+    const err = new Error('entry ' + path.basename(from) + ' was leased by a reader during the removal retry: not removed (it is removed once no process holds it)');
+    err.code = 'EINUSE'; err.retries = i; throw err;
+  }
+  function renameRetrySync(from, to, guard) {
     for (let i = 0; ; i++) {
       try { renameFn(from, to); return { retries: i }; } catch (e) {
         const w = retryWaitOf(e, i); if (w < 0) { if (e && typeof e === 'object') e.retries = i; throw e; }
+        leasedMeanwhile(guard, from, i);
         sleepSync(w);
+        leasedMeanwhile(guard, from, i);
       }
     }
   }
-  /** The same outside the index lock in the async operations (get, verify, import): the wait does not block the event loop. */
-  async function renameRetryAsync(from, to) {
+  /** The same outside the index lock in the async operations (get, put, verify, import): the wait does not block the event loop. */
+  async function renameRetryAsync(from, to, guard) {
     for (let i = 0; ; i++) {
       try { renameFn(from, to); return { retries: i }; } catch (e) {
         const w = retryWaitOf(e, i); if (w < 0) { if (e && typeof e === 'object') e.retries = i; throw e; }
+        leasedMeanwhile(guard, from, i);
         await new Promise((r) => setTimeout(r, w));
+        leasedMeanwhile(guard, from, i);
       }
     }
   }
-  /** Moves the entry folder to trash/ and removes it. -> {ok, retries} | {ok:false, code (the rename error code), message, retries}.
+  /** Moves the entry folder to trash/ and removes it. -> {ok, retries} | {ok:false, code (the rename error code, or EINUSE: leased during
+   *  the retry), message, retries}.
    *  A folder that is gone (before or during the rename) counts as removed; a trash copy that cannot be deleted is swept by verify.
    *  removeEntryFilesAsync: the same with renameRetryAsync. */
   const trashOf = (k) => path.join(P.trash, k + '-' + process.pid + '-' + rnd());
@@ -473,16 +487,19 @@ function createStore(opts) {
     return { ok: false, code: (e && e.code) || 'EUNKNOWN', message: msgOf(e), retries: n };
   }
   function removalDone(t, retries) { try { fs.rmSync(t, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { /* trash is swept by verify */ } return { ok: true, retries }; }
+  const guardOf = (k) => () => held.has(k) || inUse(k);
+  /** A removal code in a message: EINUSE (a reader leased the entry while the removal was being retried) in plain words. */
+  const removeWhy = (code) => (code === 'EINUSE' ? 'EINUSE (a reader started using the entry while the removal was being retried)' : code);
   function removeEntryFiles(k) {
     const d = entryDir(k); if (!fs.existsSync(d)) return { ok: true, retries: 0 };
     const t = trashOf(k); let retries = 0;
-    try { retries = renameRetrySync(d, t).retries; } catch (e) { return removalFailed(e, d); }
+    try { retries = renameRetrySync(d, t, guardOf(k)).retries; } catch (e) { return removalFailed(e, d); }
     return removalDone(t, retries);
   }
   async function removeEntryFilesAsync(k) {
     const d = entryDir(k); if (!fs.existsSync(d)) return { ok: true, retries: 0 };
     const t = trashOf(k); let retries = 0;
-    try { retries = (await renameRetryAsync(d, t)).retries; } catch (e) { return removalFailed(e, d); }
+    try { retries = (await renameRetryAsync(d, t, guardOf(k))).retries; } catch (e) { return removalFailed(e, d); }
     return removalDone(t, retries);
   }
   /** Indexes the entry folder k (entry.json readable and naming k) when idx has no record of it: least recently used (useSeq 0). */
@@ -554,6 +571,13 @@ function createStore(opts) {
     });
   }
 
+  /** The checked entry e is still the one in folder d (get, after taking the lease): state.bin present and entry.json the same entry. */
+  function sameEntryOnDisk(d, e) {
+    if (!fs.existsSync(path.join(d, FILES.state))) return false;
+    const now = readJson(path.join(d, FILES.entry));
+    return isObj(now) && now.key === e.key && now.stateSha256 === e.stateSha256 && now.created === e.created;
+  }
+
   // ------------------------------------------------------------------------------------------------- public API
   /** Loads an entry by key: full verification; on failure the entry is deleted (unless in use elsewhere). opts: {engine, lease (default true),
    *  readOnly (0.37.0 M6.6: a PEEK - full verification, but nothing is written: no lease, no lastUsed / LRU update, an entry that fails
@@ -570,7 +594,7 @@ function createStore(opts) {
       if (!chk.ok) {
         // 0.37.0 Milestone 6.6 (Windows endurance round e4): a folder that could not be removed keeps its index record and is reported
         const busy = held.has(key) || inUse(key), rr = busy ? null : (await removeEntryAsync(key)), removed = !!(rr && rr.ok);
-        return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : ' (not removed: ' + rr.code + '; a later get or Verify removes it)') },
+        return Object.assign(chk, { code: chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt, key, removed, message: chk.message + (removed ? ' (entry removed)' : busy ? ' (in use: not removed; it is removed once no process holds it)' : ' (not removed: ' + removeWhy(rr.code) + '; a later get or Verify removes it)') },
           removalOf(rr));
       }
       const e = chk.entry;
@@ -580,11 +604,19 @@ function createStore(opts) {
         const keyOk = reusable(x.engine, e.keyFields.engineBuild);
         const busy = held.has(key) || inUse(key), rr = ro || keyOk || x.removeIncompatible === false || busy ? null : (await removeEntryAsync(key)), removed = !!(rr && rr.ok);
         return no(CODES.incompatible, 'Entry ' + key.slice(0, 12) + '... was trained by build ' + e.keyFields.engineBuild + ', which engine ' + (x.engine.engineId || '?') + ' (build ' + x.engine.build
-          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (buildsOfEntry(e).length > 1 ? ' (builds of its training history: ' + buildsOfEntry(e).join(', ') + ')' : '') + (removed ? ' (entry removed)' : rr ? ' (not removed: ' + rr.code + '; a later get or Verify removes it)' : ''),
+          + ') cannot reuse (design 2.4: same build or listed in resultCompatibleWith)' + (buildsOfEntry(e).length > 1 ? ' (builds of its training history: ' + buildsOfEntry(e).join(', ') + ')' : '') + (removed ? ' (entry removed)' : rr ? ' (not removed: ' + removeWhy(rr.code) + '; a later get or Verify removes it)' : ''),
           Object.assign({ key, removed, entryBuild: e.keyFields.engineBuild }, removalOf(rr)));
       }
       if (ro) return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release: () => {}, origin: chk.origin, imported: chk.imported, readOnly: true };
       const release = x.lease === false ? () => {} : acquire(key);
+      // 0.37.0 M6.6 (review of round e4): a remover of another process may move the folder away between the check above and the lease
+      // (it saw no lease yet). Under the lease the folder can no longer go: if it is gone, or another entry folder of the key was placed
+      // meanwhile, the lease is released and the get is a miss (as for an absent entry); a statePath that is gone is never returned.
+      if (x.lease !== false && !sameEntryOnDisk(d, e)) {
+        release();
+        if (!fs.existsSync(d)) withIndex((idx) => { if (!fs.existsSync(d)) delete idx.entries[key]; });
+        return no(CODES.miss, 'No entry ' + key.slice(0, 12) + '... (removed or replaced by another process while it was being opened)');
+      }
       touch(key);
       return { ok: true, key, entry: e, specText: chk.specText, statePath: path.join(d, FILES.state), specPath: path.join(d, FILES.spec), release, origin: chk.origin, imported: chk.imported };
     } catch (e) { return ioNo(e, 'Store get failed: '); }
@@ -677,8 +709,8 @@ function createStore(opts) {
         if (chk.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.conflict, 'Entry ' + key.slice(0, 12) + '... already holds state ' + chk.entry.stateSha256.slice(0, 12) + '..., the new training gave ' + h.sha256.slice(0, 12) + '... (a determinism failure: both kept out of reuse is not possible; the stored one is kept)', { key, storedSha256: chk.entry.stateSha256, newSha256: h.sha256 }); }
         if (held.has(key) || inUse(key)) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... failed its checks but is in use: not replaced now (' + chk.message + ')', { key }); }
         // 0.37.0 Milestone 6.6 (Windows endurance round e4): a damaged entry that cannot be moved away is not replaced (it keeps its record)
-        const rr = removeEntryFiles(key);
-        if (!rr.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.io, 'The damaged entry ' + key.slice(0, 12) + '... could not be replaced: ' + rr.code + ' (' + chk.message + ')', { key, removeCode: rr.code, removeRetries: rr.retries }); }
+        const rr = await removeEntryFilesAsync(key);   // outside the lock: the retry waits asynchronously (as in get, verify, import)
+        if (!rr.ok) { fs.rmSync(stage, { recursive: true, force: true }); return no(CODES.io, 'The damaged entry ' + key.slice(0, 12) + '... could not be replaced: ' + removeWhy(rr.code) + ' (' + chk.message + ')', { key, removeCode: rr.code, removeRetries: rr.retries }); }
       }
       // the new folder appears under the index lock (an enforce of another process never takes it for an orphan)
       // (a folder of this key placed by another process since the check above is not renamed onto: it is checked like an existing one)
@@ -733,7 +765,7 @@ function createStore(opts) {
       if (held.has(k) || inUse(k)) { out.kept.push({ key: k, code: chk.code, message: chk.message + ' (in use: not removed)' }); continue; }
       const rr = await removeEntryAsync(k), code = chk.code === CODES.incompatible ? CODES.incompatible : CODES.corrupt;
       if (rr.ok) out.removed.push({ key: k, code, message: chk.message });
-      else out.kept.push({ key: k, code, message: chk.message + ' (not removed: ' + rr.code + ')', removeCode: rr.code });   // Windows endurance round e4
+      else out.kept.push({ key: k, code, message: chk.message + ' (not removed: ' + removeWhy(rr.code) + ')', removeCode: rr.code });   // Windows endurance round e4
     }
     try {
       withIndex((idx) => {   // reconcile: drop index rows without a folder; add folders missing from the index
@@ -762,7 +794,7 @@ function createStore(opts) {
         const drop = (k, why) => {
           if (held.has(k) || inUse(k)) { skipped.push({ key: k, reason: 'in use' }); return; }
           const rr = removeEntry(k, idx);
-          if (rr.ok) removed.push({ key: k, reason: why }); else skipped.push({ key: k, reason: 'not removed: ' + rr.code, code: rr.code });   // Windows endurance round e4
+          if (rr.ok) removed.push({ key: k, reason: why }); else skipped.push({ key: k, reason: 'not removed: ' + removeWhy(rr.code), code: rr.code });   // Windows endurance round e4
         };
         for (const k of x.keys || []) { if (!validKey(k)) skipped.push({ key: k, reason: 'not a key' }); else if (idx.entries[k] || fs.existsSync(entryDir(k))) drop(k, 'requested'); else skipped.push({ key: k, reason: 'no such entry' }); }
         if (Array.isArray(x.incompatibleWith)) for (const [k, s] of Object.entries(idx.entries)) {
@@ -882,7 +914,7 @@ function createStore(opts) {
           const chk = await checkEntryDir(d, it.key); if (chk.ok) { existed.push(it.key); continue; }
           // 0.37.0 Milestone 6.6 (Windows endurance round e4): a damaged entry that cannot be moved away is not overwritten
           const rr = await removeEntryAsync(it.key);
-          if (!rr.ok) { skipped.push({ key: it.key, code: CODES.io, removeCode: rr.code, build: it.entry.keyFields.engineBuild, message: 'the damaged stored entry could not be removed: ' + rr.code }); continue; }
+          if (!rr.ok) { skipped.push({ key: it.key, code: CODES.io, removeCode: rr.code, build: it.entry.keyFields.engineBuild, message: 'the damaged stored entry could not be removed: ' + removeWhy(rr.code) }); continue; }
         }
         const stage = path.join(P.tmp, 'imp-' + process.pid + '-' + rnd()); fs.mkdirSync(stage, { mode: 0o700 });
         for (const n of [FILES.state, FILES.spec, FILES.entry]) fs.copyFileSync(path.join(bundle, FILES.entries, it.key, n), path.join(stage, n));
@@ -938,7 +970,7 @@ function createStore(opts) {
     if (held.has(key) || inUse(key)) return no(CODES.inUse, 'Entry ' + key.slice(0, 12) + '... is in use');
     try {
       const rr = removeEntry(key);   // Windows endurance round e4: a folder that stays keeps its index record
-      return rr.ok ? { ok: true, key } : no(CODES.io, 'Entry ' + key.slice(0, 12) + '... could not be removed: ' + rr.code + ' (kept in the index)', { key, removeCode: rr.code, removeRetries: rr.retries });
+      return rr.ok ? { ok: true, key } : no(CODES.io, 'Entry ' + key.slice(0, 12) + '... could not be removed: ' + removeWhy(rr.code) + ' (kept in the index)', { key, removeCode: rr.code, removeRetries: rr.retries });
     } catch (e) { return ioNo(e, 'remove failed: '); }
   }
 

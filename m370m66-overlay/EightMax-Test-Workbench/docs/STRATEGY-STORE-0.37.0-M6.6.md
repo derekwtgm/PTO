@@ -188,13 +188,28 @@ the rename), or a virus scanner or the search indexer reading the `state.bin` th
 
 - Store folder renames (`entries/<key>` to `trash/`, the staged folder of `put()` and `importBundle` to `entries/<key>`) go through
   `renameRetrySync`: on Windows a sharing error (EPERM, EACCES, EBUSY) is retried after 20, 50, 100, 200, 400 and 800 ms (about 1.6 s;
-  synchronous under the index lock, asynchronous in `get()`, `verify()` and `importBundle`, which remove outside the lock). Any other
+  synchronous under the index lock, asynchronous in `get()`, `verify()`, `importBundle` and in `put()` when it replaces a damaged
+  entry, which remove outside the lock; `remove(key)` is the only removal outside the lock that waits synchronously). Any other
   error, any error on another system, or the last failure is reported. One index lock hold has a retry budget: its retries stop a
   quarter of `lockWaitMs` after the lock was taken (3.75 s by default), and once one folder has failed after its retries, every further
   folder of the same hold is tried once. A store with many folders that cannot be removed therefore never holds the lock long enough
   for another process to give up with `store-locked`. The rename, the platform and the waits can be injected (`createStore({rename, platform, removeRetryDelaysMs})`), so the
   Windows path is tested on Linux. The pattern is the one of the engine installer's `renameDir`.
 - `removeEntryFiles` returns `{ok, code, retries}`. A folder that is already gone counts as removed.
+- An entry is never moved away while it is in use, also during the retry: a reader can lease an entry while its removal waits to
+  retry (on Windows the reader's open `state.bin` is a common cause of the sharing error; leases are taken without the index lock).
+  The removal of an entry folder therefore checks before every wait, and again just before every retried rename, whether the entry is
+  held by this store or leased by any process. If it is, the removal stops with code `EINUSE` (`retries` = the retries made) and
+  nothing is moved: the callers keep the record and report the entry as not removed (`removed: false`, `notRemoved`, `kept`,
+  `skipped`, `store-io-error`) like any other failed removal. Messages and the store CLI say `EINUSE` in plain words ("a reader started
+  using the entry while the removal was being retried"). The stage renames of `put()` and `importBundle` (`tmp/` to `entries/`) have
+  no such check: nobody can lease a folder before it is placed.
+- `get()` takes its lease after the entry's check; a remover of another process that saw no lease yet may move the folder away in
+  between. After taking the lease, `get()` therefore checks that `state.bin` is still there and that `entry.json` is still the entry it
+  checked (key, `stateSha256`, `created`). If not (the folder is gone, or another folder of the key was placed meanwhile), it releases
+  the lease and answers `cache-miss`, as for an absent entry (the record of a folder that is gone is dropped; a new folder keeps its
+  record). A hit never names a `statePath` that is gone. `get(key, {lease: false})` and the read-only peek take no lease and are
+  unchanged.
 - `removeEntry` drops the index record only when the folder was removed. A folder that stays keeps its record (or gets one), so the
   limits count it and a later removal finds it.
 - `enforce()` (put, prune, setLimits, import): an entry that cannot be removed is listed in `notRemoved` (`{key, code, retries, bytes}`)
@@ -228,7 +243,8 @@ the rename), or a virus scanner or the search indexer reading the `state.bin` th
   resolves at `close`; the results of put, prune and import gain `notRemoved` (and the runner's completed result `notRemoved` and
   `overLimit`).
 - Trade-off: `remove(key)` is synchronous and its retries (about 1.6 s at most, one folder, outside the lock) block the calling
-  process's event loop; it has no caller in the service.
+  process's event loop; it has no caller in the service. Under the index lock (enforce at put and import, `prune`, `setLimits`) the
+  retries are synchronous too, bounded by the lock hold's budget. Every other removal outside the lock waits asynchronously.
 
 The endurance rule and the expected job outcomes are unchanged (`docs/ENDURANCE-0.37.0-M6.6.md`, "Windows CI round e4").
 
@@ -264,6 +280,24 @@ Tests named "M6.6 P e4 review: ..." (the review of the fix):
 - the store CLI prints the entries that could not be removed and the over-limit note on the totals line;
 - the retry of get waits asynchronously (timers run meanwhile).
 
+Tests named "M6.6 P e4 final review: ..." (the final review of the fix):
+
+- get: a second store instance leases the entry (a normal get of a reusing engine) while the removal of an incompatible entry waits to
+  retry; the removal stops with `removeCode: EINUSE`, the rename is not retried, the lease holder's `state.bin` stays, the record is
+  kept; after the release the next get removes it;
+- under the index lock: a prune whose least recently used entry is leased by a second store instance inside the failing rename lists
+  it in `notRemoved` (`EINUSE`, 0 retries) and evicts the next one; `remove()` of an entry the same store leases during the retry
+  answers `store-io-error` with `removeCode: EINUSE`; the store CLI prints EINUSE in plain words;
+- put replacing a damaged entry waits asynchronously for the removal retry (timers run meanwhile);
+- another process: a child process (`process.execPath -e`) leases the entry a few ms after the first failed rename, during the
+  800 ms synchronous wait (it is told by a file the failing rename writes and answers with a file once the lease is taken, so the test
+  does not depend on process start-up time); `remove()` answers `store-io-error` with `removeCode: EINUSE` (0 retries, the rename not
+  retried) and a prune to 1 entry lists the leased entry in `notRemoved` (`EINUSE`) and evicts the next one; the folder and its record
+  stay, the child releases and exits. Only the check after the synchronous wait can see this lease;
+- get: the entry folder is moved to `trash/` (removed by another process) or its `entry.json` is replaced (another folder of the key)
+  between the check and the lease (the test runs that change just before the lease directory is made): the get is a `cache-miss`, the
+  lease is released, no `statePath` is returned; without the race the next get is a hit.
+
 Mutation checks (each reverted change made the named tests fail, and each file was restored byte for byte): dropping the record
 unconditionally in `removeEntry` (7 tests fail), no retry (4), no win32 gate (1), `hashFile` resolving at `end` (1), no orphan
 recovery (1), `enforce` stopping at the first failed removal (3), `put` ignoring the failed removal (1), `verify` reporting it as
@@ -272,8 +306,11 @@ tests/endurance-0370m66.test.cjs, 1). The review fixes were checked the same way
 deadline (1), the synchronous retry in get (1), dropping the record unconditionally after a removal outside the lock (1), no record
 for an unindexed folder whose removal fails outside the lock (1), no appeared-meanwhile check in put (1) or import (1), no junk
 removal (1), a junk folder that stays not counted (1), the stage rename of put (1) or import (1) without retry, the ENOENT race as a
-failure (1), the CLI note on the wrong line (1), the CLI without the injection (1); in the final code, dropping the record of a failed
-removal fails 12 tests, no retry 7, and `enforce` stopping at the first failure 6.
+failure (1), the CLI note on the wrong line (1), the CLI without the injection (1). The final review fixes: no in-use check during the
+retry (3 tests fail), no check after the asynchronous wait (1), after the synchronous wait (1), the synchronous removal in put (1), no
+check of the entry after get's lease (1), that check without the `entry.json` comparison (1); removing only the checks before the waits
+fails no test (the check after each wait still stops the removal). In the final code (with the final review tests), dropping the
+record of a failed removal fails 15 tests, no retry 11, and `enforce` stopping at the first failure 8.
 
 One behaviour has no test of its own: the record that `removeEntry` adds under the index lock for an unindexed folder it could not
 remove. Every caller under the lock (`prune`, `enforce`) runs the orphan recovery of `enforce()` in the same lock hold, which adds the

@@ -850,3 +850,150 @@ test('M6.6 P e4 review: outside the index lock (get) the retry waits asynchronou
     assert.ok(ticks >= 5, 'timers ran during the 300 ms of retries (' + ticks + ' ticks)'); e4Invariant(w, 'async get');
   } finally { w.done(); }
 });
+
+// ------------------------------------------------------------------------------------------------ e4 final review: a lease taken during the removal retry
+/** A rename like e4Rename: the first move of entry `key` to trash/ fails (EPERM) and runs onFail() first (a reader takes a lease). */
+function e4LeaseRename(onFail) {
+  const st = { key: null, tries: 0 };
+  const fn = (from, to) => {
+    if (st.key && path.basename(from) === st.key && path.basename(path.dirname(to)) === 'trash' && ++st.tries === 1) { onFail(st.key); throw e4Eperm(); }
+    return fs.renameSync(from, to);
+  };
+  return { fn, st };
+}
+
+test('M6.6 P e4 final review: get - a reader of another store instance that leases the entry during the asynchronous retry wait keeps it (EINUSE, not removed, record kept)', async () => {
+  let other = null, pending = null;
+  const R = e4LeaseRename((k) => { pending = other.get(k, { engine: fakeEngine(BA) }); }), w = e4World(R.fn, { removeRetryDelaysMs: [500] });
+  other = SS.createStore({ dir: w.dir });
+  try {
+    const p = await e4Put(w, 1000); assert.equal(p.ok, true, p.message);
+    R.st.key = p.key;
+    // engine B cannot reuse build aa: the get removes the entry as incompatible; meanwhile the reader of engine A leases it
+    const g = await w.store.get(p.key, { engine: fakeEngine(BB) });
+    const o = await pending;
+    assert.equal(o.ok, true, o.message); assert.equal(R.st.tries, 1, 'the rename was not retried once the entry was leased');
+    assert.equal(g.ok, false); assert.equal(g.code, SS.CODES.incompatible); assert.equal(g.removed, false); assert.equal(g.removeCode, 'EINUSE'); assert.equal(g.removeRetries, undefined);
+    assert.match(g.message, /not removed: EINUSE \(a reader started using the entry while the removal was being retried\)/);
+    assert.ok(fs.existsSync(o.statePath), 'the lease holder\'s state is still there'); assert.ok(e4Listed(w).includes(p.key), 'the record is kept'); e4Invariant(w, 'get');
+    assert.deepEqual(fs.readdirSync(path.join(w.dir, 'trash')), []);
+    o.release();
+    // once nobody holds it, the next get of engine B removes it
+    const g2 = await w.store.get(p.key, { engine: fakeEngine(BB) }); assert.equal(g2.removed, true); assert.deepEqual(e4Dirs(w), []); e4Invariant(w, 'after the release');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 final review: under the index lock (prune / enforce) and in remove() a lease taken during the retry stops the removal (EINUSE); the folder and its record stay', async () => {
+  let other = null; const leases = [];
+  const R = e4LeaseRename((k) => { leases.push(other.acquire(k)); }), w = e4World(R.fn, { removeRetryDelaysMs: [50, 50, 50] });
+  other = SS.createStore({ dir: w.dir });
+  try {
+    const a = (await e4Put(w, 1000)).key, b = (await e4Put(w, 2000)).key;
+    // prune to 1 entry: the least recently used (a) fails once and is leased by the second store instance inside the rename
+    R.st.key = a;
+    const pr = w.store.prune({ maxEntries: 1 });
+    assert.equal(pr.ok, true); assert.equal(R.st.tries, 1, 'no retry of a leased entry');
+    assert.deepEqual(pr.notRemoved.map((x) => [x.key, x.code, x.retries]), [[a, 'EINUSE', 0]]);
+    assert.deepEqual(pr.removed.map((x) => [x.key, x.reason]), [[b, 'least recently used (limits)']], 'the next least recently used entry is evicted instead');
+    assert.ok(fs.existsSync(path.join(w.dir, 'entries', a, 'state.bin')), 'the leased folder stays'); assert.deepEqual(e4Dirs(w), [a]); e4Invariant(w, 'prune');
+    leases.splice(0).forEach((f) => f());
+    // remove(): the same store leases the entry (held) during the retry
+    const c = (await e4Put(w, 3000)).key; let mine = null;
+    const R2 = e4LeaseRename((k) => { mine = w2.acquire(k); }), w2 = SS.createStore({ dir: w.dir, platform: 'win32', rename: R2.fn, removeRetryDelaysMs: [50, 50] });
+    R2.st.key = c;
+    const r = w2.remove(c);
+    assert.equal(r.ok, false); assert.equal(r.code, SS.CODES.io); assert.equal(r.removeCode, 'EINUSE'); assert.equal(R2.st.tries, 1);
+    assert.match(r.message, /could not be removed: EINUSE \(a reader started using the entry while the removal was being retried\) \(kept in the index\)/);
+    assert.ok(fs.existsSync(path.join(w.dir, 'entries', c, 'state.bin'))); assert.ok(e4Listed(w).includes(c)); e4Invariant(w, 'remove');
+    mine();
+    // the CLI prints EINUSE in plain words
+    R.st.key = a; R.st.tries = 0;   // a is the least recently used of a and c
+    const o = { out: '', err: '' };
+    const io = { out: (t) => { o.out += t; }, err: (t) => { o.err += t; }, engine: fakeEngine(BA), appRoot: ROOT, storeOptions: { platform: 'win32', rename: R.fn, removeRetryDelaysMs: [50] } };
+    assert.equal(await CLI.main(['prune', '--store', w.dir, '--max-entries', '1'], io), 0, o.out + o.err);
+    assert.ok(o.out.includes('\nnot removed (kept in the index; a later prune or put tries again): ' + a + ' (EINUSE: a reader started using it while the removal was being retried)'), o.out);
+    assert.ok(fs.existsSync(path.join(w.dir, 'entries', a, 'state.bin'))); assert.deepEqual(e4Dirs(w), [a]); e4Invariant(w, 'cli');
+  } finally { leases.forEach((f) => f()); w.done(); }
+});
+
+test('M6.6 P e4 final review: put replacing a damaged entry waits asynchronously for the removal retry - the event loop keeps running', async () => {
+  let on = false; const R = e4Rename(() => on), w = e4World(R.fn, { removeRetryDelaysMs: [60, 60, 60, 60, 60] });
+  try {
+    const p = await e4Put(w, 1000); e4Corrupt(w, p.key); on = true;
+    let ticks = 0; const iv = setInterval(() => { ticks++; }, 10);
+    const p2 = await e4Put(w, 1000);
+    clearInterval(iv);
+    assert.equal(p2.ok, false); assert.equal(p2.code, SS.CODES.io); assert.equal(p2.removeCode, 'EPERM'); assert.equal(p2.removeRetries, 5);
+    assert.ok(ticks >= 5, 'timers ran during the 300 ms of retries (' + ticks + ' ticks)'); assert.deepEqual(fs.readdirSync(path.join(w.dir, 'tmp')), []); e4Invariant(w, 'async put');
+    on = false; const p3 = await e4Put(w, 1000); assert.equal(p3.ok, true, p3.message); e4Invariant(w, 'replaced');
+  } finally { w.done(); }
+});
+
+test('M6.6 P e4 final review: a reader of ANOTHER PROCESS that leases the entry during the synchronous retry wait (remove, prune) keeps it (EINUSE, folder and record kept)', { timeout: 60000 }, async () => {
+  // The guard before the wait cannot see this lease (the child takes it after the first failed rename); only the guard after the
+  // synchronous wait can: in one process nothing runs during sleepSync. The child polls for a go-N file (written by the failing rename),
+  // leases the key it names, writes leased-N and holds the lease until rel-N appears.
+  const R = e4LeaseRename(() => { fs.writeFileSync(path.join(sig, 'go-' + n), R.st.key); }), w = e4World(R.fn, { removeRetryDelaysMs: [800] });
+  const sig = path.join(w.base, 'sig'); fs.mkdirSync(sig); let n = 0, child = null;
+  const has = (f) => fs.existsSync(path.join(sig, f));
+  async function until(f, ms) { const t0 = Date.now(); while (!has(f) && Date.now() - t0 < (ms || 10000)) await delay(5); assert.ok(has(f), 'the child wrote ' + f); }
+  try {
+    const a = (await e4Put(w, 1000)).key, b = (await e4Put(w, 2000)).key;
+    const code = 'const fs = require("fs"), path = require("path"); const SS = require(' + JSON.stringify(path.join(ROOT, 'analysis', 'strategy-store.cjs')) + ');'
+      + 'const s = SS.createStore({ dir: ' + JSON.stringify(w.dir) + ' }), sig = ' + JSON.stringify(sig) + '; let n = 1, rel = null; const t0 = Date.now();'
+      + 'const f = (x) => path.join(sig, x + "-" + n); fs.writeFileSync(path.join(sig, "ready"), "");'
+      + 'const iv = setInterval(() => { if (Date.now() - t0 > 30000 || fs.existsSync(path.join(sig, "quit"))) { if (rel) rel(); clearInterval(iv); return; }'
+      + ' if (!rel && fs.existsSync(f("go"))) { rel = s.acquire(fs.readFileSync(f("go"), "utf8")); fs.writeFileSync(f("leased"), ""); }'
+      + ' else if (rel && fs.existsSync(f("rel"))) { rel(); rel = null; fs.writeFileSync(f("done"), ""); n++; } }, 2);';
+    child = cp.spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'inherit', 'inherit'] });
+    await until('ready');
+    // remove(a): the rename fails once, the child leases a during the 800 ms wait -> EINUSE, no retried rename
+    n = 1; R.st.key = a;
+    const r = w.store.remove(a);
+    assert.ok(has('leased-1'), 'the child leased the entry during the wait');
+    assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(r.code, SS.CODES.io); assert.equal(r.removeCode, 'EINUSE'); assert.equal(r.removeRetries, 0); assert.equal(R.st.tries, 1);
+    assert.ok(fs.existsSync(path.join(w.dir, 'entries', a, 'state.bin')), 'the leased folder stays'); assert.ok(e4Listed(w).includes(a), 'the record is kept'); e4Invariant(w, 'remove');
+    assert.deepEqual(fs.readdirSync(path.join(w.dir, 'trash')), []);
+    fs.writeFileSync(path.join(sig, 'rel-1'), ''); await until('done-1');
+    // prune to 1 entry (enforce under the index lock): a is the least recently used; leased during the wait -> notRemoved EINUSE, b evicted
+    n = 2; R.st.key = a; R.st.tries = 0;
+    const pr = w.store.prune({ maxEntries: 1 });
+    assert.ok(has('leased-2'), 'the child leased the entry during the wait');
+    assert.equal(pr.ok, true); assert.equal(R.st.tries, 1, 'no retry of a leased entry');
+    assert.deepEqual(pr.notRemoved.map((x) => [x.key, x.code, x.retries]), [[a, 'EINUSE', 0]]);
+    assert.deepEqual(pr.removed.map((x) => [x.key, x.reason]), [[b, 'least recently used (limits)']]);
+    assert.ok(fs.existsSync(path.join(w.dir, 'entries', a, 'state.bin')), 'the leased folder stays'); assert.deepEqual(e4Dirs(w), [a]); e4Invariant(w, 'prune');
+    fs.writeFileSync(path.join(sig, 'rel-2'), ''); await until('done-2');
+  } finally {
+    try { fs.writeFileSync(path.join(sig, 'quit'), ''); } catch (e) { /* gone */ }
+    if (child && child.exitCode === null) await new Promise((res) => { const t = setTimeout(() => { child.kill(); res(); }, 5000); child.once('exit', () => { clearTimeout(t); res(); }); });
+    w.done();
+  }
+});
+
+test('M6.6 P e4 final review: get - an entry folder removed or replaced by another process between its check and the lease is a miss (lease released, no statePath that is gone)', async () => {
+  const w = world(), realMkdir = fs.mkdirSync;
+  /** Runs fn once, just before the get takes its lease on key (acquire creates leases/<key>): the window another process may hit. */
+  const beforeLease = (key, fn) => { let done = false; fs.mkdirSync = function (p) { if (!done && p === path.join(w.dir, 'leases', key)) { done = true; fn(); } return realMkdir.apply(this, arguments); }; };
+  try {
+    const f1 = path.join(w.base, 's1'); fs.writeFileSync(f1, crypto.randomBytes(1024));
+    const k = (await w.store.put({ specText: SPEC.shared, deals: 1000, engine: fakeEngine(BA), statePath: f1, move: false })).key, d = path.join(w.dir, 'entries', k);
+    // removed: the folder goes to trash/ (as another process's remover does) after the check
+    beforeLease(k, () => fs.renameSync(d, path.join(w.dir, 'trash', k + '-other')));
+    const g = await w.store.get(k, { engine: fakeEngine(BA) });
+    fs.mkdirSync = realMkdir;
+    assert.equal(g.ok, false, 'no hit on a folder that is gone'); assert.equal(g.code, SS.CODES.miss); assert.equal(g.statePath, undefined);
+    assert.equal(fs.existsSync(path.join(w.dir, 'leases', k)), false, 'the lease is released');
+    assert.equal(w.store.list().entries.length, 0, 'the record of the gone folder is dropped (as for an absent entry)');
+    // replaced: another entry folder of the same key (a later put) is placed meanwhile; it is not served by this get, and kept
+    const f2 = path.join(w.base, 's2'); fs.writeFileSync(f2, crypto.randomBytes(1024));
+    assert.equal((await w.store.put({ specText: SPEC.shared, deals: 1000, engine: fakeEngine(BA), statePath: f2, move: false })).ok, true);
+    beforeLease(k, () => { const e = JSON.parse(fs.readFileSync(path.join(d, 'entry.json'), 'utf8')); e.created = new Date(Date.parse(e.created) + 1000).toISOString(); fs.writeFileSync(path.join(d, 'entry.json'), JSON.stringify(e)); });
+    const g2 = await w.store.get(k, { engine: fakeEngine(BA) });
+    fs.mkdirSync = realMkdir;
+    assert.equal(g2.ok, false); assert.equal(g2.code, SS.CODES.miss); assert.equal(fs.existsSync(path.join(w.dir, 'leases', k)), false, 'the lease is released');
+    assert.ok(fs.existsSync(path.join(d, 'state.bin')), 'the new folder stays'); assert.equal(w.store.list().entries.length, 1, 'its record stays');
+    // without a race the get is a hit as before
+    const g3 = await w.store.get(k, { engine: fakeEngine(BA) }); assert.equal(g3.ok, true, g3.message); assert.ok(fs.existsSync(g3.statePath)); g3.release();
+  } finally { fs.mkdirSync = realMkdir; w.done(); }
+});

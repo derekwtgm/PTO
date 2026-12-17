@@ -128,7 +128,7 @@ async function main(argv, io) {
       }
       const r = store.prune({ keys: o.keys, incompatibleWith: engines, maxBytes: o.num.maxBytes, maxEntries: o.num.maxEntries });
       say(r, r.ok ? 'removed ' + r.removed.length + r.removed.map((z) => '\n  ' + z.key + ': ' + z.reason).join('') + (r.skipped.length ? '\nskipped ' + r.skipped.map((z) => z.key + ' (' + z.reason + ')').join(', ') : '')
-        + '\nnow ' + fmtB(r.totalBytes) + ' in ' + r.entries + ' entries' + (r.overLimit ? ' (still over the limits: entries in use or not removable)' : '') + (r.notRemoved && r.notRemoved.length ? '\nnot removed (kept in the index; a later prune or put tries again): ' + r.notRemoved.map((z) => z.key + ' (' + z.code + ')').join(', ') : '') : 'refused: ' + r.message);
+        + '\nnow ' + fmtB(r.totalBytes) + ' in ' + r.entries + ' entries' + (r.overLimit ? ' (still over the limits: entries in use or not removable)' : '') + (r.notRemoved && r.notRemoved.length ? '\nnot removed (kept in the index; a later prune or put tries again): ' + r.notRemoved.map((z) => z.key + ' (' + (z.code === 'EINUSE' ? 'EINUSE: a reader started using it while the removal was being retried' : z.code) + ')').join(', ') : '') : 'refused: ' + r.message);
       return r.ok ? 0 : 1;
     }
     case 'limits': {
