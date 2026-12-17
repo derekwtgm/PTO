@@ -10,6 +10,7 @@ async function run(){
   const session=JSON.parse(fs.readFileSync(ready,'utf8').replace(/^\uFEFF/,''))
   browser=await chromium.launch({channel:'msedge',headless:true})
   page=await browser.newPage({viewport:{width:1660,height:1080}})
+  page.on('requestfailed',r=>{if(r.url().includes('/api/simulator/live538'))console.log('loopback',JSON.parse(r.postData()).op,r.failure()?.errorText)})
   page.on('pageerror',e=>console.log('Page error',e.message))
   page.on('dialog',d=>d.accept())
   await page.goto(session.origin+'/#desktop-token='+session.token)
@@ -63,7 +64,12 @@ async function run(){
    assert.equal(paused.state,'Paused')
    await page.click('#start')
    await page.waitForFunction(()=>live538.state==='Running'||live538.state.startsWith('Disconnected'))
-   await page.waitForFunction(()=>live538.c.tables.every(t=>t.completed>=2||t.tournamentComplete)||live538.stats.failed||live538.state!=='Running',null,{timeout:60000})
+   await page.waitForFunction(({mode,n})=>{
+    if(live538.stats.failed||live538.state!=='Running')return true
+    if(!live538.c.tables.every(t=>t.completed>=2||t.tournamentComplete))return false
+    if(n===10&&new Set(live538.log.map(x=>x.street)).size!==4)return false
+    return mode!=='local'||live538.c.tables.every(t=>new Set(live538.log.filter(x=>x.table===t.id).map(x=>x.actor)).size===8)
+   },{mode,n},{timeout:100000})
    if(n===1||n===10)await page.screenshot({path:path.join(proof,mode+'-'+n+'.png')})
    const d=await end('#liveStop')
    const name=mode==='tournament'?'windows-'+n:mode+'-'+n
@@ -109,6 +115,24 @@ async function run(){
    if(name==='minimum')assert(d.log.some(x=>x.allIn))
    console.log(name,d.stats)
   }
+  // Drop a response after the host creates a real pending screen ticket.
+  let dropped=false
+  const lose=async route=>{
+   const q=JSON.parse(route.request().postData())
+   if(!dropped&&q.op==='solve'){
+    dropped=true
+    const response=await route.fetch();assert(response.ok())
+    await route.abort('failed');return
+   }
+   return route.continue()
+  }
+  await page.route('**/api/simulator/live538',lose)
+  await begin(1,'local')
+  await page.waitForFunction(()=>live538.stats.confirmed>=2||live538.stats.failed)
+  const recovered=await end('#liveStop')
+  await page.unroute('**/api/simulator/live538',lose)
+  write('transport',recovered)
+  assert(dropped&&recovered.events.some(x=>x.transport)&&recovered.stats.failed===0&&recovered.log[0].id===2&&recovered.log[0].revision===0)
   const faults=[]
   for(const scenario of ['changed-hand','worker-refusal','missing-confirmation','emergency-in-flight','target-crash']){
    const local=scenario==='target-crash'||scenario==='missing-confirmation'
@@ -157,6 +181,8 @@ async function run(){
   }
  }catch(e){
   if(page){
+   const state=await page.evaluate(()=>window.live538?{events:live538.events,stats:live538.stats,state:live538.state}:{}).catch(()=>({}))
+   write('failed-session',state)
    console.error(await page.locator('#process68').textContent({timeout:2000}),await page.locator('#liveStatus').textContent())
    await page.screenshot({path:path.join(proof,'error.png')})
   }

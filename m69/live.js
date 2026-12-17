@@ -156,9 +156,26 @@ class Live {
    id=++this.id;abort.requestId=id
    let s=this.local?null:capture(t,id,this.options)
    const request=this.local?null:t.request('check',0,due)
-   const q={table,id,due:Math.floor(Date.now()-(this.now()-due))}
+   let q={table,id,due:Math.floor(Date.now()-(this.now()-due))}
    this.stats.requested++
-   const response=await this.api(this.message('solve',{...q,wire:s?.base}),abort.signal)
+   const ask=()=>this.api(this.message('solve',{...q,wire:s?.base}),abort.signal)
+   let response
+   try{response=await ask()}catch(e){
+    // A solve has no authority to send an action. Fence its ID at the host
+    // before requesting a fresh observation. Never resubmit an input command.
+    if(!e.transport||abort.signal.aborted||this.now()-due>=850)throw e
+    stillCurrent()
+    const cancel=await this.api(this.message('cancel',{table,id}))
+    check(cancel.running&&cancel.version===version,'Cancellation not acknowledged')
+    stillCurrent()
+    if(!this.local)check(capture(t,id,this.options).key===s.key,'Changed state after transport loss')
+    this.events.push({table,id,reason:'Lost solve transport • ticket cancelled before fresh observation',dispatched:false,transport:true})
+    if(this.events.length>1000)this.events.shift()
+    this.stats.blocked++;this.stats.requested++
+    id=++this.id;abort.requestId=id;q={...q,id}
+    if(!this.local)s=capture(t,id,this.options)
+    response=await ask()
+   }
    stillCurrent()
    const {decision:d,frame:f,wire}=response
    if(this.local){
@@ -222,10 +239,15 @@ const $=id=>document.getElementById(id),w=root.workbench,host=root.WorkbenchDesk
 let live,pinging=false,closing=Promise.resolve()
 async function api(message,signal){
  check(host,'Use START-DESKTOP.cmd')
- const res=await fetch('/api/simulator/live538',{method:'POST',headers:{'X-EightMax-Session':host.secret,'Content-Type':'text/plain'},
+ let res,body
+ try{res=await fetch('/api/simulator/live538',{method:'POST',headers:{'X-EightMax-Session':host.secret,'Content-Type':'text/plain'},
   body:JSON.stringify(message),keepalive:['stop','emergency'].includes(message.op),
   signal:signal?AbortSignal.any([signal,AbortSignal.timeout(2300)]):AbortSignal.timeout(5000)})
- const body=await res.json()
+ body=await res.json()
+ }catch(e){
+  if(!signal?.aborted&&e instanceof TypeError)throw Object.assign(Error('Connection lost during '+message.op),{transport:true})
+  throw e
+ }
  if(!res.ok)throw Object.assign(Error([body.code,body.error].join(' • ')),{refused:res.status===409})
  return body
 }
