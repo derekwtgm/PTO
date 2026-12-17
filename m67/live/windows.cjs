@@ -32,6 +32,15 @@ async function test(){
    await page.click('#stop')
    const stopped=await count();await page.waitForTimeout(600);assert.equal(await count(),stopped)
    const data=await page.evaluate(()=>({log:live538.log,state:live538.state,hands:live538.c.tables.map(t=>t.completed),total:live538.c.totalActions}))
+   assert(data.log.every(d=>d.mode==='tournament'))
+   for(let i=1;i<=n;i++){
+    const rows=data.log.filter(d=>d.table===i)
+    const end=rows.find(d=>d.completed===1)
+    const next=rows.find(d=>d.hand===2)
+    assert(end&&next)
+    const fields=next.request.split(' ').map(Number)
+    for(let seat=0;seat<8;seat++)assert.equal(fields[7+4*seat]+fields[9+4*seat],end.stacksAfter[seat])
+   }
    assert.equal(data.state,'Emergency stop');assert.equal(data.total,data.log.length)
    assert.equal(new Set(data.log.map(x=>[x.table,x.hand,x.revision].join())).size,data.total)
    assert(data.log.every(x=>x.applied&&x.after>x.revision&&x.build==='6c98cd727a915fec'))
@@ -41,6 +50,27 @@ async function test(){
    fs.writeFileSync('../../proof/windows-'+n+'.json',JSON.stringify({summary,...data}))
    await page.screenshot({path:'../../proof/table-'+n+'.png'})
   }
+  await page.selectOption('#table-count','1')
+  await page.waitForTimeout(250)
+  await page.fill('#depth538','2.5,3,4,5,6,7,8,9')
+  await page.click('#start')
+  await page.waitForFunction(()=>live538.state!=='Running',null,{timeout:120000})
+  const finish=await page.evaluate(()=>({state:live538.state,log:live538.log,stacks:live538.c.tables[0].players.map(p=>p.stack)}))
+  assert.equal(finish.state,'Tournament complete')
+  assert.deepEqual(finish.stacks.filter(Boolean),[4450])
+  fs.writeFileSync('../../proof/tournament.json',JSON.stringify(finish))
+  console.log('Tournament completed',finish.log.length,finish.stacks)
+  await page.click('#reset')
+  await page.waitForTimeout(250)
+  await page.selectOption('#mode538','fixed')
+  await page.click('#start')
+  await page.waitForFunction(()=>live538.log.length>2)
+  await page.click('#liveStop')
+  const len=await page.evaluate(()=>live538.log.length)
+  await page.waitForTimeout(600)
+  assert.equal(await page.evaluate(()=>live538.log.length),len)
+  assert.equal(await page.evaluate(()=>live538.state),'Stopped')
+  console.log('Normal stop passed')
  }catch(e){if(browser){const p=browser.contexts()[0]?.pages()[0];if(p){console.error(await p.locator('#liveStatus').textContent({timeout:2000}));await p.screenshot({path:'../../proof/error.png'})}}throw e}
  finally{proc.kill();if(browser)await browser.close()}
 }

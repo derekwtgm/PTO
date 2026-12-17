@@ -8,7 +8,7 @@ def replace(s,a,b):
  return s.replace(a,b)
 if sys.argv[1]=='seal':
  paths=sorted(p for p in Path('.').rglob('*') if p.is_file() and p!=Path('SHA256SUMS.txt'))
- Path('SHA256SUMS.txt').write_text(''.join(f'{sha(p)}  {p.as_posix()}\n' for p in paths),encoding='utf8')
+ Path('SHA256SUMS.txt').write_text(''.join(f'{sha(p)}  {p.as_posix()}\n' for p in paths),encoding='utf8',newline='\n')
  sys.exit()
 folder=Path('solvers/eightmax-5.38')
 folder.mkdir(exist_ok=True)
@@ -36,9 +36,10 @@ s=replace(s,a,'        if(r.Method=="POST"&&r.Path=="/api/simulator/live538"){Li
 host.write_text(s,encoding='utf-8-sig')
 panel="""<section class="panel" style="padding:16px;margin-bottom:12px">
 <label><input type="checkbox" checked id="liveEnable"> Enable live solver execution · 5.38 · Integrated simulator only</label>
+<select id="mode538" aria-label="Game mode"><option value="tournament">Tournament · carry stacks</option><option value="fixed">Independent hands</option></select>
 <label>Stacks in BB <input style="width:175px" id="depth538" value="25" title="One value or eight comma-separated depths"></label>
 <button class="quiet" id="liveStop">Stop</button> <button class="quiet" id="history538">Execution history ↓</button>
-<p id="liveStatus" role="status"></p><span class="muted">Experimental chip EV · 16,384 samples · uniform opponents call then check down · no equilibrium approval. Stacks reset per hand. Reset after Stop.</span></section>"""
+<p id="liveStatus" role="status"></p><span class="muted">Experimental chip EV · 16,384 samples · uniform opponents call then check down · no equilibrium approval. One opening size per street, no re-raises. Reset after Stop.</span></section>"""
 shutil.copyfile(here/'live.js','src/live538.js')
 for file in ['START.html','dashboard.html','src/app.js']:
  p=Path(file)
@@ -51,9 +52,31 @@ for file in ['START.html','dashboard.html','src/app.js']:
   tag='<script>'+Path('src/live538.js').read_text(encoding='utf8')+'</script>' if file=='START.html' else '<script src="src/live538.js"></script>'
   s=s[:s.rindex('</body>')]+tag+s[s.rindex('</body>'):]
  if file!='dashboard.html':
+  s=replace(s,"$('start').textContent=c.totalActions?'▶  Resume simulation':'▶  Start simulation';","$('start').textContent=c.running?'Running':c.totalActions?'Resume':'Start';if(window.live538?.c===c&&['Stopped','Tournament complete'].includes(window.live538.state))$('start').disabled=true;")
   s=replace(s,'let coordinator=new E.Coordinator(10)','let coordinator=new E.Coordinator(1)')
-  s=s.replace('Each new hand resets all stacks to 25 BB.','Each new hand resets the configured stacks.')
+  s=s.replace('Each new hand resets all stacks to 25 BB.','Tournament stacks carry over. Independent hands reset stacks.')
   s=replace(s,'function reset(count){coordinator=', 'function reset(count){coordinator.pause();coordinator=')
   s=replace(s,'replaceSession(next){coordinator=', 'replaceSession(next){coordinator.pause();coordinator=')
+ s=s.replace('Decision execution is disabled in this release;', 'Imported profiles are inspection only. For 5.38 use Table control.').replace('This release never starts an engine process','Inspection profiles cannot start processes')
  p.write_text(s,encoding='utf8')
 shutil.copytree(here,'m67/live',dirs_exist_ok=True)
+# Pin independently measured Windows bytes from solver run 50073000884
+# and the manifest downloaded from Workbench run 50073863932.
+programHash='98ef7fec6e66b79b2dd1f5e03219ad3dfa3967bf1ffc5fee14bc448803fc09c5'
+manifestHash='9b11262321fe8eeeb7796e167cfff9fd6e163b4d5d88095a344e3e57d4874595'
+assert sha(exe)==programHash and sha(manifest)==manifestHash
+p=Path('tests/fixtures/m65/pinned-engines-0370m65.cjs')
+mark='const ENGINES = Object.freeze({'
+p.write_text(replace(p.read_text(encoding='utf8'),mark,mark+"""
+  'eightmax-5.38': Object.freeze({
+    manifestSha256: '%s', program: 'solvers/eightmax-5.38/mwcli.exe',
+    programSha256: '%s', status: 'supported' }),"""%(manifestHash,programHash)),encoding='utf8')
+p=Path('tests/engine-manager-0370m65.test.cjs')
+s=p.read_text(encoding='utf8').replace("'eightmax-5.36', 'eightmax-5.37']","'eightmax-5.36', 'eightmax-5.37', 'eightmax-5.38']",3).replace("['eightmax-5.37', 'default']","['eightmax-5.38', 'default']").replace("for (const id of ['eightmax-5.37',","for (const id of ['eightmax-5.38', 'eightmax-5.37',",1).replace("'eightmax-5.37', 'the newest supported engine is 5.37'","'eightmax-5.38', 'the newest supported engine is 5.38'")
+p.write_text(s,encoding='utf8')
+p=Path('tests/engines-537-0370m66.test.cjs')
+s=p.read_text(encoding='utf8')
+s=s.replace("'eightmax-5.37:supported']","'eightmax-5.37:supported', 'eightmax-5.38:supported']")
+pos=s.index("tmp('m66-rw1-win-')")
+s=s[:pos]+s[pos:].replace("['eightmax-5.37', 'default']","['eightmax-5.38', 'default']").replace(r'eightmax-5\.37 \(EightMax 5\.37, build 7f6da16c6019e6a4',r'eightmax-5\.38 \(EightMax 5\.38, build 6c98cd727a915fec').replace("for (const id of ['eightmax-5.37',","for (const id of ['eightmax-5.38', 'eightmax-5.37',")
+p.write_text(s,encoding='utf8')

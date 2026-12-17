@@ -8,7 +8,7 @@ function capture(t,id){
  check(l&&t.pending.has(t.actor)&&!t.error&&t.seats===8&&t.players.length===8&&
   t.blinds.ante===10&&t.blinds.sb===50&&t.blinds.bb===100&&
   ({preflop:0,flop:3,turn:4,river:5})[t.street]===t.board.length,'Invalid table or street')
- check(t.players.filter(q=>!q.folded).length>=2&&t.players.every(q=>q.cards.length===2&&
+ check(t.players.filter(q=>!q.folded).length>=2&&t.players.every(q=>(q.cards.length===2||(t.persistentStacks&&q.folded&&q.stack===0&&q.total===0&&q.cards.length===0))&&
   typeof q.folded==='boolean'&&q.bet<=t.currentBet)&&t.board.concat(...t.players.map(q=>q.cards))
   .every(c=>Number.isInteger(c)&&c>=0&&c<52),'Invalid cards or contributions')
  const raise=l.canRaise&&t.currentBet===(t.street==='preflop'?100:0)?Math.min(l.maxRaiseTo,Math.max(l.minRaiseTo,t.currentBet+Math.round((t.pot()+l.callAmount)/2))):0
@@ -51,7 +51,13 @@ class Live {
   const version=this.version,epoch=t.epoch,c=this.c
   try{
    if(t.status==='ready'||t.status==='complete'){
-    t.startHand();c.record(t,'Deal');t.due=this.now()
+    if(!t.startHand()){
+     t.pause();c.event('winner',t.id,'Tournament complete • seat '+(1+t.players.findIndex(p=>p.stack>0)))
+     if(c.tables.every(table=>table.tournamentComplete)){this.stop();this.state='Tournament complete';this.render()}
+     return
+    }
+    c.record(t,'Deal')
+    if(t.status==='complete'){t.due=this.now()+150;return}
    }
    const id=++this.id,s=capture(t,id),start=this.now(),r=t.request('check',0,start)
    const before={id,table:t.id,hand:t.hand,actor:t.actor,street:t.street,revision:t.revision,pot:t.pot(),request:s.wire}
@@ -68,7 +74,7 @@ class Live {
    check(t.revision>r.revision&&t.actions===actions+1&&
     (t.status==='complete'?t.awards.reduce((a,b)=>a+b,0):t.pot())===before.pot+paid,'Action confirmation failed')
    const latency=this.now()-t.due
-   const entry={...before,...d,paid,latency,after:t.revision,potAfter:t.pot(),completed:t.completed,awards:t.awards,applied:true}
+   const entry={...before,...d,paid,latency,stacksAfter:t.players.map(p=>p.stack),mode:t.persistentStacks?'tournament':'independent',after:t.revision,potAfter:t.pot(),completed:t.completed,awards:t.awards,applied:true}
    this.log.push(entry);if(this.log.length>10000)this.log.shift()
    c.totalActions++
    const label='5.38 • '+d.type+(d.amount?' to '+d.amount/100:d.type==='call'?' '+paid/100:'')+' BB • '+latency.toFixed(0)+' ms'
@@ -95,10 +101,11 @@ function render(){
    ' • native '+d.ms.toFixed(1)+' ms • total '+d.latency.toFixed(0)+' ms • continue EV '+(d.continueEV/100).toFixed(3)+' ± '+(d.se/100).toFixed(3)+' BB (1 SE)':' | 5.38 awaiting first decision')
  w.render()
  const active=live&&w.coordinator===live.c
+ $('mode538').disabled=!!active
  $('liveEnable').disabled=$('depth538').disabled=!!active
  $('liveStop').disabled=!active||!['Running','Paused'].includes(live.state)
  $('history538').disabled=!live?.log.length
- if(active)$('start').textContent=live.state==='Paused'?'Resume 5.38':'Start 5.38'
+ if(active&&live.state==='Running')$('start').textContent='Running 5.38'
 }
 const oldStart=$('start').onclick
 $('start').onclick=()=>{
@@ -108,9 +115,12 @@ $('start').onclick=()=>{
   const c=w.coordinator
   check(!c.stopped&&!c.running&&!root.workbenchBenchmarkBusy&&!root.workbenchImageValidationBusy,'Reset or stop other work first')
   if(!live||live.c!==c){
+   if(live)live.stop()
    check(!c.tables.some(t=>t.hand),'Reset to start a native session')
-   const stacks=$('depth538').value.split(',').map(x=>Number(x)*100)
+   const stacks=$('depth538').value.split(',').map(x=>/^\d+(?:\.\d{1,2})?$/.test(x.trim())?Math.round(Number(x)*100):NaN)
    check([1,8].includes(stacks.length)&&stacks.every(x=>Number.isSafeInteger(x)&&x>=210&&x<=1000000),'Enter one or eight stack sizes from 2.1 to 10000 BB')
+   const tournament=$('mode538').value==='tournament'
+   c.tables=c.tables.map(t=>new root.WorkbenchSimTournament.TournamentTable(t.id,t.rng.state,8,{persistentStacks:tournament}))
    for(const t of c.tables)t.setNextStacks(stacks.length===1?Array(8).fill(stacks[0]):stacks)
    live=new Live(c,request,render)
    root.live538=live
