@@ -1,0 +1,43 @@
+<!doctype html><meta charset=utf-8><title>EightMax • Platforms</title>
+<style>body{background:#0c1625;color:#eff6ff;font:16px system-ui;margin:5% auto;width:min(94%,1040px)}section{background:#152338;border-radius:16px;padding:20px;margin:16px 0}button,input,select{background:#253955;color:white;border:1px solid #445874;border-radius:7px;padding:10px;margin:5px;font:inherit}button{cursor:pointer}button:hover{border-color:white}button:disabled{opacity:.45}small,b{color:#6ee7cf}pre{overflow:auto;line-height:1.7}#start{background:#087965}#panic{background:#ad3045;float:right}</style>
+<button id=panic>Emergency stop</button><small>EIGHTMAX / 6.10 PREVIEW</small><h1>External platforms</h1>
+<section><select id=mode><option value=local>Local • eight simulated seats</option><option value=open>Open Poker • unverified</option></select>
+<label>Tables <input id=n type=number min=1 max=10 value=1></label>
+<label>Local BB <input id=bb type=number min=2.1 max=10000 value=25></label>
+<p id=auth hidden>Virtual chips only • one bot seat • 2,000 chip buy-in. Pause disconnects. Use a fresh Start to reconnect.<br><input id=key type=password autocomplete=off placeholder="Session API key"><button id=test>Test login</button></p>
+<input id=label placeholder="Profile name"><button id=save>Save profile</button><select id=profiles></select><button id=remove>Remove</button>
+</section>
+<section><button id=start>Start</button><button id=pause>Pause</button><button id=stop>Stop</button><button id=download>Export confirmed actions</button>
+<p><b id=status>Ready</b></p><div id=stats></div><div id=tables></div></section>
+<h3>Recent confirmations</h3><pre id=historylog></pre>
+<script>
+const el=id=>document.getElementById(id),token=location.hash.slice(1)
+history.replaceState(null,'','/')
+const config=()=>({mode:el('mode').value,n:+el('n').value,bb:+el('bb').value})
+function change(){let open=config().mode==='open';el('auth').hidden=!open;if(open)el('n').value=1;el('n').disabled=open;el('key').value=''}
+el('mode').onchange=change
+let saved=JSON.parse(localStorage.profiles||'[]')
+function refresh(){localStorage.profiles=JSON.stringify(saved);el('profiles').replaceChildren(new Option('Load profile',''),...saved.map((v,i)=>new Option(v.name,i)))}
+refresh()
+el('save').onclick=()=>{let name=el('label').value.trim();if(name){saved=saved.filter(p=>p.name!==name);saved.push({name,...config()});refresh()}}
+el('profiles').onchange=()=>{let v=saved[el('profiles').value];if(v){for(let k of ['mode','n','bb'])el(k).value=v[k];el('label').value=v.name;change()}}
+el('remove').onclick=()=>{if(el('profiles').value!==''){saved.splice(+el('profiles').value,1);refresh()}}
+async function send(op,i){
+ try{
+ let r=await fetch('/',{method:'POST',headers:{authorization:token},body:JSON.stringify({op,i,...config(),test:i==='test',key:op==='start'?el('key').value:undefined})})
+ if(!r.ok)throw Error()
+ const v=await r.json()
+ if(op==='export'){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(v)]));a.download='confirmed.json';a.click();return}
+ el('status').textContent=v.paused?'Paused':v.status
+ el('stats').textContent=Object.entries(v.counts).map(([k,n])=>k+' '+n).join('   •   ')
+ for(let id of ['start','mode','n','bb','profiles','test'])el(id).disabled=v.active||(id==='n'&&config().mode==='open')
+ el('pause').textContent=v.paused?'Resume':'Pause'
+ el('historylog').textContent=v.recent.reverse().map(x=>'T'+x.table+'  Hand '+x.hand+'  Seat '+(x.seat+1)+'  Pot '+x.pot+'  '+x.action+' '+(x.amount||'')+'  '+x.totalMs+' ms').join('\n')
+ el('tables').replaceChildren()
+ if(v.active&&config().mode==='local')for(let j=0;j<config().n;j++){let b=document.createElement('button');b.textContent=(v.held.includes(j)?'Resume':'Hold')+' T'+(j+1);b.onclick=()=>send('hold',j);el('tables').append(b)}
+ }catch{el('status').textContent='Check connection and profile settings';if(op==='start')alert('Start rejected. Check table count, stack and key.')}
+}
+for(let id of ['start','stop','pause','test','panic','download'])el(id).onclick=()=>send(({test:'start',panic:'emergency',download:'export'})[id]||id,id)
+onkeydown=e=>{if(e.key==='Escape')send('emergency')}
+setInterval(()=>send('status'),1300)
+</script>

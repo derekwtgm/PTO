@@ -1,0 +1,4 @@
+# EightMax platform preview
+Extract both ZIP layers. Launch START-PLATFORMS.cmd and keep the console open. START-DESKTOP.cmd still starts 6.9. Use one session at a time. Local runs the eight-seat reference game with live 5.39. Profile storage lasts for the current browser origin. Export confirmed actions before closing. History retains the last 50,000 confirmations.
+
+Open Poker is experimental and requires a self-host bot key. Use Test login first. Start joins one virtual-chip lobby with 2,000 chips. Pause disconnects. Check the platform before restarting after an uncertain send. A stopped session cannot recall an action. No automatic reconnect. The adapter requires a complete preflop baseline and matching snapshots. Unsupported states stop play. Live acceptance is pending. See https://docs.openpoker.ai/api-reference/websocket-protocol/

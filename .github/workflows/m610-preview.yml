@@ -1,0 +1,38 @@
+name: Platform preview
+on:
+  push:
+    branches: [workbench-0370-milestone-6.10]
+    paths: ['m610/**', '.github/workflows/m610-preview.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: m610
+      - uses: actions/download-artifact@v4
+        with:
+          name: M69-Windows
+          run-id: 50141068222
+          github-token: ${{ github.token }}
+      - shell: bash
+        run: |
+          set -euo pipefail
+          echo "3f81d56135d1dac21cbaf3bf6166e337545d33b5566b23cca0c8213413c08fe1  EightMax-M69-Windows-x64.zip" | sha256sum -c -
+          python -m zipfile -e EightMax-M69-Windows-x64.zip stage
+          cp -r m610 stage/EightMax-Test-Workbench/
+          cd stage/EightMax-Test-Workbench
+          sha256sum --quiet -c SHA256SUMS.txt
+          cp m610/START-PLATFORMS.cmd .
+          runtime/node/node.exe m610/test.cjs
+          sha256sum m610/* START-PLATFORMS.cmd >> SHA256SUMS.txt
+          cd ..
+          python -m zipfile -c ../M610-preview.zip EightMax-Test-Workbench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M610-preview
+          path: M610-preview.zip
