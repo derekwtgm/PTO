@@ -25,7 +25,7 @@ function begin(q){
  if(paused||held.has(i)||Date.now()-start>=1500){counts.blocked++;if(!game)fail();return}
  const entry={session,mode:q.mode,table:i+1,hand:t.hand,seat:t.seat,street:t.street,pot:t.pot,action:d.type,amount:d.amount,ms:Date.now()-start}
  if(game){
- if(t.commit(id,d,start+1500))counts.hands++
+ entry.revision=t.state.revision;entry.complete=t.commit(id,d,start+1500);if(entry.complete)counts.hands++
  counts.sent++;confirm(entry,start)
  }else{
  const key=randomUUID(),cmd=t.command(key,d)
@@ -91,7 +91,7 @@ const server=http.createServer(async(req,res)=>{
  if(q.op==='stop'||q.op==='emergency')stop(q.op)
  if(q.op==='pause'&&active){if(ws)stop('Disconnected • fresh Start required');else paused=!paused}
  if(q.op==='hold'&&active&&!ws){if(held.has(q.i))held.delete(q.i);else held.add(q.i)}
- res.end(JSON.stringify(q.op==='export'?log:{active,status,paused,counts,held:[...held],recent:log.slice(-8)}))
+ res.end(JSON.stringify(q.op==='export'?{actions:log,localByTableAndSeat:require("./stats.cjs")(log)}:{active,status,paused,counts,held:[...held],recent:log.slice(-8)}))
  }catch{res.writeHead(400).end()}
 })
 setInterval(()=>{if(active&&Date.now()-last>7000)stop('Dashboard disconnected')},500)

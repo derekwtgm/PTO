@@ -23,3 +23,7 @@ if(process.platform==='win32'){
  const s=fixture(1,25).next(0)
  solve(1,s.state,new AbortController().signal).then(d=>{s.commit(1,d,Date.now()+1200);console.log('native confirmed')})
 }
+const ag=require('./stats.cjs')
+const sample=['raise','raise','raise','fold'].map((action,seat)=>({seat,action,session:'t',mode:'local',street:0,table:1,hand:1,complete:seat===3}))
+assert.equal(ag(sample)['1/2'].three,1)
+assert.equal(ag(sample)['1/3'].four,1)

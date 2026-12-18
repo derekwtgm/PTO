@@ -26,11 +26,13 @@ jobs:
           echo "3f81d56135d1dac21cbaf3bf6166e337545d33b5566b23cca0c8213413c08fe1  EightMax-M69-Windows-x64.zip" | sha256sum -c -
           python -m zipfile -e EightMax-M69-Windows-x64.zip stage
           cp -r m610 stage/EightMax-Test-Workbench/
+          npm install --no-save --ignore-scripts playwright-core@1.56.1
           cd stage/EightMax-Test-Workbench
           sha256sum --quiet -c SHA256SUMS.txt
           cp m610/START-PLATFORMS.cmd .
           runtime/node/node.exe m610/test.cjs
           runtime/node/node.exe m610/acceptance.cjs
+          runtime/node/node.exe m610/browser.cjs
           sha256sum m610/* START-PLATFORMS.cmd >> SHA256SUMS.txt
           cd ..
           python -m zipfile -c ../M610-preview.zip EightMax-Test-Workbench

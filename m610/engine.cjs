@@ -25,7 +25,7 @@ function fixture(count,bb){
  const frames=env.receive({op:'open',v:1,session,count,stacks}).frames
  return {next(i){const f=frames[i],table=i+1
  const state=screenState({id:table,nextStacks:stacks},f)
- return {state,hand:f[2],seat:f[5],street:f[4],pot:f[8],commit(id,d,expires){
+ return {state:{...state,revision:f[3]},hand:f[2],seat:f[5],street:f[4],pot:f[8],commit(id,d,expires){
  legal(state,d);assert(frames[i]===f)
  const a=env.receive({op:'apply',session,v:1,observed:f,table,id,seat:f[5],expires,action:d.type,amount:d.amount}).frames[0]
  assert.deepEqual(a.slice(17,24),[id,['','check','call','fold','raise'].indexOf(d.type),d.amount,f[2],f[3],f[4],f[5]])
