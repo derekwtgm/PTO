@@ -6,6 +6,7 @@
 <label>Local BB <input id=bb type=number min=2.1 max=10000 value=25></label>
 <p id=auth hidden>Virtual chips only • one bot seat • 2,000 chip buy-in. Pause disconnects. Use a fresh Start to reconnect.<br><input id=key type=password autocomplete=off placeholder="Session API key"><button id=test>Test login</button></p>
 <input id=label placeholder="Profile name"><button id=save>Save profile</button><select id=profiles></select><button id=remove>Remove</button>
+<button id=backup>Export profiles</button><label>Import <input type=file id=restore accept=".json"></label>
 </section>
 <section><button id=start>Start</button><button id=pause>Pause</button><button id=stop>Stop</button><button id=download>Export confirmed actions</button>
 <p><b id=status>Ready</b></p><div id=stats></div><div id=tables></div></section>
@@ -22,6 +23,19 @@ refresh()
 el('save').onclick=()=>{let name=el('label').value.trim();if(name){saved=saved.filter(p=>p.name!==name);saved.push({name,...config()});refresh()}}
 el('profiles').onchange=()=>{let v=saved[el('profiles').value];if(v){for(let k of ['mode','n','bb'])el(k).value=v[k];el('label').value=v.name;change()}}
 el('remove').onclick=()=>{if(el('profiles').value!==''){saved.splice(+el('profiles').value,1);refresh()}}
+el('backup').onclick=()=>{
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved)]));a.download='platform-profiles.json';a.click()
+}
+el('restore').onchange=async e=>{
+ try{
+ const file=e.target.files[0];if(file.size>65536)throw Error()
+ const imported=JSON.parse(await file.text()).map(({name,mode,n,bb})=>{
+ if(typeof name!=='string'||name.length>64||!['local','open'].includes(mode)||!Number.isInteger(n)||n<1||n>10||!Number.isFinite(bb)||bb<2.1||bb>10000)throw Error()
+ return {name,mode,n,bb}
+ })
+ saved=saved.concat(imported);refresh()
+ }catch{alert('Invalid profiles')}
+}
 async function send(op,i){
  try{
  let r=await fetch('/',{method:'POST',headers:{authorization:token},body:JSON.stringify({op,i,...config(),test:i==='test',key:op==='start'?el('key').value:undefined})})

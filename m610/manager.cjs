@@ -97,5 +97,6 @@ const server=http.createServer(async(req,res)=>{
 setInterval(()=>{if(active&&Date.now()-last>7000)stop('Dashboard disconnected')},500)
 server.listen(0,'127.0.0.1',()=>{
  host='127.0.0.1:'+server.address().port
+ if(process.send)return process.send('http://'+host+'/#'+token)
  require('node:child_process').spawn('cmd.exe',['/c','start','','http://'+host+'/#'+token],{stdio:'ignore'}).on('error',()=>console.error('Browser unavailable'))
 })

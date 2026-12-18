@@ -13,7 +13,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           filter: blob:none
-          sparse-checkout: m610
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /m610/
       - uses: actions/download-artifact@v4
         with:
           name: M69-Windows
@@ -29,6 +30,7 @@ jobs:
           sha256sum --quiet -c SHA256SUMS.txt
           cp m610/START-PLATFORMS.cmd .
           runtime/node/node.exe m610/test.cjs
+          runtime/node/node.exe m610/acceptance.cjs
           sha256sum m610/* START-PLATFORMS.cmd >> SHA256SUMS.txt
           cd ..
           python -m zipfile -c ../M610-preview.zip EightMax-Test-Workbench
