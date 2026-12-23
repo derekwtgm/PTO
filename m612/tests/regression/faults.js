@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Shows that the old tests really test the seven modules: puts one wrong rule at a time into a copy and expects a test to
-// fail. A fault that no test notices is reported, with exit code 1.
+// fail that passes without the fault. A fault that no test notices is reported, with exit code 1.
 //
 //   node tests/regression/faults.js --base66 <EightMax-Test-Workbench of 6.6, unpacked> --out <new empty folder>
 'use strict'
@@ -28,8 +28,13 @@ if (!base || !out || !fs.existsSync(path.join(base, 'src/engine.js')) || (fs.exi
 }
 const tree = path.join(out, 'tree')
 fs.cpSync(base, tree, { recursive: true })
+// The ZIP of the release has no Linux permission bits; its shell fixtures need them.
+for (const f of fs.readdirSync(path.join(tree, 'tests/fixtures'), { recursive: true })) if (f.endsWith('.sh')) fs.chmodSync(path.join(tree, 'tests/fixtures', f), 0o755)
 for (const d of ['home', 'tmp']) fs.mkdirSync(path.join(out, d))
 const env = { PATH: path.dirname(process.execPath) + ':/usr/bin:/bin', LANG: 'C.UTF-8', HOME: path.join(out, 'home'), TMPDIR: path.join(out, 'tmp') }
+
+const run = (test) => { const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', 'tests/' + test.file], { cwd: tree, env, encoding: 'utf8', timeout: 300000 }); return r.status === 0 ? null : /^not ok \d+ - (.*)$/m.exec(r.stdout)?.[1] ?? 'exit code ' + r.status }
+const healthy = new Map(), passes = (test) => { if (!healthy.has(test.file)) healthy.set(test.file, run(test) === null); return healthy.get(test.file) }
 
 let missed = 0
 for (const [file, right, wrong, what] of FAULTS) {
@@ -38,15 +43,15 @@ for (const [file, right, wrong, what] of FAULTS) {
   // Without the release tests: they compare file hashes, so they notice any change at all. Tests that use few modules
   // come first, because they are the ones about this module.
   const tests = require('./tests-66.json').tests.filter((t) => t.quick && t.uses.includes(name) && !t.file.startsWith('release-')).sort((a, b) => a.uses.length - b.uses.length)
-  fs.writeFileSync(path.join(tree, 'src', file), text.replace(right, () => wrong))
+  const target = path.join(tree, 'src', file)
   let noticed = ''
   for (const t of tests) {
-    const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', 'tests/' + t.file], { cwd: tree, env, encoding: 'utf8', timeout: 300000 })
-    if (r.status !== 0) { noticed = t.file + ', test "' + (/^not ok \d+ - (.*)$/m.exec(r.stdout)?.[1] ?? 'exit code ' + r.status) + '"'; break }
+    fs.writeFileSync(target, text.replace(right, () => wrong)); const failed = run(t); fs.writeFileSync(target, text)
+    if (failed !== null && passes(t)) { noticed = t.file + ', test "' + failed + '"'; break }
   }
-  fs.writeFileSync(path.join(tree, 'src', file), text)
   if (!noticed) missed++
   console.log(file + ': ' + what + '\n    ' + (noticed ? 'noticed by ' + noticed : 'NOT NOTICED by ' + tests.length + ' tests'))
 }
 console.log('\n' + (FAULTS.length - missed) + ' of ' + FAULTS.length + ' faults noticed.')
+const sick = [...healthy].filter(([, ok]) => !ok).map(([file]) => file); if (sick.length) console.log('These tests fail here even without a fault and were not counted: ' + sick.join(', '))
 process.exit(missed ? 1 : 0)

@@ -13,12 +13,12 @@ real PC can show is in section 5 of the progress report.
 | `dashboard.txt` | Every page of the dashboard, most of them with a stand-in for the service | Linux, Chromium |
 | `browser.txt` | The dashboard used with mouse and keyboard, with the real service and solver | Linux, Chromium |
 | `platform.txt` | The bot interface with a stand-in for the platform. **Never with the real service** | Linux |
-| `faults.txt`, `faults.json` | 53 rules of the core, broken on purpose one at a time: does a test notice? | Linux |
+| `faults.txt`, `faults.json` | Rules of the core, broken on purpose one at a time: does a test notice? | Linux |
 | `launcher.txt` | The start program `EightMax Workbench.exe` | Wine |
 | `package.txt` | Build tools, content of all packages, second build with the same bytes, Setup, update, uninstall | Linux and Wine |
 | `windows.txt`, `windows.json` | The finished package from Setup to uninstall, ten tables, "Test this PC" | Wine |
 | `windows-long.txt`, `windows-long.json` | The same with a long time of play | Wine |
-| `stability.txt`, `stability.json` | Long run with ten tables; all rules are checked in every state, and the history files at the end | Linux |
+| `stability.txt`, `stability.json` | Long run with ten tables; all rules are checked in every state, and the history files after every session | Linux |
 | `regression/` | The tests of milestone 6.6, 6.10 and of the solver 5.39 | Linux and Wine |
 
 In the logs the folder names of the computer are replaced by words in angle brackets, such as `<work>`.

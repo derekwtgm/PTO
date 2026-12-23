@@ -49,8 +49,8 @@ More tests were skipped here than in the release's own Linux run, because that r
 solvers 5.36 and 5.37. The Windows run of the release used exactly the `node.exe` that this app contains.
 
 `faults.txt` shows that these tests do look at the rules: ten deliberate mistakes, for example a wrong small blind with
-two players or a lost odd chip in a split pot, were each noticed by a test. Tests that only compare checksums did not
-count.
+two players or a lost odd chip in a split pot, were each noticed by a test that passes without the mistake. Tests that
+only compare checksums did not count.
 
 ## The solver
 
@@ -145,7 +145,7 @@ passed and both solver builds agree.
 
     node tests/regression/faults.js --base66 <folder> --out <new folder>
 
-puts the ten wrong rules into a copy, one at a time. It takes about half a minute.
+puts the ten wrong rules into a copy, one at a time. It takes about a minute.
 
 ## Files
 
