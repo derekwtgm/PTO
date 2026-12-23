@@ -40,17 +40,19 @@ const read = (page) => page.evaluate(() => {
     seats: [...t.querySelectorAll('.seat')].map((s) => ({ position: text(s.querySelector('.pos')), stack: text(s.querySelector('.stack')), cards: [...s.querySelectorAll('.card')].map(card), dealer: !s.querySelector('.dealer').hidden, word: text(s.querySelector('.word')), amount: text(s.querySelector('.amount')) })),
   }))
 })
+/** The first raise of a round after the flop is a bet. */
+const opens = (t, a) => a.street !== 'preflop' && t.actions.filter((x) => x.street === a.street && x.type === 'raise')[0] === a
 /** The same, worked out from what the service says, without any code of the page. */
 function expected(state, all = true) {
   const card = (c) => RANKS[c >> 2] + 'cdhs'[c & 3], inBB = (chips, bb) => { const tenths = Math.round(chips * 10 / bb); return (tenths >= 10000 ? String(Math.round(chips / bb)) : Math.floor(tenths / 10) + '.' + tenths % 10).replace(/\B(?=(\d{3})+(?!\d))/g, ',') }
   return state.tables.map((t) => {
-    const bb = (x) => inBB(x, t.bb), d = t.decision, won = t.result ? t.result.winners : [], act = d && { fold: 'folds', check: 'checks', call: (d.allIn ? 'calls all-in with ' : 'calls ') + inBB(d.paid, d.bb) + ' BB', raise: (d.allIn ? 'goes all-in to ' : 'raises to ') + inBB(d.amount, d.bb) + ' BB' }[d.type]
+    const bb = (x) => inBB(x, t.bb), d = t.decision, won = t.result ? t.result.winners : [], act = d && { fold: 'folds', check: 'checks', call: (d.allIn ? 'calls all-in with ' : 'calls ') + inBB(d.paid, d.bb) + ' BB', raise: (d.allIn ? 'goes all-in to ' : d.street !== 'preflop' && d.choices.some((c) => c.type === 'check') ? 'bets ' : 'raises to ') + inBB(d.amount, d.bb) + ' BB' }[d.type]
     return {
       name: 'Table ' + t.id, hand: 'Hand ' + t.hand, board: Array.from({ length: 5 }, (_, i) => t.board[i] === undefined ? null : card(t.board[i])), pot: won.length === 1 ? t.seats[won[0].seat].position + ' wins ' + bb(won[0].amount) + ' BB' : won.length ? won.length + ' players win ' + bb(won.reduce((n, w) => n + w.amount, 0)) + ' BB' : 'Pot ' + bb(t.pot) + ' BB',
       last: d ? d.position + ' ' + act : 'No decision yet', took: d ? d.ms.toFixed(0) + ' ms' : '',
       seats: t.seats.map((p) => {
         const turn = p.seat === t.actor && !t.result, open = all || turn || (t.result && t.result.showdown && !p.folded), win = won.find((w) => w.seat === p.seat), mine = t.actions.filter((a) => a.seat === p.seat && a.street === t.street).pop(), bet = p.bet > 0 ? bb(p.bet) : ''
-        const says = p.out ? ['out', ''] : win ? ['wins', bb(win.amount)] : p.folded ? ['folded', ''] : turn ? ['to act', bet] : p.allIn ? ['all-in', bet] : t.result ? ['', ''] : mine ? [{ check: 'checks', call: 'calls', raise: 'raises to' }[mine.type], bet] : bet ? ['blind', bet] : ['', '']
+        const says = p.out ? ['out', ''] : win ? ['wins', bb(win.amount)] : p.folded ? ['folded', ''] : turn ? ['to act', bet] : p.allIn ? ['all-in', bet] : t.result ? ['', ''] : mine ? [{ check: 'checks', call: 'calls', raise: opens(t, mine) ? 'bets' : 'raises to' }[mine.type], bet] : bet ? ['blind', bet] : ['', '']
         return { position: p.position || 'Seat ' + (p.seat + 1), stack: p.out ? '' : bb(p.stack), cards: p.cards.length ? p.cards.map((c) => open ? card(c) : 'back') : [null, null], dealer: p.seat === t.dealer, word: says[0], amount: says[1] }
       }),
     }

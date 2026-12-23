@@ -96,21 +96,23 @@ export const POSITION = {
   BTN: 'dealer button, acts last after the flop', SB: 'small blind', BB: 'big blind', 'BTN/SB': 'dealer button and small blind, two players left',
 }
 
+/** The table and the solver know only "raise". In words it is a bet when nobody has bet yet after the flop: the player could also have checked. */
+export const unbet = (decision) => obj(decision).street !== 'preflop' && arr(obj(decision).choices).some((c) => obj(c).type === 'check')
 /** What a player did, in the words the app uses everywhere. bigBlind in chips. */
-export function said(action, bigBlind) {
+export function said(action, bigBlind, bet = unbet(action)) {
   const a = obj(action), value = (x) => bb(x, bigBlind) + BB
   switch (a.type) {
     case 'fold': return 'folds'
     case 'check': return 'checks'
     case 'call': return a.allIn ? 'calls all-in with ' + value(a.paid) : 'calls ' + value(a.paid)
-    case 'raise': return (a.allIn ? 'goes all-in to ' : 'raises to ') + value(a.amount)
+    case 'raise': return (a.allIn ? 'goes all-in to ' : bet ? 'bets ' : 'raises to ') + value(a.amount)
     default: return str(a.type, 'acts')
   }
 }
-/** A choice the solver looked at: "Fold", "Call", "Raise to 2.5", "All-in 25.0" */
-export function choiceName(choice, bigBlind, allIn) {
+/** A choice the solver looked at: "Fold", "Call", "Raise to 2.5", "Bet 3.0", "All-in 25.0" */
+export function choiceName(choice, bigBlind, allIn, bet) {
   const c = obj(choice)
-  if (c.type === 'raise') return (allIn ? 'All-in ' : 'Raise to ') + bb(c.amount, bigBlind)
+  if (c.type === 'raise') return (allIn ? 'All-in ' : bet ? 'Bet ' : 'Raise to ') + bb(c.amount, bigBlind)
   return { fold: 'Fold', check: 'Check', call: 'Call' }[c.type] || str(c.type, DASH)
 }
 /** Which of the four action colours: fold, call (also check), small (a smaller raise), raise (the largest one). */

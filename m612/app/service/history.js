@@ -2,7 +2,7 @@
 // Remembers what was decided: the newest entries in memory for the dashboard and the downloads, everything in files
 // under history/ (one JSON object per line; a long session has several files). A full or read-only disk never stops the game.
 const fs = require('node:fs'), path = require('node:path')
-const { PreflopStats } = require('./stats.js')
+const { unbet } = require('./decision.js'), { PreflopStats } = require('./stats.js')
 
 const KEEP = { decisions: 20000, hands: 2000, events: 1000 }
 const LIMITS = { file: 100 * 1024 * 1024, folder: 300 * 1024 * 1024, waiting: 5 * 1024 * 1024 }
@@ -73,8 +73,9 @@ class History {
     const cell = (x) => { const s = x === null || x === undefined ? '' : String(x); return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s }
     const bb = (x, d) => Math.round(x / d.bb * 100) / 100, value = (x, d) => d.utility === 'ICM' ? (x / 100).toFixed(2) + ' % of prizes' : (x / d.bb).toFixed(2) + ' BB'
     const rows = [['Time', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices']]
-    for (const d of this.decisions.all()) rows.push([new Date(d.time).toISOString(), d.source, d.table, d.hand, d.street, d.seat + 1, d.position, cards(d.cards), cards(d.board), bb(d.pot, d), d.type, d.amount ? bb(d.amount, d) : '', bb(d.paid, d), d.allIn ? 'yes' : 'no', Math.round(d.ms), d.samples, d.close ? 'yes' : 'no',
-      value(d.value, d), d.choices.map((c) => c.type + (c.amount ? ' ' + bb(c.amount, d) + ' BB' : '') + ': ' + value(c.value, d)).join('; ')])
+    const word = (type, d) => type === 'raise' && unbet(d) ? 'bet' : type      // as on the page; the other download and the files keep the word of the table, "raise"
+    for (const d of this.decisions.all()) rows.push([new Date(d.time).toISOString(), d.source, d.table, d.hand, d.street, d.seat + 1, d.position, cards(d.cards), cards(d.board), bb(d.pot, d), word(d.type, d), d.amount ? bb(d.amount, d) : '', bb(d.paid, d), d.allIn ? 'yes' : 'no', Math.round(d.ms), d.samples, d.close ? 'yes' : 'no',
+      value(d.value, d), d.choices.map((c) => word(c.type, d) + (c.amount ? ' ' + bb(c.amount, d) + ' BB' : '') + ': ' + value(c.value, d)).join('; ')])
     return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
   }
 

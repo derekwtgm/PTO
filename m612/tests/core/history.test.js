@@ -53,6 +53,10 @@ test('the table download opens correctly in a spreadsheet', () => {
   const rows = csv(h.exportCsv().slice(1)); assert.equal(rows.length, all.length + 2); assert.ok(rows.every((r) => r.length === rows[0].length))
   assert.equal(rows.at(-1)[6], 'A "quoted", name\nwith a line'); assert.equal(rows.at(-1)[17], '5.12 % of prizes'); assert.equal(rows[1][7], cards(all[0].cards)); assert.equal(Number(rows[1][5]), all[0].seat + 1); assert.equal(rows[1][14], '42')
   assert.equal(cards([0, 51, 34, 13]), '2c As Th 5d')
+  // the first raise of a round after the flop is a bet, also in the list of choices
+  const open = (d) => d.street !== 'preflop' && d.choices.some((c) => c.type === 'check'), words = all.map((d) => d.type === 'raise' && open(d) ? 'bet' : d.type)
+  assert.deepEqual(rows.slice(1, -1).map((r) => r[10]), words); assert.ok(words.includes('bet') && words.includes('raise'), String(new Set(words)))
+  all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type === 'raise' && open(d) ? 'bet' : c.type)) })
   // no cell may be read as a formula by a spreadsheet; numbers such as -4.25 are fine
   for (const r of rows.slice(1)) for (const c of r) assert.ok(!/^[=+@]|^-[^\d]/.test(c), c)
 })

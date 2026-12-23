@@ -4,7 +4,7 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, inBlinds } = require('./decision.js')
+const { LIMIT_MS, inBlinds, unbet } = require('./decision.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
 
 const STEPS = [1, 2, 4, 6, 8, 10]
@@ -382,13 +382,13 @@ class Session extends EventEmitter {
   }
 }
 
-/** "raises to 2.5 BB", "calls 1.0 BB", "is all-in with 25.0 BB", "folds", "checks" */
+/** "raises to 2.5 BB", "bets 3.0 BB", "calls 1.0 BB", "is all-in with 25.0 BB", "folds", "checks" */
 function said(d) {
   const bb = (x) => inBlinds(x, d.bb)
   if (d.type === 'fold') return 'folds'
   if (d.type === 'check') return 'checks'
   if (d.allIn) return (d.type === 'call' ? 'calls all-in with ' : 'goes all-in to ') + bb(d.type === 'call' ? d.paid : d.amount)
-  return d.type === 'call' ? 'calls ' + bb(d.paid) : 'raises to ' + bb(d.amount)
+  return d.type === 'call' ? 'calls ' + bb(d.paid) : (unbet(d) ? 'bets ' : 'raises to ') + bb(d.amount)
 }
 
 module.exports = { Session, Timing, defaults, validateConfig, said, STEPS, PAUSES, UserError }

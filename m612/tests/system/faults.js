@@ -25,6 +25,8 @@ const FAULTS = [
  ['table.js', "(this.#counted ? this.#counted[k] : 0)", "0", 'table'],
  ['table.js', "before[i] - p.stack + this.t.awards[i]", "0", 'table'],
  ['decision.js', "(chips / bb >= 999.95 ? WHOLE : TENTHS).format(chips / bb)", "(chips / bb).toFixed(1)", 'table'],
+ ['decision.js', "d.street !== 'preflop' && (d.choices", "(d.choices", 'table'],
+ ['decision.js', ".some((x) => x.type === 'check')", ".some((x) => x.type === 'call')", 'table history'],
  ['decision.js', "if (reply.build !== build)", "if (false)", 'decision'],
  ['decision.js', "if (reply.id !== id)", "if (false)", 'decision session'],
  ['decision.js', "if (!supported)", "if (false)", 'decision'],

@@ -1,5 +1,5 @@
 // One poker table: where the seats go, how big everything can be, and the drawing itself.
-import { obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, signed, two, said, choiceName, colourOf, handWords, cardLine, POSITION, Card } from './kit.js'
+import { obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, signed, two, said, choiceName, colourOf, handWords, cardLine, unbet, POSITION, Card } from './kit.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
 
@@ -107,6 +107,9 @@ export function earlier(decision, table) {
 /** A table you put on hold yourself goes on; one that had a problem tries again. */
 export const againWord = (held) => (obj(held).code === 'user' ? 'Continue' : 'Try again')
 
+/** Is this action the bet that opens a round after the flop? The others that put in more are raises. */
+const opens = (actions, a) => a.type === 'raise' && a.street !== 'preflop' && arr(actions).find((x) => obj(x).type === 'raise' && x.street === a.street) === a
+
 /** What the small text on a seat says: [word, amount, tone] */
 function doing(seat, table) {
   const s = obj(seat), t = obj(table), size = (x) => bb(x, t.bb), won = arr(obj(t.result).winners).find((w) => obj(w).seat === s.seat)
@@ -117,7 +120,7 @@ function doing(seat, table) {
   if (s.allIn) return ['all-in', num(s.bet) > 0 ? size(s.bet) : '', 'all-in']
   if (t.result || !num(t.hand)) return ['', '', '']
   const last = arr(t.actions).filter((a) => obj(a).seat === s.seat && a.street === t.street).pop(), put_ = num(s.bet) > 0 ? size(s.bet) : ''
-  if (last) return [{ check: 'checks', call: 'calls', raise: 'raises to' }[last.type] || '', put_, '']
+  if (last) return [{ check: 'checks', call: 'calls', raise: opens(t.actions, last) ? 'bets' : 'raises to' }[last.type] || '', put_, '']
   return put_ ? ['blind', put_, ''] : ['', '', '']
 }
 
@@ -171,14 +174,14 @@ export class Choices {
     this.key = key
     const prize = d.evUnit === 'prize', low = Math.min(0, ...list.map((c) => c.ev)), high = Math.max(0, ...list.map((c) => c.ev)), span = high - low || 1, zero = -low / span
     put(this.unit, list.length ? prize ? 'Expected share of the prize pool in percent' : 'Expected gain in big blinds, compared with folding' : 'No values for this decision')
-    const allInAt = allInOf(d, obj(table))
+    const allInAt = allInOf(d, obj(table)), bet = unbet(d)
     keyed(this.rows, list, (c) => c.type + c.amount, () => {
       const name = el('span', { class: 'name' }), bar = el('i'), axis = el('u'), value = el('span', { class: 'value' }), tick = icon('check'), track = el('span', { class: 'track' }, axis, bar)
       return { node: el('li', {}, tick, name, track, value), name, bar, axis, value, tick }
     }, (row, c) => {
       const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === allInAt), from = c.ev >= 0 ? zero : zero + c.ev / span
-      put(row.name, choiceName(c, size, allIn)); put(row.value, prize ? two(c.ev) : signed(c.ev))
-      attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-below', c.ev < 0); attr(row.node, 'aria-label', choiceName(c, size, allIn) + ': ' + (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (c.chosen ? ', chosen' : ''))
+      put(row.name, choiceName(c, size, allIn, bet)); put(row.value, prize ? two(c.ev) : signed(c.ev))
+      attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-below', c.ev < 0); attr(row.node, 'aria-label', choiceName(c, size, allIn, bet) + ': ' + (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (c.chosen ? ', chosen' : ''))
       row.bar.dataset.kind = colourOf(c, list); row.bar.style.left = from * 100 + '%'; row.bar.style.width = Math.abs(c.ev) / span * 100 + '%'; row.axis.style.left = zero * 100 + '%'
     })
     if (this.noted) { put(this.note, this.compare(d, list, size, prize)); show(this.note, list.length > 1) }
@@ -187,7 +190,7 @@ export class Choices {
   compare(d, list, size, prize) {
     const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
     if (!chosen || !next) return ''
-    const by = chosen.ev - next.ev, name = choiceName(next, size).toLowerCase() + (next.type === 'raise' ? BB : '')
+    const by = chosen.ev - next.ev, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : '')
     return 'The next best choice, ' + name + (by < 0.005 ? ', looked just as good.' : ', looked ' + two(by) + (prize ? ' points' : BB) + ' worse.')
   }
 }
@@ -212,7 +215,7 @@ export class Story {
       if (s === 'none') return { node: el('p', { class: 'hint' }, 'The cards were dealt. Nobody has acted yet.') }
       if (s === 'end') return { node: el('p', { class: 'outcome' }, result) }
       const rows = el('ol'), cards = arr(t.board).slice(...NEW_CARDS[s]); return { node: el('div', { class: 'street' }, el('h4', {}, STREET_NAMES[s], cards.length ? cardLine(cards, 'light') : null), rows), rows }
-    }, (part, s) => { if (part.rows) keyed(part.rows, list.filter((a) => a.street === s), (a) => a.i, (a) => ({ node: el('li', {}, el('i', { class: 'swatch', 'data-kind': a.type === 'raise' ? (a.allIn ? 'raise' : 'small') : colourOf(a) }), el('span', {}, el('b', {}, str(a.position, 'A player')), ' ' + said(a, t.bb)), el('span', { class: 'took' }, num(a.ms) === null ? '' : ms(a.ms))) })) })
+    }, (part, s) => { if (part.rows) keyed(part.rows, list.filter((a) => a.street === s), (a) => a.i, (a) => ({ node: el('li', {}, el('i', { class: 'swatch', 'data-kind': a.type === 'raise' ? (a.allIn ? 'raise' : 'small') : colourOf(a) }), el('span', {}, el('b', {}, str(a.position, 'A player')), ' ' + said(a, t.bb, opens(list, a))), el('span', { class: 'took' }, num(a.ms) === null ? '' : ms(a.ms))) })) })
     return true
   }
 }

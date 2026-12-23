@@ -6,6 +6,8 @@ const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('
 const SCENES = ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-all-held', 'held', 'stopped', 'emergency', 'emergency-idle', 'solver-blocked', 'files-damaged', 'check-running', 'platform-playing']
 const buttons = (page) => page.evaluate(() => Object.fromEntries(['start', 'pause', 'resume', 'stop', 'emergency'].map((k) => [k, !document.getElementById('do-' + k).disabled])))
 const plain = (x) => x.replace(/\u00a0/g, ' '), size = (chips, bb) => (Math.round(chips * 10 / bb) / 10).toFixed(1)
+/** After the flop, a raise that did not have to answer a bet is called a bet. */
+const first = (x) => x.street !== 'preflop' && x.choices.some((c) => c.type === 'check')
 
 ui('in every situation exactly the buttons work that the app allows', {}, async (d) => {
   for (const scene of SCENES) {
@@ -124,7 +126,7 @@ ui('every table on the screen says what the app says', { scene: 'playing', table
       const v = seen[i], where = 'table ' + t.id + ', round ' + round
       assert.equal(v.name, 'Table ' + t.id); assert.equal(v.hand, 'Hand ' + t.hand, where); assert.deepEqual(v.board, cards(t.board), where)
       if (!t.result) assert.equal(plain(v.pot), 'Pot ' + size(t.pot, t.bb) + ' BB', where)
-      const x = t.decision, words = { fold: 'folds', check: 'checks', call: (x.allIn ? 'calls all-in with ' : 'calls ') + size(x.paid, x.bb) + ' BB', raise: (x.allIn ? 'goes all-in to ' : 'raises to ') + size(x.amount, x.bb) + ' BB' }[x.type]
+      const x = t.decision, words = { fold: 'folds', check: 'checks', call: (x.allIn ? 'calls all-in with ' : 'calls ') + size(x.paid, x.bb) + ' BB', raise: (x.allIn ? 'goes all-in to ' : first(x) ? 'bets ' : 'raises to ') + size(x.amount, x.bb) + ' BB' }[x.type]
       assert.equal(plain(v.last), x.position + ' ' + words, where); assert.equal(plain(v.took), x.ms + ' ms', where)
       t.seats.forEach((s, k) => {
         const w = v.seats[k], at = where + ', seat ' + k
@@ -172,7 +174,7 @@ ui('a table in detail: the values of all choices, the facts, the actions of the 
     x.choices.forEach((c, i) => {
       const r = rows[i], text = Math.abs(c.ev).toFixed(2)
       assert.equal(r.value, text === '0.00' ? text : (c.ev > 0 ? '+' : '−') + text); assert.equal(r.chosen, c.chosen); assert.equal(r.tick, c.chosen ? 'visible' : 'hidden')
-      assert.match(r.name, { fold: /^Fold$/, check: /^Check$/, call: /^Call$/, raise: /^(Raise to|All-in) / }[c.type]); if (c.type === 'raise') assert.ok(r.name.endsWith(' ' + size(c.amount, x.bb)))
+      assert.match(r.name, { fold: /^Fold$/, check: /^Check$/, call: /^Call$/, raise: first(x) ? /^(Bet|All-in) / : /^(Raise to|All-in) / }[c.type]); if (c.type === 'raise') assert.ok(r.name.endsWith(' ' + size(c.amount, x.bb)))
       assert.ok(Math.abs(r.bar - Math.abs(c.ev) / span * r.track) < 1.5, 'length of the bar'); assert.ok(Math.abs((c.ev >= 0 ? r.left : r.left + r.bar) - r.axis) < 1.5, 'the bar starts at the line for zero')
     })
     assert.equal(await d.page.locator('.detail .tag').isVisible(), x.close)

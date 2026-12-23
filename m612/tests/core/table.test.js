@@ -126,6 +126,8 @@ test('amounts in sentences are rounded like the numbers on the page', async () =
   const { inBlinds } = require('../../app/service/decision.js'), { said } = require('../../app/service/session.js')
   assert.deepEqual([[25, 100], [35, 100], [15, 100], [65, 1000], [100, 100], [99994, 100], [99995, 100], [123456789, 100]].map(([c, b]) => inBlinds(c, b)), ['0.3 BB', '0.4 BB', '0.2 BB', '0.1 BB', '1.0 BB', '999.9 BB', '1,000 BB', '1,234,568 BB'])
   assert.equal(said({ type: 'raise', amount: 225, bb: 100 }), 'raises to 2.3 BB'); assert.equal(said({ type: 'call', paid: 100005, allIn: true, bb: 100 }), 'calls all-in with 1,000 BB')
+  // the first raise of a round after the flop is a bet
+  assert.deepEqual([['flop', 'check'], ['river', 'check'], ['turn', 'call'], ['preflop', 'check']].map(([street, type]) => said({ type: 'raise', amount: 300, bb: 100, street, choices: [{ type }, { type: 'raise', amount: 300 }] })), ['bets 3.0 BB', 'bets 3.0 BB', 'raises to 3.0 BB', 'raises to 3.0 BB'])
   const { bb: page } = await import('data:text/javascript;base64,' + require('node:fs').readFileSync(require.resolve('../../app/ui/kit.js')).toString('base64'))
   for (let c = 0; c < 30000; c += 7) for (const b of [100, 150, 700]) assert.equal(inBlinds(c, b), page(c, b).replaceAll('\u00a0', ' ') + ' BB')
 })

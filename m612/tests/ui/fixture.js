@@ -26,7 +26,7 @@ function said(d) {
   if (d.type === 'fold') return 'folds'
   if (d.type === 'check') return 'checks'
   if (d.allIn) return (d.type === 'call' ? 'calls all-in with ' : 'goes all-in to ') + bb(d.type === 'call' ? d.paid : d.amount)
-  return d.type === 'call' ? 'calls ' + bb(d.paid) : 'raises to ' + bb(d.amount)
+  return d.type === 'call' ? 'calls ' + bb(d.paid) : (d.street !== 'preflop' && d.choices.some((c) => c.type === 'check') ? 'bets ' : 'raises to ') + bb(d.amount)
 }
 
 class Timing {

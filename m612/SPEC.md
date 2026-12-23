@@ -340,6 +340,10 @@ What ends or holds something is carried out also then.
 `amount` of a raise is the total bet it raises to; `paid` is what the player put in now. `ev` is in big blinds (relative
 to folding) or, with prizes, in percent of the prize pool. The UI shows amounts in BB with one decimal.
 
+The table and the solver know only `raise`. In words, the first raise of a round after the flop is a bet: "bets 3.0 BB",
+"Bet 3.0". A decision shows it by its choices, because the player could also have checked. So do the page, the sentences of
+the service and the table of all decisions (CSV); the other files keep `raise`.
+
 ## 7. File list and `repair.dat`
 
 `manifest.txt` is embedded in the launcher as `RCDATA` resource 101 (UTF-8, LF):

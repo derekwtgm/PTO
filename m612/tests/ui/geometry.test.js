@@ -97,6 +97,10 @@ test('actions and choices in words', () => {
   assert.equal(say({ type: 'raise', amount: 250 }), 'raises to 2.5 BB'); assert.equal(say({ type: 'raise', amount: 2500, allIn: true }), 'goes all-in to 25.0 BB')
   assert.equal(say({}), 'acts'); assert.equal(say(null), 'acts'); assert.equal(say({ type: 'dance' }), 'dance')
   assert.deepEqual(['fold', 'check', 'call'].map((type) => K.choiceName({ type }, 100)), ['Fold', 'Check', 'Call'])
+  // the first raise of a round after the flop is a bet
+  const could = (type, street, allIn = false) => say({ type: 'raise', amount: 300, allIn, street, choices: [{ type }, { type: 'raise', amount: 300 }] })
+  assert.deepEqual([could('check', 'flop'), could('check', 'river'), could('call', 'turn'), could('check', 'preflop'), could('check', 'flop', true)], ['bets 3.0 BB', 'bets 3.0 BB', 'raises to 3.0 BB', 'raises to 3.0 BB', 'goes all-in to 3.0 BB'])
+  assert.deepEqual([K.choiceName({ type: 'raise', amount: 250 }, 100, false, true), K.choiceName({ type: 'raise', amount: 250 }, 100, true, true), K.choiceName({ type: 'check' }, 100, false, true)], ['Bet 2.5', 'All-in 2.5', 'Check'])
   assert.equal(K.choiceName({ type: 'raise', amount: 250 }, 100), 'Raise to 2.5'); assert.equal(K.choiceName({ type: 'raise', amount: 2500 }, 100, true), 'All-in 25.0')
   const choices = [{ type: 'fold' }, { type: 'raise', amount: 200 }, { type: 'raise', amount: 2500 }]
   assert.deepEqual([K.colourOf({ type: 'fold' }), K.colourOf({ type: 'check' }), K.colourOf({ type: 'raise', amount: 200 }, choices), K.colourOf({ type: 'raise', amount: 2500 }, choices)], ['fold', 'call', 'small', 'raise'])
