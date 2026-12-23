@@ -4,7 +4,7 @@
 const v8 = require('node:v8')
 const { OpenPoker } = require('../../app/service/platforms/openpoker.js')
 const [port, file] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms)), told = []
-const history = { add: (d) => told.push(d), event: (e) => told.push(e) }, solver = { status: () => ({ status: 'ready' }), decide: () => new Promise(() => {}) }
+const history = Object.fromEntries(['begin', 'add', 'hand', 'event', 'end'].map((name) => [name, (x) => told.push(x)])), solver = { status: () => ({ status: 'ready' }), decide: () => new Promise(() => {}) }
 class Local extends globalThis.WebSocket { constructor(address, options) { super('ws://127.0.0.1:' + port + '/ws', options) } }
 const p = new OpenPoker({ solver, history, WebSocketClass: Local })
 p.on('change', () => told.push(p.view()))

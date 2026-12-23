@@ -42,7 +42,10 @@ module.exports = [
     fs.rmSync(usual, { recursive: true }); fs.renameSync(await t.folder('whole'), usual)
     const l = t.start(zip); assert.equal(await l.end(), 0); await until('ready', 10000, () => read(l.urlFile))
     assert.equal(l.services()[0].argv[0], 'C:\\users\\' + (process.env.USER || 'root') + '\\AppData\\Local\\Programs\\EightMax Workbench\\app\\runtime\\node.exe')
+    // people send the logs to others, so the name of the user's folder must not be in them; also not when it comes in two pieces
+    const own = 'C:\\Users\\' + (process.env.USER || 'root'); for (const part of ['at ' + own.slice(0, 11), own.slice(11) + '\\x.js, file:///' + own.replaceAll('\\', '/') + '/y.js\nlast words']) { await l.request('POST', '/errors', part); await sleep(200) }
     assert.equal((await wine(path.join(usual, EXE), ['--quit', '--data', win(t.data)])).code, 0)
+    assert.match(l.log(), /Started: .*, folder ~\\AppData\\Local\\Programs\\EightMax Workbench\r\n/); assert.match(l.serviceLog(), /at ~\\x\.js, file:\/\/\/~\/y\.js\nlast words/); assert.doesNotMatch(l.log() + l.serviceLog(), /\busers\b/i)
   }],
 
   ['the app folder is missing, repair.dat is there', async (t) => {
@@ -127,11 +130,11 @@ module.exports = [
   }],
 
   ['starts that cannot work say so', async (t) => {
-    const folder = await t.folder(), odd = t.start(folder, ['--cheat']), said = await dialog(1)
+    const folder = await t.folder(), odd = t.start(folder, ['--cheat']), said = await dialog(folder, 1)
     assert.match(said.text, /does not know what to do with "--cheat"\.\n\nStart it without any addition/); assert.equal(await odd.end(), 2)
     fs.writeFileSync(path.join(t.home, 'a file'), ''); const data = path.join(t.home, 'a file/data')
-    const no = t.start(folder, ['--no-browser'], { data }), why = await dialog(1); assert.match(why.text, /cannot use its data folder:\n\n.*a file\\data\n\n.*\n\nMake sure that the drive has free space/); assert.equal(await no.end(), 1)
+    const no = t.start(folder, ['--no-browser'], { data }), why = await dialog(folder, 1); assert.match(why.text, /cannot use its data folder:\n\n.*a file\\data\n\n.*\n\nMake sure that the drive has free space/); assert.equal(await no.end(), 1)
     const damaged = fs.readFileSync(path.join(folder, EXE)); damaged[damaged.lastIndexOf('EMWMAN1 ') + 20] = 0x5a; t.replace(path.join(folder, EXE), damaged)
-    const broken = t.start(folder), text = await dialog(1); assert.equal(text.text, 'EightMax Workbench.exe is damaged. Install EightMax Workbench again.'); assert.equal(await broken.end(), 2)
+    const broken = t.start(folder), text = await dialog(folder, 1); assert.equal(text.text, 'EightMax Workbench.exe is damaged. Install EightMax Workbench again.'); assert.equal(await broken.end(), 2)
   }],
 ]

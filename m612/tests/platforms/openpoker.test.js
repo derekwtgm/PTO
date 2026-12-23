@@ -140,6 +140,9 @@ test('a hand from the first card to the result', async (t) => {
   r.socket.say(say.ack(r.socket.actions[1]), say.result())
   v = r.p.view()
   assert.deepEqual([v.status, v.hands, v.decisions, v.confirmed, v.table.status, v.table.result.text, v.table.stats], ['playing', 1, 2, 2, 'result', 'UTG wins 7.5 BB', { hands: 1, decisions: 2, late: 0, refused: 0, retries: 0, p50: 80, p95: 80 }])
+  const [{ startedAt, endedAt, actions, ...hand }, ...more] = r.history.hands; assert.ok(startedAt <= endedAt && Math.abs(endedAt - Date.now()) < 5000 && more.length === 0)
+  assert.deepEqual(hand, { source: 'openpoker', session, table: null, hand: 1, bb: 20, board: [48, 21, 3], pot: 150, players: ['BTN', 'SB', 'BB', 'UTG', 'HJ', 'CO'].map((position, seat) => ({ seat, position, cards: seat === 3 ? [51, 46] : [] })), winners: [{ seat: 3, position: 'UTG', amount: 150 }], showdown: false, text: 'UTG wins 7.5 BB' })
+  assert.deepEqual(actions.filter((a) => a.seat === 3).map((a) => [a.street, a.type, a.amount]), [['preflop', 'raise', 60], ['flop', 'check', 0]]); assert.equal(actions.length, 7)      // three folds, a call, two folds are read from the pictures
   // a picture after the end shows the new chips, and still who won
   const after = say.flop(); Object.assign(after, { pot: 0, actor_seat: null }); after.players[3].stack = 2090; r.socket.say(after); v = r.p.view()
   assert.deepEqual([v.status, v.table.status, v.table.text, v.table.seats[3].stack, v.table.actor], ['playing', 'result', 'UTG wins 7.5 BB', 2090, -1])
@@ -152,10 +155,10 @@ test('a hand from the first card to the result', async (t) => {
 })
 
 test('table and history record have exactly the fields of the simulator', async () => {
-  const history = new FakeHistory(); history.begin = history.hand = history.end = () => {}
+  const history = new FakeHistory()
   const s = new Session({ solver: new FakeSolver(), history }), complete = (x) => x.result && x.decision && x.actions.length
   s.start({ speed: 'max', seed: 5 })
-  await until(() => s.view().tables.some(complete))
+  await until(() => s.view().tables.some(complete) && history.hands.length)
   const theirs = s.view().tables.find(complete)
   s.emergency('test')
   const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), say.flop(), say.result()); const ours = r.p.view().table; r.p.disconnect()
@@ -163,7 +166,8 @@ test('table and history record have exactly the fields of the simulator', async 
   const parts = (t) => ({ table: fields(t), seat: fields(t.seats[0]), decision: fields(t.decision), choice: fields(t.decision.choices[0]), action: fields(t.actions[0]).filter((x) => !x.startsWith('ms')), result: fields(t.result), winner: fields(t.result.winners[0]).filter((x) => !x.startsWith('hand')), stats: fields(t.stats) })
   assert.deepEqual(parts(ours), parts(theirs))
   assert.deepEqual(ours.seats.map((x) => x.seat), [0, 1, 2, 3, 4, 5]); assert.deepEqual([ours.held, ours.tournament], [null, null])
-  assert.deepEqual(fields(r.history.decisions[0]).filter((x) => !x.startsWith('table')), fields(history.decisions[0]).filter((x) => !x.startsWith('table')))
+  for (const list of ['decisions', 'hands']) assert.deepEqual(fields(r.history[list][0]).filter((x) => !x.startsWith('table')), fields(history[list][0]).filter((x) => !x.startsWith('table')), list)
+  assert.deepEqual(fields(r.history.hands[0].players[0]), fields(history.hands[0].players[0]).filter((x) => !x.startsWith('stack')), 'the chips after the hand come only with the next picture')
 })
 
 test('facts the platform leaves out: the number of our table and the end of a hand', async () => {
@@ -523,6 +527,17 @@ test('nothing connects again by itself; a new connection starts from zero', asyn
   r.socket.say(say.joined(), say.start(), say.state(), say.turn()); await settle()
   assert.equal(r.socket.actions.length, 1); assert.equal(r.sockets[0].actions.length, 1); r.p.disconnect('The dashboard was closed.')
   assert.match(r.p.view().text, /^The dashboard was closed\. .*not confirmed/)
+})
+
+test('every connection that was signed in is a session of its own in the history, a test of the key is none', async () => {
+  const r = rig(), sessions = r.history.sessions, tested = r.p.test(KEY); r.socket.say(say.connected()); await tested; r.p.connect(KEY); r.socket.end(); assert.deepEqual(sessions, [])
+  for (const way of ['disconnect', 'emergency', 'lost']) {
+    r.p.connect(KEY); r.socket.say(say.connected(), say.joined(), say.start(), say.state(), say.turn()); await settle(); r.socket.say(say.ack(r.socket.actions[0]))
+    const { begin } = sessions.at(-1), { id, startedAt, ...rest } = begin; assert.deepEqual(rest, { source: 'openpoker' }); assert.ok(Math.abs(startedAt - Date.now()) < 5000); assert.deepEqual([sessions.at(-1).end, r.history.decisions.at(-1).session], [null, id])
+    if (way === 'lost') r.socket.end(); else r.p[way]()
+    const { reason, text, decisions, hands } = sessions.at(-1).end; assert.deepEqual([reason, text, decisions, hands], [{ disconnect: 'disconnected', emergency: 'emergency', lost: 'connection-lost' }[way], r.p.view().text, 1, 0])
+  }
+  assert.equal(new Set(sessions.map((s) => s.begin.id)).size, 3)
 })
 
 test('news of an old connection cannot touch the new one', async () => {

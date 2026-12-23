@@ -69,8 +69,9 @@ class FakeSolver {
 
 /** Keeps what it gets. begin, hand and end belong to the simulator: a connector must not call them. */
 class FakeHistory {
-  constructor() { this.decisions = []; this.events = [] }
-  add(d) { this.decisions.push(JSON.parse(JSON.stringify(d))) } event(e) { this.events.push(JSON.parse(JSON.stringify(e))) }
+  constructor() { this.decisions = []; this.events = []; this.hands = []; this.sessions = [] }
+  begin(s) { this.sessions.push({ begin: s, end: null }) } end(e) { assert.equal(this.sessions.at(-1).end, null, 'a session ended twice'); this.sessions.at(-1).end = e }
+  add(d) { this.decisions.push(JSON.parse(JSON.stringify(d))) } event(e) { this.events.push(JSON.parse(JSON.stringify(e))) } hand(h) { this.hands.push(JSON.parse(JSON.stringify(h))) }
 }
 
 /** Stands in for the WebSocket class. Everything the program does with it is kept. */

@@ -14,14 +14,6 @@ const wchar_t* browserName(Browser::Kind kind) {
   }
 }
 
-static std::wstring knownFolder(const KNOWNFOLDERID& id) {
-  PWSTR found = nullptr;
-  std::wstring out;
-  if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &found))) out = found;
-  CoTaskMemFree(found);
-  return out;
-}
-
 std::vector<Browser> findBrowsers() {
   static constexpr struct {
     Browser::Kind kind;

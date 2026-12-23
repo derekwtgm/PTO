@@ -18,8 +18,8 @@ module.exports = [
     const folder = await t.folder(), first = t.start(folder); await first.ready()
     const hung = processesOf(folder).find((p) => p.line.includes(EXE)).id; process.kill(hung, 'SIGSTOP')
     try {
-      const no = t.start(folder), box = await dialog(7, 15000); assert.match(box.text, /already open, but it does not answer\.\n\nClick Yes to close it and start it again\.\nClick No to leave it as it is\./); assert.equal(await no.end(), 0)
-      const yes = t.start(folder); await dialog(6, 15000)
+      const no = t.start(folder), box = await dialog(folder, 7, 15000); assert.match(box.text, /already open, but it does not answer\.\n\nClick Yes to close it and start it again\.\nClick No to leave it as it is\./); assert.equal(await no.end(), 0)
+      const yes = t.start(folder); await dialog(folder, 6, 15000)
       await until('the new one', 15000, () => yes.services().length === 2); await yes.ready(); assert.ok(!processesOf(folder).some((p) => p.id === hung)); await yes.close(); assert.equal(await yes.end(), 0)
     } finally { try { process.kill(hung, 'SIGCONT') } catch { /* ended, as it should be */ } }
   }],

@@ -6,7 +6,7 @@
 //   probe.exe dpi <process> <dpi>           as if moved to a screen with another scaling
 //   probe.exe browsers                      visible windows of the fake browser: process numbers
 //   probe.exe close-browser <process>       closes the window of a fake browser
-//   probe.exe dialogs                       message boxes of the launcher as JSON
+//   probe.exe dialogs                       message boxes of all running launchers as JSON, each with the file of its program
 //   probe.exe answer <process> <button>     presses a button of such a message box
 //   probe.exe front <ms>                    a window of another program that has the keyboard
 //   probe.exe own-key <ms>                  owns Ctrl+Alt+F12 for a while, like another program would
@@ -54,6 +54,16 @@ static std::wstring textOf(HWND window) {
   SendMessageTimeoutW(window, WM_GETTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()), SMTO_ABORTIFHUNG, 2000, &size);
   text.resize(static_cast<size_t>(size));
   return text;
+}
+
+static std::wstring programOf(DWORD process) {
+  std::wstring file(2000, L'\0');
+  DWORD size = static_cast<DWORD>(file.size());
+  const HANDLE opened = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+  if (!opened || !QueryFullProcessImageNameW(opened, 0, file.data(), &size)) size = 0;
+  if (opened) CloseHandle(opened);
+  file.resize(size);
+  return file;
 }
 
 int main(int count, char** list) {
@@ -117,7 +127,7 @@ int main(int count, char** list) {
         if (sameText(type, L"Button")) buttons += (buttons.empty() ? "" : ",") + std::to_string(GetDlgCtrlID(child));
         else text += textOf(child);
       }
-      out += (out.size() > 1 ? ",{" : "{") + std::string("\"process\":") + std::to_string(f.process) + ",\"text\":" + jsonText(text) + ",\"buttons\":[" + buttons + "]}";
+      out += (out.size() > 1 ? ",{" : "{") + std::string("\"process\":") + std::to_string(f.process) + ",\"program\":" + jsonText(programOf(f.process)) + ",\"text\":" + jsonText(text) + ",\"buttons\":[" + buttons + "]}";
     }
     printf("%s]\n", out.c_str());
     return 0;

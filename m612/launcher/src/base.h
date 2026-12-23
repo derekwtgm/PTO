@@ -73,6 +73,7 @@ bool makeFolders(const std::wstring& path);
 /** Writes a small file under a temporary name first, so that a reader never sees half of it. */
 bool writeWhole(const std::wstring& path, std::string_view data);
 std::optional<std::string> readSmall(const std::wstring& path, size_t limit);
+std::wstring knownFolder(const GUID& id);  // one of FOLDERID_..., empty when Windows does not know it
 std::wstring localAppData();
 std::wstring windowsFolder();
 
@@ -123,6 +124,8 @@ class RotatingFile {
 };
 
 inline constexpr uint64_t kLogLimit = 2 * 1024 * 1024;
+/** People send logs to others, so the user's folder, which carries their name, becomes "~" in every way to write it. */
+std::wstring withoutHome(std::wstring text);
 /** From now on note() writes to launcher.log in this folder, but only if the folder is there. */
 void openLog(const std::wstring& folder);
 void note(std::wstring_view text);

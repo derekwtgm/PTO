@@ -54,7 +54,7 @@ class Diagnostics extends EventEmitter {
 
   view() {
     const row = (id, label, { status, text, fix, action }) => ({ id, label, status, text, fix: fix || null, action: action || null })
-    const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, i.id === 'solver' ? this.solverNow(i.result) : i.result))]
+    const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, ['solver', 'solver-answer'].includes(i.id) ? this.solverNow(i.result) : i.result))]
     if (this.o.history.problem) rows.push(row('history', 'History', { status: 'warn', text: this.o.history.problem, fix: 'Check that the disk is not full. The downloads still contain the newest decisions.' }))
     if (this.o.restarted > 0) rows.push(row('restart', 'Restart of the inner program', { status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (' + plural(this.o.restarted, 'time') + '). All tables were stopped.',
       fix: 'You can press Start again. If it happens often, restart the PC and use "Test this PC".' }))
@@ -93,7 +93,7 @@ class Diagnostics extends EventEmitter {
     return this.broken(f.antivirus, f.text || 'Some program files are missing or damaged.')
   }
 
-  /** The file can also vanish or be blocked later, when a virus scanner looks at it while tables play. */
+  /** The file can also vanish or be blocked later, when a virus scanner looks at it while tables play. Without it there is no answer either. */
   solverNow(result) {
     const { status, text } = this.o.solver.status()
     return result !== WAIT && ['missing', 'blocked'].includes(status) ? this.broken(status === 'blocked', text) : result

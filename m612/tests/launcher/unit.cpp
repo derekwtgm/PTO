@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <random>
@@ -218,6 +219,20 @@ static void logs(const std::wstring& folder) {
   check(readSmall(file, 5000).value_or("").ends_with("end") && readSmall(file, 1000).has_value(), "goes on when somebody reads the old copy");
 }
 
+static void privacy() {
+  wchar_t text[600] = L"";
+  GetEnvironmentVariableW(L"USERPROFILE", text, 600);
+  const std::wstring home = text;
+  check(home.size() > 3 && home.find(L'\\') != std::wstring::npos, "the user has a folder");
+  std::wstring upper = home, slashes = home, doubled;
+  CharUpperBuffW(upper.data(), static_cast<DWORD>(upper.size()));
+  std::replace(slashes.begin(), slashes.end(), L'\\', L'/');
+  for (const wchar_t c : home) doubled += c == L'\\' ? std::wstring(L"\\\\") : std::wstring(1, c);
+  same(withoutHome(L"folder " + home + L"\\AppData, file:///" + slashes + L"/x, {\"a\":\"" + doubled + L"\\\\b\"} " + upper + upper), std::wstring(L"folder ~\\AppData, file:///~/x, {\"a\":\"~\\\\b\"} ~~"), "every way to write it");
+  same(withoutHome(L"C:\\Windows, \u00e4\u20ac \U0001f600"), std::wstring(L"C:\\Windows, \u00e4\u20ac \U0001f600"), "everything else stays");
+  same(withoutHome(L""), std::wstring(), "nothing");
+}
+
 static void sums() {
   Sha256 sha;
   sha.add("a", 1);
@@ -326,7 +341,7 @@ int wmain(int count, wchar_t** list) {
   if (count != 2) return 99;
   const std::wstring folder = fullPath(list[1]);
   makeFolders(folder);
-  const std::pair<const char*, std::function<void()>> all[] = {{"json", json}, {"command lines", commandLines}, {"manifest", manifests}, {"messages", messages}, {"lines", lines}, {"environment", environment}, {"paths", [&] { paths(folder); }}, {"logs", [&] { logs(folder); }}, {"sums", sums}, {"results", results}, {"service", [&] { service(folder); }}};
+  const std::pair<const char*, std::function<void()>> all[] = {{"json", json}, {"command lines", commandLines}, {"manifest", manifests}, {"messages", messages}, {"lines", lines}, {"environment", environment}, {"paths", [&] { paths(folder); }}, {"logs", [&] { logs(folder); }}, {"privacy", privacy}, {"sums", sums}, {"results", results}, {"service", [&] { service(folder); }}};
   for (const auto& [name, run] : all) {
     group = name;
     run();

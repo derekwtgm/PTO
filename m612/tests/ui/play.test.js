@@ -14,7 +14,7 @@ ui('in every situation exactly the buttons work that the app allows', {}, async 
   }
   // the app decides, not the page: a state that never occurs otherwise
   d.f.scene('playing', { tables: 2 }); d.f.patch = (s) => { s.session.can = { start: true, pause: false, resume: true, stop: false, emergency: false } }; d.f.push()
-  await d.page.waitForFunction(() => !document.getElementById('do-start').disabled); assert.deepEqual(await buttons(d.page), { start: true, pause: false, resume: true, stop: false, emergency: false })
+  await d.page.waitForFunction(() => document.getElementById('do-emergency').disabled); assert.deepEqual(await buttons(d.page), { start: true, pause: false, resume: true, stop: false, emergency: false })
   d.f.patch = (s) => { delete s.session.can }; d.f.push(); await d.page.waitForFunction(() => document.getElementById('do-start').disabled)
   assert.deepEqual(await buttons(d.page), { start: false, pause: false, resume: false, stop: false, emergency: false }, 'without a word from the app nothing is offered')
 })

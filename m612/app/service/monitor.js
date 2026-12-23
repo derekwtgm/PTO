@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process'), { EventEmitter } = require('nod
 const POINTS = 150, MIB = 1024 * 1024
 const SMI_ARGS = ['--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits']
 const TIMES = { everyMs: 2000, silentMs: 20000, singleMs: 10000, retryMs: 10 * 60 * 1000 }
-const USE = 'This is only information: the live solver runs on the processor. The graphics card is used by Solver study.'
+const USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
 const GPU_TEXT = {
   looking: 'Looking for an NVIDIA graphics card. ' + USE,
   none: 'The load of the graphics card cannot be shown on this PC. That needs an NVIDIA card and its driver. ' + USE,

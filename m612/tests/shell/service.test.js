@@ -51,7 +51,9 @@ test('a fixed port: used again at once after the service was killed; a taken por
   const second = await start({ data: first.data, hello: { port: first.port, token: first.token, restarted: 1 } }); assert.equal(second.port, first.port); second.port = first.port
   const v = await second.state(); assert.equal(v.session.state, 'idle'); const row = v.diagnostics.find((d) => d.id === 'restart'); assert.equal(row.status, 'warn'); assert.match(row.text, /1 time\)/); assert.match(row.fix, SENTENCE)
   const other = net.createServer().listen(0, '127.0.0.1'); await new Promise((r) => other.once('listening', r))
-  const third = new Service({ app }); open.push(third); third.hello({ port: other.address().port }); const { text } = await third.event('fatal', undefined, 20000); assert.match(text, SENTENCE); assert.match(text, /another program/); assert.equal((await third.ended).code, 3); other.close()
+  const third = new Service({ app }); open.push(third); third.hello({ port: other.address().port }); const { text } = await third.event('fatal', undefined, 20000); assert.match(text, SENTENCE); assert.match(text, /another program/); assert.equal((await third.ended).code, 3)
+  // held only for a moment, as by a service that is just ending: the new one waits and gets the same address
+  const { port } = other.address(); setTimeout(() => other.close(), 900); assert.equal((await start({ hello: { port } })).port, port)
 })
 
 test('a hello that does not fit is refused', async () => {

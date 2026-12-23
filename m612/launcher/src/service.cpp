@@ -179,8 +179,20 @@ void Service::work(const std::shared_ptr<Run>& run) const {
     if (odd > 5 || cutter.dropped()) note(L"Ignored from the service: " + std::to_wstring(odd) + L" unknown lines, " + std::to_wstring(cutter.dropped()) + L" lines that were too long.");
   });
   std::thread logger([this, &errors] {
+    // Whole lines, so that no private name can hide between two blocks. Node.js itself also writes here when it fails.
+    std::string rest;
+    const auto keep = [this, &rest](size_t size) {
+      if (size) log_->write(utf8(withoutHome(wide(std::string_view(rest).substr(0, size)))));
+      rest.erase(0, size);
+    };
     std::vector<char> block(16 * 1024);
-    for (DWORD done = 0; ReadFile(errors.get(), block.data(), static_cast<DWORD>(block.size()), &done, nullptr) && done;) log_->write({block.data(), done});
+    for (DWORD done = 0; ReadFile(errors.get(), block.data(), static_cast<DWORD>(block.size()), &done, nullptr) && done;) {
+      rest.append(block.data(), done);
+      const size_t end = rest.rfind('\n');
+      if (end != std::string::npos) keep(end + 1);
+      else if (rest.size() > 64 * 1024) keep(rest.size());
+    }
+    keep(rest.size());
   });
 
   WaitForSingleObject(run->process.get(), INFINITE);

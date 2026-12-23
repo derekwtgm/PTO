@@ -145,7 +145,7 @@ const TEXT = {
 }
 const REPAIR = 'Press "Repair files". If the same file disappears again, open Windows Security, look under "Protection history" and allow it.'
 const FILES_OK = { state: 'done', ok: true, count: 41, at: 0, restored: [], problems: [], antivirus: false, text: 'All 41 program files are complete.' }
-const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".', USE = 'This is only information: the live solver runs on the processor. The graphics card is used by Solver study.'
+const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".', USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
 const DIAGNOSTICS = [
   ['files', 'Program files', 'All 41 program files are complete.'], ['solver', 'Live solver', 'The solver program is the released EightMax 5.39.'], ['solver-answer', 'Answer of the solver', 'The solver answers correctly. One decision took 74 ms.'],
   ['data-folder', 'Data folder', 'Settings, history and reports can be saved.'], ['disk', 'Free disk space', '214 GB are free. The program needs less than 1 GB.'], ['memory', 'Free memory', '44.0 GB of 63.7 GB are free.'],
@@ -297,7 +297,7 @@ class Fixture {
     this.reset(); scenes[name](); this.changed()
     return this
   }
-  scene_solver() { this.solver = { ...this.solver, status: 'blocked', text: TEXT.blocked }; this.diagnose('solver', 'fail', TEXT.blocked, ALLOW, 'open-windows-security') }
+  scene_solver() { this.solver = { ...this.solver, status: 'blocked', text: TEXT.blocked }; for (const id of ['solver', 'solver-answer']) this.diagnose(id, 'fail', TEXT.blocked, ALLOW, 'open-windows-security') }
   diagnose(id, status, text, fix = null, action = null) { this.diagnostics = this.diagnostics.map((d) => d.id === id ? { ...d, status, text, fix, action } : d) }
 
   /** One step at the table of the platform. We sit in seat 3. */
@@ -375,13 +375,13 @@ class Fixture {
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8'); res.write(JSON.stringify(this.state()) + '\n'); this.streams.add(res); req.on('close', () => this.streams.delete(res)); return
     }
     const send = (type, file, text) => { res.setHeader('Content-Type', type); res.setHeader('Content-Disposition', 'attachment; filename="' + file + '"'); res.end(text) }
-    const t = url.searchParams.get('table'), limit = Number(url.searchParams.get('limit')) || 100, mine = (x) => !t || x.table === Number(t)
+    const t = url.searchParams.get('table'), limit = Number(url.searchParams.get('limit')) || 100, platform = url.searchParams.get('source') === 'platform', kept = this.decisions.filter((x) => (x.source === 'openpoker') === platform), mine = (x) => !t || x.table === Number(t), named = (file) => platform ? file.replace('EightMax', 'EightMax-platform') : file
     try {
       switch (name) {
         case 'GET /api/state': return json(200, { ok: true, ...this.state() })
-        case 'GET /api/history': return json(200, { ok: true, decisions: this.decisions.filter(mine).slice(-limit).reverse(), hands: this.hands.filter(mine).slice(-limit).reverse(), stats: this.stats() })
-        case 'GET /api/export/decisions.csv': return send('text/csv; charset=utf-8', 'EightMax-decisions.csv', '\ufeffTime,Table\r\n' + this.decisions.map((d) => new Date(d.time).toISOString() + ',' + d.table).join('\r\n') + '\r\n')
-        case 'GET /api/export/session.json': return send('application/json', 'EightMax-session.json', JSON.stringify({ format: 'eightmax-workbench-session', decisions: this.decisions }))
+        case 'GET /api/history': return json(200, { ok: true, decisions: kept.filter(mine).slice(-limit).reverse(), hands: platform ? [] : this.hands.filter(mine).slice(-limit).reverse(), stats: this.stats() })
+        case 'GET /api/export/decisions.csv': return send('text/csv; charset=utf-8', named('EightMax-decisions.csv'), '\ufeffTime,Table\r\n' + kept.map((d) => new Date(d.time).toISOString() + ',' + d.table).join('\r\n') + '\r\n')
+        case 'GET /api/export/session.json': return send('application/json', named('EightMax-session.json'), JSON.stringify({ format: 'eightmax-workbench-session', decisions: kept }))
         case 'GET /api/check/report': return send('application/json', 'EightMax-PC-test.json', JSON.stringify(this.check.result))
         case 'POST /api/session/start': this.start(data.config); break
         case 'POST /api/session/pause': this.pause(); break

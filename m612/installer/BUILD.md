@@ -26,9 +26,9 @@ in `tools/inputs.json` and stops when one is different.
 
 ### Compiling the solver
 
-Its source is in the same Git repository as this one: branch `eightmax-5.39`, folder `EightMax`, commit
-`b50e2efc33994a8072d5712c1c34c2f9ccfd99c6`. Check out the whole branch, because its build also reads files beside that
-folder. The two commands take three to four minutes:
+Its source is `EightMax-solver-5.39-source.zip`, which belongs to every release of this app. (In the Git repository of the
+project it is the folder `EightMax` of the branch `eightmax-5.39`, commit `b50e2efc33994a8072d5712c1c34c2f9ccfd99c6`.)
+Unpack it into an empty folder. The two commands take three to four minutes:
 
 ```
 cd EightMax

@@ -51,10 +51,10 @@ test('problems with the solver program', async () => {
 })
 
 test('a solver that vanishes later, and one that comes back after a repair', async () => {
-  const p = parts(); await p.diagnostics.run(); assert.equal(p.row('solver').status, 'ok')
+  const p = parts(), both = (key) => ['solver', 'solver-answer'].map((id) => p.row(id)[key]); await p.diagnostics.run(); assert.deepEqual(both('status'), ['ok', 'ok'])
   fs.renameSync(p.exe, p.exe + '.away'); await p.solver.decide({ id: 1, wire: 'x' }).catch(() => {})
-  assert.equal(p.row('solver').status, 'fail', 'shown without a new run'); assert.equal(p.row('solver').action, 'repair-files')
-  fs.renameSync(p.exe + '.away', p.exe); await p.diagnostics.run(); assert.equal(p.row('solver').status, 'ok'); assert.equal(p.solver.status().status, 'ready')
+  assert.deepEqual(both('status'), ['fail', 'fail'], 'shown without a new run: no file, no answer'); assert.deepEqual(both('action'), ['repair-files', 'repair-files'])
+  fs.renameSync(p.exe + '.away', p.exe); await p.diagnostics.run(); assert.deepEqual(both('status'), ['ok', 'ok']); assert.equal(p.solver.status().status, 'ready')
 })
 
 test('what the launcher says about the files', () => {

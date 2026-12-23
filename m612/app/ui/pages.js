@@ -52,17 +52,19 @@ export function createHistory({ tell }) {
       el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
       el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), el('div', { class: 'scroll' }, players.node), noPlayers))))
   list.node.dataset.kind = 'decisions'; hands.node.dataset.kind = 'hands'
-  let picked = '', tables = 0, last = 0, asking = false, visible = false, platform = {}
+  // picked: '' = all tables of the simulator, a table number, or 'platform' = the bot platform, which has records of its own
+  let picked = '', tables = 0, named = '', last = 0, asking = false, visible = false, platform = {}
   filter.addEventListener('change', (e) => { picked = e.target.value; last = 0; load() })
-  csv.addEventListener('click', () => download(csv, '/api/export/decisions.csv', 'EightMax-decisions.csv'))
-  json.addEventListener('click', () => download(json, '/api/export/session.json', 'EightMax-session.json'))
+  csv.addEventListener('click', () => download(csv, '/api/export/decisions.csv' + (picked === 'platform' ? '?source=platform' : ''), 'EightMax-decisions.csv'))
+  json.addEventListener('click', () => download(json, '/api/export/session.json' + (picked === 'platform' ? '?source=platform' : ''), 'EightMax-session.json'))
   const download = (button, path, name) => press(button, async () => { const file = await save(path, name); put(saved, file + ' was saved in your Downloads folder.') }, tell)
 
-  function drawFilter(n) {
-    if (n === tables && filter.firstChild) return
-    tables = n
-    if (picked !== '' && Number(picked) > n) picked = ''
-    const options = [['', 'All'], ...Array.from({ length: n }, (_, i) => [String(i + 1), String(i + 1)])]
+  function drawFilter(n, name) {
+    if (n === tables && name === named && filter.firstChild) return
+    tables = n; named = name
+    if (Number(picked) > n) picked = ''
+    if (!n && name && picked === '') picked = 'platform'      // nothing was played in the simulator
+    const options = [['', 'All'], ...Array.from({ length: n }, (_, i) => [String(i + 1), String(i + 1)]), ...(name ? [['platform', name]] : [])]
     filter.replaceChildren(...options.map(([value, name]) => { const input = el('input', { type: 'radio', name: 'history-table', value }); input.checked = value === picked; return el('label', {}, input, el('span', {}, name)) }))
   }
   const value = (d) => { const v = num(d.ev) ?? (num(d.value) === null ? null : d.utility === 'ICM' ? d.value / 100 : d.value / (num(d.bb) || 100)); return v === null ? DASH : d.evUnit === 'prize' || d.utility === 'ICM' ? two(v) + '%' : signed(v) + BB }
@@ -74,7 +76,7 @@ export function createHistory({ tell }) {
     if (asking) return
     asking = true; const wanted = picked
     try {
-      const data = obj(await get('/api/history?limit=100' + (picked === '' ? '' : '&table=' + picked)))
+      const data = obj(await get('/api/history?limit=100' + (picked === '' ? '' : picked === 'platform' ? '&source=platform' : '&table=' + picked)))
       if (wanted !== picked) return      // another table was chosen meanwhile
       const decisions = arr(data.decisions || data.recent).filter((d) => d && typeof d === 'object'), done = arr(data.hands), stats = obj(data.stats || data.seatStats || data.seats)
       show(none, !decisions.length); show(list.node, !!decisions.length)
@@ -85,9 +87,9 @@ export function createHistory({ tell }) {
         return r
       })
       show(noHands, !done.length); show(hands.node, !!done.length)
-      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), whole(h.table), whole(h.hand), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
-      const mine = picked === '' ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
-      put(playersTitle, picked === '' ? 'How the players play, by position' : 'How the players play at table ' + picked)
+      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), where(h), whole(h.hand), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
+      const all = picked === '' || picked === 'platform', mine = all ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
+      put(playersTitle, all ? 'How the players play, by position' : 'How the players play at table ' + picked)
       show(noPlayers, !mine.length); show(players.node, !!mine.length)
       keyed(players.body, mine, (x) => str(x.position) + '/' + (num(x.seat) ?? ''), () => cellRow(5), (r, x) => [num(x.seat) !== null ? 'Seat ' + (x.seat + 1) : str(x.position, DASH), whole(x.hands), rate(x.vpip, x.hands), rate(x.pfr, x.hands), rate(x.three, x.threeOpp)].forEach((v, i) => put(r.cells[i], v)))
     } catch (e) { if (visible) tell(e.message) } finally { asking = false; last = Date.now(); if (wanted !== picked) load() }
@@ -96,8 +98,9 @@ export function createHistory({ tell }) {
   return {
     show(yes) { visible = yes; if (yes) load() },
     update(state) {
-      drawFilter(arr(state.tables).length); platform = obj(state.platform)
-      const s = obj(state.session).state, playing = s === 'checking' || s === 'running' || platform.status === 'playing', reading = [...$('p-history').querySelectorAll('.scroll')].some((x) => x.scrollTop > 40)
+      platform = obj(state.platform)
+      drawFilter(arr(state.tables).length, num(platform.decisions) > 0 || num(platform.hands) > 0 ? str(platform.name, 'Bot platform') : named)
+      const s = obj(state.session).state + '/' + platform.status, playing = /^(checking|running)\/|\/playing$/.test(s), reading = [...$('p-history').querySelectorAll('.scroll')].some((x) => x.scrollTop > 40)
       if (visible && (playing || this.was !== s) && !reading && Date.now() - last > 2500) load()
       this.was = s
     },

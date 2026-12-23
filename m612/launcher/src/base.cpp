@@ -166,11 +166,16 @@ std::optional<std::string> readSmall(const std::wstring& path, size_t limit) {
   return data;
 }
 
-std::wstring localAppData() {
+std::wstring knownFolder(const GUID& id) {
   PWSTR found = nullptr;
   std::wstring out;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &found))) out = found;
+  if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &found))) out = found;
   CoTaskMemFree(found);
+  return out;
+}
+
+std::wstring localAppData() {
+  std::wstring out = knownFolder(FOLDERID_LocalAppData);
   if (out.empty()) {
     wchar_t text[MAX_PATH];
     const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", text, ARRAYSIZE(text));
@@ -329,6 +334,24 @@ void RotatingFile::write(std::string_view data) {
   WriteFile(file_.get(), data.data(), static_cast<DWORD>(data.size()), &done, nullptr);
 }
 
+std::wstring withoutHome(std::wstring text) {
+  static const std::vector<std::wstring> forms = [] {
+    std::wstring home = knownFolder(FOLDERID_Profile);
+    while (!home.empty() && home.back() == L'\\') home.pop_back();
+    std::vector<std::wstring> out;
+    if (home.size() <= 3) return out;
+    for (const wchar_t* slash : {L"\\", L"\\\\", L"/"}) {
+      std::wstring& form = out.emplace_back();
+      for (const wchar_t c : home) form += c == L'\\' ? std::wstring(slash) : std::wstring(1, c);
+    }
+    return out;
+  }();
+  for (const std::wstring& form : forms) {
+    for (int at; (at = FindStringOrdinal(FIND_FROMSTART, text.data(), static_cast<int>(text.size()), form.data(), static_cast<int>(form.size()), TRUE)) >= 0;) text.replace(static_cast<size_t>(at), form.size(), L"~");
+  }
+  return text;
+}
+
 static std::unique_ptr<RotatingFile> g_log;
 
 void openLog(const std::wstring& folder) {
@@ -336,5 +359,5 @@ void openLog(const std::wstring& folder) {
 }
 
 void note(std::wstring_view text) {
-  if (g_log) g_log->write(utf8(localTime() + L"  " + std::wstring(text)) + "\r\n");
+  if (g_log) g_log->write(utf8(localTime() + L"  " + withoutHome(std::wstring(text))) + "\r\n");
 }

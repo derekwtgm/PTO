@@ -26,8 +26,21 @@ test('test the key, connect, play, disconnect; the key never appears', async () 
   const connected = await s.good('/api/platform/connect', { key: ' ' + KEY + '\n' }); assert.match(connected.text, SENTENCE); await playing()
   const v = await platform(); assert.equal(v.status, 'playing'); assert.ok(v.decisions >= v.confirmed); assert.ok(v.table.seats.length > 1 && v.table.decision.choices.length); await until('told', () => { const e = s.events.at(-1); return e.playing && e.state === 'idle' && /Playing hand/.test(e.text) })
   assert.equal((await s.post('/api/session/start', { config: FAST })).json.code, 'platform-connected'); await s.good('/api/platform/disconnect'); await until('left', () => rooms.at(-1).over); assert.deepEqual(rooms.at(-1).game.problems, [])
-  await until('told', () => !s.events.at(-1).playing); const kept = (await s.get('/api/history')).json; assert.ok(kept.decisions.length >= 3 && kept.decisions.every((d) => d.source === 'openpoker')); await s.good('/api/session/start', { config: FAST })
+  await until('told', () => !s.events.at(-1).playing); const kept = (await s.get('/api/history?source=platform')).json; assert.ok(kept.decisions.length >= 3 && kept.decisions.every((d) => d.source === 'openpoker')); await s.good('/api/session/start', { config: FAST })
   assert.ok(server.requests.every((r) => r.headers.authorization === 'Bearer ' + KEY && r.url === '/ws')); const all = s.log + JSON.stringify(stream.states) + JSON.stringify(s.events) + JSON.stringify(kept); for (const form of [KEY, JSON.stringify(KEY).slice(1, -1), encodeURIComponent(KEY), KEY.slice(-8)]) assert.ok(!all.includes(form) && !all.includes(JSON.stringify(form).slice(1, -1)))
+})
+
+test('the platform and the simulator have records of their own, on the screen, in the downloads and on the disk', async () => {
+  await s.stream(); await s.good('/api/platform/connect', { key: KEY }); await until('hands were finished', async () => (await platform()).hands >= 2, 30000); await s.good('/api/platform/disconnect')
+  const own = (await s.get('/api/history?source=platform&limit=1000')).json, sources = (list) => [...new Set(list.map((x) => x.source))]
+  assert.deepEqual([sources(own.decisions), sources(own.hands)], [['openpoker'], ['openpoker']]); assert.ok(own.hands.length >= 2 && own.hands.every((h) => SENTENCE.test(h.text + '.')) && own.stats.byPosition.length > 1)
+  assert.deepEqual((await s.get('/api/history')).json.decisions, [], 'the list of the simulator is still empty'); assert.equal((await s.get('/api/history?source=other')).status, 400)
+  await s.good('/api/session/start', { config: FAST }); await until('the simulator plays', async () => (await s.state()).session.totals.hands >= 2, 20000); await s.good('/api/session/stop')
+  const simulator = (await s.get('/api/history?limit=1000')).json; assert.deepEqual([sources(simulator.decisions), sources(simulator.hands)], [['simulator'], ['simulator']]); assert.deepEqual((await s.get('/api/history?source=platform&limit=1000')).json, own, 'the simulator does not touch the records of the platform')
+  const csv = await s.get('/api/export/decisions.csv?source=platform'), json = await s.get('/api/export/session.json?source=platform'); assert.match(csv.headers['content-disposition'], /filename="EightMax-platform-decisions-[\d-]+\.csv"/); assert.match(json.headers['content-disposition'], /filename="EightMax-platform-[\d-]+\.json"/)
+  assert.equal(csv.text.trim().split('\r\n').length, own.decisions.length + 1); assert.deepEqual([json.json.session.source, json.json.decisions.length, json.json.hands.length, 'decisionTimes' in json.json], ['openpoker', own.decisions.length, own.hands.length, false])
+  s.send({ op: 'quit' }); await s.ended; const files = fs.readdirSync(path.join(s.data, 'history')).map((f) => fs.readFileSync(path.join(s.data, 'history', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l))); assert.equal(files.length, 2)
+  for (const [source, list] of [['openpoker', own], ['simulator', simulator]]) { const f = files.find((x) => x[0].source === source), count = (kind) => f.filter((x) => x.kind === kind).length; assert.deepEqual([f[0].kind, f[0].source, f.at(-1).kind, count('decision'), count('hand')], ['session', source, 'end', list.decisions.length, list.hands.length], source) }
 })
 
 test('emergency stop by the key combination leaves the platform at once', async () => {

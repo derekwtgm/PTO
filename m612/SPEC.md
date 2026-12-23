@@ -262,8 +262,8 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `POST /api/session/pause` `resume` `stop` `emergency` `reset` | |
 | `POST /api/session/speed` `{speed}` | |
 | `POST /api/table/hold` `release` `{table}` | |
-| `GET /api/history?table=&limit=` | recent decisions, newest first, and finished hands |
-| `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads |
+| `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
+| `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
 | `POST /api/diagnostics/run` | run the checks again |
 | `POST /api/files/check` `repair` | through the launcher |

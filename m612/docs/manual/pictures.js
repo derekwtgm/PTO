@@ -13,7 +13,9 @@ const SIZE = { width: 1440, height: 900 }
 ;(async () => {
   const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = []
   page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') complaints.push(m.text()) })
-  await page.goto(address); const token = new URL(address).hash.slice(1), origin = new URL(address).origin
+  await page.goto(address)
+  // The app asks for digits of equal width. Segoe UI on Windows changes only the digits, the Inter of this computer also the hyphen in "all-in".
+  await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' }); const token = new URL(address).hash.slice(1), origin = new URL(address).origin
   const api = async (method, where, body) => { const r = await page.request.fetch(origin + where, { method, headers: { Authorization: 'Bearer ' + token }, data: body }); const j = await r.json(); if (!j.ok) throw new Error(where + ': ' + j.message); return j }
   const state = () => api('GET', '/api/state'), until = async (fits, ms = 60000) => { const end = Date.now() + ms; for (;;) { const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('Not reached: ' + fits + ' ' + JSON.stringify(s.session)); await wait(100) } }
   const shot = (name, clip) => page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) }), tab = (id) => page.click('#t-' + id)

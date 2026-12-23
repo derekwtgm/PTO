@@ -252,6 +252,7 @@ class OpenPoker extends EventEmitter {
     if (!link.testing) { this.#play.status = 'stopped'; this.#play.text = 'Disconnected' }
     link.done({ ok: false, text })                     // no effect when the sign-in has already been decided
     this.#history.event({ source: 'openpoker', code: 'platform:' + code, text })
+    if (link.signedIn && !link.testing) this.#history.end({ reason: code, text, ...this.#play.stats })
     this.#go(status, text)
   }
 
@@ -312,6 +313,7 @@ class OpenPoker extends EventEmitter {
     const text = link.testing ? 'The sign-in works. No table was joined.' : 'Signed in. Asking for a seat with ' + BUY_IN.toLocaleString('en-US') + ' virtual chips.'
     link.done({ ok: true, text })
     if (link.testing) return this.#stop('off', text, 'tested')
+    this.#history.begin({ id: link.id, source: 'openpoker', startedAt: Date.now() })      // one file for each connection
     this.#history.event({ source: 'openpoker', code: 'platform:connected', text })
     this.#status = 'signed-in'; this.#text = text
     link.socket.send(JSON.stringify(SAY.join()))
@@ -332,7 +334,7 @@ class OpenPoker extends EventEmitter {
     }
     if (link.turn) throw new Refusal('stale', 'A new hand started before our action was sent.')
     this.#handOver(null)                               // in case nobody told us the end of the last one
-    remember(link.hands, h.hand); link.picture = null
+    remember(link.hands, h.hand); link.picture = null; link.handStarted = Date.now()
     table.begin(h)
     this.#show('dealing', 'Dealing hand ' + table.hand.number)
   }
@@ -381,7 +383,11 @@ class OpenPoker extends EventEmitter {
     const { table, stats } = this.#play, now = table.hand
     if (!now || now.over) return
     table.finish(winners)
-    if (now.dealtIn) stats.hands++
+    if (!now.dealtIn) return
+    stats.hands++
+    const { hand, bb, board, pot, seats, actions, result } = table.view(), won = result.winners.reduce((n, w) => n + w.amount, 0)
+    this.#history.hand({ source: 'openpoker', session: this.#link.id, table: null, hand, startedAt: this.#link.handStarted, endedAt: Date.now(), bb, board, pot: won || pot,
+      players: seats.filter((s) => !s.out).map(({ seat, position, cards }) => ({ seat, position, cards })), actions, winners: result.winners, showdown: result.showdown, text: result.text })
   }
 
   // ---- our turn

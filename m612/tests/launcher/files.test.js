@@ -183,8 +183,8 @@ module.exports = [
   }],
 
   ['wrong options and a result file that cannot be written', async (t) => {
-    const folder = await t.folder(), run = (args) => wine(path.join(folder, EXE), args, { cwd: t.home })
-    assert.equal((await run(['--check', '--fix-everything'])).code, 2)
+    const folder = await t.folder(), run = (args) => wine(path.join(folder, EXE), args, { cwd: t.home, limit: 10000 })       // a message box would wait for a click
+    assert.equal((await run(['--check', '--fix-everything'])).code, 2); assert.equal((await run(['--fix-everything', '--repair'])).code, 2)
     assert.equal((await run(['--check', '--out'])).code, 2)
     assert.equal((await run(['--out', '--check'])).code, 2)
     assert.equal((await run(['--check', '--out', win(path.join(t.home, 'no such folder/x.json'))])).code, 2)

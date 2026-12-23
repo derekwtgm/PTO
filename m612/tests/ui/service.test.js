@@ -85,7 +85,9 @@ on('Bot platforms: refused, connected, playing with the real solver, disconnecte
   await d.says('#s-platform', /Signed in|Waiting|Playing/); const s = await until((x) => x.platform.decisions >= 4 && x.platform.table && x.platform.table.decision); await d.says('.platform-table .table-name', 'Open Poker table')
   for (const [name, size] of Object.entries(SIZES)) { await d.page.setViewportSize(size); await d.page.waitForTimeout(150); await d.clean('the table of the platform, ' + name) }
   assert.ok(s.platform.table.seats.filter((x) => x.cards.length).length <= 1, 'only our own cards are known')
-  await d.page.click('#pf-disconnect'); await d.says('#s-platform', 'Not connected'); await d.says('#pf-text', /You pressed Disconnect\./); assert.equal(await d.$('pf-sign-in').isVisible(), true)
+  // Pressed in the short moment between an action and its confirmation, leaving is a problem to look at, and the app says so.
+  await d.page.click('#pf-disconnect'); await d.says('#pf-text', /You pressed Disconnect\./); const { status, text } = (await until((x) => x.platform.status === 'off' || x.platform.status === 'error')).platform
+  assert.equal(status === 'error', / The last action was not confirmed, check it on the platform/.test(text), text); await d.says('#s-platform', status === 'off' ? 'Not connected' : 'Problem'); assert.equal(await d.$('pf-sign-in').isVisible(), true)
 })
 
 test('the stand-in for the app in the other tests has the same fields and words as the real app', { skip }, async (t) => {

@@ -21,16 +21,18 @@ struct Options {
 
 int say(const std::wstring& text, UINT kind) { return MessageBoxW(nullptr, text.c_str(), kAppName, kind | MB_SETFOREGROUND); }
 
-/** Fills the options. Returns the option that is wrong, or nothing. A file dropped on the icon is no option and is ignored. */
+/** Fills the options. Returns the first one that is wrong, or nothing. A file dropped on the icon is no option and is ignored.
+    Reads to the end also after a wrong one: with --check anywhere in the line, no message box may wait for a click. */
 std::wstring readOptions(Options& o) {
   int count = 0;
   LPWSTR* const list = CommandLineToArgvW(GetCommandLineW(), &count);
   std::wstring wrong;
-  for (int i = 1; list && i < count && wrong.empty(); i++) {
+  for (int i = 1; list && i < count; i++) {
     const std::wstring name = list[i];
+    const auto refuse = [&] { if (wrong.empty()) wrong = name; };
     const auto value = [&](std::wstring& to) {
       if (i + 1 < count && list[i + 1][0] && !std::wstring_view(list[i + 1]).starts_with(L"--")) to = fullPath(list[++i]);
-      else wrong = name;
+      else refuse();
     };
     if (name == L"--check") o.mode = Options::Mode::Check;
     else if (name == L"--repair") o.mode = Options::Mode::Repair;
@@ -39,7 +41,7 @@ std::wstring readOptions(Options& o) {
     else if (name == L"--out") value(o.out);
     else if (name == L"--url-file") value(o.urlFile);
     else if (name == L"--data") value(o.data);
-    else if (name.starts_with(L"-")) wrong = name;
+    else if (name.starts_with(L"-")) refuse();
   }
   LocalFree(list);
   if (o.data.empty()) o.data = join(localAppData(), kAppName);

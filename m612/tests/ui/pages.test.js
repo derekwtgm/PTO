@@ -52,11 +52,25 @@ ui('History: it stays up to date, but not while you are reading further down', {
   await d.page.evaluate(() => { document.querySelector('.history .wide .scroll').scrollTop = 0 }); d.f.push(); await d.page.waitForFunction((x) => document.querySelector('[data-kind=decisions] tbody tr').innerText !== x, first)
 })
 
-ui('History: a quick second choice wins, and decisions on a platform carry its name and appear by themselves', { scene: 'stopped', tables: 4 }, async (d) => {
+ui('History: a quick second choice wins; the records of a bot platform are shown by themselves when there is nothing else', { scene: 'stopped', tables: 4 }, async (d) => {
   await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 50)
   d.f.delay = 250; await d.page.click('#history-filter label >> nth=1'); await d.page.click('#history-filter label >> nth=3'); await d.says('.history-side .panel:nth-child(2) h2', 'at table 3'); d.f.delay = 0; assert.ok((await rows(d.page, '[data-kind=decisions]')).every((r) => r[1] === '3'))
-  await d.scene('platform-playing'); await d.page.waitForFunction(() => document.querySelector('[data-kind=decisions] tbody td:nth-child(2)')?.textContent === 'Open Poker', null, { timeout: 5000 }); const n = d.f.decisions.length
-  while (d.f.decisions.length < n + 2) d.f.stepPlatform(); await d.page.waitForTimeout(2600); d.f.push(); await d.page.waitForFunction((x) => document.querySelectorAll('[data-kind=decisions] tbody tr').length === x, n + 2); await d.clean('history of a platform')
+  await d.scene('platform-playing'); await d.page.waitForFunction(() => document.querySelector('[data-kind=decisions] tbody td:nth-child(2)')?.textContent === 'Open Poker', null, { timeout: 5000 }); const ours = () => d.f.decisions.filter((x) => x.source === 'openpoker').length, n = ours()
+  assert.deepEqual(await d.page.locator('#history-filter label').allInnerTexts(), ['All', 'Open Poker']); assert.equal(await d.page.locator('#history-filter input:checked').inputValue(), 'platform')
+  while (ours() < n + 2) d.f.stepPlatform(); await d.page.waitForTimeout(2600); d.f.push(); await d.page.waitForFunction((x) => document.querySelectorAll('[data-kind=decisions] tbody tr').length === x, n + 2); await d.clean('history of a platform')
+})
+
+ui('History: the simulator and a bot platform are never mixed, neither in the lists nor in the files', { scene: 'playing', tables: 2 }, async (d) => {
+  const choices = () => d.page.locator('#history-filter label').allInnerTexts(), query = () => d.f.requests.filter((r) => r.name === 'GET /api/history').at(-1).query
+  await d.tab('history'); assert.deepEqual(await choices(), ['All', '1', '2'], 'no choice for a platform that was never used')
+  const t = d.f.tables[0], played = (time) => d.f.remember(t, { source: 'openpoker', session: 'x', table: null, time }); played(1); played(2)
+  d.f.patch = (s) => { s.platform = { ...s.platform, decisions: 2, hands: 1 } }; d.f.push(); await d.page.waitForFunction(() => document.querySelectorAll('#history-filter label').length === 4)
+  assert.deepEqual(await choices(), ['All', '1', '2', 'Open Poker']); assert.equal(await d.page.locator('#history-filter input:checked').inputValue(), '', 'the choice of the user stays'); assert.ok((await rows(d.page, '[data-kind=decisions]')).every((r) => /^[12]$/.test(r[1])))
+  await d.page.click('#history-filter label >> nth=3'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length === 2); assert.deepEqual(query(), { limit: '100', source: 'platform' })
+  assert.deepEqual((await rows(d.page, '[data-kind=decisions]')).map((r) => r[1]), ['Open Poker', 'Open Poker']); await d.says('.history-side .panel:nth-child(1)', 'No finished hands yet.')
+  for (const [button, name] of [['#save-csv', 'EightMax-platform-decisions.csv'], ['#save-json', 'EightMax-platform-session.json']]) { const wait = d.page.waitForEvent('download'); await d.page.click(button); assert.equal((await wait).suggestedFilename(), name) }
+  d.f.patch = null; d.f.push(); await d.page.waitForTimeout(300); assert.equal((await choices()).length, 4, 'what was played stays within reach after the connection has ended')
+  await d.page.click('#history-filter label >> nth=0'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 2); assert.deepEqual(query(), { limit: '100' }); await d.clean('history of both')
 })
 
 ui('History: both files are saved with the key, under the name the app gives', { scene: 'playing', tables: 4, allow: FAILED_REQUEST }, async (d) => {

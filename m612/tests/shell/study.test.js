@@ -1,6 +1,6 @@
 'use strict'
 // "Solver study": starting and ending the real full solver (its Linux build), and programs that misbehave. (Linux)
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { createHash } = require('node:crypto')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), net = require('node:net'), os = require('node:os'), path = require('node:path'), { createHash } = require('node:crypto')
 const { SERVICE, INPUTS, ROOT, folder, until, wait, request, processes } = require('./helpers.js')
 const { Study, TEXT } = require(path.join(SERVICE, 'study.js'))
 process.env.HOME = folder('home')                  // the program saves its own work below the user's folder
@@ -40,6 +40,13 @@ test('stop at any moment of the start: nothing is started afterwards', async () 
   const s = make(script('setInterval(() => {}, 1000)'))
   for (let turns = 0; turns < 60; turns++) { s.start(); for (let i = 0; i < turns; i++) await new Promise(setImmediate); s.stop() }
   await until('all gone', () => processes(s.exe).length === 0, 3000); await wait(200); assert.deepEqual(processes(s.exe), []); assert.equal(s.view().status, 'off')
+})
+
+test('stop while a free address is being looked for: the program is not started afterwards', async () => {
+  const s = make(script('setInterval(() => {}, 1000)')), { createServer } = net; let looked = false
+  net.createServer = (...a) => { const server = createServer(...a), { close } = server; server.close = (done) => { looked = true; s.stop(); return close.call(server, done) }; return server }
+  try { s.start(); await until('looked', () => looked) } finally { net.createServer = createServer }
+  await wait(300); assert.deepEqual(processes(s.exe), []); assert.equal(s.view().status, 'off')
 })
 
 test('ends unexpectedly while it runs', async () => {

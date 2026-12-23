@@ -82,14 +82,16 @@ async function run(o) {
 
   const solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
   const history = new History({ dir: folder('history'), build: info.build })
+  // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
+  const platformHistory = new History({ dir: folder('history'), build: info.build })
   const session = new Session({ solver, history })
   const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
   const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
   let files = o.files
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data: o.data, files: () => files, launcher: o.launcher, restarted: o.restarted, log })
-  const platform = loadPlatform({ solver, history, UserError })
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return history.problem || platformHistory.problem } }, data: o.data, files: () => files, launcher: o.launcher, restarted: o.restarted, log })
+  const platform = loadPlatform({ solver, history: platformHistory, UserError })
 
   // ---- simulator, platform and test never play at the same time
 
@@ -150,6 +152,12 @@ async function run(o) {
     } finally { keyUses--; keyUsedAt = performance.now() }
   }
 
+  /** The records of the simulator, or with ?source=platform those of the bot platform. */
+  const recorded = (query) => {
+    const source = query.get('source') || 'simulator'
+    if (!['simulator', 'platform'].includes(source)) throw refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
+    return source === 'platform' ? platformHistory : history
+  }
   const today = () => stamp(Date.now()).slice(0, 16).replace(/\D/g, '-')
   const download = (name, type, data) => ({ download: { name, type: type + '; charset=utf-8', data } })
   const routes = {
@@ -174,13 +182,13 @@ async function run(o) {
         if (!/^\d{1,5}$/.test(text) || Number(text) < 1 || Number(text) > most) throw refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
         return Number(text)
       }
-      const table = number('table', 10, null), limit = number('limit', 1000, 100)
-      return { decisions: history.recent({ table, limit }), hands: history.hands({ table, limit }), stats: history.seatStats() }
+      const table = number('table', 10, null), limit = number('limit', 1000, 100), from = recorded(query)
+      return { decisions: from.recent({ table, limit }), hands: from.hands({ table, limit }), stats: from.seatStats() }
     },
-    'GET /api/export/decisions.csv': () => download('EightMax-decisions-' + today() + '.csv', 'text/csv', history.exportCsv()),
-    'GET /api/export/session.json': () => {
-      const { version, build } = solver.status(), { cpu, memory, latency } = monitor.view()
-      return download('EightMax-session-' + today() + '.json', 'application/json', JSON.stringify(history.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB }, decisionTimes: latency })))
+    'GET /api/export/decisions.csv': (query) => download('EightMax-' + (recorded(query) === history ? '' : 'platform-') + 'decisions-' + today() + '.csv', 'text/csv', recorded(query).exportCsv()),
+    'GET /api/export/session.json': (query) => {
+      const { version, build } = solver.status(), { cpu, memory, latency } = monitor.view(), from = recorded(query)
+      return download('EightMax-' + (from === history ? 'session-' : 'platform-') + today() + '.json', 'application/json', JSON.stringify(from.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB }, ...(from === history ? { decisionTimes: latency } : {}) })))
     },
     'POST /api/check/run': ({ length }) => { onlyOne('test'); test.start(length) },
     'POST /api/check/cancel': () => { if (!test.running) throw new UserError('no-test', 'No test is running.'); test.cancel() },
@@ -246,7 +254,7 @@ async function run(o) {
     const late = setTimeout(() => leave(code), CLOSE_MS), work = []
     clearInterval(watch); clearTimeout(telling)
     const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => solver.killAll(),
-      () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(history.flush()), () => work.push(settings.flush())]
+      () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
     for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
     await Promise.allSettled(work)
     clearTimeout(late); leave(code)
@@ -255,7 +263,7 @@ async function run(o) {
   service = {
     halt, close,
     /** After a crash: ends the other programs and saves what can be saved. */
-    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([history.flush(), settings.flush()]) },
+    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([history.flush(), platformHistory.flush(), settings.flush()]) },
     files(result) {
       const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
       files = result; changed()

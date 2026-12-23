@@ -138,9 +138,9 @@ async function registry(test, key, name, value) {
   test.after.push(() => wine('reg', ['delete', key, '/f']))
 }
 
-/** Answers the message box of a launcher; returns what it said. */
-async function dialog(button, limit = 8000) {
-  const box = await until('a message box', limit, async () => (await probe('dialogs')).json[0])
+/** Answers the message box of the launcher in this folder, not one of a test that runs beside it; returns what it said. */
+async function dialog(folder, button, limit = 8000) {
+  const ours = win(folder).toLowerCase() + '\\', box = await until('a message box', limit, async () => (await probe('dialogs')).json.find((b) => b.program.toLowerCase().startsWith(ours)))
   await probe('answer', box.process, button)
   return box
 }
@@ -153,11 +153,12 @@ class Test {
     this.home = fs.mkdtempSync(path.join(WORK, 'run', group + '-')); this.data = path.join(this.home, 'data')
   }
 
-  /** A fresh program folder. Big files are hard links to the template: replace(), never write into them. */
+  /** A fresh program folder. Big files are hard links to the template: replace(), never write into them. The launcher is a real copy, because Wine names the folder of the first link for all of them, and dialog() needs the right one. */
   async folder(name = NAME, from = template) {
     const to = path.join(this.home, name)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     execFileSync('cp', ['-al', '--', from, to])
+    if (fs.existsSync(path.join(from, EXE))) { fs.rmSync(path.join(to, EXE)); execFileSync('cp', ['-p', '--', path.join(from, EXE), path.join(to, EXE)]) }
     return to
   }
   /** Tells the fake service how to behave from its next start on. */
