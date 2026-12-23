@@ -234,8 +234,9 @@ async function run(o) {
   for (const part of [session, settings, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
   monitor.on('sample', () => dashboard.push())
   // The solver is gone, although the launcher had found its file: that is no longer true, so it looks again, once each time.
-  let looked = false
+  let looked = false, unsure = 0      // unsure: so many answers of the launcher came after which the solver was not looked at yet
   function lookAgain() {
+    if (unsure) return
     const { status } = solver.status(), found = files && files.state === 'done' && !(files.problems || []).some((p) => p.path === 'app/' + info.solver.file)
     if (status === 'ready') looked = false
     else if (!looked && ['missing', 'blocked'].includes(status) && o.launcher && found) { looked = true; ask('check-files') }
@@ -284,7 +285,7 @@ async function run(o) {
       if (!news) return
       if ((result.restored || []).length) looked = false      // a repair that does not last is a new case
       dashboard.listFiles()                           // a repaired page file or solver becomes usable again
-      diagnostics.runAgain().then(lookAgain)          // only then it is known whether the solver is there now
+      unsure++; diagnostics.runAgain().finally(() => { unsure--; lookAgain() })      // only then it is known whether the solver is there now
     },
     hotkey(works) { hotkey = works; changed() },
   }

@@ -64,7 +64,7 @@ const SENTENCES = [
   /\b(?:with|uses?|using) real (?:money|cash|funds|dollars)\b|\breal (?:money|cash|funds) (?:is|are) at stake\b|\b(?:mode|type|format|currency|table|game): ?real[ _-]?(?:money|cash|funds)\b/,
 ]
 // "The buy-in is $40", "All bets are settled in USDC", "Chips can be redeemed for cash". Such a sentence about a prize or an upgrade does not count.
-const PRICE = new RegExp('\\b(?:redeem(?:ed|able)?|exchange(?:d|able)?|cash(?:ed)? out) (?:for|into|in) (?:real )?(?:money|cash|' + CODE + ')\\b|\\b(?:buy[ -]?ins?|bets?|stakes?|blinds?|chips?|pots?|tables?)\\b.{0,30}?(?:' + SIGN + ' ?\\.?\\d|\\b\\d[\\d.,]{0,10} ?(?:usd[ct]?|eurc?|gbp|cents?|dollars?|euros?)\\b|\\bin (?:usd[ct]?|eurc?|gbp|dollars|euros)\\b)', 'u')
+const PRICE = new RegExp('\\b(?:redeem(?:ed|able)?|exchange(?:d|able)?|cash(?:ed)? out) (?:for|into|in) (?:real )?(?:money|cash|' + CODE + ')\\b|\\b(?:buy[ -]?ins?|bought in|bets?|stakes?|blinds?|chips?|pots?|tables?)\\b.{0,30}?(?:' + SIGN + ' ?\\.?\\d|\\b\\d[\\d.,]{0,10} ?(?:usd[ct]?|eurc?|gbp|cents?|dollars?|euros?)\\b|\\bin (?:usd[ct]?|eurc?|gbp|dollars|euros)\\b)', 'u')
 const ELSEWHERE = /prize|reward|award|season|\bwin|\btop\b|bonus|sponsor|\bpro\b|upgrade|subscri|member|month|withdraw|\bearn/
 // Around a currency in a short text: "without cash value", "USD is not used".
 const DENIED_BEFORE = /(?:\b(?:no|not|non|never|without|cannot|nor|neither|zero|free of)|n't)(?:,?[ -](?:an?|any|the|of|for|with|to|in|into|by|be|been|is|are|you|them|it|have|has|exchange(?:d|able)?|redeem(?:ed|able)?|convert(?:ed|ible)?|backed|paid|worth|value|real|cash|money|prizes?|goods|or))*,?[ -]?$/

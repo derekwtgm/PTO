@@ -173,11 +173,13 @@ test('the solver is taken away right after the files were found complete: they a
 })
 
 test('the user has the missing solver repaired: that is not followed by another check, which would hide what was repaired', async () => {
-  let exe; const own = programFolder((a) => { withFakePlatform(a); exe = path.join(a, 'solver', WINE ? 'mwcli.exe' : 'mwcli') }), s = await start({ app: own }), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what), its = 'app/solver/' + path.basename(exe)
+  // One of the checks is slow, so the checks after the first answer still run when the repair is reported.
+  const slow = (a) => { const file = path.join(a, 'service/checks.js'), text = fs.readFileSync(file, 'utf8'), at = 'async checkDisk() {'; assert.equal(text.split(at).length, 2); fs.writeFileSync(file, text.replace(at, at + ' await delay(600);')) }
+  let exe; const own = programFolder((a) => { withFakePlatform(a); slow(a); exe = path.join(a, 'solver', WINE ? 'mwcli.exe' : 'mwcli') }), s = await start({ app: own }), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what), its = 'app/solver/' + path.basename(exe)
   const files = (o) => s.send({ op: 'files', result: { state: 'done', ok: true, count: 41, at: Date.now(), restored: [], problems: [], antivirus: false, text: 'x', ...o } }), status = (x) => until('the solver is ' + x, async () => (await s.state()).solver.status === x, 20000)
   await status('ready'); await until('taken away', () => { try { fs.renameSync(exe, exe + '.away'); return true } catch { return false } })
   await s.good('/api/files/check'); files({ ok: false, problems: [{ path: its, problem: 'missing', text: 'The solver is missing.' }], text: 'x' }); await status('missing')
-  fs.renameSync(exe + '.away', exe); await s.good('/api/files/repair'); files({ restored: [its] }); await status('ready'); await wait(500); assert.deepEqual(asked(), ['check-files', 'repair-files'])
+  fs.renameSync(exe + '.away', exe); await s.good('/api/files/repair'); files({ restored: [its] }); await status('ready'); await wait(1500); assert.deepEqual(asked(), ['check-files', 'repair-files'])
 })
 
 // A PC that has no time for a program: paging, an antivirus scan, the way into sleep. The page has pressed the button and waits.

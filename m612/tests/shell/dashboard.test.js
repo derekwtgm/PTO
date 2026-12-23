@@ -11,7 +11,7 @@ test.after(() => browser.close())
 test.beforeEach(async () => {
   s = await Service.start({ app }); notes = []; page = await (await browser.newContext({ acceptDownloads: true })).newPage()
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) notes.push(m.text()) }); page.on('pageerror', (e) => notes.push(e.stack)); page.on('response', (r) => { if (r.status() >= 400) notes.push(r.status() + ' ' + r.url()) })
-  await page.goto('http://127.0.0.1:' + s.port + '/#' + s.token); await s.event('status', (e) => e.dashboards === 1)
+  await page.goto('http://127.0.0.1:' + s.port + '/#' + s.token); await s.event('status', (e) => e.dashboards === 1); await page.waitForFunction(() => document.documentElement.dataset.link === 'on')      // the service knows the page a moment before the page knows the service
 })
 test.afterEach(async () => { await page.context().close(); if (!s.exit) s.send({ op: 'quit' }); await s.ended })
 const state = async () => (await s.state()).session
