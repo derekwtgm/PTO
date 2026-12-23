@@ -12,12 +12,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms)), pick = (list) => lis
 const problems = [], problem = (text) => { if (problems.length < 100) problems.push(new Date().toISOString() + ' ' + text); console.log('PROBLEM', text) }
 
 const seen = { states: 0, tables: 0 }, last = new Map()
-let config = null, session = null
+const settings = new Map()      // session -> what it was started with. A last picture of the old session can still arrive while the next one starts
+let holding = false
 /** Rules that hold in every state, whatever is going on. */
 function inspect(v) {
   seen.states++
-  const s = v.session, t = s.totals
-  if (s.id !== session || !config) return
+  const s = v.session, t = s.totals, config = settings.get(s.id)
+  if (!config || holding) return
   if (t.confirmed !== t.decisions) problem('confirmed ' + t.confirmed + ' of ' + t.decisions)
   if (t.refused) problem('refused answers: ' + t.refused)
   for (const g of v.tables) {
@@ -49,8 +50,8 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
   const began = Date.now(), totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, audited = {}, presses = { pause: 0, hold: 0, emergency: 0, stop: 0, speed: 0 }; let worst = { p95: 0, max: 0, over: 0 }, round = 0
   const sampler = setInterval(() => { const p = proc(s.child.pid); if (p) samples.push({ minute: +((Date.now() - began) / 60000).toFixed(1), ...p }) }, Math.min(30000, Number(minutes) * 60000 / 12))
   while (Date.now() < END) {
-    config = { tables: T, mode: round % 2 ? 'tournament' : 'practice', seats: round % 4 < 2 ? 8 : 6, stackBB: pick([15, 25, 50, 100]), speed: 'max', blinds: pick(['fixed', 'rising']), payouts: pick(['winner', 'top3']), seed: null }
-    await s.post('/api/session/start', { config }); session = (await s.state()).session.id
+    const config = { tables: T, mode: round % 2 ? 'tournament' : 'practice', seats: round % 4 < 2 ? 8 : 6, stackBB: pick([15, 25, 50, 100]), speed: 'max', blinds: pick(['fixed', 'rising']), payouts: pick(['winner', 'top3']), seed: null }
+    await s.post('/api/session/start', { config }); settings.set((await s.state()).session.id, config)
     const left = END - Date.now(), until = Date.now() + Math.min(left, round ? Math.max(15000, Math.min(150000, left / 2)) : left / 3)
     await s.until((v) => v.session.state === 'running', 90000)
     while (Date.now() < until) {
@@ -59,15 +60,15 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
         await s.post('/api/session/pause'); const a = await s.state(); await wait(700); const b = await s.state(); presses.pause++
         if (a.session.totals.decisions !== b.session.totals.decisions || b.session.state !== 'paused' || b.solver.busy) problem('something went on after Pause'); await s.post('/api/session/resume')
       } else if (what === 'hold') {
-        const id = 1 + Math.floor(Math.random() * T), keep = config; config = null; await s.post('/api/table/hold', { table: id }); const a = (await s.state()).tables[id - 1]; await wait(500); const b = (await s.state()).tables[id - 1]; presses.hold++
-        if (a.stats.decisions !== b.stats.decisions || b.status !== 'held') problem('table ' + id + ' went on after Hold'); await s.post('/api/table/release', { table: id }); await wait(300); config = keep
+        const id = 1 + Math.floor(Math.random() * T); holding = true; await s.post('/api/table/hold', { table: id }); const a = (await s.state()).tables[id - 1]; await wait(500); const b = (await s.state()).tables[id - 1]; presses.hold++
+        if (a.stats.decisions !== b.stats.decisions || b.status !== 'held') problem('table ' + id + ' went on after Hold'); await s.post('/api/table/release', { table: id }); await wait(300); holding = false
       } else if (what === 'speed') { presses.speed++; await s.post('/api/session/speed', { speed: 'normal' }); await wait(400); await s.post('/api/session/speed', { speed: 'max' }) }
     }
     const how = round % 3 === 2 ? 'emergency' : 'stop'; await s.post('/api/session/' + how); presses[how]++; const v = await s.state(); inspect(v)
     for (const k of Object.keys(totals)) totals[k] += v.session.totals[k]
     for (const [k, n] of Object.entries(v.session.audited)) audited[k] = (audited[k] || 0) + n
     const l = v.performance.latency; worst = { p95: Math.max(worst.p95, l.p95), max: Math.max(worst.max, l.max), over: worst.over + l.over }; rounds.push({ mode: config.mode, seats: config.seats, stackBB: config.stackBB, blinds: config.blinds, payouts: config.payouts, seconds: Math.round(v.session.playedMs / 1000), hands: v.session.totals.hands, decisions: v.session.totals.decisions, late: v.session.totals.late, p50: Math.round(l.p50), p95: Math.round(l.p95), max: Math.round(l.max) })
-    console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), JSON.stringify(proc(s.child.pid))); config = null
+    console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), JSON.stringify(proc(s.child.pid)))
     await check(rounds.at(-1)); if (how === 'emergency') await s.post('/api/session/reset'); round++
   }
   clearInterval(sampler); stream.close(); const over = await s.quit()
