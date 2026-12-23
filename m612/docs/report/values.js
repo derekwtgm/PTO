@@ -27,6 +27,6 @@ const values = {
   'start.seconds': (started.readyMs / 1000).toFixed(1), 'files.count': started.files, 'manual.pages': pages,
   ...['core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows'].map(of).reduce((a, b) => ({ ...a, ...b })),
   'faults.noticed': r.faults.passed, 'faults.total': r.faults.total, ...long('linux', r.stability), 'linux.problems': r.stability.problems, ...long('wine', r['windows-long']), 'wine.passed': r['windows-long'].passed, 'wine.total': r['windows-long'].total, ...Object.fromEntries(style),
-  'regression.text': n(totals.new.tests) + ' tests: ' + n(totals.new.passed) + ' passed, ' + n(totals.new.failed) + ' failed, ' + n(totals.new.skipped) + ' skipped' + (old.repeated.length ? '. Of all parts of this run, ' + old.repeated.length + ' had to be run a second time (see the evidence ZIP)' : ''),
+  'regression.text': n(totals.new.tests) + ' tests: ' + n(totals.new.passed) + ' passed, ' + n(totals.new.failed) + ' failed, ' + n(totals.new.skipped) + ' skipped' + (old.repeated.length ? '. ' + old.repeated.length + ' parts of this run were disturbed at first and had to be run again (see the evidence ZIP)' : ''),
 }
 fs.writeFileSync(out, JSON.stringify(values, null, 1) + '\n'); console.log(out + ': ' + Object.keys(values).length + ' values')

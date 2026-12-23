@@ -388,6 +388,11 @@ ui('an emergency stop that nobody heard is told until play has really stopped', 
   await d.f.vanish(); await d.says('#s-play dd', 'No connection'); await d.page.click('#do-emergency'); await d.says('#notes', words)
   await d.f.comeBack(); await d.says('#s-play dd', '2 tables playing'); await d.drawn(); assert.equal(await note().count(), 1, 'the tables still play')
   d.f.emergency('the keys Ctrl+Alt+F12'); d.f.push(); await d.says('#s-play dd', 'Emergency stop'); assert.equal(await note().count(), 0)
+  // the same while the tables are only being opened: that they play afterwards is no reason to be silent about the stop
+  await d.scene('checking', { tables: 4 }); await d.says('#s-play dd', 'Opening'); await d.f.vanish(); await d.says('#s-play dd', 'No connection'); await d.page.click('#do-emergency'); await d.says('#notes', words)
+  await d.f.comeBack(); await d.says('#s-play dd', 'Opening'); await d.drawn(); assert.equal(await note().count(), 1, 'the tables are still opened')
+  d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '4 tables playing'); await d.drawn(); assert.equal(await note().count(), 1, 'now they play, although Emergency stop was pressed')
+  d.f.pause(); d.f.push(); await d.says('#s-play dd', 'Paused'); await d.drawn(); assert.equal(await note().count(), 0)
 })
 
 ui('after a restart of the inner program the hint to press Start goes when somebody has pressed it', { scene: 'idle' }, async (d) => {
@@ -403,6 +408,20 @@ ui('a table opened in a low window stands below the bar, and the keyboard never 
     let v = await place(); assert.ok(v.top >= v.bar && v.top < height, width + ': "' + v.name + '" at ' + v.top.toFixed(0) + ', the bar ends at ' + v.bar.toFixed(0))
     for (let i = 0; i < 10; i++) { await d.page.keyboard.press('Tab'); v = await place(); if (!v.on) break; assert.ok(v.inBar || v.top >= v.bar - 1, width + ', Tab ' + (i + 1) + ': "' + v.name + '" is behind the bar') }
     await d.page.keyboard.press('Escape')
+  }
+})
+
+ui('a table opened in an ordinary window moves nothing: the bar with the five buttons stays where it is', { scene: 'playing', tables: 4 }, async (d) => {
+  const late = (t) => t.t.status === 'playing' && t.actions.some((a) => a.street === 'river')
+  for (let i = 0; i < 20000 && !late(d.f.tables[1]); i++) d.f.advance()
+  assert.ok(late(d.f.tables[1]), 'a table with a long list of actions, up to the river'); d.f.pause(); d.f.push(); await d.drawn()
+  for (const [width, height] of [[1366, 768], [1280, 720], [1440, 900], [1920, 1080], [1100, 800]]) {
+    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80)
+    for (let i = 0; i < 4; i++) {
+      await d.page.locator('#grid .table-name').nth(i).click(); await d.$('detail').waitFor(); await d.page.waitForTimeout(80)
+      const v = await d.page.evaluate(() => ({ bar: document.querySelector('.bar').getBoundingClientRect().top, page: document.scrollingElement.scrollTop, more: document.scrollingElement.scrollHeight - innerHeight }))
+      assert.deepEqual(v, { bar: 0, page: 0, more: 0 }, width + ' x ' + height + ', table ' + (i + 1) + ', ' + d.f.tables[i].actions.length + ' actions'); await d.page.keyboard.press('Escape')
+    }
   }
 })
 

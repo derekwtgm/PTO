@@ -397,9 +397,14 @@ test('blinds that come one after the other: until both are there, nobody has to 
 
 test('a table that says it is played for real money gets no action, and the sentence says where that stands', async () => {
   const money = [['real_money', true], ['is_real_money', 'true'], ['is_real', true], ['play_money', false], ['virtual', false], ['is_virtual', 'no'], ['currency', 'USDC'], ['chip_currency', 'usd'], ['currency', { code: 'USD', symbol: '$' }], ['money_type', 'real_money'],
-    ['table_type', 'real_money'], ['mode', 'real-money'], ['game_mode', 'real'], ['game', 'Real money table'], ['stakes', '$0.10/$0.20'], ['stakes', ['$0.10', '$0.20']], ['limits', '0.10 / 0.20 EUR'], ['levels', [{ stakes: { small: '0.10 USD' } }]], ['table', { currency_code: 'EUR' }]]
+    ['table_type', 'real_money'], ['mode', 'real-money'], ['game_mode', 'real'], ['game', 'Real money table'], ['stakes', '$0.10/$0.20'], ['stakes', ['$0.10', '$0.20']], ['limits', '0.10 / 0.20 EUR'], ['levels', [{ stakes: { small: '0.10 USD' } }]], ['seats', [{ real_money: true }]], ['table', { currency_code: 'EUR' }],
+    ['game_type', 'real_money_cash_game'], ['mode', 'real money no limit'], ['table_name', 'Real Money Table 5'], ['table_type', 'Real Money - USD'], ['table', { name: 'Real money 5' }], ['game_type', 'No-Limit Hold\'em, real money'], ['currency', 'No limit, US dollars'],
+    ['name', 'Real money table'], ['title', 'Real money'], ['category', 'real_money'], ['format', 'real-money'], ['label', 'Real Money Table 5'], ['tag', 'Real Money - USD']]
   const play = { real_money: false, is_real: false, play_money: true, virtual_chips: 0, currency: 'chips', money_type: 'play_money', table_type: 'virtual', mode: 'play', stakes: ['10', '20'], season: { name: 'Season 16', prize: { amount: 25, currency: 'USDC' } }, credits: { currency: 'USDC', balance: 0 }, pro_price_usdc: 5, players_real: true,
-    note: 'cash game', message: 'No real money is at stake.', welcome: 'Real money is never used here' }
+    note: 'cash game', message: 'No real money is at stake.', welcome: 'Real money is never used here',
+    // other people may call themselves whatever they like, and a denial is no statement
+    others: [{ username: 'RealMoney' }, { username: 'real_money_bot', type: 'real', is_real: true }, { name: 'Real Cash King' }, { nick: 'RealStakes' }], username: 'RealMoney', user: 'real_money', player: 'Real Money', last_winner: 'real cash', display: 'real', player_type: 'real',
+    currency_info: { code: 'CHIPS', note: 'No real money' }, chips: { kind: 'virtual', about: 'without cash value' }, room_type: 'not for real money', unit: 'chips, no USD' }
   const order = ['connected', 'joined', 'start', 'state', 'turn']
   for (const [field, value] of money) for (const where of order) {
     const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY)

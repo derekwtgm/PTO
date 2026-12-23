@@ -203,7 +203,8 @@ session pauses, and each time this happens, also right after the start, the laun
   hand on every newly opened table and no held table. State `checking` until the last step passed. A failed or
   60-second-old step pauses the session and says which table failed.
 - After `pause`, `stop` or `emergency` returns, no action is executed any more, and solver processes are ended.
-- No dashboard connected for 5 s while playing: pause, reason `dashboard-closed`.
+- No dashboard connected for 5 s while playing: pause, reason `dashboard-closed`. The service does it after 4.5 to 5 s, so that
+  play has really stopped when the launcher says so.
 - Every table has its own cards, random numbers, stacks, history and errors. Table k of a session with a given seed
   plays exactly the same hands whether it runs alone or among ten.
 

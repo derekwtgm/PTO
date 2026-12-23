@@ -2,10 +2,10 @@
 // How does the solver play? Not a test, there is nothing to pass. Four tables play practice hands with the real solver through
 // the app's own parts. Measured is how often somebody goes all-in, and what the estimates for bets and calls with the whole
 // stack are worth. The numbers stand in the progress report, and the next solver can be compared with them.
-//   node tests/system/style.js <folder of the Linux program> <seconds for each setting> <result.json>
+//   node tests/system/style.js <built app folder> <seconds for each setting> <result.json>
 const fs = require('node:fs'), path = require('node:path'), [, , program, seconds, out] = process.argv
-if (!program || !(Number(seconds) > 0) || !out) { console.error('node tests/system/style.js <folder of the Linux program> <seconds for each setting> <result.json>'); process.exit(2) }
-const app = path.resolve(program, 'app'), { Solver } = require(path.join(app, 'service/solver.js')), { Session } = require(path.join(app, 'service/session.js')), { History } = require(path.join(app, 'service/history.js'))
+if (!program || !(Number(seconds) > 0) || !out) { console.error('node tests/system/style.js <built app folder> <seconds for each setting> <result.json>'); process.exit(2) }
+const app = path.resolve(program), { Solver } = require(path.join(app, 'service/solver.js')), { Session } = require(path.join(app, 'service/session.js')), { History } = require(path.join(app, 'service/history.js'))
 const SETTINGS = [{ seats: 8, stackBB: 25 }, { seats: 6, stackBB: 50 }, { seats: 8, stackBB: 100 }], TABLES = 4, SEED = 20261223
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), tenth = (x) => Math.round(10 * x) / 10, percent = (n, of) => of ? tenth(100 * n / of) : null
 

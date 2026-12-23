@@ -6,7 +6,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto')
 
 const APP = path.resolve(__dirname, '..')      // the program folder follows from this file, never from the current folder
-const ALONE_MS = 5000, STATUS_GAP_MS = 250, LINE_LIMIT = 64 * 1024, CLOSE_MS = 1200, KEY_MS = 60000
+const ALONE_MS = 4500, STATUS_GAP_MS = 250, LINE_LIMIT = 64 * 1024, CLOSE_MS = 1200, KEY_MS = 60000
 const TOKEN = /^[0-9a-f]{64}$/
 
 // ------------------------------------------------------------------ log: standard error, kept by the launcher in logs\service.log
@@ -233,12 +233,12 @@ async function run(o) {
   function changed() { dashboard.push(); tell() }
   for (const part of [session, settings, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
   monitor.on('sample', () => dashboard.push())
-  // The solver is gone, although the launcher had found every file: that is no longer true, so it looks again, once each time.
+  // The solver is gone, although the launcher had found its file: that is no longer true, so it looks again, once each time.
   let looked = false
   function lookAgain() {
-    const { status } = solver.status()
+    const { status } = solver.status(), found = files && files.state === 'done' && !(files.problems || []).some((p) => p.path === 'app/' + info.solver.file)
     if (status === 'ready') looked = false
-    else if (!looked && ['missing', 'blocked'].includes(status) && o.launcher && files && files.state === 'done' && files.ok) { looked = true; ask('check-files') }
+    else if (!looked && ['missing', 'blocked'].includes(status) && o.launcher && found) { looked = true; ask('check-files') }
   }
   solver.on('status', lookAgain)
   dashboard.on('dashboards', tell)
@@ -246,12 +246,13 @@ async function run(o) {
   // ---- nobody watches
 
   let aloneSince = null
+  dashboard.on('dashboards', (open) => { if (!open) aloneSince = performance.now() })
   const watch = setInterval(() => {
     if (keyUses || platformOn()) keyUsedAt = performance.now()
     else if (secrets.size > 1 && performance.now() - keyUsedAt > KEY_MS) for (const s of secrets) if (s !== o.token) secrets.delete(s)
     if (dashboard.dashboards || !playing()) { aloneSince = null; return }
     aloneSince ??= performance.now()
-    if (performance.now() - aloneSince < ALONE_MS) return
+    if (performance.now() - aloneSince < ALONE_MS) return      // looked at 4 times a second, so play stops before the small window says after 5 s that it is paused
     aloneSince = null
     log('No dashboard is open any more. Play stops.')
     if (session.playing) session.pause('dashboard-closed', 'The dashboard was closed, so play was paused. Press Resume to go on.')
@@ -279,10 +280,11 @@ async function run(o) {
     abandon() { study.stop(); monitor.stop(); return Promise.allSettled([history.flush(), platformHistory.flush(), settings.flush()]) },
     files(result) {
       const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
-      files = result; changed(); lookAgain()
+      files = result; changed()
       if (!news) return
-      dashboard.listFiles()              // a repaired page file or solver becomes usable again
-      diagnostics.runAgain()
+      if ((result.restored || []).length) looked = false      // a repair that does not last is a new case
+      dashboard.listFiles()                           // a repaired page file or solver becomes usable again
+      diagnostics.runAgain().then(lookAgain)          // only then it is known whether the solver is there now
     },
     hotkey(works) { hotkey = works; changed() },
   }

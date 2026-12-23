@@ -72,13 +72,13 @@ module.exports = [
 
   ['a file that cannot stay, asked for again and again', async (t) => {
     const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); fs.rmSync(solver)
-    const scanner = await probeStart('eat', win(solver), 23000)
+    const scanner = await probeStart('eat', win(solver), 26000)
     for (let i = 1; i <= 6; i++) {
       await l.say({ ev: 'request', what: 'repair-files' })
       await until('answer ' + i, 9000, () => l.received('files').filter((m) => m.result.state === 'done').length === i); await sleep(1050)
     }
-    const v = await l.view(); assert.match(v.all, /Windows Security probably removed the poker solver \(mwcli\.exe\)|missing or changed/)
-    const [, eaten] = await scanner.ended; assert.equal(eaten, '5', 'five repairs in ten minutes, then only checks'); assert.match(l.log(), /Too many repairs in ten minutes/)
+    const v = await l.view(); assert.equal(v.headline, 'Windows Security probably removed a program file'); assert.match(v.body, /^It concerns the poker solver \(mwcli\.exe\)\. The file was restored, but it was taken away again at once\./)
+    const [, eaten] = await scanner.ended; assert.equal(eaten, '6', 'every press of "Repair files" repairs once, and nothing repairs by itself')
     await l.click('exit'); assert.equal(await l.end(), 0)
   }],
 ]

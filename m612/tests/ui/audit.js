@@ -12,6 +12,8 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
 
   // ---- nothing scrolls sideways
   if (document.documentElement.scrollWidth > W + 1) out.push('the page is ' + document.documentElement.scrollWidth + ' px wide, the window ' + W)
+  const page = document.scrollingElement, bar = document.querySelector('.bar')      // only a low window scrolls as a whole, and then the bar sticks to its top
+  if (bar && getComputedStyle(bar).position !== 'sticky' && (page.scrollHeight > H + 1 || page.scrollTop)) out.push('the page is ' + page.scrollHeight + ' px high, the window ' + H + ': the bar can slide out of the window')
   for (const e of document.querySelectorAll('main, .scroll, .grid, .detail-side, .story, .notes, .setup, .strip, .bar')) if (shown(e) && e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push('scrolls sideways (' + e.scrollWidth + ' > ' + e.clientWidth + '): ' + label(e))
 
   // ---- every seat stands inside its table, also when a line above the table appears or goes away

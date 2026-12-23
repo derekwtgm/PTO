@@ -29,8 +29,8 @@ A skipped test did not run, so it is not a pass. `TABLES.md` lists every test fi
 reason.
 
 On a busy computer a part of such a long run can be disturbed, for example when Wine cannot start a program. Whatever does
-not end well is run a second time. Nothing is hidden: `TABLES.md` lists every such case under "Run a second time" with
-both results, and the output of the first try stays in a file with `.first` in its name. More than five cases would count
+not end well is run again. Nothing is hidden: `TABLES.md` lists every such case under "Run again" with all results, and
+the output of the earlier tries stays in the files with `.first` and `.second` in their names. More than five cases would count
 as a failure of the whole run.
 
 This happened once here: `solver-faults-0370m64.test.cjs` looks at its end for programs of its own kind on the whole

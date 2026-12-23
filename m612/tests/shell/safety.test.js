@@ -20,7 +20,7 @@ test('the dashboard is closed: play stops after five seconds, in the simulator, 
   const streams = await Promise.all([a, b, c, d].map((s) => s.stream()))
   await play(a, SLOW); await b.good('/api/platform/connect', { key: 'a-good-key-123' }); await c.good('/api/check/run', { length: 'quick' }); await play(d, SLOW)
   const closed = performance.now(); for (const s of streams) s.close()
-  await wait(2500); const back = await d.stream(); await until('all told', async () => (await a.state()).session.state === 'paused', 6000); const took = performance.now() - closed; assert.ok(took > 4500 && took < 6200, 'after ' + took)
+  await wait(2500); const back = await d.stream(); await until('all told', async () => (await a.state()).session.state === 'paused', 6000); const took = performance.now() - closed; assert.ok(took > 4400 && took < 5600, 'after ' + took)
   const v = await a.state(); assert.equal(v.session.reason.code, 'dashboard-closed'); assert.match(v.session.reason.text, SENTENCE); assert.equal(v.session.can.resume, true); await until('told', () => { const e = a.events.at(-1); return e.state === 'paused' && !e.playing && e.dashboards === 0 })
   await until('left the platform', async () => (await b.state()).platform.status === 'off', 1000); assert.match((await b.state()).platform.calls.at(-1), /^disconnect: The dashboard was closed/)
   await until('test ended', async () => (await c.state()).check.state === 'cancelled', 1000); assert.match((await c.state()).check.text, /dashboard was closed/); await wait(200)

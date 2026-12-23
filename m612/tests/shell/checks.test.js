@@ -156,9 +156,10 @@ test('the time in which the PC was asleep is not counted as played', async () =>
 })
 
 test('a PC that is too slow: the number of tables that went well is named and used for the long step', async () => {
-  // From question 41 of a session on every answer comes too late, so one table finishes its time and two do not.
-  const real = path.join(INPUTS, 'linux/mwcli'), slow = script('read line; id=${line%% *}; if [ "$id" -gt 40 ]; then sleep 2; fi; echo "$line" | ' + real + ' "$@"')
-  const p = parts({ ...slow, plan: { quick: [1, 2, 4].map((tables) => ({ tables, ms: 700 })), long: [{ tables: 1, ms: 300 }, { tables: 2, ms: 60000 }, { tables: 4, ms: 300 }, { tables: 10, ms: 400, endurance: true }] } })
+  // From question 101 of a session on every answer comes too late, so one table finishes its time and two do not. The last step has
+  // time for about 40 decisions: then one answer that is late because this computer was busy is still below 5 of 100.
+  const real = path.join(INPUTS, 'linux/mwcli'), slow = script('read line; id=${line%% *}; if [ "$id" -gt 100 ]; then sleep 2; fi; echo "$line" | ' + real + ' "$@"')
+  const p = parts({ ...slow, plan: { quick: [1, 2, 4].map((tables) => ({ tables, ms: 700 })), long: [{ tables: 1, ms: 300 }, { tables: 2, ms: 60000 }, { tables: 4, ms: 300 }, { tables: 10, ms: 2500, endurance: true }] } })
   await p.pc.start('long')
   const { text, result } = p.pc.view(); assert.equal(result.ok, false); assert.equal(result.recommended, 1, text + ' ' + JSON.stringify(result.rows))
   assert.deepEqual(result.rows.map((r) => r.status), ['passed', 'failed', result.rows[2].status, 'passed']); assert.equal(result.rows[3].tables, 1, 'the long step plays the number that went well')

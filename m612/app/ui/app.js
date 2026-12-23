@@ -13,10 +13,12 @@ const online = () => link === 'on'
 
 /** A message about something the user just did. It stays until it is closed, the next button is pressed or things move on. '' takes back all of them. */
 function tell(text, tone = 'bad') { own.delete(text); if (text) own.set(text, { tone, at: Date.now() }); else own.clear(); if (own.size > 2) own.delete(own.keys().next().value); schedule() }
-/** The simulator, the platform or the test of this PC is in another state: what was told before is out of date. What was told a moment ago belongs to the change. */
+/** The simulator, the platform or the test of this PC is in another state: what was told before is out of date. What was told a moment ago belongs to the change.
+ *  That an emergency stop was not heard stays true until nothing plays any more. */
+const playsOn = (s) => ['checking', 'running'].includes(obj(s.session).state) || ['connecting', 'signed-in', 'waiting', 'playing'].includes(obj(s.platform).status) || obj(s.check).state === 'running'
 function moveOn(s) {
   const now = [obj(s.session).state, obj(s.platform).status, obj(s.check).state].join()
-  if (now !== stage) for (const [text, m] of own) if (Date.now() - m.at > 1000) own.delete(text)
+  if (now !== stage) for (const [text, m] of own) if (text === unheard ? !playsOn(s) : Date.now() - m.at > 1000) own.delete(text)
   stage = now
 }
 
@@ -39,8 +41,8 @@ async function emergency() {
 }
 /** The app is there again. What was told while it was not is out of date; a stop that it has not carried out yet is not. */
 function backAgain() {
-  const still = own.has(unheard) && canStop()
-  own.clear(); if (still) own.set(unheard, { tone: 'bad', at: 0 })      // at 0: gone as soon as play has stopped
+  const still = own.has(unheard) && playsOn(state)
+  own.clear(); if (still) own.set(unheard, { tone: 'bad', at: Date.now() })
 }
 $('do-emergency').addEventListener('click', emergency)
 const canStop = () => obj(obj(state && state.session).can).emergency === true && !['closed', 'refused', 'no-key', 'opening'].includes(link)

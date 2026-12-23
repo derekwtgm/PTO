@@ -563,11 +563,11 @@ Its seven modules are the same bytes as in the app; its Node.js is the pinned on
 | `m610/acceptance.cjs` | not run | passed, exit 0, 8.4 s | - |
 | `m610/browser.cjs` | not run | not run | passed, exit 0, 1.8 s |
 
-## Run a second time
+## Run again
 
-On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run a second time. Both results are kept: the tables above show the second one, and the output of the first is in the file with `.first` in its name.
+On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run again. All results are kept: the tables above show the last one, and the output of the earlier ones is in the files with `.first` and `.second` in their names.
 
-| Part | Run | First result | What was wrong | Second result |
+| Part | Run | Earlier results | What was wrong | Last result |
 | --- | --- | --- | --- | --- |
 | solver-faults-0370m64.test.cjs | 6.6 modules | 42 passed, 1 failed, 3 skipped, exit 1; then 42 passed, 0 failed, 3 skipped, exit 0 | no result | 42 passed, 0 failed, 3 skipped, exit 0 |
 | solver-faults-0370m64.test.cjs | modules of the app | 42 passed, 0 failed, 3 skipped, exit 0; then 42 passed, 1 failed, 3 skipped, exit 1 | <out>/tree-612/tests/solver-faults-0370m64.test.cjs | 42 passed, 0 failed, 3 skipped, exit 0 |

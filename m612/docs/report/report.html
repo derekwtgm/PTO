@@ -57,7 +57,7 @@ mark { background: #ffd24a; }
     <tr><td>Connect recognized game states to the solver</td><td class="done">Done for the simulator</td><td>And for the bot interface, tested with a stand-in. Not for other windows.</td></tr>
     <tr><td>Preflop, flop, turn and river</td><td class="done">Done</td><td></td></tr>
     <tr><td>Actions, bet sizes and calculation time</td><td class="done">Done</td><td>All choices with their estimated value.</td></tr>
-    <tr><td>Below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms. [[linux.late]] of [[linux.decisions]] answers came too late. They were thrown away and asked again. "Test this PC" measures yours.</td></tr>
+    <tr><td>Below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms. [[linux.decisions]] decisions, [[linux.late]] late answers. "Test this PC" measures yours.</td></tr>
     <tr><td>No stale, duplicate, unsupported or illegal decisions</td><td class="done">Done</td><td>[[faults.total]] faults were built into the core on purpose. The tests noticed [[faults.noticed]].</td></tr>
     <tr class="head"><td colspan="3">5. Automatic execution</td></tr>
     <tr><td>Continuous play in the simulator</td><td class="done">Done</td><td>Long run: [[linux.minutes]] minutes, [[linux.tables]] tables, [[linux.decisions]] decisions.</td></tr>
@@ -105,7 +105,7 @@ mark { background: #ffd24a; }
     <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.late]] late answers. [[wine.passed]] of [[wine.total]] parts from Setup to uninstall passed</td><td>Wine: typical [[wine.p50]] ms, 95 of 100 below [[wine.p95]] ms, slowest [[wine.max]] ms</td></tr>
   </table>
   <p>An answer is late after 1.5 seconds. It is never played: it is thrown away and the question is asked again.</p>
-  <p><b>Review:</b> before the last corrections, six reviewers (AI agents that had not written the program) tried to break it, and compared the manual with it sentence by sentence. They reported about 60 faults, about 25 of them important. Five reviewers then looked at the corrected version and reported about 30 more, 6 of them important. All confirmed faults were corrected and tested. Nobody has reviewed the last corrections once more.</p>
+  <p><b>Review:</b> reviewers (AI agents that had not written the program) tried to break it in three rounds, and compared the manual with it sentence by sentence. The first round reported about 60 faults, about 25 of them important, and the second about 30, 6 of them important. The third looked only at the corrections and reported 14, 3 of them important: when a table was opened, the stop buttons could slide out of an ordinary window, and two test programs were wrong. All confirmed faults were corrected and tested. The corrections after the third round were tested, but not reviewed again.</p>
   <p><b>Not tested at all:</b> a real Windows PC, Microsoft Defender, SmartScreen, Edge, an NVIDIA card, a 4K display, and the live service of Open Poker.</p>
 </section>
 
@@ -125,15 +125,15 @@ mark { background: #ffd24a; }
   <h2>Remaining limits</h2>
   <ul>
     <li><b>Starting version.</b> You named 6.11 "Window Preview". I found it nowhere; the newest version I could reach is 6.10. This version builds on 6.6 (simulator), 6.10 (bot interface) and 5.39 (solver). If you send me the 6.11 ZIP, I check what is missing.</li>
-    <li><b>The solver goes all-in much too often.</b> It assumes that everybody who still has to act pays the present bet, it takes the cards of the others as nearly random whatever they did, and it looks at one round of betting only. So it calls all-in bets much too often, and its estimates for such calls are too high. Version 6.10 asked the solver in the same way. Measured in practice hands, in big blinds (BB):
+    <li><b>The solver goes all-in much too often.</b> It assumes that everybody who still has to act pays the present bet, it takes the cards of the others as nearly random whatever they did, and it looks at one round of betting only. So somebody goes all-in in nearly every hand, and the estimates for calling with everything are too high, above all with large stacks. Version 6.10 asked the solver in the same way. Measured in practice hands, in big blinds (BB):
       <table class="plain-table play">
         <tr><th>Players, stacks</th><th>Hands</th><th>With an all-in</th><th>Calls for the whole stack: estimated gain</th><th>Real gain</th></tr>
         <tr><td>8 players, 25 BB</td><td>[[style.0.hands]]</td><td>[[style.0.allIn]] %</td><td>[[style.0.said]]</td><td>[[style.0.got]]</td></tr>
         <tr><td>6 players, 50 BB</td><td>[[style.1.hands]]</td><td>[[style.1.allIn]] %</td><td>[[style.1.said]]</td><td>[[style.1.got]]</td></tr>
         <tr><td>8 players, 100 BB</td><td>[[style.2.hands]]</td><td>[[style.2.allIn]] %</td><td>[[style.2.said]]</td><td>[[style.2.got]]</td></tr>
       </table>
-      The number behind ± is the range of chance (95 %). A gain is compared with folding.</li>
-    <li><b>Not taken over from older versions.</b> From the simulator of 6.6: cash games (with straddle, rake and rebuys), your own blind plans and breaks, other kinds of antes, other prize divisions, and saving a tournament to go on later. From 6.9 and 6.10: an own stack for each seat, the card groups of the opponents, and a free list of prizes. Also the study library, replay, training kits and similar tools. All of this still works in your old folders, which the new app does not touch. Their window registration and mouse tools were neither extended nor included.</li>
+      The number behind ± is the range of chance (95 %). A gain is compared with folding. Here such calls win chips, because the other seats are the same solver and go all-in with weak cards too. How they do against careful players was not measured.</li>
+    <li><b>Not taken over from older versions.</b> From the simulator of 6.6: playing a seat yourself with the buttons, cash games (with straddle, rake and rebuys), your own blind plans and breaks, other kinds of antes, other prize divisions, and saving a tournament to go on later. From 6.9 and 6.10: an own stack for each seat, the card groups of the opponents, and a free list of prizes. Also the study library, replay, training kits and similar tools. All of this still works in your old folders, which the new app does not touch. Their window registration and mouse tools were neither extended nor included.</li>
     <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and Defender can take a file for a threat, as it did with 5.22 and 5.23. If "Smart App Control" of Windows 11 is switched on, it blocks the app completely.</li>
     <li><b>Your GitHub repository PTO is public</b>, although you wrote that it is private. I therefore put nothing of this version there.</li>
   </ul>

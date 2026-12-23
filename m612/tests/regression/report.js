@@ -88,8 +88,8 @@ function tables(report) {
     const one = (r) => !r ? 'not run' : (r.exit === 0 ? 'passed' : '**FAILED**') + ', exit ' + r.exit + ', ' + r.seconds + ' s'
     table(['Test', 'Linux Node.js', 'Its own Windows Node.js, Wine', 'Linux Node.js, Chromium in the place of Edge, solver under Wine'], v.rows.map((r) => ['`' + r.file + '`', one(r.linux), one(r.wine), r.file.includes('browser') ? one(r.standIn) : '-']))
   }
-  out.push('## Run a second time', '', 'On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run a second time. Both results are kept: the tables above show the second one, and the output of the first is in the file with `.first` in its name.', '')
-  if (report.repeated.length) table(['Part', 'Run', 'First result', 'What was wrong', 'Second result'], report.repeated.map((r) => [r.part, r.where, r.first, r.why, r.then])); else out.push('Nothing: everything ended well the first time.', '')
+  out.push('## Run again', '', 'On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run again. All results are kept: the tables above show the last one, and the output of the earlier ones is in the files with `.first` and `.second` in their names.', '')
+  if (report.repeated.length) table(['Part', 'Run', 'Earlier results', 'What was wrong', 'Last result'], report.repeated.map((r) => [r.part, r.where, r.first, r.why, r.then])); else out.push('Nothing: everything ended well the first time.', '')
   if (m?.tests.rows.some((r) => r.apart && r.old.first)) out.push('One of these tests, ' + m.tests.rows.filter((r) => r.apart).map((r) => '`' + r.file + '`').join(', ') + ', looks at its end for programs of its own kind on the whole computer. At first both copies ran at the same time, and one saw the program of the other. The last time they ran one after the other.', '')
   return out.join('\n')
 }

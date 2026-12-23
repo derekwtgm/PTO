@@ -100,8 +100,8 @@ export function createPlay({ tell, goTo, changed, online }) {
   /** Can a table on hold go on now? */
   const free = () => { const s = obj(state.session); return online() && ['checking', 'running', 'paused'].includes(s.state) && (!stuck() || obj(s.can).resume === true) }
   function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed()
-    // in a low window the page itself scrolls, and the table may be higher than the window: its top belongs below the bar
-    $('detail').focus({ preventScroll: true }); if (document.scrollingElement.scrollHeight > innerHeight + 1) $('detail').scrollIntoView({ block: 'start' })
+    // only in a low window the page itself scrolls (then the bar is sticky), and the table may be higher than the window: its top belongs below the bar
+    $('detail').focus({ preventScroll: true }); if (getComputedStyle(document.querySelector('.bar')).position === 'sticky') $('detail').scrollIntoView({ block: 'start' })
   }
   function close() {
     if (openId === null) return false
