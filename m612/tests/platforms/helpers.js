@@ -67,7 +67,7 @@ class FakeSolver {
   killAll() { for (const job of [...this.open]) job.kill() }
 }
 
-/** Keeps what it gets. begin, hand and end belong to the simulator: a connector must not call them. */
+/** Keeps what it gets, like the history that a connector has for itself: begin and end once for each connection. */
 class FakeHistory {
   constructor() { this.decisions = []; this.events = []; this.hands = []; this.sessions = [] }
   begin(s) { this.sessions.push({ begin: s, end: null }) } end(e) { assert.equal(this.sessions.at(-1).end, null, 'a session ended twice'); this.sessions.at(-1).end = e }

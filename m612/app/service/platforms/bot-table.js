@@ -7,19 +7,21 @@
 //   { hand, table, street: 0..3, pot, board: [card], actor: seat, seat: ours, cards: [card, card],
 //     players: [{ seat, stack, bet, dealtIn, folded }] }        bet = chips in front of the player in this betting round;
 //                                                               stack and bet may be null for players who are not dealt in
-// turn: { hand, table, pot, board, offers: { fold, check, call: chips | null, raise: { min, max } | null } }
+// turn: { hand, table, pot, board, offers: { fold, check, call: chips | null, raise: { min, max } | null, allIn: { amount: chips | null } | null, other: [names] } }
+//                                                               other = offered actions that the connector does not know
 const PM = require('../../engine/position-map.js')
 const { SEATS, STREETS } = require('../decision.js')
 const { Refusal } = require('../errors.js')
 
 const CARDS_OUT = Object.freeze([0, 3, 4, 5])      // cards on the table in each betting round
 const MOST_CHIPS = 8000000                         // the solver takes at most this many chips at one table
+const MOST_ACTIONS = 300                           // in one hand; more than any real hand has
 const refuse = (code, message) => { throw new Refusal(code, message) }
 const wrong = (message) => refuse('contradiction', message)
 const sameCards = (a, b) => a.length === b.length && a.every((c) => b.includes(c))
 
 class BotTable {
-  #name; #hand = null; #shown = null; #places = new Map(); #blinds = null; #count = 0
+  #name; #hand = null; #shown = null; #places = new Map(); #blinds = null; #count = 0; #unordered = false
 
   constructor(name) { this.#name = name }
 
@@ -32,7 +34,10 @@ class BotTable {
       cards: null, mine: null, over: false, actions: [], result: null, now: { street: 0, pot: 0, board: [], actor: null } }
   }
 
-  /** Takes over a new picture of the current hand. Never throws: a problem is remembered and stops the next question(). */
+  /**
+   * Takes over a new picture of the current hand. A problem is remembered and stops the next question(). Only one thing
+   * throws at once: the table shows that our last action was booked with other chips than we meant.
+   */
   observe(s) {
     const h = this.#hand
     if (!h || !s.players || s.pot === null) return
@@ -45,11 +50,12 @@ class BotTable {
       if (s.board.length < h.now.board.length) s = { ...s, board: h.now.board }
     }
     if (s.cards && s.cards.length === 2) {
-      if (h.cards && !sameCards(h.cards, s.cards)) h.broken = 'Our own cards changed in the middle of the hand.'
-      h.cards = s.cards.slice()
+      h.cards ??= s.cards.slice()                      // the same two cards in the other order are no change
+      if (!sameCards(h.cards, s.cards)) h.broken = 'Our own cards changed in the middle of the hand.'
     }
     this.#follow(h, s)
     h.now = { street: s.street ?? h.now.street, pot: s.pot, board: s.board || h.now.board, actor: s.actor }
+    if (h.mine) this.#booked(h)
   }
 
   /**
@@ -60,12 +66,12 @@ class BotTable {
     if (s.street !== 0) refuse('unsupported', 'The beginning of this hand was not seen, so the chips of the players are not known.')
     if (new Set(s.players.map((p) => p.seat)).size !== s.players.length) wrong('A seat is listed twice.')
     const dealt = s.players.filter((p) => p.dealtIn || p.bet > 0)
-    if (dealt.length < 2 || s.pot === 0) return        // the cards are still being dealt; the next picture shows the blinds
+    if (dealt.length < 2 || (s.pot === 0 && dealt.every((p) => p.bet === 0))) return      // the cards are still being dealt; the next picture shows the blinds
     if (dealt.length > SEATS) refuse('unsupported', 'This hand has ' + dealt.length + ' players. The solver can calculate with at most ' + SEATS + '.')
     const antes = this.#antes(h, dealt, s.pot - dealt.reduce((n, p) => n + p.bet, 0))
     const places = this.#place(s.players, dealt).sort((a, b) => a.place - b.place)
     const list = places.filter((p) => dealt.includes(p.now))
-    const pair = this.#pair(h, list.map((p) => p.now)), n = list.length
+    const pair = this.#pair(h, list.map((p) => p.now)), n = list.length, bets = dealt.map((p) => p.bet).filter((x) => x > 0)
     const button = list.findIndex((p) => p.now.seat === h.dealer)
     const dealer = button >= 0 ? button : pair ? (list.findIndex((p) => p.now === pair.small) + n - 1) % n : -1
     const { sb, bb, ante } = h.stated, stated = sb > 0 && bb >= sb, less = (p, blind) => Math.min(blind, p.stack + p.bet)
@@ -75,8 +81,11 @@ class BotTable {
     if (!h.blinds) refuse('missing', this.#name + ' did not say how high the blinds are.')
     h.ante = antes.size ? ante : 0; h.table = s.table; h.why = null
     h.size = Math.max(2, ...[...this.#places.values()].map((place) => place + 1)); h.dealerPlace = dealer < 0 ? -1 : list[dealer].place
+    // Two blinds, nobody has acted, and yet they are not beside the dealer: then the seat numbers do not follow the order of
+    // play. The decisions do not depend on it, but the names of the positions do. So this table gets none.
+    if (!pair && button >= 0 && bets.length === 2 && bets[0] !== bets[1] && dealt.every((p) => p.dealtIn && !p.folded)) this.#unordered = true
     let labels = {}
-    if (dealer >= 0) labels = PM.assign(Array.from({ length: h.size }, (_, i) => ({ status: list.some((p) => p.place === i) ? 'active' : 'empty' })), h.dealerPlace).positionOf
+    if (dealer >= 0 && !this.#unordered) labels = PM.assign(Array.from({ length: h.size }, (_, i) => ({ status: list.some((p) => p.place === i) ? 'active' : 'empty' })), h.dealerPlace).positionOf
     h.players = new Map(list.map(({ now: p, place }) => {
       const paid = antes.get(p.seat) || 0
       return [p.seat, { seat: p.seat, place, position: labels[place] || null, start: p.stack + p.bet + paid, stack: p.stack, bet: p.bet, total: 0, folded: false, last: null }]
@@ -128,15 +137,42 @@ class BotTable {
       const p = order[(first + k) % n], here = s.players.find((x) => x.seat === p.seat), gone = !here || here.folded || !here.dealtIn, e = here && here.stack !== null ? here : null
       const paid = e ? p.stack - e.stack : 0, to = p.bet + paid
       const did = p.folded ? null : gone ? ['fold', 0] : paid > 0 ? [to > high ? 'raise' : 'call', to > high ? to : 0] : p.seat === was.actor && moved && p.stack > 0 && p.bet >= high ? ['check', 0] : null
-      if (did && p.seat !== h.seat) {     // our own actions are entered when they are sent
+      if (h.actions.length >= MOST_ACTIONS) h.broken = 'This hand does not come to an end.'
+      else if (did && p.seat !== h.seat) {     // our own actions are entered when they are sent
         p.last = { type: did[0], amount: did[1] }
         h.actions.push({ street: STREETS[was.street], seat: p.place, position: p.position, type: did[0], amount: did[1], paid: did[0] === 'fold' ? 0 : paid, allIn: paid > 0 && e.stack === 0, ms: null })
       }
+      if (gone && !p.folded && p.stack === 0) h.broken = 'A player who is all-in is shown as out of the hand.'
+      if (!gone && e && p.start - e.stack < p.total) h.broken = 'A player has fewer chips in the pot than before.'
       high = Math.max(high, to)
       if (!p.folded && e) p.total = Math.max(p.total, p.start - e.stack)    // chips that a player buys after folding are not part of the hand
       if (gone) p.folded = true
       if (e || !here) { p.stack = e ? e.stack : 0; p.bet = e ? e.bet : 0 }
     }
+  }
+
+  /**
+   * Did the platform book our last action as we meant it? As long as somebody else can still act, no chips go back to a
+   * player. So once the table has moved on, and every chip is accounted for, it has to show exactly our chips.
+   */
+  #booked(h) {
+    const all = [...h.players.values()], ours = h.players.get(h.seat), put = (p) => p.folded ? p.total : p.start - p.stack
+    if (h.now.pot === h.mine.pot && h.now.actor === h.seat && STREETS[h.now.street] === h.mine.street) return      // still the picture from before
+    if (h.now.pot < h.mine.pot) return                 // the pot has been paid out, the hand is over
+    if (!all.some((p) => p !== ours && !p.folded && p.stack > 0) || all.reduce((n, p) => n + put(p), 0) !== h.now.pot) return
+    if (put(ours) !== h.mine.total) this.#notOurs(put(ours))
+  }
+
+  #notOurs(chips) { wrong('The table shows ' + chips + ' chips from us in this hand, but this program put in ' + this.#hand.mine.total + '.') }
+
+  /** A name for our turn when the newest picture shows that we have to act now, and not the situation from before our last action. Otherwise null. */
+  get due() {
+    const h = this.#hand, p = h && !h.over && h.players && h.now.actor === h.seat && h.players.get(h.seat)
+    if (!p || p.folded || p.stack === 0) return null
+    const rivals = [...h.players.values()].filter((q) => q !== p && !q.folded), behind = rivals.some((q) => q.bet > p.bet)
+    if (!behind && !rivals.some((q) => q.stack > 0)) return null       // nobody is left who could still bet
+    const old = h.mine && (h.mine.type === 'fold' || p.total !== h.mine.total || (!behind && STREETS[h.now.street] === h.mine.street))
+    return old ? null : [h.number, h.now.street, h.now.pot].join()
   }
 
   /** After the end of a hand the pictures show the chips with the winnings. */
@@ -181,12 +217,15 @@ class BotTable {
     if (pot !== s.pot) wrong('The chips do not add up: the pot shows ' + s.pot + ', but the players put in ' + pot + '.')
     if (rows.filter((r) => !r[3]).length < 2) wrong('There is no other player left in the hand.')
     if (h.mine) {
-      if (mine !== h.mine.total) wrong('The table shows ' + mine + ' chips from us in this hand, but this program put in ' + h.mine.total + '.')
+      if (h.mine.type === 'fold') wrong(who + ' asked us for another action after we had folded.')
+      if (mine !== h.mine.total) this.#notOurs(mine)
       if (rows.some((r, i) => r[2] < h.mine.before[i])) wrong('A player has fewer chips in the pot than before.')
     }
     if (rows.reduce((n, r) => n + r[0] + r[2], 0) > MOST_CHIPS) refuse('unsupported', 'There are more chips at this table than the solver can calculate with (' + MOST_CHIPS.toLocaleString('en-US') + ').')
 
-    const { check, call, fold, raise } = turn.offers, high = Math.max(...rows.map((r) => r[1])), most = stack + bet
+    const { check, call, fold, allIn = null, other = [] } = turn.offers, high = Math.max(...rows.map((r) => r[1])), most = stack + bet, again = h.mine !== null && h.mine.street === STREETS[s.street]
+    let { raise } = turn.offers
+    if (again && high === bet) wrong(who + ' asked us again in the same betting round, although nobody has raised since our last action.')
     // Before the flop the full big blind has to be called even when its owner had fewer chips.
     const levels = s.street === 0 ? [Math.max(high, h.blinds.bb), high] : [high]
     let to = high
@@ -196,22 +235,33 @@ class BotTable {
       if (to === undefined) wrong('The amount to call (' + call + ' chips) does not fit the bets on the table.')
     }
     const rivals = rows.filter((r, i) => i !== seat && !r[3] && r[0] > 0)
+    // In our first action of a betting round a raise is always allowed, and with this many chips on both sides it is a full
+    // one. If it is missing, it is there under a name that this program does not know, and the solver must not hear that
+    // raising is closed.
+    const full = Math.max(2 * to, to + h.blinds.bb)
+    const possible = most >= full && rivals.some((r) => r[0] + r[1] >= full), named = other.length > 0 && !allIn && most > to && rivals.length > 0
+    if (!raise && !again && (possible || named)) refuse('unsupported', who + ' offers no raise, although one is allowed here.' + (other.length ? ' It offers something that this program does not know: ' + other.map((x) => '"' + x + '"').join(', ') + '.' : ''))
+    // With too few chips for a full raise there is still the all-in. It is an offer of its own.
+    if (allIn && most > to && (!raise || raise.min > raise.max)) {
+      if (![null, most, stack, Math.min(most, Math.max(0, ...rivals.map((r) => r[0] + r[1])))].includes(allIn.amount)) wrong('The all-in that ' + who + ' offers (' + allIn.amount + ' chips) does not fit our ' + stack + ' chips.')
+      raise = { min: most, max: most }
+    }
     let canRaise = raise !== null && rivals.length > 0
     if (canRaise) {
       if (raise.min <= to || raise.max > most) wrong('The limits for a raise (' + raise.min + ' to ' + raise.max + ' chips) are not possible here.')
       // No limit means: up to all our chips, or up to what the richest opponent can still answer. Any other limit would
       // mean another game, or that the amounts do not mean the total bet.
       if (raise.max !== most && raise.max !== Math.min(most, Math.max(...rivals.map((r) => r[0] + r[1])))) refuse('unsupported', 'The highest raise at this table (' + raise.max + ' chips) does not fit a game without a limit.')
-      canRaise = raise.min <= raise.max                // not enough chips for a full raise: then this program does not raise
+      canRaise = raise.min <= raise.max                // a raise that needs more chips than we have, and no all-in: only what is offered is played
     }
     return { seat, street: STREETS[s.street], hero: h.cards.slice(), board: s.board.slice(), currentBet: to, bb: h.blinds.bb, pot: s.pot, rows,
       legal: { canCheck: to === bet, callAmount: Math.min(stack, to - bet), canRaise, minRaiseTo: canRaise ? raise.min : 0, maxRaiseTo: canRaise ? raise.max : most } }
   }
 
-  /** Our action d for question c was sent. The picture on our next turn has to show exactly these chips from us. */
+  /** Our action d for question c was sent. From now on the pictures have to show exactly these chips from us. */
   acted({ seat, street, rows }, d, ms) {
     const h = this.#hand, p = h.players.get(h.seat)
-    h.mine = { total: rows[seat][2] + d.paid, before: rows.map((r) => r[2]) }
+    h.mine = { type: d.type, street, pot: h.now.pot, total: rows[seat][2] + d.paid, before: rows.map((r) => r[2]) }
     p.last = { type: d.type, amount: d.amount }
     const action = { street, seat, position: p.position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms }
     h.actions.push(action)

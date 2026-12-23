@@ -55,6 +55,7 @@ test('2,400 hands through 60 connections: every legal turn is played, every ques
   assert.equal(total(mocks, 'hands'), 2400)
   assert.ok(sizes.every((n) => n > 50), 'hands with 2 to 8 players: ' + sizes)
   assert.ok(total(mocks, 'actions') > 2000 && total(mocks, 'sidePots') > 50 && total(mocks, 'allIns') > 200, JSON.stringify({ actions: total(mocks, 'actions'), sidePots: total(mocks, 'sidePots'), allIns: total(mocks, 'allIns') }))
+  assert.ok(total(mocks, 'shoves') > 50 && total(mocks, 'shoved') > 15, 'the all-in as an offer of its own: ' + total(mocks, 'shoves') + ' times offered, ' + total(mocks, 'shoved') + ' times played')
 })
 
 /** The real WebSocket class of Node, but every connection to Open Poker goes to the test server. Only a test can do this. */

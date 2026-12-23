@@ -31,16 +31,16 @@ function validateConfig(input = {}) {
   return c
 }
 
-/** Newest values of a measurement, with totals over the whole session. */
+/** Times of the decisions that were played, newest values and totals over the whole session. An answer after the limit is never played, so it never gets here. */
 class Timing {
-  constructor(size) { this.size = size; this.count = 0; this.last = null; this.max = null; this.over = 0; this.recent = [] }
+  constructor(size) { this.size = size; this.count = 0; this.last = null; this.max = null; this.recent = [] }
   add(ms) {
-    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); if (ms > LIMIT_MS) this.over++
+    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms)
     this.recent.push(ms); if (this.recent.length > this.size) this.recent.shift()
   }
   view() {
     const sorted = this.recent.slice().sort((a, b) => a - b), at = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null
-    return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max, over: this.over, limit: LIMIT_MS }
+    return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max }
   }
 }
 
@@ -58,7 +58,8 @@ class Session extends EventEmitter {
 
   get state() { return this.#state }
   get playing() { return this.#state === 'checking' || this.#state === 'running' }
-  get latency() { return this.#run ? { ...this.#run.timing.view(), recent: this.#run.timing.recent.slice() } : { ...new Timing(1).view(), recent: [] } }
+  /** over: answers that came after the limit. */
+  get latency() { const { timing, totals } = this.#run || { timing: new Timing(1), totals: emptyTotals() }; return { ...timing.view(), over: totals.late, limit: LIMIT_MS, recent: timing.recent.slice() } }
 
   // ---- buttons
 

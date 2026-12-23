@@ -92,7 +92,7 @@ test('Setup is a 64-bit program without administrator rights, with our version, 
 })
 
 test('only expected kinds of files, and no script that Windows would run', () => {
-  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/build\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/(platforms\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
+  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/(build|package)\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/(platforms\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
   for (const rel of [...Object.keys(inProgram), ...list(unpacked.source)]) assert.ok(!SCRIPT.test(rel), rel)
 })
 
@@ -100,7 +100,7 @@ test('the source package is complete and says how to build', () => {
   const at = path.join(unpacked.source, 'm612'), have = list(at)
   for (const rel of ['SPEC.md', 'docs/BUILD.md', 'tools/build.sh', 'tools/inputs.json', 'installer/setup.nsi', 'launcher/build.sh', 'app/service/main.js', 'app/ui/index.html', 'tests/package/run.sh']) assert.ok(have.includes(rel), rel)
   for (const rel of have) assert.ok(!/\.(exe|dll|o|obj|zip|log)$/i.test(rel), rel + ' was made by a build')
-  for (const rel of Object.keys(inProgram).filter((r) => /^app\/(engine|service|ui)\//.test(r))) assert.equal(sha256(read(at, rel)), inProgram[rel], rel + ' is the shipped file')
+  for (const rel of Object.keys(inProgram).filter((r) => /^app\/((engine|service|ui)\/|package\.json$)/.test(r))) assert.equal(sha256(read(at, rel)), inProgram[rel], rel + ' is the shipped file')
   const guide = read(at, 'docs/BUILD.md').toString()
   for (const word of ['nodejs.org', 'eightmax-5.39', 'tools/build.sh', 'mingw-w64', 'nsis']) assert.ok(guide.includes(word), 'BUILD.md names ' + word)
 })

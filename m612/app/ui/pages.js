@@ -24,7 +24,7 @@ export function createPerformance() {
   return {
     update(state) {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu)
-      put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max)); put(over.value, num(l.count) ? whole(l.over) : DASH); put(over.note, num(l.count) ? 'of ' + whole(l.count) + (l.count === 1 ? ' decision' : ' decisions') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
+      put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max)); put(over.value, num(l.count) ? whole(l.over) : DASH); put(over.note, num(l.count) ? 'of ' + whole(l.count + l.over) + (l.count + l.over === 1 ? ' answer' : ' answers') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
       time.update({ p50: arr(s.p50), p95: arr(s.p95) }, s.everyMs)
       cpu.update({ v: arr(s.cpu) }, s.everyMs); memory.update({ v: arr(s.memory) }, s.everyMs)
       put(cpuNote, [str(c.name), num(c.threads) ? whole(c.threads) + ' threads' : ''].filter(Boolean).join(', '))

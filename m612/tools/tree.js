@@ -44,6 +44,7 @@ function build(platform, out, inputs) {
     fs.mkdirSync(path.dirname(to), { recursive: true })
     fs.writeFileSync(to, data, { mode }); fs.utimesSync(to, STAMP, STAMP)
   }
+  // package.json belongs to it: without one, Node.js takes the first one in a folder above the program, and a strange one there could keep the app from starting.
   for (const rel of list(path.join(ROOT, 'app'))) put(rel, fs.readFileSync(path.join(ROOT, 'app', rel)))
   // Notepad on older Windows versions needs CRLF line ends.
   const readme = fs.readFileSync(path.join(ROOT, 'installer/solver-readme.txt'), 'utf8')

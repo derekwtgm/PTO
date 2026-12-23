@@ -38,7 +38,7 @@ test('no server, a refusal, a redirect: a sentence for the user, and the key goe
 })
 
 test('the line is cut while the solver calculates: no action, no new connection', () => meet(async ({ p, peer, got, server }) => {
-  await until(() => p.view().table.status === 'thinking'); peer.cut()
+  await until(() => p.view().table && p.view().table.status === 'thinking'); peer.cut()
   await until(() => !p.playing); await sleep(60)
   assert.match(p.view().text, /The connection to Open Poker ended\. Look at your seat/); assert.deepEqual([actions(got).length, server.requests.length], [0, 1])
 }, { behave: () => ({ wait: 40 }) }))

@@ -30,9 +30,9 @@ function said(d) {
 }
 
 class Timing {
-  constructor() { this.count = 0; this.last = null; this.max = null; this.over = 0; this.recent = [] }
-  add(ms) { this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); if (ms > LIMIT) this.over++; this.recent.push(ms); if (this.recent.length > 500) this.recent.shift() }
-  view() { const s = this.recent.slice().sort((a, b) => a - b), at = (p) => s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max, over: this.over, limit: LIMIT } }
+  constructor() { this.count = 0; this.last = null; this.max = null; this.recent = [] }
+  add(ms) { this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); this.recent.push(ms); if (this.recent.length > 500) this.recent.shift() }
+  view() { const s = this.recent.slice().sort((a, b) => a - b), at = (p) => s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max } }
 }
 
 /** One table of the simulator, moved on one visible step at a time. */
@@ -329,7 +329,7 @@ class Fixture {
       session: { id: this.config ? 'fixture' : null, state: s, text: this.text(), reason: this.reason, can: { start: ready && !open && s !== 'emergency', pause: this.playing, resume: s === 'paused' && ready, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
         config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
-      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: this.timing.view(), series: this.series },
+      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...this.timing.view(), over: this.totals.late, limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
       check: this.check, diagnostics: this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false } }
     return this.patch ? this.patch(out) || out : out

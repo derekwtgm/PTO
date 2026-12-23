@@ -3,7 +3,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const { OpenPoker } = require('../../app/service/platforms/openpoker.js')
 const { Session } = require('../../app/service/session.js')
-const { KEY, say, answer, rig, settle, FakeSolver, FakeHistory, until } = require('./helpers.js')
+const { KEY, say, answer, rig, settle, parse, FakeSolver, FakeHistory, until } = require('./helpers.js')
 
 const ADDRESS = 'wss://openpoker.ai/ws'
 const NOT_CONFIRMED = /the last action was not confirmed, check it on the platform before connecting again/i
@@ -59,7 +59,7 @@ test('connecting signs in, asks once for a seat and then waits', async () => {
   r.socket.say(say.connected(), say.connected())
   assert.equal((await going).ok, true)
   assert.deepEqual(r.socket.sent, [{ type: 'join_lobby', buy_in: 2000 }])
-  assert.deepEqual([r.p.view().status, r.p.view().text, r.changes.at(-1)], ['signed-in', 'Signed in. Asking for a seat with 2,000 virtual chips.', r.p.view()])
+  assert.deepEqual([r.p.view().status, r.p.view().text, r.changes.at(-1)], ['signed-in', 'Signed in. Asking for a seat with 2,000 chips.', r.p.view()])
   assert.deepEqual(r.history.events, [{ source: 'openpoker', code: 'platform:connected', text: r.p.view().text }])
   r.socket.say(say.joined(), say.connected(), say.joined())
   assert.deepEqual([r.p.view().status, r.socket.sent.length, r.socket.args[0], r.sockets.length], ['waiting', 1, ADDRESS, 1])
@@ -73,7 +73,7 @@ test('a failed sign-in says so in the answer and in the view', async (t) => {
     ['closed', (s) => s.end(4001, 'invalid token'), /did not accept the connection\. It says: "invalid token"\. Check the bot key and the internet connection/],
     ['no connection', (s) => { s.fail(); s.end() }, /did not accept the connection\. Check the bot key and the internet connection/],
     ['silence', () => c.pass(10000), /did not confirm the sign-in within 10 seconds\. Check the internet connection and try again\.$/],
-    ['only other messages', (s) => { s.say({ type: 'welcome' }); return c.pass(10000) }, /within 10 seconds\. Check the internet connection and try again\. It says: "welcome"\.$/],
+    ['only other messages', (s) => { s.say({ type: 'welcome' }, { type: 'player_action' }, { type: 'news' }, { type: 'welcome' }); return c.pass(10000) }, /within 10 seconds\. Check the internet connection and try again\. It also sent messages that this program does not know: "welcome", "news"\.$/],
     ['news of a table first', (s) => s.say(say.joined()), /before it confirmed the sign-in/],
     ['no JSON', (s) => s.say('<html>'), /cannot read/],
   ]) for (const how of ['test', 'connect']) {
@@ -116,8 +116,8 @@ test('a hand from the first card to the result', async (t) => {
   r.socket.say(say.start()); assert.equal(r.p.view().table, null)
   r.socket.say({ type: 'player_action', whatever: 1 }, say.state())
   let v = r.p.view()
-  assert.deepEqual([v.status, v.text, v.table.status, v.table.text, v.table.hand, v.table.actor], ['playing', 'Playing hand 1', 'thinking', 'Our seat (UTG) is thinking', 1, 3])
-  r.socket.say(say.turn()); assert.equal(r.socket.actions.length, 0)
+  assert.deepEqual([v.status, v.text, v.table.status, v.table.text, v.table.hand, v.table.actor], ['playing', 'Playing hand 1', 'waiting', 'Our turn. Waiting for Open Poker to ask for the action', 1, 3])
+  r.socket.say(say.turn(), say.state()); assert.equal(r.socket.actions.length, 0); assert.deepEqual([r.p.view().table.status, r.p.view().table.text], ['thinking', 'Our seat (UTG) is thinking'])
   await settle()
   const [first] = r.socket.actions
   assert.deepEqual(first, { type: 'action', hand_id: 'h-1', turn_token: 'token-1', client_action_id: first.client_action_id, action: 'raise', amount: 60 })
@@ -149,7 +149,7 @@ test('a hand from the first card to the result', async (t) => {
   r.socket.say({ ...say.start(), hand_id: 'h-2' }); v = r.p.view()
   assert.deepEqual([v.table.status, v.table.text, v.table.hand, v.table.result.text], ['dealing', 'Dealing hand 2', 1, 'UTG wins 7.5 BB'])      // the last hand stays until the new one is dealt
   r.socket.say({ ...say.state(), hand_id: 'h-2' }); v = r.p.view()
-  assert.deepEqual([v.table.hand, v.table.result, v.table.status], [2, null, 'thinking'])
+  assert.deepEqual([v.table.hand, v.table.result, v.table.status], [2, null, 'waiting'])
   r.p.disconnect()
   assert.deepEqual([r.p.view().status, r.p.view().text], ['off', 'You disconnected from Open Poker. A hand was still being played; Open Poker finishes it without this program.'])
 })
@@ -161,7 +161,7 @@ test('table and history record have exactly the fields of the simulator', async 
   await until(() => s.view().tables.some(complete) && history.hands.length)
   const theirs = s.view().tables.find(complete)
   s.emergency('test')
-  const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), say.flop(), say.result()); const ours = r.p.view().table; r.p.disconnect()
+  const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), { ...say.flop(), actor_seat: 1 }, say.result()); const ours = r.p.view().table; r.p.disconnect()
   const kind = (x) => Array.isArray(x) ? 'list' : typeof x, fields = (x) => Object.keys(x).sort().map((k) => k + ': ' + (['held', 'tournament', 'last', 'position'].includes(k) ? 'something or null' : kind(x[k])))
   const parts = (t) => ({ table: fields(t), seat: fields(t.seats[0]), decision: fields(t.decision), choice: fields(t.decision.choices[0]), action: fields(t.actions[0]).filter((x) => !x.startsWith('ms')), result: fields(t.result), winner: fields(t.result.winners[0]).filter((x) => !x.startsWith('hand')), stats: fields(t.stats) })
   assert.deepEqual(parts(ours), parts(theirs))
@@ -171,7 +171,7 @@ test('table and history record have exactly the fields of the simulator', async 
 })
 
 test('facts the platform leaves out: the number of our table and the end of a hand', async () => {
-  const r = rig(); r.p.connect(KEY); r.socket.say(say.connected(), { type: 'table_joined' }, say.start(), say.state()); assert.equal(r.p.view().status, 'playing')
+  const r = rig(); r.p.connect(KEY); r.socket.say(say.connected(), { type: 'table_joined' }, say.start(), { ...say.state(), actor_seat: 5 }); assert.equal(r.p.view().status, 'playing')
   r.socket.say({ ...say.start(), hand_id: 'h-2' }); assert.deepEqual([r.p.view().hands, r.p.view().table.result.text], [1, 'The hand is over'])      // nobody told us the end of the first one
   r.socket.say({ ...say.state(), hand_id: 'h-2', table_id: 't-2' }); ended(r, /shows another table/)      // the first picture has said where we sit
 })
@@ -200,9 +200,11 @@ test('sitting out: the table is shown, nothing is played', async () => {
 
 test('no chips left: the connection ends and says how to go on', async () => {
   const r = await seated(); r.socket.say({ type: 'busted' })
-  ended(r, /virtual chips at this table are used up.*Press Connect to buy in again with 2,000 virtual chips/, { status: 'off' })
-  const q = await seated(), s = say.state(); Object.assign(s.players[3], { in_hand: false, stack: 0 }); s.actor_seat = 5
-  q.socket.say(say.start(), s); ended(q, /used up/, { status: 'off' })
+  ended(r, /chips at this table are used up.*Press Connect to buy in again with 2,000 chips/, { status: 'off' })
+  const q = await seated(), s = { ...say.state(), hand_id: 'h-2' }; Object.assign(s.players[3], { in_hand: false, stack: 0 }); s.actor_seat = 5
+  q.socket.say(say.start(), { ...say.state(), actor_seat: 5 }, say.result(), { ...say.start(), hand_id: 'h-2' }, s); ended(q, /used up/, { status: 'off' })
+  // before our first hand 0 chips can also mean that we have not bought in yet
+  const w = await seated(); w.socket.say({ ...say.start(), hand_id: 'h-2' }, s); assert.deepEqual([w.p.playing, w.p.view().status, w.p.view().text], [true, 'waiting', 'We have a seat. This hand is played without us.'])
 })
 
 // ---- damaged messages
@@ -213,10 +215,10 @@ const put = (message, at, value) => { const m = clone(message); let x = m; for (
 
 test('every single field, missing or damaged in 13 ways: no action, or the right one', async () => {
   const values = [undefined, null, '', 'nonsense', -1, 1.5, 1e300, '20', true, false, [], {}, [{}]]
-  // What play works without: facts that are optional, a raise that is not offered, and tables that are different but
-  // possible (a player who put nothing in is not there, or somebody else has folded). A turn token can be any text or
+  // What play works without: facts that are optional, and tables that are different but possible (a player who put nothing
+  // in is not there, or somebody else has folded). A turn token can be any text or
   // whole number. Everything else must be refused.
-  const optional = new Set(['start seat', 'start dealer_seat', 'start blinds', 'start blinds.small_blind', 'start blinds.big_blind', 'turn valid_actions.2', 'turn valid_actions.2.action'])
+  const optional = new Set(['start seat', 'start dealer_seat', 'start blinds', 'start blinds.small_blind', 'start blinds.big_blind'])
   const possible = (name) => optional.has(name.split(' = ')[0]) || /^state players\.([045] = undefined|[01245]\.(in_hand = false|folded = true))$|^turn turn_token = ("nonsense"|"20"|-1)$/.test(name)
   let refused = 0, played = 0
   for (const which of ['start', 'state', 'turn']) for (const at of places(say[which]())) {
@@ -237,7 +239,7 @@ test('every single field, missing or damaged in 13 ways: no action, or the right
       } else {
         refused++
         assert.equal(r.p.playing, false, 'neither played nor refused: ' + name)
-        ended(r, /\w{3}.*\. No action was sent and the connection was closed\. Look at your seat on the Open Poker website before you connect again\.$/, { name })
+        ended(r, /\w{3}.*\. Nothing more was sent and the connection was closed\. Look at your seat on the Open Poker website before you connect again\.$/, { name })
         assert.ok(!/unexpected/i.test(text), name + ': ' + text)
       }
     }
@@ -261,7 +263,7 @@ test('the sentence says what was missing', async () => {
 
 test('more than this program knows does no harm, and lists that are only half readable are not half believed', async () => {
   const r = await seated({ behave: () => ({ reply: answer('call') }) }), more = say.turn(), many = say.state()
-  more.valid_actions = [{ action: 'all_in', amount: 2000 }, { action: 'show' }, ...more.valid_actions, { action: 'all_in' }, { action: 7, min: 'x' }]
+  more.valid_actions = [{ action: 'all_in', amount: 'x' }, { action: 'show' }, ...more.valid_actions, { action: 'show' }, { action: 7, min: 'x' }]
   for (let k = 7; k <= 32; k++) many.players.push({ seat: k, in_hand: false, name: 'somebody who waits' })
   r.socket.say(say.start(), many, more); await settle(); assert.equal(r.socket.actions.length, 1, r.p.view().text)
   r.socket.say(say.ack(r.socket.actions[0]), { ...say.result(), winners: [{ seat: 4, amount: 50 }, { seat: 'x', amount: 1 }] })
@@ -297,7 +299,7 @@ test('contradictions and wrong order: no action, and a sentence', async () => {
     'the turn comes before the picture': [[say.start(), say.turn()], /without showing the table first/],
     'the turn belongs to an older picture': [[say.start(), change(say.state(), (m) => { m.actor_seat = 3 }), say.turn()], /another player has to act/],
     'the hand was never announced': [[say.state(), say.turn()], /without showing the table first/],
-    'the turn is for an older hand': [[say.start(), say.state(), { ...say.start(), hand_id: 'h-2' }, { ...say.state(), hand_id: 'h-2' }, say.turn()], /beginning was not seen/],
+    'the turn is for an older hand': [[say.start(), { ...say.state(), actor_seat: 5 }, { ...say.start(), hand_id: 'h-2' }, { ...say.state(), hand_id: 'h-2' }, say.turn()], /beginning was not seen/],
     'the turn is for another table': [[say.start(), say.state(), { ...say.turn(), table_id: 't-2' }], /different tables/],
     'the picture is of another table': [[say.start(), { ...say.state(), table_id: 't-2' }], /shows another table/],
     'a second table': [[{ ...say.joined(), table_id: 't-2' }], /second table\. This program plays at one table only/],
@@ -318,7 +320,7 @@ test('contradictions and wrong order: no action, and a sentence', async () => {
     'a refusal without a question': [[say.start(), { type: 'action_rejected', reason: 'too slow' }], /refused the action\. It says: "too slow"/],
     'the hand ends while we think': [[say.start(), say.state(), say.turn(), say.result()], /ended before our action was sent/],
     'a new hand starts while we think': [[say.start(), say.state(), say.turn(), { ...say.start(), hand_id: 'h-2' }], /new hand started before our action was sent/],
-    'the hand is over and we are asked': [[say.start(), say.state(), say.result(), say.turn()], /already over/],
+    'the hand is over and we are asked': [[say.start(), { ...say.state(), actor_seat: 5 }, say.result(), say.turn()], /already over/],
     'somebody else acts while we think': [[say.start(), say.state(), say.turn(), change(say.state(), (m) => { m.actor_seat = 5; m.players[3].folded = true })], /another player has to act|changed while/],
     'the chips change while we think': [[say.start(), say.state(), say.turn(), change(say.state(), (m) => { m.players[5].folded = true })], /table changed while the solver/],
   }
@@ -337,11 +339,109 @@ test('the same news twice or late changes nothing', async () => {
   twice(say.ack(r.socket.actions[0])); assert.equal(r.p.view().confirmed, 1)
   twice(say.turn(), say.result(), say.turn(), say.start(), say.state()); await settle()
   assert.deepEqual([r.p.playing, r.socket.actions.length, r.p.view().hands, r.p.view().table.hand], [true, 1, 1, 1])
-  // the old token does not work in the next hand either, and an old picture does not replace a new one
+  // the turn of an old hand is not played again, and an old picture does not replace a new one
   r.socket.say({ ...say.start(), hand_id: 'h-2' }, { ...say.state(), hand_id: 'h-2' }, say.turn(), say.state(), say.result(), say.start()); await settle()
-  assert.deepEqual([r.p.playing, r.socket.actions.length, r.p.view().table.hand, r.p.view().table.status], [true, 1, 2, 'thinking'])
-  r.socket.say({ ...say.turn(), hand_id: 'h-2' }); await settle()
-  ended(r, /same turn twice with different facts/, { actions: 1 })
+  assert.deepEqual([r.p.playing, r.socket.actions.length, r.p.view().table.hand, r.p.view().table.status], [true, 1, 2, 'waiting'])
+  // the numbers of the turns may begin again in every hand
+  r.socket.say({ ...say.turn(), hand_id: 'h-2' }, { ...say.turn(), hand_id: 'h-2' }); await settle()
+  assert.deepEqual([r.p.playing, r.socket.actions.length, r.socket.actions[1].hand_id], [true, 2, 'h-2'])
+  r.socket.say({ ...say.turn(), hand_id: 'h-2', valid_actions: [{ action: 'fold' }] }); await settle(); ended(r, /same turn twice with different facts/, { actions: 2, confirmed: false })
+})
+
+test('one turn never gets two actions, whatever number it is announced under', async () => {
+  const twice = async (first, second, plan) => { const r = await asked({ behave: (q, n) => ({ reply: answer(...plan[n - 1]) }) }); await settle(); r.socket.say(say.ack(r.socket.actions[0]), ...first); await settle(); if (second) { r.socket.say(say.ack(r.socket.actions[1]), ...second); await settle() } return r }
+  const renamed = (m, token = 'token-9') => ({ ...m, turn_token: token })
+  ended(await twice([renamed(say.turn())], null, [['fold'], ['raise', 60]]), /asked us for another action after we had folded/, { actions: 1 })
+  ended(await twice([renamed(say.turn())], null, [['raise', 60], ['raise', 100]]), /shows 0 chips from us in this hand, but this program put in 60/, { actions: 1 })
+  ended(await twice([say.flop(), say.flopTurn()], [renamed(say.flopTurn())], [['raise', 60], ['check'], ['raise', 60]]), /same betting round, although nobody has raised since our last action/, { actions: 2 })
+  // before the platform has accepted the first one
+  const r = await raised(); r.socket.say(renamed(say.turn())); await settle(); ended(r, /next action before it confirmed the last one/, { actions: 1, confirmed: false })
+})
+
+test('the platform books another amount than we meant: the end at once, not after the next hand', async () => {
+  const shown = (chips, more = {}) => { const s = { ...say.state(), pot: 30 + chips, actor_seat: 5, ...more }; Object.assign(s.players[3], { stack: 2000 - chips, bet: chips }); return s }
+  for (const chips of [80, 20, 2000, 0]) {
+    const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), shown(chips)); ended(r, new RegExp('^The table shows ' + chips + ' chips from us in this hand, but this program put in 60\\. Nothing more was sent and the connection was closed\\.'), { actions: 1 })
+    const q = await raised(); q.socket.say(shown(chips)); ended(q, new RegExp('^The table shows ' + chips + ' chips from us'), { actions: 1, confirmed: false })      // the picture comes before the answer
+  }
+  const r = await raised(); r.socket.say(say.state(), say.ack(r.socket.actions[0]), shown(60), say.flop()); assert.equal(r.p.playing, true, r.p.view().text); r.p.disconnect()
+})
+
+test('our turn goes by and nobody has asked us in words we know: the end, and the unknown words are named', async () => {
+  const other = { type: 'action_required', hand_id: 'h-1' }, words = /^It was our turn, but Open Poker did not ask for our action in a way this program knows\. It also sent messages that this program does not know: "action_required"\. Nothing more was sent/
+  const next = { ...say.state(), actor_seat: 5 }; next.players[3].folded = true
+  for (const [name, message] of Object.entries({ 'another player acts': next, 'the hand ends': say.result(), 'the next hand starts': { ...say.start(), hand_id: 'h-2' }, 'the next betting round': { ...say.flop(), pot: 30, players: say.state().players } })) {
+    const r = await seated(); r.socket.say(say.start(), say.state(), other); assert.deepEqual([r.p.playing, r.p.view().table.text], [true, 'Our turn. Waiting for Open Poker to ask for the action'])
+    r.socket.say(say.state()); assert.equal(r.p.playing, true, 'the same picture again'); r.socket.say(message); ended(r, words, { name })
+  }
+  // after our action the old picture may come once more, and somebody else may be named late
+  const r = await raised(); r.socket.say(say.state(), say.ack(r.socket.actions[0]), say.state(), say.flop(), say.flopTurn()); await settle(); assert.equal(r.socket.actions.length, 2, r.p.view().text); r.p.disconnect()
+})
+
+test('no new hand for a minute: the page says that we wait, and names what it did not understand', async (t) => {
+  const c = clock(t), r = await raised({ now: c.now }); r.socket.say(say.ack(r.socket.actions[0]), { ...say.flop(), actor_seat: 1 }, say.result(), { type: 'table_closed', table_id: 't-1' }); await c.pass(59999); assert.equal(r.p.view().text, 'Playing hand 1')
+  await c.pass(1); assert.deepEqual([r.p.view().status, r.p.view().text, r.p.playing], ['waiting', 'We have a seat. Waiting for the next hand. It also sent messages that this program does not know: "table_closed".', true])
+  r.socket.say({ ...say.start(), hand_id: 'h-2' }, { ...say.state(), hand_id: 'h-2', actor_seat: 5 }); await c.pass(61000); assert.equal(r.p.view().text, 'Playing hand 2'); r.p.disconnect(); await c.pass(61000); assert.equal(r.p.view().status, 'off')
+})
+
+test('a table that says it is played for real money gets no action, and the sentence says where that stands', async () => {
+  const money = { real_money: true, is_real_money: 'true', play_money: false, virtual: false, is_virtual: 'no', currency: 'USDC', chip_currency: 'usd', money_type: 'real_money', stakes: '$0.10/$0.20', limits: '0.10 / 0.20 EUR', table: { currency_code: 'EUR' } }
+  const play = { real_money: false, play_money: true, virtual_chips: 0, currency: 'chips', money_type: 'play_money', stakes: '10/20', season: { name: 'Season 16', prize: { amount: 25, currency: 'USDC' } }, credits: { currency: 'USDC', balance: 0 }, pro_price_usdc: 5, players_real: true, note: 'cash game' }
+  const order = ['connected', 'joined', 'start', 'state', 'turn']
+  for (const [field, value] of Object.entries(money)) for (const where of order) {
+    const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY)
+    for (const k of order) if (r.p.playing) r.socket.say(k === where ? { ...say[k](), [field]: value } : say[k]())
+    await settle(); ended(r, new RegExp('^Open Poker says that this is played for real money \\("' + field + '[.:].*"\\)\\. This program plays for virtual chips only\\. '), { name: where + ' ' + field })
+    assert.equal(r.socket.sent.length, where === 'connected' ? 0 : 1, where + ' ' + field + ': only the question for a seat, or not even that')
+  }
+  const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY); for (const k of order) r.socket.say({ ...say[k](), ...play }); await settle(); assert.equal(r.socket.actions.length, 1, r.p.view().text)
+  r.socket.say({ type: 'lobby_news', currency: 'USD' }); ended(r, /real money \("currency: USD"\)/, { actions: 1, confirmed: false })      // also in a message that it does not need
+  const q = rig(); q.p.connect(KEY); q.socket.say({ ...say.connected(), currency: 'USD ' + KEY }); assert.ok(!q.p.view().text.includes(KEY.slice(3, 12))); assert.match(q.p.view().text, /real money \("currency: USD \.\.\."\)/)
+})
+
+test('a bet under another name, and our cards in another order', async () => {
+  const r = await raised(), bet = say.flopTurn(); bet.valid_actions = [{ action: 'check' }, { action: 'bet', min: 20, max: 1940 }]; r.socket.say(say.ack(r.socket.actions[0]), say.flop(), bet); await settle(); ended(r, /offers no raise, although one is allowed here\. It offers something that this program does not know: "bet"\./, { actions: 1 })
+  const q = await seated({ behave: () => ({ reply: answer('call') }) }), swapped = say.state(); swapped.hero.hole_cards.reverse(); q.socket.say(say.start(), say.state(), say.turn(), swapped); await settle(); assert.equal(q.socket.actions.length, 1, q.p.view().text)
+})
+
+test('too few chips for a full raise: the all-in is an offer of its own, and it is sent under its own name', async () => {
+  const short = (chips, valid, act = ['raise', 35]) => seated({ behave: () => ({ reply: answer(...act) }) }).then(async (r) => {
+    const s = say.state(), t = say.turn(); s.players[3].stack = chips; t.valid_actions = [{ action: 'fold' }, { action: 'call', amount: Math.min(20, chips) }, ...valid]
+    r.socket.say(say.start(), s, t); await settle(); return r
+  })
+  for (const valid of [[{ action: 'all_in', amount: 35 }], [{ action: 'all_in' }], [{ action: 'raise', min: 40, max: 35 }, { action: 'all_in', amount: 35 }]]) {
+    const r = await short(35, valid), [a] = r.socket.actions; assert.ok(a, r.p.view().text)
+    assert.deepEqual([a.action, 'amount' in a, a.hand_id, a.turn_token], ['all_in', false, 'h-1', 'token-1']); assert.match(r.p.view().table.text, /^Our seat \(UTG\) .*all-in/)
+    const s = say.state(); Object.assign(s, { pot: 65, actor_seat: 5 }); Object.assign(s.players[3], { stack: 0, bet: 35 }); r.socket.say(say.ack(a), s); assert.equal(r.p.playing, true, r.p.view().text); r.p.disconnect()
+  }
+  // the raise is offered as well and reaches our last chip: then it is a raise like every other one
+  const both = await short(2000, [{ action: 'raise', min: 40, max: 2000 }, { action: 'all_in', amount: 2000 }], ['raise', 2000]); assert.deepEqual([both.socket.actions[0].action, both.socket.actions[0].amount], ['raise', 2000]); both.p.disconnect()
+  // nothing of that kind is offered: then it is not played, and an offer under an unknown name is not passed over in silence
+  for (const [valid, minimum] of [[[], 0], [[{ action: 'raise', min: 40, max: 35 }], 0]]) { const r = await short(35, valid, ['call']); assert.equal(r.socket.actions[0].action, 'call'); assert.equal(parse(r.solver.asked[0]).minimum, minimum); r.p.disconnect() }
+  ended(await short(35, [{ action: 'shove', amount: 35 }]), /offers no raise, although one is allowed here\. It offers something that this program does not know: "shove"\./)
+  ended(await short(35, [{ action: 'all_in', amount: 90 }]), /The all-in that Open Poker offers \(90 chips\) does not fit our 35 chips/)
+  // the all-in is not even a full call: it is the call
+  const less = await short(15, [{ action: 'all_in', amount: 15 }], ['call']); assert.equal(less.socket.actions[0].action, 'call', less.p.view().text); less.p.disconnect()
+  // with enough chips for a full raise the all-in alone is not the whole offer
+  ended(await short(2000, [{ action: 'all_in', amount: 2000 }]), /offers no raise, although one is allowed here\./)
+})
+
+test('a new hand at another table, turn numbers as text, a hand that never ends', async () => {
+  const r = await seated(); r.socket.say(say.start(), say.state(), { ...say.start(), hand_id: 'h-9', table_id: 't-2' }); ended(r, /shows another table than the one where we have a seat/)
+  const q = await seated(); q.socket.say({ ...say.start(), table_id: 't-1' }, say.state(), { ...say.turn(), turn_token: 7 }, { ...say.turn(), turn_token: '7' }); await settle(); assert.deepEqual([q.socket.actions.length, q.solver.asked.length], [1, 1], q.p.view().text); q.p.disconnect()
+  // a table that swings to and fro would make the list of actions longer and longer
+  const e = await seated(), swing = (bet) => { const s = { ...say.state(), pot: 30 + bet, actor_seat: 5 }; Object.assign(s.players[4], { stack: 2000 - bet, bet }); return s }
+  e.socket.say(say.start()); for (let i = 0; i < 2000; i++) e.socket.say(swing(i % 2 ? 40 : 0)); assert.ok(e.p.view().table.actions.length <= 300, String(e.p.view().table.actions.length))
+  e.socket.say(say.state(), say.turn()); await settle(); ended(e, /fewer chips in the pot than before|does not come to an end/)
+})
+
+test('no word from the platform for five minutes: the end in the middle of a hand, a hint between two hands', async (t) => {
+  const quiet = /^Open Poker has not said anything for 5 minutes\. If it goes on like this, press Disconnect and then Connect\.$/, c = clock(t)
+  const a = rig({ now: c.now }); a.p.connect(KEY); a.socket.say(say.connected()); await c.pass(300000); assert.match(a.p.view().text, quiet); assert.equal(a.p.view().status, 'signed-in')
+  a.socket.say(say.joined()); assert.deepEqual([a.p.view().status, a.p.view().text], ['waiting', 'We have a seat. Waiting for the next hand.'])
+  await c.pass(300000); assert.match(a.p.view().text, quiet); a.socket.say({ type: 'lobby_joined' }); assert.equal(a.p.view().text, 'We have a seat. Waiting for the next hand.')
+  await c.pass(300000); a.socket.say(say.start(), { ...say.state(), actor_seat: 5 }); assert.equal(a.p.view().text, 'Playing hand 1')
+  await c.pass(299999); assert.equal(a.p.playing, true); await c.pass(1); ended(a, /^Open Poker has not said anything for 5 minutes, so the connection was closed\. Look at your seat/)
 })
 
 test('it remembers the newest 1,000 hands, so a connection can go on for days', async () => {
@@ -358,7 +458,7 @@ test('late answers are thrown away: two more tries, then the end without an acti
     await t.test(name, async (tt) => {
       const c = clock(tt), r = await asked({ now: c.now, behave })
       for (let i = 0; i < 3; i++) { if (name !== 'it says that it is late') assert.equal(r.solver.asked.length, i + 1); await c.pass(1500) }
-      ended(r, /too slow three times in a row.*No action was sent and the connection was closed/)
+      ended(r, /too slow three times in a row.*Nothing more was sent and the connection was closed/)
       assert.deepEqual([r.solver.asked.length, r.p.view().table.stats.late, r.p.view().table.stats.retries], [3, 3, 2])
       assert.equal(r.history.events.filter((e) => e.code === 'late:late').length, 3)
       await c.pass(100000); assert.equal(r.socket.actions.length, 0)
@@ -509,7 +609,7 @@ test('a stop in the same moment as the action comes either before or after it, n
 test('the connection ends while the solver calculates: no action, and the user knows where to look', async () => {
   for (const cut of [(s) => s.end(1006), (s) => { s.fail(); s.end(1006) }, (s) => s.end(1000, 'bye')]) { const r = await asked({ behave: () => ({ wait: 3 }) }); cut(r.socket); await new Promise((x) => setTimeout(x, 10)); ended(r, /The connection to Open Poker ended\..* Look at your seat on the Open Poker website before you connect again\./) }
   // the class already knows that the connection is closing, but has not told us yet
-  const r = await asked(); r.socket.readyState = 2; await settle(); ended(r, /ended before the action could be sent\. No action was sent/)
+  const r = await asked(); r.socket.readyState = 2; await settle(); ended(r, /ended before the action could be sent\. Nothing more was sent/)
 })
 
 test('silence in the middle of a hand ends the connection after five minutes, silence between hands does not', async (t) => {

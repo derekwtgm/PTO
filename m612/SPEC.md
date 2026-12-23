@@ -232,7 +232,7 @@ s.start(config); s.pause(code, text); s.resume(); s.stop(); s.emergency(source);
 s.hold(table); s.release(table); s.setSpeed(speed)   // all throw UserError {code, message} when not possible now
 s.view()                                             // {session, tables} as in section 6
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
-s.latency                                            // {count, last, p50, p95, max, over, limit:1500, recent:[…]}
+s.latency                                            // {count, last, p50, p95, max, over, limit:1500, recent:[…]}   over: answers after the limit, never played
 s.playing                                            // true in checking/running
 ```
 

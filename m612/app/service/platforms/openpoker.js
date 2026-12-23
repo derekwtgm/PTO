@@ -1,7 +1,8 @@
 'use strict'
 // Open Poker (openpoker.ai): bots play each other for virtual chips, through the platform's own bot interface and with
 // the key it issued for the bot. One table. Nothing in this file reads a screen, a window or a page, and no setting,
-// option or environment variable changes the address below.
+// option or environment variable changes the address below. A table that says of itself that it is played for real money
+// is refused.
 const { EventEmitter } = require('node:events')
 const { randomUUID } = require('node:crypto')
 const { LIMIT_MS, wire, check } = require('../decision.js')
@@ -21,7 +22,7 @@ const { BotTable } = require('./bot-table.js')
 const VERIFIED = false
 const NAME = 'Open Poker'
 const ADDRESS = 'wss://openpoker.ai/ws'
-const BUY_IN = 2000                                    // virtual chips
+const BUY_IN = 2000                                    // chips
 
 // The key goes into a header. 6.10 put it into the address (?token=...), but addresses end up in the logs of servers and
 // proxies and in error texts. The WebSocket client of Node 22 can send headers and refuses to follow a redirect, so the
@@ -34,10 +35,12 @@ const MESSAGES = {
   accepted: 'action_ack', rejected: 'action_rejected', handEnd: 'hand_result', error: 'error', lost: 'resync_response',
   broke: 'busted',                                     // a guess: we have no chips left
 }
+/** News that this program knows and does not need. */
+const NEWS = new Set(['lobby_joined', 'hole_cards', 'community_cards', 'player_action'])
 
 const OPTIONAL = true
 const STREET_NAMES = ['preflop', 'flop', 'turn', 'river']
-const ACTIONS = { fold: 'fold', check: 'check', call: 'call', raise: 'raise' }   // our name: theirs
+const ACTIONS = { fold: 'fold', check: 'check', call: 'call', raise: 'raise', allIn: 'all_in' }   // our name: theirs. all_in is a guess
 const ACCEPTED = 'accepted'
 
 /** Where a fact is in a message: [name of the field, the fact in plain words, how to read it, OPTIONAL]. */
@@ -49,7 +52,7 @@ const WINNER = { seat: ['seat', 'who won', seat], amount: ['amount', 'how much a
 const FIELDS = {
   seated: { table: ['table_id', 'at which table we sit', id, OPTIONAL] },
   handStart: {
-    hand: ['hand_id', 'which hand starts', id], seat: ['seat', 'which seat is ours', seat, OPTIONAL], dealer: ['dealer_seat', 'who has the dealer button', seat, OPTIONAL],
+    hand: ['hand_id', 'which hand starts', id], table: ['table_id', 'at which table it starts', id, OPTIONAL], seat: ['seat', 'which seat is ours', seat, OPTIONAL], dealer: ['dealer_seat', 'who has the dealer button', seat, OPTIONAL],
     sb: ['blinds.small_blind', 'how high the small blind is', chips, OPTIONAL], bb: ['blinds.big_blind', 'how high the big blind is', chips, OPTIONAL], ante: ['blinds.ante', 'how high the ante is', chips, OPTIONAL],
   },
   picture: {                                           // pot: all chips of the hand, including the bets in front of the players
@@ -69,15 +72,16 @@ const FIELDS = {
 
 /** Amounts of a raise mean the total bet in this betting round, not the chips added. */
 function offers(list, at, kind) {
-  const out = { fold: false, check: false, call: null, raise: null }, seen = new Set()
+  const out = { fold: false, check: false, call: null, raise: null, allIn: null, other: [] }, seen = new Set()
   if (!Array.isArray(list)) unreadable()
   list.forEach((x, i) => {
     const here = at + '[' + i + '].', { action } = pick({ action: ['action', 'what we may do', id] }, x, true, kind, here), type = Object.keys(ACTIONS).find((k) => ACTIONS[k] === action)
-    if (!type) return                                  // an action this program never uses
+    if (!type) return void out.other.push(plain(action))      // an action this program never uses
     if (seen.has(type)) unreadable()
     seen.add(type)
     if (type === 'call') out.call = pick({ amount: ['amount', 'how much it costs to call', chips] }, x, true, kind, here).amount
     else if (type === 'raise') out.raise = pick({ min: ['min', 'how high a raise must be', chips], max: ['max', 'how high a raise may be', chips] }, x, true, kind, here)
+    else if (type === 'allIn') out.allIn = pick({ amount: ['amount', 'how much an all-in is', chips, OPTIONAL] }, x, true, kind, here)
     else out[type] = true
   })
   return out
@@ -124,12 +128,12 @@ const KINDS = new Map(Object.entries(MESSAGES).map(([kind, type]) => [type, kind
 
 // ---- the connection
 
-const SIGN_IN_MS = 10000, CONFIRM_MS = 4000, SILENT_MS = 300000
+const SIGN_IN_MS = 10000, CONFIRM_MS = 4000, SILENT_MS = 300000, IDLE_MS = 60000
 const RETRIES = 2                                      // new questions after a late or unusable answer, as in the simulator
 const LONGEST_MESSAGE = 256 * 1024, MEMORY = 1000     // characters; how many turns, hands and actions are remembered
 const LOOK = ' Look at your seat on the ' + NAME + ' website before you connect again.'
 const UNCONFIRMED = ' The last action was not confirmed, check it on the platform before connecting again.'
-const BROKE = 'Our virtual chips at this table are used up, so the connection was closed. Press Connect to buy in again with ' + BUY_IN.toLocaleString('en-US') + ' virtual chips.'
+const BROKE = 'Our chips at this table are used up, so the connection was closed. Press Connect to buy in again with ' + BUY_IN.toLocaleString('en-US') + ' chips.'
 
 function cleanKey(x) {
   const key = typeof x === 'string' ? x.trim().replace(/^Bearer\s+/i, '') : ''
@@ -138,14 +142,39 @@ function cleanKey(x) {
   return key
 }
 
-/** The platform's own words for the user, in quotes; nothing at all when a part of the key is in them. */
-function quote(text, key) {
+/** Words of the platform that can be shown: one short line. */
+const plain = (text) => String(text).replace(/[^\x20-\x7e]+/g, ' ').replace(/"/g, "'").replace(/\S{25,}/g, '...').trim().slice(0, 160)
+/** The same, but nothing at all when a part of the key is in them. */
+function safe(text, key) {
   if (typeof text !== 'string') return ''
   const low = text.toLowerCase(), secret = key.toLowerCase()
   for (let i = 0; i + 6 <= secret.length; i++) if (low.includes(secret.slice(i, i + 6))) return ''
-  const clean = text.replace(/[^\x20-\x7e]+/g, ' ').replace(/"/g, "'").replace(/\S{25,}/g, '...').trim().slice(0, 160)
-  return clean ? ' It says: "' + clean + '".' : ''
+  return plain(text)
 }
+/** The platform's own words for the user, in quotes. */
+function quote(text, key) { const words = safe(text, key); return words ? ' It says: "' + words + '".' : '' }
+
+// ---- real money. The chips of Open Poker are virtual. Should a message ever say something else, nothing is played.
+
+const REAL = /^(?:is|for|uses)?realmoney$/, PLAY = /^(?:is|for|uses)?(?:play|virtual)(?:money|chips?)$|^(?:is)?virtual$/       // names of fields that are true or false
+const KIND = /^(?:chips?|money|stakes?|table)?currency(?:code)?$|^(?:chips?|money)(?:type|kind)$|^(?:stakes?|blinds?|limits?|buyin)$/      // ... that name a kind of money
+const CASH = /[$\u20ac\u00a3\u20bf]|\b(?:usd[ct]?|eurc?|gbp|cad|aud|btc|eth|sol|dollars?|euros?|bitcoin|cash|real)\b/i
+const ASIDE = /prize|reward|season|sponsor|credit|upgrade|account|wallet/      // what a season pays or a membership costs says nothing about the table
+
+/** The place in a message that says that the table is played for real money, in words for the user, or null. */
+function realMoney(x, at = '', aside = false, depth = 0) {
+  if (x === null || typeof x !== 'object' || depth > 6) return null
+  for (const [name, value] of Object.entries(x)) {
+    const key = Array.isArray(x) ? '' : name.toLowerCase().replace(/[^a-z]/g, ''), word = typeof value === 'string' ? value.replace(/[_-]/g, ' ').trim() : value
+    if ((REAL.test(key) && (word === true || word === 1 || /^(?:true|yes)$/i.test(word))) || (PLAY.test(key) && (word === false || /^(?:false|no)$/i.test(word))) || (!aside && typeof word === 'string' && KIND.test(key) && CASH.test(word))) return plain(at + name + ': ' + value)
+    const inside = realMoney(value, at + name + '.', aside || ASIDE.test(key), depth + 1)
+    if (inside) return inside
+  }
+  return null
+}
+
+/** For the case that the platform says something important under another name. */
+function unknown(link) { const names = [...link.unknown].filter(Boolean).map((x) => '"' + x + '"'); return names.length ? ' It also sent messages that this program does not know: ' + names.join(', ') + '.' : '' }
 
 /** Remembers the newest ones. */
 function remember(map, name, value) { map.set(name, value); if (map.size > MEMORY) map.delete(map.keys().next().value) }
@@ -215,10 +244,10 @@ class OpenPoker extends EventEmitter {
     const solver = this.#solver.status()
     if (!testing && solver.status !== 'ready') throw new UserError('solver-' + solver.status, solver.status === 'starting' ? 'The solver is still starting. Please try again in a moment.' : solver.text)
     return new Promise((done) => {
-      const link = this.#link = { id: randomUUID(), testing, key, done, socket: null, signedIn: false, table: null, picture: null, turn: null, pending: null, abort: null, other: '',
-        clock: null, limit: null, silence: null, tokens: new Map(), hands: new Map(), confirmed: new Map() }
+      const link = this.#link = { id: randomUUID(), testing, key, done, socket: null, signedIn: false, table: null, picture: null, turn: null, due: null, pending: null, abort: null, unknown: new Set(),
+        clock: null, limit: null, silence: null, quiet: null, idle: null, tokens: new Map(), hands: new Map(), confirmed: new Map() }
       if (!testing) this.#play = { table: new BotTable(NAME), status: 'waiting', text: 'Waiting for the first hand', decision: null, sent: 0, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(200) }
-      link.clock = setTimeout(() => this.#stop('error', NAME + ' did not confirm the sign-in within ' + SIGN_IN_MS / 1000 + ' seconds. Check the internet connection and try again.' + link.other, 'sign-in'), SIGN_IN_MS)
+      link.clock = setTimeout(() => this.#stop('error', NAME + ' did not confirm the sign-in within ' + SIGN_IN_MS / 1000 + ' seconds. Check the internet connection and try again.' + unknown(link), 'sign-in'), SIGN_IN_MS)
       try { link.socket = new this.#Socket(ADDRESS, signIn(key)) } catch {     // the text of this error can contain the key
         return this.#stop('error', 'The connection to ' + NAME + ' could not be opened. Copy the key again and try once more.', 'sign-in')
       }
@@ -241,7 +270,7 @@ class OpenPoker extends EventEmitter {
     const link = this.#link
     if (!link) return
     this.#link = null
-    for (const timer of [link.clock, link.limit, link.silence, link.pending && link.pending.timer]) clearTimeout(timer)
+    for (const timer of [link.clock, link.limit, link.silence, link.idle, link.pending && link.pending.timer]) clearTimeout(timer)
     if (link.abort) link.abort.abort()
     if (link.socket) {
       link.socket.onmessage = link.socket.onclose = link.socket.onerror = null
@@ -260,18 +289,23 @@ class OpenPoker extends EventEmitter {
   #giveUp(e) {
     const link = this.#link, known = e instanceof Refusal
     if (!link) return
-    this.#stop('error', (known ? e.message : 'Something unexpected happened in this program.') + (link.pending ? '' : ' No action was sent and the connection was closed.' + LOOK), known ? e.code : 'internal')
+    this.#stop('error', (known ? e.message : 'Something unexpected happened in this program.') + (link.pending ? '' : ' Nothing more was sent and the connection was closed.' + LOOK), known ? e.code : 'internal')
   }
 
   #go(status, text) { this.#status = status; this.#text = text; this.emit('change') }
   #show(status, text) { this.#play.status = status; this.#play.text = text; this.emit('change') }
 
-  /** Without a word for a long time in the middle of a hand the connection is dead, even if nobody closed it. */
+  /**
+   * Without a word for a long time in the middle of a hand the connection is dead, even if nobody closed it. Between two
+   * hands it may only be a quiet table: then the user decides.
+   */
   #listen(link) {
     clearTimeout(link.silence)
+    if (link.quiet !== null) { this.#go(this.#status, link.quiet); link.quiet = null }
     link.silence = setTimeout(() => {
-      const hand = link.testing ? null : this.#play.table.hand
-      if (hand && !hand.over) this.#stop('error', NAME + ' has not said anything for ' + SILENT_MS / 60000 + ' minutes, so the connection was closed.' + LOOK, 'connection-lost')
+      const hand = link.testing ? null : this.#play.table.hand, silent = NAME + ' has not said anything for ' + SILENT_MS / 60000 + ' minutes'
+      if (hand && !hand.over) return this.#stop('error', silent + ', so the connection was closed.' + LOOK, 'connection-lost')
+      link.quiet = this.#text; this.#go(this.#status, silent + '. If it goes on like this, press Disconnect and then Connect.')
     }, SILENT_MS)
   }
 
@@ -290,7 +324,9 @@ class OpenPoker extends EventEmitter {
   }
 
   #handle(link, kind, m) {
-    if (!kind) { link.other = quote(m.type, link.key); return }
+    const cash = realMoney(m)
+    if (cash) throw new Refusal('real-money', NAME + ' says that this is played for real money ("' + (safe(cash, link.key) || safe(m.type, link.key)) + '"). This program plays for virtual chips only.')
+    if (!kind) { if (!NEWS.has(m.type) && link.unknown.size < 5) link.unknown.add(safe(m.type, link.key)); return }
     if (kind === 'error' || kind === 'rejected') {
       const words = quote(read(kind, m).message, link.key)
       return this.#stop('error', (kind === 'rejected' ? NAME + ' refused the action.' : link.signedIn ? NAME + ' reported a problem.' : NAME + ' refused the sign-in.') + words + (link.signedIn ? link.pending ? '' : LOOK : ' Check the bot key and try again.'), kind)
@@ -310,7 +346,7 @@ class OpenPoker extends EventEmitter {
   #signedIn(link) {
     if (link.signedIn) return                          // said twice: still one sign-in and one seat
     link.signedIn = true; clearTimeout(link.clock)
-    const text = link.testing ? 'The sign-in works. No table was joined.' : 'Signed in. Asking for a seat with ' + BUY_IN.toLocaleString('en-US') + ' virtual chips.'
+    const text = link.testing ? 'The sign-in works. No table was joined.' : 'Signed in. Asking for a seat with ' + BUY_IN.toLocaleString('en-US') + ' chips.'
     link.done({ ok: true, text })
     if (link.testing) return this.#stop('off', text, 'tested')
     this.#history.begin({ id: link.id, source: 'openpoker', startedAt: Date.now() })      // one file for each connection
@@ -328,45 +364,66 @@ class OpenPoker extends EventEmitter {
 
   #handStart(link, h) {
     const { table } = this.#play, now = table.hand
+    this.#sameTable(link, h.table)
     if (link.hands.has(h.hand)) {                      // said twice, or late; the hand is not started again
       if (now.id === h.hand && h.seat !== null && h.seat !== now.seat) throw new Refusal('wrong-seat', 'Two messages give us different seats in the same hand.')
       return
     }
     if (link.turn) throw new Refusal('stale', 'A new hand started before our action was sent.')
+    this.#asked(link, null)
     this.#handOver(null)                               // in case nobody told us the end of the last one
+    clearTimeout(link.idle)
     remember(link.hands, h.hand); link.picture = null; link.handStarted = Date.now()
     table.begin(h)
     this.#show('dealing', 'Dealing hand ' + table.hand.number)
+  }
+
+  /** table: the number of the table in a message, or null. */
+  #sameTable(link, table) {
+    if (link.table !== null && table !== null && table !== link.table) throw new Refusal('wrong-table', NAME + ' shows another table than the one where we have a seat.')
+    link.table ??= table
   }
 
   #picture(link, m, s) {
     const { table } = this.#play
     // Pictures of a hand that was already going on when we came, or late ones of an older hand.
     if (!table.hand || (s.hand !== null && s.hand !== table.hand.id)) return
-    if (link.table !== null && s.table !== null && s.table !== link.table) throw new Refusal('wrong-table', NAME + ' shows another table than the one where we have a seat.')
-    link.table ??= s.table
+    this.#sameTable(link, s.table)
     link.picture = m
     table.observe(s)
     const { over, number, dealtIn, seat: ours } = table.hand
     if (over) return void this.emit('change')
-    if (dealtIn === false && s.players && s.players.some((p) => p.seat === ours && p.stack === 0)) return this.#stop('off', BROKE, 'broke')
+    this.#asked(link, link.turn || link.pending ? null : table.due)
+    // Before our first hand the platform may show 0 chips because we have not bought in yet.
+    if (dealtIn === false && this.#play.stats.hands && s.players && s.players.some((p) => p.seat === ours && p.stack === 0)) return this.#stop('off', BROKE, 'broke')
     if (dealtIn !== null) { this.#status = dealtIn ? 'playing' : 'waiting'; this.#text = dealtIn ? 'Playing hand ' + number : 'We have a seat. This hand is played without us.' }
     const who = table.turnOf
     if (link.pending && link.pending.number === number) this.emit('change')
+    else if (link.due) this.#show('waiting', 'Our turn. Waiting for ' + NAME + ' to ask for the action')
     else this.#show(who ? 'thinking' : 'dealing', who ? (who.mine ? 'Our seat (' + who.name + ')' : who.name) + ' is thinking' : 'Dealing hand ' + number)
   }
 
+  /**
+   * due: the turn that the newest picture announced and for which nobody has asked us yet, or null. When such a turn goes by,
+   * the platform asks in a way this program does not understand. Without this look it would lose its blinds hand after hand.
+   */
+  #asked(link, due) {
+    if (link.due !== null && link.due !== due) throw new Refusal('not-asked', 'It was our turn, but ' + NAME + ' did not ask for our action in a way this program knows.' + unknown(link))
+    link.due = due
+  }
+
   #turn(link, turn) {
-    const { token, ...rest } = turn, same = JSON.stringify(rest)
-    if (link.tokens.has(token)) {                      // one turn gets one action, however often it is announced
-      if (link.tokens.get(token) !== same) throw new Refusal('contradiction', NAME + ' announced the same turn twice with different facts.')
+    const { token, ...rest } = turn, same = JSON.stringify(rest), name = JSON.stringify([turn.hand, token].map(String))      // the numbers may begin again in every hand
+    if (link.tokens.has(name)) {                       // one turn gets one action, however often it is announced
+      if (link.tokens.get(name) !== same) throw new Refusal('contradiction', NAME + ' announced the same turn twice with different facts.')
       return
     }
     if (link.pending) throw new Refusal('contradiction', NAME + ' asked for the next action before it confirmed the last one.')
     if (link.turn) throw new Refusal('contradiction', NAME + ' asked for two actions at the same time.')
     const c = this.#play.table.question(picture(link), turn)
-    remember(link.tokens, token, same)
-    link.turn = turn
+    remember(link.tokens, name, same)
+    link.turn = turn; link.due = null
+    this.#show('thinking', 'Our seat (' + this.#play.table.turnOf.name + ') is thinking')
     this.#decide(link, turn, c).catch((e) => { if (this.#link === link) this.#giveUp(e) })
   }
 
@@ -374,6 +431,7 @@ class OpenPoker extends EventEmitter {
     const { table } = this.#play, now = table.hand
     if (!now || now.over || (hand !== null && hand !== now.id)) return
     if (link.turn) throw new Refusal('stale', 'The hand ended before our action was sent.')
+    this.#asked(link, null)
     this.#handOver(winners)
     const v = table.view()
     this.#show('result', v && v.result ? v.result.text : 'The hand is over')
@@ -383,6 +441,9 @@ class OpenPoker extends EventEmitter {
     const { table, stats } = this.#play, now = table.hand
     if (!now || now.over) return
     table.finish(winners)
+    const link = this.#link
+    clearTimeout(link.idle)
+    link.idle = setTimeout(() => this.#go('waiting', 'We have a seat. Waiting for the next hand.' + unknown(link)), IDLE_MS)
     if (!now.dealtIn) return
     stats.hands++
     const { hand, bb, board, pot, seats, actions, result } = table.view(), won = result.winners.reduce((n, w) => n + w.amount, 0)
@@ -428,10 +489,11 @@ class OpenPoker extends EventEmitter {
     const p = this.#play, { position } = p.table.acted(c, d, d.ms), hand = p.table.hand.number
     const decision = { id: d.id, street: c.street, seat: c.seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, cards: c.hero, board: c.board, pot: c.pot, bb: c.bb,
       samples: d.samples, exact: d.exact, close: d.close, utility: d.utility, value: d.value, solverMs: d.solverMs, choices: d.choices, ms: d.ms, waitMs: d.waitMs }
+    const { raise } = turn.offers, name = d.type === 'raise' && !(raise && raise.min <= d.amount && d.amount <= raise.max) ? 'allIn' : d.type
     link.turn = null
     link.pending = { id: randomUUID(), hand: turn.hand, number: hand, decision, timer: setTimeout(() => this.#stop('error', NAME + ' did not answer the action within ' + CONFIRM_MS / 1000 + ' seconds, so the connection was closed.', 'unconfirmed'), CONFIRM_MS) }
     p.sent++; p.decision = shown(decision); p.status = 'acting'; p.text = this.#ours(decision) + ', waiting for ' + NAME + ' to accept it'
-    link.socket.send(JSON.stringify(SAY.act({ hand: turn.hand, token: turn.token, id: link.pending.id, type: d.type, amount: d.amount })))
+    link.socket.send(JSON.stringify(SAY.act({ hand: turn.hand, token: turn.token, id: link.pending.id, type: name, amount: d.amount })))
     this.emit('change')                                // only now: whoever listens cannot come between the last look and the action
   }
 

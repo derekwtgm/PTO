@@ -67,7 +67,7 @@ test('a table whose solver is too slow is tried three times and then waits, the 
   s.start({ ...MAX, tables: 4 }); await until(() => state(s) === 'running'); slow = true
   await until(() => table(s, 3).held, 12000); const h = table(s, 3); assert.equal(h.held.code, 'too-slow'); assert.equal(h.status, 'held'); assert.deepEqual([h.stats.late, h.stats.retries], [3, 2]); assert.equal(state(s), 'running'); assert.match(s.view().session.text, /3 tables playing, 1 on hold/)
   const before = [1, 2, 4].map((i) => table(s, i).stats.decisions); await sleep(100); [1, 2, 4].forEach((i, k) => assert.ok(table(s, i).stats.decisions > before[k]))
-  slow = false; const n = h.stats.decisions; s.release(3); await until(() => table(s, 3).stats.decisions > n + 10); assert.equal(s.latency.over, 0); s.stop()
+  slow = false; const n = h.stats.decisions; s.release(3); await until(() => table(s, 3).stats.decisions > n + 10); assert.equal(s.latency.over, s.view().session.totals.late); assert.ok(s.latency.over >= 3); assert.ok(s.latency.max <= 1500, 'a late answer is never played, so its time is not among those of the decisions'); s.stop()
   assert.ok(history.events.some((e) => e.code === 'held:too-slow' && e.table === 3))
 })
 

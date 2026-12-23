@@ -30,7 +30,7 @@ test('300 connections with random damage: only allowed actions, one per turn, al
   const ends = { refused: 0, stalled: 0, through: 0 }, did = {}, texts = new Set()
   let actions = 0, hands = 0
   for (let seed = 1; seed <= 300; seed++) {
-    const rng = new RNG(Math.imul(seed, 1597334677)), damage = [], late = [], old = []
+    const rng = new RNG(Math.imul(seed, 1597334677)), damage = [], late = [], old = [], often = seed % 3 ? 0.05 : 0.01
     for (let i = 0; i < 20; i++) rng.next()
     let moving = 0, done = false, count = 0
     const post = (f) => { moving++; setImmediate(() => { moving--; f() }) }
@@ -39,7 +39,7 @@ test('300 connections with random damage: only allowed actions, one per turn, al
     const mock = new MockOpenPoker({ seed: seed + 5000, hands: 12, send: (text) => post(() => r.socket.say(text)), onDone: () => { done = true }, tamper: (m) => {
       const out = [m], back = late.splice(0), roll = rng.next(), copy = JSON.parse(JSON.stringify(m))
       count++; old.push(copy)
-      if (count > 2 && roll < 0.05) {
+      if (count > 2 && roll < often) {
         const how = Math.floor(rng.next() * 5)
         if (how === 0) { note('lost ' + m.type); out.pop() }
         if (how === 1) { note('twice ' + m.type); out.push(m) }
@@ -59,13 +59,13 @@ test('300 connections with random damage: only allowed actions, one per turn, al
     assert.deepEqual(mock.problems, [], where)
     if (r.p.playing) { ends[done ? 'through' : 'stalled']++; const open = r.p.view().decisions > r.p.view().confirmed; r.p.disconnect(); assert.equal(NOT_CONFIRMED.test(r.p.view().text), open, where) } else {
       ends.refused++; assert.ok(damage.length, 'refused without any damage: ' + where)
-      assert.equal(r.p.view().status, 'error', where); assert.match(r.p.view().text, /\. (No action was sent and the connection was closed\. Look at your seat on the Open Poker website before you connect again|The last action was not confirmed, check it on the platform before connecting again)\.$/, where)
+      assert.equal(r.p.view().status, 'error', where); assert.match(r.p.view().text, /\. (Nothing more was sent and the connection was closed\. Look at your seat on the Open Poker website before you connect again|The last action was not confirmed, check it on the platform before connecting again)\.$/, where)
       texts.add(r.p.view().text.replace(/\d+/g, '#').split('. ')[0])
     }
     assert.doesNotMatch(r.p.view().text, /unexpected|undefined|null|NaN|\[object/, where)
     const sent = r.socket.sent.length; r.socket.say({ type: 'connected' }); assert.equal(r.socket.sent.length, sent); assert.equal(r.solver.open.size, 0, where); assert.equal(r.socket.closed, 1, where)
     actions += mock.actions; hands += mock.hands
   }
-  assert.ok(ends.refused > 100 && ends.through > 10 && actions > 1500, JSON.stringify({ ends, did, actions, hands }))
+  assert.ok(ends.refused > 100 && ends.through > 20 && actions > 1500, JSON.stringify({ ends, did, actions, hands }))
   if (process.env.EMW_TELL) console.log(JSON.stringify({ ends, did, actions, hands }), '\n' + [...texts].sort().join('\n'))
 })

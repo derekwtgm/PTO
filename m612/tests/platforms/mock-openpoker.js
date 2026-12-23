@@ -21,6 +21,7 @@ function randomHand(rng, table) {
     sb, bb, ante, list: pick(rng, ['dealt', 'all', 'all']), foldedLeave: chance(rng, 0.1), foldedAsOut: chance(rng, 0.1), foldedBare: chance(rng, 0.1), foldTop: chance(rng, 0.1),
     dealerStated: ante > 0 || n === 2 || chance(rng, 0.7), blindsStated: ante > 0 || chance(rng, 0.7) , winnersStated: chance(rng, 0.7), endStated: chance(rng, 0.8), seatStated: chance(rng, 0.9),
     maxIsOurs: chance(rng, 0.6), minCapped: chance(rng, 0.5), extras: chance(rng, 0.5), repeat: chance(rng, 0.3), swap: chance(rng, 0.5), ackHand: chance(rng, 0.5),
+    allIn: pick(rng, [null, null, 'total', 'chips', 'bare']),      // the all-in as an offer of its own: with the total bet, with the chips behind, without a number
   }
 }
 
@@ -126,13 +127,16 @@ class MockOpenPoker {
       // Some platforms offer no more than the richest opponent can answer. All-in with less than a full raise is allowed
       // (minCapped), or the minimum stays above the maximum.
       const richest = Math.max(...t.players.filter((p, i) => i !== t.actor && !p.folded && p.stack > 0).map((p) => p.stack + p.bet)), max = h.maxIsOurs || richest < l.minRaiseTo ? l.maxRaiseTo : Math.min(l.maxRaiseTo, richest)
-      valid.push({ action: 'raise', min: h.minCapped ? Math.min(l.minRaiseTo, max) : l.minRaiseTo, max })
+      const raise = { action: 'raise', min: h.minCapped ? Math.min(l.minRaiseTo, max) : l.minRaiseTo, max }
+      if (!h.allIn || raise.min <= raise.max || h.maxIsOurs) valid.push(raise)
+      if (h.allIn) valid.push({ action: 'all_in', ...(h.allIn === 'bare' ? {} : { amount: h.allIn === 'total' ? l.maxRaiseTo : me.stack }) })
     }
     if (h.extras) valid.push({ action: 'show_cards' })
     this.token = h.id + '/' + t.revision; this.offer = valid
     const message = { type: 'your_turn', hand_id: h.id, table_id: this.table.id, turn_token: this.token, pot: t.pot(), community_cards: t.board.map(card), valid_actions: valid, time_limit_ms: 120000 }
-    const truth = capture(t), raise = valid.find((v) => v.action === 'raise'), can = !!raise && raise.min <= raise.max
-    truth.legal = { ...truth.legal, canRaise: can, minRaiseTo: can ? raise.min : 0, maxRaiseTo: can ? raise.max : me.stack + me.bet }
+    const truth = capture(t), raise = valid.find((v) => v.action === 'raise'), can = !!raise && raise.min <= raise.max, shove = !can && valid.some((v) => v.action === 'all_in'), all = me.stack + me.bet
+    truth.legal = { ...truth.legal, canRaise: can || shove, minRaiseTo: can ? raise.min : shove ? all : 0, maxRaiseTo: can ? raise.max : all }
+    if (shove) this.shoves = (this.shoves || 0) + 1
     this.truth = truth
     if (this.o.onTurn) this.o.onTurn({ message, truth, hand: h })
     this.say(message); if (h.repeat) this.say(message)
@@ -147,9 +151,10 @@ class MockOpenPoker {
     if (Object.keys(m).join() !== allowed.join()) return wrong('unexpected fields')
     if (typeof m.client_action_id !== 'string' || this.used.has(m.client_action_id)) return wrong('the number of the action is not new')
     if (m.action === 'raise' && !(Number.isSafeInteger(m.amount) && m.amount >= offer.min && m.amount <= offer.max)) return wrong('outside the limits')
+    if (m.action === 'all_in' && this.offer.some((v) => v.action === 'raise' && v.min <= v.max)) return wrong('a raise was offered for this')
     this.used.add(m.client_action_id); this.token = null; this.offer = null; this.actions++
     const ack = { type: 'action_ack', client_action_id: m.client_action_id, status: 'accepted', ...(h.ackHand ? { hand_id: h.id } : {}) }
-    try { this.execute(m.action, m.amount) } catch (e) { return wrong('against the rules (' + e.message + ')') }
+    try { if (m.action === 'all_in') { this.shoved = (this.shoved || 0) + 1; this.execute('raise', t.legal().maxRaiseTo) } else this.execute(m.action, m.amount) } catch (e) { return wrong('against the rules (' + e.message + ')') }
     this.say(ack); if (h.repeat) this.say(ack)
     this.go()
   }

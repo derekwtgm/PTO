@@ -120,11 +120,78 @@ test('what does not add up is refused with a sentence', () => {
     'chips disappear': [(x) => { x.later = (p) => { p.players[4].stack -= 100; return [p] } }, 'contradiction', /do not add up/],
     'a new player in the middle of the hand': [(x) => { x.later = (p) => { p.players.push({ seat: 7, stack: 2000, bet: 0, dealtIn: true, folded: false }); return [p] } }, 'contradiction', /not there at its beginning/],
     'a folded player comes back': [(x) => { x.later = (p) => { const q = clone(p); p.players[4].folded = true; return [p, q] } }, 'contradiction', /back in the hand/],
+    'the pot is shown without the bets': [(x) => { x.s.pot = x.turn.pot = 0 }, 'contradiction', /more chips in front of them than there are in the pot/],
     'our cards change': [(x) => { x.later = (p) => { p.cards = [51, 45]; return [p] } }, 'contradiction', /own cards changed/],
-    'a player gets chips in the middle of the hand': [(x) => { x.later = (p) => { p.players[4].stack += 500; return [p] } }, 'contradiction', /do not fit the beginning/],
+    'a player gets chips in the middle of the hand': [(x) => { x.later = (p) => { p.players[4].stack += 500; return [p] } }, 'contradiction', /fewer chips in the pot than before/],
     'the pictures move to another table': [(x) => { x.later = (p) => { p.table = 't2'; return [p] }; x.turn.table = 't2' }, 'wrong-table', /different tables/],
   }
   for (const [name, [change, code, words]] of Object.entries(cases)) { const r = ask(change); assert.equal(r.code, code, name + ': ' + JSON.stringify(r)); assert.match(r.text, words, name) }
+})
+
+test('a wrongly booked action is noticed in the next picture, and nothing else is taken for one', () => {
+  const after = (change, act = { type: 'raise', amount: 60, paid: 60, allIn: false }) => {
+    const b = new BotTable('Test'), { start, s, turn } = scene(), at = (p, seat) => p.players.find((x) => x.seat === seat)
+    b.begin(start); b.observe(s); b.acted(b.question(s, turn), act, 30)
+    const next = clone(s); next.actor = 5; change(next, (seat, stack, bet, folded = false) => Object.assign(at(next, seat), { stack, bet, folded }))
+    try { b.observe(next); return null } catch (e) { return e.message }
+  }
+  const says = (chips, ours = 60) => 'The table shows ' + chips + ' chips from us in this hand, but this program put in ' + ours + '.'
+  assert.equal(after((p, set) => { set(4, 1940, 60); p.pot = 90 }), null)
+  assert.equal(after((p, set) => { set(4, 1920, 80); p.pot = 110 }), says(80)); assert.equal(after((p, set) => { set(4, 1980, 20); p.pot = 50 }), says(20))
+  assert.equal(after((p, set) => { set(4, 0, 2000); p.pot = 2030 }), says(2000)); assert.equal(after(() => {}), says(0))
+  assert.equal(after((p, set) => { set(4, 1980, 20, true); p.pot = 50 }, { type: 'fold', amount: 0, paid: 0, allIn: false }), says(20, 0)); assert.equal(after((p, set) => { set(4, 2000, 0, true) }, { type: 'fold', amount: 0, paid: 0, allIn: false }), null)
+  // no news yet: the picture from before the action, once more
+  assert.equal(after((p) => { p.actor = 4 }), null)
+  // the hand is over before anybody says so: the pot is paid out, or our chips that nobody called come back
+  assert.equal(after((p, set) => { set(4, 2030, 0); for (const seat of [1, 2, 3, 5, 6]) p.players[seat - 1].folded = true; p.players[1].bet = p.players[2].bet = 0; p.pot = 0 }), null)
+  assert.equal(after((p, set) => { set(4, 1980, 20); for (const seat of [1, 2, 5, 6]) p.players[seat - 1].folded = true; p.pot = 50; p.players[2].stack = 0; p.players[2].bet = 20 }), null)
+  // a picture in which the chips do not add up proves nothing about our action; the next question refuses it
+  assert.equal(after((p, set) => { set(4, 1920, 80); p.pot = 90 }), null)
+})
+
+test('one turn, one question: after a fold never again, and in the same betting round only after a raise', () => {
+  const again = (act, change, offers) => {
+    const b = new BotTable('Test'), { start, s, turn } = scene(); b.begin(start); b.observe(s); b.acted(b.question(s, turn), act, 30)
+    const next = clone(s), t = { ...turn, offers: { ...turn.offers, ...offers } }; change(next, (seat, stack, bet) => Object.assign(next.players[seat - 1], { stack, bet })); t.pot = next.pot
+    b.observe(next); const { due } = b
+    try { b.question(next, t); return [due !== null, 'asked'] } catch (e) { return [due !== null, e.message] }
+  }
+  const raise = { type: 'raise', amount: 60, paid: 60, allIn: false }, only = 'Test asked us again in the same betting round, although nobody has raised since our last action.'
+  assert.deepEqual(again({ type: 'fold', amount: 0, paid: 0, allIn: false }, () => {}), [false, 'Test asked us for another action after we had folded.'])
+  assert.deepEqual(again(raise, (p, set) => { set(4, 1940, 60); p.pot = 90 }, { check: true, call: null }), [false, only])
+  assert.deepEqual(again(raise, (p, set) => { set(4, 1940, 60); set(5, 1940, 60); p.pot = 150 }, { check: true, call: null }), [false, only])
+  assert.deepEqual(again(raise, (p, set) => { set(4, 1940, 60); set(5, 1880, 120); p.pot = 210 }, { call: 60, raise: { min: 180, max: 2000 } }), [true, 'asked'])
+  // somebody goes all-in for less than a full raise: we may only call or fold, and that is a question
+  assert.deepEqual(again(raise, (p, set) => { set(4, 1940, 60); Object.assign(p.players[4], { stack: 1920, bet: 80 }); p.pot = 170 }, { call: 20, raise: null }), [true, 'asked'])
+  assert.deepEqual(again({ type: 'call', amount: 0, paid: 20, allIn: false }, () => {}), [false, 'The table shows 0 chips from us in this hand, but this program put in 20.'])
+})
+
+test('who is all-in cannot fold any more', () => {
+  const all = (change) => ask((x) => {
+    x.s.players[4].stack = 500
+    x.later = (p) => { const q = clone(p); p.actor = 5; const r = clone(q); Object.assign(r.players[4], { stack: 0, bet: 500 }); r.pot = 530; const z = clone(r); z.actor = 4; change(z.players); z.pot = 530; x.turn = { ...x.turn, pot: 530, offers: { fold: true, check: false, call: 500, raise: { min: 980, max: 2000 } } }; return [p, r, z] }
+  })
+  assert.equal(all(() => {}).pot, 530)
+  for (const change of [(p) => { p[4].folded = true }, (p) => { p[4].dealtIn = false }, (p) => { p.splice(4, 1) }]) assert.deepEqual(all(change), { code: 'contradiction', text: 'A player who is all-in is shown as out of the hand.' })
+})
+
+test('a raise that is not offered is only believed when the rules can explain it', () => {
+  const none = (change = () => {}) => ask((x) => { x.turn.offers.raise = null; change(x, x.s.players) })
+  assert.deepEqual(none(), { code: 'unsupported', text: 'Test offers no raise, although one is allowed here.' })
+  assert.equal(none((x) => { x.turn.offers.other = ['bet', 'all_in'] }).text, 'Test offers no raise, although one is allowed here. It offers something that this program does not know: "bet", "all_in".')
+  // not enough chips for a full raise, on our side or with everybody else
+  for (const change of [(x, p) => { p[3].stack = 39 }, (x, p) => { for (const seat of [0, 1, 2, 4, 5]) p[seat].stack = Math.min(p[seat].stack, 39 - p[seat].bet) }]) assert.equal(none(change).legal.canRaise, false)
+  assert.equal(none((x, p) => { p[3].stack = 40 }).code, 'unsupported')
+})
+
+test('seat numbers against the direction of play: the same question, but no names for the positions', () => {
+  const b = new BotTable('Test'), { start, s, turn } = scene(), other = clone(s); other.players = other.players.map((p) => ({ ...p, seat: 7 - p.seat })); other.seat = other.actor = 3
+  b.begin({ ...start, seat: 3, dealer: 6 }); b.observe(other); const c = b.question(other, turn)
+  assert.deepEqual(c.rows[2], [2000, 0, 0, 0]); assert.deepEqual(b.view().seats.map((x) => x.position), [null, null, null, null, null, null]); assert.deepEqual(b.turnOf, { name: 'Seat 3', mine: true })
+  // it stays like that at this table, also in a hand that says nothing about the order
+  b.finish(null); b.begin({ ...start, hand: 'h2', seat: 3, dealer: 6 }); const later = clone(other); Object.assign(later.players[0], { stack: 1980, bet: 20 }); Object.assign(later, { hand: 'h2', pot: 50 }); b.observe(later)
+  assert.ok(b.view().seats.every((x) => x.position === null))
+  const good = new BotTable('Test'); good.begin(start); good.observe(s); assert.deepEqual(good.view().seats.map((x) => x.position), ['BTN', 'SB', 'BB', 'UTG', 'HJ', 'CO'])
 })
 
 test('cards on the table may only be added', () => {
@@ -144,8 +211,8 @@ test('our own chips must arrive exactly', () => {
     // seat 5 raises to 100, everybody else folds, it is our turn again
     const next = clone(s), at = (seat) => next.players.find((p) => p.seat === seat)
     Object.assign(at(4), { stack: 1960 - difference, bet: 40 + difference }); Object.assign(at(5), { stack: 1900, bet: 100 }); for (const seat of [1, 2, 3, 6]) at(seat).folded = true
-    next.pot = 170 + difference; b.observe(next)
-    const ask = () => b.question(next, { hand: 'h1', table: 't1', pot: 170 + difference, board: [], offers: { fold: true, check: false, call: 60 - difference, raise: { min: 160, max: 2000 } } })
+    next.pot = 170 + difference
+    const ask = () => { b.observe(next); return b.question(next, { hand: 'h1', table: 't1', pot: 170 + difference, board: [], offers: { fold: true, check: false, call: 60 - difference, raise: { min: 160, max: 2000 } } }) }
     if (words) assert.throws(ask, words); else assert.deepEqual(ask().rows[3], [1960, 40, 40, 0])
   }
 })

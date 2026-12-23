@@ -7,7 +7,7 @@ const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((lis
 
 ui('Performance: the numbers, the limit, the charts and the same numbers as a table', { scene: 'playing', tables: 4 }, async (d) => {
   await d.tab('performance'); const p = d.f.state().performance
-  assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /of \d+ decisions, limit 1,500 ms/)
+  assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /of \d+ answers, limit 1,500 ms/)
   assert.equal(await d.page.locator('.chart').count(), 4); assert.equal(await d.page.locator('.limit').count(), 1); assert.equal(await d.page.locator('.plot text', { hasText: 'Limit 1,500 ms' }).count(), 1)
   assert.deepEqual((await d.page.locator('.legend li').allInnerTexts()).map(plain), ['Typical ' + whole(p.series.p50.at(-1)) + ' ms', '95 of 100 are faster ' + whole(p.series.p95.at(-1)) + ' ms'])
   // the line really shows the numbers: its last point stands at the right height between the lines for 0 and 1,500
@@ -23,10 +23,15 @@ ui('Performance: the numbers, the limit, the charts and the same numbers as a ta
   assert.match(await d.text('.perf-side'), /Processor.*AMD Ryzen 9 9950X3D 16-Core Processor, 32 threads.*Memory.*19\.7 GB of 63\.7 GB in use, this app 164 MB.*Graphics card.*NVIDIA GeForce RTX 5080/)
 })
 
+ui('Performance: answers that came too late are counted, here and in the line on top', { scene: 'held', tables: 4 }, async (d) => {
+  const { count, over } = d.f.state().performance.latency; assert.equal(over, 3); await d.says('#s-time', /, 3 too late$/); await d.tab('performance')
+  assert.equal(await d.text('.tile >> nth=3 >> b'), '3'); assert.match(plain(await d.text('.tile >> nth=3')), new RegExp('of ' + whole(count + 3) + ' answers, limit 1,500 ms')); assert.equal((await rows(d.page, '.perf-main .panel')).map((r) => r[5]).join(), '0,0,3,0')
+})
+
 ui('Performance: nothing measured yet, no graphics card, values above the limit', { scene: 'idle' }, async (d) => {
   await d.tab('performance'); assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()), ['–', '–', '–', '–']); await d.says('.chart .chart-empty', 'Nothing measured yet.'); await d.says('.perf-main', 'The numbers of each table appear here while tables are open.')
   await d.scene('no-gpu', { tables: 2 }); await d.says('.perf-side .chart:nth-child(3)', 'That needs an NVIDIA card and its driver'); assert.equal(await d.page.locator('.perf-side .chart:nth-child(3) .plot-box').isVisible(), false); await d.says('#s-pc', 'graphics not measured')
-  d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.timing.add(5230); d.f.push(); await d.says('#s-time', '1 too late'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
+  d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.totals.late++; d.f.push(); await d.says('#s-time', '1 too late'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
   assert.equal(await d.page.evaluate(() => { const c = document.querySelector('.chart .plot'), box = c.getBoundingClientRect(); return [...c.querySelectorAll('.line')].every((l) => { const r = l.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom }) }), true); assert.equal(await d.page.locator('.limit').count(), 1)
 })
 

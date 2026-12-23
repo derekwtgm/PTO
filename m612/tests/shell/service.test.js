@@ -159,6 +159,12 @@ test('a program folder with special letters and a path of ' + (WINE ? 250 : 'mor
   assert.equal((await s.get('/')).status, 200); await play(s); await s.good('/api/session/stop'); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000)
 })
 
+test('a strange package.json in a folder above the program does no harm', async () => {
+  for (const text of ['{ "name": "my-things", "type": "module" }', '']) {
+    const inside = programFolder(withFakePlatform); fs.writeFileSync(path.join(inside, '../../package.json'), text); const s = await start({ app: inside }); assert.equal((await s.state()).session.state, 'idle')
+  }
+})
+
 test('the log: time, no secrets, no private folder, no endless repetition', async () => {
   const s = await start(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000)
   for (let i = 0; i < 40; i++) s.child.stdin.write('nonsense ' + i + '\n')
