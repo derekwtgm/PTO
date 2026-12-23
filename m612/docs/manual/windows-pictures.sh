@@ -28,8 +28,10 @@ server -k || true; sleep 1; { server -p600 >/dev/null 2>&1 || true; }
 wine "$(win "$setup")" /S >/dev/null 2>&1
 program="$work/prefix/drive_c/users/You/AppData/Local/Programs/EightMax Workbench"
 [ -f "$program/EightMax Workbench.exe" ] || { echo "Setup has not installed the program" >&2; exit 1; }
-wine 'C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe' --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9
-# There is no Edge in Wine. This connection stands for the open dashboard, so that the window says what it says on a real PC.
+exe='C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe'
+wine "$exe" --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9
+# There is no Edge in Wine. This connection stands for the open dashboard, and the second start brings the window back from the
+# taskbar, so that it says what it says on a real PC.
 address=$(cat "$work/address.txt"); curl -sN -H "Authorization: Bearer ${address#*#}" "${address%%#*}api/stream" >/dev/null & dashboard=$!
-sleep 3; shot launcher
+sleep 2; wine "$exe" --no-browser >/dev/null 2>&1; sleep 2; shot launcher
 node "$here/pictures.js" "$address" "$program" "$program/app/solver/mwcli.exe"

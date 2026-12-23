@@ -70,7 +70,8 @@ These are not suggestions. Each one has a test for `openpoker.js`, and a new con
 
 1. **Every chip is accounted for, or nothing is done.** `BotTable` checks that the chips in the pot are exactly what the
    players put in since the start of the hand. Without the start of a hand nobody can know the side pots, so a hand that
-   was already going on is watched, not played.
+   was already going on is watched, not played. A platform may show the blinds one after the other: until all of them are
+   in, nobody acts and nothing is asked.
 2. **Everything belongs together:** hand, table, turn, our seat, the cards, the pot. Two messages that disagree mean: no
    action, disconnect, and a sentence that says what did not fit.
 3. **Missing means missing.** Never fill in a default for something the platform did not say. Facts that play works without

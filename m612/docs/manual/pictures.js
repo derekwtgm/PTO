@@ -41,8 +41,8 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
     async 'running-10'() { await play({ tables: 10, speed: 'normal', seed: 612 }); await until((s) => s.session.state === 'running' && s.tables.filter((t) => t.board.length >= 3).length >= 3 && s.tables.every((t) => t.stats.hands)); await shot('running-10') },
     async 'table-detail'() {
       await play({ tables: 4, speed: 'normal', seed: 7, stackBB: 50 }); await until((s) => s.session.state === 'running'); await page.locator('#grid .table-name').first().click(); await page.waitForSelector('#detail .detail-side .choices li')
-      await until((s) => { const t = s.tables[0], d = t.decision; return d && t.board.length >= 3 && t.status !== 'result' && d.street === t.street && d.choices.length >= 5 }, 90000)
-      await mark('table-detail', { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat:not([data-tone=quiet])', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] }); await shot('table-detail'); await page.keyboard.press('Escape')
+      const { tables } = await until((s) => { const t = s.tables[0], d = t.decision; return d && t.board.length >= 3 && t.status !== 'result' && d.street === t.street && d.choices.length >= 5 }, 90000)
+      await mark('table-detail', { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + tables[0].decision.position + ':"]', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] }); await shot('table-detail'); await page.keyboard.press('Escape')
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 612 }); await until((s) => s.session.state === 'running'); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
     async history() { await tab('history'); await wait(1200); await shot('history') },
