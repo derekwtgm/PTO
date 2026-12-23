@@ -1,6 +1,6 @@
 'use strict'
 // Long run of the complete service with the real solver. Everything the dashboard receives is checked while it runs,
-// buttons are pressed all the time, and afterwards the history files are read and compared with the totals.
+// buttons are pressed all the time, and after each session its history file is read and compared with the totals.
 //   node tests/system/soak.js <built app folder> <empty data folder> [minutes] [tables] [result.json]
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict')
 const { Service } = require('./service.js')
@@ -31,6 +31,15 @@ function inspect(v) {
     const before = last.get(g.id); if (before && before.session === s.id && (g.hand < before.hand || g.stats.decisions < before.decisions)) problem('table ' + g.id + ' went backwards'); last.set(g.id, { session: s.id, hand: g.hand, decisions: g.stats.decisions })
   }
 }
+const place = path.join(data, 'history'), nameOf = (file) => /^(.*_[0-9a-f]{8})(?:-\d+)?\.jsonl$/.exec(file)[1], read = [], times = []
+/** Reads the files of the session that has just ended: they must contain exactly what the dashboard was told. */
+async function check(round) {
+  const name = fs.readdirSync(place).map(nameOf).sort().at(-1), lines = () => { const files = fs.readdirSync(place).filter((f) => nameOf(f) === name).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)); return files.flatMap((f) => fs.readFileSync(path.join(place, f), 'utf8').trim().split('\n')).map((l) => JSON.parse(l)) }
+  for (let i = 0; i < 50 && !lines().some((x) => x.kind === 'end'); i++) await wait(200)
+  const all = lines(), count = (kind) => all.filter((x) => x.kind === kind).length, ids = new Set(), end = all.at(-1); if (read.includes(name)) problem('no new file for this session'); read.push(name)
+  for (const x of all) if (x.kind === 'decision') { times.push(x.ms); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + name); ids.add(x.id) }
+  if (count('decision') !== round.decisions || count('hand') !== round.hands || end.kind !== 'end' || end.totals.decisions !== round.decisions) problem(name + ' holds ' + count('decision') + ' decisions and ' + count('hand') + ' hands and ends with ' + end.kind + ', the session had ' + round.decisions + ' and ' + round.hands)
+}
 const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/status', 'utf8'), kids = fs.readFileSync('/proc/' + pid + '/task/' + pid + '/children', 'utf8').trim().split(' ').filter(Boolean).length; return { rssMB: Math.round(/VmRSS:\s+(\d+)/.exec(st)[1] / 1024), files: fs.readdirSync('/proc/' + pid + '/fd').length, children: kids } } catch { return null } }
 
 ;(async () => {
@@ -58,25 +67,13 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
     for (const [k, n] of Object.entries(v.session.audited)) audited[k] = (audited[k] || 0) + n
     const l = v.performance.latency; worst = { p95: Math.max(worst.p95, l.p95), max: Math.max(worst.max, l.max), over: worst.over + l.over }; rounds.push({ mode: config.mode, seats: config.seats, stackBB: config.stackBB, blinds: config.blinds, payouts: config.payouts, seconds: Math.round(v.session.playedMs / 1000), hands: v.session.totals.hands, decisions: v.session.totals.decisions, late: v.session.totals.late, p50: Math.round(l.p50), p95: Math.round(l.p95), max: Math.round(l.max) })
     console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), JSON.stringify(proc(s.child.pid))); config = null
-    if (how === 'emergency') await s.post('/api/session/reset'); round++
+    await check(rounds.at(-1)); if (how === 'emergency') await s.post('/api/session/reset'); round++
   }
   clearInterval(sampler); stream.close(); const over = await s.quit()
   if (over.code !== 0) problem('the service ended with ' + JSON.stringify(over))
-  // The files must contain exactly what the totals say. A long session has several files. Beyond 300 MB the oldest files are removed, and only them.
-  const place = path.join(data, 'history'), sessions = new Map(), times = [], kept = { files: 0, MB: 0, decisions: 0, hands: 0, filesRemoved: false }
-  for (const f of fs.readdirSync(place)) { const [, name, part = 1] = /^(.*_[0-9a-f]{8})(?:-(\d+))?\.jsonl$/.exec(f); if (!sessions.has(name)) sessions.set(name, []); sessions.get(name)[part - 1] = f; kept.files++; kept.MB += fs.statSync(path.join(place, f)).size / 2 ** 20 }
-  const names = [...sessions.keys()].sort(); kept.MB = Math.round(kept.MB); if (names.length < rounds.length) kept.filesRemoved = true; if (names.length > rounds.length) problem('more files than sessions')
-  names.forEach((name, i) => {
-    const parts = sessions.get(name), first = parts.findIndex(Boolean), ids = new Set(), round = rounds[rounds.length - names.length + i], count = { decision: 0, hand: 0, session: 0, end: 0 }
-    if (first > 0) { kept.filesRemoved = true; if (i > 0) problem('a part of ' + name + ' is missing although older files are there') }
-    for (let k = first; k < parts.length; k++) {
-      if (!parts[k]) { problem('part ' + (k + 1) + ' of ' + name + ' is missing'); continue }
-      for (const l of fs.readFileSync(path.join(place, parts[k]), 'utf8').trim().split('\n')) { const x = JSON.parse(l); count[x.kind] = (count[x.kind] || 0) + 1; if (x.kind === 'decision') { times.push(x.ms); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + name); ids.add(x.id) } }
-    }
-    kept.decisions += count.decision; kept.hands += count.hand; if (count.end !== 1 || count.session !== parts.length - first) problem(name + ' has ' + count.end + ' ends and ' + count.session + ' beginnings in ' + (parts.length - first) + ' files')
-    if (first === 0 && (count.decision !== round.decisions || count.hand !== round.hands)) problem(name + ' holds ' + count.decision + ' decisions and ' + count.hand + ' hands, the session had ' + round.decisions + ' and ' + round.hands)
-  })
-  if (kept.filesRemoved && kept.MB < 200) problem('files were removed although there is room')
+  // Beyond 300 MB the oldest files are removed, and only them.
+  const left = [...new Set(fs.readdirSync(place).map(nameOf))].sort(), kept = { sessions: left.length, of: rounds.length, MB: Math.round(fs.readdirSync(place).reduce((n, f) => n + fs.statSync(path.join(place, f)).size, 0) / 2 ** 20) }
+  if (left.join() !== read.slice(-left.length).join() || kept.MB > 300 || (left.length < rounds.length && kept.MB < 150)) problem('history files kept: ' + JSON.stringify(kept))
   if (audited.hands !== totals.hands || audited.actions > totals.decisions) problem('rule check saw ' + JSON.stringify(audited))
   // over all decisions of the run, not over the few hundred that the dashboard looks at
   times.sort((a, b) => a - b); const within = (share) => Math.round(times[Math.min(times.length - 1, Math.ceil(times.length * share) - 1)] * 10) / 10
