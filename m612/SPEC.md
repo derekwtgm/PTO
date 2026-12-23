@@ -180,7 +180,7 @@ number is finite, every choice is legal, and the chosen action is legal, listed 
 ### 4.2 Tickets
 
 A ticket is created when a player's turn starts and allows at most one action: it is bound to one session, one table
-object, hand number, revision, seat and the exact solver line, and expires 1,500 ms after the turn started. `commit`
+object, hand number, revision, seat and the exact solver line, and expires 1,500 ms after it was made. `commit`
 refuses with a code and changes nothing when the ticket was used, replaced or expired, the session is not playing, the
 table moved on, or the reply fails `check`. After an accepted action it confirms: the table's own record shows this
 seat, this action, this amount once; chips in the pot grew by exactly what was paid; the independent rule check
@@ -189,9 +189,10 @@ seat, this action, this amount once; chips in the pot grew by exactly what was p
 Refusal codes: `used stale expired wrong-table wrong-seat not-playing bad-reply wrong-solver unsupported illegal`.
 
 A late or failed solver answer is retried with a new ticket at most twice, then only that table is held, with a
-reason and a `Try again` button. Other tables go on. If the solver program is missing or blocked, the whole session
-pauses, and the launcher is asked once to check the files (`check-files`), so that the page can say what happened to
-them. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
+reason and a `Try again` button. Other tables go on. The time of a decision (`ms`) runs from the last question to the
+confirmed action; late answers before it are counted, not added. If the solver program is missing or blocked, the whole
+session pauses, and each time this happens, also right after the start, the launcher is asked once to check the files
+(`check-files`), so that the page can say what happened to them. Files can be repaired as often as it takes. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
 
 ### 4.3 Session states
 
@@ -218,7 +219,9 @@ Pause between actions: relaxed 1500 ms, normal 700, fast 150, max 0.
 `decision`, `hand`, `event`, `note`, `end` (last line: totals, times, checks). At 100 MB the session goes on in
 `…-2.jsonl`, `…-3.jsonl` and so on, each beginning with a `session` line. All files together stay below 300 MB; the oldest
 are removed first, and only files with such names. A line is written whole or not at all. What cannot be written waits in
-memory and is tried again every 5 s; beyond 5 MB the oldest waiting lines are given up and a `note` says so.
+memory and is tried again every 5 s; beyond 5 MB the oldest waiting lines are given up and a `note` says so. A file that
+another program holds does not hold up the files of later sessions. In the file of a bot platform an `event` of a later
+connection test can stand behind the `end`.
 
 ### 4.5 Interfaces between the core and the shell
 
@@ -292,7 +295,8 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
 `resume`, `release`, `check/run`, `study/start`, `platform/test`, `platform/connect`): nothing starts behind the user's back.
-What ends or holds something is carried out also then.
+What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
+it could take a press of Pause or Emergency stop with it.
 
 ## 6. State
 

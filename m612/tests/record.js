@@ -4,6 +4,7 @@
 //   node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder> [part ...]
 // Parts: core service dashboard platform browser launcher package windows faults (without a name: these nine), and
 //        stability=<minutes>  ten tables with the real solver on Linux       windows-long=<minutes>  the same with the Windows files in Wine
+//        style=<seconds>      how the solver plays, three settings, so many seconds for each (nothing to pass)
 // Many tests measure time: nothing else should run meanwhile. results.json gets one entry for each part, replaced when a
 // part runs again. The folder names of this computer are replaced in everything that is kept.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
@@ -66,6 +67,10 @@ const PARTS = {
   async faults() {
     const file = path.join(folder('faults'), 'faults.json'), { code, text } = await run(process.execPath, ['tests/system/faults.js', '--out', file]); keep('faults.txt', text); keep('faults.json', fs.readFileSync(file, 'utf8')); const { noticed, of } = json(file)
     return { about: 'Deliberate faults in the core that a test noticed', where: LINUX, code, passed: noticed, total: of, skipped: 0 }
+  },
+  async style(name, seconds) {
+    const file = path.join(folder('style'), 'style.json'), { code, text } = await run(process.execPath, ['tests/system/style.js', linuxTree(), String(seconds), file]); if (code) { keep('style.txt', text); return { about: 'How the solver plays', where: LINUX, code } }
+    keep('style.json', fs.readFileSync(file, 'utf8')); return { about: 'How the solver plays: a measurement, nothing to pass', where: LINUX, code, hands: json(file).settings.map((s) => s.hands) }
   },
   async stability(name, minutes) {
     const dir = folder('stability'), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/soak.js', linuxTree(), path.join(dir, 'data'), String(minutes), '10', file]); keep('stability.txt', text); keep('stability.json', fs.readFileSync(file, 'utf8')); const r = json(file)

@@ -12,7 +12,7 @@ wine() { env -i USER=You HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 WINEPREFIX
 server() { env -i HOME="$HOME" PATH=/usr/bin:/bin WINEPREFIX="$work/prefix" /usr/lib/wine/wineserver64 "$@"; }
 win() { echo "Z:$1" | tr / '\\'; }
 Xvfb $screen -screen 0 2600x1700x24 -nolisten tcp >/dev/null 2>&1 & x=$!
-trap 'server -k || true; kill $x' EXIT
+trap 'kill ${dashboard:-} 2>/dev/null || true; server -k || true; kill $x' EXIT
 sleep 1
 wine wineboot -i >/dev/null 2>&1; { server -p600 >/dev/null 2>&1 || true; }
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 192 /f >/dev/null 2>&1
@@ -28,5 +28,8 @@ server -k || true; sleep 1; { server -p600 >/dev/null 2>&1 || true; }
 wine "$(win "$setup")" /S >/dev/null 2>&1
 program="$work/prefix/drive_c/users/You/AppData/Local/Programs/EightMax Workbench"
 [ -f "$program/EightMax Workbench.exe" ] || { echo "Setup has not installed the program" >&2; exit 1; }
-wine 'C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe' --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9; shot launcher
-node "$here/pictures.js" "$(cat "$work/address.txt")" "$program" "$program/app/solver/mwcli.exe"
+wine 'C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe' --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9
+# There is no Edge in Wine. This connection stands for the open dashboard, so that the window says what it says on a real PC.
+address=$(cat "$work/address.txt"); curl -sN -H "Authorization: Bearer ${address#*#}" "${address%%#*}api/stream" >/dev/null & dashboard=$!
+sleep 3; shot launcher
+node "$here/pictures.js" "$address" "$program" "$program/app/solver/mwcli.exe"

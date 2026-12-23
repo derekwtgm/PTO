@@ -58,6 +58,15 @@ another PC. We do not advise you to turn Smart App Control off: it protects
 the whole PC, and turning it on again can mean installing Windows again.
 
 
+IF THE BROWSER HOLDS THE DOWNLOAD BACK
+======================================
+
+Microsoft Edge may say that the file "isn't commonly downloaded". The reason is
+the same. Press Ctrl + J to see your downloads, point at the file, click the
+three dots and choose Keep. If Edge asks once more, choose "Show more", then
+"Keep anyway".
+
+
 IF WINDOWS SECURITY REMOVES A FILE
 ==================================
 
@@ -91,8 +100,9 @@ WHAT THIS PROGRAM DOES NOT DO
   Chrome. Like every browser window, that program may contact its maker by
   itself, for example to keep its list of dangerous websites up to date.
   EightMax Workbench itself sends nothing about your games.
-- Its numbers are estimates from a simple model. They can be wrong, and they
-  promise nothing about real games.
+- It does not teach good poker. The solver uses a simple model and goes all-in
+  in nearly every hand. Its numbers are rough estimates and often too high. The
+  User Manual explains why, in chapter 5.
 
 
 HOW TO REMOVE IT

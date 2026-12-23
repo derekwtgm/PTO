@@ -76,6 +76,13 @@ const FAULTS = [
  ['history.js', "if (entry.text.length <= this.#limits.waiting) return", "return", 'history'],
  ['history.js', "s.replaceAll('\"', '\"\"')", "s", 'history'],
  ['stats.js', "if (raises === 1) f.add('threeOpp')", "if (raises >= 1) f.add('threeOpp')", 'history'],
+ ['table.js', "this.actions = []; this.#last.fill(null)", "this.actions = []", 'table'],
+ ['table.js', "if (!r.audit.ok) throw new SyncError(", "if (false) throw new SyncError(", 'table'],
+ ['table.js', "const HANDS_PER_LEVEL = 8", "const HANDS_PER_LEVEL = 9", 'table'],
+ ['table.js', "pot: playing ? t.pot() :", "pot: playing ? t.pot() + t.blinds.sb :", 'table'],
+ ['decision.js', "close: reply.extended === true", "close: false", 'table'],
+ ['session.js', "for (const t of this.#run.tables) if (t.sleep) this.#rouse(t)", "", 'session'],
+ ['history.js', "failed ??= e; continue }", "throw e }", 'history'],
 ]
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-faults-'))
@@ -87,9 +94,9 @@ function copyTo(name) {
 }
 /** Runs these tests in a copy. noticed: null when they all pass, or the name of the first test that does not. */
 async function run(dir, tests) {
-  const p = spawn(process.execPath, ['--test', '--test-timeout=30000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
+  const p = spawn(process.execPath, ['--test', '--test-timeout=60000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
   let said = ''; p.stdout.on('data', (d) => { said += d })
-  const end = setTimeout(() => p.kill('SIGKILL'), 90000), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
+  const end = setTimeout(() => p.kill('SIGKILL'), 120000), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
   clearTimeout(end); fs.rmSync(dir, { recursive: true, force: true })
   return code === 0 ? null : (/^not ok \d+ - (.*)/m.exec(said) || [null, 'the test run ended with ' + code])[1]
 }

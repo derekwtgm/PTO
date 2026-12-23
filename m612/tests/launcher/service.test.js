@@ -62,6 +62,8 @@ module.exports = [
     }
     const r = await ask('repair-files'); assert.deepEqual([r.ok, r.restored, r.problems], [true, ['app/solver/mwcli.exe'], []]); assert.equal(sha256(fs.readFileSync(solver)), sha256(fs.readFileSync(path.join(template, 'app/solver/mwcli.exe'))))
     const v = await l.until('all is well again', (w) => w.headline === '3 tables paused' && w.all.includes('Program files\nRepaired. All 12 program files are complete.')); assert.ok(v.minimised)
+    // Windows Security may take it away again and again, until the user allows it: every press of "Repair" repairs
+    for (let i = 2; i <= 8; i++) { await sleep(1000); fs.rmSync(solver); const x = await ask('repair-files'); assert.deepEqual([i, x.ok, x.restored], [i, true, ['app/solver/mwcli.exe']]) }
     assert.deepEqual([l.services().length, ...new Set(l.received().map((m) => m.op || 'a dashboard'))], [1, 'hello', 'hotkey', 'a dashboard', 'files'], 'the service was neither stopped nor started again')
     await l.close(); assert.equal(await l.end(), 0)
   }],

@@ -19,6 +19,7 @@ real PC can show is in section 5 of the progress report.
 | `windows.txt`, `windows.json` | The finished package from Setup to uninstall, ten tables, "Test this PC" | Wine |
 | `windows-long.txt`, `windows-long.json` | The same with a long time of play | Wine |
 | `stability.txt`, `stability.json` | Long run with ten tables: one session over a third of the time, then many short ones. All rules are checked in every state, and the history files after every session | Linux |
+| `style.json` | How the solver plays: how often somebody goes all-in, and what its estimates are worth. A measurement, nothing to pass | Linux, real solver |
 | `regression/` | The tests of milestone 6.6, 6.10 and of the solver 5.39 | Linux and Wine |
 
 In the logs the folder names of the computer are replaced by words in angle brackets, such as `<work>`.

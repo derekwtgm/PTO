@@ -141,6 +141,40 @@ test('seeds: every table and round has its own cards, always the same for the sa
   const g = make({}, 1, 9); g.deal(); const before = g.t.players[0].cards.join(); g.renew(); g.deal(); assert.notEqual(g.t.players[0].cards.join(), before)
 })
 
+test('what the page shows: the pot is what the players put in, and nothing of the hand before stays', () => {
+  for (const config of CONFIGS) {
+    const g = new GameTable({ id: 6, seed: 8, config }); let looked = 0, ended = 0
+    for (let i = 0; i < 150; i++) {
+      if (g.deal() === 'won') continue
+      const acted = new Set(), sum = (v) => v.seats.reduce((n, s) => n + s.total, 0)
+      while (g.playing) {
+        const v = g.view(); assert.equal(v.pot, sum(v)); assert.ok(v.pot >= v.sb); assert.deepEqual(v.seats.map((s) => s.last !== null), v.seats.map((_, seat) => acted.has(seat)), 'the last action of each player in this hand'); assert.equal(v.actions.length === 0, acted.size === 0)
+        acted.add(play(g).seat); looked++
+      }
+      const v = g.view(); if (v.seats.some((s) => s.total > 0)) { assert.equal(v.pot, sum(v)); ended++ }
+    }
+    assert.ok(looked > 150, 'only ' + looked)
+  }
+})
+
+test('the blinds go up after every eighth hand of a tournament, and not at a table with fixed blinds', () => {
+  const of = (blinds) => { const g = make({ mode: 'tournament', stackBB: 1000, blinds }), p = new ScriptedPolicy(3, 'passive'), seen = []; while (seen.length < 26 && g.deal() !== 'won') { const v = g.view(); seen.push([v.tournament.level, v.bb]); while (g.playing) { let a = p.decide(g.t); if (g.t.legal().canCheck) a = { type: 'check', amount: 0 }; else if (a.type === 'raise') a = { type: 'fold', amount: 0 }; play(g, a) } } return seen }
+  const up = of('rising'), level = (k) => up.slice(8 * k, 8 * k + 8); assert.equal(up.length, 26)
+  for (const k of [0, 1, 2]) for (const [n, bb] of level(k)) assert.deepEqual([n, bb], [k + 1, level(k)[0][1]]); assert.equal(up[0][1], 100); assert.ok(up[8][1] > up[0][1] && up[16][1] > up[8][1], JSON.stringify(up.map((x) => x[1])))
+  assert.deepEqual([...new Set(of('fixed').map(String))], ['1,100'])
+})
+
+test('a close decision is marked as one: the solver looked at twice as many deals', () => {
+  const g = make(); g.deal(); const one = (extended) => { const k = g.issue(nextId++, 0), r = brain(k.wire); return g.commit(k, { reply: { ...r, extended, samples: extended ? 32768 : 16384 } }, 1) }
+  assert.equal(one(true).close, true); assert.equal(g.view().decision.close, true); if (!g.playing) g.deal(); assert.equal(one(false).close, false)
+})
+
+test('the independent rule check has the last word also about the result of a tournament', () => {
+  const T = require('../../app/engine/sim-tournament.js'), Session = Object.values(T).find((x) => typeof x === 'function' && x.prototype && x.prototype.report && x.prototype.nextHand), real = Session.prototype.report, end = () => { const g = make({ mode: 'tournament', stackBB: 10 }, 1, 5); for (let i = 0; i < 3000; i++) { if (g.deal() === 'won') return 'won'; while (g.playing) play(g) } return 'no end' }
+  assert.equal(end(), 'won'); Session.prototype.report = function () { const r = real.call(this); return { ...r, audit: { ...r.audit, ok: false, firstProblems: [{ message: 'the prize does not fit' }] } } }
+  try { assert.throws(end, (e) => e.name === 'SyncError' && /does not match the independent rule check: the prize does not fit/.test(e.message)) } finally { Session.prototype.report = real }
+})
+
 test('the view is complete, plain data at every moment', () => {
   for (const config of CONFIGS) {
     const g = new GameTable({ id: 2, seed: 3, config })

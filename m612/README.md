@@ -28,7 +28,9 @@ See `docs/BUILD.md` (in the Git repository: `installer/BUILD.md`). In short, on 
     node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder>
 
 This runs nine groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
-two long runs that can be added. The tests of the earlier versions have a program of their own, `tests/regression/run.js`.
+what can be added: two long runs, and a measurement of how the solver plays. The tests of the earlier versions have a
+program of their own, `tests/regression/run.js`. The tests of the dashboard also need Playwright with its Chromium (used
+here: 1.63), found through `NODE_PATH`; the app itself does not.
 **None of this replaces a test on a real Windows PC:** the app has "Test this PC" for that, on its page Check & repair.
 
 ## Limits that are intended
@@ -38,3 +40,13 @@ two long runs that can be added. The tests of the earlier versions have a progra
 - `app/service/platforms/openpoker.js` has one fixed address. It leaves a table that says it is for real money, but it
   cannot check more than the platform tells it. It was tested with a stand-in, never with the real service. What a
   connector may and must do is in `docs/bot-platforms.md`.
+
+## Limits that a later version should remove
+
+- **The live solver goes all-in in nearly every hand.** It assumes that everybody behind the player pays the present bet, it
+  takes the cards of the others as nearly random whatever they did, and it looks at one round of betting only. So its
+  estimates for calling or betting everything are often much too high. `tests/system/style.js` measures this. The play is
+  good for testing the app, not as a model.
+- **Not taken over from the simulator of 6.6:** cash games (with straddle, rake and rebuys), own blind plans and breaks, other
+  kinds of antes, other prize divisions, saving a tournament. **From 6.9 and 6.10:** an own stack for each seat, the card
+  groups of the opponents, a free list of prizes. The old folders still have all of it.

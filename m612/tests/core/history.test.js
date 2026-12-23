@@ -50,7 +50,7 @@ test('newest first, by table, limited; old entries leave the memory', () => {
 test('the table download opens correctly in a spreadsheet', () => {
   const h = new History(); begin(h); const all = record(h, 30), text = h.exportCsv(); assert.equal(text[0], '\ufeff')
   h.add({ ...all[0], position: 'A "quoted", name\nwith a line', utility: 'ICM', value: 512.4 })
-  const rows = csv(h.exportCsv().slice(1)); assert.equal(rows.length, all.length + 2); assert.ok(rows.every((r) => r.length === rows[0].length))
+  const rows = csv(h.exportCsv().slice(1)); assert.equal(rows[0][0], 'Time (UTC)'); assert.equal(rows.length, all.length + 2); assert.ok(rows.every((r) => r.length === rows[0].length))
   assert.equal(rows.at(-1)[6], 'A "quoted", name\nwith a line'); assert.equal(rows.at(-1)[17], '5.12 % of prizes'); assert.equal(rows[1][7], cards(all[0].cards)); assert.equal(Number(rows[1][5]), all[0].seat + 1); assert.equal(rows[1][14], '42')
   assert.equal(cards([0, 51, 34, 13]), '2c As Th 5d')
   // the first raise of a round after the flop is a bet, also in the list of choices

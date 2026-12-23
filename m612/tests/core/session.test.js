@@ -142,6 +142,12 @@ test('holding a table by hand, speed changes, playing time', async () => {
   s.pause(); const played = s.view().session.playedMs; await sleep(50); assert.equal(s.view().session.playedMs, played); s.resume(); await sleep(50); assert.ok(s.view().session.playedMs >= played + 45); s.stop()
 })
 
+test('a faster speed counts at once, not only after the pause that has begun', async () => {
+  const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 1, speed: 'relaxed' }); await until(() => state(s) === 'running', 12000)
+  for (let i = 0; i < 3; i++) { s.setSpeed('relaxed'); let n = history.decisions.length; await until(() => history.decisions.length > n, 9000); await sleep(30); n = history.decisions.length; const began = performance.now(); s.setSpeed('max'); await until(() => history.decisions.length > n, 3000); const took = performance.now() - began; assert.ok(took < 600, 'took ' + took.toFixed(0) + ' ms') }
+  s.stop()
+})
+
 test('a relaxed session really leaves time to watch', async () => {
   const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 1, speed: 'normal' }); await until(() => state(s) === 'running', 9000); const n = history.decisions.length; await sleep(2200); const more = history.decisions.length - n; assert.ok(more >= 1 && more <= 4, 'decisions in 2.2 s: ' + more); s.stop()
 })

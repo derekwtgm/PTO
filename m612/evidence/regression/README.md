@@ -33,6 +33,11 @@ not end well is run a second time. Nothing is hidden: `TABLES.md` lists every su
 both results, and the output of the first try stays in a file with `.first` in its name. More than five cases would count
 as a failure of the whole run.
 
+This happened once here: `solver-faults-0370m64.test.cjs` looks at its end for programs of its own kind on the whole
+computer. Its two copies, with the modules of 6.6 and with those of the app, ran at the same time, and one saw the program
+of the other: first the copy of 6.6, then the one of the app. Now the runner lets them follow one after the other. Only this
+test was run once more after that change (`--again yes`), and both copies passed.
+
 ## The old tests
 
 Each test file ran by itself, with the command the release used: `node --test --test-reporter=tap tests/<file>`. It ran
@@ -146,7 +151,8 @@ On Linux with Node.js 22, Python 3, `g++`, MinGW-w64 and Wine. Tests that need a
 
 This takes about 50 minutes. Without `--tests all` it runs 49 quick test files instead of 243 and takes about five
 minutes. Without Wine, the Windows parts are reported as not run. The exit code is 0 only when everything that ran
-passed and both solver builds agree.
+passed and both solver builds agree. With `--again yes` and the folder of an earlier run as `--out`, only the old tests that
+did not end well are run once more; all earlier results stay in the report.
 
     node tests/regression/faults.js --base66 <folder> --out <new folder>
 

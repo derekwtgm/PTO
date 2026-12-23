@@ -394,7 +394,7 @@ class Fixture {
       switch (name) {
         case 'GET /api/state': return json(200, { ok: true, ...this.state() })
         case 'GET /api/history': return json(200, { ok: true, decisions: kept.filter(mine).slice(-limit).reverse(), hands: platform ? [] : this.hands.filter(mine).slice(-limit).reverse(), stats: this.stats() })
-        case 'GET /api/export/decisions.csv': return send('text/csv; charset=utf-8', named('EightMax-decisions.csv'), '\ufeffTime,Table\r\n' + kept.map((d) => new Date(d.time).toISOString() + ',' + d.table).join('\r\n') + '\r\n')
+        case 'GET /api/export/decisions.csv': return send('text/csv; charset=utf-8', named('EightMax-decisions.csv'), '\ufeffTime (UTC),Table\r\n' + kept.map((d) => new Date(d.time).toISOString() + ',' + d.table).join('\r\n') + '\r\n')
         case 'GET /api/export/session.json': return send('application/json', named('EightMax-session.json'), JSON.stringify({ format: 'eightmax-workbench-session', decisions: kept }))
         case 'GET /api/check/report': return send('application/json', 'EightMax-PC-test.json', JSON.stringify(this.check.result))
         case 'POST /api/session/start': this.start(data.config); break

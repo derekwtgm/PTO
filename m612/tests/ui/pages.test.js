@@ -7,7 +7,7 @@ const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((lis
 
 ui('Performance: the numbers, the limit, the charts and the same numbers as a table', { scene: 'playing', tables: 4 }, async (d) => {
   await d.tab('performance'); const p = d.f.state().performance
-  await d.says('.chart', 'From the start of a turn until the action is confirmed. Answers later than 1,500 ms are thrown away and counted under Too late.')
+  await d.says('.chart', 'From the question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and counted under Too late. Then the solver is asked again, and the time starts anew.')
   assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /of \d+ answers, limit 1,500 ms/)
   assert.equal(await d.page.locator('.chart').count(), 4); assert.equal(await d.page.locator('.limit').count(), 1); assert.equal(await d.page.locator('.plot text', { hasText: 'Limit 1,500 ms' }).count(), 1)
   assert.deepEqual((await d.page.locator('.legend li').allInnerTexts()).map(plain), ['Typical ' + whole(p.series.p50.at(-1)) + ' ms', '95 of 100 are faster ' + whole(p.series.p95.at(-1)) + ' ms'])
@@ -120,7 +120,7 @@ ui('History: the simulator and a bot platform are never mixed, neither in the li
 
 ui('History: both files are saved with the key, under the name the app gives', { scene: 'playing', tables: 4, allow: FAILED_REQUEST }, async (d) => {
   await d.tab('history')
-  for (const [button, name, check] of [['#save-csv', 'EightMax-decisions.csv', (t) => assert.ok(t.startsWith('\ufeffTime,Table\r\n') && t.split('\r\n').length > 20)], ['#save-json', 'EightMax-session.json', (t) => assert.equal(JSON.parse(t).format, 'eightmax-workbench-session')]]) {
+  for (const [button, name, check] of [['#save-csv', 'EightMax-decisions.csv', (t) => assert.ok(t.startsWith('\ufeffTime (UTC),Table\r\n') && t.split('\r\n').length > 20)], ['#save-json', 'EightMax-session.json', (t) => assert.equal(JSON.parse(t).format, 'eightmax-workbench-session')]]) {
     const wait = d.page.waitForEvent('download'); await d.page.click(button); const file = await wait; assert.equal(file.suggestedFilename(), name); check(fs.readFileSync(await file.path(), 'utf8')); await d.says('#p-history [role=status]', name + ' was saved in your Downloads folder.')
   }
   await d.page.route('**/api/export/**', (r) => r.fulfill({ status: 500, json: { ok: false, code: 'disk', message: 'The history could not be read. Run the checks under "Check & repair".' } })); await d.page.click('#save-csv'); await d.says('#notes', 'The history could not be read.')
@@ -213,7 +213,7 @@ ui('Help: the manual opens, the version is shown, the words are explained', { sc
   const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money']) assert.ok(text.includes(word), word)
   // sentences that say exactly what the app does, no more and no less
   for (const words of ['All play stops at once and stays stopped until you press Reset. Solver study stays open, because it plays no tables. Then open Check & repair.', 'This table waits and the others go on. The table says why. Try again continues it, or Continue if you held it yourself.',
-    'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
+    'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is a rough estimate and often too high, above all for calling or betting everything.', 'so it goes all-in much too often. Do not take its play as a model for your own.',
     'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
 })
 

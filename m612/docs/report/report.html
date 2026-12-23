@@ -26,6 +26,8 @@ mark { background: #ffd24a; }
     <li><b>One program, one icon.</b> Setup or portable ZIP, no other software, no command windows, no START files. The program checks its own files at every start and repairs them.</li>
     <li><b>The solver plays by itself</b> at 1, 2, 4, 6, 8 or 10 tables of the built-in simulator. Every action is checked before it is played and confirmed afterwards. Start, Pause, Resume, Stop and Emergency stop are always visible.</li>
     <li><b>Not built: reading and clicking the window of another poker program.</b> Section 3 explains why, and what there is in its place.</li>
+    <li><b>The solver is not a good player yet.</b> In nearly every hand somebody goes all-in. That is enough to test the whole way from the cards to the confirmed action, but not a model for good play. Section 6 has the numbers and the reasons. It is the most important thing to develop next.</li>
+    <li><b>Your starting version 6.11 was not there.</b> The newest version I could find is 6.10. See section 6.</li>
     <li><b>Not tested on a real Windows PC.</b> I had none. The Windows files were tested in Wine, a Windows replacement on Linux. Section 5 lists what you should check, in about [[pc.minutes]] minutes.</li>
   </ul>
 </section>
@@ -55,14 +57,14 @@ mark { background: #ffd24a; }
     <tr><td>Connect recognized game states to the solver</td><td class="done">Done for the simulator</td><td>And for the bot interface, tested with a stand-in. Not for other windows.</td></tr>
     <tr><td>Preflop, flop, turn and river</td><td class="done">Done</td><td></td></tr>
     <tr><td>Actions, bet sizes and calculation time</td><td class="done">Done</td><td>All choices with their estimated value.</td></tr>
-    <tr><td>Below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms. "Test this PC" measures yours.</td></tr>
-    <tr><td>No stale, duplicate, unsupported or illegal decisions</td><td class="done">Done</td><td>[[faults.total]] faults were built in on purpose. The tests noticed [[faults.noticed]].</td></tr>
+    <tr><td>Below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms. [[linux.late]] of [[linux.decisions]] answers came too late. They were thrown away and asked again. "Test this PC" measures yours.</td></tr>
+    <tr><td>No stale, duplicate, unsupported or illegal decisions</td><td class="done">Done</td><td>[[faults.total]] faults were built into the core on purpose. The tests noticed [[faults.noticed]].</td></tr>
     <tr class="head"><td colspan="3">5. Automatic execution</td></tr>
     <tr><td>Continuous play in the simulator</td><td class="done">Done</td><td>Long run: [[linux.minutes]] minutes, [[linux.tables]] tables, [[linux.decisions]] decisions.</td></tr>
     <tr><td>Continuous play in authorized play-money environments</td><td class="not">Not verified</td><td>Only through an official bot interface with a key from the platform (Open Poker, virtual chips, one table). Tested with a stand-in, never with the real service.</td></tr>
-    <tr><td>Check table, hand, seat and actions before playing</td><td class="done">Done</td><td></td></tr>
-    <tr><td>Confirm every action before going on</td><td class="done">Done</td><td></td></tr>
-    <tr><td>Pause when something does not fit</td><td class="done">Done</td><td></td></tr>
+    <tr><td>Check table, hand, seat and actions before playing</td><td class="done">Done for the simulator</td><td>For the bot interface tested only with a stand-in, not with the live service.</td></tr>
+    <tr><td>Confirm every action before going on</td><td class="done">Done for the simulator</td><td>The same holds for the bot interface.</td></tr>
+    <tr><td>Pause when something does not fit</td><td class="done">Done for the simulator</td><td>The bot interface disconnects instead. Also tested only with the stand-in.</td></tr>
     <tr><td>Real money stays disabled</td><td class="done">Done</td><td>There is no real-money function and no switch for one. The app leaves a table that says it is for real money, but it cannot check more than the platform tells it.</td></tr>
     <tr class="head"><td colspan="3">6. Several tables</td></tr>
     <tr><td>First one table, then 2, 4, 6, 8, 10</td><td class="done">Done</td><td>The app does this at every Start: more tables open only after a table has played a whole hand without a problem.</td></tr>
@@ -71,7 +73,7 @@ mark { background: #ffd24a; }
     <tr class="head"><td colspan="3">7. Tests and delivery</td></tr>
     <tr><td>Regression and integration tests</td><td class="done">Done</td><td>Section 4.</td></tr>
     <tr><td>Extended stability test</td><td class="done">Done</td><td>On Linux for [[linux.minutes]] minutes, in Wine for [[wine.minutes]] minutes. On your PC: "Long test".</td></tr>
-    <tr><td>Keep all working functions</td><td class="check">Partly</td><td>The simulator and the solver are the ones of 6.6 and 5.39, unchanged. Older tools were not moved into the app, see section 6.</td></tr>
+    <tr><td>Keep all working functions</td><td class="check">Partly</td><td>Unchanged are the seven rule files of 6.6 and the solver 5.39. Not everything that the old programs can do is in the new app, for example cash games. Section 6 lists it. Your old folders still work.</td></tr>
     <tr><td>Windows x64 installation package</td><td class="check">Check on your PC</td><td>Setup and portable ZIP.</td></tr>
     <tr><td>Illustrated manual</td><td class="done">Done</td><td>[[manual.pages]] pages, also inside the app.</td></tr>
     <tr><td>Source, build records, test results, checksums</td><td class="done">Done</td><td>Two builds gave the same bytes.</td></tr>
@@ -90,7 +92,7 @@ mark { background: #ffd24a; }
   <table class="plain-table tests">
     <tr><th>Test</th><th>Result</th><th>Where</th></tr>
     <tr><td>Decisions, tables, session, history, solver connection</td><td>[[core.passed]] of [[core.total]]</td><td>Linux, with the real solver</td></tr>
-    <tr><td>Faults built in on purpose</td><td>[[faults.noticed]] of [[faults.total]] noticed</td><td>Linux</td></tr>
+    <tr><td>Faults built into the core on purpose</td><td>[[faults.noticed]] of [[faults.total]] noticed</td><td>Linux</td></tr>
     <tr><td>Service, self-checks, settings, security of the connection</td><td>[[service.passed]] of [[service.total]]</td><td>Linux</td></tr>
     <tr><td>Every page of the dashboard</td><td>[[dashboard.passed]] of [[dashboard.total]]</td><td>Linux, real browser, most with a stand-in for the service</td></tr>
     <tr><td>Dashboard with mouse and keyboard</td><td>[[browser.passed]] of [[browser.total]]</td><td>Linux, real browser, service and solver</td></tr>
@@ -100,17 +102,17 @@ mark { background: #ffd24a; }
     <tr><td>Bot interface with a stand-in for the platform</td><td>[[platform.passed]] of [[platform.total]]</td><td>Linux. <b>Not the real service.</b></td></tr>
     <tr><td>Tests of the earlier versions (regression)</td><td>[[regression.text]]</td><td>Linux. Every test ended the same way as with the old files. The skipped ones need older solvers or desktop programs</td></tr>
     <tr><td>Long run, [[linux.tables]] tables, [[linux.minutes]] minutes</td><td>[[linux.decisions]] decisions, [[linux.problems]] problems, [[linux.late]] late answers</td><td>Linux: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms</td></tr>
-    <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.problems]] problems, [[wine.late]] late answers</td><td>Wine: typical [[wine.p50]] ms, 95 of 100 below [[wine.p95]] ms, slowest [[wine.max]] ms</td></tr>
+    <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.late]] late answers. [[wine.passed]] of [[wine.total]] parts from Setup to uninstall passed</td><td>Wine: typical [[wine.p50]] ms, 95 of 100 below [[wine.p95]] ms, slowest [[wine.max]] ms</td></tr>
   </table>
   <p>An answer is late after 1.5 seconds. It is never played: it is thrown away and the question is asked again.</p>
-  <p><b>Review:</b> before the last corrections, six reviewers (AI agents that had not written the program) tried to break it, and compared the manual with it sentence by sentence. They reported about 60 faults, about 25 of them important. The confirmed ones were corrected and tested again. Nobody has reviewed the corrections a second time.</p>
+  <p><b>Review:</b> before the last corrections, six reviewers (AI agents that had not written the program) tried to break it, and compared the manual with it sentence by sentence. They reported about 60 faults, about 25 of them important. Five reviewers then looked at the corrected version and reported about 30 more, 6 of them important. All confirmed faults were corrected and tested. Nobody has reviewed the last corrections once more.</p>
   <p><b>Not tested at all:</b> a real Windows PC, Microsoft Defender, SmartScreen, Edge, an NVIDIA card, a 4K display, and the live service of Open Poker.</p>
 </section>
 
 <section>
   <h2>What to test on your PC</h2>
   <ol class="steps">
-    <li><b>Install.</b> Run the Setup program. If Windows shows "Windows protected your PC", choose More info, then Run anyway. Does the app start from the icon on the desktop?</li>
+    <li><b>Install.</b> Run the Setup program. If Edge says that the file "isn't commonly downloaded", choose Keep. If Windows shows "Windows protected your PC", choose More info, then Run anyway. Does the app start from the icon on the desktop?</li>
     <li><b>Play.</b> Choose 2 tables, press Start, watch some hands. Try Pause, Resume, Stop and the Emergency stop, also with Ctrl + Alt + F12 while another window is in front.</li>
     <li><b>Measure.</b> Open Check &amp; repair, start "Quick test" ([[pc.quick]] minutes). If you can leave the PC alone for a while, use "Long test" ([[pc.long]] minutes) in its place. Keep the dashboard open: closing it ends the test and the app.</li>
     <li><b>Look at the graphics card.</b> Does the page Performance show a value for your RTX 4060 Ti?</li>
@@ -123,8 +125,15 @@ mark { background: #ffd24a; }
   <h2>Remaining limits</h2>
   <ul>
     <li><b>Starting version.</b> You named 6.11 "Window Preview". I found it nowhere; the newest version I could reach is 6.10. This version builds on 6.6 (simulator), 6.10 (bot interface) and 5.39 (solver). If you send me the 6.11 ZIP, I check what is missing.</li>
-    <li><b>Older tools stay where they are.</b> Study library, replay, training kits and similar tools of 6.6 to 6.10 were not moved into the app. Your old folders are not touched and keep working. Their window registration and mouse tools were neither extended nor included.</li>
-    <li><b>The estimates.</b> The live solver looks one round of betting ahead and uses a simple model of the other players. It is a good basis for practice. It does not promise the best possible decision.</li>
+    <li><b>The solver goes all-in much too often.</b> It assumes that everybody who still has to act pays the present bet, it takes the cards of the others as nearly random whatever they did, and it looks at one round of betting only. So its estimates for calling with everything are too high. Version 6.10 asked the solver in the same way. Measured in practice hands:
+      <table class="plain-table">
+        <tr><th>Players, stacks</th><th>Hands</th><th>With an all-in</th><th>Calls with everything: estimated gain</th><th>Real gain</th></tr>
+        <tr><td>8 players, 25 BB</td><td>[[style.0.hands]]</td><td>[[style.0.allIn]] %</td><td>[[style.0.said]] BB</td><td>[[style.0.got]] BB</td></tr>
+        <tr><td>6 players, 50 BB</td><td>[[style.1.hands]]</td><td>[[style.1.allIn]] %</td><td>[[style.1.said]] BB</td><td>[[style.1.got]] BB</td></tr>
+        <tr><td>8 players, 100 BB</td><td>[[style.2.hands]]</td><td>[[style.2.allIn]] %</td><td>[[style.2.said]] BB</td><td>[[style.2.got]] BB</td></tr>
+      </table>
+      The number behind ± is the range of chance (95 %). A gain is compared with folding. BB is one big blind.</li>
+    <li><b>Not taken over from older versions.</b> From the simulator of 6.6: cash games (with straddle, rake and rebuys), your own blind plans and breaks, other kinds of antes, other prize divisions, and saving a tournament to go on later. From 6.9 and 6.10: an own stack for each seat, the card groups of the opponents, and a free list of prizes. Also the study library, replay, training kits and similar tools. All of this still works in your old folders, which the new app does not touch. Their window registration and mouse tools were neither extended nor included.</li>
     <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and Defender can take a file for a threat, as it did with 5.22 and 5.23. If "Smart App Control" of Windows 11 is switched on, it blocks the app completely.</li>
     <li><b>Your GitHub repository PTO is public</b>, although you wrote that it is private. I therefore put nothing of this version there.</li>
   </ul>
@@ -134,8 +143,9 @@ mark { background: #ffd24a; }
   <h2>What should come next</h2>
   <ol class="steps">
     <li><b>Confirm this version on your PC</b> with the five steps above, and correct what they show. Nothing else should come first.</li>
+    <li><b>Then better live decisions: the next development priority.</b> The solver needs a new live mode, in which players behind can fold, the cards of the others depend on what they did, the answers depend on the size of the bet, and later rounds of betting count. I tried two simple changes of the question to the solver first, in matches of several hundred hands against the present way. Neither made a difference that could be measured. So the solver itself has to change.</li>
     <li><b>Verify the bot interface</b> with a key of your own from Open Poker, one table, watched. Only then can the label "not verified" go.</li>
-    <li><b>Then choose:</b> stronger live decisions (looking further ahead, with your graphics card), or the study library inside the app.</li>
+    <li><b>After that, what you miss most</b> from the older versions, for example cash games or the study library.</li>
   </ol>
 </section>
 
