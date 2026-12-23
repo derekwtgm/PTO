@@ -7,6 +7,7 @@ const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((lis
 
 ui('Performance: the numbers, the limit, the charts and the same numbers as a table', { scene: 'playing', tables: 4 }, async (d) => {
   await d.tab('performance'); const p = d.f.state().performance
+  await d.says('.chart', 'From the start of a turn until the action is confirmed. Answers later than 1,500 ms are thrown away and counted under Too late.')
   assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /of \d+ answers, limit 1,500 ms/)
   assert.equal(await d.page.locator('.chart').count(), 4); assert.equal(await d.page.locator('.limit').count(), 1); assert.equal(await d.page.locator('.plot text', { hasText: 'Limit 1,500 ms' }).count(), 1)
   assert.deepEqual((await d.page.locator('.legend li').allInnerTexts()).map(plain), ['Typical ' + whole(p.series.p50.at(-1)) + ' ms', '95 of 100 are faster ' + whole(p.series.p95.at(-1)) + ' ms'])
@@ -33,6 +34,45 @@ ui('Performance: nothing measured yet, no graphics card, values above the limit'
   await d.scene('no-gpu', { tables: 2 }); await d.says('.perf-side .chart:nth-child(3)', 'That needs an NVIDIA card and its driver'); assert.equal(await d.page.locator('.perf-side .chart:nth-child(3) .plot-box').isVisible(), false); await d.says('#s-pc', 'graphics not measured')
   d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.totals.late++; d.f.push(); await d.says('#s-time', '1 too late'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
   assert.equal(await d.page.evaluate(() => { const c = document.querySelector('.chart .plot'), box = c.getBoundingClientRect(); return [...c.querySelectorAll('.line')].every((l) => { const r = l.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom }) }), true); assert.equal(await d.page.locator('.limit').count(), 1)
+})
+
+ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
+  const session = d.f.timing.view().p50, tiles = async () => (await d.page.locator('.tile b').allInnerTexts()).map(plain), TEST = 'The test of this PC is running. These four numbers belong to the test.', LIST = 'These numbers belong to the last session, not to the test.'
+  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\.$'))
+  await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '1,488 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
+  // the test is over: every number belongs to the session again, and nobody says anything else
+  d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('.tile:nth-child(3)', 'in this session'); assert.equal((await tiles())[0], whole(session) + ' ms'); assert.equal(await d.page.locator('#p-performance', { hasText: /test/ }).locator('text=/belong to/').locator('visible=true').count(), 0)
+  // a test without a session before it
+  await d.scene('check-running'); await d.says('#p-performance > .tag', TEST); assert.equal(await d.page.locator('text=' + LIST).isVisible(), false); await d.says('.perf-main', 'The numbers of each table appear here while tables are open.')
+  // an older app or a session without a decision: no number, no half sentence
+  for (const p50 of [null, undefined]) { d.f.scene('stopped', { tables: 2 }); d.f.patch = (s) => ({ ...s, session: { ...s.session, p50 } }); d.f.push(); await d.tab('play'); await d.says('#last-text', /decisions were played\.$/); d.f.patch = null }
+})
+
+ui('History: after Pause, Stop and an emergency stop the lists are complete', { scene: 'playing', tables: 4, setup: (f) => f.advance(20) }, async (d) => {
+  const loads = () => d.f.requests.filter((r) => r.name === 'GET /api/history').length
+  await d.tab('history')
+  for (const [what, end] of [['Pause', () => d.f.pause()], ['Stop', () => d.f.stop()], ['the emergency stop', () => d.f.emergency()]]) {
+    if (d.f.state_ !== 'running') { await d.scene('playing', { tables: 4 }) }
+    // the lists have just been loaded; then some more is played, and at once it ends
+    for (const n = loads(); loads() === n;) await d.page.waitForTimeout(20)
+    await d.page.waitForTimeout(200); d.f.advance(5); end(); d.f.push(); const x = d.f.decisions.at(-1), h = d.f.hands.at(-1), want = [String(x.table), String(x.hand), x.position, x.ms + ' ms']
+    try { await d.page.waitForFunction(([w, hand]) => { const r = document.querySelector('[data-kind=decisions] tbody tr'), k = document.querySelector('[data-kind=hands] tbody tr'); return r && [1, 2, 3, 8].every((c, i) => r.children[c].textContent.replace(/\u00a0/g, ' ').trim() === w[i]) && k && k.children[2].textContent === hand }, [want, String(h.hand)], { timeout: 7000 }) } catch { assert.fail('after ' + what + ' the newest decision is missing: ' + want + ', the list begins with ' + (await rows(d.page, '[data-kind=decisions]'))[0]) }
+  }
+  const n = loads(); await d.page.waitForTimeout(4500); assert.equal(loads(), n, 'loaded once more, and then never again while nothing is played')
+})
+
+ui('History: a choice that has gone takes its lists with it', { scene: 'stopped', tables: 4 }, async (d) => {
+  await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 50); await d.page.click('#history-filter label >> nth=3'); await d.says('.history-side .panel:nth-child(2) h2', 'at table 3')
+  await d.scene('stopped', { tables: 2 }); assert.equal(await d.page.locator('#history-filter input:checked').inputValue(), ''); await d.says('.history-side .panel:nth-child(2) h2', 'by position')
+  assert.deepEqual([...new Set((await rows(d.page, '[data-kind=decisions]')).map((r) => r[1]))].sort(), ['1', '2']); assert.deepEqual(d.f.requests.at(-1).query, { limit: '100' })
+})
+
+ui('History: lists that the app did not send come by themselves as soon as it answers again', { scene: 'stopped', tables: 4, allow: FAILED_REQUEST }, async (d) => {
+  const link = (x) => d.page.waitForFunction((y) => document.documentElement.dataset.link === y, x), title = '.history-side .panel:nth-child(2) h2'
+  await d.tab('history'); await d.says(title, 'by position'); await d.f.vanish(); await link('lost'); await d.page.click('#history-filter label >> nth=2'); await d.says('#notes', 'The app did not answer. Please try again in a moment.')
+  // it does not ask again and again while nobody can answer
+  await d.page.click('[aria-label="Close this message"]'); await d.page.waitForTimeout(3500); assert.doesNotMatch(await d.text('#notes'), /did not answer/); assert.match(await d.text(title), /by position/)
+  await d.f.comeBack(); await link('on'); await d.says(title, 'at table 2'); assert.deepEqual([...new Set((await rows(d.page, '[data-kind=decisions]')).map((r) => r[1]))], ['2'])
 })
 
 ui('History: decisions, finished hands and habits, for all tables or one', { scene: 'playing', tables: 4, setup: (f) => f.advance(160) }, async (d) => {
@@ -90,6 +130,7 @@ ui('Bot platforms: the key is sent once and stays nowhere', { scene: 'idle', all
   const KEY = 'op-test-0123456789-secret'
   const nowhere = async () => assert.deepEqual(await d.page.evaluate((k) => [document.documentElement.outerHTML.includes(k), [...document.querySelectorAll('input')].some((i) => i.value.includes(k)), JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), history.state, location.href, document.cookie]).includes(k)], KEY), [false, false, false], 'the key is still in the window')
   await d.tab('platform'); await d.says('#p-platform', "It never looks at another program's window and never clicks or types in one."); await d.says('#pf-unverified', 'Not yet verified with the live service.')
+  await d.says('#p-platform', 'Use only a key for virtual chips. The program leaves a table that says it is for real money, but it cannot check more than the platform tells it.')
   assert.equal(await d.$('pf-key').getAttribute('type'), 'password')
   await d.page.click('#pf-connect'); await d.says('#pf-problem', 'Please paste the key first.'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'pf-key'); assert.deepEqual(d.posts(), [])
   await d.page.fill('#pf-key', '  ' + KEY + ' '); await d.page.click('#pf-test'); await d.says('#pf-fine', 'The key works. Open Poker knows this bot. Paste the key again to connect.'); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/platform/test', query: {}, body: { key: KEY } }); await nowhere()
@@ -138,6 +179,23 @@ ui('Check & repair: every finding with what to do, and every button', { scene: '
   await d.scene('files-restored'); await d.says('#fi-problems', 'Replaced with the original.'); await d.scene('no-launcher'); await d.says('#fi-text', 'The program files are checked by the small EightMax window')
 })
 
+ui('Check & repair: the way to Windows Security is open whenever a file or the solver is in trouble', { scene: 'idle' }, async (d) => {
+  await d.tab('repair'); const there = () => d.$('fi-security').isVisible(), damaged = (problem) => ({ state: 'done', ok: false, count: 41, at: 1, restored: [], antivirus: false, text: 'One file is not in order.', problems: [{ path: 'app/solver/mwcli.exe', problem, text: 'The poker solver (mwcli.exe) is not in order.' }] })
+  assert.equal(await there(), false, 'nothing is wrong')
+  for (const problem of ['missing', 'changed', 'unreadable', 'removed-again', 'repair-failed']) { d.f.scene('idle'); d.f.fileState = damaged(problem); d.f.push(); await d.drawn(); assert.equal(await there(), true, problem) }
+  for (const [status, want] of [['missing', true], ['blocked', true], ['starting', false], ['ready', false]]) { d.f.scene('idle'); d.f.solver = { ...d.f.solver, status }; d.f.push(); await d.drawn(); assert.equal(await there(), want, 'solver ' + status) }
+  await d.scene('solver-blocked'); await d.clean('Windows Security beside the files'); await Promise.all([d.page.waitForResponse('**/api/open'), d.page.click('#fi-security')]); assert.deepEqual(d.f.requests.at(-1).body, { what: 'windows-security' })
+})
+
+ui('closing the window ends a test and leaves a platform: the page says so beforehand', { scene: 'check-running' }, async (d) => {
+  await d.tab('repair'); assert.equal(await d.text('#pc-stay'), 'Keep this window open until the test is finished. If you close it, the test ends and the program closes.')
+  await d.tab('platform'); assert.equal(await d.$('pf-stay').isVisible(), false)
+  for (const status of ['connecting', 'signed-in', 'waiting', 'playing']) { d.f.scene('idle'); d.f.platform = { ...d.f.platform, status, text: 'Connected.' }; d.f.push(); await d.says('#pf-stay', 'If you close this window, the bot leaves the platform and the program closes.') }
+  for (const status of ['off', 'error']) { d.f.scene('idle'); d.f.platform = { ...d.f.platform, status, text: 'Not connected' }; d.f.push(); await d.drawn(); assert.equal(await d.$('pf-stay').isVisible(), false, status) }
+  // a paused session keeps the program open, so the sentence must not promise the opposite
+  await d.scene('platform-paused'); assert.equal(await d.text('#pf-stay'), 'If you close this window, the bot leaves the platform.'); await d.tab('repair'); await d.scene('check-paused'); assert.equal(await d.text('#pc-stay'), 'Keep this window open until the test is finished. If you close it, the test ends.')
+})
+
 ui('Test this PC: quick and long, progress, cancel, result table, file with the results', { scene: 'idle' }, async (d) => {
   await d.tab('repair'); await d.says('#pc-hint', 'The quick test takes about 2 minutes')
   await d.page.click('#pc-long'); await d.says('#pc-text', 'Step 1 of 7: checking the solver.'); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/check/run', query: {}, body: { length: 'long' } }); assert.equal(await d.$('pc-quick').isVisible(), false); await d.says('#s-play', 'Testing this PC'); await d.page.waitForFunction(() => document.getElementById('pc-progress').value >= 25)
@@ -153,4 +211,8 @@ ui('Help: the manual opens, the version is shown, the words are explained', { sc
   await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.12, build 0123456789abcdef. Solver: EightMax 5.39, build d93991ba8df8340a.')
   await d.page.click('#he-manual'); await d.page.waitForTimeout(100); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/open', query: {}, body: { what: 'manual' } })
   const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money']) assert.ok(text.includes(word), word)
+  // sentences that say exactly what the app does, no more and no less
+  for (const words of ['All play stops at once and stays stopped until you press Reset. Solver study stays open, because it plays no tables. Then open Check & repair.', 'This table waits and the others go on. The table says why. Try again continues it, or Continue if you held it yourself.',
+    'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
+    'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
 })

@@ -7,27 +7,33 @@ const SILENCE = 7000        // the app sends something every 2 s; longer silence
 const GONE = 15000          // after this time without a connection the app is regarded as closed
 const PAGES = ['play', 'performance', 'history', 'platform', 'study', 'repair', 'help']
 
-let state = null, link = 'opening', lostAt = 0, page = 'play', stopping = 0, planned = false, said = ''
-const own = new Map()       // messages of this window: text -> tone
+let state = null, link = 'opening', lostAt = 0, page = 'play', stopping = 0, planned = false, said = '', stage = ''
+const own = new Map()       // messages of this window: text -> { tone, at }
+const online = () => link === 'on'
 
-/** A message about something the user just did. It stays until it is closed or the next button works. */
-function tell(text, tone = 'bad') { own.delete(text); own.set(text, tone); if (own.size > 2) own.delete(own.keys().next().value); schedule() }
+/** A message about something the user just did. It stays until it is closed, the next button is pressed or things move on. '' takes back all of them. */
+function tell(text, tone = 'bad') { own.delete(text); if (text) own.set(text, { tone, at: Date.now() }); else own.clear(); if (own.size > 2) own.delete(own.keys().next().value); schedule() }
+/** The simulator, the platform or the test of this PC is in another state: what was told before is out of date. What was told a moment ago belongs to the change. */
+function moveOn(s) {
+  const now = [obj(s.session).state, obj(s.platform).status, obj(s.check).state].join()
+  if (now !== stage) for (const [text, m] of own) if (Date.now() - m.at > 1000) own.delete(text)
+  stage = now
+}
 
-const play = createPlay({ tell, goTo, changed: schedule })
-const pages = { play, performance: createPerformance(), history: createHistory({ tell }), platform: createPlatform({ tell }), study: createStudy({ tell }), repair: createRepair({ tell }), help: createHelp({ tell }) }
+const play = createPlay({ tell, goTo, changed: schedule, online })
+const pages = { play, performance: createPerformance(), history: createHistory({ tell, online }), platform: createPlatform({ tell, online }), study: createStudy({ tell }), repair: createRepair({ tell, online }), help: createHelp({ tell }) }
 
 // ---- the buttons
 
-const online = () => link === 'on'
-const act = (id, run) => $(id).addEventListener('click', () => { own.clear(); run($(id)) })
+const act = (id, run) => $(id).addEventListener('click', () => run($(id)))
 const send = (name) => (button) => press(button, () => post('/api/session/' + name), tell)
 act('do-start', (b) => play.start(b)); act('do-pause', send('pause')); act('do-resume', send('resume')); act('do-stop', send('stop'))
 
 /** Every press sends its own request: nothing may stand between the button and the stop. */
 async function emergency() {
-  stopping++; own.clear(); schedule()
+  stopping++; tell('')
   try { await post('/api/session/emergency', {}, 5000) } catch (e) {
-    tell(e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press Ctrl+Alt+F12, or press "Emergency stop" in the small EightMax Workbench window.' : e.message)
+    tell(e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
   } finally { stopping--; schedule() }
 }
 $('do-emergency').addEventListener('click', emergency)
@@ -41,6 +47,15 @@ document.addEventListener('keydown', (e) => {
   else return
   e.preventDefault()
 }, true)
+
+// The keys Ctrl+Alt+F12 belong to the small window. While another program has taken them, no text here may promise them.
+const keyWorks = () => obj(obj(state).app).hotkey !== false
+const KEY_TEXTS = [
+  ['do-emergency', 'title', 'Stops all play at once. Key: Esc in this window. Ctrl+Alt+F12 does not work, because another program uses it.'],
+  ['st-esc', null, 'Inside the study, the Esc key belongs to the study. To stop play from there, press the red button.'],
+  ['he-key', null, 'Does not work at the moment, because another program uses these keys. Use the red button.'],
+].map(([id, name, without]) => ({ node: $(id), name, without, usual: name ? $(id).getAttribute(name) : $(id).textContent }))
+function drawKeys() { for (const { node, name, without, usual } of KEY_TEXTS) { const text = keyWorks() ? usual : without; if (name) attr(node, name, text); else put(node, text) } }
 
 // ---- closing the app
 
@@ -83,9 +98,10 @@ function drawStrip(s) {
   const away = obj(obj(obj(s.platform).table).stats), abroad = obj(s.platform).status === 'playing' && !['checking', 'running', 'paused'].includes(session.state) && num(away.p50) !== null
   if (abroad) strip('s-time', num(away.late) ? 'warn' : 'good', 'typical ' + ms(away.p50) + ' at ' + str(s.platform.name, 'the platform') + (num(away.late) ? ', ' + whole(away.late) + ' too late' : ''))
   else strip('s-time', !num(l.count) ? 'off' : num(l.over) ? 'warn' : 'good', num(l.count) ? 'typical ' + ms(l.p50) + ', slowest ' + ms(l.max) + (num(l.over) ? ', ' + whole(l.over) + ' too late' : '') : 'no decisions yet')
-  strip('s-pc', cpu === null ? 'off' : busy ? 'warn' : 'good', cpu === null ? 'measuring' : busy ? 'very busy, processor ' + percent(cpu) + ', memory ' + percent(obj(p.memory).percent) : 'processor ' + percent(cpu) + ', memory ' + percent(obj(p.memory).percent) + (gpu.available === true ? ', graphics ' + percent(gpu.percent) : ', graphics not measured'))
+  strip('s-pc', cpu === null ? 'off' : busy ? 'warn' : 'good', cpu === null ? 'measuring' : 'processor ' + percent(cpu) + ', memory ' + percent(obj(p.memory).percent) + (gpu.available === true ? ', graphics ' + percent(gpu.percent) : ', graphics not measured'))
   const [platformMark, , platformText] = platformWords(s.platform)
   strip('s-platform', platformMark, platformText)
+  const tired = busy && online() ? 'The processor is very busy.' : ''; attr($('s-pc'), 'title', tired || null); put($('s-pc-busy'), tired)
   // without a connection nobody knows how things are now
   if (link !== 'on') for (const id of ['s-play', 's-solver', 's-time', 's-pc', 's-platform']) strip(id, id === 's-play' ? 'bad' : 'off', id === 's-play' ? 'No connection' : DASH)
 }
@@ -102,21 +118,21 @@ function drawButtons(s) {
 
 const goRepair = { name: 'Open "Check & repair"', run: () => goTo('repair') }, putAway = new Set()      // putAway: notes the user has closed
 function messages(s) {
-  const out = [], session = obj(s.session), can = obj(session.can), reason = obj(session.reason), files = obj(s.files), solver = obj(s.solver), held = arr(s.tables).filter((t) => obj(t).held && t.held.code !== 'user' && !(page === 'play' && t.id === play.shownTable))
-  if (link === 'lost') return [{ key: 'link', tone: 'bad', text: 'The connection to the app is interrupted. Without this window the app pauses play after 5 seconds. Trying to connect again.' }, ...[...own].map(([text, tone]) => ({ key: 'own' + text, tone, text, closes: text }))]
-  for (const [text, tone] of own) out.push({ key: 'own' + text, tone, text, closes: text })
+  const out = [], session = obj(s.session), can = obj(session.can), reason = obj(session.reason), waits = str(session.waits), noSolver = session.state === 'paused' && /^solver/.test(str(reason.code)), files = obj(s.files), solver = obj(s.solver), held = arr(s.tables).filter((t) => obj(t).held && t.held.code !== 'user' && !(page === 'play' && t.id === play.shownTable))
+  if (link === 'lost') return [{ key: 'link', tone: 'bad', text: 'The connection to the app is interrupted. Without this window the app pauses play after 5 seconds. Trying to connect again.' }, ...[...own].map(([text, { tone }]) => ({ key: 'own' + text, tone, text, closes: text }))]
+  for (const [text, { tone }] of own) out.push({ key: 'own' + text, tone, text, closes: text })
   if (session.state === 'emergency') out.push({ key: 'emergency', tone: 'bad', text: str(reason.text, 'Emergency stop. Nothing plays until you press Reset.'), acts: [{ name: 'Reset', gold: true, busy: 'Resetting', send: '/api/session/reset', off: can.reset !== true }] })
-  else if (session.state === 'paused') out.push({ key: 'paused' + reason.code, tone: reason.code === 'user' || !reason.code ? 'info' : 'warn', text: str(reason.text, 'Play is paused.') + (reason.code === 'user' ? ' Nothing plays until you press Resume.' : ''), acts: /^solver/.test(str(reason.code)) ? [goRepair] : [{ name: reason.code === 'check-failed' ? 'Try again' : 'Resume', busy: 'Resuming', send: '/api/session/resume', off: can.resume !== true }] })
+  else if (session.state === 'paused') out.push({ key: 'paused' + reason.code, tone: !reason.code || ['user', 'ready-again'].includes(reason.code) ? 'info' : 'warn', text: str(reason.text, 'Play is paused.') + (reason.code === 'user' ? ' Nothing plays until you press Resume.' : '') + (waits && ' ' + waits), acts: noSolver ? [goRepair] : [{ name: reason.code === 'check-failed' ? 'Try again' : 'Resume', busy: 'Resuming', send: '/api/session/resume', off: can.resume !== true }] })
   else if (session.state === 'stopped' && reason.text && reason.code !== 'user') out.push({ key: 'stopped', tone: 'warn', text: str(reason.text) })
   const filesBad = files.state === 'done' && files.ok === false
-  // the page "Check & repair" says the same itself, right beside the buttons
-  if (page === 'repair') { /* nothing to add */ } else if (filesBad) out.push({ key: 'files', tone: 'bad', text: str(files.text, 'Some program files are missing or damaged.'), acts: [goRepair] })
+  // the page "Check & repair" says the same itself, right beside the buttons, and so does a pause because of the solver
+  if (page === 'repair') { /* nothing to add */ } else if (filesBad && !noSolver) out.push({ key: 'files', tone: 'bad', text: str(files.text, 'Some program files are missing or damaged.'), acts: [goRepair] })
   else if (SOLVER_BAD.includes(solver.status) && !/^solver/.test(str(reason.code))) out.push({ key: 'solver', tone: 'bad', text: str(solver.text, 'The solver does not work, so no table can be played.'), acts: [goRepair] })
   if (held.length && ['checking', 'running'].includes(session.state)) out.push({ key: 'held' + held.map((t) => t.id).join(), tone: 'warn', text: held.length === 1 ? 'Table ' + held[0].id + ' is on hold. ' + str(held[0].held.text) : 'Tables ' + listed(held.map((t) => t.id)) + ' are on hold. The others go on.', acts: [{ name: 'Show table ' + held[0].id, run: () => play.openTable(held[0].id) }] })
   const checks = arr(s.diagnostics).map(obj), failed = checks.filter((d) => d.status === 'fail' && !((filesBad || SOLVER_BAD.includes(solver.status)) && ['files', 'solver', 'solver-answer'].includes(d.id)))
   if (failed.length && page !== 'repair') out.push({ key: 'check' + failed[0].id, tone: 'warn', text: str(failed[0].label, 'A check') + ': ' + str(failed[0].text) + ' ' + str(failed[0].fix), acts: [goRepair] })
-  // two things that happened on their own and that nobody would look for under "Check & repair"
-  for (const d of checks) if (d.status === 'warn' && ['restart', 'history'].includes(d.id) && !putAway.has(d.id + d.text)) out.push({ key: d.id + d.text, tone: 'warn', text: str(d.text) + ' ' + str(d.fix), puts: d.id + d.text })
+  // things that happened on their own and that nobody would look for under "Check & repair"
+  for (const d of checks) if (d.status === 'warn' && ['restart', 'history', 'key'].includes(d.id) && !putAway.has(d.id + d.text)) out.push({ key: d.id + d.text, tone: 'warn', text: str(d.text) + ' ' + str(d.fix), puts: d.id + d.text })
   if (obj(s.platform).status === 'error' && page !== 'platform') out.push({ key: 'platform', tone: 'warn', text: str(s.platform.text, 'There is a problem with the bot platform.'), acts: [{ name: 'Open "Bot platforms"', run: () => goTo('platform') }] })
   return out
 }
@@ -125,7 +141,7 @@ function drawNotes(s) {
   const all = messages(s), few = all.slice(0, 3)
   if (all.length > 3) few.push({ key: 'more', tone: 'info', text: 'There ' + (all.length === 4 ? 'is 1 more message' : 'are ' + (all.length - 3) + ' more messages') + '. They appear when the ones above are solved.' })
   keyed($('notes'), few, (m) => m.key + arr(m.acts).map((a) => a.name).join(), (m) => {
-    const text = el('p'), box = el('div', { class: 'row' }), buttons = arr(m.acts).map((a) => { const b = el('button', { type: 'button', class: 'btn' + (a.gold ? ' go' : ''), 'data-busy': a.busy || null }, el('span', { class: 'say' }, a.name)); b.addEventListener('click', () => a.send ? press(b, () => post(a.send), tell) : a.run()); return b })
+    const text = el('p'), box = el('div', { class: 'row' }), buttons = arr(m.acts).map((a) => { const b = el('button', { type: 'button', class: 'btn' + (a.gold ? ' go' : ''), 'data-busy': a.busy || null }, el('span', { class: 'say' }, a.name)); b.addEventListener('click', () => { if (a.send) press(b, () => post(a.send), tell); else { tell(''); a.run() } }); return b })
     if (m.closes || m.puts) box.append(el('button', { type: 'button', class: 'btn quiet', 'aria-label': 'Close this message', onclick: () => { own.delete(m.closes); putAway.add(m.puts); schedule() } }, icon('close')))
     box.prepend(...buttons)
     return { node: el('div', { class: 'message', 'data-tone': m.tone }, icon(m.tone === 'info' ? 'info' : m.tone, 'mark'), text, box), text, buttons }
@@ -157,7 +173,7 @@ function render() {
   part('away', drawAway); part('buttons', () => drawButtons(s)); part('messages', () => { if (state || own.size || link === 'lost') drawNotes(s) })
   attr(document.documentElement, 'data-link', link)
   if (!state) return
-  part('strip', () => drawStrip(s)); part('play', () => play.update(s)); part('study', () => pages.study.update(s)); part('repair', () => pages.repair.update(s))
+  part('keys', drawKeys); part('strip', () => drawStrip(s)); part('play', () => play.update(s)); part('study', () => pages.study.update(s)); part('repair', () => pages.repair.update(s))
   if (!['play', 'study', 'repair'].includes(page)) part(page, () => pages[page].update(s, obj(s.settings).showCards !== false))
   const count = pages.repair.problems(s); put($('repair-count'), count || ''); show($('repair-count'), count > 0); attr($('repair-count'), 'title', count ? count + ' to look at' : null)
   const session = obj(s.session), title = (link !== 'on' ? 'No connection - ' : session.text ? str(session.text) + ' - ' : '') + 'EightMax Workbench'
@@ -195,7 +211,7 @@ async function listen() {
       let next; try { next = JSON.parse(last) } catch { continue }
       if (!next || typeof next !== 'object') continue
       state = next; if (link !== 'on') { link = 'on'; own.clear() }
-      schedule()
+      moveOn(next); schedule()
     }
   } catch { /* the loop below connects again */ } finally { clearInterval(watch); stop.abort() }
 }

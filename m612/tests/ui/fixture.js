@@ -142,7 +142,10 @@ const TEXT = {
   missing: 'The solver program is missing. Windows Security may have removed it. Open "Check & repair" and choose "Repair files".',
   tooSlow: 'The solver was too slow three times in a row. Close other programs or play fewer tables, then choose "Try again".',
   sync: 'The table recorded another action than the one decided. "Try again" starts this table with a new hand.',
+  hold: 'You put this table on hold.',
 }
+const TESTING = ['test-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.'], CONNECTED = ['platform-connected', 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.']
+const READY_AGAIN = { code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' }
 const REPAIR = 'Press "Repair files". If the same file disappears again, open Windows Security, look under "Protection history" and allow it.'
 const FILES_OK = { state: 'done', ok: true, count: 41, at: 0, restored: [], problems: [], antivirus: false, text: 'All 41 program files are complete.' }
 const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".', USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
@@ -152,6 +155,7 @@ const DIAGNOSTICS = [
   ['processor', 'Processor', 'AMD Ryzen 9 9950X3D 16-Core Processor, 32 logical processors.'], ['system', 'Windows version', 'Windows 11 Pro, build 10.0.26200.'], ['settings', 'Saved settings', 'Your settings are saved.'],
   ['graphics', 'Graphics card', 'NVIDIA GeForce RTX 5080, 16.0 GB. ' + USE],
 ].map(([id, label, text]) => ({ id, label, status: 'ok', text, fix: null, action: null }))
+const KEY_TAKEN = { id: 'key', label: 'Emergency key', status: 'warn', text: 'Another program uses the keys Ctrl+Alt+F12, so they do not stop play.', fix: 'Use the red button or the Esc key in this window, or Emergency stop in the small EightMax Workbench window.', action: null }
 
 class Fixture {
   constructor({ seed = 4127, files = FILES } = {}) {
@@ -161,7 +165,7 @@ class Fixture {
 
   reset() {
     this.halt()
-    Object.assign(this, { state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false,
+    Object.assign(this, { state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
       solver: { status: 'ready', text: 'Ready, EightMax 5.39', version: '5.39', build: 'd93991ba8df8340a', busy: 0, queued: 0, slots: 10 },
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
       series: { everyMs: 2000, cpu: [], memory: [], gpu: [], p50: [], p95: [] }, load: 6,
@@ -175,8 +179,12 @@ class Fixture {
 
   get playing() { return this.state_ === 'checking' || this.state_ === 'running' }
   steps() { return [...STEPS.filter((n) => n < this.config.tables), this.config.tables] }
+  /** Why the simulator cannot start or go on although it does not play: [code, sentence]. */
+  get waits() { return this.check.state === 'running' ? TESTING : ['off', 'error'].includes(this.platform.status) ? null : CONNECTED }
+  onlyOne() { if (this.waits) throw new UserError(...this.waits) }
 
   start(config) {
+    this.onlyOne()
     if (this.state_ === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first, then Start.')
     if (this.playing || this.state_ === 'paused') throw new UserError('already-playing', 'Tables are already open. Press Stop first if you want to start again.')
     if (this.solver.status !== 'ready') throw new UserError('solver-' + this.solver.status, this.solver.text)
@@ -190,11 +198,11 @@ class Fixture {
     if (this.live) this.run(); this.changed()
   }
   pause(code = 'user', text = 'You pressed Pause.') { if (!this.playing) throw new UserError('not-playing', 'Nothing is being played right now.'); this.halt(); this.before = this.state_; this.state_ = 'paused'; this.reason = { code, text }; this.load = 5; this.changed() }
-  resume() { if (this.state_ !== 'paused') throw new UserError('not-paused', 'There is no paused session to continue.'); this.state_ = this.before; this.reason = null; if (this.tables.every((t) => t.held)) for (const t of this.tables) t.held = null; this.load = 12 + this.tables.length * 5; if (this.live) this.run(); this.changed() }
+  resume() { this.onlyOne(); if (this.state_ !== 'paused') throw new UserError('not-paused', 'There is no paused session to continue.'); this.state_ = this.before; this.reason = null; if (this.state_ === 'checking' || this.tables.every((t) => t.held)) for (const t of this.tables) t.held = null; this.load = 12 + this.tables.length * 5; if (this.live) this.run(); this.changed() }
   stop() { if (!this.playing && this.state_ !== 'paused') throw new UserError('not-playing', 'Nothing is being played right now.'); this.halt(); this.state_ = 'stopped'; this.reason = { code: 'user', text: 'You pressed Stop.' }; this.load = 4; this.changed() }
   emergency(source = 'the dashboard') { this.halt(); this.state_ = 'emergency'; this.reason = { code: 'emergency', text: 'Emergency stop from ' + source + '. Nothing plays until you press Reset.' }; this.load = 4; this.changed() }
   clear() { if (this.state_ !== 'emergency') throw new UserError('no-emergency', 'There is no emergency stop to reset.'); this.state_ = 'idle'; this.reason = null; this.tables = []; this.config = null; this.changed() }
-  hold(id) { const t = this.tables[id - 1]; if (!t) throw new UserError('no-table', 'This table is not open.'); if (this.state_ !== 'running') throw new UserError('not-running', 'A table can be held only while the tables are playing.'); t.held = { code: 'user', text: 'You put this table on hold. The other tables go on.', canRetry: true }; this.changed() }
+  hold(id) { const t = this.tables[id - 1]; if (!t) throw new UserError('no-table', 'This table is not open.'); if (this.state_ !== 'running') throw new UserError('not-running', 'A table can be held only while the tables are playing.'); t.held = { code: 'user', text: TEXT.hold, canRetry: true }; this.changed() }
   release(id) { const t = this.tables[id - 1]; if (!t || !t.held) throw new UserError('not-held', 'Table ' + id + ' is not on hold.'); t.held = null; if (this.live && this.playing) this.runTable(t); this.changed() }
   setSpeed(speed) { if (!(speed in PAUSES)) throw new UserError('bad-setting', 'Choose one of the four speeds.'); if (!this.config) throw new UserError('not-playing', 'Nothing is being played right now.'); this.config = { ...this.config, speed }; this.last = { ...this.last, speed }; this.changed() }
 
@@ -254,7 +262,8 @@ class Fixture {
   // ---- special situations, by name
 
   scene(name, { tables = 10, ...config } = {}) {
-    const play = () => { this.start({ ...DEFAULTS, tables, ...config }); this.passChecks(); this.advance(9); this.warmUp() }
+    const play = () => { this.start({ ...DEFAULTS, tables, ...config }); this.passChecks(); this.advance(9); this.warmUp() }, stopped = () => { play(); this.advance(40); this.playedMs = 754000; this.stop() }
+    const test = () => { this.check = { state: 'running', length: 'quick', progress: 0.42, text: 'Step 5 of 7: playing 6 tables at full speed, 7 seconds left.', result: null }; this.testTiming = { count: 5120, last: 1010, p50: 1002, p95: 1340, max: 1488, over: 12 } }
     const scenes = {
       idle: () => { this.load = 4; this.warmUp(40) },
       checking: () => { this.start({ ...DEFAULTS, tables, ...config }); for (let i = 0; i < 900 && this.stepAt < 1; i++) this.advance(); this.advance(2); this.warmUp(12) },
@@ -264,10 +273,11 @@ class Fixture {
       'paused-check': () => { this.start({ ...DEFAULTS, tables, ...config }); for (let i = 0; i < 900 && this.stepAt < 1; i++) this.advance(); this.tables[1].held = { code: 'too-slow', text: TEXT.tooSlow, canRetry: true }; this.pause('check-failed', 'Table 2 did not pass its check, so no more tables were opened. ' + TEXT.tooSlow) },
       'paused-slow': () => { this.start({ ...DEFAULTS, tables, ...config }); this.advance(3); this.pause('check-too-slow', 'The check of table 1 took too long, so no more tables were opened. Close other programs or choose fewer tables, then press Resume.') },
       'paused-solver': () => { play(); this.scene_solver(); this.pause('solver-blocked', TEXT.blocked) },
+      'paused-ready-again': () => { play(); const { solver, diagnostics } = this; this.scene_solver(); this.pause('solver-blocked', TEXT.blocked); Object.assign(this, { solver, diagnostics }) },
       'paused-all-held': () => { play(); for (const t of this.tables) t.held = { code: 'too-slow', text: TEXT.tooSlow, canRetry: true }; this.pause('all-held', 'Every table is on hold, so play was paused. Press Resume to try all tables again.') },
       held: () => { play(); this.tables[Math.min(2, tables - 1)].held = { code: 'too-slow', text: TEXT.tooSlow, canRetry: true }; this.totals.late += 3; this.tables[Math.min(2, tables - 1)].stats.late += 3 },
-      'held-two': () => { play(); this.tables[0].held = { code: 'user', text: 'You put this table on hold. The other tables go on.', canRetry: true }; this.tables[Math.min(4, tables - 1)].held = { code: 'sync', text: TEXT.sync, canRetry: true } },
-      stopped: () => { play(); this.advance(40); this.playedMs = 754000; this.stop() },
+      'held-two': () => { play(); this.tables[0].held = { code: 'user', text: TEXT.hold, canRetry: true }; this.tables[Math.min(4, tables - 1)].held = { code: 'sync', text: TEXT.sync, canRetry: true } },
+      stopped,
       emergency: () => { play(); this.emergency() },
       'emergency-idle': () => { this.warmUp(20); this.emergency('the keys Ctrl+Alt+F12') },
       'solver-blocked': () => { this.warmUp(20); this.scene_solver() },
@@ -281,7 +291,10 @@ class Fixture {
       restarted: () => { this.warmUp(20); this.diagnostics.splice(9, 0, { id: 'restart', label: 'Restart of the inner program', status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (1 time). All tables were stopped.', fix: 'You can press Start again. If it happens often, restart the PC and use "Test this PC".', action: null }) },
       'disk-full': () => { play(); this.diagnose('disk', 'fail', 'The disk is almost full: only 60 MB are free. History and reports may be lost.', 'Empty the recycle bin or delete files you do not need, then run the checks again.') },
       'no-gpu': () => { play(); this.gpu = { available: false, text: 'The load of the graphics card cannot be shown on this PC. That needs an NVIDIA card and its driver. ' + USE }; this.series.gpu = this.series.gpu.map(() => null); this.diagnose('graphics', 'ok', this.gpu.text) },
-      'check-running': () => { this.warmUp(30); this.check = { state: 'running', length: 'quick', progress: 0.42, text: 'Step 5 of 7: playing 6 tables at full speed, 7 seconds left.', result: null } },
+      'key-taken': () => { this.warmUp(20); this.hotkey = false },
+      'check-running': () => { this.warmUp(30); test() },
+      'check-after-play': () => { stopped(); test() },
+      'check-paused': () => { play(); this.pause(); test() },
       'check-done': () => { this.warmUp(60); this.check = { state: 'done', length: 'quick', progress: 1, ...checkResult() } },
       'check-problem': () => { this.warmUp(60); this.check = { state: 'done', length: 'long', progress: 1, ...checkResult(true) } },
       'check-cancelled': () => { this.warmUp(30); this.check = { state: 'cancelled', length: 'long', progress: 0, text: 'You cancelled the test. No report was saved.', result: null } },
@@ -290,6 +303,7 @@ class Fixture {
       'study-failed': () => { this.warmUp(20); this.study = { status: 'failed', url: null, text: 'Solver study did not start in time. Close other programs, then start it again.' } },
       'platform-error': () => { this.warmUp(20); this.platform = { ...this.platform, status: 'error', text: 'Open Poker did not accept the key. Copy it again from your Open Poker account and try once more.' } },
       'platform-waiting': () => { this.warmUp(20); this.platform = { ...this.platform, status: 'waiting', text: 'We have a seat. Waiting for the next hand.' } },
+      'platform-paused': () => { play(); this.pause(); this.platform = { ...this.platform, status: 'waiting', text: 'We have a seat. Waiting for the next hand.' } },
       'platform-playing': () => { this.warmUp(20); this.platformTable = new SimTable(1, { ...DEFAULTS, seats: 6, stackBB: 100 }, this.seed + 99); this.platformTable.handNo = 212; while (this.platformTable.handNo < 214 || !this.ours || this.platformTable.status !== 'acting' || this.ours !== this.platformTable.decision) this.stepPlatform()
         this.platform = { ...this.platform, status: 'playing', text: 'Playing hand 214', hands: 213, decisions: 611, confirmed: 611, table: null } },
     }
@@ -324,14 +338,14 @@ class Fixture {
     return { open, next, target: this.config.tables, text: 'Checking ' + plural(open, 'table') + (next === null ? '' : ' before opening more') }
   }
   state() {
-    const s = this.state_, open = this.playing || s === 'paused', ready = this.solver.status === 'ready', quiet = s === 'paused' ? 'paused' : this.playing ? null : 'stopped', last = (k) => this.series[k][this.series[k].length - 1] ?? null, thinking = this.tables.filter((t) => t.status === 'thinking' && this.playing).length
-    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12', build: '0123456789abcdef', launcher: true },
-      session: { id: this.config ? 'fixture' : null, state: s, text: this.text(), reason: this.reason, can: { start: ready && !open && s !== 'emergency', pause: this.playing, resume: s === 'paused' && ready, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
-        config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
+    const s = this.state_, open = this.playing || s === 'paused', ready = this.solver.status === 'ready', quiet = s === 'paused' ? 'paused' : this.playing ? null : 'stopped', last = (k) => this.series[k][this.series[k].length - 1] ?? null, thinking = this.tables.filter((t) => t.status === 'thinking' && this.playing).length, { waits } = this
+    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12', build: '0123456789abcdef', launcher: true, hotkey: this.hotkey },
+      session: { id: this.config ? 'fixture' : null, state: s, text: this.text(), reason: s === 'paused' && ready && /^solver-/.test(this.reason.code) ? READY_AGAIN : this.reason, waits: waits && waits[1], can: { start: ready && !open && s !== 'emergency' && !waits, pause: this.playing, resume: s === 'paused' && ready && !waits, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
+        config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, p50: this.config ? this.timing.view().p50 : null, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
-      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...this.timing.view(), over: this.totals.late, limit: LIMIT }, series: this.series },
+      performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
-      check: this.check, diagnostics: this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false } }
+      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false } }
     return this.patch ? this.patch(out) || out : out
   }
 
@@ -400,7 +414,7 @@ class Fixture {
         case 'POST /api/open': break
         case 'POST /api/study/start': this.study = { status: 'starting', url: null, text: 'Solver study is starting…' }; this.changed(); setTimeout(() => { this.study = { status: 'running', url: this.studyUrl, text: 'Solver study is running.' }; this.changed() }, 400); break
         case 'POST /api/study/stop': this.study = { status: 'off', url: null, text: 'Solver study is not running.' }; this.changed(); break
-        case 'POST /api/platform/test': case 'POST /api/platform/connect': if (!data.key) throw new UserError('no-key', 'Enter the key that Open Poker gave you.'); if (name.endsWith('connect')) { this.platform = { ...this.platform, status: 'signed-in', text: 'Signed in as a bot' }; this.changed() } else return json(200, { ok: true, text: 'The key works. Open Poker knows this bot.' }); break
+        case 'POST /api/platform/test': case 'POST /api/platform/connect': if (!data.key) throw new UserError('no-key', 'Enter the key that Open Poker gave you.'); this.onlyOne(); if (name.endsWith('connect')) { this.platform = { ...this.platform, status: 'signed-in', text: 'Signed in as a bot' }; this.changed() } else return json(200, { ok: true, text: 'The key works. Open Poker knows this bot.' }); break
         case 'POST /api/platform/disconnect': this.platform = { ...this.platform, status: 'off', text: 'Not connected', table: null }; this.changed(); break
         case 'POST /api/exit': json(200, { ok: true }); setTimeout(() => this.vanish(), 50); return
         default: return json(404, { ok: false, code: 'not-found', message: 'The app does not know this request.' })
@@ -411,8 +425,9 @@ class Fixture {
 
   runCheck(length) {
     if (!['quick', 'long'].includes(length)) throw new UserError('bad-setting', 'Choose the quick or the long test.')
-    if (this.playing) throw new UserError('playing', 'Stop playing first. The test needs the whole PC.')
-    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null }; this.changed()
+    this.onlyOne()
+    if (this.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
+    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null }; this.testTiming = { ...new Timing().view(), over: 0 }; this.changed()
     this.checkTimer = setInterval(() => { const p = Math.min(1, this.check.progress + 0.25); this.check = p >= 1 ? { state: 'done', length, progress: 1, ...checkResult() } : { ...this.check, progress: p, text: 'Step 3 of 7: playing 2 tables at full speed, 5 seconds left.' }; if (p >= 1) clearInterval(this.checkTimer); this.changed() }, 250)
   }
 

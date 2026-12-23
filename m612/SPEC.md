@@ -289,6 +289,11 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 
 Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message":"sentence for the user"}`.
 
+The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
+not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
+`resume`, `release`, `check/run`, `study/start`, `platform/test`, `platform/connect`): nothing starts behind the user's back.
+What ends or holds something is carried out also then.
+
 ## 6. State
 
 ```jsonc

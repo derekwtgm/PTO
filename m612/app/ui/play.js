@@ -16,15 +16,17 @@ export function describe(config) {
   return parts.join(', ')
 }
 
-/** changed: called when a table is opened or closed in detail, because the messages above depend on it. */
-export function createPlay({ tell, goTo, changed }) {
+/** changed: called when a table is opened or closed in detail, because the messages above depend on it. online(): is there a connection to the app? */
+export function createPlay({ tell, goTo, changed, online }) {
   let state = {}, edited = false, filled = false, openId = null, lastShown = false, showCards = true, cardsAsked = null, opener = null
   const grid = $('grid'), views = new Map()
 
   // ---- the set-up
 
+  /** What stands in a number field. For "1-3" the browser gives the same as for an empty field, but nobody meant to leave it empty. */
+  const typed = (id) => ($(id).validity.badInput ? 'no number' : $(id).value.trim())
   function read() {
-    const own = $('tables-own').value.trim(), stackOwn = $('stack-own').value.trim(), mode = chosen('mode') || 'practice', [least, most] = mode === 'tournament' ? [10, 1000] : [2.1, 10000]
+    const own = typed('tables-own'), stackOwn = typed('stack-own'), mode = chosen('mode') || 'practice', [least, most] = mode === 'tournament' ? [10, 1000] : [2.1, 10000]
     const tables = own === '' ? Number(chosen('tables')) : Number(own), stackBB = stackOwn === '' ? Number(chosen('stack')) : Number(stackOwn)
     const wrongTables = !Number.isInteger(tables) || tables < 1 || tables > 10 ? 'Please enter a whole number from 1 to 10.' : '', wrongStack = !(stackBB >= least && stackBB <= most) ? 'Please enter a number from ' + least + ' to ' + most.toLocaleString('en-US') + (mode === 'tournament' ? ' for a tournament.' : '.') : ''
     const config = { tables, mode, seats: Number(chosen('seats')), stackBB, speed: chosen('speed'), blinds: chosen('blinds'), payouts: chosen('payouts'), seed: null }
@@ -39,27 +41,28 @@ export function createPlay({ tell, goTo, changed }) {
   }
   /** Shows what would be started, and what is wrong with a number. */
   function check(loud = true) {
-    const { config, wrongTables, wrongStack } = read(), only = config.mode
+    const { config, wrongTables, wrongStack } = read(), only = config.mode, waits = str(obj(state.session).waits)
     for (const node of document.querySelectorAll('#setup [data-only]')) show(node, node.dataset.only === only)
     for (const [id, field, problem] of [['tables-problem', 'tables-own', wrongTables], ['stack-problem', 'stack-own', wrongStack]]) { const say = loud || !problem ? problem : ''; put($(id), say); show($(id), !!say); attr($(field), 'aria-invalid', say ? 'true' : null) }
-    put($('setup-what'), wrongTables || wrongStack ? 'Please correct the number marked above.' : describe(config) + ', ' + (SPEED[config.speed] || '') + '.')
+    show($('next-open'), config.tables !== 1)
+    put($('setup-what'), waits || (wrongTables || wrongStack ? 'Please correct the number marked above.' : describe(config) + ', ' + (SPEED[config.speed] || '') + '.'))
     return { config, ok: !wrongTables && !wrongStack, first: wrongTables ? 'tables-own' : wrongStack ? 'stack-own' : null }
   }
   $('setup').addEventListener('input', (e) => {
     edited = true
-    if (e.target.id === 'tables-own' && e.target.value !== '') choose('tables', null)
-    if (e.target.id === 'stack-own' && e.target.value !== '') choose('stack', null)
+    if (e.target.id === 'tables-own' && typed('tables-own') !== '') choose('tables', null)
+    if (e.target.id === 'stack-own' && typed('stack-own') !== '') choose('stack', null)
     if (e.target.name === 'tables') $('tables-own').value = ''
     if (e.target.name === 'stack') $('stack-own').value = ''
-    if (e.target.id === 'tables-own' && e.target.value === '' && !chosen('tables')) choose('tables', FALLBACK.tables)
-    if (e.target.id === 'stack-own' && e.target.value === '' && !chosen('stack')) choose('stack', FALLBACK.stackBB)
+    if (e.target.id === 'tables-own' && typed('tables-own') === '' && !chosen('tables')) choose('tables', FALLBACK.tables)
+    if (e.target.id === 'stack-own' && typed('stack-own') === '' && !chosen('stack')) choose('stack', FALLBACK.stackBB)
     check()
   })
-  for (const id of ['tables-own', 'stack-own']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); start($('setup-start')) } })
+  for (const id of ['tables-own', 'stack-own']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('setup-start').click() } })
 
   /** Start from the big button or from the bar at the top: both use the set-up of this page. */
   function start(button) {
-    goTo('play')
+    tell(''); goTo('play')
     const { config, ok, first } = check()
     if (!ok) { if (first === 'stack-own') $('more').open = true; $(first).focus(); return Promise.resolve() }
     lastShown = false; edited = false
@@ -71,7 +74,7 @@ export function createPlay({ tell, goTo, changed }) {
 
   // ---- the line while playing
 
-  $('run-speed').addEventListener('change', (e) => post('/api/session/speed', { speed: e.target.value }).catch((x) => { tell(x.message); drawLine() }))
+  $('run-speed').addEventListener('change', (e) => { tell(''); post('/api/session/speed', { speed: e.target.value }).catch((x) => { tell(x.message); drawLine() }) })
   $('show-cards').addEventListener('change', (e) => {
     showCards = e.target.checked; cardsAsked = Date.now(); render()
     post('/api/settings', { showCards }).catch(() => { /* the switch still works in this window */ })
@@ -80,7 +83,7 @@ export function createPlay({ tell, goTo, changed }) {
   function drawLine() {
     const s = obj(state.session), c = obj(s.config), step = s.step ? obj(s.step) : null
     put($('run-what'), describe(c)); choose('run-speed', c.speed)
-    $('show-cards').checked = showCards; able($('run-speed').closest('fieldset'), ['checking', 'running', 'paused'].includes(s.state))
+    $('show-cards').checked = showCards; able($('run-speed').closest('fieldset'), online() && ['checking', 'running', 'paused'].includes(s.state))
     show($('run-step'), !!step)
     if (step) {
       put($('run-step-text'), str(step.text, 'Opening the tables step by step'))
@@ -92,7 +95,10 @@ export function createPlay({ tell, goTo, changed }) {
   // ---- the tables
 
   /** When play was paused because of held tables, trying again also has to continue: Resume does both. */
-  const release = (id, button) => { const s = obj(state.session), stuck = s.state === 'paused' && ['check-failed', 'all-held'].includes(obj(s.reason).code); return press(button, () => stuck ? post('/api/session/resume') : post('/api/table/release', { table: id }), tell) }
+  const stuck = () => { const s = obj(state.session); return s.state === 'paused' && ['check-failed', 'all-held'].includes(obj(s.reason).code) }
+  const release = (id, button) => press(button, () => stuck() ? post('/api/session/resume') : post('/api/table/release', { table: id }), tell)
+  /** Can a table on hold go on now? */
+  const free = () => { const s = obj(state.session); return online() && ['checking', 'running', 'paused'].includes(s.state) && (!stuck() || obj(s.can).resume === true) }
   function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed(); $('detail').focus() }
   function close() {
     if (openId === null) return false
@@ -116,14 +122,14 @@ export function createPlay({ tell, goTo, changed }) {
   const seatsOf = (tables) => Math.max(2, ...tables.map((t) => arr(obj(t).seats).length))
 
   function drawTables(tables) {
-    const known = keyed(grid, tables, (t) => t.id, (t) => { const v = new TableView({ onOpen: (id) => open(id), onRelease: release }); views.set(t.id, v); planned = ''; return v }, (v, t) => v.update(t, { showCards }))
+    const known = keyed(grid, tables, (t) => t.id, (t) => { const v = new TableView({ onOpen: (id) => open(id), onRelease: release }); views.set(t.id, v); planned = ''; return v }, (v, t) => v.update(t, { showCards, free: free() }))
     if (views.size !== known.size) { for (const id of [...views.keys()]) if (!known.has(id)) views.delete(id); planned = '' }
     arrange(tables.length, seatsOf(tables))
   }
 
   // ---- one table in detail
 
-  const detail = createDetail({ close, open: (id) => { openId = id; render(); changed() }, release, tell })
+  const detail = createDetail({ close, open: (id) => { openId = id; render(); changed() }, release, free, online, tell })
 
   // ---- all together
 
@@ -134,24 +140,23 @@ export function createPlay({ tell, goTo, changed }) {
     const looking = playing || (ended && lastShown)
     if (openId !== null && (!looking || !tables.some((t) => t.id === openId))) openId = null
     const single = looking && tables.length === 1 && !ended, table = single ? tables[0] : tables.find((t) => t.id === openId)
-    show($('setup'), !playing); show($('runline'), playing && !table)
-    if (!playing) drawSetup(s, ended, tables); else if (!table) drawLine()
-    show($('detail'), !!table); show(grid, looking && !table)
+    // everything that takes room comes first: the tables measure the room that is left for them
+    attr($('p-play'), 'data-view', table ? 'detail' : looking ? (playing ? 'grid' : 'both') : 'setup')
+    show($('setup'), !playing); show($('runline'), playing && (!table || single)); show($('detail'), !!table); show(grid, looking && !table)
+    if (!playing) drawSetup(s, ended, tables); else if (!table || single) drawLine()
     if (table) detail.update(table, tables, s, showCards, single)
     else if (looking) drawTables(tables)
-    attr($('p-play'), 'data-view', table ? 'detail' : looking ? (playing ? 'grid' : 'both') : 'setup')
-    if (single) { show($('runline'), true); drawLine() }
   }
   function drawSetup(s, ended, tables) {
     const can = obj(s.can)
-    able($('setup-start'), can.start === true)
+    able($('setup-start'), online() && can.start === true)
     show($('last-session'), ended); show($('what-next'), !ended)
     if (ended) {
-      const t = obj(s.totals), l = obj(obj(state.performance).latency)
-      put($('last-text'), describe(s.config) + '. ' + whole(t.hands) + (t.hands === 1 ? ' hand' : ' hands') + ' and ' + whole(t.decisions) + ' decisions were played' + (num(l.p50) !== null ? ', a typical decision took ' + ms(l.p50) : '') + '.')
+      const t = obj(s.totals)
+      put($('last-text'), describe(s.config) + '. ' + whole(t.hands) + (t.hands === 1 ? ' hand' : ' hands') + ' and ' + whole(t.decisions) + ' decisions were played' + (num(s.p50) !== null ? ', a typical decision took ' + ms(s.p50) : '') + '.')
       put($('last-tables'), lastShown ? 'Hide its tables' : 'Show its tables'); attr($('last-tables'), 'aria-expanded', String(lastShown))
     }
-    if (!edited) check(false)
+    check(edited)
   }
 
   return {
@@ -170,7 +175,7 @@ export function createPlay({ tell, goTo, changed }) {
 
 // ---- the detail view
 
-function createDetail({ close, open, release, tell }) {
+function createDetail({ close, open, release, free, online, tell }) {
   const box = $('detail')
   const back = el('button', { type: 'button', class: 'btn detail-back', onclick: () => close() }, icon('back'), el('span', {}, 'All tables')), others = el('div', { class: 'others', role: 'group', 'aria-label': 'Choose a table' })
   const top = el('div', { class: 'detail-top' }, back, others)
@@ -197,13 +202,15 @@ function createDetail({ close, open, release, tell }) {
   return {
     update(table, all, session, showCards, single) {
       const fresh = table.id !== id; id = table.id
-      const d = table.decision ? obj(table.decision) : null, stats = obj(table.stats), t = table.tournament ? obj(table.tournament) : null, running = session.state === 'running'
+      const d = table.decision ? obj(table.decision) : null, stats = obj(table.stats), t = table.tournament ? obj(table.tournament) : null, running = session.state === 'running', had = document.activeElement
       show(top, !single); attr(box, 'data-single', single)
       if (!single) keyed(others, all, (x) => x.id, (x) => { const b = el('button', { type: 'button', class: 'pick', onclick: () => open(x.id) }, String(x.id)); return { node: b } }, (v, x) => { attr(v.node, 'aria-pressed', String(x.id === id)); attr(v.node, 'data-held', !!x.held); attr(v.node, 'aria-label', 'Table ' + x.id + (x.held ? ', on hold' : '')) })
       if (fresh) { whenKey = ''; side.scrollTop = 0 }
       view.update({ ...table, held: null, status: table.held ? 'held' : table.status }, { showCards }); fit()
       show(held, !!table.held); if (table.held) { put(heldText, str(obj(table.held).text, 'Choose "Try again" to continue.')); put(againSay, againWord(table.held)); show(again, obj(table.held).canRetry !== false && session.state !== 'stopped' && session.state !== 'emergency') }
-      show(hold, !table.held); show(holdHint, !table.held); able(hold, running)
+      able(again, free()); show(hold, !table.held); show(holdHint, !table.held); able(hold, online() && running)
+      // the pressed button goes away: the keyboard goes on with the one that takes its place
+      if ((had === hold || had === again) && !had.offsetParent) { const next = had === hold ? again : hold; (next.offsetParent && !next.disabled ? next : box).focus() }
       put(headline, d ? sentence(d, table) : 'No decision yet')
       const before = !!d && earlier(d, table), key = d ? [d.id, table.id, d.street, before].join() : ''
       if (key !== whenKey) { whenKey = key; when.replaceChildren(...(d ? ['Decided ' + (before ? 'in the previous hand, ' : '') + (STREET[d.street] || '') + (before ? ',' : '') + ' with ', cardLine(d.cards, 'light'), ...(arr(d.board).length ? [' and the shared cards ', cardLine(d.board, 'light')] : [])] : ['The values appear here after the first decision.'])) }

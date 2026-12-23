@@ -214,7 +214,8 @@ async function run(o) {
     'POST /api/settings': ({ showCards }) => { if (typeof showCards !== 'boolean') throw refusal(400, 'bad-request', 'The program did not understand this setting. Reload the page and try again.'); settings.update({ showCards }); changed() },
     'POST /api/exit': () => ask('exit'),
   }
-  const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, log })
+  const begins = ['session/start', 'session/resume', 'table/release', 'check/run', 'study/start', 'platform/test', 'platform/connect'].map((x) => '/api/' + x)
+  const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, log })
 
   // ---- the launcher
 

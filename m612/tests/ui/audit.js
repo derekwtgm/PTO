@@ -14,6 +14,9 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   if (document.documentElement.scrollWidth > W + 1) out.push('the page is ' + document.documentElement.scrollWidth + ' px wide, the window ' + W)
   for (const e of document.querySelectorAll('main, .scroll, .grid, .detail-side, .story, .notes, .setup, .strip, .bar')) if (shown(e) && e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push('scrolls sideways (' + e.scrollWidth + ' > ' + e.clientWidth + '): ' + label(e))
 
+  // ---- every seat stands inside its table, also when a line above the table appears or goes away
+  for (const e of document.querySelectorAll('.seat')) if (shown(e)) { const a = rect(e.getBoundingClientRect()), b = rect(e.closest('.stage').getBoundingClientRect()); if (a.l < b.l - 2 || a.t < b.t - 2 || a.r > b.r + 2 || a.b > b.b + 2) out.push('a seat outside of its table: ' + label(e)) }
+
   // ---- every piece of text with the area where it can be seen
   const clipsOf = new Map()
   const clips = (e) => {      // the boxes that cut off what stands outside of them

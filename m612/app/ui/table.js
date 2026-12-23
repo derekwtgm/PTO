@@ -1,5 +1,5 @@
 // One poker table: where the seats go, how big everything can be, and the drawing itself.
-import { obj, arr, num, str, el, icon, setIcon, put, attr, show, keyed, whole, ms, bb, BB, signed, two, said, choiceName, colourOf, handWords, cardLine, POSITION, Card } from './kit.js'
+import { obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, signed, two, said, choiceName, colourOf, handWords, cardLine, POSITION, Card } from './kit.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
 
@@ -271,14 +271,16 @@ export class TableView {
     places(this.shape, n, o.w, o.h, this.em).forEach(([x, y], i) => { if (this.seats[i]) this.seats[i].node.style.transform = 'translate(' + (x - PLATE.w * this.em / 2).toFixed(1) + 'px,' + (y - PLATE.h * this.em / 2).toFixed(1) + 'px)' })
   }
 
-  update(table, { showCards = true, label } = {}) {
-    const t = obj(table), d = t.decision ? obj(t.decision) : null, held = t.held ? obj(t.held) : null, waiting = t.status === 'waiting' || !num(t.hand)
+  /** free: a table on hold can go on now */
+  update(table, { showCards = true, label, free = true } = {}) {
+    const t = obj(table), d = t.decision ? obj(t.decision) : null, held = t.held ? obj(t.held) : null, waiting = t.status === 'waiting' || !num(t.hand), used = document.activeElement === this.again
     this.id = t.id; this.table = t
     const title = label || 'Table ' + whole(t.id), [mark, words] = stateOf(t)
     put(this.name, title); if (this.o.onOpen) attr(this.name, 'aria-label', title + ', open in detail')
     setIcon(this.mark, mark); attr(this.mark, 'data-mark', mark); put(this.state, words); attr(this.state, 'title', str(t.text) || null)
     put(this.count, waiting ? '' : 'Hand ' + whole(t.hand)); attr(this.node, 'data-status', str(t.status, 'unknown'))
-    show(this.notice, !!held || waiting); show(this.play, !held && !waiting); show(this.again, !!held && held.canRetry !== false && !!this.o.onRelease); put(this.againWord, againWord(held))
+    show(this.notice, !!held || waiting); show(this.play, !held && !waiting); show(this.again, !!held && held.canRetry !== false && !!this.o.onRelease); put(this.againWord, againWord(held)); able(this.again, free)
+    if (used && !this.again.offsetParent) this.name.focus()      // the pressed button is gone: the keyboard goes on at the same table
     put(this.noticeText, held ? str(held.text, 'This table is on hold. Choose "Try again" to continue.') : str(t.text, 'This table opens later.'))
 
     const seats = arr(t.seats)

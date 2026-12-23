@@ -1,6 +1,7 @@
 'use strict'
 // The web server alone: who gets in, what every answer looks like, and what happens with bad, slow or huge requests. (Linux)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), net = require('node:net')
+const { spawn } = require('node:child_process')
 const { SERVICE, folder, request, raw, wait } = require('./helpers.js')
 const { Dashboard, HEADERS, BODY_LIMIT } = require(path.join(SERVICE, 'http.js')), { UserError } = require(path.join(SERVICE, 'errors.js'))
 
@@ -9,7 +10,8 @@ const ui = folder('ui')
 fs.mkdirSync(path.join(ui, 'fonts'))
 for (const [name, text] of [['index.html', '<!doctype html><title>x</title>'], ['app.css', 'body{}'], ['kit.js', '1'], ['fonts/a.woff2', 'f'], ['notes.md', 'secret'], ['.hidden.js', 'secret'], ['two words.js', 'secret']]) fs.writeFileSync(path.join(ui, name), text)
 fs.writeFileSync(path.join(ui, '..', 'outside.js'), 'secret')
-const dashboard = new Dashboard({ token, dir: ui, log: (t) => logged.push(t), state: () => ({ v: 1, rev: 1 }), times: { headersMs: 1000, requestMs: 1500 }, routes: {
+const dashboard = new Dashboard({ token, dir: ui, log: (t) => logged.push(t), state: () => ({ v: 1, rev: 1 }), times: { headersMs: 1000, requestMs: 1500 }, begins: ['/api/begin'], routes: {
+  'POST /api/begin': (body) => { got.push(body); return {} },
   'POST /api/thing': (body) => { got.push(body); return { echo: body } },
   'POST /api/refused': () => { throw new UserError('not-now', 'Not now. Try later.') },
   'POST /api/broken': () => { throw new Error('inner detail /home/somebody') },
@@ -145,6 +147,21 @@ test('slow and silent connections are closed', async () => {
   }
   assert.equal(got.length, before)
   assert.equal((await call('/api/state')).status, 200)
+})
+
+// The client is a program of its own, because this one stands still in between, like the service on a PC that is much too busy.
+const CLIENT = `const s = require('node:net').connect(+process.argv[1], '127.0.0.1', () => process.stdout.write('here')); s.on('error', () => {})
+s.on('data', (d) => { process.stdout.write(d); s.destroy() })
+process.stdin.once('data', () => { s.write(process.argv[2].replaceAll('|', '\\r\\n')); if (process.argv[3] === 'leaves') setTimeout(() => s.destroy(), 60); process.stdin.destroy() })`
+test('a page that has given up waiting: nothing begins behind its back, but what it wanted to end does end', async () => {
+  for (const [where, how, done] of [['/api/begin', 'leaves', 0], ['/api/begin', 'waits', 1], ['/api/thing', 'leaves', 1]]) for (let round = 0; round < 3; round++) {
+    const before = got.length, log = logged.length, child = spawn(process.execPath, ['-e', CLIENT, port, 'POST ' + where + ' HTTP/1.1|Host: 127.0.0.1:' + port + '|Authorization: Bearer ' + token + '|Content-Length: 2||{}', how], { stdio: ['pipe', 'pipe', 'inherit'] })
+    let said = ''; child.stdout.on('data', (d) => { said += d }); const over = new Promise((r) => child.on('close', r))
+    while (!said) await wait(5)
+    await wait(20); await new Promise((r) => child.stdin.write('now', r)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350)      // nothing at all happens here for 350 ms
+    await over; await wait(50); const what = where + ', the page ' + how + ', round ' + round
+    assert.equal(got.length - before, done, what); assert.equal(/ 200 OK/.test(said), how === 'waits', what); assert.equal(logged.splice(log).some((l) => /has given up waiting/.test(l)), done === 0, what)
+  }
 })
 
 test('errors: a sentence for the user, details only in the log', async () => {

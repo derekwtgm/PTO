@@ -2,8 +2,10 @@
 // The parts of the dashboard that are plain calculation: where the seats go, how the tables share the window, how
 // numbers and actions are written. No browser needed.
 //   node --test tests/ui/geometry.test.js
-const { test, before } = require('node:test'), assert = require('node:assert/strict')
+const { test, before } = require('node:test'), assert = require('node:assert/strict'), { registerHooks } = require('node:module')
 
+// The browser knows from index.html that these files are modules. Node would ask app/package.json, which speaks only for the service.
+registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
 let T, K
 before(async () => { T = await import('../../app/ui/table.js'); K = await import('../../app/ui/kit.js') })
 

@@ -49,14 +49,14 @@
       <button type="button" class="btn act" id="do-resume" data-busy="Resuming" disabled><svg class="icon" aria-hidden="true"><use href="#i-resume"/></svg><span class="say">Resume</span></button>
       <button type="button" class="btn act" id="do-stop" data-busy="Stopping" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="say">Stop</span></button>
     </div>
-    <button type="button" class="btn emergency" id="do-emergency" data-busy="STOPPING" aria-keyshortcuts="Escape" title="Stops everything at once. Keys: Esc in this window, Ctrl+Alt+F12 anywhere in Windows." disabled><svg class="icon" aria-hidden="true"><use href="#i-emergency"/></svg><span class="say">EMERGENCY STOP</span><kbd>Esc</kbd></button>
+    <button type="button" class="btn emergency" id="do-emergency" data-busy="STOPPING" aria-keyshortcuts="Escape" title="Stops all play at once. Keys: Esc in this window, Ctrl+Alt+F12 anywhere in Windows." disabled><svg class="icon" aria-hidden="true"><use href="#i-emergency"/></svg><span class="say">EMERGENCY STOP</span><kbd>Esc</kbd></button>
   </header>
 
   <dl class="strip" aria-label="State of the app">
     <div id="s-play"><dt>Simulator</dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span></dd></div>
     <div id="s-solver"><dt>Solver</dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span></dd></div>
     <div id="s-time"><dt>Decision time <span class="aside">limit 1,500 ms</span></dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span></dd></div>
-    <div id="s-pc"><dt>This PC</dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span></dd></div>
+    <div id="s-pc"><dt>This PC</dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span> <span class="sr" id="s-pc-busy"></span></dd></div>
     <div id="s-platform"><dt>Bot platform</dt><dd><svg class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><span>–</span></dd></div>
   </dl>
 
@@ -139,7 +139,7 @@
             <h2>What happens when you press Start</h2>
             <ol>
               <li>One table opens. The solver plays every player, each one knowing only their own two cards.</li>
-              <li>When a whole hand was played without a problem, more tables open: 2, 4, 6, 8, 10.</li>
+              <li id="next-open">When a whole hand was played without a problem, the other tables open step by step.</li>
               <li>You watch. Choose a table to see how good each choice looked to the solver.</li>
               <li>Pause, Stop and the red emergency button work at any time.</li>
             </ol>
@@ -169,6 +169,7 @@
         <div class="platform-side">
           <h2 id="pf-name">Bot platforms</h2>
           <p>EightMax Workbench can play on a poker platform only through that platform's own official interface for bots, with a key that the platform gave you for a bot. It never looks at another program's window and never clicks or types in one.</p>
+          <p>Use only a key for virtual chips. The program leaves a table that says it is for real money, but it cannot check more than the platform tells it.</p>
           <p class="tag" id="pf-unverified" hidden><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span><b>Not yet verified with the live service.</b> It was tested with a stand-in for the platform. Watch the first hands closely.</span></p>
           <div class="state-line"><svg id="pf-icon" class="icon mark" aria-hidden="true"><use href="#i-off"/></svg><p id="pf-text"></p></div>
           <div id="pf-sign-in">
@@ -180,6 +181,7 @@
             <div class="row"><button type="button" class="btn go" id="pf-connect" data-busy="Connecting"><span class="say">Connect</span></button><button type="button" class="btn" id="pf-test" data-busy="Testing"><span class="say">Test connection</span></button></div>
           </div>
           <div class="row"><button type="button" class="btn" id="pf-disconnect" data-busy="Disconnecting" hidden><span class="say">Disconnect</span></button></div>
+          <p class="hint" id="pf-stay" hidden></p>
           <dl class="facts" id="pf-facts" hidden><div><dt>Hands</dt><dd id="pf-hands"></dd></div><div><dt>Decisions</dt><dd id="pf-decisions"></dd></div><div><dt>Confirmed by the platform</dt><dd id="pf-confirmed"></dd></div></dl>
         </div>
         <div class="platform-table" id="pf-table"><p class="empty" id="pf-empty">The table appears here as soon as the bot plays its first hand.</p></div>
@@ -223,7 +225,7 @@
           <p id="pc-about">Plays 1, 2, 4, 6, 8 and 10 tables at top speed for a short time and measures how fast the decisions are. You then know how many tables this PC can play at once.</p>
           <div class="row"><button type="button" class="btn" id="pc-quick" data-busy="Starting"><span class="say">Quick test</span></button><button type="button" class="btn" id="pc-long" data-busy="Starting"><span class="say">Long test</span></button><button type="button" class="btn" id="pc-cancel" data-busy="Cancelling" hidden><span class="say">Cancel the test</span></button></div>
           <p class="hint" id="pc-hint" hidden></p>
-          <div id="pc-running" hidden><p id="pc-text"></p><progress id="pc-progress" max="100" value="0" aria-label="Progress of the test"></progress></div>
+          <div id="pc-running" hidden><p id="pc-text"></p><progress id="pc-progress" max="100" value="0" aria-label="Progress of the test"></progress><p class="hint" id="pc-stay"></p></div>
           <div id="pc-result" hidden></div>
           <div class="row"><button type="button" class="btn" id="pc-save" data-busy="Saving" hidden><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg><span class="say">Save results file</span></button></div>
         </section>
@@ -242,11 +244,11 @@
             <li><b>Pause</b> interrupts all tables, <b>Resume</b> continues, <b>Stop</b> ends the session.</li>
           </ol>
           <h2>If something looks wrong</h2>
-          <p>Press the red button <b>EMERGENCY STOP</b> or the key Esc. Everything stops at once and stays stopped until you press <b>Reset</b>. Then open <b>Check &amp; repair</b>. It says what is wrong and what you can do.</p>
+          <p>Press the red button <b>EMERGENCY STOP</b> or the key Esc. All play stops at once and stays stopped until you press <b>Reset</b>. Solver study stays open, because it plays no tables. Then open <b>Check &amp; repair</b>. It says what is wrong and what you can do.</p>
           <h2>Keys</h2>
           <dl class="keys">
             <div><dt><kbd>Esc</kbd></dt><dd>Emergency stop. If a table is open in detail or a small window is shown, the first press closes it and the second press stops.</dd></div>
-            <div><dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F12</kbd></dt><dd>Emergency stop from anywhere in Windows, even when this window is not visible.</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F12</kbd></dt><dd id="he-key">Emergency stop from anywhere in Windows, even when this window is not visible.</dd></div>
             <div><dt><kbd>Tab</kbd></dt><dd>Goes to the next button. Shift and Tab goes back.</dd></div>
             <div><dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Presses the button with the golden frame.</dd></div>
             <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moves between pages, options and the points of a chart.</dd></div>
@@ -265,9 +267,9 @@
             <div><dt>All-in</dt><dd>The player has put in all their chips.</dd></div>
             <div><dt>Flop, turn, river</dt><dd>The shared cards in the middle: first three, then a fourth, then a fifth.</dd></div>
             <div><dt>Light and dark cards</dt><dd>Light cards are the ones the solver sees for this decision: the player's own two and the shared ones. Dark cards are shown only to you.</dd></div>
-            <div><dt>Estimate, value</dt><dd>What the solver expects a choice to bring on average, compared with folding. It is called EV in poker books. It is an estimate and can be wrong.</dd></div>
+            <div><dt>Estimate, value</dt><dd>What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.</dd></div>
             <div><dt>Close decision</dt><dd>The two best choices looked almost equal. The solver then calculated twice as many hands.</dd></div>
-            <div><dt>Table on hold</dt><dd>This table waits and the others go on. The table says why. <b>Try again</b> continues it.</dd></div>
+            <div><dt>Table on hold</dt><dd>This table waits and the others go on. The table says why. <b>Try again</b> continues it, or <b>Continue</b> if you held it yourself.</dd></div>
             <div><dt>Decision time</dt><dd>From the start of a player's turn until the action is confirmed at the table. The limit is 1,500 ms, which is 1.5 seconds. A later answer is thrown away and asked again.</dd></div>
           </dl>
         </section>
@@ -286,14 +288,14 @@
             <li>It plays its own poker simulator at 1 to 10 tables. The solver decides for every player.</li>
             <li>The solver estimates the value of each choice for one round of betting. It uses a simple model of the other players.</li>
             <li>It checks every action: right table, right player, right amount, in time.</li>
-            <li>It can connect to a platform that offers an official interface for bots.</li>
+            <li>It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.</li>
           </ul>
           <h2>What it never does</h2>
           <ul>
             <li>It does not look at the screen or at the windows of other programs.</li>
             <li>It does not move the mouse or press keys.</li>
             <li>It does not read the memory or the network traffic of other programs.</li>
-            <li>It does not play for real money.</li>
+            <li>It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.</li>
           </ul>
         </section>
       </div>

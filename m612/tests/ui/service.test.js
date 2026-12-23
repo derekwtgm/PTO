@@ -6,6 +6,7 @@
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, execFileSync } = require('node:child_process')
 const { open, SIZES, FAILED_REQUEST } = require('./browser.js'), { Fixture } = require('./fixture.js')
 const ROOT = path.resolve(__dirname, '../..'), skip = process.env.EMW_APP || process.env.EMW_INPUTS ? false : 'EMW_APP and EMW_INPUTS are not set'
+const TESTING = 'The test of this PC is running. Wait until it is finished, or cancel it first.', CONNECTED = 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.'
 const KEY = 'op-test-0123456789-secret', sleep = (n) => new Promise((r) => setTimeout(r, n))
 
 let folder, app
@@ -51,9 +52,10 @@ on('practice hands: started, held, paused and stopped in the page, read at every
   await d.page.click('#run-speed label:has-text("Fast")'); await until((x) => x.session.config.speed === 'fast'); await until((x) => x.tables.some((y) => y.result && y.result.winners.length)); await d.page.click('#do-pause'); await d.says('#notes', 'You pressed Pause.'); const s = await until((x) => x.session.state === 'paused')
   for (const [name, size] of Object.entries(SIZES)) { await d.page.setViewportSize(size); await d.page.waitForTimeout(150); await d.clean('six real tables, ' + name) }
   await d.page.setViewportSize(SIZES.desk); await d.page.click('#do-resume'); await d.says('#s-play', '6 tables playing')
-  await d.page.click('#grid .table-name >> nth=3'); await d.page.click('text=Hold this table'); await d.says('.detail .held', 'You put this table on hold. The other tables go on.'); await d.clean('a real table in detail'); await d.page.click('.detail .held button'); await d.page.click('.detail-back')
+  await d.page.click('#grid .table-name >> nth=3'); await d.page.click('text=Hold this table'); await d.says('.detail .held', 'You put this table on hold.'); await d.clean('a real table in detail'); await d.page.click('.detail .held button'); await d.page.click('.detail-back')
   for (const page of ['performance', 'history', 'repair', 'help']) { await d.tab(page); await d.page.waitForTimeout(700); await d.clean('page ' + page + ' with real data') }
-  await d.page.click('#do-stop'); await d.tab('play'); await d.says('#last-text', /^6 tables, practice hands, 8 players each, stacks of \d+ BB. [\d,]+ hands and [\d,]+ decisions were played, a typical decision took [\d,]+ ms\./); t.diagnostic(s.session.totals.decisions + ' decisions before the pause, typical ' + Math.round(s.performance.latency.p50) + ' ms')
+  await d.page.click('#do-stop'); await d.tab('play'); await d.says('#last-text', /^6 tables, practice hands, 8 players each, stacks of \d+ BB. [\d,]+ hands and [\d,]+ decisions were played, a typical decision took [\d,]+ ms\./); const { p50 } = (await until((x) => x.session.state === 'stopped')).session; await d.says('#last-text', 'a typical decision took ' + Math.round(p50).toLocaleString('en-US') + ' ms.')
+  t.diagnostic(s.session.totals.decisions + ' decisions before the pause, typical ' + Math.round(s.performance.latency.p50) + ' ms')
 })
 
 on('tournaments with prizes and rising blinds, and the emergency stop', { size: 'desk' }, async (d, { until }) => {
@@ -74,8 +76,9 @@ on('Solver study: the real solver app opens inside the page, keeps its keys to i
 
 on('Test this PC starts, blocks playing with a clear word, and can be cancelled', { size: 'desk', allow: FAILED_REQUEST }, async (d, { until }) => {
   await d.tab('repair'); await d.page.click('#dg-run'); await until((s) => s.diagnostics.every((x) => x.status !== 'running')); await d.page.click('#pc-quick'); await d.says('#s-play', 'Testing this PC'); await d.says('#pc-text', /\w/); await until((s) => s.check.progress > 0.02 || s.check.progress > 2); await d.clean('a real test of the PC')
-  await d.tab('play'); if (await d.$('do-start').isEnabled()) { await d.page.click('#do-start'); await d.says('#notes', /test/i) }
-  await d.tab('repair'); await d.page.click('#pc-cancel'); await d.says('#pc-result', 'You cancelled the test. No report was saved.'); await until((s) => s.check.state === 'cancelled'); await d.clean('after the cancelled test')
+  await d.tab('play'); assert.equal((await until(() => true)).session.waits, TESTING); assert.equal(await d.text('#setup-what'), TESTING); assert.deepEqual([await d.$('do-start').isDisabled(), await d.$('setup-start').isDisabled()], [true, true])
+  await d.tab('performance'); await d.says('#p-performance > .tag', 'These four numbers belong to the test.'); await d.clean('the numbers of a real test')
+  await d.tab('repair'); await d.page.click('#pc-cancel'); await d.says('#pc-result', 'You cancelled the test. No report was saved.'); await until((s) => s.check.state === 'cancelled'); await d.clean('after the cancelled test'); await d.tab('play'); await d.says('#setup-what', /^4 tables, practice hands/); assert.equal(await d.$('setup-start').isDisabled(), false)
 })
 
 on('Bot platforms: refused, connected, playing with the real solver, disconnected', { size: 'desk', allow: FAILED_REQUEST }, async (d, { until }) => {
@@ -85,6 +88,7 @@ on('Bot platforms: refused, connected, playing with the real solver, disconnecte
   await d.says('#s-platform', /Signed in|Waiting|Playing/); const s = await until((x) => x.platform.decisions >= 4 && x.platform.table && x.platform.table.decision); await d.says('.platform-table .table-name', 'Open Poker table')
   for (const [name, size] of Object.entries(SIZES)) { await d.page.setViewportSize(size); await d.page.waitForTimeout(150); await d.clean('the table of the platform, ' + name) }
   assert.ok(s.platform.table.seats.filter((x) => x.cards.length).length <= 1, 'only our own cards are known')
+  await d.says('#pf-stay', 'If you close this window, the bot leaves the platform and the program closes.'); await d.tab('play'); assert.equal(s.session.waits, CONNECTED); assert.equal(await d.text('#setup-what'), CONNECTED); assert.equal(await d.$('setup-start').isDisabled(), true); await d.tab('platform')
   // Pressed in the short moment between an action and its confirmation, leaving is a problem to look at, and the app says so.
   await d.page.click('#pf-disconnect'); await d.says('#pf-text', /You pressed Disconnect\./); const { status, text } = (await until((x) => x.platform.status === 'off' || x.platform.status === 'error')).platform
   assert.equal(status === 'error', / The last action was not confirmed, check it on the platform/.test(text), text); await d.says('#s-platform', status === 'off' ? 'Not connected' : 'Problem'); assert.equal(await d.$('pf-sign-in').isVisible(), true)
@@ -94,7 +98,7 @@ test('the stand-in for the app in the other tests has the same fields and words 
   const f = new Fixture(), made = { state: form({}), history: form({}) }
   const url = await f.listen()
   try {
-    for (const scene of ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-all-held', 'held', 'stopped', 'emergency', 'solver-blocked', 'files-damaged', 'no-launcher', 'no-gpu', 'check-running', 'check-done', 'check-problem', 'check-cancelled', 'study-starting', 'study-running', 'study-failed', 'platform-error', 'platform-waiting', 'platform-playing']) for (const config of [{}, { mode: 'tournament', blinds: 'rising', payouts: 'top3', seats: 6, stackBB: 10 }]) { f.scene(scene, { tables: 2, ...config }); for (let i = 0; i < 120; i++) { if (i % 4 === 0 || i < 8) form(JSON.parse(JSON.stringify(f.state())), made.state); if (f.platformTable) f.stepPlatform(); f.advance(1) } }
+    for (const scene of ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-ready-again', 'paused-all-held', 'held', 'stopped', 'emergency', 'solver-blocked', 'files-damaged', 'no-launcher', 'key-taken', 'no-gpu', 'check-running', 'check-after-play', 'check-paused', 'check-done', 'check-problem', 'check-cancelled', 'study-starting', 'study-running', 'study-failed', 'platform-error', 'platform-waiting', 'platform-paused', 'platform-playing']) for (const config of [{}, { mode: 'tournament', blinds: 'rising', payouts: 'top3', seats: 6, stackBB: 10 }]) { f.scene(scene, { tables: 2, ...config }); for (let i = 0; i < 120; i++) { if (i % 4 === 0 || i < 8) form(JSON.parse(JSON.stringify(f.state())), made.state); if (f.platformTable) f.stepPlatform(); f.advance(1) } }
     for (const change of [(s) => { s.platform = { ...s.platform, status: 'connecting', text: 'Connecting to Open Poker' } }, (s) => { s.platform = { ...s.platform, status: 'signed-in', text: 'Signed in.' } }, (s) => { s.diagnostics = s.diagnostics.map((x) => ({ ...x, status: 'running', text: 'Checking' })) }, (s) => { s.platformTable.show('waiting', 'Waiting for the first hand') }, (s) => { s.platformTable.show('stopped', 'Disconnected') }, (s) => { s.ours = null }]) { f.scene('platform-playing', { tables: 1 }); change(f); form(JSON.parse(JSON.stringify(f.state())), made.state) }
     for (const speed of ['relaxed', 'normal', 'fast', 'max']) { f.scene('playing', { tables: 1, speed }); form(JSON.parse(JSON.stringify(f.state())), made.state) }
     for (const [scene, config] of [['playing', { tables: 2 }], ['playing', { tables: 2, mode: 'tournament', payouts: 'top3' }], ['platform-playing', {}]]) { f.scene(scene, config); f.advance(200); form(await (await fetch(new URL('/api/history?limit=1000', url), { headers: { Authorization: 'Bearer ' + f.token } })).json(), made.history) }

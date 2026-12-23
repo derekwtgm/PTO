@@ -30,6 +30,25 @@ ui('connection lost and back again: nothing is offered that cannot work, and the
   d.f.pause('dashboard-closed', 'The dashboard was closed, so play was paused. Press Resume to go on.'); await d.f.comeBack(); await d.says('#s-play dd', 'Paused'); await d.says('#notes', 'The dashboard was closed, so play was paused.'); assert.deepEqual(await enabled(d.page), ['resume', 'stop', 'emergency']); assert.equal(await d.page.locator('#notes .message').count(), 1)
 })
 
+ui('without a connection nothing that starts or changes something can be pressed, on every page', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const off = (list) => d.page.evaluate((x) => x.map((s) => [s, document.querySelector(s).matches(':disabled') || !document.querySelector(s).checkVisibility()]).filter((y) => !y[1]).map((y) => y[0]), list), link = (x) => d.page.waitForFunction((y) => document.documentElement.dataset.link === y, x)
+  const HOLD = '.holdrow button', AGAIN = '.detail .held button', SPEED = '#run-speed input[value=fast]', CASES = [
+    ['the set-up', ['#setup-start'], () => d.scene('idle')],
+    ['the speed', [SPEED], () => d.scene('playing', { tables: 4 })],
+    ['a table on hold', ['#grid .table:nth-child(3) .notice button'], () => d.scene('held', { tables: 4 })],
+    ['one table', [HOLD], () => d.page.click('#grid .table-name >> nth=0')],
+    ['one table on hold', [AGAIN], async () => { await d.page.click('.detail-back'); await d.page.click('#grid .table-name >> nth=2') }],
+    ['a message', [], async () => { await d.page.click('.detail-back'); await d.scene('paused', { tables: 4 }); assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isEnabled(), true) }],
+    ['Bot platforms', ['#pf-connect', '#pf-test'], async () => { await d.scene('idle'); await d.tab('platform') }], ['a connected platform', ['#pf-disconnect'], () => d.scene('platform-waiting')],
+    ['the test of this PC', ['#pc-quick', '#pc-long'], async () => { await d.scene('idle'); await d.tab('repair') }], ['a running test', ['#pc-cancel'], () => d.scene('check-running')]]
+  for (const [what, list, go] of CASES) {
+    await go(); assert.deepEqual(await off(list), list, what + ': nothing to press here even with a connection'); const n = d.f.requests.length
+    await d.f.vanish(); await link('lost'); await d.says('#s-play dd', 'No connection'); assert.deepEqual(await off(list), [], what); assert.equal(await d.page.locator('#notes button:visible', { hasText: /Resume|Try again|Reset/ }).count(), 0, what)
+    if (what === 'the set-up') { await d.page.fill('#tables-own', '3'); await d.page.press('#tables-own', 'Enter'); await d.page.waitForTimeout(100); assert.equal(await d.$('setup-start').getAttribute('aria-busy'), null, 'Enter in a field starts nothing either') }
+    await d.f.comeBack(); await link('on'); await d.page.waitForFunction((x) => x.every((s) => !document.querySelector(s).matches(':disabled')), list); assert.deepEqual(d.f.requests.slice(n).filter((r) => r.name.startsWith('POST')), [], what)
+  }
+})
+
 ui('a connection that is silent for 7 seconds counts as lost', { scene: 'playing', tables: 2, link: null }, async (d) => {
   await d.context.clock.install(); await d.page.reload(); await d.drawn(); clearInterval(d.f.beat)
   await d.context.clock.runFor(5000); assert.equal(await d.page.evaluate(() => document.documentElement.dataset.link), 'on')

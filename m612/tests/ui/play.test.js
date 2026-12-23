@@ -41,7 +41,7 @@ ui('Start opens the tables step by step; Pause, Resume and Stop do what they say
 
 ui('every choice of the set-up reaches the app', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
   await d.page.click('#more summary')
-  const start = async () => { d.f.failNext = { code: 'x', message: 'Not now.' }; await d.page.click('#setup-start'); await d.says('#notes', 'Not now.'); return d.f.requests.at(-1).body.config }
+  const start = async () => { d.f.failNext = { code: 'x', message: 'Not now.' }; await Promise.all([d.page.waitForResponse('**/api/session/start'), d.page.click('#setup-start')]); await d.says('#notes', 'Not now.'); return d.f.requests.at(-1).body.config }
   const pick = (name, value) => d.page.click('label:has(input[name=' + name + '][value="' + value + '"])')
   for (const n of [1, 2, 4, 6, 8, 10]) { await pick('tables', n); assert.equal((await start()).tables, n) }
   for (const n of [3, 5, 7, 9]) { await d.page.fill('#tables-own', String(n)); assert.equal((await start()).tables, n) }
@@ -68,6 +68,40 @@ ui('wrong numbers are explained next to the field and are not sent', { scene: 'i
   await d.page.click('#more summary'); await d.page.click('#do-start'); assert.equal(await d.$('stack-own').isVisible(), true); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'stack-own')
   assert.deepEqual(d.posts(), [])
   await d.page.fill('#stack-own', '40'); await d.page.press('#stack-own', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.deepEqual(d.posts(), ['/api/session/start'])
+})
+
+ui('a text that is no number is explained too, and nothing starts with another number instead', { scene: 'idle' }, async (d) => {
+  const type = async (field, text) => { await d.page.focus(field); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type(text) }, bad = (field) => d.page.evaluate((x) => document.querySelector(x).validity.badInput, field)
+  for (const text of ['--4', '1-3', '5e']) {
+    await type('#tables-own', text); assert.equal(await bad('#tables-own'), true, text); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.', text); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.', text)
+    assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0, 'a button is chosen that nobody pressed')
+    await d.page.keyboard.press('Enter'); await d.page.click('#setup-start'); await d.page.click('#do-start'); await d.page.waitForTimeout(150); assert.deepEqual(d.posts(), [], text); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'tables-own')
+  }
+  // a button takes the text away, as it does with a number
+  await d.page.click('label:has(input[name=tables][value="6"])'); assert.equal(await bad('#tables-own'), false); assert.equal(await d.$('tables-problem').isVisible(), false); assert.match(await d.text('#setup-what'), /^6 tables, /)
+  await d.page.click('#more summary'); for (const text of ['--20', '20-30']) { await type('#stack-own', text); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 2.1 to 10,000.'); assert.equal(await d.page.locator('input[name=stack]:checked').count(), 0) }
+  await d.page.click('#more summary'); await d.page.click('#setup-start'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'stack-own'); assert.deepEqual(d.posts(), [])
+  await type('#stack-own', '40'); await d.page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); const { tables, stackBB } = d.f.requests.at(-1).body.config; assert.deepEqual([tables, stackBB], [6, 40])
+})
+
+ui('what happens after Start: the other tables are only mentioned when there are others', { scene: 'idle' }, async (d) => {
+  await d.says('#what-next', 'When a whole hand was played without a problem, the other tables open step by step.'); assert.equal(await d.page.locator('#what-next li').count(), 4)
+  await d.page.click('.count-box >> nth=0'); assert.equal(await d.$('next-open').isVisible(), false); assert.doesNotMatch(await d.text('#what-next'), /other tables/)
+  await d.page.click('.count-box >> nth=1'); assert.equal(await d.$('next-open').isVisible(), true)
+})
+
+ui('the simulator waits for a bot platform or a test: the reason stands beside the grey button and in the message', { scene: 'platform-waiting' }, async (d) => {
+  const CONNECTED = 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.', TESTING = 'The test of this PC is running. Wait until it is finished, or cancel it first.'
+  for (const [scene, words] of [['platform-waiting', CONNECTED], ['platform-playing', CONNECTED], ['check-running', TESTING]]) {
+    await d.scene(scene); assert.equal(await d.text('#setup-what'), words, scene); assert.equal(await d.$('setup-start').isDisabled(), true); assert.equal((await buttons(d.page)).start, false)
+    await d.page.click('.count-box >> nth=2'); assert.equal(await d.text('#setup-what'), words, 'the reason stays while something is chosen'); await d.page.fill('#tables-own', '3'); await d.page.press('#tables-own', 'Enter'); await d.page.waitForTimeout(100); assert.deepEqual(d.posts(), [], 'Enter starts what the button does not start')
+  }
+  for (const [scene, words] of [['platform-paused', CONNECTED], ['check-paused', TESTING]]) {
+    await d.scene(scene); assert.deepEqual((await d.page.locator('#notes .message p').allInnerTexts()).map(plain), ['You pressed Pause. Nothing plays until you press Resume. ' + words])
+    assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isDisabled(), true); assert.equal((await buttons(d.page)).resume, false)
+  }
+  // when nothing is in the way any more, the description of the set-up comes back with the number that was typed
+  await d.scene('check-running'); await d.page.click('.count-box >> nth=0'); d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('#setup-what', /^1 table, practice hands/); assert.equal(await d.$('setup-start').isDisabled(), false)
 })
 
 ui('the last settings are filled in again', { scene: 'idle', setup: (f) => { f.last = { tables: 7, mode: 'tournament', seats: 6, stackBB: 60, speed: 'max', blinds: 'rising', payouts: 'top3', seed: null } } }, async (d) => {
@@ -152,7 +186,7 @@ ui('a table in detail: the values of all choices, the facts, the actions of the 
 })
 
 ui('Hold stops one table, Continue and "Try again" let it go on', { scene: 'playing', tables: 4 }, async (d) => {
-  await d.page.click('#grid .table >> nth=1'); await d.page.click('text=Hold this table'); await d.says('.detail .held', 'You put this table on hold. The other tables go on.')
+  await d.page.click('#grid .table >> nth=1'); await d.page.click('text=Hold this table'); await d.says('.detail .held', 'You put this table on hold.')
   assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/table/hold', query: {}, body: { table: 2 } }); await d.says('#s-play dd', '3 tables playing, 1 on hold')
   assert.equal(await d.page.locator('#notes .message').count(), 0)      // no alarm for something you did yourself
   await d.page.click('.detail .held button'); await d.says('#s-play dd', '4 tables playing'); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/table/release', query: {}, body: { table: 2 } })
@@ -168,10 +202,11 @@ ui('Hold stops one table, Continue and "Try again" let it go on', { scene: 'play
 
 ui('paused: every reason is told together with what to do next', {}, async (d) => {
   for (const [scene, words, button, request] of [['paused', 'You pressed Pause. Nothing plays until you press Resume.', 'Resume', '/api/session/resume'], ['paused-dashboard', 'The dashboard was closed, so play was paused. Press Resume to go on.', 'Resume', '/api/session/resume'],
-    ['paused-check', 'Table 2 did not pass its check, so no more tables were opened. The solver was too slow', 'Try again', '/api/session/resume'], ['paused-slow', 'The check of table 1 took too long', 'Resume', '/api/session/resume'], ['paused-all-held', 'Every table is on hold', 'Resume', '/api/session/resume']]) {
+    ['paused-check', 'Table 2 did not pass its check, so no more tables were opened. The solver was too slow', 'Try again', '/api/session/resume'], ['paused-slow', 'The check of table 1 took too long', 'Resume', '/api/session/resume'], ['paused-all-held', 'Every table is on hold', 'Resume', '/api/session/resume'], ['paused-ready-again', 'The solver is ready again. Press Resume to go on.', 'Resume', '/api/session/resume']]) {
     await d.scene(scene, { tables: 4 }); await d.says('#notes', words); assert.equal(await d.page.locator('#notes .message').count(), 1, scene)
     await d.page.locator('#notes button', { hasText: button }).click(); await d.page.waitForFunction(() => !document.querySelector('#notes .message') || !/Resume|did not pass/.test(document.querySelector('#notes').textContent)); assert.equal(d.posts().at(-1), request, scene)
   }
+  await d.scene('paused-ready-again', { tables: 4 }); assert.equal(await d.page.locator('#notes .message').getAttribute('data-tone'), 'info', 'good news is no warning'); assert.equal((await buttons(d.page)).resume, true)
   await d.scene('paused-solver', { tables: 4 }); await d.says('#notes', 'Windows did not allow the solver to start.'); assert.equal((await buttons(d.page)).resume, false)
   await d.page.locator('#notes button', { hasText: 'Open "Check & repair"' }).click(); assert.equal(await d.$('p-repair').isVisible(), true)
   // the same button on the table and in the detail view also continues a pause that was caused by the table
@@ -219,6 +254,56 @@ ui('messages: the most important first, at most three, with a way to the solutio
   await d.scene('restarted'); await d.says('#notes', 'A part of the program stopped unexpectedly and was started again'); await d.page.click('[aria-label="Close this message"]'); await d.page.waitForFunction(() => !document.querySelector('#notes .message')); d.f.push(); await d.drawn(); assert.equal(await d.page.locator('#notes .message').count(), 0)
   d.f.scene('held', { tables: 4 }); d.f.fileState = { state: 'done', ok: false, count: 41, problems: [], text: 'Files are missing.' }; d.f.diagnose('disk', 'fail', 'The disk is almost full.', 'Delete something.'); d.f.platform = { ...d.f.platform, status: 'error', text: 'Lost.' }; d.f.push(); await d.says('#notes', 'There is 1 more message.')
   const list = await d.page.locator('#notes .message p').allInnerTexts(); assert.equal(list.length, 4); assert.match(list[0], /Files are missing/); assert.match(list[1], /Table 3 is on hold/)
+  // the solver is gone, so play was paused and the files were checked again: one trouble, one message
+  d.f.scene('paused-solver', { tables: 2 }); d.f.fileState = { state: 'done', ok: false, count: 41, problems: [], text: 'Files are missing.' }; d.f.push(); await d.drawn(); assert.deepEqual(await d.page.locator('#notes .message p').allInnerTexts(), [d.f.reason.text])
+  d.f.stop(); d.f.push(); await d.says('#notes', 'Files are missing.')      // without the pause the files are named again
+})
+
+ui('what was told about your own press goes away with the next button, and when things move on', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const told = () => d.page.locator('#notes .message', { hasText: 'Not now.' }).count(), refuse = async (press) => { d.f.failNext = { code: 'x', message: 'Not now.' }; await press(); await d.says('#notes', 'Not now.') }
+  // every button that does something takes it back at once, not only the ones at the top
+  const start = () => d.page.click('#setup-start'), hold = () => d.page.click('text=Hold this table'), goOn = () => d.page.click('.detail .held button'), inside = () => d.page.locator('#notes button', { hasText: 'Resume' }).click(), speed = (s) => d.page.click('#run-speed label:has(input[value=' + s + '])')
+  const slow = async (press, says) => { d.f.delay = 400; await press(); await d.page.waitForTimeout(100); assert.equal(await told(), 0, 'the old message still stands there: ' + press); d.f.delay = 0; await says() }
+  await refuse(start); await slow(start, () => d.says('#s-play dd', 'Checking table 1')); d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '4 tables playing')
+  await refuse(() => speed('fast')); await slow(() => speed('max'), () => d.page.waitForFunction(() => document.querySelector('#run-speed input:checked').value === 'max'))
+  await d.page.click('#grid .table >> nth=1'); await refuse(hold); await slow(hold, () => d.says('.detail .held', 'You put this table on hold.')); await refuse(goOn); await slow(goOn, () => d.says('#s-play dd', '4 tables playing')); await d.page.click('.detail-back')
+  await d.page.click('#do-pause'); await d.says('#s-play dd', 'Paused'); await refuse(inside); await slow(inside, () => d.says('#s-play dd', '4 tables playing'))
+  await d.scene('held', { tables: 4 }); const again = () => d.page.click('#grid .table:nth-child(3) .notice button'), show = () => d.page.click('text=Show table 3'); await refuse(again); await show(); await d.page.waitForTimeout(100); assert.equal(await told(), 0); await d.page.click('.detail-back'); await refuse(again); await slow(again, () => d.says('#s-play dd', '4 tables playing'))
+  // the emergency stop as well, also when the app does not answer
+  await refuse(() => d.page.click('#do-pause')); await slow(() => d.page.keyboard.press('Escape'), () => d.says('#s-play dd', 'Emergency stop'))
+  // a number that is wrong sends nothing, but it is a new press too
+  await d.scene('idle'); await refuse(start); await d.page.fill('#tables-own', '12'); await start(); await d.page.waitForTimeout(100); assert.equal(await told(), 0); await d.page.fill('#tables-own', '')
+  // the simulator, the platform or the test goes on, whoever pressed the button: the message is out of date, but not the one that has just come
+  for (const [what, change] of [['the simulator', () => d.f.start({ tables: 1 })], ['the platform', () => { d.f.platform = { ...d.f.platform, status: 'signed-in' } }], ['the test', () => { d.f.check = { ...d.f.check, state: 'cancelled' } }]]) {
+    await d.scene('idle'); await d.page.waitForTimeout(50); await refuse(() => d.page.click('#do-start')); change(); d.f.push(); await d.page.waitForTimeout(150); assert.equal(await told(), 1, what + ': gone before anybody could read it')
+    await d.scene('idle'); if (!await told()) await refuse(() => d.page.click('#do-start')); await d.page.waitForTimeout(1100); d.f.push(); await d.page.waitForTimeout(150); assert.equal(await told(), 1, what + ': nothing has changed, so it stays'); change(); d.f.push(); await d.page.waitForFunction(() => !document.querySelector('#notes .message[data-tone=bad]'))
+  }
+})
+
+ui('the keyboard stays where the pressed button was: Hold, Continue, "Try again"', { scene: 'playing', tables: 4 }, async (d) => {
+  const focus = () => d.page.evaluate(() => { const e = document.activeElement; return e.id || (e.querySelector('.say') || e).textContent.trim() }), press = async (says) => { await d.page.keyboard.press('Enter'); await says(); await d.drawn() }
+  await d.page.click('#grid .table >> nth=1'); await d.page.locator('.detail button', { hasText: 'Hold this table' }).focus()
+  for (let i = 0; i < 2; i++) { await press(() => d.says('.detail .held', 'You put this table on hold.')); assert.equal(await focus(), 'Continue'); await press(() => d.page.waitForFunction(() => document.querySelector('.detail .held').hidden)); assert.equal(await focus(), 'Hold this table') }
+  assert.deepEqual(d.posts(), ['/api/table/hold', '/api/table/release', '/api/table/hold', '/api/table/release'])
+  // the mouse somewhere else: nothing takes the focus away from there
+  await d.page.focus('.detail-back'); d.f.hold(2); d.f.push(); await d.says('.detail .held', 'You put this table on hold.'); assert.equal(await focus(), 'All tables'); await d.page.click('.detail-back')
+  // on the table itself the name of the table is next; Enter there opens it
+  await d.scene('held', { tables: 4 }); await d.page.focus('#grid .table:nth-child(3) .notice button'); await press(() => d.says('#s-play dd', '4 tables playing')); assert.equal(await focus(), 'Table 3'); await d.page.keyboard.press('Enter'); await d.says('.detail .table-name', 'Table 3')
+  // nothing takes its place that could be used now: the focus goes to the view itself, not to the top of the page
+  await d.page.click('.detail-back'); await d.scene('paused-check', { tables: 4 }); await d.page.click('#grid .table-name >> nth=1'); await d.page.focus('.detail .held button'); await press(() => d.page.waitForFunction(() => document.querySelector('.detail .held').hidden)); assert.equal(await focus(), 'detail')
+})
+
+ui('Ctrl+Alt+F12 belongs to another program: a message says so, and no text promises the key', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const USUAL = ['Stops all play at once. Keys: Esc in this window, Ctrl+Alt+F12 anywhere in Windows.', 'Inside the study, the Esc key belongs to the study. To stop play from there, press Ctrl+Alt+F12 or the red button.', 'Emergency stop from anywhere in Windows, even when this window is not visible.']
+  const WITHOUT = ['Stops all play at once. Key: Esc in this window. Ctrl+Alt+F12 does not work, because another program uses it.', 'Inside the study, the Esc key belongs to the study. To stop play from there, press the red button.', 'Does not work at the moment, because another program uses these keys. Use the red button.']
+  const texts = () => d.page.evaluate(() => [document.querySelector('#do-emergency').title, document.querySelector('#st-esc').textContent, document.querySelector('#he-key').textContent]), wait = (want) => d.page.waitForFunction((x) => document.querySelector('#do-emergency').title === x, want[0]), count = () => d.page.locator('#notes .message').count()
+  for (const works of [null, true, undefined]) { d.f.hotkey = works; d.f.push(); await d.drawn(); assert.deepEqual(await texts(), USUAL, String(works)); assert.equal(await count(), 0) }      // null: the launcher has not said it yet
+  await d.scene('key-taken'); await wait(WITHOUT); assert.deepEqual(await texts(), WITHOUT)
+  await d.says('#notes', 'Another program uses the keys Ctrl+Alt+F12, so they do not stop play. Use the red button or the Esc key in this window, or Emergency stop in the small EightMax Workbench window.'); assert.equal(await count(), 1)
+  await d.page.route('**/api/session/emergency', (r) => r.abort()); await d.page.click('#do-emergency'); await d.says('#notes', 'The app did not answer, so this window could not stop it. Press "Emergency stop" in the small EightMax Workbench window.'); await d.page.locator('.message', { hasText: 'did not answer' }).locator('[aria-label="Close this message"]').click()
+  await d.page.click('[aria-label="Close this message"]'); await d.page.waitForFunction(() => !document.querySelector('#notes .message')); d.f.push(); await d.drawn(); assert.equal(await count(), 0, 'closed is closed'); assert.deepEqual(await texts(), WITHOUT, 'the texts stay right without the message')
+  await d.tab('repair'); await d.says('#dg-list', 'Emergency key'); await d.clean('the row in the list of checks')
+  d.f.hotkey = true; d.f.push(); await wait(USUAL); assert.deepEqual(await texts(), USUAL, 'the key works again')
 })
 
 ui('everything can be reached and used with the keyboard, and the focus can be seen', { scene: 'idle' }, async (d) => {

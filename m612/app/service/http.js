@@ -67,8 +67,19 @@ function readBody(req) {
 }
 
 /**
- * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, log, times }
+ * Has the page closed this connection already? After some seconds without an answer it says so and closes it. When this program
+ * could not run for that long (a PC that is much too busy), it finds the old request and the end of the connection together:
+ * the end is known one round of the event loop after the request.
+ */
+async function gaveUp(socket) {
+  for (let i = 0; i < 2; i++) await new Promise(setImmediate)
+  return socket.readableEnded || socket.destroyed
+}
+
+/**
+ * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, log, times }
  * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }.
+ * begins: the addresses of requests that begin something. They are not carried out for a page that has given up waiting.
  * Emits 'dashboards' with the number of open streams.
  */
 class Dashboard extends EventEmitter {
@@ -77,7 +88,7 @@ class Dashboard extends EventEmitter {
     this.state = o.state; this.log = o.log; this.times = { ...TIMES, ...o.times }
     this.expected = crypto.createHash('sha256').update('Bearer ' + o.token).digest()
     this.dir = o.dir; this.listFiles()
-    this.routes = new Map()
+    this.routes = new Map(); this.begins = new Set(o.begins)
     for (const [key, run] of Object.entries(o.routes)) { const [method, where] = key.split(' '); this.routes.set(where, { method, run }) }
     this.routes.set('/api/state', { method: 'GET', run: () => this.state() })
     this.routes.set('/api/stream', { method: 'GET' })
@@ -130,7 +141,9 @@ class Dashboard extends EventEmitter {
       if (!route) throw refusal(404, 'unknown', 'This page asked for something this version does not have. Reload the page.')
       if (req.method !== route.method) { res.setHeader('Allow', route.method); throw refusal(405, 'wrong-method', 'The program did not understand this request. Reload the page and try again.') }
       if (where === '/api/stream') return this.openStream(res)
-      const answer = await route.run(route.method === 'POST' ? await readBody(req) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1)))
+      const asked = route.method === 'POST' ? await readBody(req) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1))
+      if (this.begins.has(where) && await gaveUp(req.socket)) { this.log('Not done, because the page has given up waiting for an answer: ' + where); return res.destroy() }
+      const answer = await route.run(asked)
       if (answer && answer.download) {
         const { name, type, data } = answer.download
         return this.send(req, res, 200, { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + name + '"' }, data)

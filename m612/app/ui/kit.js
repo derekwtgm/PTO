@@ -193,9 +193,9 @@ export async function save(path, name) {
   return link.download
 }
 
-/** Runs a request from a button: the button answers at once, cannot be pressed twice, and a problem is told in plain words. */
+/** Runs a request from a button: the button answers at once, cannot be pressed twice, and a problem is told in plain words. tell('') takes back what was told before. */
 export async function press(button, work, tell) {
   if (button.hasAttribute('aria-busy')) return undefined
-  button.setAttribute('aria-busy', 'true')
+  button.setAttribute('aria-busy', 'true'); tell('')
   try { return await work() } catch (e) { tell(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); return undefined } finally { button.removeAttribute('aria-busy') }
 }

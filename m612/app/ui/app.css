@@ -68,14 +68,16 @@ kbd { font: inherit; font-size: .8em; font-weight: 600; border: 1px solid curren
 .emergency:hover:not(:disabled) { background: #d63a44; border-color: #d63a44; }
 .emergency:active:not(:disabled) { background: #a8242d; }
 .emergency:disabled { border-color: #4a2a35; color: #a07b84; }
-.strip { display: grid; grid-template-columns: 1fr 1.15fr 1.5fr 1.8fr .95fr; padding: .5rem var(--side); border-block: 1px solid var(--line); background: var(--panel); }
-.strip > div { min-width: 0; padding-inline: 1rem; border-left: 1px solid var(--line); }
-.strip > div:first-child { padding-left: 0; border-left: 0; }
+/* The numbers change all the time, the height never does: every part is as wide as its longest words need, and below 1360 px a second row is always kept free for them. */
+.strip { display: grid; grid-template-columns: 1.62fr 1.57fr 2.88fr 3.3fr 1fr; padding: .5rem var(--side); border-block: 1px solid var(--line); background: var(--panel); }
+.strip > div { min-width: 0; padding-inline: .8rem; border-left: 1px solid var(--line); }
+.strip > div:first-child { padding-left: 0; border-left: 0; } .strip > div:last-child { padding-right: 0; }
 .strip dt { font-size: .8rem; line-height: 1.35; color: var(--muted); }
 .strip .aside { margin-left: .4em; }
 .strip .aside::before { content: '('; } .strip .aside::after { content: ')'; }
 .strip dd { display: flex; align-items: baseline; gap: .5rem; line-height: 1.4; }
 .strip .icon { width: .75em; height: .75em; transform: translateY(.03em); }
+@media (max-width: 1359px) { .strip dd { line-height: 1.25; } #s-time dd, #s-pc dd { min-height: 2.5em; } }
 .notes { display: grid; }
 .message { --tone: var(--muted); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .2rem .8rem; padding: .5rem var(--side); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--tone) 11%, var(--bg)); }
 .message[data-tone='bad'] { --tone: var(--bad); } .message[data-tone='warn'] { --tone: var(--warn); }
@@ -299,7 +301,7 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .tip p { display: flex; align-items: center; gap: .45rem; color: #b4bed0; } .tip b { color: var(--text); }
 .as-table summary { font-size: .875rem; font-weight: 400; color: var(--muted); }
 .as-table .scroll { max-height: 14rem; margin-top: .5rem; }
-.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: #3a4a6b transparent; }
+.scroll { position: relative; overflow: auto; scrollbar-width: thin; scrollbar-color: #3a4a6b transparent; }
 .data { width: 100%; border-collapse: collapse; }
 .data th, .data td { padding: .42rem .7rem; border-bottom: 1px solid var(--line); text-align: right; line-height: 1.4; }
 .data th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: .85rem; font-weight: 600; }
@@ -309,6 +311,7 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.1rem; }
 .tile { display: grid; gap: .1rem; padding: .1rem 1.4rem; border-left: 1px solid var(--line); } .tile:first-child { padding-left: 0; border-left: 0; }
 .tile b { font-size: 2rem; font-weight: 600; line-height: 1.2; font-variant-numeric: proportional-nums; }
+#p-performance > .tag { margin-bottom: 1.1rem; }
 .perf { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.1rem; align-items: start; }
 .perf-main, .perf-side { display: grid; gap: 1.1rem; min-width: 0; }
 .perf .panel { display: grid; gap: .6rem; }
@@ -377,6 +380,7 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
   .strip { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .4rem 0; } .strip > div, .strip > div:first-child { padding-inline: 0 1rem; border: 0; }
   .setup, .perf, .history, .platform, .help { grid-template-columns: minmax(0, 1fr); } .repair { grid-template: none / minmax(0, 1fr); } .repair > :nth-child(n) { grid-area: auto; }
   .detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; } .detail-stage { height: 60vh; } .detail-side { grid-row: 3; overflow: visible; }
+  .detail[data-single] { grid-template-rows: auto auto; } .detail[data-single] > .detail-side { grid-row: 2; }
   .play[data-view='detail'] { height: auto; }
 }
 @media (min-width: 1101px) and (max-width: 1500px) { .repair, .help { gap: 1.6rem 2rem; } }
