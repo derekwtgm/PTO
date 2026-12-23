@@ -91,6 +91,7 @@ function lists(program, out) {
 
 // ---- source ----
 
+const RECORDS = 'evidence'        // the test results have a package of their own; they are made after this one
 const MADE = { folders: new Set(['.git', '.idea', '.vscode', '__pycache__', 'build', 'dist', 'node_modules', 'obj', 'out']),
   files: /(\.(o|obj|res|exe|dll|pdb|pyc|log|tmp|swp|bak|zip)|~)$|^(\.DS_Store|Thumbs\.db)$/i }
 
@@ -99,7 +100,7 @@ function source(out) {
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
       const at = rel ? rel + '/' + e.name : e.name
-      if (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile()) left.push(at)
+      if (at === RECORDS || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
       else if (e.isDirectory()) walk(at)
       else kept.push(at)
     }

@@ -85,7 +85,7 @@ const parts = {
   },
   async 'the program starts: files checked, service ready, solver tested, all checks in order'() {
     p = await Program.start(PROGRAM); const page = await p.open(), v = await p.until((x) => x.solver.status === 'ready' && x.diagnostics.length && x.diagnostics.every((d) => d.status !== 'running'), 60000)
-    assert.equal(v.files.ok, true, JSON.stringify(v.files)); assert.deepEqual(v.diagnostics.filter((d) => d.status === 'fail'), []); assert.equal(v.session.state, 'idle'); assert.equal(await page.locator('#do-start').isEnabled(), true)
+    assert.equal(v.files.ok, true, JSON.stringify(v.files)); assert.deepEqual(v.diagnostics.filter((d) => d.status === 'fail'), []); assert.equal(v.session.state, 'idle'); await page.waitForFunction(() => !document.querySelector('#do-start').disabled, null, { timeout: 5000 })
     return { readyMs: p.readyMs, files: v.files.count, solver: v.solver.version, notes: v.diagnostics.filter((d) => d.status !== 'ok').map((d) => d.label + ': ' + d.text), running: ours().map((x) => x.name) }
   },
   async [TABLES + ' tables play with the Windows solver, started with the mouse']() {

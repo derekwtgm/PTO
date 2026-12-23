@@ -63,7 +63,7 @@ build, use the `User Manual.pdf` of that release.
 | Setup | `installer/setup.nsi` | `...-Setup.exe` with a solid LZMA archive. Installs for one user, without administrator rights |
 | Portable ZIP | `tools/zip.js` | `...-portable.zip` with one folder, `EightMax Workbench` |
 | Texts to read first | `tools/build.sh` | the manual and `READ ME FIRST.txt` once more beside the packages, because they explain how to install |
-| Source ZIP | `tools/release.js source` | `...-source.zip`: this folder without anything a build made |
+| Source ZIP | `tools/release.js source` | `...-source.zip`: this folder without anything a build made, and without the test results, which have a ZIP of their own |
 | Build record | `tools/release.js identity` | `BUILD-IDENTITY.json`: versions, tools, and size and SHA-256 of every program, input and release file |
 | Check sums | `tools/release.js sums` | `SHA256SUMS.txt` over all release files |
 
