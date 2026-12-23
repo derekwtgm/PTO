@@ -11,6 +11,9 @@ const NO_PRIZES = Object.freeze(new Array(SEATS).fill(0))
 const STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'])
 
 const isInt = Number.isSafeInteger
+const TENTHS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+/** Chips in words, rounded exactly as the dashboard does it: "2.5 BB", "1,000 BB". */
+const inBlinds = (chips, bb) => (chips / bb >= 999.95 ? WHOLE : TENTHS).format(chips / bb) + ' BB'
 const refuse = (code, message) => { throw new Refusal(code, message) }
 
 /**
@@ -86,4 +89,4 @@ function check(reply, id, c, { build = SOLVER_BUILD, prizes = NO_PRIZES } = {}) 
     utility: reply.utility, choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value })) }
 }
 
-module.exports = { LIMIT_MS, SOLVER_BUILD, SEATS, WEIGHTS, NO_PRIZES, STREETS, capture, wire, illegal, paidFor, check }
+module.exports = { LIMIT_MS, SOLVER_BUILD, SEATS, WEIGHTS, NO_PRIZES, STREETS, capture, wire, illegal, paidFor, check, inBlinds }

@@ -103,6 +103,33 @@ test('the result names winners only, not chips that nobody called', () => {
   assert.equal(g.t.players.reduce((a, p) => a + p.stack, 0), start.reduce((a, b) => a + b, 0))
 })
 
+test('the result is right when the blinds alone put everybody all-in', () => {
+  // The engine clears the bets when it pays out, so they are written down here just before, independently of the table.
+  const { Table } = require('../../app/engine/engine.js'), finish = Table.prototype.finish; let bets = null, seen = 0, returned = 0
+  Table.prototype.finish = function () { bets = this.players.map((p) => p.total); return finish.call(this) }
+  try {
+    // Such short stacks cannot be chosen in the app. Here they make a rare case frequent.
+    for (const config of [{ stackBB: 1.2, seats: 6 }, { stackBB: 1.7, seats: 8 }, { stackBB: 2.5, seats: 6 }, { stackBB: 10, seats: 6, blinds: 'rising' }]) for (let seed = 1; seed <= 60; seed++) {
+      const g = make({ mode: 'tournament', ...config }, 1, seed), p = new ScriptedPolicy(seed, seed % 2 ? 'mixed' : 'aggressive')
+      while (g.deal() !== 'won') {
+        while (g.playing) { let a = p.decide(g.t); if (a.type === 'fold' && g.t.legal().canCheck) a = { type: 'check', amount: 0 }; play(g, a) }
+        const won = g.t.awards.slice(), top = Math.max(...bets), who = bets.indexOf(top), second = Math.max(...bets.filter((_, i) => i !== who)); won[who] -= top - second       // what nobody matched goes back
+        assert.deepEqual(g.result.winners.map((w) => [w.seat, w.amount]), won.map((x, i) => [i, x]).filter((x) => x[1] > 0), JSON.stringify([config, seed, g.handNo, bets]))
+        if (!g.actions.length) { seen++; if (top > second && g.t.awards[who] === top - second) returned++ }
+      }
+    }
+  } finally { Table.prototype.finish = finish }
+  assert.ok(seen >= 25, 'hands without any action: ' + seen); assert.ok(returned >= 5, 'hands whose loser gets chips back: ' + returned)
+})
+
+test('amounts in sentences are rounded like the numbers on the page', async () => {
+  const { inBlinds } = require('../../app/service/decision.js'), { said } = require('../../app/service/session.js')
+  assert.deepEqual([[25, 100], [35, 100], [15, 100], [65, 1000], [100, 100], [99994, 100], [99995, 100], [123456789, 100]].map(([c, b]) => inBlinds(c, b)), ['0.3 BB', '0.4 BB', '0.2 BB', '0.1 BB', '1.0 BB', '999.9 BB', '1,000 BB', '1,234,568 BB'])
+  assert.equal(said({ type: 'raise', amount: 225, bb: 100 }), 'raises to 2.3 BB'); assert.equal(said({ type: 'call', paid: 100005, allIn: true, bb: 100 }), 'calls all-in with 1,000 BB')
+  const { bb: page } = await import('data:text/javascript;base64,' + require('node:fs').readFileSync(require.resolve('../../app/ui/kit.js')).toString('base64'))
+  for (let c = 0; c < 30000; c += 7) for (const b of [100, 150, 700]) assert.equal(inBlinds(c, b), page(c, b).replaceAll('\u00a0', ' ') + ' BB')
+})
+
 test('seeds: every table and round has its own cards, always the same for the same seed', () => {
   const seen = new Set()
   for (const seed of [1, 2, 3, 77, 4294967295]) for (let table = 1; table <= 10; table++) for (let round = 0; round < 40; round++) seen.add(tableSeed(seed, table, round))

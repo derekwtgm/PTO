@@ -4,7 +4,7 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS } = require('./decision.js')
+const { LIMIT_MS, inBlinds } = require('./decision.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
 
 const STEPS = [1, 2, 4, 6, 8, 10]
@@ -31,19 +31,25 @@ function validateConfig(input = {}) {
   return c
 }
 
-/** Times of the decisions that were played, newest values and totals over the whole session. An answer after the limit is never played, so it never gets here. */
+/** Times of the decisions that were played, over the whole session. An answer after the limit is never played, so it never gets here. */
 class Timing {
-  constructor(size) { this.size = size; this.count = 0; this.last = null; this.max = null; this.recent = [] }
+  #steps = new Uint32Array(LIMIT_MS + 1)            // how many decisions took 0, 1, 2 ... milliseconds: exact enough, and as small after a million decisions
+  constructor(newest = 0) { this.newest = newest; this.count = 0; this.last = null; this.max = null; this.recent = [] }
   add(ms) {
-    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms)
-    this.recent.push(ms); if (this.recent.length > this.size) this.recent.shift()
+    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); this.#steps[Math.min(LIMIT_MS, Math.max(0, Math.round(ms)))]++
+    this.recent.push(ms); if (this.recent.length > this.newest) this.recent.shift()
   }
-  view() {
-    const sorted = this.recent.slice().sort((a, b) => a - b), at = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null
-    return { count: this.count, last: this.last, p50: at(0.5), p95: at(0.95), max: this.max }
+  /** The time in which this share of all decisions was made, in whole milliseconds. */
+  within(share) {
+    if (!this.count) return null
+    let left = Math.max(1, Math.ceil(this.count * share)), ms = -1
+    while (left > 0) left -= this.#steps[++ms]
+    return ms
   }
+  view() { return { count: this.count, last: this.last, p50: this.within(0.5), p95: this.within(0.95), max: this.max } }
 }
 
+const READY_AGAIN = Object.freeze({ code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' })
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 const emptyTotals = () => ({ hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 })
 
@@ -58,8 +64,14 @@ class Session extends EventEmitter {
 
   get state() { return this.#state }
   get playing() { return this.#state === 'checking' || this.#state === 'running' }
-  /** over: answers that came after the limit. */
-  get latency() { const { timing, totals } = this.#run || { timing: new Timing(1), totals: emptyTotals() }; return { ...timing.view(), over: totals.late, limit: LIMIT_MS, recent: timing.recent.slice() } }
+  /** over: answers that came after the limit. recent: the newest times, for the chart. */
+  get latency() { const { timing, totals } = this.#run || { timing: new Timing(), totals: emptyTotals() }; return { ...timing.view(), over: totals.late, limit: LIMIT_MS, recent: timing.recent.slice() } }
+
+  /** The numbers of this session for its files and downloads, or null without one. */
+  summary() {
+    const run = this.#run
+    return run && { totals: { ...run.totals }, playedMs: this.#played(run), decisionTimes: { ...run.timing.view(), over: run.totals.late, limit: LIMIT_MS }, audited: this.#audited(run) }
+  }
 
   // ---- buttons
 
@@ -71,7 +83,7 @@ class Session extends EventEmitter {
     const run = { id: randomUUID(), config, seed: config.seed ?? randomInt(1, 2 ** 32 - 1), over: false, step: -1, stepTimer: null, startedAt: this.#clock(), playedMs: 0, since: null, totals: emptyTotals(), timing: new Timing(2000) }
     run.steps = [...STEPS.filter((n) => n < config.tables), config.tables]
     run.tables = Array.from({ length: config.tables }, (_, i) => ({ id: i + 1, game: new GameTable({ id: i + 1, config, seed: run.seed }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, abort: null, sleep: null, wakers: [],
-      stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(200), handStarted: null }))
+      stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(), handStarted: null }))
     this.#run = run; this.#reason = null
     this.#history.begin({ id: run.id, source: 'simulator', startedAt: run.startedAt, seed: run.seed, config })
     this.#state = 'checking'; run.since = this.#now()
@@ -119,7 +131,7 @@ class Session extends EventEmitter {
     const t = this.#table(id)
     if (this.#state !== 'running') throw new UserError('not-running', this.#state === 'checking' ? 'A table can be held as soon as all tables are open.' : 'A table can be held only while the tables are playing.')
     if (t.held) throw new UserError('already-held', 'Table ' + id + ' is already on hold.')
-    this.#hold(this.#run, t, 'user', 'You put this table on hold. The other tables go on.')
+    this.#hold(this.#run, t, 'user', 'You put this table on hold.')
   }
 
   release(id) {
@@ -161,7 +173,7 @@ class Session extends EventEmitter {
       run.over = true; this.#freeze()
       this.#reason = reason; this.#go(state)
       this.#history.event({ code: state, text: reason.text })
-      this.#history.end({ totals: { ...run.totals }, playedMs: Math.round(run.playedMs), timing: run.timing.view(), audited: this.#audited(run) })
+      this.#history.end(this.summary())
       for (const t of run.tables) this.#rouse(t)       // so that the loops see the end
     } else { this.#reason = reason; this.#go(state) }
   }
@@ -325,6 +337,8 @@ class Session extends EventEmitter {
 
   // ---- what the dashboard shows (SPEC.md section 6)
 
+  #played(run) { return Math.round(run.playedMs + (run.since !== null ? this.#now() - run.since : 0)) }
+
   #audited(run) {
     const sum = {}
     for (const t of run.tables) for (const [k, v] of Object.entries(t.game.audited)) sum[k] = (sum[k] || 0) + v
@@ -359,10 +373,10 @@ class Session extends EventEmitter {
   view() {
     const run = this.#run, ready = this.#solver.status().status === 'ready', paused = this.#state === 'paused', open = this.playing || paused
     return {
-      session: { id: run ? run.id : null, state: this.#state, text: this.#text(), reason: this.#reason,
+      session: { id: run ? run.id : null, state: this.#state, text: this.#text(), reason: paused && ready && this.#reason.code.startsWith('solver-') ? READY_AGAIN : this.#reason,
         can: { start: ready && !open && this.#state !== 'emergency', pause: this.playing, resume: paused && ready, stop: open, emergency: this.#state !== 'emergency', reset: this.#state === 'emergency' },
-        config: run ? { ...run.config, seed: run.seed } : null, step: this.#step(), startedAt: run ? run.startedAt : null, playedMs: run ? Math.round(run.playedMs + (run.since !== null ? this.#now() - run.since : 0)) : 0,
-        totals: run ? { ...run.totals } : emptyTotals(), audited: run ? this.#audited(run) : null },
+        config: run ? { ...run.config, seed: run.seed } : null, step: this.#step(), startedAt: run ? run.startedAt : null, playedMs: run ? this.#played(run) : 0,
+        totals: run ? { ...run.totals } : emptyTotals(), p50: run ? run.timing.within(0.5) : null, audited: run ? this.#audited(run) : null },
       tables: run ? run.tables.map((t) => this.#tableView(t)) : [],
     }
   }
@@ -370,7 +384,7 @@ class Session extends EventEmitter {
 
 /** "raises to 2.5 BB", "calls 1.0 BB", "is all-in with 25.0 BB", "folds", "checks" */
 function said(d) {
-  const bb = (x) => (x / d.bb).toFixed(1) + ' BB'
+  const bb = (x) => inBlinds(x, d.bb)
   if (d.type === 'fold') return 'folds'
   if (d.type === 'check') return 'checks'
   if (d.allIn) return (d.type === 'call' ? 'calls all-in with ' : 'goes all-in to ') + bb(d.type === 'call' ? d.paid : d.amount)

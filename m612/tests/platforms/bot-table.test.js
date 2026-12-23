@@ -12,8 +12,9 @@ const clone = (x) => JSON.parse(JSON.stringify(x))
 /**
  * Plays hands with the engine and shows every step to a BotTable. visit(table, picture, turn, engine) at every turn of
  * ours. look: false = only the pictures at our own turns are shown. shuffle: the players are listed in any order.
+ * posting: 'small' or 'big' = before the first action a picture with only this blind is shown.
  */
-function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = {}, hero = 0, look = true, shuffle = false }, visit, step = () => {}) {
+function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = {}, hero = 0, look = true, shuffle = false, posting = null }, visit, step = () => {}) {
   const rng = new RNG(seed), b = new BotTable('Test'), t = new Table(1, seed, seats, { blinds })
   for (let k = 0; k < hands; k++) {
     t.nextStacks = Array.from({ length: seats }, () => stack(rng))
@@ -23,6 +24,11 @@ function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = 
     const picture = () => {
       const players = t.players.map((p, i) => ({ seat: numbers(i), stack: p.stack, bet: p.bet, dealtIn: true, folded: p.folded }))
       return { hand: k + 1, table: 7, street: ['preflop', 'flop', 'turn', 'river'].indexOf(t.street), pot: t.pot(), board: t.board.slice(), actor: numbers(t.actor), seat: numbers(me), cards: t.players[me].cards.slice(), players: shuffle ? players.sort(() => rng.next() - 0.5) : players }
+    }
+    if (posting && t.status === 'playing') {
+      // the owner of the other blind still has the chips behind; the turn is with whoever pays next
+      const small = seats === 2 ? t.dealer : (t.dealer + 1) % seats, later = posting === 'small' ? (small + 1) % seats : small, s = picture(), p = s.players.find((x) => x.seat === numbers(later))
+      s.pot -= p.bet; p.stack += p.bet; p.bet = 0; s.actor = numbers(later); b.observe(s)
     }
     while (t.status === 'playing') {
       const s = picture(), actor = t.actor, l = t.legal(), d = policy(t)
@@ -246,6 +252,20 @@ test('the dashboard shows after every step exactly what is on the table and who 
     })
   }
   assert.ok(steps > 1000, steps + ' steps')
+})
+
+test('blinds that are shown one after the other are no actions of the players', () => {
+  let hands = 0, short = 0, first = 0
+  for (let seats = 2; seats <= 8; seats++) for (const posting of ['small', 'big']) for (const [stated, numbers] of [[{}, (i) => i], [{ dealer: null }, (i) => i]]) {
+    // Without a dealer nobody can tell a short blind from a call, so there everybody has enough chips.
+    const stack = (rng) => stated.dealer !== null && rng.next() < 0.3 ? 1 + Math.floor(rng.next() * 25) : 200 + Math.floor(rng.next() * 3000)
+    if (stated.dealer === null && posting === 'big') continue                  // and the small blind after the big one could be a call for less
+    play({ seed: 40 + seats, hands: 80, seats, numbers, blinds: { sb: 10, bb: 20, ante: 0 }, stack, stated, posting, hero: (rng) => Math.floor(rng.next() * seats) }, () => {}, (b, t, done) => {
+      const got = b.view().actions.map((a) => [a.seat, a.type, a.amount, a.paid]); assert.deepEqual(got, done.map((a) => [a.seat, a.type, a.amount, a.paid]), JSON.stringify({ seats, posting, stated }))
+      assert.deepEqual(b.view().seats.map((p) => p.total), t.players.map((p) => p.total)); if (!done.length) { hands++; if (t.players.some((p) => p.stack === 0)) short++ } else if (done.length === 1 && done[0].paid) first++
+    })
+  }
+  assert.ok(hands > 1000 && short > 100 && first > 200, JSON.stringify({ hands, short, first }))
 })
 
 test('a platform that only shows the table when it is our turn is enough', () => {

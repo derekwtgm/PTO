@@ -4,7 +4,7 @@ const EM = require('../engine/engine.js')
 const ST = require('../engine/sim-tournament.js')
 const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
-const { LIMIT_MS, NO_PRIZES, SEATS, capture, wire, check } = require('./decision.js')
+const { LIMIT_MS, NO_PRIZES, SEATS, capture, wire, check, inBlinds } = require('./decision.js')
 const { Refusal, SyncError } = require('./errors.js')
 
 const BLINDS = Object.freeze({ sb: 50, bb: 100, ante: 10 })
@@ -64,8 +64,10 @@ class GameTable {
   /** Deals the next hand. Returns 'dealt', or 'won' when the tournament just ended (the next call starts a new one). */
   deal() {
     if (this.playing) throw new SyncError('A new hand was asked for while one is being played')
+    let before = this.stacks
     if (this.#session) {
       if (this.#session.complete) this.renew()
+      before = this.t.players.map((p) => p.stack)
       const now = this.#session.nextHand()
       if (now === 'complete') {
         const r = this.#session.report()
@@ -83,7 +85,8 @@ class GameTable {
     }
     this.#mustAgree()
     this.handNo++; this.result = null; this.actions = []; this.#last.fill(null)
-    if (!this.playing) this.#finished(null)      // everybody all-in from the blinds
+    // Everybody can be all-in from the blinds alone. The engine has then paid out already, so the bets follow from the stacks.
+    if (!this.playing) this.#finished(this.t.players.map((p, i) => before[i] - p.stack + this.t.awards[i]))
     return 'dealt'
   }
 
@@ -156,16 +159,13 @@ class GameTable {
 
   /** Who won what. Chips nobody called go back to the bettor and are not a win. */
   #describe(totals) {
-    const t = this.t, got = t.awards.slice()
-    if (totals) {
-      const top = Math.max(...totals), who = totals.indexOf(top), second = Math.max(0, ...totals.filter((_, i) => i !== who))
-      if (top > second && !t.players[who].folded && got[who] >= top - second) got[who] -= top - second
-    }
+    const t = this.t, got = t.awards.slice(), top = Math.max(...totals), who = totals.indexOf(top), second = Math.max(0, ...totals.filter((_, i) => i !== who))
+    if (top > second && !t.players[who].folded && got[who] >= top - second) got[who] -= top - second
     const live = t.players.filter((p) => !p.folded).length, shown = live > 1 && t.board.length === 5
     const winners = got.map((amount, seat) => ({ seat, position: this.position(seat), amount })).filter((w) => w.amount > 0)
     const hand = (seat) => RANKING[Math.floor(EM.evaluate(t.players[seat].cards.concat(t.board)) / 15 ** 5)]
     for (const w of winners) if (shown) w.hand = hand(w.seat)
-    const bb = (x) => (x / t.blinds.bb).toFixed(1) + ' BB', using = (w) => w.hand ? ' with ' + w.hand : ''
+    const bb = (x) => inBlinds(x, t.blinds.bb), using = (w) => w.hand ? ' with ' + w.hand : ''
     const equal = winners.length > 1 && winners.every((w) => Math.abs(w.amount - winners[0].amount) <= SEATS && w.hand === winners[0].hand)
     const text = !winners.length ? 'The bets were returned'
       : equal ? winners.slice(0, -1).map((w) => w.position).join(', ') + ' and ' + winners.at(-1).position + ' share ' + bb(winners.reduce((a, w) => a + w.amount, 0)) + using(winners[0])

@@ -5,7 +5,8 @@ const { spawn } = require('node:child_process'), { EventEmitter } = require('nod
 
 const POINTS = 150, MIB = 1024 * 1024
 const SMI_ARGS = ['--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits']
-const TIMES = { everyMs: 2000, silentMs: 20000, singleMs: 10000, retryMs: 10 * 60 * 1000 }
+const TIMES = { everyMs: 2000, silentMs: 20000, singleMs: 10000, retryMs: 10 * 60 * 1000, steadyMs: 60000 }
+const AT_ONCE = 3                        // so often in a row a report program that has fallen silent is started again without waiting
 const USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
 const GPU_TEXT = {
   looking: 'Looking for an NVIDIA graphics card. ' + USE,
@@ -48,6 +49,7 @@ class Monitor extends EventEmitter {
     this.processor = { name: ((cpus[0] && cpus[0].model) || 'Unknown processor').replace(/\s+/g, ' ').trim(), threads: cpus.length || os.availableParallelism() }
     this.percent = 0; this.gpu = { available: false, text: GPU_TEXT.looking }; this.card = null      // card: the last one seen, for the report
     this.loop = true                                      // one report program that goes on, or a new one for every question
+    this.again = 0
     this.series = { cpu: [], memory: [], gpu: [], p50: [], p95: [] }
     this.before = processorTimes(); this.counted = { of: null, count: 0 }
   }
@@ -101,11 +103,18 @@ class Monitor extends EventEmitter {
     let child
     try { child = spawn(file, loop ? [...SMI_ARGS, '-l', '2'] : SMI_ARGS, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } catch (e) { return this.noCard('ended', e.code || e.message) }
     this.child = child
+    const since = performance.now()
     let rest = '', heard = false, strange = 0, cards = [], timer = null
     const over = () => { if (this.child !== child) return false; this.child = null; clearTimeout(this.silence); clearTimeout(timer); child.kill(); return true }
     const give = (why, detail) => { if (over()) this.noCard(why, detail) }
+    // A program that has worked is started again at once: after the PC has slept, its time is up before the next line can come.
+    const lost = (detail) => {
+      if (heard && performance.now() - since > this.times.steadyMs) this.again = 0
+      if (!heard || !loop || this.again >= AT_ONCE) return give('ended', detail)
+      if (over()) { this.again++; this.gpu = { available: false, text: GPU_TEXT.looking }; this.watchCard() }
+    }
     const silent = () => {
-      if (!loop || heard) return give('ended', 'no answer')
+      if (!loop || heard) return lost('no answer')
       // Perhaps it keeps its lines back until many have come together. A program that ends has to hand them over.
       if (over()) { this.loop = false; this.watchCard() }
     }
@@ -113,11 +122,12 @@ class Monitor extends EventEmitter {
     listen()
     child.on('error', (e) => give('ended', e.code || e.message))
     child.on('close', (code) => {
-      if (loop || !cards.length) return give(strange ? 'unreadable' : 'ended', 'ended with code ' + code)
+      if (loop || !cards.length) return strange ? give('unreadable', 'ended with code ' + code) : lost('ended with code ' + code)
       if (over()) { this.showCard(cards); this.retry = setTimeout(() => this.watchCard(), this.times.singleMs).unref() }
     })
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (text) => {
+      if (this.child !== child) return                    // it has been given up; its last words are no news
       const lines = (rest + text).split('\n')
       rest = lines.pop().slice(-1000)
       for (const line of lines) {

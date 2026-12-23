@@ -130,11 +130,15 @@ class Solver extends EventEmitter {
     child.stdin.end(job.wire + '\n')
   }
 
+  /**
+   * Ends the process of a question, with one order only. Windows refuses the second order for a process that is just ending
+   * ("access denied"), and Node reports a refusal as an 'error' of the child while kill() still runs, which leads here again.
+   */
   #kill(job) {
-    if (!job.child || job.child.exitCode !== null || job.child.signalCode !== null) return
-    job.child.kill('SIGKILL')
+    if (!job.child || job.reaper || job.child.exitCode !== null || job.child.signalCode !== null) return
     job.reaper = setTimeout(job.release, 5000)   // a process that Windows does not end must not block the slot for ever
     job.reaper.unref()
+    job.child.kill('SIGKILL')
   }
 
   /** Withdraws every question of a game and ends its process now. A start-up test plays nothing and goes on. */

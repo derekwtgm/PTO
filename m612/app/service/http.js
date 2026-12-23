@@ -120,10 +120,12 @@ class Dashboard extends EventEmitter {
 
   async handle(req, res) {
     const at = req.url.indexOf('?'), where = at < 0 ? req.url : req.url.slice(0, at), api = where.startsWith('/api/')
+    let known = false                    // somebody else does not keep a connection: all of them together could shut the dashboard out
     try {
       this.checkSender(req)
+      known = !api || this.hasToken(req)
       if (!api) return await this.sendFile(req, res, where)
-      if (!this.hasToken(req)) throw refusal(401, 'not-connected', 'This page is no longer connected to the program. Close it, then press "Open dashboard" in the EightMax Workbench window.')
+      if (!known) throw refusal(401, 'not-connected', 'This page is no longer connected to the program. Close it, then press "Open dashboard" in the EightMax Workbench window.')
       const route = this.routes.get(where)
       if (!route) throw refusal(404, 'unknown', 'This page asked for something this version does not have. Reload the page.')
       if (req.method !== route.method) { res.setHeader('Allow', route.method); throw refusal(405, 'wrong-method', 'The program did not understand this request. Reload the page and try again.') }
@@ -136,10 +138,11 @@ class Dashboard extends EventEmitter {
       this.sendJson(req, res, 200, { ok: true, ...answer })
     } catch (e) {
       if (res.headersSent || res.destroyed) return res.destroy()
-      const known = e instanceof UserError
-      if (!known) this.log('The request ' + req.method + ' ' + where.slice(0, 100) + ' failed: ' + (e && e.stack || e))
-      const status = known ? e.status || 409 : 500, code = known ? e.code : 'internal'
-      const message = known ? e.message : 'Something went wrong inside the program. Try again. If it happens again, close the program and start it again.'
+      if (!known) res.setHeader('Connection', 'close')
+      const told = e instanceof UserError
+      if (!told) this.log('The request ' + req.method + ' ' + where.slice(0, 100) + ' failed: ' + (e && e.stack || e))
+      const status = told ? e.status || 409 : 500, code = told ? e.code : 'internal'
+      const message = told ? e.message : 'Something went wrong inside the program. Try again. If it happens again, close the program and start it again.'
       if (api) this.sendJson(req, res, status, { ok: false, code, message })
       else this.send(req, res, status, { 'Content-Type': 'text/plain; charset=utf-8' }, message + '\n')
     }

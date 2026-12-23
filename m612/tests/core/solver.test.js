@@ -64,6 +64,25 @@ test('killAll ends everything at once and the solver can be used again', async (
   assert.equal((await ask(s, { id: 99, wire: '99 x' })).reply.id, 99)
 })
 
+// Windows says "access denied" to every order after the first one until the process is gone. Node passes that on as an 'error' of the child while kill() still runs.
+test('a process that refuses to be ended is asked once, whatever happens to its question', async () => {
+  const { ChildProcess } = require('node:child_process'), real = ChildProcess.prototype.kill, orders = new Map()
+  const refuse = (child) => { child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM', syscall: 'kill' })); return false }
+  for (const [what, first] of [['the first order works, the others are refused', true], ['every order is refused', false]]) {
+    orders.clear()
+    ChildProcess.prototype.kill = function (signal) { const n = (orders.get(this) || 0) + 1; orders.set(this, n); assert.ok(n < 50, what + ': order after order'); return n === 1 && first ? real.call(this, signal) : refuse(this) }
+    try {
+      const s = await ready(program('stay()'), 3), a = new AbortController()
+      const withdrawn = fails(ask(s, { id: 11, wire: '11 x', signal: a.signal })), late = fails(ask(s, { id: 12, wire: '12 x', deadline: performance.now() + 300 })), stopped = fails(ask(s, { id: 13, wire: '13 x' }))
+      await until(() => running() === 3); a.abort(); s.killAll(); s.killAll()
+      assert.deepEqual([await withdrawn, await late, await stopped], ['aborted', 'aborted', 'aborted']); assert.deepEqual([...orders.values()], [1, 1, 1], what)
+      const slow = await ready(program('stay()'), 1); assert.equal(await fails(ask(slow, { deadline: performance.now() + 300 })), 'late'); assert.equal(Math.max(...orders.values()), 1, what)
+      if (!first) assert.equal(s.status().busy, 3, 'the slot is not free before the process is gone')
+    } finally { ChildProcess.prototype.kill = real; for (const child of orders.keys()) child.kill('SIGKILL') }
+    await until(() => running() === 0)
+  }
+})
+
 test('an emergency stop during the start-up test does not make the solver unusable', async () => {
   const exe = program('say(answer)'), s = new Solver({ exe, sha256: sha(exe) }); await s.verify()
   const done = s.selfTest(); s.killAll(); await sleep(20); s.killAll(); assert.equal((await done).ok, true); assert.equal(s.status().status, 'ready')

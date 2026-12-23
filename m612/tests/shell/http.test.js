@@ -66,6 +66,17 @@ test('only our own address and our own page', async () => {
   for (const Origin of ['http://127.0.0.1:' + port, 'http://localhost:' + port]) assert.equal((await call('/api/thing', { method: 'POST', body: {}, headers: { Origin } })).status, 200)
 })
 
+test('somebody else does not keep a connection, the dashboard does', async () => {
+  const own = 'Host: 127.0.0.1:' + port + '\r\n', auth = 'Authorization: Bearer ' + token + '\r\n', ask = (where, headers) => 'GET ' + where + ' HTTP/1.1\r\n' + headers + '\r\n'
+  // names below .localhost lead to this PC without any DNS, and a page may ask six times under each of them
+  for (const [what, bytes, status] of [['another name', ask('/', 'Host: h1.localhost:' + port + '\r\n'), 403], ['another page', ask('/api/state', own + 'Origin: http://evil.example\r\n'), 403], ['no token', ask('/api/state', own), 401], ['a wrong token', ask('/api/stream', own + 'Authorization: Bearer x\r\n'), 401], ['two hosts', ask('/', own + own), 400]]) {
+    const r = parsed(await raw(port, bytes, { limit: 1500 })); assert.equal(r.status, status, what); assert.equal(r.headers.connection, 'close', what); assert.ok(r.ms < 1000, what); proper(r, what)
+  }
+  for (let round = 0; round < 3; round++) await Promise.all(Array.from({ length: 60 }, (_, i) => raw(port, ask('/api/state', 'Host: h' + i + '.localhost:' + port + '\r\n'), { limit: 3000 })))
+  assert.equal((await call('/api/state')).status, 200)
+  await assert.rejects(raw(port, ask('/api/state', own + auth), { limit: 700 }), /kept the connection open.*200 OK/s, 'a second question of the dashboard needs no new connection')
+})
+
 test('missing and doubled headers are refused', async () => {
   const auth = 'Authorization: Bearer ' + token + '\r\n', host = 'Host: 127.0.0.1:' + port + '\r\n', end = 'Connection: close\r\n\r\n'
   const cases = { 'no host': auth, 'two hosts': host + host + auth, 'second host differs': host + 'Host: evil.example\r\n' + auth, 'two tokens': host + auth + auth, 'wrong and right token': host + 'Authorization: Bearer x\r\n' + auth, 'two origins': host + auth + ('Origin: http://127.0.0.1:' + port + '\r\n').repeat(2) }

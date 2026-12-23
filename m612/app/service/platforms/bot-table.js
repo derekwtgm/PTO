@@ -10,7 +10,7 @@
 // turn: { hand, table, pot, board, offers: { fold, check, call: chips | null, raise: { min, max } | null, allIn: { amount: chips | null } | null, other: [names] } }
 //                                                               other = offered actions that the connector does not know
 const PM = require('../../engine/position-map.js')
-const { SEATS, STREETS } = require('../decision.js')
+const { SEATS, STREETS, inBlinds } = require('../decision.js')
 const { Refusal } = require('../errors.js')
 
 const CARDS_OUT = Object.freeze([0, 3, 4, 5])      // cards on the table in each betting round
@@ -133,10 +133,13 @@ class BotTable {
     const was = h.now, order = [...h.players.values()], n = order.length, first = Math.max(0, order.findIndex((p) => p.seat === was.actor))
     const moved = s.actor !== was.actor || s.street !== was.street
     let high = Math.max(...order.map((p) => p.bet), was.street === 0 ? h.blinds.bb : 0)
+    // Some platforms show the blinds one after the other. The second one is no action of its player.
+    const { sb, bb } = h.blinds, quiet = was.street === 0 && !h.actions.length, early = order.every((p) => p.bet <= sb)
+    const blind = (p, to) => quiet && p.bet === 0 && (p.position ? /SB/.test(p.position) ? to <= sb : p.position === 'BB' && to <= bb : early && to <= bb)
     for (let k = 0; k < n; k++) {
       const p = order[(first + k) % n], here = s.players.find((x) => x.seat === p.seat), gone = !here || here.folded || !here.dealtIn, e = here && here.stack !== null ? here : null
       const paid = e ? p.stack - e.stack : 0, to = p.bet + paid
-      const did = p.folded ? null : gone ? ['fold', 0] : paid > 0 ? [to > high ? 'raise' : 'call', to > high ? to : 0] : p.seat === was.actor && moved && p.stack > 0 && p.bet >= high ? ['check', 0] : null
+      const did = p.folded || (paid > 0 && blind(p, to)) ? null : gone ? ['fold', 0] : paid > 0 ? [to > high ? 'raise' : 'call', to > high ? to : 0] : p.seat === was.actor && moved && p.stack > 0 && p.bet >= high ? ['check', 0] : null
       if (h.actions.length >= MOST_ACTIONS) h.broken = 'This hand does not come to an end.'
       else if (did && p.seat !== h.seat) {     // our own actions are entered when they are sent
         p.last = { type: did[0], amount: did[1] }
@@ -275,7 +278,7 @@ class BotTable {
     h.over = true
     if (!h.players) return
     const list = (winners || []).filter((w) => h.players.has(w.seat) && w.amount > 0).map((w) => { const p = h.players.get(w.seat); return { seat: p.place, position: p.position, amount: w.amount } })
-    h.result = { text: list.map((w) => this.#call(w) + ' wins ' + (w.amount / h.blinds.bb).toFixed(1) + ' BB').join(', ') || 'The hand is over', showdown: false, winners: list }
+    h.result = { text: list.map((w) => this.#call(w) + ' wins ' + inBlinds(w.amount, h.blinds.bb)).join(', ') || 'The hand is over', showdown: false, winners: list }
   }
 
   #call({ seat, position }) { return position || 'Seat ' + (seat + 1) }

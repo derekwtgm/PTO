@@ -11,11 +11,11 @@ const copy = () => { const exe = path.join(folder('solver'), 'mwcli'); fs.copyFi
 const script = (text) => { const exe = path.join(folder('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
 const { EventEmitter } = require('node:events')
 
-function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, launcher = true, restarted = 0, plan, slots } = {}) {
+function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, hotkey, launcher = true, restarted = 0, plan, slots } = {}) {
   const solver = new Solver({ exe, sha256, slots }), solverCheck = new SolverCheck(solver), log = [], monitor = Object.assign(new EventEmitter(), { processor: { name: 'Test processor', threads: 8 }, gpu: { available: false, text: GPU_TEXT.none }, card: null })
   const settings = { problem: null }, history = new History({ dir: path.join(data, 'history') }), study = { view: () => ({ status: 'off' }) }
   const app = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12', build: '0123456789abcdef' }
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data, files, launcher, restarted, log: (t) => log.push(t) })
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data, files, ...(hotkey ? { hotkey } : {}), launcher, restarted, log: (t) => log.push(t) })
   const pc = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: path.join(data, 'reports'), app, log: (t) => log.push(t), plan })
   const beat = setInterval(() => monitor.emit('sample', { cpu: 40, memory: 30, gpu: null, p50: 1, p95: 1, appMB: 80 }), 200); test.after(() => clearInterval(beat))
   return { solver, solverCheck, monitor, settings, history, study, diagnostics, pc, data, log, exe, row: (id) => diagnostics.view().find((d) => d.id === id) }
@@ -75,9 +75,15 @@ test('the data folder, the disk, the memory and the processor', async (t) => {
   for (const [bytes, status, text] of [[50 * GIB, 'ok', '50.0 GB'], [500 * GIB, 'ok', '500 GB'], [1.2 * GIB, 'warn', '1.2 GB'], [50e6, 'fail', '48 MB']]) { disk(bytes); const r = await q.diagnostics.checkDisk(); assert.equal(r.status, status); assert.ok(r.text.includes(text), r.text); assert.equal(!!r.fix, status !== 'ok') }
   for (const [bytes, status] of [[8 * GIB, 'ok'], [1 * GIB, 'warn'], [0.2 * GIB, 'fail']]) { memory(bytes); const r = await q.diagnostics.checkMemory(); assert.equal(r.status, status); assert.equal(!!r.fix, status !== 'ok') }
   for (const [threads, status] of [[16, 'ok'], [4, 'ok'], [2, 'warn'], [1, 'warn']]) { q.monitor.processor = { name: 'P', threads }; assert.equal((await q.diagnostics.checkProcessor()).status, status) }
-  q.settings.problem = { text: 'The saved settings were damaged.', fix: 'Choose them again.' }; assert.equal((await q.diagnostics.checkSettings()).status, 'warn')
   q.history.problem = 'The history could not be saved (the disk is full). Play goes on.'; assert.equal(q.row('history').status, 'warn'); readable([q.row('history')])
   q.monitor.gpu = { available: true, name: 'RTX', memoryTotalMB: 8188, text: 'Only information.' }; assert.match(q.row('graphics').text, /RTX, 8.0 GB/)
+})
+
+test('settings and the emergency key are shown as they are now, not as they were at the last check', async () => {
+  let works = null; const p = parts({ hotkey: () => works }); assert.equal(p.row('settings').status, 'running'); await p.diagnostics.run(); assert.equal(p.row('settings').status, 'ok'); assert.equal(p.row('key'), undefined)
+  p.settings.problem = { text: 'Your settings could not be saved.', fix: 'Check that the disk is not full.' }; assert.deepEqual([p.row('settings').status, p.row('settings').text], ['warn', 'Your settings could not be saved.']); readable([p.row('settings')])
+  p.settings.problem = null; assert.deepEqual([p.row('settings').status, p.row('settings').fix], ['ok', null])
+  works = true; assert.equal(p.row('key'), undefined); works = false; readable([p.row('key')]); assert.equal(p.row('key').status, 'warn'); assert.match(p.row('key').text, /Another program uses the keys Ctrl\+Alt\+F12/); assert.match(p.row('key').fix, /red button.*Esc key.*Emergency stop/)
 })
 
 test('a check that hangs or fails does not stop the others', async () => {
@@ -118,7 +124,7 @@ test('a short test with real tables: progress, result, report', async () => {
   for (const secret of [os.hostname(), os.homedir() + '/', p.data, p.exe, '/tmp']) assert.ok(!data.includes(secret), 'the report contains ' + secret)
   assert.equal(p.history.counts.decisions, 0, 'the history of the user is not touched'); assert.equal(fs.existsSync(path.join(p.data, 'history')), false)
   // after a restart of the program the newest report is found in the folder
-  assert.equal((await new PcTest({ ...p.pc.o }).report()).file, result.file); assert.deepEqual(processes(p.exe), [])
+  assert.equal((await new PcTest({ ...p.pc.o }).report()).file, result.file); await until('no solver is left', () => !processes(p.exe).length, 1000)
 })
 
 test('cancel: nothing plays any more when it returns, and a new test can start at once', async () => {
@@ -133,12 +139,28 @@ test('cancel: nothing plays any more when it returns, and a new test can start a
   const early = p.pc.start('quick'); p.pc.cancel('Stopped early.'); await early; assert.equal(p.pc.view().text, 'Stopped early.'); await wait(300); assert.deepEqual(processes(p.exe), [])
 })
 
+test('cancelled while the report is being written: "No report was saved" is true', async (t) => {
+  const p = parts({ plan: { quick: [{ tables: 1, ms: 300 }], long: [] } }), write = fs.promises.writeFile; let after = null
+  t.mock.method(fs.promises, 'writeFile', async (file, data) => { if (/pc-test-/.test(file)) { await write(file, data.slice(0, 100)); p.pc.cancel() } await write(file, data) })
+  await p.pc.start('quick'); after = p.pc.view(); assert.equal(after.state, 'cancelled'); assert.match(after.text, /No report was saved/); assert.deepEqual(fs.readdirSync(path.join(p.data, 'reports')), []); await assert.rejects(p.pc.report(), { code: 'no-report' })
+})
+
+test('the time in which the PC was asleep is not counted as played', async () => {
+  const p = parts({ plan: { quick: [{ tables: 2, ms: 60000 }], long: [] } }), now = performance.now; let asleep = 0
+  performance.now = () => now.call(performance) + asleep
+  try {
+    const done = p.pc.start('quick'); await until('tables play', () => p.pc.session && /playing/.test(p.pc.view().text) && p.pc.session.view().session.totals.decisions > 5, 10000); await wait(500); assert.equal(p.pc.running, true)
+    asleep = 9000; await wait(300); assert.equal(p.pc.running, true, 'a PC that is busy for some seconds is no reason'); asleep = 9000 + 3600000; await done
+  } finally { performance.now = now }
+  const v = p.pc.view(); assert.equal(v.state, 'cancelled'); assert.match(v.text, SENTENCE); assert.match(v.text, /asleep.*No report was saved\. Please start it again\.$/); assert.deepEqual(fs.readdirSync(p.data), []); await wait(200); assert.deepEqual(processes(p.exe), [])
+})
+
 test('a PC that is too slow: the number of tables that went well is named and used for the long step', async () => {
   // From question 41 of a session on every answer comes too late, so one table finishes its time and two do not.
   const real = path.join(INPUTS, 'linux/mwcli'), slow = script('read line; id=${line%% *}; if [ "$id" -gt 40 ]; then sleep 2; fi; echo "$line" | ' + real + ' "$@"')
   const p = parts({ ...slow, plan: { quick: [1, 2, 4].map((tables) => ({ tables, ms: 700 })), long: [{ tables: 1, ms: 300 }, { tables: 2, ms: 60000 }, { tables: 4, ms: 300 }, { tables: 10, ms: 400, endurance: true }] } })
   await p.pc.start('long')
-  const { text, result } = p.pc.view(); assert.equal(result.ok, false); assert.equal(result.recommended, 1)
+  const { text, result } = p.pc.view(); assert.equal(result.ok, false); assert.equal(result.recommended, 1, text + ' ' + JSON.stringify(result.rows))
   assert.deepEqual(result.rows.map((r) => r.status), ['passed', 'failed', result.rows[2].status, 'passed']); assert.equal(result.rows[3].tables, 1, 'the long step plays the number that went well')
   assert.ok(result.rows[1].held >= 1); assert.equal(result.rows[1].code, 'too-slow'); assert.match(result.rows[1].text, /^Table \d was stopped because the solver was too slow three times in a row\.$/); assert.ok(result.rows[1].late >= 3)
   assert.match(text, /^This PC plays up to 1 table well at full speed\. With 2 tables there was a problem: Table \d was stopped/); assert.ok(!/undefined/.test(JSON.stringify(result)))

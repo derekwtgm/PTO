@@ -4,7 +4,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const SRC = path.resolve(__dirname, '../..'), option = (name, otherwise) => { const i = process.argv.indexOf('--' + name); return i < 0 ? otherwise : process.argv[i + 1] }
 const only = option('only', null), parallel = Number(option('parallel', 2)), out = option('out', null)
-const FILES = ['errors', 'decision', 'solver', 'table', 'session', 'history', 'stats']
+const FILES = ['errors', 'decision', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
 
 // [file, original text, broken text, tests that should notice]
 const FAULTS = [
@@ -23,6 +23,8 @@ const FAULTS = [
  ['table.js', "expires: turnStarted + LIMIT_MS", "expires: turnStarted + 2 * LIMIT_MS", 'table'],
  ['table.js', "if (top > second && !t.players[who].folded && got[who] >= top - second) got[who] -= top - second", "", 'table'],
  ['table.js', "(this.#counted ? this.#counted[k] : 0)", "0", 'table'],
+ ['table.js', "before[i] - p.stack + this.t.awards[i]", "0", 'table'],
+ ['decision.js', "(chips / bb >= 999.95 ? WHOLE : TENTHS).format(chips / bb)", "(chips / bb).toFixed(1)", 'table'],
  ['decision.js', "if (reply.build !== build)", "if (false)", 'decision'],
  ['decision.js', "if (reply.id !== id)", "if (false)", 'decision session'],
  ['decision.js', "if (!supported)", "if (false)", 'decision'],
@@ -50,6 +52,10 @@ const FAULTS = [
  ['session.js', "seed: run.seed })", "seed: run.seed + config.tables })", 'session-tables'],
  ['table.js', "(seed ^ Math.imul(table, 0x9e3779b9)", "(seed", 'table'],
  ['session.js', "else if (run.since !== null) { run.playedMs += now - run.since; run.since = null }", "", 'session'],
+ ['session.js', "paused && ready && this.#reason.code.startsWith('solver-') ? READY_AGAIN : this.#reason", "this.#reason", 'session'],
+ ['session.js', "Math.ceil(this.count * share)", "Math.ceil(Math.min(this.count, 2000) * share)", 'session'],
+ ['session.js', "startsWith('solver-') ?", "length ?", 'session'],
+ ['solver.js', "if (!job.child || job.reaper || ", "if (!job.child || ", 'solver'],
  ['solver.js', "if (!job.test) job.fail", "job.fail", 'solver'],
  ['solver.js', "job.child.kill('SIGKILL')", "job.child.kill()", 'solver'],
  ['solver.js', "this.#active.size < this.slots", "true", 'solver'],
@@ -58,25 +64,43 @@ const FAULTS = [
  ['solver.js', "!== this.sha256", "=== 'x'", 'solver'],
  ['solver.js', "else if (code !== 0) job.fail", "else if (false) job.fail", 'solver'],
  ['history.js', "NAME.test(name)", "name.length > 0", 'history'],
- ['history.js', "this.#size > this.#limits.fileLimit) return", "false) return", 'history'],
+ ['history.js', "this.#size + line.length > this.#limits.file", "false", 'history'],
+ ['history.js', "let sum = this.#limits.file ", "let sum = 0 ", 'history'],
+ ['history.js', "if (sum > this.#limits.folder) await", "if (sum > this.#limits.folder + this.#limits.file) await", 'history'],
+ ['history.js', "part.padStart(4, '0')", "part", 'history'],
+ ['history.js', "await fs.promises.truncate(file, size).catch(() => {}); ", "", 'history'],
+ ['history.js', "entry.text = text + entry.text; ", "", 'history'],
+ ['history.js', "this.#timer ??= setTimeout(() => this.flush(), this.againMs).unref()", "", 'history'],
+ ['history.js', "if (entry.text.length <= this.#limits.waiting) return", "return", 'history'],
  ['history.js', "s.replaceAll('\"', '\"\"')", "s", 'history'],
  ['stats.js', "if (raises === 1) f.add('threeOpp')", "if (raises >= 1) f.add('threeOpp')", 'history'],
 ]
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-faults-'))
-async function one([file, a, b, tests], i) {
-  const dir = path.join(work, 'f' + i), copy = (rel) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.cpSync(path.join(SRC, rel), path.join(dir, rel), { recursive: true }) }
-  for (const rel of ['app/engine', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]) copy(rel)
-  const target = path.join(dir, 'app/service', file), text = fs.readFileSync(target, 'utf8'), result = { number: i, file, rule: a.trim(), brokenTo: b.trim() }
-  if (text.split(a).length !== 2) return { ...result, outcome: 'the original text was not found exactly once' }
-  fs.writeFileSync(target, text.replace(a, () => b))
+/** A copy of the core and its tests in a folder of its own. */
+function copyTo(name) {
+  const dir = path.join(work, name)
+  for (const rel of PARTS) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.cpSync(path.join(SRC, rel), path.join(dir, rel), { recursive: true }) }
+  return dir
+}
+/** Runs these tests in a copy. noticed: null when they all pass, or the name of the first test that does not. */
+async function run(dir, tests) {
   const p = spawn(process.execPath, ['--test', '--test-timeout=30000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
   let said = ''; p.stdout.on('data', (d) => { said += d })
   const end = setTimeout(() => p.kill('SIGKILL'), 90000), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
   clearTimeout(end); fs.rmSync(dir, { recursive: true, force: true })
-  return { ...result, outcome: code === 0 ? 'NOT NOTICED' : 'noticed', by: (/^not ok \d+ - (.*)/m.exec(said) || [null, 'the test run ended with ' + code])[1] }
+  return code === 0 ? null : (/^not ok \d+ - (.*)/m.exec(said) || [null, 'the test run ended with ' + code])[1]
+}
+async function one([file, a, b, tests], i) {
+  const dir = copyTo('f' + i), target = path.join(dir, 'app/service', file), text = fs.readFileSync(target, 'utf8'), result = { number: i, file, rule: a.trim(), brokenTo: b.trim() }
+  if (text.split(a).length !== 2) return { ...result, outcome: 'the original text was not found exactly once' }
+  fs.writeFileSync(target, text.replace(a, () => b))
+  const by = await run(dir, tests); return { ...result, outcome: by ? 'noticed' : 'NOT NOTICED', by }
 }
 ;(async () => {
+  // Without a fault every test has to pass in such a copy. Otherwise "noticed" would mean nothing.
+  const wrong = await run(copyTo('control'), [...new Set(FAULTS.flatMap((f) => f[3].split(' ')))].join(' '))
+  if (wrong) { console.log('Even without a fault a test does not pass: ' + wrong); fs.rmSync(work, { recursive: true, force: true }); process.exitCode = 2; return }
   const list = FAULTS.map((f, i) => [f, i]).filter(([, i]) => !only || only.split(',').map(Number).includes(i)), results = []
   await Promise.all(Array.from({ length: parallel }, async () => { while (list.length) { const [f, i] = list.shift(), r = await one(f, i); results.push(r); console.log(r.outcome.padEnd(12), String(i).padStart(3), r.file.padEnd(12), r.rule.slice(0, 80).replace(/\n/g, ' '), '|', r.by || '') } }))
   fs.rmSync(work, { recursive: true, force: true }); results.sort((x, y) => x.number - y.number)

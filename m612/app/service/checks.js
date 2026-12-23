@@ -5,6 +5,7 @@ const { EventEmitter } = require('node:events'), { setTimeout: delay } = require
 const { UserError } = require('./errors.js'), { refusal } = require('./http.js')
 
 const GIB = 1024 ** 3, MIB = 1024 ** 2
+const ASLEEP_MS = 10000                  // longer than any busy PC lets a timer wait
 const gigabytes = (bytes) => (bytes / GIB).toFixed(bytes < 100 * GIB ? 1 : 0) + ' GB'
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 
@@ -35,10 +36,10 @@ const ALLOW = 'Open Windows Security, look under "Protection history" and allow 
 const WAIT = { status: 'running', text: 'Checking…' }
 
 class Diagnostics extends EventEmitter {
-  /** o: { solver, solverCheck, monitor, settings, history, data (folder), files() -> files result|null, launcher: boolean, restarted: number, log, limitMs } */
+  /** o: { solver, solverCheck, monitor, settings, history, data (folder), files() -> files result|null, hotkey() -> does Ctrl+Alt+F12 belong to us? true|false|null (not known), launcher: boolean, restarted: number, log, limitMs } */
   constructor(o) {
     super()
-    this.o = { limitMs: 60000, ...o }; this.running = null
+    this.o = { limitMs: 60000, hotkey: () => null, ...o }; this.running = null
     this.items = [
       ['solver', 'Live solver', () => this.checkSolver()],
       ['solver-answer', 'Answer of the solver', () => this.checkAnswer()],
@@ -47,14 +48,16 @@ class Diagnostics extends EventEmitter {
       ['memory', 'Free memory', () => this.checkMemory()],
       ['processor', 'Processor', () => this.checkProcessor()],
       ['system', 'Windows version', () => this.checkSystem()],
-      ['settings', 'Saved settings', () => this.checkSettings()],
+      ['settings', 'Saved settings', async () => this.settingsNow()],
     ].map(([id, label, check]) => ({ id, label, check, result: WAIT }))
     o.solver.on('status', () => this.emit('change'))
   }
 
   view() {
     const row = (id, label, { status, text, fix, action }) => ({ id, label, status, text, fix: fix || null, action: action || null })
-    const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, ['solver', 'solver-answer'].includes(i.id) ? this.solverNow(i.result) : i.result))]
+    const now = { solver: (r) => this.solverNow(r), 'solver-answer': (r) => this.solverNow(r), settings: (r) => (r === WAIT ? r : this.settingsNow()) }      // these can change after the check
+    const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, Object.hasOwn(now, i.id) ? now[i.id](i.result) : i.result))]
+    if (this.o.hotkey() === false) rows.push(row('key', 'Emergency key', { status: 'warn', text: 'Another program uses the keys Ctrl+Alt+F12, so they do not stop play.', fix: 'Use the red button or the Esc key in this window, or Emergency stop in the small EightMax Workbench window.' }))
     if (this.o.history.problem) rows.push(row('history', 'History', { status: 'warn', text: this.o.history.problem, fix: 'Check that the disk is not full. The downloads still contain the newest decisions.' }))
     if (this.o.restarted > 0) rows.push(row('restart', 'Restart of the inner program', { status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (' + plural(this.o.restarted, 'time') + '). All tables were stopped.',
       fix: 'You can press Start again. If it happens often, restart the PC and use "Test this PC".' }))
@@ -158,7 +161,7 @@ class Diagnostics extends EventEmitter {
     return { status: 'warn', text: name + ', build ' + build + '. This program was made for newer versions.', fix: 'Install the newest updates: Start > Settings > Windows Update.' }
   }
 
-  async checkSettings() {
+  settingsNow() {
     const { problem } = this.o.settings
     return problem ? { status: 'warn', ...problem } : { status: 'ok', text: 'Your settings are saved.' }
   }
@@ -271,13 +274,13 @@ class PcTest extends EventEmitter {
       if (!opened) skip = 'Not played, because ' + plural(tables, 'table') + ' could not be opened.'
     }
     const report = this.#report(length, startedAt, answer, rows), data = JSON.stringify(report, null, 2) + '\n'
-    const file = 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json'
+    const file = 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json', target = path.join(this.o.dir, file)
     let note = ''
-    try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await fs.promises.writeFile(path.join(this.o.dir, file), data) } catch (e) {
+    try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await fs.promises.writeFile(target, data) } catch (e) {
       this.o.log('The test report could not be saved: ' + (e.code || e.message))
       note = ' The report could not be saved on the disk, but you can download it now.'
     }
-    if (signal.aborted) return null
+    if (signal.aborted) { await fs.promises.unlink(target).catch(() => {}); return null }      // cancelled in this very moment: "No report was saved" must be true
     this.#last = { file, data }
     const { readable, ...result } = report
     return { state: 'done', length, progress: 1, text: report.text + note, result: { ...result, file } }
@@ -288,12 +291,15 @@ class PcTest extends EventEmitter {
     const history = new this.o.History({ dir: null, keep: { decisions: 100, hands: 100, events: 1000 } })      // the history of the user is not touched
     const session = job.session = new this.o.Session({ solver: this.o.solver, history }), { signal } = job.stop
     const samples = [], take = (s) => samples.push(s), began = performance.now()
-    let opened = false, problem = null, code = null, view, end = Infinity
+    let opened = false, problem = null, code = null, view, end = Infinity, looked = performance.now()
     this.o.monitor.on('sample', take)
     try {
       session.start({ ...this.o.defaults, tables, speed: 'max', seed: SEED })
       while (performance.now() < end) {
         await delay(100, undefined, { signal }).catch(() => {})
+        // The clock goes on while the PC sleeps. That is no time in which tables have played well.
+        const gap = performance.now() - looked; looked += gap
+        if (gap > ASLEEP_MS) this.cancel('The PC was asleep or did not react for a while, so the test was ended. No report was saved. Please start it again.')
         if (signal.aborted) break
         view = session.view()
         const { state, reason } = view.session, held = view.tables.find((t) => t.held)
@@ -326,7 +332,7 @@ class PcTest extends EventEmitter {
   #why(held, code) {
     if (held) return 'Table ' + held.id + ' was stopped because ' + (HELD[code] || 'something unexpected happened in the program') + '.'
     if (code === 'check-too-slow') return 'The tables could not be opened in time.'
-    if (/^solver-/.test(code)) return 'The solver program could not be used any more. Look at the checks of the program and repair the files.'
+    if (/^solver-|^ready-again$/.test(code)) return 'The solver program could not be used any more. Look at the checks of the program and repair the files.'
     return 'The tables stopped unexpectedly.'
   }
 

@@ -59,20 +59,66 @@ test('the table download opens correctly in a spreadsheet', () => {
 
 test('the session download is complete and readable', () => { const h = new History({ build: 'b1' }); begin(h); record(h, 5); const j = JSON.parse(JSON.stringify(h.exportJson({ note: 1 }))); assert.equal(j.format, 'eightmax-workbench-session'); assert.equal(j.session.build, 'b1'); assert.equal(j.hands.length, 5); assert.equal(j.note, 1); assert.equal(j.statistics.bySeat.length, 8) })
 
-test('a file stops at its limit and says so, play goes on', async () => {
-  const dir = folder(), h = new History({ dir, fileLimit: 30000 }); begin(h); record(h, 60); await h.flush(); const f = path.join(dir, fs.readdirSync(dir)[0]), l = lines(dir)
-  assert.ok(fs.statSync(f).size <= 30200, String(fs.statSync(f).size)); assert.equal(l.at(-1).kind, 'note'); assert.equal(h.counts.hands, 60); assert.equal(h.problem, null)
+test('a full file is followed by the next one, and nothing of the session is missing', async () => {
+  const dir = folder(), h = new History({ dir, build: 'abc', limits: { file: 30000 } }); begin(h); const all = record(h, 60); h.end({ totals: { hands: 60 } }); await h.flush(); assert.equal(h.problem, null)
+  const files = fs.readdirSync(dir), base = files.find((f) => !/-\d+\.jsonl$/.test(f.slice(18))).replace('.jsonl', ''); assert.ok(files.length > 11, 'more than nine parts, or the order by number is not tested: ' + files.length)
+  const parts = files.map((_, i) => fs.readFileSync(path.join(dir, base + (i ? '-' + (i + 1) : '') + '.jsonl'), 'utf8')), read = parts.map((t) => t.trim().split('\n').map((l) => JSON.parse(l)))
+  parts.forEach((t, i) => assert.ok(t.length <= 30200, 'part ' + (i + 1) + ' has ' + t.length))
+  read.forEach((l, i) => { assert.deepEqual([l[0].kind, l[0].part, l[0].build, l[0].seed], ['session', i + 1, 'abc', 5], 'each part can be read on its own'); if (i < read.length - 1) assert.deepEqual(l.at(-1), { kind: 'note', text: 'This file is full. The session goes on in part ' + (i + 2) + '.' }) })
+  const l = read.flat(); assert.deepEqual(l.filter((x) => x.kind === 'decision').map(({ kind, ...d }) => d), JSON.parse(JSON.stringify(all))); assert.equal(l.filter((x) => x.kind === 'hand').length, 60); assert.equal(l.at(-1).kind, 'end')
+  assert.equal(l.filter((x) => x.kind === 'end').length, 1)
+})
+
+test('a very long session keeps its newest parts and never the one that is being written', async () => {
+  const dir = folder(), h = new History({ dir, limits: { file: 20000, folder: 70000 } }); begin(h)
+  let most = 0
+  for (let i = 0; i < 120; i++) { record(h, 1); await h.flush(); most = Math.max(most, fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0)) }
+  h.end({}); await h.flush(); const numbers = fs.readdirSync(dir).map((f) => Number(/-(\d+)\.jsonl$/.exec(f.slice(18))?.[1] || 1)).sort((a, b) => a - b)
+  assert.ok(numbers.at(-1) > 12, numbers.join()); assert.equal(numbers.length, 3); assert.ok(most > 50000 && most <= 70000, 'never more than the limit: ' + most); assert.deepEqual(numbers, numbers.map((_, i) => numbers.at(-1) - numbers.length + 1 + i), 'the newest parts, without a gap')
+  assert.equal(h.problem, null); assert.ok(fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f), 'utf8').includes('"kind":"end"')))
 })
 
 test('the oldest files make room, and nothing else in the folder is touched', async () => {
   const dir = folder(); fs.mkdirSync(dir); const put = (n) => fs.writeFileSync(path.join(dir, n), 'x'.repeat(1000))
   const ours = Array.from({ length: 9 }, (_, i) => '2026-01-0' + (i + 1) + '_120000_0000000' + i + '.jsonl'), foreign = ['my notes.txt', '2026-01-01_120000_00000000.jsonl.bak', 'x2026-01-01_120000_00000000.jsonl']; [...ours, ...foreign].forEach(put)
-  const h = new History({ dir, folderLimit: 4500 }); begin(h); record(h, 1); await h.flush(); const left = fs.readdirSync(dir); assert.deepEqual(left.filter((f) => f.startsWith('2026-01') && f.endsWith('.jsonl')).sort(), ours.slice(-4)); for (const f of foreign) assert.ok(left.includes(f)); assert.equal(left.length, 8)
+  const h = new History({ dir, limits: { file: 20000, folder: 24500 } }); begin(h); record(h, 1); await h.flush(); const left = fs.readdirSync(dir); assert.deepEqual(left.filter((f) => f.startsWith('2026-01') && f.endsWith('.jsonl')).sort(), ours.slice(-4)); for (const f of foreign) assert.ok(left.includes(f)); assert.equal(left.length, 8)
 })
 
 test('when nothing can be written, play goes on and the reason can be shown', async () => {
   const dir = folder(); fs.writeFileSync(dir, 'a file where the folder should be'); const h = new History({ dir }); begin(h); const all = record(h, 3); await h.flush(); assert.match(h.problem, /could not be saved .* Play goes on\./); assert.equal(h.counts.decisions, all.length)
   fs.rmSync(dir); h.event({ code: 'later', text: 'works again' }); await h.flush(); assert.equal(h.problem, null); assert.equal(lines(dir).at(-1).code, 'later')
+})
+
+/** For a moment every write fails like this. half: a part of the text arrives, as on a disk that is just full. */
+async function failing(code, work, half = false) {
+  const real = fs.promises.appendFile; let tries = 0
+  fs.promises.appendFile = async (file, text) => { tries++; if (half) await real(file, text.slice(0, Math.ceil(text.length * 0.6))); throw Object.assign(new Error(code), { code }) }
+  try { await work() } finally { fs.promises.appendFile = real }
+  return tries
+}
+const some = (h, from, n) => { for (let i = from; i < from + n; i++) h.add({ source: 'simulator', table: 1, hand: i, n: i, pad: 'x'.repeat(300) }); return from + n }
+const numbers = (dir) => lines(dir).filter((x) => x.kind === 'decision').map((x) => x.n)
+const upTo = (n) => Array.from({ length: n }, (_, i) => i)
+
+test('a file that another program holds for a moment costs no line', async () => {
+  const dir = folder(), h = new History({ dir, againMs: 50 }); begin(h); let n = some(h, 0, 10); await h.flush()
+  const tries = await failing('EBUSY', async () => { n = some(h, n, 10); await h.flush(); assert.match(h.problem, /another program uses the file.*Play goes on/); n = some(h, n, 10); await new Promise((r) => setTimeout(r, 200)) }); assert.ok(tries >= 3, 'tried again by itself: ' + tries)
+  const end = performance.now() + 3000; while (h.problem && performance.now() < end) await new Promise((r) => setTimeout(r, 10))      // nothing new is recorded, it is saved all the same
+  assert.equal(h.problem, null); n = some(h, n, 10); await h.flush(); assert.deepEqual(numbers(dir), upTo(n))
+})
+
+test('a disk that is full in the middle of a line leaves no broken line', async () => {
+  const dir = folder(), h = new History({ dir, againMs: 1e6 }); begin(h); let n = some(h, 0, 5); await h.flush()
+  for (let i = 0; i < 3; i++) await failing('ENOSPC', async () => { n = some(h, n, 5); await h.flush() }, true)
+  assert.match(h.problem, /the disk is full/); assert.deepEqual(numbers(dir), upTo(5)); n = some(h, n, 5); await h.flush(); assert.equal(h.problem, null); assert.deepEqual(numbers(dir), upTo(n))
+})
+
+test('what cannot be saved for a long time does not fill the memory, and the gap is told', async () => {
+  const dir = folder(), h = new History({ dir, againMs: 1e6, limits: { waiting: 20000 } }); begin(h); let n = some(h, 0, 5); await h.flush()
+  await failing('ENOSPC', async () => { for (let i = 0; i < 20; i++) { n = some(h, n, 10); await h.flush() } }); n = some(h, n, 3); await h.flush()
+  const l = lines(dir), got = numbers(dir), gap = l.findIndex((x) => x.kind === 'note'); assert.match(l[gap].text, /Lines are missing here/); assert.equal(l.filter((x) => x.kind === 'note').length, 1); assert.match(h.problem, /A part of the history of this session is missing/)
+  assert.deepEqual(got.slice(0, 5), upTo(5)); assert.ok(got.length > 20 && got.length < 70, String(got.length)); assert.deepEqual(got.slice(5), upTo(n).slice(n - got.length + 5), 'the newest are kept, without another gap')
+  made++; begin(h, { id: 'ffffffff-1' }); await h.flush(); assert.equal(h.problem, null, 'the next session has no gap')
 })
 
 test('the preflop statistics are those of 6.10', () => {

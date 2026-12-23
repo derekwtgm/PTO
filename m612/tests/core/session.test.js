@@ -1,6 +1,6 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
-const { validateConfig, defaults, STEPS } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
+const { validateConfig, defaults, STEPS, Timing } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
 const { FakeSolver, until, sleep, session, code, state, table, actions, MAX, rnd } = require('./helpers.js')
 
 test('tables open step by step, each step only after the earlier tables have proved themselves', async () => {
@@ -84,6 +84,26 @@ test('a missing solver pauses everything and nothing can start or go on without 
   assert.equal(code(() => s.resume()), 'solver-missing'); s.stop(); assert.equal(code(() => s.start(MAX)), 'solver-missing'); solver.state = 'ready'; assert.equal(code(() => s.start(MAX)), 'accepted'); s.stop()
 })
 
+test('when the solver is back, the page says what to press', async () => {
+  for (const problem of ['missing', 'blocked', 'not-ready']) {
+    const { s, solver } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2 }); await until(() => state(s) === 'running'); solver.state = problem
+    await until(() => state(s) === 'paused'); assert.equal(s.view().session.reason.code, 'solver-' + problem); solver.state = 'ready'
+    assert.deepEqual(s.view().session.reason, { code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' }); assert.equal(s.view().session.can.resume, true); solver.state = problem; assert.equal(s.view().session.reason.code, 'solver-' + problem)
+    solver.state = 'ready'; s.resume(); assert.equal(s.view().session.reason, null); s.pause(); assert.equal(s.view().session.reason.code, 'user'); s.stop()
+  }
+})
+
+test('typical and slow decision times are those of the whole session, not of its last minute', async () => {
+  const t = new Timing(5), all = []; assert.deepEqual(t.view(), { count: 0, last: null, p50: null, p95: null, max: null })
+  for (let i = 0; i < 40000; i++) { const ms = i < 30000 ? 200 + rnd(900) + Math.random() : 5 + Math.random() * 10; t.add(ms); all.push(ms) }
+  all.sort((a, b) => a - b); const at = (share) => all[Math.ceil(all.length * share) - 1], v = t.view(); assert.equal(t.recent.length, 5)
+  assert.ok(Math.abs(v.p50 - at(0.5)) <= 0.5 && Math.abs(v.p95 - at(0.95)) <= 0.5, JSON.stringify([v, at(0.5), at(0.95)])); assert.deepEqual([v.count, v.max, v.last === t.recent.at(-1)], [40000, all.at(-1), true])
+  const one = new Timing(); one.add(1500); assert.deepEqual([one.within(0.5), one.within(0.95), one.within(1)], [1500, 1500, 1500]); one.add(0.2); assert.deepEqual([one.within(0.5), one.within(0.95)], [0, 1500])
+  let slow = true; const { s, history } = session(() => ({ delay: slow ? 60 : 0 })); s.start({ ...MAX, tables: 10 }); await until(() => actions(s) > 700, 30000); slow = false; await until(() => actions(s) > 1000); const { p50 } = s.view().session; s.stop()
+  const times = history.decisions.map((d) => d.ms).sort((a, b) => a - b); assert.ok(Math.abs(p50 - times[Math.floor(times.length / 2)]) < 15 && p50 >= 55, p50 + ' and ' + times[Math.floor(times.length / 2)])
+  assert.equal(history.ended[0].decisionTimes.count, history.decisions.length); assert.deepEqual(history.ended[0].totals, s.view().session.totals); assert.deepEqual(s.summary(), history.ended[0])
+})
+
 test('a table that fails its check stops the opening of more tables', async () => {
   let fail = false
   const { s, solver } = session(() => fail ? { error: 'crash' } : { delay: 1 }); s.on('change', () => { if (s.view().session.step?.open === 4) fail = true }); s.start({ ...MAX, tables: 10 }); await until(() => state(s) === 'paused')
@@ -117,7 +137,7 @@ test('buttons are offered exactly when they work', async () => {
 
 test('holding a table by hand, speed changes, playing time', async () => {
   const { s } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2, speed: 'relaxed' }); assert.equal(code(() => s.hold(1)), 'not-running'); await until(() => state(s) === 'running', 8000)
-  s.setSpeed('max'); assert.equal(s.view().session.config.speed, 'max'); s.hold(1); const n = table(s, 1).stats.decisions; await sleep(60); assert.equal(table(s, 1).stats.decisions, n); assert.equal(table(s, 1).held.code, 'user'); assert.equal(code(() => s.hold(1)), 'already-held'); assert.equal(code(() => s.release(2)), 'not-held'); s.release(1); await until(() => table(s, 1).stats.decisions > n)
+  s.setSpeed('max'); assert.equal(s.view().session.config.speed, 'max'); s.hold(1); const n = table(s, 1).stats.decisions; await sleep(60); assert.equal(table(s, 1).stats.decisions, n); assert.deepEqual(table(s, 1).held, { code: 'user', text: 'You put this table on hold.', canRetry: true }); assert.equal(code(() => s.hold(1)), 'already-held'); assert.equal(code(() => s.release(2)), 'not-held'); s.release(1); await until(() => table(s, 1).stats.decisions > n)
   for (const id of [0, 3, 1.5, '1', null]) assert.equal(code(() => s.hold(id)), 'no-table'); assert.equal(code(() => s.setSpeed('warp')), 'bad-setting'); assert.equal(code(() => s.setSpeed('toString')), 'bad-setting')
   s.pause(); const played = s.view().session.playedMs; await sleep(50); assert.equal(s.view().session.playedMs, played); s.resume(); await sleep(50); assert.ok(s.view().session.playedMs >= played + 45); s.stop()
 })

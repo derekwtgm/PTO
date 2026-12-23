@@ -76,11 +76,24 @@ test('a report program that keeps its lines back is asked again and again instea
   fs.writeFileSync(m.file, '#!/bin/sh\nexit 9\n'); await until('gone', () => m.gpu.text === GPU_TEXT.ended, 1000); m.stop(); assert.deepEqual(processes(m.file), [])
 })
 
+const count = (m) => { try { return fs.readFileSync(m.file + '.starts', 'utf8').length / 2 } catch { return 0 } }
+
 test('a card that works later is found again; one that stops is no longer shown', async () => {
-  const m = make(null, { retryMs: 200 }); m.start(); assert.equal(m.gpu.text, GPU_TEXT.none)
-  fs.writeFileSync(m.file, '#!/bin/sh\necho "RTX, 1, 2, 3, 4"\nsleep 0.4\n', { mode: 0o755 })
-  await until('found', () => m.gpu.available, 2000); await until('gone', () => !m.gpu.available, 2000); assert.equal(m.gpu.text, GPU_TEXT.ended)
-  await until('found again', () => m.gpu.available, 2000)
+  const m = make(null, { retryMs: 400 }); m.start(); assert.equal(m.gpu.text, GPU_TEXT.none)
+  fs.writeFileSync(m.file, '#!/bin/sh\necho x >> "$0.starts"\necho "RTX, 1, 2, 3, 4"\nsleep 0.15\n', { mode: 0o755 })
+  await until('found', () => m.gpu.available, 2000); await until('given up', () => m.gpu.text === GPU_TEXT.ended, 2000); assert.equal(count(m), 4, 'three quick new starts, then it waits')
+  await wait(200); assert.equal(count(m), 4); await until('found again', () => m.gpu.available, 2000)
+})
+
+// After the PC has slept, the time for the next line is up before the report program can print it.
+test('a report program that falls silent is started again at once, and its last words are no news', async () => {
+  const m = make('echo x >> "$0.starts"\nif [ $(wc -l < "$0.starts") = 1 ]; then trap "" TERM; echo "RTX, 10, 2, 3, 4"; sleep 0.7; echo "RTX, 99, 2, 3, 4"; sleep 0.1; exit; fi\nn=20; while :; do echo "RTX, $n, 2, 3, 4"; n=$((n + 1)); sleep 0.1; done', { retryMs: 60000 }), seen = new Set(); m.start()
+  await until('the first program', () => m.gpu.percent === 10, 1000); const end = performance.now() + 1500; while (performance.now() < end) { seen.add(m.gpu.available ? m.gpu.percent : m.gpu.text); await wait(5) }
+  assert.equal(count(m), 2); assert.ok(!seen.has(99), 'the old program'); assert.ok(!seen.has(GPU_TEXT.ended)); assert.ok([...seen].filter((x) => x >= 20).length > 8, 'the new one goes on: ' + [...seen]); assert.equal(m.child.exitCode, null)
+})
+
+test('one that works for a while each time is started again each time', async () => {
+  const m = make('echo x >> "$0.starts"\nfor i in 1 2 3; do echo "RTX, 10, 2, 3, 4"; sleep 0.1; done', { retryMs: 60000, steadyMs: 200 }); m.start(); await until('many starts', () => count(m) >= 7, 6000); assert.notEqual(m.gpu.text, GPU_TEXT.ended)
 })
 
 test('a file that cannot be started', async () => {

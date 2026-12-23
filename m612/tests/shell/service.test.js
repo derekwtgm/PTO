@@ -100,7 +100,7 @@ test('what only the launcher can do is asked of it', async () => {
 
 /** The fields of section 6 of the specification. */
 const SHAPE = {
-  '': 'app,check,diagnostics,files,ok,performance,platform,rev,session,settings,solver,study,tables,time,v', app: 'build,launcher,milestone,name,version', session: 'audited,can,config,id,playedMs,reason,startedAt,state,step,text,totals',
+  '': 'app,check,diagnostics,files,ok,performance,platform,rev,session,settings,solver,study,tables,time,v', app: 'build,hotkey,launcher,milestone,name,version', session: 'audited,can,config,id,p50,playedMs,reason,startedAt,state,step,text,totals,waits',
   'session.can': 'emergency,pause,reset,resume,start,stop', 'session.totals': 'confirmed,decisions,hands,late,refused,retries,tournaments', 'session.config': 'blinds,mode,payouts,seats,seed,speed,stackBB,tables', solver: 'build,busy,queued,slots,status,text,version',
   performance: 'cpu,gpu,latency,memory,series', 'performance.cpu': 'name,percent,threads', 'performance.memory': 'appMB,percent,totalMB,usedMB', 'performance.latency': 'count,last,limit,max,over,p50,p95', 'performance.series': 'cpu,everyMs,gpu,memory,p50,p95',
   'tables.0': 'actions,actor,ante,bb,board,dealer,decision,hand,held,id,pot,result,sb,seats,stats,status,street,text,tournament', check: 'length,progress,result,state,text', 'diagnostics.0': 'action,fix,id,label,status,text', study: 'status,text,url', settings: 'last,showCards', 'settings.last': 'blinds,mode,payouts,seats,seed,speed,stackBB,tables',
@@ -123,7 +123,8 @@ test('playing through the interface of the dashboard', async () => {
   assert.equal(one.decisions.length, 5); assert.ok(one.decisions.every((d) => d.table === 1)); assert.ok(all.decisions[0].time >= all.decisions.at(-1).time, 'newest first'); assert.equal((await s.get('/api/history')).status, 200)
   for (const bad of ['table=11', 'table=0', 'table=x', 'limit=-1', 'limit=1e3', 'limit=100000']) assert.equal((await s.get('/api/history?' + bad)).status, 400, bad)
   const csv = await s.get('/api/export/decisions.csv'); assert.match(csv.headers['content-type'], /^text\/csv/); assert.match(csv.headers['content-disposition'], /^attachment; filename="EightMax-decisions-[\d-]+\.csv"$/); assert.equal(csv.text.trim().split('\r\n').length, end.session.totals.decisions + 1)
-  const json = await s.get('/api/export/session.json'), saved = json.json; assert.match(json.headers['content-disposition'], /filename="EightMax-session-[\d-]+\.json"/); assert.equal(saved.decisions.length, end.session.totals.decisions); assert.equal(saved.app.build, build); assert.equal(saved.solver.version, '5.39'); assert.ok(saved.pc.logicalProcessors > 0 && saved.decisionTimes.count > 0)
+  const json = await s.get('/api/export/session.json'), saved = json.json; assert.match(json.headers['content-disposition'], /filename="EightMax-session-[\d-]+\.json"/); assert.equal(saved.decisions.length, end.session.totals.decisions); assert.equal(saved.app.build, build); assert.equal(saved.solver.version, '5.39'); assert.ok(saved.pc.logicalProcessors > 0)
+  const { totals, playedMs, decisionTimes, audited } = saved.summary; assert.deepEqual([totals, playedMs, audited], [end.session.totals, end.session.playedMs, end.session.audited]); assert.equal(decisionTimes.count, end.session.totals.decisions); assert.equal(decisionTimes.p50, end.session.p50); assert.equal(end.session.waits, null)
   await s.good('/api/settings', { showCards: false }); assert.equal((await s.state()).settings.showCards, false); assert.equal((await s.post('/api/settings', { showCards: 1 })).status, 400)
   s.send({ op: 'quit' }); await s.ended; const again = await start({ data: s.data }); assert.deepEqual((await again.state()).settings, { last: { ...FAST, seed: null, speed: 'max' }, showCards: false })
   assert.ok((await again.state()).rev > end.rev, 'the numbers go on rising after a restart')
@@ -132,9 +133,50 @@ test('playing through the interface of the dashboard', async () => {
 test('"Test this PC" and the diagnostics through the dashboard', async () => {
   const s = await start(), stream = await s.stream(); assert.equal((await s.get('/api/check/report')).status, 404); assert.equal((await s.post('/api/check/run', { length: 'huge' })).status, 400); assert.equal((await s.post('/api/check/cancel')).status, 409)
   await s.good('/api/check/run', { length: 'quick' }); await stream.when('runs', (v) => v.check.state === 'running' && /playing 1 table/.test(v.check.text), 20000); await s.event('status', (e) => e.playing && e.state === 'idle' && /Step 2 of 7/.test(e.text))
-  const v = await stream.when('its times are shown', (x) => x.performance.latency.count > 5, 10000); assert.equal(v.session.state, 'idle'); assert.equal(v.tables.length, 0); await s.good('/api/check/cancel'); const c = await stream.when('cancelled', (x) => x.check.state === 'cancelled'); assert.match(c.check.text, SENTENCE); await until('told', () => !s.events.at(-1).playing)
-  await wait(200); assert.deepEqual(solvers(), []); assert.deepEqual(fs.readdirSync(path.join(s.data, 'reports')), [])
+  const v = await stream.when('its times are shown', (x) => x.performance.latency.count > 5, 10000); assert.equal(v.session.state, 'idle'); assert.equal(v.tables.length, 0); assert.match(v.session.waits, /^The test of this PC is running\. Wait .*cancel it first\.$/); assert.equal(v.session.can.start, false)
+  const refused = await s.post('/api/session/start', { config: FAST }); assert.deepEqual([refused.json.code, refused.json.message], ['test-running', v.session.waits]); await s.good('/api/check/cancel'); const c = await stream.when('cancelled', (x) => x.check.state === 'cancelled'); assert.match(c.check.text, SENTENCE); await until('told', () => !s.events.at(-1).playing)
+  await wait(200); assert.deepEqual(solvers(), []); assert.deepEqual(fs.readdirSync(path.join(s.data, 'reports')), []); assert.deepEqual([(await s.state()).session.waits, (await s.state()).session.can.start], [null, true])
   await s.good('/api/diagnostics/run'); const d = await stream.when('checked', (x) => x.diagnostics.every((r) => r.status !== 'running'), 20000); for (const r of d.diagnostics) assert.equal(r.status, r.id === 'disk' || r.id === 'memory' ? r.status : 'ok', r.id + ': ' + r.text)
+})
+
+test('a paused session waits for the end of the PC test, and its download keeps its own numbers', async () => {
+  const s = await start(), stream = await s.stream(); await play(s); await s.good('/api/session/pause'); const mine = (await s.state()).session, numbers = async () => (await s.get('/api/export/session.json')).json; const before = await numbers(); assert.equal(before.summary.decisionTimes.count, mine.totals.decisions)
+  await s.good('/api/check/run', { length: 'quick' }); const v = await stream.when('the test has played', (x) => /playing/.test(x.check.text) && x.performance.latency.count > mine.totals.decisions + 5, 30000)
+  assert.deepEqual([v.session.state, v.session.can.resume, v.session.can.stop, typeof v.session.waits], ['paused', false, true, 'string']); assert.equal((await s.post('/api/session/resume')).json.message, v.session.waits)
+  assert.deepEqual((await numbers()).summary, before.summary, 'saved while the test plays'); await s.good('/api/check/cancel'); await s.good('/api/session/resume'); await until('goes on', async () => (await s.state()).session.totals.decisions > mine.totals.decisions + 3, 10000)
+  await s.good('/api/session/emergency'); const { totals } = (await s.state()).session; await s.good('/api/session/reset'); assert.deepEqual((await numbers()).summary.totals, totals, 'also after Reset')
+})
+
+test('the solver is gone while tables play: the files are checked again, and later the page says what to press', async () => {
+  let exe; const own = programFolder((a) => { withFakePlatform(a); exe = path.join(a, 'solver', WINE ? 'mwcli.exe' : 'mwcli') }), s = await start({ app: own }), stream = await s.stream(), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what)
+  const files = (o) => s.send({ op: 'files', result: { state: 'done', ok: true, count: 41, at: Date.now(), restored: [], problems: [], antivirus: false, text: 'x', ...o } })
+  await play(s, { speed: 'fast' }); assert.deepEqual(asked(), []); await until('taken away', () => { try { fs.renameSync(exe, exe + '.away'); return true } catch { return false } })      // Windows does not give a program away while it runs
+  const v = await stream.when('paused', (x) => x.session.state === 'paused', 10000); assert.equal(v.session.reason.code, 'solver-missing'); await until('asked', () => asked().length); files({ ok: false, antivirus: true, text: 'Windows Security removed a file.' })
+  await stream.when('told', (x) => x.diagnostics.find((d) => d.id === 'files').status === 'fail'); await wait(500); assert.deepEqual(asked(), ['check-files'], 'asked once'); assert.equal((await s.post('/api/session/resume')).json.code, 'solver-missing')
+  fs.renameSync(exe + '.away', exe); files({ restored: ['x'] }); const again = await stream.when('ready again', (x) => x.session.reason && x.session.reason.code === 'ready-again', 20000); assert.equal(again.session.state, 'paused'); assert.match(again.session.reason.text, /Press Resume/); assert.equal(again.session.can.resume, true)
+  await s.good('/api/session/resume'); await until('plays', async () => (await s.state()).session.totals.decisions > v.session.totals.decisions, 10000); assert.deepEqual(asked(), ['check-files'])
+})
+
+test('whether the emergency key belongs to the program is shown', async () => {
+  const s = await start(), stream = await s.stream(), row = (v) => v.diagnostics.find((d) => d.id === 'key'); assert.equal((await s.state()).app.hotkey, null); assert.equal(row(await s.state()), undefined)
+  s.send({ op: 'hotkey', works: false }); const v = await stream.when('told', (x) => x.app.hotkey === false); assert.equal(row(v).status, 'warn'); assert.match(row(v).text, SENTENCE); assert.match(row(v).fix, SENTENCE)
+  s.send({ op: 'hotkey', works: 'yes' }); s.send({ op: 'hotkey' }); s.send({ op: 'hotkey', works: true }); const w = await stream.when('works', (x) => x.app.hotkey === true); assert.equal(row(w), undefined)
+})
+
+// Windows needs some time to end a process, and refuses a second order in that time. Node tells that as an error of the child.
+test('emergency stop while the solver processes are slow to end', LINUX, async () => {
+  const slow = path.join(folder('preload'), 'slow.js'); fs.writeFileSync(slow, `const { ChildProcess } = require('node:child_process'), { kill } = ChildProcess.prototype
+ChildProcess.prototype.kill = function (signal) {
+  if (this._handle && !this._handle.slow) { const h = this._handle, real = h.kill.bind(h); let first = true; h.slow = true; h.kill = (s) => { if (!first) return -1; first = false; setTimeout(() => { try { real(s) } catch {} }, 40); return 0 } }
+  return kill.call(this, signal)
+}`)
+  const s = await start({ env: { NODE_OPTIONS: '--require=' + slow } }), stream = await s.stream()
+  for (let round = 0; round < 8; round++) {
+    await s.good('/api/session/start', { config: { ...FAST, tables: 4 } }); await stream.when('the solver is busy', (v) => v.solver.busy >= 1 && v.session.totals.decisions > 5, 20000)
+    if (round % 2) await s.good('/api/session/emergency'); else s.send({ op: 'emergency', source: 'hotkey' })
+    const v = await stream.when('stopped', (x) => x.session.state === 'emergency', 2000); await until('all ended', async () => (await s.state()).solver.busy === 0, 2000); assert.deepEqual(solvers(), []); assert.equal((await s.state()).session.totals.decisions, v.session.totals.decisions); await s.good('/api/session/reset')
+  }
+  assert.equal(s.exit, null); assert.doesNotMatch(s.log, /RangeError|did not stop cleanly|Unexpected/)
 })
 
 test('Solver study through the dashboard', async () => {

@@ -89,8 +89,8 @@ async function run(o) {
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
   const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
-  let files = o.files
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return history.problem || platformHistory.problem } }, data: o.data, files: () => files, launcher: o.launcher, restarted: o.restarted, log })
+  let files = o.files, hotkey = null      // hotkey: does Ctrl+Alt+F12 belong to us? The launcher tells.
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return history.problem || platformHistory.problem } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
   const platform = loadPlatform({ solver, history: platformHistory, UserError })
 
   // ---- simulator, platform and test never play at the same time
@@ -104,19 +104,20 @@ async function run(o) {
   }
   const platformOn = () => connecting || platform.playing
   const playing = () => session.playing || test.running || platformOn()
+  const TESTING = 'The test of this PC is running. Wait until it is finished, or cancel it first.'
+  const CONNECTED = 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.'
 
   function onlyOne(who) {
     if (closing) throw new UserError('closing', 'The program is closing. Start "EightMax Workbench.exe" again to go on.')
-    if (test.running) throw new UserError('test-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.')
-    if (who !== 'platform' && platformOn()) throw new UserError('platform-connected', 'The program is connected to a platform. Press Disconnect there first: simulator and platform never play at the same time.')
+    if (test.running) throw new UserError('test-running', TESTING)
+    if (who !== 'platform' && platformOn()) throw new UserError('platform-connected', CONNECTED)
     if (who !== 'session' && session.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
     if (session.state === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first.')
   }
 
   /** Emergency stop of everything that plays. Never refuses. */
   function halt(source) {
-    session.emergency(source)
-    const parts = [() => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => solver.killAll()]
+    const parts = [() => session.emergency(source), () => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => solver.killAll()]
     for (const stop of parts) try { stop() } catch (e) { log('A part did not stop cleanly: ' + (e && e.stack || e)) }
   }
 
@@ -124,8 +125,9 @@ async function run(o) {
 
   let rev = Date.now()                 // goes on rising after a restart of the service, so an open page never takes a new state for an old one
   function state() {
-    const view = session.view()
-    return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher }, session: view.session, solver: solver.status(), performance: monitor.view(), tables: view.tables,
+    const view = session.view(), waits = test.running ? TESTING : platformOn() ? CONNECTED : null      // why the simulator cannot start or go on now
+    if (waits) Object.assign(view.session.can, { start: false, resume: false })
+    return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher, hotkey }, session: { ...view.session, waits }, solver: solver.status(), performance: monitor.view(), tables: view.tables,
       platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), settings: settings.view() }
   }
 
@@ -138,8 +140,10 @@ async function run(o) {
 
   // The key itself is kept only as long as something could still repeat it: a minute after its last use.
   let keyUses = 0, keyUsedAt = 0
+  /** People copy more than the key: quotation marks, "Bearer", "Authorization:", characters that nobody sees. */
+  const bareKey = (text) => { for (let before = null; before !== text;) { before = text; text = text.replace(/[\u200b-\u200d\u2060]/g, '').trim().replace(/^(["'`])(.*)\1$/s, '$2').replace(/^(authorization\s*:|bearer\s)/i, '') } return text }
   async function withKey(key, use) {
-    if (typeof key !== 'string' || !/^[\x21-\x7e]{8,500}$/.test(key = key.trim())) throw refusal(400, 'bad-key', 'Paste the whole key that the platform gave you for your bot.')
+    if (typeof key !== 'string' || !/^[\x21-\x7e]{8,500}$/.test(key = bareKey(key))) throw refusal(400, 'bad-key', 'Paste the whole key that the platform gave you for your bot.')
     secrets.add(key); keyUses++
     try {
       const { ok, text } = await use(key) || {}
@@ -187,8 +191,8 @@ async function run(o) {
     },
     'GET /api/export/decisions.csv': (query) => download('EightMax-' + (recorded(query) === history ? '' : 'platform-') + 'decisions-' + today() + '.csv', 'text/csv', recorded(query).exportCsv()),
     'GET /api/export/session.json': (query) => {
-      const { version, build } = solver.status(), { cpu, memory, latency } = monitor.view(), from = recorded(query)
-      return download('EightMax-' + (from === history ? 'session-' : 'platform-') + today() + '.json', 'application/json', JSON.stringify(from.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB }, ...(from === history ? { decisionTimes: latency } : {}) })))
+      const { version, build } = solver.status(), { cpu, memory } = monitor.view(), from = recorded(query)
+      return download('EightMax-' + (from === history ? 'session-' : 'platform-') + today() + '.json', 'application/json', JSON.stringify(from.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB } }, from === history ? session.summary() : null)))
     },
     'POST /api/check/run': ({ length }) => { onlyOne('test'); test.start(length) },
     'POST /api/check/cancel': () => { if (!test.running) throw new UserError('no-test', 'No test is running.'); test.cancel() },
@@ -228,6 +232,12 @@ async function run(o) {
   function changed() { dashboard.push(); tell() }
   for (const part of [session, settings, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
   monitor.on('sample', () => dashboard.push())
+  // A solver that worked and is suddenly gone: what the launcher found at the start is no longer true, so it looks again.
+  let worked = false
+  solver.on('status', ({ status }) => {
+    if (status === 'ready') worked = true
+    else if (worked && ['missing', 'blocked'].includes(status)) { worked = false; if (o.launcher && files && files.state === 'done' && files.ok) ask('check-files') }
+  })
   dashboard.on('dashboards', tell)
 
   // ---- nobody watches
@@ -271,6 +281,7 @@ async function run(o) {
       dashboard.listFiles()              // a repaired page file or solver becomes usable again
       diagnostics.runAgain()
     },
+    hotkey(works) { hotkey = works; changed() },
   }
 
   monitor.start()
@@ -334,6 +345,7 @@ function withLauncher() {
       run({ token: m.token, port: m.port, data: m.data, files: m.files || null, restarted: Number(m.restarted) || 0, launcher: true }).catch(crash)
     },
     files(m) { if (service && m.result && typeof m.result === 'object') service.files(m.result) },
+    hotkey(m) { if (service && typeof m.works === 'boolean') service.hotkey(m.works) },
     emergency(m) { if (service) service.halt(m.source === 'hotkey' ? 'hotkey' : 'launcher') },
     quit() { if (service) service.close('the launcher asked for it'); else leave(0) },
   }

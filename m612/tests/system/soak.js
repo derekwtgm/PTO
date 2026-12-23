@@ -62,19 +62,27 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
   }
   clearInterval(sampler); stream.close(); const over = await s.quit()
   if (over.code !== 0) problem('the service ended with ' + JSON.stringify(over))
-  // the files must contain exactly what the totals say
-  const files = fs.readdirSync(path.join(data, 'history')).filter((f) => f.endsWith('.jsonl')), found = { decisions: 0, hands: 0 }, times = []; let big = false
-  for (const f of files) {
-    const text = fs.readFileSync(path.join(data, 'history', f), 'utf8').trim().split('\n'), ids = new Set(); if (/"kind":"note"/.test(text.at(-1))) big = true
-    for (const l of text) { const x = JSON.parse(l); if (x.kind === 'decision') { found.decisions++; times.push(x.ms); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + f); ids.add(x.id) } if (x.kind === 'hand') { found.hands++; const paid = new Map(); for (const a of x.actions) paid.set(a.seat, (paid.get(a.seat) || 0) + a.paid) } }
-  }
-  if (!big && (found.decisions !== totals.decisions || found.hands !== totals.hands)) problem('files hold ' + JSON.stringify(found) + ', totals say ' + JSON.stringify(totals))
+  // The files must contain exactly what the totals say. A long session has several files. Beyond 300 MB the oldest files are removed, and only them.
+  const place = path.join(data, 'history'), sessions = new Map(), times = [], kept = { files: 0, MB: 0, decisions: 0, hands: 0, filesRemoved: false }
+  for (const f of fs.readdirSync(place)) { const [, name, part = 1] = /^(.*_[0-9a-f]{8})(?:-(\d+))?\.jsonl$/.exec(f); if (!sessions.has(name)) sessions.set(name, []); sessions.get(name)[part - 1] = f; kept.files++; kept.MB += fs.statSync(path.join(place, f)).size / 2 ** 20 }
+  const names = [...sessions.keys()].sort(); kept.MB = Math.round(kept.MB); if (names.length < rounds.length) kept.filesRemoved = true; if (names.length > rounds.length) problem('more files than sessions')
+  names.forEach((name, i) => {
+    const parts = sessions.get(name), first = parts.findIndex(Boolean), ids = new Set(), round = rounds[rounds.length - names.length + i], count = { decision: 0, hand: 0, session: 0, end: 0 }
+    if (first > 0) { kept.filesRemoved = true; if (i > 0) problem('a part of ' + name + ' is missing although older files are there') }
+    for (let k = first; k < parts.length; k++) {
+      if (!parts[k]) { problem('part ' + (k + 1) + ' of ' + name + ' is missing'); continue }
+      for (const l of fs.readFileSync(path.join(place, parts[k]), 'utf8').trim().split('\n')) { const x = JSON.parse(l); count[x.kind] = (count[x.kind] || 0) + 1; if (x.kind === 'decision') { times.push(x.ms); if (ids.has(x.id)) problem('decision ' + x.id + ' twice in ' + name); ids.add(x.id) } }
+    }
+    kept.decisions += count.decision; kept.hands += count.hand; if (count.end !== 1 || count.session !== parts.length - first) problem(name + ' has ' + count.end + ' ends and ' + count.session + ' beginnings in ' + (parts.length - first) + ' files')
+    if (first === 0 && (count.decision !== round.decisions || count.hand !== round.hands)) problem(name + ' holds ' + count.decision + ' decisions and ' + count.hand + ' hands, the session had ' + round.decisions + ' and ' + round.hands)
+  })
+  if (kept.filesRemoved && kept.MB < 200) problem('files were removed although there is room')
   if (audited.hands !== totals.hands || audited.actions > totals.decisions) problem('rule check saw ' + JSON.stringify(audited))
   // over all decisions of the run, not over the few hundred that the dashboard looks at
   times.sort((a, b) => a - b); const within = (share) => Math.round(times[Math.min(times.length - 1, Math.ceil(times.length * share) - 1)] * 10) / 10
   const third = Math.max(1, Math.floor(samples.length / 3)), mean = (l, k) => l.reduce((n, x) => n + x[k], 0) / l.length, early = samples.slice(third, 2 * third), late = samples.slice(-third)
   const memory = early.length ? { middleMB: Math.round(mean(early, 'rssMB')), endMB: Math.round(mean(late, 'rssMB')), filesMiddle: Math.round(mean(early, 'files')), filesEnd: Math.round(mean(late, 'files')) } : null
-  const result = { test: 'stability run of the complete service', ranOn: { system: os.type() + ' ' + os.release(), processors: os.availableParallelism(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, program: JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), minutes: +((Date.now() - began) / 60000).toFixed(1), tables: T, totals, audited, decisionTimeMs: { p50: within(0.5), p95: within(0.95), max: Math.round(Math.max(worst.max, times.at(-1)) * 10) / 10, over: worst.over, measured: times.length }, statesChecked: seen.states, tablePicturesChecked: seen.tables, presses, memory, samples, rounds, serviceLogTail: s.log.slice(-1500), problems, ok: problems.length === 0 }
+  const result = { test: 'stability run of the complete service', ranOn: { system: os.type() + ' ' + os.release(), processors: os.availableParallelism(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, program: JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), minutes: +((Date.now() - began) / 60000).toFixed(1), tables: T, totals, audited, decisionTimeMs: { p50: within(0.5), p95: within(0.95), max: Math.round(Math.max(worst.max, times.at(-1)) * 10) / 10, over: worst.over, measured: times.length }, history: kept, statesChecked: seen.states, tablePicturesChecked: seen.tables, presses, memory, samples, rounds, serviceLogTail: s.log.slice(-1500), problems, ok: problems.length === 0 }
   if (out) fs.writeFileSync(out, JSON.stringify(result, null, 1) + '\n')
   console.log(JSON.stringify({ ...result, rounds: rounds.length, samples: undefined, program: undefined }, null, 1)); assert.equal(problems.length, 0)
 })().catch((e) => { console.error(e); process.exit(1) })

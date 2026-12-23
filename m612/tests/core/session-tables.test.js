@@ -21,5 +21,5 @@ const inputs = process.env.EMW_INPUTS
 test('ten tables with the real solver 5.39 for ten seconds', { skip: inputs ? false : 'EMW_INPUTS is not set' }, async () => {
   const { Solver } = require('../../app/service/solver.js'), exe = path.join(inputs, 'linux/mwcli'), solver = new Solver({ exe, sha256: require('../../tools/inputs.json').linux['solver/mwcli'].sha256 }); assert.ok((await solver.verify()).ok && (await solver.selfTest()).ok)
   const { s, history } = session(null, { solver }); s.start({ ...MAX, tables: 10, mode: 'tournament', payouts: 'top3', blinds: 'rising' }); await until(() => state(s) === 'running', 20000); await sleep(8000); s.stop(); const t = s.view().session.totals
-  assert.ok(t.decisions > 100, 'only ' + t.decisions); assert.equal(t.confirmed, t.decisions); assert.equal(t.refused, 0); assert.ok(history.decisions.every((d) => d.utility === 'ICM')); assert.ok(s.view().tables.every((x) => !x.held)); await until(() => solver.status().busy === 0, 2000)
+  assert.ok(t.decisions > 100, 'only ' + t.decisions); assert.equal(t.confirmed, t.decisions); assert.equal(t.refused, 0); assert.ok(history.decisions.every((d) => d.utility === 'ICM')); assert.deepEqual(s.view().tables.filter((x) => x.held).map((x) => x.held), [], JSON.stringify([t, s.latency.p50, s.latency.p95])); await until(() => solver.status().busy === 0, 2000)
 })

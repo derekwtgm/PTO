@@ -246,7 +246,7 @@ class OpenPoker extends EventEmitter {
     return new Promise((done) => {
       const link = this.#link = { id: randomUUID(), testing, key, done, socket: null, signedIn: false, table: null, picture: null, turn: null, due: null, pending: null, abort: null, unknown: new Set(),
         clock: null, limit: null, silence: null, quiet: null, idle: null, tokens: new Map(), hands: new Map(), confirmed: new Map() }
-      if (!testing) this.#play = { table: new BotTable(NAME), status: 'waiting', text: 'Waiting for the first hand', decision: null, sent: 0, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(200) }
+      if (!testing) this.#play = { table: new BotTable(NAME), status: 'waiting', text: 'Waiting for the first hand', decision: null, sent: 0, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing() }
       link.clock = setTimeout(() => this.#stop('error', NAME + ' did not confirm the sign-in within ' + SIGN_IN_MS / 1000 + ' seconds. Check the internet connection and try again.' + unknown(link), 'sign-in'), SIGN_IN_MS)
       try { link.socket = new this.#Socket(ADDRESS, signIn(key)) } catch {     // the text of this error can contain the key
         return this.#stop('error', 'The connection to ' + NAME + ' could not be opened. Copy the key again and try once more.', 'sign-in')

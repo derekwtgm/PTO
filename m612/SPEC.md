@@ -98,12 +98,15 @@ While running:
 
 - Window: status checklist, one line of current state, buttons `Open dashboard`, `Emergency stop`, `Check & repair`,
   `Exit`. Readable at 100 to 300 % scaling (per-monitor v2), keyboard usable, dark, same colours as the dashboard.
-- `Ctrl+Alt+F12` anywhere in Windows is the emergency stop (`RegisterHotKey`). If another program owns that key, say so.
+- `Ctrl+Alt+F12` anywhere in Windows is the emergency stop (`RegisterHotKey`). If another program owns that key, say so
+  here and tell the service, so that the dashboard does not promise it. Try to get it again when the window is activated
+  and at the start of every session.
 - Keep the PC awake while tables are playing (`SetThreadExecutionState`), and only then.
 - If the service ends unexpectedly: restart it with the same port and token, at most 3 times in 10 minutes, tell the
   user, then stop trying and offer `Try again`, `Check & repair` and `Open log folder`.
 - Dashboard closed (no dashboard connected for 5 s after one had been connected): if no session is running or paused,
-  exit completely. Otherwise show the window: play was paused, `Open dashboard` or `Exit`.
+  exit completely; this also ends a test of this PC and leaves a bot platform, and the dashboard says so beforehand.
+  Otherwise show the window: play was paused, `Open dashboard` or `Exit`.
 - `Exit` or closing the window: send `quit`, wait up to 4 s, end the job, close the dashboard window it opened, exit 0.
 - Logs: `logs\launcher.log`, `logs\service.log` (the service's stderr), each rotated once at 2 MB.
 
@@ -131,6 +134,7 @@ Launcher to service:
 {"op":"hello","v":1,"token":"<64 hex>","port":0,"data":"<data folder>","files":<files result>,"restarted":0}
 {"op":"files","result":<files result>}            answer to check-files / repair-files, also progress
 {"op":"emergency","source":"hotkey"|"launcher"}
+{"op":"hotkey","works":true|false}               does Ctrl+Alt+F12 belong to us? after "ready", and whenever it changes
 {"op":"quit"}
 ```
 
@@ -186,7 +190,8 @@ Refusal codes: `used stale expired wrong-table wrong-seat not-playing bad-reply 
 
 A late or failed solver answer is retried with a new ticket at most twice, then only that table is held, with a
 reason and a `Try again` button. Other tables go on. If the solver program is missing or blocked, the whole session
-pauses.
+pauses, and the launcher is asked once to check the files (`check-files`), so that the page can say what happened to
+them. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
 
 ### 4.3 Session states
 
@@ -207,7 +212,15 @@ to 10,000 BB. Tournament: chips carry over until one player has them all, 10 to 
 `rising`: blinds go up every 8 hands. `top3`: 50/30/20 % and the solver values prize money instead of chips.
 Pause between actions: relaxed 1500 ms, normal 700, fast 150, max 0.
 
-### 4.4 Interfaces between the core and the shell
+### 4.4 History files
+
+`history\<date>_<time>_<8 hex>.jsonl`, one JSON object per line: `kind` = `session` (first line: settings, seed, `part`),
+`decision`, `hand`, `event`, `note`, `end` (last line: totals, times, checks). At 100 MB the session goes on in
+`…-2.jsonl`, `…-3.jsonl` and so on, each beginning with a `session` line. All files together stay below 300 MB; the oldest
+are removed first, and only files with such names. A line is written whole or not at all. What cannot be written waits in
+memory and is tried again every 5 s; beyond 5 MB the oldest waiting lines are given up and a `note` says so.
+
+### 4.5 Interfaces between the core and the shell
 
 ```js
 const { Solver, SolverError } = require('./solver.js')
@@ -222,7 +235,7 @@ solver.on('status', fn)
 const { History } = require('./history.js')
 new History({ dir, build })                          // JSON lines under history/, size-limited
 history.recent({ table, limit }); history.hands({ limit }); history.seatStats()
-history.exportCsv(); history.exportJson(extra)       // strings / objects for download, the newest 20,000 decisions
+history.exportCsv(); history.exportJson(extra, now)  // strings / objects for download, the newest 20,000 decisions; now: totals of a session that still goes on
 history.problem                                      // sentence when files cannot be written, else null; play goes on
 await history.flush()                                // everything so far is on the disk (or has failed)
 
@@ -231,6 +244,7 @@ const s = new Session({ solver, history })
 s.start(config); s.pause(code, text); s.resume(); s.stop(); s.emergency(source); s.reset()
 s.hold(table); s.release(table); s.setSpeed(speed)   // all throw UserError {code, message} when not possible now
 s.view()                                             // {session, tables} as in section 6
+s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
 s.latency                                            // {count, last, p50, p95, max, over, limit:1500, recent:[…]}   over: answers after the limit, never played
 s.playing                                            // true in checking/running
@@ -279,13 +293,14 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 
 ```jsonc
 { "v":1, "rev":17, "time":1766440000000,
-  "app": {"name","version","milestone","build","launcher":true},
+  "app": {"name","version","milestone","build","launcher":true, "hotkey":true|false|null},   // Ctrl+Alt+F12 works; null: not known
   "session": {
     "state":"idle|checking|running|paused|stopped|emergency", "text":"10 tables playing",
     "reason":{"code","text"}|null,
     "can":{"start","pause","resume","stop","emergency","reset"},          // booleans for the buttons
+    "waits":"sentence"|null,                                              // why nothing can start now although no table plays here: a bot platform is connected, or this PC is being tested
     "id":"…"|null, "config":{…section 4.3, seed = the one really used…}|null, "step":{"open":2,"next":4,"target":10,"text":"Checking 2 tables before opening more"}|null,
-    "startedAt":ms|null, "playedMs":0,
+    "startedAt":ms|null, "playedMs":0, "p50":ms|null,                     // typical decision time of this session
     "totals":{"hands","decisions","confirmed","late","refused","retries","tournaments"},
     "audited":{"hands","actions","showdowns","sidePotHands","splitPots","allInHands"}|null },      // agreed with the independent rule check
   "solver": {"status","text","version":"5.39","build","busy","queued","slots"},
@@ -311,6 +326,7 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
                "text","hands","decisions","confirmed","table":<table as above>|null},
   "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null},
   "diagnostics":[ {"id","label","status":"ok|warn|fail|running","text","fix":"sentence"|null,"action":"repair-files|open-windows-security|…"|null} ],
+                                // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
   "study": {"status":"off|starting|running|failed","url":null,"text"},
   "settings": {"last":{…config…},"showCards":true} }
