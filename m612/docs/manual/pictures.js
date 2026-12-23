@@ -2,13 +2,14 @@
 // Takes the pictures of the dashboard for the manual from the running program: real tables, real solver, real messages.
 //   node docs/manual/pictures.js <dashboard address with #token> <program folder> <solver file> [scene,scene...]
 // The program must have been started for this only: the last scenes stop play and remove the solver file (it is put back).
+// Three scenes show the check of the program files, which only the Windows program has: windows-pictures.sh takes them.
 const fs = require('node:fs'), path = require('node:path')
 const { chromium } = require('playwright')
 
 const [address, program, solverFile, only] = process.argv.slice(2), OUT = path.join(__dirname, 'pictures')
 if (!address || !program || !solverFile) { console.error('node docs/manual/pictures.js <address> <program folder> <solver file> [scenes]'); process.exit(2) }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), marksFile = path.join(OUT, 'marks.json'), marks = fs.existsSync(marksFile) ? JSON.parse(fs.readFileSync(marksFile, 'utf8')) : {}
-const SIZE = { width: 1440, height: 900 }
+const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'missing-solver'], windows = fs.existsSync(path.join(program, 'EightMax Workbench.exe'))
 
 ;(async () => {
   const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = []
@@ -30,7 +31,7 @@ const SIZE = { width: 1440, height: 900 }
   const scenes = {
     async 'start-page'() {
       await tab('play'); await page.check('input[name=tables][value="10"]', { force: true }); await wait(400)
-      await mark('start-page', { buttons: ['.acts', 0.02, 0], emergency: ['#do-emergency', 0.04, 0], lights: ['.strip', 0.01, 0], pages: ['.tabs', 0.01, 0.15], settings: ['.setup-form', 0.02, 0.02] }); await shot('start-page')
+      await mark('start-page', { buttons: ['#do-stop', 1.3, 0.5], emergency: ['#do-emergency', -0.15, 0.5], lights: ['.strip', 0.5, 0.5], pages: ['#t-help', 1.9, 0.5], settings: ['.setup-form', -0.06, 0.05] }); await shot('start-page')
     },
     async options() {
       await calm(); await tab('play'); await page.waitForSelector('#setup:not([hidden])'); await page.check('input[name=mode][value=tournament]', { force: true }); if (!await page.locator('#more').evaluate((d) => d.open)) await page.click('#more > summary'); await wait(400); await shot('options')
@@ -41,7 +42,7 @@ const SIZE = { width: 1440, height: 900 }
     async 'table-detail'() {
       await play({ tables: 4, speed: 'normal', seed: 7, stackBB: 50 }); await until((s) => s.session.state === 'running'); await page.locator('#grid .table-name').first().click(); await page.waitForSelector('#detail .detail-side .choices li')
       await until((s) => { const t = s.tables[0], d = t.decision; return d && t.board.length >= 3 && t.status !== 'result' && d.street === t.street && d.choices.length >= 5 }, 90000)
-      await mark('table-detail', { board: ['#detail .middle', 0.02, 0.5], seat: ['#detail .seat', 0.02, 0.05], decision: ['#detail .decision h2', -0.03, 0.5], choices: ['#detail .detail-side .choices', -0.03, 0.1], time: ['#detail .decision .facts', -0.03, 0.1] }); await shot('table-detail'); await page.keyboard.press('Escape')
+      await mark('table-detail', { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] }); await shot('table-detail'); await page.keyboard.press('Escape')
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 612 }); await until((s) => s.session.state === 'running'); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
     async history() { await tab('history'); await wait(1200); await shot('history') },
@@ -55,6 +56,6 @@ const SIZE = { width: 1440, height: 900 }
       try { await until((s) => s.session.state === 'paused'); await tab('repair'); await wait(800); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
   }
-  for (const [name, run] of Object.entries(scenes)) if (!only || only.split(',').includes(name)) { const t = Date.now(); await run(); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
+  for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run(); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
   await browser.close(); if (complaints.length) { console.log('The page complained: ' + complaints.join(' | ')); process.exitCode = 1 }
 })().catch((e) => { console.error(e); process.exit(1) })

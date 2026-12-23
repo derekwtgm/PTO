@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The two pictures of Windows windows in the manual, taken in Wine: setup.png and launcher.png.
+# The pictures of the manual that need the Windows program, taken in Wine: the Setup window, the small EightMax window, and
+# the page "Check & repair" (check, pc-test, missing-solver) in a Linux browser.
 #   bash docs/manual/windows-pictures.sh <release folder> <empty scratch folder>
-# Needs wine64, xvfb and imagemagick. The scaling is 200 %, so that the letters stay sharp in print.
+# Needs wine64, xvfb, imagemagick and Playwright (NODE_PATH). The scaling is 200 %, so that the letters stay sharp in print.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) release=$(cd "$1" && pwd) work=$2 screen=:95
 mkdir -p "$work"; work=$(cd "$work" && pwd); [ -z "$(ls -A "$work")" ] || { echo "not empty: $work" >&2; exit 2; }
@@ -27,4 +28,5 @@ server -k || true; sleep 1; { server -p600 >/dev/null 2>&1 || true; }
 wine "$(win "$setup")" /S >/dev/null 2>&1
 program="$work/prefix/drive_c/users/You/AppData/Local/Programs/EightMax Workbench"
 [ -f "$program/EightMax Workbench.exe" ] || { echo "Setup has not installed the program" >&2; exit 1; }
-wine 'C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe' --no-browser >/dev/null 2>&1 & sleep 9; shot launcher
+wine 'C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe' --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9; shot launcher
+node "$here/pictures.js" "$(cat "$work/address.txt")" "$program" "$program/app/solver/mwcli.exe"
