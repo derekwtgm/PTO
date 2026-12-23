@@ -13,7 +13,7 @@ No real money and no other people. If you only want to use the app, you need the
 | `installer` | The Setup program, `READ ME FIRST.txt` and the build guide |
 | `tools` | `build.sh` makes every file of a release |
 | `tests` | `record.js` runs everything and keeps the results |
-| `docs` | Manual and progress report, with the scripts that print them, and `BUILD.md` in the source package |
+| `docs` | Manual and progress report, with the scripts that print them, `bot-platforms.md`, and `BUILD.md` in the source package |
 
 The app needs no package from the internet: `app` uses only Node.js, `launcher` only Windows itself.
 
@@ -35,5 +35,6 @@ two long runs that can be added. The tests of the earlier versions have a progra
 
 - The app does not read or operate the windows of other programs. A program cannot tell whether such a window plays for
   real money, whether bots are allowed there, or whether people sit at the table.
-- `app/service/platforms/openpoker.js` has one fixed address and plays virtual chips only. It was tested with a stand-in,
-  never with the real service.
+- `app/service/platforms/openpoker.js` has one fixed address. It leaves a table that says it is for real money, but it
+  cannot check more than the platform tells it. It was tested with a stand-in, never with the real service. What a
+  connector may and must do is in `docs/bot-platforms.md`.

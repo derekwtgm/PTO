@@ -50,6 +50,7 @@ mark { background: #ffd24a; }
     <tr><td>Simple enough without programming experience</td><td class="check">Check on your PC</td><td>Your judgement counts here. Please tell me every word or button that is unclear.</td></tr>
     <tr class="head"><td colspan="3">3. Table recognition</td></tr>
     <tr><td>Choose a window, layouts and profiles, calibration, recognition of cards, stacks, blinds, pots and buttons, confidence</td><td class="not">Not built</td><td>See section 3.</td></tr>
+    <tr><td>No poker site fixed in the program</td><td class="check">Partly</td><td>The simulator needs no site. For bots one platform is built in, Open Poker, and its address is fixed on purpose. Every other platform needs a connector of its own.</td></tr>
     <tr class="head"><td colspan="3">4. Live solver</td></tr>
     <tr><td>Connect recognized game states to the solver</td><td class="done">Done for the simulator</td><td>And for the bot interface, tested with a stand-in. Not for other windows.</td></tr>
     <tr><td>Preflop, flop, turn and river</td><td class="done">Done</td><td></td></tr>
@@ -57,19 +58,19 @@ mark { background: #ffd24a; }
     <tr><td>Below 1,500 ms</td><td class="check">Check on your PC</td><td>10 tables on 4 processor cores: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms. "Test this PC" measures yours.</td></tr>
     <tr><td>No stale, duplicate, unsupported or illegal decisions</td><td class="done">Done</td><td>[[faults.total]] faults were built in on purpose. The tests noticed [[faults.noticed]].</td></tr>
     <tr class="head"><td colspan="3">5. Automatic execution</td></tr>
-    <tr><td>Continuous play in the simulator</td><td class="done">Done</td><td>Long run: [[soak.minutes]] minutes, 10 tables, [[soak.decisions]] decisions.</td></tr>
+    <tr><td>Continuous play in the simulator</td><td class="done">Done</td><td>Long run: [[linux.minutes]] minutes, [[linux.tables]] tables, [[linux.decisions]] decisions.</td></tr>
     <tr><td>Continuous play in authorized play-money environments</td><td class="not">Not verified</td><td>Only through an official bot interface with a key from the platform (Open Poker, virtual chips, one table). Tested with a stand-in, never with the real service.</td></tr>
     <tr><td>Check table, hand, seat and actions before playing</td><td class="done">Done</td><td></td></tr>
     <tr><td>Confirm every action before going on</td><td class="done">Done</td><td></td></tr>
     <tr><td>Pause when something does not fit</td><td class="done">Done</td><td></td></tr>
-    <tr><td>Real money stays disabled</td><td class="done">Done</td><td>There is no real-money function and no switch for one.</td></tr>
+    <tr><td>Real money stays disabled</td><td class="done">Done</td><td>There is no real-money function and no switch for one. The app leaves a table that says it is for real money, but it cannot check more than the platform tells it.</td></tr>
     <tr class="head"><td colspan="3">6. Several tables</td></tr>
     <tr><td>First one table, then 2, 4, 6, 8, 10</td><td class="done">Done</td><td>The app does this at every Start: more tables open only after a table has played a whole hand without a problem.</td></tr>
     <tr><td>Independent tables, no action at the wrong table</td><td class="done">Done</td><td>Ten tables played exactly the hands that each one plays alone.</td></tr>
     <tr><td>Processor, memory, graphics card, decision time</td><td class="check">Check on your PC</td><td>There was no NVIDIA card here. The live solver uses the processor.</td></tr>
     <tr class="head"><td colspan="3">7. Tests and delivery</td></tr>
     <tr><td>Regression and integration tests</td><td class="done">Done</td><td>Section 4.</td></tr>
-    <tr><td>Extended stability test</td><td class="done">Done</td><td>On Linux for [[soak.minutes]] minutes, in Wine for [[wine.minutes]] minutes. On your PC: "Long test".</td></tr>
+    <tr><td>Extended stability test</td><td class="done">Done</td><td>On Linux for [[linux.minutes]] minutes, in Wine for [[wine.minutes]] minutes. On your PC: "Long test".</td></tr>
     <tr><td>Keep all working functions</td><td class="check">Partly</td><td>The simulator and the solver are the ones of 6.6 and 5.39, unchanged. Older tools were not moved into the app, see section 6.</td></tr>
     <tr><td>Windows x64 installation package</td><td class="check">Check on your PC</td><td>Setup and portable ZIP.</td></tr>
     <tr><td>Illustrated manual</td><td class="done">Done</td><td>[[manual.pages]] pages, also inside the app.</td></tr>
@@ -80,7 +81,8 @@ mark { background: #ffd24a; }
 <section>
   <h2>Why there is no reading and clicking of other windows</h2>
   <p>A program that reads any poker window you select, asks a solver and clicks the answer is a poker bot. It cannot tell whether that window shows play money or real money, whether bots are allowed there, or whether people sit at the other seats. A "real money off" switch would not change that, because the same program would play such a table unchanged. This would harm other players, so I did not build it: not for one table, not for ten, and also not in parts.</p>
-  <p><b>What there is in its place:</b> the complete way from the cards to the confirmed action runs in the built-in simulator, and a second way connects to platforms that offer an official interface for bots. There the platform itself decides who may play. If you run a test environment of your own, give it a documented interface: that is faster, never misreads a card, and can confirm every action. I can connect the app to it when you send me its description.</p>
+  <p><b>What there is in its place:</b> the complete way from the cards to the confirmed action runs in the built-in simulator, and a second way connects to a platform that offers an official interface for bots. There the platform itself decides who may play. If you run a test environment of your own, give it a documented interface: that is faster, never misreads a card, and can confirm every action. I can connect the app to it when you send me its description.</p>
+  <p><b>About Open Poker:</b> according to its own list of questions and answers, it is played only with virtual chips, and the best bots of a season can win prizes that sponsors pay. I know this from a web search on 23 December 2026. I could not open the pages themselves, because the network of my build computer does not allow it.</p>
 </section>
 
 <section>
@@ -89,16 +91,18 @@ mark { background: #ffd24a; }
     <tr><th>Test</th><th>Result</th><th>Where</th></tr>
     <tr><td>Decisions, tables, session, history, solver connection</td><td>[[core.passed]] of [[core.total]]</td><td>Linux, with the real solver</td></tr>
     <tr><td>Faults built in on purpose</td><td>[[faults.noticed]] of [[faults.total]] noticed</td><td>Linux</td></tr>
-    <tr><td>Service, self-checks, settings, security of the connection</td><td>[[shell.passed]] of [[shell.total]]</td><td>Linux and Wine</td></tr>
+    <tr><td>Service, self-checks, settings, security of the connection</td><td>[[service.passed]] of [[service.total]]</td><td>Linux</td></tr>
+    <tr><td>Every page of the dashboard</td><td>[[dashboard.passed]] of [[dashboard.total]]</td><td>Linux, real browser, most with a stand-in for the service</td></tr>
     <tr><td>Dashboard with mouse and keyboard</td><td>[[browser.passed]] of [[browser.total]]</td><td>Linux, real browser, service and solver</td></tr>
     <tr><td>Start program (launcher)</td><td>[[launcher.passed]] of [[launcher.total]]</td><td>Wine</td></tr>
     <tr><td>Setup, update, uninstall, portable ZIP</td><td>[[package.passed]] of [[package.total]]</td><td>Wine and Linux</td></tr>
     <tr><td>Whole package from Setup to uninstall</td><td>[[windows.passed]] of [[windows.total]] parts</td><td>Wine</td></tr>
     <tr><td>Bot interface with a stand-in for the platform</td><td>[[platform.passed]] of [[platform.total]]</td><td>Linux. <b>Not the real service.</b></td></tr>
-    <tr><td>Tests of the earlier versions (regression)</td><td>[[regression.text]]</td><td>[[regression.where]]</td></tr>
-    <tr><td>Long run, 10 tables, [[soak.minutes]] minutes</td><td>[[soak.decisions]] decisions, [[soak.problems]] problems</td><td>Linux: typical [[linux.p50]] ms, slowest [[linux.max]] ms</td></tr>
-    <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.problems]] problems</td><td>Wine: typical [[wine.p50]] ms, slowest [[wine.max]] ms</td></tr>
+    <tr><td>Tests of the earlier versions (regression)</td><td>[[regression.text]]</td><td>Linux. Every test ended the same way as with the old files. The skipped ones need older solvers or desktop programs</td></tr>
+    <tr><td>Long run, [[linux.tables]] tables, [[linux.minutes]] minutes</td><td>[[linux.decisions]] decisions, [[linux.problems]] problems, [[linux.late]] late answers</td><td>Linux: typical [[linux.p50]] ms, 95 of 100 below [[linux.p95]] ms, slowest [[linux.max]] ms</td></tr>
+    <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.problems]] problems, [[wine.late]] late answers</td><td>Wine: typical [[wine.p50]] ms, 95 of 100 below [[wine.p95]] ms, slowest [[wine.max]] ms</td></tr>
   </table>
+  <p>An answer is late after 1.5 seconds. It is never played: it is thrown away and the question is asked again.</p>
   <p><b>Not tested at all:</b> a real Windows PC, Microsoft Defender, SmartScreen, Edge, an NVIDIA card, a 4K display, and the live service of Open Poker.</p>
 </section>
 
@@ -107,7 +111,7 @@ mark { background: #ffd24a; }
   <ol class="steps">
     <li><b>Install.</b> Run the Setup program. If Windows shows "Windows protected your PC", choose More info, then Run anyway. Does the app start from the icon on the desktop?</li>
     <li><b>Play.</b> Choose 2 tables, press Start, watch some hands. Try Pause, Resume, Stop and the Emergency stop, also with Ctrl + Alt + F12 while another window is in front.</li>
-    <li><b>Measure.</b> Open Check &amp; repair, start "Quick test" ([[pc.quick]] minutes). If you can leave the PC alone for a while, use "Long test" ([[pc.long]] minutes) in its place.</li>
+    <li><b>Measure.</b> Open Check &amp; repair, start "Quick test" ([[pc.quick]] minutes). If you can leave the PC alone for a while, use "Long test" ([[pc.long]] minutes) in its place. Keep the dashboard open: closing it ends the test and the app.</li>
     <li><b>Look at the graphics card.</b> Does the page Performance show a value for your RTX 4060 Ti?</li>
     <li><b>Watch Windows Security.</b> If it removes a file, the app tells you what to do. Please write down the name of the file and of the threat.</li>
   </ol>
@@ -120,7 +124,7 @@ mark { background: #ffd24a; }
     <li><b>Starting version.</b> You named 6.11 "Window Preview". I found it nowhere; the newest version I could reach is 6.10. This version builds on 6.6 (simulator), 6.10 (bot interface) and 5.39 (solver). If you send me the 6.11 ZIP, I check what is missing.</li>
     <li><b>Older tools stay where they are.</b> Study library, replay, training kits and similar tools of 6.6 to 6.10 were not moved into the app. Your old folders are not touched and keep working. Their window registration and mouse tools were neither extended nor included.</li>
     <li><b>The estimates.</b> The live solver looks one round of betting ahead and uses a simple model of the other players. It is a good basis for practice. It does not promise the best possible decision.</li>
-    <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and Defender can take a file for a threat, as it did with 5.22 and 5.23.</li>
+    <li><b>Not signed.</b> A certificate costs money and carries your name. Without one, Windows warns at the first start, and Defender can take a file for a threat, as it did with 5.22 and 5.23. If "Smart App Control" of Windows 11 is switched on, it blocks the app completely.</li>
     <li><b>Your GitHub repository PTO is public</b>, although you wrote that it is private. I therefore put nothing of this version there.</li>
   </ul>
 </section>
@@ -138,12 +142,14 @@ mark { background: #ffd24a; }
   <h2>The files</h2>
   <table class="plain-table files">
     <tr><th>File</th><th>What it is for</th></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.12-READ-ME-FIRST.txt</td><td>How to start, on one page.</td></tr>
     <tr><td>EightMax-Workbench-0.37.0-M6.12-Setup.exe</td><td><b>Start here.</b> Installs the app.</td></tr>
     <tr><td>EightMax-Workbench-0.37.0-M6.12-portable.zip</td><td>The same app without installation.</td></tr>
     <tr><td>EightMax-Workbench-0.37.0-M6.12-User-Manual.pdf</td><td>The manual.</td></tr>
     <tr><td>EightMax-Workbench-0.37.0-M6.12-source.zip</td><td>Source and build instructions of the app.</td></tr>
     <tr><td>EightMax-solver-5.39-source.zip</td><td>Source of the solver, unchanged.</td></tr>
     <tr><td>EightMax-Workbench-0.37.0-M6.12-evidence.zip</td><td>All test results.</td></tr>
+    <tr><td>EightMax-Workbench-0.37.0-M6.12-Progress-Report.pdf</td><td>This report.</td></tr>
     <tr><td>BUILD-IDENTITY.json</td><td>Versions, tools, and size and fingerprint of every file.</td></tr>
     <tr><td>SHA256SUMS.txt</td><td>Fingerprints for comparing a download.</td></tr>
   </table>

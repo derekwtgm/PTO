@@ -17,8 +17,13 @@ A platform qualifies only if all of this is true:
 
 1. It publishes an interface **for bots** (messages over the internet, with documentation).
 2. It issues the key itself, for a bot. No passwords of a player account, no cookies, no copied browser session.
-3. It is played for virtual chips. If a platform has both kinds of tables, the connector must read which kind it is and
-   refuse everything that is not clearly virtual. If the platform does not say it, there is no connector.
+3. It is played for virtual chips, and its documentation says so. If it has other tables too, its messages must say which
+   kind a table is, and the connector plays only what is clearly virtual. If neither the documentation nor the messages
+   settle it, there is no connector.
+
+What a program can check itself is less than that: it only knows what the platform tells it. So every connector ends the
+connection as soon as a message says that a table is played for real money (`realMoney()` in `openpoker.js`), and the page
+"Bot platforms" asks the user to use only a key for virtual chips.
 
 Never part of a connector, not even as an option, a test switch or a "for later":
 
@@ -52,7 +57,8 @@ p.on('change', fn)      // after every change of view()
 - Nothing connects again by itself. A new connection is always a decision of the user.
 - Every action that the platform has accepted goes to `history.add()` with the same fields as a decision of the simulator,
   `source` set to the id of the connector and `table: null`. The table numbers 1 to 10 belong to the simulator.
-  A connector never calls `history.begin()`, `hand()` or `end()`.
+- The connector gets a history of its own, apart from the one of the simulator. It calls `history.begin()` after the
+  sign-in, `hand()` for every finished hand and `end()` when the connection ends: one session, one file.
 
 `main.js` creates the connector in `loadPlatform()`. It makes sure that simulator, PC test and platform never play at the
 same time, disconnects when the dashboard has been closed, and passes every emergency stop on. There is room for one
@@ -74,9 +80,10 @@ These are not suggestions. Each one has a test for `openpoker.js`, and a new con
 5. **1.5 seconds.** A late answer is thrown away. After it the question may be asked again, at most two more times.
 6. **Look again before sending.** Right before an action is sent the question is made a second time from the newest
    messages. If it is not identical, nothing is sent. Between this look and the sending there is no `await`.
-7. **One action per turn,** however often the turn is announced. After sending, nothing else happens until the platform has
-   accepted the action. No answer within 4 seconds, or a refusal, ends the connection with "the last action was not
-   confirmed, check it on the platform before connecting again".
+7. **One action per turn,** however often the turn is announced, also when it is announced under a new name: a second
+   question in the same betting round is answered only after somebody has raised. After sending, nothing else happens until
+   the platform has accepted the action. No answer within 4 seconds, or a refusal, ends the connection with "the last
+   action was not confirmed, check it on the platform before connecting again".
 8. **The end is final.** There is one function that ends a connection. After its first line nothing of that connection can
    decide or send anything. Every callback first asks whether its connection is still the current one.
 9. **The key** lives in memory for the time of the connection. It is not logged, not stored, not part of an error text or of
@@ -104,14 +111,22 @@ at hand, compare the block at the top of `openpoker.js`, and these points in par
 
 - the key in the `Authorization: Bearer` header (6.10 put it into the address as `?token=`);
 - which message confirms the sign-in, and whether `join_lobby` is the right way to ask for a seat;
-- whether `table_state` always comes **before** the `your_turn` that belongs to it (the connector insists on it);
+- whether the players in `table_state` are called `players` or `seats`, and whether empty places are listed;
+- whether `table_state` always comes **before** the `your_turn` that belongs to it (the connector insists on it), and
+  whether our cards are in it or only in a message of their own (`hole_cards`);
 - whether `pot` includes the bets of the current betting round, and `min`/`max` of a raise are total bets;
-- how an ante, a player who sits out, a player who has left and an all-in for less than a call are shown;
-- what `action_ack` looks like, and how a refused action is reported;
+- how an ante, a player who sits out, a player who has left and an all-in for less than a call are shown, and whether
+  "all in" is offered as an action of its own (`all_in`) in place of a raise;
+- how long the platform waits for an action, and whether it can take a turn back;
+- what `action_ack` looks like, whether the next `your_turn` can arrive before it, and how a refused action is reported
+  (`reason`, or a code);
+- which message says what kind of chips a table is played for;
 - the guesses marked in the block: `dealer_seat`, `blinds`, `winners`, `reason`, `busted`, the `table_id` of `table_joined`.
 
-A wrong assumption does not lead to a wrong action. It ends the connection, and the sentence names the field: *Open Poker
-did not say how many chips are in the pot ("pot" in "table_state").*
+A missing or unreadable field leads to no action at all. It ends the connection, and the sentence names the field: *Open
+Poker did not say how many chips are in the pot ("pot" in "table_state").* If the platform **means** something else by a
+number, one action can be wrong. It cannot happen again: the next picture of the table shows other chips than expected, and
+that ends the connection too.
 
 ## Tests
 

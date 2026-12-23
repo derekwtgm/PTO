@@ -35,7 +35,10 @@ WHAT YOU SEE THEN
 A small window checks the program files. Then the dashboard opens. Choose how
 many tables you want and click Start. The page Help explains the rest.
 
-To stop everything at once, press Ctrl + Alt + F12 or the red button.
+To stop all play at once, press Ctrl + Alt + F12 or the red button.
+
+When you close the dashboard and no table is playing, the program ends after a
+few seconds.
 
 
 IF WINDOWS SHOWS "WINDOWS PROTECTED YOUR PC"
@@ -73,13 +76,18 @@ Do not turn your virus protection off. It is not necessary.
 WHAT THIS PROGRAM DOES NOT DO
 =============================
 
-- It does not play for real money.
+- It does not play for real money. It leaves a table of a bot platform that
+  says it is for real money. It cannot check more than the platform tells it,
+  so use only a key for virtual chips.
 - It does not look at your screen or at the windows of other programs. It does
   not move your mouse or press keys for you.
 - It does not change the security settings of Windows.
 - It does not use the internet, except when you connect a bot to a poker
   platform yourself, on the page "Bot platforms", with a key that this
-  platform gave you.
+  platform gave you. The dashboard is shown by Microsoft Edge or Google
+  Chrome. Like every browser window, that program may contact its maker by
+  itself, for example to look for updates. EightMax Workbench itself sends
+  nothing about your games.
 - Its numbers are estimates from a simple model. They can be wrong, and they
   promise nothing about real games.
 
