@@ -1,6 +1,7 @@
 'use strict'
-// Long run of the complete service with the real solver. Everything the dashboard receives is checked while it runs,
-// buttons are pressed all the time, and after each session its history file is read and compared with the totals.
+// Long run of the complete service with the real solver: one session over a third of the time, then many short ones.
+// Everything the dashboard receives is checked while it runs, buttons are pressed all the time, and after each session
+// its history files are read and compared with the totals.
 //   node tests/system/soak.js <built app folder> <empty data folder> [minutes] [tables] [result.json]
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict')
 const { Service } = require('./service.js')
@@ -50,7 +51,7 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
   while (Date.now() < END) {
     config = { tables: T, mode: round % 2 ? 'tournament' : 'practice', seats: round % 4 < 2 ? 8 : 6, stackBB: pick([15, 25, 50, 100]), speed: 'max', blinds: pick(['fixed', 'rising']), payouts: pick(['winner', 'top3']), seed: null }
     await s.post('/api/session/start', { config }); session = (await s.state()).session.id
-    const length = Math.max(15000, Math.min(150000, (END - Date.now()) / 2)), until = Math.min(END, Date.now() + length)
+    const left = END - Date.now(), until = Date.now() + Math.min(left, round ? Math.max(15000, Math.min(150000, left / 2)) : left / 3)
     await s.until((v) => v.session.state === 'running', 90000)
     while (Date.now() < until) {
       await wait(Math.min(4000 + Math.random() * 12000, Math.max(0, until - Date.now()) + 100)); const what = pick(['pause', 'hold', 'speed', 'none'])
