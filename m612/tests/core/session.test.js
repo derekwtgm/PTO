@@ -53,8 +53,8 @@ test('pressing buttons wildly never leads to a double action or a wrong one', as
 })
 
 test('an answer for another table or an old question is never used', async () => {
-  let last = null, swapped = 0
-  const { s, history } = session((q, n) => ({ delay: rnd(3), reply: (good) => { const other = last; last = good; if (n % 5 || !other || other.id === good.id) return good; swapped++; return other } }))
+  let last = null, swapped = 0; const once = new Set()      // no decision gets two wrong answers: after three in a row its table would rightly be held
+  const { s, history } = session((q, n) => ({ delay: rnd(3), reply: (good) => { const other = last, now = JSON.stringify([q.seat, q.hero, q.board, q.rows]); last = good; if (n % 5 || !other || other.id === good.id || once.has(now)) return good; once.add(now); swapped++; return other } }))
   s.start({ ...MAX, tables: 5 }); await until(() => swapped > 60 && state(s) === 'running', 20000); s.stop()
   assert.equal(s.view().session.totals.refused, swapped)
   const t = s.view().tables; assert.ok(t.every((x) => x.stats.refused > 0)); assert.ok(history.events.filter((e) => e.code === 'refused:wrong-solver').length === swapped)
