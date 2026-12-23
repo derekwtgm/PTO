@@ -1,0 +1,134 @@
+'use strict'
+const test = require('node:test'), assert = require('node:assert/strict')
+const { validateConfig, defaults, STEPS } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
+const { FakeSolver, until, sleep, session, code, state, table, actions, MAX, rnd } = require('./helpers.js')
+
+test('tables open step by step, each step only after the earlier tables have proved themselves', async () => {
+  for (const [n, want] of [[1, [1]], [2, [1, 2]], [3, [1, 2, 3]], [7, [1, 2, 4, 6, 7]], [10, STEPS]]) {
+    const { s } = session(() => ({ delay: rnd(3) })), seen = []
+    s.on('change', () => {
+      const v = s.view(), opened = v.tables.filter((t) => t.status !== 'waiting').length; if (seen.at(-1) !== opened && state(s) !== 'stopped') seen.push(opened)
+      if (opened > 1) assert.ok(v.tables[0].stats.hands >= 1, 'table 2 opened before table 1 had finished a hand')
+      for (const t of v.tables) if (t.status === 'waiting') assert.equal(t.stats.decisions + t.hand, 0)
+    })
+    s.start({ ...MAX, tables: n }); assert.equal(state(s), 'checking'); await until(() => state(s) === 'running'); assert.deepEqual(seen, want); assert.equal(s.view().session.step, null); s.stop()
+  }
+})
+
+test('after Pause, Stop and Emergency stop nothing is carried out any more', async () => {
+  for (const button of ['pause', 'stop', 'emergency']) for (let round = 0; round < 6; round++) {
+    const { s, solver } = session(() => ({ delay: rnd(4) })); s.start({ ...MAX, tables: 1 + rnd(10) }); await until(() => actions(s) > 5 + rnd(150))
+    if (round % 2) await new Promise(setImmediate)
+    const before = JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])); s[button](); assert.equal(solver.open.size, 0)
+    await sleep(40); assert.equal(JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])), before, button)
+    if (button === 'pause') { const n = actions(s); s.resume(); await until(() => actions(s) > n + 20); s.stop() }
+  }
+})
+
+test('an answer that arrives in the same instant as a button is not used, and not counted as a fault', async () => {
+  for (const button of ['pause', 'stop', 'emergency', 'hold']) {
+    let caught = null
+    class Exact extends FakeSolver { decide(q) { const p = super.decide(q); return caught === 'wait' ? new Promise((resolve) => { p.then((answer) => { caught = () => resolve(answer) }, () => {}) }) : p } }
+    const { s, history } = session(null, { solver: new Exact(() => ({ delay: 1 })) }); s.start({ ...MAX, tables: 2 }); await until(() => state(s) === 'running'); caught = 'wait'; await until(() => typeof caught === 'function')
+    const id = s.view().tables.find((t) => t.status === 'thinking').id, both = s.view().tables.filter((t) => t.status === 'thinking').map((t) => t.id), before = history.decisions.length, answer = caught; caught = null
+    answer(); if (button === 'hold') both.forEach((t) => s.hold(t)); else s[button]()      // the answer is there, but the table has not seen it yet
+    assert.equal(history.decisions.length, before); await sleep(5)
+    assert.equal(history.decisions.filter((d) => both.includes(d.table)).length, history.decisions.slice(0, before).filter((d) => both.includes(d.table)).length, button); assert.ok(both.includes(id))
+    assert.equal(s.view().session.totals.refused, 0, button); assert.ok(!history.events.some((e) => e.code.startsWith('refused'))); if (state(s) !== 'emergency' && button !== 'stop') s.stop()
+  }
+})
+
+test('pressing buttons wildly never leads to a double action or a wrong one', async () => {
+  const { s, history } = session(() => ({ delay: rnd(3) })); s.start({ ...MAX, tables: 6 }); const end = performance.now() + 4000
+  while (performance.now() < end) {
+    const b = ['pause', 'resume', 'hold', 'release', 'setSpeed', 'pause', 'resume'][rnd(7)]
+    try { s[b](b === 'setSpeed' ? ['max', 'fast'][rnd(2)] : b === 'hold' || b === 'release' ? 1 + rnd(6) : undefined) } catch (e) { assert.equal(e.name, 'UserError', e.stack) }
+    if (rnd(3) === 0) await sleep(rnd(12))
+  }
+  if (state(s) === 'paused') s.resume(); for (const t of s.view().tables) if (t.held) s.release(t.id); const n = actions(s); await until(() => actions(s) > n + 100)
+  const v = s.view(); assert.ok(v.tables.every((t) => !t.held || t.held.code === 'user'), JSON.stringify(v.tables.map((t) => t.held)))
+  assert.equal(v.session.totals.confirmed, history.decisions.length); assert.equal(v.session.totals.refused, 0)
+  const once = new Set(history.decisions.map((d) => d.id)); assert.equal(once.size, history.decisions.length)
+  s.stop()
+})
+
+test('an answer for another table or an old question is never used', async () => {
+  let last = null, swapped = 0
+  const { s, history } = session((q, n) => ({ delay: rnd(3), reply: (good) => { const other = last; last = good; if (n % 5 || !other || other.id === good.id) return good; swapped++; return other } }))
+  s.start({ ...MAX, tables: 5 }); await until(() => swapped > 60 && state(s) === 'running', 20000); s.stop()
+  assert.equal(s.view().session.totals.refused, swapped)
+  const t = s.view().tables; assert.ok(t.every((x) => x.stats.refused > 0)); assert.ok(history.events.filter((e) => e.code === 'refused:wrong-solver').length === swapped)
+})
+
+test('a table whose solver is too slow is tried three times and then waits, the others go on', async () => {
+  let slow = false
+  const { s, history } = session((q) => ({ delay: 1, never: slow && q.board.length === 0 && q.rows[7][0] === 2490 && s.view().tables[2].status === 'thinking' && s.view().tables[2].decision?.id !== undefined && q.id % 1 === 0 && lastTable(s, q) === 3 }))
+  function lastTable(s, q) { const t = s.view().tables.find((x) => x.status === 'thinking' && x.actor === q.seat && x.seats[q.seat].cards.join() === q.hero.join()); return t && t.id }
+  s.start({ ...MAX, tables: 4 }); await until(() => state(s) === 'running'); slow = true
+  await until(() => table(s, 3).held, 12000); const h = table(s, 3); assert.equal(h.held.code, 'too-slow'); assert.equal(h.status, 'held'); assert.deepEqual([h.stats.late, h.stats.retries], [3, 2]); assert.equal(state(s), 'running'); assert.match(s.view().session.text, /3 tables playing, 1 on hold/)
+  const before = [1, 2, 4].map((i) => table(s, i).stats.decisions); await sleep(100); [1, 2, 4].forEach((i, k) => assert.ok(table(s, i).stats.decisions > before[k]))
+  slow = false; const n = h.stats.decisions; s.release(3); await until(() => table(s, 3).stats.decisions > n + 10); assert.equal(s.latency.over, 0); s.stop()
+  assert.ok(history.events.some((e) => e.code === 'held:too-slow' && e.table === 3))
+})
+
+test('unusable answers hold the table; if every table is held, play pauses; Resume tries them all again', async () => {
+  let bad = false
+  const { s } = session(() => ({ delay: 1, reply: (r) => bad ? { ...r, amount: 1 } : r })); s.start({ ...MAX, tables: 3 }); await until(() => state(s) === 'running'); bad = true
+  await until(() => state(s) === 'paused'); assert.equal(s.view().session.reason.code, 'all-held'); assert.ok(s.view().tables.every((t) => t.held.code === 'solver')); assert.equal(s.view().session.totals.refused, 9)
+  bad = false; const n = actions(s); s.resume(); assert.equal(state(s), 'running'); await until(() => actions(s) > n + 30); s.stop()
+})
+
+test('a missing solver pauses everything and nothing can start or go on without it', async () => {
+  const { s, solver } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 5 }); await until(() => state(s) === 'running'); solver.state = 'missing'
+  await until(() => state(s) === 'paused'); const v = s.view().session; assert.equal(v.reason.code, 'solver-missing'); assert.deepEqual([v.can.resume, v.can.start, v.can.stop], [false, false, true]); assert.equal(v.totals.refused + v.totals.late, 0)
+  assert.equal(code(() => s.resume()), 'solver-missing'); s.stop(); assert.equal(code(() => s.start(MAX)), 'solver-missing'); solver.state = 'ready'; assert.equal(code(() => s.start(MAX)), 'accepted'); s.stop()
+})
+
+test('a table that fails its check stops the opening of more tables', async () => {
+  let fail = false
+  const { s, solver } = session(() => fail ? { error: 'crash' } : { delay: 1 }); s.on('change', () => { if (s.view().session.step?.open === 4) fail = true }); s.start({ ...MAX, tables: 10 }); await until(() => state(s) === 'paused')
+  const v = s.view(); assert.equal(v.session.reason.code, 'check-failed'); assert.match(v.session.reason.text, /Table \d+ did not pass its check, so no more tables were opened/); assert.equal(v.tables.filter((t) => t.status === 'waiting').length, 6); assert.equal(v.session.step.open, 4)
+  s.removeAllListeners('change'); fail = false; const asked = solver.asked; await sleep(50); assert.equal(solver.asked, asked); s.resume(); assert.equal(state(s), 'checking'); await until(() => state(s) === 'running'); s.stop()
+})
+
+test('a check that takes too long pauses the session, Resume gives it new time', async () => {
+  let stuck = true; const { s } = session(() => ({ delay: stuck ? 300 : 1 }), { stepLimit: 700 }); s.start({ ...MAX, tables: 2 }); await until(() => state(s) === 'paused', 3000)
+  assert.equal(s.view().session.reason.code, 'check-too-slow'); assert.match(s.view().session.reason.text, /table 1 /); stuck = false; s.resume(); await until(() => state(s) === 'running', 3000); s.stop()
+})
+
+test('a table that disagrees with the rules is held and starts again with new cards', async () => {
+  const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2 }); await until(() => state(s) === 'running')
+  const Game = GameTable.prototype, commit = Game.commit; Game.commit = function (...a) { if (this.id === 2) { const run = this.t.execute; this.t.execute = function (r, now) { this.execute = run; run.call(this, r, now); this.players[0].stack -= 1; this.players[1].stack += 1 } } return commit.apply(this, a) }
+  try { await until(() => table(s, 2).held) } finally { Game.commit = commit }
+  assert.equal(table(s, 2).held.code, 'sync'); assert.equal(state(s), 'running'); assert.match(table(s, 2).held.text, /new hand/); const hand = table(s, 2).hand; s.release(2); await until(() => table(s, 2).hand > hand + 2); assert.ok(history.events.some((e) => e.code === 'held:sync')); s.stop()
+})
+
+test('emergency stop works from every state and stays until reset', async () => {
+  const { s, solver } = session(() => ({ delay: 5 }))
+  const press = (source) => { s.emergency(source); const v = s.view().session; assert.equal(v.state, 'emergency'); assert.equal(solver.open.size, 0); assert.deepEqual(v.can, { start: false, pause: false, resume: false, stop: false, emergency: false, reset: true }); for (const f of ['pause', 'resume', 'stop']) assert.notEqual(code(() => s[f]()), 'accepted'); assert.equal(code(() => s.start(MAX)), 'emergency'); s.emergency(); assert.equal(state(s), 'emergency'); s.reset(); assert.equal(state(s), 'idle'); assert.equal(s.view().tables.length, 0) }
+  press('hotkey'); s.start({ ...MAX, tables: 3 }); press('dashboard'); s.start({ ...MAX, tables: 3 }); await until(() => state(s) === 'running'); press('launcher'); s.start(MAX); await until(() => actions(s) > 3); s.pause(); press(); s.start(MAX); s.stop(); press(); assert.equal(code(() => s.reset()), 'no-emergency'); assert.ok(solver.killed >= 5)
+})
+
+test('buttons are offered exactly when they work', async () => {
+  const { s } = session(() => ({ delay: 2 })), tries = { start: () => s.start({ ...MAX, tables: 2 }), pause: () => s.pause(), resume: () => s.resume(), stop: () => s.stop(), reset: () => s.reset() }
+  const probe = () => { const can = s.view().session.can; for (const [b, f] of Object.entries(tries)) if (!can[b]) assert.notEqual(code(f), 'accepted', state(s) + ': ' + b) }
+  probe(); tries.start(); probe(); await until(() => state(s) === 'running'); probe(); tries.pause(); probe(); tries.resume(); probe(); tries.stop(); probe(); tries.start(); probe(); s.emergency(); probe(); tries.reset(); probe()
+})
+
+test('holding a table by hand, speed changes, playing time', async () => {
+  const { s } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2, speed: 'relaxed' }); assert.equal(code(() => s.hold(1)), 'not-running'); await until(() => state(s) === 'running', 8000)
+  s.setSpeed('max'); assert.equal(s.view().session.config.speed, 'max'); s.hold(1); const n = table(s, 1).stats.decisions; await sleep(60); assert.equal(table(s, 1).stats.decisions, n); assert.equal(table(s, 1).held.code, 'user'); assert.equal(code(() => s.hold(1)), 'already-held'); assert.equal(code(() => s.release(2)), 'not-held'); s.release(1); await until(() => table(s, 1).stats.decisions > n)
+  for (const id of [0, 3, 1.5, '1', null]) assert.equal(code(() => s.hold(id)), 'no-table'); assert.equal(code(() => s.setSpeed('warp')), 'bad-setting'); assert.equal(code(() => s.setSpeed('toString')), 'bad-setting')
+  s.pause(); const played = s.view().session.playedMs; await sleep(50); assert.equal(s.view().session.playedMs, played); s.resume(); await sleep(50); assert.ok(s.view().session.playedMs >= played + 45); s.stop()
+})
+
+test('a relaxed session really leaves time to watch', async () => {
+  const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 1, speed: 'normal' }); await until(() => state(s) === 'running', 9000); const n = history.decisions.length; await sleep(2200); const more = history.decisions.length - n; assert.ok(more >= 1 && more <= 4, 'decisions in 2.2 s: ' + more); s.stop()
+})
+
+test('settings are checked with a sentence for the user', () => {
+  assert.deepEqual(validateConfig({}), { ...defaults }); assert.equal(validateConfig({ stackBB: 2.1, extra: 1 }).extra, undefined)
+  for (const bad of [null, [], 'x', { tables: 0 }, { tables: 11 }, { tables: 2.5 }, { tables: '4' }, { mode: 'cash' }, { seats: 7 }, { stackBB: 2 }, { stackBB: 10001 }, { stackBB: NaN }, { stackBB: '25' }, { mode: 'tournament', stackBB: 9 }, { mode: 'tournament', stackBB: 1001 }, { speed: 'hasOwnProperty' }, { blinds: 'x' }, { payouts: 'x' }, { seed: 0 }, { seed: 2 ** 32 }, { seed: 1.5 }, { seed: '7' }]) {
+    let e; try { validateConfig(bad) } catch (x) { e = x } assert.equal(e && e.code, 'bad-setting', JSON.stringify(bad)); assert.match(e.message, /^[A-Z].*\.$/)
+  }
+})

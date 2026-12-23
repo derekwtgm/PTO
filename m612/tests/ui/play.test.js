@@ -1,0 +1,290 @@
+'use strict'
+// The page "Play" and the five buttons, in a real browser: set-up, start, pause, resume, stop, emergency stop, tables,
+// one table in detail, hold and try again, messages, keyboard, odd data, smoothness with ten tables.
+//   node --test tests/ui/play.test.js
+const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js')
+const SCENES = ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-all-held', 'held', 'stopped', 'emergency', 'emergency-idle', 'solver-blocked', 'files-damaged', 'check-running', 'platform-playing']
+const buttons = (page) => page.evaluate(() => Object.fromEntries(['start', 'pause', 'resume', 'stop', 'emergency'].map((k) => [k, !document.getElementById('do-' + k).disabled])))
+const plain = (x) => x.replace(/\u00a0/g, ' '), size = (chips, bb) => (Math.round(chips * 10 / bb) / 10).toFixed(1)
+
+ui('in every situation exactly the buttons work that the app allows', {}, async (d) => {
+  for (const scene of SCENES) {
+    await d.scene(scene, { tables: 4 }); const { reset, ...can } = d.f.state().session.can
+    assert.deepEqual(await buttons(d.page), can, scene); assert.equal(await d.page.locator('#notes button', { hasText: 'Reset' }).count(), reset ? 1 : 0, scene)
+  }
+  // the app decides, not the page: a state that never occurs otherwise
+  d.f.scene('playing', { tables: 2 }); d.f.patch = (s) => { s.session.can = { start: true, pause: false, resume: true, stop: false, emergency: false } }; d.f.push()
+  await d.page.waitForFunction(() => !document.getElementById('do-start').disabled); assert.deepEqual(await buttons(d.page), { start: true, pause: false, resume: true, stop: false, emergency: false })
+  d.f.patch = (s) => { delete s.session.can }; d.f.push(); await d.page.waitForFunction(() => document.getElementById('do-start').disabled)
+  assert.deepEqual(await buttons(d.page), { start: false, pause: false, resume: false, stop: false, emergency: false }, 'without a word from the app nothing is offered')
+})
+
+ui('Start opens the tables step by step; Pause, Resume and Stop do what they say', { scene: 'idle' }, async (d) => {
+  d.f.live = true
+  assert.equal(await d.text('#setup-what'), '4 tables, practice hands, 8 players each, stacks of 25 BB, normal speed.')
+  await d.page.click('.count-box >> nth=4'); await d.page.click('#more summary'); await d.page.click('label:has(input[name=speed][value=fast])')
+  assert.equal(await d.text('#setup-what'), '8 tables, practice hands, 8 players each, stacks of 25 BB, fast.')
+  await d.page.click('#setup-start')
+  await d.says('#run-step-text', 'Checking 1 table before opening more'); assert.equal(await d.$('setup').isVisible(), false)
+  assert.deepEqual(d.f.requests.find((r) => r.name === 'POST /api/session/start').body, { config: { tables: 8, mode: 'practice', seats: 8, stackBB: 25, speed: 'fast', blinds: 'fixed', payouts: 'winner', seed: null } })
+  await d.says('#grid .table:nth-child(8) .notice', 'Opens after the check of the other tables')
+  d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '8 tables playing'); assert.equal(await d.$('run-step').isVisible(), false)
+  assert.match(await d.page.title(), /^8 tables playing - EightMax Workbench$/)
+  await d.page.click('#do-pause'); await d.says('#s-play dd', 'Paused'); await d.says('#notes', 'You pressed Pause. Nothing plays until you press Resume.')
+  await d.page.click('#do-resume'); await d.says('#s-play dd', '8 tables playing'); assert.equal(await d.page.locator('#notes .message').count(), 0)
+  await d.page.click('#do-stop'); await d.says('#s-play dd', 'Stopped'); await d.says('#last-text', /8 tables, practice hands.* hands? and .* decisions were played, a typical decision took \d+ ms/)
+  await d.page.click('#last-tables'); assert.equal(await d.page.locator('#grid .table').count(), 8); await d.says('#last-tables', 'Hide its tables')
+  await d.page.click('#last-history'); assert.equal(await d.$('p-history').isVisible(), true)
+  await d.page.click('#do-start'); await d.says('#run-step-text', 'Checking 1 table'); assert.equal(await d.$('p-play').isVisible(), true)      // Start in the bar works from every page with the same settings
+  assert.equal(d.f.requests.filter((r) => r.name === 'POST /api/session/start').at(-1).body.config.tables, 8)
+})
+
+ui('every choice of the set-up reaches the app', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  await d.page.click('#more summary')
+  const start = async () => { d.f.failNext = { code: 'x', message: 'Not now.' }; await d.page.click('#setup-start'); await d.says('#notes', 'Not now.'); return d.f.requests.at(-1).body.config }
+  const pick = (name, value) => d.page.click('label:has(input[name=' + name + '][value="' + value + '"])')
+  for (const n of [1, 2, 4, 6, 8, 10]) { await pick('tables', n); assert.equal((await start()).tables, n) }
+  for (const n of [3, 5, 7, 9]) { await d.page.fill('#tables-own', String(n)); assert.equal((await start()).tables, n) }
+  await pick('tables', 6); assert.equal(await d.page.inputValue('#tables-own'), '')      // a button takes back the typed number
+  for (const n of [10, 25, 50, 100, 200]) { await pick('stack', n); assert.equal((await start()).stackBB, n) }
+  await d.page.fill('#stack-own', '37.5'); assert.equal((await start()).stackBB, 37.5)
+  for (const n of [6, 8]) { await pick('seats', n); assert.equal((await start()).seats, n) }
+  for (const s of ['relaxed', 'normal', 'fast', 'max']) { await pick('speed', s); assert.equal((await start()).speed, s) }
+  assert.equal(await d.page.locator('input[name=blinds]').first().isVisible(), false)
+  await pick('mode', 'tournament')
+  for (const b of ['fixed', 'rising']) { await pick('blinds', b); assert.equal((await start()).blinds, b) }
+  for (const p of ['winner', 'top3']) { await pick('payouts', p); assert.equal((await start()).payouts, p) }
+  assert.equal((await start()).mode, 'tournament'); assert.equal(await d.text('#setup-what'), '6 tables, tournament, 8 players each, stacks of 37.5 BB, rising blinds, prizes for the top three, top speed.')
+})
+
+ui('wrong numbers are explained next to the field and are not sent', { scene: 'idle' }, async (d) => {
+  for (const [n, ok] of [['0', false], ['11', false], ['2.5', false], ['-3', false], ['7', true]]) { await d.page.fill('#tables-own', n); assert.equal(await d.$('tables-problem').isVisible(), !ok, n); assert.equal(await d.$('tables-own').getAttribute('aria-invalid'), ok ? null : 'true') }
+  await d.page.fill('#tables-own', '12'); await d.page.click('#setup-start'); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.'); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.')
+  assert.equal(await d.page.evaluate(() => document.activeElement.id), 'tables-own')
+  await d.page.fill('#tables-own', ''); assert.equal(await d.page.locator('input[name=tables]:checked').inputValue(), '4')      // an emptied field falls back to a button
+  // a stack that is allowed for practice hands but not for a tournament; the closed options open by themselves
+  await d.page.click('#more summary'); await d.page.fill('#stack-own', '5'); assert.equal(await d.$('stack-problem').isVisible(), false)
+  await d.page.click('.kind >> nth=1'); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 10 to 1,000 for a tournament.')
+  await d.page.click('#more summary'); await d.page.click('#do-start'); assert.equal(await d.$('stack-own').isVisible(), true); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'stack-own')
+  assert.deepEqual(d.posts(), [])
+  await d.page.fill('#stack-own', '40'); await d.page.press('#stack-own', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.deepEqual(d.posts(), ['/api/session/start'])
+})
+
+ui('the last settings are filled in again', { scene: 'idle', setup: (f) => { f.last = { tables: 7, mode: 'tournament', seats: 6, stackBB: 60, speed: 'max', blinds: 'rising', payouts: 'top3', seed: null } } }, async (d) => {
+  await d.says('#setup-what', '7 tables, tournament, 6 players each, stacks of 60 BB, rising blinds, prizes for the top three, top speed.')
+  assert.equal(await d.page.inputValue('#tables-own'), '7'); assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0)
+})
+
+ui('every table on the screen says what the app says', { scene: 'playing', tables: 10, size: 'large' }, async (d) => {
+  const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'], SUITS = 'cdhs'
+  const cards = (list) => list.map((c) => RANKS[c >> 2] + SUITS[c & 3])
+  for (let round = 0; round < 6; round++) {
+    d.f.advance(1 + round * 3); d.f.push(); await d.drawn()
+    const seen = await d.page.evaluate(() => [...document.querySelectorAll('#grid .table')].map((t) => ({
+      name: t.querySelector('.table-name').textContent, hand: t.querySelector('.table-hand').textContent, pot: t.querySelector('.pot').textContent, last: t.querySelector('.sentence').textContent, took: t.querySelector('.took').textContent,
+      board: [...t.querySelectorAll('.board .card')].filter((c) => c.dataset.face === 'light').map((c) => c.textContent + c.dataset.suit),
+      seats: [...t.querySelectorAll('.seat')].map((s) => ({ pos: s.querySelector('.pos').textContent, stack: s.querySelector('.stack').textContent, cards: [...s.querySelectorAll('.card')].filter((c) => c.dataset.suit).map((c) => c.textContent + c.dataset.suit), dealer: !s.querySelector('.dealer').hidden, tone: s.dataset.tone || '', amount: s.querySelector('.amount').textContent, sr: s.querySelector('.sr').textContent })) })))
+    const state = d.f.state().tables
+    assert.equal(seen.length, 10)
+    state.forEach((t, i) => {
+      const v = seen[i], where = 'table ' + t.id + ', round ' + round
+      assert.equal(v.name, 'Table ' + t.id); assert.equal(v.hand, 'Hand ' + t.hand, where); assert.deepEqual(v.board, cards(t.board), where)
+      if (!t.result) assert.equal(plain(v.pot), 'Pot ' + size(t.pot, t.bb) + ' BB', where)
+      const x = t.decision, words = { fold: 'folds', check: 'checks', call: (x.allIn ? 'calls all-in with ' : 'calls ') + size(x.paid, x.bb) + ' BB', raise: (x.allIn ? 'goes all-in to ' : 'raises to ') + size(x.amount, x.bb) + ' BB' }[x.type]
+      assert.equal(plain(v.last), x.position + ' ' + words, where); assert.equal(plain(v.took), x.ms + ' ms', where)
+      t.seats.forEach((s, k) => {
+        const w = v.seats[k], at = where + ', seat ' + k
+        assert.equal(w.pos, s.position || 'Seat ' + (k + 1), at); assert.equal(w.stack, s.out ? '' : size(s.stack, t.bb), at); assert.deepEqual(w.cards, cards(s.cards), at); assert.equal(w.dealer, k === t.dealer, at)
+        if (!t.result) { assert.equal(w.tone === 'turn', k === t.actor, at); if (s.bet > 0 && !s.folded) assert.equal(w.amount, size(s.bet, t.bb), at) }
+        if (s.folded) assert.equal(w.tone, 'quiet', at)
+        assert.ok(w.sr.startsWith(s.position), at)
+      })
+    })
+  }
+})
+
+ui('after a new deal the last decision is marked as one of the hand before', { scene: 'playing', tables: 4 }, async (d) => {
+  const first = () => d.f.state().tables[0], foot = d.page.locator('#grid .table >> nth=0').locator('footer'), marked = () => foot.evaluate((n) => n.hasAttribute('data-earlier'))
+  for (let hand = 0; hand < 3; hand++) {
+    for (let i = 0; i < 400 && !(first().status === 'dealing' && first().decision); i++) d.f.tables[0].step()
+    d.f.push(); await d.drawn(); assert.equal(first().actions.length, 0); assert.equal(await marked(), true); await d.says('#grid .table .story', /^ ?The decision above was made in the previous hand\. ?The cards were dealt\. Nobody has acted yet\. ?$/)
+    await d.page.click('#grid .table-name >> nth=0'); await d.says('.detail .when', /^Decided in the previous hand, (before|on) the (flop|turn|river), with/); await d.page.click('.detail-back')
+    while (!first().actions.length) d.f.tables[0].step()
+    d.f.push(); await d.drawn(); assert.equal(await marked(), false); await d.page.click('#grid .table-name >> nth=0'); await d.says('.detail .when', /^Decided before the flop with/); await d.page.click('.detail-back')
+  }
+})
+
+ui('hidden cards: only the player whose turn it is keeps them, and the choice is remembered', { scene: 'playing', tables: 4 }, async (d) => {
+  const faces = () => d.page.evaluate(() => [...document.querySelectorAll('#grid .seat')].map((s) => [s.dataset.tone === 'turn', [...s.querySelectorAll('.card')].map((c) => c.dataset.face).join()]))
+  assert.ok((await faces()).every(([turn, f]) => f === (turn ? 'light,light' : 'dark,dark')))
+  await d.page.click('.switch'); await d.page.waitForFunction(() => document.querySelector('.seat .card[data-face=back]')); assert.ok((await faces()).every(([turn, f]) => f === (turn ? 'light,light' : 'back,back')))
+  assert.equal(await d.page.locator('#grid .seat .sr', { hasText: / of (clubs|hearts|spades|diamonds)/ }).count(), 4)      // the text for screen readers does not give them away either
+  assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/settings', query: {}, body: { showCards: false } })
+  await d.page.reload(); await d.drawn(); assert.equal(await d.$('show-cards').isChecked(), false); assert.ok((await faces()).some(([, f]) => f === 'back,back'))
+})
+
+ui('speed can be changed while playing', { scene: 'playing', tables: 4 }, async (d) => {
+  for (const s of ['relaxed', 'fast', 'max', 'normal']) { await d.page.click('#run-speed label:has(input[value=' + s + '])'); await d.page.waitForFunction((x) => document.querySelector('#run-speed input:checked').value === x, s); await d.drawn(); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/session/speed', query: {}, body: { speed: s } }) }
+})
+
+ui('a table in detail: the values of all choices, the facts, the actions of the hand', { scene: 'playing', tables: 4 }, async (d) => {
+  await d.page.click('#grid .table >> nth=2'); assert.equal(await d.$('detail').isVisible(), true)
+  assert.equal(await d.page.evaluate(() => document.activeElement.id), 'detail')
+  for (let round = 0; round < 8; round++) {
+    d.f.advance(2); d.f.push(); await d.drawn()
+    const t = d.f.state().tables[2], x = t.decision, rows = await d.page.evaluate(() => [...document.querySelectorAll('.detail-side .choices li')].map((r) => ({ name: r.querySelector('.name').textContent, value: r.querySelector('.value').textContent, chosen: r.hasAttribute('data-chosen'), tick: getComputedStyle(r.querySelector('.icon')).visibility, bar: r.querySelector('.track i').getBoundingClientRect().width, left: r.querySelector('.track i').getBoundingClientRect().left, axis: r.querySelector('.track u').getBoundingClientRect().left, track: r.querySelector('.track').getBoundingClientRect().width })))
+    assert.equal(rows.length, x.choices.length)
+    const low = Math.min(0, ...x.choices.map((c) => c.ev)), span = Math.max(0, ...x.choices.map((c) => c.ev)) - low || 1
+    x.choices.forEach((c, i) => {
+      const r = rows[i], text = Math.abs(c.ev).toFixed(2)
+      assert.equal(r.value, text === '0.00' ? text : (c.ev > 0 ? '+' : '−') + text); assert.equal(r.chosen, c.chosen); assert.equal(r.tick, c.chosen ? 'visible' : 'hidden')
+      assert.match(r.name, { fold: /^Fold$/, check: /^Check$/, call: /^Call$/, raise: /^(Raise to|All-in) / }[c.type]); if (c.type === 'raise') assert.ok(r.name.endsWith(' ' + size(c.amount, x.bb)))
+      assert.ok(Math.abs(r.bar - Math.abs(c.ev) / span * r.track) < 1.5, 'length of the bar'); assert.ok(Math.abs((c.ev >= 0 ? r.left : r.left + r.bar) - r.axis) < 1.5, 'the bar starts at the line for zero')
+    })
+    assert.equal(await d.page.locator('.detail .tag').isVisible(), x.close)
+    const facts = await d.text('.detail .facts'); assert.ok(facts.includes(x.ms + ' ms, of which the solver needed ' + x.solverMs + ' ms')); assert.ok(facts.includes(x.samples.toLocaleString('en-US')))
+    assert.equal(await d.page.locator('.detail .story li').count(), t.actions.length); if (t.result) assert.equal(await d.text('.detail .outcome'), t.result.text)
+  }
+  await d.says('.detail-side .unit', 'Expected gain in big blinds, compared with folding')
+  await d.page.click('.others button >> nth=0'); await d.says('.detail .table-name', 'Table 1'); assert.equal(await d.page.locator('.pick[aria-pressed=true]').innerText(), '1')
+  await d.page.click('.detail-back'); assert.equal(await d.$('detail').isVisible(), false); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Table 1')
+  await d.scene('playing', { tables: 1, mode: 'tournament', payouts: 'top3' }); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.says('.detail .tour', /Tournament 1, level \d+: blinds/); assert.equal(await d.page.locator('.detail-back').isVisible(), false)
+})
+
+ui('Hold stops one table, Continue and "Try again" let it go on', { scene: 'playing', tables: 4 }, async (d) => {
+  await d.page.click('#grid .table >> nth=1'); await d.page.click('text=Hold this table'); await d.says('.detail .held', 'You put this table on hold. The other tables go on.')
+  assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/table/hold', query: {}, body: { table: 2 } }); await d.says('#s-play dd', '3 tables playing, 1 on hold')
+  assert.equal(await d.page.locator('#notes .message').count(), 0)      // no alarm for something you did yourself
+  await d.page.click('.detail .held button'); await d.says('#s-play dd', '4 tables playing'); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/table/release', query: {}, body: { table: 2 } })
+  await d.page.click('.detail-back')
+  // a table that stopped itself: a message with a way to the table, and the reason on the table
+  await d.scene('held', { tables: 4 }); await d.says('#notes', 'Table 3 is on hold. The solver was too slow three times in a row.'); await d.says('#grid .table:nth-child(3) .notice', 'then choose "Try again"')
+  await d.page.click('text=Show table 3'); await d.says('.detail .table-name', 'Table 3'); assert.equal(await d.page.locator('#notes .message').count(), 0)
+  await d.page.click('.detail-back'); await d.says('#notes', 'Table 3 is on hold'); await d.page.click('#grid .table:nth-child(3) .notice button'); await d.says('#s-play dd', '4 tables playing')
+  assert.equal(await d.$('detail').isVisible(), false)      // the button on the table does not open the detail view
+  await d.scene('held-two', { tables: 6 }); await d.says('#notes', 'Table 5 is on hold')
+  d.f.tables[4].held.canRetry = false; d.f.push(); await d.page.waitForFunction(() => document.querySelector('#grid .table:nth-child(5) .notice button').hidden)
+})
+
+ui('paused: every reason is told together with what to do next', {}, async (d) => {
+  for (const [scene, words, button, request] of [['paused', 'You pressed Pause. Nothing plays until you press Resume.', 'Resume', '/api/session/resume'], ['paused-dashboard', 'The dashboard was closed, so play was paused. Press Resume to go on.', 'Resume', '/api/session/resume'],
+    ['paused-check', 'Table 2 did not pass its check, so no more tables were opened. The solver was too slow', 'Try again', '/api/session/resume'], ['paused-slow', 'The check of table 1 took too long', 'Resume', '/api/session/resume'], ['paused-all-held', 'Every table is on hold', 'Resume', '/api/session/resume']]) {
+    await d.scene(scene, { tables: 4 }); await d.says('#notes', words); assert.equal(await d.page.locator('#notes .message').count(), 1, scene)
+    await d.page.locator('#notes button', { hasText: button }).click(); await d.page.waitForFunction(() => !document.querySelector('#notes .message') || !/Resume|did not pass/.test(document.querySelector('#notes').textContent)); assert.equal(d.posts().at(-1), request, scene)
+  }
+  await d.scene('paused-solver', { tables: 4 }); await d.says('#notes', 'Windows did not allow the solver to start.'); assert.equal((await buttons(d.page)).resume, false)
+  await d.page.locator('#notes button', { hasText: 'Open "Check & repair"' }).click(); assert.equal(await d.$('p-repair').isVisible(), true)
+  // the same button on the table and in the detail view also continues a pause that was caused by the table
+  await d.tab('play'); await d.scene('paused-check', { tables: 4 }); await d.page.click('#grid .table:nth-child(2) .notice button'); await d.says('#s-play dd', /Opening|playing/); assert.equal(d.posts().at(-1), '/api/session/resume')
+})
+
+ui('emergency stop: button, key Esc, Reset', { scene: 'playing', tables: 4 }, async (d) => {
+  await d.page.click('#do-emergency'); await d.says('#s-play dd', 'Emergency stop'); await d.says('#notes', 'Emergency stop from the dashboard. Nothing plays until you press Reset.')
+  assert.deepEqual(await buttons(d.page), { start: false, pause: false, resume: false, stop: false, emergency: false }); await d.says('#spoken', 'Emergency stop'); assert.equal(await d.page.locator('#grid .table').count(), 4)
+  await d.page.keyboard.press('Escape'); assert.equal(d.posts().length, 1)      // it is active already
+  await d.page.locator('#notes button', { hasText: 'Reset' }).click(); await d.says('#s-play dd', 'Ready to start'); assert.equal(await d.$('setup').isVisible(), true); assert.equal((await buttons(d.page)).start, true)
+  // Esc works from every page and also while the cursor stands in a field
+  for (const place of ['play', 'performance', 'history', 'platform', 'study', 'repair', 'help']) {
+    await d.scene('playing', { tables: 2 }); await d.tab(place); if (place === 'platform') await d.page.focus('#pf-key')
+    const before = d.posts().length; await d.page.keyboard.press('Escape'); await d.says('#s-play dd', 'Emergency stop'); assert.deepEqual(d.posts().slice(before), ['/api/session/emergency'], place)
+  }
+})
+
+ui('Esc closes what is open first, and only the next press stops', { scene: 'playing', tables: 4 }, async (d) => {
+  await d.page.click('#grid .table >> nth=0'); await d.page.keyboard.press('Escape'); assert.equal(await d.$('detail').isVisible(), false); assert.deepEqual(d.posts(), [])
+  await d.page.click('#leave-ask'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'leave-no'); await d.page.keyboard.press('Escape'); assert.equal(await d.$('leave-box').isVisible(), false); assert.deepEqual(d.posts(), []); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'leave-ask')
+  // a key that is held down counts once
+  await d.page.keyboard.down('Escape'); await d.page.keyboard.down('Escape'); await d.page.keyboard.down('Escape'); await d.page.keyboard.up('Escape'); await d.says('#s-play dd', 'Emergency stop'); assert.deepEqual(d.posts(), ['/api/session/emergency'])
+  // one table fills the page at once: there is nothing to close, so the first press stops
+  await d.scene('playing', { tables: 1 }); assert.equal(await d.$('detail').isVisible(), true); await d.page.keyboard.press('Escape'); await d.says('#s-play dd', 'Emergency stop')
+})
+
+ui('a button answers at once, cannot be pressed twice, and a refusal is told in the words of the app', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
+  d.f.delay = 500
+  await d.page.click('#do-pause'); assert.equal(await d.$('do-pause').getAttribute('aria-busy'), 'true'); assert.equal(await d.page.evaluate(() => { const s = getComputedStyle(document.getElementById('do-pause'), '::after'); return s.content + s.visibility }), '"Pausing"visible')
+  await d.page.click('#do-pause', { force: true }); await d.page.click('#do-pause', { force: true }); await d.says('#s-play dd', 'Paused'); assert.deepEqual(d.posts(), ['/api/session/pause']); await d.page.waitForFunction(() => !document.getElementById('do-pause').hasAttribute('aria-busy'))
+  // the emergency stop is different: every press is sent
+  await d.scene('playing', { tables: 2 }); d.f.requests.length = 0; await d.page.evaluate(() => { const b = document.getElementById('do-emergency'); b.click(); b.click() }); await d.says('#s-play dd', 'Emergency stop'); await d.page.waitForTimeout(700); assert.deepEqual(d.posts(), ['/api/session/emergency', '/api/session/emergency'])
+  d.f.delay = 0
+  await d.scene('idle'); d.f.failNext = { code: 'busy', message: 'The program is connected to a platform. Press Disconnect there first.' }; await d.page.click('#do-start'); await d.says('#notes .message[data-tone=bad]', 'The program is connected to a platform. Press Disconnect there first.')
+  await d.page.click('[aria-label="Close this message"]'); await d.page.waitForFunction(() => !document.querySelector('#notes .message'))
+  d.f.failNext = { code: 'busy', message: 'Not now.' }; await d.page.click('#do-start'); await d.says('#notes', 'Not now.'); await d.page.click('#do-start'); await d.says('#s-play dd', 'Checking table 1'); assert.equal(await d.page.locator('#notes .message').count(), 0)      // the next button clears it
+  // the app does not answer the emergency stop: the page says what else stops it
+  await d.scene('playing', { tables: 2 }); await d.page.route('**/api/session/emergency', (r) => r.abort()); await d.page.click('#do-emergency'); await d.says('#notes', 'Press Ctrl+Alt+F12, or press "Emergency stop" in the small EightMax Workbench window.')
+})
+
+ui('messages: the most important first, at most three, with a way to the solution', {}, async (d) => {
+  for (const [scene, words] of [['solver-blocked', 'Windows did not allow the solver to start.'], ['files-changed', '2 of 41 program files are missing or changed.'], ['files-damaged', 'Windows Security probably removed the poker solver'], ['platform-error', 'Open Poker did not accept the key.']]) { await d.scene(scene); await d.says('#notes', words); assert.equal(await d.page.locator('#notes .message').count(), 1, scene) }
+  await d.page.locator('#notes button').click(); assert.equal(await d.$('p-platform').isVisible(), true); await d.page.waitForFunction(() => !document.querySelector('#notes .message')); await d.tab('play')
+  await d.scene('restarted'); await d.says('#notes', 'A part of the program stopped unexpectedly and was started again'); await d.page.click('[aria-label="Close this message"]'); await d.page.waitForFunction(() => !document.querySelector('#notes .message')); d.f.push(); await d.drawn(); assert.equal(await d.page.locator('#notes .message').count(), 0)
+  d.f.scene('held', { tables: 4 }); d.f.fileState = { state: 'done', ok: false, count: 41, problems: [], text: 'Files are missing.' }; d.f.diagnose('disk', 'fail', 'The disk is almost full.', 'Delete something.'); d.f.platform = { ...d.f.platform, status: 'error', text: 'Lost.' }; d.f.push(); await d.says('#notes', 'There is 1 more message.')
+  const list = await d.page.locator('#notes .message p').allInnerTexts(); assert.equal(list.length, 4); assert.match(list[0], /Files are missing/); assert.match(list[1], /Table 3 is on hold/)
+})
+
+ui('everything can be reached and used with the keyboard, and the focus can be seen', { scene: 'idle' }, async (d) => {
+  const focus = () => d.page.evaluate(() => {
+    const e = document.activeElement, all = [e, e.nextElementSibling].filter(Boolean).map((x) => getComputedStyle(x)).filter((s) => s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 && s.outlineColor === 'rgb(242, 184, 75)')
+    return { id: e.id, name: e.name || '', value: e.value || '', text: (e.textContent || '').trim(), seen: all.length > 0, body: e === document.body }
+  })
+  const path = []
+  for (let i = 0; i < 40; i++) { await d.page.keyboard.press('Tab'); const x = await focus(); if (x.body) break; assert.ok(x.seen, 'no visible focus on ' + JSON.stringify(x)); path.push(x.id || x.name + x.value || x.text) }
+  assert.deepEqual(path, ['do-start', 'do-emergency', 't-play', 'leave-ask', 'tables4', 'tables-own', 'modepractice', 'More options', 'setup-start'])
+  await d.page.focus('#t-play'); for (const p of ['performance', 'history', 'platform', 'study', 'repair', 'help', 'play']) { await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).id, 't-' + p); assert.equal(await d.$('p-' + p).isVisible(), true) }
+  await d.page.keyboard.press('End'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home'); assert.equal((await focus()).id, 't-play'); await d.page.keyboard.press('ArrowLeft'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home')
+  // from the first key to a playing table without a mouse
+  await d.page.focus('input[name=tables][value="4"]'); await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).value, '6'); await d.page.focus('#more summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator('input[name=seats]').first().evaluate((e) => e.closest('details').open), true)
+  await d.page.focus('#setup-start'); await d.page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.equal(d.f.requests.at(-1).body.config.tables, 6)
+  d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '6 tables playing')
+  await d.page.focus('#grid .table-name'); await d.page.keyboard.press('Enter'); assert.equal(await d.$('detail').isVisible(), true); await d.page.keyboard.press('Tab'); assert.equal((await focus()).text, 'All tables'); assert.ok((await focus()).seen); await d.page.keyboard.press('Enter'); assert.equal((await focus()).text, 'Table 1')
+  await d.page.focus('#show-cards'); await d.page.keyboard.press('Space'); await d.page.waitForFunction(() => document.querySelector('.seat .card[data-face=back]'))
+})
+
+ui('screen readers hear important changes, and every picture has words', { scene: 'playing', tables: 2 }, async (d) => {
+  assert.equal(await d.$('notes').getAttribute('aria-live'), 'polite'); assert.equal(await d.$('spoken').getAttribute('aria-live'), 'assertive')
+  await d.page.click('#do-pause'); await d.says('#spoken', 'Paused. You pressed Pause.'); await d.page.click('#do-resume'); await d.says('#spoken', '2 tables playing.')
+  assert.equal(await d.page.getByRole('button', { name: /EMERGENCY STOP/ }).count(), 1); assert.equal(await d.page.getByRole('tab').count(), 7); assert.equal(await d.page.getByRole('tab', { selected: true }).count(), 1)
+  assert.equal(await d.page.getByRole('button', { name: 'Table 2, open in detail' }).count(), 1); assert.match(await d.page.locator('.seat .sr').first().textContent(), /stack [\d.]+.BB/)
+  await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /: .* big blinds, chosen$|: 0\.00 big blinds, chosen$/)
+})
+
+ui('missing, unknown and wrong data never break the page', { scene: 'playing', tables: 4, allow: /^warning: Could not show / }, async (d) => {
+  const whole = d.f.state(), paths = []
+  const walk = (x, at) => { if (at.length) paths.push(at); if (at.length < 4 && x && typeof x === 'object') for (const k of Array.isArray(x) ? ['0'] : Object.keys(x)) walk(x[k], [...at, k]) }
+  walk(whole, []); let n = 0
+  for (const at of paths) for (const wrong of [undefined, null, 'text', -7, [], {}, true]) {
+    d.f.patch = (s) => { const out = structuredClone(s); let o = out; for (const k of at.slice(0, -1)) o = o[k]; if (wrong === undefined) delete o[at.at(-1)]; else o[at.at(-1)] = wrong; return out }; d.f.push(); n++
+    if (n % 40 === 0) await d.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))))
+  }
+  for (const text of ['null', '[]', '5', '"x"', '{', '{}', '{"v":99}']) for (const r of d.f.streams) r.write(text + '\n')
+  d.f.patch = null; d.f.push(); await d.drawn(); assert.ok(n > 1000, String(n))
+  // afterwards everything is there again
+  await d.says('#s-play dd', '4 tables playing'); assert.equal(await d.page.locator('#grid .table').count(), 4); assert.equal(await d.page.locator('#grid .seat').count(), 32); assert.deepEqual(await buttons(d.page), { start: false, pause: true, resume: false, stop: true, emergency: true }); await d.clean('after odd data')
+  // text from the app stays text
+  d.f.patch = (x) => { const s = structuredClone(x); s.session.reason = { code: 'x', text: '<img src=x onerror=alert(1)><b>bold</b>' }; s.session.state = 'paused'; s.tables[0].decision.position = '<i>me</i>'; return s }; d.f.push(); await d.says('#notes', '<img src=x onerror=alert(1)><b>bold</b>'); assert.equal(await d.page.locator('#notes b, #notes img, .sentence i').count(), 0)
+})
+
+ui('ten tables at five states a second: only what changed is written, and the page stays quick', { scene: 'playing', tables: 10, size: 'large' }, async (d, t) => {
+  await d.page.evaluate(() => { window.seen = 0; new MutationObserver((l) => { window.seen += l.length }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }) })
+  for (const page of ['play', 'performance', 'repair', 'help']) { await d.tab(page); await d.drawn(); await d.page.evaluate(() => { window.seen = 0 }); for (let i = 0; i < 5; i++) { d.f.rev++; d.f.push(); await d.drawn() }; assert.equal(await d.page.evaluate(() => window.seen), 0, page + ': the same state was written again') }
+  await d.tab('play'); d.f.advance(1); d.f.push(); await d.drawn(); t.diagnostic('one step of ten tables changes ' + await d.page.evaluate(() => window.seen) + ' places')
+  // top speed for four seconds
+  const cdp = await d.context.newCDPSession(d.page); await cdp.send('Performance.enable'); const measure = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
+  d.f.setSpeed('max'); let states = 0; const push = d.f.push; d.f.push = function () { states++; return push.call(this) }; d.f.run()
+  await d.page.evaluate(() => { window.gap = 0; let last = performance.now(); const go = (now) => { window.gap = Math.max(window.gap, now - last); last = now; requestAnimationFrame(go) }; requestAnimationFrame(go) })
+  const a = await measure(); await d.page.waitForTimeout(4000); const b = await measure(), busy = (b.TaskDuration - a.TaskDuration) / (b.Timestamp - a.Timestamp), gap = await d.page.evaluate(() => window.gap)
+  t.diagnostic(states + ' states in 4 s; the page was busy ' + (busy * 100).toFixed(0) + '% of the time, ' + ((b.TaskDuration - a.TaskDuration) / states * 1000).toFixed(1) + ' ms for each state; longest time between two pictures ' + gap.toFixed(0) + ' ms')
+  assert.ok(states >= 14, 'only ' + states + ' states'); assert.ok(busy < 0.5, 'busy ' + busy)
+})
+
+ui('a long session does not make the page grow', { scene: 'playing', tables: 10 }, async (d, t) => {
+  const cdp = await d.context.newCDPSession(d.page), size = async () => { await cdp.send('HeapProfiler.collectGarbage'); const m = Object.fromEntries((await (await cdp.send('Performance.enable'), cdp.send('Performance.getMetrics'))).metrics.map((x) => [x.name, x.value])); return { nodes: m.Nodes, listeners: m.JSEventListeners, heap: m.JSHeapUsedSize / 1e6, shown: await d.page.evaluate(() => document.querySelectorAll('*').length) } }
+  const play = async (n) => { for (let i = 0; i < n; i++) { d.f.advance(2); d.f.push(); if (i % 5 === 4) await d.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r)))) } await d.drawn() }
+  await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 20); await d.tab('play')
+  await play(100); const a = await size(); await play(400); const b = await size()
+  t.diagnostic('after 100 states: ' + JSON.stringify(a) + ', after 500: ' + JSON.stringify(b))
+  assert.ok(b.nodes < a.nodes * 1.25 + 500, 'nodes ' + a.nodes + ' -> ' + b.nodes); assert.ok(b.listeners < a.listeners * 1.25 + 50, 'listeners ' + a.listeners + ' -> ' + b.listeners); assert.ok(b.heap < a.heap + 12, 'heap ' + a.heap + ' -> ' + b.heap)
+})
+
+ui('without animation when Windows asks for less motion', { scene: 'idle', media: { reducedMotion: 'reduce' } }, async (d) => {
+  assert.deepEqual(await d.page.evaluate(() => [...document.querySelectorAll('button, input + span, .switch i')].map((e) => getComputedStyle(e).transitionDuration).filter((x) => x !== '0s')), [])
+})

@@ -1,0 +1,167 @@
+'use strict'
+// The whole service as a child process, with this test in the role of the launcher and of the dashboard, the real core and
+// the real solver. On Linux; with EMW_WINE the Windows files under Wine.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), net = require('node:net'), path = require('node:path')
+const { SERVICE, WINE, wait, until, folder, native, programFolder, withFakePlatform, Service, processes } = require('./helpers.js')
+const LINUX = { skip: WINE ? 'only on Linux: Windows has no such signals, and only developers start it this way' : false }
+
+const app = programFolder(withFakePlatform), open = [], build = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')).build
+const start = async (o = {}) => { const s = await Service.start({ app, ...o }); open.push(s); return s }
+test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.child.stdin?.end(); if (!s.child.stdin) s.child.kill('SIGTERM'); await s.ended } })
+const SENTENCE = /^[A-Z0-9"].*[.…!]$/, FAST = { tables: 2, mode: 'practice', seats: 6, stackBB: 20, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: 77 }
+/** The solver programs that belong to this program folder. */
+const solvers = () => processes(WINE ? native(path.join(app, 'solver')) : path.join(app, 'solver'))
+const play = async (s, config = {}) => { await s.good('/api/session/start', { config: { ...FAST, ...config } }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 20000) }
+
+// ---- the launcher
+
+test('ready, status, quit', async () => {
+  const s = await start(); assert.deepEqual({ ...s.events[0], at: 0 }, { ev: 'ready', v: 1, port: s.port, build, at: 0 })
+  assert.deepEqual({ ...await s.event('status'), at: 0 }, { ev: 'status', state: 'idle', text: (await s.state()).session.text, dashboards: 0, playing: false, at: 0 })
+  const stream = await s.stream(); await s.event('status', (e) => e.dashboards === 1); const second = await s.stream(); await s.event('status', (e) => e.dashboards === 2); second.close(); await until('one left', () => s.events.at(-1).dashboards === 1)
+  await play(s, { tables: 6 }); await s.event('status', (e) => e.playing && e.state === 'checking'); await wait(1500)
+  const lines = s.events.filter((e) => e.ev === 'status'); for (let i = 1; i < lines.length; i++) assert.notDeepEqual({ ...lines[i], at: 0 }, { ...lines[i - 1], at: 0 }, 'only changes are told')
+  for (let i = 4; i < lines.length; i++) assert.ok(lines[i].at - lines[i - 4].at > 900, 'at most 4 a second')
+  await s.good('/api/session/stop'); await until('told', () => s.events.at(-1).state === 'stopped' && !s.events.at(-1).playing)
+  await s.good('/api/session/start', { config: FAST }); await wait(300); const began = performance.now(); s.send({ op: 'quit' }); const { code, at } = await s.ended
+  assert.equal(code, 0); assert.ok(at - began < 2000, 'took ' + (at - began)); assert.ok(stream.ended); assert.deepEqual(solvers(), [])
+  assert.deepEqual([...new Set(s.events.map((e) => e.ev))].sort(), ['ready', 'status'])
+})
+
+test('the launcher is gone: everything ends within two seconds, also Solver study, and all decisions are on the disk', async () => {
+  const s = await start(); await s.stream(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000); await play(s)
+  assert.equal(processes(WINE ? native(path.join(app, 'solver', 'EightMax.exe')) : path.join(app, 'solver', 'eightmax')).length, 1)
+  const before = (await s.state()).session.totals.decisions, began = performance.now(); s.child.stdin.end(); const { code, at } = await s.ended
+  assert.equal(code, 0); assert.ok(at - began < 2000, 'took ' + (at - began)); await until('no program is left', () => !solvers().length, 1000)
+  if (WINE) assert.match(s.log, /relay: 0 processes left behind/)
+  const [file] = fs.readdirSync(path.join(s.data, 'history')), kinds = fs.readFileSync(path.join(s.data, 'history', file), 'utf8').trim().split('\n').map((l) => JSON.parse(l).kind)
+  assert.equal(kinds[0], 'session'); assert.equal(kinds.at(-1), 'end'); assert.ok(kinds.filter((k) => k === 'decision').length >= before)
+})
+
+test('emergency stop by the key combination', async () => {
+  const s = await start(); await s.stream(); await play(s, { tables: 4 }); const began = performance.now(); s.send({ op: 'emergency', source: 'hotkey' })
+  const told = await s.event('status', (e) => e.state === 'emergency'); assert.equal(told.playing, false); assert.ok(told.at - began < 600, 'took ' + (told.at - began))
+  const a = await s.state(); assert.equal(a.session.reason.code, 'emergency'); assert.match(a.session.reason.text, /Ctrl\+Alt\+F12/); await wait(400); const b = await s.state(); assert.equal(b.session.totals.decisions, a.session.totals.decisions); assert.equal(b.solver.busy, 0); assert.deepEqual(solvers(), [])
+  assert.equal((await s.post('/api/session/start', { config: FAST })).status, 409); s.send({ op: 'emergency', source: 'launcher' }); s.send({ op: 'files', result: { state: 'checking', text: 'after it' } }); await until('read', async () => (await s.state()).files.text === 'after it'); assert.equal((await s.state()).session.state, 'emergency')
+  await s.good('/api/session/reset'); await play(s)
+})
+
+test('a fixed port: used again at once after the service was killed; a taken port is told', async () => {
+  const first = await start(); await play(first); first.child.kill('SIGKILL'); await first.ended
+  const second = await start({ data: first.data, hello: { port: first.port, token: first.token, restarted: 1 } }); assert.equal(second.port, first.port); second.port = first.port
+  const v = await second.state(); assert.equal(v.session.state, 'idle'); const row = v.diagnostics.find((d) => d.id === 'restart'); assert.equal(row.status, 'warn'); assert.match(row.text, /1 time\)/); assert.match(row.fix, SENTENCE)
+  const other = net.createServer().listen(0, '127.0.0.1'); await new Promise((r) => other.once('listening', r))
+  const third = new Service({ app }); open.push(third); third.hello({ port: other.address().port }); const { text } = await third.event('fatal', undefined, 20000); assert.match(text, SENTENCE); assert.match(text, /another program/); assert.equal((await third.ended).code, 3); other.close()
+})
+
+test('a hello that does not fit is refused', async () => {
+  const wrong = [{ v: 2 }, { token: 'abc' }, { token: 5 }, { token: 'A'.repeat(64) }, { port: -1 }, { port: '80' }, { port: 70000 }, { data: 'relative' }, { data: null }]
+  await Promise.all((WINE ? wrong.slice(0, 2) : wrong).map(async (o) => { const s = new Service({ app }); open.push(s); s.send({ op: 'hello', v: 1, token: 'ab'.repeat(32), port: 0, data: native(s.data), files: null, restarted: 0, ...o }); const { text } = await s.event('fatal', undefined, 20000); assert.match(text, SENTENCE); assert.equal((await s.ended).code, 2, JSON.stringify(o)); assert.equal(s.events.length, 1) }))
+  const early = new Service({ app }); open.push(early); early.send({ op: 'quit' }); assert.equal((await early.ended).code, 0)
+})
+
+test('strange lines from the launcher do not disturb', async () => {
+  const s = new Service({ app }); open.push(s); const { stdin } = s.child
+  stdin.write('\n\r\nnot json\n[]\nnull\n5\n{"op":"constructor"}\n{"op":"__proto__"}\n{"op":"files","result":{"state":"done"}}\n{"op":"emergency"}\n' + 'x'.repeat(70000) + '\n')
+  const hello = Buffer.from(JSON.stringify({ op: 'hello', v: 1, token: s.token, port: 0, data: native(s.data), files: { state: 'checking', ok: false, text: 'Prüfe Dateien … 3 of 41' }, restarted: 0 }) + '\r\n')
+  for (let i = 0; i < hello.length; i += 7) { stdin.write(hello.subarray(i, i + 7)); if (i % 70 === 0) await wait(1) }          // also cut in the middle of a letter
+  s.port = (await s.event('ready', undefined, 20000)).port; assert.equal((await s.state()).files.text, 'Prüfe Dateien … 3 of 41')
+  stdin.write('{"op":"files","result":' + '9'.repeat(100000) + '}\n'); s.hello({ port: 1 }); stdin.write('{"op":"files"}\n{"op":"files","result":null}\n{"op":"files","result":"x"}\n{"op":"dance"}\n'); s.send({ op: 'files', result: { state: 'repairing', text: 'Repairing' } })
+  await until('the last line was read', async () => (await s.state()).files.text === 'Repairing'); assert.equal(s.exit, null); assert.equal(s.events.filter((e) => e.ev !== 'status').length, 1)
+  const notes = s.log.split('\n').filter((l) => /message of the launcher/.test(l)); assert.ok(notes.length >= 3 && notes.length <= 12, notes.length + ' lines in the log')
+})
+
+test('results of the file check: shown, and a repaired solver is usable again', async () => {
+  let exe, page; const own = programFolder((a) => { withFakePlatform(a); exe = path.join(a, 'solver', WINE ? 'mwcli.exe' : 'mwcli'); page = path.join(a, 'ui/charts.js') }); for (const f of [exe, page]) fs.renameSync(f, f + '.away')
+  const row = async (id) => (await s.state()).diagnostics.find((d) => d.id === id), s = await start({ app: own, solver: false }); await until('missing', async () => (await s.state()).solver.status === 'missing')
+  assert.equal((await row('solver')).action, 'repair-files'); assert.equal((await row('files')).status, 'ok'); const refused = await s.post('/api/session/start', { config: FAST }); assert.equal(refused.status, 409); assert.match(refused.json.message, SENTENCE)
+  const files = (o) => { s.send({ op: 'files', result: { state: 'done', ok: true, count: 41, at: Date.now(), restored: [], problems: [], antivirus: false, text: 'x', ...o } }) }
+  await s.good('/api/files/repair'); await s.event('request', (e) => e.what === 'repair-files'); files({ state: 'repairing', ok: false, text: 'Repairing file 3 of 41.' }); await until('progress', async () => (await row('files')).status === 'running'); assert.equal((await row('files')).text, 'Repairing file 3 of 41.')
+  assert.equal((await s.get('/charts.js')).status, 404); for (const f of [exe, page]) fs.renameSync(f + '.away', f); files({ restored: ['app/solver/mwcli.exe'], text: 'One file was repaired.' }); await until('ready', async () => (await s.state()).solver.status === 'ready', 20000)
+  assert.equal((await row('files')).text, 'One file was repaired.'); assert.equal((await row('solver')).status, 'ok'); assert.deepEqual((await s.state()).files.restored, ['app/solver/mwcli.exe']); assert.equal((await s.get('/charts.js')).status, 200); await play(s); await s.good('/api/session/stop')
+  // Only a result, without progress before it, must be enough too.
+  fs.renameSync(exe, exe + '.away'); files({ ok: false, antivirus: true, text: 'Windows Security removed a file.' }); await until('missing again', async () => (await s.state()).solver.status === 'missing'); assert.equal((await row('files')).action, 'open-windows-security')
+  fs.renameSync(exe + '.away', exe); files({ at: Date.now() + 5 }); await until('ready again', async () => (await s.state()).solver.status === 'ready', 20000)
+})
+
+test('what only the launcher can do is asked of it', async () => {
+  const s = await start()
+  for (const [where, body, what] of [['/api/files/check', {}, 'check-files'], ['/api/files/repair', {}, 'repair-files'], ['/api/open', { what: 'logs' }, 'open-logs'], ['/api/open', { what: 'reports' }, 'open-reports'], ['/api/open', { what: 'manual' }, 'open-manual'], ['/api/open', { what: 'windows-security' }, 'open-windows-security'], ['/api/exit', {}, 'exit']]) {
+    const count = s.events.length; assert.deepEqual(await s.good(where, body), { ok: true }); await until(what, () => s.events.slice(count).some((e) => e.ev === 'request' && e.what === what))
+  }
+  const count = s.events.filter((e) => e.ev === 'request').length
+  for (const what of ['C:\\Windows', 'toString', '', null, ['logs']]) { assert.equal((await s.post('/api/open', { what })).status, 400); assert.equal((await s.post('/api/check/run', { length: what })).status, 400) }
+  await wait(300); assert.equal(s.events.filter((e) => e.ev === 'request').length, count); assert.equal(s.exit, null, 'the launcher decides when to end')
+})
+
+// ---- the dashboard
+
+/** The fields of section 6 of the specification. */
+const SHAPE = {
+  '': 'app,check,diagnostics,files,ok,performance,platform,rev,session,settings,solver,study,tables,time,v', app: 'build,launcher,milestone,name,version', session: 'audited,can,config,id,playedMs,reason,startedAt,state,step,text,totals',
+  'session.can': 'emergency,pause,reset,resume,start,stop', 'session.totals': 'confirmed,decisions,hands,late,refused,retries,tournaments', 'session.config': 'blinds,mode,payouts,seats,seed,speed,stackBB,tables', solver: 'build,busy,queued,slots,status,text,version',
+  performance: 'cpu,gpu,latency,memory,series', 'performance.cpu': 'name,percent,threads', 'performance.memory': 'appMB,percent,totalMB,usedMB', 'performance.latency': 'count,last,limit,max,over,p50,p95', 'performance.series': 'cpu,everyMs,gpu,memory,p50,p95',
+  'tables.0': 'actions,actor,ante,bb,board,dealer,decision,hand,held,id,pot,result,sb,seats,stats,status,street,text,tournament', check: 'length,progress,result,state,text', 'diagnostics.0': 'action,fix,id,label,status,text', study: 'status,text,url', settings: 'last,showCards', 'settings.last': 'blinds,mode,payouts,seats,seed,speed,stackBB,tables',
+}
+
+test('playing through the interface of the dashboard', async () => {
+  const s = await start(), stream = await s.stream(); assert.deepEqual(stream.states[0].settings.last, { tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null })
+  for (const [body, status, code] of [[{}, 400, 'bad-request'], [{ config: { ...FAST, tables: 11 } }, 409, 'bad-setting'], [{ config: 'x' }, 409, 'bad-setting'], [{ config: { ...FAST, stackBB: 'many' } }, 409, 'bad-setting']]) { const r = await s.post('/api/session/start', body); assert.equal(r.status, status); assert.equal(r.json.code, code); assert.match(r.json.message, SENTENCE) }
+  for (const what of ['pause', 'resume', 'stop', 'reset']) { const r = await s.post('/api/session/' + what); assert.equal(r.status, 409, what); assert.match(r.json.message, SENTENCE) }
+  assert.deepEqual(await s.good('/api/session/start', { config: { ...FAST, seed: null } }), { ok: true }); const v = await stream.when('running', (x) => x.session.state === 'running' && x.tables[1].decision, 20000)
+  for (const [where, keys] of Object.entries(SHAPE)) assert.equal(Object.keys(where ? where.split('.').reduce((x, k) => x[k], v) : v).sort().join(), keys, where || 'state'); assert.equal(v.v, 1); assert.ok(Math.abs(v.time - Date.now()) < 5000); assert.equal(v.app.launcher, true)
+  assert.deepEqual(v.settings.last, { ...FAST, seed: null }, 'the random seed is not kept as a wish'); assert.ok(v.session.config.seed > 0)
+  assert.equal((await s.post('/api/session/start', { config: FAST })).status, 409); await s.good('/api/session/speed', { speed: 'fast' }); assert.equal((await s.state()).settings.last.speed, 'fast'); assert.equal((await s.post('/api/session/speed', { speed: 'warp' })).status, 409); await s.good('/api/session/speed', { speed: 'max' })
+  await s.good('/api/table/hold', { table: 2 }); let t = (await s.state()).tables; assert.equal(t[1].status, 'held'); const at = t.map((x) => x.stats.decisions); await until('table 1 goes on alone', async () => (await s.state()).tables[0].stats.decisions > at[0] + 3, 10000); t = (await s.state()).tables; assert.equal(t[1].stats.decisions, at[1])
+  await s.good('/api/table/release', { table: 2 }); await until('table 2 goes on', async () => (await s.state()).tables[1].stats.decisions > at[1], 10000); for (const table of [0, 3, '1', null]) assert.equal((await s.post('/api/table/hold', { table })).status, 409, 'table ' + table)
+  await s.good('/api/session/pause'); const p = await s.state(); await wait(500); const q = await s.state(); assert.equal(q.session.state, 'paused'); assert.equal(q.session.totals.decisions, p.session.totals.decisions); assert.equal(q.solver.busy, 0); await s.good('/api/session/resume'); await until('goes on', async () => (await s.state()).session.totals.decisions > p.session.totals.decisions, 10000)
+  await until('a hand is over', async () => (await s.state()).session.totals.hands > 1, 20000); await s.good('/api/session/stop'); const end = await s.state(); assert.equal(end.session.totals.confirmed, end.session.totals.decisions); assert.equal(end.performance.latency.count, end.session.totals.decisions)
+  // history and downloads
+  const all = (await s.get('/api/history?limit=1000')).json, one = (await s.get('/api/history?table=1&limit=5')).json; assert.equal(all.decisions.length, end.session.totals.decisions); assert.equal(all.hands.length, end.session.totals.hands); assert.ok(all.stats.byPosition.length && all.stats.bySeat.length)
+  assert.equal(one.decisions.length, 5); assert.ok(one.decisions.every((d) => d.table === 1)); assert.ok(all.decisions[0].time >= all.decisions.at(-1).time, 'newest first'); assert.equal((await s.get('/api/history')).status, 200)
+  for (const bad of ['table=11', 'table=0', 'table=x', 'limit=-1', 'limit=1e3', 'limit=100000']) assert.equal((await s.get('/api/history?' + bad)).status, 400, bad)
+  const csv = await s.get('/api/export/decisions.csv'); assert.match(csv.headers['content-type'], /^text\/csv/); assert.match(csv.headers['content-disposition'], /^attachment; filename="EightMax-decisions-[\d-]+\.csv"$/); assert.equal(csv.text.trim().split('\r\n').length, end.session.totals.decisions + 1)
+  const json = await s.get('/api/export/session.json'), saved = json.json; assert.match(json.headers['content-disposition'], /filename="EightMax-session-[\d-]+\.json"/); assert.equal(saved.decisions.length, end.session.totals.decisions); assert.equal(saved.app.build, build); assert.equal(saved.solver.version, '5.39'); assert.ok(saved.pc.logicalProcessors > 0 && saved.decisionTimes.count > 0)
+  await s.good('/api/settings', { showCards: false }); assert.equal((await s.state()).settings.showCards, false); assert.equal((await s.post('/api/settings', { showCards: 1 })).status, 400)
+  s.send({ op: 'quit' }); await s.ended; const again = await start({ data: s.data }); assert.deepEqual((await again.state()).settings, { last: { ...FAST, seed: null, speed: 'max' }, showCards: false })
+  assert.ok((await again.state()).rev > end.rev, 'the numbers go on rising after a restart')
+})
+
+test('"Test this PC" and the diagnostics through the dashboard', async () => {
+  const s = await start(), stream = await s.stream(); assert.equal((await s.get('/api/check/report')).status, 404); assert.equal((await s.post('/api/check/run', { length: 'huge' })).status, 400); assert.equal((await s.post('/api/check/cancel')).status, 409)
+  await s.good('/api/check/run', { length: 'quick' }); await stream.when('runs', (v) => v.check.state === 'running' && /playing 1 table/.test(v.check.text), 20000); await s.event('status', (e) => e.playing && e.state === 'idle' && /Step 2 of 7/.test(e.text))
+  const v = await stream.when('its times are shown', (x) => x.performance.latency.count > 5, 10000); assert.equal(v.session.state, 'idle'); assert.equal(v.tables.length, 0); await s.good('/api/check/cancel'); const c = await stream.when('cancelled', (x) => x.check.state === 'cancelled'); assert.match(c.check.text, SENTENCE); await until('told', () => !s.events.at(-1).playing)
+  await wait(200); assert.deepEqual(solvers(), []); assert.deepEqual(fs.readdirSync(path.join(s.data, 'reports')), [])
+  await s.good('/api/diagnostics/run'); const d = await stream.when('checked', (x) => x.diagnostics.every((r) => r.status !== 'running'), 20000); for (const r of d.diagnostics) assert.equal(r.status, r.id === 'disk' || r.id === 'memory' ? r.status : 'ok', r.id + ': ' + r.text)
+})
+
+test('Solver study through the dashboard', async () => {
+  const s = await start(), stream = await s.stream(); await s.good('/api/study/start'); const v = await stream.when('running', (x) => x.study.status === 'running', 30000); assert.equal((await fetch(v.study.url)).status, 200)
+  await s.good('/api/study/stop'); await stream.when('off', (x) => x.study.status === 'off'); await until('ended', () => !solvers().length, 2000); await assert.rejects(fetch(v.study.url))
+})
+
+// ---- without the launcher
+
+test('development start: address, sentences, end', LINUX, async () => {
+  const token = 'cd'.repeat(32), s = await start({ args: ['--data', path.join(folder('data'), 'new folder'), '--token', token], cwd: '/' }), v = await s.state(); assert.equal(v.app.launcher, false)
+  await until('address', () => s.log.includes('Dashboard: http://127.0.0.1:' + s.port + '/#' + token)); assert.deepEqual(s.events.map((e) => e.ev), ['ready'], 'only the ready line on standard output')
+  for (const [where, body] of [['/api/files/check'], ['/api/files/repair'], ['/api/open', { what: 'logs' }], ['/api/exit']]) { const r = await s.post(where, body); assert.equal(r.status, 409); assert.equal(r.json.code, 'no-launcher'); assert.match(r.json.message, /only available.*"EightMax Workbench\.exe"\.$/) }
+  await play(s); s.child.kill('SIGTERM'); assert.equal((await s.ended).code, 0); assert.deepEqual(solvers(), [])
+  for (const args of [[], ['--data'], ['--port', '1'], ['--data', 'x', '--port', '99999'], ['--data', 'x', '--token', 'abc'], ['--launcher', '--data', 'x'], ['--help']]) { const w = new Service({ app, args }); open.push(w); assert.equal((await w.ended).code, 2, args.join(' ')); assert.match(w.log, /EightMax Workbench\.exe/); assert.equal(w.events.length, 0) }
+})
+
+// Wine starts no program whose path has 260 characters or more. From 240 on the service uses the long form of Windows.
+test('a program folder with special letters and a path of ' + (WINE ? 250 : 'more than 260') + ' characters', async () => {
+  const name = "Grüße 'n % [x] ^ = !a! & more", rest = (WINE ? 250 : 290) - native(path.join(folder('tree'), name, 'app/solver/EightMax.exe')).length
+  const s = await start({ app: programFolder(withFakePlatform, name + '/' + 'long '.repeat(50).slice(0, rest - 2) + 'x') }); assert.ok(native(path.join(s.app, 'solver/EightMax.exe')).length >= (WINE ? 246 : 270)); await s.stream()
+  assert.equal((await s.get('/')).status, 200); await play(s); await s.good('/api/session/stop'); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000)
+})
+
+test('the log: time, no secrets, no private folder, no endless repetition', async () => {
+  const s = await start(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000)
+  for (let i = 0; i < 40; i++) s.child.stdin.write('nonsense ' + i + '\n')
+  await until('read', () => /not understood/.test(s.log)); await play(s); await s.good('/api/session/stop'); s.child.stdin.end(); await s.ended
+  const lines = s.log.split(/\r?\n/).filter((l) => l && !l.startsWith('relay:')); for (const l of lines) assert.match(l, /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} {2}\S| {4})/)
+  assert.ok(!s.log.includes(s.token)); assert.equal(lines.filter((l) => /not understood/.test(l)).length, 5); assert.ok(lines.length < 25, s.log); assert.ok(!s.log.includes(s.home))
+  assert.equal(require(path.join(SERVICE, 'http.js')).BODY_LIMIT, 16384)
+})

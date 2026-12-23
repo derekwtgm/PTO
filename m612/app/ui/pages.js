@@ -1,0 +1,230 @@
+// The other pages: Performance, History, Bot platforms, Solver study, Check & repair, Help.
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, said, cardLine, get, post, press, save, colourOf } from './kit.js'
+import { LineChart } from './charts.js'
+import { TableView, plan } from './table.js'
+
+const TYPICAL = '#4a8fe0', SLOW = '#d08a1e'      // checked for colour-blind readers on the panel colour
+const head = (...names) => el('thead', {}, el('tr', {}, names.map((n) => el('th', { scope: 'col' }, n))))
+const table = (label, ...names) => { const body = el('tbody'); return { node: el('table', { class: 'data', 'aria-label': label }, head(...names), body), body } }
+const cellRow = (n) => { const cells = Array.from({ length: n }, () => el('td')); return { node: el('tr', {}, cells), cells } }
+
+// ---- Performance
+
+export function createPerformance() {
+  const tile = (label, about) => { const value = el('b'), note = el('span', { class: 'hint' }, about); return { node: el('div', { class: 'tile' }, el('span', { class: 'label' }, label), value, note), value, note } }
+  const typical = tile('Typical decision', 'half of all decisions are faster'), slow = tile('Slow decisions', '95 of 100 decisions are faster'), slowest = tile('Slowest decision', 'in this session'), over = tile('Too late', 'decisions over 1,500 ms')
+  const time = new LineChart({ title: 'Decision time', about: 'From the start of a turn to the confirmed action. Later than 1,500 ms does not count.', series: [{ key: 'p50', name: 'Typical', color: TYPICAL }, { key: 'p95', name: '95 of 100 are faster', color: SLOW }], unit: 'ms', top: 1600, ticks: [0, 500, 1000, 1500], limit: { value: 1500, name: 'Limit 1,500 ms' }, height: 17 })
+  const small = (title, about) => new LineChart({ title, about, series: [{ key: 'v', name: title, color: TYPICAL }], unit: '%', top: 100, ticks: [0, 50, 100], height: 8.5 })
+  const cpu = small('Processor'), memory = small('Memory'), gpu = small('Graphics card'), gpuText = el('p', { class: 'hint' })
+  const cpuNote = el('p', { class: 'hint' }), memoryNote = el('p', { class: 'hint' })
+  cpu.node.querySelector('figcaption').append(cpuNote); memory.node.querySelector('figcaption').append(memoryNote); gpu.node.querySelector('figcaption').append(gpuText)
+  const per = table('Numbers for each table', 'Table', 'Hands', 'Decisions', 'Typical', '95 of 100 under', 'Too late', 'Not usable', 'Repeated'), perEmpty = el('p', { class: 'empty' }, 'The numbers of each table appear here while tables are open.')
+  $('p-performance').append(el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
+    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again.'), el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
+  return {
+    update(state) {
+      const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu)
+      put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max)); put(over.value, num(l.count) ? whole(l.over) : DASH); put(over.note, num(l.count) ? 'of ' + whole(l.count) + (l.count === 1 ? ' decision' : ' decisions') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
+      time.update({ p50: arr(s.p50), p95: arr(s.p95) }, s.everyMs)
+      cpu.update({ v: arr(s.cpu) }, s.everyMs); memory.update({ v: arr(s.memory) }, s.everyMs)
+      put(cpuNote, [str(c.name), num(c.threads) ? whole(c.threads) + ' threads' : ''].filter(Boolean).join(', '))
+      put(memoryNote, num(m.totalMB) ? gigabytes(m.usedMB) + ' of ' + gigabytes(m.totalMB) + ' in use' + (num(m.appMB) !== null ? ', this app ' + gigabytes(m.appMB) : '') : '')
+      const has = g.available === true
+      show(gpu.box, has); show(gpu.details, has); if (has) gpu.update({ v: arr(s.gpu) }, s.everyMs); else put(gpu.now, '')
+      put(gpuText, has ? [str(g.name), num(g.memoryTotalMB) ? gigabytes(g.memoryUsedMB) + ' of ' + gigabytes(g.memoryTotalMB) : '', num(g.temperatureC) !== null ? whole(g.temperatureC) + ' °C' : ''].filter(Boolean).join(', ') : str(g.text, 'No graphics card is measured. Playing does not need one.'))
+      const rows = arr(state.tables).filter((t) => num(obj(t).id) !== null)
+      show(perEmpty, !rows.length); show(per.node, !!rows.length)
+      keyed(per.body, rows, (t) => t.id, () => cellRow(8), (r, t) => { const x = obj(t.stats); [t.id, whole(x.hands), whole(x.decisions), ms(x.p50), ms(x.p95), whole(x.late), whole(x.refused), whole(x.retries)].forEach((v, i) => put(r.cells[i], v)) })
+    },
+  }
+}
+
+// ---- History
+
+export function createHistory({ tell }) {
+  const filter = el('div', { class: 'seg', id: 'history-filter' }), box = el('fieldset', { class: 'opt inline' }, el('legend', {}, 'Table'), filter)
+  const csv = el('button', { type: 'button', class: 'btn', id: 'save-csv', 'data-busy': 'Saving' }, icon('save'), el('span', { class: 'say' }, 'Decisions for Excel (CSV)')), json = el('button', { type: 'button', class: 'btn', id: 'save-json', 'data-busy': 'Saving' }, icon('save'), el('span', { class: 'say' }, 'Everything (JSON)'))
+  const saved = el('p', { class: 'fine', role: 'status' })
+  const list = table('Recent decisions', 'Time', 'Table', 'Hand', 'Player', 'Cards', 'Shared cards', 'Decision', 'Value', 'Needed'), hands = table('Finished hands', 'Time', 'Table', 'Hand', 'Result', 'Shared cards'), players = table('How the players play', 'Player', 'Hands', 'Plays', 'Raises', 'Raises again')
+  const none = el('p', { class: 'empty' }, 'No decisions yet. They appear here as soon as tables are playing.'), noHands = el('p', { class: 'empty' }, 'No finished hands yet.'), noPlayers = el('p', { class: 'empty' }, 'This needs some finished hands.'), playersTitle = el('h2')
+  $('p-history').append(el('div', { class: 'toolbar' }, box, el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), csv, json), saved),
+    el('div', { class: 'history' }, el('section', { class: 'panel wide' }, el('h2', {}, 'Recent decisions'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Recent decisions' }, list.node), none),
+      el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
+      el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), el('div', { class: 'scroll' }, players.node), noPlayers))))
+  list.node.dataset.kind = 'decisions'; hands.node.dataset.kind = 'hands'
+  let picked = '', tables = 0, last = 0, asking = false, visible = false, platform = {}
+  filter.addEventListener('change', (e) => { picked = e.target.value; last = 0; load() })
+  csv.addEventListener('click', () => download(csv, '/api/export/decisions.csv', 'EightMax-decisions.csv'))
+  json.addEventListener('click', () => download(json, '/api/export/session.json', 'EightMax-session.json'))
+  const download = (button, path, name) => press(button, async () => { const file = await save(path, name); put(saved, file + ' was saved in your Downloads folder.') }, tell)
+
+  function drawFilter(n) {
+    if (n === tables && filter.firstChild) return
+    tables = n
+    if (picked !== '' && Number(picked) > n) picked = ''
+    const options = [['', 'All'], ...Array.from({ length: n }, (_, i) => [String(i + 1), String(i + 1)])]
+    filter.replaceChildren(...options.map(([value, name]) => { const input = el('input', { type: 'radio', name: 'history-table', value }); input.checked = value === picked; return el('label', {}, input, el('span', {}, name)) }))
+  }
+  const value = (d) => { const v = num(d.ev) ?? (num(d.value) === null ? null : d.utility === 'ICM' ? d.value / 100 : d.value / (num(d.bb) || 100)); return v === null ? DASH : d.evUnit === 'prize' || d.utility === 'ICM' ? two(v) + '%' : signed(v) + BB }
+  /** The number of the table, or the name of the bot platform. */
+  const where = (d) => num(d.table) !== null ? whole(d.table) : d.source === platform.id ? str(platform.name, DASH) : DASH
+  const rate = (a, b) => num(b) ? percent(100 * (num(a) || 0) / b) : DASH
+
+  async function load() {
+    if (asking) return
+    asking = true; const wanted = picked
+    try {
+      const data = obj(await get('/api/history?limit=100' + (picked === '' ? '' : '&table=' + picked)))
+      if (wanted !== picked) return      // another table was chosen meanwhile
+      const decisions = arr(data.decisions || data.recent).filter((d) => d && typeof d === 'object'), done = arr(data.hands), stats = obj(data.stats || data.seatStats || data.seats)
+      show(none, !decisions.length); show(list.node, !!decisions.length)
+      keyed(list.body, decisions, (d) => [d.session, d.id, d.table, d.hand, d.time].join(), (d) => {
+        const r = cellRow(9), kind = el('i', { class: 'swatch', 'data-kind': colourOf(d, d.choices) })
+        ;[clock(d.time), where(d), whole(d.hand), str(d.position, DASH), cardLine(d.cards), cardLine(d.board), null, value(d), ms(d.ms)].forEach((x, i) => { if (i === 6) r.cells[i].append(kind, said(d, d.bb)); else r.cells[i].append(x) })
+        if (d.close) r.cells[7].append(el('span', { class: 'hint' }, ' close'))
+        return r
+      })
+      show(noHands, !done.length); show(hands.node, !!done.length)
+      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), whole(h.table), whole(h.hand), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
+      const mine = picked === '' ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
+      put(playersTitle, picked === '' ? 'How the players play, by position' : 'How the players play at table ' + picked)
+      show(noPlayers, !mine.length); show(players.node, !!mine.length)
+      keyed(players.body, mine, (x) => str(x.position) + '/' + (num(x.seat) ?? ''), () => cellRow(5), (r, x) => [num(x.seat) !== null ? 'Seat ' + (x.seat + 1) : str(x.position, DASH), whole(x.hands), rate(x.vpip, x.hands), rate(x.pfr, x.hands), rate(x.three, x.threeOpp)].forEach((v, i) => put(r.cells[i], v)))
+    } catch (e) { if (visible) tell(e.message) } finally { asking = false; last = Date.now(); if (wanted !== picked) load() }
+  }
+  put(playersTitle, 'How the players play')
+  return {
+    show(yes) { visible = yes; if (yes) load() },
+    update(state) {
+      drawFilter(arr(state.tables).length); platform = obj(state.platform)
+      const s = obj(state.session).state, playing = s === 'checking' || s === 'running' || platform.status === 'playing', reading = [...$('p-history').querySelectorAll('.scroll')].some((x) => x.scrollTop > 40)
+      if (visible && (playing || this.was !== s) && !reading && Date.now() - last > 2500) load()
+      this.was = s
+    },
+  }
+}
+
+// ---- Bot platforms
+
+const PLATFORM = { off: ['off', 'Not connected.'], connecting: ['busy', 'Connecting'], 'signed-in': ['good', 'Signed in.'], waiting: ['busy', 'Waiting for a seat at a table.', 'Waiting to play'], playing: ['good', 'Playing.'], error: ['bad', 'There is a problem with the connection.', 'Problem'] }
+/** [drawing, words for the page, short words for the line at the top] */
+export const platformWords = (p) => { const [mark, words, brief] = PLATFORM[obj(p).status] || ['off', str(obj(p).text, DASH)]; return [mark, words, brief || words.replace(/\.$/, '')] }
+
+export function createPlatform({ tell }) {
+  const view = new TableView({}), box = $('pf-table'), key = $('pf-key')
+  box.append(view.node); show(view.node, false)
+  const fit = () => { const w = box.clientWidth, h = box.clientHeight; if (w && h) view.layout(plan(1, Math.max(2, view.seats.length), w, h, parseFloat(getComputedStyle(document.documentElement).fontSize))) }
+  new ResizeObserver(fit).observe(box)
+  const problem = (text) => { put($('pf-problem'), text); show($('pf-problem'), !!text) }, fine = (text) => { put($('pf-fine'), text); show($('pf-fine'), !!text) }
+  /** The key goes to the app once and is removed from the page at the same moment, whatever the answer is. */
+  function withKey(button, path, done) {
+    problem(''); fine('')
+    const value = key.value.trim()
+    if (!value) { problem('Please paste the key first. You get it from the platform when you register a bot there.'); key.focus(); return }
+    key.value = ''
+    press(button, async () => { const answer = await post(path, { key: value }, 40000); done(answer) }, problem)
+  }
+  $('pf-test').addEventListener('click', () => withKey($('pf-test'), '/api/platform/test', (a) => fine(str(a.text || a.message, 'The connection works.') + ' Paste the key again to connect.')))
+  $('pf-connect').addEventListener('click', () => withKey($('pf-connect'), '/api/platform/connect', () => fine('')))
+  key.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pf-connect').click() })
+  $('pf-disconnect').addEventListener('click', () => press($('pf-disconnect'), () => post('/api/platform/disconnect'), tell))
+  return {
+    update(state, showCards) {
+      const p = obj(state.platform), on = !['off', 'error', undefined].includes(p.status), [mark, words] = platformWords(p)
+      put($('pf-name'), str(p.name, 'Bot platforms')); put($('pf-from'), str(p.name, 'the platform')); show($('pf-unverified'), p.verified === false)
+      setIcon($('pf-icon'), mark); attr($('pf-icon'), 'data-mark', mark); put($('pf-text'), str(p.text, words))
+      show($('pf-sign-in'), !on); show($('pf-disconnect'), on); show($('pf-facts'), on || num(p.hands) > 0)
+      put($('pf-hands'), whole(p.hands)); put($('pf-decisions'), whole(p.decisions)); put($('pf-confirmed'), whole(p.confirmed))
+      const t = p.table ? obj(p.table) : null
+      show(view.node, !!t); show($('pf-empty'), !t); if (t) { view.update(t, { showCards, label: str(p.name, 'Platform') + ' table' }); fit() }
+    },
+  }
+}
+
+// ---- Solver study
+
+export function createStudy({ tell }) {
+  const frame = $('st-frame')
+  $('st-start').addEventListener('click', () => press($('st-start'), () => post('/api/study/start', {}, 60000), tell))
+  $('st-stop').addEventListener('click', () => press($('st-stop'), () => post('/api/study/stop'), tell))
+  let shown = null
+  return {
+    update(state) {
+      const s = obj(state.study), url = s.status === 'running' && /^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(str(s.url)) ? s.url : null, [mark, words] = { off: ['off', 'The solver study is closed.'], starting: ['busy', 'The solver study is starting. This can take some seconds.'], running: ['good', 'The solver study is open.'], failed: ['bad', 'The solver study could not be started. Try again, or open "Check & repair".'] }[s.status] || ['off', str(s.text, DASH)]
+      setIcon($('st-icon'), mark); attr($('st-icon'), 'data-mark', mark); put($('st-text'), s.status === 'failed' ? str(s.text, words) : words)
+      const busy = s.status === 'starting', open = s.status === 'running'
+      show($('st-start'), !open && !busy); show($('st-stop'), open || busy); show($('st-intro'), !open); show($('st-esc'), open); show(frame, !!url)
+      put($('st-start').querySelector('.say'), s.status === 'failed' ? 'Try again' : 'Open the solver study')
+      attr($('p-study'), 'data-open', String(!!url))
+      if (url === shown) return
+      shown = url
+      // The study is our own program, but it stays in its frame: it cannot replace this page.
+      frame.replaceChildren(...(url ? [el('iframe', { src: url, title: 'EightMax solver study', sandbox: 'allow-scripts allow-same-origin allow-downloads allow-modals allow-forms', allow: 'clipboard-write' })] : []))
+    },
+  }
+}
+
+// ---- Check & repair
+
+const LAMP = { ok: 'good', warn: 'warn', fail: 'bad', running: 'busy' }, LAMP_WORDS = { ok: 'In order', warn: 'Please note', fail: 'Problem', running: 'Checking' }
+
+export function createRepair({ tell }) {
+  const open = (what) => post('/api/open', { what })
+  const DO = { 'repair-files': ['Repair files', (b) => press(b, () => post('/api/files/repair'), tell)], 'check-files': ['Check files', (b) => press(b, () => post('/api/files/check'), tell)], 'open-windows-security': ['Open Windows Security', (b) => press(b, () => open('windows-security'), tell)], 'open-logs': ['Open log folder', (b) => press(b, () => open('logs'), tell)], 'run-check': ['Quick test', (b) => press(b, () => post('/api/check/run', { length: 'quick' }), tell)] }
+  const on = (id, run) => $(id).addEventListener('click', () => press($(id), run, tell))
+  on('dg-run', () => post('/api/diagnostics/run', {}, 60000)); on('fi-check', () => post('/api/files/check')); on('fi-repair', () => post('/api/files/repair')); on('fi-security', () => open('windows-security')); on('lo-open', () => open('logs'))
+  on('pc-quick', () => post('/api/check/run', { length: 'quick' })); on('pc-long', () => post('/api/check/run', { length: 'long' })); on('pc-cancel', () => post('/api/check/cancel')); on('pc-save', () => save('/api/check/report', 'EightMax-PC-test.json'))
+  const result = $('pc-result')
+  let drawn = null
+
+  /** The result in one sentence and one line for every number of tables; below a line with a problem stands its reason. */
+  const VERDICT = { passed: ['good', 'passed'], failed: ['bad', 'problem'], 'not-played': ['off', 'not played'] }
+  function drawResult(r, words) {
+    const text = JSON.stringify([r, words]); if (text === drawn) return
+    drawn = text
+    const rows = arr(r.rows).map(obj), columns = [['decisions', 'Decisions', whole], ['p50', 'Typical', ms], ['p95', '95 of 100 under', ms], ['max', 'Slowest', ms], ['late', 'Too late', whole], ['cpu', 'Processor', percent]], t = table('Results of the test', 'Tables', ...columns.map((c) => c[1]), 'Result')
+    for (const x of rows) {
+      const [mark, word] = VERDICT[x.status] || VERDICT[x.ok === false ? 'failed' : 'passed'], played = x.status !== 'not-played', reason = mark !== 'good' && str(x.text)
+      const verdict = el('td', {}, el('span', { class: 'verdict' }, icon(mark, 'mark is-' + mark), word)), first = el('th', { scope: 'row' }, whole(x.tables), x.endurance ? el('span', { class: 'hint' }, num(x.seconds) ? ' for ' + duration(x.seconds * 1000) : ' for a long time') : null)
+      t.body.append(el('tr', { 'data-more': !!reason }, first, played ? columns.map(([k, , format]) => el('td', {}, format(x[k]))) : el('td', { colspan: columns.length }), verdict))
+      if (reason) t.body.append(el('tr', { class: 'reason' }, el('td', { colspan: columns.length + 2 }, reason)))
+    }
+    result.replaceChildren(el('p', { class: 'verdict-line' }, words), ...(rows.length ? [el('div', { class: 'scroll' }, t.node)] : []))
+  }
+
+  return {
+    update(state) {
+      const list = arr(state.diagnostics).map(obj), f = obj(state.files), c = obj(state.check), playing = ['checking', 'running'].includes(obj(state.session).state)
+      keyed($('dg-list'), list, (d) => str(d.id, d.label), () => { const mark = icon('off', 'mark'), label = el('b'), says = el('span', { class: 'sr' }), text = el('span'), fix = el('p', { class: 'fix' }), button = el('button', { type: 'button', class: 'btn' }), v = { mark, label, says, text, fix, button, act: null }; button.addEventListener('click', () => v.act?.(button)); v.node = el('li', {}, mark, el('div', {}, el('p', {}, label, says, text), fix), button); return v }, (v, d) => {
+        const lamp = LAMP[d.status] || 'off'; setIcon(v.mark, lamp); attr(v.mark, 'data-mark', lamp); put(v.label, str(d.label, 'Check')); put(v.says, ' ' + (LAMP_WORDS[d.status] || '') + '. '); put(v.text, str(d.text)); put(v.fix, str(d.fix)); show(v.fix, !!d.fix)
+        const act = DO[d.action]; show(v.button, !!act); if (act) { put(v.button, act[0]); v.act = act[1] }
+      })
+      const busy = f.state === 'checking' || f.state === 'repairing', lamp = busy ? 'busy' : f.ok === true ? 'good' : f.ok === false ? 'bad' : 'off'
+      setIcon($('fi-icon'), lamp); attr($('fi-icon'), 'data-mark', lamp); const problems = arr(f.problems).map(obj), restored = arr(f.restored), none = state.files === null || state.files === undefined
+      // the whole sentence with what to do stands in the list of checks; here follow the names of the files
+      put($('fi-text'), lamp === 'bad' && problems.length ? problems.length === 1 ? 'One file is not in order:' : problems.length + ' files are not in order:' : str(f.text, none ? 'The program files are checked by the small EightMax window when the app starts.' : 'Not checked yet.'))
+      able($('fi-check'), !busy); able($('fi-repair'), !busy)
+      show($('fi-problems'), problems.length > 0 || restored.length > 0)
+      keyed($('fi-problems'), [...problems.map((p) => ({ k: 'p' + p.path, text: str(p.text, 'This file is not in order.'), path: str(p.path) })), ...restored.map((p) => ({ k: 'r' + p, text: 'Replaced with the original.', path: str(p) }))], (x) => x.k, () => { const text = el('span'), path = el('span', { class: 'path' }); return { node: el('li', {}, text, path), text, path } }, (v, x) => { put(v.text, x.text); put(v.path, x.path) })
+      show($('fi-security'), f.antivirus === true || problems.some((p) => p.problem === 'removed-again'))
+      const running = c.state === 'running'
+      show($('pc-running'), running); show($('pc-cancel'), running); show($('pc-quick'), !running); show($('pc-long'), !running)
+      able($('pc-quick'), !playing); able($('pc-long'), !playing)
+      if (running) { put($('pc-text'), str(c.text, 'The test is running') + '.'.repeat(/[.!]$/.test(str(c.text)) ? 0 : 1)); $('pc-progress').value = Math.round((num(c.progress) || 0) * 100) }
+      const done = c.state === 'done' && c.result
+      show(result, c.state === 'done' || c.state === 'cancelled'); show($('pc-save'), !!done); const hint = running ? '' : playing ? 'Press Stop first. The test needs the whole PC.' : c.state === 'idle' ? str(c.text) : ''
+      show($('pc-hint'), !!hint); put($('pc-hint'), hint)
+      if (c.state === 'done') drawResult(obj(c.result), str(c.text, str(obj(c.result).text, 'The test is finished.'))); else if (c.state === 'cancelled') { drawn = null; result.replaceChildren(el('p', {}, str(c.text, 'The test was cancelled.'))) }
+    },
+    /** How many entries need attention, for the number on the tab. */
+    problems: (state) => arr(state.diagnostics).filter((d) => obj(d).status === 'fail').length,
+  }
+}
+
+// ---- Help
+
+export function createHelp({ tell }) {
+  $('he-manual').addEventListener('click', () => press($('he-manual'), () => post('/api/open', { what: 'manual' }), tell))
+  return { update(state) { const a = obj(state.app), s = obj(state.solver); put($('he-version'), a.name ? str(a.name) + ' ' + str(a.version) + ', milestone ' + str(a.milestone, DASH) + ', build ' + str(a.build, DASH) + '. Solver: EightMax ' + str(s.version, DASH) + ', build ' + str(s.build, DASH) + '.' : '') } }
+}
+

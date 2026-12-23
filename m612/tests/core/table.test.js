@@ -1,0 +1,126 @@
+'use strict'
+const test = require('node:test'), assert = require('node:assert/strict')
+const { GameTable, tableSeed, HANDS_PER_LEVEL } = require('../../app/service/table.js'), { ScriptedPolicy } = require('../../app/engine/sim-tournament.js'), D = require('../../app/service/decision.js')
+const { brain, parse } = require('./helpers.js')
+
+const PRACTICE = { mode: 'practice', seats: 8, stackBB: 25, blinds: 'fixed', payouts: 'winner' }
+const make = (over = {}, id = 1, seed = 11) => new GameTable({ id, seed, config: { ...PRACTICE, ...over } })
+const code = (fn) => { try { fn() } catch (e) { return e.name + ':' + e.code } return 'accepted' }
+const picture = (g) => JSON.stringify([g.t.snapshot(), g.t.history.length, g.t.revision, g.t.actions, g.view(), g.t.rng.state])
+/** An answer that chooses this action. */
+const answer = (ticket, act) => { const r = brain(ticket.wire), choices = r.choices.filter((x) => x.type !== act.type || x.amount !== act.amount).map((x) => ({ ...x, value: 1 })); return { reply: { ...r, ...act, choices: [...choices, { ...act, value: 7 }] } } }
+let nextId = 1
+const play = (g, act) => { const k = g.issue(nextId++, 0); return g.commit(k, act ? answer(k, act) : { reply: brain(k.wire) }, 1) }
+
+test('a ticket allows one action, and a refused one changes nothing', () => {
+  const g = make(), other = make({}, 2); g.deal(); other.deal()
+  const refused = (want, fn) => { const before = picture(g); assert.equal(code(fn), want); assert.equal(picture(g), before) }
+  const first = g.issue(1, 1000), good = { reply: brain(first.wire) }
+  assert.ok(Object.isFrozen(first)); assert.equal(first.expires, 2500)
+  refused('Refusal:expired', () => g.commit(first, good, 2500.01)); refused('Refusal:expired', () => g.commit(first, good, NaN))
+  refused('Refusal:wrong-table', () => g.commit(other.issue(1, 1000), good, 1001))
+  refused('Refusal:wrong-table', () => g.commit({ ...first }, good, 1001))                      // a copy is not a ticket
+  refused('Refusal:wrong-solver', () => g.commit(first, { reply: { ...good.reply, id: 2 } }, 1001))
+  const second = g.issue(2, 1000)
+  refused('Refusal:stale', () => g.commit(first, good, 1001))
+  const d = g.commit(second, { reply: brain(second.wire) }, 1001)
+  assert.equal(g.t.actions, 1); assert.equal(d.id, 2); assert.deepEqual(g.actions.length, 1)
+  refused('Refusal:used', () => g.commit(second, { reply: brain(second.wire) }, 1001))
+  const third = g.issue(3, 1000); g.discard()
+  refused('Refusal:stale', () => g.commit(third, { reply: brain(third.wire) }, 1001))
+})
+
+test('a ticket is worthless as soon as the table has changed', () => {
+  const g = make(); g.deal()
+  const k = g.issue(1, 0), good = { reply: brain(k.wire) }, player = g.t.players[(k.seat + 1) % 8]
+  player.stack -= 1; assert.equal(code(() => g.commit(k, good, 1)), 'Refusal:stale'); player.stack += 1
+  g.t.revision++; assert.equal(code(() => g.commit(k, good, 1)), 'Refusal:stale'); g.t.revision--
+  const actor = g.t.actor; g.t.actor = (actor + 1) % 8; assert.equal(code(() => g.commit(k, good, 1)), 'Refusal:wrong-seat'); g.t.actor = actor
+  g.handNo++; assert.equal(code(() => g.commit(k, good, 1)), 'Refusal:stale'); g.handNo--
+  g.t.status = 'complete'; assert.equal(code(() => g.commit(k, good, 1)), 'Refusal:not-playing'); g.t.status = 'playing'
+  assert.equal(code(() => g.commit(k, good, 1)), 'accepted')
+})
+
+test('an action that the table records differently stops the table', () => {
+  const spoil = {
+    'another action': (g) => { const run = g.t.execute; g.t.execute = function (r, now) { return run.call(this, { ...r, type: 'fold', amount: 0 }, now) } },
+    'nothing happened': (g) => { g.t.execute = () => {} },
+    'the table threw': (g) => { g.t.execute = () => { throw new Error('broken') } },
+    'chips vanished': (g) => { const run = g.t.execute; g.t.execute = function (r, now) { run.call(this, r, now); this.players[0].total += 5; this.players[0].stack -= 5 } },
+    'acted twice': (g) => { const run = g.t.execute; g.t.execute = function (r, now) { run.call(this, r, now); if (this.legal()) run.call(this, this.request(this.legal().canCheck ? 'check' : 'call', 0, now), now) } },
+  }
+  for (const mode of ['practice', 'tournament']) for (const [what, how] of Object.entries(spoil)) {
+    const g = make({ mode }); g.deal(); how(g)
+    const k = g.issue(1, 0), reply = answer(k, { type: 'call', amount: 0 })
+    assert.equal(code(() => g.commit(k, reply, 1)), 'SyncError:sync', mode + ': ' + what)
+    assert.equal(code(() => g.commit(k, reply, 1)), 'Refusal:used', 'never a second try with the same ticket')
+  }
+})
+
+test('a wrong or doubled action is noticed even when it costs no chips', () => {
+  const spoil = { 'folded instead of checking': (r) => [{ ...r, type: 'fold' }], 'checked twice': (r, t, now) => [r, () => t.request('check', 0, now)], 'no action, only a new revision': (r, t) => { t.revision++; return [] } }
+  for (const mode of ['practice', 'tournament']) for (const [what, how] of Object.entries(spoil)) {
+    const g = make({ mode }); g.deal()
+    while (g.t.street === 'preflop') play(g, { type: g.t.legal().canCheck ? 'check' : 'call', amount: 0 })
+    assert.equal(g.t.street, 'flop'); assert.ok(g.t.legal().canCheck)
+    const run = g.t.execute, k = g.issue(1, 0); g.t.execute = function (r, now) { for (const x of how(r, this, now)) run.call(this, typeof x === 'function' ? x() : x, now) }
+    assert.equal(code(() => g.commit(k, answer(k, { type: 'check', amount: 0 }), 1)), 'SyncError:sync', mode + ': ' + what)
+  }
+})
+
+const CONFIGS = [PRACTICE, { ...PRACTICE, seats: 6, stackBB: 2.1 }, { ...PRACTICE, stackBB: 10000 }, { ...PRACTICE, mode: 'tournament', stackBB: 20 }, { ...PRACTICE, mode: 'tournament', seats: 6, stackBB: 40, blinds: 'rising', payouts: 'top3' }, { ...PRACTICE, mode: 'tournament', stackBB: 1000, blinds: 'rising' }]
+for (const config of CONFIGS) test('many hands: ' + JSON.stringify(config), () => {
+  const g = new GameTable({ id: 4, seed: 99, config }), p = new ScriptedPolicy(8, config.stackBB === 1000 ? 'aggressive' : 'mixed'), chips = config.seats * Math.round(config.stackBB * 100), streets = new Set(), levels = new Set(); let won = 0, decisions = 0, showdowns = 0
+  while (g.handNo < 700) {
+    if (g.deal() === 'won') { won++; assert.equal(g.view().tournament.left, 1); assert.equal(g.t.players[g.lastWinner].stack, chips); continue }
+    if (config.mode === 'tournament') { const v = g.view().tournament; levels.add(v.level); const inThis = g.t.hand; if (config.blinds === 'rising') assert.equal(v.level, Math.min(16, Math.floor((inThis - 1) / HANDS_PER_LEVEL) + 1)); else assert.equal(v.level, 1) }
+    while (g.playing) {
+      let a = p.decide(g.t); if (a.type === 'fold' && g.t.legal().canCheck) a = { type: 'check', amount: 0 }
+      streets.add(g.t.street); const before = g.t.players.reduce((n, x) => n + x.stack + x.total, 0); assert.equal(before, chips)
+      const d = play(g, a); decisions++; assert.equal(d.type, a.type); assert.equal(d.amount, a.amount)
+    }
+    assert.equal(g.t.players.reduce((n, x) => n + x.stack, 0), chips); showdowns += g.result.showdown; assert.ok(g.result.text.length > 5); assert.equal(g.actions.length > 0 || config.mode === 'tournament', true)
+  }
+  assert.equal(g.audited.hands, 700); assert.equal(g.audited.actions, decisions); assert.equal(g.audited.showdowns, showdowns); assert.ok(showdowns > 50); assert.equal(streets.size, 4)
+  if (config.mode === 'tournament') { assert.ok(won >= 3, 'only ' + won + ' tournaments'); assert.ok(g.audited.sidePotHands > 5) }
+  if (config.blinds === 'rising') assert.ok(levels.size > 3)
+})
+
+test('prizes reach the solver only when the top three are paid', () => {
+  const a = make({ mode: 'tournament', payouts: 'top3', stackBB: 25 }), b = make({ mode: 'tournament', payouts: 'winner', stackBB: 25 }); a.deal(); b.deal()
+  assert.deepEqual(parse(a.issue(1, 0).wire).prizes, [5000, 3000, 2000, 0, 0, 0, 0, 0]); assert.deepEqual(parse(b.issue(1, 0).wire).prizes, new Array(8).fill(0))
+  play(a); play(b); const x = a.view().decision, y = b.view().decision
+  assert.equal(x.evUnit, 'prize'); assert.equal(y.evUnit, 'bb'); assert.equal(x.ev, 0.5); assert.equal(y.ev, 0.5)   // 50 of 10,000 prize units = 0.5 %, 50 chips = 0.5 BB
+})
+
+test('the result names winners only, not chips that nobody called', () => {
+  const g = make({ stackBB: 100 }); g.deal()
+  const start = g.t.players.map((p) => p.stack + p.total), raiser = g.t.actor, name = g.position(raiser)
+  play(g, { type: 'raise', amount: g.t.legal().maxRaiseTo })
+  while (g.playing) play(g, { type: 'fold', amount: 0 })
+  assert.deepEqual(g.result.winners.map((w) => [w.seat, w.amount]), [[raiser, 80 + 50 + 100 + 100]])   // antes, both blinds, and the part of the raise the big blind matched
+  assert.equal(g.result.text, name + ' wins 3.3 BB'); assert.equal(g.result.showdown, false)
+  assert.equal(g.t.players.reduce((a, p) => a + p.stack, 0), start.reduce((a, b) => a + b, 0))
+})
+
+test('seeds: every table and round has its own cards, always the same for the same seed', () => {
+  const seen = new Set()
+  for (const seed of [1, 2, 3, 77, 4294967295]) for (let table = 1; table <= 10; table++) for (let round = 0; round < 40; round++) seen.add(tableSeed(seed, table, round))
+  assert.equal(seen.size, 2000)
+  const deal = (id, seed) => { const g = make({}, id, seed); g.deal(); return g.t.players.map((p) => p.cards).flat().join() }
+  assert.equal(deal(3, 5), deal(3, 5)); assert.notEqual(deal(3, 5), deal(4, 5)); assert.notEqual(deal(3, 5), deal(3, 6))
+  const g = make({}, 1, 9); g.deal(); const before = g.t.players[0].cards.join(); g.renew(); g.deal(); assert.notEqual(g.t.players[0].cards.join(), before)
+})
+
+test('the view is complete, plain data at every moment', () => {
+  for (const config of CONFIGS) {
+    const g = new GameTable({ id: 2, seed: 3, config })
+    const look = () => {
+      const v = g.view(), text = JSON.stringify(v); assert.deepEqual(JSON.parse(text), v); assert.ok(!/null,null,null|NaN|undefined/.test(text.replace(/"last":null/g, '')))
+      assert.equal(v.seats.length, config.seats); assert.ok(['preflop', 'flop', 'turn', 'river'].includes(v.street)); assert.ok(v.pot >= 0 && v.bb >= 100)
+      if (g.playing) { assert.equal(v.actor, g.t.actor); assert.ok(v.seats.every((s) => s.out || s.position)) } else assert.equal(v.actor, -1)
+      if (v.decision) { assert.equal(v.decision.choices.filter((c) => c.chosen).length, 1); assert.ok(v.decision.choices.every((c) => c.ev <= v.decision.ev)) }
+    }
+    look(); for (let i = 0; i < 60; i++) { if (g.deal() === 'won') { look(); continue } look(); while (g.playing) { play(g); look() } }
+  }
+})

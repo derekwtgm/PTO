@@ -1,0 +1,96 @@
+// The build tools on their own, with small files. Runs on Linux.
+'use strict'
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto')
+const h = require('./helpers.js'), { zip } = require('../../tools/zip.js'), { SOURCE, sha256 } = h
+const at = h.folder('tools'), file = (name) => path.join(at, name)
+const write = (rel, data) => { fs.mkdirSync(path.dirname(file(rel)), { recursive: true }); fs.writeFileSync(file(rel), data); return file(rel) }
+const LAUNCHER = 'EightMax Workbench.exe'
+
+test('zip.js: other programs read the same names, bytes and times', () => {
+  const entries = [{ name: 'Top folder/ü ñ 日本 (1) [x] & co.txt', data: Buffer.from('hello'.repeat(500)) }, { name: 'Top folder/empty', data: Buffer.alloc(0) },
+    { name: 'Top folder/noise.bin', data: crypto.randomBytes(200000) }, { name: 'Top folder/run.sh', data: Buffer.from('#!/bin/sh\n'), mode: 0o755 }, { name: 'a.txt', data: Buffer.from('a') }]
+  const data = zip(entries), z = write('one.zip', data)
+  assert.deepEqual(zip([...entries].reverse()), data, 'the order of the input does not matter')
+  h.must('unzip', ['-tq', z])
+  const seen = JSON.parse(h.must('python3', ['-I', '-c', 'import sys, json, hashlib, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nprint(json.dumps([[i.filename, hashlib.sha256(z.read(i)).hexdigest(), i.date_time, i.external_attr >> 16] for i in z.infolist()]))', z]))
+  assert.deepEqual(seen.map((s) => [s[0], s[1]]).sort(), entries.map((e) => [e.name, sha256(e.data)]).sort())
+  for (const [name, , time, mode] of seen) { assert.deepEqual(time, [2026, 12, 22, 0, 0, 0]); assert.equal(mode, name.endsWith('.sh') ? 0o100755 : 0o100644) }
+})
+
+test('zip.js refuses names that would be dangerous or ambiguous on Windows', () => {
+  const one = (name) => ({ name, data: Buffer.from('x') })
+  for (const name of ['../x', 'a/../../x', '/x', 'C:/x', 'a\\b', 'a//b', './a', 'a/', '', 'a\nb']) assert.throws(() => zip([one(name)]), /not allowed/, JSON.stringify(name))
+  assert.throws(() => zip([one('A.txt'), one('a.txt')]), /same name/)
+})
+
+test('pack.js: the file list and repair.dat bring every byte back, and wrong files are refused', () => {
+  write('program/app/build.json', '{"build":"0123456789abcdef"}'); write('program/app/b/two.bin', crypto.randomBytes(5000)); write('program/User Manual.pdf', 'pdf'); write('program/READ ME FIRST.txt', ''); write('program/not listed.txt', 'x')
+  const list = file('manifest.txt')
+  assert.equal(h.node('tools/pack.js', ['manifest', file('program'), list]).status, 0)
+  assert.deepEqual(fs.readFileSync(list, 'utf8').trim().split('\n').map((l) => l.split(' ').slice(2).join(' ')), ['4', 'READ ME FIRST.txt', 'User Manual.pdf', 'app/b/two.bin', 'app/build.json'])
+  assert.equal(h.node('tools/pack.js', ['repair', file('program'), list, file('repair.dat')]).status, 0)
+  const repair = fs.readFileSync(file('repair.dat')), [, length] = repair.toString('latin1', 0, 40).split('\n'), start = 8 + length.length + 1 + Number(length)
+  for (const row of repair.toString('utf8', 8 + length.length + 1, start).trim().split('\n')) {
+    const [sum, size, offset, packed, ...rel] = row.split(' '), data = zlib.inflateSync(repair.subarray(start + Number(offset), start + Number(offset) + Number(packed)))
+    assert.equal(sha256(data), sum); assert.equal(data.length, Number(size)); assert.deepEqual(data, fs.readFileSync(path.join(file('program'), rel.join(' '))))
+  }
+  write('program/app/b/two.bin', 'changed after the list was made')
+  assert.notEqual(h.node('tools/pack.js', ['repair', file('program'), list, file('repair.dat')]).status, 0)
+  write('program/app/odd ü.js', '')
+  assert.notEqual(h.node('tools/pack.js', ['manifest', file('program'), list]).status, 0, 'the launcher would refuse this name')
+})
+
+test('release.js: only a launcher of this build and version is accepted', () => {
+  const list = write('list.txt', 'EMWMAN1 0123456789abcdef 0\n'), wide = Buffer.from(h.IDENTITY.version, 'utf16le')
+  const status = (...parts) => h.node('tools/release.js', ['launcher', write('x.exe', Buffer.concat(parts.map((p) => Buffer.from(p)))), list]).status
+  assert.equal(status('MZ', fs.readFileSync(list), wide), 0)
+  assert.notEqual(status('MZ', wide), 0, 'no file list')
+  assert.notEqual(status('MZ', 'EMWMAN1 ffffffffffffffff 0\n', wide), 0, 'the list of another build')
+  assert.notEqual(status('MZ', fs.readFileSync(list)), 0, 'another version')
+  assert.notEqual(status('#!', fs.readFileSync(list), wide), 0, 'not a Windows program')
+})
+
+test('release.js: texts, and a manual that is not a PDF', () => {
+  fs.mkdirSync(file('texts'))
+  assert.equal(h.node('tools/release.js', ['texts', file('texts'), '-']).status, 0)
+  assert.match(fs.readFileSync(file('texts/User Manual.pdf'), 'latin1'), /^%PDF[^]*PLACEHOLDER[^]*%%EOF\n$/)
+  const manual = write('manual.pdf', '%PDF-1.7 the real one')
+  assert.equal(h.node('tools/release.js', ['texts', file('texts'), manual]).status, 0)
+  assert.equal(fs.readFileSync(file('texts/User Manual.pdf'), 'utf8'), '%PDF-1.7 the real one')
+  assert.notEqual(h.node('tools/release.js', ['texts', file('texts'), write('manual.docx', 'PK')]).status, 0)
+})
+
+test('tree.js stops at a wrong or missing input file', () => {
+  const inputs = file('inputs/windows'), real = path.join(process.env.EMW_INPUTS, 'windows')
+  fs.mkdirSync(inputs, { recursive: true })
+  for (const name of fs.readdirSync(real)) fs.symlinkSync(path.join(real, name), path.join(inputs, name))
+  const attempt = (out) => h.node('tools/tree.js', ['windows', file(out), '--inputs', file('inputs')])
+  fs.rmSync(path.join(inputs, 'LICENSE')); fs.writeFileSync(path.join(inputs, 'LICENSE'), 'another text')
+  let r = attempt('tree 1')
+  assert.notEqual(r.status, 0); assert.match(r.stderr, /LICENSE is not the pinned file/)
+  fs.rmSync(path.join(inputs, 'mwcli.exe'))
+  fs.rmSync(path.join(inputs, 'LICENSE')); fs.symlinkSync(path.join(real, 'LICENSE'), path.join(inputs, 'LICENSE'))
+  r = attempt('tree 2')
+  assert.notEqual(r.status, 0); assert.match(r.stderr, /mwcli\.exe is missing\. docs\/BUILD\.md/)
+})
+
+test('setup.nsi: the same Setup from a copy of the source with other file times', () => {
+  const copy = file('a copy (2)'), launcher = Buffer.from('MZ')
+  for (const rel of ['tools', 'installer', 'launcher/icon.ico', 'app/engine/HASHES.txt']) fs.cpSync(path.join(SOURCE, rel), path.join(copy, rel), { recursive: true })
+  for (const rel of h.list(copy)) fs.utimesSync(path.join(copy, rel), new Date(2001, 1, 3), new Date(2001, 1, 3))
+  const one = h.small('one', { version: '1.2.3', launcher }), two = h.small('two', { version: '1.2.3', launcher, source: copy })
+  assert.equal(sha256(fs.readFileSync(one.setup)), sha256(fs.readFileSync(two.setup)))
+})
+
+test('build.sh says what is wrong before it does anything', () => {
+  const env = { ...process.env, EMW_INPUTS: '' }, inputs = process.env.EMW_INPUTS
+  const build = (...args) => { const r = h.run('bash', [path.join(SOURCE, 'tools/build.sh'), ...args], { env, cwd: at }); assert.notEqual(r.status, 0); return r.stderr }
+  assert.match(build('--out', file('o')), /pinned input files/)
+  assert.match(build('--inputs', inputs, '--out', at), /not empty/)
+  assert.match(build('--inputs', inputs, '--out', file('o'), '--manual', file('nothing.pdf')), /there is no manual/)
+  assert.match(build('--inputs', inputs, '--out', file('o'), '--manual', write('m.pdf', '%PDF-'), '--launcher', write('l.sh', '')), /only for test builds/)
+  assert.match(build('--fast'), /unknown option/)
+  assert.match(build('--out'), /needs a value/)
+  if (!fs.existsSync(path.join(SOURCE, 'docs/User Manual.pdf'))) assert.match(build('--inputs', inputs, '--out', file('o')), /needs the finished manual/)
+  assert.ok(!fs.existsSync(file('o')), 'nothing was written')
+})

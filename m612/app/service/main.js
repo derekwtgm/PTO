@@ -1,0 +1,356 @@
+// The service behind the dashboard. It puts the parts together, talks to the launcher (SPEC.md section 3), and makes
+// sure that nothing plays on when the dashboard, the launcher or a part of the program is gone.
+//   main.js --launcher                                        started by "EightMax Workbench.exe"
+//   main.js --data <folder> [--port N] [--token <64 hex>]     development and tests
+'use strict'
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto')
+
+const APP = path.resolve(__dirname, '..')      // the program folder follows from this file, never from the current folder
+const ALONE_MS = 5000, STATUS_GAP_MS = 250, LINE_LIMIT = 64 * 1024, CLOSE_MS = 1200, KEY_MS = 60000
+const TOKEN = /^[0-9a-f]{64}$/
+
+// ------------------------------------------------------------------ log: standard error, kept by the launcher in logs\service.log
+
+const secrets = new Set(), repeated = new Map()
+
+/** Removes secrets and the name of the user's folder from a text. */
+function clean(text) {
+  for (const s of secrets) for (const form of [s, encodeURIComponent(s), JSON.stringify(s).slice(1, -1), Buffer.from(s).toString('base64')]) text = text.replaceAll(form, '(hidden)')
+  text = text.replace(/\bBearer\s+[^\s"',;]+/gi, 'Bearer (hidden)')
+  const home = os.homedir()
+  if (home.length > 3) for (const form of [home, home.replaceAll('\\', '\\\\'), home.replaceAll('\\', '/')]) text = text.replaceAll(form, '~')
+  return text
+}
+
+/** One line with a time. Of lines that differ only in numbers, five a minute are written and the rest is counted. */
+function log(text) {
+  text = clean(String(text)).slice(0, 4000).trimEnd().replace(/\r?\n/g, os.EOL + '    ')
+  const now = new Date(), two = (n, width = 2) => String(n).padStart(width, '0'), key = text.replace(/\d+/g, '#').slice(0, 200)
+  const time = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()) + ' ' + two(now.getHours()) + ':' + two(now.getMinutes()) + ':' + two(now.getSeconds()) + '.' + two(now.getMilliseconds(), 3) + '  '
+  let same = repeated.get(key)
+  if (!same || now - same.since > 60000) {
+    if (same && same.count > 5) process.stderr.write(time + '(' + (same.count - 5) + ' more lines like the next one were left out)' + os.EOL)
+    repeated.delete(key); repeated.set(key, same = { since: now, count: 0 })
+    if (repeated.size > 200) repeated.delete(repeated.keys().next().value)
+  }
+  if (++same.count <= 5) process.stderr.write(time + text + os.EOL)
+}
+
+// ------------------------------------------------------------------ the end
+
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\n')
+let service = null, leaving = false
+
+/** Ends the process as soon as the files and the last lines are written. */
+function leave(code, saved) {
+  if (leaving) return
+  leaving = true; process.exitCode = code
+  const end = () => process.exit(code)
+  setTimeout(end, 500)
+  Promise.resolve(saved).then(() => process.stderr.write('', () => process.stdout.write('', end)))
+}
+
+function fatal(text, code = 1, saved) { log('Giving up: ' + text); send({ ev: 'fatal', text }); leave(code, saved) }
+
+/** Something nobody expected: stop all play first, then tell, then end, so that the launcher can start the service again. */
+function crash(error) {
+  if (leaving) return
+  let halted = '', saved
+  try { if (service) { service.halt('a problem inside the program'); halted = 'All tables were stopped. '; saved = service.abandon() } } catch (e) { log('Stopping the tables failed: ' + (e && e.stack || e)) }
+  log('Unexpected problem: ' + (error && error.stack || error))
+  const damaged = !service && (error instanceof SyntaxError || (error && ['MODULE_NOT_FOUND', 'ENOENT'].includes(error.code)))
+  fatal(damaged ? 'A part of the program is missing or damaged. Press "Check & repair".' : 'Something unexpected happened inside the program. ' + halted + 'Details are in the log folder.', 1, saved)
+}
+process.on('uncaughtException', crash)
+process.on('unhandledRejection', crash)
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => { if (service) service.close('nobody reads the messages any more'); else leave(1) })
+
+// ------------------------------------------------------------------ the service
+
+/** o: { token, port, data, files (result of the launcher or null), restarted, launcher: boolean } */
+async function run(o) {
+  const { UserError } = require('./errors.js'), { Dashboard, refusal } = require('./http.js'), { Settings } = require('./settings.js'), { Monitor } = require('./monitor.js')
+  const { Diagnostics, PcTest, SolverCheck, stamp } = require('./checks.js'), { Study } = require('./study.js')
+  const { Solver } = require('./solver.js'), { History } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js')
+
+  const info = JSON.parse(fs.readFileSync(path.join(APP, 'build.json'), 'utf8'))
+  const app = { name: info.name, version: info.version, milestone: info.milestone, build: info.build }
+  const folder = (name) => path.join(o.data, name)
+  // Windows starts a program with a very long path only when the path is written in its long form.
+  const program = (file) => { const full = path.join(APP, ...file.split('/')); return full.length < 240 ? full : path.toNamespacedPath(full) }
+  for (const name of ['history', 'reports']) try { fs.mkdirSync(folder(name), { recursive: true }) } catch (e) { log('The folder "' + name + '" could not be made: ' + e.code) }
+
+  const solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
+  const history = new History({ dir: folder('history'), build: info.build })
+  const session = new Session({ solver, history })
+  const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
+  const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
+  const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
+  const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
+  let files = o.files
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data: o.data, files: () => files, launcher: o.launcher, restarted: o.restarted, log })
+  const platform = loadPlatform({ solver, history, UserError })
+
+  // ---- simulator, platform and test never play at the same time
+
+  let connecting = false, closing = false
+  const platformView = () => {
+    try { return JSON.parse(JSON.stringify(platform.view()), (_, x) => (typeof x === 'string' ? clean(x) : x)) } catch (e) {
+      log('The view of the platform failed: ' + (e && e.stack || e))
+      return { ...NO_PLATFORM, text: 'Something went wrong in this part of the program. The simulator still works.' }
+    }
+  }
+  const platformOn = () => connecting || platform.playing
+  const playing = () => session.playing || test.running || platformOn()
+
+  function onlyOne(who) {
+    if (closing) throw new UserError('closing', 'The program is closing. Start "EightMax Workbench.exe" again to go on.')
+    if (test.running) throw new UserError('test-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.')
+    if (who !== 'platform' && platformOn()) throw new UserError('platform-connected', 'The program is connected to a platform. Press Disconnect there first: simulator and platform never play at the same time.')
+    if (who !== 'session' && session.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
+    if (session.state === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first.')
+  }
+
+  /** Emergency stop of everything that plays. Never refuses. */
+  function halt(source) {
+    session.emergency(source)
+    const parts = [() => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => solver.killAll()]
+    for (const stop of parts) try { stop() } catch (e) { log('A part did not stop cleanly: ' + (e && e.stack || e)) }
+  }
+
+  // ---- the dashboard
+
+  let rev = Date.now()                 // goes on rising after a restart of the service, so an open page never takes a new state for an old one
+  function state() {
+    const view = session.view()
+    return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher }, session: view.session, solver: solver.status(), performance: monitor.view(), tables: view.tables,
+      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), settings: settings.view() }
+  }
+
+  /** What only the launcher can do: open folders, check files, end the app. */
+  function ask(what) {
+    if (!o.launcher) throw new UserError('no-launcher', 'This is only available when the program was started with "EightMax Workbench.exe".')
+    send({ ev: 'request', what })
+  }
+  const OPEN = { logs: 'open-logs', reports: 'open-reports', manual: 'open-manual', 'windows-security': 'open-windows-security' }
+
+  // The key itself is kept only as long as something could still repeat it: a minute after its last use.
+  let keyUses = 0, keyUsedAt = 0
+  async function withKey(key, use) {
+    if (typeof key !== 'string' || !/^[\x21-\x7e]{8,500}$/.test(key = key.trim())) throw refusal(400, 'bad-key', 'Paste the whole key that the platform gave you for your bot.')
+    secrets.add(key); keyUses++
+    try {
+      const { ok, text } = await use(key) || {}
+      if (ok === false) throw new UserError('not-accepted', text)
+      return { text: clean(text || 'Done.') }
+    } catch (e) {
+      if (e instanceof UserError) throw new UserError(e.code, clean(e.message))
+      log('The platform part failed: ' + (e && e.stack || e))
+      throw new UserError('platform', 'The connection did not work. Check your internet connection and try again.')
+    } finally { keyUses--; keyUsedAt = performance.now() }
+  }
+
+  const today = () => stamp(Date.now()).slice(0, 16).replace(/\D/g, '-')
+  const download = (name, type, data) => ({ download: { name, type: type + '; charset=utf-8', data } })
+  const routes = {
+    'POST /api/session/start': ({ config }) => {
+      onlyOne('session')
+      if (config === undefined) throw refusal(400, 'bad-request', 'The table settings are missing. Reload the page and try again.')
+      const wanted = validateConfig(config)
+      session.start(wanted); settings.update({ last: wanted })
+    },
+    'POST /api/session/pause': () => session.pause(),
+    'POST /api/session/resume': () => { onlyOne('session'); session.resume() },
+    'POST /api/session/stop': () => session.stop(),
+    'POST /api/session/emergency': () => halt('dashboard'),
+    'POST /api/session/reset': () => session.reset(),
+    'POST /api/session/speed': ({ speed }) => { session.setSpeed(speed); settings.update({ last: { ...settings.view().last, speed } }) },
+    'POST /api/table/hold': ({ table }) => session.hold(table),
+    'POST /api/table/release': ({ table }) => session.release(table),
+    'GET /api/history': (query) => {
+      const number = (name, most, otherwise) => {
+        const text = query.get(name)
+        if (text === null || text === '') return otherwise
+        if (!/^\d{1,5}$/.test(text) || Number(text) < 1 || Number(text) > most) throw refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
+        return Number(text)
+      }
+      const table = number('table', 10, null), limit = number('limit', 1000, 100)
+      return { decisions: history.recent({ table, limit }), hands: history.hands({ table, limit }), stats: history.seatStats() }
+    },
+    'GET /api/export/decisions.csv': () => download('EightMax-decisions-' + today() + '.csv', 'text/csv', history.exportCsv()),
+    'GET /api/export/session.json': () => {
+      const { version, build } = solver.status(), { cpu, memory, latency } = monitor.view()
+      return download('EightMax-session-' + today() + '.json', 'application/json', JSON.stringify(history.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB }, decisionTimes: latency })))
+    },
+    'POST /api/check/run': ({ length }) => { onlyOne('test'); test.start(length) },
+    'POST /api/check/cancel': () => { if (!test.running) throw new UserError('no-test', 'No test is running.'); test.cancel() },
+    'GET /api/check/report': async () => { const { file, data } = await test.report(); return download(file, 'application/json', data) },
+    'POST /api/diagnostics/run': () => { diagnostics.run() },
+    'POST /api/files/check': () => ask('check-files'),
+    'POST /api/files/repair': () => ask('repair-files'),
+    'POST /api/open': ({ what }) => { if (typeof what !== 'string' || !Object.hasOwn(OPEN, what)) throw refusal(400, 'bad-request', 'The program does not know what to open. Reload the page and try again.'); ask(OPEN[what]) },
+    'POST /api/study/start': () => { if (test.running) onlyOne('study'); study.start() },
+    'POST /api/study/stop': () => { study.stop() },
+    'POST /api/platform/test': ({ key }) => withKey(key, (k) => platform.test(k)),
+    'POST /api/platform/connect': ({ key }) => withKey(key, async (k) => {
+      onlyOne('platform')
+      if (platformOn()) throw new UserError('platform-connected', 'The program is already connected. Press Disconnect first.')
+      connecting = true
+      try { return await platform.connect(k) } finally { connecting = false; changed() }
+    }),
+    'POST /api/platform/disconnect': () => { platform.disconnect('You pressed Disconnect.') },
+    'POST /api/settings': ({ showCards }) => { if (typeof showCards !== 'boolean') throw refusal(400, 'bad-request', 'The program did not understand this setting. Reload the page and try again.'); settings.update({ showCards }); changed() },
+    'POST /api/exit': () => ask('exit'),
+  }
+  const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, log })
+
+  // ---- the launcher
+
+  let told = '', toldAt = -Infinity, telling = null
+  function tell() {
+    if (!o.launcher || telling || closing) return
+    telling = setTimeout(() => {
+      telling = null
+      const { state: now, text } = session.view().session
+      const line = JSON.stringify({ ev: 'status', state: now, text: test.running ? test.view().text : platformOn() ? platformView().text : text, dashboards: dashboard.dashboards, playing: playing() })
+      if (line === told) return
+      told = line; toldAt = performance.now(); process.stdout.write(line + '\n')
+    }, Math.max(0, STATUS_GAP_MS - (performance.now() - toldAt)))
+  }
+  function changed() { dashboard.push(); tell() }
+  for (const part of [session, settings, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
+  monitor.on('sample', () => dashboard.push())
+  dashboard.on('dashboards', tell)
+
+  // ---- nobody watches
+
+  let aloneSince = null
+  const watch = setInterval(() => {
+    if (keyUses || platformOn()) keyUsedAt = performance.now()
+    else if (secrets.size > 1 && performance.now() - keyUsedAt > KEY_MS) for (const s of secrets) if (s !== o.token) secrets.delete(s)
+    if (dashboard.dashboards || !playing()) { aloneSince = null; return }
+    aloneSince ??= performance.now()
+    if (performance.now() - aloneSince < ALONE_MS) return
+    aloneSince = null
+    log('No dashboard is open any more. Play stops.')
+    if (session.playing) session.pause('dashboard-closed', 'The dashboard was closed, so play was paused. Press Resume to go on.')
+    if (platformOn()) platform.disconnect('The dashboard was closed, so the program left the platform.')
+    test.cancel('The dashboard was closed, so the test was ended. No report was saved.')
+  }, 250)
+
+  /** Stops play, ends the child programs, saves, and leaves within 2 seconds. */
+  async function close(why, code = 0) {
+    if (closing) return
+    closing = true
+    log('Closing: ' + why)
+    const late = setTimeout(() => leave(code), CLOSE_MS), work = []
+    clearInterval(watch); clearTimeout(telling)
+    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => solver.killAll(),
+      () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(history.flush()), () => work.push(settings.flush())]
+    for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
+    await Promise.allSettled(work)
+    clearTimeout(late); leave(code)
+  }
+
+  service = {
+    halt, close,
+    /** After a crash: ends the other programs and saves what can be saved. */
+    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([history.flush(), settings.flush()]) },
+    files(result) {
+      const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
+      files = result; changed()
+      if (!news) return
+      dashboard.listFiles()              // a repaired page file or solver becomes usable again
+      diagnostics.runAgain()
+    },
+  }
+
+  monitor.start()
+  const port = await listen(dashboard, o.port)
+  if (closing) return
+  send({ ev: 'ready', v: 1, port, build: info.build })
+  if (!o.launcher) process.stderr.write('Dashboard: http://127.0.0.1:' + port + '/#' + o.token + '\n')
+  log(info.name + ' ' + info.version + ' build ' + info.build + ' is ready on port ' + port + (o.restarted ? ', restart number ' + o.restarted : ''))
+  tell()
+  diagnostics.run()
+}
+
+/** A fixed port can still be held for a moment by the service that just ended. */
+async function listen(dashboard, port) {
+  for (let tries = 1; ; tries++) {
+    try { return await dashboard.listen(port) } catch (e) {
+      if (e.code === 'EADDRINUSE' && tries < 10) { await new Promise((r) => setTimeout(r, 250)); continue }
+      if (!port) throw e
+      fatal('The program could not use its address on this PC again, because another program took it. Close EightMax Workbench completely, then start it again.', 3)
+      return new Promise(() => {})
+    }
+  }
+}
+
+const NO_PLATFORM = { id: 'openpoker', name: 'Open Poker', verified: false, status: 'error', text: 'This part of the program could not be loaded. Press "Repair files". The simulator still works.', hands: 0, decisions: 0, confirmed: 0, table: null }
+
+function loadPlatform({ solver, history, UserError }) {
+  try { const { OpenPoker } = require('./platforms/openpoker.js'); return new OpenPoker({ solver, history }) } catch (e) {
+    log('The platform part could not be loaded: ' + (e && e.stack || e))
+    const refuse = async () => { throw new UserError('platform-broken', NO_PLATFORM.text) }
+    return { playing: false, view: () => NO_PLATFORM, test: refuse, connect: refuse, disconnect() {}, emergency() {} }
+  }
+}
+
+// ------------------------------------------------------------------ start
+
+/** Whole lines from the launcher. A line that is too long is left out. */
+function readLines(stream, onLine, onEnd) {
+  let rest = '', skip = false
+  stream.setEncoding('utf8')
+  stream.on('data', (text) => {
+    const lines = (rest + text).split('\n')
+    rest = lines.pop()
+    for (const line of lines) {
+      if (skip || line.length > LINE_LIMIT) { skip = false; log('A message of the launcher was too long and was left out.') } else if (line.trim()) onLine(line)
+    }
+    if (rest.length > LINE_LIMIT) { rest = ''; skip = true }
+  })
+  for (const name of ['end', 'close', 'error']) stream.on(name, onEnd)
+}
+
+function withLauncher() {
+  let started = false
+  const orders = {
+    hello(m) {
+      if (started) return
+      started = true
+      const good = m.v === 1 && TOKEN.test(m.token) && Number.isInteger(m.port) && m.port >= 0 && m.port < 65536 && typeof m.data === 'string' && path.isAbsolute(m.data)
+      if (!good) return fatal('The parts of the program do not fit together. Press "Check & repair", or install the program again.', 2)
+      secrets.add(m.token)
+      run({ token: m.token, port: m.port, data: m.data, files: m.files || null, restarted: Number(m.restarted) || 0, launcher: true }).catch(crash)
+    },
+    files(m) { if (service && m.result && typeof m.result === 'object') service.files(m.result) },
+    emergency(m) { if (service) service.halt(m.source === 'hotkey' ? 'hotkey' : 'launcher') },
+    quit() { if (service) service.close('the launcher asked for it'); else leave(0) },
+  }
+  readLines(process.stdin, (line) => {
+    let m = null
+    try { m = JSON.parse(line) } catch { /* told below */ }
+    if (m && Object.hasOwn(orders, m.op)) orders[m.op](m); else log('A message of the launcher was not understood.')
+  }, () => { if (service) service.close('the launcher is gone'); else leave(0) })
+}
+
+function withoutLauncher(args) {
+  const usage = (why) => { process.stderr.write(why + '\nThis part is started by "EightMax Workbench.exe". For development: node main.js --data <folder> [--port N] [--token <64 hex digits>]\n'); process.exit(2) }
+  const o = { port: '0', token: crypto.randomBytes(32).toString('hex') }
+  for (let i = 0; i < args.length; i += 2) {
+    const name = args[i].slice(2)
+    if (!['--data', '--port', '--token'].includes(args[i]) || args[i + 1] === undefined) usage('Not understood: ' + args[i])
+    o[name] = args[i + 1]
+  }
+  if (!o.data) usage('The data folder is missing.')
+  if (!/^\d{1,5}$/.test(o.port) || Number(o.port) > 65535) usage('The port must be a number from 0 to 65535.')
+  if (!TOKEN.test(o.token)) usage('The token must have 64 hex digits.')
+  secrets.add(o.token)
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { if (service) service.close('stopped from outside'); else leave(0) })
+  run({ token: o.token, port: Number(o.port), data: path.resolve(o.data), files: null, restarted: 0, launcher: false }).catch(crash)
+}
+
+const args = process.argv.slice(2)
+if (args.length === 1 && args[0] === '--launcher') withLauncher(); else withoutLauncher(args)

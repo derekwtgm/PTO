@@ -1,0 +1,107 @@
+EIGHTMAX WORKBENCH - READ ME FIRST
+
+This program plays poker against itself on your PC and shows you what its
+solver decided at every seat, and why. No money, no account, no other people.
+
+You need Windows 10 or Windows 11 (64-bit) and about 1 GB of free space. You
+do not need any other program and no administrator password.
+
+
+HOW TO START: CHOOSE ONE OF TWO WAYS
+====================================
+
+WAY 1: SETUP. The file whose name ends with "Setup.exe". Best for most people.
+
+  1. Double-click the file.
+  2. Click Install.
+  3. Click Finish. The program starts.
+
+  Next time, double-click "EightMax Workbench" on your desktop.
+
+WAY 2: WITHOUT INSTALLING. The file whose name ends with "portable.zip".
+
+  1. Right-click the file, choose "Extract All...", then click Extract.
+  2. In the window that opens, open the folder "EightMax Workbench".
+  3. Double-click "EightMax Workbench". Its picture is a golden 8.
+
+  Extract all of it first. Windows also shows you the inside of a ZIP file,
+  but the program cannot run in there.
+  Keep the folder together. You never need to open anything in "app".
+
+
+WHAT YOU SEE THEN
+=================
+
+A small window checks the program files. Then the dashboard opens. Choose how
+many tables you want and click Start. The page Help explains the rest.
+
+To stop everything at once, press Ctrl + Alt + F12 or the red button.
+
+
+IF WINDOWS SHOWS "WINDOWS PROTECTED YOUR PC"
+============================================
+
+Windows shows this for programs it does not know yet. This program is not
+signed with a paid certificate, so Windows cannot tell who made it. Go on only
+if you got the file from someone you trust.
+
+  1. Click "More info".
+  2. Click "Run anyway".
+
+If a message names "Smart App Control", Windows 11 blocks every program of
+this kind on your PC, and there is no button to allow just one. Please use
+another PC. We do not advise you to turn Smart App Control off: it protects
+the whole PC, and turning it on again can mean installing Windows again.
+
+
+IF WINDOWS SECURITY REMOVES A FILE
+==================================
+
+The program tells you when a file is missing. This is most likely a false
+alarm, because few people have used these files so far.
+
+  1. Open the Start menu, type Windows Security and press Enter.
+  2. Open "Virus & threat protection", then "Protection history".
+  3. Open the entry that names a file of EightMax Workbench. Under Actions,
+     choose Allow or Restore.
+  4. Start EightMax Workbench again. It puts missing files back by itself.
+     If it still reports a problem, click "Check & repair".
+
+Do not turn your virus protection off. It is not necessary.
+
+
+WHAT THIS PROGRAM DOES NOT DO
+=============================
+
+- It does not play for real money.
+- It does not look at your screen or at the windows of other programs. It does
+  not move your mouse or press keys for you.
+- It does not change the security settings of Windows.
+- It does not use the internet, except when you connect a bot to a poker
+  platform yourself, on the page "Bot platforms", with a key that this
+  platform gave you.
+- Its numbers are estimates from a simple model. They can be wrong, and they
+  promise nothing about real games.
+
+
+HOW TO REMOVE IT
+================
+
+After Setup: open the Windows Settings, choose Apps, then Installed apps (in
+Windows 10: Apps & features). Find EightMax Workbench and click Uninstall.
+
+Without Setup: close the program and delete its folder.
+
+Your settings, history and logs are in another folder. To see it, press the
+Windows key and R together, type this line and press Enter:
+
+  %LOCALAPPDATA%\EightMax Workbench
+
+
+HELP
+====
+
+- "User Manual.pdf", in the same folder as this text, explains everything with
+  pictures.
+- The page "Check & repair" says what is wrong and what you can do.
+- If you ask someone for help, send the files that "Open log folder" shows.

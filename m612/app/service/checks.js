@@ -1,0 +1,374 @@
+// Two kinds of checks: the diagnostics (is everything in place?) and "Test this PC" (how many tables run well here?).
+'use strict'
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { EventEmitter } = require('node:events'), { setTimeout: delay } = require('node:timers/promises')
+const { UserError } = require('./errors.js'), { refusal } = require('./http.js')
+
+const GIB = 1024 ** 3, MIB = 1024 ** 2
+const gigabytes = (bytes) => (bytes / GIB).toFixed(bytes < 100 * GIB ? 1 : 0) + ' GB'
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+
+/** { name, build } of the system. Windows 11 may call itself Windows 10; its build number tells. */
+function systemVersion(name = os.version(), release = os.release()) {
+  if (/^Windows/.test(name) && Number(release.split('.')[2]) >= 22000) name = name.replace('Windows 10', 'Windows 11')
+  return { name, build: release }
+}
+
+/** The program file and the known questions. Both users of this class may ask at the same moment, but only one run is made. */
+class SolverCheck {
+  constructor(solver) { this.solver = solver; this.now = null }
+
+  /** { file, answer }: promises of solver.verify() and solver.selfTest(). */
+  run() {
+    if (this.now) return this.now
+    const file = this.solver.verify(), answer = file.then((r) => (r.ok ? this.solver.selfTest() : { ok: false, ms: null, text: r.text }))
+    const done = () => { this.now = null }
+    answer.then(done, done)
+    return this.now = { file, answer }
+  }
+}
+
+// ------------------------------------------------------------------ diagnostics
+
+const REPAIR = 'Press "Repair files". If the same file disappears again, open Windows Security, look under "Protection history" and allow it.'
+const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".'
+const WAIT = { status: 'running', text: 'Checking…' }
+
+class Diagnostics extends EventEmitter {
+  /** o: { solver, solverCheck, monitor, settings, history, data (folder), files() -> files result|null, launcher: boolean, restarted: number, log, limitMs } */
+  constructor(o) {
+    super()
+    this.o = { limitMs: 60000, ...o }; this.running = null
+    this.items = [
+      ['solver', 'Live solver', () => this.checkSolver()],
+      ['solver-answer', 'Answer of the solver', () => this.checkAnswer()],
+      ['data-folder', 'Data folder', () => this.checkFolder()],
+      ['disk', 'Free disk space', () => this.checkDisk()],
+      ['memory', 'Free memory', () => this.checkMemory()],
+      ['processor', 'Processor', () => this.checkProcessor()],
+      ['system', 'Windows version', () => this.checkSystem()],
+      ['settings', 'Saved settings', () => this.checkSettings()],
+    ].map(([id, label, check]) => ({ id, label, check, result: WAIT }))
+    o.solver.on('status', () => this.emit('change'))
+  }
+
+  view() {
+    const row = (id, label, { status, text, fix, action }) => ({ id, label, status, text, fix: fix || null, action: action || null })
+    const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, i.id === 'solver' ? this.solverNow(i.result) : i.result))]
+    if (this.o.history.problem) rows.push(row('history', 'History', { status: 'warn', text: this.o.history.problem, fix: 'Check that the disk is not full. The downloads still contain the newest decisions.' }))
+    if (this.o.restarted > 0) rows.push(row('restart', 'Restart of the inner program', { status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (' + plural(this.o.restarted, 'time') + '). All tables were stopped.',
+      fix: 'You can press Start again. If it happens often, restart the PC and use "Test this PC".' }))
+    return [...rows, row('graphics', 'Graphics card', this.graphicsNow())]
+  }
+
+  /** Runs all checks. A second call while they run joins the first. */
+  run() {
+    this.running ??= this.all().finally(() => { this.running = null })
+    return this.running
+  }
+
+  /** Something was repaired: a run that has already looked at it does not count. */
+  async runAgain() { await this.running; return this.run() }
+
+  async all() {
+    for (const i of this.items) i.result = WAIT
+    this.emit('change')
+    await Promise.all(this.items.map(async (item) => {
+      const inTime = new AbortController()
+      try {
+        item.result = await Promise.race([item.check(), delay(this.o.limitMs, { status: 'warn', text: 'This check did not finish in time.', fix: 'Close other programs, then run the checks again.' }, { signal: inTime.signal })])
+      } catch (e) {
+        this.o.log('The check "' + item.id + '" failed: ' + (e && e.stack || e))
+        item.result = { status: 'warn', text: 'This check could not be finished.', fix: 'Run the checks again. If it happens again, restart the PC.' }
+      } finally { inTime.abort() }
+      this.emit('change')
+    }))
+  }
+
+  filesNow() {
+    const f = this.o.files()
+    if (!f) return this.o.launcher ? WAIT : { status: 'warn', text: 'Not checked, because the program was not started with "EightMax Workbench.exe".', fix: 'Start "EightMax Workbench.exe" to have the program files checked.' }
+    if (f.state !== 'done') return { status: 'running', text: f.text || WAIT.text }
+    if (f.ok) return { status: 'ok', text: f.text || 'All program files are complete.' }
+    return this.broken(f.antivirus, f.text || 'Some program files are missing or damaged.')
+  }
+
+  /** The file can also vanish or be blocked later, when a virus scanner looks at it while tables play. */
+  solverNow(result) {
+    const { status, text } = this.o.solver.status()
+    return result !== WAIT && ['missing', 'blocked'].includes(status) ? this.broken(status === 'blocked', text) : result
+  }
+
+  broken(blocked, text) { return { status: 'fail', text, ...(blocked ? { fix: ALLOW, action: 'open-windows-security' } : { fix: REPAIR, action: 'repair-files' }) } }
+
+  graphicsNow() {
+    const { gpu } = this.o.monitor
+    return { status: 'ok', text: gpu.available ? gpu.name + ', ' + (gpu.memoryTotalMB / 1024).toFixed(1) + ' GB. ' + gpu.text : gpu.text }
+  }
+
+  async checkSolver() {
+    const r = await this.o.solverCheck.run().file
+    return r.ok ? { status: 'ok', text: r.text } : this.broken(r.code === 'blocked', r.text)
+  }
+
+  async checkAnswer() {
+    const r = await this.o.solverCheck.run().answer, { status } = this.o.solver.status()
+    if (r.ok) return { status: 'ok', text: r.text }
+    if (status === 'missing' || status === 'blocked') return this.broken(status === 'blocked', r.text)
+    return { status: 'fail', text: r.text, fix: 'Close other programs, then run the checks again. If that does not help, press "Repair files" and restart the PC.', action: 'repair-files' }
+  }
+
+  async checkFolder() {
+    const probe = path.join(this.o.data, 'write-test.tmp'), text = 'EightMax Workbench ' + Date.now()
+    try {
+      await fs.promises.writeFile(probe, text)
+      if (await fs.promises.readFile(probe, 'utf8') !== text) throw new Error('something else was read back')
+      return { status: 'ok', text: 'Settings, history and reports can be saved.' }
+    } catch (e) {
+      this.o.log('The data folder cannot be written: ' + (e.code || e.message))
+      return { status: 'fail', text: 'The program cannot save anything in its data folder. Settings, history and reports will be lost.',
+        fix: 'Check that the disk is not full and that no protection program blocks EightMax Workbench. Then run the checks again.' }
+    } finally { await fs.promises.unlink(probe).catch(() => {}) }
+  }
+
+  async checkDisk() {
+    const s = await fs.promises.statfs(this.o.data), free = s.bavail * s.bsize, fix = 'Empty the recycle bin or delete files you do not need, then run the checks again.'
+    if (free < 200 * MIB) return { status: 'fail', text: 'The disk is almost full: only ' + Math.round(free / MIB) + ' MB are free. History and reports may be lost.', fix }
+    if (free < 2 * GIB) return { status: 'warn', text: 'Only ' + gigabytes(free) + ' are free on the disk.', fix }
+    return { status: 'ok', text: gigabytes(free) + ' are free. The program needs less than 1 GB.' }
+  }
+
+  async checkMemory() {
+    const free = os.freemem(), text = gigabytes(free) + ' of ' + gigabytes(os.totalmem()) + ' are free.', fix = 'Close programs you do not need, for example browser windows, then run the checks again.'
+    if (free < 0.5 * GIB) return { status: 'fail', text: 'Hardly any memory is left: ' + text, fix }
+    if (free < 1.5 * GIB) return { status: 'warn', text: 'Little memory is left: ' + text, fix }
+    return { status: 'ok', text }
+  }
+
+  async checkProcessor() {
+    const { name, threads } = this.o.monitor.processor, text = name + ', ' + plural(threads, 'logical processor') + '.'
+    if (threads >= 4) return { status: 'ok', text }
+    return { status: 'warn', text: text + ' That is little for several tables at once.', fix: 'Start with 1 or 2 tables. "Test this PC" shows how many tables run well here.', action: 'run-check' }
+  }
+
+  async checkSystem() {
+    const { name, build } = systemVersion()
+    if (process.platform !== 'win32') return { status: 'ok', text: 'A development run on ' + os.type() + ', not on Windows.' }
+    if (Number(build.split('.')[2]) >= 17763) return { status: 'ok', text: name + ', build ' + build + '.' }
+    return { status: 'warn', text: name + ', build ' + build + '. This program was made for newer versions.', fix: 'Install the newest updates: Start > Settings > Windows Update.' }
+  }
+
+  async checkSettings() {
+    const { problem } = this.o.settings
+    return problem ? { status: 'warn', ...problem } : { status: 'ok', text: 'Your settings are saved.' }
+  }
+}
+
+// ------------------------------------------------------------------ test this PC
+
+const STEPS = [1, 2, 4, 6, 8, 10].map((tables) => ({ tables, ms: 12000 }))
+const PLAN = { quick: STEPS, long: [...STEPS, { tables: 10, ms: 30 * 60000, endurance: true }] }
+const SEED = 612                       // the same cards on every PC, so that two reports can be compared
+const LIMIT_MS = 1500, LATE_SHARE = 0.05, OPENING_MS = 6000, STUCK_MS = 120000
+const HELD = {
+  'too-slow': 'the solver was too slow three times in a row',
+  solver: 'the solver gave no usable answer three times in a row',
+  sync: 'an action could not be confirmed at the table',
+}
+
+const duration = (ms) => (ms < 100000 ? plural(Math.max(0, Math.round(ms / 1000)), 'second') : plural(Math.round(ms / 60000), 'minute'))
+/** Average and highest value of a measurement: { cpu: 40, cpuMax: 71 }, or nulls when nothing was measured. */
+const load = (name, samples) => {
+  const values = samples.map((s) => s[name]).filter((x) => x !== null)
+  return { [name]: values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null, [name + 'Max']: values.length ? Math.max(...values) : null }
+}
+/** The numbers of tables that went well, up to the first one that did not. */
+const wentWell = (rows) => { const short = rows.filter((r) => !r.endurance), bad = short.findIndex((r) => !r.ok); return (bad < 0 ? short : short.slice(0, bad)).map((r) => r.tables) }
+const two = (n) => String(n).padStart(2, '0')
+/** Local date and time: 2026-12-22 18:05:09 */
+const stamp = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) }
+
+class PcTest extends EventEmitter {
+  #job = null                          // the test that is running: { length, plan, stop: AbortController, index, since, playing, session }
+  #last = null                         // { file, data } of the newest report of this run of the program
+
+  /** o: { Session, History, defaults, solver, solverCheck, monitor, study, dir (reports folder), app (name, version, milestone, build), log, plan } */
+  constructor(o) {
+    super()
+    this.o = { plan: PLAN, ...o }
+    this.done = { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes.', result: null }
+  }
+
+  get running() { return this.#job !== null }
+
+  /** The session the test is playing at the moment, or null. */
+  get session() { return this.#job && this.#job.session }
+
+  view() { return this.#job ? { state: 'running', length: this.#job.length, progress: this.#progress(), text: this.#text(), result: null } : this.done }
+
+  start(length) {
+    if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose the quick or the long test.')
+    if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
+    const job = this.#job = { length, plan: this.o.plan[length], stop: new AbortController(), index: -1, since: performance.now(), playing: false, session: null }
+    const ticker = setInterval(() => this.emit('change'), 1000)
+    this.emit('change')
+    return this.#run(job).catch((e) => {
+      this.o.log('The test of this PC failed: ' + (e && e.stack || e))
+      return { state: 'done', length, progress: 1, text: 'The test could not be finished because of an error in the program. Please try again.', result: null }
+    }).then((done) => {
+      clearInterval(ticker)
+      if (this.#job !== job) return
+      this.#job = null; this.done = done; this.emit('change')
+    })
+  }
+
+  /** Ends the test at once: when this returns, no table plays any more. */
+  cancel(text = 'You cancelled the test. No report was saved.') {
+    const job = this.#job
+    if (!job) return
+    this.#job = null
+    this.done = { state: 'cancelled', length: job.length, progress: 0, text, result: null }
+    job.stop.abort()
+    this.#stopTables(job)
+    this.emit('change')
+  }
+
+  #stopTables(job) {
+    const { session } = job
+    job.session = null
+    if (session && session.view().session.can.stop) session.stop()
+  }
+
+  #progress() {
+    const { plan, index, since, playing } = this.#job, spent = performance.now() - since, whole = (s) => OPENING_MS + s.ms
+    const total = plan.reduce((n, s) => n + whole(s), OPENING_MS)
+    if (index < 0) return Math.min(spent, OPENING_MS) / total
+    const before = plan.slice(0, index).reduce((n, s) => n + whole(s), OPENING_MS)
+    return (before + (playing ? OPENING_MS + Math.min(spent, plan[index].ms) : Math.min(spent, OPENING_MS))) / total
+  }
+
+  #text() {
+    const { plan, index, since, playing, tables } = this.#job, head = 'Step ' + (index + 2) + ' of ' + (plan.length + 1) + ': '
+    if (index < 0) return head + 'checking the solver.'
+    if (!playing) return head + 'opening ' + plural(tables, 'table') + '.'
+    return head + 'playing ' + plural(tables, 'table') + ' at full speed, ' + duration(plan[index].ms - (performance.now() - since)) + ' left.'
+  }
+
+  async #run(job) {
+    const { length, plan, stop: { signal } } = job, startedAt = Date.now(), rows = [], answer = await this.o.solverCheck.run().answer
+    let skip = answer.ok ? '' : 'Not played, because the solver does not work.'
+    for (const [index, { tables: wanted, ms, endurance }] of plan.entries()) {
+      if (signal.aborted) return null
+      // Half an hour of tables that are held at once would tell nothing: the long step plays the number that went well.
+      const best = wentWell(rows).at(-1) || 0, tables = endurance ? best : wanted
+      const why = endurance ? (best ? '' : skip || 'Not played, because no number of tables went well.') : skip
+      if (why) { rows.push({ tables: wanted, ok: false, status: 'not-played', text: why, endurance: !!endurance }); continue }
+      Object.assign(job, { index, tables, since: performance.now(), playing: false })
+      this.emit('change')
+      const { opened, ...result } = await this.#play(job, tables, ms)
+      if (signal.aborted) return null
+      rows.push({ tables, ...result, endurance: !!endurance })
+      if (!opened) skip = 'Not played, because ' + plural(tables, 'table') + ' could not be opened.'
+    }
+    const report = this.#report(length, startedAt, answer, rows), data = JSON.stringify(report, null, 2) + '\n'
+    const file = 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json'
+    let note = ''
+    try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await fs.promises.writeFile(path.join(this.o.dir, file), data) } catch (e) {
+      this.o.log('The test report could not be saved: ' + (e.code || e.message))
+      note = ' The report could not be saved on the disk, but you can download it now.'
+    }
+    if (signal.aborted) return null
+    this.#last = { file, data }
+    const { readable, ...result } = report
+    return { state: 'done', length, progress: 1, text: report.text + note, result: { ...result, file } }
+  }
+
+  /** Plays a number of tables for some time and returns what the report says about it. */
+  async #play(job, tables, ms) {
+    const history = new this.o.History({ dir: null, keep: { decisions: 100, hands: 100, events: 1000 } })      // the history of the user is not touched
+    const session = job.session = new this.o.Session({ solver: this.o.solver, history }), { signal } = job.stop
+    const samples = [], take = (s) => samples.push(s), began = performance.now()
+    let opened = false, problem = null, code = null, view, end = Infinity
+    this.o.monitor.on('sample', take)
+    try {
+      session.start({ ...this.o.defaults, tables, speed: 'max', seed: SEED })
+      while (performance.now() < end) {
+        await delay(100, undefined, { signal }).catch(() => {})
+        if (signal.aborted) break
+        view = session.view()
+        const { state, reason } = view.session, held = view.tables.find((t) => t.held)
+        if (held || !session.playing) { code = held ? held.held.code : reason && reason.code; problem = this.#why(held, code); break }
+        if (opened) continue
+        if (state === 'running') { opened = true; end = performance.now() + ms; samples.length = 0; Object.assign(job, { since: performance.now(), playing: true }); this.emit('change') }
+        else if (performance.now() - began > STUCK_MS) { code = 'opening-too-slow'; problem = this.#why(null, 'check-too-slow'); break }
+      }
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e
+      code = e.code; problem = this.#why(null, e.code)
+    } finally {
+      this.o.monitor.off('sample', take)
+      this.#stopTables(job)
+    }
+    view = session.view()
+    const { hands, decisions, confirmed, late, refused, retries } = view.session.totals, { p50, p95, max } = session.latency, seconds = Math.round(view.session.playedMs / 100) / 10
+    const held = view.tables.filter((t) => t.held).length, events = {}
+    for (const e of history.events.all()) if (/^(late|refused|held|paused):/.test(e.code)) events[e.code] = (events[e.code] || 0) + 1
+    if (!problem && !confirmed) problem = 'No action was played.'
+    // A late answer is never used, so it is missing in the times. Counted as "longer than the limit" it must not reach 5 of 100.
+    if (!problem && (!(p95 < LIMIT_MS) || late >= LATE_SHARE * (decisions + late))) { code = 'slow'; problem = 'Too many decisions took longer than ' + LIMIT_MS / 1000 + ' seconds.' }
+    const whole = (x) => (x === null ? null : Math.round(x))
+    return { opened, ok: !problem, status: problem ? 'failed' : 'passed', text: problem || 'Every action was correct and in time.', code, seconds, hands, decisions, confirmed, late, refused, retries, held,
+      decisionsPerSecond: seconds ? Math.round(decisions / seconds * 10) / 10 : 0, p50: whole(p50), p95: whole(p95), max: whole(max),
+      ...load('cpu', samples), ...load('memory', samples), ...load('gpu', samples), ...load('appMB', samples), rulesCheck: view.session.audited || null, events }
+  }
+
+  /** The session's own sentences name buttons that a test does not have. */
+  #why(held, code) {
+    if (held) return 'Table ' + held.id + ' was stopped because ' + (HELD[code] || 'something unexpected happened in the program') + '.'
+    if (code === 'check-too-slow') return 'The tables could not be opened in time.'
+    if (/^solver-/.test(code)) return 'The solver program could not be used any more. Look at the checks of the program and repair the files.'
+    return 'The tables stopped unexpectedly.'
+  }
+
+  #report(length, startedAt, answer, rows) {
+    const short = rows.filter((r) => !r.endurance), long = rows.find((r) => r.endurance && r.status !== 'not-played'), failed = short.find((r) => !r.ok)
+    const went = wentWell(rows), good = went.at(-1) || 0, longTrouble = long && !long.ok
+    const text = !answer.ok ? 'Not passed: the solver does not work. Look at the checks of the program and repair the files.'
+      : !good ? 'Not passed. ' + failed.text + ' Close other programs and test again.'
+        : (failed ? 'This PC plays up to ' + plural(good, 'table') + ' well at full speed. With ' + failed.tables + ' tables there was a problem: ' + failed.text : 'Passed. This PC plays ' + plural(good, 'table') + ' at full speed without problems.') +
+          (longTrouble ? ' In the long test ' + plural(long.tables, 'table') + ' had a problem: ' + long.text + ' Play fewer tables, or close other programs and test again.' : long ? ' ' + plural(long.tables, 'table') + ' also went well for ' + duration(long.seconds * 1000) + '.' : '')
+    const { processor, card } = this.o.monitor, { name, build } = systemVersion(), { version, build: solverBuild } = this.o.solver.status()
+    const facts = { ok: rows.every((r) => r.ok), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
+      pc: { processor: processor.name, logicalProcessors: processor.threads, memoryMB: Math.round(os.totalmem() / MIB), graphicsCard: card ? card.name : null, graphicsMemoryMB: card ? card.memoryTotalMB : null, system: name, systemBuild: build },
+      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', rows }
+    return { readable: readable(facts, startedAt), ...facts }
+  }
+
+  /** The newest report: from this run of the program, or else from the reports folder. */
+  async report() {
+    if (this.#last) return this.#last
+    const names = (await fs.promises.readdir(this.o.dir).catch(() => [])).filter((n) => /^pc-test-[\d-]+-(quick|long)\.json$/.test(n)).sort()
+    if (!names.length) throw refusal(404, 'no-report', 'There is no report yet. Run "Test this PC" first.')
+    return { file: names.at(-1), data: await fs.promises.readFile(path.join(this.o.dir, names.at(-1)), 'utf8') }
+  }
+}
+
+/** The report for people, as lines, so that it can be read when the file is opened in any editor. */
+function readable(f, startedAt) {
+  const cell = (x, width) => String(x ?? '-').padStart(width), ms = (x) => (x === null ? '-' : x + ' ms'), busy = (r, k) => (r[k] === null ? 'not measured' : r[k] + ' % (highest ' + r[k + 'Max'] + ' %)'), played = f.rows.filter((r) => r.status !== 'not-played')
+  const lines = [f.app.name + ' ' + f.app.version + ', milestone ' + f.app.milestone + ', build ' + f.app.build, 'Test of this PC (' + f.test + '), ' + stamp(startedAt), '', 'RESULT: ' + f.text, '',
+    'Processor:      ' + f.pc.processor + ', ' + plural(f.pc.logicalProcessors, 'logical processor'), 'Memory:         ' + (f.pc.memoryMB / 1024).toFixed(1) + ' GB',
+    'Graphics card:  ' + (f.pc.graphicsCard ? f.pc.graphicsCard + ', ' + (f.pc.graphicsMemoryMB / 1024).toFixed(1) + ' GB' : 'no NVIDIA card found') + ' (the live solver does not use it)',
+    'System:         ' + f.pc.system + ', build ' + f.pc.systemBuild, 'Solver:         EightMax ' + f.solver.version + ', build ' + f.solver.build + '. ' + f.solver.text, '',
+    'Tables  Result  Seconds  Hands  Decisions  Confirmed  Late  Refused  Retries  Held  Half within  95 % within  Longest']
+  for (const r of f.rows) {
+    lines.push(r.status === 'not-played' ? cell(r.tables, 6) + '  ' + r.text
+      : cell(r.tables, 6) + '  ' + r.status + cell(r.seconds, 9) + cell(r.hands, 7) + cell(r.decisions, 11) + cell(r.confirmed, 11) + cell(r.late, 6) + cell(r.refused, 9) + cell(r.retries, 9) + cell(r.held, 6) + cell(ms(r.p50), 13) + cell(ms(r.p95), 13) + cell(ms(r.max), 9))
+  }
+  lines.push('', ...played.map((r) => plural(r.tables, 'table') + ': ' + r.text + ' Processor ' + busy(r, 'cpu') + ', memory ' + busy(r, 'memory') + ', graphics card ' + busy(r, 'gpu') + '.'))
+  if (f.solverStudyOpen) lines.push('', 'Solver study was open during the test. That can make the decisions slower.')
+  return [...lines, '', 'Confirmed: the action was carried out and an independent check of the poker rules agreed.', 'Late: the answer took longer than 1.5 seconds. It was not used, and the solver was asked again.',
+    'Refused: the answer was not usable. It was not used, and the solver was asked again.', 'Held: the table was stopped because something was not right.']
+}
+
+module.exports = { Diagnostics, PcTest, SolverCheck, PLAN, systemVersion, stamp }
