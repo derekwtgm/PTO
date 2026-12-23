@@ -171,8 +171,8 @@ class Test {
     return { ...r, result: read(out) ? JSON.parse(read(out)) : null }
   }
 
-  start(folder, args = ['--no-browser'], { env = {}, cwd = '/', data = this.data, exe = EXE } = {}) {
-    const launcher = new Launcher(this, folder, args, { env, cwd, data, exe })
+  start(folder, args = ['--no-browser'], { env = {}, cwd = '/', data = this.data, exe = EXE, program = win(path.join(folder, exe)) } = {}) {
+    const launcher = new Launcher(this, folder, args, { env, cwd, data, program })
     this.running.push(launcher)
     return launcher
   }
@@ -187,9 +187,9 @@ class Test {
 }
 
 class Launcher {
-  constructor(test, folder, args, { env, cwd, data, exe }) {
+  constructor(test, folder, args, { env, cwd, data, program }) {
     this.test = test; this.folder = folder; this.data = data; this.urlFile = path.join(test.home, 'url-' + test.running.length + '.txt')
-    this.child = spawn(WINE, [win(path.join(folder, exe)), '--data', win(data), '--url-file', win(this.urlFile), ...args], { env: wineEnv(env), cwd, stdio: 'ignore' })
+    this.child = spawn(WINE, [program, '--data', win(data), '--url-file', win(this.urlFile), ...args], { env: wineEnv(env), cwd, stdio: 'ignore' })
     this.code = undefined; this.began = performance.now()
     this.ended = new Promise((resolve) => this.child.on('exit', (code) => { this.code = code; this.lasted = performance.now() - this.began; resolve(code) }))
   }

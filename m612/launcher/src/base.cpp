@@ -65,21 +65,35 @@ static std::wstring withoutPrefix(std::wstring path) {
   return path;
 }
 
-std::wstring modulePath() {
+/** Asks a function of Windows that writes a path, until its answer fits. Empty when it has none. */
+template <class Ask>
+static std::wstring wholePath(const Ask& ask) {
   for (std::wstring buffer(512, L'\0');; buffer.resize(buffer.size() * 2)) {
-    const DWORD size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (size == 0) return {};
+    const DWORD size = ask(buffer.data(), static_cast<DWORD>(buffer.size()));
     if (size < buffer.size()) return withoutPrefix(buffer.substr(0, size));
   }
 }
 
+static std::wstring orElse(std::wstring found, const std::wstring& other) { return found.empty() ? other : found; }
+
+std::wstring modulePath() {
+  return lengthened(wholePath([](wchar_t* to, DWORD size) { return GetModuleFileNameW(nullptr, to, size); }));
+}
+
 std::wstring fullPath(const std::wstring& path) {
-  for (std::wstring buffer(512, L'\0');;) {
-    const DWORD size = GetFullPathNameW(path.c_str(), static_cast<DWORD>(buffer.size()), buffer.data(), nullptr);
-    if (size == 0) return path;
-    if (size < buffer.size()) return withoutPrefix(buffer.substr(0, size));
-    buffer.resize(size + 1);
+  return orElse(wholePath([&](wchar_t* to, DWORD size) { return GetFullPathNameW(path.c_str(), size, to, nullptr); }), path);
+}
+
+std::wstring lengthened(const std::wstring& path) {
+  for (const std::wstring& from : {path, extended(path)}) {  // beyond 260 characters Windows may know only the second one
+    const std::wstring found = wholePath([&](wchar_t* to, DWORD size) { return GetLongPathNameW(from.c_str(), to, size); });
+    if (!found.empty()) return found;
   }
+  return path;
+}
+
+static std::wstring withOldNames(const std::wstring& path) {
+  return orElse(wholePath([&](wchar_t* to, DWORD size) { return GetShortPathNameW(extended(path).c_str(), to, size); }), path);
 }
 
 std::wstring extended(const std::wstring& path) {
@@ -91,12 +105,7 @@ std::wstring extended(const std::wstring& path) {
 
 constexpr size_t kLongPath = 240;  // below MAX_PATH, because Windows adds something here and there
 
-std::wstring shortened(const std::wstring& path) {
-  if (path.size() < kLongPath) return path;
-  std::wstring out(path.size() + 8, L'\0');
-  const DWORD size = GetShortPathNameW(extended(path).c_str(), out.data(), static_cast<DWORD>(out.size()));
-  return size > 0 && size < out.size() ? withoutPrefix(out.substr(0, size)) : path;
-}
+std::wstring shortened(const std::wstring& path) { return path.size() < kLongPath ? path : withOldNames(path); }
 
 std::wstring startable(const std::wstring& path) { return path.size() < kLongPath ? path : extended(path); }
 
@@ -213,10 +222,11 @@ std::wstring quoted(std::wstring_view argument) {
 
 bool openWithWindows(const std::wstring& target) {
   const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  const std::wstring file = shortened(target);
   SHELLEXECUTEINFOW info{};
   info.cbSize = sizeof info;
   info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;  // the thread may end right after this call; we show our own messages
-  info.lpFile = target.c_str();
+  info.lpFile = file.c_str();
   info.nShow = SW_SHOWNORMAL;
   const bool good = ShellExecuteExW(&info);
   if (!good) note(L"Windows could not open " + target.substr(0, target.find(L'#')) + L": " + windowsError(GetLastError()));
@@ -334,18 +344,21 @@ void RotatingFile::write(std::string_view data) {
   WriteFile(file_.get(), data.data(), static_cast<DWORD>(data.size()), &done, nullptr);
 }
 
-std::wstring withoutHome(std::wstring text) {
-  static const std::vector<std::wstring> forms = [] {
-    std::wstring home = knownFolder(FOLDERID_Profile);
-    while (!home.empty() && home.back() == L'\\') home.pop_back();
-    std::vector<std::wstring> out;
-    if (home.size() <= 3) return out;
+std::vector<std::wstring> spellings(const std::wstring& folder) {
+  std::vector<std::wstring> out;
+  for (std::wstring name : {folder, lengthened(folder), withOldNames(folder)}) {
+    while (!name.empty() && name.back() == L'\\') name.pop_back();
+    if (name.size() <= 3 || std::find_if(out.begin(), out.end(), [&](const std::wstring& o) { return sameText(o, name); }) != out.end()) continue;
     for (const wchar_t* slash : {L"\\", L"\\\\", L"/"}) {
       std::wstring& form = out.emplace_back();
-      for (const wchar_t c : home) form += c == L'\\' ? std::wstring(slash) : std::wstring(1, c);
+      for (const wchar_t c : name) form += c == L'\\' ? std::wstring(slash) : std::wstring(1, c);
     }
-    return out;
-  }();
+  }
+  return out;
+}
+
+std::wstring withoutHome(std::wstring text) {
+  static const std::vector<std::wstring> forms = spellings(knownFolder(FOLDERID_Profile));
   for (const std::wstring& form : forms) {
     for (int at; (at = FindStringOrdinal(FIND_FROMSTART, text.data(), static_cast<int>(text.size()), form.data(), static_cast<int>(form.size()), TRUE)) >= 0;) text.replace(static_cast<size_t>(at), form.size(), L"~");
   }

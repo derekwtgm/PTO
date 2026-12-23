@@ -46,6 +46,7 @@ module.exports = [
     const config = { ...page.state.settings.last, tables: 2 }, started = await call(l, 'POST', '/api/session/start', { config }); assert.equal(started.status, 200, JSON.stringify(started.body))
     await until('decisions', 40000, () => page.state.session.totals.decisions >= 6)
     const v = await l.until('the window follows', (w) => w.headline === page.state.session.text || /playing/.test(w.headline)); assert.match(v.body, /stays awake during play/)
+    assert.equal(page.state.app.hotkey, /Ctrl \+ Alt \+ F12 stops all play/.test(v.all), 'the dashboard and the small window say the same about the key')
     await l.click('emergency'); await until('stopped', 5000, () => page.state.session.state === 'emergency'); await l.until('told', (w) => w.headline === 'Emergency stop: all play has stopped')
     await sleep(400); assert.equal(processesOf(folder).filter((p) => p.line.includes('mwcli.exe')).length, 0, 'no solver goes on')
     await l.click('exit'); assert.equal(await l.end(), 0); await sleep(200); assert.deepEqual(processesOf(t.home).map((p) => p.line), []); assert.ok(!l.log().includes(l.url.hash.slice(1)) && !l.serviceLog().includes(l.url.hash.slice(1)))
@@ -57,6 +58,17 @@ module.exports = [
     assert.equal((await call(l, 'POST', '/api/session/start', { config: { ...page.state.settings.last, tables: 1 } })).status, 200); await until('playing', 20000, () => page.state.session.state === 'running'); page.close()
     await l.until('the question', (w) => w.headline === 'Play is paused because the dashboard was closed', 9000); const again = await dashboard(l)
     assert.equal(again.state.session.state, 'paused'); await l.until('open', (w) => /Dashboard\nOpen/.test(w.all)); again.close(); await l.close(); assert.equal(await l.end(), 0)
+  }],
+
+  ['the solver program is taken away while it plays', async (t) => {
+    await program(); const folder = await t.folder(NAME, real), solver = path.join(folder, 'app/solver/mwcli.exe'), l = t.start(folder); await l.ready(30000); const page = await dashboard(l); await until('the solver is ready', 20000, () => page.state.session.can.start)
+    assert.equal((await call(l, 'POST', '/api/session/start', { config: { ...page.state.settings.last, tables: 2 } })).status, 200); await until('decisions', 40000, () => page.state.session.totals.decisions >= 4)
+    fs.rmSync(solver); for (const p of processesOf(folder)) if (p.line.includes('mwcli.exe')) process.kill(p.id, 'SIGKILL')
+    await until('the service has asked for a check by itself', 30000, () => page.state.files.state === 'done' && page.state.files.problems.some((p) => p.path === 'app/solver/mwcli.exe' && p.problem === 'missing')); assert.equal(page.state.session.state, 'paused')
+    const v = await l.until('the window says so too', (w) => w.headline === 'A program file is missing or damaged'); assert.ok(v.minimised, 'and stays out of the way'); await sleep(1000)
+    assert.equal((await call(l, 'POST', '/api/files/repair')).status, 200); await until('it is back', 20000, () => page.state.files.ok && page.state.solver.status === 'ready' && page.state.session.can.resume); assert.deepEqual(page.state.files.restored, ['app/solver/mwcli.exe'])
+    const before = page.state.session.totals.decisions; assert.equal((await call(l, 'POST', '/api/session/resume')).status, 200); await until('it plays on', 30000, () => page.state.session.totals.decisions > before + 2)
+    assert.equal(l.log().match(/Service started/g).length, 1, 'the service was not started again'); await l.click('exit'); assert.equal(await l.end(), 0)
   }],
 
   ['repairs asked for in the dashboard', async (t) => {

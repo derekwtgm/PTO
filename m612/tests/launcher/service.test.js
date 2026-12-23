@@ -1,7 +1,7 @@
 // The launcher with its window and a fake service: start, restarts, emergency stop, exit. No browser here.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, BUTTON, template, sleep, until, win, read, probeStart, processesOf } = require('./bench.js')
+const { EXE, BUTTON, template, sleep, until, win, sha256, read, probeStart, processesOf } = require('./bench.js')
 
 const gone = async (t, l) => { await sleep(100); assert.deepEqual(processesOf(t.home).map((p) => p.line), [], 'no process is left'); assert.ok(!l.log().includes(l.url.hash.slice(1)) && !l.serviceLog().includes(l.url.hash.slice(1)), 'the secret is in no log') }
 const running = async (t, options) => { const folder = await t.folder(), l = t.start(folder, ['--no-browser'], options); await l.ready(); return l }
@@ -20,7 +20,7 @@ module.exports = [
     assert.match(v.all, /Program folder\n.*\nProgram files\nAll 12 program files are complete\.\nPoker service\nRunning\nDashboard\nNot opened yet\nEmergency key\nCtrl \+ Alt \+ F12 stops all play/)
     const from = performance.now(); await l.close()
     assert.equal(await l.end(), 0); const took = Math.round(performance.now() - from)
-    assert.deepEqual(l.received().map((m) => m.op), ['hello', 'quit']); assert.match(l.serviceLog(), /fake service: started\n.*exit 0/s); await gone(t, l)
+    assert.deepEqual(l.received().map((m) => m.op), ['hello', 'hotkey', 'quit']); assert.deepEqual(l.received('hotkey'), [{ op: 'hotkey', works: true }]); assert.match(l.serviceLog(), /fake service: started\n.*exit 0/s); await gone(t, l)
     return 'ready after ' + ready + ' ms, closed in ' + took + ' ms'
   }],
 
@@ -32,6 +32,7 @@ module.exports = [
     assert.match(v.body, /ended unexpectedly, so play has stopped\. Hands that were finished are saved/)
     const [a, b] = l.services().map((s) => s.hello)
     assert.equal(a.token, b.token); assert.equal(b.port, Number(first.port)); assert.equal(b.restarted, 1); assert.equal(read(l.urlFile), first.href)
+    assert.deepEqual(l.received().map((m) => m.op), ['hello', 'hotkey', 'hello', 'hotkey'], 'the new service is told about the key too')
     await l.click('exit'); assert.equal(await l.end(), 0); await gone(t, l)
   }],
 
@@ -51,6 +52,20 @@ module.exports = [
     await l.click('exit'); assert.equal(await l.end(), 0)
   }],
 
+  ['the solver program is gone while tables play', async (t) => {             // the service then asks for a check by itself
+    const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); await l.dashboard(); await l.until('out of the way', (w) => w.minimised); fs.rmSync(solver)
+    const answers = () => l.received('files').map((m) => m.result).filter((r) => r.state === 'done'), ask = async (what) => { const n = answers().length; await l.say({ ev: 'request', what }); await until(what + ' is answered', 9000, () => answers().length > n); return answers().at(-1) }
+    for (const state of ['running', 'paused']) {
+      await l.state({ state, text: '3 tables ' + state, playing: state === 'running' }); const r = await ask('check-files')
+      assert.deepEqual([r.ok, r.problems.map((p) => [p.path, p.problem])], [false, [['app/solver/mwcli.exe', 'missing']]]); assert.ok(!fs.existsSync(solver), 'checking changes nothing')
+      const v = await l.until('the window says what is wrong', (w) => w.headline === 'A program file is missing or damaged'); assert.equal(v.body, '1 of 12 program files is missing or changed. Click Check & repair.'); assert.ok(v.minimised, 'and stays out of the way'); await sleep(1000)
+    }
+    const r = await ask('repair-files'); assert.deepEqual([r.ok, r.restored, r.problems], [true, ['app/solver/mwcli.exe'], []]); assert.equal(sha256(fs.readFileSync(solver)), sha256(fs.readFileSync(path.join(template, 'app/solver/mwcli.exe'))))
+    const v = await l.until('all is well again', (w) => w.headline === '3 tables paused' && w.all.includes('Program files\nRepaired. All 12 program files are complete.')); assert.ok(v.minimised)
+    assert.deepEqual([l.services().length, ...new Set(l.received().map((m) => m.op || 'a dashboard'))], [1, 'hello', 'hotkey', 'a dashboard', 'files'], 'the service was neither stopped nor started again')
+    await l.close(); assert.equal(await l.end(), 0)
+  }],
+
   ['emergency stop with the button', async (t) => {
     const l = await running(t); await l.state({ state: 'running', text: '3 tables playing', playing: true })
     await l.until('playing', (w) => w.all.includes('Poker service\nRunning')); await l.click('emergency')
@@ -59,11 +74,13 @@ module.exports = [
     await l.click('exit'); assert.equal(await l.end(), 0)
   }],
 
-  ['the emergency key belongs to another program', async (t) => {
-    const other = await probeStart('own-key', 6000); assert.equal(other.first, '1')
-    const l = await running(t), v = await l.view()
-    assert.match(v.all, /Another program uses Ctrl \+ Alt \+ F12\. Use the red button\./)
-    other.child.kill('SIGKILL'); await other.ended; await l.close(); assert.equal(await l.end(), 0)
+  ['the emergency key belongs to another program', async (t) => {              // and what happens when that program ends: keys.test.js
+    const other = await probeStart('own-key', 20000); t.after.push(() => other.child.kill('SIGKILL')); assert.equal(other.first, '1')
+    const l = await running(t), v = await l.view(), told = () => l.received('hotkey').map((m) => m.works)
+    assert.match(v.all, /Another program uses Ctrl \+ Alt \+ F12\. Use the red button\./); assert.deepEqual(told(), [false])
+    for (const change of [{ state: 'running', text: '3 tables playing', playing: true }, { state: 'stopped', playing: false }, { state: 'running', playing: true }]) await l.state(change)
+    await l.until('playing', (w) => w.all.includes('Another program uses Ctrl + Alt + F12')); await sleep(500); assert.deepEqual(told(), [false], 'nothing new, nothing to tell')
+    await l.close(); assert.equal(await l.end(), 0)
   }],
 
   ['the launcher is ended by force', async (t) => {

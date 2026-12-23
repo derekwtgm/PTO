@@ -95,7 +95,7 @@ function clean() {
 
 const file = (at, rel, data) => { const to = path.join(at, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data); fs.utimesSync(to, tree.STAMP, tree.STAMP) }
 const smalls = []
-/** o: {version, files: {path: text}, launcher: bytes, source: another copy of this source}. Returns {program, setup}: the program folder and its Setup. */
+/** o: {version, files: {path: text}, launcher: bytes, source: another copy of this source, mb: the size this Setup believes in}. Returns {program, setup}: the program folder and its Setup. */
 function small(name, o) {
   const at = folder(name), source = o.source || SOURCE, program = path.join(at, 'program'), lists = path.join(at, 'lists')
   smalls.push(name + '-Setup.exe')
@@ -108,10 +108,11 @@ function small(name, o) {
   file(program, EXE, Buffer.concat([o.launcher || fs.readFileSync(path.join(WORK, 'standin.exe')), Buffer.from('version ' + o.version)]))
   file(program, 'repair.dat', pack.repair(program, manifest))
   must(process.execPath, [path.join(source, 'tools/release.js'), 'lists', program, lists])
+  if (o.mb) { const list = path.join(lists, 'files.nsh'); fs.writeFileSync(list, fs.readFileSync(list, 'utf8').replace(/^!define APP_KB \d+$/m, '!define APP_KB ' + Math.round(o.mb) * 1024)) }
   const out = path.join(at, name + '-Setup.exe')
   must('makensis', ['-NOCONFIG', '-NOCD', '-V2', '-WX', '-INPUTCHARSET', 'UTF8', '-DPROGRAM=' + program, '-DLISTS=' + lists, '-DOUT=' + out, path.join(source, 'installer/setup.nsi')])
   return { program, setup: out }
 }
 
 module.exports = { SOURCE, WORK, BUILD, PREFIX, IDENTITY, APP, EXE, KEY, tree, pack, sha256, list, folder, run, must, node, sums, released,
-  wine, start, helper, windowsPath, linuxPath, user, entry, shortcut, setup, uninstall, uninstallInPlace, clean, small }
+  wine, start, helper, line, windowsPath, linuxPath, user, entry, shortcut, setup, uninstall, uninstallInPlace, clean, small }

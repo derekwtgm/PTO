@@ -17,7 +17,7 @@ const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://x'), send = (value) => response.end(JSON.stringify(value))
   if (url.pathname === '/received') return send(received)
   if (url.pathname === '/stream') {           // an open stream is a connected dashboard
-    response.write('{}\n'); dashboards++; status()
+    response.write('{}\n'); dashboards++; keep('fake-received.jsonl', { dashboard: true }); status()
     request.on('close', () => { dashboards--; status() })
     return
   }

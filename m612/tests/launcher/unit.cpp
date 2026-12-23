@@ -194,6 +194,11 @@ static void paths(const std::wstring& folder) {
   check(!readSmall(file, 2) && !readSmall(join(deep, L"none"), 10), "limits of the reader");
   check(!writeWhole(join(deep, L"none/file.txt"), "x"), "no folder, no file");
   check(!makeFolders(join(file, L"below")), "no folder inside a file");
+  const std::wstring old = shortened(deep);
+  check(old.size() < deep.size() && old.find(L'~') != std::wstring::npos && isFolder(old), "the old short names");
+  same(lengthened(old), deep, "the real names again, also beyond 260 characters");
+  same(lengthened(join(old, L"file.txt")), file, "of a file");
+  same(lengthened(L"C:\\no such folder\\SOMEBO~1"), std::wstring(L"C:\\no such folder\\SOMEBO~1"), "what is not there stays as it is");
   same(windowsError(5).find(L"(error 5)") != std::wstring::npos, true, "the sentence of Windows with its number");
   same(windowsError(987654), std::wstring(L"error 987654"), "an unknown error");
 }
@@ -219,7 +224,7 @@ static void logs(const std::wstring& folder) {
   check(readSmall(file, 5000).value_or("").ends_with("end") && readSmall(file, 1000).has_value(), "goes on when somebody reads the old copy");
 }
 
-static void privacy() {
+static void privacy(const std::wstring& folder) {
   wchar_t text[600] = L"";
   GetEnvironmentVariableW(L"USERPROFILE", text, 600);
   const std::wstring home = text;
@@ -231,6 +236,26 @@ static void privacy() {
   same(withoutHome(L"folder " + home + L"\\AppData, file:///" + slashes + L"/x, {\"a\":\"" + doubled + L"\\\\b\"} " + upper + upper), std::wstring(L"folder ~\\AppData, file:///~/x, {\"a\":\"~\\\\b\"} ~~"), "every way to write it");
   same(withoutHome(L"C:\\Windows, \u00e4\u20ac \U0001f600"), std::wstring(L"C:\\Windows, \u00e4\u20ac \U0001f600"), "everything else stays");
   same(withoutHome(L""), std::wstring(), "nothing");
+
+  // The user of the tests has a name without a short form, so this looks at another folder. A whole start: start.test.js.
+  const std::wstring name = join(folder, L"Somebody Else");
+  std::wstring old(1000, L'\0');
+  check(makeFolders(name), "a folder with a long name");
+  old.resize(GetShortPathNameW(name.c_str(), old.data(), static_cast<DWORD>(old.size())));
+  check(old.find(L'~') != std::wstring::npos && old.find(L"Somebody") == std::wstring::npos, "its old short name: " + jsonText(old));
+  const auto written = [](std::wstring_view path, const std::wstring& slash) {
+    std::wstring out;
+    for (const wchar_t c : path) out += c == L'\\' ? slash : std::wstring(1, c);
+    return out;
+  };
+  for (const std::wstring& given : {name, name + L"\\", old}) {
+    const std::vector<std::wstring> ways = spellings(given);
+    check(ways.size() == 6, "six ways to write it: " + jsonText(given));
+    for (const std::wstring& path : {name, old}) {
+      for (const wchar_t* slash : {L"\\", L"\\\\", L"/"}) check(std::find(ways.begin(), ways.end(), written(path, slash)) != ways.end(), "missing: " + jsonText(written(path, slash)));
+    }
+  }
+  check(spellings(L"").empty() && spellings(L"C:\\").empty(), "never a whole drive");
 }
 
 static void sums() {
@@ -341,7 +366,7 @@ int wmain(int count, wchar_t** list) {
   if (count != 2) return 99;
   const std::wstring folder = fullPath(list[1]);
   makeFolders(folder);
-  const std::pair<const char*, std::function<void()>> all[] = {{"json", json}, {"command lines", commandLines}, {"manifest", manifests}, {"messages", messages}, {"lines", lines}, {"environment", environment}, {"paths", [&] { paths(folder); }}, {"logs", [&] { logs(folder); }}, {"privacy", privacy}, {"sums", sums}, {"results", results}, {"service", [&] { service(folder); }}};
+  const std::pair<const char*, std::function<void()>> all[] = {{"json", json}, {"command lines", commandLines}, {"manifest", manifests}, {"messages", messages}, {"lines", lines}, {"environment", environment}, {"paths", [&] { paths(folder); }}, {"logs", [&] { logs(folder); }}, {"privacy", [&] { privacy(folder); }}, {"sums", sums}, {"results", results}, {"service", [&] { service(folder); }}};
   for (const auto& [name, run] : all) {
     group = name;
     run();

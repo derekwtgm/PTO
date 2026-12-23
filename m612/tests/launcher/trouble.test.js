@@ -61,6 +61,15 @@ module.exports = [
     return 'closed after ' + Math.round(took) + ' ms'
   }],
 
+  ['a file that disappears behind a running check', async (t) => {
+    const l = await running(t), page = path.join(l.folder, 'app/ui/index.html'), results = () => l.received('files').map((m) => m.result)
+    t.replace(page, fs.readFileSync(page)); const busy = await probeStart('hold', win(page), 20000)                 // the last file of the list, so the solver has already been looked at
+    await l.click('repair'); await until('it is past the solver', 9000, () => results().at(-1)?.state === 'repairing')
+    fs.rmSync(path.join(l.folder, 'app/solver/mwcli.exe')); await l.say({ ev: 'request', what: 'check-files' }); busy.child.kill('SIGKILL')
+    await until('the service is told in the end', 9000, () => results().at(-1).problems.some((p) => p.path === 'app/solver/mwcli.exe' && p.problem === 'missing'))
+    assert.equal(results().filter((r) => r.state === 'done').length, 2); await l.until('and so is the user', (w) => w.headline === 'A program file is missing or damaged'); await l.close(); assert.equal(await l.end(), 0)
+  }],
+
   ['a file that cannot stay, asked for again and again', async (t) => {
     const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); fs.rmSync(solver)
     const scanner = await probeStart('eat', win(solver), 23000)

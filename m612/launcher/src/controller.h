@@ -63,6 +63,7 @@ class Controller final : public WindowEvents {
   void finish();
   void keepAwake(bool on);
   void takeHotkey();
+  void tellHotkey();
   bool sessionActive() const;
   void sendFiles(const FilesResult& result);
 
@@ -88,7 +89,7 @@ class Controller final : public WindowEvents {
 
   FilesResult files_;                    // the last finished result
   std::wstring filesProgress_;           // what the running check says, empty when none runs
-  bool filesBusy_ = false, filesRepairing_ = false, repairNext_ = false;
+  bool filesBusy_ = false, filesRepairing_ = false, repairNext_ = false, checkNext_ = false;
   std::atomic<bool> stopFiles_ = false;
   std::deque<ULONGLONG> askedRepairs_;   // repairs the dashboard asked for
 

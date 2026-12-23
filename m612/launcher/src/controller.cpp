@@ -95,6 +95,7 @@ void Controller::inBackground(std::function<void()> work) { std::thread(std::mov
 void Controller::checkFiles(bool repair) {
   if (filesBusy_) {
     repairNext_ = repairNext_ || (repair && !filesRepairing_);
+    checkNext_ = checkNext_ || !repair;  // the running check may already be past the file that has just disappeared
     return;
   }
   filesBusy_ = true;
@@ -121,6 +122,7 @@ void Controller::onFiles(const FilesResult& result) {
     if (!service_.alive()) finish();
     return;
   }
+  const bool checkAgain = std::exchange(checkNext_, false);
   files_ = result;
   note(L"Files: " + result.text);
   if (repairNext_) {
@@ -141,6 +143,7 @@ void Controller::onFiles(const FilesResult& result) {
     return;
   }
   refresh();
+  if (checkAgain) checkFiles(false);
 }
 
 void Controller::sendFiles(const FilesResult& result) {
@@ -199,6 +202,7 @@ void Controller::onReady(const ServiceEvent& e) {
   phase_ = Phase::Running;
   note(L"Service ready on port " + std::to_wstring(port_));
   if (e.build != manifest_.build) note(L"The service names another build: " + oneLine(wide(e.build), 20));
+  tellHotkey();  // before a dashboard can ask
   if (!setup_.urlFile.empty() && !writeWhole(setup_.urlFile, "http://127.0.0.1:" + std::to_string(port_) + "/#" + token_)) note(L"Could not write the address file: " + windowsError(GetLastError()));
   if (moved) dashboard_.close();  // it still looks at the old address
   if (openAtOnce_ || moved) {
@@ -213,12 +217,13 @@ void Controller::onReady(const ServiceEvent& e) {
 }
 
 void Controller::onStatus(const ServiceEvent& e) {
-  const bool wasActive = sessionActive();
+  const bool wasActive = sessionActive(), wasPlaying = playing_;
   session_ = e.state;
   sessionText_ = e.text;
   playing_ = e.playing;
   keepAwake(playing_);
   if (!wasActive && playing_) startedAgain_ = false;  // a new session: the old trouble is no news any more
+  if ((!wasActive && sessionActive()) || (!wasPlaying && playing_)) takeHotkey();
   if (e.dashboards > 0) {
     cancel(kGone);
     cancel(kConnect);
@@ -387,13 +392,20 @@ void Controller::emergency(const char* source) {
   refresh();
 }
 
+/** Another program may own the key now and be gone later, so this is tried again when the key matters. */
 void Controller::takeHotkey() {
-  if (!hotkey_) hotkey_ = RegisterHotKey(window_.handle(), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F12);
+  if (hotkey_) return;
+  hotkey_ = RegisterHotKey(window_.handle(), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F12);
+  if (hotkey_) tellHotkey();
+}
+
+void Controller::tellHotkey() {
+  if (phase_ == Phase::Running) service_.send(std::string("{\"op\":\"hotkey\",\"works\":") + (hotkey_ ? "true" : "false") + "}");
 }
 
 void Controller::onActivated() {
   if (hotkey_ || !setup_.complete || phase_ == Phase::Ending) return;
-  takeHotkey();  // the program that owned the key may be gone by now
+  takeHotkey();
   if (hotkey_) refresh();
 }
 

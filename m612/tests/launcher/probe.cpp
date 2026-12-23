@@ -12,6 +12,7 @@
 //   probe.exe own-key <ms>                  owns Ctrl+Alt+F12 for a while, like another program would
 //   probe.exe hold <file> <ms>              keeps a file open so that nobody else can use it
 //   probe.exe eat <file> <ms>               deletes this file whenever it appears, like a virus scanner; prints how often
+//   probe.exe short <file>                  the same path with the old 8.3 names, as JSON
 #include <windows.h>
 #include <shellapi.h>
 
@@ -93,10 +94,16 @@ int main(int count, char** list) {
     Sleep(process);
     return good ? 0 : 1;
   }
-  if (what == "hold" || what == "eat") {
+  if (what == "hold" || what == "eat" || what == "short") {
     int size = 0;
     LPWSTR* const wide = CommandLineToArgvW(GetCommandLineW(), &size);
     const std::wstring file = extended(wide[2]);
+    if (what == "short") {
+      std::wstring name(1000, L'\0');
+      name.resize(GetShortPathNameW(wide[2], name.data(), static_cast<DWORD>(name.size())));
+      printf("%s\n", jsonText(name).c_str());
+      return 0;
+    }
     if (what == "hold") {
       const Handle held(CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
       printf("%d\n", static_cast<bool>(held));

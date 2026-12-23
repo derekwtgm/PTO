@@ -1,7 +1,7 @@
 // Where the program is started and what is there: from inside a ZIP, twice, from odd folders, with damaged files.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, NAME, BUTTON, PREFIX, tools, template, sleep, until, win, wine, sha256, read, probeStart, registry, dialog, processesOf } = require('./bench.js')
+const { EXE, NAME, BUTTON, PREFIX, tools, template, sleep, until, win, wine, sha256, read, probe, probeStart, registry, dialog, processesOf } = require('./bench.js')
 
 const UNINSTALL = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EightMaxWorkbench'
 const alone = (t) => { const folder = path.join(t.home, 'Temp1_EightMax.zip'); fs.mkdirSync(folder); fs.linkSync(path.join(template, EXE), path.join(folder, EXE)); return folder }
@@ -21,7 +21,7 @@ const handsOver = async (t, l, folder) => {
 module.exports = [
   ['only the program file is there, as from inside a ZIP', async (t) => {
     const folder = alone(t), l = t.start(folder, []), v = await asksForZip(t, l)
-    const { probe } = require('./bench.js'); await probe('click', v.process, BUTTON.exit)
+    await probe('click', v.process, BUTTON.exit)
     assert.equal(await l.end(), 1); assert.deepEqual(fs.readdirSync(folder), [EXE]); assert.ok(!fs.existsSync(t.data))
   }],
 
@@ -117,6 +117,19 @@ module.exports = [
     const l = t.start(folder, ['--no-browser'], { data }); await l.ready()
     const [s] = l.services(); assert.equal(s.hello.data, win(data)); assert.deepEqual(s.hello.files.restored, ['app/ui/app.js']); await l.close(); assert.equal(await l.end(), 0)
     return 'program file ' + win(path.join(folder, 'app/service/main.js')).length + ', data folder ' + win(data).length + ' characters'
+  }],
+
+  ['started through the old short name of the user\'s folder', async (t) => {        // C:\Users\SOMEBO~1 for C:\Users\Somebody Else
+    const user = 'Somebody Else', home = path.join(PREFIX, 'drive_c/users', user), own = 'C:\\users\\' + user, desktop = own + '\\Desktop\\' + NAME
+    fs.rmSync(home, { recursive: true, force: true }); t.after.push(() => fs.rmSync(home, { recursive: true, force: true }))
+    const folder = await t.folder(path.relative(t.home, path.join(home, 'Desktop', NAME))), short = async (file) => (await probe('short', file)).json, brief = await short(own), program = await short(desktop + '\\' + EXE)
+    assert.match(brief, /^C:\\users\\\w*~\w+$/i); assert.ok(program.startsWith(brief + '\\') && /\\\w*~\w+\.exe$/i.test(program), program)
+    const l = t.start(folder, undefined, { env: { USER: user }, program }); await l.ready()
+    assert.equal(l.services()[0].argv[1], desktop + '\\app\\service\\main.js'); assert.ok((await l.view()).all.includes('Program folder\n' + desktop + '\n'), 'with its real names from now on')
+    await l.request('POST', '/errors', ['', brief + '\\x.js', JSON.stringify(brief + '\\x.js'), 'file:///' + brief.replaceAll('\\', '/').toLowerCase() + '/x.js', own + '\\x.js', ''].join('\n')); await sleep(200)
+    await l.close(); assert.equal(await l.end(), 0)
+    assert.match(l.log(), /Started: .*, folder ~\\Desktop\\EightMax Workbench\r\n/); assert.match(l.serviceLog(), /\n~\\x\.js\n"~\\\\x\.js"\nfile:\/\/\/~\/x\.js\n~\\x\.js\n/); assert.doesNotMatch(l.log() + l.serviceLog(), /\busers\b|some/i)
+    return program
   }],
 
   ['--quit', async (t) => {

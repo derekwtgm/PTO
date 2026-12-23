@@ -11,6 +11,7 @@ async function browser(t, name, { mode = '', works = true } = {}) {
   if (mode) fs.writeFileSync(exe + '.mode', mode)
   return { exe, calls: () => read(exe + '.log').split('\n').filter(Boolean).map((l) => ({ process: Number(l.slice(0, l.indexOf(' '))), line: l.slice(l.indexOf(' ') + 1) })), register: () => registry(t, APPS + name + '.exe', null, '"' + win(exe) + '"') }
 }
+const BESIDES = ' --no-first-run --no-default-browser-check --disable-component-update --disable-sync --disable-features=AutofillServerCommunication,AimEnabled,Prewarm'
 const open = async () => (await probe('browsers')).json
 const connected = (l) => l.until('the dashboard is there and the window out of the way', (w) => w.minimised && /Dashboard\nOpen/.test(w.all))
 
@@ -19,8 +20,10 @@ module.exports = [
     const edge = await browser(t, 'msedge'), chrome = await browser(t, 'chrome'); await edge.register(); await chrome.register()
     const l = t.start(await t.folder(), []); await l.ready(); const v = await connected(l)
     assert.match(v.all, /Dashboard\nOpen in Microsoft Edge\n/); assert.equal(chrome.calls().length, 0)
+    assert.deepEqual(l.received().map((m) => m.op || 'a dashboard'), ['hello', 'hotkey', 'a dashboard'], 'the first dashboard already knows whether the key works')
     const [call] = edge.calls(); assert.equal(edge.calls().length, 1)
-    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + ' --user-data-dir=' + win(path.join(t.data, 'browser/edge')) + ' --no-first-run --no-default-browser-check')
+    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + ' --user-data-dir=' + win(path.join(t.data, 'browser/edge')) + BESIDES)
+    assert.doesNotMatch(BESIDES, /sandbox|web-security|certificate|isolation|safe-?browsing|background-networking|proxy|remote-debugging/i, 'every protection of the browser stays on')
     assert.deepEqual(await open(), [call.process]); assert.ok(!l.log().includes(l.url.hash.slice(1)), 'the address is in no log')
     await sleep(2700); assert.ok(!read(path.join(t.data, 'browser/dashboard.json')).includes('#') && JSON.parse(read(path.join(t.data, 'browser/dashboard.json'))).process === call.process)
     await l.state({ state: 'running', text: '10 tables playing', playing: true }); await l.close()
@@ -30,7 +33,7 @@ module.exports = [
   ['Google Chrome when Edge is missing or does not start', async (t) => {
     const chrome = await browser(t, 'chrome'); await chrome.register()
     const l = t.start(await t.folder(), []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
-    assert.ok(chrome.calls()[0].line.includes(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + ' ')); await l.close(); await l.end()
+    assert.ok(chrome.calls()[0].line.endsWith(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + BESIDES)); await l.close(); await l.end()
     const edge = await browser(t, 'msedge', { works: false }); await edge.register(); fs.rmSync(l.urlFile)
     const again = t.start(path.join(t.home, 'EightMax Workbench'), []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)
     await again.close(); assert.equal(await again.end(), 0)

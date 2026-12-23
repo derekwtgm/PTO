@@ -55,12 +55,14 @@ bool sameText(std::wstring_view a, std::wstring_view b);  // ignores upper and l
 std::wstring windowsError(DWORD code);                    // the sentence Windows has for it, or "error 123"
 
 // ---- paths ----
-/** The full path of this program. Works for any length and never contains the \\?\ prefix. */
+/** The full path of this program with its real names. Works for any length and never contains the \\?\ prefix. */
 std::wstring modulePath();
 std::wstring fullPath(const std::wstring& path);
+/** The same path with its real names. A program can also be started through old 8.3 ones, like C:\Users\SOMEBO~1. */
+std::wstring lengthened(const std::wstring& path);
 /** The \\?\ form for file functions: no 260-character limit, no surprises from special names. */
 std::wstring extended(const std::wstring& path);
-/** Windows starts no program with a path of more than about 260 characters. For such paths the old 8.3 names, where the drive has them. */
+/** Windows starts and opens nothing with a path of more than about 260 characters. For such paths the old 8.3 names, where the drive has them. */
 std::wstring shortened(const std::wstring& path);
 /** The form in which CreateProcess finds this program, also when shortening was not possible. */
 std::wstring startable(const std::wstring& path);
@@ -124,6 +126,8 @@ class RotatingFile {
 };
 
 inline constexpr uint64_t kLogLimit = 2 * 1024 * 1024;
+/** Every way to write this folder: with its real and its old 8.3 names, with single, doubled and forward slashes. */
+std::vector<std::wstring> spellings(const std::wstring& folder);
 /** People send logs to others, so the user's folder, which carries their name, becomes "~" in every way to write it. */
 std::wstring withoutHome(std::wstring text);
 /** From now on note() writes to launcher.log in this folder, but only if the folder is there. */

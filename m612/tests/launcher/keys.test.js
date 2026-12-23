@@ -1,6 +1,6 @@
 // Everything that needs the keyboard of the virtual screen for itself.
 'use strict'
-const assert = require('node:assert/strict')
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const { BUTTON, sleep, until, read, probeStart, type, processesOf } = require('./bench.js')
 
 const running = async (t) => { const folder = await t.folder(), l = t.start(folder); await l.ready(); return l }
@@ -29,6 +29,29 @@ module.exports = [
     type('Escape', 'x', 'c'); await other.ended; assert.equal(l.code, undefined); assert.equal(l.log().match(/Files: /g).length, 1)
     drop()
     assert.equal(await l.end(9000), 0, 'the dashboard is closed and nothing plays: the program ends')
+  }],
+
+  ['Ctrl + Alt + F12 when the program that owned it has ended', async (t) => {
+    const owner = async () => { const other = await probeStart('own-key', 60000), free = async () => { other.child.kill('SIGKILL'); await other.ended; await sleep(500) }; t.after.push(free); assert.equal(other.first, '1'); return free }
+    const told = (l) => l.received('hotkey').map((m) => m.works), play = { state: 'running', text: '3 tables playing', playing: true }, works = /Ctrl \+ Alt \+ F12 stops all play/
+    let free = await owner(); const l = await running(t), drop = await l.dashboard(); await l.until('out of the way, although the key does not work', (w) => w.minimised && /Another program uses Ctrl \+ Alt \+ F12/.test(w.all))
+    await l.state(play); type('Control_L+Alt_L+F12'); await sleep(500); assert.deepEqual([told(l), l.received('emergency')], [[false], []])
+    await l.state({ state: 'stopped', text: 'Stopped', playing: false }); await free(); assert.deepEqual(told(l), [false], 'nothing has happened yet that makes it try again')
+    await l.state(play); await l.until('it tries again when a session starts', (w) => w.minimised && works.test(w.all)); assert.deepEqual(told(l), [false, true])
+    type('Control_L+Alt_L+F12'); await l.until('play has stopped', (w) => !w.minimised && w.headline === 'Emergency stop: all play has stopped'); assert.deepEqual(l.received('emergency'), [{ op: 'emergency', source: 'hotkey' }])
+    drop(); await l.close(); assert.equal(await l.end(), 0)
+
+    free = await owner(); const options = { data: path.join(t.home, 'other data') }, again = t.start(l.folder, undefined, options); await again.ready()
+    const front = await probeStart('front', 20000); await again.until('behind', (w) => !w.front); await free(); assert.deepEqual(told(again), [false])
+    assert.equal(await t.start(l.folder, undefined, options).end(), 0)               // a second start brings the window to the front
+    await again.until('it tries again when the window is used', (w) => w.front && works.test(w.all)); assert.deepEqual(told(again), [false, true]); front.child.kill('SIGKILL'); await again.close(); assert.equal(await again.end(), 0)
+  }],
+
+  ['a file problem during play does not come to the front', async (t) => {
+    const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'), other = await probeStart('front', 20000); await l.state({ state: 'running', text: '3 tables playing', playing: true }); await l.until('behind another window', (w) => !w.front && !w.minimised)
+    fs.rmSync(solver); await l.say({ ev: 'request', what: 'check-files' }); const v = await l.until('it says what is wrong', (w) => w.headline === 'A program file is missing or damaged'); assert.ok(!v.front)
+    await l.say({ ev: 'request', what: 'repair-files' }); const w = await l.until('all is well again', (x) => x.headline === 'Ready' && x.all.includes('Repaired.')); assert.ok(!w.front && fs.existsSync(solver))
+    other.child.kill('SIGKILL'); await l.close(); assert.equal(await l.end(), 0)
   }],
 
   ['a second start', async (t) => {

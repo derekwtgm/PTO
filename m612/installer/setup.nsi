@@ -336,6 +336,18 @@ Function StartApp
   ${EndIf}
 FunctionEnd
 
+; Puts a sentence into $1 when the folder $0 has fewer than $4 MB of free space. $7 is its drive, written like "C:\".
+Function CheckDrive
+  System::Call 'kernel32::GetDiskFreeSpaceExW(t r0, *l .r5, p 0, p 0) i .r6'
+  System::Int64Op $5 / 1048576
+  Pop $5
+  ${If} $6 <> 0
+  ${AndIf} $5 < $4
+    StrCpy $6 $7 -1
+    StrCpy $1 "There is not enough free space on drive $6.${NL}${NL}Setup needs $4 MB there while it works, and only $5 MB are free.${NL}${NL}Delete some files you no longer need, then run Setup again."
+  ${EndIf}
+FunctionEnd
+
 ; Stops before anything is changed when the folder cannot take the program.
 Function CheckFolder
   StrCpy $1 ""
@@ -354,20 +366,28 @@ Function CheckFolder
       StrCpy $1 "Setup cannot write into this folder:${NL}${NL}$INSTDIR"
     ${Else}
       Delete "$2"
-      ; An older version is replaced file by file, so it needs little extra room.
-      StrCpy $4 ${APP_KB}
+      ; Setup is one packed block, and NSIS unpacks all of it into a file in $TEMP first, also for an update: $8 MB.
+      IntOp $8 ${APP_KB} / 1024
+      IntOp $8 $8 + 20
+      ; An older version is replaced file by file, so its folder needs little extra room.
+      StrCpy $4 $8
       ${If} ${FileExists} "$INSTDIR\repair.dat"
-        StrCpy $4 40960
+        StrCpy $4 60
       ${EndIf}
-      IntOp $4 $4 / 1024
-      IntOp $4 $4 + 20
-      StrCpy $7 "$INSTDIR"
-      System::Call 'kernel32::GetDiskFreeSpaceExW(t r7, *l .r5, p 0, p 0) i .r6'
-      System::Int64Op $5 / 1048576
-      Pop $5
-      ${If} $6 <> 0
-      ${AndIf} $5 < $4
-        StrCpy $1 "There is not enough free space for the program. It needs $4 MB, and only $5 MB are free here:${NL}${NL}$INSTDIR${NL}${NL}Delete some files you no longer need, then run Setup again."
+      StrCpy $0 "$TEMP"
+      System::Call 'kernel32::GetVolumePathNameW(t r0, t .r9, i ${NSIS_MAX_STRLEN})'
+      StrCpy $0 "$INSTDIR"
+      System::Call 'kernel32::GetVolumePathNameW(t r0, t .r7, i ${NSIS_MAX_STRLEN})'
+      ${If} $7 == $9
+        IntOp $4 $4 + $8
+      ${EndIf}
+      Call CheckDrive
+      ${If} $1 == ""
+      ${AndIf} $7 != $9
+        StrCpy $0 "$TEMP"
+        StrCpy $4 $8
+        StrCpy $7 $9
+        Call CheckDrive
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -486,7 +506,9 @@ FunctionEnd
 
 Section
   SetShellVarContext current
+  SetDetailsPrint none                   ; "Remove folder ..." does not go with "Nothing has been changed"
   Call CheckFolder
+  SetDetailsPrint both
   Call CloseApp
   Call RemoveMovedCopy
   DetailPrint "Copying the program..."

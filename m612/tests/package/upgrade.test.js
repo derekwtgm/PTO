@@ -165,6 +165,36 @@ test('a PC or folder that cannot take the program is refused before anything cha
   }
 })
 
+// NSIS unpacks the whole program into a file in the temporary folder before it copies it. These Setups are tiny and only believe that they are big, so no drive is filled.
+test('there must be room for the program and for the temporary copy that Setup makes', async (t) => {
+  const free = (folder) => { const s = fs.statfsSync(folder); return Math.floor(s.bavail * s.bsize / 1048576) }, room = free(path.join(h.PREFIX, 'drive_c'))
+  if (room < 1000 || room > 1.5e6) return t.diagnostic('NOT TESTED: free space. This needs a drive with 1,000 to 1,500,000 MB, and here are ' + room)
+  const sized = (name, version, mb) => ({ mb: Math.round(mb), ...h.small(name, { version, mb }) }), nothing = (folder) => { assert.ok(!fs.existsSync(folder)); assert.equal(h.entry(), null) }
+
+  // Everything on one drive: there is room for the program and for the copy, but not for both.
+  const large = sized('large', '0.37.0', room * 0.7), fits = sized('fits', '0.36.0', room * 0.3)
+  assert.equal(h.setup(large.setup).status, NOT_HERE); nothing(home)
+  assert.equal(h.setup(fits.setup).status, DONE); installed(fits)
+  // An update replaces the files one by one and needs no room for them. Its copy is as big as the first one.
+  assert.equal(h.setup(sized('huge', '0.37.0', room * 1.2).setup).status, NOT_HERE); installed(fits)
+  assert.equal(h.setup(large.setup).status, DONE); installed(large); h.clean()
+
+  // Two drives, and only the one with the temporary folder is too small. The second drive is the memory drive of this computer.
+  const memory = fs.existsSync('/dev/shm') ? fs.mkdtempSync('/dev/shm/setup-') : null, letter = path.join(h.PREFIX, 'dosdevices/t:')
+  try {
+    const other = memory ? free(memory) : room
+    if (Math.abs(other - room) < room * 0.2) return t.diagnostic('NOT TESTED: the temporary folder on another drive. This needs /dev/shm with another amount of free space than ' + room + ' MB')
+    fs.symlinkSync(memory, letter)
+    const [temp, folder] = other < room ? ['T:', home] : ['C:', path.join(memory, APP)], one = sized('one', '0.37.0', (other + room) / 2), command = path.join(WORK, 'two drives.txt'), title = APP + ' Setup'
+    const line = (silent) => 'cmd /c set TEMP=' + temp + '\\& set TMP=' + temp + '\\& "' + h.windowsPath(one.setup) + '"' + silent + (folder === home ? '' : ' /D=T:\\' + APP)
+    assert.equal(h.line(line(' /S')).status, NOT_HERE); nothing(folder)
+    fs.writeFileSync(command, line('')); const s = h.start([path.join(WORK, 'helper.exe'), 'run', h.windowsPath(command)])
+    assert.equal(h.helper('read', title, 'Install ' + APP, '20').status, 0); assert.equal(h.helper('press', title, 'Install').status, 0); const r = h.helper('read', title, 'There is not enough free space', '20')
+    assert.match(r.stdout, new RegExp('There is not enough free space on drive ' + temp + '\\.\\s+Setup needs ' + (one.mb + 20) + ' MB there while it works, and only \\d+ MB are free\\.\\s+Delete some files.*Nothing has been changed\\.')); assert.doesNotMatch(r.stdout, /Remove folder/)
+    assert.equal(h.helper('press', title, 'OK').status, 0); assert.equal(await s.ended, NOT_HERE); nothing(folder)
+  } finally { fs.rmSync(letter, { force: true }); if (memory) fs.rmSync(memory, { recursive: true, force: true }) }
+})
+
 test('a folder that cannot exist is ignored, and the program goes into the normal one', () => {
   write(h.linuxPath('C:\\a file'), 'not a folder')
   assert.equal(h.setup(now.setup, 'C:\\a file\\below').status, DONE)

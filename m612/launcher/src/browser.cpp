@@ -73,6 +73,11 @@ void DashboardWindow::closeLeftover() {
   WaitForSingleObject(wait, 2000);
 }
 
+/** Asks the browser not to contact its maker for things this window does not need: new parts of the browser, an account, ideas for
+    form fields, a search page in advance. Browsers ignore names they do not know. Nothing here may switch off a protection. That is why
+    --disable-background-networking is missing: in Chromium 159 it only stopped the updates of the list of dangerous sites. */
+constexpr wchar_t kLeaveOut[] = L" --disable-component-update --disable-sync --disable-features=AutofillServerCommunication,AimEnabled,Prewarm";
+
 void DashboardWindow::open(const std::string& url, size_t first, const std::function<void(std::optional<Browser::Kind>)>& started) {
   if (!leftoverDone_.exchange(true)) closeLeftover();
   const std::vector<Browser> browsers = findBrowsers();
@@ -87,7 +92,7 @@ void DashboardWindow::open(const std::string& url, size_t first, const std::func
     // Each browser gets its own profile folder: they cannot share one.
     const std::wstring profile = join(profiles_, browser.kind == Browser::Kind::Edge ? L"edge" : L"chrome");
     makeFolders(profile);
-    std::wstring command = quoted(browser.exe) + L" " + quoted(L"--app=" + wide(url)) + L" " + quoted(L"--user-data-dir=" + profile) + L" --no-first-run --no-default-browser-check";
+    std::wstring command = quoted(browser.exe) + L" " + quoted(L"--app=" + wide(url)) + L" " + quoted(L"--user-data-dir=" + profile) + L" --no-first-run --no-default-browser-check" + kLeaveOut;
     STARTUPINFOW startup{};
     startup.cb = sizeof startup;
     PROCESS_INFORMATION made{};
