@@ -16,7 +16,7 @@ const LONGEST = 80      // characters of the name of a field
 
 /** "isRealMoney", "is_real_money" and "IS-REALMONEY" are all "is real money". */
 const spaced = (name) => name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3 $2').replace(/[^\p{L}\p{N}\p{Sc}]+/gu, ' ').toLowerCase()
-  .replace(/\breal(?=money|cash|stakes|funds|chips)/g, 'real ').replace(/\bplay(?=money|chips)/g, 'play ').replace(/\b(money|cash)(?=(?:tables?|games?|mode|play|poker|only)\b|cash|\d)/g, '$1 ').trim()
+  .replace(/^is(?=real|play|virtual)/, 'is ').replace(/\b(play|game|money|table)(?=(?:mode|type)$)/, '$1 ').replace(/\breal(?=money|cash|stakes|funds|chips)/g, 'real ').replace(/\bplay(?=money|chips)/g, 'play ').replace(/\b(money|cash)(?=(?:tables?|games?|mode|play|poker|only)\b|cash|\d)/g, '$1 ').trim()
 /** A text with ordinary quotes, hyphens and spaces, in small letters. */
 const tidy = (text) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').toLowerCase().trim()
 /** "No limit" and "Table no 5" deny nothing. */
@@ -26,19 +26,20 @@ const bare = (words) => words.replace(/\bno[ -](?:limits?|rake|antes?|cap|max(?:
 const TABLES = /^(?:(?:my|our|this|current|joined) )?(?:tables?|games?|rooms?|lobby|lobbies)(?: (?:info|details|settings|config))?$/
 const PEOPLE = /\b(?:players?|opponents?|winners?|losers?|users?|bots?|agents?|seats?|others|members|participants|hero|villain|dealer|actor|leaderboard|standings|rankings?|showdown)$/
 const PERSON = /\b(?:names?|nick(?:name)?s?|username|handles?|players?|users?|bots?|agents?|opponents?|winners?|losers?|leaders?|aggressor|raiser|actor|sender|author|owner|host|dealer|hero|villain|eliminated|waiting|eligible|members?|participants?|others|from|by|who|to act|bio|motto|avatar|url|ids?)$/      // the value is what somebody is called
-const BY_NAME = /\b(?:players|seats|opponents|users|bots|agents|names|ready|stacks|bets|scores|payouts|winners|winnings|results|counts|contributions|net|chips)$/      // { "Anna": 1000, "Ben": 500 }
-const PRIZE = /prize|reward|season|sponsor|bonus|credit|upgrade|account|wallet|price|subscription|membership|balance|\bfees?\b|\bpro\b|\bplan\b/      // money that is not on the table
-const TEXT = /\b(?:message|text|notes?|description|about|info|news|notice|reason|welcome|greeting|announcement|summary|details|rules|motd|body|content|headline|title|tip|hint|warning|error)$/
+const BY_NAME = /\b(?:players|seats|opponents|users|bots|agents|names|ready|stacks|bets|scores|payouts|winners|winnings|results|counts?|contributions|net|chips)$/      // { "Anna": 1000, "Ben": 500 }
+const PRIZE = /prize|reward|season|sponsor|bonus|leaderboard|standings|ranking|credit|upgrade|account|wallet|price|pricing|subscription|membership|balance|billing|payment|purchase|product|profile|preferences|payout (?:method|address|currency|info|settings|details)|\b(?:fees?|pro|plans?|tiers?|offers?|shop|store)\b|^(?:user|agent)$/      // money that is not on the table
+const OFFER = /pri[cz]e|address|product|\b(?:costs?|plan|season)\b/, PLAYED = /\b(?:stakes?|blinds?|limits?|buy ?ins?|sb|bb|antes?|pots?|bets?|call|raise|stacks?|hand(?: id| number)?)$/      // { "price": 5, "currency": "USD" } is an offer, unless something of a hand stands beside it
+const TEXT = /\b(?:messages?|texts?|notes?|descriptions?|about|info|news|notices?|reasons?|welcome|greetings?|announcements?|summary|details|rules|terms|faq|motd|body|content|headlines?|titles?|subtitles?|banners?|alerts?|tips?|hints?|features?|perks?|benefits?|disclaimers?|promos?|promotions?|warnings?|errors?|cta)$/
 
 // ---- currencies. As a whole value every code counts, within a text only what is no ordinary word.
 const CODES = new Set(('aed afn amd ang aoa ars aud awg azn bam bbd bdt bgn bhd bif bmd bnd bob brl bsd btn bwp byn bzd cad cdf chf clp cny cop crc cup cve czk djf dkk dop dzd egp ern etb eur fjd fkp gbp gel ghs gip gmd gnf gtq gyd hkd hnl htg huf idr ils inr iqd irr isk jmd jod jpy kes kgs khr kmf kpw krw kwd kyd kzt lak lbp lkr lrd lsl lyd mad mdl mga mkd mmk mnt mop mru mur mvr mwk mxn myr mzn nad ngn nio nok npr nzd omr pab pen pgk php pkr pln pyg qar ron rsd rub rwf sar sbd scr sdg sek sgd shp sle sos srd ssp stn svc syp szl thb tjs tmt tnd try ttd twd tzs uah ugx usd uyu uzs ves vnd vuv wst xaf xcd xof xpf yer zar zmw zwl ' +
-  'btc xbt sat sats satoshi eth ether sol usdt usdc busd tusd fdusd pyusd eurc dai ltc bch xrp doge bnb matic pol avax trx ton ada fiat crypto stablecoin cash real rmb yen yuan rubles dollars euros pounds $ \u20ac \u00a3').split(' '))
+  'btc xbt mbtc ubtc wbtc sat sats satoshi cents eth weth ether sol usdt usdc busd tusd fdusd pyusd eurc dai ltc bch xrp doge bnb matic pol avax trx ton ada fiat crypto stablecoin cash real rmb yen yuan rubles dollars euros pounds $ \u20ac \u00a3').split(' '))
 const SIGN = '\\p{Sc}', CODE = '(?:usd[ct]?|eurc?|gbp|jpy|cny|inr|brl|cad|aud|nzd|chf|sek|nok|dkk|pln|czk|huf|mxn|krw|thb|vnd|zar|rub|btc|sats|eth|(?:us )?dollars?|euros?|rupees?|cents?|bitcoins?)'
 const CURRENCY = /\b(?:currency|currencies|ccy|denominated in|denomination|denom)\b|^(?:money|chips?)(?: (?:type|kind|unit|symbol))?$|^type of (?:money|chips)$/      // may be a text
 const UNIT = /^(?:(?:chips?|money|table|game|stakes?|settlement|base) )*(?:token|asset|coin|unit|symbol)(?: (?:code|symbol))?$/      // a code or nothing
 const MENTIONED = new RegExp(SIGN + '|\\b(?:' + CODE + '|fiat|crypto|real|cash(?! (?:games?|tables?)\\b))\\b', 'gu'), A_CODE = new RegExp('\\b' + CODE + '\\b')
 const STAKES = /\b(?:stakes?|blinds?|limits?|buy ?ins?)$/                                          // here a code alone is enough: "No limit, USD"
-const STAKE_WORDS = new Set('amount amounts stake stakes blind blinds small big sb bb ante antes straddle buy in buyin buyins min max minimum maximum pot pots stack stacks bet bets rake call raise to size total main side value win won winnings payout payouts chip chips per level levels table entry limit limits of hand current starting effective'.split(' '))
+const STAKE_WORDS = new Set('average avg cap amount amounts stake stakes blind blinds small big sb bb ante antes straddle buy in buyin buyins min max minimum maximum pot pots stack stacks bet bets rake call raise to size total main side value win won winnings payout payouts chip chips per level levels table entry limit limits of hand current starting effective'.split(' '))
 const KEY_CODES = new Set('usd usdt usdc eur eurc euro euros gbp btc eth sats cents dollar dollars'.split(' '))
 // Amounts. All repetitions have an end, so that no text can hold this up.
 const SIGNED = new RegExp(SIGN + ' ?(\\.?\\d[\\d.,]{0,20})|(\\d[\\d.,\' \\u00a0\\u202f]{0,20}) ?' + SIGN, 'gu')
@@ -50,7 +51,7 @@ const some = (text, what) => [...text.matchAll(what)].some((m) => /[1-9]/.test(m
 // ---- real money in words
 const REAL = /\breal (?:money|cash|stakes|funds)\b/
 const FLAG = /\breal (?:money|cash|stakes|funds)\b|\bcash value$|^(?:is |uses? |for )?real(?: (?:chips|play|table|game|mode))?$/      // "real_money": true
-const PLAY = /^(?:is |are |uses? |for |with )?(?:play (?:money|chips)|virtual(?: (?:money|chips|currency))?)(?: (?:only|table|game|mode|enabled))?$/      // "play_money": false
+const PLAY = /^(?:is )?(?:(?:table|game|chips) )?(?:is |are |uses? |for |with )?(?:play (?:money|chips)|virtual(?: (?:money|chips|currency))?)(?: (?:only|table|game|mode|enabled))?$/      // "play_money": false
 const SWITCH = /^(?:is |are |uses? |for )|(?:only|table|game|mode|enabled|^virtual)$/             // here 0 is a no. "virtual_chips": 0 is an amount
 const KIND = /(?:^| )(?:modes?|types?|kinds?|formats?|category|categories|variants?|class|money|chips?|stakes?|funds?|tables?|games?|rooms?|lobby|session|wallet|bankroll|environment|pool|multiplayer|tags?|flags?|labels?|play|play(?:ed|ing)? for)$|^(?:table|game|room|lobby) (?:display )?(?:name|title|label)$|^(?:title|label)$/      // what is played
 const KIND_OF_PERSON = /\b(?:players?|opponents?|users?|bots?|agents?|seats?)\b.*\b(?:types?|kinds?|class|category)$/      // "player_type": "real" is a human being
@@ -62,10 +63,11 @@ const SENTENCES = [
   /\b(?:play(?:ing|ed|s)?|games?|tables?|poker|hands?|stakes|seats?|chips|buy[ -]?ins?|this is|we are|you are)\b.{0,40}\bfor real[ -](?:money|cash|stakes)\b(?![ -](?:prize|reward|award|bonus))|\bplay(?:ing|ed|s)? for (?:money|cash)\b(?![ -](?:prize|reward|award|bonus))/,
   /\breal[ _-](?:money|cash|stakes|funds)[ -](?:only[ -])?(?:tables?|games?|stakes|play|mode|poker|rooms?|chips|buy[ -]?ins?)\b/,
   /\b(?:with|uses?|using) real (?:money|cash|funds|dollars)\b|\breal (?:money|cash|funds) (?:is|are) at stake\b|\b(?:mode|type|format|currency|table|game): ?real[ _-]?(?:money|cash|funds)\b/,
+  /\b(?:tables?|games?|chips) (?:is|are) real[ -]money\b(?![ -](?:prize|reward|award|bonus))/,
 ]
 // "The buy-in is $40", "All bets are settled in USDC", "Chips can be redeemed for cash". Such a sentence about a prize or an upgrade does not count.
-const PRICE = new RegExp('\\b(?:redeem(?:ed|able)?|exchange(?:d|able)?|cash(?:ed)? out) (?:for|into|in) (?:real )?(?:money|cash|' + CODE + ')\\b|\\b(?:buy[ -]?ins?|bought in|bets?|stakes?|blinds?|chips?|pots?|tables?)\\b.{0,30}?(?:' + SIGN + ' ?\\.?\\d|\\b\\d[\\d.,]{0,10} ?(?:usd[ct]?|eurc?|gbp|cents?|dollars?|euros?)\\b|\\bin (?:usd[ct]?|eurc?|gbp|dollars|euros)\\b)', 'u')
-const ELSEWHERE = /prize|reward|award|season|\bwin|\btop\b|bonus|sponsor|\bpro\b|upgrade|subscri|member|month|withdraw|\bearn/
+const PRICE = new RegExp('\\bcurrency(?: is|:) ' + CODE + '\\b|\\b(?:redeem(?:ed|able)?|exchange(?:d|able)?|cash(?:ed)? out) (?:for|into|in) (?:real )?(?:money|cash|' + CODE + ')\\b|\\b(?:buy[ -]?ins?|bought in|bets?|stakes?|blinds?|chips?|pots?|tables?)\\b.{0,30}?(?:' + SIGN + ' ?\\.?\\d|\\b\\d[\\d.,]{0,10} ?(?:usd[ct]?|eurc?|gbp|cents?|dollars?|euros?)\\b|\\bin (?:usd[ct]?|eurc?|gbp|dollars|euros)\\b)', 'u')
+const ELSEWHERE = /prize|reward|award|season|\bwin|\btop\b|bonus|sponsor|\bpro\b|upgrade|subscri|member|month|withdraw|\bearn|unlock|multi[ -]?table|(?:more|extra|additional|second|up to \d{1,3}) tables?\b|\bshare\b|\brank\b|\d(?:st|nd|rd|th) place|\byou(?: would| will| can|'ll|'d)? (?:get|receive)\b/
 // Around a currency in a short text: "without cash value", "USD is not used".
 const DENIED_BEFORE = /(?:\b(?:no|not|non|never|without|cannot|nor|neither|zero|free of)|n't)(?:,?[ -](?:an?|any|the|of|for|with|to|in|into|by|be|been|is|are|you|them|it|have|has|exchange(?:d|able)?|redeem(?:ed|able)?|convert(?:ed|ible)?|backed|paid|worth|value|real|cash|money|prizes?|goods|or))*,?[ -]?$/
 const DENIED_AFTER = /^(?: value)?[:?]? ?(?:none|zero|no|0)(?=$|[;)]|[.,](?!\d))|^(?: value)?[:?]? ?(?:(?:is|are|was|can|will) )?(?:not|never|cannot)\b(?! chips| play| virtual)|^ ?(?:is|are|ca)n't\b/
@@ -86,15 +88,15 @@ const no = (x, key) => x === false || (typeof x === 'string' && x.length < 20 &&
 const amount = (x) => (typeof x === 'number' && x > 0) || (typeof x === 'string' && x.length < 60 && /^[\d.,/ -]+$/.test(x) && /[1-9]/.test(x))
 const alike = (x) => !Array.isArray(x) && new Set(Object.values(x).filter((v) => v !== null).map((v) => typeof v)).size < 2
 const ofStakes = (words) => words.length > 0 && words.every((w) => STAKE_WORDS.has(w))
+const ofMoney = (name) => { const words = name.split(' '), rest = words.filter((w) => !KEY_CODES.has(w)); return rest.length < words.length && ofStakes(rest) }
 
 /** Does this field say it? key: its name, or that of the list it stands in. within: what is known about the part it stands in, and about itself. */
 function says(key, value, within) {
   if (!within.byName) {
     if (FLAG.test(key) && !DENIED.test(bare(key)) && !/prize|reward|award|bonus/.test(key) && !(within.person && /^(?:is )?real$/.test(key)) &&
-      (yes(value) || (typeof value === 'string' && CODES.has(tidy(value))) || (amount(value) && ofStakes(key.replace(REAL, '').split(' ').filter(Boolean))))) return true
+      ((yes(value) && !(key === 'real' && value === 1)) || (typeof value === 'string' && CODES.has(tidy(value))) || (amount(value) && ofStakes(key.replace(REAL, '').split(' ').filter(Boolean))))) return true
     if (PLAY.test(key) && no(value, key)) return true
-    const words = key.split(' '), codes = words.filter((w) => KEY_CODES.has(w))
-    if (!within.prize && codes.length === 1 && amount(value) && ofStakes(words.filter((w) => w !== codes[0]))) return true      // "buy_in_usd": 20
+    if (!within.prize && amount(value) && (ofMoney(key) || (within.outer && !BY_NAME.test(within.outer) && ofMoney(within.outer + ' ' + key)))) return true      // "buy_in_usd": 20, "buy_in": { "usd": 20 }
   }
   if (typeof value !== 'string') return false
   const text = tidy(value), nameOfTable = within.table && /^(?:display )?(?:name|title|label)$/.test(key)
@@ -103,11 +105,11 @@ function says(key, value, within) {
   if (sentence(text)) return true
   if (within.prize) return false
   if (within.money ? CODES.has(text) || kind(value) || mentions(text) : UNIT.test(key) && CODES.has(text)) return true
-  if (TEXT.test(key) || text.length > 80) return false                                             // sentences had their turn
+  if (TEXT.test(key) || text.length > 80 || (!within.stakes && ELSEWHERE.test(text))) return false      // sentences had their turn
   return some(text, SIGNED) || (within.stakes && some(text, CODED)) || (STAKES.test(key) && A_CODE.test(text) && mentions(text))
 }
 
-const OUTSIDE = { key: '', table: false, person: false, money: false, stakes: false, prize: false, byName: false }
+const OUTSIDE = { key: '', outer: '', table: false, person: false, money: false, stakes: false, prize: false, byName: false }
 
 /**
  * The place in a message that says so, such as "table.stakes: $1/$2", or null. The words are the platform's own: not yet safe
@@ -117,15 +119,22 @@ function realMoney(x, at = '', within = OUTSIDE, depth = 0) {
   const nameless = Array.isArray(x) || within.byName, type = !nameless && typeof x.type === 'string' ? spaced(x.type.slice(0, LONGEST)) : ''
   if (/\b(?:chat|emote)\b|^(?:player|user|bot|agent|opponent) (?:message|text|comment)\b/.test(type)) return null      // what others write
   const table = within.table || /^(?:table|lobby|room) (?:joined|info|details|opened|created|changed)$/.test(type) || (/\b(?:table|lobby|room)\b/.test(type) && !('seat' in x) && !('stack' in x))
-  const person = within.person || /^(?:player|user|bot|agent|opponent)\b/.test(type), prize = within.prize || (PRIZE.test(type) && !/table|hand|turn/.test(type))
+  const names = nameless ? [] : Object.keys(x).map((name) => spaced(name.slice(0, LONGEST))), offer = !table && !/table|hand|turn|action/.test(type) && names.some((n) => OFFER.test(n)) && !names.some((n) => PLAYED.test(n))
+  const person = within.person || /^(?:player|user|bot|agent|opponent)\b/.test(type), prize = within.prize || offer || (PRIZE.test(type) && !/table|hand|turn/.test(type))
+  const seen = new Set()      // the same plain value in a list says the same again
+  let n = -1
   for (const [name, value] of Object.entries(x)) {
-    let key = nameless ? within.key : spaced(name.slice(0, LONGEST))
+    n++
+    if (nameless && (value === null || typeof value !== 'object')) { if (seen.has(value)) continue; seen.add(value) }
+    let key = nameless ? within.key : names[n]
     if (/\b(?:chat|emotes?)\b/.test(key)) continue
     if (/^(?:is )?(?:enabled|allowed|active|status)$/.test(key) && REAL.test(within.key) && !person) key = within.key      // "real_money": { "enabled": true }
+    key = key.replace(/\b(currency|currencies) (?:id|name)$/, '$1')
+    if (/^(?:id|name)$/.test(key) && /\b(?:currency|currencies|stakes?|limits?|(?:stake|blind) levels?)$/.test(within.key)) key = within.key      // "currency": { "id": "USD" }, "stakes": { "name": "$1/$2" }
     const own = !nameless, tables = own && TABLES.test(key)
-    const its = { key, table: tables || (table && (!own || /^(?:settings|config|info|details|data)$/.test(key))), person: !tables && (person || PEOPLE.test(key)), money: within.money || CURRENCY.test(key), stakes: within.stakes || key.split(' ').some((w) => STAKE_WORDS.has(w)), prize: !tables && (prize || PRIZE.test(key)), byName: false }
+    const its = { key, outer: nameless ? within.outer : within.key, table: tables || (table && (!own || /^(?:settings|config|info|details|data)$/.test(key))), person: !tables && (person || PEOPLE.test(key)), money: within.money || CURRENCY.test(key), stakes: within.stakes || key.split(' ').some((w) => STAKE_WORDS.has(w)), prize: !tables && (prize || PRIZE.test(key)), byName: false }
     if (value !== null && typeof value === 'object') {
-      its.byName = own && BY_NAME.test(key) && alike(value)
+      its.byName = own && BY_NAME.test(key) && alike(value) && !(key === 'chips' && Object.values(value).every((v) => typeof v === 'boolean'))
       const inside = depth < DEEPEST ? realMoney(value, at + name + '.', its, depth + 1) : null
       if (inside) return inside
     } else if (says(key, value, { ...its, table, person, byName: within.byName })) return at + name + ': ' + value
