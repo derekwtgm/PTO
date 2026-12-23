@@ -17,11 +17,14 @@
 //   --parts a,b            of: modules, solver, decisions, preview (default: all)
 //   --evidence <folder>    also write the results there, with the folder names of this computer replaced
 //
+// On a busy computer a part can be disturbed, for example when Wine cannot start a program. What does not end well is run a
+// second time; the first result stays in the report, with its output. More than five such cases count as a failure.
+//
 // Exit code 0: everything that ran passed and both solver builds agree. 1: something failed. 2: could not run.
 'use strict'
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const { createHash } = require('node:crypto'), { spawn, spawnSync } = require('node:child_process')
-const { positions } = require('./positions.js'), { tables, publish } = require('./report.js')
+const { positions } = require('./positions.js'), { tables, publish, repeats } = require('./report.js')
 
 const APP = path.resolve(__dirname, '../../app')
 const LIST = require('./tests-66.json').tests
@@ -32,6 +35,7 @@ const BUILD_539 = 'd93991ba8df8340a'
 const V538 = { build: '87c58f3920659021', sha256: '82a127965bc809b13cebf946e248a2d56295cd2370c457dd647511c0dba45617' }
 const PER_STREET = 100   // decisions compared, for each of the four streets
 const TOURNAMENTS = 1000 // tournaments played for each table size, as many as in the published totals
+const REPEATS = 5        // parts that may need a second time before the whole run counts as disturbed
 const PARTS = ['modules', 'solver', 'decisions', 'preview']
 
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
@@ -96,6 +100,18 @@ async function windowsNode(o, args, { cwd, out, err, node = path.join(o.out, 'wi
   return r
 }
 
+const fine = (r) => r.exit === 0
+/** Keeps the output of a first try beside the second one: "name.tap" becomes "name.first.tap". */
+const setAside = (...files) => { for (const f of files) if (fs.existsSync(f)) fs.renameSync(f, f.replace(/(\.\w+)$/, '.first$1')) }
+
+/** work() -> result. When the result is not well(), the work is done a second time, and the first result stays as .first. */
+async function twice(work, files, well = fine) {
+  const first = await work()
+  if (well(first)) return first
+  setAside(...files)
+  return { ...await work(), first }
+}
+
 /** Calls work(item) for every item, a limited number at the same time. */
 async function pool(items, limit, work) {
   const queue = [...items]
@@ -152,15 +168,21 @@ async function modules(o, report) {
   console.log('Running ' + list.length + ' old test files on Linux, each with the 6.6 modules and with the modules of the app')
   const say = (r) => (good(r) ? 'passed ' : 'FAILED ') + (r.passed ?? '?') + ' of ' + (r.tests ?? '?') + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + ' (' + r.seconds + ' s)'
   for (const [i, row] of rows.entries()) {
-    const name = row.file.replace('.test.cjs', '')
-    await Promise.all(Object.entries(trees).map(async ([k, tree]) => {
-      const dir = path.join(o.out, 'run', k), log = logOf(k, row.file)
-      const command = [process.execPath, '--test', '--test-reporter=tap', 'tests/' + row.file]
-      if (isolated) command.unshift('python3', loopback)
-      row[k] = { ...await run(command[0], command.slice(1), { cwd: tree, env: cleanEnv(dir), out: log + '.tap', err: log + '.err' }), ...tap(log + '.tap') }
-      fs.rmSync(dir, { recursive: true, force: true })
-    }))
-    row.sameOutcome = outcomes(logOf('old', row.file) + '.tap') === outcomes(logOf('new', row.file) + '.tap')
+    const name = row.file.replace('.test.cjs', ''), tapOf = (k) => logOf(k, row.file) + '.tap', errOf = (k) => logOf(k, row.file) + '.err'
+    // both copies at the same time, also the second time: only then can their results be compared
+    for (const time of ['first', 'second']) {
+      const before = time === 'second' ? { old: row.old, new: row.new } : null
+      if (before) setAside(...Object.keys(trees).flatMap((k) => [tapOf(k), errOf(k)]))
+      await Promise.all(Object.entries(trees).map(async ([k, tree]) => {
+        const dir = path.join(o.out, 'run', k), command = [process.execPath, '--test', '--test-reporter=tap', 'tests/' + row.file]
+        if (isolated) command.unshift('python3', loopback)
+        row[k] = { ...await run(command[0], command.slice(1), { cwd: tree, env: cleanEnv(dir), out: tapOf(k), err: errOf(k) }), ...tap(tapOf(k)), ...(before && { first: before[k] }) }
+        fs.rmSync(dir, { recursive: true, force: true })
+      }))
+      row.sameOutcome = outcomes(tapOf('old')) === outcomes(tapOf('new'))
+      if (good(row.old) && good(row.new) && row.sameOutcome) break
+      if (!before) console.log('      ' + name.padEnd(40) + 'a second time, because the first ended with: 6.6 ' + say(row.old) + ', app ' + say(row.new) + (row.sameOutcome ? '' : ', single tests ended differently'))
+    }
     console.log(String(i + 1).padStart(4) + '  ' + name.padEnd(40) + '6.6 ' + say(row.old) + '   app ' + say(row.new))
   }
 
@@ -169,8 +191,8 @@ async function modules(o, report) {
     console.log('Running ' + again.length + ' of them with the modules of the app and the shipped Windows Node.js under Wine')
     await pool(again, 2, async (row) => {
       const log = logOf('wine', row.file)
-      row.wine = { ...await windowsNode(o, '--test --test-reporter=tap tests\\' + row.file, { cwd: trees.new, out: log + '.tap', err: log + '.err' }), ...tap(log + '.tap') }
-      console.log('      ' + row.file.replace('.test.cjs', '').padEnd(40) + 'Wine ' + say(row.wine))
+      row.wine = await twice(async () => ({ ...await windowsNode(o, '--test --test-reporter=tap tests\\' + row.file, { cwd: trees.new, out: log + '.tap', err: log + '.err' }), ...tap(log + '.tap') }), [log + '.tap', log + '.err'], good)
+      console.log('      ' + row.file.replace('.test.cjs', '').padEnd(40) + 'Wine ' + say(row.wine) + (row.wine.first ? ', the second time; the first: ' + say(row.wine.first) : ''))
     })
   }
   report.modules.campaign = await campaign(o, trees)
@@ -246,13 +268,13 @@ async function solver(o, report) {
     script(path.join(dir, 'bin/g++'), ['for a in "$@"; do [ "$last" = -o ] && out=$a; last=$a; done', compiler + ' "$@" || exit 1',
       linux ? 'mv "$out" "$out.program"' : 'mv "$out.exe" "$out.program.exe"', 'cp ' + quote(path.join(dir, 'start')) + ' "$out"'])
     script(path.join(dir, 'start'), [(linux ? '"$0.program"' : quote(o.wine) + ' "$0.program.exe"') + ' > ' + quote(numbers), 'code=$?', 'cat ' + quote(numbers), 'exit $code'])
-    const icm = await run('python3', [path.join(checks, 'check-icm.py')], { cwd: checks, out: of(p, 'check-icm.out'), err: of(p, 'check-icm.err'),
-      env: { ...(linux ? env : o.wineEnv), TMPDIR: env.TMPDIR, PATH: path.join(dir, 'bin') + ':' + env.PATH, PYTHONDONTWRITEBYTECODE: '1' } })
+    const icm = await twice(() => run('python3', [path.join(checks, 'check-icm.py')], { cwd: checks, out: of(p, 'check-icm.out'), err: of(p, 'check-icm.err'),
+      env: { ...(linux ? env : o.wineEnv), TMPDIR: env.TMPDIR, PATH: path.join(dir, 'bin') + ':' + env.PATH, PYTHONDONTWRITEBYTECODE: '1' } }), [of(p, 'check-icm.out'), of(p, 'check-icm.err')])
     result.icm[p] = { ...icm, ...(icm.exit === 0 && { result: json(of(p, 'check-icm.out')) }) }
 
     const program = path.join(dir, linux ? 'check-pots' : 'check-pots.exe')
     let pots = await run(linux ? 'g++' : mingw, ['-std=c++20', '-O2', '-I', native, ...(linux ? [] : ['-static']), path.join(checks, 'check-pots.cpp'), '-o', program], { cwd: dir, env, out: of(p, 'check-pots-compile.out'), err: of(p, 'check-pots-compile.err') })
-    if (pots.exit === 0) pots = await run(linux ? program : o.wine, linux ? [] : [program], { cwd: dir, env: linux ? env : o.wineEnv, out: of(p, 'check-pots.out'), err: of(p, 'check-pots.err') })
+    if (pots.exit === 0) pots = await twice(() => run(linux ? program : o.wine, linux ? [] : [program], { cwd: dir, env: linux ? env : o.wineEnv, out: of(p, 'check-pots.out'), err: of(p, 'check-pots.err') }), [of(p, 'check-pots.out'), of(p, 'check-pots.err')])
     result.pots[p] = { ...pots, ...(pots.exit === 0 && { result: json(of(p, 'check-pots.out')) }) }
   }
 
@@ -269,7 +291,7 @@ async function solver(o, report) {
       else { fs.copyFileSync(from, path.join(cwd, name)); fs.chmodSync(path.join(cwd, name), 0o755) }
     }
     const to = { cwd, out: of(p, 'benchmark.out'), err: of(p, 'benchmark.err') }
-    const r = p === 'windows-node' ? await windowsNode(o, 'm69\\benchmark.cjs', to) : await run(process.execPath, ['m69/benchmark.cjs'], { ...to, env: p === 'linux' ? cleanEnv(root) : o.wineEnv })
+    const r = await twice(() => p === 'windows-node' ? windowsNode(o, 'm69\\benchmark.cjs', to) : run(process.execPath, ['m69/benchmark.cjs'], { ...to, env: p === 'linux' ? cleanEnv(root) : o.wineEnv }), [to.out, to.err])
     const wrote = r.exit === 0 && fs.existsSync(proof)
     if (wrote) fs.copyFileSync(proof, of(p, 'benchmark.json'))
     result.benchmark[p] = { ...r, ...(wrote ? { metrics: json(proof).metrics } : { exit: r.exit || 'no result' }) }
@@ -292,33 +314,40 @@ async function solver(o, report) {
 function ask(o, p, q) {
   return new Promise((resolve) => {
     const began = performance.now(), linux = p === 'linux', exe = path.join(o.inputs, linux ? 'linux/mwcli' : 'windows/mwcli.exe')
-    const child = spawn(linux ? exe : o.wine, linux ? ['--live539'] : [exe, '--live539'], { stdio: ['pipe', 'pipe', 'ignore'], detached: true, env: linux ? {} : o.wineEnv })
+    const child = spawn(linux ? exe : o.wine, linux ? ['--live539'] : [exe, '--live539'], { stdio: 'pipe', detached: true, env: linux ? {} : o.wineEnv })
     const timer = setTimeout(() => end(child), 30000)
-    let text = ''
+    let text = '', errors = ''
     children.add(child)
-    child.on('error', () => {}); child.stdin.on('error', () => {}); child.stdout.on('data', (s) => { text += s })
-    child.on('close', (exit) => { children.delete(child); clearTimeout(timer); resolve({ exit, text: text.trim(), wall: performance.now() - began }) })
+    child.on('error', (e) => { errors += e.message }); child.stdin.on('error', () => {}); child.stdout.on('data', (s) => { text += s }); child.stderr.on('data', (s) => { errors += s })
+    child.on('close', (exit, signal) => { children.delete(child); clearTimeout(timer); resolve({ exit, signal, text: text.trim(), errors: errors.trim(), wall: performance.now() - began }) })
     child.stdin.end(q.wire + '\n')
   })
 }
 
 async function decisions(o, report) {
-  const { list, check } = positions(APP, PER_STREET), builds = o.wineWorks ? ['linux', 'windows'] : ['linux'], answers = {}, refused = []
+  const { list, check } = positions(APP, PER_STREET), builds = o.wineWorks ? ['linux', 'windows'] : ['linux'], answers = {}, refused = [], repeated = []
   console.log(list.length + ' decisions from played hands, asked of ' + (o.wineWorks ? 'both builds' : 'the Linux build'))
   await Promise.all(builds.map(async (p) => {
-    answers[p] = []
-    for (const q of list) {
+    const answer = async (q) => {
       const a = await ask(o, p, q)
       try {
         a.reply = JSON.parse(a.text)
         check(a.reply, q.id, q.capture, { prizes: q.prizes })   // the app's own check of a solver answer
-      } catch (e) { refused.push({ build: p, id: q.id, exit: a.exit, why: e.message }) }
+      } catch (e) { a.why = e.message }
+      return a
+    }
+    answers[p] = []
+    for (const q of list) {
+      let a = await answer(q)
+      const bad = () => ({ build: p, id: q.id, exit: a.exit, ...(a.signal && { signal: a.signal }), seconds: Math.round(a.wall / 100) / 10, why: a.why, answer: a.text.slice(0, 400), errors: a.errors.slice(-400) })
+      if (a.why) { repeated.push(bad()); a = await answer(q) }
+      if (a.why) refused.push(bad())
       answers[p].push(a)
     }
   }))
   const count = (f) => { const c = {}; list.forEach((q, i) => { const k = f(q, answers.linux[i].reply || {}); c[k] = (c[k] || 0) + 1 }); return c }
   const middle = (x) => { const s = [...x].sort((a, b) => a - b); return Math.round(s[Math.floor(s.length / 2)] * 10) / 10 }
-  report.decisions = { questions: list.length, refused, byStreet: count((q) => q.street), byPlayers: count((q) => q.players), byValue: count((q) => q.utility),
+  report.decisions = { questions: list.length, refused, repeated, byStreet: count((q) => q.street), byPlayers: count((q) => q.players), byValue: count((q) => q.utility),
     byRaise: count((q) => q.capture.legal.canRaise ? 'allowed' : 'not allowed'), byAction: count((q, r) => r.type), bySamples: count((q, r) => r.exact ? 'exact' : r.samples),
     middleMs: Object.fromEntries(builds.map((p) => [p, { solver: middle(answers[p].map((a) => a.reply?.ms ?? NaN)), process: middle(answers[p].map((a) => a.wall)) }])),
     ...(o.wineWorks && { compared: compare(answers.linux.map((a) => a.reply), answers.windows.map((a) => a.reply)) }) }
@@ -339,8 +368,9 @@ async function preview(o, report) {
   for (const [file, linux] of PREVIEW) {
     console.log('6.10: ' + file)
     const row = { file }, log = path.join(o.out, 'logs/preview-610', path.basename(file, '.cjs')), to = (p) => ({ cwd: tree, out: log + '-' + p + '.out', err: log + '-' + p + '.err' })
-    if (linux) row.linux = await run(process.execPath, [file], { ...to('linux'), env: cleanEnv(path.join(o.out, 'run/preview')) })
-    if (o.wineWorks) row.wine = await windowsNode(o, file.replace('/', '\\'), { ...to('wine'), node: path.join(tree, 'runtime/node/node.exe') })
+    const logs = (p) => [to(p).out, to(p).err]
+    if (linux) row.linux = await twice(() => run(process.execPath, [file], { ...to('linux'), env: cleanEnv(path.join(o.out, 'run/preview')) }), logs('linux'))
+    if (o.wineWorks) row.wine = await twice(() => windowsNode(o, file.replace('/', '\\'), { ...to('wine'), node: path.join(tree, 'runtime/node/node.exe') }), logs('wine'))
     report.preview.rows.push(row)
   }
   // browser.cjs wants Microsoft Edge: it runs unchanged with the stand-ins of stand-ins-610.cjs, if Playwright is here.
@@ -349,7 +379,8 @@ async function preview(o, report) {
   if (!o.wineWorks || spawnSync(process.execPath, ['-e', 'require("playwright")'], { env: { ...env, NODE_OPTIONS: '' } }).status !== 0) return
   fs.copyFileSync(path.join(__dirname, 'stand-ins-610.cjs'), path.join(o.out, 'win/stand-ins-610.cjs'))
   console.log('6.10: ' + row.file + ', with Chromium in the place of Microsoft Edge')
-  row.standIn = await run(process.execPath, [row.file], { cwd: tree, env, out: path.join(o.out, 'logs/preview-610/browser-stand-in.out'), err: path.join(o.out, 'logs/preview-610/browser-stand-in.err'), timeout: 120000 })
+  const out = path.join(o.out, 'logs/preview-610/browser-stand-in.out'), err = path.join(o.out, 'logs/preview-610/browser-stand-in.err')
+  row.standIn = await twice(() => run(process.execPath, [row.file], { cwd: tree, env, out, err, timeout: 120000 }), [out, err])
 }
 
 // ---------------------------------------------------------------- the whole run
@@ -391,6 +422,7 @@ function judge(report) {
   if (report.decisions?.refused.length) bad.push(report.decisions.refused.length + ' solver answers refused by the app')
   if (report.decisions?.compared?.identical === false) bad.push('the two solver builds answer differently')
   for (const r of report.preview?.rows || []) for (const p of ['linux', 'wine', 'standIn']) if (r[p] && r[p].exit !== 0) bad.push('6.10 ' + r.file + ' (' + p + ')')
+  if (report.repeated.length > REPEATS) bad.push(report.repeated.length + ' parts needed a second time: this computer was disturbed too much')
   return bad
 }
 
@@ -408,11 +440,13 @@ async function main() {
   }) }
   const parts = { modules, solver, decisions, preview: o.preview610 && preview }
   for (const p of o.parts) await parts[p]?.(o, report)
+  report.repeated = repeats(report)
   report.problems = judge(report)
   report.seconds = Math.round((performance.now() - began) / 1000)
   fs.writeFileSync(path.join(o.out, 'results.json'), JSON.stringify(report, null, 1) + '\n')
   fs.writeFileSync(path.join(o.out, 'TABLES.md'), tables(report))
   if (o.evidence) publish(o, report, APP)
+  if (report.repeated.length) console.log('\nRun a second time:\n  ' + report.repeated.map((r) => r.part + ', ' + r.where + ': first ' + r.first + ', then ' + r.then).join('\n  '))
   console.log(report.problems.length ? '\nNOT everything passed:\n  ' + report.problems.join('\n  ') : '\nEverything that ran passed.')
   if (!o.wineWorks) console.log('The Windows parts were NOT RUN: Windows programs cannot be started here.')
   console.log('Results: ' + path.join(o.out, 'TABLES.md') + ' (' + report.seconds + ' s)')

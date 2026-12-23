@@ -86,8 +86,8 @@ WHAT THIS PROGRAM DOES NOT DO
   platform yourself, on the page "Bot platforms", with a key that this
   platform gave you. The dashboard is shown by Microsoft Edge or Google
   Chrome. Like every browser window, that program may contact its maker by
-  itself, for example to look for updates. EightMax Workbench itself sends
-  nothing about your games.
+  itself, for example to keep its list of dangerous websites up to date.
+  EightMax Workbench itself sends nothing about your games.
 - Its numbers are estimates from a simple model. They can be wrong, and they
   promise nothing about real games.
 

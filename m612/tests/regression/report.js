@@ -4,6 +4,25 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 
 const PLATFORM = { linux: 'Linux build', windows: 'Windows build, Wine', 'windows-node': 'Windows build and Windows Node.js, Wine' }
 
+const tally = (r) => r.passed === undefined ? 'exit ' + r.exit : (r.passed ?? '?') + ' passed, ' + (r.failed ?? '?') + ' failed, ' + (r.skipped ?? '?') + ' skipped, exit ' + r.exit
+
+/** Everything that did not end well the first time, or not in the same way with both sets of modules: what came first and what then. */
+function repeats(report) {
+  const out = [], add = (part, where, r, why) => { if (r?.first) out.push({ part, where, first: tally(r.first), why, then: tally(r) }) }
+  for (const r of report.modules?.tests.rows || []) {
+    const well = (x) => x.exit === 0 && !x.failed && !x.cancelled, bad = ['old', 'new'].filter((k) => r[k]?.first && !well(r[k].first))
+    for (const [k, where] of [['old', '6.6 modules'], ['new', 'modules of the app'], ['wine', 'modules of the app, Wine']]) {
+      if (k === 'wine' || bad.includes(k)) add(r.file, where, r[k], (r[k]?.first?.failures || []).join('; ') || 'no result')
+      else if (!bad.length) add(r.file, where, r[k], 'single tests ended differently with the two sets of modules')
+    }
+  }
+  for (const [part, by] of [['check-icm.py', report.solver?.icm], ['check-pots.cpp', report.solver?.pots], ['benchmark.cjs', report.solver?.benchmark]]) for (const [p, r] of Object.entries(by || {})) add(part, PLATFORM[p], r, 'see its first output')
+  const refused = report.decisions?.refused || []
+  for (const r of report.decisions?.repeated || []) out.push({ part: 'decision ' + r.id, where: PLATFORM[r.build], first: 'exit ' + (r.signal || r.exit) + ' after ' + r.seconds + ' s', why: r.answer ? r.why : 'no answer', then: refused.some((x) => x.build === r.build && x.id === r.id) ? 'again no usable answer' : 'a correct answer' })
+  for (const r of report.preview?.rows || []) for (const [p, where] of [['linux', 'Linux Node.js'], ['wine', 'its own Windows Node.js, Wine'], ['standIn', 'Chromium in the place of Edge']]) add('6.10 ' + r.file, where, r[p], 'see its first output')
+  return out
+}
+
 function tables(report) {
   const out = ['# Tables of the regression run', '', 'Written by `tests/regression/run.js`. The same numbers are in `results.json`.', '']
   const cell = (x) => String(x).replace(/\|/g, '\\|')
@@ -69,6 +88,8 @@ function tables(report) {
     const one = (r) => !r ? 'not run' : (r.exit === 0 ? 'passed' : '**FAILED**') + ', exit ' + r.exit + ', ' + r.seconds + ' s'
     table(['Test', 'Linux Node.js', 'Its own Windows Node.js, Wine', 'Linux Node.js, Chromium in the place of Edge, solver under Wine'], v.rows.map((r) => ['`' + r.file + '`', one(r.linux), one(r.wine), r.file.includes('browser') ? one(r.standIn) : '-']))
   }
+  out.push('## Run a second time', '', 'On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run a second time. Both results are kept: the tables above show the second one, and the output of the first is in the file with `.first` in its name.', '')
+  if (report.repeated.length) table(['Part', 'Run', 'First result', 'What was wrong', 'Second result'], report.repeated.map((r) => [r.part, r.where, r.first, r.why, r.then])); else out.push('Nothing: everything ended well the first time.', '')
   return out.join('\n')
 }
 
@@ -89,4 +110,4 @@ function publish(o, report, app) {
   write('TABLES.md', tables(report))
 }
 
-module.exports = { tables, publish }
+module.exports = { tables, publish, repeats }

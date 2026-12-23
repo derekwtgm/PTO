@@ -28,6 +28,11 @@ this folder ran on a real Windows PC.** Where a result from real Windows is quot
 A skipped test did not run, so it is not a pass. `TABLES.md` lists every test file, and every skipped test with its
 reason.
 
+On a busy computer a part of such a long run can be disturbed, for example when Wine cannot start a program. Whatever does
+not end well is run a second time. Nothing is hidden: `TABLES.md` lists every such case under "Run a second time" with
+both results, and the output of the first try stays in a file with `.first` in its name. More than five cases would count
+as a failure of the whole run.
+
 ## The old tests
 
 Each test file ran by itself, with the command the release used: `node --test --test-reporter=tap tests/<file>`. It ran

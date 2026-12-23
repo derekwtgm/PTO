@@ -16,7 +16,8 @@ if (old.problems.length) fail('The regression run found: ' + old.problems.join('
 const manual = path.join(release, fs.readdirSync(release).find((f) => /User-Manual\.pdf$/.test(f))), pages = Number(/^Pages:\s+(\d+)/m.exec(execFileSync('pdfinfo', [manual], { encoding: 'utf8' }))[1])
 const started = windows.find((x) => /^the program starts/.test(x.name)).detail, totals = old.modules.tests.totals, of = (p) => ({ [p + '.passed']: r[p].passed, [p + '.total']: r[p].total }), long = (key, x) => ({
   [key + '.minutes']: Math.round(x.minutes), [key + '.tables']: x.tables, [key + '.decisions']: n(x.decisions), [key + '.problems']: x.problems ?? 0, [key + '.late']: n(x.late), [key + '.p50']: Math.round(x.decisionTimeMs.p50), [key + '.p95']: Math.round(x.decisionTimeMs.p95), [key + '.max']: n(Math.round(x.decisionTimeMs.max)) })
-if (JSON.stringify(totals.old) !== JSON.stringify(totals.new)) fail('The old tests ended differently: ' + JSON.stringify(totals))
+const counts = ({ seconds, ...x }) => JSON.stringify(x)
+if (counts(totals.old) !== counts(totals.new)) fail('The old tests ended differently: ' + JSON.stringify(totals))
 
 const values = {
   date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), build: identity.build,
@@ -24,6 +25,6 @@ const values = {
   'start.seconds': (started.readyMs / 1000).toFixed(1), 'files.count': started.files, 'manual.pages': pages,
   ...['core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows'].map(of).reduce((a, b) => ({ ...a, ...b })),
   'faults.noticed': r.faults.passed, 'faults.total': r.faults.total, ...long('linux', r.stability), ...long('wine', r['windows-long']),
-  'regression.text': n(totals.new.tests) + ' tests: ' + n(totals.new.passed) + ' passed, ' + n(totals.new.failed) + ' failed, ' + n(totals.new.skipped) + ' skipped',
+  'regression.text': n(totals.new.tests) + ' tests: ' + n(totals.new.passed) + ' passed, ' + n(totals.new.failed) + ' failed, ' + n(totals.new.skipped) + ' skipped' + (old.repeated.length ? '. Of all parts of this run, ' + old.repeated.length + ' had to be run a second time (see the evidence ZIP)' : ''),
 }
 fs.writeFileSync(out, JSON.stringify(values, null, 1) + '\n'); console.log(out + ': ' + Object.keys(values).length + ' values')
