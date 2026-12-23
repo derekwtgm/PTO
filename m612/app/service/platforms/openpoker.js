@@ -133,7 +133,7 @@ const RETRIES = 2                                      // new questions after a 
 const LONGEST_MESSAGE = 256 * 1024, MEMORY = 1000     // characters; how many turns, hands and actions are remembered
 const LOOK = ' Look at your seat on the ' + NAME + ' website before you connect again.'
 const UNCONFIRMED = ' The last action was not confirmed, check it on the platform before connecting again.'
-const BROKE = 'Our chips at this table are used up, so the connection was closed. Press Connect to buy in again with ' + BUY_IN.toLocaleString('en-US') + ' chips.'
+const BROKE = 'Our chips at this table are used up, so the connection was closed. To buy in again with ' + BUY_IN.toLocaleString('en-US') + ' chips, paste the key and press Connect.'
 
 function cleanKey(x) {
   const key = typeof x === 'string' ? x.trim().replace(/^Bearer\s+/i, '') : ''
@@ -156,18 +156,23 @@ function quote(text, key) { const words = safe(text, key); return words ? ' It s
 
 // ---- real money. The chips of Open Poker are virtual. Should a message ever say something else, nothing is played.
 
-const REAL = /^(?:is|for|uses)?realmoney$/, PLAY = /^(?:is|for|uses)?(?:play|virtual)(?:money|chips?)$|^(?:is)?virtual$/       // names of fields that are true or false
-const KIND = /^(?:chips?|money|stakes?|table)?currency(?:code)?$|^(?:chips?|money)(?:type|kind)$|^(?:stakes?|blinds?|limits?|buyin)$/      // ... that name a kind of money
+const REAL = /^(?:is|for|uses|with)?real(?:money|cash|stakes|chips|play)?(?:table|game|mode|play)?$/      // names of fields that are true or false
+const PLAY = /^(?:is|for|uses|with)?(?:(?:play|virtual)(?:money|chips?)|virtual)(?:only)?$/
+const KIND = /currenc(?:y|ies)|^(?:chips?|money)(?:type|kind|unit)?$|stakes?$|^(?:blinds?|limits?|buyins?|unit|denominations?)$/      // ... that name a kind of money, also in a list or a part of their own
+const ABOUT = /(?:mode|type|kind|money|chips?|table|game|play|room|stakes?)$/                     // ... in which "real" alone says enough
 const CASH = /[$\u20ac\u00a3\u20bf]|\b(?:usd[ct]?|eurc?|gbp|cad|aud|btc|eth|sol|dollars?|euros?|bitcoin|cash|real)\b/i
+const SAYS_REAL = /^(?:for |with |uses? )?real ?(?:money|cash|stakes)(?: \w+)?$/i                 // as a value of any field: "real_money", "real-money table"; a sentence such as "No real money" is none
 const ASIDE = /prize|reward|season|sponsor|credit|upgrade|account|wallet/      // what a season pays or a membership costs says nothing about the table
 
-/** The place in a message that says that the table is played for real money, in words for the user, or null. */
-function realMoney(x, at = '', aside = false, depth = 0) {
+/** The place in a message that says that the table is played for real money, in words for the user, or null. kind: x stands in a field that names a kind of money. */
+function realMoney(x, at = '', aside = false, kind = false, depth = 0) {
   if (x === null || typeof x !== 'object' || depth > 6) return null
   for (const [name, value] of Object.entries(x)) {
-    const key = Array.isArray(x) ? '' : name.toLowerCase().replace(/[^a-z]/g, ''), word = typeof value === 'string' ? value.replace(/[_-]/g, ' ').trim() : value
-    if ((REAL.test(key) && (word === true || word === 1 || /^(?:true|yes)$/i.test(word))) || (PLAY.test(key) && (word === false || /^(?:false|no)$/i.test(word))) || (!aside && typeof word === 'string' && KIND.test(key) && CASH.test(word))) return plain(at + name + ': ' + value)
-    const inside = realMoney(value, at + name + '.', aside || ASIDE.test(key), depth + 1)
+    const key = Array.isArray(x) ? '' : name.toLowerCase().replace(/[^a-z]/g, ''), word = typeof value === 'string' ? value.replace(/[_-]/g, ' ').trim() : value, money = kind || KIND.test(key), side = aside || ASIDE.test(key)
+    const yes = word === true || word === 1 || /^(?:true|yes)$/i.test(word), no = word === false || /^(?:false|no)$/i.test(word)
+    if ((REAL.test(key) && yes) || (PLAY.test(key) && no)) return plain(at + name + ': ' + value)
+    if (!side && typeof word === 'string' && ((money && CASH.test(word)) || SAYS_REAL.test(word) || (ABOUT.test(key) && /^real$/i.test(word)))) return plain(at + name + ': ' + value)
+    const inside = realMoney(value, at + name + '.', side, money, depth + 1)
     if (inside) return inside
   }
   return null
@@ -471,7 +476,7 @@ class OpenPoker extends EventEmitter {
       const late = trouble.code === 'late'
       stats[late ? 'late' : 'refused']++
       this.#history.event({ source: 'openpoker', code: (late ? 'late:' : 'refused:') + trouble.code, text: late ? 'The solver did not answer in time' : trouble.message })
-      if (++failures > RETRIES) throw new Refusal('solver', late ? 'The solver was too slow three times in a row. Close other programs or play fewer simulator tables at the same time.' : 'The solver gave no usable answer three times in a row (' + trouble.message + ').')
+      if (++failures > RETRIES) throw new Refusal('solver', late ? 'The solver was too slow three times in a row. Close other programs, then connect again.' : 'The solver gave no usable answer three times in a row (' + trouble.message + ').')
       stats.retries++; this.emit('change')
     }
   }

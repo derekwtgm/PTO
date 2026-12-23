@@ -30,11 +30,17 @@ const send = (name) => (button) => press(button, () => post('/api/session/' + na
 act('do-start', (b) => play.start(b)); act('do-pause', send('pause')); act('do-resume', send('resume')); act('do-stop', send('stop'))
 
 /** Every press sends its own request: nothing may stand between the button and the stop. */
+let unheard = ''            // what was told after an emergency stop without an answer
 async function emergency() {
   stopping++; tell('')
   try { await post('/api/session/emergency', {}, 5000) } catch (e) {
-    tell(e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
+    tell(unheard = e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
   } finally { stopping--; schedule() }
+}
+/** The app is there again. What was told while it was not is out of date; a stop that it has not carried out yet is not. */
+function backAgain() {
+  const still = own.has(unheard) && canStop()
+  own.clear(); if (still) own.set(unheard, { tone: 'bad', at: 0 })      // at 0: gone as soon as play has stopped
 }
 $('do-emergency').addEventListener('click', emergency)
 const canStop = () => obj(obj(state && state.session).can).emergency === true && !['closed', 'refused', 'no-key', 'opening'].includes(link)
@@ -47,6 +53,8 @@ document.addEventListener('keydown', (e) => {
   else return
   e.preventDefault()
 }, true)
+// Enter that is kept pressed would press a button again and again, also the one that takes its place.
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && e.target.closest?.('button')) e.preventDefault() }, true)
 
 // The keys Ctrl+Alt+F12 belong to the small window. While another program has taken them, no text here may promise them.
 const keyWorks = () => obj(obj(state).app).hotkey !== false
@@ -73,6 +81,9 @@ function goTo(name) {
   if (changed) { $('main').scrollTop = 0; pages.history.show(name === 'history'); render() }
 }
 for (const p of PAGES) $('t-' + p).addEventListener('click', () => goTo(p))
+// In low windows the page scrolls under the bar with the buttons. What gets the focus must not end up behind the bar.
+const bar = document.querySelector('.bar'), besideBar = () => { document.documentElement.style.scrollPaddingTop = getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight + 8 + 'px' : '' }
+new ResizeObserver(besideBar).observe(bar); addEventListener('resize', besideBar)
 document.querySelector('.tabs').addEventListener('keydown', (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1, Home: -PAGES.length, End: PAGES.length }[e.key]
   if (!step) return
@@ -97,7 +108,7 @@ function drawStrip(s) {
   // while a bot platform plays and the simulator does not, its decisions are the ones that count
   const away = obj(obj(obj(s.platform).table).stats), abroad = obj(s.platform).status === 'playing' && !['checking', 'running', 'paused'].includes(session.state) && num(away.p50) !== null
   if (abroad) strip('s-time', num(away.late) ? 'warn' : 'good', 'typical ' + ms(away.p50) + ' at ' + str(s.platform.name, 'the platform') + (num(away.late) ? ', ' + whole(away.late) + ' too late' : ''))
-  else strip('s-time', !num(l.count) ? 'off' : num(l.over) ? 'warn' : 'good', num(l.count) ? 'typical ' + ms(l.p50) + ', slowest ' + ms(l.max) + (num(l.over) ? ', ' + whole(l.over) + ' too late' : '') : 'no decisions yet')
+  else strip('s-time', num(l.over) ? 'warn' : num(l.count) ? 'good' : 'off', [num(l.count) && 'typical ' + ms(l.p50) + ', slowest ' + ms(l.max), num(l.over) && whole(l.over) + ' too late'].filter(Boolean).join(', ') || 'no decisions yet')
   strip('s-pc', cpu === null ? 'off' : busy ? 'warn' : 'good', cpu === null ? 'measuring' : 'processor ' + percent(cpu) + ', memory ' + percent(obj(p.memory).percent) + (gpu.available === true ? ', graphics ' + percent(gpu.percent) : ', graphics not measured'))
   const [platformMark, , platformText] = platformWords(s.platform)
   strip('s-platform', platformMark, platformText)
@@ -122,7 +133,7 @@ function messages(s) {
   if (link === 'lost') return [{ key: 'link', tone: 'bad', text: 'The connection to the app is interrupted. Without this window the app pauses play after 5 seconds. Trying to connect again.' }, ...[...own].map(([text, { tone }]) => ({ key: 'own' + text, tone, text, closes: text }))]
   for (const [text, { tone }] of own) out.push({ key: 'own' + text, tone, text, closes: text })
   if (session.state === 'emergency') out.push({ key: 'emergency', tone: 'bad', text: str(reason.text, 'Emergency stop. Nothing plays until you press Reset.'), acts: [{ name: 'Reset', gold: true, busy: 'Resetting', send: '/api/session/reset', off: can.reset !== true }] })
-  else if (session.state === 'paused') out.push({ key: 'paused' + reason.code, tone: !reason.code || ['user', 'ready-again'].includes(reason.code) ? 'info' : 'warn', text: str(reason.text, 'Play is paused.') + (reason.code === 'user' ? ' Nothing plays until you press Resume.' : '') + (waits && ' ' + waits), acts: noSolver ? [goRepair] : [{ name: reason.code === 'check-failed' ? 'Try again' : 'Resume', busy: 'Resuming', send: '/api/session/resume', off: can.resume !== true }] })
+  else if (session.state === 'paused') out.push({ key: 'paused' + reason.code, tone: !reason.code || ['user', 'ready-again'].includes(reason.code) ? 'info' : 'warn', text: str(reason.text, 'Play is paused.') + (reason.code === 'user' ? ' Nothing plays until you press Resume.' : '') + (waits && ' ' + waits), acts: noSolver ? page === 'repair' ? [] : [goRepair] : [{ name: reason.code === 'check-failed' ? 'Try again' : 'Resume', busy: 'Resuming', send: '/api/session/resume', off: can.resume !== true }] })
   else if (session.state === 'stopped' && reason.text && reason.code !== 'user') out.push({ key: 'stopped', tone: 'warn', text: str(reason.text) })
   const filesBad = files.state === 'done' && files.ok === false
   // the page "Check & repair" says the same itself, right beside the buttons, and so does a pause because of the solver
@@ -132,7 +143,7 @@ function messages(s) {
   const checks = arr(s.diagnostics).map(obj), failed = checks.filter((d) => d.status === 'fail' && !((filesBad || SOLVER_BAD.includes(solver.status)) && ['files', 'solver', 'solver-answer'].includes(d.id)))
   if (failed.length && page !== 'repair') out.push({ key: 'check' + failed[0].id, tone: 'warn', text: str(failed[0].label, 'A check') + ': ' + str(failed[0].text) + ' ' + str(failed[0].fix), acts: [goRepair] })
   // things that happened on their own and that nobody would look for under "Check & repair"
-  for (const d of checks) if (d.status === 'warn' && ['restart', 'history', 'key'].includes(d.id) && !putAway.has(d.id + d.text)) out.push({ key: d.id + d.text, tone: 'warn', text: str(d.text) + ' ' + str(d.fix), puts: d.id + d.text })
+  for (const d of checks) if (d.status === 'warn' && (['history', 'key'].includes(d.id) || (d.id === 'restart' && session.state === 'idle')) && !putAway.has(d.id + d.text)) out.push({ key: d.id + d.text, tone: 'warn', text: str(d.text) + ' ' + str(d.fix), puts: d.id + d.text })
   if (obj(s.platform).status === 'error' && page !== 'platform') out.push({ key: 'platform', tone: 'warn', text: str(s.platform.text, 'There is a problem with the bot platform.'), acts: [{ name: 'Open "Bot platforms"', run: () => goTo('platform') }] })
   return out
 }
@@ -159,7 +170,7 @@ const AWAY = {
 function drawAway() {
   const away = AWAY[link], box = $('away')
   if (away) { put($('away-title'), away[0]); put($('away-text'), away[1]); show($('away-again'), link === 'gone') }
-  if (box.hidden === !!away) { show(box, !!away); $('app').querySelectorAll(':scope > :not(#away)').forEach((n) => { n.inert = !!away }); if (away) $('away-title').focus() }
+  if (box.hidden === !!away) { show(box, !!away); $('app').querySelectorAll(':scope > :not(#away)').forEach((n) => { n.inert = !!away }); (away ? $('away-title') : $('t-' + page)).focus() }
 }
 $('away-again').addEventListener('click', () => { link = 'lost'; lostAt = Date.now(); render(); wake() })
 
@@ -176,7 +187,7 @@ function render() {
   part('keys', drawKeys); part('strip', () => drawStrip(s)); part('play', () => play.update(s)); part('study', () => pages.study.update(s)); part('repair', () => pages.repair.update(s))
   if (!['play', 'study', 'repair'].includes(page)) part(page, () => pages[page].update(s, obj(s.settings).showCards !== false))
   const count = pages.repair.problems(s); put($('repair-count'), count || ''); show($('repair-count'), count > 0); attr($('repair-count'), 'title', count ? count + ' to look at' : null)
-  const session = obj(s.session), title = (link !== 'on' ? 'No connection - ' : session.text ? str(session.text) + ' - ' : '') + 'EightMax Workbench'
+  const session = obj(s.session), title = (link !== 'on' ? 'No connection - ' : obj(s.check).state === 'running' ? 'Testing this PC - ' : session.text ? str(session.text) + ' - ' : '') + 'EightMax Workbench'
   if (document.title !== title) document.title = title
   if (session.state !== said) { if (said) put($('spoken'), str(session.text) + '. ' + (obj(session.reason).text || '')); said = session.state }
 }
@@ -210,7 +221,7 @@ async function listen() {
       if (!last) continue
       let next; try { next = JSON.parse(last) } catch { continue }
       if (!next || typeof next !== 'object') continue
-      state = next; if (link !== 'on') { link = 'on'; own.clear() }
+      state = next; if (link !== 'on') { link = 'on'; backAgain() }
       moveOn(next); schedule()
     }
   } catch { /* the loop below connects again */ } finally { clearInterval(watch); stop.abort() }

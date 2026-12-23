@@ -375,3 +375,56 @@ ui('a long session does not make the page grow', { scene: 'playing', tables: 10 
 ui('without animation when Windows asks for less motion', { scene: 'idle', media: { reducedMotion: 'reduce' } }, async (d) => {
   assert.deepEqual(await d.page.evaluate(() => [...document.querySelectorAll('button, input + span, .switch i')].map((e) => getComputedStyle(e).transitionDuration).filter((x) => x !== '0s')), [])
 })
+
+ui('a key that is kept pressed presses a button once', { scene: 'playing', tables: 2 }, async (d) => {
+  await d.page.locator('#grid .table-name').first().click(); await d.$('detail').waitFor(); const hold = d.page.locator('#detail button', { hasText: 'Hold this table' }); await hold.focus(); const before = d.posts().length
+  for (let i = 0; i < 12; i++) { await d.page.keyboard.down('Enter'); await d.page.waitForTimeout(30) } await d.page.keyboard.up('Enter')      // every further "down" is a repetition, as from a key that stays down
+  await d.page.waitForTimeout(150); assert.deepEqual(d.posts().slice(before), ['/api/table/hold']); assert.ok(d.f.state().tables[0].held)
+  await d.page.keyboard.press('Enter'); await d.page.waitForTimeout(150); assert.deepEqual(d.posts().slice(before), ['/api/table/hold', '/api/table/release'], 'pressed again, it works again')
+})
+
+ui('an emergency stop that nobody heard is told until play has really stopped', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
+  const words = 'The app did not answer, so this window could not stop it.', note = () => d.page.locator('.message', { hasText: words })
+  await d.f.vanish(); await d.says('#s-play dd', 'No connection'); await d.page.click('#do-emergency'); await d.says('#notes', words)
+  await d.f.comeBack(); await d.says('#s-play dd', '2 tables playing'); await d.drawn(); assert.equal(await note().count(), 1, 'the tables still play')
+  d.f.emergency('the keys Ctrl+Alt+F12'); d.f.push(); await d.says('#s-play dd', 'Emergency stop'); assert.equal(await note().count(), 0)
+})
+
+ui('after a restart of the inner program the hint to press Start goes when somebody has pressed it', { scene: 'idle' }, async (d) => {
+  const patch = (s) => { s.diagnostics = [...s.diagnostics, { id: 'restart', label: 'Restart of the inner program', status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (once). All tables were stopped.', fix: 'You can press Start again.', action: null }] }
+  d.f.patch = patch; d.f.push(); await d.says('#notes', 'was started again (once). All tables were stopped. You can press Start again.')
+  await d.scene('playing', { tables: 2 }); d.f.patch = patch; d.f.push(); await d.drawn(); assert.equal(await d.page.locator('.message', { hasText: 'All tables were stopped' }).count(), 0)
+})
+
+ui('a table opened in a low window stands below the bar, and the keyboard never goes behind the bar', { scene: 'playing', tables: 6, size: { width: 1093, height: 534 } }, async (d) => {
+  for (const [width, height] of [[1093, 534], [911, 512], [683, 467]]) {
+    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); await d.page.locator('#grid .table-name').nth(3).click(); await d.$('detail').waitFor(); await d.page.waitForTimeout(80)
+    const place = () => d.page.evaluate(() => { const e = document.activeElement.id === 'detail' ? document.querySelector('#detail button') : document.activeElement, r = e.getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(); return { on: document.activeElement !== document.body, inBar: !!e.closest('.bar'), top: r.top, bar: bar.bottom, name: e.innerText } })
+    let v = await place(); assert.ok(v.top >= v.bar && v.top < height, width + ': "' + v.name + '" at ' + v.top.toFixed(0) + ', the bar ends at ' + v.bar.toFixed(0))
+    for (let i = 0; i < 10; i++) { await d.page.keyboard.press('Tab'); v = await place(); if (!v.on) break; assert.ok(v.inBar || v.top >= v.bar - 1, width + ', Tab ' + (i + 1) + ': "' + v.name + '" is behind the bar') }
+    await d.page.keyboard.press('Escape')
+  }
+})
+
+ui('two players left with large stacks: the dealer button keeps its shape and its distance, in every window', { scene: 'playing', tables: 10, media: { reducedMotion: 'reduce' } }, async (d) => {
+  const stacks = [2490, 12040, 99990, 765000, 799000, 400000]
+  d.f.patch = (s) => { s.tables = s.tables.map((t, k) => { const stack = stacks[k % stacks.length], pair = [t.dealer, (t.dealer + 2) % t.seats.length]; return { ...t, bb: 100, sb: 50, actor: t.dealer, seats: t.seats.map((x, i) => ({ ...x, position: i === pair[0] ? 'BTN/SB' : i === pair[1] ? 'BB' : null, stack: pair.includes(i) ? stack : 0, bet: 0, folded: false, allIn: false, out: !pair.includes(i), cards: pair.includes(i) ? [12, 25] : [], last: null })) } }) }
+  for (const [width, height] of [[3072, 1728], [1920, 1080], [1366, 768], [1100, 800], [683, 467]]) {
+    await d.page.setViewportSize({ width, height }); d.f.push(); await d.drawn()
+    const found = await d.page.evaluate(() => [...document.querySelectorAll('#grid .seat')].filter((s) => s.querySelector('.dealer')?.checkVisibility()).map((s) => { const r = (q) => s.querySelector(q).getBoundingClientRect(), d = r('.dealer'), n = r('.stack'), b = s.getBoundingClientRect(); return { number: s.querySelector('.stack').textContent, gap: n.left - d.right, round: d.width / d.height, room: b.right - n.right } }))
+    assert.equal(found.length, 10); for (const x of found) { const where = width + ' px, ' + x.number + ' '; assert.ok(x.gap > 1.5, where + 'gap ' + x.gap.toFixed(1)); assert.ok(Math.abs(x.round - 1) < 0.06, where + 'button ' + x.round.toFixed(2)); assert.ok(x.room >= 0, where + 'stands out by ' + (-x.room).toFixed(1)) }
+    await d.clean(width + 'x' + height)
+  }
+})
+
+ui('the line under a table never makes the table wider: the sentence first, then the time if it has room', { scene: 'playing', tables: 10, media: { reducedMotion: 'reduce' } }, async (d) => {
+  let seen = 0, left = 0
+  d.f.patch = (s) => { s.tables = s.tables.map((t) => t.decision ? { ...t, decision: { ...t.decision, position: 'UTG+1', street: 'preflop', type: 'raise', amount: 12490, allIn: true, bb: 100, ms: 1422 } } : t) }
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1100, 800], [911, 512], [683, 467]]) {
+    await d.page.setViewportSize({ width, height }); d.f.push(); await d.drawn()
+    const v = await d.page.evaluate(() => [...document.querySelectorAll('#grid .table')].map((t) => { const m = t.querySelector('.table-main'), f = t.querySelector('footer'), s = f.querySelector('.sentence'), k = f.querySelector('.took'), b = f.getBoundingClientRect(), r = k?.getBoundingClientRect(); return { wide: m.scrollWidth - m.clientWidth, text: s?.textContent || '', cut: s ? s.scrollWidth - s.clientWidth : 0, time: !k?.textContent ? 'none' : r.top >= b.bottom - 1 ? 'hidden' : r.bottom <= b.bottom + 1 && r.right <= b.right + 1 ? 'shown' : 'cut' } }))
+    for (const x of v) { assert.ok(x.wide <= 1, width + ': ' + x.wide + ' px too wide'); assert.notEqual(x.time, 'cut', width + ': the time is cut'); if (/124\.9/.test(x.text)) { seen++; if (x.time === 'hidden') left++; assert.ok(x.cut <= 1, width + ': "' + x.text + '" is cut by ' + x.cut) } }
+    await d.clean(width + 'x' + height)
+  }
+  assert.ok(seen > 5, 'no long sentence was shown'); assert.ok(left > 0, 'the time was never left out')
+})

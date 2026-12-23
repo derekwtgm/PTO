@@ -117,12 +117,14 @@ class History {
 
   async #save() {
     await fs.promises.mkdir(this.#dir, { recursive: true })
-    for (let files = this.#waiting.length; files > 0; files--) {
-      const entry = this.#waiting[0], { text } = entry
+    let failed = null
+    for (const entry of [...this.#waiting]) {      // a file that another program holds does not hold up the files of later sessions
+      const { text } = entry
       entry.text = ''                    // new lines may arrive while these are written
-      try { await append(entry.file, text) } catch (e) { entry.text = text + entry.text; this.#limit(entry); throw e }
-      if (!entry.text) this.#waiting.shift()
+      try { await append(entry.file, text) } catch (e) { entry.text = text + entry.text; this.#limit(entry); failed ??= e; continue }
+      if (!entry.text) this.#waiting.splice(this.#waiting.indexOf(entry), 1)
     }
+    if (failed) throw failed
   }
 
   /** What failed is tried again: a virus scanner or a backup holds a file only for a moment, and a full disk can be emptied. */

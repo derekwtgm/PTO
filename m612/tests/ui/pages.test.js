@@ -216,3 +216,41 @@ ui('Help: the manual opens, the version is shown, the words are explained', { sc
     'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
     'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
 })
+
+ui('answers that came too late are told also when no decision has been played yet', { scene: 'playing', tables: 1 }, async (d) => {
+  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 3, p50: null, p95: null, max: null } } }; d.f.push()
+  await d.says('#s-time', '3 too late'); assert.doesNotMatch(await d.text('#s-time'), /no decisions yet/); assert.equal(await d.page.locator('#s-time .mark').getAttribute('data-mark'), 'warn')
+  await d.tab('performance'); assert.equal(await d.text('.tile >> nth=3 >> b'), '3'); assert.match(await d.text('.tile >> nth=3'), /of 3 answers, limit 1,500 ms/)
+  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, p50: null, p95: null, max: null } } }; d.f.push(); await d.says('#s-time', 'no decisions yet'); await d.says('.tile:nth-child(4)', 'the limit is 1,500 ms')
+})
+
+ui('Performance: the numbers of the bot are told apart from those of the simulator', { scene: 'platform-playing' }, async (d) => {
+  await d.tab('performance'); const s = d.f.state().platform.table.stats; assert.ok(s.decisions > 1)
+  await d.says('#p-performance', `Your bot at Open Poker: ${s.decisions} decisions, typical ${s.p50} ms, 95 of 100 under ${s.p95} ms, ${s.late} too late. The numbers below belong to the simulator.`); await d.clean('with a line about the bot')
+  await d.scene('playing', { tables: 2 }); assert.doesNotMatch(await d.text('#p-performance'), /Your bot at/)
+})
+
+ui('Check & repair: no button leads to the page that is open', { scene: 'paused-solver', tables: 4 }, async (d) => {
+  await d.page.locator('#notes button', { hasText: 'Open "Check & repair"' }).click(); await d.$('p-repair').waitFor()
+  await d.drawn(); assert.equal(await d.page.locator('#notes button', { hasText: 'Check & repair' }).count(), 0); assert.ok((await d.text('#notes')).length > 20, 'the reason is still told')
+  await d.tab('play'); assert.equal(await d.page.locator('#notes button', { hasText: 'Open "Check & repair"' }).count(), 1)
+})
+
+ui('Bot platforms: Connect is offered only when the app would not refuse it, and the reason is told', { scene: 'playing', tables: 2 }, async (d) => {
+  const is = async (words) => { await d.drawn(); assert.equal(await d.$('pf-connect').isEnabled(), !words); if (words) await d.says('#pf-why', words); else assert.equal(await d.$('pf-why').isVisible(), false); await d.clean('Bot platforms, ' + (words || 'free')) }
+  await d.tab('platform'); await d.page.fill('#pf-key', 'op-0123456789-abcdefgh'); await is('Tables are playing in the simulator. Press Pause or Stop there first.')
+  await d.page.press('#pf-key', 'Enter'); await d.page.waitForTimeout(100); assert.equal(await d.page.inputValue('#pf-key'), 'op-0123456789-abcdefgh', 'the key stays'); assert.ok(!d.posts().includes('/api/platform/connect'))
+  await d.scene('paused', { tables: 2 }); await is(''); await d.scene('emergency', { tables: 2 }); await is('The emergency stop is still active. Press Reset first.'); await d.scene('check-running'); await is('The test of this PC is running. Wait until it is finished, or cancel it first.')
+  assert.match(await d.page.title(), /^Testing this PC - EightMax Workbench$/); await d.scene('idle'); await is('')
+})
+
+ui('Bot platforms: the table of the bot keeps its size while its actions come and go, and never collapses', { scene: 'platform-playing', media: { reducedMotion: 'reduce' } }, async (d) => {
+  await d.tab('platform')
+  for (const [width, height] of [[1920, 1080], [1536, 864], [1366, 768], [1280, 720], [1100, 800], [1093, 540], [911, 512], [683, 467]]) {
+    await d.page.setViewportSize({ width, height }); d.f.push(); await d.drawn(); const sizes = new Set()
+    for (let i = 0; i < 9; i++) { d.f.stepPlatform(); d.f.push(); await d.drawn(); sizes.add(await d.page.evaluate(() => { const t = document.querySelector('#pf-table .table'), s = t.querySelector('.stage'); return t.offsetWidth + 'x' + t.offsetHeight + ', table ' + s.offsetWidth + 'x' + s.offsetHeight })); if (i % 4 === 0) await d.clean(width + 'x' + height) }
+    assert.equal(sizes.size, 1, width + 'x' + height + ': ' + [...sizes].join('; ')); assert.ok(Number(/, table \d+x(\d+)/.exec([...sizes][0])[1]) > 200, width + 'x' + height + ': ' + [...sizes][0])
+  }
+  // the page opened fresh in a small window
+  await d.page.setViewportSize({ width: 911, height: 512 }); await d.page.goto(d.base + '/#' + d.f.token); await d.page.reload(); await d.page.waitForFunction(() => document.documentElement.dataset.link === 'on'); await d.tab('platform'); await d.drawn(); assert.ok(await d.page.evaluate(() => document.querySelector('#pf-table .stage').offsetHeight) > 200); await d.clean('opened in a small window')
+})

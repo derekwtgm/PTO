@@ -138,7 +138,7 @@ class Seat {
     if (key === this.key) return
     this.key = key
     const name = str(s.position, 'Seat ' + ((num(s.seat) ?? 0) + 1)), [word, amount, tone] = doing(s, t), dealer = s.seat === t.dealer
-    put(this.pos, name); attr(this.node, 'title', POSITION[name] ? name + ': ' + POSITION[name] : null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
+    put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', POSITION[name] ? name + ': ' + POSITION[name] : null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
     const face = turn || tone === 'won' ? 'light' : 'dark', unknown = s.out || !num(t.hand) ? 'slot' : 'back'      // at a platform's table only our own cards are known
     this.cards.forEach((c, i) => c.set(held[i], held.length ? (open ? face : 'back') : unknown))
     put(this.word, word); put(this.amount, amount)

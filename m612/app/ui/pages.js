@@ -13,20 +13,24 @@ const cellRow = (n) => { const cells = Array.from({ length: n }, () => el('td'))
 export function createPerformance() {
   const tile = (label, about) => { const value = el('b'), note = el('span', { class: 'hint' }, about); return { node: el('div', { class: 'tile' }, el('span', { class: 'label' }, label), value, note), value, note } }
   const typical = tile('Typical decision', 'half of all decisions are faster'), slow = tile('Slow decisions', '95 of 100 decisions are faster'), slowest = tile('Slowest decision', 'in this session'), over = tile('Too late', 'decisions over 1,500 ms')
-  const time = new LineChart({ title: 'Decision time', about: 'From the start of a turn until the action is confirmed. Answers later than 1,500 ms are thrown away and counted under Too late.', series: [{ key: 'p50', name: 'Typical', color: TYPICAL }, { key: 'p95', name: '95 of 100 are faster', color: SLOW }], unit: 'ms', top: 1600, ticks: [0, 500, 1000, 1500], limit: { value: 1500, name: 'Limit 1,500 ms' }, height: 17 })
+  const time = new LineChart({ title: 'Decision time', about: 'From the question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and counted under Too late. Then the solver is asked again, and the time starts anew.', series: [{ key: 'p50', name: 'Typical', color: TYPICAL }, { key: 'p95', name: '95 of 100 are faster', color: SLOW }], unit: 'ms', top: 1600, ticks: [0, 500, 1000, 1500], limit: { value: 1500, name: 'Limit 1,500 ms' }, height: 17 })
   const small = (title, about) => new LineChart({ title, about, series: [{ key: 'v', name: title, color: TYPICAL }], unit: '%', top: 100, ticks: [0, 50, 100], height: 8.5 })
   const cpu = small('Processor'), memory = small('Memory'), gpu = small('Graphics card'), gpuText = el('p', { class: 'hint' })
   const cpuNote = el('p', { class: 'hint' }), memoryNote = el('p', { class: 'hint' })
   cpu.node.querySelector('figcaption').append(cpuNote); memory.node.querySelector('figcaption').append(memoryNote); gpu.node.querySelector('figcaption').append(gpuText)
   const per = table('Numbers for each table', 'Table', 'Hands', 'Decisions', 'Typical', '95 of 100 under', 'Too late', 'Not usable', 'Repeated'), perEmpty = el('p', { class: 'empty' }, 'The numbers of each table appear here while tables are open.')
   const testing = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, 'The test of this PC is running. '), 'These four numbers belong to the test.')), before = el('p', { class: 'hint', hidden: true }, 'These numbers belong to the last session, not to the test.')
-  $('p-performance').append(testing, el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
+  const awaySay = el('span'), away = el('p', { class: 'tag', hidden: true }, icon('info'), awaySay)      // the numbers of a bot platform; everything below belongs to the simulator
+  $('p-performance').append(testing, away, el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
     el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
   return {
     update(state) {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu), test = obj(state.check).state === 'running'
       show(testing, test); put(slowest.note, test ? 'in this test' : 'in this session')
-      put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max)); put(over.value, num(l.count) ? whole(l.over) : DASH); put(over.note, num(l.count) ? 'of ' + whole(l.count + l.over) + (l.count + l.over === 1 ? ' answer' : ' answers') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
+      put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max))
+      const answers = (num(l.count) || 0) + (num(l.over) || 0); put(over.value, answers ? whole(l.over) : DASH); put(over.note, answers ? 'of ' + whole(answers) + (answers === 1 ? ' answer' : ' answers') + ', limit 1,500 ms' : 'the limit is 1,500 ms')
+      const bot = obj(state.platform), its = obj(obj(bot.table).stats), plays = ['playing', 'waiting'].includes(bot.status) && (num(its.decisions) || num(its.late)) > 0
+      show(away, plays); if (plays) put(awaySay, 'Your bot at ' + str(bot.name, 'the platform') + ': ' + whole(its.decisions) + (its.decisions === 1 ? ' decision' : ' decisions') + (num(its.p50) !== null ? ', typical ' + ms(its.p50) + ', 95 of 100 under ' + ms(its.p95) : '') + ', ' + whole(its.late) + ' too late. The numbers below belong to the simulator.')
       time.update({ p50: arr(s.p50), p95: arr(s.p95) }, s.everyMs)
       cpu.update({ v: arr(s.cpu) }, s.everyMs); memory.update({ v: arr(s.memory) }, s.everyMs)
       put(cpuNote, [str(c.name), num(c.threads) ? whole(c.threads) + ' threads' : ''].filter(Boolean).join(', '))
@@ -144,7 +148,10 @@ export function createPlatform({ tell, online }) {
       put($('pf-name'), str(p.name, 'Bot platforms')); put($('pf-from'), str(p.name, 'the platform')); show($('pf-unverified'), p.verified === false)
       setIcon($('pf-icon'), mark); attr($('pf-icon'), 'data-mark', mark); put($('pf-text'), str(p.text, words))
       show($('pf-sign-in'), !on); show($('pf-disconnect'), on); show($('pf-facts'), on || num(p.hands) > 0)
-      for (const id of ['pf-connect', 'pf-test', 'pf-disconnect']) able($(id), online())
+      // what the app would refuse is not offered: the key would have to be pasted again
+      const session = obj(state.session).state, why = obj(state.check).state === 'running' ? 'The test of this PC is running. Wait until it is finished, or cancel it first.' : ['checking', 'running'].includes(session) ? 'Tables are playing in the simulator. Press Pause or Stop there first.' : session === 'emergency' ? 'The emergency stop is still active. Press Reset first.' : ''
+      put($('pf-why'), why); show($('pf-why'), !!why); $('pf-connect').classList.toggle('go', !why)
+      able($('pf-connect'), online() && !why); able($('pf-test'), online()); able($('pf-disconnect'), online())
       show($('pf-stay'), on); put($('pf-stay'), 'If you close this window, the bot leaves the platform' + programCloses(state) + '.')
       put($('pf-hands'), whole(p.hands)); put($('pf-decisions'), whole(p.decisions)); put($('pf-confirmed'), whole(p.confirmed))
       const t = p.table ? obj(p.table) : null

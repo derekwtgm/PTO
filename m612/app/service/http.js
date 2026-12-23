@@ -93,8 +93,10 @@ class Dashboard extends EventEmitter {
     this.routes.set('/api/state', { method: 'GET', run: () => this.state() })
     this.routes.set('/api/stream', { method: 'GET' })
     this.streams = new Set(); this.sentAt = -Infinity; this.timer = null; this.beat = null
+    // A quiet connection of the dashboard is kept for a long time. When this program could not run for a while, the press of "Stop"
+    // lies unread in such a connection, and with a short time here it would be closed before anybody has read it.
     this.server = http.createServer({ maxHeaderSize: 16 * 1024, headersTimeout: this.times.headersMs, requestTimeout: this.times.requestMs,
-      connectionsCheckingInterval: Math.min(1000, this.times.headersMs / 2), keepAliveTimeout: 15000, requireHostHeader: false, noDelay: true },
+      connectionsCheckingInterval: Math.min(1000, this.times.headersMs / 2), keepAliveTimeout: 600000, requireHostHeader: false, noDelay: true },
     (req, res) => this.handle(req, res).catch((e) => { this.log('A request could not be answered: ' + (e && e.stack || e)); res.destroy() }))
     this.server.maxConnections = MAX_CONNECTIONS
     this.server.on('clientError', (e, socket) => this.badClient(e, socket))

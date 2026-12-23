@@ -34,6 +34,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
     let seen = { ...all }
     for (const c of clips(e)) {      // from the inside to the outside; what was scrolled away in a list is not cut off
       if (empty(seen)) break
+      if (/^(took|table-hand)$/.test(e.className) && seen.t >= c.box.b - 1) { seen = { l: 0, r: 0, t: 0, b: 0 }; break }      // the time of a decision and the number of a hand are left out as a whole where the words before them need the room
       if (seen.l < c.box.l - 1.5 || seen.r > c.box.r + 1.5) out.push('cut off at the side by ' + label(c.e).slice(0, 60) + ': ' + label(n))
       if (c.hard && (seen.t < c.box.t - 2 || seen.b > c.box.b + 2)) out.push('cut off above or below by ' + label(c.e).slice(0, 60) + ': ' + label(n))
       seen = meet(seen, c.box)

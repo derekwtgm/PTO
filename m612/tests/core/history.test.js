@@ -111,6 +111,18 @@ test('a file that another program holds for a moment costs no line', async () =>
   assert.equal(h.problem, null); n = some(h, n, 10); await h.flush(); assert.deepEqual(numbers(dir), upTo(n))
 })
 
+test('a file that stays held does not hold up the file of the next session', async () => {
+  const dir = folder(), h = new History({ dir, againMs: 20 }); begin(h); some(h, 0, 5); await h.flush(); const [held] = fs.readdirSync(dir), real = fs.promises.appendFile, of = (f) => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  fs.promises.appendFile = async (file, text) => { if (path.basename(file) === held) throw Object.assign(new Error('held'), { code: 'EBUSY' }); return real(file, text) }
+  try {
+    some(h, 5, 5); h.end({}); await h.flush(); made++; begin(h, { id: 'eeeeeeee-1' }); for (let i = 0; i < 30; i += 10) { some(h, i, 10); await h.flush() } h.end({}); await h.flush()
+    const next = fs.readdirSync(dir).filter((f) => f !== held); assert.equal(next.length, 1); assert.deepEqual(of(next[0]).filter((x) => x.kind === 'decision').map((x) => x.n), upTo(30)); assert.equal(of(next[0]).at(-1).kind, 'end')
+    assert.equal(of(held).filter((x) => x.kind === 'decision').length, 5); assert.match(h.problem, /another program uses the file.*Play goes on/, 'still told')
+  } finally { fs.promises.appendFile = real }
+  const end = performance.now() + 3000; while (h.problem && performance.now() < end) await new Promise((r) => setTimeout(r, 10))
+  assert.equal(h.problem, null); assert.deepEqual(of(held).filter((x) => x.kind === 'decision').map((x) => x.n), upTo(10)); assert.equal(of(held).at(-1).kind, 'end')
+})
+
 test('a disk that is full in the middle of a line leaves no broken line', async () => {
   const dir = folder(), h = new History({ dir, againMs: 1e6 }); begin(h); let n = some(h, 0, 5); await h.flush()
   for (let i = 0; i < 3; i++) await failing('ENOSPC', async () => { n = some(h, n, 5); await h.flush() }, true)

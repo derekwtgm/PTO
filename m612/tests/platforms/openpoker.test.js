@@ -200,7 +200,7 @@ test('sitting out: the table is shown, nothing is played', async () => {
 
 test('no chips left: the connection ends and says how to go on', async () => {
   const r = await seated(); r.socket.say({ type: 'busted' })
-  ended(r, /chips at this table are used up.*Press Connect to buy in again with 2,000 chips/, { status: 'off' })
+  ended(r, /chips at this table are used up.*To buy in again with 2,000 chips, paste the key and press Connect\./, { status: 'off' })
   const q = await seated(), s = { ...say.state(), hand_id: 'h-2' }; Object.assign(s.players[3], { in_hand: false, stack: 0 }); s.actor_seat = 5
   q.socket.say(say.start(), { ...say.state(), actor_seat: 5 }, say.result(), { ...say.start(), hand_id: 'h-2' }, s); ended(q, /used up/, { status: 'off' })
   // before our first hand 0 chips can also mean that we have not bought in yet
@@ -384,11 +384,24 @@ test('no new hand for a minute: the page says that we wait, and names what it di
   r.socket.say({ ...say.start(), hand_id: 'h-2' }, { ...say.state(), hand_id: 'h-2', actor_seat: 5 }); await c.pass(61000); assert.equal(r.p.view().text, 'Playing hand 2'); r.p.disconnect(); await c.pass(61000); assert.equal(r.p.view().status, 'off')
 })
 
+test('blinds that come one after the other: until both are there, nobody has to ask us', async () => {
+  // whose turn the pictures name while the blinds come in: the first player to act, the one who has to put in a blind, or nobody
+  for (const [name, seat, actors] of [['first to act', 4, [4, 4, 4]], ['big blind', 3, [2, 3, 4]], ['small blind', 2, [2, 3, 4]], ['nobody', 4, [null, null, 4]]]) {
+    const r = await seated({ behave: () => ({ reply: answer('call') }) }), base = say.state()
+    const now = (i, sb, bb) => ({ ...base, pot: sb + bb, actor_seat: actors[i], hero: { ...base.hero, seat }, players: base.players.map((p) => { const bet = p.seat === 2 ? sb : p.seat === 3 ? bb : 0; return { ...p, bet, stack: 2000 - bet } }) })
+    r.socket.say({ ...say.start(), seat }, now(0, 0, 0), now(0, 10, 0), now(1, 10, 0), now(2, 10, 20)); assert.deepEqual([r.p.playing, r.p.view().status], [true, 'playing'], name + ': ' + r.p.view().text)
+    if (seat === 4) { r.socket.say(say.turn()); await settle(); assert.equal(r.socket.actions.length, 1, name + ': ' + r.p.view().text) }
+    r.p.disconnect()
+  }
+})
+
 test('a table that says it is played for real money gets no action, and the sentence says where that stands', async () => {
-  const money = { real_money: true, is_real_money: 'true', play_money: false, virtual: false, is_virtual: 'no', currency: 'USDC', chip_currency: 'usd', money_type: 'real_money', stakes: '$0.10/$0.20', limits: '0.10 / 0.20 EUR', table: { currency_code: 'EUR' } }
-  const play = { real_money: false, play_money: true, virtual_chips: 0, currency: 'chips', money_type: 'play_money', stakes: '10/20', season: { name: 'Season 16', prize: { amount: 25, currency: 'USDC' } }, credits: { currency: 'USDC', balance: 0 }, pro_price_usdc: 5, players_real: true, note: 'cash game' }
+  const money = [['real_money', true], ['is_real_money', 'true'], ['is_real', true], ['play_money', false], ['virtual', false], ['is_virtual', 'no'], ['currency', 'USDC'], ['chip_currency', 'usd'], ['currency', { code: 'USD', symbol: '$' }], ['money_type', 'real_money'],
+    ['table_type', 'real_money'], ['mode', 'real-money'], ['game_mode', 'real'], ['game', 'Real money table'], ['stakes', '$0.10/$0.20'], ['stakes', ['$0.10', '$0.20']], ['limits', '0.10 / 0.20 EUR'], ['levels', [{ stakes: { small: '0.10 USD' } }]], ['table', { currency_code: 'EUR' }]]
+  const play = { real_money: false, is_real: false, play_money: true, virtual_chips: 0, currency: 'chips', money_type: 'play_money', table_type: 'virtual', mode: 'play', stakes: ['10', '20'], season: { name: 'Season 16', prize: { amount: 25, currency: 'USDC' } }, credits: { currency: 'USDC', balance: 0 }, pro_price_usdc: 5, players_real: true,
+    note: 'cash game', message: 'No real money is at stake.', welcome: 'Real money is never used here' }
   const order = ['connected', 'joined', 'start', 'state', 'turn']
-  for (const [field, value] of Object.entries(money)) for (const where of order) {
+  for (const [field, value] of money) for (const where of order) {
     const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY)
     for (const k of order) if (r.p.playing) r.socket.say(k === where ? { ...say[k](), [field]: value } : say[k]())
     await settle(); ended(r, new RegExp('^Open Poker says that this is played for real money \\("' + field + '[.:].*"\\)\\. This program plays for virtual chips only\\. '), { name: where + ' ' + field })
@@ -548,7 +561,8 @@ test('emergency stop and disconnect at every stage: closed at once, nothing is s
     'waiting for the second try': () => asked({ behave: (q, n) => n === 1 ? { error: 'crash' } : { wait: 5 } }), 'sent, not accepted': () => raised(), 'accepted': async () => { const r = await raised(); r.socket.say(say.ack(r.socket.actions[0])); return r },
     'the hand is over': async () => { const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), say.result()); return r },
   }
-  const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length, before = timers()
+  const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length
+  let before = timers(); for (let same = 0; same < 5; same++) { await new Promise((x) => setTimeout(x, 10)); if (timers() !== before) { before = timers(); same = 0 } }      // what earlier tests have started runs out first
   for (const how of ['emergency', 'disconnect']) for (const [name, reach] of Object.entries(stages)) {
     const r = await reach(), where = how + ', ' + name, sent = () => r.socket.sent.length
     let count = null

@@ -1,7 +1,7 @@
 'use strict'
 // The whole service as a child process, with this test in the role of the launcher and of the dashboard, the real core and
 // the real solver. On Linux; with EMW_WINE the Windows files under Wine.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), net = require('node:net'), path = require('node:path')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), http = require('node:http'), net = require('node:net'), path = require('node:path')
 const { SERVICE, WINE, wait, until, folder, native, programFolder, withFakePlatform, Service, processes } = require('./helpers.js')
 const LINUX = { skip: WINE ? 'only on Linux: Windows has no such signals, and only developers start it this way' : false }
 
@@ -155,6 +155,24 @@ test('the solver is gone while tables play: the files are checked again, and lat
   await stream.when('told', (x) => x.diagnostics.find((d) => d.id === 'files').status === 'fail'); await wait(500); assert.deepEqual(asked(), ['check-files'], 'asked once'); assert.equal((await s.post('/api/session/resume')).json.code, 'solver-missing')
   fs.renameSync(exe + '.away', exe); files({ restored: ['x'] }); const again = await stream.when('ready again', (x) => x.session.reason && x.session.reason.code === 'ready-again', 20000); assert.equal(again.session.state, 'paused'); assert.match(again.session.reason.text, /Press Resume/); assert.equal(again.session.can.resume, true)
   await s.good('/api/session/resume'); await until('plays', async () => (await s.state()).session.totals.decisions > v.session.totals.decisions, 10000); assert.deepEqual(asked(), ['check-files'])
+})
+
+test('the solver is taken away right after the files were found complete: they are checked again', async () => {
+  let exe; const own = programFolder((a) => { withFakePlatform(a); exe = path.join(a, 'solver', WINE ? 'mwcli.exe' : 'mwcli'); fs.renameSync(exe, exe + '.away') }), s = await start({ app: own, solver: false }), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what)
+  const v = await until('its state is known', async () => { const x = await s.state(); return x.solver.status === 'missing' && x }, 10000); assert.equal(v.session.can.start, false); await until('asked', () => asked().length); await wait(700); assert.deepEqual(asked(), ['check-files'], 'asked once')
+  // the launcher finds it, brings it back and says so; later it is taken away again: a new question
+  const files = (o) => s.send({ op: 'files', result: { state: 'done', ok: true, count: 41, at: Date.now(), restored: [], problems: [], antivirus: false, text: 'x', ...o } })
+  files({ ok: false, antivirus: true, text: 'Windows Security removed a file.' }); await wait(300); assert.deepEqual(asked(), ['check-files']); fs.renameSync(exe + '.away', exe); files({ restored: ['x'] }); await until('ready', async () => (await s.state()).solver.status === 'ready', 20000)
+  await play(s, { speed: 'fast' }); await until('taken away', () => { try { fs.renameSync(exe, exe + '.away'); return true } catch { return false } }); await until('asked again', () => asked().length === 2, 10000); await wait(300); assert.deepEqual(asked(), ['check-files', 'check-files'])
+})
+
+// A PC that has no time for a program: paging, an antivirus scan, the way into sleep. The page has pressed the button and waits.
+test('a stop that is pressed while the service cannot run for 17 seconds is carried out afterwards', LINUX, async () => {
+  const s = await start(), agent = new http.Agent({ keepAlive: true, maxSockets: 1 }), sockets = new Set()
+  const ask = (method, where) => new Promise((resolve, reject) => { const r = http.request({ host: '127.0.0.1', port: s.port, path: where, method, agent, headers: { Authorization: 'Bearer ' + s.token } }, (a) => { let text = ''; a.on('data', (d) => { text += d }); a.on('end', () => resolve({ status: a.statusCode, json: JSON.parse(text) })) }); r.on('socket', (x) => sockets.add(x)); r.on('error', reject); r.end() })
+  await play(s, { speed: 'fast', tables: 2 }); assert.match((await ask('GET', '/api/state')).json.session.state, /^(checking|running)$/)
+  s.child.kill('SIGSTOP'); const answer = ask('POST', '/api/session/emergency'); answer.catch(() => {}); await wait(17000); s.child.kill('SIGCONT')
+  assert.equal((await answer).status, 200); assert.equal(sockets.size, 1, 'on the connection that was already open'); const v = await s.state(); assert.equal(v.session.state, 'emergency'); agent.destroy()
 })
 
 test('whether the emergency key belongs to the program is shown', async () => {

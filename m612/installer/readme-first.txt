@@ -37,8 +37,9 @@ many tables you want and click Start. The page Help explains the rest.
 
 To stop all play at once, press Ctrl + Alt + F12 or the red button.
 
-When you close the dashboard and no table is playing, the program ends after a
-few seconds.
+When you close the dashboard, the program ends after a few seconds. If tables
+are open, also when they are paused, they wait for you: click the small window
+in the taskbar and choose "Open dashboard".
 
 
 IF WINDOWS SHOWS "WINDOWS PROTECTED YOUR PC"
@@ -69,6 +70,8 @@ alarm, because few people have used these files so far.
      choose Allow or Restore.
   4. Start EightMax Workbench again. It puts missing files back by itself.
      If it still reports a problem, click "Check & repair".
+  5. If "EightMax Workbench" itself is gone, run Setup again, or extract the
+     ZIP file again. Your settings and history stay.
 
 Do not turn your virus protection off. It is not necessary.
 

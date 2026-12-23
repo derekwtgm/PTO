@@ -16,6 +16,8 @@
 //                          all: the complete test suite of the 6.6 release (about 50 minutes)
 //   --parts a,b            of: modules, solver, decisions, preview (default: all)
 //   --evidence <folder>    also write the results there, with the folder names of this computer replaced
+//   --again yes            --out is the folder of a complete earlier run with the same files: only the old tests that did not
+//                          end well there are run once more. All earlier results of these tests stay in the report
 //
 // On a busy computer a part can be disturbed, for example when Wine cannot start a program. What does not end well is run a
 // second time; the first result stays in the report, with its output. More than five such cases count as a failure.
@@ -47,7 +49,7 @@ function options(argv) {
   const o = { wine: 'wine', tests: 'quick', parts: PARTS.join() }, needed = ['base66', 'solver539', 'inputs', 'out'], folders = [...needed, 'solver538', 'preview610', 'evidence']
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i].replace(/^--/, '')
-    if (![...folders, 'wine', 'tests', 'parts'].includes(k) || argv[i + 1] === undefined) stop('unknown or incomplete option ' + argv[i] + ' (see the first lines of this file)')
+    if (![...folders, 'wine', 'tests', 'parts', 'again'].includes(k) || argv[i + 1] === undefined) stop('unknown or incomplete option ' + argv[i] + ' (see the first lines of this file)')
     o[k] = argv[i + 1]
   }
   for (const k of needed) if (!o[k]) stop('--' + k + ' is missing (see the first lines of this file)')
@@ -58,7 +60,7 @@ function options(argv) {
   const files = [[o.base66, 'src/engine.js'], [o.solver539, 'validation/5.39/benchmark.cjs'], [o.inputs, 'linux/mwcli'], [o.solver538, 'linux/mwcli'], [o.solver538, 'windows/mwcli.exe'], [o.preview610, 'm610/test.cjs']]
   for (const [dir, f] of files) if (dir && !fs.existsSync(path.join(dir, f))) stop('not found: ' + path.join(dir, f))
   if (/[^\w./-]/.test(o.out) || o.out.length > 50) stop('--out must be at most 50 characters long, without spaces: programs started by the old tests cannot work with other names: ' + o.out)
-  if (fs.existsSync(o.out) && fs.readdirSync(o.out).length) stop('--out must be a new or empty folder: ' + o.out)
+  if (o.again ? !fs.existsSync(path.join(o.out, 'results.json')) : fs.existsSync(o.out) && fs.readdirSync(o.out).length) stop(o.again ? '--again needs the results.json of an earlier run in ' + o.out : '--out must be a new or empty folder: ' + o.out)
   return o
 }
 
@@ -101,8 +103,8 @@ async function windowsNode(o, args, { cwd, out, err, node = path.join(o.out, 'wi
 }
 
 const fine = (r) => r.exit === 0
-/** Keeps the output of a first try beside the second one: "name.tap" becomes "name.first.tap". */
-const setAside = (...files) => { for (const f of files) if (fs.existsSync(f)) fs.renameSync(f, f.replace(/(\.\w+)$/, '.first$1')) }
+/** Keeps the output of a first try beside the second one: "name.tap" becomes "name.first.tap", that of a second try "name.second.tap". */
+const setAside = (...files) => { for (const f of files) if (fs.existsSync(f)) fs.renameSync(f, ['.first$1', '.second$1', '.third$1'].map((x) => f.replace(/(\.\w+)$/, x)).find((x) => !fs.existsSync(x))) }
 
 /** work() -> result. When the result is not well(), the work is done a second time, and the first result stays as .first. */
 async function twice(work, files, well = fine) {
@@ -142,6 +144,42 @@ const outcomes = (file) => (read(file).match(/^(not )?ok .*$/gm) || []).join('\n
 
 const good = (r) => r.exit === 0 && r.tests > 0 && r.failed === 0 && r.cancelled === 0 && r.passed + r.skipped === r.tests
 
+const say = (r) => (good(r) ? 'passed ' : 'FAILED ') + (r.passed ?? '?') + ' of ' + (r.tests ?? '?') + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + ' (' + r.seconds + ' s)'
+const well = (row) => good(row.old) && good(row.new) && row.sameOutcome
+
+/**
+ * One old test file in both copies, at the same time, so that both have the same conditions and can be compared; one after
+ * the other when the test looks for programs on the whole computer. Earlier results of the same file stay as .first.
+ */
+async function bothCopies(o, row, trees, logOf, isolated) {
+  const tapOf = (k) => logOf(k, row.file) + '.tap', errOf = (k) => logOf(k, row.file) + '.err', before = row.old && { old: row.old, new: row.new }
+  if (before) setAside(...Object.keys(trees).flatMap((k) => [tapOf(k), errOf(k)]))
+  const one = async ([k, tree]) => {
+    const dir = path.join(o.out, 'run', k), command = [process.execPath, '--test', '--test-reporter=tap', 'tests/' + row.file]
+    if (isolated) command.unshift('python3', path.join(__dirname, 'loopback.py'))
+    row[k] = { ...await run(command[0], command.slice(1), { cwd: tree, env: cleanEnv(dir), out: tapOf(k), err: errOf(k) }), ...tap(tapOf(k)), ...(before && { first: before[k] }) }
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  if (LIST.find((t) => t.file === row.file).apart) { row.apart = true; for (const x of Object.entries(trees)) await one(x) } else await Promise.all(Object.entries(trees).map(one))
+  row.sameOutcome = outcomes(tapOf('old')) === outcomes(tapOf('new'))
+}
+
+const totals = (rows) => Object.fromEntries(['old', 'new', 'wine'].map((k) => {
+  const ran = rows.map((r) => r[k]).filter(Boolean), sum = (f) => Math.round(ran.reduce((a, r) => a + (r[f] || 0), 0))
+  return [k, ran.length ? { files: ran.length, filesPassed: ran.filter(good).length, tests: sum('tests'), passed: sum('passed'), failed: sum('failed'), cancelled: sum('cancelled'), skipped: sum('skipped'), seconds: sum('seconds') } : 'not run']
+}))
+
+/** Only the old tests that did not end well in an earlier run, in the copies that this run made. Everything else is taken over. */
+async function again(o, report) {
+  const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-612') }, { rows } = report.modules.tests
+  const same = () => SEVEN.every((m) => [path.join(APP, 'engine', m.file), path.join(o.base66, 'src', m.file), ...Object.values(trees).map((t) => path.join(t, 'src', m.file))].every((f) => sha256(f) === m.sha256))
+  const logOf = (k, file) => path.join(o.out, 'logs', { old: 'tests-66', new: 'tests-app' }[k], file.replace('.test.cjs', ''))
+  if (!same()) stop('the modules are not the ones of the earlier run')
+  for (const row of rows) if (!well(row)) { await bothCopies(o, row, trees, logOf, report.modules.tests.withoutNetwork); console.log('      ' + row.file.replace('.test.cjs', '').padEnd(40) + '6.6 ' + say(row.old) + '   app ' + say(row.new)) }
+  if (!same()) report.modules.unchangedAfterTheTests = false
+  report.modules.tests.totals = totals(rows)
+}
+
 async function modules(o, report) {
   const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-612') }
   console.log('Copying the 6.6 folder twice')
@@ -160,27 +198,18 @@ async function modules(o, report) {
   })
   const list = LIST.filter((t) => o.tests === 'all' || t.quick)
   const changed = list.filter((t) => sums.get('tests/' + t.file) !== sha256(path.join(o.base66, 'tests', t.file))).map((t) => t.file)
-  const loopback = path.join(__dirname, 'loopback.py'), isolated = spawnSync('python3', [loopback, 'true']).status === 0
+  const isolated = spawnSync('python3', [path.join(__dirname, 'loopback.py'), 'true']).status === 0
   const rows = list.map((t) => ({ file: t.file, uses: t.uses, ...(t.reads && { reads: t.reads }) }))
   report.modules = { identity: identity(), tests: { set: o.tests, command: 'node --test --test-reporter=tap tests/<file>', changedTestFiles: changed, withoutNetwork: isolated, rows } }
   const logOf = (k, file) => path.join(o.out, 'logs', { old: 'tests-66', new: 'tests-app', wine: 'tests-app-wine' }[k], file.replace('.test.cjs', ''))
 
   console.log('Running ' + list.length + ' old test files on Linux, each with the 6.6 modules and with the modules of the app')
-  const say = (r) => (good(r) ? 'passed ' : 'FAILED ') + (r.passed ?? '?') + ' of ' + (r.tests ?? '?') + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + ' (' + r.seconds + ' s)'
   for (const [i, row] of rows.entries()) {
-    const name = row.file.replace('.test.cjs', ''), tapOf = (k) => logOf(k, row.file) + '.tap', errOf = (k) => logOf(k, row.file) + '.err'
-    // both copies at the same time, also the second time: only then can their results be compared
+    const name = row.file.replace('.test.cjs', '')
     for (const time of ['first', 'second']) {
-      const before = time === 'second' ? { old: row.old, new: row.new } : null
-      if (before) setAside(...Object.keys(trees).flatMap((k) => [tapOf(k), errOf(k)]))
-      await Promise.all(Object.entries(trees).map(async ([k, tree]) => {
-        const dir = path.join(o.out, 'run', k), command = [process.execPath, '--test', '--test-reporter=tap', 'tests/' + row.file]
-        if (isolated) command.unshift('python3', loopback)
-        row[k] = { ...await run(command[0], command.slice(1), { cwd: tree, env: cleanEnv(dir), out: tapOf(k), err: errOf(k) }), ...tap(tapOf(k)), ...(before && { first: before[k] }) }
-        fs.rmSync(dir, { recursive: true, force: true })
-      }))
-      row.sameOutcome = outcomes(tapOf('old')) === outcomes(tapOf('new'))
-      if (good(row.old) && good(row.new) && row.sameOutcome) break
+      const before = time === 'second'
+      await bothCopies(o, row, trees, logOf, isolated)
+      if (well(row)) break
       if (!before) console.log('      ' + name.padEnd(40) + 'a second time, because the first ended with: 6.6 ' + say(row.old) + ', app ' + say(row.new) + (row.sameOutcome ? '' : ', single tests ended differently'))
     }
     console.log(String(i + 1).padStart(4) + '  ' + name.padEnd(40) + '6.6 ' + say(row.old) + '   app ' + say(row.new))
@@ -197,10 +226,7 @@ async function modules(o, report) {
   }
   report.modules.campaign = await campaign(o, trees)
   report.modules.unchangedAfterTheTests = identity().every((m) => m.identical)
-  report.modules.tests.totals = Object.fromEntries(['old', 'new', 'wine'].map((k) => {
-    const ran = rows.map((r) => r[k]).filter(Boolean), sum = (f) => Math.round(ran.reduce((a, r) => a + (r[f] || 0), 0))
-    return [k, ran.length ? { files: ran.length, filesPassed: ran.filter(good).length, tests: sum('tests'), passed: sum('passed'), failed: sum('failed'), cancelled: sum('cancelled'), skipped: sum('skipped'), seconds: sum('seconds') } : 'not run']
-  }))
+  report.modules.tests.totals = totals(rows)
 }
 
 /** The tournament campaign of the release: a script plays complete tournaments and the rule audit checks every hand. */
@@ -431,6 +457,12 @@ async function main() {
   const o = options(process.argv.slice(2)), began = performance.now()
   try { os.setPriority(0, Math.max(15, os.getPriority(0))) } catch { /* only a courtesy to other programs */ }
   fs.mkdirSync(o.out, { recursive: true })
+  if (o.again) {
+    const report = json(path.join(o.out, 'results.json')), before = report.seconds
+    if (!report.modules || report.programs.some((p) => p.pinned === false)) stop('the earlier run is not complete')
+    await again(o, report)
+    return finish(o, report, before + Math.round((performance.now() - began) / 1000))
+  }
   findWine(o)
   const programs = [['linux/mwcli', o.inputs, PINS.linux['solver/mwcli'].sha256], ['windows/mwcli.exe', o.inputs, PINS.windows['solver/mwcli.exe'].sha256], ['windows/node.exe', o.inputs, PINS.windows['runtime/node.exe'].sha256],
     ...(o.solver538 ? [['linux/mwcli', o.solver538], ['windows/mwcli.exe', o.solver538, V538.sha256]] : [])]
@@ -440,15 +472,19 @@ async function main() {
   }) }
   const parts = { modules, solver, decisions, preview: o.preview610 && preview }
   for (const p of o.parts) await parts[p]?.(o, report)
+  finish(o, report, Math.round((performance.now() - began) / 1000))
+}
+
+function finish(o, report, seconds) {
   report.repeated = repeats(report)
   report.problems = judge(report)
-  report.seconds = Math.round((performance.now() - began) / 1000)
+  report.seconds = seconds
   fs.writeFileSync(path.join(o.out, 'results.json'), JSON.stringify(report, null, 1) + '\n')
   fs.writeFileSync(path.join(o.out, 'TABLES.md'), tables(report))
   if (o.evidence) publish(o, report, APP)
   if (report.repeated.length) console.log('\nRun a second time:\n  ' + report.repeated.map((r) => r.part + ', ' + r.where + ': first ' + r.first + ', then ' + r.then).join('\n  '))
   console.log(report.problems.length ? '\nNOT everything passed:\n  ' + report.problems.join('\n  ') : '\nEverything that ran passed.')
-  if (!o.wineWorks) console.log('The Windows parts were NOT RUN: Windows programs cannot be started here.')
+  if (!o.wineWorks && !o.again) console.log('The Windows parts were NOT RUN: Windows programs cannot be started here.')
   console.log('Results: ' + path.join(o.out, 'TABLES.md') + ' (' + report.seconds + ' s)')
   process.exit(report.problems.length ? 1 : 0)
 }

@@ -172,6 +172,7 @@ class BotTable {
   get due() {
     const h = this.#hand, p = h && !h.over && h.players && h.now.actor === h.seat && h.players.get(h.seat)
     if (!p || p.folded || p.stack === 0) return null
+    if (h.now.street === 0 && !h.actions.length && [...h.players.values()].every((q) => q.bet < h.blinds.bb)) return null      // the blinds are still being put in
     const rivals = [...h.players.values()].filter((q) => q !== p && !q.folded), behind = rivals.some((q) => q.bet > p.bet)
     if (!behind && !rivals.some((q) => q.stack > 0)) return null       // nobody is left who could still bet
     const old = h.mine && (h.mine.type === 'fold' || p.total !== h.mine.total || (!behind && STREETS[h.now.street] === h.mine.street))

@@ -8,9 +8,9 @@ const tally = (r) => r.passed === undefined ? 'exit ' + r.exit : (r.passed ?? '?
 
 /** Everything that did not end well the first time, or not in the same way with both sets of modules: what came first and what then. */
 function repeats(report) {
-  const out = [], add = (part, where, r, why) => { if (r?.first) out.push({ part, where, first: tally(r.first), why, then: tally(r) }) }
+  const out = [], earlier = (r) => r.first ? [...earlier(r.first), tally(r.first)] : [], add = (part, where, r, why) => { if (r?.first) out.push({ part, where, first: earlier(r).join('; then '), why, then: tally(r) }) }
   for (const r of report.modules?.tests.rows || []) {
-    const well = (x) => x.exit === 0 && !x.failed && !x.cancelled, bad = ['old', 'new'].filter((k) => r[k]?.first && !well(r[k].first))
+    const well = (x) => x.exit === 0 && !x.failed && !x.cancelled && (!x.first || well(x.first)), bad = ['old', 'new'].filter((k) => r[k]?.first && !well(r[k].first))
     for (const [k, where] of [['old', '6.6 modules'], ['new', 'modules of the app'], ['wine', 'modules of the app, Wine']]) {
       if (k === 'wine' || bad.includes(k)) add(r.file, where, r[k], (r[k]?.first?.failures || []).join('; ') || 'no result')
       else if (!bad.length) add(r.file, where, r[k], 'single tests ended differently with the two sets of modules')
@@ -90,6 +90,7 @@ function tables(report) {
   }
   out.push('## Run a second time', '', 'On a busy computer a part can be disturbed, for example when Wine cannot start a program. What did not end well was run a second time. Both results are kept: the tables above show the second one, and the output of the first is in the file with `.first` in its name.', '')
   if (report.repeated.length) table(['Part', 'Run', 'First result', 'What was wrong', 'Second result'], report.repeated.map((r) => [r.part, r.where, r.first, r.why, r.then])); else out.push('Nothing: everything ended well the first time.', '')
+  if (m?.tests.rows.some((r) => r.apart && r.old.first)) out.push('One of these tests, ' + m.tests.rows.filter((r) => r.apart).map((r) => '`' + r.file + '`').join(', ') + ', looks at its end for programs of its own kind on the whole computer. At first both copies ran at the same time, and one saw the program of the other. The last time they ran one after the other.', '')
   return out.join('\n')
 }
 

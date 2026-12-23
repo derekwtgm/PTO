@@ -10,7 +10,7 @@ namespace {
 constexpr UINT kReadyLimit = 40000, kSlowNote = 8000, kRestartPause = 500, kGoneLimit = 5000, kConnectLimit = 20000, kReconnectLimit = 10000, kReopenLimit = 6000, kConfirmLimit = 3000, kFatalLimit = 3000;
 constexpr UINT kQuitCloseInput = 2500, kQuitKill = 4000, kQuitLeave = 1500;
 constexpr ULONGLONG kTenMinutes = 10 * 60 * 1000;
-constexpr size_t kRestartsAllowed = 3, kAskedRepairsAllowed = 5;
+constexpr size_t kRestartsAllowed = 3;
 
 constexpr wchar_t kAllowSteps[] =
     L"1.  Click Open Windows Security.\n"
@@ -253,11 +253,7 @@ void Controller::onRequest(const std::string& what) {
   if (what == "check-files") {
     checkFiles(false);
   } else if (what == "repair-files") {
-    // The dashboard may repeat this by itself. A virus scanner that removes a file every time must not be fought forever.
-    const bool allowed = recent(askedRepairs_) < kAskedRepairsAllowed;
-    if (allowed) askedRepairs_.push_back(now);
-    else note(L"Too many repairs in ten minutes: only checking");
-    checkFiles(allowed);
+    checkFiles(true);  // always a press of a button; nothing repairs by itself again and again
   } else if (what == "open-logs" || what == "open-reports") {
     inBackground([folder = join(setup_.data, what == "open-logs" ? L"logs" : L"reports")] {
       makeFolders(folder);

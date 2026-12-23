@@ -99,7 +99,10 @@ export function createPlay({ tell, goTo, changed, online }) {
   const release = (id, button) => press(button, () => stuck() ? post('/api/session/resume') : post('/api/table/release', { table: id }), tell)
   /** Can a table on hold go on now? */
   const free = () => { const s = obj(state.session); return online() && ['checking', 'running', 'paused'].includes(s.state) && (!stuck() || obj(s.can).resume === true) }
-  function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed(); $('detail').focus() }
+  function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed()
+    // in a low window the page itself scrolls, and the table may be higher than the window: its top belongs below the bar
+    $('detail').focus({ preventScroll: true }); if (document.scrollingElement.scrollHeight > innerHeight + 1) $('detail').scrollIntoView({ block: 'start' })
+  }
   function close() {
     if (openId === null) return false
     const id = openId; openId = null; render(); changed()
@@ -219,7 +222,7 @@ function createDetail({ close, open, release, free, online, tell }) {
       if (d) {
         put(time, ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
         put(basis, d.exact ? 'every possible hand of the opponent, ' + whole(d.samples) + ' in all' : whole(d.samples) + ' calculated hands')
-        put(about, whole(stats.hands) + (stats.hands === 1 ? ' hand, ' : ' hands, ') + whole(stats.decisions) + ' decisions' + (num(stats.p50) !== null ? ', typical ' + ms(stats.p50) : '') + (num(stats.late) || num(stats.refused) ? ', ' + whole((num(stats.late) || 0) + (num(stats.refused) || 0)) + ' repeated' : ''))
+        put(about, whole(stats.hands) + (stats.hands === 1 ? ' hand, ' : ' hands, ') + whole(stats.decisions) + ' decisions' + (num(stats.p50) !== null ? ', typical ' + ms(stats.p50) : '') + ((n) => n ? ', ' + whole(n) + (n === 1 ? ' answer' : ' answers') + ' thrown away' : '')((num(stats.late) || 0) + (num(stats.refused) || 0)))
       }
       show(tour, !!t); if (t) put(tour, 'Tournament ' + whole(t.number) + ', level ' + whole(t.level) + ': blinds ' + whole(t.sb) + '/' + whole(t.bb) + ', ante ' + whole(t.ante) + '. ' + whole(t.left) + ' of ' + whole(t.players) + ' players left.' + (num(t.handsToNextLevel) === null ? '' : t.handsToNextLevel === 0 ? ' The blinds go up with the next hand.' : ' The blinds go up in ' + t.handsToNextLevel + (t.handsToNextLevel === 1 ? ' hand.' : ' hands.')) + (t.lastWinner ? ' Last winner: ' + t.lastWinner + '.' : ''))
       story.update(table)

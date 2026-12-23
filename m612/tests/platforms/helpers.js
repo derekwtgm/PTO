@@ -94,7 +94,7 @@ function fakeSocket(sockets, o = {}) {
 }
 
 const open = []
-require('node:test').after(() => { for (const p of open) p.emergency() })
+require('node:test').afterEach(() => { for (const p of open.splice(0)) p.emergency() })      // no connection and none of its timers outlives its test
 
 /** A connector with stand-ins for everything around it. */
 function rig(o = {}) {
