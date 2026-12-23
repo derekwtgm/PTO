@@ -101,8 +101,8 @@ WHAT THIS PROGRAM DOES NOT DO
   itself, for example to keep its list of dangerous websites up to date.
   EightMax Workbench itself sends nothing about your games.
 - It does not teach good poker. The solver uses a simple model and goes all-in
-  in nearly every hand. Its numbers are rough estimates and often too high. The
-  User Manual explains why, in chapter 5.
+  in nearly every hand. Its numbers are rough estimates. For calling very large
+  bets they are often much too high. The User Manual explains why (chapter 5).
 
 
 HOW TO REMOVE IT

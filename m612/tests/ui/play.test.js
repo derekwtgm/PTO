@@ -415,12 +415,12 @@ ui('a table opened in an ordinary window moves nothing: the bar with the five bu
   const late = (t) => t.t.status === 'playing' && t.actions.some((a) => a.street === 'river')
   for (let i = 0; i < 20000 && !late(d.f.tables[1]); i++) d.f.advance()
   assert.ok(late(d.f.tables[1]), 'a table with a long list of actions, up to the river'); d.f.pause(); d.f.push(); await d.drawn()
-  for (const [width, height] of [[1366, 768], [1280, 720], [1440, 900], [1920, 1080], [1100, 800]]) {
-    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80)
+  const stays = async (when) => assert.deepEqual(await d.page.evaluate(() => ({ bar: document.querySelector('.bar').getBoundingClientRect().top, page: document.scrollingElement.scrollTop, more: document.scrollingElement.scrollHeight - innerHeight })), { bar: 0, page: 0, more: 0 }, when)
+  for (const [width, height] of [[1366, 768], [1366, 696], [1280, 720], [1440, 900], [1536, 864], [1536, 792], [1920, 1080], [1100, 800]]) {
+    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); await stays(width + ' x ' + height + ', all tables')
     for (let i = 0; i < 4; i++) {
-      await d.page.locator('#grid .table-name').nth(i).click(); await d.$('detail').waitFor(); await d.page.waitForTimeout(80)
-      const v = await d.page.evaluate(() => ({ bar: document.querySelector('.bar').getBoundingClientRect().top, page: document.scrollingElement.scrollTop, more: document.scrollingElement.scrollHeight - innerHeight }))
-      assert.deepEqual(v, { bar: 0, page: 0, more: 0 }, width + ' x ' + height + ', table ' + (i + 1) + ', ' + d.f.tables[i].actions.length + ' actions'); await d.page.keyboard.press('Escape')
+      await d.page.locator('#grid .table-name').nth(i).click(); await d.$('detail').waitFor(); await d.page.waitForTimeout(80); await stays(width + ' x ' + height + ', table ' + (i + 1) + ', ' + d.f.tables[i].actions.length + ' actions')
+      await d.page.keyboard.press('Escape'); await d.$('grid').waitFor(); await stays(width + ' x ' + height + ', all tables again')
     }
   }
 })
