@@ -61,8 +61,8 @@ module.exports = [
   ['the dashboard is closed during a session', async (t) => {
     const edge = await browser(t, 'msedge'); await edge.register(); const l = t.start(await t.folder(), []); await l.ready(); await connected(l)
     await l.state({ state: 'running', text: '10 tables playing', playing: true }); await probe('close-browser', edge.calls()[0].process)
-    const v = await l.until('the question', (w) => w.headline === 'Play is paused because the dashboard was closed', 8000)
-    assert.match(v.body, /Click Open dashboard to go on with this session, or Exit to end it\./); assert.ok(!v.minimised); assert.match(v.all, /Dashboard\nClosed/)
+    const v = await l.until('the question', (w) => !w.minimised && w.headline === 'Play is paused because the dashboard was closed', 8000)
+    assert.match(v.body, /Click Open dashboard to go on with this session, or Exit to end it\./); assert.match(v.all, /Dashboard\nClosed/)
     await l.click('open'); await connected(l); assert.equal(edge.calls().length, 2)
     await l.click('open'); await sleep(1000); assert.equal(edge.calls().length, 2, 'an open dashboard is brought to the front, not opened twice')
     await l.close(); assert.equal(await l.end(), 0); await until('closed', 3000, async () => !(await open()).length)
@@ -71,7 +71,7 @@ module.exports = [
   ['the service starts again under an open dashboard', async (t) => {
     const edge = await browser(t, 'msedge'); await edge.register(); const l = t.start(await t.folder(), []); await l.ready(); await connected(l); await l.crash()
     await until('the second start', 8000, () => l.services().length === 2)
-    const v = await l.until('told', (w) => w.headline === 'The poker service was started again' && /Dashboard\nOpen/.test(w.all)); assert.ok(!v.minimised); await sleep(1500)
+    await l.until('told', (w) => !w.minimised && w.headline === 'The poker service was started again' && /Dashboard\nOpen/.test(w.all)); await sleep(1500)
     assert.equal(edge.calls().length, 1, 'the same window goes on'); await l.close(); assert.equal(await l.end(), 0)
   }],
 
@@ -85,7 +85,7 @@ module.exports = [
   ['a browser that shows nothing', async (t) => {
     const edge = await browser(t, 'msedge', { mode: 'silent' }), chrome = await browser(t, 'chrome'); await edge.register(); await chrome.register()
     const l = t.start(await t.folder(), []); await l.ready()
-    const v = await l.until('the advice', (w) => w.headline === 'The dashboard did not open', 26000); assert.match(v.body, /Click Open dashboard to try again/); assert.ok(!v.minimised)
+    const v = await l.until('the advice', (w) => !w.minimised && w.headline === 'The dashboard did not open', 26000); assert.match(v.body, /Click Open dashboard to try again/)
     await l.click('open'); await connected(l); assert.equal(chrome.calls().length, 1, 'then the next browser gets its turn'); await l.close(); assert.equal(await l.end(), 0)
   }],
 ]

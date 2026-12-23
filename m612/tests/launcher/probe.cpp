@@ -154,25 +154,35 @@ int main(int count, char** list) {
     return 0;
   }
   if (what == "list") {
-    std::string out = "[";
-    for (const Found& f : windowsLike(L"EightMaxWorkbench.")) {
-      RECT r{}, inside{};
-      GetWindowRect(f.window, &r);
-      GetClientRect(f.window, &inside);
-      out += std::string(out.size() > 1 ? "," : "") + "{\"class\":" + jsonText(f.type) + ",\"process\":" + std::to_string(f.process) + ",\"title\":" + jsonText(textOf(f.window)) + ",\"visible\":" + (IsWindowVisible(f.window) ? "true" : "false") + ",\"minimised\":" + (IsIconic(f.window) ? "true" : "false") + ",\"front\":" + (GetForegroundWindow() == f.window ? "true" : "false") +
-             ",\"rect\":[" + std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom) + "],\"client\":[" + std::to_string(inside.right) + "," + std::to_string(inside.bottom) + "],\"parts\":[";
-      GUITHREADINFO focus{};
-      focus.cbSize = sizeof focus;
-      GetGUIThreadInfo(GetWindowThreadProcessId(f.window, nullptr), &focus);
-      bool first = true;
-      for (HWND child = GetWindow(f.window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
-        GetWindowRect(child, &r);
-        MapWindowPoints(nullptr, f.window, reinterpret_cast<POINT*>(&r), 2);
-        out += std::string(first ? "" : ",") + "{\"id\":" + std::to_string(GetDlgCtrlID(child)) + ",\"text\":" + jsonText(textOf(child)) + ",\"shown\":" + ((GetWindowLongW(child, GWL_STYLE) & WS_VISIBLE) ? "true" : "false") + ",\"enabled\":" + (IsWindowEnabled(child) ? "true" : "false") + ",\"focus\":" + (focus.hwndFocus == child ? "true" : "false") +
-               ",\"rect\":[" + std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom) + "]}";
-        first = false;
+    const auto picture = [] {
+      std::string out = "[";
+      for (const Found& f : windowsLike(L"EightMaxWorkbench.")) {
+        RECT r{}, inside{};
+        GetWindowRect(f.window, &r);
+        GetClientRect(f.window, &inside);
+        out += std::string(out.size() > 1 ? "," : "") + "{\"class\":" + jsonText(f.type) + ",\"process\":" + std::to_string(f.process) + ",\"title\":" + jsonText(textOf(f.window)) + ",\"visible\":" + (IsWindowVisible(f.window) ? "true" : "false") + ",\"minimised\":" + (IsIconic(f.window) ? "true" : "false") + ",\"front\":" + (GetForegroundWindow() == f.window ? "true" : "false") +
+               ",\"rect\":[" + std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom) + "],\"client\":[" + std::to_string(inside.right) + "," + std::to_string(inside.bottom) + "],\"parts\":[";
+        GUITHREADINFO focus{};
+        focus.cbSize = sizeof focus;
+        GetGUIThreadInfo(GetWindowThreadProcessId(f.window, nullptr), &focus);
+        bool first = true;
+        for (HWND child = GetWindow(f.window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+          GetWindowRect(child, &r);
+          MapWindowPoints(nullptr, f.window, reinterpret_cast<POINT*>(&r), 2);
+          out += std::string(first ? "" : ",") + "{\"id\":" + std::to_string(GetDlgCtrlID(child)) + ",\"text\":" + jsonText(textOf(child)) + ",\"shown\":" + ((GetWindowLongW(child, GWL_STYLE) & WS_VISIBLE) ? "true" : "false") + ",\"enabled\":" + (IsWindowEnabled(child) ? "true" : "false") + ",\"focus\":" + (focus.hwndFocus == child ? "true" : "false") +
+                 ",\"rect\":[" + std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom) + "]}";
+          first = false;
+        }
+        out += "]}";
       }
-      out += "]}";
+      return out;
+    };
+    // A picture is taken in steps, and the window can change between them. It counts when the next one is the same.
+    std::string before, out = picture();
+    for (int i = 0; i < 20 && out != before; i++) {
+      Sleep(10);
+      before = out;
+      out = picture();
     }
     printf("%s]\n", out.c_str());
     return 0;

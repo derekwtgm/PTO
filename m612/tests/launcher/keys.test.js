@@ -23,7 +23,7 @@ module.exports = [
     const other = await probeStart('front', 6000); await l.until('behind', (w) => !w.front)
     type('a', 'Control_L+Alt_L+F12')
     await until('the message', 5000, () => l.received('emergency').length === 1); assert.equal(l.received('emergency')[0].source, 'hotkey')
-    const v = await l.until('the window shows it', (w) => w.headline === 'Emergency stop: all play has stopped'); assert.ok(!v.minimised && !v.front, 'visible, but the user keeps typing where he was')
+    const v = await l.until('the window shows it', (w) => !w.minimised && w.headline === 'Emergency stop: all play has stopped'); assert.ok(!v.front, 'visible, but the user keeps typing where he was')
     // Windows sends typed text to the window in front. Wine without a window manager sends it to the window that was shown
     // last, so the text itself proves nothing here; that a stray letter does no harm can be tested.
     type('Escape', 'x', 'c'); await other.ended; assert.equal(l.code, undefined); assert.equal(l.log().match(/Files: /g).length, 1)
