@@ -8,11 +8,11 @@ const tally = (r) => r.passed === undefined ? 'exit ' + r.exit : (r.passed ?? '?
 
 /** Everything that did not end well the first time, or not in the same way with both sets of modules: what came first and what then. */
 function repeats(report) {
-  const out = [], earlier = (r) => r.first ? [...earlier(r.first), tally(r.first)] : [], add = (part, where, r, why) => { if (r?.first) out.push({ part, where, first: earlier(r).join('; then '), why, then: tally(r) }) }
+  const out = [], earlier = (r) => r.first ? [...earlier(r.first), tally(r.first)] : [], failed = (r) => r?.first ? [...failed(r.first), ...(r.first.failures || [])] : [], add = (part, where, r, why) => { if (r?.first) out.push({ part, where, first: earlier(r).join('; then '), why, then: tally(r) }) }
   for (const r of report.modules?.tests.rows || []) {
     const well = (x) => x.exit === 0 && !x.failed && !x.cancelled && (!x.first || well(x.first)), bad = ['old', 'new'].filter((k) => r[k]?.first && !well(r[k].first))
     for (const [k, where] of [['old', '6.6 modules'], ['new', 'modules of the app'], ['wine', 'modules of the app, Wine']]) {
-      if (k === 'wine' || bad.includes(k)) add(r.file, where, r[k], (r[k]?.first?.failures || []).join('; ') || 'no result')
+      if (k === 'wine' || bad.includes(k)) add(r.file, where, r[k], failed(r[k]).join('; ') || 'no result')
       else if (!bad.length) add(r.file, where, r[k], 'single tests ended differently with the two sets of modules')
     }
   }

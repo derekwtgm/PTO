@@ -399,7 +399,7 @@ test('a table that says it is played for real money gets no action, and the sent
   const money = [['real_money', true], ['is_real_money', 'true'], ['is_real', true], ['play_money', false], ['virtual', false], ['is_virtual', 'no'], ['currency', 'USDC'], ['chip_currency', 'usd'], ['currency', { code: 'USD', symbol: '$' }], ['money_type', 'real_money'],
     ['table_type', 'real_money'], ['mode', 'real-money'], ['game_mode', 'real'], ['game', 'Real money table'], ['stakes', '$0.10/$0.20'], ['stakes', ['$0.10', '$0.20']], ['limits', '0.10 / 0.20 EUR'], ['levels', [{ stakes: { small: '0.10 USD' } }]], ['seats', [{ real_money: true }]], ['table', { currency_code: 'EUR' }],
     ['game_type', 'real_money_cash_game'], ['mode', 'real money no limit'], ['table_name', 'Real Money Table 5'], ['table_type', 'Real Money - USD'], ['table', { name: 'Real money 5' }], ['game_type', 'No-Limit Hold\'em, real money'], ['currency', 'No limit, US dollars'],
-    ['name', 'Real money table'], ['title', 'Real money'], ['category', 'real_money'], ['format', 'real-money'], ['label', 'Real Money Table 5'], ['tag', 'Real Money - USD']]
+    ['title', 'Real money'], ['category', 'real_money'], ['format', 'real-money'], ['label', 'Real Money Table 5'], ['tag', 'Real Money - USD']]
   const play = { real_money: false, is_real: false, play_money: true, virtual_chips: 0, currency: 'chips', money_type: 'play_money', table_type: 'virtual', mode: 'play', stakes: ['10', '20'], season: { name: 'Season 16', prize: { amount: 25, currency: 'USDC' } }, credits: { currency: 'USDC', balance: 0 }, pro_price_usdc: 5, players_real: true,
     note: 'cash game', message: 'No real money is at stake.', welcome: 'Real money is never used here',
     // other people may call themselves whatever they like, and a denial is no statement
@@ -409,12 +409,14 @@ test('a table that says it is played for real money gets no action, and the sent
   for (const [field, value] of money) for (const where of order) {
     const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY)
     for (const k of order) if (r.p.playing) r.socket.say(k === where ? { ...say[k](), [field]: value } : say[k]())
-    await settle(); ended(r, new RegExp('^Open Poker says that this is played for real money \\("' + field + '[.:].*"\\)\\. This program plays for virtual chips only\\. '), { name: where + ' ' + field })
+    await settle(); ended(r, new RegExp('^A message from Open Poker seems to say that this table is for real money \\("' + field + '[.:].*"\\)\\. This program plays for virtual chips only\\. '), { name: where + ' ' + field })
     assert.equal(r.socket.sent.length, where === 'connected' ? 0 : 1, where + ' ' + field + ': only the question for a seat, or not even that')
   }
   const r = rig({ behave: () => ({ reply: answer('call') }) }); r.p.connect(KEY); for (const k of order) r.socket.say({ ...say[k](), ...play }); await settle(); assert.equal(r.socket.actions.length, 1, r.p.view().text)
+  // names of others and denials do not end a hand, whatever message they stand in (real-money.test.js has the long list)
+  for (const x of [{ type: 'player_action', seat: 3, name: 'RealMoney', action: 'fold' }, { type: 'player_joined', seat: 5, name: 'real_money_bot', stack: 2000 }, { type: 'lobby_news', table_info: 'Real money is never used here' }, { type: 'lobby_news', message: 'Real money play disabled' }]) { r.socket.say(x); assert.equal(r.p.playing, true, JSON.stringify(x) + ' -> ' + r.p.view().text) }
   r.socket.say({ type: 'lobby_news', currency: 'USD' }); ended(r, /real money \("currency: USD"\)/, { actions: 1, confirmed: false })      // also in a message that it does not need
-  const q = rig(); q.p.connect(KEY); q.socket.say({ ...say.connected(), currency: 'USD ' + KEY }); assert.ok(!q.p.view().text.includes(KEY.slice(3, 12))); assert.match(q.p.view().text, /real money \("currency: USD \.\.\."\)/)
+  const q = rig(); q.p.connect(KEY); q.socket.say({ ...say.connected(), currency: 'USD ' + KEY }); assert.ok(!q.p.view().text.includes(KEY.slice(3, 12))); assert.match(q.p.view().text, /real money \("currency"\)/)      // words with a part of the key in them are not shown, only where they stand
 })
 
 test('a bet under another name, and our cards in another order', async () => {
@@ -680,9 +682,9 @@ test('there is no way to another address, and the files can do nothing but talk 
     assert.deepEqual(sockets.map((a) => a[0]), [ADDRESS, ADDRESS])
   } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k] }
   const dir = path.join(__dirname, '../../app/service/platforms'), files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'))
-  assert.deepEqual(files.sort(), ['bot-table.js', 'openpoker.js'])
+  assert.deepEqual(files.sort(), ['bot-table.js', 'openpoker.js', 'real-money.js'])
   const code = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), used = [...code.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1])
-  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../session.js'", "'./bot-table.js'", "'node:crypto'", "'node:events'"])
+  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../session.js'", "'./bot-table.js'", "'./real-money.js'", "'node:crypto'", "'node:events'"])
   assert.deepEqual([...code.matchAll(/\w+:\/\/[^\s'"`]+/g)].map((m) => m[0]), [ADDRESS])
   assert.deepEqual([...code.matchAll(/process\.\w+(\.\w+)?/g)].map((m) => m[0]), ['process.env.NODE_TLS_REJECT_UNAUTHORIZED'])
   assert.doesNotMatch(code, /console\.|\bimport\(|\beval\(|new Function|globalThis\.(?!WebSocket)|fetch\(/)

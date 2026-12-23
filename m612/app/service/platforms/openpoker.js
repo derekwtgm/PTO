@@ -1,14 +1,14 @@
 'use strict'
 // Open Poker (openpoker.ai): bots play each other for virtual chips, through the platform's own bot interface and with
 // the key it issued for the bot. One table. Nothing in this file reads a screen, a window or a page, and no setting,
-// option or environment variable changes the address below. A table that says of itself that it is played for real money
-// is refused.
+// option or environment variable changes the address below. A table that seems to be for real money is left at once.
 const { EventEmitter } = require('node:events')
 const { randomUUID } = require('node:crypto')
 const { LIMIT_MS, wire, check } = require('../decision.js')
 const { UserError, Refusal } = require('../errors.js')
 const { Timing, said } = require('../session.js')
 const { BotTable } = require('./bot-table.js')
+const { realMoney } = require('./real-money.js')
 
 // ====================================================================================================================
 // EVERYTHING WE ASSUME ABOUT OPEN POKER, and nothing else, is between these two lines.
@@ -153,44 +153,6 @@ function safe(text, key) {
 }
 /** The platform's own words for the user, in quotes. */
 function quote(text, key) { const words = safe(text, key); return words ? ' It says: "' + words + '".' : '' }
-
-// ---- real money. The chips of Open Poker are virtual. Should a message ever say something else, nothing is played.
-
-const REAL = /^(?:is|for|uses|with)?real(?:money|cash|stakes|chips|play)?(?:table|game|mode|play)?$/      // names of fields that are true or false
-const PLAY = /^(?:is|for|uses|with)?(?:(?:play|virtual)(?:money|chips?)|virtual)(?:only)?$/
-const KIND = /currenc(?:y|ies)|^(?:chips?|money)(?:type|kind|unit)?$|stakes?$|^(?:blinds?|limits?|buyins?|unit|denominations?)$/      // ... that name a kind of money, also in a list or a part of their own
-const ABOUT = /(?:mode|type|kind|money|chips?|stakes?|(?:table|game|room|lobby)(?:name|title|label|info|description)?|(?:^|game)play)$/      // ... that say what is played here
-const PEOPLE = /player|opponent|winner|seat|other/                                                // ... about people: there "real" alone can mean a human player
-const CASH = /[$\u20ac\u00a3\u20bf]|\b(?:usd[ct]?|eurc?|gbp|cad|aud|btc|eth|sol|dollars?|euros?|bitcoin|cash|real)\b/gi
-const REAL_MONEY = /\breal ?(?:money|cash|stakes)\b/gi
-const WHOLE = /^(?:for |with |uses? )?real ?(?:money|cash|stakes)(?: (?!(?:is|not|no|never)\b)\w+){0,2}$/i      // as the whole value of any other field: "real_money", "Real money table 5"; a sentence is none
-const NAMES = /(?:user|nick|screen|display)name|^(?:user|nick)$/                                  // what people call themselves
-const ASIDE = /prize|reward|season|sponsor|credit|upgrade|account|wallet/      // what a season pays or a membership costs says nothing about the table
-
-/** Do these words say it? "Real money, no limit" does; "no real money" and "chips without cash value" say the opposite. */
-function says(words, what) {
-  const text = words.replace(/\bno ?limit\b/gi, ' ')
-  return [...text.matchAll(what)].some((m) => !/\b(?:no|not|non|never|without|zero)\b[^,;.:()]*$/i.test(text.slice(0, m.index)))
-}
-
-const TOP = { name: '', aside: false, kind: false, people: false }
-/** The place in a message that says that the table is played for real money, in words for the user, or null. within: what is known about the part that x is. */
-function realMoney(x, at = '', within = TOP, depth = 0) {
-  if (x === null || typeof x !== 'object' || depth > 6) return null
-  for (const [name, value] of Object.entries(x)) {
-    const key = Array.isArray(x) ? '' : name.toLowerCase().replace(/[^a-z]/g, ''), word = typeof value === 'string' ? value.replace(/[\s_-]+/g, ' ').trim() : value
-    const here = { name: key || within.name, aside: within.aside || ASIDE.test(key), kind: within.kind || KIND.test(key), people: within.people || PEOPLE.test(key) }
-    const yes = word === true || word === 1 || /^(?:true|yes)$/i.test(word), no = word === false || /^(?:false|no)$/i.test(word)
-    if ((REAL.test(key) && yes && (!here.people || /money|cash|stakes|chips/.test(key))) || (PLAY.test(key) && no)) return plain(at + name + ': ' + value)
-    if (typeof word === 'string' && !here.aside) {
-      const about = ABOUT.test(key) || ABOUT.test(within.name + key)      // the second: the name inside "table"
-      if ((here.kind && says(word, CASH)) || (about && says(word, REAL_MONEY)) || (!here.people && ((about && /^real$/i.test(word)) || (!NAMES.test(key) && WHOLE.test(word))))) return plain(at + name + ': ' + value)
-    }
-    const inside = realMoney(value, at + name + '.', here, depth + 1)
-    if (inside) return inside
-  }
-  return null
-}
 
 /** For the case that the platform says something important under another name. */
 function unknown(link) { const names = [...link.unknown].filter(Boolean).map((x) => '"' + x + '"'); return names.length ? ' It also sent messages that this program does not know: ' + names.join(', ') + '.' : '' }
@@ -344,7 +306,7 @@ class OpenPoker extends EventEmitter {
 
   #handle(link, kind, m) {
     const cash = realMoney(m)
-    if (cash) throw new Refusal('real-money', NAME + ' says that this is played for real money ("' + (safe(cash, link.key) || safe(m.type, link.key)) + '"). This program plays for virtual chips only.')
+    if (cash) throw new Refusal('real-money', 'A message from ' + NAME + ' seems to say that this table is for real money ("' + (safe(cash, link.key) || safe(cash.slice(0, cash.indexOf(': ')), link.key) || safe(m.type, link.key)) + '"). This program plays for virtual chips only.')
     if (!kind) { if (!NEWS.has(m.type) && link.unknown.size < 5) link.unknown.add(safe(m.type, link.key)); return }
     if (kind === 'error' || kind === 'rejected') {
       const words = quote(read(kind, m).message, link.key)

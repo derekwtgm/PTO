@@ -21,6 +21,8 @@ real PC can show is in section 5 of the progress report.
 | `stability.txt`, `stability.json` | Long run with ten tables: one session over a third of the time, then many short ones. All rules are checked in every state, and the history files after every session | Linux |
 | `style.json` | How the solver plays: how often somebody goes all-in, and what its estimates are worth. A measurement, nothing to pass | Linux, real solver |
 | `regression/` | The tests of milestone 6.6, 6.10 and of the solver 5.39 | Linux and Wine |
+| `build.txt` | What the build program wrote while it made these files | Linux |
+| `report-values.json` | The numbers printed in the progress report, collected from the results above | |
 
 In the logs the folder names of the computer are replaced by words in angle brackets, such as `<work>`.
 

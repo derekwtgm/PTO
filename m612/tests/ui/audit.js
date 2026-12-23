@@ -93,6 +93,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
     const words = e.getAttribute('aria-label') || by || [...(e.labels || [])].map((l) => l.textContent).join(' ') || e.textContent || e.title
     if (!words.trim()) out.push('has no name for screen readers: ' + label(e))
   }
+  for (const name of ['aria-describedby', 'aria-labelledby', 'aria-controls']) for (const e of document.querySelectorAll('[' + name + ']')) for (const id of e.getAttribute(name).split(/\s+/)) if (!document.getElementById(id)) out.push(name + ' of ' + label(e) + ' points to nothing: ' + id)
   for (const e of document.querySelectorAll('.mark')) if (shown(e) && !e.closest('.brand') && !(e.parentElement.textContent || '').trim()) out.push('a lamp without words: ' + label(e.parentElement))
   // the name of a table is a small button, but a click anywhere on the table does the same
   for (const e of document.querySelectorAll('button:not(.table-name), summary, .seg label, .count-box, .kind, .switch')) if (shown(e)) { const r = e.getBoundingClientRect(); if (r.height < 16 || r.width < 24) out.push('too small to hit (' + r.width.toFixed(0) + 'x' + r.height.toFixed(0) + '): ' + label(e)) }

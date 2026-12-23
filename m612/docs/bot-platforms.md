@@ -7,6 +7,7 @@ platform gives the user a key for a bot; the connector signs in with it and play
 |---|---|
 | `openpoker.js` | The connector for Open Poker: the message format, the connection, the order of things |
 | `bot-table.js` | The bookkeeping every connector needs: who has how many chips, does everything add up, what is asked of the solver, what the dashboard shows. It knows no messages and no network |
+| `real-money.js` | Finds plain statements that a table is for real money: a field `real_money`, a currency, an amount like "$1/$2", a table type, a sentence. Names of players, denials and prizes do not count. Every connector must ask it about every message and leave when it finds one |
 
 **Open Poker is not verified.** Nobody has compared the assumptions at the top of `openpoker.js` with the live service. That
 is why `view().verified` is `false` and the dashboard says so. See "Checking Open Poker" below.
@@ -22,7 +23,7 @@ A platform qualifies only if all of this is true:
    settle it, there is no connector.
 
 What a program can check itself is less than that: it only knows what the platform tells it. So every connector ends the
-connection as soon as a message says that a table is played for real money (`realMoney()` in `openpoker.js`), and the page
+connection as soon as a message says that a table is played for real money (`real-money.js`), and the page
 "Bot platforms" asks the user to use only a key for virtual chips.
 
 Never part of a connector, not even as an option, a test switch or a "for later":

@@ -16,7 +16,7 @@ export class LineChart {
     this.svg = svg('svg', { class: 'plot', role: 'img', tabindex: '0', 'aria-labelledby': this.id + '-t', 'aria-describedby': this.id + '-d' })
     this.grid = svg('g'); this.lines = svg('g'); this.marks = svg('g'); this.svg.append(this.grid, this.lines, this.marks)
     this.tip = el('div', { class: 'tip', hidden: true }); this.words = el('p', { class: 'sr', id: this.id + '-d' }); this.empty = el('p', { class: 'chart-empty' }, 'Nothing measured yet.')
-    this.box = el('div', { class: 'plot-box' }, this.svg, this.empty, this.tip); if (o.height) this.box.style.height = o.height + 'rem'
+    this.box = el('div', { class: 'plot-box' }, this.svg, this.words, this.empty, this.tip); if (o.height) this.box.style.height = o.height + 'rem'
     this.table = el('table', { class: 'data' }); this.details = el('details', { class: 'as-table' }, el('summary', {}, 'Show as numbers'), el('div', { class: 'scroll' }, this.table))
     this.details.addEventListener('toggle', () => this.fillTable())
     this.node = el('figure', { class: 'chart' }, el('figcaption', {}, el('h3', { id: this.id + '-t' }, o.title), o.series.length > 1 ? null : this.now, o.about ? el('p', { class: 'hint' }, o.about) : null), legend, this.box, this.details)

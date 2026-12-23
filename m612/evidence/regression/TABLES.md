@@ -569,7 +569,7 @@ On a busy computer a part can be disturbed, for example when Wine cannot start a
 
 | Part | Run | Earlier results | What was wrong | Last result |
 | --- | --- | --- | --- | --- |
-| solver-faults-0370m64.test.cjs | 6.6 modules | 42 passed, 1 failed, 3 skipped, exit 1; then 42 passed, 0 failed, 3 skipped, exit 0 | no result | 42 passed, 0 failed, 3 skipped, exit 0 |
+| solver-faults-0370m64.test.cjs | 6.6 modules | 42 passed, 1 failed, 3 skipped, exit 1; then 42 passed, 0 failed, 3 skipped, exit 0 | <out>/tree-66/tests/solver-faults-0370m64.test.cjs | 42 passed, 0 failed, 3 skipped, exit 0 |
 | solver-faults-0370m64.test.cjs | modules of the app | 42 passed, 0 failed, 3 skipped, exit 0; then 42 passed, 1 failed, 3 skipped, exit 1 | <out>/tree-612/tests/solver-faults-0370m64.test.cjs | 42 passed, 0 failed, 3 skipped, exit 0 |
 
 One of these tests, `solver-faults-0370m64.test.cjs`, looks at its end for programs of its own kind on the whole computer. At first both copies ran at the same time, and one saw the program of the other. The last time they ran one after the other.

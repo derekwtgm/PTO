@@ -18,7 +18,8 @@ const started = windows.find((x) => /^the program starts/.test(x.name)).detail, 
   [key + '.minutes']: Math.round(x.minutes), [key + '.tables']: x.tables, [key + '.decisions']: n(x.decisions), [key + '.late']: n(x.late), [key + '.p50']: Math.round(x.decisionTimeMs.p50), [key + '.p95']: Math.round(x.decisionTimeMs.p95), [key + '.max']: n(Math.round(x.decisionTimeMs.max)) })
 const counts = ({ seconds, ...x }) => JSON.stringify(x), range = (x) => (x.mean < 0 ? '−' : '+') + Math.abs(x.mean).toFixed(1) + ' ± ' + x.plusMinus.toFixed(1)
 if (!(r.stability.problems >= 0)) fail('The long run does not say how many problems it had')
-const style = json(evidence, 'style.json').settings.flatMap((s, i) => [['hands', n(s.hands)], ['allIn', Math.round(s.handsWithAllInPercent)], ['said', range(s.callsWithEverything.estimatedBB)], ['got', range(s.callsWithEverything.realBB)]].map(([k, v]) => ['style.' + i + '.' + k, v]))
+const played = json(evidence, 'style.json').settings, style = played.flatMap((s, i) => [['hands', n(s.hands)], ['allIn', Math.round(s.handsWithAllInPercent)], ['said', range(s.callsWithEverything.estimatedBB)], ['got', range(s.callsWithEverything.realBB)]].map(([k, v]) => ['style.' + i + '.' + k, v]))
+if (played.some((s) => s.callsWithEverything.realBB.mean <= 0 || s.callsWithEverything.tooHighByBB.mean <= 0)) fail('The report says that calls for the whole stack won chips on average, and less than estimated. The measurement does not: change the text')
 if (counts(totals.old) !== counts(totals.new)) fail('The old tests ended differently: ' + JSON.stringify(totals))
 
 const values = {
