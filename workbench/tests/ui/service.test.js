@@ -64,7 +64,7 @@ on('tournaments with prizes and rising blinds, and the emergency stop', { size: 
   // paused at a moment with a decision on the first table; right after a new tournament began there is none
   for (let i = 0; i < 10; i++) { await d.page.click('#do-pause'); await d.says('#notes', 'You pressed Pause.'); if ((await until((s) => s.session.state === 'paused')).tables[0].decision) break; await d.page.click('#do-resume'); await d.says('#s-play', '2 tables playing'); await sleep(200) }
   await d.clean('a real tournament')
-  await d.page.click('#grid .table-name >> nth=0'); await d.says('.detail .tour', /^Tournament \d+, level \d+: blinds \d+\/\d+, ante \d+\. \d of 6 players left/); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.clean('a real tournament in detail'); await d.page.click('.detail-back')
+  await d.page.click('#grid .table-name >> nth=0'); await d.says('.detail .tour', /^Tournament \d+, level \d+\. Blinds \d+\/\d+, ante \d+ from everybody\. \d of 6 players left/); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.clean('a real tournament in detail'); await d.page.click('.detail-back')
   await d.page.click('#do-resume'); await d.says('#s-play', '2 tables playing'); await d.page.keyboard.press('Escape'); await d.says('#s-play', 'Emergency stop'); await d.clean('emergency stop'); await d.page.locator('#notes button', { hasText: 'Reset' }).click(); await d.says('#s-play', 'Ready to start')
 })
 
