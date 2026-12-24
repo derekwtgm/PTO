@@ -71,26 +71,26 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
 async function run(o) {
   const { UserError } = require('./errors.js'), { Dashboard, refusal } = require('./http.js'), { Settings } = require('./settings.js'), { Monitor } = require('./monitor.js')
   const { Diagnostics, PcTest, SolverCheck, stamp } = require('./checks.js'), { Study } = require('./study.js')
-  const { Solver } = require('./solver.js'), { History } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js')
+  const { Solver } = require('./solver.js'), { History, nameOf } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js'), { Saves, isId } = require('./saves.js'), { frames } = require('./replay.js')
 
   const info = JSON.parse(fs.readFileSync(path.join(APP, 'build.json'), 'utf8'))
   const app = { name: info.name, version: info.version, milestone: info.milestone, build: info.build }
   const folder = (name) => path.join(o.data, name)
   // Windows starts a program with a very long path only when the path is written in its long form.
   const program = (file) => { const full = path.join(APP, ...file.split('/')); return full.length < 240 ? full : path.toNamespacedPath(full) }
-  for (const name of ['history', 'reports']) try { fs.mkdirSync(folder(name), { recursive: true }) } catch (e) { log('The folder "' + name + '" could not be made: ' + e.code) }
+  for (const name of ['history', 'saves', 'reports']) try { fs.mkdirSync(folder(name), { recursive: true }) } catch (e) { log('The folder "' + name + '" could not be made: ' + e.code) }
 
-  const solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
+  const { data } = info.solver, solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, data: { file: program(data.file), sha256: data.sha256 }, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
   const history = new History({ dir: folder('history'), build: info.build })
   // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
   const platformHistory = new History({ dir: folder('history'), build: info.build })
-  const session = new Session({ solver, history })
+  const session = new Session({ solver, history }), saves = new Saves({ dir: folder('saves'), log, take: () => session.saved(), busy: () => session.playing || session.state === 'paused' })
   const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
   const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
   let files = o.files, hotkey = null      // hotkey: does Ctrl+Alt+F12 belong to us? The launcher tells.
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return history.problem || platformHistory.problem } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return [history.problem || platformHistory.problem, saves.problem].filter(Boolean).join(' ') || null } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
   const platform = loadPlatform({ solver, history: platformHistory, UserError })
 
   // ---- simulator, platform and test never play at the same time
@@ -128,7 +128,7 @@ async function run(o) {
     const view = session.view(), waits = test.running ? TESTING : platformOn() ? CONNECTED : null      // why the simulator cannot start or go on now
     if (waits) Object.assign(view.session.can, { start: false, resume: false })
     return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher, hotkey }, session: { ...view.session, waits }, solver: solver.status(), performance: monitor.view(), tables: view.tables,
-      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), settings: settings.view() }
+      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), settings: settings.view(), saves: saves.count }
   }
 
   /** What only the launcher can do: open folders, check files, end the app. */
@@ -156,10 +156,26 @@ async function run(o) {
     } finally { keyUses--; keyUsedAt = performance.now() }
   }
 
+  // ---- what a request may contain
+
+  const wrong = () => refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
+  const whole = (x, least, most) => { if (!Number.isInteger(x) || x < least || x > most) throw wrong(); return x }
+  /** A number that stands in the address of a request. otherwise: what it is when it is left out; without that it is needed. */
+  const number = (query, name, least, most, otherwise) => {
+    const text = query.get(name) || ''
+    if (!text && otherwise !== undefined) return otherwise
+    if (!/^\d{1,9}$/.test(text)) throw wrong()
+    return whole(Number(text), least, most)
+  }
+  const TABLES = 10, MANY = 1e9
+  const turn = ({ table, hand, revision }) => ({ table: whole(table, 1, TABLES), hand: whole(hand, 1, MANY), revision: whole(revision, 0, MANY) })
+  const settingsIn = (config) => { if (config === undefined) throw refusal(400, 'bad-request', 'The table settings are missing. Reload the page and try again.'); return config }
+  const saveId = (id) => { if (!isId(id)) throw wrong(); return id }
+  const sessionIn = (query) => { const id = query.get('session') || 'current'; if (!/^[\w-]{1,64}$/.test(id)) throw wrong(); return id }
   /** The records of the simulator, or with ?source=platform those of the bot platform. */
   const recorded = (query) => {
     const source = query.get('source') || 'simulator'
-    if (!['simulator', 'platform'].includes(source)) throw refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
+    if (!['simulator', 'platform'].includes(source)) throw wrong()
     return source === 'platform' ? platformHistory : history
   }
   const today = () => stamp(Date.now()).slice(0, 16).replace(/\D/g, '-')
@@ -167,9 +183,8 @@ async function run(o) {
   const routes = {
     'POST /api/session/start': ({ config }) => {
       onlyOne('session')
-      if (config === undefined) throw refusal(400, 'bad-request', 'The table settings are missing. Reload the page and try again.')
-      const wanted = validateConfig(config)
-      session.start(wanted); settings.update({ last: wanted })
+      const wanted = validateConfig(settingsIn(config))
+      session.start(wanted); saves.begin(nameOf(session.view().session)); settings.update({ last: wanted })
     },
     'POST /api/session/pause': () => session.pause(),
     'POST /api/session/resume': () => { onlyOne('session'); session.resume() },
@@ -179,14 +194,34 @@ async function run(o) {
     'POST /api/session/speed': ({ speed }) => { session.setSpeed(speed); settings.update({ last: { ...settings.view().last, speed } }) },
     'POST /api/table/hold': ({ table }) => session.hold(table),
     'POST /api/table/release': ({ table }) => session.release(table),
+    'POST /api/table/act': ({ type, amount = 0, ...at }) => {
+      if (!['fold', 'check', 'call', 'raise'].includes(type)) throw wrong()
+      session.act({ ...turn(at), type, amount: whole(amount, 0, MANY) })
+    },
+    'POST /api/table/hint': (at) => session.hint(turn(at)),
+    'GET /api/saves': async () => ({ saves: await saves.list() }),
+    'POST /api/save/continue': async ({ id }) => {
+      const saved = await saves.open(saveId(id))
+      onlyOne('session')                 // not before: something else may have begun while the file was read
+      session.start(saved.config, saved); saves.begin(id)
+    },
+    'POST /api/save/delete': ({ id }) => saves.delete(saveId(id)),
+    'POST /api/profile/save': ({ name, config }) => settings.saveProfile(name, settingsIn(config)).finally(changed),
+    'POST /api/profile/delete': ({ name }) => settings.deleteProfile(name).finally(changed),
+    // Finished hands of all sessions, also those of the bot platform: it writes into the same folder.
+    'GET /api/sessions': async () => ({ sessions: await history.sessions() }),
+    'GET /api/hands': async (query) => {
+      const found = await history.pastHands({ session: sessionIn(query), table: number(query, 'table', 1, TABLES, null), limit: number(query, 'limit', 1, 1000, 50), offset: number(query, 'offset', 0, MANY, 0) })
+      if (!found) throw refusal(404, 'no-session', 'The hands of this session are not there any more. Choose another one.')
+      return found
+    },
+    'GET /api/replay': async (query) => {
+      const table = number(query, 'table', 1, TABLES, null), hand = number(query, 'hand', 1, MANY), found = await history.record({ session: sessionIn(query), table, hand })
+      if (!found) throw refusal(404, 'no-hand', 'This hand is not there any more. Choose another one.')
+      return { title: 'Table ' + table + ', hand ' + hand, frames: frames(found.hand, found.decisions, found.config?.seats), previous: found.previous, next: found.next }
+    },
     'GET /api/history': (query) => {
-      const number = (name, most, otherwise) => {
-        const text = query.get(name)
-        if (text === null || text === '') return otherwise
-        if (!/^\d{1,5}$/.test(text) || Number(text) < 1 || Number(text) > most) throw refusal(400, 'bad-request', 'The program did not understand this request. Reload the page and try again.')
-        return Number(text)
-      }
-      const table = number('table', 10, null), limit = number('limit', 1000, 100), from = recorded(query)
+      const table = number(query, 'table', 1, TABLES, null), limit = number(query, 'limit', 1, 1000, 100), from = recorded(query)
       return { decisions: from.recent({ table, limit }), hands: from.hands({ table, limit }), stats: from.seatStats() }
     },
     'GET /api/export/decisions.csv': (query) => download('EightMax-' + (recorded(query) === history ? '' : 'platform-') + 'decisions-' + today() + '.csv', 'text/csv', recorded(query).exportCsv()),
@@ -214,7 +249,7 @@ async function run(o) {
     'POST /api/settings': ({ showCards }) => { if (typeof showCards !== 'boolean') throw refusal(400, 'bad-request', 'The program did not understand this setting. Reload the page and try again.'); settings.update({ showCards }); changed() },
     'POST /api/exit': () => ask('exit'),
   }
-  const begins = ['session/start', 'session/resume', 'table/release', 'check/run', 'study/start', 'platform/test', 'platform/connect'].map((x) => '/api/' + x)
+  const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'platform/test', 'platform/connect'].map((x) => '/api/' + x)
   const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, log })
 
   // ---- the launcher
@@ -231,13 +266,17 @@ async function run(o) {
     }, Math.max(0, STATUS_GAP_MS - (performance.now() - toldAt)))
   }
   function changed() { dashboard.push(); tell() }
-  for (const part of [session, settings, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
+  for (const part of [session, settings, saves, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
+  // A game is saved now and then while its tables play, and at once when they stop doing so for any reason. The last hand can be told after that.
+  session.on('hand', () => { saves.touch(); if (!session.playing) saves.flush() })
+  session.on('change', () => { if (!session.playing) saves.flush() })
   monitor.on('sample', () => dashboard.push())
   // The solver is gone, although the launcher had found its file: that is no longer true, so it looks again, once each time.
+  const ours = [info.solver.file, data.file].map((file) => 'app/' + file)
   let looked = false, unsure = 0      // unsure: so many answers of the launcher came after which the solver was not looked at yet
   function lookAgain() {
     if (unsure) return
-    const { status } = solver.status(), found = files && files.state === 'done' && !(files.problems || []).some((p) => p.path === 'app/' + info.solver.file)
+    const { status } = solver.status(), found = files && files.state === 'done' && !(files.problems || []).some((p) => ours.includes(p.path))
     if (status === 'ready') looked = false
     else if (!looked && ['missing', 'blocked'].includes(status) && o.launcher && found) { looked = true; ask('check-files') }
   }
@@ -269,7 +308,7 @@ async function run(o) {
     const late = setTimeout(() => leave(code), CLOSE_MS), work = []
     clearInterval(watch); clearTimeout(telling)
     const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => solver.killAll(),
-      () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
+      () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(saves.flush()), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
     for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
     await Promise.allSettled(work)
     clearTimeout(late); leave(code)
@@ -278,7 +317,7 @@ async function run(o) {
   service = {
     halt, close,
     /** After a crash: ends the other programs and saves what can be saved. */
-    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([history.flush(), platformHistory.flush(), settings.flush()]) },
+    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([saves.flush(), history.flush(), platformHistory.flush(), settings.flush()]) },
     files(result) {
       const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
       files = result; changed()

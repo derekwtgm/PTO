@@ -80,11 +80,11 @@ class Session extends EventEmitter {
   #prepare(chosen, saved) {
     this.#needSolver()
     const config = chosen.you ? { ...chosen, tables: 1 } : chosen, { build } = this.#solver.status(), seed = saved ? saved.seed : config.seed ?? randomInt(1, 2 ** 32 - 1)
-    if (saved && !(Number.isInteger(seed) && seed > 0 && seed < 2 ** 32 && Number.isInteger(saved.hands) && saved.hands >= 0 && Array.isArray(saved.tables) && saved.tables.length === config.tables)) throw new Error('The saved game is not complete')
+    if (saved && !fits(saved, config)) throw new Error('The saved game is not complete, or it was played with other settings')
     const table = (id, state) => ({ id, game: new GameTable({ id, config, seed, build, saved: state }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, abort: null, sleep: null, wakers: [],
       stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(), handStarted: null, saved: state, yours: null, hint: null, review: null, kept: [], reviews: [], notes: [], finish: null })
     return { id: randomUUID(), config, seed, over: false, step: -1, steps: [...STEPS.filter((n) => n < config.tables), config.tables], stepTimer: null, startedAt: this.#clock(), playedMs: 0, since: null, totals: emptyTotals(), timing: new Timing(2000), handsBefore: saved ? saved.hands : 0, quiet: new AbortController(),
-      tables: Array.from({ length: config.tables }, (_, i) => table(i + 1, saved ? saved.tables[i] || null : null)) }
+      tables: Array.from({ length: config.tables }, (_, i) => table(i + 1, saved ? saved.tables[i] : null)) }
   }
 
   /** The state after the last finished hands as plain data, or null when there is nothing to continue. */
@@ -98,7 +98,9 @@ class Session extends EventEmitter {
 
   /** The user's action. It returns when the table has confirmed it; it is refused with a sentence when anything does not fit. */
   act({ table, hand, revision, type, amount = 0 }) {
-    const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours, question = g.question(this.#nextId(), { also: type === 'raise' ? amount : type === 'call' ? 1 : 0 })
+    const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours
+    // For the review, from before the action. A choice of 1 means "to call"; a raise to 1 is going all-in with the last chip, which is valued anyway.
+    const question = g.question(this.#nextId(), { also: type === 'call' ? 1 : type === 'raise' && amount > 1 ? amount : 0 })
     let d
     try { d = g.play(ticket, type, amount, this.#now()) } catch (e) {
       if (e instanceof Refusal) throw new UserError(e.code, e.code === 'illegal' ? e.message + '. Choose something else.' : 'The table has moved on. Look at it again, then choose.')
@@ -106,8 +108,8 @@ class Session extends EventEmitter {
       throw new UserError('sync', 'The table did not confirm your action, so it was put on hold.')
     }
     const { resolve } = t.yours; t.yours = null; t.hint = null; t.wakers.length = 0
-    this.#review(run, t, question, d)
-    resolve(d)
+    this.#review(t, question, d)
+    resolve(this.#acted(run, t, d))      // now, not when the table has its next turn: whatever comes after this finds the action told
   }
 
   /** Asks the solver what it would do in the user's place. The answer appears in the view of the table. */
@@ -125,7 +127,7 @@ class Session extends EventEmitter {
 
   #turnOf(id, hand, revision) {
     const t = this.#table(id), g = t.game
-    if (!this.playing) throw new UserError('not-playing', this.#state === 'paused' ? 'The game is paused. Press Resume first.' : 'The game has ended. Press Start to play again.')
+    if (!this.playing) throw new UserError('not-playing', this.#state === 'paused' ? 'The game is paused. Press Resume first.' : 'The game has ended. ' + this.#again())
     if (t.held) throw new UserError('held', 'This table is on hold. Press "Try again" first.')
     if (!t.yours || !g.yours) throw new UserError('not-your-turn', 'It is not your turn.')
     if (hand !== g.handNo || revision !== g.t.revision) throw new UserError('stale', 'The table has moved on. Look at it again, then choose.')
@@ -133,13 +135,12 @@ class Session extends EventEmitter {
   }
 
   /** What the solver thinks of the user's decision. Nobody waits for it, and nothing depends on it. */
-  #review(run, t, question, d) {
-    const seen = { street: d.street, type: d.type, amount: d.amount, best: null, loss: null, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: [] }
+  #review(t, question, d) {
+    const { notes } = t, at = notes.push(null) - 1        // its place in the review of this hand, whenever the answer comes
     const work = this.#background(question).then(({ reply }) => {
       const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value)
       Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, best: { type: best.type, amount: best.amount }, loss })
-      Object.assign(seen, { best: d.best, loss: worth(loss, d, d.bb), choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}) })) })
-      t.notes.push(seen)
+      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: worth(loss, d, d.bb), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}) })) }
     }).catch(() => {})      // left out: the user has lost nothing
     t.reviews.push(work)
   }
@@ -194,7 +195,7 @@ class Session extends EventEmitter {
 
   release(id) {
     const t = this.#table(id)
-    if (!this.playing && this.#state !== 'paused') throw new UserError('not-playing', 'The session has ended. Press Start to play again.')
+    if (!this.playing && this.#state !== 'paused') throw new UserError('not-playing', 'The session has ended. ' + this.#again())
     if (!t.held) throw new UserError('not-held', 'Table ' + id + ' is not on hold.')
     this.#unhold(t); this.#rouse(t); this.emit('change')
   }
@@ -243,6 +244,9 @@ class Session extends EventEmitter {
     if (s.status !== 'ready') throw new UserError('solver-' + s.status, s.status === 'starting' ? 'The solver is still starting. Please try again in a moment.' : s.text)
   }
 
+  /** Which buttons help when no table plays any more. */
+  #again() { return 'Press ' + (this.#state === 'emergency' ? 'Reset, then Start,' : 'Start') + ' to play again.' }
+
   #table(id) {
     const t = this.#run && this.#run.tables[id - 1]
     if (!Number.isInteger(id) || !t) throw new UserError('no-table', 'This table is not open.')
@@ -290,7 +294,7 @@ class Session extends EventEmitter {
     while (!run.over) {
       try {
         if (!this.playing || t.held) await new Promise((resolve) => t.wakers.push(resolve))
-        else if (t.game.yours) await this.#yourTurn(run, t)
+        else if (t.game.yours) await this.#yourTurn(t)
         else if (t.game.playing) await this.#turn(run, t)
         else await this.#deal(run, t)
       } catch (e) {
@@ -304,7 +308,7 @@ class Session extends EventEmitter {
   async #deal(run, t) {
     if (t.renew) { t.game.renew(); t.renew = false }
     if (t.game.deal() === 'won') {
-      run.totals.tournaments++
+      run.totals.tournaments++; t.saved = t.game.save()        // a game that goes on from here does not tell the end again
       this.#show(t, 'result', (t.game.lastWinner === t.game.you ? 'You win' : 'Seat ' + (t.game.lastWinner + 1) + ' wins') + ' the tournament')
       this.#history.event({ code: 'tournament', table: t.id, text: t.text })
       return this.#rest(t, 3)
@@ -334,37 +338,41 @@ class Session extends EventEmitter {
       g.discard()
       return this.#trouble(run, t, e.code, e.message)
     }
-    t.timing.add(d.ms); run.timing.add(d.ms)
     return this.#acted(run, t, d)
   }
 
-  /** Waits for the user. Pause, stop and hold end the wait too; then the same turn comes again later. */
-  async #yourTurn(run, t) {
+  /** Waits for the user and for what follows from the action. Pause, stop and hold end the wait too; then the same turn comes again later. */
+  #yourTurn(t) {
     const ticket = t.game.issue(this.#nextId(), this.#now()), done = new Promise((resolve) => { t.yours = { ticket, resolve }; t.wakers.push(() => resolve(null)) })
     this.#show(t, 'your-turn', 'Your turn')
-    const d = await done
-    if (d) return this.#acted(run, t, d)
+    return done
   }
 
-  /** After a confirmed action. What a hidden player decided is told only after the hand. */
-  #acted(run, t, d) {
+  /** After a confirmed action. What a hidden player decided, and how long it took, is told only after the hand. */
+  async #acted(run, t, d) {
     const g = t.game, entry = { time: this.#clock(), source: 'simulator', session: run.id, table: t.id, hand: g.handNo }
     t.failures = 0; t.stats.decisions++; run.totals.decisions++; run.totals.confirmed++
-    if (run.config.you) t.kept.push([entry, d]); else this.#history.add({ ...entry, ...d })
+    if (run.config.you) t.kept.push([entry, d]); else this.#tell(run, t, entry, d)
     this.#show(t, 'acting', d.by === 'you' ? saidYou(d) : d.position + ' ' + said(d))
     if (!g.playing) return this.#handDone(run, t)
     this.#progress(run)
     return this.#rest(t, 1)
   }
 
+  /** A decision goes into the history and the statistics. The time of the user is in none. */
+  #tell(run, t, entry, d) {
+    if (d.ms !== null) { t.timing.add(d.ms); run.timing.add(d.ms) }
+    this.#history.add({ ...entry, ...d })
+  }
+
   async #handDone(run, t) {
     const g = t.game, record = { source: 'simulator', session: run.id, startedAt: t.handStarted, endedAt: this.#clock(), ...g.record() }
     t.stats.hands++; run.totals.hands++; t.saved = g.save()
     this.#show(t, 'result', g.result.text)
-    t.finish = () => { t.finish = null; for (const [entry, d] of t.kept) this.#history.add({ ...entry, ...d }); this.#history.hand(record); this.emit('hand') }
+    t.finish = () => { t.finish = null; for (const [entry, d] of t.kept) this.#tell(run, t, entry, d); this.#history.hand(record); this.emit('hand') }
     if (t.reviews.length) {
       let timer; await Promise.race([Promise.all(t.reviews), new Promise((resolve) => { timer = setTimeout(resolve, REVIEW_MS) })]); clearTimeout(timer)
-      t.review = t.notes.slice(); this.emit('change')
+      t.review = t.notes.filter(Boolean); this.emit('change')
     }
     t.finish?.()                         // the end of the session may have done it already
     if (run.over) return undefined
@@ -447,7 +455,7 @@ class Session extends EventEmitter {
   #tableView(t) {
     const quiet = this.#state === 'paused' ? 'paused' : this.playing ? null : 'stopped', time = t.timing.view()
     const [status, text] = t.held && quiet !== 'stopped' ? ['held', 'On hold'] : t.step === null ? ['waiting', quiet === 'stopped' ? 'Not opened' : 'Opens after the check of the other tables'] : quiet ? [quiet, quiet === 'paused' ? 'Paused' : t.game.result && !t.game.playing ? t.game.result.text : 'Stopped'] : [t.status, t.text]
-    const turn = quiet === 'stopped' || t.held ? null : t.game.turn()
+    const turn = quiet === 'stopped' || t.held || t.status !== 'your-turn' ? null : t.game.turn()
     return { id: t.id, status, text, held: t.held, ...t.game.view(), turn: turn && { ...turn, hint: t.hint }, review: t.review, stats: { ...t.stats, p50: time.p50, p95: time.p95 } }
   }
 
@@ -461,6 +469,13 @@ class Session extends EventEmitter {
       tables: run ? run.tables.map((t) => this.#tableView(t)) : [],
     }
   }
+}
+
+/** Is this a whole saved game with exactly these settings? Only the speed may be another. A table without a finished hand is null. */
+function fits({ config, seed, hands, tables }, wanted) {
+  const own = validateConfig(config), whole = Number.isInteger
+  return wanted.mode !== 'practice' && Object.keys(own).every((k) => k === 'speed' || JSON.stringify(own[k]) === JSON.stringify(wanted[k])) && whole(seed) && seed > 0 && seed < 2 ** 32 && (own.seed ?? seed) === seed &&
+    whole(hands) && hands >= 0 && Array.isArray(tables) && tables.length === wanted.tables && tables.every((t) => typeof t === 'object')
 }
 
 /** Chips as the page shows them: big blinds, or percent of the prizes. */

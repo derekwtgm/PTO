@@ -1,0 +1,75 @@
+'use strict'
+// The real solver at the real tables: every kind of game, several tables at top speed, the user's own seat. It needs the programs of
+// tools/inputs.json in the folder EMW_INPUTS. What the solver decides is not judged here: its strategy may change, the rules do not.
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
+const { until, session, state, proofs, MAX } = require('./helpers.js')
+
+const inputs = process.env.EMW_INPUTS, needs = { skip: inputs ? false : 'EMW_INPUTS is not set' }, pinned = require('../../tools/inputs.json')
+const again = (x) => JSON.parse(JSON.stringify(x)), near = (a, b) => Math.abs(a - b) < 1e-6, sum = (list) => list.reduce((a, b) => a + b, 0)
+let ready = null
+/** One solver for the whole file, checked in the same way as at the start of the app. */
+const real = () => ready ??= (async () => {
+  const { Solver } = require('../../app/service/solver.js'), { linux } = pinned, file = (name) => path.join(inputs, 'linux', name)
+  const solver = new Solver({ exe: file('mwcli'), sha256: linux['solver/mwcli'].sha256, build: pinned.solver.build, data: { file: file('live540.dat'), sha256: linux['solver/live540.dat'].sha256 } })
+  assert.ok((await solver.verify()).ok); assert.ok((await solver.selfTest()).ok); return solver
+})()
+
+/** Nothing was refused, held or stopped by the app itself. */
+function clean({ s, history }) {
+  const { totals } = s.view().session; assert.equal(totals.refused, 0); assert.equal(totals.confirmed, totals.decisions); assert.deepEqual(history.events.filter((e) => /^(refused|held|paused)/.test(e.code)), []); assert.deepEqual(s.view().tables.filter((t) => t.held), [])
+  for (const h of history.hands) { assert.equal(sum(h.players.map((p) => p.before)), sum(h.players.map((p) => p.stack)) + h.rake); assert.equal(h.pot, sum(h.players.map((p) => p.ante + p.blind)) + sum(h.actions.map((a) => a.paid))) }
+}
+
+/** Every decision by its place in the game (table, hand, number of the action), without times and question numbers. What has the same place must be the same. */
+class Story {
+  constructor() { this.known = new Map(); this.twice = new Set() }
+  add({ decisions }) {
+    const count = new Map()
+    for (const { id, time, session, ms, solverMs, waitMs, ...d } of decisions) {
+      const hand = d.table + ' ' + d.hand, n = (count.get(hand) || 0) + 1, key = hand + ' ' + n, text = JSON.stringify(d); count.set(hand, n)
+      if (this.known.has(key)) { assert.equal(text, this.known.get(key), 'table, hand, action: ' + key); this.twice.add(key) } else this.known.set(key, text)
+    }
+  }
+}
+
+const KINDS = [
+  { mode: 'practice' }, { mode: 'practice', seats: 3, ante: 'big', stacks: [10, 60.5, 1000] },
+  { mode: 'tournament', seats: 6, blinds: 'turbo', levelHands: 2, payouts: 'top3', stackBB: 20 }, { mode: 'tournament', seats: 4, stacks: [30, 40, 50, 60], blinds: 'own', levels: [{ sb: 50, bb: 100, ante: 0, hands: 2 }, { sb: 75, bb: 150, ante: 20, hands: 3 }, { sb: 400, bb: 800, ante: 100, hands: 9 }], payouts: 'own', prizes: [60, 40] },
+  { mode: 'cash', seats: 5, straddle: true, rake: 5, rakeCap: 3, stackBB: 100, refill: 'always' }, { mode: 'cash', seats: 2, ante: 'none', rake: 2.5, stackBB: 15 },
+]
+for (const kind of KINDS) test('two games with the same seed are the same game, and nothing is refused: ' + JSON.stringify(kind), needs, async (t) => {
+  const solver = await real(), config = { ...MAX, tables: 3, ...kind }, story = new Story(), one = session(null, { solver }), two = session(null, { solver }), all = [one, two], enough = (x, n) => () => x.history.decisions.length >= n
+  one.s.start(config); two.s.start(config); await until(enough(two, 40), 25000)
+  if (kind.mode !== 'practice') { await until(() => two.history.hands.length > 1, 25000); two.s.stop(); const three = session(null, { solver }), saved = again(two.s.saved()); three.s.start(saved.config, saved); all.push(three) }      // the second one is stopped and goes on
+  await until(enough(one, 80), 25000); await until(enough(all.at(-1), kind.mode === 'practice' ? 80 : 50), 25000); for (const { s } of all) if (state(s) !== 'stopped') s.stop()
+  for (const x of all) { clean(x); story.add(x.history); assert.ok(x.history.decisions.every((d) => d.mode === '5.40' && d.by === 'solver' && d.utility === (kind.mode === 'tournament' ? 'ICM' : 'chips') && sum(d.choices.map((c) => c.share)) === 1000 && d.samples === (d.choices.length < 2 ? 0 : d.close ? 16384 : 4096))) }
+  assert.ok(story.twice.size >= 50, 'only ' + story.twice.size + ' decisions were made twice'); t.diagnostic(story.known.size + ' decisions, ' + story.twice.size + ' of them made twice; late: ' + sum(all.map((x) => x.s.view().session.totals.late)))
+})
+
+for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats: 3, payouts: 'top2', stackBB: 40, blinds: 'rising' }, { mode: 'cash', seats: 6, straddle: true, rake: 5, rakeCap: 1, stackBB: 50 }]) test('help and review for the user: ' + JSON.stringify(kind), needs, async (t) => {
+  const solver = await real(), game = session(null, { solver }), { s, history } = game, reviews = new Map(), mine = []; s.on('change', () => { const [v] = s.view().tables; if (v?.review) reviews.set(v.hand, v.review) })
+  s.start({ ...MAX, ...kind, you: true }); const unit = kind.mode === 'tournament' ? 'prize' : 'bb', met = { extra: 0, limp: 0, own: 0 }
+  while (mine.length < 24) {
+    await until(() => s.view().tables[0].status === 'your-turn', 25000); const [{ turn, hand }] = s.view().tables, at = { table: 1, hand, revision: turn.revision }
+    await s.hint(at); const { hint } = s.view().tables[0].turn; assert.equal(hint.state, 'ready', hint.text); assert.equal(hint.evUnit, unit); assert.ok(near(sum(hint.choices.map((c) => c.share)), 100))
+    const most = Math.max(...hint.choices.map((c) => c.share)); assert.equal(hint.choices.find((c) => c.type === hint.type && c.amount === hint.amount).share, most)
+    for (const c of hint.choices) assert.ok(c.type === 'raise' ? turn.canRaise && c.amount >= turn.minRaiseTo && c.amount <= turn.maxRaiseTo : c.amount === 0 && (c.type === 'call') === (turn.callAmount > 0 && c.type !== 'fold'), JSON.stringify([c, turn]))
+    // in turn: what the solver would do, an odd raise, to call or check, all-in, to give up
+    const odd = turn.minRaiseTo + 7, easy = { type: turn.canCheck ? 'check' : 'call', amount: 0 }, way = [{ type: hint.type, amount: hint.amount }, turn.canRaise && odd < turn.maxRaiseTo ? { type: 'raise', amount: odd } : easy, easy, easy, mine.length % 10 === 4 && turn.canRaise ? { type: 'raise', amount: turn.maxRaiseTo } : easy, turn.canCheck ? easy : { type: 'fold', amount: 0 }][mine.length % 6]
+    s.act({ ...at, ...way }); mine.push({ hand, way, hint }); await new Promise(setImmediate)
+  }
+  await until(() => history.hands.some((h) => h.hand >= mine.at(-1).hand) || state(s) !== 'running', 25000); s.stop(); clean(game)
+  for (const { hand } of history.hands) {
+    const asked = mine.filter((m) => m.hand === hand), kept = history.decisions.filter((d) => d.by === 'you' && d.hand === hand); assert.equal(kept.length, asked.length); if (!asked.length) continue
+    const notes = reviews.get(hand); assert.equal(notes.length, asked.length, 'every decision of hand ' + hand + ' has its review')
+    for (const [i, { way, hint }] of asked.entries()) {
+      const n = notes[i], d = kept[i], yours = n.choices.filter((c) => c.yours), best = n.choices.find((c) => c.type === n.best.type && c.amount === n.best.amount), own = hint.choices.some((c) => c.type === way.type && c.amount === way.amount)
+      assert.deepEqual([n.type, n.amount, d.type, d.amount], [way.type, way.amount, way.type, way.amount]); assert.deepEqual(yours.map((c) => [c.type, c.amount]), [[way.type, way.amount]]); assert.equal(n.evUnit, unit)
+      assert.ok(n.choices.every((c) => c.ev <= best.ev)); assert.ok(near(n.loss, best.ev - yours[0].ev)); assert.ok(d.loss >= 0 && Number.isFinite(d.value)); assert.deepEqual(d.best, n.best); assert.ok(near(sum(n.choices.map((c) => c.share)), 100))
+      if (own) { met.own++; assert.deepEqual(n.choices.map(({ yours, ...c }) => c), hint.choices, 'help and review say the same') } else { if (way.type === 'raise') met.extra++; else met.limp++; assert.equal(yours[0].share, 0); assert.equal(n.choices.length, hint.choices.length + 1) }
+    }
+  }
+  assert.ok(met.own > 5 && met.extra > 1, JSON.stringify(met)); t.diagnostic(JSON.stringify(met))
+})
+
+test('all those questions described their tables, and no process is left', needs, async () => { const solver = await real(); await until(() => solver.status().busy === 0, 3000); assert.ok(proofs.count > 800, 'only ' + proofs.count) })

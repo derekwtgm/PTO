@@ -1,5 +1,6 @@
 // One poker table: where the seats go, how big everything can be, and the drawing itself.
-import { obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, signed, two, said, choiceName, colourOf, handWords, cardLine, unbet, POSITION, Card } from './kit.js'
+import { STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, said, saidYou, colourOf, handWords, cardLine, POSITION, Card } from './kit.js'
+import { Choices, sentence, earlier } from './decision.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
 
@@ -52,7 +53,25 @@ export function places(shape, seats, w, h, em) {
   return out
 }
 
-const SIDE = 19, BELOW = 15.4       // room for the values of eight choices, in rem; also in app.css
+/** The same places, but the seat of the user gets the lowest one that is nearest to the middle. The others follow clockwise as before. */
+export function turned(at, w, you) {
+  if (you === null) return at
+  const off = ([x]) => Math.abs(x - w / 2), low = at.reduce((best, p, i) => (p[1] > at[best][1] + 1 || (Math.abs(p[1] - at[best][1]) <= 1 && off(p) < off(at[best]) - 1) ? i : best), 0)
+  return at.map((_, i) => at[(i + low - you + at.length) % at.length])
+}
+
+/** One table, drawn as large as its box allows, now and whenever the box changes. Returns the function that fits it again after its seats have changed. */
+export function fitted(box, view) {
+  const fit = () => {
+    const w = box.clientWidth, h = box.clientHeight, seats = Math.max(2, view.seats.length); if (!w || !h) return
+    // the user and one other player: one sits at the bottom, the other one opposite
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), size = (shape) => { const n = needs(shape, seats, false); return Math.min(1.7 * rem, w / n.w, h / n.h) }, shape = seats > 8 || (size('wide') >= size('tall') && !(view.turned && seats === 2)) ? 'wide' : 'tall'
+    view.layout({ em: Math.max(10.4, size(shape)), shape })
+  }
+  new ResizeObserver(fit).observe(box); return fit
+}
+
+const SIDE = 20, BELOW = 15.4       // room for the values of eight choices, in rem; also in app.css
 /**
  * How n tables fill w x h px best: columns, rows, letter size, shape of the tables and whether the values of the choices
  * fit beside or below each table. rem is the letter size of the page. When the tables would get too small to read,
@@ -69,7 +88,7 @@ export function plan(n, seats, w, h, rem, now) {
       for (const why of n <= 4 ? ['none', 'side', 'below'] : ['none']) {
         const em = Math.min(most, (cw - (why === 'side' ? SIDE * rem : 0)) / need.w, (ch - (why === 'below' ? BELOW * rem : 0)) / need.h)
         const tw = cw - (why === 'side' ? SIDE * rem : 0) - EDGE * em, th = ch - (why === 'below' ? BELOW * rem : 0) - (HEAD + FOOT) * em, o = oval(shape, seats, tw, th, em), full = o.w * o.h / (tw * th)
-        const values = why === 'none' ? 0 : em >= 0.9 * rem ? (why === 'side' ? 0.5 : 0.4) : -9
+        const values = why === 'none' ? 0 : em >= 0.9 * rem ? (why === 'side' ? 0.54 : 0.4) : -9
         const score = em / rem + values - empty * 0.08 + full * 0.15 + (shape === 'wide' ? 0.05 : 0) - (em < least ? 9 : 0) + (now && now.cols === cols && now.shape === shape && now.why === why ? 0.15 : 0)
         if (!best || score > best.score) best = { score, cols, rows, em, shape, why, height: null }
       }
@@ -85,23 +104,16 @@ export function plan(n, seats, w, h, rem, now) {
 
 // ---- words
 
-const STATE = { waiting: ['off', 'Not open yet'], dealing: ['busy', 'Dealing'], thinking: ['busy', null], acting: ['good', null], result: ['good', 'Hand finished'], held: ['warn', 'On hold'], paused: ['off', 'Paused'], stopped: ['off', 'Stopped'] }
+const STATE = { waiting: ['off', 'Not open yet'], dealing: ['busy', 'Dealing'], thinking: ['busy', null], acting: ['good', null], 'your-turn': ['busy', 'Your turn'], result: ['good', 'Hand finished'], held: ['warn', 'On hold'], paused: ['off', 'Paused'], stopped: ['off', 'Stopped'] }
+/** Is this the seat that the user plays? */
+export const isYou = (seat, table) => num(obj(table).you) !== null && seat === table.you
 /** State of a table in a few words: [drawing, words] */
 export function stateOf(table) {
   const t = obj(table), who = str(obj(arr(t.seats)[t.actor]).position, 'A player')
   if (t.status === 'thinking') return ['busy', who + ' is thinking']
-  if (t.status === 'acting') return ['good', str(obj(t.decision).position, 'A player') + ' has acted']
+  if (t.status === 'acting') { const last = obj(arr(t.actions).slice(-1)[0]); return ['good', isYou(last.seat, t) ? 'You have acted' : str(obj(t.decision).position || last.position, 'A player') + ' has acted'] }
   const [mark, words] = STATE[t.status] || ['off', str(t.text, 'State unknown')]
   return [mark, words]
-}
-
-/** The last decision as a sentence without its time: "BTN raises to 2.5 BB" */
-export const sentence = (decision, table) => str(obj(decision).position, 'A player') + ' ' + said(decision, num(obj(decision).bb) ?? obj(table).bb)
-
-/** After a new deal the last decision still belongs to the hand before: the player has other cards or another position now. */
-export function earlier(decision, table) {
-  const d = obj(decision), s = obj(arr(obj(table).seats)[d.seat])
-  return ('position' in s && s.position !== d.position) || (arr(s.cards).length === 2 && arr(d.cards).length === 2 && s.cards.join() !== d.cards.join())
 }
 
 /** A table you put on hold yourself goes on; one that had a problem tries again. */
@@ -121,7 +133,13 @@ function doing(seat, table) {
   if (t.result || !num(t.hand)) return ['', '', '']
   const last = arr(t.actions).filter((a) => obj(a).seat === s.seat && a.street === t.street).pop(), put_ = num(s.bet) > 0 ? size(s.bet) : ''
   if (last) return [{ check: 'checks', call: 'calls', raise: opens(t.actions, last) ? 'bets' : 'raises to' }[last.type] || '', put_, '']
-  return put_ ? ['blind', put_, ''] : ['', '', '']
+  return put_ ? [num(t.straddle) && !/B$/.test(str(s.position)) ? 'straddle' : 'blind', put_, ''] : ['', '', '']
+}
+
+/** The forced bets as a sentence: "Blinds 0.5 and 1.0 BB, ante 0.1 BB from everybody, straddle 2.0 BB". In a tournament they are told in chips, like its levels. */
+export function stakes(table) {
+  const t = obj(table), chips = !!t.tournament, x = (n) => (chips ? whole(n) : bb(n, t.bb) + BB), ante = num(t.ante) && t.anteType !== 'none'
+  return 'Blinds ' + (chips ? whole(t.sb) + '/' + whole(t.bb) : bb(t.sb, t.bb) + ' and ' + x(t.bb)) + (ante ? ', ante ' + x(t.ante) + (t.anteType === 'big' ? ' from the big blind for all' : ' from everybody') : ', no ante') + (num(t.straddle) ? ', straddle ' + x(t.straddle) : '')
 }
 
 // ---- one seat
@@ -129,75 +147,27 @@ function doing(seat, table) {
 class Seat {
   constructor() {
     this.pos = el('b', { class: 'pos' }); this.button = el('i', { class: 'dealer', title: 'Dealer button' }, 'D'); this.stack = el('span', { class: 'stack' })
-    this.cards = [new Card(), new Card()]; this.word = el('span', { class: 'word' }); this.amount = el('b', { class: 'amount' }); this.words = el('span', { class: 'sr' })
-    this.node = el('li', { class: 'seat' }, el('span', { class: 'line', 'aria-hidden': 'true' }, this.pos, this.button, this.stack), el('span', { class: 'line', 'aria-hidden': 'true' }, el('span', { class: 'hole' }, this.cards.map((c) => c.node)), el('span', { class: 'does' }, this.word, this.amount)), this.words)
+    this.cards = [new Card(), new Card()]; this.word = el('span', { class: 'word' }); this.amount = el('b', { class: 'amount' }); this.words = el('span', { class: 'sr' }); this.you = el('span', { class: 'you', 'aria-hidden': 'true', hidden: true }, 'You')
+    this.node = el('li', { class: 'seat' }, el('span', { class: 'line', 'aria-hidden': 'true' }, this.pos, this.button, this.stack), el('span', { class: 'line', 'aria-hidden': 'true' }, el('span', { class: 'hole' }, this.cards.map((c) => c.node)), el('span', { class: 'does' }, this.word, this.amount)), this.words, this.you)
   }
   update(seat, table, showCards) {
-    const s = obj(seat), t = obj(table), turn = s.seat === t.actor && !t.result, held = arr(s.cards), open = showCards || turn || (obj(t.result).showdown && !s.folded)
-    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0].join()
+    const s = obj(seat), t = obj(table), turn = s.seat === t.actor && !t.result, you = isYou(s.seat, t), held = arr(s.cards), open = showCards || turn || you || (obj(t.result).showdown && !s.folded)
+    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.you, t.straddle, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0].join()
     if (key === this.key) return
     this.key = key
     const name = str(s.position, 'Seat ' + ((num(s.seat) ?? 0) + 1)), [word, amount, tone] = doing(s, t), dealer = s.seat === t.dealer
     put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', POSITION[name] ? name + ': ' + POSITION[name] : null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
-    const face = turn || tone === 'won' ? 'light' : 'dark', unknown = s.out || !num(t.hand) ? 'slot' : 'back'      // at a platform's table only our own cards are known
+    show(this.you, you); const face = turn || you || tone === 'won' ? 'light' : 'dark', unknown = s.out || !num(t.hand) ? 'slot' : 'back'      // at a platform's table only our own cards are known
     this.cards.forEach((c, i) => c.set(held[i], held.length ? (open ? face : 'back') : unknown))
     put(this.word, word); put(this.amount, amount)
     attr(this.node, 'data-tone', tone || null)
-    put(this.words, name + (dealer ? ', dealer' : '') + (s.out ? ', out' : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
-  }
-}
-
-// ---- the values of the choices as bars
-
-const STREETS = ['preflop', 'flop', 'turn', 'river']
-/** What "all-in" was for the player who decided, worked out from this hand's record; null when the table no longer tells. */
-function allInOf(d, t) {
-  const acts = arr(t.actions), last = obj(acts[acts.length - 1]), from = STREETS.indexOf(d.street), seat = obj(arr(t.seats)[d.seat])
-  if (from < 0 || last.seat !== d.seat || last.street !== d.street || last.type !== d.type || (t.result && (d.type === 'raise' || arr(t.result.winners).some((w) => obj(w).seat === d.seat)))) return null
-  const paid = acts.filter((a) => a.seat === d.seat && STREETS.indexOf(a.street) >= from).reduce((sum, a) => sum + (num(a.paid) || 0), 0), blind = from ? 0 : d.position === 'BB' ? t.bb : /SB$/.test(str(d.position)) ? t.sb : 0
-  return num(seat.stack + paid + blind)
-}
-
-/**
- * Bars from the line that stands for zero. In big blinds zero is folding; with prizes the values are shares of the prize pool.
- * The name stands beside every bar, so the colour is never needed to tell them apart.
- */
-export class Choices {
-  /** note: also say in words how far away the next best choice was */
-  constructor(note = true) {
-    this.unit = el('p', { class: 'unit' }); this.rows = el('ul', { class: 'choices' }); this.note = el('p', { class: 'unit' }); this.noted = note
-    this.node = el('div', { class: 'why' }, this.unit, this.rows, ...(note ? [this.note] : []))
-  }
-  update(decision, table) {
-    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, list = arr(d.choices).filter((c) => num(obj(c).ev) !== null), key = d.id + '|' + d.hand + '|' + list.map((c) => c.type + c.amount + c.ev).join()
-    if (key === this.key) return
-    this.key = key
-    const prize = d.evUnit === 'prize', low = Math.min(0, ...list.map((c) => c.ev)), high = Math.max(0, ...list.map((c) => c.ev)), span = high - low || 1, zero = -low / span
-    put(this.unit, list.length ? prize ? 'Expected share of the prize pool in percent' : 'Expected gain in big blinds, compared with folding' : 'No values for this decision')
-    const allInAt = allInOf(d, obj(table)), bet = unbet(d)
-    keyed(this.rows, list, (c) => c.type + c.amount, () => {
-      const name = el('span', { class: 'name' }), bar = el('i'), axis = el('u'), value = el('span', { class: 'value' }), tick = icon('check'), track = el('span', { class: 'track' }, axis, bar)
-      return { node: el('li', {}, tick, name, track, value), name, bar, axis, value, tick }
-    }, (row, c) => {
-      const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === allInAt), from = c.ev >= 0 ? zero : zero + c.ev / span
-      put(row.name, choiceName(c, size, allIn, bet)); put(row.value, prize ? two(c.ev) : signed(c.ev))
-      attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-below', c.ev < 0); attr(row.node, 'aria-label', choiceName(c, size, allIn, bet) + ': ' + (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (c.chosen ? ', chosen' : ''))
-      row.bar.dataset.kind = colourOf(c, list); row.bar.style.left = from * 100 + '%'; row.bar.style.width = Math.abs(c.ev) / span * 100 + '%'; row.axis.style.left = zero * 100 + '%'
-    })
-    if (this.noted) { put(this.note, this.compare(d, list, size, prize)); show(this.note, list.length > 1) }
-  }
-  /** "The next best choice, call, looked 0.80 BB worse." */
-  compare(d, list, size, prize) {
-    const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
-    if (!chosen || !next) return ''
-    const by = chosen.ev - next.ev, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : '')
-    return 'The next best choice, ' + name + (by < 0.005 ? ', looked just as good.' : ', looked ' + two(by) + (prize ? ' points' : BB) + ' worse.')
+    put(this.words, name + (you ? ', your seat' : '') + (dealer ? ', dealer' : '') + (s.out ? ', out' : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
   }
 }
 
 // ---- what happened in this hand
 
-const STREET_NAMES = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }, NEW_CARDS = { preflop: [0, 0], flop: [0, 3], turn: [3, 4], river: [4, 5] }
+const STREETS = Object.keys(STREET), STREET_NAMES = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }, NEW_CARDS = { preflop: [0, 0], flop: [0, 3], turn: [3, 4], river: [4, 5] }
 
 export class Story {
   constructor() { this.node = el('div', { class: 'story' }); this.key = null }
@@ -215,7 +185,7 @@ export class Story {
       if (s === 'none') return { node: el('p', { class: 'hint' }, 'The cards were dealt. Nobody has acted yet.') }
       if (s === 'end') return { node: el('p', { class: 'outcome' }, result) }
       const rows = el('ol'), cards = arr(t.board).slice(...NEW_CARDS[s]); return { node: el('div', { class: 'street' }, el('h4', {}, STREET_NAMES[s], cards.length ? cardLine(cards, 'light') : null), rows), rows }
-    }, (part, s) => { if (part.rows) keyed(part.rows, list.filter((a) => a.street === s), (a) => a.i, (a) => ({ node: el('li', {}, el('i', { class: 'swatch', 'data-kind': a.type === 'raise' ? (a.allIn ? 'raise' : 'small') : colourOf(a) }), el('span', {}, el('b', {}, str(a.position, 'A player')), ' ' + said(a, t.bb, opens(list, a))), el('span', { class: 'took' }, num(a.ms) === null ? '' : ms(a.ms))) })) })
+    }, (part, s) => { if (part.rows) keyed(part.rows, list.filter((a) => a.street === s), (a) => a.i, (a) => ({ node: el('li', {}, el('i', { class: 'swatch', 'data-kind': a.type === 'raise' ? (a.allIn ? 'raise' : 'small') : colourOf(a) }), el('span', {}, el('b', {}, isYou(a.seat, t) ? 'You' : str(a.position, 'A player')), ' ' + (isYou(a.seat, t) ? saidYou : said)(a, t.bb, opens(list, a))), el('span', { class: 'took' }, num(a.ms) === null ? '' : ms(a.ms))) })) })
     return true
   }
 }
@@ -264,14 +234,14 @@ export class TableView {
   }
   toEnd() { if (this.follow) this.story.node.scrollTop = this.story.node.scrollHeight }
 
-  /** Puts the seats around the table. Runs only when the size or the number of seats changed. */
+  /** Puts the seats around the table; the user sits at the bottom, in the middle. Runs only when the size or the number of seats changed. */
   arrange() {
-    const w = this.stage.clientWidth, full = this.stage.clientHeight, n = this.seats.length, key = [w, full, n, this.em, this.shape].join()
+    const w = this.stage.clientWidth, full = this.stage.clientHeight, n = this.seats.length, key = [w, full, n, this.em, this.shape, this.turned && this.table.you].join()
     if (!w || !n || !this.em || key === this.arranged) return
     this.arranged = key
     const o = oval(this.shape, n, w, full, this.em)
     this.play.style.inset = ((full - o.h) / 2).toFixed(1) + 'px ' + ((w - o.w) / 2).toFixed(1) + 'px'
-    places(this.shape, n, o.w, o.h, this.em).forEach(([x, y], i) => { if (this.seats[i]) this.seats[i].node.style.transform = 'translate(' + (x - PLATE.w * this.em / 2).toFixed(1) + 'px,' + (y - PLATE.h * this.em / 2).toFixed(1) + 'px)' })
+    turned(places(this.shape, n, o.w, o.h, this.em), o.w, this.turned ? this.table.you : null).forEach(([x, y], i) => { if (this.seats[i]) this.seats[i].node.style.transform = 'translate(' + (x - PLATE.w * this.em / 2).toFixed(1) + 'px,' + (y - PLATE.h * this.em / 2).toFixed(1) + 'px)' })
   }
 
   /** free: a table on hold can go on now */
@@ -288,10 +258,10 @@ export class TableView {
 
     const seats = arr(t.seats)
     if (seats.length !== this.seats.length) { this.seats = seats.map((_, i) => this.seats[i] || new Seat()); this.seatList.replaceChildren(...this.seats.map((s) => s.node)); this.arranged = null }
-    seats.forEach((s, i) => this.seats[i].update(s, t, showCards))
+    this.turned = seats.length > t.you && isYou(t.you, t); seats.forEach((s, i) => this.seats[i].update(s, t, showCards))
     const board = arr(t.board), result = t.result ? obj(t.result) : null, winners = arr(result && result.winners)
     this.board.forEach((c, i) => c.set(board[i], 'light')); put(this.boardWords, board.length ? 'Shared cards: ' + handWords(board) : 'No shared cards yet')
-    if (winners.length === 1) { put(this.potWord, str(winners[0].position, 'A player') + ' wins'); put(this.potSize, bb(winners[0].amount, t.bb) + BB) } else if (winners.length) { put(this.potWord, winners.length + ' players win'); put(this.potSize, bb(winners.reduce((sum, x) => sum + (num(x.amount) || 0), 0), t.bb) + BB) } else { const gone = result && num(t.pot) === 0; put(this.potWord, gone ? str(result.text, 'The hand is over') : 'Pot'); put(this.potSize, gone ? '' : bb(t.pot, t.bb) + BB) }
+    if (winners.length === 1) { put(this.potWord, isYou(winners[0].seat, t) ? 'You win' : str(winners[0].position, 'A player') + ' wins'); put(this.potSize, bb(winners[0].amount, t.bb) + BB) } else if (winners.length) { put(this.potWord, winners.length + ' players win'); put(this.potSize, bb(winners.reduce((sum, x) => sum + (num(x.amount) || 0), 0), t.bb) + BB) } else { const gone = result && num(t.pot) === 0; put(this.potWord, gone ? str(result.text, 'The hand is over') : 'Pot'); put(this.potSize, gone ? '' : bb(t.pot, t.bb) + BB) }
     attr(this.pot, 'data-tone', winners.length ? 'won' : null); attr(this.pot, 'title', result ? str(result.text) || null : null)
 
     put(this.last, d ? sentence(d, t) : 'No decision yet'); put(this.took, d && num(d.ms) !== null ? ms(d.ms) : ''); attr(this.foot, 'data-earlier', !!d && earlier(d, t)); show(this.key, !!d); show(this.foot, !waiting); if (d) attr(this.key, 'data-kind', colourOf(d, d.choices))

@@ -55,7 +55,7 @@ struct Learner {
   bool onlyAllIn = false;                        // fold or all-in: a small game with a known solution, for the check
   Memory& m; const Boards& boards; Rng r; float weight = 1; uint64_t visits = 0;
   uint8_t group[4][SEATS], hole[SEATS][2]; uint32_t score[SEATS]; uint64_t dealt = 0; const uint8_t *texture, *card; double blur[SEATS][4];
-  struct Luck { float choice, size; int slip; } luck[SEATS][16];      // of the others, for each round and number of raises: the same for all choices that are compared
+  uint64_t luck = 0;      // the others: one number for each player, round and number of raises, so that all choices that are compared meet the same luck
   Learner(Memory& m_, const Boards& b, uint64_t seed) : m(m_), boards(b), r(seed) {}
 
   static int pick(const Spot& s, double x) { int k = 0; while (k < s.n - 1 && x >= s.share[k]) x -= s.share[k++]; return s.at[k]; }
@@ -73,11 +73,11 @@ struct Learner {
     int same = 0; if (sum <= 0) for (int a = 0; a < ACTIONS; a++) same += (o.mask >> a & 1) && n.regret[a] == top;
     for (int a = 0; a < ACTIONS; a++) sig[a] = !(o.mask >> a & 1) ? 0 : sum > 0 ? std::max(0.f, n.regret[a]) / sum : n.regret[a] == top ? 1.f / float(same) : 0;      // none is good: the least bad one
     if (p != me) {
-      const Luck& z = luck[p][t.street * 4 + std::min<int>(t.raises, 3)]; float x = z.choice; int a = -1;
+      uint64_t z = luck + uint64_t(p << 10 | t.street << 8 | t.raises); z = Rng::mix(z); float x = float(z >> 40) * 0x1p-24f; int a = -1;
       for (int k = 0; k < ACTIONS; k++) if (o.mask >> k & 1) { n.used[k] += weight * sig[k]; if (x >= 0) { a = k; x -= sig[k]; } }
-      const int slip = onlyAllIn ? 200 : z.slip;                                                          // rare slips, so that the answers to unusual play are learned too
+      const int slip = onlyAllIn ? 200 : int((z & 0xfffff) * 200 >> 20);                                                          // rare slips, so that the answers to unusual play are learned too
       if (slip < 2) do a = r.below(ACTIONS); while (!(o.mask >> a & 1)); else if (slip < 12 && o.rare) a = CALL;
-      const int to = a == SMALL || a == BIG ? otherSize(t, o.to[a], z.size) : o.to[a]; Table u = t; u.act(Action(a), to); return walk(u, me, own, odd || to != o.to[a] || !(o.mask >> a & 1), t.street);
+      const int to = a == SMALL || a == BIG ? otherSize(t, o.to[a], float(z >> 20 & 0xfffff) * 0x1p-20f) : o.to[a]; Table u = t; u.act(Action(a), to); return walk(u, me, own, odd || to != o.to[a] || !(o.mask >> a & 1), t.street);
     }
     // What the shares are averages of is noted when somebody else learns. But with two players left the answer to something odd is only met by the one who learns.
     if (odd) for (int a = 0; a < ACTIONS; a++) n.used[a] += weight * own * sig[a];
@@ -130,10 +130,7 @@ struct Learner {
       score[i] = board.of(x, y); for (double& z : blur[i]) z = r.real();
     }
     Table t; if (!t.start(s.chips, s.dealer, s.stakes) || t.over) return;
-    for (int i = 0; i < s.seats; i++) {
-      for (int p = 0; p < s.seats; p++) if (p != i) for (Luck& z : luck[p]) z = { float(r.next() >> 40) * 0x1p-24f, float(r.next() >> 40) * 0x1p-24f, r.below(200) };
-      walk(t, i);
-    }
+    for (int i = 0; i < s.seats; i++) { luck = r.next(); walk(t, i); }
   }
 };
 

@@ -22,7 +22,7 @@ function moveOn(s) {
   stage = now
 }
 
-const play = createPlay({ tell, goTo, changed: schedule, online })
+const play = createPlay({ tell, goTo, changed: schedule, online, replay: (hand) => { goTo('history'); pages.history.replay(hand) } })
 const pages = { play, performance: createPerformance(), history: createHistory({ tell, online }), platform: createPlatform({ tell, online }), study: createStudy({ tell }), repair: createRepair({ tell, online }), help: createHelp({ tell }) }
 
 // ---- the buttons
@@ -84,7 +84,7 @@ function goTo(name) {
 }
 for (const p of PAGES) $('t-' + p).addEventListener('click', () => goTo(p))
 // In low windows the page scrolls under the bar with the buttons. What gets the focus must not end up behind the bar.
-const bar = document.querySelector('.bar'), besideBar = () => { document.documentElement.style.scrollPaddingTop = getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight + 8 + 'px' : '' }
+const bar = document.querySelector('.bar'), besideBar = () => { const high = getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight + 8 + 'px' : '', { style } = document.documentElement; style.scrollPaddingTop = high; style.setProperty('--sticky', high || '0px') }
 new ResizeObserver(besideBar).observe(bar); addEventListener('resize', besideBar)
 document.querySelector('.tabs').addEventListener('keydown', (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1, Home: -PAGES.length, End: PAGES.length }[e.key]

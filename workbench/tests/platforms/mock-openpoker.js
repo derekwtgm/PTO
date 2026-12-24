@@ -28,11 +28,14 @@ function randomHand(rng, table) {
 class MockOpenPoker {
   /**
    * o: { send(text), end(code, reason), seed, hands (how many), onTurn({ message, truth }) — our turn was announced,
-   *      seats (numbers of the seats), blinds, tamper(message) -> list of messages to send instead }
+   *      seats (numbers of the seats), blinds, tamper(message) -> list of messages to send instead,
+   *      quiet: in how many of the hands (0 to 1) the table is shown only when it is our turn }
    */
   constructor(o) {
     this.o = o; this.rng = new RNG(Math.imul(o.seed || 1, 2654435761)); for (let i = 0; i < 20; i++) this.rng.next()     // neighbouring seeds begin alike
     this.problems = []; this.hands = 0; this.actions = 0; this.sidePots = 0; this.allIns = 0; this.showdowns = 0; this.sizes = {}; this.used = new Set()
+    this.did = []; this.shown = 0      // our actions as they were carried out; the hands that were shown before they were over
+    this.early = false                 // was the turn of another player shown before our own first one?
     this.table = { id: 'table-' + (o.seed || 1), seats: o.seats || pick(this.rng, [[0, 1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6, 7, 8], [2, 5, 9, 14, 30, 31, 400], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]), blinds: o.blinds || pick(this.rng, [{ sb: 10, bb: 20, ante: 0 }, { sb: 50, bb: 100, ante: 0 }, { sb: 50, bb: 100, ante: 10 }, { sb: 1, bb: 2, ante: 0 }, { sb: 75, bb: 150, ante: 20 }]) }
   }
 
@@ -59,11 +62,14 @@ class MockOpenPoker {
     if (this.hands >= (this.o.hands || Infinity)) { this.done = true; return this.o.onDone && this.o.onDone() }
     const h = this.h = this.o.hand ? this.o.hand(this.rng, this.table, this.hands) : randomHand(this.rng, this.table), n = h.dealt.length
     this.hands++; this.sizes[n] = (this.sizes[n] || 0) + 1; h.id = 'hand-' + this.hands
+    // Who shows the table that rarely has to say everything that nobody could find out later.
+    if (this.o.quiet && chance(this.rng, this.o.quiet)) Object.assign(h, { quiet: true, dealerStated: true, blindsStated: true, foldedLeave: false, foldedAsOut: false, foldedBare: false, foldTop: false })
     const t = this.t = new Table(1, Math.floor(this.rng.next() * 2 ** 31) + 1, n, { persistentStacks: true, blinds: { sb: h.sb, bb: h.bb, ante: h.ante } })
     t.nextStacks = h.stacks.slice(); t.dealer = (h.dealer + n - 1) % n
     const finish = t.finish
     t.finish = () => { this.count(t); finish.call(t) }
     t.startHand()
+    this.story = { sb: h.sb, bb: h.bb, ante: h.ante, dealer: t.dealer, chips: h.stacks.slice(), actions: [] }; this.seen = this.acted = false
     // Only the platform can say how high the blinds are when a player had less than that.
     if (t.players[t.sb].stack === 0 || t.players[t.bb].stack === 0) h.blindsStated = true
     const start = { type: 'hand_start', hand_id: h.id, table_id: this.table.id, seat: h.dealt[h.hero], dealer_seat: h.dealt[t.dealer], blinds: { small_blind: h.sb, big_blind: h.bb, ante: h.ante } }
@@ -97,14 +103,21 @@ class MockOpenPoker {
     const cards = me.cards.map(card)
     return { type: 'table_state', hand_id: h.id, table_id: this.table.id, street: t.street, pot: done ? 0 : t.pot(), board: t.board.map(card), actor_seat: done ? null : h.dealt[t.actor], hero: { seat: h.dealt[h.hero], hole_cards: h.swap ? cards.reverse() : cards }, players }
   }
-  picture() { const s = this.state(); this.say(s); if (this.h.repeat) this.say(s) }
+  picture() {
+    const s = this.state()
+    if (this.t.status === 'playing') {
+      if (!this.seen) { this.seen = true; this.shown++ }
+      if (this.t.street === 'preflop' && !this.acted && this.t.actor !== this.h.hero) this.early = true
+    }
+    this.say(s); if (this.h.repeat) this.say(s)
+  }
 
   /** The others act until it is our turn or the hand is over. */
   go() {
     const { t, h } = this
     for (;;) {
       if (t.status === 'complete') { this.picture(); return this.over() }
-      this.picture()
+      if (!h.quiet || t.actor === h.hero) this.picture()
       if (t.actor === h.hero) return this.ask()
       const a = policy(t)
       this.execute(a.type, a.amount)
@@ -117,6 +130,7 @@ class MockOpenPoker {
     const { t } = this, p = t.players[t.actor], most = Math.max(...t.players.filter((q) => q !== p && !q.folded).map((q) => q.total)), back = Math.min(p.bet, p.total - most)
     if (type === 'fold' && back > 0) { p.total -= back; p.bet -= back; p.stack += back }
     t.execute(t.request(type, amount, 0), 0)
+    this.story.actions.push({ type, amount })
   }
 
   /** What we may do, in the words of the platform. */
@@ -135,6 +149,8 @@ class MockOpenPoker {
     this.token = h.id + '/' + t.revision; this.offer = valid
     const message = { type: 'your_turn', hand_id: h.id, table_id: this.table.id, turn_token: this.token, pot: t.pot(), community_cards: t.board.map(card), valid_actions: valid, time_limit_ms: 120000 }
     const truth = capture(t), raise = valid.find((v) => v.action === 'raise'), can = !!raise && raise.min <= raise.max, shove = !can && valid.some((v) => v.action === 'all_in'), all = me.stack + me.bet
+    // rules: what the rules allow; legal: what is offered; story: everything that has happened in this hand
+    truth.rules = truth.legal; truth.story = { ...this.story, actions: this.story.actions.slice() }; truth.early = this.early
     truth.legal = { ...truth.legal, canRaise: can || shove, minRaiseTo: can ? raise.min : shove ? all : 0, maxRaiseTo: can ? raise.max : all }
     if (shove) this.shoves = (this.shoves || 0) + 1
     this.truth = truth
@@ -154,7 +170,10 @@ class MockOpenPoker {
     if (m.action === 'all_in' && this.offer.some((v) => v.action === 'raise' && v.min <= v.max)) return wrong('a raise was offered for this')
     this.used.add(m.client_action_id); this.token = null; this.offer = null; this.actions++
     const ack = { type: 'action_ack', client_action_id: m.client_action_id, status: 'accepted', ...(h.ackHand ? { hand_id: h.id } : {}) }
-    try { if (m.action === 'all_in') { this.shoved = (this.shoved || 0) + 1; this.execute('raise', t.legal().maxRaiseTo) } else this.execute(m.action, m.amount) } catch (e) { return wrong('against the rules (' + e.message + ')') }
+    const all = m.action === 'all_in', act = { type: all ? 'raise' : m.action, amount: all ? t.legal().maxRaiseTo : m.amount ?? 0 }
+    if (all) this.shoved = (this.shoved || 0) + 1
+    try { this.execute(act.type, act.amount) } catch (e) { return wrong('against the rules (' + e.message + ')') }
+    this.did.push(act); this.acted = true
     this.say(ack); if (h.repeat) this.say(ack)
     this.go()
   }

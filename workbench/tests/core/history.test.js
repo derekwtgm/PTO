@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { History, cards } = require('../../app/service/history.js'), { PreflopStats } = require('../../app/service/stats.js'), { GameTable } = require('../../app/service/table.js')
-const old = require('./fixtures/stats-6.10.cjs'), { brain } = require('./helpers.js')
+const { History, cards } = require('../../app/service/history.js'), { PreflopStats } = require('../../app/service/stats.js')
+const old = require('./fixtures/stats-6.10.cjs'), { play } = require('./hands.js')
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-history-')); test.after(() => fs.rmSync(root, { recursive: true, force: true }))
 let made = 0
@@ -9,13 +9,9 @@ const folder = () => path.join(root, 'h' + ++made)
 const begin = (h, over = {}) => h.begin({ id: 'ab12cd34-0000-4000-8000-000000000000', source: 'simulator', startedAt: Date.parse('2026-12-22T10:00:00Z') + made * 1000, seed: 5, config: { tables: 1 }, ...over })
 
 /** Real hands with made-up decisions, as the session records them. */
-function record(h, hands, table = 1, seats = 8) {
-  const g = new GameTable({ id: table, seed: 21, config: { mode: 'practice', seats, stackBB: 30 } }); let id = 0; const all = []
-  while (g.handNo < hands) {
-    g.deal()
-    while (g.playing) { const k = g.issue(++id, 0), d = g.commit(k, { reply: brain(k.wire), waitMs: 0 }, 42.4); const e = { time: 1766440000000 + id, source: 'simulator', session: 's', table, hand: g.handNo, ...d }; h.add(e); all.push(e) }
-    h.hand({ source: 'simulator', session: 's', table, hand: g.handNo, startedAt: 1, endedAt: 2, bb: 100, board: g.t.board.slice(), pot: 1, players: g.t.players.map((p, seat) => ({ seat, position: g.positions[seat], cards: p.cards.slice(), stack: p.stack })), actions: g.actions.map((a) => ({ ...a })), winners: g.result.winners, showdown: g.result.showdown, text: g.result.text })
-  }
+function record(h, hands, table = 1, seats = 8, config = {}) {
+  const all = []
+  play({ id: table, seed: 21, hands, config: { seats, stackBB: 30, ...config } }, (hand, decisions) => { for (const d of decisions) h.add(d); h.hand(hand); all.push(...decisions) })
   return all
 }
 const lines = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)))
@@ -51,14 +47,40 @@ test('the table download opens correctly in a spreadsheet', () => {
   const h = new History(); begin(h); const all = record(h, 30), text = h.exportCsv(); assert.equal(text[0], '\ufeff')
   h.add({ ...all[0], position: 'A "quoted", name\nwith a line', utility: 'ICM', value: 512.4 })
   const rows = csv(h.exportCsv().slice(1)); assert.equal(rows[0][0], 'Time (UTC)'); assert.equal(rows.length, all.length + 2); assert.ok(rows.every((r) => r.length === rows[0].length))
-  assert.equal(rows.at(-1)[6], 'A "quoted", name\nwith a line'); assert.equal(rows.at(-1)[17], '5.12 % of prizes'); assert.equal(rows[1][7], cards(all[0].cards)); assert.equal(Number(rows[1][5]), all[0].seat + 1); assert.equal(rows[1][14], '42')
+  assert.equal(rows.at(-1)[6], 'A "quoted", name\nwith a line'); assert.equal(rows.at(-1)[17], '5.12 % of prizes'); assert.equal(rows[1][7], cards(all[0].cards)); assert.equal(Number(rows[1][5]), all[0].seat + 1); all.forEach((d, i) => assert.equal(rows[i + 1][14], String(Math.round(d.ms))))
   assert.equal(cards([0, 51, 34, 13]), '2c As Th 5d')
   // the first raise of a round after the flop is a bet, also in the list of choices
   const open = (d) => d.street !== 'preflop' && d.choices.some((c) => c.type === 'check'), words = all.map((d) => d.type === 'raise' && open(d) ? 'bet' : d.type)
   assert.deepEqual(rows.slice(1, -1).map((r) => r[10]), words); assert.ok(words.includes('bet') && words.includes('raise'), String(new Set(words)))
   all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type === 'raise' && open(d) ? 'bet' : c.type)) })
+  // the columns of 6.12 stay where they were, the new ones stand behind them
+  assert.deepEqual(rows[0], ['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss'])
+  all.forEach((d, i) => { const share = d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10; assert.deepEqual(rows[i + 1].slice(19), ['solver', 'EightMax 5.40', String(share), '', '']); assert.deepEqual([...rows[i + 1][18].matchAll(/ \(([\d.]+) %\)(?:;|$)/g)].map((m) => Number(m[1])), d.choices.map((c) => c.share / 10)) })
   // no cell may be read as a formula by a spreadsheet; numbers such as -4.25 are fine
   for (const r of rows.slice(1)) for (const c of r) assert.ok(!/^[=+@]|^-[^\d]/.test(c), c)
+})
+
+test('the table download tells the user\'s own decisions from those of the solver, and leaves empty what does not exist', () => {
+  const h = new History(); begin(h); const all = record(h, 200, 1, 6, { you: true, stackBB: 200 }), rows = csv(h.exportCsv().slice(1)), column = (name) => rows[0].indexOf(name), own = all.filter((d) => d.by === 'you'), bb = (x, d) => (x / d.bb).toFixed(2) + ' BB'
+  assert.equal(rows.length, all.length + 1); assert.ok(own.some((d) => d.value === null) && own.some((d) => d.loss > 0) && own.some((d) => d.loss === 0) && own.length < all.length, 'reviewed, failed and those of the others')
+  let bets = 0
+  all.forEach((d, i) => {
+    const at = (name) => rows[i + 1][column(name)], open = d.street !== 'preflop' && (d.canCheck || d.choices.some((c) => c.type === 'check'))
+    assert.equal(at('Decided by'), d.by); assert.equal(at('Action'), d.type === 'raise' && open ? 'bet' : d.type); if (d.by === 'you' && at('Action') === 'bet' && d.value === null) bets++
+    if (d.by !== 'you') return assert.deepEqual([at('Best choice'), at('Estimated loss')], ['', ''])
+    assert.equal(at('Decision time (ms)'), '', 'the time the user takes is nowhere')
+    if (d.value === null) assert.deepEqual(['Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'How often (%)', 'Best choice', 'Estimated loss'].map(at), ['', '', '', '', '', '', ''], 'a review that failed')
+    else { assert.equal(at('Best choice'), (d.best.type === 'raise' && open ? 'bet' : d.best.type) + (d.best.amount ? ' ' + d.best.amount / 100 + ' BB' : '')); assert.equal(at('Estimated loss'), bb(d.loss, d)); assert.equal(at('Calculated hands'), String(d.samples)); assert.equal(at('How often (%)'), String(d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10)) }
+  })
+  assert.ok(bets > 0, 'also a bet whose review failed is called a bet')
+})
+
+test('the table download of the old way of deciding, of prizes and of records without the new fields', () => {
+  const h = new History(); begin(h); const all = record(h, 10, 1, 8, { solver: '5.39' }), prizes = record(h, 20, 2, 6, { mode: 'tournament', payouts: 'top3', stackBB: 20 }), { by, mode, learned, assumed, ...older } = all[0]
+  h.add({ ...older, choices: older.choices.map(({ share, ...c }) => c) }); const rows = csv(h.exportCsv().slice(1)), column = (name) => rows[0].indexOf(name)
+  for (const r of rows.slice(1, all.length + 1)) { assert.deepEqual(r.slice(19), ['solver', 'EightMax 5.39', '', '', '']); assert.doesNotMatch(r[column('All choices')], /%/) }
+  for (const r of rows.slice(all.length + 1, -1)) { assert.match(r[column('Estimated value')], /^-?\d+\.\d\d % of prizes$/); assert.match(r[column('All choices')], /^\w+( [\d.]+ BB)?: -?\d+\.\d\d % of prizes \([\d.]+ %\)/) }
+  assert.equal(rows.length, all.length + prizes.length + 2); assert.deepEqual(rows.at(-1).slice(19), ['solver', '', '', '', '']); assert.deepEqual(rows.at(-1).slice(0, 19), rows[1].slice(0, 19))
 })
 
 test('the session download is complete and readable', () => { const h = new History({ build: 'b1' }); begin(h); record(h, 5); const j = JSON.parse(JSON.stringify(h.exportJson({ note: 1 }))); assert.equal(j.format, 'eightmax-workbench-session'); assert.equal(j.session.build, 'b1'); assert.equal(j.hands.length, 5); assert.equal(j.note, 1); assert.equal(j.statistics.bySeat.length, 8) })

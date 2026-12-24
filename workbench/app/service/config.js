@@ -59,12 +59,14 @@ function validateConfig(input = {}) {
   }
   if (!number(c.rake, 0, 10)) no('Choose a rake from 0 to 10 percent.')
   if (!number(c.rakeCap, 0, 100)) no('Choose the most that is taken from one pot: 0 to 100 big blinds, 0 for no limit.')
-  c.rake = cut(c.rake, 1); c.rakeCap = cut(c.rakeCap, 2)
+  c.rake = cut(c.rake, 1); c.rakeCap = c.rakeCap && Math.max(0.01, cut(c.rakeCap, 2))      // a tiny limit must not become 0, which means none
   if (c.seed !== null && !whole(c.seed, 1, 2 ** 32 - 1)) no('The number for repeating the same cards must be a whole number from 1 to 4,294,967,295.')
   // what belongs together
   if (c.mode === 'cash' && c.ante === 'big') no('In a cash game everybody pays the ante, or nobody does.')
   if (c.mode === 'tournament') {
     if (c.blinds === 'own' && !c.levels) no('Fill in your blind plan, or choose a ready one.')
+    const high = c.blinds === 'own' && c.ante === 'each' ? c.levels.findIndex((l) => l.ante >= l.bb) : -1
+    if (high >= 0) no('Level ' + (high + 1) + ' of your blind plan: an ante that everybody pays must be lower than the big blind.')
     if (c.payouts === 'own' && !c.prizes) no('Fill in your prizes, or choose ready ones.')
     if (c.payouts === 'own' && c.prizes.length > c.seats) no('There are more prizes than players.')
     if (PRIZES[c.payouts]?.length > c.seats) no('There are more prizes than players.')

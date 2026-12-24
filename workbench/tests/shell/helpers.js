@@ -1,7 +1,7 @@
 'use strict'
 // Shared by the tests of the shell. Everything is written below EMW_TEST_DIR (default: the system's temporary folder).
 //   EMW_INPUTS  folder with the pinned solver files (see tools/tree.js)
-//   EMW_WINE    a script that starts a Windows program under Wine: service.test.js then uses the Windows files and node.exe
+//   EMW_WINE    a script that starts a Windows program under Wine: service, games and seat.test.js then use the Windows files and node.exe
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), net = require('node:net')
 const { spawn, execFileSync } = require('node:child_process'), { randomBytes } = require('node:crypto')
 

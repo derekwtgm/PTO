@@ -6,8 +6,9 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   const out = [], W = document.documentElement.clientWidth, H = innerHeight
   const label = (n) => { const e = n.nodeType === 3 ? n.parentElement : n, words = (n.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 50), box = e.closest('[id]'); return e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().replace(/\s+/g, '.') : '') + (box ? ' in #' + box.id : '') + ' "' + words + '"' }
   const rect = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }), meet = (a, b) => ({ l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) }), empty = (r) => r.r - r.l < 1 || r.b - r.t < 1
-  const homes = '.btn, .seat, .card, .message, .panel, .table, .count-box span, .kind span, .seg span, .tip, .popover, td, th, .tag, .pick, .count, .stepper li'
-  const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !e.closest('.sr, noscript, symbol') && !(e.matches('input[type=radio], input[type=checkbox]'))
+  const homes = '.btn, .seat, .you, .card, .message, .panel, .table, .count-box span, .kind span, .seg span, .tip, .popover, td, th, .tag, .pick, .count, .stepper li, .hand, select'      // .you: the small sign that sits on the edge of the user's seat
+  const named = document.querySelector('.brand h1'), unseen = named && getComputedStyle(named).clipPath !== 'none'      // in a narrow window the name of the app is there only for screen readers
+  const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !e.closest('.sr, noscript, symbol') && !(unseen && named.contains(e)) && !(e.matches('input[type=radio], input[type=checkbox]'))
   const layer = (e) => e.closest('.popover, .tip, .away')      // these lie above the page on purpose
 
   // ---- nothing scrolls sideways
@@ -18,6 +19,10 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
 
   // ---- every seat stands inside its table, also when a line above the table appears or goes away
   for (const e of document.querySelectorAll('.seat')) if (shown(e)) { const a = rect(e.getBoundingClientRect()), b = rect(e.closest('.stage').getBoundingClientRect()); if (a.l < b.l - 2 || a.t < b.t - 2 || a.r > b.r + 2 || a.b > b.b + 2) out.push('a seat outside of its table: ' + label(e)) }
+
+  // ---- what sticks to an edge while the rest scrolls below it (the head of a list, the bar in a low window) hides that rest
+  const stuck = [...document.querySelectorAll('body *')].filter((e) => getComputedStyle(e).position === 'sticky' && shown(e)).map((e) => { let home = e.parentElement; while (home && home !== document.body && !/auto|scroll/.test(getComputedStyle(home).overflowY)) home = home.parentElement; return { e, home: home || document.body, box: rect(e.getBoundingClientRect()), low: getComputedStyle(e).top === 'auto' } })
+  const free = (e, box) => { for (const s of stuck) if (s.home.contains(e) && !s.e.contains(e) && !e.contains(s.e) && box.l < s.box.r - 1 && box.r > s.box.l + 1 && box.t < s.box.b && box.b > s.box.t && !(e.closest('thead') && s.e.closest('thead'))) box = s.low ? { ...box, b: s.box.t } : { ...box, t: s.box.b }; return box }
 
   // ---- every piece of text with the area where it can be seen
   const clipsOf = new Map()
@@ -41,6 +46,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
       if (c.hard && (seen.t < c.box.t - 2 || seen.b > c.box.b + 2)) out.push('cut off above or below by ' + label(c.e).slice(0, 60) + ': ' + label(n))
       seen = meet(seen, c.box)
     }
+    seen = free(e, seen)
     if (all.l < -1 || all.r > W + 1) out.push('stands outside the window: ' + label(n))
     if (empty(seen)) continue      // scrolled away
     if (size < 9.3) out.push('letters of only ' + size.toFixed(1) + ' px: ' + label(n))
@@ -52,8 +58,8 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   }
 
   // ---- nothing lies on top of something else
-  const seenBox = (e) => clips(e.parentElement).reduce((r, c) => meet(r, c.box), rect(e.getBoundingClientRect()))
-  const boxes = [...document.querySelectorAll('button, input, .seat, .card, .pot, .board, .message, .panel, .chart, .tile, .table, iframe, progress, .seg label, .count-box, .kind, .stepper li, .switch, .strip > div, .plot-box, .checks li')].filter(shown).map((e) => ({ e, box: seenBox(e), layer: layer(e) })).filter((b) => !empty(b.box))
+  const seenBox = (e) => free(e, clips(e.parentElement).reduce((r, c) => meet(r, c.box), rect(e.getBoundingClientRect())))
+  const boxes = [...document.querySelectorAll('button, input, select, .seat, .you, .card, .pot, .board, .message, .panel, .chart, .tile, .table, iframe, progress, .seg label, .count-box, .kind, .stepper li, .switch, .strip > div, .plot-box, .checks li')].filter(shown).map((e) => ({ e, box: seenBox(e), layer: layer(e) })).filter((b) => !empty(b.box))
   const over = (a, b, d) => a.l < b.r - d && b.l < a.r - d && a.t < b.b - d && b.t < a.b - d
   for (let i = 0; i < boxes.length; i++) for (let k = i + 1; k < boxes.length; k++) { const a = boxes[i], b = boxes[k]; if (a.layer === b.layer && over(a.box, b.box, 1) && !a.e.contains(b.e) && !b.e.contains(a.e)) out.push('overlap: ' + label(a.e) + ' and ' + label(b.e)) }
   for (let i = 0; i < texts.length; i++) {
@@ -73,7 +79,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   const done = new Set()
   for (const t of texts) {
     if (done.has(t.n)) continue; done.add(t.n)
-    const off = t.e.closest(':disabled, [inert]') || (t.e.closest('label') && t.e.closest('label').querySelector(':disabled'))      // what cannot be used may be quieter
+    const off = t.e.closest(':disabled, [aria-disabled=true], [inert]') || (t.e.closest('label') && t.e.closest('label').querySelector(':disabled'))      // what cannot be used may be quieter
     const chain = chainOf(t.e), at = document.elementsFromPoint((t.box.l + t.box.r) / 2, (t.box.t + t.box.b) / 2), from = at.indexOf(t.e)
     const behind = from >= 0 ? at.slice(from) : chain      // brothers that lie behind the text count too, for example the felt behind the pot
     // groups with an opacity are mixed as a whole: work from the page upwards along the ancestors
@@ -96,7 +102,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   for (const name of ['aria-describedby', 'aria-labelledby', 'aria-controls']) for (const e of document.querySelectorAll('[' + name + ']')) for (const id of e.getAttribute(name).split(/\s+/)) if (!document.getElementById(id)) out.push(name + ' of ' + label(e) + ' points to nothing: ' + id)
   for (const e of document.querySelectorAll('.mark')) if (shown(e) && !e.closest('.brand') && !(e.parentElement.textContent || '').trim()) out.push('a lamp without words: ' + label(e.parentElement))
   // the name of a table is a small button, but a click anywhere on the table does the same
-  for (const e of document.querySelectorAll('button:not(.table-name), summary, .seg label, .count-box, .kind, .switch')) if (shown(e)) { const r = e.getBoundingClientRect(); if (r.height < 16 || r.width < 24) out.push('too small to hit (' + r.width.toFixed(0) + 'x' + r.height.toFixed(0) + '): ' + label(e)) }
+  for (const e of document.querySelectorAll('button:not(.table-name), select, input[type=range], summary, .seg label, .count-box, .kind, .switch')) if (shown(e)) { const r = e.getBoundingClientRect(); if (r.height < 16 || r.width < 24) out.push('too small to hit (' + r.width.toFixed(0) + 'x' + r.height.toFixed(0) + '): ' + label(e)) }
   const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), twice = ids.filter((x, i) => ids.indexOf(x) !== i)
   if (twice.length) out.push('ids used twice: ' + twice.join(', '))
   return [...new Set(out)]

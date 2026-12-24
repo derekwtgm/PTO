@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
 const { validateConfig, defaults, STEPS, Timing } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
-const { FakeSolver, until, sleep, session, code, state, table, actions, MAX, rnd } = require('./helpers.js')
+const { FakeSolver, proofs, until, sleep, session, code, state, table, actions, MAX, rnd } = require('./helpers.js')
 
 test('tables open step by step, each step only after the earlier tables have proved themselves', async () => {
   for (const [n, want] of [[1, [1]], [2, [1, 2]], [3, [1, 2, 3]], [7, [1, 2, 4, 6, 7]], [10, STEPS]]) {
@@ -17,7 +17,7 @@ test('tables open step by step, each step only after the earlier tables have pro
 
 test('after Pause, Stop and Emergency stop nothing is carried out any more', async () => {
   for (const button of ['pause', 'stop', 'emergency']) for (let round = 0; round < 6; round++) {
-    const { s, solver } = session(() => ({ delay: rnd(4) })); s.start({ ...MAX, tables: 1 + rnd(10) }); await until(() => actions(s) > 5 + rnd(150))
+    const { s, solver } = session(() => ({ delay: rnd(4) })); s.start({ ...MAX, tables: 1 + rnd(10), solver: round < 4 ? '5.40' : '5.39', mode: ['practice', 'tournament', 'cash'][round % 3] }); await until(() => actions(s) > 5 + rnd(150))
     if (round % 2) await new Promise(setImmediate)
     const before = JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])); s[button](); assert.equal(solver.open.size, 0)
     await sleep(40); assert.equal(JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])), before, button)
@@ -119,7 +119,7 @@ test('a check that takes too long pauses the session, Resume gives it new time',
 test('a table that disagrees with the rules is held and starts again with new cards', async () => {
   const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2 }); await until(() => state(s) === 'running')
   const Game = GameTable.prototype, commit = Game.commit; Game.commit = function (...a) { if (this.id === 2) { const run = this.t.execute; this.t.execute = function (r, now) { this.execute = run; run.call(this, r, now); this.players[0].stack -= 1; this.players[1].stack += 1 } } return commit.apply(this, a) }
-  try { await until(() => table(s, 2).held) } finally { Game.commit = commit }
+  proofs.on = false; try { await until(() => table(s, 2).held) } finally { Game.commit = commit; proofs.on = true }
   assert.equal(table(s, 2).held.code, 'sync'); assert.equal(state(s), 'running'); assert.match(table(s, 2).held.text, /new hand/); const hand = table(s, 2).hand; s.release(2); await until(() => table(s, 2).hand > hand + 2); assert.ok(history.events.some((e) => e.code === 'held:sync')); s.stop()
 })
 
@@ -127,6 +127,11 @@ test('emergency stop works from every state and stays until reset', async () => 
   const { s, solver } = session(() => ({ delay: 5 }))
   const press = (source) => { s.emergency(source); const v = s.view().session; assert.equal(v.state, 'emergency'); assert.equal(solver.open.size, 0); assert.deepEqual(v.can, { start: false, pause: false, resume: false, stop: false, emergency: false, reset: true }); for (const f of ['pause', 'resume', 'stop']) assert.notEqual(code(() => s[f]()), 'accepted'); assert.equal(code(() => s.start(MAX)), 'emergency'); s.emergency(); assert.equal(state(s), 'emergency'); s.reset(); assert.equal(state(s), 'idle'); assert.equal(s.view().tables.length, 0) }
   press('hotkey'); s.start({ ...MAX, tables: 3 }); press('dashboard'); s.start({ ...MAX, tables: 3 }); await until(() => state(s) === 'running'); press('launcher'); s.start(MAX); await until(() => actions(s) > 3); s.pause(); press(); s.start(MAX); s.stop(); press(); assert.equal(code(() => s.reset()), 'no-emergency'); assert.ok(solver.killed >= 5)
+})
+
+test('a refusal after the end names the buttons that help', () => {
+  const { s } = session(), why = () => { try { s.release(1) } catch (e) { return e.message } return 'accepted' }
+  s.start(MAX); s.stop(); assert.match(why(), /Press Start to play again\.$/); s.start(MAX); s.emergency(); assert.match(why(), /Press Reset, then Start, to play again\.$/); s.reset(); assert.equal(code(() => s.start(MAX)), 'accepted'); s.stop()
 })
 
 test('buttons are offered exactly when they work', async () => {
@@ -154,7 +159,7 @@ test('a relaxed session really leaves time to watch', async () => {
 
 test('settings are checked with a sentence for the user', () => {
   assert.deepEqual(validateConfig({}), { ...defaults }); assert.equal(validateConfig({ stackBB: 2.1, extra: 1 }).extra, undefined)
-  for (const bad of [null, [], 'x', { tables: 0 }, { tables: 11 }, { tables: 2.5 }, { tables: '4' }, { mode: 'cash' }, { seats: 7 }, { stackBB: 2 }, { stackBB: 10001 }, { stackBB: NaN }, { stackBB: '25' }, { mode: 'tournament', stackBB: 9 }, { mode: 'tournament', stackBB: 1001 }, { speed: 'hasOwnProperty' }, { blinds: 'x' }, { payouts: 'x' }, { seed: 0 }, { seed: 2 ** 32 }, { seed: 1.5 }, { seed: '7' }]) {
+  for (const bad of [null, [], 'x', { tables: 0 }, { tables: 11 }, { tables: 2.5 }, { tables: '4' }, { mode: 'cards' }, { seats: 9 }, { seats: 1 }, { stackBB: 2 }, { stackBB: 10001 }, { stackBB: NaN }, { stackBB: '25' }, { mode: 'tournament', stackBB: 9 }, { mode: 'tournament', stackBB: 1001 }, { speed: 'hasOwnProperty' }, { blinds: 'x' }, { payouts: 'x' }, { seed: 0 }, { seed: 2 ** 32 }, { seed: 1.5 }, { seed: '7' }]) {
     let e; try { validateConfig(bad) } catch (x) { e = x } assert.equal(e && e.code, 'bad-setting', JSON.stringify(bad)); assert.match(e.message, /^[A-Z].*\.$/)
   }
 })

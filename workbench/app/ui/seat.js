@@ -1,0 +1,175 @@
+// The seat of the user: the buttons under the table, what the solver would do in this place, and what it thinks of the user's
+// decisions when the hand is over.
+import { $, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, bb, BB, two, unbet, post, press } from './kit.js'
+import { Choices, verdict, wouldDo } from './decision.js'
+import { stateOf } from './table.js'
+
+// ---- amounts: whole chips inside, big blinds with one decimal in the field
+
+/** One step of the slider in chips: a round number of big blinds, and at most 120 steps from the least to the most. */
+export const stepOf = (turn, bigBlind) => Math.max(1, Math.round(bigBlind * ([0.1, 0.5, 1, 5, 10, 50, 100].find((x) => (turn.maxRaiseTo - turn.minRaiseTo) / bigBlind / x <= 120) || 500)))
+/** The amount on the slider: a round number, but never less than the least or more than the most. */
+export const snap = (chips, turn, bigBlind) => { const step = stepOf(turn, bigBlind); return Math.min(turn.maxRaiseTo, Math.max(turn.minRaiseTo, Math.round(chips / step) * step)) }
+/** Chips as they stand in the field: "7.5" */
+export const inField = (chips, bigBlind) => (Math.round(chips / bigBlind * 10 + 1e-9) / 10).toFixed(1)
+/** The number from the field in chips. The least and the most are shown rounded, but they mean exactly these amounts. null: no number, too little or too much. */
+export function chipsOf(text, turn, bigBlind) {
+  const x = String(text).trim() === '' ? NaN : Number(text); if (!Number.isFinite(x)) return null
+  const chips = [turn.minRaiseTo, turn.maxRaiseTo].find((edge) => Math.abs(x - Number(inField(edge, bigBlind))) < 0.0499) ?? Math.round(x * bigBlind)
+  return chips >= turn.minRaiseTo && chips <= turn.maxRaiseTo ? chips : null
+}
+
+const CALM = 400      // ms. A press so soon after the last one belongs to a double click, not to the next turn
+const upper = (text) => text[0].toUpperCase() + text.slice(1)
+
+/** online(): is there a connection to the app? replay(hand): shows a finished hand step by step */
+export function createSeat({ online, replay }) {
+  let table = {}, session = {}, turn = null, key = '', sent = null, calm = 0, amount = null, told = 0, wanted = null, last = null
+
+  // ---- the parts
+
+  const button = (word, name, letter, busy, run) => { const say = el('span', { class: 'say' }, word), node = el('button', { type: 'button', class: 'btn move ' + name, 'data-busy': busy, 'aria-keyshortcuts': letter, disabled: true, onclick: () => run(node) }, say, letter && el('kbd', { 'aria-hidden': 'true' }, letter)); return { node, say } }
+  const title = el('b'), facts = el('span'), problem = el('p', { class: 'problem', id: 'move-problem', role: 'alert', hidden: true })
+  const ask = el('button', { type: 'button', class: 'btn', 'data-busy': 'Asking the solver', disabled: true, onclick: () => askSolver() }, el('span', { class: 'say' }, 'What would the solver do?'))
+  const fold = button('Fold', 'fold', 'F', 'Folding', (b) => move('fold', 0, b)), call = button('Check', 'call', 'C', 'Sending', (b) => move(turn && turn.canCheck ? 'check' : 'call', 0, b))
+  const raise = button('Raise', 'raise', null, 'Sending', (b) => raiseNow(b)), allIn = button('All-in', 'all-in', null, 'Sending', (b) => move('raise', turn && turn.maxRaiseTo, b))
+  const sizes = el('div', { class: 'sizes', role: 'group', 'aria-label': 'Raise to' }), fieldName = el('span', { class: 'sr' }, 'Raise to, in big blinds'), field = el('input', { type: 'number', id: 'move-amount', step: 'any', inputmode: 'decimal', 'aria-describedby': 'move-problem', 'aria-keyshortcuts': 'R' }), slide = el('input', { type: 'range', id: 'move-slide', step: 'any', 'aria-label': 'Raise to' })
+  const amounts = el('div', { class: 'amounts' }, sizes, el('label', { class: 'own' }, el('kbd', { 'aria-hidden': 'true' }, 'R'), fieldName, field, 'BB'), slide)
+  const bar = el('section', { class: 'seat-bar', 'aria-label': 'Your seat', hidden: true }, el('div', { class: 'move-head' }, el('div', {}, el('p', { role: 'status' }, title, ' ', facts), problem), ask), el('div', { class: 'moves' }, fold.node, call.node, raise.node, allIn.node), amounts)
+
+  const helpTitle = el('h2'), helpText = el('p', { class: 'hint' }), helpChoices = new Choices(), help = el('section', { 'aria-label': 'What the solver would do', 'aria-live': 'polite', hidden: true }, helpTitle, helpText, helpChoices.node)
+  const seenTitle = el('h2'), seenText = el('p'), seenList = el('ul', { class: 'seen' }), again = el('button', { type: 'button', class: 'btn', onclick: () => replay({ session: last.session, table: last.table, hand: last.hand }) }, 'Look at this hand again')
+  const seen = el('section', { 'aria-label': 'Your decisions', hidden: true }, seenTitle, seenText, seenList, el('p', { class: 'hint' }, 'All of this is an estimate. The solver knew only what you knew, not the cards of the others.'), el('div', { class: 'row' }, again))
+
+  // ---- what the user can do now
+
+  const live = () => !!turn && online() && session.state === 'running' && table.status === 'your-turn' && sent !== key && performance.now() >= calm
+  const room = () => !!turn && turn.canRaise === true && turn.minRaiseTo < turn.maxRaiseTo      // more than one amount is possible
+  const isBet = () => !!turn && !turn.currentBet
+  const callsAll = () => !!turn && !turn.canCheck && turn.callAmount >= obj(arr(table.seats)[table.you]).stack
+  /** A sentence about the last press takes the place of the usual words until something else is pressed. */
+  function say(text, at = performance.now()) { told = text ? at : 0; put(problem, text); show(problem, !!text); show(facts, !text); if (!text) attr(field, 'aria-invalid', null) }
+
+  async function move(type, chips, pressed) {
+    if (!live()) return
+    const mine = sent = key, body = { table: table.id, hand: turn.hand, revision: turn.revision, type, amount: chips }
+    calm = performance.now() + CALM; setTimeout(draw, CALM + 10)
+    const work = press(pressed, async () => { await post('/api/table/act', body); return true }, say); draw()
+    if (!await work && sent === mine) sent = null      // refused: the turn is still there
+    draw()
+  }
+  /** The button "Raise" and the Enter key never go all-in: that has a button of its own. */
+  function raiseNow(pressed) { if (!live() || !room()) return; if (amount === null) wrong(); else if (amount < turn.maxRaiseTo) move('raise', amount, pressed); else allIn.node.focus() }
+  function wrong() { say('Please enter an amount from ' + inField(turn.minRaiseTo, table.bb) + ' to ' + inField(turn.maxRaiseTo, table.bb) + ' BB.'); attr(field, 'aria-invalid', 'true') }
+  /** In a narrow window the answer stands below the buttons, so the page goes there. */
+  async function askSolver() { const mine = key; await press(ask, () => post('/api/table/hint', { table: table.id, hand: turn.hand, revision: turn.revision }), (text) => { if (key === mine) say(text) }); wanted = mine; reveal() }
+  function reveal() { if (wanted === key && !help.hidden && obj(turn && turn.hint).state === 'ready') { wanted = null; help.scrollIntoView({ block: 'nearest' }) } }
+
+  // ---- the amount: size buttons, field and slider always show the same
+
+  /** typing: the text in the field is left alone */
+  function set(chips, typing = false) {
+    amount = chips; say('')
+    if (chips !== null) { if (!typing) field.value = inField(chips, table.bb); slide.value = chips; attr(slide, 'aria-valuetext', bb(chips, table.bb) + ' big blinds'); if (chips >= turn.maxRaiseTo) say('That would be all your chips. Use the button "All-in" for it.') }
+    draw()
+  }
+  field.addEventListener('input', () => { if (room()) set(chipsOf(field.value, turn, table.bb), true) })
+  field.addEventListener('change', () => { if (!room()) return; if (amount === null) wrong(); else field.value = inField(amount, table.bb) })
+  slide.addEventListener('input', () => { if (room()) set(snap(Number(slide.value), turn, table.bb)) })
+  slide.addEventListener('keydown', (e) => {
+    const steps = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10, Home: -1e6, End: 1e6 }[e.key]
+    if (steps && room()) { e.preventDefault(); set(snap((amount ?? turn.minRaiseTo) + steps * stepOf(turn, table.bb), turn, table.bb)) }
+  })
+  for (const part of [field, slide]) part.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); raiseNow(raise.node) } })
+
+  // ---- keys: F fold, C check or call, R the amount of a raise, but only while nothing else could want these letters
+
+  const WRITES = 'input:not([type=radio], [type=checkbox], [type=range]), select, textarea'
+  document.addEventListener('keydown', (e) => {
+    const letter = e.key.toLowerCase()
+    if (!['f', 'c', 'r'].includes(letter) || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.isComposing || !bar.offsetParent || !$('leave-box').hidden || e.target.closest?.(WRITES) || !live()) return
+    e.preventDefault()
+    if (letter === 'r') { if (room()) { field.focus(); field.select() } }
+    else if (letter === 'f') { if (!turn.canCheck) move('fold', 0, fold.node) }
+    else if (callsAll()) { say('This call takes all your chips. Press Enter if you want it.'); call.node.focus() }
+    else move(turn.canCheck ? 'check' : 'call', 0, call.node)
+  })
+
+  // ---- drawing
+
+  /** [headline, more words] for the line above the buttons */
+  function words() {
+    const me = obj(arr(table.seats)[table.you]), size = table.bb
+    if (!online()) return ['No connection', 'The buttons come back as soon as the app answers again.']
+    if (session.state === 'emergency') return ['Emergency stop', 'Nothing is being played.']
+    if (table.held) return ['This table is on hold', '']
+    if (session.state === 'paused') return ['Paused', 'Press Resume to go on.']
+    if (turn) return ['Your turn', (turn.canCheck ? 'Checking is free.' : bb(turn.callAmount, size) + BB + ' to call.') + ' The pot is ' + bb(turn.pot, size) + BB + '.']
+    if (me.out) return ['You are out', 'The others play on until one player has all the chips. Then a new tournament starts.']
+    if (table.result) return ['The hand is over', str(obj(table.result).text) && obj(table.result).text + '.']
+    return [me.folded ? 'You folded' : me.allIn ? 'You are all-in' : 'Please wait', stateOf(table)[1] + '.']
+  }
+  function draw() {
+    const on = live(), more = room(), size = table.bb, [head, rest] = words(), bet = isBet(), fits = more && amount !== null && amount < turn.maxRaiseTo, free = !turn || turn.canCheck
+    put(title, head); put(facts, rest); attr(bar, 'data-turn', !!turn)
+    able(fold.node, on && !free); attr(fold.node, 'title', turn && free ? 'Checking is free, so there is no need to fold.' : null)
+    able(call.node, on); put(call.say, free ? 'Check' : (callsAll() ? 'Call all-in, ' : 'Call ') + bb(turn.callAmount, size) + BB)
+    able(raise.node, on && fits); put(raise.say, fits ? (bet ? 'Bet ' : 'Raise to ') + bb(amount, size) + BB : bet ? 'Bet' : 'Raise')
+    able(allIn.node, on && turn.canRaise === true); put(allIn.say, turn && turn.canRaise ? 'All-in ' + bb(turn.maxRaiseTo, size) + BB : 'All-in')
+    attr(amounts, 'data-empty', !more); able(field, on && more); able(slide, on && more)
+    keyed(sizes, more ? arr(turn.sizes).filter((x) => obj(x).to < turn.maxRaiseTo) : [], (x) => key + x.to, (x) => ({ node: el('button', { type: 'button', class: 'btn', onclick: () => set(x.to) }, str(x.label, inField(x.to, size) + BB)) }), (v, x) => { able(v.node, on); attr(v.node, 'aria-pressed', String(x.to === amount)) })
+    const now = turn && obj(turn.hint).state ? turn.hint : null; able(ask, on && (!now || now.state === 'failed'))
+    show(help, !!now); if (now) drawHelp(now, size)
+    drawReview(!!now)
+  }
+  function drawHelp(now, size) {
+    const ready = now.state === 'ready', choices = arr(now.choices).map((c) => ({ ...c, chosen: c.type === now.type && (c.amount || 0) === (now.amount || 0) }))
+    put(helpTitle, ready ? 'The solver would ' + wouldDo(now, size, now.type === 'raise' && now.amount >= turn.maxRaiseTo, isBet()) : 'What would the solver do?')
+    put(helpText, ready ? 'It takes this most often here. It sees only what you see, and its numbers are estimates.' : now.state === 'asking' ? 'The solver is thinking. It plays this hand to its end some thousand times.' : str(now.text, 'The solver could not answer. Please try again.'))
+    show(helpChoices.node, ready); if (ready) helpChoices.update({ id: key, street: table.street, choices, evUnit: now.evUnit }, table, { allInAt: turn.maxRaiseTo, word: 'taken most often' })
+  }
+  function drawReview(covered) {
+    const waits = !!table.result && !table.review && table.hand !== obj(last).hand && acted() > 0
+    show(seen, !covered && (waits || !!last)); if (seen.hidden) return
+    put(seenTitle, 'Your decisions in hand ' + (waits ? table.hand : last.hand)); show(seenList, !waits); show(again, !waits)
+    if (waits) { put(seenText, 'The solver is looking at them.'); return }
+    const { list, session: id, hand, bb: size } = last, lost = list.reduce((sum, x) => sum + (num(x.loss) || 0), 0), missing = last.count - list.length
+    put(seenText, [list.length && (lost < 0.005 ? 'The solver saw nothing better.' : 'Estimated loss in this hand: ' + two(lost) + (list.some((x) => x.evUnit === 'prize') ? '% of the prizes.' : BB + '.')), missing > 0 && 'The solver did not answer in time for ' + missing + ' of ' + last.count + '.'].filter(Boolean).join(' '))
+    keyed(seenList, list, (x) => [id, hand, x.n].join(), () => {
+      const what = el('b'), think = el('span'), choices = new Choices(); return { node: el('li', {}, el('details', {}, el('summary', {}, what, ' ', think), choices.node)), what, think, choices }
+    }, (v, x) => {
+      put(v.what, upper(STREET[x.street] || 'in this hand') + ': you ' + wouldDo(x, size, false, unbet(x)) + '.'); put(v.think, verdict(x, size))
+      v.choices.update({ ...x, bb: size, choices: arr(x.choices).map((c) => ({ ...c, chosen: c.yours === true })) }, table, { word: 'your choice' })
+    })
+  }
+
+  /** How often the user has acted in this hand */
+  const acted = () => arr(table.actions).filter((a) => obj(a).seat === table.you).length
+  /** The app forgets the decisions of a hand when the next one is dealt. The page keeps them until there are newer ones. */
+  function keep() {
+    if (last && (last.session !== session.id || last.table !== table.id)) last = null
+    if (!Array.isArray(table.review)) return
+    const list = table.review.map((x, n) => ({ ...obj(x), n })), text = JSON.stringify(list)
+    if (!last || last.text !== text) last = { session: session.id, table: table.id, hand: table.result ? table.hand : table.hand - 1, bb: table.bb, list, text, count: table.result ? acted() : list.length }
+  }
+
+  return {
+    bar, sides: [help, seen],
+    /** Esc while an amount is being chosen only leaves the field. */
+    close() { const had = document.activeElement; if (had !== field && had !== slide) return false; had.blur(); return true },
+    update(t, s) {
+      table = t; session = s; turn = t.turn && !t.held ? obj(t.turn) : null
+      const now = turn ? [s.id, t.id, turn.hand, turn.revision].join() : ''
+      if (now !== key) {
+        key = now; const at = told, text = performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
+        if (room()) {
+          const word = isBet() ? 'Bet' : 'Raise to'; put(fieldName, word + ', in big blinds'); attr(slide, 'aria-label', word); attr(sizes, 'aria-label', word)
+          attr(field, 'min', inField(turn.minRaiseTo, t.bb)); attr(field, 'max', inField(turn.maxRaiseTo, t.bb)); attr(slide, 'min', turn.minRaiseTo); attr(slide, 'max', turn.maxRaiseTo)
+          set(arr(turn.sizes).map((x) => obj(x).to).find((to) => to < turn.maxRaiseTo) ?? turn.minRaiseTo)
+        }
+        say(text, at)
+      }
+      keep(); show(bar, num(t.you) !== null && s.state !== 'stopped'); draw(); reveal()
+    },
+  }
+}

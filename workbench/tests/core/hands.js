@@ -1,0 +1,86 @@
+'use strict'
+// Real hands for the tests of the history, the saved games and the replay: the tables of the simulator, played by a stand-in for the solver whose answers have the
+// right form and random contents. The same numbers give the same hands.
+const { EventEmitter } = require('node:events')
+const { GameTable } = require('../../app/service/table.js'), { validateConfig } = require('../../app/service/session.js')
+
+const BUILD = '0123456789abcdef'
+
+/** Random numbers from a seed: next() is 0 up to 1, below(n) a whole number. */
+class Luck {
+  constructor(seed) { this.x = seed >>> 0 || 1 }
+  next() { this.x ^= this.x << 13; this.x >>>= 0; this.x ^= this.x >>> 17; this.x ^= this.x << 5; this.x >>>= 0; return this.x / 2 ** 32 }
+  below(n) { return Math.floor(this.next() * n) }
+}
+
+/** What each kind of player likes: how often it folds, stays in, raises a little, goes all-in. */
+const STYLES = { calm: [4, 5, 1, 0], usual: [4, 4, 2, 0.2], wild: [1, 3, 4, 1], maniac: [1, 2, 1, 4], sticky: [0.1, 9, 1, 0.1] }
+
+/** The answer to a question of a table, as "mwcli" would write it. */
+function answer(q, luck, style = 'usual') {
+  const { view: c } = q, l = c.legal, [fold, stay, raise, shove] = STYLES[style], list = l.canCheck ? [['check', 0, fold + stay]] : [['fold', 0, fold], ['call', 0, stay]]
+  if (l.canRaise) {
+    const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = new Set([least, least + luck.below(Math.max(1, l.maxRaiseTo - least)), Math.min(l.maxRaiseTo, least + luck.below(3 * c.bb)), l.maxRaiseTo])
+    for (const to of [...sizes].sort((a, b) => a - b)) list.push(['raise', to, to === l.maxRaiseTo ? shove : raise])
+  }
+  const utility = q.prizes[0] > 0 ? 'ICM' : 'chips', value = () => Math.round((luck.next() * 500 - 150) * 10) / 10, base = { build: q.build, id: q.id, utility, se: 2.5, ms: 40 + luck.below(90), extended: luck.below(5) === 0 }
+  if (q.old) {
+    const live = c.rows.filter((r) => !r[3]).length, exact = c.board.length === 5 && live === 2, choices = list.map(([type, amount, weight]) => ({ type, amount, value: weight * luck.next() * 50 })), best = choices.reduce((a, x) => x.value > a.value ? x : a)
+    return { ...base, extended: base.extended && !exact, type: best.type, amount: best.amount, continueEV: 1.5, exact, samples: exact ? 990 : base.extended ? 32768 : 16384, choices }
+  }
+  const weights = list.map(([, , w]) => w * luck.next()), sum = weights.reduce((a, b) => a + b, 0) || 1, shares = weights.map((w) => Math.floor(w / sum * 1000)); shares[shares.length - 1] += 1000 - shares.reduce((a, b) => a + b, 0)
+  const choices = list.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : value(), share: shares[i] }))
+  let left = q.luck.roll; const chosen = choices.find((x) => (left -= x.share) < 0)
+  if (q.also && !choices.some((x) => x.type === 'raise' && x.amount === q.also)) choices.push({ type: 'raise', amount: q.also, value: value(), share: 0, also: true })
+  return { ...base, mode: '5.40', type: chosen.type, amount: chosen.amount, roll: q.luck.roll, samples: choices.length === 1 ? 0 : base.extended ? 16384 : 4096, learned: luck.below(20) > 0, choices, assumed: c.rows.map((r, seat) => r[3] || seat === c.seat ? -1 : luck.below(1001)) }
+}
+
+// A solver sees only the line of a question. The stand-in needs the question itself, so it remembers what the tables have asked.
+const asked = new Map(), { question } = GameTable.prototype
+GameTable.prototype.question = function (id, o) { const q = question.call(this, id, o); asked.set(q.wire, q); if (asked.size > 2000) asked.delete(asked.keys().next().value); return q }
+
+/** Stands in for the Solver class. An answer follows from its question alone, as that of the real one. o: { style, delay (ms, or a function of the question) } */
+class StandIn extends EventEmitter {
+  constructor({ style = 'usual', delay = 0 } = {}) { super(); this.style = style; this.delay = delay; this.state = 'ready'; this.open = new Set(); this.asked = 0 }
+  status() { return { status: this.state, text: { ready: 'Ready', starting: 'The solver is starting', missing: 'The solver program is missing.' }[this.state], version: '5.40', build: BUILD, busy: this.open.size, queued: 0, slots: 4 } }
+  decide({ wire, signal }) {
+    this.asked++
+    return new Promise((resolve, reject) => {
+      const q = asked.get(wire), no = () => { clearTimeout(job.timer); this.open.delete(job); reject(Object.assign(new Error('aborted'), { code: 'aborted' })) }, job = { no }
+      if (this.state !== 'ready') return reject(Object.assign(new Error('The solver is not ready'), { code: 'not-ready' }))
+      this.open.add(job); signal?.addEventListener('abort', no, { once: true })
+      job.timer = setTimeout(() => { this.open.delete(job); resolve({ reply: answer(q, new Luck(q.luck.seed), this.style), waitMs: 0, solveMs: 1 }) }, typeof this.delay === 'function' ? this.delay(q) : this.delay)
+    })
+  }
+  killAll() { for (const job of [...this.open]) job.no() }
+}
+
+/**
+ * Plays hands at one table and gives them to fn(hand record, its decisions), as the session hands them to the history (SPEC.md 4.4).
+ * o: { config (what differs from the standard), seed, hands, id, style, session, watch (called with the table after the deal and after every action) }. Returns the table.
+ */
+function play(o, fn) {
+  const watch = o.watch || (() => {}), luck = new Luck((o.seed || 1) * 7919 + 1), g = new GameTable({ id: o.id || 1, seed: o.seed || 1, build: BUILD, config: validateConfig({ tables: 1, ...o.config }) }), styles = Object.keys(STYLES)
+  let id = 0
+  while (g.handNo < (o.hands || 1)) {
+    if (g.deal() === 'won') continue
+    const entry = { time: 1766440000000 + ++id, source: 'simulator', session: o.session || 's', table: g.id, hand: g.handNo }, decisions = [], style = o.style || styles[luck.below(styles.length)]
+    watch(g)
+    while (g.playing) {
+      const mine = g.yours, k = g.issue(++id, 0), reply = answer(g.question(k.id, { old: k.old }), luck, style)
+      if (!mine) { decisions.push({ ...entry, ...g.commit(k, { reply, waitMs: 1 }, reply.ms + 5) }); watch(g); continue }
+      // the user plays something of the list; the review comes afterwards, and sometimes it fails
+      const review = g.question(k.id, { also: reply.type === 'raise' ? reply.amount : 0 }), d = g.play(k, reply.type, reply.amount, 1e6)
+      watch(g)
+      if (luck.below(4)) {
+        const r = g.read(review, answer(review, luck, style)), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), value = r.choices.find((x) => x.type === d.type && x.amount === d.amount).value
+        Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value, choices: r.choices, assumed: r.assumed, best: { type: best.type, amount: best.amount }, loss: Math.max(0, best.value - value) })
+      }
+      decisions.push({ ...entry, ...d })
+    }
+    fn({ source: 'simulator', session: entry.session, startedAt: entry.time, endedAt: 1766440000000 + ++id, ...g.record() }, decisions, g)
+  }
+  return g
+}
+
+module.exports = { BUILD, Luck, STYLES, answer, StandIn, play }

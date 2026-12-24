@@ -1,0 +1,313 @@
+'use strict'
+// The page "Play" before the start: every choice with the mouse and with the keyboard, wrong entries, saved settings and
+// saved games. What the page sends is given to the real check of the app (service/config.js), which must accept it as it is.
+//   node --test tests/ui/setup.test.js
+const { test, before } = require('node:test'), assert = require('node:assert/strict'), { registerHooks } = require('node:module')
+const { ui, FAILED_REQUEST } = require('./browser.js'), { DEFAULTS } = require('./fixture.js'), app = require('../../app/service/config.js')
+
+registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
+let S
+before(async () => { S = await import('../../app/ui/setup.js') })
+
+const pick = (d, name, value) => d.page.click('label:has(input[name="' + name + '"][value="' + value + '"])')
+const more = (d) => d.page.click('#more > summary'), focus = (d) => d.page.evaluate(() => document.activeElement.id), turn = (d, id) => d.page.click('.switch:has(#' + id + ')')
+/** Presses Start, lets the app refuse it and gives back what was sent. */
+async function sent(d) {
+  d.f.failNext = { code: 'x', message: 'Not now.' }; await Promise.all([d.page.waitForResponse('**/api/session/start'), d.page.click('#setup-start')]); await d.says('#notes', 'Not now.')
+  const { config } = d.f.requests.at(-1).body; assert.deepEqual(app.validateConfig(config), config, 'the app would change or refuse this'); return config
+}
+const LEVELS = [[50, 100, 10], [75, 150, 15], [100, 200, 25], [150, 300, 40], [200, 400, 50]].map(([sb, bb, ante]) => ({ sb, bb, ante, hands: 8 }))
+
+// ---- the parts without a browser
+
+test('the limits, the defaults and the prizes are those of the app', () => {
+  assert.deepEqual(S.FALLBACK, app.defaults); assert.deepEqual(S.LIMITS, app.LIMITS); assert.deepEqual(S.PRIZES, app.PRIZES)
+})
+
+test('300,000 mixed settings: the page finds something wrong exactly when the app would refuse them', () => {
+  let seed = 7; const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647, of = (l) => l[Math.floor(r() * l.length)], some = (n, f) => Array.from({ length: n }, (_, i) => f(i))
+  const number = () => of([0, 1, 2, 2.1, 2.0999, 5, 4.99, 10, 9.99, 25, 100, 1000, 1000.01, 10000, 10001, -3, NaN, 0.5, 12.345])
+  const level = (i) => { const bb = of([1, 2, 20, 100 * (i + 1), 100 * (i + 1), 100 * (i + 1), 1e6, 1e6 + 1, 2.5, NaN]); return { sb: of([1, 0, bb / 2, bb / 2, bb / 2, bb, bb + 1, NaN]), bb, ante: of([0, 0, 1, bb / 10, bb, bb - 1, bb + 1, -1, 1.5]), hands: of([1, 8, 8, 8, 200, 201, 0, 1.5]) } }
+  const plan = (k) => r() < 0.8 ? { sb: 50 * (k + 1), bb: 100 * (k + 1), ante: 10, hands: 8 } : level(k), accepts = (c) => { try { app.validateConfig(c); return true } catch { return false } }, count = { fine: 0, wrong: 0 }
+  for (let i = 0; i < 300000; i++) {
+    const seats = of([2, 3, 4, 5, 6, 7, 8]), mode = of(['practice', 'tournament', 'tournament', 'cash']), ante = of(mode === 'cash' ? ['each', 'none'] : ['each', 'big', 'none']), blinds = of(['fixed', 'rising', 'turbo', 'own']), payouts = of(['winner', 'top2', 'top3', 'top4', 'own'])
+    // An own plan and own prizes are filled in by the page as soon as they are chosen, and where nobody pays an ante the field for it is not there.
+    const levels = r() < 0.3 && !(mode === 'tournament' && blinds === 'own') ? null : some(of([1, 2, 3]), plan), prizes = r() < 0.3 && !(mode === 'tournament' && payouts === 'own') ? null : of([[50, 30, 20], [100], [60, 40], [33.34, 33.33, 33.33], [33.3, 33.3, 33.3], [20, 30, 50], [99.99, 0.01], [100, 0], some(8, () => 12.5), [NaN, 50], [70, 20, 11]])
+    const chosen = { ...DEFAULTS, tables: of([1, 4, 4, 4, 10, 0, 11, 2.5, NaN]), mode, seats, stackBB: r() < 0.6 ? 25 : number(), stacks: r() < 0.7 ? null : some(seats, () => r() < 0.9 ? of([10, 25, 400]) : number()), ante, levelHands: r() < 0.7 ? 8 : of([1, 200, 201, 0, NaN, 2.5]), levels: levels && ante === 'none' ? levels.map((l) => ({ ...l, ante: 0 })) : levels, blinds, prizes, payouts,
+      straddle: r() < 0.5, rake: r() < 0.7 ? 0 : of([5, 10, 10.1, -1, NaN, 2.55]), rakeCap: r() < 0.7 ? 0 : of([3, 100, 100.5, -1, NaN]), you: r() < 0.3, seed: r() < 0.8 ? null : of([1, 0, 4294967295, 4294967296, 1.5, NaN, -4]) }
+    const { config, wrong } = S.checked(chosen); count[wrong.length ? 'wrong' : 'fine']++
+    if (wrong.length) assert.ok(!accepts(chosen), 'the page refuses what the app accepts: ' + JSON.stringify([wrong[0], chosen])); else assert.ok(accepts(JSON.parse(JSON.stringify(config))), 'the app refuses what the page accepts: ' + JSON.stringify(config))
+    for (const w of wrong) assert.match(w.text, /^[A-Z][^{}]+[.]$/)
+  }
+  assert.ok(count.fine > 30000 && count.wrong > 30000, JSON.stringify(count))
+})
+
+test('a new level is higher and in round numbers; the sum of the prizes says what is missing', () => {
+  let l = { ...LEVELS[0] }; const line = []; for (let i = 0; i < 8; i++) { line.push(l.sb + '/' + l.bb + '/' + l.ante); l = S.higher(l) }
+  assert.deepEqual(line, ['50/100/10', '75/150/15', '125/250/25', '200/400/40', '300/600/60', '450/900/90', '750/1500/150', '1250/2500/250'])
+  for (const first of [{ sb: 1, bb: 2, ante: 0, hands: 5 }, { sb: 3, bb: 3, ante: 1, hands: 1 }, { sb: 999, bb: 999999, ante: 9, hands: 200 }]) {
+    const plan = [first]; while (plan.length < 30 && plan.at(-1).bb < 1e6) plan.push(S.higher(plan.at(-1)))
+    plan.slice(1).forEach((x, i) => assert.ok(x.bb > plan[i].bb && x.sb >= plan[i].sb && x.hands === first.hands, JSON.stringify([plan[i], x]))); assert.deepEqual(S.checked({ ...DEFAULTS, mode: 'tournament', stackBB: 10, blinds: 'own', levels: plan }).wrong.filter((w) => !w.text.startsWith('With these blinds')), [])
+  }
+  assert.deepEqual([[50, 30, 20], [50, 30], [60, 50], [NaN, 50], [33.33, 33.33, 33.33]].map((x) => S.sumOf(x).text), ['Together 100%', 'Together 80%, 20% too little', 'Together 110%, 10% too much', 'Together 50%, 50% too little', 'Together 99.99%, 0.01% too little'])
+})
+
+test('one sentence describes the choices', () => {
+  const says = (c, words) => assert.equal(S.describe({ ...DEFAULTS, ...c }), words)
+  says({}, '4 tables, practice hands, 8 players each, stacks of 25 BB'); says({ tables: 1, seats: 2 }, '1 table, practice hands, 2 players, stacks of 25 BB'); says({ you: true, tables: 7, ante: 'none' }, '1 table with you in seat 1, practice hands, 8 players, stacks of 25 BB, no ante')
+  says({ stacks: [10, 25, 1500], seats: 3 }, '4 tables, practice hands, 3 players each, stacks of 10 to 1,500 BB'); says({ stacks: [40, 40], seats: 2 }, '4 tables, practice hands, 2 players each, stacks of 40 BB')
+  says({ mode: 'tournament', ante: 'big' }, '4 tables, tournament, 8 players each, stacks of 25 BB, fixed blinds, winner takes all, the big blind pays the ante'); says({ mode: 'tournament', blinds: 'turbo', levelHands: 1, payouts: 'top2', solver: '5.39' }, '4 tables, tournament, 8 players each, stacks of 25 BB, fast rising blinds every 1 hand, prizes for the top two, the old way of deciding')
+  says({ mode: 'tournament', blinds: 'own', levels: LEVELS, payouts: 'own', prizes: [60, 40] }, '4 tables, tournament, 8 players each, stacks of 25 BB, own blind plan with 5 levels, own prizes for 2 places')
+  says({ mode: 'cash', stackBB: 100, straddle: true, rake: 5, rakeCap: 3, refill: 'always' }, '4 tables, cash game, 8 players each, buy-in of 100 BB, with a straddle, 5% rake up to 3 BB, filled up before every hand'); says({ mode: 'cash', seats: 3, straddle: true, rake: 2.5 }, '4 tables, cash game, 3 players each, buy-in of 25 BB, 2.5% rake')
+  for (const odd of [null, undefined, 'x', 5, [], { stacks: 'x', levels: 5, prizes: {}, mode: 'chess', tables: null }]) assert.equal(typeof S.describe(odd), 'string')
+})
+
+// ---- choosing
+
+ui('every choice reaches the app, and the app accepts it', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  assert.deepEqual(await sent(d), DEFAULTS)
+  for (const n of [1, 2, 4, 6, 8, 10]) { await pick(d, 'tables', n); assert.equal((await sent(d)).tables, n) }
+  for (const n of [3, 5, 7, 9]) { await d.page.fill('#tables-own', String(n)); assert.equal((await sent(d)).tables, n) }
+  await pick(d, 'tables', 6); assert.equal(await d.page.inputValue('#tables-own'), '')      // a button takes back the typed number
+  for (const n of [10, 25, 50, 100, 200]) { await pick(d, 'stack', n); assert.equal((await sent(d)).stackBB, n) }
+  await d.page.fill('#stack-own', '37.5'); assert.equal((await sent(d)).stackBB, 37.5)
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) { await pick(d, 'seats', n); assert.equal((await sent(d)).seats, n) }
+  for (const s of ['relaxed', 'normal', 'fast', 'max']) { await pick(d, 'speed', s); assert.equal((await sent(d)).speed, s) }
+  await more(d)
+  for (const a of ['big', 'none', 'each']) { await pick(d, 'ante', a); assert.equal((await sent(d)).ante, a) }
+  for (const v of ['5.39', '5.40']) { await pick(d, 'solver', v); assert.equal((await sent(d)).solver, v); await d.says('#solver-hint', v === '5.39' ? 'Only for comparison. It looks at one round of betting only and goes all-in far too often.' : 'It follows what it has learned and works out which hands the others can hold.') }
+  await d.page.fill('#seed', '4711'); assert.equal((await sent(d)).seed, 4711); assert.equal(await d.text('#setup-what'), '6 tables, practice hands, 8 players each, stacks of 37.5 BB, top speed, the cards of number 4711.'); await d.page.fill('#seed', ''); assert.equal((await sent(d)).seed, null)
+})
+
+ui('a tournament: blinds, hands for each level, prizes', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  await pick(d, 'mode', 'tournament'); assert.equal((await sent(d)).mode, 'tournament'); await more(d)
+  for (const b of ['fixed', 'rising', 'turbo', 'own']) { await pick(d, 'blinds', b); assert.equal((await sent(d)).blinds, b); assert.equal(await d.$('hands-line').isVisible(), ['rising', 'turbo'].includes(b)); assert.equal(await d.$('levels').isVisible(), b === 'own') }
+  await pick(d, 'blinds', 'rising'); await d.page.fill('#level-hands', '12'); assert.equal((await sent(d)).levelHands, 12)
+  for (const [p, hint] of [['top2', 'They get 65 and 35% of the prizes.'], ['top3', 'They get 50, 30 and 20% of the prizes.'], ['top4', 'They get 40, 30, 20 and 10% of the prizes.'], ['own', 'In percent of all prizes. These are points, no money. The solver then plays for prizes, not for chips.'], ['winner', 'These are points, no money.']]) { await pick(d, 'payouts', p); assert.equal((await sent(d)).payouts, p); await d.says('#prizes-hint', hint); assert.equal(await d.$('prizes').isVisible(), p === 'own') }
+  await pick(d, 'payouts', 'top3'); assert.equal(await d.text('#setup-what'), '4 tables, tournament, 8 players each, stacks of 25 BB, rising blinds every 12 hands, prizes for the top three, normal speed.')
+})
+
+ui('a cash game: buy-in, straddle, rake, buying in again', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  await pick(d, 'mode', 'cash'); assert.equal(await d.text('#stack-name'), 'Buy-in'); await more(d)
+  for (const a of ['none', 'each']) { await pick(d, 'ante-cash', a); assert.equal((await sent(d)).ante, a) }
+  for (const on of [true, false, true]) { await turn(d, 'straddle'); assert.equal((await sent(d)).straddle, on) }
+  await d.page.fill('#rake', '2.5'); await d.page.fill('#rake-cap', '3'); const c = await sent(d); assert.deepEqual([c.rake, c.rakeCap], [2.5, 3])
+  for (const r of ['always', 'broke', 'always']) { await pick(d, 'refill', r); assert.equal((await sent(d)).refill, r) }
+  assert.equal(await d.text('#setup-what'), '4 tables, cash game, 8 players each, buy-in of 25 BB, with a straddle, 2.5% rake up to 3 BB, filled up before every hand, normal speed.')
+  await pick(d, 'seats', 3); await d.says('#straddle-hint', 'Only with four players or more.'); assert.doesNotMatch(await d.text('#setup-what'), /straddle/); assert.equal((await sent(d)).straddle, true); await pick(d, 'seats', 4); assert.equal(await d.$('straddle-hint').isVisible(), false)
+  // the choice of a tournament that a cash game does not know does not get lost, and is not sent
+  await pick(d, 'mode', 'practice'); await pick(d, 'ante', 'big'); await pick(d, 'mode', 'cash'); assert.equal((await sent(d)).ante, 'each'); await pick(d, 'mode', 'tournament'); assert.equal((await sent(d)).ante, 'big')
+})
+
+ui('only what belongs to the chosen game takes room, and "More choices" stays as it was left', { scene: 'idle' }, async (d) => {
+  const seen = () => d.page.evaluate(() => [...document.querySelectorAll('.setup-form .entry')].filter((e) => e.checkVisibility()).map((e) => e.querySelector('legend, .name').textContent)), FEW = ['Your part', 'Tables', 'Players at each table', 'Starting stack', 'Pause between actions']
+  assert.deepEqual(await seen(), FEW); await more(d)
+  assert.deepEqual(await seen(), [...FEW, 'Who pays the ante?', 'Different stacks', 'Way of deciding', 'Same cards again'])
+  await pick(d, 'mode', 'tournament'); assert.deepEqual(await seen(), [...FEW, 'Who pays the ante?', 'Different stacks', 'Blinds', 'Prizes', 'Way of deciding', 'Same cards again'])
+  await pick(d, 'mode', 'cash'); assert.deepEqual(await seen(), [...FEW.with(3, 'Buy-in'), 'Who pays the ante?', 'Different stacks', 'Straddle', 'Rake', 'Buy in again', 'Way of deciding', 'Same cards again'])
+  for (const id of ['profiles', 'games', 'last-session', 'save-box']) assert.equal(await d.$(id).isVisible(), false, id)      // nothing is saved yet
+  const open = () => d.$('more').evaluate((e) => e.open); await d.page.reload(); await d.drawn(); assert.equal(await open(), true); await more(d); await d.page.reload(); await d.drawn(); assert.equal(await open(), false); await d.tab('help'); await d.tab('play'); assert.equal(await open(), false)
+})
+
+ui('"I want to play myself": one table, seat 1, and the number of tables is not forgotten', { scene: 'idle' }, async (d) => {
+  await pick(d, 'tables', 8); await d.says('#you-hint', 'Otherwise the solver plays every seat, and you watch.'); await turn(d, 'you')
+  assert.equal(await d.$('tables-line').isVisible(), false); await d.says('#you-hint', 'One table. You have seat 1 and see only your own cards until a hand is over.'); assert.equal(await d.text('#setup-what'), '1 table with you in seat 1, practice hands, 8 players, stacks of 25 BB, normal speed.')
+  const next = () => d.page.evaluate(() => [...document.querySelectorAll('#what-next li')].filter((e) => e.checkVisibility()).map((e) => e.textContent)); assert.equal((await next()).length, 4); assert.match((await next()).join(' '), /You sit at the bottom, in seat 1\..* large buttons appear\..* After the hand you see/)
+  await turn(d, 'you'); assert.equal(await d.page.locator('input[name=tables]:checked').inputValue(), '8'); assert.match((await next()).join(' '), /the other tables open step by step\..* You watch\./); await turn(d, 'you')
+  await d.page.click('#setup-start'); await d.page.waitForFunction(() => document.querySelector('.seat-bar')?.checkVisibility()); const { config } = d.f.requests.at(-1).body; assert.deepEqual([config.you, config.tables], [true, 8]); assert.deepEqual(app.validateConfig(config), config); assert.equal(d.f.state().tables.length, 1)
+})
+
+ui('what happens after Start: the other tables are only mentioned when there are others', { scene: 'idle' }, async (d) => {
+  await d.says('#what-next', 'When a whole hand was played without a problem, the other tables open step by step.'); assert.equal(await d.page.locator('#what-next li:visible').count(), 4)
+  await d.page.click('.count-box >> nth=0'); assert.equal(await d.$('next-open').isVisible(), false); assert.doesNotMatch(await d.text('#what-next'), /other tables/)
+  await d.page.click('.count-box >> nth=1'); assert.equal(await d.$('next-open').isVisible(), true)
+})
+
+// ---- own stacks, own blinds, own prizes
+
+ui('every seat gets its own stack', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const cells = () => d.page.evaluate(() => [...document.querySelectorAll('#stacks input')].filter((e) => e.checkVisibility()).map((e) => e.value))
+  await pick(d, 'stack', 50); await more(d); await turn(d, 'stacks-on'); assert.deepEqual(await cells(), Array(8).fill('50')); assert.equal(await d.$('stack-same').isVisible(), false); await d.says('#stack-each', 'Every seat has its own stack, see "More choices".')
+  await d.page.fill('#stack-1', '10'); await d.page.fill('#stack-8', '200.5'); const c = await sent(d); assert.deepEqual(c.stacks, [10, 50, 50, 50, 50, 50, 50, 200.5]); assert.match(await d.text('#setup-what'), /stacks of 10 to 200\.5 BB/)
+  await pick(d, 'seats', 3); assert.deepEqual(await cells(), ['10', '50', '50']); assert.deepEqual((await sent(d)).stacks, [10, 50, 50]); await pick(d, 'seats', 8); assert.deepEqual((await sent(d)).stacks, c.stacks, 'the stacks of the other seats are kept')
+  // a wrong one is marked at its field, also when another kind of game makes it wrong
+  await d.page.fill('#stack-3', '2'); assert.equal(await d.text('#stacks-problem'), 'Seat 3: please enter a number from 2.1 to 10,000.'); assert.equal(await d.$('stack-3').getAttribute('aria-invalid'), 'true'); await d.page.fill('#stack-3', ''); assert.equal(await d.text('#stacks-problem'), 'Seat 3: please enter a number from 2.1 to 10,000.'); await d.page.fill('#stack-3', '7')
+  assert.equal(await d.$('stacks-problem').isVisible(), false); await pick(d, 'mode', 'cash'); assert.equal(await d.$('stacks-problem').isVisible(), false); await pick(d, 'mode', 'tournament'); assert.equal(await d.text('#stacks-problem'), 'Seat 3: please enter a number from 10 to 1,000.')
+  await more(d); const n = d.posts().length; await d.page.click('#setup-start'); assert.equal(await focus(d), 'stack-3'); assert.equal(await d.$('stack-3').isVisible(), true, 'the closed part opens by itself'); assert.equal(d.posts().length, n)
+  await turn(d, 'stacks-on'); assert.equal(await d.$('stacks-problem').isVisible(), false); const back = await sent(d); assert.deepEqual([back.stacks, back.stackBB], [null, 50]); await turn(d, 'stacks-on'); assert.equal(await d.page.inputValue('#stack-8'), '200.5')
+})
+
+ui('an own blind plan: add, remove, wrong entries, the ante, at most 30 levels', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const rows = () => d.page.evaluate(() => [...document.querySelectorAll('#level-rows tr')].map((r) => [r.querySelector('th').textContent, ...[...r.querySelectorAll('input')].map((i) => i.value)].join(' ')))
+  await pick(d, 'mode', 'tournament'); await more(d); await pick(d, 'blinds', 'own'); assert.deepEqual(await rows(), ['1 50 100 10 8', '2 75 150 15 8', '3 100 200 25 8', '4 150 300 40 8', '5 200 400 50 8']); assert.deepEqual((await sent(d)).levels, LEVELS)
+  assert.equal(await d.text('#levels-hint'), 'Everything is in chips. 25 BB of level 1 are 2,500 chips. The last level stays until the end.')
+  await d.page.click('#level-add'); assert.deepEqual((await rows()).at(-1), '6 300 600 75 8', 'the last level again, with higher blinds'); await d.page.fill('#level-6-hands', '20'); assert.deepEqual((await sent(d)).levels, [...LEVELS, { sb: 300, bb: 600, ante: 75, hands: 20 }])
+  await d.page.getByRole('button', { name: 'Remove level 2' }).click(); assert.equal((await rows()).length, 5); assert.deepEqual((await rows()).slice(0, 2), ['1 50 100 10 8', '2 100 200 25 8']); assert.equal(await d.page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Remove level 2', 'the keyboard stays where it was')
+  // each kind of wrong entry, at its own field
+  for (const [field, value, text] of [['level-3-bb', '199', 'Level 3: the big blind must not be lower than in level 2.'], ['level-2-bb', '1', 'Level 2: the big blind must be a whole number from 2 to 1,000,000.'], ['level-2-bb', '', 'Level 2: the big blind must be a whole number from 2 to 1,000,000.'], ['level-2-bb', '1000001', 'Level 2: the big blind must be a whole number from 2 to 1,000,000.'], ['level-2-bb', '250.5', 'Level 2: the big blind must be a whole number from 2 to 1,000,000.'],
+    ['level-2-sb', '201', 'Level 2: the small blind must be a whole number from 1 up to the big blind.'], ['level-2-sb', '0', 'Level 2: the small blind must be a whole number from 1 up to the big blind.'], ['level-2-sb', '49', 'Level 2: the small blind must not be lower than in level 1.'], ['level-1-ante', '100', 'Level 1: the ante must be a whole number, lower than the big blind.'], ['level-1-ante', '-1', 'Level 1: the ante must be a whole number, lower than the big blind.'], ['level-3-hands', '0', 'Level 3: please enter 1 to 200 hands.'], ['level-3-hands', '201', 'Level 3: please enter 1 to 200 hands.']]) {
+    const was = await d.page.inputValue('#' + field), n = d.posts().length; await d.page.fill('#' + field, value); assert.equal(await d.text('#levels-problem'), text, field + ' ' + value); assert.equal(await d.$(field).getAttribute('aria-invalid'), 'true'); assert.equal(await d.page.locator('#levels [aria-invalid]').count(), 1, field + ' ' + value)
+    await d.page.click('#setup-start'); assert.equal(await focus(d), field); assert.equal(d.posts().length, n); await d.page.fill('#' + field, was); assert.equal(await d.$('levels-problem').isVisible(), false)
+  }
+  await d.page.fill('#level-1-bb', '9000'); await d.page.fill('#level-1-sb', '100'); assert.match(await d.text('#levels-problem'), /^Level 2: the big blind must not be lower/); for (const n of [2, 3, 4, 5]) await d.page.fill('#level-' + n + '-bb', '9000'); assert.equal(await d.text('#levels-problem'), 'With these blinds a player would start with more than 100,000 chips. Choose lower blinds or a smaller stack.'); await pick(d, 'stack', 10); assert.equal(await d.$('levels-problem').isVisible(), false)
+  // the ante belongs to the levels: paid by one player it may be as high as the big blind, and without an ante there is no such column
+  await d.page.fill('#level-1-ante', '9000'); assert.equal(await d.$('levels-problem').isVisible(), true); await pick(d, 'ante', 'big'); assert.equal(await d.$('levels-problem').isVisible(), false); await d.says('#ante-hint', 'How much is paid stands in your plan below.'); assert.equal((await sent(d)).levels[0].ante, 9000)
+  await d.page.fill('#level-1-ante', '99999'); await pick(d, 'ante', 'none'); assert.equal(await d.$('level-1-ante').isVisible(), false); assert.equal(await d.$('levels-problem').isVisible(), false); await d.says('#ante-hint', 'Only the two blinds are paid.'); assert.equal((await sent(d)).ante, 'none')
+  while (await d.$('level-add').isEnabled()) await d.page.click('#level-add'); assert.equal((await rows()).length, 30); for (let i = 0; i < 29; i++) await d.page.click('#level-rows tr:nth-child(2) button'); assert.equal((await rows()).length, 1); assert.equal(await d.page.locator('#level-rows button:visible').count(), 0, 'one level always stays'); assert.equal((await sent(d)).levels.length, 1)
+})
+
+ui('own prizes: the sum runs along, wrong ones are explained, never more prizes than players', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const cells = () => d.page.evaluate(() => [...document.querySelectorAll('#prizes input')].filter((e) => e.checkVisibility()).map((e) => e.value)), problem = async (text) => { if (text === null) assert.equal(await d.$('prizes-problem').isVisible(), false); else assert.equal(await d.text('#prizes-problem'), text) }
+  await pick(d, 'mode', 'tournament'); await more(d); await pick(d, 'payouts', 'own'); assert.deepEqual(await cells(), ['50', '30', '20']); assert.equal(await d.text('#prizes-sum'), 'Together 100%'); assert.deepEqual((await sent(d)).prizes, [50, 30, 20])
+  await d.page.fill('#prize-1', '55'); assert.equal(await d.text('#prizes-sum'), 'Together 105%, 5% too much'); await problem('All prizes together must be 100%.'); let n = d.posts().length; await d.page.click('#setup-start'); assert.equal(await focus(d), 'prize-1'); assert.equal(d.posts().length, n)
+  await d.page.click('#prize-add'); assert.equal(await focus(d), 'prize-4'); await problem('Place 4: please enter a number from 0.01 to 100.'); await d.page.keyboard.type('30'); await problem('Place 4 must not get more than place 3.'); assert.equal(await d.$('prize-4').getAttribute('aria-invalid'), 'true')
+  await d.page.fill('#prize-1', '50.5'); await d.page.fill('#prize-2', '29.5'); await d.page.fill('#prize-3', '10'); await d.page.fill('#prize-4', '10'); await problem(null); assert.deepEqual((await sent(d)).prizes, [50.5, 29.5, 10, 10])
+  await d.page.click('#prize-less'); assert.equal(await d.text('#prizes-sum'), 'Together 90%, 10% too little'); await d.page.click('#prize-less'); await d.page.click('#prize-less'); assert.equal(await d.$('prize-less').isEnabled(), false); await d.page.fill('#prize-1', '100'); assert.deepEqual((await sent(d)).prizes, [100])
+  for (const [i, x] of [[1, '40'], [2, '30'], [3, '20'], [4, '10']]) { if (i > 1) await d.page.click('#prize-add'); await d.page.fill('#prize-' + i, x) } await problem(null)
+  await pick(d, 'seats', 3); await problem('There are more prizes than players. Choose fewer prizes or more players.'); assert.equal(await d.$('prize-add').isEnabled(), false); await pick(d, 'seats', 4); await problem(null); assert.equal(await d.$('prize-add').isEnabled(), false); await pick(d, 'seats', 5); assert.equal(await d.$('prize-add').isEnabled(), true)
+  // the ready ones know the number of players too
+  for (const [seats, p, ok] of [[2, 'top2', true], [2, 'top3', false], [3, 'top3', true], [3, 'top4', false], [4, 'top4', true]]) { await pick(d, 'seats', seats); await pick(d, 'payouts', p); await problem(ok ? null : 'There are more prizes than players. Choose fewer prizes or more players.'); if (!ok) { n = d.posts().length; await more(d); await d.page.click('#setup-start'); assert.equal(await d.page.evaluate(() => document.activeElement.value), p, 'the choice that is wrong has the focus'); assert.equal(d.posts().length, n) } }
+})
+
+// ---- wrong entries
+
+ui('wrong numbers are explained next to the field and are not sent', { scene: 'idle' }, async (d) => {
+  for (const [n, ok] of [['0', false], ['11', false], ['2.5', false], ['-3', false], ['7', true]]) { await d.page.fill('#tables-own', n); assert.equal(await d.$('tables-problem').isVisible(), !ok, n); assert.equal(await d.$('tables-own').getAttribute('aria-invalid'), ok ? null : 'true') }
+  await d.page.fill('#tables-own', '12'); await d.page.click('#setup-start'); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.'); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.')
+  assert.equal(await focus(d), 'tables-own')
+  await d.page.fill('#tables-own', ''); assert.equal(await d.page.locator('input[name=tables]:checked').inputValue(), '4')      // an emptied field falls back to a button
+  // a stack that is allowed for practice hands but not for a tournament
+  await d.page.fill('#stack-own', '5'); assert.equal(await d.$('stack-problem').isVisible(), false)
+  await d.page.click('.kind >> nth=1'); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 10 to 1,000 for a tournament.'); await d.page.click('#do-start'); assert.equal(await focus(d), 'stack-own')
+  // where the wrong field is hidden, the closed choices open by themselves
+  await d.page.fill('#stack-own', '40'); await more(d); await d.page.fill('#seed', '0'); await more(d); assert.equal(await d.$('seed').isVisible(), false); await d.page.click('#do-start'); assert.equal(await d.$('seed').isVisible(), true); assert.equal(await focus(d), 'seed')
+  assert.deepEqual(d.posts(), [])
+  await d.page.fill('#seed', '7'); await d.page.press('#seed', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.deepEqual(d.posts(), ['/api/session/start'])
+})
+
+ui('a text that is no number is explained too, and nothing starts with another number instead', { scene: 'idle' }, async (d) => {
+  const type = async (field, text) => { await d.page.focus(field); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type(text) }, bad = (field) => d.page.evaluate((x) => document.querySelector(x).validity.badInput, field)
+  for (const text of ['--4', '1-3', '5e']) {
+    await type('#tables-own', text); assert.equal(await bad('#tables-own'), true, text); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.', text); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.', text)
+    assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0, 'a button is chosen that nobody pressed')
+    await d.page.keyboard.press('Enter'); await d.page.click('#setup-start'); await d.page.click('#do-start'); await d.page.waitForTimeout(150); assert.deepEqual(d.posts(), [], text); assert.equal(await focus(d), 'tables-own')
+  }
+  // a button takes the text away, as it does with a number
+  await pick(d, 'tables', 6); assert.equal(await bad('#tables-own'), false); assert.equal(await d.$('tables-problem').isVisible(), false); assert.match(await d.text('#setup-what'), /^6 tables, /)
+  for (const text of ['--20', '20-30']) { await type('#stack-own', text); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 2.1 to 10,000.'); assert.equal(await d.page.locator('input[name=stack]:checked').count(), 0) }
+  await d.page.click('#setup-start'); assert.equal(await focus(d), 'stack-own'); await type('#stack-own', '40')
+  await more(d); await type('#seed', '1-1'); assert.equal(await d.text('#seed-problem'), 'Please enter a whole number from 1 to 4,294,967,295, or leave the field empty.'); await more(d); await d.page.click('#setup-start'); assert.equal(await focus(d), 'seed'); assert.deepEqual(d.posts(), [])
+  await type('#seed', '11'); await d.page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); const { tables, stackBB, seed } = d.f.requests.at(-1).body.config; assert.deepEqual([tables, stackBB, seed], [6, 40, 11])
+})
+
+ui('every field knows its limits, and they are those of the app', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  await more(d)
+  for (const [mode, field, key, good, wrong, at, text] of [
+    ['practice', 'stack-own', 'stackBB', ['2.1', '10000'], ['2', '10000.1', '0', '-5'], 'stack-problem', 'Please enter a number from 2.1 to 10,000.'], ['tournament', 'stack-own', 'stackBB', ['10', '1000'], ['9.9', '1001'], 'stack-problem', 'Please enter a number from 10 to 1,000 for a tournament.'], ['cash', 'stack-own', 'stackBB', ['5', '1000'], ['4.9', '1000.5'], 'stack-problem', 'Please enter a number from 5 to 1,000 for a cash game.'],
+    ['practice', 'tables-own', 'tables', ['1', '10'], ['0', '11'], 'tables-problem', 'Please enter a whole number from 1 to 10.'], ['practice', 'seed', 'seed', ['1', '4294967295'], ['0', '4294967296', '1.5'], 'seed-problem', 'Please enter a whole number from 1 to 4,294,967,295, or leave the field empty.'],
+    ['cash', 'rake', 'rake', ['0', '10'], ['10.1', '-1'], 'rake-problem', 'Please enter 0 to 10 percent.'], ['cash', 'rake-cap', 'rakeCap', ['0', '100'], ['100.5', '-1'], 'rake-problem', 'Please enter 0 to 100 BB for the most that is taken. 0 means no limit.'], ['tournament', 'level-hands', 'levelHands', ['1', '200'], ['0', '201', '2.5', ''], 'hands-problem', 'Please enter a whole number from 1 to 200.']]) {
+    await pick(d, 'mode', mode); if (field === 'level-hands') await pick(d, 'blinds', 'rising'); const was = await d.page.inputValue('#' + field)
+    for (const x of wrong) { await d.page.fill('#' + field, x); assert.equal(await d.text('#' + at), text, field + ' ' + x); assert.equal(await d.$(field).getAttribute('aria-invalid'), 'true'); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.'); assert.throws(() => app.validateConfig({ ...DEFAULTS, mode, blinds: 'rising', [key]: x === '' ? NaN : Number(x) }), field + ' ' + x) }
+    for (const x of good) { await d.page.fill('#' + field, x); assert.equal(await d.$(at).isVisible(), false, field + ' ' + x); assert.equal(await d.$(field).getAttribute('aria-invalid'), null); assert.equal((await sent(d))[key], Number(x)) }
+    await d.page.fill('#' + field, was)
+  }
+  // an empty field for the rake means that nothing is taken; a wrong entry of another game does not stop this one
+  await pick(d, 'mode', 'cash'); await d.page.fill('#rake', ''); await d.page.fill('#rake-cap', ''); const c = await sent(d); assert.deepEqual([c.rake, c.rakeCap], [0, 0])
+  await d.page.fill('#rake', '99'); await pick(d, 'mode', 'practice'); assert.equal((await sent(d)).rake, 0); await pick(d, 'mode', 'cash'); assert.equal(await d.text('#rake-problem'), 'Please enter 0 to 10 percent.', 'it is still there and still wrong')
+})
+
+ui('what the app refuses is told, and two quick presses start once', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  d.f.refuse['POST /api/session/start'] = 'The solver is still starting. Please try again in a moment.'; await d.page.click('#setup-start'); await d.says('#notes', 'The solver is still starting. Please try again in a moment.'); assert.equal(await d.$('setup-start').isEnabled(), true); assert.equal(await d.$('setup').isVisible(), true)
+  delete d.f.refuse['POST /api/session/start']; d.f.delay = 400; const n = d.posts().length; await d.page.dblclick('#setup-start'); assert.equal(await d.$('setup-start').getAttribute('aria-busy'), 'true'); await d.page.press('#tables-own', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.equal(d.posts().length, n + 1); assert.equal(await d.page.locator('#notes .message').count(), 0)
+})
+
+ui('new states never change what is being typed or chosen', { scene: 'idle' }, async (d) => {
+  await pick(d, 'mode', 'tournament'); await more(d); await pick(d, 'blinds', 'own'); await pick(d, 'payouts', 'own'); await turn(d, 'stacks-on')
+  const all = () => d.page.evaluate(() => [...document.querySelectorAll('#setup input')].map((e) => e.id + e.value + e.checked).join())
+  for (const [field, text] of [['stack-3', '4'], ['level-2-bb', '17'], ['prize-2', '3'], ['seed', '12-'], ['level-4-hands', '']]) {
+    await d.page.focus('#' + field); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.press('Delete'); await d.page.keyboard.type(text); const before = await all()
+    d.f.hands.length = 0; for (let i = 0; i < 3; i++) { d.f.sample(); d.f.changed(); d.f.push(); await d.drawn() } assert.equal(await all(), before, field); assert.equal(await focus(d), field)
+  }
+})
+
+// ---- the last settings, saved settings, saved games
+
+const EVERYTHING = { tables: 7, mode: 'tournament', seats: 6, stackBB: 60, stacks: [60, 60, 60, 60, 60, 120], speed: 'max', ante: 'big', levelHands: 20, levels: [{ sb: 25, bb: 50, ante: 50, hands: 3 }, { sb: 50, bb: 125, ante: 125, hands: 9 }], blinds: 'own', prizes: [70, 30], payouts: 'own', straddle: true, rake: 1.5, rakeCap: 2, refill: 'always', you: false, solver: '5.39', seed: 77 }
+
+ui('the last settings are filled in again, those of an older version too', { scene: 'idle', allow: FAILED_REQUEST, setup: (f) => { f.last = EVERYTHING } }, async (d) => {
+  await d.says('#setup-what', '7 tables, tournament, 6 players each, stacks of 60 to 120 BB, own blind plan with 2 levels, own prizes for 2 places, the big blind pays the ante, the old way of deciding, top speed, the cards of number 77.')
+  assert.equal(await d.page.inputValue('#tables-own'), '7'); assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0); assert.deepEqual(await sent(d), EVERYTHING)
+  // the settings of 6.12 lack the new parts
+  d.f.last = { tables: 2, mode: 'tournament', seats: 6, stackBB: 60, speed: 'max', blinds: 'rising', payouts: 'top3', seed: null }; await d.page.reload(); await d.says('#setup-what', '2 tables, tournament, 6 players each, stacks of 60 BB, rising blinds, prizes for the top three, top speed.'); assert.deepEqual(await sent(d), { ...DEFAULTS, ...d.f.last })
+  for (const odd of [null, 'x', [], { tables: 'many', stacks: 5, levels: 'x', prizes: {}, mode: 'chess', you: 'no' }]) { d.f.last = odd; await d.page.reload(); await d.drawn(); assert.equal(await d.$('setup-start').isVisible(), true) }
+  await d.scene('idle'); await d.page.reload(); await d.drawn(); assert.deepEqual(await sent(d), DEFAULTS)
+})
+
+ui('saved settings: save under a name, choose, replace, delete after one question', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const names = () => d.page.evaluate(() => [...document.querySelectorAll('#profile option')].map((o) => o.textContent)), save = () => d.page.locator('#save-ask')
+  assert.equal(await d.$('profiles').isVisible(), false); await pick(d, 'mode', 'cash'); await pick(d, 'stack', 200); await save().click(); assert.equal(await focus(d), 'save-name'); assert.equal(await save().isVisible(), false); await d.says('#save-hint', 'You can then choose them again at the top of this page.')
+  // a name is needed, and what the app refuses is told at the field
+  for (const empty of ['', '   ']) { await d.page.fill('#save-name', empty); await d.page.click('#save-yes'); assert.equal(await d.text('#save-problem'), 'Please enter a name, for example "My evening game".'); assert.equal(await focus(d), 'save-name'); assert.equal(await d.$('save-name').getAttribute('aria-invalid'), 'true') } assert.deepEqual(d.posts(), [])
+  await d.page.fill('#save-name', 'x'.repeat(41)); assert.equal((await d.page.inputValue('#save-name')).length, 40); assert.equal(await d.$('save-problem').isVisible(), false)
+  d.f.refuse['POST /api/profile/save'] = 'There is room for 30 saved settings. Delete one that you do not need any more.'; await d.page.click('#save-yes'); await d.says('#save-problem', 'There is room for 30 saved settings.'); assert.equal(await d.$('save-box').isVisible(), true); delete d.f.refuse['POST /api/profile/save']
+  // two quick presses save once
+  d.f.delay = 300; let n = d.posts().length; await d.page.fill('#save-name', '  Deep cash  '); await d.page.dblclick('#save-yes'); await d.says('#save-done', 'Saved as "Deep cash".'); d.f.delay = 0; assert.equal(d.posts().length, n + 1); const { name, config } = d.f.requests.at(-1).body; assert.deepEqual([name, config], ['Deep cash', { ...DEFAULTS, mode: 'cash', stackBB: 200 }])
+  assert.equal(await d.$('save-box').isVisible(), false); assert.equal(await focus(d), 'save-ask'); await d.page.waitForFunction(() => document.querySelector('#profiles').checkVisibility()); assert.deepEqual(await names(), ['Choose one of 1', 'Deep cash'])
+  // a second one with Enter, then the first one is chosen: everything is as it was
+  await pick(d, 'mode', 'practice'); assert.equal(await d.text('#save-done').catch(() => ''), ''); await turn(d, 'you'); await save().click(); await d.page.keyboard.type('Alone'); await d.page.keyboard.press('Enter'); await d.says('#save-done', 'Saved as "Alone".'); await d.page.waitForFunction(() => document.querySelectorAll('#profile option').length === 3); assert.deepEqual(await names(), ['Choose one of 2', 'Alone', 'Deep cash'])
+  await d.page.selectOption('#profile', 'Deep cash'); assert.deepEqual(await sent(d), { ...DEFAULTS, mode: 'cash', stackBB: 200 }); assert.equal(await d.page.inputValue('#profile'), 'Deep cash'); await d.page.selectOption('#profile', 'Alone'); assert.deepEqual(await sent(d), { ...DEFAULTS, stackBB: 200, you: true })
+  await pick(d, 'seats', 2); assert.equal(await d.page.inputValue('#profile'), '', 'changed choices are no longer the saved ones')
+  // the same name in other letters replaces the entry, and says so before
+  await save().click(); await d.page.fill('#save-name', 'ALONE'); await d.says('#save-hint', '"Alone" exists already and will be replaced.'); await d.page.click('#save-yes'); await d.page.waitForFunction(() => [...document.querySelectorAll('#profile option')].some((o) => o.textContent === 'ALONE')); assert.deepEqual(await names(), ['Choose one of 2', 'ALONE', 'Deep cash'])
+  // wrong choices are not saved; Esc closes the box and does not stop anything
+  await turn(d, 'you'); await d.page.fill('#tables-own', '99'); n = d.posts().length; await save().click(); assert.equal(await d.$('save-box').isVisible(), false); assert.equal(await focus(d), 'tables-own'); await pick(d, 'tables', 4); await save().click(); await d.page.fill('#tables-own', '99'); await d.page.click('#save-yes'); assert.equal(await focus(d), 'tables-own'); assert.equal(d.posts().length, n); await pick(d, 'tables', 4)
+  await d.page.keyboard.press('Escape'); assert.equal(await d.$('save-box').isVisible(), false); assert.equal(await focus(d), 'save-ask'); assert.equal(d.posts().length, n); await save().click(); await d.page.click('#save-no'); assert.equal(await focus(d), 'save-ask')
+  // delete: one question, "Keep" comes first; the list goes away with the last one
+  const drop = d.page.locator('#profile-drop'), button = (t) => drop.getByRole('button', { name: t, exact: true }); assert.equal(await drop.locator('button:visible').count(), 0); await d.page.selectOption('#profile', 'Deep cash'); await button('Delete').click(); assert.match(await d.text('#profile-drop'), /Delete "Deep cash"\?/); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Keep')
+  await d.page.keyboard.press('Enter'); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Delete'); await d.page.keyboard.press('Enter'); await d.page.keyboard.press('Escape'); assert.equal(await d.page.locator('#profile-drop .asking').isVisible(), false); assert.equal(d.posts().length, n)
+  await button('Delete').click(); d.f.delay = 300; await button('Delete').dblclick(); await d.page.waitForFunction(() => document.querySelectorAll('#profile option').length === 2); d.f.delay = 0; assert.equal(d.posts().length, n + 1); assert.deepEqual(d.f.requests.at(-1).body, { name: 'Deep cash' }); assert.equal(await focus(d), 'profile')
+  await d.page.selectOption('#profile', 'ALONE'); d.f.refuse['POST /api/profile/delete'] = 'The settings could not be saved.'; await button('Delete').click(); await button('Delete').click(); await d.says('#notes', 'The settings could not be saved.'); delete d.f.refuse['POST /api/profile/delete']; await d.page.selectOption('#profile', 'ALONE'); await button('Delete').click(); await button('Delete').click(); await d.page.waitForFunction(() => !document.querySelector('#profiles').checkVisibility())
+  assert.equal(await d.page.evaluate(() => document.activeElement.name), 'mode', 'the keyboard does not fall out of the page')
+})
+
+ui('saved games: what they are, continue, delete after one question', { scene: 'saves', allow: FAILED_REQUEST }, async (d) => {
+  const list = () => d.page.evaluate(() => [...document.querySelectorAll('#games-list li')].map((l) => [l.querySelector('p').textContent.replace(/\u00a0/g, ' '), [...l.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join('+')])), row = (n) => d.page.locator('#games-list > li').nth(n)
+  await d.says('#games', 'Saved games'); await d.page.waitForSelector('#games-list li'); const DAMAGED = 'This saved game is damaged and cannot be continued. Nothing was changed. You can delete it.'
+  assert.deepEqual(await list(), [['1 table, 8 players, 43 hands played', 'Continue+Delete'], ['4 tables, 6 players each, 1,204 hands played', 'Continue+Delete'], [DAMAGED, 'Delete']]); assert.match(await row(0).innerText(), /^Tournament, (today|yesterday), \d\d:\d\d/); assert.match(await row(1).innerText(), /^Cash game, /)
+  await d.page.click('#games-all'); assert.equal((await list()).length, 5); assert.equal(await d.text('#games-all'), 'Show only the newest'); await d.page.click('#games-all'); assert.equal((await list()).length, 3); assert.equal(await d.text('#games-all'), 'Show all 5')
+  assert.match(await row(1).locator('button').first().getAttribute('aria-label'), /^Continue: Cash game, .*, 4 tables, 6 players each, 1,204 hands played$/); assert.match(await row(1).getByRole('button', { name: /^Delete: Cash game, / }).innerText(), /Delete/)
+  // delete: Esc and Keep leave everything as it is
+  const n = d.posts().length, ask = async (i) => { await row(i).getByRole('button', { name: /^Delete: / }).click(); assert.match(await row(i).innerText(), /Delete this game\?/); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Keep') }
+  await ask(2); await d.page.keyboard.press('Escape'); assert.doesNotMatch(await row(2).innerText(), /Delete this game/); await ask(2); await row(2).getByRole('button', { name: 'Keep' }).click(); assert.equal(d.posts().length, n)
+  d.f.refuse['POST /api/save/delete'] = 'This saved game could not be deleted. Close other programs that may be using its file, then try again.'; await ask(2); await row(2).getByRole('button', { name: 'Delete', exact: true }).click(); await d.says('#notes', 'This saved game could not be deleted.'); assert.equal((await list()).length, 3); delete d.f.refuse['POST /api/save/delete']
+  await ask(2); d.f.delay = 250; const before = d.posts().length; await row(2).getByRole('button', { name: 'Delete', exact: true }).dblclick(); await d.page.waitForFunction(() => !/damaged/.test(document.querySelector('#games-list').textContent)); d.f.delay = 0; assert.equal(d.posts().length, before + 1); assert.deepEqual(d.f.requests.filter((r) => r.name === 'POST /api/save/delete').at(-1).body, { id: 'game-02' }); assert.equal((await list()).length, 3, 'an older one moves up')
+  // continue: refused, then two quick presses begin once
+  d.f.refuse['POST /api/save/continue'] = DAMAGED; await row(1).getByRole('button', { name: /^Continue/ }).click(); await d.says('#notes', DAMAGED); delete d.f.refuse['POST /api/save/continue']; assert.equal(await d.$('setup').isVisible(), true)
+  d.f.delay = 250; const m = d.posts().length; await row(1).getByRole('button', { name: /^Continue/ }).dblclick(); await d.page.waitForFunction(() => /Checking|playing/.test(document.querySelector('#s-play dd').textContent)); d.f.delay = 0; assert.equal(d.posts().length, m + 1); assert.deepEqual(d.f.requests.filter((r) => r.name === 'POST /api/save/continue').at(-1).body, { id: 'game-01' }); assert.equal(await d.$('setup').isVisible(), false)
+})
+
+ui('saved games appear when there are some and go away with the last one; a list that cannot be read is told', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  assert.equal(await d.$('games').isVisible(), false); assert.equal(d.f.requests.some((r) => r.name === 'GET /api/saves'), false, 'nothing is asked for that is not there')
+  d.f.scene('saves'); d.f.refuse['GET /api/saves'] = 'no'; d.f.push(); await d.says('#games-problem', 'The list of saved games could not be read. The app tries again by itself.'); delete d.f.refuse['GET /api/saves']; d.f.push(); await d.page.waitForSelector('#games-list li'); assert.equal(await d.$('games-problem').isVisible(), false)
+  d.f.saved.splice(1); d.f.push(); await d.page.waitForFunction(() => document.querySelectorAll('#games-list li').length === 1); assert.equal(await d.$('games-more').isVisible(), false)
+  await d.page.locator('#games-list').getByRole('button', { name: /^Delete: / }).click(); await d.page.locator('#games-list').getByRole('button', { name: 'Delete', exact: true }).click(); await d.page.waitForFunction(() => !document.querySelector('#games').checkVisibility()); assert.equal(await focus(d), 'setup-start')
+  // a game that was stopped is in the list at once
+  await d.scene('stopped', { tables: 2, mode: 'cash' }); await d.page.waitForSelector('#games-list li'); assert.match(await d.text('#games-list'), /^Cash game, today, .* 2 tables, 8 players each, [\d,]+ hands? played/)
+})
+
+// ---- the keyboard
+
+ui('everything of the set-up works with the keyboard alone', { scene: 'saves', allow: FAILED_REQUEST }, async (d) => {
+  const { page } = d, at = () => page.evaluate(() => { const e = document.activeElement, seen = [e, e.nextElementSibling, e.closest('label')].filter(Boolean).some((x) => { const s = getComputedStyle(x); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 }); return { name: e.id || (e.name ? e.name + '=' + e.value : e.getAttribute('aria-label') || e.textContent.trim()), seen, body: e === document.body } })
+  const walk = async (from) => { const out = []; await page.focus(from); for (let i = 0; i < 90; i++) { const x = await at(); if (x.body) break; assert.ok(x.seen, 'the focus cannot be seen on ' + x.name); out.push(x.name); await page.keyboard.press('Tab') } return out }, SIDE = (await page.locator('#games-list button:visible').count()) + 1
+  // the kinds of game with the arrow keys, the switches with Space, the closed part with Enter
+  await page.focus('input[name=mode]:checked'); await page.keyboard.press('ArrowRight'); assert.equal(await page.locator('input[name=mode]:checked').inputValue(), 'tournament'); await page.focus('#more > summary'); await page.keyboard.press('Enter'); assert.equal(await d.$('ante-hint').isVisible(), true)
+  await page.focus('#stacks-on'); await page.keyboard.press('Space'); await page.focus('input[name=blinds]:checked'); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight'); await page.focus('input[name=payouts]:checked'); await page.keyboard.press('ArrowLeft'); assert.equal(await page.locator('input[name=payouts]:checked').inputValue(), 'own')
+  const level = (n) => ['sb', 'bb', 'ante', 'hands'].map((k) => 'level-' + n + '-' + k).concat('Remove level ' + n), all = await walk('#profile')
+  assert.deepEqual(all.slice(0, all.length - SIDE), ['profile', 'mode=tournament', 'you', 'tables=4', 'tables-own', 'seats=8', 'speed=normal', 'More choices', 'ante=each', 'stacks-on', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => 'stack-' + n), 'blinds=own', ...[1, 2, 3, 4, 5].flatMap(level), 'level-add', 'payouts=own', 'prize-1', 'prize-2', 'prize-3', 'prize-add', 'prize-less', 'solver=5.40', 'seed', 'setup-start', 'save-ask'])
+  // a level and a prize without the mouse
+  await page.focus('#level-add'); await page.keyboard.press('Enter'); assert.equal(await d.$('level-6-bb').isVisible(), true); await page.keyboard.press('Shift+Tab'); assert.equal((await at()).name, 'Remove level 6'); await page.keyboard.press('Space'); assert.equal((await at()).name, 'Remove level 5'); assert.equal(await page.locator('#level-rows tr').count(), 5)
+  await page.focus('#level-5-hands'); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('33'); await page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); const { config } = d.f.requests.at(-1).body; assert.deepEqual([config.mode, config.blinds, config.payouts, config.levels[4].hands, config.stacks.length], ['tournament', 'own', 'own', 33, 8]); assert.deepEqual(app.validateConfig(config), config)
+  await d.scene('saves'); await page.focus('input[name=mode]:checked'); await page.keyboard.press('ArrowRight'); assert.equal(await page.locator('input[name=mode]:checked').inputValue(), 'cash'); await page.focus('#stacks-on'); await page.keyboard.press('Space'); const cash = await walk('input[name=mode]:checked')
+  assert.deepEqual(cash.slice(0, cash.length - SIDE), ['mode=cash', 'you', 'tables=4', 'tables-own', 'seats=8', 'stack=25', 'stack-own', 'speed=normal', 'More choices', 'ante-cash=each', 'stacks-on', 'straddle', 'rake', 'rake-cap', 'refill=broke', 'solver=5.40', 'seed', 'setup-start', 'save-ask'])
+})

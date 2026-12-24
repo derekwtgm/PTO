@@ -16,7 +16,8 @@ Tests: `tests/solver`.
 ## What it learned, and how
 
 The strategy was learned by playing against itself: external-sampling Monte Carlo CFR, in which later rounds count more.
-@@LEARNED@@
+All-in hands count as the mean of 12 ways to deal the rest of the board, which takes much of the luck out. How many hands
+it played, for how long, and which file came out is written in `solver/learned.json` of the Workbench source.
 Nothing is learned on the PC of the user.
 
 - **Tables:** 2 to 8 players, 2 to 250 big blinds, equal and different stacks, with individual ante, big blind ante or none.
@@ -31,6 +32,18 @@ Nothing is learned on the PC of the user.
   learning goes wrong without it.
 - **Groups of hands:** on the flop by how the hand develops on all turns and rivers, on turn and river by the share of
   better hands, before the river also by the kind of draw.
+
+**To learn again** (Linux, about 1 GB of memory; more minutes give a better strategy, and every run a slightly different one):
+
+```sh
+g++ -std=c++20 -O3 -march=native -fno-math-errno train540.cpp -o train540 -lpthread
+./train540 flops flops.bin                                  # strength of all hands on all kinds of flops, once
+./train540 train flops.bin memory.bin <minutes> [resume]    # "resume" goes on where the last run ended
+./train540 write flops.bin memory.bin live540.dat           # the small file that is shipped
+```
+
+In the source ZIP of the solver these files are in `source/live540`; the three headers are in `source/native`, so add
+`-I../native`.
 
 What this leaves out: exact cards inside a group (blockers), what exactly happened on earlier streets, other bet sizes of
 its own, and prize money: the strategy was learned for chips.
@@ -50,4 +63,14 @@ its own, and prize money: the strategy was learned for chips.
 The numbers that steer step 5 were chosen by calculating thousands of decisions twice with different cards: taken after the
 first calculation, how good was the choice in the second?
 
-@@MEASURED@@
+## What was measured
+
+- **A game with a known solution** (`tests/solver/known.cpp`): two players with ten big blinds, all-in or fold. The exact
+  solution is calculated separately, and what was learned is compared with it.
+- **Beliefs** (`tests/solver/beliefs.cpp`): what the live mode thinks the others hold is compared with what they hold.
+- **Matches** (`tests/solver/matches.js`): against solver 5.39, against simple ways to play, and the live mode against the
+  learned strategy alone. Every deal is played twice with changed seats. A match shows who wins between these two, not how
+  good a player is.
+- **Way of playing** (`tests/system/style.js`): how often it plays, raises and goes all-in in the finished app.
+
+The results for the shipped file are in the records of the release (`evidence`: `solver.txt`, `matches.json`, `style.json`).

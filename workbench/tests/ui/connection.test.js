@@ -34,6 +34,9 @@ ui('without a connection nothing that starts or changes something can be pressed
   const off = (list) => d.page.evaluate((x) => x.map((s) => [s, document.querySelector(s).matches(':disabled') || !document.querySelector(s).checkVisibility()]).filter((y) => !y[1]).map((y) => y[0]), list), link = (x) => d.page.waitForFunction((y) => document.documentElement.dataset.link === y, x)
   const HOLD = '.holdrow button', AGAIN = '.detail .held button', SPEED = '#run-speed input[value=fast]', CASES = [
     ['the set-up', ['#setup-start'], () => d.scene('idle')],
+    ['the name of a setting', ['#save-yes'], () => d.page.click('#save-ask')],
+    ['saved settings and games', ['#profiles .btn.quiet', '#games-list li:first-child .btn:not(.quiet)', '#games-list li:first-child .btn.quiet'], async () => { await d.scene('saves'); await d.page.selectOption('#profile', { index: 1 }) }],
+    ['the turn of the user', ['.move.fold', '.move.call', '.move.raise', '.move.all-in', '.sizes .btn', '#move-amount', '.amounts > input', '.move-head button'], () => d.scene('your-turn')],
     ['the speed', [SPEED], () => d.scene('playing', { tables: 4 })],
     ['a table on hold', ['#grid .table:nth-child(3) .notice button'], () => d.scene('held', { tables: 4 })],
     ['one table', [HOLD], () => d.page.click('#grid .table-name >> nth=0')],
@@ -86,17 +89,17 @@ test('the security rules are really in force: foreign and inline code does not r
 })
 
 test('the files: few, small, without inline code, foreign addresses, markup from data, or words the app must not use', () => {
-  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 10)
+  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 13)
   const read = (f) => fs.readFileSync(path.join(UI, f), 'utf8'), html = read('index.html')
-  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 200000)
+  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 290000)
   assert.doesNotMatch(html, /\son[a-z]+\s*=|\sstyle\s*=|<style|javascript:/i); assert.equal((html.match(/<script/g) || []).length, 1); assert.match(html, /<script type="module" src="\/app\.js"><\/script>/)
   for (const f of on) {
     const text = read(f); assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/|127\\?\.0)/, f + ' names a foreign address'); assert.doesNotMatch(text, /\r|\t/, f)
-    assert.doesNotMatch(text, /\bGTO\b|\boptimal|unbeatable|perfect play/i, f)
+    assert.doesNotMatch(text, /\bGTO\b|\boptimal|unbeatable|\bperfect|artificial|machine learning/i, f); assert.doesNotMatch(text, /\bAI\b/, f)
     if (f.endsWith('.js')) assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|localStorage|console\.log|debugger/, f)
   }
   // every id the scripts ask for exists, and every icon that is used is in the list
-  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])), made = new Set(['history-filter', 'save-csv', 'save-json'])
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])), made = new Set(['history-filter', 'save-csv', 'save-json'])      // these are made by the scripts
   for (const f of on.filter((x) => x.endsWith('.js'))) for (const m of read(f).matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(m[1]) || made.has(m[1]), f + ' asks for #' + m[1])
   for (const m of (html + on.filter((x) => x.endsWith('.js')).map(read).join('')).matchAll(/(?:href="#i-|icon\(')([a-z]+)/g)) assert.ok(ids.has('i-' + m[1]), 'icon ' + m[1])
 })

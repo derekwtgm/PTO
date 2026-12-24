@@ -38,14 +38,14 @@ ui('Performance: nothing measured yet, no graphics card, values above the limit'
 
 ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
   const session = d.f.timing.view().p50, tiles = async () => (await d.page.locator('.tile b').allInnerTexts()).map(plain), TEST = 'The test of this PC is running. These four numbers belong to the test.', LIST = 'These numbers belong to the last session, not to the test.'
-  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\.$'))
+  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. The number of its cards is \\d+\\.$'))
   await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '1,488 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
   // the test is over: every number belongs to the session again, and nobody says anything else
   d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('.tile:nth-child(3)', 'in this session'); assert.equal((await tiles())[0], whole(session) + ' ms'); assert.equal(await d.page.locator('#p-performance', { hasText: /test/ }).locator('text=/belong to/').locator('visible=true').count(), 0)
   // a test without a session before it
   await d.scene('check-running'); await d.says('#p-performance > .tag', TEST); assert.equal(await d.page.locator('text=' + LIST).isVisible(), false); await d.says('.perf-main', 'The numbers of each table appear here while tables are open.')
   // an older app or a session without a decision: no number, no half sentence
-  for (const p50 of [null, undefined]) { d.f.scene('stopped', { tables: 2 }); d.f.patch = (s) => ({ ...s, session: { ...s.session, p50 } }); d.f.push(); await d.tab('play'); await d.says('#last-text', /decisions were played\.$/); d.f.patch = null }
+  for (const p50 of [null, undefined]) { d.f.scene('stopped', { tables: 2 }); d.f.patch = (s) => ({ ...s, session: { ...s.session, p50 } }); d.f.push(); await d.tab('play'); await d.says('#last-text', /decisions were played\. The number of its cards is \d+\.$/); d.f.patch = null }
 })
 
 ui('History: after Pause, Stop and an emergency stop the lists are complete', { scene: 'playing', tables: 4, setup: (f) => f.advance(20) }, async (d) => {
@@ -208,13 +208,16 @@ ui('Test this PC: quick and long, progress, cancel, result table, file with the 
 })
 
 ui('Help: the manual opens, the version is shown, the words are explained', { scene: 'idle' }, async (d) => {
-  await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.12, build 0123456789abcdef. Solver: EightMax 5.39, build d93991ba8df8340a.')
+  await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.13, build 0123456789abcdef. Solver: EightMax 5.40, build 4c1d0e7fa2b98356.')
   await d.page.click('#he-manual'); await d.page.waitForTimeout(100); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/open', query: {}, body: { what: 'manual' } })
-  const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money']) assert.ok(text.includes(word), word)
+  const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money', 'Straddle, rake, buy-in', '62 of 100 times', 'Others can hold', 'Estimated loss', 'Close decision', 'Rare situation', 'I want to play myself', 'Replay hands', 'Saved games']) assert.ok(text.includes(word), word)
   // sentences that say exactly what the app does, no more and no less
   for (const words of ['All play stops at once and stays stopped until you press Reset. Solver study stays open, because it plays no tables. Then open Check & repair.', 'This table waits and the others go on. The table says why. Try again continues it, or Continue if you held it yourself.',
-    'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is a rough estimate. For calling a very large bet it is often much too high.', 'so it goes all-in much too often. Do not take its play as a model for your own.',
+    'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with several prizes it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
+    'The solver, EightMax 5.40, follows a strategy that it has learned by playing against itself. From the actions of the others it works out which hands they can hold. Then it plays the hand to its end some thousand times and estimates what each choice is worth.', 'Its numbers are estimates. Very deep stacks and unusual bets are covered only roughly, and so is the rake.',
+    'It mixes its play so that it cannot be read. So it does not always take the choice with the best estimate.', 'F folds, C checks or calls. A call that takes all your chips also needs Enter.', 'goes to the field for your bet. Enter in this field raises.',
     'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
+  assert.doesNotMatch(text, /one round of betting|too often|as a model for your own/, 'this is true only of the old way of deciding')
 })
 
 ui('answers that came too late are told also when no decision has been played yet', { scene: 'playing', tables: 1 }, async (d) => {

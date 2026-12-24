@@ -12,9 +12,12 @@ let browser = null
 after(async () => { await browser?.close() })
 
 /** A window with the dashboard on the stand-in, or on a real service at { base, token }. The caller closes it with close(). */
-async function open({ scene = 'idle', tables = 4, config = {}, size = 'desk', link = 'on', hash = null, live = false, setup = null, allow = null, media = {}, at = null } = {}) {
-  browser ||= await chromium.launch()
-  const f = at ? null : new Fixture(), url = at ? at.base + '/#' + at.token : await f.listen(), base = at ? at.base : 'http://127.0.0.1:' + f.port, token = (at || f).token
+async function open(options = {}) {
+  browser ||= await chromium.launch(); const f = options.at ? null : new Fixture()
+  try { return await show(f, options) } catch (e) { await f?.close(); throw e }      // a stand-in that is left behind would keep the test program from ending
+}
+async function show(f, { scene = 'idle', tables = 4, config = {}, size = 'desk', link = 'on', hash = null, live = false, setup = null, allow = null, media = {}, at = null }) {
+  const url = at ? at.base + '/#' + at.token : await f.listen(), base = at ? at.base : 'http://127.0.0.1:' + f.port, token = (at || f).token
   if (f) { f.scene(scene, { tables, ...config }); if (live) f.run(); setup?.(f) }
   const context = await browser.newContext({ viewport: SIZES[size] || size, acceptDownloads: true, ...media }), page = await context.newPage(), faults = []
   page.setDefaultTimeout(10000)

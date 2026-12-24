@@ -50,7 +50,7 @@ const FAULTS = [
  ['table.js', "decision: this.decision && this.you === null ? shown(", "decision: this.decision ? shown(", 'table table-kinds cash session your-seat your-seat-secret'],
  // saved games
  ['table.js', "t.bankroll = x.stacks.reduce((a, b) => a + b, 0); t.rng.state = x.rng", "t.bankroll = x.stacks.reduce((a, b) => a + b, 0)", 'table table-kinds cash saved-games'],
- ['table.js', "if (!same(session.setup.stacks, setup.stacks) || ", "if (", 'table table-kinds cash saved-games'],
+ ['table.js', "!same(session.setup.stacks, setup.stacks) || ", "", 'table table-kinds cash saved-games'],
  ['table.js', "this.handNo = saved.handNo; ", "", 'table table-kinds cash saved-games'],
  // the answer of the solver
  ['decision.js', "(chips / bb >= 999.95 ? WHOLE : TENTHS).format(chips / bb)", "(chips / bb).toFixed(1)", 'table decision'],

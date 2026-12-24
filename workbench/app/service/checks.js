@@ -15,7 +15,7 @@ function systemVersion(name = os.version(), release = os.release()) {
   return { name, build: release }
 }
 
-/** The program file and the known questions. Both users of this class may ask at the same moment, but only one run is made. */
+/** The two files of the live solver and the known questions. Both users of this class may ask at the same moment, but only one run is made. */
 class SolverCheck {
   constructor(solver) { this.solver = solver; this.now = null }
 
@@ -58,7 +58,7 @@ class Diagnostics extends EventEmitter {
     const now = { solver: (r) => this.solverNow(r), 'solver-answer': (r) => this.solverNow(r), settings: (r) => (r === WAIT ? r : this.settingsNow()) }      // these can change after the check
     const rows = [row('files', 'Program files', this.filesNow()), ...this.items.map((i) => row(i.id, i.label, Object.hasOwn(now, i.id) ? now[i.id](i.result) : i.result))]
     if (this.o.hotkey() === false) rows.push(row('key', 'Emergency key', { status: 'warn', text: 'Another program uses the keys Ctrl+Alt+F12, so they do not stop play.', fix: 'Use the red button or the Esc key in this window, or Emergency stop in the small EightMax Workbench window.' }))
-    if (this.o.history.problem) rows.push(row('history', 'History', { status: 'warn', text: this.o.history.problem, fix: 'Check that the disk is not full. The downloads still contain the newest decisions.' }))
+    if (this.o.history.problem) rows.push(row('history', 'History and saved games', { status: 'warn', text: this.o.history.problem, fix: 'Check that the disk is not full and that no protection program blocks EightMax Workbench. The downloads still contain the newest decisions.' }))
     if (this.o.restarted > 0) rows.push(row('restart', 'Restart of the inner program', { status: 'warn', text: 'A part of the program stopped unexpectedly and was started again (' + plural(this.o.restarted, 'time') + '). All tables were stopped.',
       fix: 'You can press Start again. If it happens often, restart the PC and use "Test this PC".' }))
     return [...rows, row('graphics', 'Graphics card', this.graphicsNow())]
@@ -126,17 +126,17 @@ class Diagnostics extends EventEmitter {
     try {
       await fs.promises.writeFile(probe, text)
       if (await fs.promises.readFile(probe, 'utf8') !== text) throw new Error('something else was read back')
-      return { status: 'ok', text: 'Settings, history and reports can be saved.' }
+      return { status: 'ok', text: 'Settings, history, saved games and reports can be saved.' }
     } catch (e) {
       this.o.log('The data folder cannot be written: ' + (e.code || e.message))
-      return { status: 'fail', text: 'The program cannot save anything in its data folder. Settings, history and reports will be lost.',
+      return { status: 'fail', text: 'The program cannot save anything in its data folder. Settings, history, saved games and reports will be lost.',
         fix: 'Check that the disk is not full and that no protection program blocks EightMax Workbench. Then run the checks again.' }
     } finally { await fs.promises.unlink(probe).catch(() => {}) }
   }
 
   async checkDisk() {
     const s = await fs.promises.statfs(this.o.data), free = s.bavail * s.bsize, fix = 'Empty the recycle bin or delete files you do not need, then run the checks again.'
-    if (free < 200 * MIB) return { status: 'fail', text: 'The disk is almost full: only ' + Math.round(free / MIB) + ' MB are free. History and reports may be lost.', fix }
+    if (free < 200 * MIB) return { status: 'fail', text: 'The disk is almost full: only ' + Math.round(free / MIB) + ' MB are free. History, saved games and reports may be lost.', fix }
     if (free < 2 * GIB) return { status: 'warn', text: 'Only ' + gigabytes(free) + ' are free on the disk.', fix }
     return { status: 'ok', text: gigabytes(free) + ' are free. The program needs less than 1 GB.' }
   }

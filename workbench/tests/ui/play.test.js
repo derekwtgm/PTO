@@ -2,7 +2,7 @@
 // The page "Play" and the five buttons, in a real browser: set-up, start, pause, resume, stop, emergency stop, tables,
 // one table in detail, hold and try again, messages, keyboard, odd data, smoothness with ten tables.
 //   node --test tests/ui/play.test.js
-const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js')
+const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js'), { DEFAULTS } = require('./fixture.js')
 const SCENES = ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-all-held', 'held', 'stopped', 'emergency', 'emergency-idle', 'solver-blocked', 'files-damaged', 'check-running', 'platform-playing']
 const buttons = (page) => page.evaluate(() => Object.fromEntries(['start', 'pause', 'resume', 'stop', 'emergency'].map((k) => [k, !document.getElementById('do-' + k).disabled])))
 const plain = (x) => x.replace(/\u00a0/g, ' '), size = (chips, bb) => (Math.round(chips * 10 / bb) / 10).toFixed(1)
@@ -24,11 +24,11 @@ ui('in every situation exactly the buttons work that the app allows', {}, async 
 ui('Start opens the tables step by step; Pause, Resume and Stop do what they say', { scene: 'idle' }, async (d) => {
   d.f.live = true
   assert.equal(await d.text('#setup-what'), '4 tables, practice hands, 8 players each, stacks of 25 BB, normal speed.')
-  await d.page.click('.count-box >> nth=4'); await d.page.click('#more summary'); await d.page.click('label:has(input[name=speed][value=fast])')
+  await d.page.click('.count-box >> nth=4'); await d.page.click('label:has(input[name=speed][value=fast])')
   assert.equal(await d.text('#setup-what'), '8 tables, practice hands, 8 players each, stacks of 25 BB, fast.')
   await d.page.click('#setup-start')
   await d.says('#run-step-text', 'Checking 1 table before opening more'); assert.equal(await d.$('setup').isVisible(), false)
-  assert.deepEqual(d.f.requests.find((r) => r.name === 'POST /api/session/start').body, { config: { tables: 8, mode: 'practice', seats: 8, stackBB: 25, speed: 'fast', blinds: 'fixed', payouts: 'winner', seed: null } })
+  assert.deepEqual(d.f.requests.find((r) => r.name === 'POST /api/session/start').body, { config: { ...DEFAULTS, tables: 8, speed: 'fast' } })
   await d.says('#grid .table:nth-child(8) .notice', 'Opens after the check of the other tables')
   d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '8 tables playing'); assert.equal(await d.$('run-step').isVisible(), false)
   assert.match(await d.page.title(), /^8 tables playing - EightMax Workbench$/)
@@ -39,57 +39,6 @@ ui('Start opens the tables step by step; Pause, Resume and Stop do what they say
   await d.page.click('#last-history'); assert.equal(await d.$('p-history').isVisible(), true)
   await d.page.click('#do-start'); await d.says('#run-step-text', 'Checking 1 table'); assert.equal(await d.$('p-play').isVisible(), true)      // Start in the bar works from every page with the same settings
   assert.equal(d.f.requests.filter((r) => r.name === 'POST /api/session/start').at(-1).body.config.tables, 8)
-})
-
-ui('every choice of the set-up reaches the app', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
-  await d.page.click('#more summary')
-  const start = async () => { d.f.failNext = { code: 'x', message: 'Not now.' }; await Promise.all([d.page.waitForResponse('**/api/session/start'), d.page.click('#setup-start')]); await d.says('#notes', 'Not now.'); return d.f.requests.at(-1).body.config }
-  const pick = (name, value) => d.page.click('label:has(input[name=' + name + '][value="' + value + '"])')
-  for (const n of [1, 2, 4, 6, 8, 10]) { await pick('tables', n); assert.equal((await start()).tables, n) }
-  for (const n of [3, 5, 7, 9]) { await d.page.fill('#tables-own', String(n)); assert.equal((await start()).tables, n) }
-  await pick('tables', 6); assert.equal(await d.page.inputValue('#tables-own'), '')      // a button takes back the typed number
-  for (const n of [10, 25, 50, 100, 200]) { await pick('stack', n); assert.equal((await start()).stackBB, n) }
-  await d.page.fill('#stack-own', '37.5'); assert.equal((await start()).stackBB, 37.5)
-  for (const n of [6, 8]) { await pick('seats', n); assert.equal((await start()).seats, n) }
-  for (const s of ['relaxed', 'normal', 'fast', 'max']) { await pick('speed', s); assert.equal((await start()).speed, s) }
-  assert.equal(await d.page.locator('input[name=blinds]').first().isVisible(), false)
-  await pick('mode', 'tournament')
-  for (const b of ['fixed', 'rising']) { await pick('blinds', b); assert.equal((await start()).blinds, b) }
-  for (const p of ['winner', 'top3']) { await pick('payouts', p); assert.equal((await start()).payouts, p) }
-  assert.equal((await start()).mode, 'tournament'); assert.equal(await d.text('#setup-what'), '6 tables, tournament, 8 players each, stacks of 37.5 BB, rising blinds, prizes for the top three, top speed.')
-})
-
-ui('wrong numbers are explained next to the field and are not sent', { scene: 'idle' }, async (d) => {
-  for (const [n, ok] of [['0', false], ['11', false], ['2.5', false], ['-3', false], ['7', true]]) { await d.page.fill('#tables-own', n); assert.equal(await d.$('tables-problem').isVisible(), !ok, n); assert.equal(await d.$('tables-own').getAttribute('aria-invalid'), ok ? null : 'true') }
-  await d.page.fill('#tables-own', '12'); await d.page.click('#setup-start'); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.'); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.')
-  assert.equal(await d.page.evaluate(() => document.activeElement.id), 'tables-own')
-  await d.page.fill('#tables-own', ''); assert.equal(await d.page.locator('input[name=tables]:checked').inputValue(), '4')      // an emptied field falls back to a button
-  // a stack that is allowed for practice hands but not for a tournament; the closed options open by themselves
-  await d.page.click('#more summary'); await d.page.fill('#stack-own', '5'); assert.equal(await d.$('stack-problem').isVisible(), false)
-  await d.page.click('.kind >> nth=1'); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 10 to 1,000 for a tournament.')
-  await d.page.click('#more summary'); await d.page.click('#do-start'); assert.equal(await d.$('stack-own').isVisible(), true); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'stack-own')
-  assert.deepEqual(d.posts(), [])
-  await d.page.fill('#stack-own', '40'); await d.page.press('#stack-own', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.deepEqual(d.posts(), ['/api/session/start'])
-})
-
-ui('a text that is no number is explained too, and nothing starts with another number instead', { scene: 'idle' }, async (d) => {
-  const type = async (field, text) => { await d.page.focus(field); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type(text) }, bad = (field) => d.page.evaluate((x) => document.querySelector(x).validity.badInput, field)
-  for (const text of ['--4', '1-3', '5e']) {
-    await type('#tables-own', text); assert.equal(await bad('#tables-own'), true, text); assert.equal(await d.text('#tables-problem'), 'Please enter a whole number from 1 to 10.', text); assert.equal(await d.text('#setup-what'), 'Please correct the number marked above.', text)
-    assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0, 'a button is chosen that nobody pressed')
-    await d.page.keyboard.press('Enter'); await d.page.click('#setup-start'); await d.page.click('#do-start'); await d.page.waitForTimeout(150); assert.deepEqual(d.posts(), [], text); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'tables-own')
-  }
-  // a button takes the text away, as it does with a number
-  await d.page.click('label:has(input[name=tables][value="6"])'); assert.equal(await bad('#tables-own'), false); assert.equal(await d.$('tables-problem').isVisible(), false); assert.match(await d.text('#setup-what'), /^6 tables, /)
-  await d.page.click('#more summary'); for (const text of ['--20', '20-30']) { await type('#stack-own', text); assert.equal(await d.text('#stack-problem'), 'Please enter a number from 2.1 to 10,000.'); assert.equal(await d.page.locator('input[name=stack]:checked').count(), 0) }
-  await d.page.click('#more summary'); await d.page.click('#setup-start'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'stack-own'); assert.deepEqual(d.posts(), [])
-  await type('#stack-own', '40'); await d.page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); const { tables, stackBB } = d.f.requests.at(-1).body.config; assert.deepEqual([tables, stackBB], [6, 40])
-})
-
-ui('what happens after Start: the other tables are only mentioned when there are others', { scene: 'idle' }, async (d) => {
-  await d.says('#what-next', 'When a whole hand was played without a problem, the other tables open step by step.'); assert.equal(await d.page.locator('#what-next li').count(), 4)
-  await d.page.click('.count-box >> nth=0'); assert.equal(await d.$('next-open').isVisible(), false); assert.doesNotMatch(await d.text('#what-next'), /other tables/)
-  await d.page.click('.count-box >> nth=1'); assert.equal(await d.$('next-open').isVisible(), true)
 })
 
 ui('the simulator waits for a bot platform or a test: the reason stands beside the grey button and in the message', { scene: 'platform-waiting' }, async (d) => {
@@ -104,11 +53,6 @@ ui('the simulator waits for a bot platform or a test: the reason stands beside t
   }
   // when nothing is in the way any more, the description of the set-up comes back with the number that was typed
   await d.scene('check-running'); await d.page.click('.count-box >> nth=0'); d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('#setup-what', /^1 table, practice hands/); assert.equal(await d.$('setup-start').isDisabled(), false)
-})
-
-ui('the last settings are filled in again', { scene: 'idle', setup: (f) => { f.last = { tables: 7, mode: 'tournament', seats: 6, stackBB: 60, speed: 'max', blinds: 'rising', payouts: 'top3', seed: null } } }, async (d) => {
-  await d.says('#setup-what', '7 tables, tournament, 6 players each, stacks of 60 BB, rising blinds, prizes for the top three, top speed.')
-  assert.equal(await d.page.inputValue('#tables-own'), '7'); assert.equal(await d.page.locator('input[name=tables]:checked').count(), 0)
 })
 
 ui('every table on the screen says what the app says', { scene: 'playing', tables: 10, size: 'large' }, async (d) => {
@@ -153,7 +97,7 @@ ui('after a new deal the last decision is marked as one of the hand before', { s
 ui('hidden cards: only the player whose turn it is keeps them, and the choice is remembered', { scene: 'playing', tables: 4 }, async (d) => {
   const faces = () => d.page.evaluate(() => [...document.querySelectorAll('#grid .seat')].map((s) => [s.dataset.tone === 'turn', [...s.querySelectorAll('.card')].map((c) => c.dataset.face).join()]))
   assert.ok((await faces()).every(([turn, f]) => f === (turn ? 'light,light' : 'dark,dark')))
-  await d.page.click('.switch'); await d.page.waitForFunction(() => document.querySelector('.seat .card[data-face=back]')); assert.ok((await faces()).every(([turn, f]) => f === (turn ? 'light,light' : 'back,back')))
+  await d.page.click('.runline .switch'); await d.page.waitForFunction(() => document.querySelector('.seat .card[data-face=back]')); assert.ok((await faces()).every(([turn, f]) => f === (turn ? 'light,light' : 'back,back')))
   assert.equal(await d.page.locator('#grid .seat .sr', { hasText: / of (clubs|hearts|spades|diamonds)/ }).count(), 4)      // the text for screen readers does not give them away either
   assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/settings', query: {}, body: { showCards: false } })
   await d.page.reload(); await d.drawn(); assert.equal(await d.$('show-cards').isChecked(), false); assert.ok((await faces()).some(([, f]) => f === 'back,back'))
@@ -177,14 +121,14 @@ ui('a table in detail: the values of all choices, the facts, the actions of the 
       assert.match(r.name, { fold: /^Fold$/, check: /^Check$/, call: /^Call$/, raise: first(x) ? /^(Bet|All-in) / : /^(Raise to|All-in) / }[c.type]); if (c.type === 'raise') assert.ok(r.name.endsWith(' ' + size(c.amount, x.bb)))
       assert.ok(Math.abs(r.bar - Math.abs(c.ev) / span * r.track) < 1.5, 'length of the bar'); assert.ok(Math.abs((c.ev >= 0 ? r.left : r.left + r.bar) - r.axis) < 1.5, 'the bar starts at the line for zero')
     })
-    assert.equal(await d.page.locator('.detail .tag').isVisible(), x.close)
+    assert.equal(await d.page.locator('.detail .tag', { hasText: 'Close decision' }).isVisible(), x.close); assert.equal(await d.page.locator('.detail .tag', { hasText: 'Rare situation' }).isVisible(), !x.learned)
     const facts = await d.text('.detail .facts'); assert.ok(facts.includes(x.ms + ' ms, of which the solver needed ' + x.solverMs + ' ms')); assert.ok(facts.includes(x.samples.toLocaleString('en-US')))
     assert.equal(await d.page.locator('.detail .story li').count(), t.actions.length); if (t.result) assert.equal(await d.text('.detail .outcome'), t.result.text)
   }
-  await d.says('.detail-side .unit', 'Expected gain in big blinds, compared with folding')
+  await d.says('.detail-side .unit', 'Expected gain in big blinds, compared with folding, and how often it is taken')
   await d.page.click('.others button >> nth=0'); await d.says('.detail .table-name', 'Table 1'); assert.equal(await d.page.locator('.pick[aria-pressed=true]').innerText(), '1')
   await d.page.click('.detail-back'); assert.equal(await d.$('detail').isVisible(), false); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Table 1')
-  await d.scene('playing', { tables: 1, mode: 'tournament', payouts: 'top3' }); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.says('.detail .tour', /Tournament 1, level \d+: blinds/); assert.equal(await d.page.locator('.detail-back').isVisible(), false)
+  await d.scene('playing', { tables: 1, mode: 'tournament', payouts: 'top3' }); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.says('.detail .tour', /Tournament 1, level \d+\. Blinds [\d,]+\/[\d,]+, ante [\d,]+ from everybody\. \d of 8 players left\./); assert.equal(await d.page.locator('.detail-back').isVisible(), false)
 })
 
 ui('Hold stops one table, Continue and "Try again" let it go on', { scene: 'playing', tables: 4 }, async (d) => {
@@ -315,11 +259,11 @@ ui('everything can be reached and used with the keyboard, and the focus can be s
   })
   const path = []
   for (let i = 0; i < 40; i++) { await d.page.keyboard.press('Tab'); const x = await focus(); if (x.body) break; assert.ok(x.seen, 'no visible focus on ' + JSON.stringify(x)); path.push(x.id || x.name + x.value || x.text) }
-  assert.deepEqual(path, ['do-start', 'do-emergency', 't-play', 'leave-ask', 'tables4', 'tables-own', 'modepractice', 'More options', 'setup-start'])
+  assert.deepEqual(path, ['do-start', 'do-emergency', 't-play', 'leave-ask', 'modepractice', 'you', 'tables4', 'tables-own', 'seats8', 'stack25', 'stack-own', 'speednormal', 'More choices', 'setup-start', 'save-ask'])
   await d.page.focus('#t-play'); for (const p of ['performance', 'history', 'platform', 'study', 'repair', 'help', 'play']) { await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).id, 't-' + p); assert.equal(await d.$('p-' + p).isVisible(), true) }
   await d.page.keyboard.press('End'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home'); assert.equal((await focus()).id, 't-play'); await d.page.keyboard.press('ArrowLeft'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home')
   // from the first key to a playing table without a mouse
-  await d.page.focus('input[name=tables][value="4"]'); await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).value, '6'); await d.page.focus('#more summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator('input[name=seats]').first().evaluate((e) => e.closest('details').open), true)
+  await d.page.focus('input[name=tables][value="4"]'); await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).value, '6'); await d.page.focus('#more summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator('input[name=ante]').first().evaluate((e) => e.closest('details').open), true)
   await d.page.focus('#setup-start'); await d.page.keyboard.press('Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.equal(d.f.requests.at(-1).body.config.tables, 6)
   d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '6 tables playing')
   await d.page.focus('#grid .table-name'); await d.page.keyboard.press('Enter'); assert.equal(await d.$('detail').isVisible(), true); await d.page.keyboard.press('Tab'); assert.equal((await focus()).text, 'All tables'); assert.ok((await focus()).seen); await d.page.keyboard.press('Enter'); assert.equal((await focus()).text, 'Table 1')
@@ -331,7 +275,7 @@ ui('screen readers hear important changes, and every picture has words', { scene
   await d.page.click('#do-pause'); await d.says('#spoken', 'Paused. You pressed Pause.'); await d.page.click('#do-resume'); await d.says('#spoken', '2 tables playing.')
   assert.equal(await d.page.getByRole('button', { name: /EMERGENCY STOP/ }).count(), 1); assert.equal(await d.page.getByRole('tab').count(), 7); assert.equal(await d.page.getByRole('tab', { selected: true }).count(), 1)
   assert.equal(await d.page.getByRole('button', { name: 'Table 2, open in detail' }).count(), 1); assert.match(await d.page.locator('.seat .sr').first().textContent(), /stack [\d.]+.BB/)
-  await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /: .* big blinds, chosen$|: 0\.00 big blinds, chosen$/)
+  await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /^(Fold|Check|Call|Bet .+|Raise to .+|All-in .+): ([+−]\d+\.\d\d|0\.00) big blinds, taken \d+ of 100 times, chosen$/)
 })
 
 ui('missing, unknown and wrong data never break the page', { scene: 'playing', tables: 4, allow: /^warning: Could not show / }, async (d) => {

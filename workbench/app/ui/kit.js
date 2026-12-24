@@ -46,6 +46,8 @@ export function attr(node, name, value) {
 }
 export function show(node, yes) { if (node.hidden === !!yes) node.hidden = !yes }
 export function able(node, yes) { if (node.disabled === !!yes) node.disabled = !yes }
+/** Only in a low or narrow window the page itself scrolls; then the bar stays at the top, and what is opened begins right below it. */
+export const intoView = (node) => { if (getComputedStyle(document.querySelector('.bar')).position === 'sticky') node.scrollIntoView({ block: 'start' }) }
 
 /** Keeps the children of a node in step with a list, reusing the elements of unchanged keys. */
 export function keyed(parent, items, keyOf, create, update) {
@@ -79,6 +81,8 @@ export const BB = NBSP + 'BB'
 /** A value with its sign: +1.52, 0.00, −0.40 */
 export function signed(x) { const n = num(x); if (n === null) return DASH; const text = two(Math.abs(n)); return text === '0.00' ? text : (n > 0 ? '+' : '−') + text }
 export const two = (x) => or(x, (n) => TWO.format(Number(n.toFixed(2))))
+/** What somebody has won or lost, in chips: "+3.5 BB", "−1.0 BB", "0.0 BB" */
+export const gain = (chips, bigBlind) => or(chips, (n) => { const size = bb(Math.abs(n), bigBlind); return (size === '0.0' ? '' : n > 0 ? '+' : '−') + size + BB })
 export const plural = (n, word) => whole(n) + ' ' + word + (n === 1 ? '' : 's')
 export function gigabytes(mb) { const n = num(mb); return n === null ? DASH : n >= 1024 ? ONE.format(n / 1024) + NBSP + 'GB' : WHOLE.format(n) + NBSP + 'MB' }
 export function duration(x) {
@@ -87,6 +91,12 @@ export function duration(x) {
   return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m ? m + ' min' + (s % 60 ? ' ' + s % 60 + ' s' : '') : s + ' s'
 }
 export function clock(x) { const n = num(x); return n === null ? DASH : new Date(n).toLocaleTimeString('en-GB', { hour12: false }) }
+/** "today, 18:20", "yesterday, 09:05", "21 December, 18:20" */
+export function moment(x) {
+  const n = num(x); if (n === null) return DASH
+  const day = (t) => new Date(t).setHours(0, 0, 0, 0), days = Math.round((day(Date.now()) - day(n)) / 864e5), year = new Date(n).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }
+  return (days === 0 ? 'today' : days === 1 ? 'yesterday' : new Date(n).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...year })) + ', ' + new Date(n).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
 /** "1, 3 and 7" */
 export const listed = (items) => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]
 
@@ -109,6 +119,8 @@ export function said(action, bigBlind, bet = unbet(action)) {
     default: return str(a.type, 'acts')
   }
 }
+/** The same for the user, after "You": "raise to 2.5 BB", "go all-in to 25.0 BB" */
+export const saidYou = (action, bigBlind, bet = unbet(action)) => said(action, bigBlind, bet).replace(/^(goes|raises|bets|calls|folds|checks|acts)/, (word) => (word === 'goes' ? 'go' : word.slice(0, -1)))
 /** A choice the solver looked at: "Fold", "Call", "Raise to 2.5", "Bet 3.0", "All-in 25.0" */
 export function choiceName(choice, bigBlind, allIn, bet) {
   const c = obj(choice)
@@ -200,4 +212,12 @@ export async function press(button, work, tell) {
   if (button.hasAttribute('aria-busy')) return undefined
   button.setAttribute('aria-busy', 'true'); tell('')
   try { return await work() } catch (e) { tell(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); return undefined } finally { button.removeAttribute('aria-busy') }
+}
+
+/** A button for something that cannot be taken back. It asks once: in its place stand the question, the same word again and "Keep". run gets the pressed button. */
+export function asking(word, question, run) {
+  const first = el('button', { type: 'button', class: 'btn quiet', onclick: () => turn(true) }, word), text = el('span'), say = el('span', { class: 'say' }, word), yes = el('button', { type: 'button', class: 'btn', 'data-busy': 'Deleting', onclick: async () => { await run(yes); turn(false) } }, say), no = el('button', { type: 'button', class: 'btn', onclick: () => turn(false) }, 'Keep')
+  const box = el('span', { class: 'asking', role: 'group', hidden: true, onkeep: () => turn(false) }, text, yes, no), node = el('span', {}, first, box)
+  function turn(open) { const had = box.contains(document.activeElement) || document.activeElement === first; if (open) { put(text, question()); attr(box, 'aria-label', question()) } show(first, !open); show(box, open); if (had) (open ? no : first).focus() }
+  return { node, able: (can) => { able(first, can); able(yes, can) }, name: (text) => attr(first, 'aria-label', text) }
 }

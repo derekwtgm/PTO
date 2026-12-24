@@ -1,44 +1,53 @@
 'use strict'
-// The bookkeeping alone: does it see the same table as the simulator, and does it refuse what does not add up?
+// The bookkeeping alone: does it see the same table as the simulator, does it refuse what does not add up, and is the story of a
+// hand the truth whenever there is one?
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { Table, RNG, policy } = require('../../app/engine/engine.js')
 const PM = require('../../app/engine/position-map.js')
 const { BotTable } = require('../../app/service/platforms/bot-table.js')
-const { capture, wire } = require('../../app/service/decision.js')
+const { capture, wire, wire539 } = require('../../app/service/decision.js')
 const { parse } = require('./helpers.js')
 
 const clone = (x) => JSON.parse(JSON.stringify(x))
+const asked = (c) => parse({ wire: wire539(1, c), old: true })
 
 /**
- * Plays hands with the engine and shows every step to a BotTable. visit(table, picture, turn, engine) at every turn of
- * ours. look: false = only the pictures at our own turns are shown. shuffle: the players are listed in any order.
- * posting: 'small' or 'big' = before the first action a picture with only this blind is shown.
+ * Plays hands with the engine and shows every step to a BotTable. visit(table, picture, turn, engine, truth) at every turn of
+ * ours; truth is what has really happened in the hand. When it returns false the rest of the hand is played without the BotTable.
+ * look: false = only the pictures at our own turns are shown, a number = how likely the others are. shuffle: the players are listed
+ * in any order. posting: 'small' or 'big' = before the first action a picture with only this blind is shown, 'both' = one with both,
+ * where the big blind is still named. hide: how players are shown who have folded: 'bare' = not in the hand, and nothing more is said
+ * about them, 'gone' = not at all.
  */
-function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = {}, hero = 0, look = true, shuffle = false, posting = null }, visit, step = () => {}) {
+function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = {}, hero = 0, look = true, shuffle = false, posting = null, hide = null }, visit, step = () => {}) {
   const rng = new RNG(seed), b = new BotTable('Test'), t = new Table(1, seed, seats, { blinds })
   for (let k = 0; k < hands; k++) {
-    t.nextStacks = Array.from({ length: seats }, () => stack(rng))
+    const chips = t.nextStacks = Array.from({ length: seats }, () => stack(rng))
     t.startHand()
-    const me = typeof hero === 'function' ? hero(rng) : hero, done = []
+    const me = typeof hero === 'function' ? hero(rng) : hero, done = [], truth = { ...blinds, dealer: t.dealer, chips: chips.slice(), actions: done }
     b.begin({ hand: k + 1, seat: numbers(me), dealer: numbers(t.dealer), sb: t.blinds.sb, bb: t.blinds.bb, ante: t.blinds.ante, ...stated })
     const picture = () => {
-      const players = t.players.map((p, i) => ({ seat: numbers(i), stack: p.stack, bet: p.bet, dealtIn: true, folded: p.folded }))
+      let players = t.players.map((p, i) => ({ seat: numbers(i), stack: p.stack, bet: p.bet, dealtIn: true, folded: p.folded }))
+      if (hide) players = players.map((p) => p.folded ? { seat: p.seat, stack: null, bet: null, dealtIn: false, folded: null } : p).filter((p) => p.dealtIn || hide === 'bare')
       return { hand: k + 1, table: 7, street: ['preflop', 'flop', 'turn', 'river'].indexOf(t.street), pot: t.pot(), board: t.board.slice(), actor: numbers(t.actor), seat: numbers(me), cards: t.players[me].cards.slice(), players: shuffle ? players.sort(() => rng.next() - 0.5) : players }
     }
     if (posting && t.status === 'playing') {
       // the owner of the other blind still has the chips behind; the turn is with whoever pays next
       const small = seats === 2 ? t.dealer : (t.dealer + 1) % seats, later = posting === 'small' ? (small + 1) % seats : small, s = picture(), p = s.players.find((x) => x.seat === numbers(later))
-      s.pot -= p.bet; p.stack += p.bet; p.bet = 0; s.actor = numbers(later); b.observe(s)
+      if (posting === 'both') s.actor = numbers((small + 1) % seats); else { s.pot -= p.bet; p.stack += p.bet; p.bet = 0; s.actor = numbers(later) }
+      b.observe(s)
     }
+    let on = true
     while (t.status === 'playing') {
       const s = picture(), actor = t.actor, l = t.legal(), d = policy(t)
-      if (look || actor === me) { b.observe(s); step(b, t, done, me) }
+      if (!on) { t.execute(t.request(d.type, d.amount, 0), 0); continue }
+      if (look === true || actor === me || (look && rng.next() < look)) { b.observe(s); step(b, t, done, me) }
       const paid = d.type === 'call' ? l.callAmount : d.type === 'raise' ? d.amount - t.players[actor].bet : 0, allIn = paid > 0 && paid === t.players[actor].stack
       if (actor === me) {
         const offers = { fold: !l.canCheck, check: l.canCheck, call: l.canCheck ? null : l.callAmount, raise: l.canRaise ? { min: Math.min(l.minRaiseTo, l.maxRaiseTo), max: l.maxRaiseTo } : null }
         const turn = { hand: k + 1, table: 7, pot: t.pot(), board: t.board.slice(), offers }
-        visit(b, s, turn, t)
-        b.acted(b.question(s, turn), { ...d, paid, allIn }, 40)
+        on = visit(b, s, turn, t, truth) !== false
+        if (on) b.acted(b.question(s, turn), { ...d, paid, allIn }, 40)
       }
       done.push({ street: t.street, seat: actor, type: d.type, amount: d.amount, paid, allIn })
       t.execute(t.request(d.type, d.amount, 0), 0)
@@ -49,20 +58,20 @@ function play({ seed, hands, seats, numbers = (i) => i, blinds, stack, stated = 
 }
 
 test('asks the solver exactly what the simulator would ask, for 2 to 8 players, side pots, antes and other blinds', () => {
-  let asked = 0, allIn = 0, side = 0
+  let turns = 0, allIn = 0, side = 0
   for (let seats = 2; seats <= 8; seats++) for (const blinds of [{ sb: 50, bb: 100, ante: 10 }, { sb: 50, bb: 100, ante: 0 }, { sb: 10, bb: 20, ante: 0 }, { sb: 3, bb: 7, ante: 2 }]) {
     const stack = (rng) => rng.next() < 0.5 ? blinds.ante + 1 + Math.floor(rng.next() * 8 * blinds.bb) : blinds.bb * (20 + Math.floor(rng.next() * 100))
     play({ seed: seats * 1000 + blinds.bb + blinds.ante, hands: 90, seats, blinds, stack, hero: (rng) => Math.floor(rng.next() * seats) }, (b, s, turn, t) => {
       const mine = b.question(s, turn), real = capture(t)
       real.legal.minRaiseTo = real.legal.canRaise ? Math.min(real.legal.minRaiseTo, real.legal.maxRaiseTo) : 0
-      assert.equal(wire(5, mine), wire(5, real)); assert.deepEqual(mine, real); parse(wire(5, mine))
-      asked++
+      assert.equal(wire539(5, mine), wire539(5, real)); assert.deepEqual(mine, real); asked(mine)
+      turns++
       const live = t.players.filter((p) => !p.folded), capped = live.filter((p) => p.stack === 0)
       if (capped.length) allIn++
       if (capped.some((p) => live.filter((q) => q.total > p.total).length > 1)) side++
     })
   }
-  assert.ok(asked > 3000 && allIn > 500 && side > 50, JSON.stringify({ asked, allIn, side }))
+  assert.ok(turns > 3000 && allIn > 500 && side > 50, JSON.stringify({ turns, allIn, side }))
 })
 
 /** A fixed situation: six players, blinds 10 and 20, we sit in seat 4 and are the first to act. */
@@ -256,7 +265,7 @@ test('the dashboard shows after every step exactly what is on the table and who 
 
 test('blinds that are shown one after the other are no actions of the players', () => {
   let hands = 0, short = 0, first = 0
-  for (let seats = 2; seats <= 8; seats++) for (const posting of ['small', 'big']) for (const [stated, numbers] of [[{}, (i) => i], [{ dealer: null }, (i) => i]]) {
+  for (let seats = 2; seats <= 8; seats++) for (const posting of ['small', 'big', 'both']) for (const [stated, numbers] of [[{}, (i) => i], [{ dealer: null }, (i) => i]]) {
     // Without a dealer nobody can tell a short blind from a call, so there everybody has enough chips.
     const stack = (rng) => stated.dealer !== null && rng.next() < 0.3 ? 1 + Math.floor(rng.next() * 25) : 200 + Math.floor(rng.next() * 3000)
     if (stated.dealer === null && posting === 'big') continue                  // and the small blind after the big one could be a call for less
@@ -392,7 +401,7 @@ test('raises: nobody can be raised who is all-in, and the limit may be what the 
   const against = (list, offers, more = () => {}) => ask((x) => { x.s.players.forEach((p, i) => Object.assign(p, list[i] || { folded: true })); more(x); x.s.pot = x.turn.pot = x.s.players.reduce((n, p) => n + p.bet, 0); x.turn.offers = { fold: true, check: false, call: null, raise: null, ...offers } })
   // seat 6 is all-in with 500, the others have folded: a raise is offered although nobody can answer it
   const alone = against([null, null, null, {}, null, { stack: 0, bet: 500 }], { call: 500, raise: { min: 1000, max: 2000 } })
-  assert.deepEqual([alone.legal.canRaise, parse(wire(1, alone)).minimum, alone.legal.callAmount], [false, 0, 500])
+  assert.deepEqual([alone.legal.canRaise, asked(alone).minimum, alone.legal.callAmount], [false, 0, 500])
   // seat 6 has bet 100 and has 700 left, seat 5 has 300: more than 800 in total cannot be answered by anybody
   const list = [null, null, null, {}, { stack: 300 }, { stack: 700, bet: 100 }]
   assert.equal(against(list, { call: 100, raise: { min: 200, max: 800 } }).legal.maxRaiseTo, 800); assert.equal(against(list, { call: 100, raise: { min: 200, max: 2000 } }).legal.maxRaiseTo, 2000)
@@ -403,7 +412,7 @@ test('raises: nobody can be raised who is all-in, and the limit may be what the 
 
 test('not enough chips for a full raise: no raise instead of a refusal', () => {
   const c = ask((x) => { x.s.players[3].stack = 30; x.turn.offers.raise = { min: 40, max: 30 } })
-  assert.equal(c.legal.canRaise, false); assert.equal(parse(wire(1, c)).minimum, 0)
+  assert.equal(c.legal.canRaise, false); assert.equal(asked(c).minimum, 0)
 })
 
 test('the dashboard sees everything of the table', () => {
@@ -433,6 +442,211 @@ test('pictures with holes never throw, whatever is missing', () => {
     for (let k = 0; k < 4; k++) { b.observe(holes(s)); b.view(); b.turnOf }
     if (rng.next() < 0.3) b.finish(rng.next() < 0.5 ? null : [{ seat: 1, amount: 3 }])
     b.observe(s); b.view()
-    try { b.question(s, turn) } catch (e) { assert.equal(e.name, 'Refusal', e.stack) }
+    try { b.story(b.question(s, turn)) } catch (e) { assert.equal(e.name, 'Refusal', e.stack) }
   }
 })
+
+// ---- the story of the hand, for solver 5.40
+
+/** A story from the dealer on, without empty seats: which number a seat has does not matter. */
+const told = ({ sb, bb, ante, dealer, chips, actions }) => ({ sb, bb, ante, chips: chips.map((_, i) => chips[(dealer + i) % chips.length]).filter((x) => x > 0), actions: actions.map((a) => [a.type, a.amount]) })
+
+/**
+ * Plays hands and compares the story at every turn of ours with what has really happened. None may be wrong. How often there is one
+ * is counted. The stand-in solver uses nothing of the engine; at the end of the story it has to see the same table.
+ */
+function stories(options) {
+  const n = { turns: 0, stories: 0, refused: 0, allIn: 0, side: 0, forced: 0, checks: 0 }
+  play(options, (b, s, turn, t, truth) => {
+    let c
+    try { c = b.question(s, turn) } catch (e) {        // somebody has put in chips and folded, and we have seen neither
+      if (options.look !== false || !options.hide) throw e
+      assert.match(e.message, /chips that nobody put in|The chips do not add up/); n.refused++; return false
+    }
+    const before = JSON.stringify(b.view()), story = b.story(c)
+    n.turns++; assert.equal(JSON.stringify(b.view()), before); if (!story) return
+    n.stories++
+    assert.deepEqual(told(story), told(truth)); assert.deepEqual([story.bigBlindAnte, story.straddle, story.rake, story.rakeCap, story.legal], [false, 0, 0, 0, capture(t).legal])
+    const q = parse({ wire: wire(9, c, story, { luck: { roll: 500, seed: 7 } }), old: false }), left = ([stack, bet, total, folded]) => folded ? total : [stack, bet, total]
+    assert.deepEqual([q.rows.map(left), q.seat, q.target, q.hero, q.board], [c.rows.map(left), c.seat, c.currentBet, c.hero, c.board])
+    const live = t.players.filter((p) => !p.folded), done = truth.actions, capped = live.filter((p) => p.stack === 0)
+    if (capped.length) n.allIn++
+    if (capped.some((p) => live.filter((q) => q.total > p.total).length > 1)) n.side++
+    if (live.some((p) => p.stack === 0 && !done.some((a) => t.players[a.seat] === p))) n.forced++        // all-in with a blind or an ante
+    if (done.some((a, i) => a.type === 'check' && i + 1 < done.length && done[i + 1].street !== a.street)) n.checks++
+  })
+  return n
+}
+const add = (list) => list.reduce((sum, n) => { for (const k of Object.keys(n)) sum[k] = (sum[k] || 0) + n[k]; return sum }, {})
+const mixed = (blinds) => (rng) => rng.next() < 0.5 ? blinds.ante + 1 + Math.floor(rng.next() * 8 * blinds.bb) : blinds.bb * (20 + Math.floor(rng.next() * 100))
+const anybody = (seats) => (rng) => Math.floor(rng.next() * seats)
+
+test('every action was shown: the story is there at every turn and tells the truth, for 2 to 8 players, antes, short stacks and side pots', () => {
+  const all = []
+  for (let seats = 2; seats <= 8; seats++) for (const blinds of [{ sb: 50, bb: 100, ante: 10 }, { sb: 50, bb: 100, ante: 0 }, { sb: 10, bb: 20, ante: 0 }, { sb: 3, bb: 7, ante: 2 }]) {
+    all.push(stories({ seed: seats * 1000 + blinds.bb + blinds.ante + 7, hands: 60, seats, blinds, stack: mixed(blinds), hero: anybody(seats) }))
+  }
+  const n = add(all)
+  assert.equal(n.stories, n.turns); assert.ok(n.turns > 2000 && n.allIn > 400 && n.side > 40 && n.forced > 100 && n.checks > 300, JSON.stringify(n))
+})
+
+test('the story does not depend on seat numbers, on the order of the list, or on blinds that are shown one after the other', () => {
+  const base = { hands: 50, blinds: { sb: 10, bb: 20, ante: 0 }, stack: mixed({ bb: 20, ante: 0 }) }
+  for (const more of [{ numbers: (i) => i + 1 }, { numbers: (i) => i * 3 + 2 }, { shuffle: true }, { posting: 'small' }, { posting: 'big' }, { posting: 'both' }, { posting: 'both', blinds: { sb: 20, bb: 20, ante: 0 } }, { hide: 'bare' }, { hide: 'gone' }]) for (const seats of [2, 3, 5, 6]) {
+    const n = stories({ ...base, ...more, seats, seed: seats * 31, hero: anybody(seats) }), first = more.hide ? 8 : 0      // at most the first hand in doubt, see below
+    assert.ok(n.turns > 50 && n.stories >= n.turns - first, JSON.stringify({ ...more, seats, n }))
+  }
+})
+
+test('pictures are missing, or the platform does not say everything: there is no story or the true one', (tt) => {
+  for (const [name, more, least] of [
+    ['only our own turns are shown', { look: false }, 0.02], ['seven of ten pictures are shown', { look: 0.7 }, 0.2], ['nine of ten are shown', { look: 0.9 }, 0.5],
+    ['only our turns, and folded players are shown without a word', { look: false, hide: 'bare' }, 0.02], ['only our turns, and folded players vanish', { look: false, hide: 'gone' }, 0.02],
+    ['nobody says how high the blinds are', { stated: { sb: null, bb: null } }, 0.5], ['nobody says who the dealer is', { stated: { dealer: null } }, 0.4],
+    ['nobody says anything', { stated: { dealer: null, sb: null, bb: null }, from: 3 }, 0.3],      // with two players this cannot be played at all
+  ]) {
+    const n = add([2, 3, 4, 6, 8].filter((seats) => seats >= (more.from || 0)).map((seats) => stories({ seed: seats * 77, hands: 120, seats, blinds: { sb: 10, bb: 20, ante: 0 }, stack: (rng) => 21 + Math.floor(rng.next() * 3000), hero: anybody(seats), ...more })))
+    assert.ok(n.stories >= n.turns * least && n.stories < n.turns && n.refused < n.turns / 10, name + ': ' + JSON.stringify(n)); tt.diagnostic(name + ': ' + n.stories + ' stories at ' + n.turns + ' turns')
+  }
+})
+
+/** Chips in front of the players of the scene, by seat number; everybody started with 2,000. */
+const put = (x, list, folded = []) => { for (const p of x.s.players) { const bet = list[p.seat] || 0; Object.assign(p, { stack: 2000 - bet, bet, folded: folded.includes(p.seat) }) } x.s.pot = x.turn.pot = Object.values(list).reduce((a, y) => a + y, 0) }
+/** The story in the scene after change(x). There is always a question: the old way of deciding can go on. */
+function tell(change = () => {}, b = new BotTable('Test')) { const c = ask(change, b); assert.ok(c.rows, JSON.stringify(c)); return b.story(c) }
+const nobody = (seat) => ({ seat, stack: null, bet: null, dealtIn: false, folded: null })
+const early = (hand = 'h0') => { const b = new BotTable('Test'), x = scene(); b.begin({ ...x.start, hand }); b.observe({ ...x.s, hand, actor: 5 }); b.finish(null); return b }      // a table that has already shown the turn of another player
+
+test('a story has everything the question needs, also when somebody sits out', () => {
+  const rules = { canCheck: false, callAmount: 20, canRaise: true, minRaiseTo: 40, maxRaiseTo: 2000 }, full = { sb: 10, bb: 20, ante: 0, dealer: 0, chips: [2000, 2000, 2000, 2000, 2000, 2000, 0, 0], bigBlindAnte: false, straddle: 0, rake: 0, rakeCap: 0, actions: [], legal: rules }
+  assert.deepEqual(tell(), full)
+  assert.deepEqual(tell((x) => { x.s.players[5].dealtIn = false }), { ...full, chips: [2000, 2000, 2000, 2000, 2000, 0, 0, 0] })
+  // the rules decide what is allowed, also when the platform offers less
+  assert.deepEqual(tell((x) => { x.s.players[3].stack = 30; x.turn.offers.raise = { min: 40, max: 30 } }).legal, { ...rules, minRaiseTo: 40, maxRaiseTo: 30 })
+})
+
+test('no story as soon as anything about the beginning of the hand is in doubt', () => {
+  const unsaid = (x) => Object.assign(x.start, { sb: null, bb: null })
+  for (const [name, change, b] of [
+    ['somebody posted late', (x) => put(x, { 2: 10, 3: 20, 6: 20 })],
+    ['a straddle', (x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20, 3: 40 }); x.turn.offers = { ...x.turn.offers, call: 40, raise: { min: 80, max: 2000 } } }],
+    ['a small blind is missing', (x) => { put(x, { 3: 20 }); x.s.players[1].dealtIn = false }],
+    ['somebody has folded before the first picture, and may have bought chips since then', (x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20 }, [3]) }],
+    ['two players have folded before the first picture', (x) => { x.start.dealer = 5; put(x, { 6: 10, 1: 20 }, [2, 3]) }],
+    ['a bet is there already', (x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20, 3: 60 }); x.turn.offers = { ...x.turn.offers, call: 60, raise: { min: 100, max: 2000 } } }],
+    ['the dealer is not known', (x) => { x.start.dealer = null; put(x, { 2: 10, 3: 20, 6: 20 }) }],
+    ['the dealer is not beside the blinds', (x) => { x.start.dealer = 5 }],
+    ['an ante was announced, and nobody has paid it', (x) => { x.start.ante = 5 }],
+    ['somebody is dealt in without chips', (x) => { x.s.players[5].stack = 0 }],
+    ['the short big blind is all that has to be called', (x) => { Object.assign(x.s.players[2], { stack: 0, bet: 12 }); x.s.pot = x.turn.pot = 22; x.turn.offers = { fold: true, check: false, call: 12, raise: { min: 32, max: 2000 } } }],
+    ['nobody told us the blinds, and the first picture is our turn', unsaid],
+    ['the blinds are those of the last hand', (x) => { unsaid(x); put(x, { 2: 4, 3: 20 }); x.s.players[1].stack = 0 }, early()],
+    ['somebody between the big blind and us may have folded', (x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20 }); x.s.players[2] = nobody(3) }],
+    ['somebody was in the hand before the first picture with blinds', (x) => { const before = clone(x.s); for (const p of before.players) Object.assign(p, { stack: 2000, bet: 0 }); before.pot = 0; x.first = before; x.s.players[5].dealtIn = false }],
+  ]) {
+    const table = b || new BotTable('Test'), x = scene(); change(x)
+    if (x.first) { table.begin(x.start); table.observe(x.first); table.observe(x.s); assert.equal(table.story(table.question(x.s, x.turn)), null, name) } else assert.equal(tell(change, table), null, name)
+  }
+  // a player appears in the middle of the hand and has folded when we are asked: then the first picture was wrong
+  const x = steps(), late = new BotTable('Test'), hole = (p) => ({ ...clone(p), players: p.players.map((q) => q.seat === 1 ? { ...q, dealtIn: false } : q) })
+  late.begin(x.start); for (const p of [hole(x.list[0]), hole(x.list[1]), ...x.list.slice(2)]) late.observe(p); const s = x.list.at(-1)
+  assert.equal(late.story(late.question(s, { hand: 'h1', table: 't1', pot: s.pot, board: [], offers: x.offers })), null)
+  // the same without the doubt
+  assert.ok(tell(unsaid, early())); assert.ok(tell((x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20 }); x.s.players[2] = nobody(3) }, early()))
+  assert.ok(tell((x) => { x.start.dealer = 6; put(x, { 1: 10, 2: 20 }); x.s.players[2] = { ...nobody(3), folded: false } }))
+  // What a platform shows after our own action, or from the flop on, does not prove that it shows a hand from its beginning on.
+  const gap = (x) => { x.start.hand = x.s.hand = x.turn.hand = 'h2'; x.start.dealer = 6; put(x, { 1: 10, 2: 20 }); x.s.players[2] = nobody(3) }, echo = new BotTable('Test'), watched = new BotTable('Test'), y = scene()
+  echo.begin(y.start); echo.observe(y.s); echo.acted(echo.question(y.s, y.turn), { type: 'fold', amount: 0, paid: 0, allIn: false }, 20); const folded = clone(y.s); folded.players[3].folded = true; folded.actor = 5; echo.observe(folded); echo.finish(null); assert.equal(tell(gap, echo), null)
+  const without = { ...clone(y.s), actor: null }; without.players[3].dealtIn = false; watched.begin(y.start); watched.observe(without); watched.observe({ ...without, street: 1, board: [0, 5, 10], actor: 2 }); watched.finish(null); assert.equal(tell(gap, watched), null)
+  // a seat that was there in the last hand and is not shown any more: somebody who left, or who has folded
+  const gone = (x) => { Object.assign(x.start, { hand: 'h2', dealer: 6 }); x.s.hand = x.turn.hand = 'h2'; put(x, { 1: 10, 2: 20 }); x.s.players.splice(2, 1) }, b = new BotTable('Test')
+  assert.ok(tell(gone)); ask(() => {}, b); b.finish(null); assert.equal(tell(gone, b), null); assert.ok(tell(gone, early()))
+  // At this table the seat numbers run against the direction of play. With equal blinds a later hand looks right all the same.
+  const equal = (x) => { Object.assign(x.start, { hand: 'h2', sb: 20 }); x.s.hand = x.turn.hand = 'h2'; put(x, { 2: 20, 3: 20 }) }, wrong = new BotTable('Test')
+  tell((x) => put(x, { 2: 20, 3: 10 }), wrong); wrong.finish(null); assert.equal(tell(equal, wrong), null); assert.ok(tell(equal, early()))
+})
+
+/** Seat 3 has the button, we have the small blind, and all the others act before us: 6 folds, 1 folds, 2 calls, 3 folds. */
+function steps() {
+  const x = scene(), at = (p, seat) => p.players.find((y) => y.seat === seat); x.start.dealer = 3; put(x, { 4: 10, 5: 20 })
+  const list = [x.s], step = (change) => { const p = clone(list.at(-1)); change(p); list.push(p) }
+  x.s.actor = 6
+  step((p) => { at(p, 6).folded = true; p.actor = 1 }); step((p) => { at(p, 1).folded = true; p.actor = 2 })
+  step((p) => { Object.assign(at(p, 2), { stack: 1980, bet: 20 }); p.pot = 50; p.actor = 3 }); step((p) => { at(p, 3).folded = true; p.actor = 4 })
+  // we call, the big blind checks, and at once there is the flop. We check, the big blind and seat 2 check: the turn
+  const call = { type: 'call', amount: 0, paid: 10, allIn: false }, check = { type: 'check', amount: 0, paid: 0, allIn: false }, bare = (p) => { for (const q of p.players) q.bet = 0 }
+  const flop = clone(list.at(-1)); Object.assign(at(flop, 4), { stack: 1980 }); bare(flop); Object.assign(flop, { street: 1, board: [0, 5, 10], pot: 60 })
+  const then = (actor, more = {}) => ({ ...clone(flop), actor, ...more })
+  return { ...x, list, at, call, check, flop, then, offers: { fold: true, check: false, call: 10, raise: { min: 40, max: 2000 } }, free: { fold: false, check: true, call: null, raise: { min: 20, max: 1980 } } }
+}
+
+test('every action counts: when one picture is missing there is no story until the next hand', () => {
+  const run = (left, change = () => {}) => {
+    const x = steps(), b = new BotTable('Test'); change(x); b.begin(x.start); x.list.filter((p, i) => !left.includes(i)).forEach((p) => b.observe(p))
+    const s = x.list.at(-1), c = b.question(s, { hand: 'h1', table: 't1', pot: s.pot, board: [], offers: x.offers }), one = b.story(c)
+    b.acted(c, x.call, 20); b.observe({ ...clone(s), actor: 5, pot: 60, players: s.players.map((p) => p.seat === 4 ? { ...p, stack: 1980, bet: 20 } : p) }); b.observe(x.flop)
+    const d = b.question(x.flop, { hand: 'h1', table: 't1', pot: 60, board: [0, 5, 10], offers: x.free })
+    return [one, b.story(d)].map((story) => story && story.actions.map((a) => a.type).join(' '))
+  }
+  assert.deepEqual(run([]), ['fold fold call fold', 'fold fold call fold call check'])
+  // what was missed once stays unknown
+  for (const left of [[0], [0, 1], [1], [2], [3], [1, 2], [0, 1, 2, 3]]) assert.deepEqual(run(left), [null, null], 'without the pictures ' + left)
+  // of a player who has folded only the chips in the pot count: he may leave, or buy new chips
+  assert.deepEqual(run([], (x) => { x.at(x.list[3], 6).stack = 5000; for (const p of [x.list[4], x.flop]) p.players = p.players.filter((q) => q.seat !== 6 && q.seat !== 1) }), ['fold fold call fold', 'fold fold call fold call check'])
+})
+
+test('the picture has to be what the rules make of the story: another street or another player to act, and there is none', () => {
+  const x = steps(), after = (pictures, s) => {
+    const b = new BotTable('Test'); b.begin(x.start); x.list.forEach((p) => b.observe(p))
+    b.acted(b.question(x.list.at(-1), { hand: 'h1', table: 't1', pot: 50, board: [], offers: x.offers }), x.call, 20); pictures.forEach((p) => b.observe(p))
+    return b.story(b.question(s, { hand: 'h1', table: 't1', pot: s.pot, board: s.board, offers: x.free }))
+  }
+  // Without the turn of the big blind in between it is not known that he has checked. By the rules he would have to act now.
+  assert.equal(after([x.flop], x.flop), null)
+  // everybody checks the flop, and only our turns are shown
+  const turn = x.then(4, { street: 2, board: [0, 5, 10, 20] }), late = { ...clone(x.list.at(-1)), actor: 5, pot: 60, players: x.list.at(-1).players.map((p) => p.seat === 4 ? { ...p, stack: 1980, bet: 20 } : p) }
+  assert.ok(after([late, x.flop], x.flop)); assert.equal(after([late, turn], turn), null)
+})
+
+test('the picture has to show the same chips in front of everybody who is still in the hand', () => {
+  // Seat 2 has 50 chips: 20 before the flop, and all-in with 30 after it. Shown with 50 in front of him he would have put in something else.
+  for (const [bet, there] of [[30, true], [50, false], [20, false]]) {
+    const x = steps(), b = new BotTable('Test'), poor = (p) => ({ ...clone(p), players: p.players.map((q) => q.seat === 2 ? { ...q, stack: q.stack - 1950 } : q) }), flop = poor(x.flop), on = (p, ...changes) => ({ ...clone(p), players: p.players.map((q) => Object.assign({ ...q }, ...changes.filter((c) => c.seat === q.seat))) })
+    b.begin(x.start); x.list.forEach((p) => b.observe(poor(p))); const s = poor(x.list.at(-1)), turn = (p, more) => ({ hand: 'h1', table: 't1', pot: p.pot, board: p.board, ...more })
+    b.acted(b.question(s, turn(s, { offers: x.offers })), x.call, 20); b.observe({ ...on(s, { seat: 4, stack: 1980, bet: 20 }), actor: 5, pot: 60 }); b.observe(flop)
+    b.acted(b.question(flop, turn(flop, { offers: x.free })), x.check, 20); b.observe({ ...flop, actor: 5 })
+    const bets = { ...on(flop, { seat: 5, stack: 1930, bet: 50 }), actor: 2, pot: 110 }, ours = { ...on(bets, { seat: 2, stack: 0, bet }), actor: 4, pot: 140 }; b.observe(bets); b.observe(ours)
+    assert.equal(b.story(b.question(ours, turn(ours, { offers: { fold: true, check: false, call: 50, raise: { min: 100, max: 1980 } } }))) !== null, there, 'shown with ' + bet)
+  }
+})
+
+test('two players: a raise before the first picture is no wrong order, and a dealer in the big blind only spoils this hand', () => {
+  const two = (x, list, dealer) => { x.start.dealer = dealer; x.s.players.forEach((p) => { p.dealtIn = [4, 5].includes(p.seat) }); put(x, list) }, names = (b) => b.view().seats.map((p) => p.position).filter(Boolean).join()
+  const next = (x) => { x.start.hand = x.s.hand = x.turn.hand = 'h2' }
+  // seat 5 has the button and has raised to 60 before we see anything
+  const raised = new BotTable('Test'), offers = { fold: true, check: false, call: 40, raise: { min: 100, max: 2000 } }
+  assert.equal(tell((x) => { two(x, { 5: 60, 4: 20 }, 5); x.turn.offers = offers }, raised), null); assert.equal(names(raised), 'BB,BTN/SB')
+  raised.finish(null); assert.ok(tell(next, raised)); assert.equal(names(raised), 'BTN,SB,BB,UTG,HJ,CO')
+  // against the rules: we have the button and the big blind, the other one acts first
+  const odd = new BotTable('Test')
+  assert.equal(tell((x) => { two(x, { 4: 20, 5: 10 }, 4); x.s.actor = 5; x.later = (p) => { Object.assign(p.players[4], { stack: 1980, bet: 20 }); p.pot = 40; p.actor = 4; return [p] }; x.turn = { ...x.turn, pot: 40, offers: { fold: false, check: true, call: null, raise: { min: 40, max: 2000 } } } }, odd), null)
+  assert.equal(names(odd), ''); odd.finish(null); assert.ok(tell(next, odd)); assert.equal(names(odd), 'BTN,SB,BB,UTG,HJ,CO')
+})
+
+test('who has folded and is shown without chips: what he bet goes to the middle, and nobody after him loses a check', () => {
+  const x = steps(), b = new BotTable('Test'), hide = (p, seats) => ({ ...clone(p), players: p.players.map((q) => seats.includes(q.seat) ? nobody(q.seat) : q) }); b.begin(x.start); x.list.forEach((p) => b.observe(p))
+  // we call, the big blind raises to 80, seat 2 folds with his 20 chips in front of him, and we call again
+  const s = x.list.at(-1), raise = hide({ ...s, actor: 2, pot: 120, players: s.players.map((p) => p.seat === 4 ? { ...p, stack: 1980, bet: 20 } : p.seat === 5 ? { ...p, stack: 1920, bet: 80 } : p) }, [6, 1, 3])
+  b.acted(b.question(s, { hand: 'h1', table: 't1', pot: 50, board: [], offers: x.offers }), x.call, 20)
+  b.observe({ ...raise, actor: 5, pot: 60, players: raise.players.map((p) => p.seat === 5 ? { ...p, stack: 1980, bet: 20 } : p) }); b.observe(raise)
+  const ours = hide({ ...raise, actor: 4 }, [2]); b.observe(ours)
+  assert.deepEqual([b.view().seats[1].bet, b.view().seats[1].total, b.view().seats[1].folded], [20, 20, true])
+  b.acted(b.question(ours, { hand: 'h1', table: 't1', pot: 120, board: [], offers: { fold: true, check: false, call: 60, raise: { min: 140, max: 2000 } } }), { ...x.call, paid: 60 }, 20)
+  const flop = { ...clone(ours), street: 1, board: [0, 5, 10], pot: 180, players: ours.players.map((p) => p.seat === 4 || p.seat === 5 ? { ...p, stack: 1920, bet: 0 } : p) }, free = { ...x.free, raise: { min: 20, max: 1920 } }
+  b.observe(flop); assert.equal(b.view().seats[1].bet, 0)
+  b.acted(b.question(flop, { hand: 'h1', table: 't1', pot: 180, board: flop.board, offers: free }), x.check, 20); b.observe({ ...flop, actor: 5 })
+  const turn = { ...flop, street: 2, board: [0, 5, 10, 20], actor: 4 }; b.observe(turn)      // the big blind has checked too
+  assert.equal(b.view().actions.map((a) => a.type).join(' '), 'fold fold call fold call raise fold call check check')
+  assert.equal(b.story(b.question(turn, { hand: 'h1', table: 't1', pot: 180, board: turn.board, offers: free })).actions.length, 10)
+})
+

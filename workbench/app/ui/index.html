@@ -26,6 +26,9 @@
   <symbol id="i-check" viewBox="0 0 16 16"><path d="M6.4 13.2 1.6 8.4l1.9-1.9 2.9 2.9 6.1-6.6 2 1.8z"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="m3.7 2.3 4.3 4.3 4.3-4.3 1.4 1.4L9.4 8l4.3 4.3-1.4 1.4L8 9.4l-4.3 4.3-1.4-1.4L6.6 8 2.3 3.7z"/></symbol>
   <symbol id="i-back" viewBox="0 0 16 16"><path d="M10.6 2.2 4.8 8l5.8 5.8 1.5-1.5L7.8 8l4.3-4.3z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 16 16"><path d="M5.4 2.2 11.2 8l-5.8 5.8-1.5-1.5L8.2 8 3.9 3.7z"/></symbol>
+  <symbol id="i-first" viewBox="0 0 16 16"><path d="M2.4 2.5h2.1v11H2.4zM12.1 2.2 6.3 8l5.8 5.8 1.5-1.5L9.3 8l4.3-4.3z"/></symbol>
+  <symbol id="i-last" viewBox="0 0 16 16"><path d="M11.5 2.5h2.1v11h-2.1zM3.9 2.2 9.7 8l-5.8 5.8-1.5-1.5L6.7 8 2.4 3.7z"/></symbol>
   <symbol id="i-save" viewBox="0 0 16 16"><path d="M7 1.5h2v6.2h3.2L8 12 3.8 7.7H7zM2 13h12v1.8H2z"/></symbol>
   <symbol id="i-s" viewBox="0 0 16 16"><path d="M8 .8C5.2 4.2 1.4 6.4 1.4 9.7a3.2 3.2 0 0 0 5.8 1.8c0 1.5-.6 2.7-1.7 3.7h5c-1.1-1-1.7-2.2-1.7-3.7a3.2 3.2 0 0 0 5.8-1.8C14.6 6.4 10.8 4.2 8 .8z"/></symbol>
   <symbol id="i-h" viewBox="0 0 16 16"><path d="M8 14.9C3.3 11.3 1 8.4 1 5.4a3.7 3.7 0 0 1 7-1.7 3.7 3.7 0 0 1 7 1.7c0 3-2.3 5.9-7 9.5z"/></symbol>
@@ -86,47 +89,78 @@
     <section id="p-play" class="page play" role="tabpanel" aria-labelledby="t-play">
       <div id="setup" class="setup" hidden>
         <div class="setup-form">
-          <fieldset class="choose">
-            <legend>How many tables?</legend>
-            <div class="counts">
-              <label class="count-box"><input type="radio" name="tables" value="1"><span>1</span></label>
-              <label class="count-box"><input type="radio" name="tables" value="2"><span>2</span></label>
-              <label class="count-box"><input type="radio" name="tables" value="4"><span>4</span></label>
-              <label class="count-box"><input type="radio" name="tables" value="6"><span>6</span></label>
-              <label class="count-box"><input type="radio" name="tables" value="8"><span>8</span></label>
-              <label class="count-box"><input type="radio" name="tables" value="10"><span>10</span></label>
-              <label class="own">Another number <input type="number" id="tables-own" min="1" max="10" step="1" inputmode="numeric" placeholder="1 to 10" aria-describedby="tables-problem"></label>
-            </div>
-            <p class="problem" id="tables-problem" role="alert" hidden></p>
-          </fieldset>
+          <div class="entry" id="profiles" hidden>
+            <label class="name" for="profile">Saved settings</label>
+            <div class="with-own"><select id="profile"></select><span id="profile-drop"></span></div>
+          </div>
           <fieldset class="choose">
             <legend>What should be played?</legend>
             <div class="kinds">
               <label class="kind"><input type="radio" name="mode" value="practice"><span><b>Practice hands</b> Every hand starts with fresh stacks. Best for watching single decisions.</span></label>
-              <label class="kind"><input type="radio" name="mode" value="tournament"><span><b>Tournament</b> Players keep their chips until one of them has them all. Then a new tournament starts.</span></label>
+              <label class="kind"><input type="radio" name="mode" value="tournament"><span><b>Tournament</b> Players keep their chips until one of them has them all. Then a new one starts.</span></label>
+              <label class="kind"><input type="radio" name="mode" value="cash"><span><b>Cash game</b> Players keep what they win. Who has lost all chips buys in again.</span></label>
             </div>
           </fieldset>
+          <div class="entries">
+            <div class="entry"><span class="name">Your part</span><div class="with-own"><label class="switch"><input type="checkbox" role="switch" id="you" aria-describedby="you-hint"><i aria-hidden="true"></i><span>I want to play myself</span></label><p class="hint" id="you-hint"></p></div></div>
+            <fieldset class="entry" id="tables-line"><legend>Tables</legend><div class="with-own"><div class="seg">
+              <label class="count-box"><input type="radio" name="tables" value="1"><span>1</span></label><label class="count-box"><input type="radio" name="tables" value="2"><span>2</span></label><label class="count-box"><input type="radio" name="tables" value="4"><span>4</span></label><label class="count-box"><input type="radio" name="tables" value="6"><span>6</span></label><label class="count-box"><input type="radio" name="tables" value="8"><span>8</span></label><label class="count-box"><input type="radio" name="tables" value="10"><span>10</span></label></div>
+              <label class="own">Another number <input type="number" id="tables-own" min="1" max="10" step="1" inputmode="numeric" placeholder="1 to 10" aria-describedby="tables-problem"></label></div>
+              <p class="problem" id="tables-problem" role="alert" hidden></p></fieldset>
+            <fieldset class="entry"><legend>Players at each table</legend><div class="seg">
+              <label><input type="radio" name="seats" value="2"><span>2</span></label><label><input type="radio" name="seats" value="3"><span>3</span></label><label><input type="radio" name="seats" value="4"><span>4</span></label><label><input type="radio" name="seats" value="5"><span>5</span></label><label><input type="radio" name="seats" value="6"><span>6</span></label><label><input type="radio" name="seats" value="7"><span>7</span></label><label><input type="radio" name="seats" value="8"><span>8</span></label></div></fieldset>
+            <fieldset class="entry"><legend id="stack-name">Starting stack</legend><div class="with-own" id="stack-same"><div class="seg">
+              <label><input type="radio" name="stack" value="10"><span>10 BB</span></label><label><input type="radio" name="stack" value="25"><span>25 BB</span></label><label><input type="radio" name="stack" value="50"><span>50 BB</span></label><label><input type="radio" name="stack" value="100"><span>100 BB</span></label><label><input type="radio" name="stack" value="200"><span>200 BB</span></label></div>
+              <label class="own">Another number <input type="number" id="stack-own" min="2.1" max="10000" step="any" inputmode="decimal" placeholder="e.g. 40" aria-describedby="stack-problem"></label></div>
+              <p class="problem" id="stack-problem" role="alert" hidden></p><p class="hint" id="stack-each" hidden>Every seat has its own stack, see "More choices".</p></fieldset>
+            <fieldset class="entry"><legend>Pause between actions</legend><div class="seg">
+              <label><input type="radio" name="speed" value="relaxed"><span>1.5 s, relaxed</span></label><label><input type="radio" name="speed" value="normal"><span>0.7 s, normal</span></label><label><input type="radio" name="speed" value="fast"><span>0.15 s, fast</span></label><label><input type="radio" name="speed" value="max"><span>none, top speed</span></label></div></fieldset>
+          </div>
           <details class="more" id="more">
-            <summary>More options</summary>
-            <div class="options">
-              <fieldset class="opt"><legend>Players at each table</legend><div class="seg">
-                <label><input type="radio" name="seats" value="6"><span>6</span></label><label><input type="radio" name="seats" value="8"><span>8</span></label></div></fieldset>
-              <fieldset class="opt"><legend>Starting stack in big blinds (BB)</legend><div class="with-own"><div class="seg">
-                <label><input type="radio" name="stack" value="10"><span>10</span></label><label><input type="radio" name="stack" value="25"><span>25</span></label><label><input type="radio" name="stack" value="50"><span>50</span></label><label><input type="radio" name="stack" value="100"><span>100</span></label><label><input type="radio" name="stack" value="200"><span>200</span></label></div>
-                <label class="own">Another number <input type="number" id="stack-own" min="2.1" max="10000" step="any" inputmode="decimal" placeholder="e.g. 40" aria-describedby="stack-problem"></label></div>
-                <p class="problem" id="stack-problem" role="alert" hidden></p></fieldset>
-              <fieldset class="opt"><legend>Pause between two actions</legend><div class="seg">
-                <label><input type="radio" name="speed" value="relaxed"><span>1.5 s, relaxed</span></label><label><input type="radio" name="speed" value="normal"><span>0.7 s, normal</span></label><label><input type="radio" name="speed" value="fast"><span>0.15 s, fast</span></label><label><input type="radio" name="speed" value="max"><span>none, top speed</span></label></div></fieldset>
-              <fieldset class="opt" data-only="tournament"><legend>Blinds</legend><div class="seg">
-                <label><input type="radio" name="blinds" value="fixed"><span>Stay the same</span></label><label><input type="radio" name="blinds" value="rising"><span>Go up every 8 hands</span></label></div></fieldset>
-              <fieldset class="opt" data-only="tournament"><legend>Prizes (points, no money)</legend><div class="seg">
-                <label><input type="radio" name="payouts" value="winner"><span>Winner takes all</span></label><label><input type="radio" name="payouts" value="top3"><span>Top three: 50, 30, 20%</span></label></div></fieldset>
-              <p class="hint" data-only="practice">Blinds and prizes can be chosen for a tournament.</p>
+            <summary>More choices</summary>
+            <div class="entries">
+              <fieldset class="entry" data-only="practice tournament"><legend>Who pays the ante?</legend><div class="seg">
+                <label><input type="radio" name="ante" value="each"><span>Everybody</span></label><label><input type="radio" name="ante" value="big"><span>The big blind, for all</span></label><label><input type="radio" name="ante" value="none"><span>Nobody</span></label></div>
+                <p class="hint" id="ante-hint"></p></fieldset>
+              <fieldset class="entry" data-only="cash"><legend>Who pays the ante?</legend><div class="seg">
+                <label><input type="radio" name="ante-cash" value="each"><span>Everybody</span></label><label><input type="radio" name="ante-cash" value="none"><span>Nobody</span></label></div>
+                <p class="hint" id="ante-cash-hint"></p></fieldset>
+              <fieldset class="entry"><legend>Different stacks</legend><label class="switch"><input type="checkbox" role="switch" id="stacks-on"><i aria-hidden="true"></i><span>Every seat gets its own stack</span></label>
+                <div class="cells" id="stacks"></div><p class="problem" id="stacks-problem" role="alert" hidden></p></fieldset>
+              <fieldset class="entry" data-only="tournament"><legend>Blinds</legend><div class="seg">
+                <label><input type="radio" name="blinds" value="fixed"><span>Stay the same</span></label><label><input type="radio" name="blinds" value="rising"><span>Go up</span></label><label><input type="radio" name="blinds" value="turbo"><span>Go up fast</span></label><label><input type="radio" name="blinds" value="own"><span>Own plan</span></label></div>
+                <p class="hint" id="blinds-hint"></p>
+                <label class="own" id="hands-line">They go up after this many hands <input type="number" id="level-hands" min="1" max="200" step="1" inputmode="numeric" aria-describedby="hands-problem"></label><p class="problem" id="hands-problem" role="alert" hidden></p>
+                <div class="plan" id="levels" hidden><table class="data"><thead><tr><th scope="col">Level</th><th scope="col">Small blind</th><th scope="col">Big blind</th><th scope="col">Ante</th><th scope="col">Hands</th><td></td></tr></thead><tbody id="level-rows"></tbody></table>
+                  <div class="row"><button type="button" class="btn" id="level-add">Add a level with higher blinds</button></div><p class="hint" id="levels-hint"></p></div>
+                <p class="problem" id="levels-problem" role="alert" hidden></p></fieldset>
+              <fieldset class="entry" data-only="tournament"><legend>Prizes</legend><div class="seg">
+                <label><input type="radio" name="payouts" value="winner"><span>Winner takes all</span></label><label><input type="radio" name="payouts" value="top2"><span>Top two</span></label><label><input type="radio" name="payouts" value="top3"><span>Top three</span></label><label><input type="radio" name="payouts" value="top4"><span>Top four</span></label><label><input type="radio" name="payouts" value="own"><span>Own</span></label></div>
+                <div class="cells" id="prizes" hidden></div><div class="row" id="prizes-tools" hidden><button type="button" class="btn" id="prize-add">Add a prize</button><button type="button" class="btn" id="prize-less">Remove the last</button><b id="prizes-sum" role="status"></b></div>
+                <p class="hint" id="prizes-hint"></p><p class="problem" id="prizes-problem" role="alert" hidden></p></fieldset>
+              <div class="entry" data-only="cash"><span class="name">Straddle</span><label class="switch"><input type="checkbox" role="switch" id="straddle" aria-describedby="straddle-hint"><i aria-hidden="true"></i><span>The player after the big blind bets 2 BB before the cards</span></label><p class="hint" id="straddle-hint" hidden>Only with four players or more.</p></div>
+              <fieldset class="entry" data-only="cash"><legend>Rake</legend><div class="with-own"><label class="own">Percent of each pot <input type="number" id="rake" min="0" max="10" step="any" inputmode="decimal" aria-describedby="rake-problem rake-hint"></label><label class="own">At most, in BB <input type="number" id="rake-cap" min="0" max="100" step="any" inputmode="decimal" aria-describedby="rake-problem rake-hint"></label></div>
+                <p class="hint" id="rake-hint">This is taken from the pot after the flop. 0 percent: nothing is taken. At most 0 BB: no limit.</p><p class="problem" id="rake-problem" role="alert" hidden></p></fieldset>
+              <fieldset class="entry" data-only="cash"><legend>Buy in again</legend><div class="seg">
+                <label><input type="radio" name="refill" value="broke"><span>When all chips are lost</span></label><label><input type="radio" name="refill" value="always"><span>Before every hand</span></label></div>
+                <p class="hint" id="refill-hint"></p></fieldset>
+              <fieldset class="entry"><legend>Way of deciding</legend><div class="seg">
+                <label><input type="radio" name="solver" value="5.40"><span>EightMax 5.40</span></label><label><input type="radio" name="solver" value="5.39"><span>The old way, 5.39</span></label></div>
+                <p class="hint" id="solver-hint"></p></fieldset>
+              <div class="entry"><label class="name" for="seed">Same cards again</label><input type="number" id="seed" min="1" max="4294967295" step="1" inputmode="numeric" placeholder="new cards" aria-describedby="seed-problem seed-hint">
+                <p class="hint" id="seed-hint">The same number deals the same cards. Leave it empty for new cards.</p><p class="problem" id="seed-problem" role="alert" hidden></p></div>
             </div>
           </details>
           <div class="launch">
             <button type="button" class="btn go big" id="setup-start" data-busy="Starting"><svg class="icon" aria-hidden="true"><use href="#i-start"/></svg><span class="say">Start</span></button>
             <p id="setup-what"></p>
+            <button type="button" class="btn quiet" id="save-ask" aria-expanded="false" aria-controls="save-box">Save these choices</button>
+            <div id="save-box" class="save-box" role="group" aria-label="Save these choices" hidden>
+              <label for="save-name">Name for these choices</label>
+              <div class="row"><input type="text" id="save-name" maxlength="40" spellcheck="false" autocomplete="off" aria-describedby="save-hint save-problem"><button type="button" class="btn go" id="save-yes" data-busy="Saving"><span class="say">Save</span></button><button type="button" class="btn" id="save-no">Cancel</button></div>
+              <p class="hint" id="save-hint"></p><p class="problem" id="save-problem" role="alert" hidden></p>
+            </div>
+            <p class="fine" id="save-done" role="status"></p>
           </div>
         </div>
         <aside class="setup-side">
@@ -135,12 +169,21 @@
             <p id="last-text"></p>
             <div class="row"><button type="button" class="btn" id="last-tables" aria-expanded="false">Show its tables</button><button type="button" class="btn" id="last-history">Open the history</button></div>
           </section>
+          <section id="games" hidden>
+            <h2>Saved games</h2>
+            <ul class="games" id="games-list"></ul>
+            <p class="problem" id="games-problem" hidden></p>
+            <div class="row" id="games-more"><button type="button" class="btn quiet" id="games-all"></button></div>
+          </section>
           <section id="what-next">
             <h2>What happens when you press Start</h2>
             <ol>
-              <li>One table opens. The solver plays every player, each one knowing only their own two cards.</li>
+              <li data-you="no">One table opens. The solver plays every player, each one knowing only their own two cards.</li>
               <li id="next-open">When a whole hand was played without a problem, the other tables open step by step.</li>
-              <li>You watch. Choose a table to see how good each choice looked to the solver.</li>
+              <li data-you="no">You watch. Choose a table to see how good each choice looked to the solver.</li>
+              <li data-you="yes">One table opens. You sit at the bottom, in seat 1. The solver plays the others, each one knowing only their own two cards.</li>
+              <li data-you="yes">When it is your turn, large buttons appear. Take as much time as you like. You can also ask what the solver would do.</li>
+              <li data-you="yes">After the hand you see how good your decisions looked to the solver.</li>
               <li>Pause, Stop and the red emergency button work at any time.</li>
             </ol>
             <p class="hint">The app plays its own simulator. No money, no other people.</p>
@@ -197,8 +240,9 @@
       <p class="hint" id="st-load">Studies use the processor, and some calculations also the graphics card. While tables are playing, decisions can take longer. <span id="st-esc">Inside the study, the Esc key belongs to the study. To stop play from there, press Ctrl+Alt+F12 or the red button.</span></p>
       <div id="st-intro" class="study-intro">
         <h2>Study one situation in depth</h2>
-        <p>The study is the complete EightMax solver in this window. You choose the situation yourself, for example two players after the flop, and it calculates how every hand could be played. It takes longer than the quick estimates used at the tables and looks further ahead.</p>
+        <p>The study is the complete EightMax solver in this window. You choose the situation yourself, for example two players after the flop, and it calculates how every hand could be played. It takes longer than the quick estimates used at the tables.</p>
         <p>It also has a trainer for the decisions before the flop and a calculator for tournament prizes.</p>
+        <p>The study is a program of its own, EightMax 5.39. The tables are played by the newer EightMax 5.40.</p>
       </div>
       <div id="st-frame" class="study-frame" hidden></div>
     </section>
@@ -238,21 +282,29 @@
         <section>
           <h2>First steps</h2>
           <ol>
-            <li>Open <b>Play</b> and choose how many tables. One or two are good for a first look.</li>
+            <li>Open <b>Play</b>. Choose what should be played and how many tables. One or two are good for a first look.</li>
             <li>Press <b>Start</b>. The app first plays one table and checks every action. Then it opens the others step by step.</li>
             <li>Watch. Under each table you read what the solver decided last and how long it took.</li>
             <li>Choose a table to see how good each choice looked. <b>Hold</b> stops only that table so that you can read in peace.</li>
             <li><b>Pause</b> interrupts all tables, <b>Resume</b> continues, <b>Stop</b> ends the session.</li>
           </ol>
+          <h2>And then</h2>
+          <ul>
+            <li>To play yourself, switch on <b>I want to play myself</b> before you press Start. When it is your turn, large buttons appear below the table. After the hand you see what the solver thinks of your decisions.</li>
+            <li>To see a hand again step by step, open <b>History</b> and choose <b>Replay hands</b>.</li>
+            <li>A tournament or a cash game that you have stopped waits on the page Play under <b>Saved games</b>. <b>Continue</b> goes on with it.</li>
+          </ul>
           <h2>If something looks wrong</h2>
           <p>Press the red button <b>EMERGENCY STOP</b> or the key Esc. All play stops at once and stays stopped until you press <b>Reset</b>. Solver study stays open, because it plays no tables. Then open <b>Check &amp; repair</b>. It says what is wrong and what you can do.</p>
           <h2>Keys</h2>
           <dl class="keys">
-            <div><dt><kbd>Esc</kbd></dt><dd>Emergency stop. If a table is open in detail or the app is asking you something, the first press closes that and the second press stops.</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Emergency stop. If a table is open in detail or the app is asking you something, the first press closes that and the second press stops. In the field for your bet, the first press only leaves the field.</dd></div>
             <div><dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F12</kbd></dt><dd id="he-key">Emergency stop from anywhere in Windows, even when this window is not visible.</dd></div>
+            <div><dt><kbd>F</kbd> <kbd>C</kbd></dt><dd>When it is your turn: F folds, C checks or calls. A call that takes all your chips also needs Enter.</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>When it is your turn: goes to the field for your bet. Enter in this field raises.</dd></div>
             <div><dt><kbd>Tab</kbd></dt><dd>Goes to the next button. Shift and Tab goes back.</dd></div>
             <div><dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Presses the button with the golden frame.</dd></div>
-            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moves between pages, options and the points of a chart.</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moves between pages, options and the points of a chart. In a replay: one step back or on.</dd></div>
           </dl>
           <h2>More to read</h2>
           <div class="row"><button type="button" class="btn" id="he-manual">Open the manual</button></div>
@@ -262,15 +314,20 @@
           <h2>What the words mean</h2>
           <dl class="words">
             <div><dt>BB, big blind</dt><dd>The unit for chips. A stack of 25 BB is 25 times the big blind, the larger of two forced bets in every hand. The other one is the small blind (SB).</dd></div>
-            <div><dt>Ante</dt><dd>A small forced bet that every player pays before the cards are dealt.</dd></div>
+            <div><dt>Ante</dt><dd>A small forced bet before the cards are dealt. Every player pays it, or the big blind pays it for all.</dd></div>
+            <div><dt>Straddle, rake, buy-in</dt><dd>Words of the cash game. Straddle: the player after the big blind bets 2 BB before the cards. Rake: a part of the pot that is taken out after the flop. Buy-in: the chips a player sits down with. Who has lost them all buys in again.</dd></div>
             <div><dt>Pot, stack</dt><dd>The pot is what can be won in this hand. The stack is what a player still has.</dd></div>
             <div><dt>Fold, check, call</dt><dd>Give up the hand; stay in without paying; pay as much as the highest bet.</dd></div>
             <div><dt>Bet, raise</dt><dd>Be the first to put chips in after new shared cards; put in more than the highest bet. "Raises to 2.5 BB" means the bet is 2.5 BB in total. Before the flop the blinds are bets already, so there it is always a raise.</dd></div>
             <div><dt>All-in</dt><dd>The player has put in all their chips.</dd></div>
             <div><dt>Flop, turn, river</dt><dd>The shared cards in the middle: first three, then a fourth, then a fifth.</dd></div>
-            <div><dt>Light and dark cards</dt><dd>The player whose turn it is has light cards. These two and the shared cards are all the solver sees when it decides. Dark cards are shown only to you. After the hand, the winner's cards are light.</dd></div>
-            <div><dt>Estimate, value</dt><dd>What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with prizes for the top three it is the expected share of all prizes, in percent. It is called EV in poker books. It is a rough estimate. For calling a very large bet it is often much too high.</dd></div>
-            <div><dt>Close decision</dt><dd>The two best choices looked almost equal. The solver then calculated twice as many hands.</dd></div>
+            <div><dt>Light and dark cards</dt><dd>The player whose turn it is has light cards. These two and the shared cards are all the solver sees when it decides. Dark cards are shown only to you. After the hand, the winner's cards are light. When you play yourself, the cards of the others stay face down. The replay shows them after the hand.</dd></div>
+            <div><dt>Estimate, value</dt><dd>What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with several prizes it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.</dd></div>
+            <div><dt>62 of 100 times</dt><dd>How often the solver takes a choice when it is in the same place again. It mixes its play so that it cannot be read. So it does not always take the choice with the best estimate.</dd></div>
+            <div><dt>Others can hold</dt><dd>What the actions of the others tell about their cards. "BTN: about 21% of all hands" means that the solver thinks the dealer button plays only about 21% of all hands like this.</dd></div>
+            <div><dt>Estimated loss</dt><dd>How much less a choice brings than the best one, as far as the solver can tell.</dd></div>
+            <div><dt>Close decision</dt><dd>The two best choices looked almost equal. The solver then calculated four times as many hands.</dd></div>
+            <div><dt>Rare situation</dt><dd>The solver never met this situation while it learned. So only its estimate counted.</dd></div>
             <div><dt>Table on hold</dt><dd>This table waits and the others go on. The table says why. <b>Try again</b> continues it, or <b>Continue</b> if you held it yourself.</dd></div>
             <div><dt>Decision time</dt><dd>From the question to the solver until the action is confirmed at the table. The limit is 1,500 ms, which is 1.5 seconds. A later answer is thrown away, and the solver is asked again. Then the time starts anew.</dd></div>
           </dl>
@@ -287,8 +344,9 @@
           </dl>
           <h2>What the app does</h2>
           <ul>
-            <li>It plays its own poker simulator at 1 to 10 tables. The solver decides for every player.</li>
-            <li>The solver estimates the value of each choice for one round of betting. It uses a simple model of the other players, so it goes all-in much too often. Do not take its play as a model for your own.</li>
+            <li>It plays its own poker simulator at 1 to 10 tables: practice hands, tournaments and cash games. The solver decides for every player, or you play one seat yourself.</li>
+            <li>The solver, EightMax 5.40, follows a strategy that it has learned by playing against itself. From the actions of the others it works out which hands they can hold. Then it plays the hand to its end some thousand times and estimates what each choice is worth.</li>
+            <li>Its numbers are estimates. Very deep stacks and unusual bets are covered only roughly, and so is the rake.</li>
             <li>It checks every action: right table, right player, right amount, in time.</li>
             <li>It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.</li>
           </ul>

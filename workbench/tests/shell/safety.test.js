@@ -51,10 +51,11 @@ test('simulator, platform and test never play at the same time', async () => {
 
 for (const [name, key] of [['an exception in a timer', 'throw-in-timer-9Zx'], ['a promise nobody looked after', 'forgotten-promise-9Zx']]) {
   test(name + ' while tables play: all play stops, the launcher is told, and a new start works on the same port', async () => {
-    const s = await start(); await s.stream(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000); await play(s, { ...FAST, tables: 4 }); await s.good('/api/platform/test', { key })
+    const s = await start(); await s.stream(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000); await play(s, { ...FAST, tables: 4, mode: 'cash' }); await until('some hands', async () => (await s.state()).session.totals.hands > 5, 10000); await s.good('/api/platform/test', { key })
     const { text, at } = await s.event('fatal'); assert.match(text, SENTENCE); assert.match(text, /All tables were stopped/); const end = await s.ended; assert.equal(end.code, 1); assert.ok(end.at - at < 1000)
     await until('no program is left', () => !solvers().length, 1500); assert.ok(!(s.log + JSON.stringify(s.events)).includes(key)); assert.match(s.log, /Unexpected problem: Error: (boom|lost) \(hidden\)\r?\n {4,}at /, 'the log says where')
     const [file] = fs.readdirSync(path.join(s.data, 'history')); const kinds = fs.readFileSync(path.join(s.data, 'history', file), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); assert.equal(kinds.at(-1).kind, 'end', 'the history is complete')
+    const [game] = fs.readdirSync(path.join(s.data, 'saves')); assert.equal(JSON.parse(fs.readFileSync(path.join(s.data, 'saves', game), 'utf8')).hands, kinds.filter((l) => l.kind === 'hand').length, 'the game can be continued after its last hand')
     const again = await start({ data: s.data, hello: { port: s.port, token: s.token, restarted: 1 } }); assert.equal(again.port, s.port); assert.equal((await again.state()).session.state, 'idle')
   })
 }
@@ -69,7 +70,7 @@ test('a missing or damaged part of the program', async () => {
 
 test('the data folder cannot be used: everything still plays, and the diagnostics say it', async () => {
   const file = path.join(folder('x'), 'data'); fs.writeFileSync(file, 'a file'); const s = new Service({ app, data: folder('cwd') }); open.push(s); s.hello({ data: native(file) }); s.port = (await s.event('ready', undefined, 20000)).port; await s.stream()
-  await until('ready', async () => (await s.state()).solver.status === 'ready', 20000); await play(s); await until('told', async () => (await s.state()).diagnostics.some((d) => d.id === 'history')); const rows = (await s.state()).diagnostics; assert.equal(rows.find((d) => d.id === 'data-folder').status, 'fail'); for (const r of rows) assert.match(r.text, SENTENCE)
+  await until('ready', async () => (await s.state()).solver.status === 'ready', 20000); await play(s, { ...FAST, mode: 'cash' }); await until('told', async () => /history could not be saved .*Your game could not be saved/.test((await s.state()).diagnostics.find((d) => d.id === 'history')?.text), 8000); assert.deepEqual((await s.get('/api/saves')).json, { ok: true, saves: [] }); assert.equal((await s.get('/api/sessions')).json.sessions.length, 1); const rows = (await s.state()).diagnostics; assert.equal(rows.find((d) => d.id === 'data-folder').status, 'fail'); for (const r of rows) assert.match(r.text, SENTENCE)
   s.send({ op: 'quit' }); assert.equal((await s.ended).code, 0)
 })
 

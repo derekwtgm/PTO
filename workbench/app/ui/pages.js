@@ -1,7 +1,9 @@
 // The other pages: Performance, History, Bot platforms, Solver study, Check & repair, Help.
-import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, said, cardLine, get, post, press, save, colourOf } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
 import { LineChart } from './charts.js'
 import { TableView, plan } from './table.js'
+import { choose } from './setup.js'
+import { createReplay } from './replay.js'
 
 const TYPICAL = '#4a8fe0', SLOW = '#d08a1e'      // checked for colour-blind readers on the panel colour
 const head = (...names) => el('thead', {}, el('tr', {}, names.map((n) => el('th', { scope: 'col' }, n))))
@@ -53,14 +55,21 @@ export function createHistory({ tell, online }) {
   const saved = el('p', { class: 'fine', role: 'status' })
   const list = table('Recent decisions', 'Time', 'Table', 'Hand', 'Player', 'Cards', 'Shared cards', 'Decision', 'Value', 'Needed'), hands = table('Finished hands', 'Time', 'Table', 'Hand', 'Result', 'Shared cards'), players = table('How the players play', 'Player', 'Hands', 'Plays', 'Raises', 'Raises again')
   const none = el('p', { class: 'empty' }, 'No decisions yet. They appear here as soon as tables are playing.'), noHands = el('p', { class: 'empty' }, 'No finished hands yet.'), noPlayers = el('p', { class: 'empty' }, 'This needs some finished hands.'), playersTitle = el('h2')
-  $('p-history').append(el('div', { class: 'toolbar' }, box, el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), csv, json), saved),
-    el('div', { class: 'history' }, el('section', { class: 'panel wide' }, el('h2', {}, 'Recent decisions'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Recent decisions' }, list.node), none),
-      el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
-      el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), el('div', { class: 'scroll' }, players.node), noPlayers))))
+  const again = createReplay({ online }), way = (value, name) => el('label', {}, el('input', { type: 'radio', name: 'history-view', value, checked: value === 'lists' }), el('span', {}, name)), ways = el('div', { class: 'seg' }, way('lists', 'Overview'), way('replay', 'Replay hands'))
+  const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), csv, json), lists = el('div', { class: 'history' }, el('section', { class: 'panel wide' }, el('h2', {}, 'Recent decisions'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Recent decisions' }, list.node), none),
+    el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
+      el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), el('div', { class: 'scroll' }, players.node), noPlayers)))
+  $('p-history').append(el('div', { class: 'toolbar' }, el('fieldset', { class: 'opt inline', 'aria-label': 'What to show' }, ways), box, files, again.choice, saved), lists, again.node)
   list.node.dataset.kind = 'decisions'; hands.node.dataset.kind = 'hands'
   // picked: '' = all tables of the simulator, a table number, or 'platform' = the bot platform, which has records of its own
   // due: something has changed since the lists were asked for
-  let picked = '', tables = 0, named = '', last = 0, asking = false, due = false, visible = false, platform = {}
+  let picked = '', tables = 0, named = '', last = 0, asking = false, due = false, open = false, visible = false, platform = {}      // open: the page; visible: the page with its lists
+  /** The page shows its lists or the replay. Only what can be seen asks for data. */
+  function turn(view) {
+    choose('history-view', view); visible = open && view === 'lists'; for (const part of [box, files, saved, lists]) show(part, view === 'lists')
+    again.show(open && view === 'replay', view === 'replay'); if (visible) load()
+  }
+  ways.addEventListener('change', (e) => turn(e.target.value))
   filter.addEventListener('change', (e) => { picked = e.target.value; last = 0; load() })
   csv.addEventListener('click', () => download(csv, '/api/export/decisions.csv' + (picked === 'platform' ? '?source=platform' : ''), 'EightMax-decisions.csv'))
   json.addEventListener('click', () => download(json, '/api/export/session.json' + (picked === 'platform' ? '?source=platform' : ''), 'EightMax-session.json'))
@@ -78,6 +87,8 @@ export function createHistory({ tell, online }) {
   const value = (d) => { const v = num(d.ev) ?? (num(d.value) === null ? null : d.utility === 'ICM' ? d.value / 100 : d.value / (num(d.bb) || 100)); return v === null ? DASH : d.evUnit === 'prize' || d.utility === 'ICM' ? two(v) + '%' : signed(v) + BB }
   /** The number of the table, or the name of the bot platform. */
   const where = (d) => num(d.table) !== null ? whole(d.table) : d.source === platform.id ? str(platform.name, DASH) : DASH
+  /** The number of a hand of the simulator opens it once more, step by step. */
+  const number = (h) => el('button', { type: 'button', class: 'link', title: 'Show this hand step by step', 'aria-label': 'Hand ' + h.hand + ' of table ' + h.table + ', show it step by step', onclick: () => replay({ session: h.session, table: h.table, hand: h.hand }) }, whole(h.hand))
   const rate = (a, b) => num(b) ? percent(100 * (num(a) || 0) / b) : DASH
 
   async function load() {
@@ -90,12 +101,12 @@ export function createHistory({ tell, online }) {
       show(none, !decisions.length); show(list.node, !!decisions.length)
       keyed(list.body, decisions, (d) => [d.session, d.id, d.table, d.hand, d.time].join(), (d) => {
         const r = cellRow(9), kind = el('i', { class: 'swatch', 'data-kind': colourOf(d, d.choices) })
-        ;[clock(d.time), where(d), whole(d.hand), str(d.position, DASH), cardLine(d.cards), cardLine(d.board), null, value(d), ms(d.ms)].forEach((x, i) => { if (i === 6) r.cells[i].append(kind, said(d, d.bb)); else r.cells[i].append(x) })
+        ;[clock(d.time), where(d), whole(d.hand), (d.by === 'you' ? 'You, ' : '') + str(d.position, DASH), cardLine(d.cards), cardLine(d.board), null, value(d), ms(d.ms)].forEach((x, i) => { if (i === 6) r.cells[i].append(kind, (d.by === 'you' ? saidYou : said)(d, d.bb)); else r.cells[i].append(x) })
         if (d.close) r.cells[7].append(el('span', { class: 'hint' }, ' close'))
         return r
       })
       show(noHands, !done.length); show(hands.node, !!done.length)
-      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), where(h), whole(h.hand), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
+      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), where(h), num(h.table) === null ? whole(h.hand) : number(h), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
       const all = picked === '' || picked === 'platform', mine = all ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
       put(playersTitle, all ? 'How the players play, by position' : 'How the players play at table ' + picked)
       show(noPlayers, !mine.length); show(players.node, !!mine.length)
@@ -103,10 +114,12 @@ export function createHistory({ tell, online }) {
     } catch (e) { if (e.code === 'no-answer') due = true; if (visible) tell(e.message) } finally { asking = false; last = Date.now(); if (wanted !== picked) load() }
   }
   put(playersTitle, 'How the players play')
+  const replay = (hand) => { turn('replay'); again.open(hand) }
   return {
-    show(yes) { visible = yes; if (yes) load() },
+    replay,
+    show(yes) { open = yes; turn(filter.closest('fieldset').hidden ? 'replay' : 'lists') },
     update(state) {
-      platform = obj(state.platform)
+      platform = obj(state.platform); again.update(state)
       drawFilter(arr(state.tables).length, num(platform.decisions) > 0 || num(platform.hands) > 0 ? str(platform.name, 'Bot platform') : named)
       const s = obj(state.session).state + '/' + platform.status, playing = /^(checking|running)\/|\/playing$/.test(s), reading = [...$('p-history').querySelectorAll('.scroll')].some((x) => x.scrollTop > 40)
       if (this.was !== s) { this.was = s; due = true }

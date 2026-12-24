@@ -1,33 +1,35 @@
 'use strict'
 // A stand-in for the app's service, for the tests of the dashboard: same addresses, same headers, same state (SPEC.md
-// sections 5 and 6). The hands are played with the real table rules (app/engine) by the scripted test policy; there is
-// no solver, the values of the choices are invented. Every special situation can be switched on by name.
-//   node tests/ui/fixture.js [--scene playing] [--tables 10] [--port 0]      prints the address for a look by hand
+// sections 5 and 6). The hands are played with the real table rules (app/engine) and the real rules for the settings
+// (app/service/config.js) by the scripted test policy; there is no solver, the values of the choices are invented. Every
+// special situation can be switched on by name.
+//   node tests/ui/fixture.js [--scene playing] [--tables 10] [--you] [--mode cash] [--port 0]      prints the address for a look by hand
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), { randomBytes } = require('node:crypto')
 const EM = require('../../app/engine/engine.js')
 const ST = require('../../app/engine/sim-tournament.js')
-const TS = require('../../app/engine/tournament-structure.js')
+const SC = require('../../app/engine/sim-cash.js')
 const PM = require('../../app/engine/position-map.js')
+const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, validateConfig, structureOf, stacksOf, payoutsOf } = require('../../app/service/config.js')
+const { UserError } = require('../../app/service/errors.js')
 
 const UI = path.resolve(__dirname, '../../app/ui')
-const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'table.js', 'play.js', 'pages.js', 'icon.svg']
+const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'icon.svg']
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' }
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP }
-const STEPS = [1, 2, 4, 6, 8, 10], PAUSES = { relaxed: 1500, normal: 700, fast: 150, max: 0 }, LIMIT = 1500
-const DEFAULTS = { tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null }
+const STEPS = [1, 2, 4, 6, 8, 10], LIMIT = 1500, STREETS = ['preflop', 'flop', 'turn', 'river'], SEEN = { preflop: 0, flop: 3, turn: 4, river: 5 }
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
-const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
-
-class UserError extends Error { constructor(code, message) { super(message); this.code = code } }
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), sum = (list) => list.reduce((a, b) => a + b, 0), one = (x) => Math.round(x * 10) / 10
 
 function said(d) {
   const bb = (x) => (x / d.bb).toFixed(1) + ' BB'
   if (d.type === 'fold') return 'folds'
   if (d.type === 'check') return 'checks'
   if (d.allIn) return (d.type === 'call' ? 'calls all-in with ' : 'goes all-in to ') + bb(d.type === 'call' ? d.paid : d.amount)
-  return d.type === 'call' ? 'calls ' + bb(d.paid) : (d.street !== 'preflop' && d.choices.some((c) => c.type === 'check') ? 'bets ' : 'raises to ') + bb(d.amount)
+  return d.type === 'call' ? 'calls ' + bb(d.paid) : (d.street !== 'preflop' && (d.canCheck || d.choices.some((c) => c.type === 'check')) ? 'bets ' : 'raises to ') + bb(d.amount)
 }
+/** The same for the user: "You raise to 2.5 BB". */
+const saidYou = (d) => 'You ' + said(d).replace(/^(goes|raises|bets|calls|folds|checks)/, (word) => word === 'goes' ? 'go' : word.slice(0, -1))
 
 class Timing {
   constructor() { this.count = 0; this.last = null; this.max = null; this.recent = [] }
@@ -38,24 +40,21 @@ class Timing {
 /** One table of the simulator, moved on one visible step at a time. */
 class SimTable {
   constructor(id, config, seed) {
-    this.id = id; this.config = config; this.seed = seed; this.round = 0; this.handNo = 0; this.rng = new EM.RNG(seed * 7919 + id * 104729)
-    this.policy = new ST.ScriptedPolicy(seed + id * 31); this.stats = { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }; this.timing = new Timing()
-    this.decision = null; this.held = null; this.lastWinner = null; this.open = false; this.lastId = id * 1000
+    this.id = id; this.config = config; this.seed = seed; this.round = 0; this.handNo = 0; this.rng = new EM.RNG(seed * 7919 + id * 104729); this.side = new EM.RNG(seed * 31 + id)      // side: for hints and reviews, so that asking changes nothing in the game
+    this.policy = new ST.ScriptedPolicy(seed + id * 31); this.adviser = new ST.ScriptedPolicy(seed + id * 17); this.stats = { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }; this.timing = new Timing()
+    this.decision = null; this.held = null; this.lastWinner = null; this.open = false; this.lastId = id * 1000; this.hint = null; this.mine = []; this.review = null
     this.setUp()
   }
 
   setUp() {
-    const { mode, seats, stackBB, blinds, payouts } = this.config, seed = this.seed * 131 + this.id * 17 + this.round
-    this.actions = []; this.result = null; this.last = new Array(seats).fill(null); this.status = 'waiting'; this.text = 'Opens after the check of the other tables'
+    const c = this.config, { seats, mode } = c, seed = this.seed * 131 + this.id * 17 + this.round, stacks = stacksOf(c), eight = Array.from({ length: 8 }, (_, i) => stacks[i] || 0), ante = { each: BLINDS.ante, big: BLINDS.bb, none: 0 }[c.ante]
+    this.actions = []; this.result = null; this.last = new Array(seats).fill(null); this.status = 'waiting'; this.text = 'Opens after the check of the other tables'; this.session = null; this.bought = null
     if (mode === 'tournament') {
-      const base = TS.preset(blinds === 'rising' ? 'standard-hands' : 'fixed-25bb')
-      if (blinds === 'rising') { base.breaks = []; base.levels = base.levels.map((l) => ({ ...l, hands: 8 })) }
-      const setup = ST.setupFromOptions({ format: 'tournament-' + seats + 'max', structure: { ...base, startingStack: Math.round(stackBB * 100) }, payouts: payouts === 'top3' ? TS.payoutPreset('top-3', 10000) : null }).setup
-      this.session = new ST.TournamentSession({ setup, id: this.id, seed, audit: false }); this.t = this.session.t
+      this.session = new ST.TournamentSession({ setup: ST.setupFromOptions({ format: 'tournament-8max', stacks: eight, structure: structureOf(c), payouts: payoutsOf(c) }).setup, id: this.id, seed, audit: false }); this.t = this.session.t
+    } else if (mode === 'cash') {
+      this.t = SC.newCashTable(this.id, seed, SC.cashFromOptions({ format: 'cash-8max', stacks: eight, ante, straddle: c.straddle ? 2 * BLINDS.bb : 0, rakePercent: c.rake, rakeCap: Math.round(c.rakeCap * BLINDS.bb), minBuyIn: BLINDS.bb, maxBuyIn: Math.max(10000, ...stacks) }).setup); this.bought = stacks.slice()
     } else {
-      this.session = null
-      this.t = new ST.TournamentTable(this.id, seed, seats, { persistentStacks: false, blinds: { sb: 50, bb: 100, ante: 10 }, anteType: 'individual' })
-      this.t.setNextStacks(new Array(seats).fill(Math.round(stackBB * 100)))
+      this.t = new ST.TournamentTable(this.id, seed, seats, { persistentStacks: false, blinds: { ...BLINDS, ante }, anteType: ANTES[c.ante] }); this.t.setNextStacks(stacks)
     }
   }
 
@@ -66,74 +65,148 @@ class SimTable {
   }
   position(seat) { return this.positions[seat] || 'Seat ' + (seat + 1) }
   show(status, text) { this.status = status; this.text = text }
+  /** Is it up to the user? */
+  get asked() { return this.config.you && this.t.status === 'playing' && this.t.actor === 0 }
 
   /** One visible step: deal, think, act or show the result. Returns what happened. */
   step() {
     const t = this.t
     if (this.held) return 'held'
     this.open = true
-    if (t.status !== 'playing') {
-      if (this.session && this.session.complete) { this.round++; this.setUp(); return this.step() }
-      const dealt = t.players.map((p) => ({ status: (this.session ? p.stack : 1) > 0 ? 'active' : 'eliminated' }))
-      if (this.session) { if (this.session.nextHand() === 'complete') { this.lastWinner = t.players.findIndex((p) => p.stack > 0); this.show('result', 'Seat ' + (this.lastWinner + 1) + ' wins the tournament'); return 'won' } } else t.startHand()
-      this.dealt = dealt; this.handNo++; this.actions = []; this.result = null; this.last.fill(null)
-      if (t.status !== 'playing') return this.finished(t.players.map(() => 0))
-      this.show('dealing', 'Dealing hand ' + this.handNo)
-      return 'dealt'
-    }
+    if (t.status !== 'playing') return this.deal()
+    if (this.asked) { if (this.status === 'your-turn') return 'waits'; this.hint = null; this.show('your-turn', 'Your turn'); return 'asks' }
     if (this.status !== 'thinking') { this.show('thinking', this.position(t.actor) + ' is thinking'); return 'thinking' }
-    return this.act()
+    return this.act(this.weigh(this.rng, this.policy.decide(t)))
   }
 
-  act() {
-    const t = this.t, seat = t.actor, p = t.players[seat], l = t.legal(), pot = t.pot(), street = t.street, r = () => this.rng.next(), totals = t.players.map((x) => x.total)
-    const wish = this.policy.decide(t), raises = l.canRaise ? [l.minRaiseTo, t.currentBet + pot * 0.5, t.currentBet + pot * 0.75, t.currentBet + pot * 1.5].map(Math.round).filter((x) => x >= l.minRaiseTo && x < l.maxRaiseTo).concat(l.maxRaiseTo) : []
-    const sizes = [...new Set(raises)].sort((a, b) => a - b)
-    const d = { type: wish.type, amount: wish.type === 'raise' ? sizes.reduce((best, x) => Math.abs(x - wish.amount) < Math.abs(best - wish.amount) ? x : best) : 0 }
-    const paid = d.type === 'call' ? l.callAmount : d.type === 'raise' ? d.amount - p.bet : 0, live = t.players.filter((x) => !x.folded).length
-    const prize = this.config.mode === 'tournament' && this.config.payouts === 'top3', close = r() < 0.18
-    // Invented values: the chosen one is the best; folding is worth 0 in big blinds, a share of the prizes otherwise.
+  deal() {
+    const t = this.t
+    if (this.session && this.session.complete) { this.round++; this.setUp(); return this.step() }
+    if (this.bought) stacksOf(this.config).forEach((start, i) => { const has = t.players[i].stack; if (has === 0 || (this.config.refill === 'always' && has < start)) { t.addChips(i, start - has); this.bought[i] += start - has } })
+    const before = this.config.mode === 'practice' || !t.hand ? stacksOf(this.config) : t.players.map((p) => p.stack), dealt = t.players.map((_, i) => ({ status: before[i] > 0 ? 'active' : 'eliminated' }))
+    if (this.session) { if (this.session.nextHand() === 'complete') { this.lastWinner = t.players.findIndex((p) => p.stack > 0); this.show('result', (this.config.you && !this.lastWinner ? 'You win' : 'Seat ' + (this.lastWinner + 1) + ' wins') + ' the tournament'); return 'won' } } else t.startHand()
+    this.dealt = dealt; this.handNo++; this.actions = []; this.result = null; this.last.fill(null); this.mine = []; this.review = null; this.range = t.players.map(() => 100); this.startedAt = Date.now() - 9000
+    this.forced = t.players.map((_, i) => this.forcedOf(before[i] || 0, i))
+    if (t.status !== 'playing') return this.finished(t.players.map(() => 0))
+    this.show('dealing', 'Dealing hand ' + this.handNo)
+    return 'dealt'
+  }
+
+  /** What a player pays before anybody acts: a short stack pays what it has. By rule, because such a hand can be over at once. */
+  forcedOf(before, i) {
+    const t = this.t, { sb, bb, ante } = t.blinds, big = this.config.ante === 'big', each = big ? 0 : Math.min(before, ante), blind = Math.min(before - each, i === t.sb ? sb : i === t.bb ? bb : i === t.straddleSeat ? t.straddleAmount : 0)
+    return { before, ante: big && i === t.bb ? Math.min(before - blind, ante) : each, blind }
+  }
+
+  /** Useful raises with their names: rising, legal, without doubles; the last one is all-in. */
+  sizes(l = this.t.legal()) {
+    if (!l.canRaise) return []
+    const t = this.t, { bb } = t.blinds, unit = Math.max(1, Math.round(bb / 10)), start = Math.max(bb, t.straddleSeat >= 0 ? t.straddleAmount : 0), pot = t.pot() + l.toCall, out = []
+    const wanted = t.street !== 'preflop' ? [[1 / 3, 'a third of the pot'], [1 / 2, 'half the pot'], [3 / 4, 'three quarters of the pot'], [1, 'the pot']].map(([x, label]) => [t.currentBet + pot * x, label]) : t.currentBet > start ? [2.5, 3, 4].map((x) => [t.currentBet * x, x + ' times the bet']) : [2, 2.5, 3, 4].map((x) => [t.currentBet * x, null])
+    for (const [to, label] of wanted) { const x = Math.round(to / unit) * unit; if (x >= l.minRaiseTo && x <= l.maxRaiseTo * 0.9 && !(out.length && x <= out.at(-1).to)) out.push({ label: label || (x / bb).toFixed(1) + ' BB', to: x }) }
+    return [...out, { label: 'all-in', to: l.maxRaiseTo }]
+  }
+
+  /** The invented answer for the player who has to act. wish: what the test policy would do; own: what the user did, which is valued but not chosen. */
+  weigh(rng, wish, own = null) {
+    const t = this.t, seat = t.actor, p = t.players[seat], l = t.legal(), street = t.street, r = () => rng.next(), old = this.config.solver === '5.39', sizes = this.sizes(l).map((x) => x.to), live = t.players.filter((x) => !x.folded).length
+    const near = (to) => sizes.reduce((best, x) => Math.abs(x - to) < Math.abs(best - to) ? x : best), d = { type: wish.type, amount: wish.type === 'raise' ? near(wish.amount) : 0 }, same = (c, x) => c.type === x.type && c.amount === (x.amount || 0)
+    const prize = this.config.mode === 'tournament' && this.config.payouts !== 'winner', exact = old && t.board.length === 5 && live === 2
+    // folding is worth 0 in big blinds, a share of the prizes otherwise
     const best = d.type === 'fold' ? 0 : 0.15 + r() * (street === 'preflop' ? 3 : 7), base = prize ? 8 + r() * 14 : 0, scale = prize ? 0.4 : 1
-    let k = 0
-    const value = (type, amount) => type === 'fold' ? base : base + scale * (type === d.type && amount === d.amount ? best : best - (close && !k++ ? 0.02 : 0.25 + r() * (type === 'raise' ? 2.6 : 1.4)))
-    const choices = [...(l.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x])].map(([type, amount]) => ({ type, amount, ev: value(type, amount), chosen: type === d.type && amount === d.amount }))
-    if (d.type !== 'fold' && !l.canCheck && best < 0.02) choices[0].ev = base - 0.1
-    const exact = t.board.length === 5 && live === 2, wait = r() < 0.3 ? Math.round(r() * 60) : 0, solverMs = Math.round(62 + 45 * r() + 90 * r() ** 4 + (close ? 55 : 0)), ms = solverMs + wait + 5 + Math.round(r() * 6)
-    const decision = { id: ++this.lastId, seat, position: this.position(seat), street, cards: p.cards.slice(), board: t.board.slice(), type: d.type, amount: d.amount, paid, allIn: paid > 0 && paid === p.stack, bb: t.blinds.bb, ms, solverMs, waitMs: wait, samples: exact ? 990 : close ? 32768 : 16384, exact, close: !exact && close, evUnit: prize ? 'prize' : 'bb', ev: choices.find((c) => c.chosen).ev, choices }
-    t.execute(t.request(d.type, d.amount, 0), 0); totals[seat] += paid
-    this.decision = decision; this.last[seat] = { type: d.type, amount: d.amount }; this.pot0 = pot
-    this.actions.push({ street, seat, position: decision.position, type: d.type, amount: d.amount, paid, allIn: decision.allIn, ms })
-    this.stats.decisions++; this.timing.add(ms)
-    this.show('acting', decision.position + ' ' + said(decision))
+    let close = r() < 0.18, k = 0
+    const list = [...(l.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x])].map(([type, amount]) => ({ type, amount, ev: type === 'fold' ? base : base + scale * (same({ type, amount }, d) ? best : best - (close && !k++ ? 0.02 : 0.25 + r() * (type === 'raise' ? 2.6 : 1.4))) }))
+    if (d.type !== 'fold' && !l.canCheck && best < 0.02) list[0].ev = base - 0.1
+    if (own && own.type === 'raise' && !list.some((c) => same(c, own))) { list.push({ type: 'raise', amount: own.amount, ev: base + scale * (best - 0.1 - r()), also: true }); list.sort((a, b) => (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount) }
+    // 5.40 mixes: the chosen one is taken most often, one other now and then, and sometimes that one has the higher estimate. The old way takes the best, always.
+    const learned = old || r() > 0.1, rival = list.filter((c) => !same(c, d) && !c.also && c.type !== 'fold')[Math.floor(r() * 3)], often = learned && rival ? one(38 + r() * 62) : 100
+    if (!old && learned && rival && often < 90 && r() < 0.4) rival.ev = list.find((c) => same(c, d)).ev + scale * (0.05 + r() * 0.4)
+    for (const c of list) { c.chosen = same(c, d); c.share = old ? null : c.chosen ? often : c === rival ? one(100 - often) : 0 }
+    const [first, second] = list.map((c) => c.ev).sort((a, b) => b - a); close = close || (list.length > 1 && first - second < 0.03 * scale)
+    const paid = d.type === 'call' ? l.callAmount : d.type === 'raise' ? d.amount - p.bet : 0, wait = r() < 0.3 ? Math.round(r() * 60) : 0, solverMs = Math.round(62 + 45 * r() + 90 * r() ** 4 + (close ? 55 : 0))
+    return { id: ++this.lastId, seat, position: this.position(seat), street, cards: p.cards.slice(), board: t.board.slice(), type: d.type, amount: d.amount, paid, allIn: paid > 0 && paid === p.stack, bb: t.blinds.bb, ms: solverMs + wait + 5 + Math.round(r() * 6), solverMs, waitMs: wait,
+      samples: old ? exact ? 990 : close ? 32768 : 16384 : close ? 16384 : 4096, exact, close: !exact && close, evUnit: prize ? 'prize' : 'bb', ev: list.find((c) => c.chosen).ev, mode: old ? '5.39' : '5.40', learned, choices: list.map(({ also, ...c }) => c),
+      assumed: old ? [] : t.players.map((x, i) => ({ seat: i, percent: this.range[i] })).filter((x) => x.seat !== seat && !t.players[x.seat].folded) }
+  }
+
+  /** Carries a decision out and writes it down. */
+  act(d, by = 'solver') {
+    const t = this.t, { seat, street } = d, totals = t.players.map((x) => x.total)
+    this.pot0 = t.pot(); t.execute(t.request(d.type, d.amount, 0), 0); totals[seat] += d.paid
+    this.range[seat] = Math.max(0.1, one(this.range[seat] * { fold: 1, check: 0.95, call: 0.55, raise: 0.32 }[d.type]))
+    this.decision = { ...d, by }; this.last[seat] = { type: d.type, amount: d.amount }
+    this.actions.push({ street, seat, position: d.position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms: by === 'you' ? null : d.ms })
+    this.stats.decisions++; if (by === 'solver') this.timing.add(d.ms)
+    this.show('acting', by === 'you' ? saidYou(d) : d.position + ' ' + said(d))
     return t.status === 'playing' ? 'acted' : this.finished(totals)
+  }
+
+  /** The user's own action. The solver values it, and the answer waits for the end of the hand. */
+  actYou({ type, amount = 0 }) {
+    const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0
+    const choices = d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.ev, share: c.share, ...(c.type === type && c.amount === amount ? { yours: true } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
+    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, evUnit: d.evUnit, choices })
+    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, ev: did.ev, choices: d.choices.map((c) => ({ ...c, chosen: c.type === type && c.amount === amount })), best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev }, 'you')
   }
 
   finished(totals) {
     const t = this.t, got = t.awards.slice(), top = Math.max(...totals), who = totals.indexOf(top), second = Math.max(0, ...totals.filter((_, i) => i !== who))
     if (top > second && !t.players[who].folded && got[who] >= top - second) got[who] -= top - second
-    const shown = t.players.filter((p) => !p.folded).length > 1 && t.board.length === 5
+    const shown = t.players.filter((p) => p.cards.length && !p.folded).length > 1 && t.board.length === 5
     const winners = got.map((amount, seat) => ({ seat, position: this.position(seat), amount })).filter((w) => w.amount > 0)
     if (shown) for (const w of winners) w.hand = RANKING[Math.floor(EM.evaluate(t.players[w.seat].cards.concat(t.board)) / 15 ** 5)]
-    this.result = { winners, showdown: shown, text: winners.map((w) => w.position + ' wins ' + (w.amount / t.blinds.bb).toFixed(1) + ' BB' + (w.hand ? ' with ' + w.hand : '')).join(', ') || 'The bets were returned' }
-    this.stats.hands++; this.show('result', this.result.text)
+    this.result = { winners, showdown: shown, text: winners.map((w) => (this.config.you && !w.seat ? 'You win ' : w.position + ' wins ') + (w.amount / t.blinds.bb).toFixed(1) + ' BB' + (w.hand ? ' with ' + w.hand : '')).join(', ') || 'The bets were returned' }
+    this.stats.hands++; this.review = this.mine.length ? this.mine : null; this.show('result', this.result.text)
     return 'finished'
   }
 
+  get rake() { return this.t.lastRake ? this.t.lastRake.total : 0 }
+  get stakes() { return { sb: this.t.blinds.sb, bb: this.t.blinds.bb, ante: this.t.blinds.ante, anteType: this.config.ante, straddle: this.config.mode === 'cash' && this.config.straddle ? 2 * this.t.blinds.bb : 0 } }
+  /** The record of the finished hand (SPEC.md 4.4). */
   hand() {
     const t = this.t
-    return { source: 'simulator', session: 'fixture', table: this.id, hand: this.handNo, bb: t.blinds.bb, board: t.board.slice(), pot: t.awards.reduce((a, b) => a + b, 0), players: t.players.map((p, seat) => ({ seat, position: this.positions[seat] || null, cards: p.cards.slice(), stack: p.stack })).filter((p) => p.cards.length),
+    return { kind: 'hand', source: 'simulator', table: this.id, hand: this.handNo, startedAt: this.startedAt, endedAt: Date.now(), mode: this.config.mode, ...this.stakes, dealer: t.dealer, you: this.config.you ? 0 : null, board: t.board.slice(), pot: sum(t.awards) + this.rake, rake: this.rake,
+      players: t.players.map((p, seat) => ({ seat, position: this.positions[seat] || null, cards: p.cards.slice(), ...this.forced[seat], stack: p.stack })).filter((p) => p.cards.length),
       actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text }
   }
 
   view(quiet) {
-    const t = this.t, playing = t.status === 'playing', pos = this.positions, time = this.timing.view()
+    const t = this.t, playing = t.status === 'playing', pos = this.positions, time = this.timing.view(), { you } = this.config, l = quiet === 'stopped' || this.held || this.status !== 'your-turn' ? null : t.legal(), out = you && this.handNo > 0 && !t.players[0].cards.length      // out: who has no chips any more may see everything
     const [status, text] = this.held && quiet !== 'stopped' ? ['held', 'On hold'] : !this.open ? ['waiting', quiet === 'stopped' ? 'Not opened' : 'Opens after the check of the other tables'] : quiet ? [quiet, quiet === 'paused' ? 'Paused' : this.result && !playing ? this.result.text : 'Stopped'] : [this.status, this.text]
-    const v = { id: this.id, status, text, held: this.held, hand: this.handNo, street: t.street === 'ready' ? 'preflop' : t.street, board: t.board.slice(), pot: playing ? t.pot() : t.awards.reduce((a, b) => a + b, 0), sb: t.blinds.sb, bb: t.blinds.bb, ante: t.blinds.ante, dealer: t.dealer, actor: playing ? t.actor : -1,
-      seats: t.players.map((p, i) => ({ seat: i, position: pos[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0, out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: p.cards.slice(), last: this.last[i] })),
-      decision: this.decision, actions: this.actions, result: this.result, tournament: null, stats: { ...this.stats, p50: time.p50, p95: time.p95 } }
-    if (this.session) { const i = this.session.info(); v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : 'Seat ' + (this.lastWinner + 1) } }
+    const sees = (p, i) => !you || out || i === 0 || (!playing && this.result && this.result.showdown && !p.folded)
+    const v = { id: this.id, status, text, held: this.held, hand: this.handNo, revision: t.revision, street: t.street === 'ready' ? 'preflop' : t.street, board: t.board.slice(), pot: playing ? t.pot() : sum(t.awards) + this.rake, ...this.stakes, you: you ? 0 : null, dealer: t.dealer, actor: playing ? t.actor : -1,
+      turn: l && { hand: this.handNo, revision: t.revision, seat: 0, canCheck: l.canCheck, callAmount: l.callAmount, canRaise: l.canRaise, minRaiseTo: l.canRaise ? Math.min(l.minRaiseTo, l.maxRaiseTo) : 0, maxRaiseTo: l.canRaise ? l.maxRaiseTo : 0, currentBet: t.currentBet, bet: t.players[0].bet, pot: t.pot(), sizes: this.sizes(l), hint: this.hint },
+      review: this.review, cash: this.bought && { rake: t.rakeTotal, seats: this.bought.map((x, i) => ({ seat: i, boughtIn: x, result: t.players[i].stack + t.players[i].total - x })) },
+      seats: t.players.slice(0, this.config.seats).map((p, i) => ({ seat: i, position: pos[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0, out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: sees(p, i) ? p.cards.slice() : null, last: this.last[i] })),
+      decision: you ? null : this.decision, actions: this.actions, result: this.result, tournament: null, stats: { ...this.stats, p50: time.p50, p95: time.p95 } }
+    if (this.session) { const i = this.session.info(); v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : you && !this.lastWinner ? 'You' : 'Seat ' + (this.lastWinner + 1) } }
     return v
   }
+}
+
+/** A finished hand as a list of table views (SPEC.md 4.9): one after the deal, one after every action, one with the result. */
+function framesOf(h, decisions, size) {
+  const all = Math.max(size, ...h.players.map((p) => p.seat + 1)), frames = []
+  const seats = Array.from({ length: all }, (_, seat) => { const p = h.players.find((x) => x.seat === seat); return p ? { seat, position: p.position, stack: p.before - p.ante - p.blind, bet: p.blind, total: p.ante + p.blind, folded: false, cards: p.cards, last: null, allIn: p.before === p.ante + p.blind, out: false } : { seat, position: null, stack: 0, bet: 0, total: 0, folded: false, cards: [], last: null, allIn: false, out: true } })
+  const frame = (at, status, text, k, more) => frames.push({ id: h.table, status, text, note: text, held: null, hand: h.hand, revision: frames.length, street: at, board: h.board.slice(0, SEEN[at]), pot: sum(seats.map((s) => s.total)), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType, straddle: h.straddle, you: h.you, turn: null, review: null, cash: null, dealer: h.dealer, actor: -1, seats: seats.map((s) => ({ ...s })), decision: null, actions: h.actions.slice(0, k), result: null, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0, p50: null, p95: null }, tournament: null, ...more })
+  let street = 'preflop'
+  frame(street, 'dealing', 'The cards are dealt, ' + (h.ante ? 'blinds and antes' : 'the blinds') + ' are paid', 0, { actor: h.actions.length ? h.actions[0].seat : -1 })
+  h.actions.forEach((a, i) => {
+    if (a.street !== street) { street = a.street; for (const s of seats) s.bet = 0 }
+    const s = seats[a.seat], next = h.actions[i + 1], d = decisions.filter((x) => x.seat === a.seat && x.street === a.street)[h.actions.slice(0, i).filter((x) => x.seat === a.seat && x.street === a.street).length], told = { ...a, bb: h.bb, choices: d ? d.choices : [] }
+    s.stack -= a.paid; s.bet += a.paid; s.total += a.paid; s.folded ||= a.type === 'fold'; s.allIn = a.allIn; s.last = { type: a.type, amount: a.amount }
+    frame(street, 'acting', a.seat === h.you ? saidYou(told) : a.position + ' ' + said(told), i + 1, { actor: next && next.street === street ? next.seat : -1, decision: d ? shownAgain(d) : null })
+  })
+  // everybody is all-in: the missing cards come street by street
+  while (h.board.length > SEEN[street]) { street = STREETS[STREETS.indexOf(street) + 1]; for (const s of seats) s.bet = 0; frame(street, 'dealing', 'The ' + street + ' is dealt', h.actions.length) }
+  for (const s of seats) { s.bet = 0; s.allIn = false; s.stack = h.players.find((p) => p.seat === s.seat)?.stack ?? 0 }
+  frame(street, 'result', h.text, h.actions.length, { result: { text: h.text, showdown: h.showdown, winners: h.winners } })
+  return frames
+}
+/** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
+function shownAgain(d) {
+  const unit = d.utility === 'ICM' ? 100 : d.bb
+  return { ...d, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share === null ? null : c.share / 10, chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
 }
 
 const TEXT = {
@@ -143,6 +216,10 @@ const TEXT = {
   tooSlow: 'The solver was too slow three times in a row. Close other programs or play fewer tables, then choose "Try again".',
   sync: 'The table recorded another action than the one decided. "Try again" starts this table with a new hand.',
   hold: 'You put this table on hold.',
+  moved: 'The table has moved on. Look at it again, then choose.',
+  noAdvice: 'The solver could not answer. Please try again.',
+  damaged: 'This saved game is damaged and cannot be continued. Nothing was changed. You can delete it.',
+  noReplay: 'This hand cannot be shown step by step. It was played with an earlier version, which did not save the chips of the players. Please choose a newer hand.',
 }
 const TESTING = ['test-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.'], CONNECTED = ['platform-connected', 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.']
 const READY_AGAIN = { code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' }
@@ -150,7 +227,7 @@ const REPAIR = 'Press "Repair files". If the same file disappears again, open Wi
 const FILES_OK = { state: 'done', ok: true, count: 41, at: 0, restored: [], problems: [], antivirus: false, text: 'All 41 program files are complete.' }
 const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".', USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
 const DIAGNOSTICS = [
-  ['files', 'Program files', 'All 41 program files are complete.'], ['solver', 'Live solver', 'The solver program is the released EightMax 5.39.'], ['solver-answer', 'Answer of the solver', 'The solver answers correctly. One decision took 74 ms.'],
+  ['files', 'Program files', 'All 41 program files are complete.'], ['solver', 'Live solver', 'The solver program is the released EightMax 5.40.'], ['solver-answer', 'Answer of the solver', 'The solver answers correctly. One decision took 74 ms.'],
   ['data-folder', 'Data folder', 'Settings, history and reports can be saved.'], ['disk', 'Free disk space', '214 GB are free. The program needs less than 1 GB.'], ['memory', 'Free memory', '44.0 GB of 63.7 GB are free.'],
   ['processor', 'Processor', 'AMD Ryzen 9 9950X3D 16-Core Processor, 32 logical processors.'], ['system', 'Windows version', 'Windows 11 Pro, build 10.0.26200.'], ['settings', 'Saved settings', 'Your settings are saved.'],
   ['graphics', 'Graphics card', 'NVIDIA GeForce RTX 5080, 16.0 GB. ' + USE],
@@ -159,14 +236,14 @@ const KEY_TAKEN = { id: 'key', label: 'Emergency key', status: 'warn', text: 'An
 
 class Fixture {
   constructor({ seed = 4127, files = FILES } = {}) {
-    this.seed = seed; this.files = files; this.token = randomBytes(32).toString('hex'); this.requests = []; this.streams = new Set(); this.rev = 0; this.failNext = null; this.patch = null; this.delay = 0; this.timers = new Map(); this.closed = false
+    this.seed = seed; this.files = files; this.token = randomBytes(32).toString('hex'); this.requests = []; this.streams = new Set(); this.rev = 0; this.failNext = null; this.patch = null; this.delay = 0; this.timers = new Map(); this.closed = false; this.number = 0
     this.reset()
   }
 
   reset() {
     this.halt()
-    Object.assign(this, { state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
-      solver: { status: 'ready', text: 'Ready, EightMax 5.39', version: '5.39', build: 'd93991ba8df8340a', busy: 0, queued: 0, slots: 10 },
+    Object.assign(this, { past: [], secret: [], saved: [], gameId: null, profiles: [], refuse: {}, adviceMs: 120, adviceFails: false, state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
+      solver: { status: 'ready', text: 'Ready, EightMax 5.40', version: '5.40', build: '4c1d0e7fa2b98356', busy: 0, queued: 0, slots: 10 },
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
       series: { everyMs: 2000, cpu: [], memory: [], gpu: [], p50: [], p95: [] }, load: 6,
       platform: { id: 'openpoker', name: 'Open Poker', verified: false, status: 'off', text: 'Not connected', hands: 0, decisions: 0, confirmed: 0, table: null },
@@ -177,23 +254,25 @@ class Fixture {
 
   // ---- the session, with the same rules as the app
 
+  get id() { return 'fixture' + (this.number > 1 ? '-' + this.number : '') }
   get playing() { return this.state_ === 'checking' || this.state_ === 'running' }
   steps() { return [...STEPS.filter((n) => n < this.config.tables), this.config.tables] }
   /** Why the simulator cannot start or go on although it does not play: [code, sentence]. */
   get waits() { return this.check.state === 'running' ? TESTING : ['off', 'error'].includes(this.platform.status) ? null : CONNECTED }
   onlyOne() { if (this.waits) throw new UserError(...this.waits) }
 
-  start(config) {
+  /** from: a saved game that goes on. */
+  start(config, from = null) {
     this.onlyOne()
     if (this.state_ === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first, then Start.')
     if (this.playing || this.state_ === 'paused') throw new UserError('already-playing', 'Tables are already open. Press Stop first if you want to start again.')
     if (this.solver.status !== 'ready') throw new UserError('solver-' + this.solver.status, this.solver.text)
-    const c = { ...DEFAULTS, ...config }, [least, most] = c.mode === 'practice' ? [2.1, 10000] : [10, 1000]
-    if (!Number.isInteger(c.tables) || c.tables < 1 || c.tables > 10) throw new UserError('bad-setting', 'Choose between 1 and 10 tables.')
-    if (!(c.stackBB >= least && c.stackBB <= most)) throw new UserError('bad-setting', 'Choose a starting stack from ' + least + ' to ' + most.toLocaleString('en-US') + ' big blinds.')
-    this.config = { ...c, seed: c.seed ?? this.seed }; this.last = c; this.reason = null; this.state_ = 'checking'; this.stepAt = 0; this.startedAt = Date.now(); this.playedMs = 0; this.decisions = []; this.hands = []
+    const last = validateConfig(config), c = last.you ? { ...last, tables: 1 } : last
+    this.archive(); this.number++; this.gameId = from ? from.id : 'game-' + this.number
+    this.config = { ...c, seed: c.seed ?? this.seed }; this.last = last; this.reason = null; this.state_ = c.you ? 'running' : 'checking'; this.stepAt = 0; this.startedAt = Date.now(); this.playedMs = 0; this.decisions = []; this.hands = []; this.secret = []
     this.totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }; this.timing = new Timing()
-    this.tables = Array.from({ length: c.tables }, (_, i) => new SimTable(i + 1, this.config, this.config.seed))
+    this.tables = from && from.state || Array.from({ length: c.tables }, (_, i) => new SimTable(i + 1, this.config, this.config.seed))
+    for (const t of this.tables) { t.open = false; t.held = null; if (from && !from.state) t.handNo = Math.round(from.hands / c.tables) }
     this.tables[0].open = true; this.load = 12 + c.tables * 5
     if (this.live) this.run(); this.changed()
   }
@@ -206,20 +285,29 @@ class Fixture {
   release(id) { const t = this.tables[id - 1]; if (!t || !t.held) throw new UserError('not-held', 'Table ' + id + ' is not on hold.'); t.held = null; if (this.live && this.playing) this.runTable(t); this.changed() }
   setSpeed(speed) { if (!(speed in PAUSES)) throw new UserError('bad-setting', 'Choose one of the four speeds.'); if (!this.config) throw new UserError('not-playing', 'Nothing is being played right now.'); this.config = { ...this.config, speed }; this.last = { ...this.last, speed }; this.changed() }
 
-  /** Writes the decision into the history, in chips like the app. */
+  /** Writes the decision into the history, in chips and per mille like the app. While the user plays, it waits there until the hand is over. */
   remember(t, where) {
-    const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb
-    this.decisions.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev * unit })), ev: undefined, evUnit: undefined })
+    const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb, list = this.config && this.config.you && where.source === 'simulator' ? this.secret : this.decisions
+    list.push({ kind: 'decision', time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit } : {}), ev: undefined, evUnit: undefined })
     if (this.decisions.length > 3000) this.decisions.shift()
   }
+  /** What was played before stays in the files. */
+  archive() { if (this.hands.length) this.past.unshift({ id: this.id, startedAt: this.startedAt, source: 'simulator', config: this.config, hands: this.hands, decisions: this.decisions }) }
+  /** Tournaments and cash games are kept after every finished hand. */
+  keep() {
+    const c = this.config; if (c.mode === 'practice') return
+    let game = this.saved.find((x) => x.id === this.gameId); if (!game) this.saved.unshift(game = { id: this.gameId })
+    Object.assign(game, savedGame(c, sum(this.tables.map((t) => t.handNo)), Date.now()), { state: this.tables }); this.saved.splice(20)
+  }
 
-  /** Moves one table on by one visible step and keeps the books. */
-  stepTable(t) {
-    const what = t.step()
+  /** Moves one table on by one visible step. */
+  stepTable(t) { this.book(t, t.step()) }
+  /** Keeps the books. The time the user takes is in no statistics. */
+  book(t, what) {
     if (what === 'acted' || (what === 'finished' && t.actions.length)) {
-      const d = t.decision; this.totals.decisions++; this.totals.confirmed++; this.timing.add(d.ms); this.remember(t, { source: 'simulator', session: 'fixture', table: t.id })
+      const d = t.decision; this.totals.decisions++; this.totals.confirmed++; if (d.by !== 'you') this.timing.add(d.ms); this.remember(t, { source: 'simulator', session: this.id, table: t.id })
     }
-    if (what === 'finished') { this.totals.hands++; this.hands.push({ ...t.hand(), startedAt: Date.now() - 9000, endedAt: Date.now() }); if (this.hands.length > 500) this.hands.shift() }
+    if (what === 'finished') { this.totals.hands++; this.decisions.push(...this.secret.splice(0)); this.hands.push({ ...t.hand(), session: this.id }); if (this.hands.length > 500) this.hands.shift(); this.keep() }
     if (what === 'won') this.totals.tournaments++
     if (this.state_ === 'checking') {
       const steps = this.steps(), open = this.tables.slice(0, steps[this.stepAt])
@@ -232,6 +320,72 @@ class Fixture {
 
   /** Plays without a clock: every open table moves n steps. */
   advance(n = 1) { for (let i = 0; i < n; i++) for (const t of this.tables) if (t.open && !t.held && this.playing) this.stepTable(t) }
+  /** Plays without a clock until the user has to act at table 1 and the situation is the wanted one. Before that the test policy acts for the user. */
+  untilTurn(wanted = () => true) {
+    const t = this.tables[0]
+    for (let i = 0; i < 40000; i++) { const { turn } = t.view(null); if (!turn) this.stepTable(t); else if (wanted(turn, t)) { this.changed(); return turn } else this.book(t, t.actYou(t.adviser.decide(t.t))) }
+    throw new Error('The wanted situation did not come up')
+  }
+  /** The same until a hand is over in which the user decided something. */
+  untilOver(wanted = () => true) {
+    const t = this.tables[0]
+    for (let i = 0; i < 40000; i++) { if (t.status === 'result' && t.view(null).review && wanted(t)) { this.changed(); return t } if (t.status === 'your-turn') this.book(t, t.actYou(t.adviser.decide(t.t))); else this.stepTable(t) }
+    throw new Error('The wanted end did not come up')
+  }
+
+  // ---- the user's seat (SPEC.md 4.6)
+
+  /** The table where the user may act now, or a sentence. */
+  mine({ table, hand, revision }) {
+    const t = this.tables[table - 1]
+    if (!t) throw new UserError('no-table', 'This table is not open.')
+    if (!this.playing) throw new UserError('not-playing', this.state_ === 'paused' ? 'The game is paused. Press Resume first.' : 'The game has ended. Press Start to play again.')
+    if (t.held) throw new UserError('held', 'This table is on hold. Press "Try again" first.')
+    if (t.status !== 'your-turn') throw new UserError('not-your-turn', 'It is not your turn.')
+    if (t.handNo !== hand || t.t.revision !== revision) throw new UserError('stale', TEXT.moved)
+    return t
+  }
+  act(wish) {
+    const t = this.mine(wish), l = t.t.legal(), { type, amount = 0 } = wish, why = type === 'raise' ? !l.canRaise ? 'raising is closed' : !Number.isInteger(amount) || amount <= t.t.currentBet || amount > l.maxRaiseTo ? 'the raise is outside the limits' : amount < l.minRaiseTo && amount !== l.maxRaiseTo ? 'the raise is below the minimum' : null : amount !== 0 ? 'only a raise has an amount' : type === 'check' ? l.canCheck ? null : 'there is a bet to answer' : l.canCheck ? 'there is nothing to ' + (type === 'call' ? 'call' : 'fold to') : null
+    if (why) throw new UserError('illegal', 'This is not possible now: ' + why + '. Choose something else.')
+    this.book(t, t.actYou({ type, amount })); if (this.live) this.runTable(t)
+  }
+  async advise(wish) {
+    const t = this.mine(wish), hint = t.hint = { state: 'asking', text: 'The solver is thinking' }
+    this.changed(); await new Promise((r) => setTimeout(r, this.adviceMs))
+    if (t.hint !== hint) return
+    if (this.adviceFails) t.hint = { state: 'failed', text: TEXT.noAdvice }
+    else { const d = t.weigh(t.side, t.adviser.decide(t.t)), best = [...d.choices].sort((a, b) => b.share - a.share)[0]; t.hint = { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.evUnit, choices: d.choices.map(({ chosen, ...c }) => c) } }
+    this.changed()
+  }
+
+  // ---- saved settings, saved games, earlier hands (SPEC.md 4.8, 4.9)
+
+  saveProfile(name, config) {
+    if (typeof name !== 'string' || !name || name.length > 40 || name !== name.trim()) throw new UserError('bad-name', 'Give the settings a name with 1 to 40 characters.')
+    const clean = validateConfig(config), at = this.profiles.findIndex((p) => p.name.toLowerCase() === name.toLowerCase())
+    if (at < 0 && this.profiles.length >= 30) throw new UserError('too-many', 'There is room for 30 saved settings. Delete one that you do not need any more.')
+    if (at < 0) this.profiles.push({ name, config: clean }); else this.profiles[at] = { name, config: clean }
+    this.changed()
+  }
+  deleteProfile(name) { if (!this.profiles.some((p) => p.name === name)) throw new UserError('no-profile', 'These settings do not exist any more.'); this.profiles = this.profiles.filter((p) => p.name !== name); this.changed() }
+  game(id) { const g = this.saved.find((x) => x.id === id); if (!g) throw new UserError('no-save', 'This saved game does not exist any more.'); return g }
+  goOn(id) { const g = this.game(id); if (g.text === TEXT.damaged) throw new UserError('bad-save', TEXT.damaged); this.start(g.config, g) }
+  deleteGame(id) { const g = this.game(id); this.saved = this.saved.filter((x) => x !== g); this.changed() }
+
+  sessions() { return [...(this.config ? [{ id: this.id, startedAt: this.startedAt, source: 'simulator', config: this.config, hands: this.hands, decisions: this.decisions, current: true }] : []), ...this.past] }
+  find(id) { const all = this.sessions(), s = id === 'current' ? all.find((x) => x.current) : all.find((x) => x.id === id); if (!s && id !== 'current') throw new UserError('no-session', 'The hands of this session are not there any more. Choose another one.'); return s || { hands: [], decisions: [] } }
+  pastHands(q) {
+    const table = Number(q.get('table')), list = this.find(q.get('session') || 'current').hands.filter((h) => !table || h.table === table).reverse(), offset = Number(q.get('offset')) || 0, limit = Number(q.get('limit')) || 50
+    return { total: list.length, hands: list.slice(offset, offset + limit).map((h) => { const me = h.you === 0 && h.players.find((p) => p.seat === 0); return { table: h.table, hand: h.hand, endedAt: h.endedAt, players: h.players.length, pot: h.pot, bb: h.bb, board: h.board, text: h.text, allIn: h.actions.some((a) => a.allIn), you: me ? me.stack - me.before : null } }) }
+  }
+  replay(q) {
+    const s = this.find(q.get('session') || 'current'), table = Number(q.get('table')), number = Number(q.get('hand')), same = s.hands.filter((h) => h.table === table), at = same.findIndex((h) => h.hand === number), h = same[at]
+    if (!h) throw new UserError('no-hand', 'This hand is not there any more. Choose another one.')
+    if (!('before' in h.players[0])) throw new UserError('no-replay', TEXT.noReplay)
+    return { title: 'Table ' + table + ', hand ' + number, frames: framesOf(h, s.decisions.filter((d) => d.table === table && d.hand === number), s.config?.seats ?? 0), previous: same[at - 1]?.hand ?? null, next: same[at + 1]?.hand ?? null }
+  }
+
   /** Plays without a clock until every table is open. */
   passChecks() { for (let i = 0; i < 4000 && this.state_ === 'checking'; i++) this.advance() }
 
@@ -240,13 +394,14 @@ class Fixture {
     clearTimeout(this.timers.get(t.id))
     const go = () => {
       if (!this.playing || t.held || !this.live) return
-      this.stepTable(t)
+      this.stepTable(t); if (t.status === 'your-turn') return      // nothing happens until the user acts
       const pause = PAUSES[this.config.speed], base = this.state_ === 'checking' ? Math.min(pause, 150) : pause
-      this.timers.set(t.id, setTimeout(go, t.status === 'thinking' ? 70 + 60 * this.noise.next() : t.status === 'result' ? base * 2 + 5 : t.status === 'dealing' ? base / 2 + 5 : base + 5))
+      this.timers.set(t.id, setTimeout(go, t.status === 'thinking' ? 70 + 60 * this.noise.next() : t.status === 'result' ? base * (this.config.you ? 4 : 2) + 5 : t.status === 'dealing' ? base / 2 + 5 : base + 5))
     }
     this.timers.set(t.id, setTimeout(go, 20 * t.id))
   }
-  halt() { for (const x of this.timers.values()) clearTimeout(x); this.timers.clear() }
+  /** Nothing moves any more, and help that was asked for is not coming. */
+  halt() { for (const x of this.timers.values()) clearTimeout(x); this.timers.clear(); for (const t of this.tables || []) t.hint = null }
 
   // ---- the measurements
 
@@ -264,6 +419,7 @@ class Fixture {
   scene(name, { tables = 10, ...config } = {}) {
     const play = () => { this.start({ ...DEFAULTS, tables, ...config }); this.passChecks(); this.advance(9); this.warmUp() }, stopped = () => { play(); this.advance(40); this.playedMs = 754000; this.stop() }
     const test = () => { this.check = { state: 'running', length: 'quick', progress: 0.42, text: 'Step 5 of 7: playing 6 tables at full speed, 7 seconds left.', result: null }; this.testTiming = { count: 5120, last: 1010, p50: 1002, p95: 1340, max: 1488, over: 12 } }
+    const mine = (wanted) => { this.start({ ...DEFAULTS, ...config, you: true }); this.advance(3); this.untilTurn(wanted); this.warmUp(30) }
     const scenes = {
       idle: () => { this.load = 4; this.warmUp(40) },
       checking: () => { this.start({ ...DEFAULTS, tables, ...config }); for (let i = 0; i < 900 && this.stepAt < 1; i++) this.advance(); this.advance(2); this.warmUp(12) },
@@ -278,6 +434,19 @@ class Fixture {
       held: () => { play(); this.tables[Math.min(2, tables - 1)].held = { code: 'too-slow', text: TEXT.tooSlow, canRetry: true }; this.totals.late += 3; this.tables[Math.min(2, tables - 1)].stats.late += 3 },
       'held-two': () => { play(); this.tables[0].held = { code: 'user', text: TEXT.hold, canRetry: true }; this.tables[Math.min(4, tables - 1)].held = { code: 'sync', text: TEXT.sync, canRetry: true } },
       stopped,
+      'your-turn': () => mine((turn) => !turn.canCheck && turn.sizes.length > 3),
+      'your-check': () => mine((turn) => turn.canCheck && turn.sizes.length > 2),
+      'your-first-turn': () => mine(),
+      'your-call-all-in': () => mine((turn, t) => !turn.canRaise && turn.callAmount === t.t.players[0].stack),
+      'your-short-stack': () => mine((turn) => turn.canRaise && turn.sizes.length === 1),
+      'your-wait': () => { mine((turn) => !turn.canCheck); const t = this.tables[0]; for (let i = 0; i < 400 && !(t.status === 'thinking' && t.t.players[0].cards.length && !t.t.players[0].folded && t.actions.length > 3); i++) { if (t.status === 'your-turn') this.book(t, t.actYou({ type: t.t.legal().canCheck ? 'check' : 'call' })); else this.stepTable(t) } },
+      'your-hand-over': () => { this.start({ ...DEFAULTS, ...config, you: true }); this.untilOver((t) => t.review.length > 1 && t.review.some((x) => x.loss > 0) && t.review.some((x) => x.loss === 0)); this.warmUp(30) },
+      // three earlier sessions, one of them of the version before, and what was saved from them
+      history: () => { for (const more of [{ mode: 'tournament', payouts: 'top3', seats: 6 }, { mode: 'cash', straddle: true, rake: 5, rakeCap: 3, stackBB: 100 }, {}]) { this.start({ ...DEFAULTS, tables: 2, ...more }); this.passChecks(); this.advance(400); this.stop() }
+        for (const h of this.past[1].hands) for (const p of h.players) { delete p.before; delete p.ante; delete p.blind }      // the first session: as 6.12 wrote it
+        this.past.forEach((s, i) => { s.startedAt = Date.now() - (i + 1) * 9e7; s.hands.forEach((h, k) => { h.endedAt = s.startedAt + k * 41000 }) }); play() },
+      saves: () => { this.warmUp(40); this.saved = [savedGame({ ...DEFAULTS, tables: 1, mode: 'tournament', you: true }, 43, Date.now() - 36e5), savedGame({ ...DEFAULTS, tables: 4, mode: 'cash', stackBB: 100, seats: 6 }, 1204, Date.now() - 9e7), { ...savedGame({ ...DEFAULTS, tables: 10, mode: 'tournament' }, 87, Date.now() - 20e7), text: TEXT.damaged }, savedGame({ ...DEFAULTS, tables: 2, mode: 'tournament', seats: 3 }, 9, Date.now() - 30e7), savedGame({ ...DEFAULTS, tables: 1, mode: 'cash' }, 1, Date.now() - 40e7)].map((g, i) => ({ id: 'game-0' + i, ...g }))
+        this.profiles = [{ name: 'My evening game', config: validateConfig({ ...DEFAULTS, tables: 1, mode: 'cash', stackBB: 100, you: true, straddle: true, rake: 5, rakeCap: 3 }) }, { name: 'Quick tournament', config: validateConfig({ ...DEFAULTS, tables: 2, mode: 'tournament', blinds: 'turbo', levelHands: 5, payouts: 'top2', stackBB: 30, speed: 'fast' }) }] },
       emergency: () => { play(); this.emergency() },
       'emergency-idle': () => { this.warmUp(20); this.emergency('the keys Ctrl+Alt+F12') },
       'solver-blocked': () => { this.warmUp(20); this.scene_solver() },
@@ -330,7 +499,7 @@ class Fixture {
 
   text() {
     const held = this.tables.filter((t) => t.held).length
-    return { idle: 'Ready to start', checking: this.stepAt === 0 ? 'Checking table 1' : 'Opening ' + plural(this.tables.length, 'table'), running: plural(this.tables.length - held, 'table') + ' playing' + (held ? ', ' + held + ' on hold' : ''), paused: 'Paused', stopped: 'Stopped', emergency: 'Emergency stop' }[this.state_]
+    return { idle: 'Ready to start', checking: this.stepAt === 0 ? 'Checking table 1' : 'Opening ' + plural(this.tables.length, 'table'), running: this.config && this.config.you ? held ? 'Your table is on hold' : 'You are playing' : plural(this.tables.length - held, 'table') + ' playing' + (held ? ', ' + held + ' on hold' : ''), paused: 'Paused', stopped: 'Stopped', emergency: 'Emergency stop' }[this.state_]
   }
   step() {
     if (!this.config || !(this.state_ === 'checking' || (this.state_ === 'paused' && this.before === 'checking'))) return null
@@ -339,13 +508,13 @@ class Fixture {
   }
   state() {
     const s = this.state_, open = this.playing || s === 'paused', ready = this.solver.status === 'ready', quiet = s === 'paused' ? 'paused' : this.playing ? null : 'stopped', last = (k) => this.series[k][this.series[k].length - 1] ?? null, thinking = this.tables.filter((t) => t.status === 'thinking' && this.playing).length, { waits } = this
-    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12', build: '0123456789abcdef', launcher: true, hotkey: this.hotkey },
-      session: { id: this.config ? 'fixture' : null, state: s, text: this.text(), reason: s === 'paused' && ready && /^solver-/.test(this.reason.code) ? READY_AGAIN : this.reason, waits: waits && waits[1], can: { start: ready && !open && s !== 'emergency' && !waits, pause: this.playing, resume: s === 'paused' && ready && !waits, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
+    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.13', build: '0123456789abcdef', launcher: true, hotkey: this.hotkey },
+      session: { id: this.config ? this.id : null, state: s, text: this.text(), reason: s === 'paused' && ready && /^solver-/.test(this.reason.code) ? READY_AGAIN : this.reason, waits: waits && waits[1], can: { start: ready && !open && s !== 'emergency' && !waits, pause: this.playing, resume: s === 'paused' && ready && !waits, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
         config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, p50: this.config ? this.timing.view().p50 : null, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
       performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
-      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false } }
+      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles }, saves: this.saved.length }
     return this.patch ? this.patch(out) || out : out
   }
 
@@ -384,6 +553,7 @@ class Fixture {
     const name = req.method + ' ' + url.pathname
     if (url.pathname !== '/api/stream') this.requests.push({ name, query: Object.fromEntries(url.searchParams), body: data })
     if (this.delay) await new Promise((r) => setTimeout(r, this.delay))
+    if (this.refuse[name]) return json(409, { ok: false, code: 'no', message: this.refuse[name] })
     if (this.failNext && req.method === 'POST') { const f = this.failNext; this.failNext = null; return json(409, { ok: false, code: f.code || 'no', message: f.message }) }
     if (name === 'GET /api/stream') {
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8'); res.write(JSON.stringify(this.state()) + '\n'); this.streams.add(res); req.on('close', () => this.streams.delete(res)); return
@@ -393,6 +563,10 @@ class Fixture {
     try {
       switch (name) {
         case 'GET /api/state': return json(200, { ok: true, ...this.state() })
+        case 'GET /api/saves': return json(200, { ok: true, saves: this.saved.map(({ id, savedAt, mode, tables, seats, hands, text }) => ({ id, savedAt, mode, tables, seats, hands, text })) })
+        case 'GET /api/sessions': return json(200, { ok: true, sessions: this.sessions().map((s) => ({ id: s.id, startedAt: s.startedAt, source: s.source, mode: s.config.mode, tables: s.config.tables, seats: s.config.seats, current: !!s.current })) })
+        case 'GET /api/hands': return json(200, { ok: true, ...this.pastHands(url.searchParams) })
+        case 'GET /api/replay': return json(200, { ok: true, ...this.replay(url.searchParams) })
         case 'GET /api/history': return json(200, { ok: true, decisions: kept.filter(mine).slice(-limit).reverse(), hands: platform ? [] : this.hands.filter(mine).slice(-limit).reverse(), stats: this.stats() })
         case 'GET /api/export/decisions.csv': return send('text/csv; charset=utf-8', named('EightMax-decisions.csv'), '\ufeffTime (UTC),Table\r\n' + kept.map((d) => new Date(d.time).toISOString() + ',' + d.table).join('\r\n') + '\r\n')
         case 'GET /api/export/session.json': return send('application/json', named('EightMax-session.json'), JSON.stringify({ format: 'eightmax-workbench-session', decisions: kept }))
@@ -404,6 +578,12 @@ class Fixture {
         case 'POST /api/session/emergency': this.emergency(); break
         case 'POST /api/session/reset': this.clear(); break
         case 'POST /api/session/speed': this.setSpeed(data.speed); break
+        case 'POST /api/table/act': this.act(data); break
+        case 'POST /api/table/hint': await this.advise(data); break
+        case 'POST /api/save/continue': this.goOn(data.id); break
+        case 'POST /api/save/delete': this.deleteGame(data.id); break
+        case 'POST /api/profile/save': this.saveProfile(data.name, data.config); break
+        case 'POST /api/profile/delete': this.deleteProfile(data.name); break
         case 'POST /api/table/hold': this.hold(data.table); break
         case 'POST /api/table/release': this.release(data.table); break
         case 'POST /api/settings': this.showCards = data.showCards; this.changed(); break
@@ -442,6 +622,9 @@ class Fixture {
   }
 }
 
+/** A saved game as the list shows it. */
+function savedGame(c, hands, savedAt) { return { savedAt, mode: c.mode, tables: c.tables, seats: c.seats, hands, text: (c.mode === 'tournament' ? 'Tournament' : 'Cash game') + ', ' + plural(c.tables, 'table') + ', ' + c.seats + ' players' + (c.tables > 1 ? ' each' : '') + ', ' + hands.toLocaleString('en-US') + (hands === 1 ? ' hand' : ' hands') + ' played', config: c } }
+
 /** { text, result } of a finished test, with the same fields as the app. problem: a slow PC, long test. */
 function checkResult(problem = false) {
   const GOOD = 'Every action was correct and in time.', SLOW = 'Too many decisions took longer than 1.5 seconds.', load = { memory: 31, memoryMax: 32, gpu: 3, gpuMax: 6, appMB: 170, appMBMax: 181, rulesCheck: null, events: {} }
@@ -457,5 +640,5 @@ module.exports = { Fixture, SimTable, said, FILES, HEADERS, DEFAULTS }
 if (require.main === module) {
   const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1] }
   const f = new Fixture()
-  f.listen(Number(arg('port', 0))).then((url) => { f.scene(arg('scene', 'playing'), { tables: Number(arg('tables', 10)) }); f.live = true; if (f.playing) f.run(); console.log(url) })
+  f.listen(Number(arg('port', 0))).then((url) => { f.scene(arg('scene', 'playing'), { tables: Number(arg('tables', 10)), mode: arg('mode', 'practice'), you: process.argv.includes('--you') }); f.live = true; if (f.playing) f.run(); console.log(url) })
 }

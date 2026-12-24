@@ -1,0 +1,223 @@
+'use strict'
+// The user plays a seat: the buttons, the amount, the keys, help from the solver, the look back after the hand, and
+// everything that can come between: a slow or refused answer, a double click, a pause, a lost connection, a new hand.
+//   node --test tests/ui/seat.test.js
+const { test, before } = require('node:test'), assert = require('node:assert/strict'), { registerHooks } = require('node:module')
+const { ui, FAILED_REQUEST } = require('./browser.js')
+
+registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
+let S
+before(async () => { S = await import('../../app/ui/seat.js') })
+
+const ACT = 'POST /api/table/act', HINT = 'POST /api/table/hint', one = (chips, bb) => (Math.round(chips / bb * 10 + 1e-9) / 10).toFixed(1)
+const turnOf = (d) => d.f.state().tables[0].turn, big = (d) => d.f.state().tables[0].bb, asked = (d, name = ACT) => d.f.requests.filter((r) => r.name === name).map((r) => r.body), focus = (d) => d.page.evaluate(() => document.activeElement.id || document.activeElement.className)
+const word = (d, name) => d.text('.move.' + name + ' .say'), can = (d) => d.page.evaluate(() => ['fold', 'call', 'raise', 'all-in'].filter((n) => !document.querySelector('.move.' + n).disabled).join(' '))
+const ready = (d) => d.page.waitForFunction(() => !document.querySelector('.move.call').disabled), shut = (d) => d.page.waitForFunction(() => document.querySelector('.move.call').disabled)
+/** The others play on until the user has to act again, and the page shows it. */
+const next = async (d, wanted) => { d.f.untilTurn(wanted); d.f.push(); await d.drawn(); await ready(d); return turnOf(d) }
+/** The user may act now, or the hand moves on until it is so. */
+const HAND = (t) => ({ table: 1, hand: t.hand, revision: t.revision })
+
+// ---- amounts, without a browser
+
+test('the amount: steps of the slider, the number in the field, the limits', () => {
+  const turn = (minRaiseTo, maxRaiseTo) => ({ minRaiseTo, maxRaiseTo })
+  assert.deepEqual([[200, 1300], [200, 2500], [200, 6200], [200, 13000], [200, 60000], [200, 1e6], [200, 1e8]].map(([a, b]) => S.stepOf(turn(a, b), 100)), [10, 50, 50, 500, 500, 10000, 50000]); assert.equal(S.stepOf(turn(2, 9), 2), 1, 'never less than one chip')
+  assert.deepEqual([0, 200, 224, 226, 1284, 99999].map((x) => S.snap(x, turn(200, 1287), 100)), [200, 200, 220, 230, 1280, 1287]); assert.deepEqual([S.inField(250, 100), S.inField(2475, 100), S.inField(1005, 100), S.inField(333, 150)], ['2.5', '24.8', '10.1', '2.2'])
+  const t = turn(235, 2487); for (const [text, chips] of [['2.4', 235], ['2.35', 235], ['24.9', 2487], ['24.87', 2487], ['5', 500], [' 7.25 ', 725], ['2.3', null], ['25', null], ['', null], ['abc', null], ['-3', null], ['1e1', 1000], ['Infinity', null]]) assert.equal(S.chipsOf(text, t, 100), chips, JSON.stringify(text))
+  // what the page writes into the field is always allowed, and read again it is the same text
+  for (const bb of [2, 7, 100, 125, 3750]) for (let least = bb; least < 9 * bb; least += Math.ceil(bb / 3)) { const x = turn(least, least * 7 + 3); for (const chips of [x.minRaiseTo, x.maxRaiseTo]) assert.equal(S.chipsOf(S.inField(chips, bb), x, bb), chips, [bb, chips].join()); for (let c = x.minRaiseTo; c < x.maxRaiseTo; c += S.stepOf(x, bb)) { const back = S.chipsOf(S.inField(c, bb), x, bb); assert.ok(back !== null && S.inField(back, bb) === S.inField(c, bb), [bb, c, back].join()) } }
+})
+
+// ---- the buttons
+
+ui('your turn: the buttons say what they do, in every kind of situation', { scene: 'your-turn' }, async (d) => {
+  for (const [scene, config] of [['your-turn', {}], ['your-turn', { mode: 'cash', stackBB: 100, straddle: true, seats: 5 }], ['your-turn', { mode: 'tournament', payouts: 'top3', blinds: 'turbo', levelHands: 2 }], ['your-check', {}], ['your-first-turn', {}]]) {
+    await d.scene(scene, config); await ready(d); const t = turnOf(d), bb = big(d), where = scene + JSON.stringify(config), bet = t.currentBet === 0
+    assert.equal(await d.text('.move-head [role=status]'), 'Your turn ' + (t.canCheck ? 'Checking is free.' : one(t.callAmount, bb) + ' BB to call.') + ' The pot is ' + one(t.pot, bb) + ' BB.', where); assert.equal(await can(d), t.canCheck ? 'call raise all-in' : 'fold call raise all-in', where)
+    assert.deepEqual([await word(d, 'fold'), await word(d, 'call'), await word(d, 'raise'), await word(d, 'all-in')], ['Fold', t.canCheck ? 'Check' : 'Call ' + one(t.callAmount, bb) + ' BB', (bet ? 'Bet ' : 'Raise to ') + one(t.sizes[0].to, bb) + ' BB', 'All-in ' + one(t.maxRaiseTo, bb) + ' BB'], where)
+    assert.deepEqual(await d.page.locator('.sizes button').allInnerTexts(), t.sizes.slice(0, -1).map((x) => x.label), where); assert.equal(await d.page.locator('.sizes button[aria-pressed=true]').innerText(), t.sizes[0].label); assert.equal(await d.page.inputValue('#move-amount'), one(t.sizes[0].to, bb))
+    assert.deepEqual(await d.page.evaluate(() => { const f = document.getElementById('move-amount'); return [f.min, f.max, f.labels[0].textContent.includes('in big blinds')] }), [one(t.minRaiseTo, bb), one(t.maxRaiseTo, bb), true])
+  }
+  await d.scene('your-check'); await ready(d); assert.equal(await d.page.locator('.move.fold').getAttribute('title'), 'Checking is free, so there is no need to fold.')
+  await d.scene('your-call-all-in'); await ready(d); assert.equal(await can(d), 'fold call'); assert.equal(await word(d, 'call'), 'Call all-in, ' + one(turnOf(d).callAmount, big(d)) + ' BB'); assert.equal(await d.page.locator('.sizes button').count(), 0); assert.equal(await d.$('move-amount').isEnabled(), false); assert.equal(await d.$('move-slide').isEnabled(), false)
+  // so few chips that no size makes sense: only the least raise, or only all-in
+  await d.scene('your-short-stack'); let t = await next(d, (x) => x.sizes.length === 1 && x.minRaiseTo < x.maxRaiseTo); assert.equal(await d.page.locator('.sizes button').count(), 0); assert.equal(await word(d, 'raise'), (t.currentBet ? 'Raise to ' : 'Bet ') + one(t.minRaiseTo, big(d)) + ' BB')
+  t = await next(d, (x) => x.canRaise && x.minRaiseTo === x.maxRaiseTo); assert.equal(await can(d), (t.canCheck ? '' : 'fold ') + 'call all-in'); assert.equal(await word(d, 'raise'), t.currentBet ? 'Raise' : 'Bet'); assert.equal(await d.$('move-amount').isEnabled(), false)
+  await d.scene('your-wait'); await d.drawn(); assert.equal(await can(d), ''); assert.match(await d.text('.move-head [role=status]'), /^Please wait [A-Z+\d]+ is thinking\.$/); assert.equal(await d.page.locator('.move-head button').isEnabled(), false)
+  // the table shows it too, and the user sits at the bottom
+  for (const seats of [2, 3, 5, 8]) {
+    await d.scene('your-turn', { seats }).catch(() => d.scene('your-first-turn', { seats })); await ready(d); const at = await d.page.evaluate(() => { const all = [...document.querySelectorAll('.detail .seat')].map((s) => ({ you: s.querySelector('.you').checkVisibility(), y: s.getBoundingClientRect().bottom })); return { you: all.filter((s) => s.you).length, low: all.every((s) => s.you || s.y <= all.find((x) => x.you).y + 1) } }); assert.deepEqual(at, { you: 1, low: true }, seats + ' players')
+  }
+})
+
+ui('one press is one action, with the hand and the revision it was made for', { scene: 'your-turn' }, async (d) => {
+  const press = async (name, type, amount) => { const t = turnOf(d), n = asked(d).length; await d.page.click('.move.' + name); await d.page.waitForFunction((x) => !document.querySelector('.seat-bar').hasAttribute('data-turn') || x === null, null); await d.drawn(); assert.equal(asked(d).length, n + 1); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type, amount: typeof amount === 'function' ? amount(t) : amount }); const a = d.f.tables[0].actions.at(-1); assert.deepEqual([a.seat, a.type], [0, type]) }
+  await press('fold', 'fold', 0); await d.says('.move-head', /^You folded /); assert.equal(await can(d), '')
+  await next(d, (t) => !t.canCheck && t.canRaise); await press('call', 'call', 0)
+  await next(d, (t) => t.canCheck); await press('call', 'check', 0)
+  await next(d, (t) => t.sizes.length > 2); await press('raise', 'raise', (t) => t.sizes[0].to)
+  await next(d, (t) => t.sizes.length > 2); await d.page.click('.sizes button >> nth=1'); assert.equal(await word(d, 'raise'), (turnOf(d).currentBet ? 'Raise to ' : 'Bet ') + one(turnOf(d).sizes[1].to, big(d)) + ' BB'); await press('raise', 'raise', (t) => t.sizes[1].to)
+  await next(d, (t) => t.canRaise); await press('all-in', 'raise', (t) => t.maxRaiseTo); await d.says('.move-head', /^(You are all-in|The hand is over) /)
+})
+
+ui('a double click acts once, also when the next turn is there at once', { scene: 'your-turn' }, async (d) => {
+  d.f.delay = 250; await d.page.dblclick('.move.call'); assert.equal(await d.page.locator('.move.call').getAttribute('aria-busy'), 'true'); assert.equal(await can(d), '', 'nothing can be pressed while the answer is on its way'); await d.page.keyboard.press('f'); await d.page.keyboard.press('c'); await d.page.waitForTimeout(400); d.f.delay = 0; assert.equal(asked(d).length, 1)
+  // The other player answers without a pause: the new turn comes with the answer. The clock of the page stands still meanwhile.
+  await d.context.clock.install(); await d.page.reload(); await next(d, (t) => t.canCheck); const act = d.f.act; d.f.act = function (wish) { act.call(this, wish); this.untilTurn((t, table) => t.revision !== wish.revision || table.handNo !== wish.hand); this.push() }
+  await d.context.clock.pauseAt(Date.now() + 5000); const key = turnOf(d); await d.page.click('.move.call'); await d.page.waitForFunction(() => !document.querySelector('.move.call').hasAttribute('aria-busy')); await d.context.clock.runFor(100); assert.notDeepEqual(HAND(turnOf(d)), HAND(key)); assert.equal(await d.page.locator('.seat-bar').getAttribute('data-turn'), '')
+  assert.equal(await can(d), '', 'too early for a new decision'); await d.page.click('.move.call', { force: true }); await d.page.keyboard.press('c'); await d.context.clock.runFor(100); assert.equal(asked(d).length, 2)
+  await d.context.clock.runFor(400); assert.match(await can(d), /call/); await d.page.click('.move.call'); await d.context.clock.runFor(100); assert.equal(asked(d).length, 3); assert.deepEqual(asked(d).map((a) => a.hand + '/' + a.revision).filter((x, i, l) => l.indexOf(x) !== i), [], 'never twice for the same turn')
+})
+
+ui('a refused action shows its sentence, and the buttons come back', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  d.f.refuse[ACT] = 'The table did not confirm your action, so it was put on hold.'; await d.page.click('.move.call'); await d.says('#move-problem', 'The table did not confirm your action'); assert.equal(await d.$('move-problem').getAttribute('role'), 'alert'); await ready(d); assert.equal(await can(d), 'fold call raise all-in'); assert.equal(await d.page.locator('#notes .message').count(), 0, 'told once, beside the buttons')
+  // the words go away with the next press
+  delete d.f.refuse[ACT]; await d.page.click('.sizes button >> nth=1'); assert.equal(await d.$('move-problem').isVisible(), false); assert.match(await d.text('.move-head [role=status]'), /to call\. The pot is/)
+  // the hand has moved on, and this page does not know it yet: refused, then the new situation is there with the sentence for a moment
+  const old = turnOf(d), t = d.f.tables[0]; clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; d.f.book(t, t.actYou({ type: 'call' })); d.f.untilTurn(); const now = turnOf(d); assert.notEqual(now.revision, old.revision)
+  await d.page.click('.move.call'); await d.says('#move-problem', 'The table has moved on. Look at it again, then choose.'); assert.deepEqual(asked(d).at(-1), { ...HAND(old), type: 'call', amount: 0 }); d.f.pushTimer = null; d.f.push(); await d.drawn(); assert.equal(await d.$('move-problem').isVisible(), true, 'time to read it'); await ready(d)
+  await d.page.click('.move.call'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(now), type: now.canCheck ? 'check' : 'call', amount: 0 }); assert.equal(await d.$('move-problem').isVisible(), false)
+})
+
+ui('an answer that does not come: the page says so, and nothing is sent twice', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  await d.page.route('**' + ACT.slice(5), (r) => r.abort()); await d.page.click('.move.call'); await d.says('#move-problem', /The app did not answer|connection/i); await ready(d); assert.equal(asked(d).length, 0); await d.page.unroute('**' + ACT.slice(5)); await d.page.click('.move.call'); await shut(d); assert.equal(asked(d).length, 1)
+})
+
+// ---- the keys
+
+ui('keys: F folds, C checks or calls, R goes to the amount, Enter there raises', { scene: 'your-turn' }, async (d) => {
+  let t = turnOf(d); await d.page.keyboard.press('f'); await shut(d); await d.drawn(); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'fold', amount: 0 }])
+  t = await next(d, (x) => !x.canCheck && x.canRaise); await d.page.keyboard.press('C'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'call', amount: 0 })
+  t = await next(d, (x) => x.canCheck); let n = asked(d).length; await d.page.keyboard.press('f'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n, 'nothing is folded while checking is free'); await d.page.keyboard.press('c'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'check', amount: 0 })
+  t = await next(d, (x) => x.sizes.length > 2); await d.page.keyboard.press('r'); assert.equal(await focus(d), 'move-amount'); assert.equal(await d.page.evaluate(() => getSelection().toString() || document.activeElement.value), one(t.sizes[0].to, big(d)), 'the number is selected, so that typing replaces it')
+  const more = t.minRaiseTo + big(d); await d.page.keyboard.type(one(more, big(d))); await d.page.keyboard.press('Enter'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'raise', amount: Math.round(Number(one(more, big(d))) * big(d)) })
+  // letters in a field are letters; Esc leaves the field first and stops only then
+  t = await next(d, (x) => x.canRaise && x.minRaiseTo < x.maxRaiseTo); n = asked(d).length; await d.page.keyboard.press('r'); await d.page.keyboard.type('fcr'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n); await d.page.keyboard.press('Escape'); assert.equal(await focus(d), ''); assert.equal(d.posts().includes('/api/session/emergency'), false)
+  // with Ctrl, Alt or the Windows key they belong to the browser, a key that stays pressed counts once, and in a question or on another page nothing is played
+  for (const key of ['Control+f', 'Alt+c', 'Meta+r', 'Control+Shift+c']) await d.page.keyboard.press(key).catch(() => {}); await d.page.click('#leave-ask'); await d.page.keyboard.press('c'); await d.page.click('#leave-no'); await d.tab('help'); await d.page.keyboard.press('c'); await d.page.keyboard.press('f'); await d.tab('play'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n)
+  await d.page.keyboard.down('c'); for (let i = 0; i < 5; i++) await d.page.keyboard.down('c'); await d.page.keyboard.up('c'); await shut(d); await d.drawn(); assert.equal(asked(d).length, n + 1)
+  t = await next(d); await d.page.keyboard.press('Escape'); await d.says('#s-play dd', 'Emergency stop'); await d.page.keyboard.press('c'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n + 1)
+})
+
+ui('no key goes all-in by itself', { scene: 'your-call-all-in' }, async (d) => {
+  // a call for all chips: C only goes to the button, and Enter there is the second press
+  let t = turnOf(d); await d.page.keyboard.press('c'); await d.says('#move-problem', 'This call takes all your chips. Press Enter if you want it.'); assert.match(await focus(d), /\bcall\b/); await d.page.keyboard.down('c'); await d.page.keyboard.up('c'); await d.page.waitForTimeout(100); assert.deepEqual(asked(d), []); await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'call', amount: 0 }])
+  // the largest amount in the field: Raise is blocked, Enter goes to the button "All-in", also when the key stays pressed
+  await d.scene('your-turn'); await ready(d); t = turnOf(d); await d.page.keyboard.press('r'); await d.page.keyboard.type(one(t.maxRaiseTo, big(d))); await d.says('#move-problem', 'That would be all your chips. Use the button "All-in" for it.'); assert.equal(await can(d), 'fold call all-in')
+  await d.page.keyboard.down('Enter'); for (let i = 0; i < 6; i++) await d.page.keyboard.down('Enter'); await d.page.keyboard.up('Enter'); assert.match(await focus(d), /all-in/); await d.page.waitForTimeout(150); assert.equal(asked(d).length, 1); await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d).slice(1), [{ ...HAND(t), type: 'raise', amount: t.maxRaiseTo }])
+  // the button stands apart from the others
+  await d.scene('your-turn'); await ready(d); const gap = await d.page.evaluate(() => { const r = (n) => document.querySelector('.move.' + n).getBoundingClientRect(); return [r('call').left - r('fold').right, r('raise').left - r('call').right, r('all-in').left - r('raise').right] }); assert.ok(gap[2] >= 24 && gap[2] > 2 * Math.max(gap[0], gap[1]), JSON.stringify(gap))
+})
+
+// ---- the amount
+
+ui('the amount: sizes, field and slider always show the same, and the button says it', { scene: 'your-turn' }, async (d) => {
+  const t = turnOf(d), bb = big(d), low = t.minRaiseTo, high = t.maxRaiseTo, step = S.stepOf(t, bb), all = () => d.page.evaluate(() => { const f = document.getElementById('move-amount'), s = document.getElementById('move-slide'); return { field: f.value, slide: Number(s.value), said: s.getAttribute('aria-valuetext'), raise: document.querySelector('.move.raise .say').textContent.replace(/\u00a0/g, ' '), size: document.querySelector('.sizes [aria-pressed=true]')?.textContent ?? null } })
+  const shows = async (chips, size = null) => assert.deepEqual(await all(), { field: one(chips, bb), slide: chips, said: one(chips, bb) + ' big blinds', raise: 'Raise to ' + one(chips, bb) + ' BB', size })
+  await shows(t.sizes[0].to, t.sizes[0].label); for (const x of t.sizes.slice(0, -1)) { await d.page.getByRole('button', { name: x.label, exact: true }).click(); await shows(x.to, x.label) }
+  // the slider with the keys: one step, ten steps, to the ends; the last step is all-in, and that has a button of its own
+  await d.page.focus('#move-slide'); const from = t.sizes.at(-2).to; await d.page.keyboard.press('ArrowRight'); await shows(S.snap(from + step, t, bb)); await d.page.keyboard.press('ArrowLeft'); await d.page.keyboard.press('PageDown'); await shows(Math.max(low, S.snap(S.snap(from, t, bb) - 10 * step, t, bb)), (t.sizes.find((x) => x.to === Math.max(low, S.snap(S.snap(from, t, bb) - 10 * step, t, bb))) || { label: null }).label)
+  await d.page.keyboard.press('Home'); assert.equal((await all()).slide, low); await d.page.keyboard.press('ArrowDown'); assert.equal((await all()).slide, low, 'never below the least'); await d.page.keyboard.press('End'); assert.deepEqual([(await all()).slide, (await all()).raise, await can(d)], [high, 'Raise', 'fold call all-in']); await d.page.keyboard.press('ArrowUp'); assert.equal((await all()).slide, high)
+  await d.page.keyboard.press('ArrowLeft'); assert.equal(await d.$('move-problem').isVisible(), false); assert.match(await can(d), /raise/)
+  // the mouse on the slider gives round numbers
+  const box = await d.$('move-slide').boundingBox(); await d.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); const middle = (await all()).slide; assert.equal(middle % step, 0); assert.ok(Math.abs(middle - (low + high) / 2) < (high - low) * 0.06, String(middle)); assert.equal((await all()).field, one(middle, bb))
+  // typing: what stands there is what counts; the field is put in order when it is left
+  await d.page.fill('#move-amount', String(low / bb + 1.23)); assert.equal((await all()).field, String(low / bb + 1.23)); await d.page.keyboard.press('Tab'); assert.equal((await all()).field, one(Math.round(low + 1.23 * bb), bb))
+  for (const wrong of [one(low - 0.2 * bb, bb), one(high + bb, bb), '', '0', '-3']) {
+    await d.page.fill('#move-amount', wrong); assert.equal(await can(d), 'fold call all-in', JSON.stringify(wrong)); assert.equal((await all()).raise, 'Raise'); await d.page.press('#move-amount', 'Enter'); assert.equal(await d.text('#move-problem'), 'Please enter an amount from ' + one(low, bb) + ' to ' + one(high, bb) + ' BB.'); assert.equal(await d.$('move-amount').getAttribute('aria-invalid'), 'true'); assert.equal(await focus(d), 'move-amount')
+  }
+  await d.page.focus('#move-amount'); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type('2-3'); assert.equal(await can(d), 'fold call all-in'); await d.page.keyboard.press('Enter'); assert.equal(await d.$('move-problem').isVisible(), true); assert.deepEqual(asked(d), [])
+  // a new state of the same turn leaves the typing alone; Enter on the slider raises as well
+  await d.page.fill('#move-amount', one(low + bb, bb)); d.f.hands.length = 0; for (let i = 0; i < 3; i++) { d.f.sample(); d.f.changed(); d.f.push(); await d.drawn() } assert.equal((await all()).field, one(low + bb, bb)); assert.equal(await focus(d), 'move-amount'); await d.page.focus('#move-slide'); await d.page.keyboard.press('Enter'); await shut(d); assert.equal(asked(d).at(-1).type, 'raise'); assert.equal(asked(d).at(-1).amount, S.chipsOf(one(low + bb, bb), t, bb))
+})
+
+ui('amounts that are no round number of big blinds: exactly the limits of the app are sent', { scene: 'your-turn', config: { mode: 'tournament', blinds: 'own', levels: [{ sb: 63, bb: 127, ante: 13, hands: 200 }], stackBB: 24 } }, async (d) => {
+  let t = await next(d, (x) => x.canRaise && x.minRaiseTo % 127 && x.sizes.length > 1); const bb = big(d); assert.equal(bb, 127); await d.page.fill('#move-amount', one(t.minRaiseTo, bb)); await d.page.press('#move-amount', 'Enter'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'raise', amount: t.minRaiseTo })
+  t = await next(d, (x) => x.canRaise && x.sizes.length > 1); await d.page.fill('#move-amount', one(t.maxRaiseTo, bb)); await d.says('#move-problem', 'That would be all your chips.'); await d.page.click('.move.all-in'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'raise', amount: t.maxRaiseTo }); assert.equal(d.faults.length, 0)
+})
+
+// ---- help and the look back
+
+ui('"What would the solver do?": asked once, thinking, the answer with estimates and shares', { scene: 'your-turn', setup: (f) => { f.adviceMs = 400 } }, async (d) => {
+  const t = turnOf(d), bb = big(d), help = 'section[aria-label="What the solver would do"]'; assert.equal(await d.page.locator(help).isVisible(), false); await d.page.locator('.move-head button').dblclick(); await d.says(help, 'What would the solver do? The solver is thinking. It plays this hand to its end some thousand times.'); assert.equal(await d.page.locator('.move-head button').isEnabled(), false); assert.match(await can(d), /call/, 'the user may act without waiting for it')
+  await d.says(help, 'It takes this most often here. It sees only what you see, and its numbers are estimates.'); assert.deepEqual(asked(d, HINT), [HAND(t)]); const { hint } = turnOf(d), best = [...hint.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual([hint.type, hint.amount], [best.type, best.amount])
+  assert.match(await d.text(help + ' h2'), { fold: /^The solver would fold$/, call: /^The solver would call$/, raise: /^The solver would (raise to [\d.]+ BB|go all-in)$/ }[hint.type]); const rows = await d.page.evaluate((x) => [...document.querySelectorAll(x + ' .choices li')].map((l) => ({ name: l.querySelector('.name').textContent.replace(/\u00a0/g, ' '), value: l.querySelector('.value').textContent, share: l.querySelector('.share').textContent.replace(/\u00a0/g, ' '), chosen: l.hasAttribute('data-chosen'), said: l.getAttribute('aria-label') })), help)
+  assert.equal(rows.length, hint.choices.length); hint.choices.forEach((c, i) => { const x = Math.abs(c.ev).toFixed(2); assert.equal(rows[i].value, x === '0.00' ? x : (c.ev > 0 ? '+' : '−') + x); assert.equal(rows[i].chosen, c === best); assert.match(rows[i].share, c.share ? /^\d+ of 100 times$/ : /^never$/); if (c === best) assert.match(rows[i].said, /taken most often$/) })
+  await d.says(help, 'The solver mixes its play so that it cannot be read.'); assert.equal(await d.page.locator('.move-head button').isEnabled(), false, 'the answer is there already'); await d.clean('the hint')
+  // with the next turn the old answer goes away
+  await d.page.click('.move.call'); await next(d); assert.equal(await d.page.locator(help).isVisible(), false); assert.equal(await d.page.locator('.move-head button').isEnabled(), true)
+})
+
+ui('help that is refused, fails or comes too late', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  const ask = d.page.locator('.move-head button'), help = d.page.locator('section[aria-label="What the solver would do"]')
+  d.f.refuse[HINT] = 'It is not your turn.'; await ask.click(); await d.says('#move-problem', 'It is not your turn.'); await ready(d); assert.equal(await ask.isEnabled(), true); delete d.f.refuse[HINT]
+  d.f.adviceFails = true; await ask.click(); await d.says('section[aria-label="What the solver would do"]', 'The solver could not answer. Please try again.'); assert.equal(await ask.isEnabled(), true, 'it can be asked again'); d.f.adviceFails = false; await ask.click(); await d.says('section[aria-label="What the solver would do"]', 'It takes this most often here.')
+  // the user acts first: what comes later belongs to a hand that has moved on
+  await d.page.click('.move.call'); await next(d); d.f.adviceMs = 700; await ask.click(); await d.says('section[aria-label="What the solver would do"]', 'The solver is thinking.'); await d.page.click('.move.call'); await next(d); await d.page.waitForTimeout(900); await d.drawn(); assert.equal(await help.isVisible(), false); assert.equal(await d.$('move-problem').isVisible(), false); assert.match(await can(d), /call/)
+})
+
+ui('after the hand: what you did, what the solver would have preferred, and how much that was, without blame', { scene: 'your-hand-over' }, async (d) => {
+  const look = 'section[aria-label="Your decisions"]', view = () => d.f.state().tables[0], t = view(), lost = t.review.reduce((s, x) => s + x.loss, 0); await d.says(look, 'Your decisions in hand ' + t.hand); await d.says('.move-head', /^The hand is over /); assert.equal(await can(d), '')
+  await d.says(look, 'Estimated loss in this hand: ' + lost.toFixed(2)); await d.says(look, 'All of this is an estimate. The solver knew only what you knew, not the cards of the others.')
+  const rows = await d.page.evaluate((x) => [...document.querySelectorAll(x + ' .seen summary')].map((s) => s.textContent.replace(/[\u00a0\s]+/g, ' ').trim()), look); assert.equal(rows.length, t.review.length)
+  t.review.forEach((x, i) => { assert.match(rows[i], /^(Before the flop|On the flop|On the turn|On the river): you (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB)\. /); assert.match(rows[i], x.loss < 0.005 ? /The solver saw nothing better\.$/ : /The solver would rather (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB)\. Estimated loss: \d+\.\d\d BB\.$/); assert.doesNotMatch(rows[i], /mistake|wrong|bad|error/i) })
+  // the values behind each decision, with the keyboard too
+  assert.equal(await d.page.locator(look + ' .choices:visible').count(), 0); await d.page.focus(look + ' .seen summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator(look + ' .choices:visible').count(), 1); assert.equal(await d.page.locator(look + ' .choices:visible li').count(), t.review[0].choices.length); assert.match(await d.page.locator(look + ' .choices:visible li[data-chosen]').first().getAttribute('aria-label'), /your choice$/); await d.clean('the look back')
+  // the cards of everybody who showed them are open now, and the review stays while the next hand is dealt and played
+  await next(d); assert.equal(view().review, null); await d.says(look, 'Your decisions in hand ' + t.hand); assert.equal(await d.page.locator(look + ' .choices:visible').count(), 1, 'what was opened stays open')
+  await d.page.getByRole('button', { name: 'Look at this hand again' }).click(); await d.page.waitForFunction(() => document.querySelector('#p-history').checkVisibility() && document.querySelector('.player')?.checkVisibility()); await d.says('.player-head', 'Table 1, hand ' + t.hand); assert.deepEqual(d.f.requests.filter((r) => r.name === 'GET /api/replay').at(-1).query, { session: d.f.id, table: '1', hand: String(t.hand) })
+  await d.tab('play'); d.f.untilOver((x) => x.handNo > t.hand); d.f.push(); await d.says(look, 'Your decisions in hand ' + view().hand)
+})
+
+ui('the look back when the solver is late, answers only a part, or there was nothing to decide', { scene: 'your-hand-over' }, async (d) => {
+  const look = 'section[aria-label="Your decisions"]', shown = () => d.page.locator(look).isVisible(), all = d.f.state().tables[0].review, change = async (review) => { d.f.patch = (s) => { s.tables[0].review = review; return s }; d.f.push(); await d.drawn() }
+  await d.page.reload(); d.f.patch = (s) => { s.tables[0].review = null; return s }; await d.page.reload(); await d.drawn(); await d.says(look, 'The solver is looking at them.'); assert.equal(await d.page.locator(look + ' button:visible').count(), 0)
+  await change(all.slice(1)); await d.says(look, 'The solver did not answer in time for 1 of ' + all.length + '.'); assert.equal(await d.page.locator(look + ' .seen > li').count(), all.length - 1); await change([]); await d.says(look, 'The solver did not answer in time for ' + all.length + ' of ' + all.length + '.'); assert.doesNotMatch(await d.text(look), /nothing better|Estimated loss/); await change(all.map((x) => ({ ...x, loss: 0 }))); await d.says(look, 'The solver saw nothing better.')
+  // prizes are told in percent
+  await change(all.map((x) => ({ ...x, loss: 0.5, evUnit: 'prize' }))); await d.says(look, 'Estimated loss in this hand: ' + (all.length * 0.5).toFixed(2) + '% of the prizes.'); await d.says(look, 'Estimated loss: 0.50% of the prizes.')
+  // a hand without a decision of the user has no look back, and a new game forgets the old one
+  d.f.patch = null; await d.scene('your-wait'); await d.drawn(); d.f.patch = (s) => { const t = s.tables[0]; t.review = null; t.actions = t.actions.filter((a) => a.seat !== 0); t.result = { text: 'BTN wins 2.0 BB', showdown: false, winners: [] }; return s }; d.f.push(); await d.drawn(); assert.equal(await shown(), false)
+})
+
+// ---- what can come between
+
+ui('Pause, Stop, Emergency stop and a lost connection in the middle of a turn', { scene: 'your-turn', allow: FAILED_REQUEST, media: { reducedMotion: 'reduce' } }, async (d) => {
+  const head = (words) => d.says('.move-head', words), t = turnOf(d); await d.says('#run-what', /^1 table with you in seat 1, practice hands, 8 players/); await d.says('#s-play dd', 'You are playing')
+  await d.page.click('.sizes button >> nth=1'); const wanted = await d.page.inputValue('#move-amount'); await d.page.click('#do-pause'); await head('Paused Press Resume to go on.'); assert.equal(await can(d), ''); assert.equal(await d.$('move-amount').isEnabled(), false); await d.page.keyboard.press('c'); await d.page.keyboard.press('f'); await d.page.waitForTimeout(100); assert.deepEqual(asked(d), [])
+  await d.page.click('#do-resume'); await head('Your turn'); await ready(d); assert.equal(await d.page.inputValue('#move-amount'), wanted, 'the chosen amount is still there'); assert.deepEqual(HAND(turnOf(d)), HAND(t))
+  // no connection: nothing to press, and afterwards the turn is still there
+  await d.f.vanish(); await head('No connection The buttons come back as soon as the app answers again.'); assert.equal(await can(d), ''); await d.f.comeBack(); await head('Your turn'); await ready(d)
+  // a table on hold: the reason stands on the table, with the button that helps
+  d.f.tables[0].held = { code: 'sync', text: 'The table did not confirm an action. "Try again" starts this table with a new hand.', canRetry: true }; d.f.push(); await head('This table is on hold'); assert.equal(await can(d), ''); await d.page.locator('.detail .notice button, .detail .held button').locator('visible=true').first().click(); await d.page.waitForFunction(() => !/on hold/.test(document.querySelector('.move-head').textContent)); assert.equal(d.posts().at(-1), '/api/table/release')
+  await next(d); await d.page.click('#do-emergency'); await head('Emergency stop Nothing is being played.'); assert.equal(await can(d), ''); await d.scene('your-turn'); await ready(d); await d.page.click('#do-stop'); await d.says('#s-play dd', 'Stopped'); assert.equal(await d.page.locator('.seat-bar').isVisible(), false, 'nothing to press after the end'); await d.clean('after Stop')
+})
+
+ui('the hand moves on or ends while the user still chooses', { scene: 'your-turn' }, async (d) => {
+  // another window of the same app acts: this one sees the new hand and forgets the amount of the old one
+  const t = turnOf(d); await d.page.fill('#move-amount', one(t.minRaiseTo + 3 * big(d), big(d))); d.f.act({ ...HAND(t), type: 'fold' }); d.f.push(); await d.says('.move-head', /^You folded/); assert.equal(await can(d), ''); assert.equal(await d.$('move-amount').isEnabled(), false)
+  const now = await next(d, (x) => x.sizes.length > 2); assert.ok(now.hand > t.hand); assert.equal(await d.page.inputValue('#move-amount'), one(now.sizes[0].to, big(d))); assert.equal(await d.page.locator('.sizes button[aria-pressed=true]').count(), 1)
+  await d.page.focus('#move-amount'); d.f.untilOver(); d.f.push(); await d.says('.move-head', /^The hand is over /); await d.page.keyboard.press('Enter'); await d.page.keyboard.press('c'); await d.page.waitForTimeout(100); assert.deepEqual(asked(d), [], 'the key was meant for a turn that is over')
+})
+
+ui('the user sees only the own cards until the hand is over, and all cards when out of the tournament', { scene: 'your-turn' }, async (d) => {
+  const cards = () => d.page.evaluate(() => [...document.querySelectorAll('.detail .seat')].map((s) => ({ you: s.querySelector('.you').checkVisibility(), faces: [...s.querySelectorAll('.card')].map((c) => c.dataset.face).join(), said: s.querySelector('.sr').textContent })))
+  let all = await cards(); assert.equal(all.length, 8); for (const s of all) { assert.equal(s.faces, s.you ? 'light,light' : 'back,back'); assert.equal(/ of (clubs|hearts|spades|diamonds)/.test(s.said), s.you); assert.equal(/your seat/.test(s.said), s.you) }
+  assert.equal(await d.page.locator('.switch:has(#show-cards)').isVisible(), false, 'there is nothing to choose'); assert.equal(await d.page.locator('.holdrow button').isVisible(), false); assert.equal(await d.page.locator('.detail .decision:visible').count(), 0); assert.equal(await d.page.locator('.detail-back').isVisible(), false); assert.equal(await d.$('grid').isVisible(), false)
+  // shown at the showdown
+  d.f.untilOver((x) => x.result.showdown && x.t.players.filter((p) => !p.folded).length > 1); d.f.push(); await d.says('.move-head', /^The hand is over /); all = await cards(); const seats = d.f.state().tables[0].seats; seats.forEach((s, i) => assert.equal(all[i].faces.startsWith('back'), !s.you && i !== 0 && s.folded, 'seat ' + i))
+  // out of the tournament: the others play on, open
+  await d.scene('your-turn', { mode: 'tournament', stackBB: 10, blinds: 'turbo', levelHands: 1 }); const table = d.f.tables[0]; for (let i = 0; i < 4000 && !d.f.state().tables[0].seats[0].out; i++) { if (table.status === 'your-turn') d.f.book(table, table.actYou(table.t.legal().canRaise ? { type: 'raise', amount: table.t.legal().maxRaiseTo } : { type: table.t.legal().canCheck ? 'check' : 'call' })); else d.f.stepTable(table) }
+  for (let i = 0; i < 200 && !(table.status === 'thinking' && d.f.state().tables[0].seats[0].out); i++) d.f.stepTable(table)
+  if (d.f.state().tables[0].seats[0].out) { d.f.push(); await d.says('.move-head', 'You are out The others play on until one player has all the chips. Then a new tournament starts.'); all = await cards(); all.forEach((s, i) => { if (!s.you && !d.f.state().tables[0].seats[i].out) assert.match(s.faces, /^(light|dark),(light|dark)$/) }); assert.equal(await can(d), ''); await d.clean('out of the tournament') } else assert.fail('the user never lost')
+})
+
+ui('two quick presses on different buttons, and a hint while acting: one action', { scene: 'your-turn', setup: (f) => { f.delay = 0 } }, async (d) => {
+  d.f.delay = 200; await d.page.evaluate(() => { document.querySelector('.move.call').click(); document.querySelector('.move.fold').click(); document.querySelector('.move.all-in').click() }); await shut(d); await d.page.waitForTimeout(350); assert.equal(asked(d).length, 1); assert.equal(asked(d)[0].type, 'call'); d.f.delay = 0
+  await next(d); await d.page.evaluate(() => { document.querySelector('.move-head button').click(); document.querySelector('.move.call').click() }); await shut(d); await d.drawn(); assert.equal(asked(d).length, 2); assert.equal(asked(d, HINT).length, 1); assert.equal(await d.page.locator('#notes .message').count(), 0)
+})
+
+ui('top speed for ten seconds with the keyboard: every press counts once', { scene: 'your-first-turn', live: true, config: { speed: 'max', seats: 3 }, allow: FAILED_REQUEST }, async (d, t) => {
+  const until = Date.now() + 10000; while (Date.now() < until) { const { turn } = d.f.state().tables[0]; if (turn && await d.page.evaluate(() => !document.querySelector('.move.call').disabled)) await d.page.keyboard.press(turn.canCheck ? 'c' : 'f'); else await d.page.waitForTimeout(15) }
+  await d.page.waitForTimeout(300); const { hand } = d.f.state().tables[0], mine = asked(d); t.diagnostic(mine.length + ' actions in ' + hand + ' hands'); assert.ok(mine.length >= 6 && hand >= 4, mine.length + ' actions in ' + hand + ' hands'); assert.equal(new Set(mine.map((a) => a.hand + '/' + a.revision)).size, mine.length, 'an action was sent twice'); assert.equal(await d.page.locator('#notes .message').count(), 0)
+})

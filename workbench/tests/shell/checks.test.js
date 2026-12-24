@@ -5,16 +5,18 @@ const { SERVICE, INPUTS, ROOT, folder, until, wait, processes } = require('./hel
 const { Diagnostics, PcTest, SolverCheck, PLAN, systemVersion } = require(path.join(SERVICE, 'checks.js')), { Solver } = require(path.join(SERVICE, 'solver.js')), { Session, defaults } = require(path.join(SERVICE, 'session.js'))
 const { History } = require(path.join(SERVICE, 'history.js')), { GPU_TEXT } = require(path.join(SERVICE, 'monitor.js'))
 
-const PIN = require(path.join(ROOT, 'tools/inputs.json')).linux['solver/mwcli'].sha256, SENTENCE = /^[A-Z0-9"].*[.…]$/
-const copy = () => { const exe = path.join(folder('solver'), 'mwcli'); fs.copyFileSync(path.join(INPUTS, 'linux/mwcli'), exe); fs.chmodSync(exe, 0o755); return exe }
+const PINS = require(path.join(ROOT, 'tools/inputs.json')), { version, build } = PINS.solver, PIN = PINS.linux['solver/mwcli'].sha256, SENTENCE = /^[A-Z0-9"].*[.…]$/
+/** The two files of the solver in a folder of their own. */
+const copy = () => { const dir = folder('solver'), exe = path.join(dir, 'mwcli'); for (const f of ['mwcli', 'live540.dat']) fs.copyFileSync(path.join(INPUTS, 'linux', f), path.join(dir, f)); fs.chmodSync(exe, 0o755); return exe }
+const beside = (exe) => path.join(path.dirname(exe), 'live540.dat')
 /** A stand-in for the solver program: a shell script with its own hash. */
-const script = (text) => { const exe = path.join(folder('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
+const script = (text) => { const exe = path.join(folder('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); fs.copyFileSync(path.join(INPUTS, 'linux/live540.dat'), beside(exe)); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
 const { EventEmitter } = require('node:events')
 
 function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, hotkey, launcher = true, restarted = 0, plan, slots } = {}) {
-  const solver = new Solver({ exe, sha256, slots }), solverCheck = new SolverCheck(solver), log = [], monitor = Object.assign(new EventEmitter(), { processor: { name: 'Test processor', threads: 8 }, gpu: { available: false, text: GPU_TEXT.none }, card: null })
+  const solver = new Solver({ exe, sha256, data: { file: beside(exe), sha256: PINS.linux['solver/live540.dat'].sha256 }, version, build, slots }), solverCheck = new SolverCheck(solver), log = [], monitor = Object.assign(new EventEmitter(), { processor: { name: 'Test processor', threads: 8 }, gpu: { available: false, text: GPU_TEXT.none }, card: null })
   const settings = { problem: null }, history = new History({ dir: path.join(data, 'history') }), study = { view: () => ({ status: 'off' }) }
-  const app = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12', build: '0123456789abcdef' }
+  const app = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.13', build: '0123456789abcdef' }
   const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data, files, ...(hotkey ? { hotkey } : {}), launcher, restarted, log: (t) => log.push(t) })
   const pc = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: path.join(data, 'reports'), app, log: (t) => log.push(t), plan })
   const beat = setInterval(() => monitor.emit('sample', { cpu: 40, memory: 30, gpu: null, p50: 1, p95: 1, appMB: 80 }), 200); test.after(() => clearInterval(beat))
@@ -46,8 +48,19 @@ test('problems with the solver program', async () => {
   const other = parts({ sha256: 'ab'.repeat(32) }); await other.diagnostics.run(); readable(other.diagnostics.view()); assert.match(other.row('solver').text, /damaged/); assert.equal(other.row('solver').action, 'repair-files')
   const blocked = parts(); fs.chmodSync(blocked.exe, 0o644); await blocked.diagnostics.run(); readable(blocked.diagnostics.view())
   assert.equal(blocked.row('solver').status, 'fail'); assert.equal(blocked.row('solver').action, 'open-windows-security'); assert.match(blocked.row('solver').fix, /Windows Security/); assert.equal(blocked.row('solver-answer').action, 'open-windows-security')
-  const wrong = parts(script('read x; echo \'{"build":"d93991ba8df8340a","id":1,"type":"fold","amount":0,"exact":true,"continueEV":1}\'')); await wrong.diagnostics.run(); readable(wrong.diagnostics.view())
+  const wrong = parts(script('read x; echo \'{"build":"' + build + '","mode":"5.40","id":1,"type":"fold","amount":0,"choices":[{"type":"fold","amount":0,"value":0,"share":1000}]}\'')); await wrong.diagnostics.run(); readable(wrong.diagnostics.view())
   assert.equal(wrong.row('solver').status, 'ok', 'the file itself is the right one'); assert.equal(wrong.row('solver-answer').status, 'fail'); assert.match(wrong.row('solver-answer').text, /wrong answer/)
+})
+
+test('the solver has two files: without the second one, or with a damaged one, it does not work either', async () => {
+  const p = parts({ plan: { quick: [{ tables: 1, ms: 300 }], long: [] } }), file = beside(p.exe), good = fs.readFileSync(file), rows = () => ['solver', 'solver-answer'].map((id) => p.row(id)), bad = Buffer.from(good); bad[bad.length - 7] ^= 1
+  for (const [what, change, status] of [['gone', () => fs.unlinkSync(file), 'missing'], ['damaged', () => fs.writeFileSync(file, bad), 'failed'], ['cut off', () => fs.writeFileSync(file, good.subarray(0, 1e6)), 'failed'], ['empty', () => fs.writeFileSync(file, ''), 'failed']]) {
+    change(); await p.diagnostics.run(); readable(p.diagnostics.view()); assert.equal(p.solver.status().status, status, what)
+    for (const r of rows()) { assert.deepEqual([r.status, r.action], ['fail', 'repair-files'], what); assert.match(r.text, /^A part of the solver is missing or damaged\. Open "Check & repair"/) } assert.deepEqual(processes(p.exe), [])
+    await p.pc.start('quick'); assert.match(p.pc.view().text, /^Not passed: the solver does not work\./, what); fs.writeFileSync(file, good); await p.diagnostics.run(); assert.deepEqual(rows().map((r) => r.status), ['ok', 'ok'], what)
+  }
+  // taken away while the program runs: noticed at the next question of a game, without a new run of the checks
+  fs.renameSync(file, file + '.away'); await p.solver.decide({ id: 1, wire: '1 0 1 50 100 10 0 0 0 0 0 0 2500 2500 0 0 0 0 0 0 50 49 0 0 0 0 0 0 0 0 0 0 0' }).catch(() => {}); assert.deepEqual(rows().map((r) => [r.status, r.action]), Array(2).fill(['fail', 'repair-files'])); readable(rows())
 })
 
 test('a solver that vanishes later, and one that comes back after a repair', async () => {
@@ -70,7 +83,7 @@ test('what the launcher says about the files', () => {
 
 test('the data folder, the disk, the memory and the processor', async (t) => {
   const file = path.join(folder('x'), 'not-a-folder'); fs.writeFileSync(file, ''); const p = parts({ data: file }); await p.diagnostics.run(); readable(p.diagnostics.view())
-  assert.equal(p.row('data-folder').status, 'fail'); assert.match(p.log.join(), /cannot be written/)
+  assert.equal(p.row('data-folder').status, 'fail'); assert.match(p.row('data-folder').text, /saved games and reports will be lost\.$/); assert.match(p.log.join(), /cannot be written/)
   const q = parts(), GIB = 1024 ** 3, disk = (free) => t.mock.method(fs.promises, 'statfs', async () => ({ bsize: 4096, bavail: Math.floor(free / 4096) })), memory = (free) => t.mock.method(os, 'freemem', () => free)
   for (const [bytes, status, text] of [[50 * GIB, 'ok', '50.0 GB'], [500 * GIB, 'ok', '500 GB'], [1.2 * GIB, 'warn', '1.2 GB'], [50e6, 'fail', '48 MB']]) { disk(bytes); const r = await q.diagnostics.checkDisk(); assert.equal(r.status, status); assert.ok(r.text.includes(text), r.text); assert.equal(!!r.fix, status !== 'ok') }
   for (const [bytes, status] of [[8 * GIB, 'ok'], [1 * GIB, 'warn'], [0.2 * GIB, 'fail']]) { memory(bytes); const r = await q.diagnostics.checkMemory(); assert.equal(r.status, status); assert.equal(!!r.fix, status !== 'ok') }
@@ -82,7 +95,7 @@ test('the data folder, the disk, the memory and the processor', async (t) => {
 test('settings and the emergency key are shown as they are now, not as they were at the last check', async () => {
   let works = null; const p = parts({ hotkey: () => works }); assert.equal(p.row('settings').status, 'running'); await p.diagnostics.run(); assert.equal(p.row('settings').status, 'ok'); assert.equal(p.row('key'), undefined)
   p.settings.problem = { text: 'Your settings could not be saved.', fix: 'Check that the disk is not full.' }; assert.deepEqual([p.row('settings').status, p.row('settings').text], ['warn', 'Your settings could not be saved.']); readable([p.row('settings')])
-  p.settings.problem = null; assert.deepEqual([p.row('settings').status, p.row('settings').fix], ['ok', null])
+  assert.equal(p.row('data-folder').text, 'Settings, history, saved games and reports can be saved.'); p.settings.problem = null; assert.deepEqual([p.row('settings').status, p.row('settings').fix], ['ok', null])
   works = true; assert.equal(p.row('key'), undefined); works = false; readable([p.row('key')]); assert.equal(p.row('key').status, 'warn'); assert.match(p.row('key').text, /Another program uses the keys Ctrl\+Alt\+F12/); assert.match(p.row('key').fix, /red button.*Esc key.*Emergency stop/)
 })
 
@@ -119,7 +132,7 @@ test('a short test with real tables: progress, result, report', async () => {
   const files = fs.readdirSync(path.join(p.data, 'reports')); assert.deepEqual(files, [result.file]); assert.match(result.file, /^pc-test-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-quick\.json$/)
   const { file, data } = await p.pc.report(), report = JSON.parse(data); assert.equal(file, result.file); assert.equal(data, fs.readFileSync(path.join(p.data, 'reports', file), 'utf8'))
   assert.equal(Object.keys(report)[0], 'readable'); const lines = report.readable.join('\n')
-  for (const x of ['EightMax Workbench 0.37.0, milestone 6.12, build 0123456789abcdef', 'RESULT: Passed.', 'Test processor, 8 logical processors', 'EightMax 5.39, build d93991ba8df8340a', 'Memory:', 'System:', 'no NVIDIA card found']) assert.ok(lines.includes(x), x)
+  for (const x of ['EightMax Workbench 0.37.0, milestone 6.13, build 0123456789abcdef', 'RESULT: Passed.', 'Test processor, 8 logical processors', 'EightMax ' + version + ', build ' + build, 'Memory:', 'System:', 'no NVIDIA card found']) assert.ok(lines.includes(x), x)
   assert.ok(!/undefined|null|NaN|\[object/.test(lines), lines)
   for (const secret of [os.hostname(), os.homedir() + '/', p.data, p.exe, '/tmp']) assert.ok(!data.includes(secret), 'the report contains ' + secret)
   assert.equal(p.history.counts.decisions, 0, 'the history of the user is not touched'); assert.equal(fs.existsSync(path.join(p.data, 'history')), false)

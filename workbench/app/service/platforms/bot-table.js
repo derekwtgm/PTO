@@ -6,11 +6,12 @@
 // Seats are the platform's own numbers. picture: the newest state of the table (facts not known are null)
 //   { hand, table, street: 0..3, pot, board: [card], actor: seat, seat: ours, cards: [card, card],
 //     players: [{ seat, stack, bet, dealtIn, folded }] }        bet = chips in front of the player in this betting round;
-//                                                               stack and bet may be null for players who are not dealt in
+//                                                               stack, bet and folded may be null for players who are not dealt in
 // turn: { hand, table, pot, board, offers: { fold, check, call: chips | null, raise: { min, max } | null, allIn: { amount: chips | null } | null, other: [names] } }
 //                                                               other = offered actions that the connector does not know
+const { Table } = require('../../engine/engine.js')
 const PM = require('../../engine/position-map.js')
-const { SEATS, STREETS, inBlinds } = require('../decision.js')
+const { SEATS, STREETS, capture, inBlinds } = require('../decision.js')
 const { Refusal } = require('../errors.js')
 
 const CARDS_OUT = Object.freeze([0, 3, 4, 5])      // cards on the table in each betting round
@@ -20,8 +21,27 @@ const refuse = (code, message) => { throw new Refusal(code, message) }
 const wrong = (message) => refuse('contradiction', message)
 const sameCards = (a, b) => a.length === b.length && a.every((c) => b.includes(c))
 
+/**
+ * Plays a hand once more by the rules of the simulator, from the chips before it to the last action. Returns what the next
+ * player sees then, or null when somebody could not have done that, or another player would have been to act.
+ */
+function replay({ sb, bb, ante, dealer, chips }, actions) {
+  try {
+    const t = new Table(1, 1, SEATS, { blinds: { sb, bb, ante } })
+    t.nextStacks = chips; t.dealer = (dealer + SEATS - 1) % SEATS    // the button moves on by one place when the hand starts
+    t.startHand()
+    for (const { seat, type, amount } of actions) {
+      if (t.actor !== seat) return null
+      t.execute(t.request(type, amount, 0), 0)
+    }
+    return t.status === 'playing' ? capture(t) : null
+  } catch { return null }                              // the engine refuses what the rules do not allow
+}
+
 class BotTable {
-  #name; #hand = null; #shown = null; #places = new Map(); #blinds = null; #count = 0; #unordered = false
+  #name; #hand = null; #shown = null; #places = new Map(); #blinds = null; #count = 0; #revision = 0
+  #unordered = false                                   // the seat numbers do not follow the order of play
+  #tells = false                                       // we have seen that this platform shows who has folded before the flop
 
   constructor(name) { this.#name = name }
 
@@ -30,8 +50,11 @@ class BotTable {
 
   /** A new hand starts. seat: ours. Everything but the hand may be null when the platform does not say it here. */
   begin({ hand, seat = null, dealer = null, sb = null, bb = null, ante = null }) {
+    this.#revision++
+    // seen: everybody who was shown in the hand. sure: up to now nothing about it is an assumption. big: the seat of the big blind
+    // when more than two play. whole: nobody can have folded before the first picture without our seeing it; null = not known yet.
     this.#hand = { id: hand, number: ++this.#count, seat, dealer, stated: { sb, bb, ante }, table: null, players: null, others: new Map(), why: null, broken: null, blinds: null, ante: 0,
-      cards: null, mine: null, over: false, actions: [], result: null, now: { street: 0, pot: 0, board: [], actor: null } }
+      seen: new Set(), sure: false, big: null, whole: null, cards: null, mine: null, over: false, actions: [], result: null, now: { street: 0, pot: 0, board: [], actor: null } }
   }
 
   /**
@@ -41,10 +64,16 @@ class BotTable {
   observe(s) {
     const h = this.#hand
     if (!h || !s.players || s.pot === null) return
+    this.#revision++
     if (h.over) return this.#settle(h, s)
     h.seat ??= s.seat
-    if (!h.players) { try { this.#open(h, s) } catch (e) { if (!(e instanceof Refusal)) throw e; h.why ??= e } }
+    for (const p of s.players) if (p.dealtIn || p.folded || p.bet > 0) h.seen.add(p.seat)
+    if (!h.players) try { this.#open(h, s) } catch (e) { if (!(e instanceof Refusal)) throw e; h.why ??= e }
     if (!h.players) return
+    if (s.street === 0 && s.actor !== null) {
+      if (h.seat !== null && s.players.some((p) => p.folded && p.seat !== h.seat)) this.#tells = true
+      h.whole ??= this.#whole(h, s)
+    }
     if (s.board) {
       if (!h.now.board.every((c, i) => i >= s.board.length || c === s.board[i])) h.broken = 'The cards on the table changed in the middle of the hand.'
       if (s.board.length < h.now.board.length) s = { ...s, board: h.now.board }
@@ -77,21 +106,43 @@ class BotTable {
     const { sb, bb, ante } = h.stated, stated = sb > 0 && bb >= sb, less = (p, blind) => Math.min(blind, p.stack + p.bet)
     if (stated && pair && (pair.small.bet !== less(pair.small, sb) || pair.big.bet !== less(pair.big, bb))) wrong('The blinds are said to be ' + sb + ' and ' + bb + ' chips, but the players put in ' + pair.small.bet + ' and ' + pair.big.bet + '.')
     // Not stated: what the two players put in, unless one of them had less than that; or as in the last hand at this table.
-    h.blinds = stated ? { sb, bb } : pair && pair.small.stack > 0 && pair.big.stack > 0 ? { sb: pair.small.bet, bb: pair.big.bet } : this.#blinds
+    const full = !!pair && pair.small.stack > 0 && pair.big.stack > 0
+    h.blinds = stated ? { sb, bb } : full ? { sb: pair.small.bet, bb: pair.big.bet } : this.#blinds
     if (!h.blinds) refuse('missing', this.#name + ' did not say how high the blinds are.')
     h.ante = antes.size ? ante : 0; h.table = s.table; h.why = null
     h.size = Math.max(2, ...[...this.#places.values()].map((place) => place + 1)); h.dealerPlace = dealer < 0 ? -1 : list[dealer].place
     // Two blinds, nobody has acted, and yet they are not beside the dealer: then the seat numbers do not follow the order of
-    // play. The decisions do not depend on it, but the names of the positions do. So this table gets none.
-    if (!pair && button >= 0 && bets.length === 2 && bets[0] !== bets[1] && dealt.every((p) => p.dealtIn && !p.folded)) this.#unordered = true
+    // play. The decisions do not depend on it, but the names of the positions do. So this table gets none. Two players have no
+    // order that could be wrong. There it only means that this dealer has the big blind, or, with any other bets, that he has raised.
+    const odd = !pair && button >= 0 && bets.length === 2 && bets[0] !== bets[1] && dealt.every((p) => p.dealtIn && !p.folded && p.stack + p.bet > 0) &&
+      (n > 2 || (list[button].now.bet === less(list[button].now, h.blinds.bb) && list[1 - button].now.bet === h.blinds.sb))
+    if (odd && n > 2) this.#unordered = true
     let labels = {}
-    if (dealer >= 0 && !this.#unordered) labels = PM.assign(Array.from({ length: h.size }, (_, i) => ({ status: list.some((p) => p.place === i) ? 'active' : 'empty' })), h.dealerPlace).positionOf
+    if (dealer >= 0 && !odd && !this.#unordered) labels = PM.assign(Array.from({ length: h.size }, (_, i) => ({ status: list.some((p) => p.place === i) ? 'active' : 'empty' })), h.dealerPlace).positionOf
     h.players = new Map(list.map(({ now: p, place }) => {
       const paid = antes.get(p.seat) || 0
       return [p.seat, { seat: p.seat, place, position: labels[place] || null, start: p.stack + p.bet + paid, stack: p.stack, bet: p.bet, total: 0, folded: false, last: null }]
     }))
     for (const { now: p, place } of places) if (!h.players.has(p.seat)) h.others.set(place, p)
+    // Of blinds that nobody has told, only those count that were the same in the last hand: two bets can also be a big blind without
+    // a small one and a raise. An announced ante that is not in the pot is a riddle, and whoever has folded already may have bought
+    // new chips since then. The old way of deciding can live with all that, a story cannot.
+    const known = stated || (full && this.#blinds?.sb === h.blinds.sb && this.#blinds.bb === h.blinds.bb)
+    h.sure = known && (antes.size > 0 || !(ante > 0)) && dealt.every((p) => p.dealtIn && !p.folded)
+    h.big = n > 2 ? list[(dealer + 2) % n].now.seat : null
     this.#blinds = h.blinds; this.#shown = h
+  }
+
+  /**
+   * Is it certain that nobody has folded before picture s without our seeing it? Some platforms do not say who has folded, and may
+   * begin to show a hand after its first action. There every seat between the big blind and the player to act has to be in the hand,
+   * or it has to be said that nobody there has folded. How many seats come after the highest number is not known. With two players the
+   * dealer has the small blind, so there was nobody else.
+   */
+  #whole(h, s) {
+    if (h.big === null) return true
+    for (let x = h.big + 1; x < s.actor; x++) if (!h.players.has(x) && s.players.find((p) => p.seat === x)?.folded !== false) return false
+    return s.actor > h.big
   }
 
   /** Who paid how much of the chips that are in the pot but in front of nobody. seat -> chips; empty without antes. */
@@ -133,15 +184,18 @@ class BotTable {
     const was = h.now, order = [...h.players.values()], n = order.length, first = Math.max(0, order.findIndex((p) => p.seat === was.actor))
     const moved = s.actor !== was.actor || s.street !== was.street
     let high = Math.max(...order.map((p) => p.bet), was.street === 0 ? h.blinds.bb : 0)
-    // Some platforms show the blinds one after the other. The second one is no action of its player.
+    // Some platforms show the blinds one after the other. The second one is no action of its player. And when its player is still
+    // named after that, he has not checked: before the flop the big blind acts last.
     const { sb, bb } = h.blinds, quiet = was.street === 0 && !h.actions.length, early = order.every((p) => p.bet <= sb)
     const blind = (p, to) => quiet && p.bet === 0 && (p.position ? /SB/.test(p.position) ? to <= sb : p.position === 'BB' && to <= bb : early && to <= bb)
+    let steps = 0
     for (let k = 0; k < n; k++) {
       const p = order[(first + k) % n], here = s.players.find((x) => x.seat === p.seat), gone = !here || here.folded || !here.dealtIn, e = here && here.stack !== null ? here : null
       const paid = e ? p.stack - e.stack : 0, to = p.bet + paid
-      const did = p.folded || (paid > 0 && blind(p, to)) ? null : gone ? ['fold', 0] : paid > 0 ? [to > high ? 'raise' : 'call', to > high ? to : 0] : p.seat === was.actor && moved && p.stack > 0 && p.bet >= high ? ['check', 0] : null
+      const did = p.folded || (paid > 0 && blind(p, to)) ? null : gone ? ['fold', 0] : paid > 0 ? [to > high ? 'raise' : 'call', to > high ? to : 0] : p.seat === was.actor && moved && p.stack > 0 && p.bet >= high && !(quiet && (sb < bb || p.position === 'BB')) ? ['check', 0] : null
       if (h.actions.length >= MOST_ACTIONS) h.broken = 'This hand does not come to an end.'
       else if (did && p.seat !== h.seat) {     // our own actions are entered when they are sent
+        steps++
         p.last = { type: did[0], amount: did[1] }
         h.actions.push({ street: STREETS[was.street], seat: p.place, position: p.position, type: did[0], amount: did[1], paid: did[0] === 'fold' ? 0 : paid, allIn: paid > 0 && e.stack === 0, ms: null })
       }
@@ -151,7 +205,9 @@ class BotTable {
       if (!p.folded && e) p.total = Math.max(p.total, p.start - e.stack)    // chips that a player buys after folding are not part of the hand
       if (gone) p.folded = true
       if (e || !here) { p.stack = e ? e.stack : 0; p.bet = e ? e.bet : 0 }
+      else if ((s.street ?? was.street) !== was.street) p.bet = 0      // folded and shown without chips: his bet went to the middle with all the others
     }
+    if (steps > 1) h.sure = false                      // pictures are missing in between: nobody can tell the order, or what else happened
   }
 
   /**
@@ -262,9 +318,29 @@ class BotTable {
       legal: { canCheck: to === bet, callAmount: Math.min(stack, to - bet), canRaise, minRaiseTo: canRaise ? raise.min : 0, maxRaiseTo: canRaise ? raise.max : most } }
   }
 
+  /**
+   * The whole hand up to our turn, as decision.wire() needs it: the chips before the hand, blinds, ante and every action in
+   * order. Or null, as soon as anything about it is not beyond doubt. c: what question() gave.
+   * The list of actions was put together from the differences between pictures. So it is not simply believed: the hand is played
+   * once more, and then the table has to look exactly like the newest picture. legal: what the rules allow us now.
+   */
+  story(c) {
+    const h = this.#hand, chips = new Array(SEATS).fill(0)
+    if (!h.sure || !(h.whole || this.#tells) || h.dealerPlace < 0 || this.#unordered) return null
+    if ([...h.seen].some((x) => !h.players.has(x))) return null      // he has folded without our seeing it, or the first picture was wrong
+    for (const p of h.players.values()) chips[p.place] = p.start
+    const start = { ...h.blinds, ante: h.ante, dealer: h.dealerPlace, chips }, now = replay(start, h.actions)
+    // Of a player who has folded only the chips in the pot belong to the hand: the seat may be empty by now, or have new chips.
+    const same = now && ['seat', 'street', 'currentBet', 'pot'].every((k) => now[k] === c[k]) &&
+      now.rows.every(([stack, bet, total, folded], i) => folded === c.rows[i][3] && total === c.rows[i][2] && (folded === 1 || (stack === c.rows[i][0] && bet === c.rows[i][1])))
+    // nobody says how much the platform keeps of a pot, so the rake is 0
+    return same ? { ...start, bigBlindAnte: false, straddle: 0, rake: 0, rakeCap: 0, actions: h.actions.map(({ type, amount }) => ({ type, amount })), legal: now.legal } : null
+  }
+
   /** Our action d for question c was sent. From now on the pictures have to show exactly these chips from us. */
   acted({ seat, street, rows }, d, ms) {
     const h = this.#hand, p = h.players.get(h.seat)
+    this.#revision++
     h.mine = { type: d.type, street, pot: h.now.pot, total: rows[seat][2] + d.paid, before: rows.map((r) => r[2]) }
     p.last = { type: d.type, amount: d.amount }
     const action = { street, seat, position: p.position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms }
@@ -276,7 +352,7 @@ class BotTable {
   finish(winners) {
     const h = this.#hand
     if (!h || h.over) return
-    h.over = true
+    h.over = true; this.#revision++
     if (!h.players) return
     const list = (winners || []).filter((w) => h.players.has(w.seat) && w.amount > 0).map((w) => { const p = h.players.get(w.seat); return { seat: p.place, position: p.position, amount: w.amount } })
     h.result = { text: list.map((w) => this.#call(w) + ' wins ' + inBlinds(w.amount, h.blinds.bb)).join(', ') || 'The hand is over', showdown: false, winners: list }
@@ -295,7 +371,8 @@ class BotTable {
     const h = this.#shown
     if (!h) return null
     const { street, pot, board, actor } = h.now, at = new Map([...h.players.values()].map((p) => [p.place, p]))
-    return { hand: h.number, street: STREETS[street], board: board.slice(), pot, sb: h.blinds.sb, bb: h.blinds.bb, ante: h.ante, dealer: h.dealerPlace, actor: !h.over && h.players.has(actor) ? h.players.get(actor).place : -1,
+    return { hand: h.number, revision: this.#revision, street: STREETS[street], board: board.slice(), pot, sb: h.blinds.sb, bb: h.blinds.bb, ante: h.ante, anteType: h.ante ? 'each' : 'none', straddle: 0, you: null,
+      dealer: h.dealerPlace, actor: !h.over && h.players.has(actor) ? h.players.get(actor).place : -1,
       seats: Array.from({ length: h.size }, (_, seat) => {
         const p = at.get(seat)
         if (!p) return { seat, position: null, stack: h.others.has(seat) ? h.others.get(seat).stack ?? 0 : 0, bet: 0, total: 0, folded: false, allIn: false, out: true, cards: [], last: null }

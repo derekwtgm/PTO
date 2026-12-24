@@ -50,7 +50,7 @@ test('1 to 10 tables fill the window without scrolling at the three window sizes
     const p = T.plan(n, seats, w, h, rem), where = name + ', ' + n + ' tables, ' + seats + ' seats', gap = 0.8 * rem
     assert.equal(p.height, null, where + ' has to scroll'); assert.ok(p.cols * p.rows >= n && (p.cols - 1) * p.rows < n + p.rows, where)
     assert.ok(p.em >= 10.4, where + ': letters of ' + p.em.toFixed(1) + ' px')
-    const cw = (w - gap * (p.cols - 1)) / p.cols - (p.why === 'side' ? 19 * rem : 0), ch = (h - gap * (p.rows - 1)) / p.rows - (p.why === 'below' ? 15.4 * rem : 0), need = T.needs(p.shape, seats)
+    const cw = (w - gap * (p.cols - 1)) / p.cols - (p.why === 'side' ? 20 * rem : 0), ch = (h - gap * (p.rows - 1)) / p.rows - (p.why === 'below' ? 15.4 * rem : 0), need = T.needs(p.shape, seats)
     assert.ok(need.w * p.em <= cw + 0.01 && need.h * p.em <= ch + 0.01, where + ' does not fit')
     checkTable(p.shape, seats, cw - 1.3 * p.em, ch - 4.2 * p.em, p.em, where)
   }
@@ -114,4 +114,26 @@ test('the state of a table in words, also when parts are missing', () => {
   assert.deepEqual(T.stateOf({ status: 'held' }), ['warn', 'On hold'])
   assert.deepEqual(T.stateOf({ status: 'something new', text: 'Being polished' }), ['off', 'Being polished'])
   for (const odd of [null, undefined, {}, { status: 5 }, { status: 'thinking' }, { status: 'thinking', seats: 'x', actor: 'y' }]) assert.ok(T.stateOf(odd)[1].length > 3)
+})
+
+test('the user always sits at the bottom, in the middle, and the others follow clockwise', () => {
+  for (const shape of ['wide', 'tall']) for (let n = 2; n <= 8; n++) for (let you = 0; you < n; you++) {
+    const em = 14, need = T.needs(shape, n), w = need.w * em, h = need.h * em, at = T.places(shape, n, w, h, em), now = T.turned(at, w, you), where = shape + ', ' + n + ' seats, you ' + you, angle = (p) => Math.atan2(-(p[0] - w / 2) / w, (p[1] - h / 2) / h), steps = now.map((p, i) => ((angle(now[(i + 1) % n]) - angle(p)) / 2 / Math.PI + 1) % 1)
+    assert.deepEqual(now.map(String).sort(), at.map(String).sort(), where + ': the same places'); assert.ok(now.every((p) => p[1] <= now[you][1] + 1), where + ': nobody sits lower'); assert.ok(now.every((p) => p[1] < now[you][1] - 1 || Math.abs(p[0] - w / 2) >= Math.abs(now[you][0] - w / 2) - 1), where + ': nobody at the bottom is nearer to the middle'); assert.ok(Math.abs(steps.reduce((a, b) => a + b, 0) - 1) < 1e-6, where + ': clockwise')
+  }
+  const at = [[1, 2], [3, 4]]; assert.equal(T.turned(at, 9, null), at, 'without the user nothing is turned')
+})
+
+test('the forced bets as a sentence', () => {
+  const says = (t, words) => assert.equal(T.stakes(t).replace(/\u00a0/g, ' '), words)
+  says({ sb: 50, bb: 100, ante: 10, anteType: 'each', straddle: 0 }, 'Blinds 0.5 and 1.0 BB, ante 0.1 BB from everybody'); says({ sb: 50, bb: 100, ante: 100, anteType: 'big' }, 'Blinds 0.5 and 1.0 BB, ante 1.0 BB from the big blind for all'); says({ sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 200 }, 'Blinds 0.5 and 1.0 BB, no ante, straddle 2.0 BB')
+  says({ sb: 1500, bb: 3000, ante: 300, anteType: 'each', tournament: { level: 9 } }, 'Blinds 1,500/3,000, ante 300 from everybody'); says({ sb: 50, bb: 100, ante: 0, anteType: 'each' }, 'Blinds 0.5 and 1.0 BB, no ante'); for (const odd of [null, undefined, {}, 'x']) assert.equal(typeof T.stakes(odd), 'string')
+})
+
+test('days, results and what the user did, in words', () => {
+  const now = new Date(), at = (days, h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, h, m).getTime(), plain = (x) => x.replace(/\u00a0/g, ' ')
+  assert.equal(K.moment(at(0, 0, 5)), 'today, 00:05'); assert.equal(K.moment(at(1, 23, 59)), 'yesterday, 23:59'); assert.match(K.moment(at(3, 18, 20)), /^\d{1,2} [A-Z][a-z]+( \d{4})?, 18:20$/); assert.match(K.moment(at(800, 9, 0)), /^\d{1,2} [A-Z][a-z]+ \d{4}, 09:00$/); assert.equal(K.moment(null), '–')
+  assert.deepEqual([350, -100, 0, 4, -100000, null].map((x) => plain(K.gain(x, 100))), ['+3.5 BB', '−1.0 BB', '0.0 BB', '0.0 BB', '−1,000 BB', '–'])
+  const you = (a) => plain(K.saidYou(a, 100)), could = { street: 'flop', choices: [{ type: 'check' }] }
+  assert.deepEqual([{ type: 'fold' }, { type: 'check' }, { type: 'call', paid: 150 }, { type: 'call', paid: 2300, allIn: true }, { type: 'raise', amount: 250 }, { type: 'raise', amount: 2500, allIn: true }, { type: 'raise', amount: 300, ...could }, {}].map(you), ['fold', 'check', 'call 1.5 BB', 'call all-in with 23.0 BB', 'raise to 2.5 BB', 'go all-in to 25.0 BB', 'bet 3.0 BB', 'act'])
 })
