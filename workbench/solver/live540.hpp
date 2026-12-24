@@ -8,7 +8,7 @@
 // Question (whole numbers, prizes may have decimals):
 //   id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips*8  card card  n board*n  prizes*8  also  m (action to)*m
 //   roll 0..999 picks among the shares; kind 0: everybody pays the ante, 1: only the big blind; rake: per mille of the pot, cap in chips
-//   (0: no cap); chips: before the hand, 0 = no player; prizes all 0: chips count; also: a raise that is valued too, but never chosen (0: none);
+//   (0: no cap); chips: before the hand, 0 = no player; prizes all 0: chips count; also: a choice that is valued too, but never chosen (0: none, 1: to call, else a raise);
 //   action 0 fold, 1 check or call, 2 raise to (the whole bet of this round)
 #pragma once
 #include <chrono>
@@ -290,13 +290,16 @@ struct Live {
     out.prizes = money; 
     const int mine = T.combo[q.card[0]][q.card[1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(mine)] : T.pre[mine];
     float learned[ACTIONS]; const Spot s = situation(table, texture); out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot() + l.callAmount), learned);
-    if (q.also && (!l.canRaise || q.also <= table.currentBet || q.also > l.maxRaiseTo || (q.also < l.minRaiseTo && q.also != l.maxRaiseTo))) { wrong = "the raise to value too is impossible"; return out; }
+    if (q.also == 1 ? l.canCheck : q.also && (!l.canRaise || q.also <= table.currentBet || q.also > l.maxRaiseTo || (q.also < l.minRaiseTo && q.also != l.maxRaiseTo))) { wrong = "the choice to value too is impossible"; return out; }
     struct Way { Action a; int to; }; std::vector<Way> ways;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
       ways.push_back({ Action(a), o.to[a] });
       out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a > CALL ? o.to[a] : 0, 0, 0, learned[a], 0, false });
     }
-    size_t extra = ways.size(); if (q.also) { bool listed = false; for (const Way& w : ways) listed |= w.a > CALL && w.to == q.also; if (!listed) { ways.push_back({ SMALL, q.also }); out.choices.push_back({ "raise", q.also, 0, 0, 0, 0, true }); } }
+    size_t extra = ways.size(); if (q.also) {
+      const bool calls = q.also == 1; bool listed = false; for (const Way& w : ways) listed |= calls ? w.a == CALL : w.a > CALL && w.to == q.also;
+      if (!listed) { ways.push_back({ calls ? CALL : SMALL, calls ? 0 : q.also }); out.choices.push_back({ calls ? "call" : "raise", calls ? 0 : q.also, 0, 0, 0, 0, true }); }
+    }
     const size_t m = ways.size(); std::vector<double> sum(m), v(m), cross(m * m), square(m); long done = 0;
     if (tuning.rollouts && m > 1) {
       prepare(); Rng r(q.seed * 2654435761u + 0x540); const Table after0 = table; std::vector<Table> after(m, after0); for (size_t k = 0; k < m; k++) after[k].act(ways[k].a, ways[k].to);

@@ -37,7 +37,7 @@ function capture(t) {
 /**
  * The line for "mwcli --live540". hand: what everybody at the table has seen of this hand,
  * { sb, bb, ante, bigBlindAnte, straddle, rake (per mille), rakeCap, dealer, chips (before the hand, by seat), actions: [{type, amount}] }.
- * luck: { roll 0..999, seed }. also: a raise that is valued too.
+ * luck: { roll 0..999, seed }. also: what is valued too, although the solver might not consider it: 0 nothing, 1 to call, else a raise.
  */
 function wire(id, c, hand, { prizes = NO_PRIZES, luck, also = 0 }) {
   const chips = Array.from({ length: SEATS }, (_, i) => hand.chips[i] || 0)
@@ -104,8 +104,9 @@ function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   if (reply.mode !== '5.40' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
   for (const k of ['learned', 'extended']) if (typeof reply[k] !== 'boolean') bad('a remark is missing')
   const own = reply.choices.filter((x) => x.also === undefined), extra = reply.choices.filter((x) => x.also !== undefined)
-  if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || x.type !== 'raise' || x.amount !== also)) bad('it lists a choice nobody asked for')
-  if (also && !reply.choices.some((x) => x.type === 'raise' && x.amount === also)) bad('the raise to value is missing')
+  const asked = (x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also
+  if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || !asked(x))) bad('it lists a choice nobody asked for')
+  if (also && !reply.choices.some(asked)) bad('the choice to value is missing')
   if (reply.samples !== (reply.choices.length === 1 ? 0 : reply.extended ? 16384 : 4096)) refuse('unsupported', 'The answer is not based on enough calculated hands')
   if (!own.every((x) => isInt(x.share) && x.share >= 0 && x.share <= 1000) || own.reduce((a, x) => a + x.share, 0) !== 1000) bad('the shares of the choices are wrong')
   let left = luck.roll

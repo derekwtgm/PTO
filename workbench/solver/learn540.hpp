@@ -72,7 +72,7 @@ struct Learner {
       for (int k = 0; k < ACTIONS; k++) if (o.mask >> k & 1) { n.used[k] += weight * sig[k]; if (x >= 0) { a = k; x -= sig[k]; } }
       const int luck = onlyAllIn ? 200 : r.below(200);                                                    // rare slips, so that the answers to unusual play are learned too
       if (luck < 2) do a = r.below(ACTIONS); while (!(o.mask >> a & 1)); else if (luck < 12 && o.rare) a = CALL;
-      Table u = t; u.act(Action(a), o.to[a]); return walk(u, me);
+      Table u = t; u.act(Action(a), a == SMALL || a == BIG ? otherSize(t, o.to[a]) : o.to[a]); return walk(u, me);
     }
     double v[ACTIONS], ev = 0; int tried = 0; const float hopeless = -400 * weight;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
@@ -81,6 +81,13 @@ struct Learner {
     }
     for (int a = 0; a < ACTIONS; a++) if (tried >> a & 1) n.regret[a] += weight * float((v[a] - ev) / t.bb);
     return ev;
+  }
+
+  /** People do not bet in the two sizes of this strategy. In one of five raises an opponent takes 0.7 to 2.2 times as much, so that the answers to that are learned too. */
+  int otherSize(const Table& t, int to) {
+    if (r.below(5)) return to;
+    const Legal l = t.legal(); const int unit = std::max(1, t.bb / 20), x = int((t.currentBet + (to - t.currentBet) * .7 * std::pow(3.2, r.real())) / unit + .5) * unit;
+    return std::min(l.maxRaiseTo, std::max(l.minRaiseTo, x));
   }
 
   static Options allIn(const Table& t) { Options o; const Legal l = t.legal(); o.mask = l.canRaise && !t.raises ? 1 << FOLD | 1 << ALLIN : 1 << FOLD | 1 << CALL; o.to[ALLIN] = l.maxRaiseTo; return o; }

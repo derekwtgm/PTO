@@ -1,8 +1,10 @@
-The EightMax solver 5.39, build d93991ba8df8340a
-
-mwcli.exe     answers one question at a time while tables are playing.
+mwcli.exe     EightMax solver 5.40, build 94f4dbf6d5e271f0
+              answers one question at a time while tables are playing.
               EightMax Workbench starts it by itself.
-EightMax.exe  is the complete solver for studying single situations.
+live540.dat   is the strategy that mwcli.exe has learned.
+              Without it no table can play.
+EightMax.exe  EightMax solver 5.39, build d93991ba8df8340a
+              is the complete solver for studying single situations.
               Open it on the page "Solver study" of EightMax Workbench.
 
 Please do not start these files yourself and do not change them. If one is

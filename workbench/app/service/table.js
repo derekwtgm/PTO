@@ -120,7 +120,7 @@ class GameTable {
   }
 
   /**
-   * The question to the solver for the player to act. also: a raise that is valued too.
+   * The question to the solver for the player to act. also: a choice that is valued too (decision.js, wire).
    * Its chance follows from the seed, the hand and the number of actions before it, so the same table always plays the same.
    */
   question(id, { also = 0, old = false } = {}) {
@@ -294,7 +294,8 @@ class GameTable {
   // ---- what the dashboard shows of the game itself (SPEC.md section 6)
 
   view() {
-    const t = this.t, positions = this.positions, playing = this.playing, n = this.config.seats, hidden = (p, i) => this.you !== null && i !== this.you && (playing || !this.result?.showdown || p.folded)
+    const t = this.t, positions = this.positions, playing = this.playing, n = this.config.seats, watching = this.you !== null && this.handNo > 0 && !t.players[this.you].cards.length    // out of the tournament: nothing left to hide
+    const hidden = (p, i) => this.you !== null && i !== this.you && (playing || !this.result?.showdown || p.folded) && !watching
     const v = { hand: this.handNo, revision: t.revision, street: playing || this.result ? (t.street === 'ready' ? 'preflop' : t.street) : 'preflop', board: t.board.slice(),
       pot: playing ? t.pot() : t.awards.reduce((a, b) => a + b, 0), sb: t.blinds.sb, bb: t.blinds.bb, ante: t.blinds.ante, anteType: this.config.ante, straddle: this.config.mode === 'cash' && this.config.straddle ? 2 * t.blinds.bb : 0, dealer: t.dealer, actor: playing ? t.actor : -1, you: this.you,
       seats: t.players.slice(0, n).map((p, i) => ({ seat: i, position: positions[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0,

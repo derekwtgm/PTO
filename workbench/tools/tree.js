@@ -5,10 +5,9 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto')
 
 const ROOT = path.resolve(__dirname, '..')
-const IDENTITY = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.12' }
-const SOLVER = { version: '5.39', build: 'd93991ba8df8340a' }
+const IDENTITY = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.13' }
 const NODE = { name: 'Node.js', version: '22.23.5' }
-const STAMP = new Date('2026-12-22T00:00:00Z')      // every shipped file gets this time, so two builds are identical
+const STAMP = new Date('2026-12-24T00:00:00Z')      // every shipped file gets this time, so two builds are identical
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex')
 const fail = (text) => { console.error('tree: ' + text); process.exit(1) }
@@ -34,7 +33,7 @@ function checkEngine() {
 }
 
 function build(platform, out, inputs) {
-  const pins = require('./inputs.json')[platform]
+  const { [platform]: pins, solver, study } = require('./inputs.json')
   if (!pins) fail('platform must be windows or linux')
   checkEngine()
   const app = path.join(out, 'app')
@@ -48,21 +47,21 @@ function build(platform, out, inputs) {
   for (const rel of list(path.join(ROOT, 'app'))) put(rel, fs.readFileSync(path.join(ROOT, 'app', rel)))
   // Notepad on older Windows versions needs CRLF line ends.
   const readme = fs.readFileSync(path.join(ROOT, 'installer/solver-readme.txt'), 'utf8')
-  if (!readme.includes(SOLVER.version + ', build ' + SOLVER.build)) fail('installer/solver-readme.txt does not name solver ' + SOLVER.version + ', build ' + SOLVER.build)
+  for (const { version, build } of [solver, study]) if (!readme.includes(version + ', build ' + build)) fail('installer/solver-readme.txt does not name solver ' + version + ', build ' + build)
   put('solver/README.txt', readme.replace(/\r?\n/g, '\r\n'))
   for (const [rel, pin] of Object.entries(pins)) {
     const from = path.join(inputs, platform, pin.from)
     if (!fs.existsSync(from)) fail('the input file ' + from + ' is missing. docs/BUILD.md says where the inputs come from')
     const data = fs.readFileSync(from)
     if (sha256(data) !== pin.sha256) fail(pin.from + ' is not the pinned file (SHA-256 differs)')
-    put(rel, data, /\.exe$|solver\//.test(rel) ? 0o755 : 0o644)
+    put(rel, data, /\.exe$|solver\/[a-z]+$/.test(rel) ? 0o755 : 0o644)
   }
   const id = sha256(list(app).map((rel) => sha256(fs.readFileSync(path.join(app, rel))) + ' ' + rel + '\n').join('')).slice(0, 16)
-  const file = (re) => Object.keys(pins).find((k) => re.test(k))
+  const program = (re) => { const file = Object.keys(pins).find((k) => re.test(k)); return { file, sha256: pins[file].sha256 } }
   const info = { ...IDENTITY, build: id,
-    solver: { ...SOLVER, file: file(/mwcli/), sha256: pins[file(/mwcli/)].sha256 },
-    study: { version: SOLVER.version, file: file(/eightmax/i), sha256: pins[file(/eightmax/i)].sha256 } }
-  if (platform === 'windows') info.runtime = { ...NODE, file: 'runtime/node.exe', sha256: pins['runtime/node.exe'].sha256 }
+    solver: { ...solver, ...program(/mwcli/), data: program(/live540\.dat$/) },
+    study: { version: study.version, ...program(/eightmax/i) } }
+  if (platform === 'windows') info.runtime = { ...NODE, ...program(/node\.exe$/) }
   put('build.json', JSON.stringify(info, null, 2) + '\n')
   return info
 }

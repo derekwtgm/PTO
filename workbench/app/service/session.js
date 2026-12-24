@@ -98,7 +98,7 @@ class Session extends EventEmitter {
 
   /** The user's action. It returns when the table has confirmed it; it is refused with a sentence when anything does not fit. */
   act({ table, hand, revision, type, amount = 0 }) {
-    const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours, question = g.question(this.#nextId(), { also: type === 'raise' ? amount : 0 })
+    const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours, question = g.question(this.#nextId(), { also: type === 'raise' ? amount : type === 'call' ? 1 : 0 })
     let d
     try { d = g.play(ticket, type, amount, this.#now()) } catch (e) {
       if (e instanceof Refusal) throw new UserError(e.code, e.code === 'illegal' ? e.message + '. Choose something else.' : 'The table has moved on. Look at it again, then choose.')
@@ -305,7 +305,7 @@ class Session extends EventEmitter {
     if (t.renew) { t.game.renew(); t.renew = false }
     if (t.game.deal() === 'won') {
       run.totals.tournaments++
-      this.#show(t, 'result', 'Seat ' + (t.game.lastWinner + 1) + ' wins the tournament')
+      this.#show(t, 'result', (t.game.lastWinner === t.game.you ? 'You win' : 'Seat ' + (t.game.lastWinner + 1) + ' wins') + ' the tournament')
       this.#history.event({ code: 'tournament', table: t.id, text: t.text })
       return this.#rest(t, 3)
     }

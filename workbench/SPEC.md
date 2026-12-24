@@ -173,19 +173,21 @@ Money is whole chips. At the first blind level 100 chips = 1 big blind (BB). Car
 `decision.capture(table)` reads only what the acting player may know: own two cards, the board, stacks, bets, folded
 flags, blinds, legal actions, and the public actions of this hand. Nothing else ever reaches the solver.
 
-**5.40** (`mwcli --live540`, working folder = the folder of the program, because `live540.dat` lies there). One line of numbers:
+**5.40** (`mwcli --live540`; it opens `live540.dat` beside its own program file, whatever the working folder is). One line of numbers:
 
 ```
 id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips×8  card card  n board×n  prizes×8  also  m (action to)×m
 ```
 
 - `roll` 0..999 picks among the shares of the answer, `seed` (0..2^53) starts the random deals. Both come from the seed of the
-  session, the table, the hand and the revision, and from nothing else: the same table always plays the same.
+  session, the table, the round (tournaments and new starts before), the hand and the number of actions before it in the hand, and
+  from nothing else: the same table always plays the same, also after a saved game was continued.
 - `kind` 0: everybody pays the ante, 1: only the big blind pays it. `straddle` in chips, 0 = none.
 - `rake` in per mille of the pot, `cap` in chips (0 = no cap).
 - `chips`: what each seat had **before** the hand, before ante and blinds; 0 = no player.
 - `prizes`: eight amounts from first place down; all 0 = chips count.
-- `also`: a raise (whole bet) that is valued too but never chosen, for the review of the user's own play; 0 = none.
+- `also`: a choice that is valued too but never chosen, for the review of the user's own play: 0 = none, 1 = to call, else a raise
+  (whole bet). The solver itself never just calls the big blind when two or more players are still to come.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
   `app/engine` and refuses (exit 2) when a step is impossible or another seat would have to act.
 
@@ -257,7 +259,7 @@ Config (`config.js`: `defaults`, `validateConfig`; a field that is missing gets 
 | `ante` | `each` `big` `none` | `each` | everybody 0.1 BB; the big blind pays 1 BB for all; none. Not `big` in cash games |
 | `blinds` | `fixed` `rising` `turbo` `own` | `fixed` | tournaments only: standard or fast steps of the engine's presets, or `levels` |
 | `levelHands` | 1..200 | 8 | hands per level for `rising` and `turbo` |
-| `levels` | `null` or 1..30 × `{sb,bb,ante,hands}` | `null` | with `blinds:"own"`; chips, 100 chips = 1 BB of the starting stacks; never falling |
+| `levels` | `null` or 1..30 × `{sb,bb,ante,hands}` | `null` | with `blinds:"own"`; chips; never falling. The players start with `stackBB` big blinds of the first level |
 | `payouts` | `winner` `top2` `top3` `top4` `own` | `winner` | tournaments only: 100; 65/35; 50/30/20; 40/30/20/10; `prizes`. With more than one prize the solver values prize money |
 | `prizes` | `null` or 1..8 percentages | `null` | with `payouts:"own"`: falling or equal, together 100, not more than players |
 | `straddle` | boolean | `false` | cash only: the player after the big blind posts 2 BB (from four players on) |
@@ -267,7 +269,8 @@ Config (`config.js`: `defaults`, `validateConfig`; a field that is missing gets 
 | `solver` | `5.40` `5.39` | `5.40` | the old way of deciding is for comparison only |
 | `seed` | `null` or 1..2^32-1 | `null` | the same number deals the same cards |
 
-Fields that do not belong to the mode are checked but have no effect, so that switching the mode forgets nothing.
+Fields that do not belong to the mode are checked but have no effect, so that switching the mode forgets nothing. What only makes sense
+together (own prizes and the number of players, own blinds and a plan for them) is checked only when the mode uses it.
 
 ### 4.6 The user plays a seat
 
@@ -280,9 +283,14 @@ takes is in no statistics.
   hands that were shown have cards; after the hand the replay shows all of them.
 - An action is carried out only when the table is playing, it is the user's turn, `hand` and `revision` are the present ones, and the
   action is legal. Otherwise it is refused with a sentence and nothing changes. A double click can therefore never act twice.
-- `POST /api/table/hint` asks the solver for the user's seat (the same question as for any other seat). The answer appears in `turn.hint`.
+- `POST /api/table/hint` asks the solver for the user's seat (the same question as for any other seat). The answer appears in `turn.hint`:
+  all choices, and as `type` and `amount` the one the solver takes most often. Help and review always come from 5.40.
+- `decision` stays `null` in the table view for the whole session: the user's own play is shown in `review`, that of the others in the replay.
+- Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
+- With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
-  `review` lists the user's decisions with the solver's choices and the estimated loss against the best one. A review that fails is left out.
+  `review` lists the user's decisions with the solver's choices and the estimated loss against the best one. A review that fails, or is not
+  there 3 s after the end of the hand, is left out.
 
 ### 4.7 Cash games
 
@@ -341,7 +349,7 @@ connection test can stand behind the `end`.
 const { Solver, SolverError } = require('./solver.js')
 new Solver({ exe, sha256, build, version, data, slots })   // data: {file, sha256} of live540.dat, beside exe; slots default: logical processors - 1, 1..10
 await solver.verify()                                // {ok, code, text}; hashes of the program file and its data file
-await solver.selfTest()                              // {ok, ms, text}; one spot with a known exact answer
+await solver.selfTest()                              // {ok, ms, text}; questions with a known exact answer, one for each way of deciding
 solver.decide({ id, wire, old, signal, deadline })   // old: ask --live539; deadline: performance.now() time. -> {reply, waitMs, solveMs}
 solver.killAll()                                     // ends every question of a game; a running self test goes on
 solver.status()                                      // {status:"starting"|"ready"|"missing"|"blocked"|"failed", text, version, build, busy, queued, slots}
