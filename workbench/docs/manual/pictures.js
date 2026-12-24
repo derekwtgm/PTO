@@ -27,6 +27,16 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
   }
   const calm = async () => { const { session } = await state(); if (session.state === 'emergency') await api('POST', '/api/session/reset'); else if (session.can.stop) await api('POST', '/api/session/stop') }
   const play = async (config) => { await calm(); await api('POST', '/api/session/start', { config }); await tab('play') }
+  const set = (name, value) => page.locator('input[name="' + name + '"][value="' + value + '"]').evaluate((x) => x.click()), setup = async () => { await calm(); await tab('play'); await page.waitForSelector('#setup:not([hidden])') }
+  /** At a table of its own the user gets cards, checks and calls. fits(table): stop at this turn. */
+  const sit = async (seed, fits) => {
+    await play({ tables: 1, seats: 6, speed: 'fast', seed, stackBB: 50, you: true })
+    for (let n = 0; n < 60; n++) {
+      const s = await until((x) => x.tables[0].turn || x.tables[0].review), t = s.tables[0]; if (fits(t)) return t
+      if (t.turn) { const { hand, revision, canCheck } = t.turn; await api('POST', '/api/table/act', { table: 1, hand, revision, type: canCheck ? 'check' : 'call', amount: 0 }) } else await wait(100)
+    }
+    throw new Error('This hand never came')
+  }
 
   const scenes = {
     async 'start-page'() {
@@ -34,25 +44,41 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
       await mark('start-page', { buttons: ['#do-stop', 1.3, 0.5], emergency: ['#do-emergency', -0.15, 0.5], lights: ['.strip', 0.5, 0.5], pages: ['#t-help', 1.9, 0.5], settings: ['.setup-form', -0.06, 0.05] }); await shot('start-page')
     },
     async options() {
-      await calm(); await tab('play'); await page.waitForSelector('#setup:not([hidden])'); await page.check('input[name=mode][value=tournament]', { force: true }); if (!await page.locator('#more').evaluate((d) => d.open)) await page.click('#more > summary'); await wait(400); await shot('options')
-      await page.check('input[name=mode][value=practice]', { force: true }); await page.click('#more > summary')
+      await setup(); await set('mode', 'tournament'); if (!await page.locator('#more').evaluate((d) => d.open)) await page.click('#more > summary'); await set('blinds', 'rising'); await set('payouts', 'top3'); await page.locator('#more').evaluate((d) => d.scrollIntoView()); await wait(400); await shot('options')
+      await set('mode', 'practice'); await page.click('#more > summary')
     },
-    async opening() { await play({ tables: 10, speed: 'normal', seed: 612 }); await until((s) => s.session.step && s.session.step.open >= 4 && s.tables.filter((t) => t.hand).length >= 4); await wait(500); await shot('opening') },
-    async 'running-10'() { await play({ tables: 10, speed: 'normal', seed: 612 }); await until((s) => s.session.state === 'running' && s.tables.filter((t) => t.board.length >= 3).length >= 3 && s.tables.every((t) => t.stats.hands)); await shot('running-10') },
+    async 'your-turn'() {
+      await sit(613, (t) => t.turn && t.board.length === 3 && t.turn.canRaise && t.seats.filter((x) => !x.folded).length >= 2); await page.click('#detail button:has-text("What would the solver do?")'); await until((s) => s.tables[0].turn?.hint?.state === 'ready')
+      await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
+    },
+    async review() {
+      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review')
+    },
+    async 'saved-games'() {
+      for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 12)) }
+      await setup(); await page.waitForSelector('#games-list li:nth-child(2)'); await page.locator('#games').evaluate((x) => x.scrollIntoView({ block: 'center' })); await wait(400); await shot('saved-games')
+    },
+    async replay() {
+      await play({ tables: 2, speed: 'max', seats: 6, stackBB: 50, seed: 7 }); const { session } = await until((s) => s.session.totals.hands >= 40); await calm(); const { hands } = await api('GET', '/api/hands?session=' + session.id + '&limit=50'); let best
+      for (const h of hands) { const { frames } = await api('GET', '/api/replay?session=' + session.id + '&table=' + h.table + '&hand=' + h.hand), at = frames.findLastIndex((f) => f.decision && f.decision.choices.length >= 4 && f.board.length >= 4); if (at > 0 && (!best || at > best.at)) best = { h, at } }
+      await tab('history'); await set('history-view', 'replay'); await page.waitForSelector('.replay .hand'); await page.locator('.replay .hand').nth(hands.indexOf(best.h)).click(); await page.waitForSelector('.player:not([hidden])'); for (let i = 0; i < best.at; i++) await page.click('#replay-next'); await wait(400); await shot('replay')
+    },
+    async opening() { await play({ tables: 10, speed: 'normal', seed: 613 }); await until((s) => s.session.step && s.session.step.open >= 4 && s.tables.filter((t) => t.hand).length >= 4); await wait(500); await shot('opening') },
+    async 'running-10'() { await play({ tables: 10, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.filter((t) => t.board.length >= 3).length >= 3 && s.tables.every((t) => t.stats.hands)); await shot('running-10') },
     async 'table-detail'() {
       await play({ tables: 4, speed: 'normal', seed: 7, stackBB: 50 }); await until((s) => s.session.state === 'running'); await page.locator('#grid .table-name').first().click(); await page.waitForSelector('#detail .detail-side .choices li')
       const { tables } = await until((s) => { const t = s.tables[0], d = t.decision; return d && t.board.length >= 3 && t.status !== 'result' && d.street === t.street && d.choices.length >= 5 }, 90000)
       await mark('table-detail', { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + tables[0].decision.position + ':"]', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] }); await shot('table-detail'); await page.keyboard.press('Escape')
     },
-    async performance() { await play({ tables: 10, speed: 'max', seed: 612 }); await until((s) => s.session.state === 'running'); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
+    async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running'); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
     async history() { await tab('history'); await wait(1200); await shot('history') },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform') },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
     async check() { await calm(); await tab('repair'); await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('check') },
     async 'pc-test'() { await calm(); await tab('repair'); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', 240000); await wait(600); await page.locator('#pc-result').scrollIntoViewIfNeeded(); await shot('pc-test') },
-    async emergency() { await play({ tables: 6, speed: 'normal', seed: 612 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); await shot('emergency'); await calm() },
+    async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); await shot('emergency'); await calm() },
     async 'missing-solver'() {
-      await play({ tables: 6, speed: 'normal', seed: 612 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); fs.renameSync(solverFile, solverFile + '.away')
+      await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); fs.renameSync(solverFile, solverFile + '.away')
       try { await until((s) => s.session.state === 'paused'); await tab('repair'); await wait(800); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
   }

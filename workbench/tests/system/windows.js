@@ -110,15 +110,29 @@ const parts = {
   async 'Solver study opens and closes'() {
     await p.request('POST', '/api/study/start', {}); const v = await p.until((x) => x.study.status === 'running' || x.study.status === 'error', 60000); assert.equal(v.study.status, 'running', v.study.text); const html = await (await fetch(v.study.url)).text(); assert.match(html, /EightMax/); await p.request('POST', '/api/study/stop', {}); await p.until((x) => x.study.status === 'off'); await wait(500); assert.equal(ours().filter((x) => /solver\\EightMax\.exe/i.test(x.command)).length, 0); return { url: v.study.url.replace(/\d+\/?$/, '…') }
   },
+  async 'your own seat in a cash game with the mouse: help of the solver, review, replay; Stop keeps the game'() {
+    const page = p.page, before = await p.state(); if (before.session.can.stop) await p.request('POST', '/api/session/stop', {}); await p.until((x) => x.session.can.start); await page.click('#t-play'); await page.waitForSelector('#setup:not([hidden])')
+    for (const at of ['input[name=mode][value=cash]', '#you', 'input[name=seats][value="3"]', 'input[name=stack][value="50"]', 'input[name=speed][value=fast]']) await page.locator(at).evaluate((x) => x.click())
+    await page.click('#setup-start'); let turns = 0, helped = 0, reviews = 0; const acts = (t) => t.actions.filter((a) => a.seat === 0).length
+    for (const end = Date.now() + 120000; Date.now() < end && (turns < 5 || !reviews);) {
+      const v = await p.until((x) => x.tables[0] && (x.tables[0].turn || x.tables[0].review), 30000), t = v.tables[0]; assert.ok(t.seats.every((x) => x.seat === 0 || x.folded || t.result || x.cards === null), 'hidden cards'); if (t.review && t.review.length) reviews++; if (!t.turn) { await wait(100); continue }
+      if (!helped) { await page.click('#detail button:has-text("What would the solver do?")'); const h = await p.until((x) => x.tables[0].turn && x.tables[0].turn.hint && x.tables[0].turn.hint.state !== 'asking'); assert.equal(h.tables[0].turn.hint.state, 'ready', JSON.stringify(h.tables[0].turn.hint)); helped++ }
+      const n = acts(t); await page.click('#detail .move.call'); turns++; await p.until((x) => x.tables[0].hand !== t.hand || acts(x.tables[0]) > n)
+    }
+    assert.ok(turns >= 5 && helped && reviews, JSON.stringify({ turns, helped, reviews })); await p.request('POST', '/api/session/stop', {}); await page.waitForSelector('#games-list li'); const { saves } = await p.request('GET', '/api/saves'), { session } = await p.state(); assert.equal(saves[0].mode, 'cash')
+    const { hands } = await p.request('GET', '/api/hands?session=' + session.id + '&limit=5'), again = await p.request('GET', '/api/replay?session=' + session.id + '&table=1&hand=' + hands.at(-1).hand); assert.ok(again.frames.length > 2); return { turns, reviews, hands: session.totals.hands, steps: again.frames.length }
+  },
   ...(PC_TEST ? { async '"Test this PC", quick, with its report'() {
     await p.request('POST', '/api/check/run', { length: 'quick' }); const v = await p.until((x) => x.check.state === 'done' || x.check.state === 'error', 300000); assert.equal(v.check.state, 'done', JSON.stringify(v.check)); const report = fs.readdirSync(path.join(p.data, 'reports')).filter((n) => n.endsWith('.json')); assert.equal(report.length, 1); return JSON.parse(fs.readFileSync(path.join(p.data, 'reports', report[0]), 'utf8'))
   } } : {}),
   async '"Close the app" in the dashboard ends every part'() {
     await p.page.click('#leave-ask'); await p.page.click('#leave-yes'); const from = Date.now(), code = await Promise.race([p.launcher.ended, wait(15000).then(() => 'still running')]); assert.equal(code, 0); await gone(); assert.deepEqual(p.trouble, []); await p.page.context().close(); return { ms: Date.now() - from }
   },
-  async 'damaged and missing files are repaired at the next start, and the last choices are there again'() {
-    for (const f of ['app/service/session.js', 'app/ui/app.js', 'app/solver/mwcli.exe']) fs.rmSync(path.join(PROGRAM, f)); fs.appendFileSync(path.join(PROGRAM, 'app/service/main.js'), '// changed'); p = await Program.start(PROGRAM); const v = await p.until((x) => x.solver.status === 'ready')
-    assert.equal(v.files.ok, true); assert.equal(v.files.restored.length, 4, JSON.stringify(v.files.restored)); assert.equal(v.settings.last.tables, TABLES); assert.equal(v.session.state, 'idle'); await p.quit(); return { restored: v.files.restored }
+  async 'damaged and missing files are repaired at the next start, the last choices are there again, and the saved game goes on'() {
+    for (const f of ['app/service/session.js', 'app/ui/app.js', 'app/solver/mwcli.exe', 'app/solver/live540.dat']) fs.rmSync(path.join(PROGRAM, f)); fs.appendFileSync(path.join(PROGRAM, 'app/service/main.js'), '// changed'); p = await Program.start(PROGRAM); const v = await p.until((x) => x.solver.status === 'ready')
+    assert.equal(v.files.ok, true); assert.equal(v.files.restored.length, 5, JSON.stringify(v.files.restored)); assert.equal(v.settings.last.mode, 'cash'); assert.equal(v.session.state, 'idle')
+    const { saves } = await p.request('GET', '/api/saves'); await p.request('POST', '/api/save/continue', { id: saves[0].id }); const now = await p.until((x) => x.tables[0] && x.tables[0].turn, 60000), [t] = now.tables; assert.equal(now.session.config.mode, 'cash'); assert.ok(t.hand >= saves[0].hands, JSON.stringify([t.hand, saves[0]]))
+    assert.equal(t.cash.seats.reduce((n, x) => n + x.boughtIn, 0), t.seats.reduce((n, x) => n + x.stack + x.total, 0) + t.cash.rake, 'no chip is lost'); await p.request('POST', '/api/session/stop', {}); await p.quit(); return { restored: v.files.restored, hand: t.hand }
   },
   async 'the uninstaller removes the program and keeps settings and history'() {
     // The uninstaller goes on in a copy of itself, so that it can delete itself.
