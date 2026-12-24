@@ -1,7 +1,7 @@
 # How to build EightMax Workbench
 
 One command makes every file of a release from this source package. This page says what you need, where each input comes
-from, and how to check that you got the same files. All paths are relative to the folder `m612`.
+from, and how to check that you got the same files. All paths are relative to the folder `workbench`.
 
 ## 1. The computer
 
@@ -15,18 +15,31 @@ Nothing is downloaded during the build, and Windows is not needed.
 
 ## 2. The input files
 
-Five files are not compiled here. Put them into a folder `inputs/windows`. The build compares each one with its SHA-256
+Six files are not made by this build. Put them into a folder `inputs/windows`. The build compares each one with its SHA-256
 in `tools/inputs.json` and stops when one is different.
 
 | File | Where it comes from |
 |---|---|
 | `node.exe`, `LICENSE` | <https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip>, unchanged. SHA-256 of the ZIP: `4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3` |
 | `PROVENANCE.json` | `app/runtime/PROVENANCE.json` of any released portable ZIP. It only records where `node.exe` was taken from |
-| `mwcli.exe`, `EightMax.exe` | the EightMax solver 5.39: take them from a released portable ZIP (`app/solver`), or compile them as below |
+| `mwcli.exe`, `live540.dat` | the live solver 5.40 and the strategy it has learned: take them from the released portable ZIP (`app/solver`), or make them as below |
+| `EightMax.exe` | the complete solver 5.39 for the page "Solver study", unchanged since milestone 6.12: from the portable ZIP, or compiled as below |
 
-### Compiling the solver
+### Making the live solver 5.40
 
-Its source is `EightMax-solver-5.39-source.zip`, which belongs to every release of this app. (In the Git repository of the
+It is the source of solver 5.39 with the files of the folder `solver` added. One command puts both together and compiles them:
+
+```
+bash solver/build.sh <EightMax-solver-5.39-source.zip> <new folder> windows source
+```
+
+`windows/mwcli.exe` is the program, `EightMax-solver-5.40-source.zip` the complete source as it is released. The strategy file
+`live540.dat` is not compiled: the program `train540` of the same source learned it by playing against itself. `solver/README.md`
+says how. Learning again gives a slightly different file, because several threads learn at the same time.
+
+### Compiling the complete solver 5.39
+
+Its source is `EightMax-solver-5.39-source.zip` of release 6.12. (In the Git repository of the
 project it is the folder `EightMax` of the branch `eightmax-5.39`, commit `b50e2efc33994a8072d5712c1c34c2f9ccfd99c6`.)
 Unpack it into an empty folder. The two commands take three to four minutes:
 
@@ -37,8 +50,8 @@ CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix \
   sh source/native/build.sh windows "$PWD/build/native.html" "$PWD/build/windows"
 ```
 
-`build/windows` then holds both programs. With GCC 13.2.0-6ubuntu1+26.1 and zlib 1.3.1+dfsg-1 they are the pinned files,
-byte for byte.
+`build/windows` then holds `EightMax.exe`. With GCC 13.2.0-6ubuntu1+26.1 and zlib 1.3.1+dfsg-1 it is the pinned file, byte for byte.
+The `mwcli.exe` beside it is the old one of 6.12 and is not used any more.
 
 ## 3. The build
 
@@ -78,7 +91,7 @@ cd <new folder>/release && sha256sum -c SHA256SUMS.txt
 ```
 
 Two builds from the same source and inputs give the same bytes, wherever the folders are: every file gets one fixed time
-(2026-12-22 00:00 UTC), lists are sorted, and no path of the building computer goes into a file. To get the bytes of the
+(2026-12-24 00:00 UTC), lists are sorted, and no path of the building computer goes into a file. To get the bytes of the
 published files you also need the same tools, because another version of a compiler or of a compression library writes
 other bytes for the same content. `BUILD-IDENTITY.json` of the release names them all. With other versions, compare
 what is inside instead: `app/build.json` has the same build id when all files in `app` are the same.

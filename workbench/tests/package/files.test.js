@@ -30,7 +30,7 @@ test('both ZIP files open everywhere and hold what they should', () => {
     h.must('unzip', ['-tq', file]); h.must('unzip', ['-q', file, '-d', unpacked[kind]])
     const other = h.must('python3', ['-I', '-c', 'import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nfor i in z.infolist(): print(i.filename, i.date_time, i.compress_type, i.flag_bits, i.extract_version, sep="|")', file]).trim().split('\n').map((l) => l.split('|'))
     for (const [name, date, method, flags, version] of other) {
-      assert.equal(date, '(2026, 12, 22, 0, 0, 0)', name)
+      assert.equal(date, '(2026, 12, 24, 0, 0, 0)', name)
       assert.ok((method === '8' || method === '0') && flags === '0' && version === '20', name + ' uses only what Windows can open')
       assert.ok(!SCRIPT.test(name), name + ' is a script or shortcut')
     }
@@ -38,7 +38,7 @@ test('both ZIP files open everywhere and hold what they should', () => {
   }
   assert.deepEqual(fs.readdirSync(unpacked.portable), [APP], 'one top folder')
   assert.deepEqual(h.sums(path.join(unpacked.portable, APP)), inProgram)
-  assert.deepEqual(fs.readdirSync(unpacked.source), ['m612'])
+  assert.deepEqual(fs.readdirSync(unpacked.source), ['workbench'])
 })
 
 test('the program folder, the file list, the launcher and repair.dat agree', () => {
@@ -97,12 +97,12 @@ test('only expected kinds of files, and no script that Windows would run', () =>
 })
 
 test('the source package is complete and says how to build', () => {
-  const at = path.join(unpacked.source, 'm612'), have = list(at)
-  for (const rel of ['SPEC.md', 'docs/BUILD.md', 'tools/build.sh', 'tools/inputs.json', 'installer/setup.nsi', 'launcher/build.sh', 'app/service/main.js', 'app/ui/index.html', 'tests/package/run.sh']) assert.ok(have.includes(rel), rel)
+  const at = path.join(unpacked.source, 'workbench'), have = list(at)
+  for (const rel of ['SPEC.md', 'docs/BUILD.md', 'tools/build.sh', 'tools/inputs.json', 'solver/build.sh', 'solver/live540.hpp', 'installer/setup.nsi', 'launcher/build.sh', 'app/service/main.js', 'app/ui/index.html', 'tests/package/run.sh']) assert.ok(have.includes(rel), rel)
   for (const rel of have) assert.ok(!/\.(exe|dll|o|obj|zip|log)$/i.test(rel), rel + ' was made by a build')
   for (const rel of Object.keys(inProgram).filter((r) => /^app\/((engine|service|ui)\/|package\.json$)/.test(r))) assert.equal(sha256(read(at, rel)), inProgram[rel], rel + ' is the shipped file')
   const guide = read(at, 'docs/BUILD.md').toString()
-  for (const word of ['nodejs.org', 'eightmax-5.39', 'tools/build.sh', 'mingw-w64', 'nsis']) assert.ok(guide.includes(word), 'BUILD.md names ' + word)
+  for (const word of ['nodejs.org', 'eightmax-5.39', 'solver/build.sh', 'live540.dat', 'tools/build.sh', 'mingw-w64', 'nsis']) assert.ok(guide.includes(word), 'BUILD.md names ' + word)
 })
 
 test('no private name, folder or name of an AI tool in any file', () => {

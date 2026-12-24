@@ -110,7 +110,7 @@ function source(out) {
   if (guide && !kept.includes(guide)) fail('BUILD.md is missing: the source package must say how to build')
   fs.writeFileSync(out, zip(kept.map((rel) => {
     const data = fs.readFileSync(path.join(ROOT, rel))
-    return { name: 'm612/' + (rel === guide ? 'docs/BUILD.md' : rel), data, mode: data.toString('latin1', 0, 2) === '#!' ? 0o755 : 0o644 }
+    return { name: 'workbench/' + (rel === guide ? 'docs/BUILD.md' : rel), data, mode: data.toString('latin1', 0, 2) === '#!' ? 0o755 : 0o644 }
   })))
   console.log('source: ' + kept.length + ' files' + (left.length ? '; left out: ' + left.sort().join(', ') : ''))
 }

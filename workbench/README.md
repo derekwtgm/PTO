@@ -1,14 +1,16 @@
-# EightMax Workbench 0.37.0, milestone 6.12: source
+# EightMax Workbench 0.37.0, milestone 6.13: source
 
-A Windows app that plays its own poker simulator with the EightMax solver 5.39 at 1 to 10 tables and shows every decision.
+A Windows app that plays its own poker simulator with the EightMax live solver 5.40 at 1 to 10 tables and shows every decision.
+The user can also take a seat and play against the solver.
 No real money and no other people. If you only want to use the app, you need the Setup program and the manual, not this.
 
 | Folder or file | What is in it |
 |---|---|
 | `SPEC.md` | How the parts work together. Read this first |
-| `app/engine` | The rules of the table: seven modules of milestone 6.6, unchanged (`HASHES.txt`) |
-| `app/service` | Tables, solver connection, history, self-checks, local web server; `platforms` holds the bot interface |
+| `app/engine` | The rules of the table: eight modules of milestone 6.6, unchanged (`HASHES.txt`) |
+| `app/service` | Tables, solver connection, history, saved games, replay, self-checks, local web server; `platforms` holds the bot interface |
 | `app/ui` | The dashboard |
+| `solver` | The live solver 5.40: what is added to the source of 5.39, and how its strategy was learned |
 | `launcher` | `EightMax Workbench.exe`: starts the service, checks and repairs the files, emergency stop key |
 | `installer` | The Setup program, `READ ME FIRST.txt` and the build guide |
 | `tools` | `build.sh` makes every file of a release |
@@ -27,7 +29,7 @@ See `docs/BUILD.md` (in the Git repository: `installer/BUILD.md`). In short, on 
 
     node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder>
 
-This runs nine groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
+This runs ten groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
 what can be added: two long runs, and a measurement of how the solver plays. The tests of the earlier versions have a
 program of their own, `tests/regression/run.js`. The tests of the dashboard also need Playwright with its Chromium (used
 here: 1.63), found through `NODE_PATH`; the app itself does not.

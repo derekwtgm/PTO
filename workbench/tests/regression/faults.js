@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Shows that the old tests really test the seven modules: puts one wrong rule at a time into a copy and expects a test to
+// Shows that the old tests really test the modules of the engine: puts one wrong rule at a time into a copy and expects a test to
 // fail that passes without the fault. A fault that no test notices is reported, with exit code 1.
 //
 //   node tests/regression/faults.js --base66 <EightMax-Test-Workbench of 6.6, unpacked> --out <new empty folder>

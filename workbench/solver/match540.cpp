@@ -93,7 +93,7 @@ int main(int n, char** a) {
   if (seats < 2 || seats > 8 || kinds[0] < 0 || kinds[1] < 0) return 2;
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
   const auto set = [](const char* name, double& x) { if (const char* e = std::getenv(name)) x = std::atof(e); };
-  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); double deals = double(m.tuning.first); set("DEALS", deals); if (deals != double(m.tuning.first)) { m.tuning.first = long(deals); m.tuning.most = long(deals) * 4; }
+  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); set("FLOOR", m.tuning.floor); set("SMALL", m.tuning.small); double deals = double(m.tuning.first); set("DEALS", deals); if (deals != double(m.tuning.first)) { m.tuning.first = long(deals); m.tuning.most = long(deals) * 4; }
   std::vector<int> pipes; bool child = false; int me = 0, end[2];
   for (int i = 0; i < processes && !child; i++) { if (pipe(end)) return 1; const pid_t p = fork(); if (p < 0) return 1; if (!p) { child = true; me = i; close(end[0]); } else { close(end[1]); pipes.push_back(end[0]); } }
   if (child) {

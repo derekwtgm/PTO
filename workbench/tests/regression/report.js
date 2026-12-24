@@ -34,7 +34,7 @@ function tables(report) {
   const m = report.modules
   if (m) {
     const { rows, totals } = m.tests, runs = [['old', '6.6'], ['new', 'App'], ['wine', 'App, Wine']]
-    out.push('## The seven modules', '')
+    out.push('## The modules of the engine', '')
     table(['Module', 'Bytes', 'SHA-256', 'Same bytes in the 6.6 release and in the app'], m.identity.map((x) => ['`' + x.file + '`', x.bytes, '`' + x.sha256 + '`', x.identical ? 'yes' : '**no**']))
     out.push('## Old tests, unchanged', '', 'Command for each file, started in a copy of the 6.6 folder: `' + m.tests.command + '`', '',
       '- 6.6: with the modules of the 6.6 release, on Linux', '- App: with the modules of `app/engine`, on Linux', '- App, Wine: with the modules of `app/engine` and the shipped Windows Node.js, under Wine', '',
@@ -43,7 +43,7 @@ function tables(report) {
     const one = (r) => !r ? '-' : (r.exit === 0 && !r.failed ? '' : '**FAILED** ') + [r.passed, r.failed, r.skipped].map((n) => n ?? '?').join(' / ') + ', exit ' + r.exit + ', ' + r.seconds + ' s'
     const all = (t) => t === 'not run' ? t : '**' + t.passed + ' / ' + t.failed + ' / ' + t.skipped + '**, ' + t.filesPassed + ' of ' + t.files + ' files, ' + t.seconds + ' s'
     table(['Test file', 'Modules it uses', ...runs.map((r) => r[1])], [...rows.map((r) => ['`' + r.file + '`', r.uses.join(', ') || (r.reads ? 'none, it only looks at the files of ' + r.reads.join(', ') : 'none'), ...runs.map(([k]) => one(r[k]))]), ['**Total**', '', ...runs.map(([k]) => all(totals[k]))]])
-    out.push(rows.filter((r) => r.uses.length).length + ' of these ' + rows.length + ' files run at least one of the seven modules.', '',
+    out.push(rows.filter((r) => r.uses.length).length + ' of these ' + rows.length + ' files run at least one of these modules.', '',
       'Test files in which every single test ended the same way with the 6.6 modules and with the modules of the app: ' + rows.filter((r) => r.sameOutcome).length + ' of ' + rows.length + '.', '', '### Failed tests', '')
     const failed = rows.flatMap((r) => runs.flatMap(([k, label]) => (r[k]?.failures || []).map((f) => ['`' + r.file + '`', f, label])))
     if (failed.length) table(['Test file', 'Test', 'Run'], failed); else out.push('None.', '')
@@ -84,7 +84,7 @@ function tables(report) {
 
   const v = report.preview
   if (v) {
-    out.push('## Tests of the 6.10 preview, unchanged', '', 'Its seven modules are ' + (v.sameModules ? 'the same bytes as in the app' : '**not** the same as in the app') + '; its Node.js is ' + (v.sameNode ? 'the pinned one' : '**not** the pinned one') + '.', '')
+    out.push('## Tests of the 6.10 preview, unchanged', '', 'Its modules are ' + (v.sameModules ? 'the same bytes as in the app' : '**not** the same as in the app') + '; its Node.js is ' + (v.sameNode ? 'the pinned one' : '**not** the pinned one') + '.', '')
     const one = (r) => !r ? 'not run' : (r.exit === 0 ? 'passed' : '**FAILED**') + ', exit ' + r.exit + ', ' + r.seconds + ' s'
     table(['Test', 'Linux Node.js', 'Its own Windows Node.js, Wine', 'Linux Node.js, Chromium in the place of Edge, solver under Wine'], v.rows.map((r) => ['`' + r.file + '`', one(r.linux), one(r.wine), r.file.includes('browser') ? one(r.standIn) : '-']))
   }
@@ -96,7 +96,7 @@ function tables(report) {
 
 /** Copies results and logs into the evidence folder. Folder names of this computer are replaced; nothing else is changed. */
 function publish(o, report, app) {
-  const names = [[o.out, '<out>'], [o.base66, '<base66>'], [o.solver539, '<solver539>'], [o.solver538, '<solver538>'], [o.preview610, '<preview610>'], [o.inputs, '<inputs>'], [path.dirname(app), '<m612>'], [path.dirname(path.dirname(process.execPath)), '<node>'], [os.homedir(), '<home>']]
+  const names = [[o.out, '<out>'], [o.base66, '<base66>'], [o.solver539, '<solver539>'], [o.solver538, '<solver538>'], [o.preview610, '<preview610>'], [o.inputs, '<inputs>'], [path.dirname(app), '<workbench>'], [path.dirname(path.dirname(process.execPath)), '<node>'], [os.homedir(), '<home>']]
     .filter(([p]) => p && p !== '/')
     // As written on Linux, by Windows programs under Wine, and by those inside a JSON text.
     .flatMap(([p, name]) => [p, 'Z:' + p.replace(/\//g, '\\'), 'Z:' + p.replace(/\//g, '\\\\'), 'Z:' + p].map((x) => [x, name])).sort((a, b) => b[0].length - a[0].length)

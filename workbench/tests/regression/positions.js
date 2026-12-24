@@ -1,4 +1,4 @@
-// Decision positions for comparing two builds of the solver. The hands are played by the table-rule modules of the app
+// Decision positions for comparing two builds of solver 5.39. The hands are played by the table-rule modules of the app
 // with their scripted test policy, so the positions never depend on what a solver answered.
 'use strict'
 const path = require('node:path')
@@ -11,7 +11,7 @@ const TABLES = [
   { format: 'tournament-6max', stacks: [0, 1500, 8000, 0, 950, 3000] }, { format: 'tournament-8max', stacks: [0, 0, 4000, 0, 0, 6500, 0, 0] },
 ]
 
-/** The question of SPEC.md section 4.1, written a second time from the table itself: it must equal the line the app builds. */
+/** The question to solver 5.39, written a second time from the table itself: it must equal the line the app builds. */
 function line(id, t, prizes) {
   const l = t.legal(), me = t.players[t.actor], fields = [id, t.actor, t.board.length, t.currentBet, l.canRaise ? l.minRaiseTo : 0, me.cards[0], me.cards[1]]
   for (const c of t.board) fields.push(c)
@@ -35,8 +35,8 @@ function positions(app, perStreet) {
       // Not every decision of a hand: positions that follow each other are too much alike.
       if (count[t.street] < perStreet && (step + round) % 3 === 0) {
         const id = out.length + 1, utility = kinds[out.length % kinds.length], prizes = PRIZES[utility]
-        const capture = decision.capture(t), wire = decision.wire(id, capture, prizes)
-        if (wire !== line(id, t, prizes)) throw new Error('The app asks something else than SPEC.md section 4.1 describes: ' + wire)
+        const capture = decision.capture(t), wire = decision.wire539(id, capture, prizes)
+        if (wire !== line(id, t, prizes)) throw new Error('The app asks solver 5.39 something else than 6.12 did: ' + wire)
         count[t.street]++
         out.push({ id, street: t.street, players: t.players.filter((p) => !p.folded).length, utility, wire, capture, prizes })
       }
@@ -45,7 +45,7 @@ function positions(app, perStreet) {
     }
     if (!t.audit.ok) throw new Error('The rule check failed: ' + JSON.stringify(t.audit.summary().firstProblems))
   }
-  return { list: out, check: decision.check }
+  return { list: out, check: decision.check539 }
 }
 
 module.exports = { positions }

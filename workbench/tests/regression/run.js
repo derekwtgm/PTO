@@ -5,14 +5,15 @@
 //
 //   --base66 <folder>      EightMax-Test-Workbench of release 0.37.0 Milestone 6.6, unpacked
 //   --solver539 <folder>   source of EightMax 5.39, unpacked (contains source/native and validation/5.39)
-//   --inputs <folder>      the pinned programs: windows/mwcli.exe, windows/node.exe, linux/mwcli
+//   --inputs <folder>      the programs of release 6.12: windows/mwcli.exe, windows/node.exe, linux/mwcli. The way of deciding of solver 5.39
+//                          is still in the app (as a setting, and for bot platforms); solver 5.40 has tests of its own in tests/solver
 //   --out <folder>         everything this run writes; the folders above are only read
 // Options:
 //   --wine <program>       starts Windows programs (default: wine). Not found: those parts are reported as "not run"
 //   --solver538 <folder>   linux/mwcli and windows/mwcli.exe of EightMax 5.38, for the old side of benchmark.cjs.
 //                          Without it the --live538 mode inside 5.39 answers instead, and the report says so
 //   --preview610 <folder>  EightMax-Test-Workbench of the 6.10 preview: its own tests are run too
-//   --tests quick|all      quick (default): old tests of the seven modules that need only a few seconds each.
+//   --tests quick|all      quick (default): old tests of the engine's modules that need only a few seconds each.
 //                          all: the complete test suite of the 6.6 release (about 50 minutes)
 //   --parts a,b            of: modules, solver, decisions, preview (default: all)
 //   --evidence <folder>    also write the results there, with the folder names of this computer replaced
@@ -31,8 +32,9 @@ const { positions } = require('./positions.js'), { tables, publish, repeats } = 
 const APP = path.resolve(__dirname, '../../app')
 const LIST = require('./tests-66.json').tests
 const PINS = require('../../tools/inputs.json')
-const SEVEN = fs.readFileSync(path.join(APP, 'engine/HASHES.txt'), 'utf8').trim().split('\n').map((l) => l.split(/\s+/)).map(([sha256, file]) => ({ file, sha256 }))
-const BUILD_539 = 'd93991ba8df8340a'
+const MODULES = fs.readFileSync(path.join(APP, 'engine/HASHES.txt'), 'utf8').trim().split('\n').map((l) => l.split(/\s+/)).map(([sha256, file]) => ({ file, sha256 }))
+// EightMax 5.39 as it was shipped with 6.12. The pins of today are those of solver 5.40.
+const BUILD_539 = 'd93991ba8df8340a', OF_539 = { linux: '4dcd704c62b3740c7150b1d257d46d5c03e6bc494a4847efad7d350ca6626acd', windows: 'c889254705431a3cce3f25dc1aac380f4fabfe6d98d671d6423cdf59f66f5a9d' }
 // EightMax 5.38 as recorded in the release notes of Workbench 0.37.0 Milestone 6.8.
 const V538 = { build: '87c58f3920659021', sha256: '82a127965bc809b13cebf946e248a2d56295cd2370c457dd647511c0dba45617' }
 const PER_STREET = 100   // decisions compared, for each of the four streets
@@ -128,7 +130,7 @@ function cleanEnv(dir) {
   return env
 }
 
-// ---------------------------------------------------------------- 1 and 2: the seven modules and their old tests
+// ---------------------------------------------------------------- 1 and 2: the modules of the engine and their old tests
 
 /** The totals and the names of failed and skipped tests in the output of "node --test --test-reporter=tap". */
 function tap(file) {
@@ -171,8 +173,8 @@ const totals = (rows) => Object.fromEntries(['old', 'new', 'wine'].map((k) => {
 
 /** Only the old tests that did not end well in an earlier run, in the copies that this run made. Everything else is taken over. */
 async function again(o, report) {
-  const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-612') }, { rows } = report.modules.tests
-  const same = () => SEVEN.every((m) => [path.join(APP, 'engine', m.file), path.join(o.base66, 'src', m.file), ...Object.values(trees).map((t) => path.join(t, 'src', m.file))].every((f) => sha256(f) === m.sha256))
+  const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-app') }, { rows } = report.modules.tests
+  const same = () => MODULES.every((m) => [path.join(APP, 'engine', m.file), path.join(o.base66, 'src', m.file), ...Object.values(trees).map((t) => path.join(t, 'src', m.file))].every((f) => sha256(f) === m.sha256))
   const logOf = (k, file) => path.join(o.out, 'logs', { old: 'tests-66', new: 'tests-app' }[k], file.replace('.test.cjs', ''))
   if (!same()) stop('the modules are not the ones of the earlier run')
   for (const row of rows) if (!well(row)) { await bothCopies(o, row, trees, logOf, report.modules.tests.withoutNetwork); console.log('      ' + row.file.replace('.test.cjs', '').padEnd(40) + '6.6 ' + say(row.old) + '   app ' + say(row.new)) }
@@ -181,17 +183,17 @@ async function again(o, report) {
 }
 
 async function modules(o, report) {
-  const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-612') }
+  const trees = { old: path.join(o.out, 'tree-66'), new: path.join(o.out, 'tree-app') }
   console.log('Copying the 6.6 folder twice')
   for (const t of Object.values(trees)) {
     fs.cpSync(o.base66, t, { recursive: true, preserveTimestamps: true })
     // The ZIP of the release has no Linux permission bits; its shell fixtures need them.
     for (const f of fs.readdirSync(path.join(t, 'tests/fixtures'), { recursive: true })) if (f.endsWith('.sh')) fs.chmodSync(path.join(t, 'tests/fixtures', f), 0o755)
   }
-  for (const m of SEVEN) fs.copyFileSync(path.join(APP, 'engine', m.file), path.join(trees.new, 'src', m.file))
+  for (const m of MODULES) fs.copyFileSync(path.join(APP, 'engine', m.file), path.join(trees.new, 'src', m.file))
 
   const sums = new Map(read(path.join(o.base66, 'SHA256SUMS.txt')).trim().split('\n').map((l) => [l.slice(66), l.slice(0, 64)]))
-  const identity = () => SEVEN.map((m) => {
+  const identity = () => MODULES.map((m) => {
     const files = [path.join(APP, 'engine', m.file), ...[o.base66, trees.old, trees.new].map((t) => path.join(t, 'src', m.file))]
     const hashes = [...files.map(sha256), sums.get('src/' + m.file)]
     return { file: m.file, bytes: fs.statSync(files[0]).size, sha256: hashes[0], identical: hashes.every((h) => h === m.sha256) }
@@ -358,7 +360,7 @@ async function decisions(o, report) {
       const a = await ask(o, p, q)
       try {
         a.reply = JSON.parse(a.text)
-        check(a.reply, q.id, q.capture, { prizes: q.prizes })   // the app's own check of a solver answer
+        check(a.reply, q.id, q.capture, { build: BUILD_539, prizes: q.prizes })   // the app's own check of a solver answer
       } catch (e) { a.why = e.message }
       return a
     }
@@ -390,7 +392,8 @@ const PREVIEW = [['m610/test.cjs', true], ['m69/contract.cjs', true], ['m69/guar
 async function preview(o, report) {
   const tree = path.join(o.out, 'tree-610')
   fs.cpSync(o.preview610, tree, { recursive: true })
-  report.preview = { sameModules: SEVEN.every((m) => sha256(path.join(tree, 'src', m.file)) === m.sha256), sameNode: sha256(path.join(tree, 'runtime/node/node.exe')) === PINS.windows['runtime/node.exe'].sha256, rows: [] }
+  const there = MODULES.filter((m) => fs.existsSync(path.join(tree, 'src', m.file)))      // the preview has no cash games
+  report.preview = { sameModules: there.length >= 7 && there.every((m) => sha256(path.join(tree, 'src', m.file)) === m.sha256), sameNode: sha256(path.join(tree, 'runtime/node/node.exe')) === PINS.windows['runtime/node.exe'].sha256, rows: [] }
   for (const [file, linux] of PREVIEW) {
     console.log('6.10: ' + file)
     const row = { file }, log = path.join(o.out, 'logs/preview-610', path.basename(file, '.cjs')), to = (p) => ({ cwd: tree, out: log + '-' + p + '.out', err: log + '-' + p + '.err' })
@@ -464,7 +467,7 @@ async function main() {
     return finish(o, report, before + Math.round((performance.now() - began) / 1000))
   }
   findWine(o)
-  const programs = [['linux/mwcli', o.inputs, PINS.linux['solver/mwcli'].sha256], ['windows/mwcli.exe', o.inputs, PINS.windows['solver/mwcli.exe'].sha256], ['windows/node.exe', o.inputs, PINS.windows['runtime/node.exe'].sha256],
+  const programs = [['linux/mwcli', o.inputs, OF_539.linux], ['windows/mwcli.exe', o.inputs, OF_539.windows], ['windows/node.exe', o.inputs, PINS.windows['runtime/node.exe'].sha256],
     ...(o.solver538 ? [['linux/mwcli', o.solver538], ['windows/mwcli.exe', o.solver538, V538.sha256]] : [])]
   const report = { date: new Date().toISOString().slice(0, 10), machine: machine(o), programs: programs.map(([f, dir, pin]) => {
     const hash = fs.existsSync(path.join(dir, f)) ? sha256(path.join(dir, f)) : 'missing'

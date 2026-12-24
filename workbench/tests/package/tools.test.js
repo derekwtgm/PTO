@@ -14,7 +14,7 @@ test('zip.js: other programs read the same names, bytes and times', () => {
   h.must('unzip', ['-tq', z])
   const seen = JSON.parse(h.must('python3', ['-I', '-c', 'import sys, json, hashlib, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nprint(json.dumps([[i.filename, hashlib.sha256(z.read(i)).hexdigest(), i.date_time, i.external_attr >> 16] for i in z.infolist()]))', z]))
   assert.deepEqual(seen.map((s) => [s[0], s[1]]).sort(), entries.map((e) => [e.name, sha256(e.data)]).sort())
-  for (const [name, , time, mode] of seen) { assert.deepEqual(time, [2026, 12, 22, 0, 0, 0]); assert.equal(mode, name.endsWith('.sh') ? 0o100755 : 0o100644) }
+  for (const [name, , time, mode] of seen) { assert.deepEqual(time, [2026, 12, 24, 0, 0, 0]); assert.equal(mode, name.endsWith('.sh') ? 0o100755 : 0o100644) }
 })
 
 test('zip.js refuses names that would be dangerous or ambiguous on Windows', () => {

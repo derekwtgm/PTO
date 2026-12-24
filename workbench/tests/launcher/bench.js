@@ -68,10 +68,10 @@ async function build() {
   fs.rmSync(path.join(WORK, 'template'), { recursive: true, force: true })
   const put = (rel, data) => { const to = path.join(template, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data) }
   for (const f of ['node.exe', 'LICENSE', 'PROVENANCE.json']) put('app/runtime/' + f, fs.readFileSync(path.join(INPUTS, 'windows', f)))
-  for (const f of ['mwcli.exe', 'EightMax.exe']) put('app/solver/' + f, fs.readFileSync(path.join(INPUTS, 'windows', f)))
+  for (const f of ['mwcli.exe', 'live540.dat', 'EightMax.exe']) put('app/solver/' + f, fs.readFileSync(path.join(INPUTS, 'windows', f)))
   put('app/solver/README.txt', 'The solver.\n'); put('app/ui/index.html', '<title>EightMax Workbench</title>\n'); put('app/ui/app.js', '// test\n'.repeat(500))
   put('app/service/main.js', fs.readFileSync(path.join(__dirname, 'fake-service.js')))
-  put('app/build.json', JSON.stringify({ name: NAME, version: '0.37.0', milestone: '6.12', build: '0123456789abcdef' }))
+  put('app/build.json', JSON.stringify({ name: NAME, version: '0.37.0', milestone: '6.13', build: '0123456789abcdef' }))
   put('User Manual.pdf', '%PDF-1.4 test\n'); put('READ ME FIRST.txt', 'Start EightMax Workbench.exe\n')
   await finishProgram(template)
   fs.writeFileSync(path.join(WORK, 'template.stamp'), stamp)

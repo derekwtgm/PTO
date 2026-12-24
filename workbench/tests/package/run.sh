@@ -69,7 +69,7 @@ from_zip() {
   if [ -n "$build" ]; then options+=(--manual "$build/program/User Manual.pdf"); fi      # the manual is a finished input of a build
   if [ -z "$build" ] || ! grep -q '"kind": "release"' "$build/release/BUILD-IDENTITY.json"; then options+=(--test-build); fi
   [ -z "$launcher" ] || options+=(--launcher "$launcher")
-  JOBS=1 nice bash "$2/m612/tools/build.sh" "${options[@]}" >"$2/build.log" 2>&1 || { cat "$2/build.log" >&2; return 1; }
+  JOBS=1 nice bash "$2/workbench/tools/build.sh" "${options[@]}" >"$2/build.log" 2>&1 || { cat "$2/build.log" >&2; return 1; }
 }
 again="$work/second build (ü) & more"
 if wants files repeat setup; then
