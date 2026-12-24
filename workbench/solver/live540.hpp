@@ -1,0 +1,367 @@
+// EightMax 5.40, live solver. One question in, one answer out:
+//   1. replays the hand by the rules of the table; every step must be possible,
+//   2. works out from the actions of each opponent which hands they can hold (the learned strategy says how often each hand acts so),
+//   3. for every choice plays the hand to its end some thousand times, everybody after the learned strategy,
+//   4. mixes the choices: learned shares, corrected by the estimated values.
+// Everything is an estimate. The same question always gets the same answer.
+//
+// Question (whole numbers, prizes may have decimals):
+//   id roll seed  sb bb ante kind straddle  dealer seat  chips*8  card card  n board*n  prizes*8  m (action to)*m
+//   roll 0..999 picks among the shares; kind 0: everybody pays the ante, 1: only the big blind; chips: before the hand, 0 = no player;
+//   prizes all 0: chips count; action 0 fold, 1 check or call, 2 raise to (the whole bet of this round)
+#pragma once
+#include <chrono>
+#include <iostream>
+#include <memory>
+#include <unordered_map>
+#include "policy540.hpp"
+namespace em540 {
+
+// ---------------------------------------------------------------- how strong single hands are on turn and river, fast
+
+/** Gives exactly the shares of better hands that ranked() gives, but from about 100 kinds of hands and not from all 1,326. */
+struct Ranker {
+  uint32_t value[1326]; int32_t ways[1326]; int n = 0, total = 0;
+  void add(uint32_t v, int w) { if (w > 0) { value[n] = v; ways[n++] = w; total += w; } }
+  void set(const Board& b) {
+    n = total = 0; int f = -1; for (int k = 0; k < 4; k++) if (bits(b.suit[k]) >= 3) f = k;
+    const int have = f < 0 ? 0 : bits(b.suit[f]);
+    if (have == 5) { for (int k = 0; k < COMBOS; k++) if (!(b.used >> T.first[k] & 1) && !(b.used >> T.second[k] & 1)) add(b.of(T.first[k], T.second[k]), 1); return; }
+    const uint32_t x = b.suit[0] & b.suit[1], y = b.suit[2] & b.suit[3], o = b.suit[0] | b.suit[1], p = b.suit[2] | b.suit[3];
+    const uint32_t any = o | p, two = x | y | (o & p), three = (x & p) | (y & o), four = x & y; int left[13]; bool suited[13];
+    for (int r = 0; r < 13; r++) { left[r] = 4; for (int k = 0; k < 4; k++) left[r] -= b.suit[k] >> r & 1; suited[r] = f >= 0 && !(b.suit[f] >> r & 1); }
+    for (int r = 0; r < 13; r++) {
+      const uint32_t R = 1u << r, a1 = any | R, b1 = two | (any & R), c1 = three | (two & R), d1 = four | (three & R);
+      for (int q = 0; q <= r; q++) {
+        const uint32_t Q = 1u << q; int w = q == r ? left[r] * (left[r] - 1) / 2 : left[r] * left[q];
+        if (have == 3 && q != r && suited[r] && suited[q]) w--;
+        if (have == 4) w -= q == r ? (suited[r] ? left[r] - 1 : 0) : (suited[r] ? left[q] : 0) + (suited[q] ? left[r] : 0) - (suited[r] && suited[q]);
+        if (w > 0) add(plain(a1 | Q, b1 | (a1 & Q), c1 | (b1 & Q), d1 | (c1 & Q)), w);
+      }
+    }
+    if (have >= 3) {      // the flushes
+      const uint32_t s = b.suit[f]; int free = 0; for (int r = 0; r < 13; r++) free += suited[r];
+      for (int r = 0; r < 13; r++) if (suited[r]) {
+        for (int q = 0; q < r; q++) if (suited[q]) add(flush(s | 1u << r | 1u << q), 1);
+        if (have == 4) add(flush(s | 1u << r), 52 - b.n - free);
+      }
+    }
+  }
+  static uint32_t flush(uint32_t s) { return T.straight[s] ? 8u << 26 | T.straight[s] : 5u << 26 | T.top[5][s]; }
+  static uint32_t plain(uint32_t any, uint32_t two, uint32_t three, uint32_t four) {      // strength() for hands without a flush
+    if (four) { const uint32_t q = T.top[1][four]; return 7u << 26 | q << 13 | T.top[1][any & ~q]; }
+    if (three) { const uint32_t t = T.top[1][three], rest = two & ~t; if (rest) return 6u << 26 | t << 13 | T.top[1][rest]; }
+    if (T.straight[any]) return 4u << 26 | T.straight[any];
+    if (three) { const uint32_t t = T.top[1][three]; return 3u << 26 | t << 13 | T.top[2][any & ~t]; }
+    if (two) { const uint32_t q = T.top[2][two]; if (bits(q) == 2) return 2u << 26 | q << 13 | T.top[1][any & ~q]; return 1u << 26 | q << 13 | T.top[3][any & ~q]; }
+    return T.top[5][any];
+  }
+  float better(uint32_t mine) const {
+    int more = 0, same = 0; for (int i = 0; i < n; i++) { more += value[i] > mine ? ways[i] : 0; same += value[i] == mine ? ways[i] : 0; }
+    return float((double(more) + .5 * double(same)) / double(total));
+  }
+  int group(const Board& b, int x, int y) const { const uint32_t s = b.of(x, y); return b.n == 5 ? levelRiver(better(s)) : level(better(s)) * 4 + b.draw(x, y, s); }
+};
+
+// ---------------------------------------------------------------- the learned strategy at the table
+
+struct Strategy {
+  const Policy& policy; mutable uint64_t asked = 0, unknown = 0;
+  explicit Strategy(const Policy& p) : policy(p) {}
+  /** Shares of the choices in o for a hand of this group. False: never learned, p then holds a cautious rule. */
+  bool shares(const Spot& s, const Options& o, int group, double price, float* p) const {
+    float sum = 0; asked++; for (int a = 0; a < ACTIONS; a++) p[a] = 0;
+    for (int i = 0; i < s.n; i++) { float q[ACTIONS]; if (!policy.shares(s.at[i], group, o.mask, q)) continue; sum += s.share[i]; for (int a = 0; a < ACTIONS; a++) p[a] += s.share[i] * q[a]; }
+    if (sum > .01f) { for (int a = 0; a < ACTIONS; a++) p[a] /= sum; return true; }
+    unknown++;
+    if (!(o.mask >> FOLD & 1)) { p[CALL] = 1; return false; }
+    const int hands = handsIn(s.at[0]); double good;                                  // rough share of worse hands
+    if (hands == 169) { const int hi = std::max(group / 13, group % 13), lo = std::min(group / 13, group % 13); good = hi == lo ? .55 + hi * .035 : std::min(.8, hi * .045 + lo * .02 + (group / 13 > group % 13 ? .05 : 0)); }
+    else good = 1 - (hands == RIVER ? ABOVE_RIVER[group] : ABOVE[group / 4] - .06 * (group % 4));
+    p[good > .35 + price ? CALL : FOLD] = 1; return false;
+  }
+};
+
+/** Shares of the learned choices for a raise "to" that lies between two of them. */
+inline void nearest(const Options& o, const Table& t, int to, float* w) {
+  int low = -1, high = -1; for (int a = 0; a < ACTIONS; a++) w[a] = 0;
+  for (int a = SMALL; a <= ALLIN; a++) if (o.mask >> a & 1) { if (o.to[a] <= to) low = a; else if (high < 0) high = a; }
+  if (low < 0 || high < 0) { if (low >= 0 || high >= 0) w[low < 0 ? high : low] = 1; return; }
+  const double pot = t.pot() + t.legal().toCall, x = (to - t.currentBet) / pot, a = (o.to[low] - t.currentBet) / pot, b = (o.to[high] - t.currentBet) / pot;
+  w[low] = float((b - x) * (1 + a) / ((b - a) * (1 + x))); w[high] = 1 - w[low];
+}
+
+// ---------------------------------------------------------------- prize money
+
+/** Expected prize of one seat (Malmuth-Harville): the chance to finish first is the share of the chips, and so on for the next places. */
+struct Prizes {
+  double prize[SEATS] = {}; int places = 0; std::unordered_map<uint64_t, double> known;
+  double value(const int* chips, const int* before, int seat) {
+    uint64_t key = 1469598103934665603ull; for (int i = 0; i < SEATS; i++) key = (key ^ uint64_t(uint32_t(chips[i]))) * 1099511628211ull;
+    const auto hit = known.find(key); if (hit != known.end()) return hit->second;
+    int at[SEATS], n = 0, out = 0, place = 0; double sum = 0, v = 0;
+    for (int i = 0; i < SEATS; i++) { if (chips[i] > 0) { at[n++] = i; sum += chips[i]; } else if (before[i] > 0) out++; }
+    if (chips[seat] <= 0) {      // players who lose their last chips in the same hand are placed by the chips they had before it
+      int same = 0; place = n; for (int i = 0; i < SEATS; i++) if (i != seat && chips[i] <= 0 && before[i] > 0) { if (before[i] > before[seat]) place++; else if (before[i] == before[seat]) same++; }
+      for (int k = 0; k <= same; k++) if (place + k < SEATS) v += prize[place + k] / (same + 1);
+    } else {
+      const int deep = std::min(places, n); std::array<double, 256> p{}; p[0] = 1; int me = 0; while (at[me] != seat) me++;
+      std::array<uint8_t, 256> now{}, then{}; int count = 1; now[0] = 0; std::array<bool, 256> listed{};
+      for (int k = 0; k < deep; k++) {
+        int next = 0;
+        for (int c = 0; c < count; c++) {
+          const int m = now[size_t(c)]; double rest = sum; for (int i = 0; i < n; i++) if (m >> i & 1) rest -= chips[at[i]];
+          const double q = p[size_t(m)] / rest; v += q * chips[seat] * prize[k];
+          if (k + 1 < deep) for (int i = 0; i < n; i++) if (i != me && !(m >> i & 1)) { const size_t to = size_t(m | 1 << i); if (!listed[to]) { listed[to] = true; then[size_t(next++)] = uint8_t(to); } p[to] += q * chips[at[i]]; }
+        }
+        std::swap(now, then); count = next;
+      }
+    }
+    (void)out; if (known.size() < 200000) known.emplace(key, v);
+    return v;
+  }
+};
+
+// ---------------------------------------------------------------- question and answer
+
+struct Question {
+  int id = 0, roll = 0; uint64_t seed = 0; Stakes stakes; int dealer = 0, seat = 0, chips[SEATS] = {}, card[2] = {}, n = 0, board[5] = {}; double prize[SEATS] = {};
+  struct Step { int action, to; }; std::vector<Step> steps;
+};
+struct Choice { const char* type; int amount; double value, error; float learned; int share; };
+struct Answer {
+  std::vector<Choice> choices; int chosen = -1; long deals = 0; double error = 0, ms = 0; bool prizes = false, extended = false, learned = true; int assumed[SEATS]; double unknown = 0;
+};
+struct Tuning { long first = 4096, most = 16384; double doubt = .08, calm = .035, noise = 1.25, least = .06; bool rollouts = true; };
+
+constexpr int DECISIONS = 10;
+struct Deal { uint8_t card[SEATS][2], board[5], group[3][SEATS], have[3], texture[3]; bool scored; uint32_t score[SEATS]; float u[SEATS][DECISIONS]; long number; };
+
+/** The whole calculation for one decision. */
+struct Live {
+  const Strategy& strategy; const Tuning tuning; Question q; Table table; const char* wrong = nullptr;
+  uint8_t texture[3] = {}; uint64_t dead = 0; Scratch scratch;
+  std::vector<uint8_t> group;                    // 3 x 1,326: groups on the known streets
+  std::vector<float> range[SEATS]; bool fresh[SEATS]; Prizes prizes; bool money = false;
+  std::vector<std::unique_ptr<Ranker>> cache;    // rankings of the boards that can still come
+  std::vector<int16_t> where; Ranker own[2]; long drawn[2] = { -1, -1 }, number = 0;
+
+  Live(const Strategy& s, const Tuning& t, const Question& question) : strategy(s), tuning(t), q(question) {}
+
+  bool fail(const char* why) { wrong = why; return false; }
+
+  /** Replays the hand. Then table is the state before the decision, and range[] says what the opponents can hold. */
+  bool replay() {
+    const auto card = [&](int c) { if (c < 0 || c > 51 || (dead >> c & 1)) return false; dead |= 1ull << c; return true; };
+    if (q.seat < 0 || q.seat >= SEATS || q.dealer < 0 || q.dealer >= SEATS || q.roll < 0 || q.roll > 999) return fail("seat, dealer or roll");
+    if (q.n != 0 && q.n != 3 && q.n != 4 && q.n != 5) return fail("number of board cards");
+    if (!card(q.card[0]) || !card(q.card[1])) return fail("own cards");
+    for (int i = 0; i < q.n; i++) if (!card(q.board[i])) return fail("board cards");
+    const Stakes& k = q.stakes; if (k.bb < 1 || k.bb > 10000000 || k.sb < 0 || k.sb > k.bb || k.ante < 0 || k.ante > 4 * k.bb || k.straddle < 0 || (k.straddle && k.straddle < k.bb)) return fail("blinds");
+    double sum = 0; for (int c : q.chips) { if (c < 0) return fail("chips"); sum += c; }
+    if (sum > 1e9) return fail("chips");
+    for (int i = 0; i < SEATS; i++) { if (!(q.prize[i] >= 0) || q.prize[i] > 1e9 || (i && q.prize[i] > q.prize[i - 1])) return fail("prizes"); prizes.prize[i] = q.prize[i]; if (q.prize[i] > 0) { money = true; prizes.places = i + 1; } }
+    if (!table.start(q.chips, q.dealer, k)) return fail("players");
+    group.assign(3 * COMBOS, 255); Board b; uint8_t c[5]; for (int i = 0; i < q.n; i++) c[i] = uint8_t(q.board[i]);
+    for (int s = 0; s < 3; s++) if (q.n >= s + 3) { b.set(c, s + 3); texture[s] = uint8_t(b.texture()); if (s) groups(b, scratch, &group[size_t(s) * COMBOS]); else groupsFlop(b, strategy.policy.flop, &group[0]); }
+    for (int i = 0; i < SEATS; i++) { fresh[i] = true; if ((table.in >> i & 1) && i != q.seat) { range[i].assign(COMBOS, 1.f); for (int h = 0; h < COMBOS; h++) if ((dead >> T.first[h] & 1) || (dead >> T.second[h] & 1)) range[i][h] = 0; } }
+    for (const auto& step : q.steps) {
+      if (table.over) return fail("an action after the end of the hand");
+      if (table.street > 0 && q.n < table.street + 2) return fail("the board is missing");
+      const Legal l = table.legal(); const int p = table.actor; Action a = Action(step.action); int to = step.to;
+      if (step.action < 0 || step.action > 2) return fail("unknown action");
+      if (step.action == 2) { if (!l.canRaise || to <= table.currentBet || to > l.maxRaiseTo || (to < l.minRaiseTo && to != l.maxRaiseTo)) return fail("an impossible raise"); a = SMALL; }
+      if (p != q.seat && a != FOLD) learn(p, a, to);
+      table.act(a, to);
+    }
+    if (table.over || table.actor != q.seat) return fail("it is not the turn of this seat");
+    if (q.n != (table.street ? table.street + 2 : 0)) return fail("board and actions do not match");
+    return true;
+  }
+
+  /** An action of an opponent: hands that act so more often become more likely. */
+  void learn(int p, Action a, int to) {
+    const Options o = options(table); const Spot s = situation(table, texture); const Legal l = table.legal();
+    float w[ACTIONS] = {}; if (a == CALL) w[CALL] = 1; else nearest(o, table, to, w);
+    const int hands = table.street == 0 ? 169 : table.street == 3 ? RIVER : GROUPS; const double price = double(l.callAmount) / (table.pot() + l.callAmount);
+    float like[169]; double sum = 0, mass = 0;
+    for (int g = 0; g < hands; g++) { float x[ACTIONS]; like[g] = 0; if (!strategy.shares(s, o, g, price, x)) { like[g] = -1; continue; } for (int k = 0; k < ACTIONS; k++) like[g] += w[k] * x[k]; }
+    const uint8_t* g = table.street ? &group[size_t(table.street - 1) * COMBOS] : T.pre; auto& r = range[p];
+    for (int h = 0; h < COMBOS; h++) if (r[h] > 0 && like[g[h]] >= 0) { sum += r[h] * like[g[h]]; mass += r[h]; }
+    const float mean = mass > 0 ? float(sum / mass) : 0; if (mean <= 1e-4f) return;                 // the strategy never does this here: the action says nothing
+    const float d = float(tuning.doubt) * mean; float top = 0;
+    for (int h = 0; h < COMBOS; h++) if (r[h] > 0) { r[h] *= (like[g[h]] < 0 ? mean : like[g[h]] * (1 - float(tuning.doubt)) + d) / mean; top = std::max(top, r[h]); }
+    for (float& x : r) x /= top;
+    fresh[p] = false;
+  }
+
+  /** The ranking of a turn or river board (street 2 or 3) of this deal. After the flop few boards are possible: they are kept. */
+  const Ranker& ranker(const Deal& d, int street) {
+    Board b; const auto make = [&](Ranker& r) -> const Ranker& { b.set(d.board, street + 2); r.set(b); return r; };
+    if (q.n == 0) { if (drawn[street - 2] == d.number) return own[street - 2]; drawn[street - 2] = d.number; return make(own[street - 2]); }
+    const int key = street == 2 ? d.board[3] : 52 + (q.n == 3 ? T.combo[d.board[3]][d.board[4]] : d.board[4]);
+    if (where.empty()) where.assign(52 + COMBOS, -1);
+    if (where[size_t(key)] >= 0) return *cache[size_t(where[size_t(key)])];
+    where[size_t(key)] = int16_t(cache.size()); cache.push_back(std::make_unique<Ranker>()); return make(*cache.back());
+  }
+
+  int groupOf(Deal& d, int street, int p) {
+    if (street == 0) return T.pre[T.combo[d.card[p][0]][d.card[p][1]]];
+    const int s = street - 1;
+    if (d.have[s] == 0) { Board b; b.set(d.board, street + 2); d.texture[s] = uint8_t(b.texture()); d.have[s] = 1; std::memset(d.group[s], 254, SEATS); }
+    if (d.group[s][p] == 254) {
+      if (q.n >= street + 2) d.group[s][p] = group[size_t(s) * COMBOS + T.combo[d.card[p][0]][d.card[p][1]]];
+      else {
+        Board b; b.set(d.board, street + 2); const int x = d.card[p][0], y = d.card[p][1];
+        if (street == 1) {
+          const int me = Flops::index(b.card[0], b.card[1], b.card[2]); const auto* m = Flops::suits()[flops().turn[me]]; const int c = T.combo[Flops::moved(x, m)][Flops::moved(y, m)];
+          const int l = strategy.policy.flop[size_t(flops().row[me]) * 663 + (c >> 1)] >> (c & 1 ? 4 : 0) & 15; d.group[s][p] = uint8_t(l * 4 + b.draw(x, y, b.of(x, y)));
+        } else d.group[s][p] = uint8_t(ranker(d, street).group(b, x, y));
+      }
+    }
+    return d.group[s][p];
+  }
+
+  /** Plays the hand to its end; everybody follows the learned strategy. Gives the chips or the prize money of our seat. */
+  double finish(Table t, Deal& d) {
+    int used[SEATS] = {};
+    while (!t.over) {
+      const int p = t.actor, g = groupOf(d, t.street, p); const Options o = options(t); const Spot s = situation(t, d.texture); const Legal l = t.legal();
+      float x[ACTIONS]; strategy.shares(s, o, g, double(l.callAmount) / (t.pot() + l.callAmount), x);
+      float u = d.u[p][used[p] % DECISIONS]; used[p]++; int a = CALL;
+      static constexpr int order[ACTIONS] = { FOLD, CALL, SMALL, BIG, ALLIN };
+      for (int k : order) if (o.mask >> k & 1) { a = k; if (u < x[k]) break; u -= x[k]; }
+      t.act(Action(a), o.to[a]);
+    }
+    double won[SEATS];
+    if (t.over == 2 && !d.scored) { Board b; b.set(d.board, 5); for (int i = 0; i < SEATS; i++) if (table.live() >> i & 1) d.score[i] = b.of(d.card[i][0], d.card[i][1]); d.scored = true; }
+    if (!money) { if (t.folded >> q.seat & 1) return t.stack[q.seat]; t.settle(d.score, won); return t.stack[q.seat] + won[q.seat]; }
+    t.settle(d.score, won); int after[SEATS]; for (int i = 0; i < SEATS; i++) after[i] = t.stack[i] + int(won[i]);
+    return prizes.value(after, q.chips, q.seat);
+  }
+
+  /** Draws hands for the opponents and the rest of the board. */
+  struct Sampler { int seat; std::vector<int> hand; std::vector<double> until; };
+  std::vector<Sampler> known; std::vector<int> open;
+  void prepare() {
+    for (int i = 0; i < SEATS; i++) if (i != q.seat && (table.live() >> i & 1)) {
+      if (fresh[i]) { open.push_back(i); continue; }
+      Sampler s; s.seat = i; double sum = 0; for (int h = 0; h < COMBOS; h++) if (range[i][h] > 0) { sum += range[i][h]; s.hand.push_back(h); s.until.push_back(sum); }
+      known.push_back(std::move(s));
+    }
+  }
+  bool deal(Deal& d, Rng& r) {
+    uint64_t used = 0;
+    for (int tries = 0;; tries++) {
+      if (tries > 20000) return false;
+      used = dead; bool ok = true;
+      for (const auto& s : known) {      // independent draws; a clash of cards discards all of them, so the joint chances stay right
+        const double x = r.real() * s.until.back(); const int h = s.hand[size_t(std::upper_bound(s.until.begin(), s.until.end() - 1, x) - s.until.begin())];
+        const uint64_t two = 1ull << T.first[h] | 1ull << T.second[h]; if (used & two) { ok = false; break; }
+        used |= two; d.card[s.seat][0] = T.first[h]; d.card[s.seat][1] = T.second[h];
+      }
+      if (ok) break;
+    }
+    const auto draw = [&] { int c; do c = r.below(52); while (used >> c & 1); used |= 1ull << c; return uint8_t(c); };
+    for (int i : open) { d.card[i][0] = draw(); d.card[i][1] = draw(); }
+    d.card[q.seat][0] = uint8_t(q.card[0]); d.card[q.seat][1] = uint8_t(q.card[1]);
+    for (int i = 0; i < 5; i++) d.board[i] = i < q.n ? uint8_t(q.board[i]) : draw();
+    std::memset(d.have, 0, 3); d.scored = false; d.number = number++;
+    for (auto& a : d.u) for (float& x : a) x = float(r.next() >> 40) * 0x1p-24f;
+    return true;
+  }
+
+  /** How many of 1,326 hands an opponent has effectively left, in tenths of a percent. */
+  int width(int i) const { double a = 0, b = 0; for (float x : range[i]) { a += x; b += double(x) * x; } return b > 0 ? int(std::lround(1000 * a * a / b / COMBOS)) : 0; }
+
+  Answer decide() {
+    const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat; const Legal l = table.legal(); const Options o = options(table);
+    for (int i = 0; i < SEATS; i++) out.assumed[i] = i != h && (table.live() >> i & 1) ? fresh[i] ? 1000 : width(i) : -1;
+    out.prizes = money; Deal own{}; own.card[h][0] = uint8_t(q.card[0]); own.card[h][1] = uint8_t(q.card[1]);
+    const int mine = T.combo[q.card[0]][q.card[1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(mine)] : T.pre[mine];
+    float learned[ACTIONS]; const Spot s = situation(table, texture); out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot() + l.callAmount), learned);
+    struct Way { Action a; int to; }; std::vector<Way> ways;
+    for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
+      ways.push_back({ Action(a), o.to[a] });
+      out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a > CALL ? o.to[a] : 0, 0, 0, learned[a], 0 });
+    }
+    const size_t m = ways.size(); std::vector<double> sum(m), v(m), cross(m * m), square(m); long done = 0;
+    if (tuning.rollouts && m > 1) {
+      prepare(); Rng r(q.seed * 2654435761u + 0x540); const Table after0 = table; std::vector<Table> after(m, after0); for (size_t k = 0; k < m; k++) after[k].act(ways[k].a, ways[k].to);
+      const uint64_t asked = strategy.asked, unknown = strategy.unknown; Deal d;
+      for (long most = tuning.first; done < most;) {
+        if (!deal(d, r)) break;
+        for (size_t k = 0; k < m; k++) { v[k] = !money && ways[k].a == FOLD ? table.stack[h] : finish(after[k], d); sum[k] += v[k]; square[k] += v[k] * v[k]; for (size_t j = 0; j < k; j++) cross[k * m + j] += (v[k] - v[j]) * (v[k] - v[j]); }
+        done++;
+        if (done == most && most < tuning.most) {      // two choices close together: look longer
+          size_t a = 0, b = 1; if (sum[b] > sum[a]) std::swap(a, b);
+          for (size_t k = 2; k < m; k++) if (sum[k] > sum[a]) { b = a; a = k; } else if (sum[k] > sum[b]) b = k;
+          const double gap = (sum[a] - sum[b]) / double(done), noise = std::sqrt(std::max(0., cross[std::max(a, b) * m + std::min(a, b)] / double(done) - gap * gap) / double(done));
+          if (gap < 3 * noise) { most = tuning.most; out.extended = true; }
+        }
+      }
+      out.unknown = strategy.asked > asked ? double(strategy.unknown - unknown) / double(strategy.asked - asked) : 0;
+    }
+    out.deals = done; mix(out, sum, cross, square, m, learned, ways);
+    out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    return out;
+  }
+
+  template <class W> void mix(Answer& out, const std::vector<double>& sum, const std::vector<double>& cross, const std::vector<double>& square, size_t m, const float* learned, const W& ways) {
+    std::vector<double> x(m); double all = 0; const double n = double(std::max(1L, out.deals)), base = money ? 0 : table.stack[q.seat]; size_t best = 0;
+    if (out.deals) for (size_t k = 0; k < m; k++) if (sum[k] > sum[best]) best = k;
+    const double unit = money ? prizes.prize[0] / double(std::max(1, bankroll())) : 1;               // about what one chip is worth
+    for (size_t k = 0; k < m; k++) {
+      double p = std::max<double>(learned[ways[k].a], .01), gap = 0, noise = 0;
+      if (out.deals) {
+        const double mean = sum[k] / n; gap = (sum[best] - sum[k]) / n;
+        noise = k == best ? 0 : std::sqrt(std::max(0., cross[std::max(k, best) * m + std::min(k, best)] / n - gap * gap) / n);
+        out.choices[k].value = mean - base; out.choices[k].error = std::sqrt(std::max(0., square[k] / n - mean * mean) / n);
+        p *= std::exp(-gap / std::max({ tuning.calm * table.pot() * unit, tuning.noise * noise, .02 * table.bb * unit }));
+      }
+      x[k] = p; all += p;
+    }
+    for (double& p : x) { p /= all; if (p < tuning.least) p = 0; }
+    all = 0; for (double p : x) all += p;
+    int left = 1000; size_t top = 0; for (size_t k = 0; k < m; k++) { out.choices[k].share = int(std::lround(1000 * x[k] / all)); left -= out.choices[k].share; if (x[k] > x[top]) top = k; }
+    out.choices[top].share += left;
+    int c = q.roll; for (size_t k = 0; k < m; k++) { if (c < out.choices[k].share) { out.chosen = int(k); break; } c -= out.choices[k].share; }
+    out.error = out.choices[size_t(out.chosen)].error;
+  }
+  int bankroll() const { double s = 0; for (int c : q.chips) s += c; return int(s); }
+};
+
+// ---------------------------------------------------------------- one question from the program
+
+inline bool ask(std::istream& in, Question& q) {
+  double seed; int kind, m; if (!(in >> q.id >> q.roll >> seed >> q.stakes.sb >> q.stakes.bb >> q.stakes.ante >> kind >> q.stakes.straddle >> q.dealer >> q.seat)) return false;
+  if (q.id <= 0 || seed < 0 || seed > 9007199254740991. || kind < 0 || kind > 1) return false;
+  q.seed = uint64_t(seed); q.stakes.bigBlindAnte = kind == 1;
+  for (int& c : q.chips) if (!(in >> c)) return false;
+  if (!(in >> q.card[0] >> q.card[1] >> q.n) || q.n < 0 || q.n > 5) return false;
+  for (int i = 0; i < q.n; i++) if (!(in >> q.board[i])) return false;
+  for (double& p : q.prize) if (!(in >> p)) return false;
+  if (!(in >> m) || m < 0 || m > 400) return false;
+  q.steps.resize(size_t(m)); for (auto& s : q.steps) if (!(in >> s.action >> s.to)) return false;
+  std::string more; return !(in >> more);
+}
+
+inline void print(const Question& q, const Answer& a, const char* build) {
+  const Choice& c = a.choices[size_t(a.chosen)];
+  std::printf("{\"build\":\"%s\",\"mode\":\"5.40\",\"id\":%d,\"type\":\"%s\",\"amount\":%d,\"roll\":%d,\"samples\":%ld,\"se\":%.12g,\"ms\":%.5f,\"extended\":%s,\"learned\":%s,\"utility\":\"%s\",\"choices\":[",
+    build, q.id, c.type, c.amount, q.roll, a.deals, a.error, a.ms, a.extended ? "true" : "false", a.learned ? "true" : "false", a.prizes ? "ICM" : "chips");
+  for (size_t k = 0; k < a.choices.size(); k++) { const Choice& x = a.choices[k]; std::printf("%s{\"type\":\"%s\",\"amount\":%d,\"value\":%.12g,\"share\":%d}", k ? "," : "", x.type, x.amount, x.value, x.share); }
+  std::printf("],\"assumed\":["); for (int i = 0; i < SEATS; i++) std::printf("%s%d", i ? "," : "", a.assumed[i]); std::printf("]}");
+}
+
+/** The live mode of mwcli. The file with the learned strategy lies in the working folder. Exit: 2 bad question, 3 no result, 4 no strategy. */
+inline int live(const char* build) {
+  Question q; if (!ask(std::cin, q)) { std::fprintf(stderr, "bad question\n"); return 2; }
+  Policy policy; if (!policy.open("live540.dat")) { std::fprintf(stderr, "live540.dat is missing or damaged\n"); return 4; }
+  const Strategy strategy(policy); Live game(strategy, Tuning{}, q);
+  if (!game.replay()) { std::fprintf(stderr, "%s\n", game.wrong); return 2; }
+  const Answer a = game.decide(); if (a.chosen < 0) return 3;
+  print(q, a, build); return 0;
+}
+
+}   // namespace em540
