@@ -3,6 +3,8 @@
 // Kinds: live (5.40 as shipped), learned (5.40 without playing hands to the end), old (5.39), calls, tight, wild, random
 // Every deal is played twice with the same cards; the second time the two kinds have exchanged their seats, so most luck cancels out.
 // The chips at the start are the same for all players. Result: big blinds won by kind A per 100 hands of one player, +- 1.96 standard errors.
+// PRIZES="5000 3000 2000": prize money counts (10000 = all of it), and each player starts with 0.4 to 1.6 times the big blinds. Result: percent of the prizes.
+// DAT2=<other live540.dat>: what kind B has learned. CALM NOISE FLOOR DEAR SMALL LEAST DOUBT DEALS: other settings of "live" (Tuning in live540.hpp).
 #include <cstdarg>
 #include <cstdlib>
 #include <map>
@@ -33,12 +35,12 @@ struct Stats { double hands = 0, plays = 0, raises = 0, allin = 0, shown = 0, de
 constexpr int FIELDS = sizeof(Stats) / sizeof(double);
 
 struct Match {
-  Policy policy; Strategy strategy{ policy }; Stats stats[2]; Tuning tuning;
+  Policy policy, other; Strategy strategy{ policy }, second{ other }; Stats stats[2]; Tuning tuning; double prize[SEATS] = {}; bool money = false;
 
-  void choose(const Question& q, const Table& t, int kind, Rng& r, Stats& s, int& action, int& to) {
+  void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
     if (kind <= LEARNED) {
-      Tuning u = tuning; u.rollouts = kind == LIVE; Live g(strategy, u, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
+      Tuning u = tuning; u.rollouts = kind == LIVE; Live g(own, u, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
       const Answer a = g.decide(); const Choice& c = a.choices[size_t(a.chosen)]; s.decisions++; s.ms += a.ms; s.slow = std::max(s.slow, a.ms); s.extended += a.extended; s.unknown += !a.learned;
       return say(!std::strcmp(c.type, "fold") ? 0 : !std::strcmp(c.type, "raise") ? 2 : 1, c.amount);
     }
@@ -72,18 +74,19 @@ struct Match {
 
   /** One hand. kind[i]: which of the two kinds sits in seat i. Returns what each seat won. */
   void hand(const int* chips, int dealer, const Stakes& k, const uint8_t (*cards)[2], const uint8_t* board, const int* side, const int* kinds, uint64_t seed, double* result) {
-    Table t; Question q; q.stakes = k; q.dealer = dealer; for (int i = 0; i < SEATS; i++) q.chips[i] = chips[i];
-    if (!t.start(chips, dealer, k)) return; unsigned plays = 0, raises = 0, all = 0; int n = 0; Rng r(seed);
+    Table t; Question q; q.stakes = k; q.dealer = dealer; for (int i = 0; i < SEATS; i++) { q.chips[i] = chips[i]; q.prize[i] = prize[i]; }
+    if (!t.start(chips, dealer, k)) return;
+    unsigned plays = 0, raises = 0, all = 0; int n = 0; Rng r(seed);
     while (!t.over) {
       const int p = t.actor, s = side[p]; q.id = ++n; q.seat = p; q.card[0] = cards[p][0]; q.card[1] = cards[p][1]; q.n = t.street ? t.street + 2 : 0; for (int i = 0; i < q.n; i++) q.board[i] = board[i];
       q.seed = seed * 1000 + uint64_t(n); Rng x(q.seed * 77 + 5); q.roll = x.below(1000);
-      int a, to; choose(q, t, kinds[s], r, stats[s], a, to);
+      int a, to; choose(q, t, kinds[s], s && other.data ? second : strategy, r, stats[s], a, to);
       if (t.street == 0) { if (a && !t.legal().canCheck) plays |= 1u << p; if (a == 2) { plays |= 1u << p; raises |= 1u << p; } }
       q.steps.push_back({ a, to }); t.act(a == 2 ? SMALL : Action(a), to); if (a && !t.stack[p]) all |= 1u << p;
     }
     uint32_t score[SEATS] = {}; if (t.over == 2) { Board b; b.set(board, 5); for (int i = 0; i < SEATS; i++) if (t.live() >> i & 1) score[i] = b.of(cards[i][0], cards[i][1]); }
-    double won[SEATS]; t.settle(score, won);
-    for (int i = 0; i < SEATS; i++) if (chips[i]) { Stats& s = stats[side[i]]; result[i] = t.stack[i] + won[i] - chips[i]; s.hands++; s.plays += plays >> i & 1; s.raises += raises >> i & 1; s.allin += all >> i & 1; s.shown += t.over == 2 && (t.live() >> i & 1); }
+    double won[SEATS]; t.settle(score, won); Prizes worth; int after[SEATS]; if (money) for (int i = 0; i < SEATS; i++) { worth.prize[i] = prize[i]; if (prize[i] > 0) worth.places = i + 1; after[i] = t.stack[i] + int(won[i]); }
+    for (int i = 0; i < SEATS; i++) if (chips[i]) { Stats& s = stats[side[i]]; result[i] = money ? worth.value(after, chips, i) - worth.value(chips, chips, i) : t.stack[i] + won[i] - chips[i]; s.hands++; s.plays += plays >> i & 1; s.raises += raises >> i & 1; s.allin += all >> i & 1; s.shown += t.over == 2 && (t.live() >> i & 1); }
   }
 };
 
@@ -93,7 +96,10 @@ int main(int n, char** a) {
   if (seats < 2 || seats > 8 || kinds[0] < 0 || kinds[1] < 0) return 2;
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
   const auto set = [](const char* name, double& x) { if (const char* e = std::getenv(name)) x = std::atof(e); };
-  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); set("FLOOR", m.tuning.floor); set("SMALL", m.tuning.small); double deals = double(m.tuning.first); set("DEALS", deals); if (deals != double(m.tuning.first)) { m.tuning.first = long(deals); m.tuning.most = long(deals) * 4; }
+  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); set("FLOOR", m.tuning.floor); set("SMALL", m.tuning.small); set("DEAR", m.tuning.dear);
+  if (const char* e = std::getenv("DAT2")) if (!m.other.open(e)) { std::fprintf(stderr, "no strategy: %s\n", e); return 2; }
+  if (const char* e = std::getenv("PRIZES")) { std::istringstream in(e); for (int i = 0; i < SEATS && in >> m.prize[i]; i++) m.money = true; }
+  double deals = double(m.tuning.first); set("DEALS", deals); if (deals != double(m.tuning.first)) { m.tuning.first = long(deals); m.tuning.most = long(deals) * 4; }
   std::vector<int> pipes; bool child = false; int me = 0, end[2];
   for (int i = 0; i < processes && !child; i++) { if (pipe(end)) return 1; const pid_t p = fork(); if (p < 0) return 1; if (!p) { child = true; me = i; close(end[0]); } else { close(end[1]); pipes.push_back(end[0]); } }
   if (child) {
@@ -104,9 +110,11 @@ int main(int n, char** a) {
       uint8_t cards[SEATS][2]; for (int i = 0; i < seats; i++) { cards[i][0] = deck[2 * i]; cards[i][1] = deck[2 * i + 1]; }
       int side[SEATS] = {}, order[SEATS]; for (int i = 0; i < seats; i++) order[i] = i; for (int i = seats - 1; i > 0; i--) std::swap(order[i], order[r.below(i + 1)]);
       for (int i = 0; i < seats; i++) side[order[i]] = i % 2;
+      if (m.money) for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100 * (.4 + 1.2 * r.real()));
       const int dealer = r.below(seats); double sum = 0;
       for (int turn = 0; turn < 2; turn++) { double got[SEATS] = {}; m.hand(chips, dealer, k, cards, deck + 16, side, kinds, seed * 2 + uint64_t(turn), got); for (int i = 0; i < seats; i++) { if (side[i] == 0) sum += got[i]; side[i] ^= 1; } }
-      const double x = sum / seats / k.bb * 100; m.stats[0].sum += x; m.stats[0].square += x * x; m.stats[0].deals++;
+      const double x = sum / seats / k.bb * 100;      // 10000 prize units are 100 percent, 100 chips are one big blind: the same factor
+      m.stats[0].sum += x; m.stats[0].square += x * x; m.stats[0].deals++;
     }
     if (write(end[1], m.stats, sizeof m.stats) != ssize_t(sizeof m.stats)) return 1;
     return 0;
@@ -117,7 +125,8 @@ int main(int n, char** a) {
   while (wait(nullptr) > 0) {}
   if (ok != processes) { std::fprintf(stderr, "%d of %d processes failed\n", processes - ok, processes); return 1; }
   const Stats& s = all[0]; const double mean = s.sum / s.deals, se = std::sqrt(std::max(0., s.square / s.deals - mean * mean) / s.deals);
-  std::printf("%s against %s, %d players, %s BB, ante %s: %+.1f +- %.1f BB per 100 hands (%.0f deals, each played twice)\n", a[6], a[7], seats, a[4], a[5], mean, 1.96 * se, s.deals);
+  std::printf("%s against %s, %d players, %s BB, ante %s: %+.1f +- %.1f %s per 100 hands (%.0f deals, each played twice)\n", a[6], a[7], seats, a[4], a[5], mean, 1.96 * se, m.money ? "% of the prizes" : "BB", s.deals);
   for (int i = 0; i < 2; i++) { const Stats& x = all[i]; std::printf("  %-8s plays %4.1f %%  raises %4.1f %%  all-in %4.1f %%  showdown %4.1f %%", a[6 + i], 100 * x.plays / x.hands, 100 * x.raises / x.hands, 100 * x.allin / x.hands, 100 * x.shown / x.hands);
-    if (x.decisions) std::printf("  %.0f decisions, %.1f ms, slowest %.0f ms, extended %.0f %%, not learned %.2f %%", x.decisions, x.ms / x.decisions, x.slow, 100 * x.extended / x.decisions, 100 * x.unknown / x.decisions); std::printf("\n"); }
+    if (x.decisions) std::printf("  %.0f decisions, %.1f ms, slowest %.0f ms, extended %.0f %%, not learned %.2f %%", x.decisions, x.ms / x.decisions, x.slow, 100 * x.extended / x.decisions, 100 * x.unknown / x.decisions);
+    std::printf("\n"); }
 }

@@ -37,6 +37,7 @@ if (!out) { console.error('node docs/manual/build.js <output.pdf> [--draft]'); p
     })
     return missing
   }, marks)
+  const open = (await page.content()).match(/@@\w+@@/g); if (open) missing.push(...open)      // numbers that are filled in at the end
   if (missing.length && !draft) { console.error('Missing: ' + missing.join(', ')); process.exit(1) }
   const print = () => page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true, outline: true })
   // first pass: on which page does each chapter begin? second pass: the numbers are in the list

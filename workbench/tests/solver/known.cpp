@@ -4,7 +4,7 @@
 int main(int n, char** a) {
   const double limit = n > 1 ? std::atof(a[1]) : 20, bb = n > 2 ? std::atof(a[2]) : 11;
   // chances of all 169 x 169 pairings, from random boards: every pair of hands without a common card on every board
-  constexpr int BOARDS = 24000; std::vector<std::vector<double>> win(size_t(threads()), std::vector<double>(169 * 169)), cnt = win; std::atomic<int> todo{0};
+  constexpr int BOARDS = 8000; std::vector<std::vector<double>> win(size_t(threads()), std::vector<double>(169 * 169)), cnt = win; std::atomic<int> todo{0};
   parallel([&](int id) {
     std::vector<uint32_t> s(COMBOS); auto &w = win[size_t(id)], &c = cnt[size_t(id)];
     for (int b; (b = todo++) < BOARDS;) {

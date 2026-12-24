@@ -58,7 +58,8 @@ struct Learner {
 
   static int pick(const Spot& s, double x) { int k = 0; while (k < s.n - 1 && x >= s.share[k]) x -= s.share[k++]; return s.at[k]; }
 
-  double walk(const Table& t, int me) {
+  /** own: how likely "me" plays so far down this path. odd: somebody has done what this strategy never does (another size, a limp). */
+  double walk(const Table& t, int me, float own = 1, bool odd = false) {
     if ((t.folded >> me & 1)) return -t.total[me];
     if (t.over) { double won[SEATS]; t.settle(score, won); return won[me] - t.total[me]; }
     const int p = t.actor; const Spot s = situation(t, texture);
@@ -72,12 +73,14 @@ struct Learner {
       for (int k = 0; k < ACTIONS; k++) if (o.mask >> k & 1) { n.used[k] += weight * sig[k]; if (x >= 0) { a = k; x -= sig[k]; } }
       const int luck = onlyAllIn ? 200 : r.below(200);                                                    // rare slips, so that the answers to unusual play are learned too
       if (luck < 2) do a = r.below(ACTIONS); while (!(o.mask >> a & 1)); else if (luck < 12 && o.rare) a = CALL;
-      Table u = t; u.act(Action(a), a == SMALL || a == BIG ? otherSize(t, o.to[a]) : o.to[a]); return walk(u, me);
+      const int to = a == SMALL || a == BIG ? otherSize(t, o.to[a]) : o.to[a]; Table u = t; u.act(Action(a), to); return walk(u, me, own, odd || to != o.to[a] || !(o.mask >> a & 1));
     }
+    // What the shares are averages of is noted when somebody else learns. But with two players left the answer to something odd is only met by the one who learns.
+    if (odd) for (int a = 0; a < ACTIONS; a++) n.used[a] += weight * own * sig[a];
     double v[ACTIONS], ev = 0; int tried = 0; const float hopeless = -400 * weight;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
       if (n.regret[a] < hopeless && r.below(20)) continue;                               // a hopeless choice (never played now) is tried once in 20 times
-      Table u = t; u.act(Action(a), o.to[a]); v[a] = walk(u, me); ev += sig[a] * v[a]; tried |= 1 << a;
+      Table u = t; u.act(Action(a), o.to[a]); v[a] = walk(u, me, own * sig[a], odd); ev += sig[a] * v[a]; tried |= 1 << a;
     }
     for (int a = 0; a < ACTIONS; a++) if (tried >> a & 1) n.regret[a] += weight * float((v[a] - ev) / t.bb);
     return ev;

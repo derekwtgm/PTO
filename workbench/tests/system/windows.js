@@ -79,7 +79,7 @@ let LOCAL = null, LOCAL_DATA = null, PROGRAM = null, p = null
 const parts = {
   async 'Setup installs without questions: files, shortcuts, entry in Windows'() {
     const setup = file(/-Setup\.exe$/), r = wine([toWindows(setup), '/S']); assert.equal(r.status, 0); LOCAL = toLinux(wine(['cmd', '/c', 'echo %LOCALAPPDATA%']).stdout.trim()); LOCAL_DATA = path.join(LOCAL, NAME); PROGRAM = path.join(LOCAL, 'Programs', NAME)
-    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing')
+    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', 'app/solver/live540.dat', 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing')
     const found = spawnSync('find', [C, '-name', NAME + '.lnk'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean); assert.equal(found.length, 2, 'shortcuts: ' + found); assert.equal(ours().length, 0, 'nothing runs after a silent installation')
     return { files: Number(spawnSync('sh', ['-c', 'find "$0" -type f | wc -l', PROGRAM], { encoding: 'utf8' }).stdout), megabytes: Math.round(Number(spawnSync('du', ['-sb', PROGRAM], { encoding: 'utf8' }).stdout.split('\t')[0]) / 1e6) }
   },
