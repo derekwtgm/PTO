@@ -63,11 +63,13 @@ struct Learner {
     if ((t.folded >> me & 1)) return -t.total[me];
     if (t.over) { double won[SEATS]; t.settle(score, won); return won[me] - t.total[me]; }
     const int p = t.actor; const Spot s = situation(t, texture);
-    Node& n = m.node[m.at[pick(s, blur[p][int(t.street)])] + group[int(t.street)][p]]; visits++; __builtin_prefetch(&n); __builtin_prefetch(&n.used[4]);
-    const Options o = onlyAllIn ? allIn(t) : options(t);
-    float sig[ACTIONS]; float sum = 0; int legal = 0;
-    for (int a = 0; a < ACTIONS; a++) { sig[a] = 0; if (o.mask >> a & 1) { legal++; if (n.regret[a] > 0) sum += sig[a] = n.regret[a]; } }
-    for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) sig[a] = sum > 0 ? sig[a] / sum : 1.f / float(legal);
+    const int at = pick(s, blur[p][int(t.street)]);
+    Node& n = m.node[m.at[at] + group[int(t.street)][p]]; visits++; __builtin_prefetch(&n); __builtin_prefetch(&n.used[4]);
+    const Options o = onlyAllIn ? allIn(t) : options(t, shoves(at));
+    float sig[ACTIONS], sum = 0, top = -1e30f;
+    for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) { if (n.regret[a] > 0) sum += n.regret[a]; top = std::max(top, n.regret[a]); }
+    int same = 0; if (sum <= 0) for (int a = 0; a < ACTIONS; a++) same += (o.mask >> a & 1) && n.regret[a] == top;
+    for (int a = 0; a < ACTIONS; a++) sig[a] = !(o.mask >> a & 1) ? 0 : sum > 0 ? std::max(0.f, n.regret[a]) / sum : n.regret[a] == top ? 1.f / float(same) : 0;      // none is good: the least bad one
     if (p != me) {
       double x = r.real(); int a = -1;
       for (int k = 0; k < ACTIONS; k++) if (o.mask >> k & 1) { n.used[k] += weight * sig[k]; if (x >= 0) { a = k; x -= sig[k]; } }
@@ -79,8 +81,11 @@ struct Learner {
     if (odd) for (int a = 0; a < ACTIONS; a++) n.used[a] += weight * own * sig[a];
     double v[ACTIONS], ev = 0; int tried = 0; const float hopeless = -400 * weight;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
-      if (n.regret[a] < hopeless && r.below(20)) continue;                               // a hopeless choice (never played now) is tried once in 20 times
-      Table u = t; u.act(Action(a), o.to[a]); v[a] = walk(u, me, own * sig[a], odd); ev += sig[a] * v[a]; tried |= 1 << a;
+      if (n.regret[a] < hopeless && sig[a] <= 0 && r.below(20)) continue;                // a hopeless choice (never played now) is tried once in 20 times
+      const int twin = a > SMALL && (tried >> SMALL & 1) && o.to[a] == o.to[SMALL] ? SMALL : a > BIG && (tried >> BIG & 1) && o.to[a] == o.to[BIG] ? BIG : -1;
+      if (twin >= 0) v[a] = v[twin];                                                      // the same bet under another name
+      else { Table u = t; u.act(Action(a), o.to[a]); v[a] = walk(u, me, own * sig[a], odd); }
+      ev += sig[a] * v[a]; tried |= 1 << a;
     }
     for (int a = 0; a < ACTIONS; a++) if (tried >> a & 1) n.regret[a] += weight * float((v[a] - ev) / t.bb);
     return ev;

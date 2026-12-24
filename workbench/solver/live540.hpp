@@ -87,9 +87,10 @@ struct Strategy {
 inline void nearest(const Options& o, const Table& t, int to, float* w) {
   int low = -1, high = -1; for (int a = 0; a < ACTIONS; a++) w[a] = 0;
   for (int a = SMALL; a <= ALLIN; a++) if (o.mask >> a & 1) { if (o.to[a] <= to) low = a; else if (high < 0) high = a; }
-  if (low < 0 || high < 0) { if (low >= 0 || high >= 0) w[low < 0 ? high : low] = 1; return; }
-  const double pot = t.pot() + t.legal().toCall, x = (to - t.currentBet) / pot, a = (o.to[low] - t.currentBet) / pot, b = (o.to[high] - t.currentBet) / pot;
-  w[low] = float((b - x) * (1 + a) / ((b - a) * (1 + x))); w[high] = 1 - w[low];
+  if (low < 0 && high < 0) return;
+  double part = low < 0 ? 0 : 1;      // of the lower one
+  if (low >= 0 && high >= 0) { const double pot = t.pot() + t.legal().toCall, x = (to - t.currentBet) / pot, a = (o.to[low] - t.currentBet) / pot, b = (o.to[high] - t.currentBet) / pot; part = (b - x) * (1 + a) / ((b - a) * (1 + x)); }
+  for (int a = SMALL; a <= ALLIN; a++) if (o.mask >> a & 1) w[a] = float(low >= 0 && o.to[a] == o.to[low] ? part : high >= 0 && o.to[a] == o.to[high] ? 1 - part : 0);      // two choices can be the same bet
 }
 
 // ---------------------------------------------------------------- prize money
@@ -185,11 +186,12 @@ struct Live {
 
   /** An action of an opponent: hands that act so more often become more likely. */
   void learn(int p, Action a, int to) {
-    const Options o = options(table); const Spot s = situation(table, texture); const Legal l = table.legal();
+    const Spot s = situation(table, texture); const Options o = options(table, s); const Legal l = table.legal();
     float w[ACTIONS] = {}; if (a == CALL) w[CALL] = 1; else nearest(o, table, to, w);
     const int hands = table.street == 0 ? 169 : table.street == 3 ? RIVER : GROUPS; const double price = double(l.callAmount) / (table.pot() + l.callAmount);
     float like[169]; double sum = 0, mass = 0;
     for (int g = 0; g < hands; g++) { float x[ACTIONS]; like[g] = 0; if (!strategy.shares(s, o, g, price, x)) { like[g] = -1; continue; } for (int k = 0; k < ACTIONS; k++) like[g] += w[k] * x[k]; }
+    if (a != CALL && !(o.mask >> ALLIN & 1)) beyond(p, to, o.to[o.mask >> BIG & 1 ? BIG : SMALL], o.to[SMALL], hands, like);
     const uint8_t* g = table.street ? &group[size_t(table.street - 1) * COMBOS] : T.pre; auto& r = range[p];
     for (int h = 0; h < COMBOS; h++) if (r[h] > 0 && like[g[h]] >= 0) { sum += r[h] * like[g[h]]; mass += r[h]; }
     const float mean = mass > 0 ? float(sum / mass) : 0; if (mean <= 1e-4f) return;                 // the strategy never does this here: the action says nothing
@@ -197,6 +199,20 @@ struct Live {
     for (int h = 0; h < COMBOS; h++) if (r[h] > 0) { r[h] *= (like[g[h]] < 0 ? mean : like[g[h]] * (1 - float(tuning.doubt)) + d) / mean; top = std::max(top, r[h]); }
     for (float& x : r) x /= top;
     fresh[p] = false;
+  }
+
+  /** A raise far beyond the usual sizes, for example all-in with 100 big blinds: the strategy never does that, so its shares say little. Then those hands count
+   *  more that would also have called a bet of this size: the opponent makes the usual raise, somebody goes that high, and it is his turn again. */
+  void beyond(int p, int to, int usual, int small, int hands, float* like) {
+    const double far = log2of(double(to - table.currentBet) / (2.2 * std::max(1, usual - table.currentBet))) / 2.3, s = std::min(1., far); if (s <= 0) return;      // up to 2.2 times is learned; the whole effect from 11 times on
+    Table t = table; t.act(SMALL, small); int rich = -1; for (int i = 0; i < SEATS; i++) if (i != p && (t.able() >> i & 1) && (rich < 0 || t.stack[i] + t.bet[i] > t.stack[rich] + t.bet[rich])) rich = i;
+    while (!t.over && t.street == table.street && t.actor != rich) { if (t.actor == p) return; t.act(FOLD, 0); }
+    if (t.over || t.street != table.street) return;
+    const Legal l = t.legal(); if (!l.canRaise) return;
+    t.act(ALLIN, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, to))); while (!t.over && t.street == table.street && t.actor != p) t.act(FOLD, 0);
+    if (t.over || t.street != table.street) return;
+    const Spot spot = situation(t, texture); const Options o = options(t, spot); const Legal k = t.legal();
+    for (int g = 0; g < hands; g++) if (like[g] > 0) { float x[ACTIONS]; strategy.shares(spot, o, g, double(k.callAmount) / (t.pot() + k.callAmount), x); like[g] *= float(1 - s + s * (.1 + .9 * (1 - x[FOLD]))); }
   }
 
   /** The ranking of a turn or river board (street 2 or 3) of this deal. After the flop few boards are possible: they are kept. */
@@ -230,7 +246,7 @@ struct Live {
   double finish(Table t, Deal& d) {
     int used[SEATS] = {};
     while (!t.over) {
-      const int p = t.actor, g = groupOf(d, t.street, p); const Options o = options(t); const Spot s = situation(t, d.texture); const Legal l = t.legal();
+      const int p = t.actor, g = groupOf(d, t.street, p); const Spot s = situation(t, d.texture); const Options o = options(t, s); const Legal l = t.legal();
       float x[ACTIONS]; strategy.shares(s, o, g, double(l.callAmount) / (t.pot() + l.callAmount), x);
       float u = d.u[p][used[p] % DECISIONS]; used[p]++; int a = CALL;
       static constexpr int order[ACTIONS] = { FOLD, CALL, SMALL, BIG, ALLIN };
@@ -287,14 +303,15 @@ struct Live {
   int width(int i) const { double a = 0, b = 0; for (float x : range[i]) { a += x; b += double(x) * x; } return b > 0 ? int(std::lround(1000 * a * a / b / COMBOS)) : 0; }
 
   Answer decide() {
-    const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat; const Legal l = table.legal(); const Options o = options(table);
+    const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat; const Legal l = table.legal(); const Spot s = situation(table, texture); const Options o = options(table, s);
     for (int i = 0; i < SEATS; i++) out.assumed[i] = i != h && (table.live() >> i & 1) ? fresh[i] ? 1000 : width(i) : -1;
     out.prizes = money; 
     const int mine = T.combo[q.card[0]][q.card[1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(mine)] : T.pre[mine];
-    float learned[ACTIONS]; const Spot s = situation(table, texture); out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot() + l.callAmount), learned);
+    float learned[ACTIONS]; out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot() + l.callAmount), learned);
     if (q.also == 1 ? l.canCheck : q.also && (!l.canRaise || q.also <= table.currentBet || q.also > l.maxRaiseTo || (q.also < l.minRaiseTo && q.also != l.maxRaiseTo))) { wrong = "the choice to value too is impossible"; return out; }
     struct Way { Action a; int to; }; std::vector<Way> ways;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
+      if (a > CALL && ways.back().a > CALL && ways.back().to == o.to[a]) { out.choices.back().learned += learned[a]; continue; }      // the same bet under another name
       ways.push_back({ Action(a), o.to[a] });
       out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a > CALL ? o.to[a] : 0, 0, 0, learned[a], 0, false });
     }

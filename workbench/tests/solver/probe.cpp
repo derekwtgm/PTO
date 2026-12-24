@@ -3,8 +3,9 @@
 //   H seats button sb bb ante kind(0 each, 1 big blind) straddle chips*8 cards*16(-1) board*5 n (action to)*n
 //        -> before each action: street actor pot currentBet canCheck callAmount canRaise minRaiseTo maxRaiseTo | chips and bets of all seats ; at the end: "end" and what each seat gets back
 //   G boards seed  -> compares the fast grouping of single hands with the full ranking of a board: hands compared, differences
-//   S hands seed   -> plays random hands and checks how their situations are described: decisions, errors, different situations
+//   S hands seed   -> plays random hands and checks how their situations are described: decisions, errors, different situations, decisions with other choices than usual in their situation
 #include <iostream>
+#include <map>
 #include <set>
 #include "../../solver/live540.hpp"
 using namespace em540;
@@ -21,18 +22,18 @@ static void grouping(int n, uint64_t seed) {
 }
 
 static void situations(int n, uint64_t seed) {
-  Rng r(seed); long decisions = 0, wrong = 0; std::set<int> seen;
+  Rng r(seed); long decisions = 0, wrong = 0, other = 0; std::set<int> seen; std::map<int, std::array<int, 32>> masks;
   for (int i = 0; i < n; i++) {
     int chips[SEATS] = {}; const int seats = 2 + r.below(7); for (int s = 0; s < seats; s++) chips[s] = 1 + int(100 * std::pow(300., r.real()));
     Stakes k; const int x = r.below(4); k.ante = x == 0 ? 10 : x == 1 ? 0 : 100; k.bigBlindAnte = x > 1; k.straddle = x == 3 ? 200 : 0;
     Table t; if (!t.start(chips, r.below(seats), k)) { wrong++; continue; }
     const uint8_t texture[3] = { uint8_t(r.below(3)), uint8_t(r.below(3)), uint8_t(r.below(3)) };
     while (!t.over) {
-      const Options o = options(t); const Spot s = situation(t, texture); const Legal l = t.legal(); double sum = 0; decisions++;
+      const Spot s = situation(t, texture); const Options o = options(t, s); const Legal l = t.legal(); double sum = 0; decisions++; masks[s.at[0]][options(t, shoves(s.at[0])).mask]++;
       const int from = t.street == 0 ? 0 : t.street == 1 ? PRE : t.street == 2 ? PRE + POST : PRE + POST * 3, to = t.street == 0 ? PRE : t.street == 1 ? PRE + POST : t.street == 2 ? PRE + POST * 3 : SITUATIONS;
       for (int j = 0; j < s.n; j++) { sum += s.share[j]; seen.insert(s.at[j]); if (s.at[j] < from || s.at[j] >= to || !(s.share[j] > 0)) wrong++; }
       if (s.n < 1 || std::abs(sum - 1) > 1e-5 || !((o.mask | o.rare) >> CALL & 1) || (o.mask >> FOLD & 1) == l.canCheck) wrong++;
-      for (int a = SMALL; a <= ALLIN; a++) if (o.mask >> a & 1) { if (!l.canRaise || o.to[a] <= t.currentBet || o.to[a] > l.maxRaiseTo || (o.to[a] < l.minRaiseTo && o.to[a] != l.maxRaiseTo)) wrong++; if (a > SMALL && (o.mask >> SMALL & 1) && o.to[a] <= o.to[SMALL]) wrong++; }
+      for (int a = SMALL; a <= ALLIN; a++) if (o.mask >> a & 1) { if (!l.canRaise || o.to[a] <= t.currentBet || o.to[a] > l.maxRaiseTo || (o.to[a] < l.minRaiseTo && o.to[a] != l.maxRaiseTo)) wrong++; if (a > SMALL && (o.mask >> (a - 1) & 1) && a - 1 >= SMALL && o.to[a] < o.to[a - 1]) wrong++; }
       if (l.canRaise && !(o.mask >> SMALL)) wrong++;
       int a; do a = r.below(ACTIONS); while (!(o.mask >> a & 1));
       if (a == FOLD && r.below(2)) a = CALL;
@@ -42,7 +43,8 @@ static void situations(int n, uint64_t seed) {
     double paid = 0; int brought = 0, left = 0; for (int s = 0; s < SEATS; s++) { paid += won[s]; brought += chips[s]; left += t.stack[s]; if (t.stack[s] < 0) wrong++; }
     if (std::abs(paid + left - brought) > 1e-6) wrong++;
   }
-  std::cout << decisions << " " << wrong << " " << seen.size() << "\n";
+  for (const auto& m : masks) { int all = 0, most = 0; for (int x : m.second) { all += x; most = std::max(most, x); } other += all - most; }
+  std::cout << decisions << " " << wrong << " " << seen.size() << " " << other << "\n";
 }
 
 int main() {

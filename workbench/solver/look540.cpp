@@ -11,12 +11,12 @@ int main(int n, char** a) {
   Table t; if (!t.start(chips, seats - 1, k)) return 2;
   const char* names[ACTIONS] = { "fold", "call", "small", "big", "allin" };
   for (int i = 5; i < n; i++) {
-    const Options o = options(t); int x = -1; for (int q = 0; q < ACTIONS; q++) if (std::string(a[i]) == names[q]) x = q;
+    const Options o = options(t, situation(t, nullptr)); int x = -1; for (int q = 0; q < ACTIONS; q++) if (std::string(a[i]) == names[q]) x = q;
     if (t.over || x < 0 || !(o.mask >> x & 1)) { std::fprintf(stderr, "%s is not possible here\n", a[i]); return 2; }
     t.act(Action(x), o.to[x]);
   }
   if (t.over || t.street) { std::fprintf(stderr, "no decision before the flop is left\n"); return 2; }
-  const Options o = options(t); const Spot s = situation(t, nullptr); double all[ACTIONS] = {}, total = 0; float p[169][ACTIONS]; bool known[169];
+  const Spot s = situation(t, nullptr); const Options o = options(t, s); double all[ACTIONS] = {}, total = 0; float p[169][ACTIONS]; bool known[169];
   for (int h = 0; h < 169; h++) {
     float sum = 0; for (float& x : p[h]) x = 0;
     for (int i = 0; i < s.n; i++) { float q[ACTIONS]; if (!policy.shares(s.at[i], h, o.mask, q)) continue; sum += s.share[i]; for (int x = 0; x < ACTIONS; x++) p[h][x] += s.share[i] * q[x]; }

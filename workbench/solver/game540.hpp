@@ -266,7 +266,9 @@ struct Table {
 
 struct Options { uint8_t mask = 0, rare = 0; int to[ACTIONS] = {}; };      // to: the whole bet after SMALL, BIG, ALLIN; rare: what the strategy never does, but others may
 
-inline Options options(const Table& t) {
+/** All hands of one situation must have the same choices, or the strategy would learn a mixture that fits none of them. So a raise that takes most of the
+ *  stack does not disappear, it becomes all-in (two choices can then be the same bet), and whether all-in is offered beside it depends on the situation. */
+inline Options options(const Table& t, bool shove) {
   const Legal l = t.legal(); const int p = t.actor; Options o;
   o.mask = l.canCheck ? 1 << CALL : 1 << FOLD | 1 << CALL;
   if (!l.canRaise) return o;
@@ -274,20 +276,18 @@ inline Options options(const Table& t) {
   for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.bet[i]);
   const int cap = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, richest)), unit = std::max(1, t.bb / 20), pot = t.pot() + l.toCall;
   const auto add = [&](Action a, double to) {
-    int x = int(to / unit + .5) * unit; x = std::max(x, l.minRaiseTo);
-    if (x - t.bet[p] > .6 * (cap - t.bet[p])) return;                                // so large a part of the stack: then the whole of it
-    if (a == BIG && (o.mask >> SMALL & 1) && x <= o.to[SMALL]) return;
+    int x = std::max({ int(to / unit + .5) * unit, l.minRaiseTo, o.to[SMALL] });
+    if (x - t.bet[p] > .6 * (cap - t.bet[p])) x = cap;
     o.mask |= uint8_t(1u << a); o.to[a] = x;
   };
-  bool shove = true;
   if (t.street == 0) {
-    const double deep = double(cap) / t.unit; const bool small = t.next(t.dealer, t.in) == p && bits(t.in) > 2;
-    if (t.raises == 0) { const double base = std::max(t.currentBet, t.unit); add(SMALL, base * (deep <= 40 ? 2.2 : 2.5) + t.callers * base + (small ? .5 * base : 0)); shove = deep <= 45; }
-    else if (t.raises == 1) { const bool late = t.dealer == p || ((t.next(t.dealer, 1u << p | 1u << t.aggressor)) == t.aggressor); add(SMALL, t.currentBet * (late ? 3.0 : 3.6) + t.callers * t.currentBet); shove = deep <= 100; }
+    const bool small = t.next(t.dealer, t.in) == p && bits(t.in) > 2;
+    if (t.raises == 0) { const double base = std::max(t.currentBet, t.unit); add(SMALL, base * (double(cap) / t.unit <= 40 ? 2.2 : 2.5) + t.callers * base + (small ? .5 * base : 0)); }
+    else if (t.raises == 1) { const bool late = t.dealer == p || ((t.next(t.dealer, 1u << p | 1u << t.aggressor)) == t.aggressor); add(SMALL, t.currentBet * (late ? 3.0 : 3.6) + t.callers * t.currentBet); }
     else if (t.raises == 2) add(SMALL, t.currentBet * 2.25 + t.callers * t.currentBet * .5);
-  } else if (t.raises == 0) { add(SMALL, pot * .33); add(BIG, pot * .75); shove = cap - t.bet[p] <= 2.5 * pot; }
-  else { add(SMALL, t.currentBet + pot * .65); shove = t.raises > 1 || cap - t.currentBet <= 3.0 * pot; }
-  if (shove || !(o.mask & (1 << SMALL | 1 << BIG))) { o.mask |= 1 << ALLIN; o.to[ALLIN] = cap; }
+  } else if (t.raises == 0) { add(SMALL, pot * .33); add(BIG, pot * .75); }
+  else add(SMALL, t.currentBet + pot * .65);
+  if (shove) { o.mask |= 1 << ALLIN; o.to[ALLIN] = cap; }
   if (t.street == 0 && t.raises == 0 && t.callers == 0 && bits(t.pending) > 2) { o.mask &= ~(1 << CALL); o.rare = 1 << CALL; }      // first in with two or more players behind: raise or fold
   return o;
 }
@@ -297,7 +297,8 @@ inline Options options(const Table& t) {
 constexpr int DEPTHS = 16, PRICES = 9;
 constexpr double DEPTH[DEPTHS] = { 2, 3.5, 5, 7, 9, 11, 13.5, 16.5, 20, 25, 32, 42, 60, 90, 150, 250 };      // chips of the smaller stack, in big blinds
 constexpr double ROOM[PRICES] = { 0, .25, .6, 1.1, 1.8, 3, 5, 9, 18 };                                        // chips behind in relation to the pot
-constexpr int PRE_SPOTS = 48 + 576 + 144 + 48, PRE = PRE_SPOTS * DEPTHS * 2, POST_SPOTS = 8 * 7 * 3 * 3 * 3 * 2, POST = POST_SPOTS * PRICES;
+constexpr int ONE = 48, TWO = ONE + 768, MORE = TWO + 216, PRE_SPOTS = MORE + 72, PRE = PRE_SPOTS * DEPTHS * 2,      // before the flop: no raise, one, two, more
+   POTS = 6, POST_SPOTS = 8 * 7 * 3 * POTS * 3 * 2, POST = POST_SPOTS * PRICES;
 constexpr int SITUATIONS = PRE + POST * 6;                                                                    // flop, 2 x turn, 3 x river
 constexpr int handsIn(int s) { return s < PRE ? 169 : s < PRE + POST * 3 ? GROUPS : RIVER; }
 
@@ -324,18 +325,18 @@ inline Spot situation(const Table& t, const uint8_t* texture) {      // texture[
   if (t.street == 0) {
     int richest = 0; for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.bet[i]);
     const int mine = t.stack[p] + t.bet[p], rival = t.raises ? t.stack[t.aggressor] + t.bet[t.aggressor] : richest, eff = std::min(mine, rival);
-    const bool closed = t.raises && (t.stack[t.aggressor] == 0 || t.stack[p] <= t.currentBet - t.bet[p]);
+    const int closed = !t.raises ? 0 : !t.legal().canRaise ? 2 : t.stack[t.aggressor] == 0 || t.stack[p] <= t.currentBet - t.bet[p] ? 1 : 0;      // 1: the raiser is all-in, 2: only call or fold is left
     const auto after = [&](int i) { return t.next(t.dealer, me | 1u << i) == i; };        // seat i acts before us from the flop on
     int spot;
     if (t.raises == 0) {
       bool last = true; for (int i = 0; i < SEATS; i++) if (others >> i & 1) last &= after(i);
       spot = (std::min(waiting, 7) * 3 + std::min<int>(t.callers, 2)) * 2 + last;         // with two players the small blind acts last after the flop, with more it acts first
     } else if (t.raises == 1) {
-      const int open = t.opened <= 1 ? 0 : t.opened == 2 ? 1 : t.opened <= 4 ? 2 : 3, size = closed ? 2 : t.currentBet > 2.7 * t.unit ? 1 : 0;
+      const int open = t.opened <= 1 ? 0 : t.opened == 2 ? 1 : t.opened <= 4 ? 2 : 3, size = closed ? 1 + closed : t.currentBet > 2.7 * t.unit ? 1 : 0;
       const bool blind = open == 0 ? after(t.aggressor) : t.bet[p] > 0 && role == 0;      // against a raise of a blind: whether we act after it
-      spot = 48 + ((((open * 3 + std::min<int>(t.callers, 2)) * 4 + std::min(waiting, 3)) * 2 + blind) * 2 + (role != 0)) * 3 + size;
-    } else if (t.raises == 2) spot = 624 + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 3 + std::min(waiting, 2)) * 2 + closed) * 2 + (t.opened > 3);
-    else spot = 768 + (((role * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 2 + closed) * 2 + (t.raises > 3);
+      spot = ONE + ((((open * 3 + std::min<int>(t.callers, 2)) * 4 + std::min(waiting, 3)) * 2 + blind) * 2 + (role != 0)) * 4 + size;
+    } else if (t.raises == 2) spot = TWO + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 3 + std::min(waiting, 2)) * 3 + closed) * 2 + (t.opened > 3);
+    else spot = MORE + (((role * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 3 + closed) * 2 + (t.raises > 3);
     int low; double part; between(double(eff) / t.unit, DEPTH, DEPTHS, low, part);
     const double extra = std::min(1., double(t.extra) / t.unit / .9);
     for (int d = 0; d < 2; d++) for (int a = 0; a < 2; a++) add((spot * DEPTHS + low + d) * 2 + a, (d ? part : 1 - part) * (a ? extra : 1 - extra));
@@ -349,7 +350,8 @@ inline Spot situation(const Table& t, const uint8_t* texture) {      // texture[
   const double price = double(need) / (pot + need), room = std::max(0, std::min(t.stack[p] - need, most - t.currentBet)) / double(pot + need);
   const int facing = need == 0 ? 0 : t.raises <= 1 ? (price <= .225 ? 1 : price <= .31 ? 2 : 3) : t.raises == 2 ? (price <= .31 ? 4 : 5) : 6;
   const int lead = t.lastAggressor == p ? 0 : t.lastAggressor >= 0 && (l >> t.lastAggressor & 1) ? 1 : 2;
-  const int spot = ((((place * 7 + facing) * 3 + lead) * 3 + std::min<int>(t.preRaises, 2)) * 3 + texture[t.street - 1]) * 2 + (rivals > 0 && t.callers > 0);
+  const int made = t.preRaises == 0 ? 0 : t.preRaises == 1 ? (t.opened <= 2 ? 1 : t.opened <= 4 ? 2 : 3) : t.opened <= 3 ? 4 : 5;      // a raise with few players behind means more hands
+  const int spot = ((((place * 7 + facing) * 3 + lead) * POTS + made) * 3 + texture[t.street - 1]) * 2 + (rivals > 0 && t.callers > 0);
   const int part = t.street == 1 ? 0 : t.street == 2 ? 1 + std::min<int>(t.betRounds, 1) : 3 + std::min<int>(t.betRounds, 2);
   int low; double x; between(room, ROOM, PRICES, low, x);
   if (room < .05) { low = 0; x = 0; } else if (low == 0) { low = 1; x = 0; }              // "nothing behind" is a situation of its own
@@ -357,5 +359,12 @@ inline Spot situation(const Table& t, const uint8_t* texture) {      // texture[
   add(base + low, 1 - x); if (x > 0) add(base + low + 1, x);
   return s;
 }
+
+/** Whether all-in is among the choices of a situation. With deep stacks it is only in answer to a second raise. */
+inline bool shoves(int s) {
+  if (s < PRE) { const int spot = s / 2 / DEPTHS, deep = s / 2 % DEPTHS; return deep <= (spot < ONE ? 11 : spot < TWO ? 13 : DEPTHS); }      // up to 42, 90 big blinds
+  const int x = (s - PRE) % POST; return x % PRICES <= 5 || x / PRICES / (3 * POTS * 3 * 2) % 7 > 3;                                           // up to three pots
+}
+inline Options options(const Table& t, const Spot& s) { bool shove = false; for (int i = 0; i < s.n; i++) shove |= shoves(s.at[i]); return options(t, shove); }
 
 }   // namespace em540

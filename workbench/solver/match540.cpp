@@ -85,9 +85,17 @@ struct Match {
       if (t.street == 0) { if (a && !t.legal().canCheck) plays |= 1u << p; if (a == 2) { plays |= 1u << p; raises |= 1u << p; } }
       q.steps.push_back({ a, to }); t.act(a == 2 ? SMALL : Action(a), to); if (a && !t.stack[p]) all |= 1u << p;
     }
-    uint32_t score[SEATS] = {}; if (t.over == 2) { Board b; b.set(board, 5); for (int i = 0; i < SEATS; i++) if (t.live() >> i & 1) score[i] = b.of(cards[i][0], cards[i][1]); }
-    double won[SEATS]; t.settle(score, won); Prizes worth; int after[SEATS]; if (money) for (int i = 0; i < SEATS; i++) { worth.prize[i] = prize[i]; if (prize[i] > 0) worth.places = i + 1; after[i] = t.stack[i] + int(won[i]); }
-    for (int i = 0; i < SEATS; i++) if (chips[i]) { Stats& s = stats[side[i]]; result[i] = money ? worth.value(after, chips, i) - worth.value(chips, chips, i) : t.stack[i] + won[i] - chips[i]; s.hands++; s.plays += plays >> i & 1; s.raises += raises >> i & 1; s.allin += all >> i & 1; s.shown += t.over == 2 && (t.live() >> i & 1); }
+    // Nobody can act any more before the last card: then the mean over many ways to deal the rest counts, which takes much of the luck out of the result.
+    double mean[SEATS] = {}; Prizes worth; if (money) for (int i = 0; i < SEATS; i++) { worth.prize[i] = prize[i]; if (prize[i] > 0) worth.places = i + 1; }
+    const int known = q.n, deals = t.over == 2 && known < 5 ? 60 : 1; uint8_t full[5], rest[52]; int left = 0; std::memcpy(full, board, 5);
+    if (deals > 1) { uint64_t used = 0; for (int i = 0; i < SEATS; i++) if (chips[i]) used |= 1ull << cards[i][0] | 1ull << cards[i][1]; for (int i = 0; i < known; i++) used |= 1ull << board[i]; for (int c = 0; c < 52; c++) if (!(used >> c & 1)) rest[left++] = uint8_t(c); }
+    Rng y(seed / 2 * 31 + 9); for (int d = 0; d < deals; d++) {
+      if (deals > 1) for (int i = known; i < 5; i++) { const int j = i - known; std::swap(rest[j], rest[j + y.below(left - j)]); full[i] = rest[j]; }
+      uint32_t score[SEATS] = {}; if (t.over == 2) { Board b; b.set(full, 5); for (int i = 0; i < SEATS; i++) if (t.live() >> i & 1) score[i] = b.of(cards[i][0], cards[i][1]); }
+      double won[SEATS]; t.settle(score, won); int after[SEATS]; for (int i = 0; i < SEATS; i++) after[i] = t.stack[i] + int(won[i]);
+      for (int i = 0; i < SEATS; i++) if (chips[i]) mean[i] += (money ? worth.value(after, chips, i) - worth.value(chips, chips, i) : t.stack[i] + won[i] - chips[i]) / deals;
+    }
+    for (int i = 0; i < SEATS; i++) if (chips[i]) { Stats& s = stats[side[i]]; result[i] = mean[i]; s.hands++; s.plays += plays >> i & 1; s.raises += raises >> i & 1; s.allin += all >> i & 1; s.shown += t.over == 2 && (t.live() >> i & 1); }
   }
 };
 

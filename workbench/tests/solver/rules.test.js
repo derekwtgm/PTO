@@ -85,7 +85,8 @@ test('The fast grouping of single hands gives the same groups as the full rankin
   assert.ok(all > 3e6); assert.equal(wrong, 0)
 })
 
-test('Every situation of random hands has a valid description, valid sizes, and no chip gets lost', () => {
-  const [decisions, wrong, kinds] = probe(['S 60000 9'])[0].split(' ').map(Number)
+test('Every situation of random hands has a valid description, valid sizes and nearly always the same choices, and no chip gets lost', () => {
+  const [decisions, wrong, kinds, other] = probe(['S 60000 9'])[0].split(' ').map(Number)
   assert.equal(wrong, 0); assert.ok(decisions > 400000 && kinds > 20000, decisions + ' decisions, ' + kinds + ' situations')
+  assert.ok(other < .01 * decisions, 'situations whose hands have different choices spoil what is learned: ' + other + ' of ' + decisions)      // only after an all-in that is no full raise
 })
