@@ -4,6 +4,7 @@
 // Every deal is played twice with the same cards; the second time the two kinds have exchanged their seats, so most luck cancels out.
 // The chips at the start are the same for all players. Result: big blinds won by kind A per 100 hands of one player, +- 1.96 standard errors.
 // PRIZES="5000 3000 2000": prize money counts (10000 = all of it), and each player starts with 0.4 to 1.6 times the big blinds. Result: percent of the prizes.
+// JSON=<file>: the result also as one line of JSON, added to this file.
 // DAT2=<other live540.dat>: what kind B has learned. CALM NOISE FLOOR DEAR SMALL LEAST DOUBT DEALS: other settings of "live" (Tuning in live540.hpp).
 #include <cstdarg>
 #include <cstdlib>
@@ -129,4 +130,10 @@ int main(int n, char** a) {
   for (int i = 0; i < 2; i++) { const Stats& x = all[i]; std::printf("  %-8s plays %4.1f %%  raises %4.1f %%  all-in %4.1f %%  showdown %4.1f %%", a[6 + i], 100 * x.plays / x.hands, 100 * x.raises / x.hands, 100 * x.allin / x.hands, 100 * x.shown / x.hands);
     if (x.decisions) std::printf("  %.0f decisions, %.1f ms, slowest %.0f ms, extended %.0f %%, not learned %.2f %%", x.decisions, x.ms / x.decisions, x.slow, 100 * x.extended / x.decisions, 100 * x.unknown / x.decisions);
     std::printf("\n"); }
+  if (const char* e = std::getenv("JSON")) {
+    FILE* f = std::fopen(e, "a"); if (!f) return 1;
+    std::fprintf(f, "{\"a\":\"%s\",\"b\":\"%s\",\"players\":%d,\"stackBB\":%s,\"ante\":\"%s\",\"unit\":\"%s\",\"per100Hands\":%.2f,\"plusMinus\":%.2f,\"deals\":%.0f,\"play\":[", a[6], a[7], seats, a[4], a[5], m.money ? "percent of the prizes" : "BB", mean, 1.96 * se, s.deals);
+    for (int i = 0; i < 2; i++) { const Stats& x = all[i]; std::fprintf(f, "%s{\"hands\":%.0f,\"playsPercent\":%.1f,\"raisesPercent\":%.1f,\"allInPercent\":%.1f,\"decisions\":%.0f,\"meanMs\":%.1f,\"notLearnedPercent\":%.2f}", i ? "," : "", x.hands, 100 * x.plays / x.hands, 100 * x.raises / x.hands, 100 * x.allin / x.hands, x.decisions, x.decisions ? x.ms / x.decisions : 0, x.decisions ? 100 * x.unknown / x.decisions : 0); }
+    std::fprintf(f, "]}\n"); if (std::fclose(f)) return 1;
+  }
 }

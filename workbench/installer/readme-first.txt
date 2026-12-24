@@ -1,7 +1,8 @@
 EIGHTMAX WORKBENCH - READ ME FIRST
 
 This program plays poker against itself on your PC and shows you what its
-solver decided at every seat, and why. No money, no account, no other people.
+solver decided at every seat, and why. You can also take a seat and play
+against it. No money, no account, no other people.
 
 You need Windows 10 or Windows 11 (64-bit) and about 1 GB of free space. You
 do not need any other program and no administrator password.
@@ -33,7 +34,8 @@ WHAT YOU SEE THEN
 =================
 
 A small window checks the program files. Then the dashboard opens. Choose how
-many tables you want and click Start. The page Help explains the rest.
+many tables you want, or switch on "I want to play myself", and click Start.
+The page Help explains the rest.
 
 To stop all play at once, press Ctrl + Alt + F12 or the red button.
 
@@ -100,9 +102,10 @@ WHAT THIS PROGRAM DOES NOT DO
   Chrome. Like every browser window, that program may contact its maker by
   itself, for example to keep its list of dangerous websites up to date.
   EightMax Workbench itself sends nothing about your games.
-- It does not teach good poker. The solver uses a simple model and goes all-in
-  in nearly every hand. Its numbers are rough estimates. For calling very large
-  bets they are often much too high. The User Manual explains why (chapter 5).
+- It does not know the right play. The solver learned by playing against
+  itself, in a simplified picture of the game. All its numbers are estimates,
+  and nobody has compared it with strong players. The User Manual explains
+  this in chapters 1 and 5.
 
 
 HOW TO REMOVE IT

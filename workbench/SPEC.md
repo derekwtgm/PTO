@@ -377,7 +377,7 @@ s.saved()                                            // {config, seed, hands, ta
 s.start(config, saved)                               // goes on from it; UserError 'bad-save' when it is damaged, and then nothing has changed
 s.on('hand', fn)                                     // a hand is finished and in the history; saved() has it
 s.view()                                             // {session, tables} as in section 6
-s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file
+s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file; audited: with a game that goes on also its earlier hands
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
 s.latency                                            // {count, last, p50, p95, max, over, limit:1500, recent:[…]}   over: answers after the limit, never played
 s.playing                                            // true in checking/running

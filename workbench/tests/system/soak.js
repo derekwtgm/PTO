@@ -84,7 +84,7 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
 ;(async () => {
   const s = await new Service(app, { data }).start(), stream = await s.stream(inspect), rounds = [], samples = []; let again = null
   await s.until((v) => v.solver.status === 'ready')
-  const began = Date.now(), totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, audited = {}, presses = { pause: 0, hold: 0, emergency: 0, stop: 0, speed: 0, continued: 0, acts: 0, hints: 0, twice: 0 }; let worst = { p95: 0, max: 0, over: 0 }, round = 0
+  const began = Date.now(), totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, audited = {}, presses = { pause: 0, hold: 0, emergency: 0, stop: 0, speed: 0, continued: 0, acts: 0, hints: 0, twice: 0 }; let worst = { p95: 0, max: 0, over: 0 }, round = Number(process.env.EMW_ROUND) || 0      // EMW_ROUND=4: begins with the seat of the user
   const sampler = setInterval(() => { const p = proc(s.child.pid); if (p) samples.push({ minute: +((Date.now() - began) / 60000).toFixed(1), ...p }) }, Math.min(30000, Number(minutes) * 60000 / 12))
   while (Date.now() < END) {
     // Sometimes the game of the last round goes on, sometimes the user plays one table, else something new begins.
@@ -108,10 +108,10 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
     // Tournaments and cash games are kept as they were after their last finished hands.
     if (config.mode !== 'practice' && v.session.totals.hands) {
       const [first] = (await s.get('/api/saves')).saves, hands = v.session.totals.hands + (goOn ? goOn.hands : 0)
-      if (!first || first.hands !== hands || first.mode !== config.mode || first.tables !== config.tables) problem('the saved game is ' + JSON.stringify(first) + ' instead of ' + hands + ' hands of ' + config.mode); else if (Math.random() < 0.6) again = { id: first.id, config, hands, tables: v.tables }; else if (Math.random() < 0.3) await s.post('/api/save/delete', { id: first.id })
+      if (!first || first.hands !== hands || first.mode !== config.mode || first.tables !== config.tables) problem('the saved game is ' + JSON.stringify(first) + ' instead of ' + hands + ' hands of ' + config.mode); else if (Math.random() < 0.6) again = { id: first.id, config, hands, tables: v.tables, audited: v.session.audited }; else if (Math.random() < 0.3) await s.post('/api/save/delete', { id: first.id })
     }
     for (const k of Object.keys(totals)) totals[k] += v.session.totals[k]
-    for (const [k, n] of Object.entries(v.session.audited)) audited[k] = (audited[k] || 0) + n
+    for (const [k, n] of Object.entries(v.session.audited)) audited[k] = (audited[k] || 0) + n - (goOn ? goOn.audited[k] : 0)      // a game that goes on also has the counts of its first part
     const l = v.performance.latency; worst = { p95: Math.max(worst.p95, l.p95), max: Math.max(worst.max, l.max), over: worst.over + l.over }; rounds.push({ mode: config.mode, ...(you ? { you } : {}), ...(goOn ? { goesOn: true } : {}), seats: config.seats, stackBB: config.stackBB, blinds: config.blinds, payouts: config.payouts, seconds: Math.round(v.session.playedMs / 1000), hands: v.session.totals.hands, decisions: v.session.totals.decisions, late: v.session.totals.late, p50: Math.round(l.p50), p95: Math.round(l.p95), max: Math.round(l.max) })
     console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), JSON.stringify(proc(s.child.pid)))
     // Who played has not seen the end of a hand that Stop has cut off, so its decisions stay out of the files.

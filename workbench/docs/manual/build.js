@@ -10,6 +10,7 @@ if (!out) { console.error('node docs/manual/build.js <output.pdf> [--draft]'); p
 ;(async () => {
   const browser = await chromium.launch(), page = await browser.newPage()
   await page.goto(pathToFileURL(path.join(__dirname, 'manual.html')).href)
+  const learned = path.join(__dirname, '../../solver/learned.json'); if (fs.existsSync(learned)) await page.evaluate((deals) => { const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) walk.currentNode.data = walk.currentNode.data.replaceAll('@@DEALS@@', deals) }, Math.round(JSON.parse(fs.readFileSync(learned, 'utf8')).millionDeals).toLocaleString('en-US'))
   const marks = fs.existsSync(marksFile) ? JSON.parse(fs.readFileSync(marksFile, 'utf8')) : {}
   const missing = await page.evaluate((marks) => {
     const missing = []

@@ -8,26 +8,33 @@ if (!evidence || !release || !out) { console.error('node docs/report/values.js <
 const json = (...at) => JSON.parse(fs.readFileSync(path.join(...at), 'utf8')), n = (x) => x.toLocaleString('en-US'), fail = (text) => { throw new Error(text) }
 
 const identity = json(release, 'BUILD-IDENTITY.json'), r = json(evidence, 'results.json'), windows = json(evidence, 'windows.json').results, old = json(evidence, 'regression/results.json')
-for (const part of ['core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows', 'faults', 'stability', 'windows-long', 'style']) {
+for (const part of ['solver', 'core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows', 'faults', 'stability', 'windows-long', 'style']) {
   if (!r[part]) fail('No result for ' + part); if (!r[part].ok) fail(part + ' did not pass')
   if (r[part].build !== identity.build) fail(part + ' was tested with build ' + r[part].build + ', not with ' + identity.build)
 }
 if (old.problems.length) fail('The regression run found: ' + old.problems.join('; '))
 const manual = path.join(release, fs.readdirSync(release).find((f) => /User-Manual\.pdf$/.test(f))), pages = Number(/^Pages:\s+(\d+)/m.exec(execFileSync('pdfinfo', [manual], { encoding: 'utf8' }))[1])
-const started = windows.find((x) => /^the program starts/.test(x.name)).detail, totals = old.modules.tests.totals, of = (p) => ({ [p + '.passed']: r[p].passed, [p + '.total']: r[p].total }), long = (key, x) => ({
+const totals = old.modules.tests.totals, of = (p) => ({ [p + '.passed']: r[p].passed, [p + '.total']: r[p].total }), long = (key, x) => ({
   [key + '.minutes']: Math.round(x.minutes), [key + '.tables']: x.tables, [key + '.decisions']: n(x.decisions), [key + '.late']: n(x.late), [key + '.p50']: Math.round(x.decisionTimeMs.p50), [key + '.p95']: Math.round(x.decisionTimeMs.p95), [key + '.max']: n(Math.round(x.decisionTimeMs.max)) })
-const counts = ({ seconds, ...x }) => JSON.stringify(x), range = (x) => (x.mean < 0 ? '−' : '+') + Math.abs(x.mean).toFixed(1) + ' ± ' + x.plusMinus.toFixed(1)
-if (!(r.stability.problems >= 0)) fail('The long run does not say how many problems it had')
-const played = json(evidence, 'style.json').settings, style = played.flatMap((s, i) => [['hands', n(s.hands)], ['allIn', Math.round(s.handsWithAllInPercent)], ['said', range(s.callsWithEverything.estimatedBB)], ['got', range(s.callsWithEverything.realBB)]].map(([k, v]) => ['style.' + i + '.' + k, v]))
-if (played.some((s) => s.callsWithEverything.realBB.mean <= 0 || s.callsWithEverything.tooHighByBB.mean <= 0)) fail('The report says that calls for the whole stack won chips on average, and less than estimated. The measurement does not: change the text')
+const counts = ({ seconds, ...x }) => JSON.stringify(x), range = (mean, plusMinus) => (mean < 0 ? '−' : '+') + n(Math.round(Math.abs(mean))) + ' ± ' + n(Math.round(plusMinus))
 if (counts(totals.old) !== counts(totals.new)) fail('The old tests ended differently: ' + JSON.stringify(totals))
+if (!(r.stability.problems >= 0)) fail('The long run does not say how many problems it had')
+
+// How the solver plays, and what the report says about it in words
+const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../solver/learned.json'), 'utf8')), played = json(evidence, 'style.json'), { matches, data: used } = json(evidence, 'matches.json')
+if (played.solver.data.sha256 !== data.sha256 || used.sha256 !== data.sha256) fail('The way of playing was measured with another data file than the one that is shipped')
+const style = {}; for (const s of played.settings) { const at = [[8, 25], [6, 50], [8, 100], [2, 25]].findIndex(([a, b]) => a === s.seats && b === s.stackBB), key = 'style.' + at + (s.solver === '5.39' ? '.old.' : '.new.'); if (at < 0) fail('An unknown setting'); Object.assign(style, { [key + 'allIn']: Math.round(s.handsWithAllInPercent), [key + 'each']: s.eachPlayerPercent.goesAllIn.toFixed(1), [key + 'plays']: Math.round(s.eachPlayerPercent.putsChipsInBeforeFlop) }) }
+const pairs = [[8, 25, 'old'], [6, 50, 'old'], [2, 25, 'old'], [8, 25, 'tight'], [6, 100, 'tight'], [2, 25, 'tight'], [6, 50, 'calls'], [6, 50, 'wild']].map(([p, bb, b]) => matches.find((m) => m.a === 'live' && m.players === p && m.stackBB === bb && m.b === b && m.unit === 'BB') || fail('No match of ' + p + ' players against ' + b))
+const match = Object.fromEntries(pairs.map((m, i) => ['match.' + i, range(m.per100Hands, m.plusMinus)])), unclear = pairs.filter((m) => m.per100Hands <= m.plusMinus)
+if (unclear.length) console.log('Not clearly won, so the words of the report must say so: ' + unclear.map((m) => m.players + ' players against ' + m.b).join('; '))
+const text = fs.readFileSync(path.join(evidence, 'solver.txt'), 'utf8'), known = (word) => (new RegExp(word + ':\\s+small blind all-in with ([\\d.]+) %, big blind calls with ([\\d.]+) %').exec(text) || fail('No result for the game with the known solution')).slice(1), exact = known('exact'), found = known('learned')
 
 const values = {
   date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), build: identity.build,
-  'pc.minutes': 15, 'pc.quick': 2, 'pc.long': 33, 'old.starters': 69,       // counted in the 6.6 package; the times are the lengths of the two tests
-  'start.seconds': (started.readyMs / 1000).toFixed(1), 'files.count': started.files, 'manual.pages': pages,
-  ...['core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows'].map(of).reduce((a, b) => ({ ...a, ...b })),
-  'faults.noticed': r.faults.passed, 'faults.total': r.faults.total, ...long('linux', r.stability), 'linux.problems': r.stability.problems, ...long('wine', r['windows-long']), 'wine.passed': r['windows-long'].passed, 'wine.total': r['windows-long'].total, ...Object.fromEntries(style),
+  'pc.minutes': 20, 'pc.quick': 2, 'pc.long': 33,       // the times are the lengths of the two tests
+  'manual.pages': pages, 'solver.deals': n(Math.round(data.millionDeals)), ...style, ...match, 'known.text': 'all-in with ' + found[0] + ' % of the hands (exact: ' + exact[0] + ' %), call with ' + found[1] + ' % (exact: ' + exact[1] + ' %)',
+  ...['solver', 'core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows'].map(of).reduce((a, b) => ({ ...a, ...b })),
+  'faults.noticed': r.faults.passed, 'faults.total': r.faults.total, ...long('linux', r.stability), 'linux.problems': r.stability.problems, ...long('wine', r['windows-long']), 'wine.passed': r['windows-long'].passed, 'wine.total': r['windows-long'].total,
   'regression.text': n(totals.new.tests) + ' tests: ' + n(totals.new.passed) + ' passed, ' + n(totals.new.failed) + ' failed, ' + n(totals.new.skipped) + ' skipped' + (old.repeated.length ? '. ' + old.repeated.length + ' parts of this run were disturbed at first and had to be run again (see the evidence ZIP)' : ''),
 }
 fs.writeFileSync(out, JSON.stringify(values, null, 1) + '\n'); console.log(out + ': ' + Object.keys(values).length + ' values')

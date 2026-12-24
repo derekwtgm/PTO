@@ -45,11 +45,10 @@ here: 1.63), found through `NODE_PATH`; the app itself does not.
 
 ## Limits that a later version should remove
 
-- **The live solver goes all-in in nearly every hand.** It assumes that everybody behind the player pays the present bet, it
-  takes the cards of the others as nearly random whatever they did, and it looks at one round of betting only. Its estimates
-  for calling very large bets are too high. `tests/system/style.js` measures how often it goes all-in and how far the
-  estimates are off. The play is good for testing the app, not as a model.
-- **Not taken over from the simulator of 6.6:** playing a seat yourself with the buttons, cash games (with straddle, rake and
-  rebuys), own blind plans and breaks, other kinds of antes, other prize divisions, saving a tournament. **From 6.9 and
-  6.10:** an own stack for each seat, the card groups of the opponents, a free list of prizes. The old folders still have
-  all of it.
+- **How good the solver plays is measured only against simple players and against 5.39**, not against strong players or
+  exact solutions (except for one small game that has one). It knows few bet sizes, puts similar situations and hands
+  together, and expects everybody to play like itself. Where prize money counts, its opponents still play for chips.
+  How it was learned and measured is in `solver/README.md`.
+- **Not taken over from the older versions:** breaks in blind plans and a straddle by others than the player after the big
+  blind (6.6), the study library, training kits and the card groups that a user can give to each opponent (6.9, 6.10). The
+  old folders still have all of it.

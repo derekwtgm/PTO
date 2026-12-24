@@ -1,6 +1,7 @@
 # The live solver 5.40
 
 What the app asks at every decision. It is added to the unchanged source of solver 5.39 (`build.sh`), as `mwcli --live540`.
+Everything it says is an estimate.
 
 | File | Content |
 |---|---|
@@ -10,4 +11,40 @@ What the app asks at every decision. It is added to the unchanged source of solv
 | `learn540.hpp`, `train540.cpp` | how the strategy was learned (only for making a release) |
 | `look540.cpp`, `match540.cpp` | looking at the strategy, matches between solvers (only for measuring) |
 
-Tests: `tests/solver`. All numbers are estimates.
+Tests: `tests/solver`.
+
+## What it learned, and how
+
+The strategy was learned by playing against itself: external-sampling Monte Carlo CFR, in which later rounds count more.
+@@LEARNED@@
+Nothing is learned on the PC of the user.
+
+- **Tables:** 2 to 8 players, 2 to 250 big blinds, equal and different stacks, with individual ante, big blind ante or none.
+- **Choices:** fold, check or call, one opening size (2.2 or 2.5 big blinds, more after limpers), one size for each further
+  raise, all-in. After the flop: a third and three quarters of the pot, one size for a raise, all-in when at most about
+  three pots are left. Opponents take in one of five raises 0.7 to 2.2 times as much and now and then do something odd, so
+  that the answers to that are learned too.
+- **Situations:** 189,408, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30 (river). A
+  situation is made of position, number of players, what was done, the price of a call, the stack in relation to the pot,
+  and the kind of board. Chips between two fixed points are mixed from both.
+- **Groups of hands:** on the flop by how the hand develops on all turns and rivers, on turn and river by the share of
+  better hands, before the river also by the kind of draw.
+
+What this leaves out: exact cards inside a group (blockers), what exactly happened on earlier streets, other bet sizes of
+its own, and prize money: the strategy was learned for chips.
+
+## What happens at a decision
+
+1. The hand is replayed by the rules of the table. An impossible step is refused.
+2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it.
+   A small part (8 %) is kept for "plays differently", so no hand is ever quite impossible.
+3. The rest of the hand is dealt 4,096 times, and every choice is played to the end with the same cards; everybody follows
+   the learned strategy. When the two best are close, or the best is something the strategy rarely does, 16,384 times.
+4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
+5. The share of each choice is its learned share, made smaller the more its value is behind the best. Shares below 5 % are
+   dropped. A number from the app (0 to 999) then picks one. The same question always gets the same answer.
+
+The numbers that steer step 5 were chosen by calculating thousands of decisions twice with different cards: taken after the
+first calculation, how good was the choice in the second?
+
+@@MEASURED@@
