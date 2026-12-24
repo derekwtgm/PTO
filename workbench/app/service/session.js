@@ -1,35 +1,18 @@
 'use strict'
-// Plays the simulator: one to ten tables, every seat decided by the solver.
+// Plays the simulator: one to ten tables, every seat decided by the solver, or one table with the user in seat 1.
 // States: idle -> checking -> running <-> paused -> stopped; emergency from anywhere, until reset.
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, inBlinds, unbet } = require('./decision.js')
+const { LIMIT_MS, PRIZE_POOL, inBlinds, unbet } = require('./decision.js')
+const { PAUSES, defaults, validateConfig } = require('./config.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
 
 const STEPS = [1, 2, 4, 6, 8, 10]
 const STEP_LIMIT_MS = 60000
-const PAUSES = Object.freeze({ relaxed: 1500, normal: 700, fast: 150, max: 0 })   // ms between two actions at a table
 const RETRIES = 2
-const defaults = Object.freeze({ tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null })
-
-function validateConfig(input = {}) {
-  const c = { ...defaults }, no = (message) => { throw new UserError('bad-setting', message) }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) no('The settings could not be read. Please choose them again.')
-  for (const k of Object.keys(defaults)) if (input[k] !== undefined) c[k] = input[k]
-  const oneOf = (k, list, text) => { if (!list.includes(c[k])) no(text) }
-  if (!Number.isInteger(c.tables) || c.tables < 1 || c.tables > 10) no('Choose between 1 and 10 tables.')
-  oneOf('mode', ['practice', 'tournament'], 'Choose practice hands or a tournament.')
-  oneOf('seats', [6, 8], 'Choose 6 or 8 players for each table.')
-  oneOf('speed', Object.keys(PAUSES), 'Choose one of the four speeds.')
-  oneOf('blinds', ['fixed', 'rising'], 'Choose fixed or rising blinds.')
-  oneOf('payouts', ['winner', 'top3'], 'Choose who gets a prize: the winner, or the top three.')
-  const [least, most] = c.mode === 'practice' ? [2.1, 10000] : [10, 1000]
-  if (typeof c.stackBB !== 'number' || !(c.stackBB >= least && c.stackBB <= most)) no('Choose a starting stack from ' + least + ' to ' + most.toLocaleString('en-US') + ' big blinds.')
-  c.stackBB = Math.round(c.stackBB * 100) / 100
-  if (c.seed !== null && !(Number.isInteger(c.seed) && c.seed > 0 && c.seed < 2 ** 32)) no('The number for repeating the same cards must be a whole number from 1 to 4,294,967,295.')
-  return c
-}
+const THINK_MS = 5000                    // for the solver when nobody waits for its move: help for the user, review of a decision
+const REVIEW_MS = 3000                   // so long a finished hand waits for its last review
 
 /** Times of the decisions that were played, over the whole session. An answer after the limit is never played, so it never gets here. */
 class Timing {
@@ -75,21 +58,96 @@ class Session extends EventEmitter {
 
   // ---- buttons
 
-  start(input) {
+  /** saved: what saved() of an earlier session gave. Play goes on after its last finished hands. */
+  start(input, saved = null) {
     if (this.#state === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first, then Start.')
     if (this.playing || this.#state === 'paused') throw new UserError('already-playing', 'Tables are already open. Press Stop first if you want to start again.')
-    const config = validateConfig(input)
-    this.#needSolver()
-    const run = { id: randomUUID(), config, seed: config.seed ?? randomInt(1, 2 ** 32 - 1), over: false, step: -1, stepTimer: null, startedAt: this.#clock(), playedMs: 0, since: null, totals: emptyTotals(), timing: new Timing(2000) }
-    run.steps = [...STEPS.filter((n) => n < config.tables), config.tables]
-    run.tables = Array.from({ length: config.tables }, (_, i) => ({ id: i + 1, game: new GameTable({ id: i + 1, config, seed: run.seed }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, abort: null, sleep: null, wakers: [],
-      stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(), handStarted: null }))
+    let run
+    try { run = this.#prepare(validateConfig(input), saved) } catch (e) {
+      if (!saved || e.code?.startsWith('solver-')) throw e
+      throw new UserError('bad-save', 'This saved game cannot be continued, because its file is damaged or belongs to another version. Start a new game instead.')
+    }
+    const { config, seed } = run
     this.#run = run; this.#reason = null
-    this.#history.begin({ id: run.id, source: 'simulator', startedAt: run.startedAt, seed: run.seed, config })
-    this.#state = 'checking'; run.since = this.#now()
+    this.#history.begin({ id: run.id, source: 'simulator', startedAt: run.startedAt, seed, config, ...(saved && saved.id ? { from: saved.id } : {}) })
+    if (config.you) { run.passed = true; this.#state = 'running' } else this.#state = 'checking'      // the user looks at every action: no check in steps
+    run.since = this.#now()
     this.#openNext(run)
     return run.id
   }
+
+  /** Everything a session needs, before anything is changed. */
+  #prepare(chosen, saved) {
+    this.#needSolver()
+    const config = chosen.you ? { ...chosen, tables: 1 } : chosen, { build } = this.#solver.status(), seed = saved ? saved.seed : config.seed ?? randomInt(1, 2 ** 32 - 1)
+    if (saved && !(Number.isInteger(seed) && seed > 0 && seed < 2 ** 32 && Number.isInteger(saved.hands) && saved.hands >= 0 && Array.isArray(saved.tables) && saved.tables.length === config.tables)) throw new Error('The saved game is not complete')
+    const table = (id, state) => ({ id, game: new GameTable({ id, config, seed, build, saved: state }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, abort: null, sleep: null, wakers: [],
+      stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(), handStarted: null, saved: state, yours: null, hint: null, review: null, kept: [], reviews: [], notes: [], finish: null })
+    return { id: randomUUID(), config, seed, over: false, step: -1, steps: [...STEPS.filter((n) => n < config.tables), config.tables], stepTimer: null, startedAt: this.#clock(), playedMs: 0, since: null, totals: emptyTotals(), timing: new Timing(2000), handsBefore: saved ? saved.hands : 0, quiet: new AbortController(),
+      tables: Array.from({ length: config.tables }, (_, i) => table(i + 1, saved ? saved.tables[i] || null : null)) }
+  }
+
+  /** The state after the last finished hands as plain data, or null when there is nothing to continue. */
+  saved() {
+    const run = this.#run
+    if (!run || run.config.mode === 'practice' || !run.tables.some((t) => t.saved)) return null
+    return { config: { ...run.config }, seed: run.seed, hands: run.handsBefore + run.totals.hands, tables: run.tables.map((t) => t.saved) }
+  }
+
+  // ---- the user's own seat
+
+  /** The user's action. It returns when the table has confirmed it; it is refused with a sentence when anything does not fit. */
+  act({ table, hand, revision, type, amount = 0 }) {
+    const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours, question = g.question(this.#nextId(), { also: type === 'raise' ? amount : 0 })
+    let d
+    try { d = g.play(ticket, type, amount, this.#now()) } catch (e) {
+      if (e instanceof Refusal) throw new UserError(e.code, e.code === 'illegal' ? e.message + '. Choose something else.' : 'The table has moved on. Look at it again, then choose.')
+      this.#hold(run, t, 'sync', e.message + '. "Try again" starts this table with a new hand.', true)
+      throw new UserError('sync', 'The table did not confirm your action, so it was put on hold.')
+    }
+    const { resolve } = t.yours; t.yours = null; t.hint = null; t.wakers.length = 0
+    this.#review(run, t, question, d)
+    resolve(d)
+  }
+
+  /** Asks the solver what it would do in the user's place. The answer appears in the view of the table. */
+  async hint({ table, hand, revision }) {
+    const t = this.#turnOf(table, hand, revision)
+    if (t.hint && t.hint.state !== 'failed') return
+    const q = t.game.question(this.#nextId()), hint = t.hint = { state: 'asking', text: 'The solver is thinking' }
+    this.emit('change')
+    try {
+      const d = t.game.read(q, (await this.#background(q)).reply), best = [...d.choices].sort((a, b) => b.share - a.share)[0]
+      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, q.view.bb), share: x.share / 10 })) })
+    } catch { Object.assign(hint, { state: 'failed', text: 'The solver could not answer. Please try again.' }) }
+    if (t.hint === hint) this.emit('change')
+  }
+
+  #turnOf(id, hand, revision) {
+    const t = this.#table(id), g = t.game
+    if (!this.playing) throw new UserError('not-playing', this.#state === 'paused' ? 'The game is paused. Press Resume first.' : 'The game has ended. Press Start to play again.')
+    if (t.held) throw new UserError('held', 'This table is on hold. Press "Try again" first.')
+    if (!t.yours || !g.yours) throw new UserError('not-your-turn', 'It is not your turn.')
+    if (hand !== g.handNo || revision !== g.t.revision) throw new UserError('stale', 'The table has moved on. Look at it again, then choose.')
+    return t
+  }
+
+  /** What the solver thinks of the user's decision. Nobody waits for it, and nothing depends on it. */
+  #review(run, t, question, d) {
+    const seen = { street: d.street, type: d.type, amount: d.amount, best: null, loss: null, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: [] }
+    const work = this.#background(question).then(({ reply }) => {
+      const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value)
+      Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, best: { type: best.type, amount: best.amount }, loss })
+      Object.assign(seen, { best: d.best, loss: worth(loss, d, d.bb), choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}) })) })
+      t.notes.push(seen)
+    }).catch(() => {})      // left out: the user has lost nothing
+    t.reviews.push(work)
+  }
+
+  /** A question outside the game's own turns. It is withdrawn when play stops. */
+  #background(q) { return this.#solver.decide({ id: q.id, wire: q.wire, signal: this.#run.quiet.signal, deadline: this.#now() + THINK_MS }) }
+
+  #nextId() { return this.#lastId = this.#lastId % 2000000000 + 1 }
 
   pause(code = 'user', text = 'You pressed Pause.') {
     if (!this.playing) throw new UserError('not-playing', 'Nothing is being played right now.')
@@ -164,7 +222,8 @@ class Session extends EventEmitter {
   /** From this moment no ticket is worth anything and no solver process of ours is left running. */
   #freeze() {
     clearTimeout(this.#run.stepTimer)
-    for (const t of this.#run.tables) { t.game.discard(); t.abort?.abort(); t.abort = null }
+    for (const t of this.#run.tables) { t.game.discard(); t.abort?.abort(); t.abort = null; t.yours = null; t.hint = null }
+    this.#run.quiet.abort(); this.#run.quiet = new AbortController()
   }
 
   #end(state, reason) {
@@ -172,6 +231,7 @@ class Session extends EventEmitter {
     if (run && !run.over) {
       run.over = true; this.#freeze()
       this.#reason = reason; this.#go(state)
+      for (const t of run.tables) t.finish?.()
       this.#history.event({ code: state, text: reason.text })
       this.#history.end(this.summary())
       for (const t of run.tables) this.#rouse(t)       // so that the loops see the end
@@ -198,7 +258,7 @@ class Session extends EventEmitter {
     const upTo = run.steps[run.step]
     const opened = run.tables.slice(0, upTo).filter((t) => t.step === null)
     for (const t of opened) Object.assign(t, { step: run.step, status: 'dealing', text: 'Dealing the first hand' })
-    this.#limitStep(run)
+    if (!run.passed) this.#limitStep(run)
     for (const t of opened) this.#play(run, t)
     this.emit('change')
   }
@@ -230,6 +290,7 @@ class Session extends EventEmitter {
     while (!run.over) {
       try {
         if (!this.playing || t.held) await new Promise((resolve) => t.wakers.push(resolve))
+        else if (t.game.yours) await this.#yourTurn(run, t)
         else if (t.game.playing) await this.#turn(run, t)
         else await this.#deal(run, t)
       } catch (e) {
@@ -248,18 +309,18 @@ class Session extends EventEmitter {
       this.#history.event({ code: 'tournament', table: t.id, text: t.text })
       return this.#rest(t, 3)
     }
-    t.handStarted = this.#clock()
+    t.handStarted = this.#clock(); Object.assign(t, { kept: [], reviews: [], notes: [], review: null })
     if (!t.game.playing) return this.#handDone(run, t)
     this.#show(t, 'dealing', 'Dealing hand ' + t.game.handNo)
     return this.#rest(t, 0.5)
   }
 
   async #turn(run, t) {
-    const g = t.game, began = this.#now(), id = this.#lastId = this.#lastId % 2000000000 + 1
+    const g = t.game, began = this.#now(), id = this.#nextId()
     const ticket = g.issue(id, began), abort = t.abort = new AbortController()
     this.#show(t, 'thinking', g.position(ticket.seat) + ' is thinking')
     let answer
-    try { answer = await this.#solver.decide({ id, wire: ticket.wire, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
+    try { answer = await this.#solver.decide({ id, wire: ticket.wire, old: ticket.old, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
       if (t.abort === abort) { t.abort = null; g.discard() }
       if (e.code !== 'aborted' && this.playing && !t.held && !run.over) this.#trouble(run, t, e.code, e.message)
       return
@@ -273,23 +334,42 @@ class Session extends EventEmitter {
       g.discard()
       return this.#trouble(run, t, e.code, e.message)
     }
-    t.failures = 0; t.stats.decisions++; run.totals.decisions++; run.totals.confirmed++
     t.timing.add(d.ms); run.timing.add(d.ms)
-    this.#history.add({ time: this.#clock(), source: 'simulator', session: run.id, table: t.id, hand: g.handNo, ...d })
-    this.#show(t, 'acting', d.position + ' ' + said(d))
+    return this.#acted(run, t, d)
+  }
+
+  /** Waits for the user. Pause, stop and hold end the wait too; then the same turn comes again later. */
+  async #yourTurn(run, t) {
+    const ticket = t.game.issue(this.#nextId(), this.#now()), done = new Promise((resolve) => { t.yours = { ticket, resolve }; t.wakers.push(() => resolve(null)) })
+    this.#show(t, 'your-turn', 'Your turn')
+    const d = await done
+    if (d) return this.#acted(run, t, d)
+  }
+
+  /** After a confirmed action. What a hidden player decided is told only after the hand. */
+  #acted(run, t, d) {
+    const g = t.game, entry = { time: this.#clock(), source: 'simulator', session: run.id, table: t.id, hand: g.handNo }
+    t.failures = 0; t.stats.decisions++; run.totals.decisions++; run.totals.confirmed++
+    if (run.config.you) t.kept.push([entry, d]); else this.#history.add({ ...entry, ...d })
+    this.#show(t, 'acting', d.by === 'you' ? saidYou(d) : d.position + ' ' + said(d))
     if (!g.playing) return this.#handDone(run, t)
     this.#progress(run)
     return this.#rest(t, 1)
   }
 
-  #handDone(run, t) {
-    const g = t.game, r = g.result
-    t.stats.hands++; run.totals.hands++
-    this.#history.hand({ source: 'simulator', session: run.id, table: t.id, hand: g.handNo, startedAt: t.handStarted, endedAt: this.#clock(), bb: g.t.blinds.bb, board: g.t.board.slice(), pot: g.t.awards.reduce((a, b) => a + b, 0),
-      players: g.t.players.map((p, seat) => ({ seat, position: g.positions[seat] || null, cards: p.cards.slice(), stack: p.stack })).filter((p) => p.cards.length), actions: g.actions.map((a) => ({ ...a })), winners: r.winners, showdown: r.showdown, text: r.text })
-    this.#show(t, 'result', r.text)
+  async #handDone(run, t) {
+    const g = t.game, record = { source: 'simulator', session: run.id, startedAt: t.handStarted, endedAt: this.#clock(), ...g.record() }
+    t.stats.hands++; run.totals.hands++; t.saved = g.save()
+    this.#show(t, 'result', g.result.text)
+    t.finish = () => { t.finish = null; for (const [entry, d] of t.kept) this.#history.add({ ...entry, ...d }); this.#history.hand(record); this.emit('hand') }
+    if (t.reviews.length) {
+      let timer; await Promise.race([Promise.all(t.reviews), new Promise((resolve) => { timer = setTimeout(resolve, REVIEW_MS) })]); clearTimeout(timer)
+      t.review = t.notes.slice(); this.emit('change')
+    }
+    t.finish?.()                         // the end of the session may have done it already
+    if (run.over) return undefined
     this.#progress(run)
-    return this.#rest(t, 2)
+    return this.#rest(t, run.config.you ? 4 : 2)
   }
 
   /** An answer that could not be used. New tickets are tried a limited number of times, then this table waits for the user. */
@@ -305,7 +385,7 @@ class Session extends EventEmitter {
 
   #hold(run, t, code, text, renew = false) {
     t.held = { code, text, canRetry: true }; t.renew ||= renew; t.failures = 0
-    t.game.discard(); t.abort?.abort(); t.abort = null
+    t.game.discard(); t.abort?.abort(); t.abort = null; t.yours = null; t.hint = null
     this.#history.event({ code: 'held:' + code, table: t.id, text })
     if (this.#state === 'checking') return this.pause('check-failed', 'Table ' + t.id + ' did not pass its check, so no more tables were opened. ' + text)
     if (this.playing && run.tables.every((x) => x.held)) return this.pause('all-held', 'Every table is on hold, so play was paused. Press Resume to try all tables again.')
@@ -350,7 +430,7 @@ class Session extends EventEmitter {
     switch (this.#state) {
       case 'idle': return 'Ready to start'
       case 'checking': return run.step === 0 ? 'Checking table 1' : 'Opening ' + plural(run.config.tables, 'table')
-      case 'running': return plural(run.tables.length - held, 'table') + ' playing' + (held ? ', ' + held + ' on hold' : '')
+      case 'running': return run.config.you ? held ? 'Your table is on hold' : 'You are playing' : plural(run.tables.length - held, 'table') + ' playing' + (held ? ', ' + held + ' on hold' : '')
       case 'paused': return 'Paused'
       case 'stopped': return 'Stopped'
       default: return 'Emergency stop'
@@ -367,7 +447,8 @@ class Session extends EventEmitter {
   #tableView(t) {
     const quiet = this.#state === 'paused' ? 'paused' : this.playing ? null : 'stopped', time = t.timing.view()
     const [status, text] = t.held && quiet !== 'stopped' ? ['held', 'On hold'] : t.step === null ? ['waiting', quiet === 'stopped' ? 'Not opened' : 'Opens after the check of the other tables'] : quiet ? [quiet, quiet === 'paused' ? 'Paused' : t.game.result && !t.game.playing ? t.game.result.text : 'Stopped'] : [t.status, t.text]
-    return { id: t.id, status, text, held: t.held, ...t.game.view(), stats: { ...t.stats, p50: time.p50, p95: time.p95 } }
+    const turn = quiet === 'stopped' || t.held ? null : t.game.turn()
+    return { id: t.id, status, text, held: t.held, ...t.game.view(), turn: turn && { ...turn, hint: t.hint }, review: t.review, stats: { ...t.stats, p50: time.p50, p95: time.p95 } }
   }
 
   view() {
@@ -382,6 +463,12 @@ class Session extends EventEmitter {
   }
 }
 
+/** Chips as the page shows them: big blinds, or percent of the prizes. */
+const worth = (x, d, bb) => d.utility === 'ICM' ? x / (PRIZE_POOL / 100) : x / bb
+
+/** The same as said(), for the user: "You raise to 2.5 BB". */
+const saidYou = (d) => 'You ' + said(d).replace(/^(is|goes|raises|bets|calls|folds|checks)/, (word) => ({ is: 'are', goes: 'go' })[word] || word.slice(0, -1))
+
 /** "raises to 2.5 BB", "bets 3.0 BB", "calls 1.0 BB", "is all-in with 25.0 BB", "folds", "checks" */
 function said(d) {
   const bb = (x) => inBlinds(x, d.bb)
@@ -391,4 +478,4 @@ function said(d) {
   return d.type === 'call' ? 'calls ' + bb(d.paid) : (unbet(d) ? 'bets ' : 'raises to ') + bb(d.amount)
 }
 
-module.exports = { Session, Timing, defaults, validateConfig, said, STEPS, PAUSES, UserError }
+module.exports = { Session, Timing, defaults, validateConfig, said, saidYou, STEPS, PAUSES, UserError }

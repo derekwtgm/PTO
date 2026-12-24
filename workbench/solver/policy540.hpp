@@ -5,8 +5,12 @@
 #include <string>
 #include "game540.hpp"
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -31,15 +35,30 @@ inline bool savePolicy(const std::string& name, const std::vector<int32_t>& inde
 struct Policy {
   const uint8_t* data = nullptr; size_t size = 0; const int32_t* index = nullptr; const uint8_t* flop = nullptr; const uint8_t* body = nullptr; uint32_t groups_ = 0;
 
-  /** The file is mapped, not copied: ten processes share it, and only the parts in use are read. */
-  bool open(const char* name) {
+  /** Opens the file that lies beside the program, whatever the working folder is and however long or foreign its path. */
+  bool beside(const char* name) {
 #ifdef _WIN32
-    const HANDLE f = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return false;
+    std::wstring me(32768, L'\0'); const DWORD n = GetModuleFileNameW(nullptr, me.data(), DWORD(me.size())); if (!n || n >= me.size()) return false;
+    me.resize(n); me.resize(me.find_last_of(L"\\/") + 1); me.append(name, name + std::strlen(name));
+    if (me.size() >= MAX_PATH && me.compare(0, 4, L"\\\\?\\")) me.insert(0, L"\\\\?\\");
+    return map(CreateFileW(me.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+#else
+    char me[4096]; const ssize_t n = readlink("/proc/self/exe", me, sizeof me); if (n <= 0 || n >= ssize_t(sizeof me)) return false;
+    std::string path(me, size_t(n)); path.resize(path.rfind('/') + 1); return open((path + name).c_str());
+#endif
+  }
+
+  /** The file is mapped, not copied: ten processes share it, and only the parts in use are read. */
+#ifdef _WIN32
+  bool open(const char* name) { return map(CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr)); }
+  bool map(HANDLE f) {
+    if (f == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER n; if (!GetFileSizeEx(f, &n)) return false;
     const HANDLE m = CreateFileMappingA(f, nullptr, PAGE_READONLY, 0, 0, nullptr); if (!m) return false;
     data = static_cast<const uint8_t*>(MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0)); size = size_t(n.QuadPart); CloseHandle(m); CloseHandle(f);
     if (!data) return false;
 #else
+  bool open(const char* name) {
     const int f = ::open(name, O_RDONLY); if (f < 0) return false;
     struct stat st; if (fstat(f, &st)) return false;
     void* p = mmap(nullptr, size_t(st.st_size), PROT_READ, MAP_PRIVATE, f, 0); ::close(f); if (p == MAP_FAILED) return false;
@@ -54,7 +73,7 @@ struct Policy {
 
   /** The learned shares of one group for the legal choices, or false when it was never learned. */
   bool shares(int situation, int group, uint8_t mask, float* p) const {
-    const int32_t at = index[situation]; if (at < 0 || group == 255) return false;
+    const int32_t at = index[situation]; if (at < 0 || group == 255 || uint32_t(at) + uint32_t(group) >= groups_) return false;
     const uint8_t* q = body + (size_t(at) + size_t(group)) * 4; if (q[0] == 255) return false;
     float x[ACTIONS]; x[FOLD] = q[0]; x[SMALL] = q[1]; x[BIG] = q[2]; x[ALLIN] = q[3]; x[CALL] = float(250 - q[0] - q[1] - q[2] - q[3]);
     float sum = 0; for (int a = 0; a < ACTIONS; a++) { if (!(mask >> a & 1)) x[a] = 0; sum += x[a]; }

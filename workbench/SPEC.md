@@ -1,36 +1,42 @@
-# EightMax Workbench 0.37.0, Milestone 6.12: build specification
+# EightMax Workbench 0.37.0, Milestone 6.13: build specification
 
 This file is the contract between the parts. Where code and this file disagree, one of them is a bug: say so.
 
 ## 0. Purpose and limits
 
 One Windows app that a person with no programming experience starts with one double-click. It plays the built-in
-poker simulator at 1 to 10 tables with every seat decided by the EightMax 5.39 solver, shows what the solver decided
-and why, watches the PC while it does so, opens the full solver for study, and can connect to a poker platform only
-through that platform's own official bot interface, with a key the platform issued for a bot.
+poker simulator (practice hands, tournaments, cash games) at 1 to 10 tables with every seat decided by the EightMax 5.40
+live solver, or with the user in one seat of one table. It shows what the solver decided and why, watches the PC while it
+does so, opens the full solver for study, and can connect to a poker platform only through that platform's own official
+bot interface, with a key the platform issued for a bot.
 
 **Not part of this app, in any form, including as a hidden option, a stub or a "future hook":** finding, capturing or
 reading another program's window or the screen; sending mouse or keyboard input to anything; reading another
 program's memory or network traffic; a general "send me a table and I return an action" endpoint for other programs;
 real-money play. The app cannot tell whether a foreign window is play money, so it does not touch foreign windows.
 
-Statements the app and its documents never make: "GTO", "percent of GTO", "optimal", "unbeatable". The live solver
-estimates the value of each choice over one betting round with a simple model of the opponents. Say "estimate".
+Statements the app and its documents never make: "GTO", "percent of GTO", "optimal", "unbeatable". The live solver 5.40
+follows a strategy it has learned by playing against itself, works out from the actions of the opponents what they can
+hold, and estimates the value of each choice by playing the hand to its end some thousand times. Say "estimate".
+
+New in 6.13: solver 5.40 (4.1), the user can play a seat (4.6), cash games (4.7), own stacks, antes, blind plans and
+prizes (4.3), saved games (4.8), saved settings with names (4.8), replay of finished hands (4.9). Everything 6.12 could do stays.
 
 Everything visible to the user is plain English for a beginner: short sentences, no jargon, no error codes without a
 sentence that says what to do.
 
 ## 1. Folders
 
-Source (this folder, `m612/`), with one owner per part:
+Source (this folder, `workbench/`), with one owner per part:
 
 | Path | Content | Owner |
 |---|---|---|
-| `app/engine/` | seven table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
-| `app/service/decision.js solver.js table.js session.js history.js stats.js errors.js` | the core | lead |
-| `app/service/main.js http.js settings.js monitor.js checks.js study.js` | the shell around the core | shell |
+| `app/engine/` | eight table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
+| `app/service/decision.js solver.js table.js session.js config.js errors.js` | the core | core |
+| `app/service/main.js http.js settings.js monitor.js checks.js study.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
 | `app/service/platforms/` | bot-platform connectors | platform |
 | `app/ui/` | dashboard (`index.html app.css app.js` and further files), except `icon.svg` | ui |
+| `solver/` | the live solver 5.40: its additions to the source of 5.39, how its strategy was learned | lead |
 | `launcher/`, `app/ui/icon.svg` | the Windows launcher, icon | launcher |
 | `tools/`, `installer/` | build, packing, installer, packages | packaging |
 | `tests/<part>/` | tests of that part | that owner |
@@ -47,21 +53,21 @@ EightMax Workbench\
   app\
     build.json
     runtime\node.exe  LICENSE  PROVENANCE.json
-    solver\mwcli.exe  EightMax.exe  README.txt
+    solver\mwcli.exe  live540.dat  EightMax.exe  README.txt
     engine\*.js  service\*.js  service\platforms\*.js  ui\*
 ```
 
 No `.cmd`, `.bat`, `.ps1` or `.vbs` file is shipped.
 
-Data folder: `%LOCALAPPDATA%\EightMax Workbench\` with `settings.json`, `logs\`, `history\`, `reports\`, `browser\`.
+Data folder: `%LOCALAPPDATA%\EightMax Workbench\` with `settings.json`, `logs\`, `history\`, `saves\`, `reports\`, `browser\`.
 Program folder when installed: `%LOCALAPPDATA%\Programs\EightMax Workbench\`. The app never writes into the program
 folder except to repair a file.
 
 `app/build.json` (written by the build):
 
 ```json
-{"name":"EightMax Workbench","version":"0.37.0","milestone":"6.12","build":"<16 hex>",
- "solver":{"version":"5.39","build":"d93991ba8df8340a","file":"solver/mwcli.exe","sha256":"c889254705431a3cce3f25dc1aac380f4fabfe6d98d671d6423cdf59f66f5a9d"},
+{"name":"EightMax Workbench","version":"0.37.0","milestone":"6.13","build":"<16 hex>",
+ "solver":{"version":"5.40","build":"<16 hex>","file":"solver/mwcli.exe","sha256":"...","data":{"file":"solver/live540.dat","sha256":"..."}},
  "study":{"version":"5.39","file":"solver/EightMax.exe","sha256":"..."},
  "runtime":{"name":"Node.js","version":"22.23.5","file":"runtime/node.exe","sha256":"247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a"}}
 ```
@@ -165,24 +171,54 @@ Money is whole chips. At the first blind level 100 chips = 1 big blind (BB). Car
 ### 4.1 What the solver is asked
 
 `decision.capture(table)` reads only what the acting player may know: own two cards, the board, stacks, bets, folded
-flags, blinds, legal actions. Nothing else ever reaches the solver. `decision.wire(id, capture, prizes)` builds the
-`--live539` line:
+flags, blinds, legal actions, and the public actions of this hand. Nothing else ever reaches the solver.
+
+**5.40** (`mwcli --live540`, working folder = the folder of the program, because `live540.dat` lies there). One line of numbers:
 
 ```
-id actor boardLen currentBet minRaiseTo(0 = raising closed) hero1 hero2 [board] then 8 × (stack bet total folded)
-foldModel(1) then 8 prizes (all 0 = chips) then 8 × (100 85 65 40)
+id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips×8  card card  n board×n  prizes×8  also  m (action to)×m
 ```
 
-One process per decision; the reply is one JSON object. `decision.check(reply, id, capture)` refuses it unless the id
-and solver build match, the sample count is one the solver uses (16,384 or 32,768; exact river: 1 to 990), every
-number is finite, every choice is legal, and the chosen action is legal, listed among the choices and the best of them.
+- `roll` 0..999 picks among the shares of the answer, `seed` (0..2^53) starts the random deals. Both come from the seed of the
+  session, the table, the hand and the revision, and from nothing else: the same table always plays the same.
+- `kind` 0: everybody pays the ante, 1: only the big blind pays it. `straddle` in chips, 0 = none.
+- `rake` in per mille of the pot, `cap` in chips (0 = no cap).
+- `chips`: what each seat had **before** the hand, before ante and blinds; 0 = no player.
+- `prizes`: eight amounts from first place down; all 0 = chips count.
+- `also`: a raise (whole bet) that is valued too but never chosen, for the review of the user's own play; 0 = none.
+- the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
+  `app/engine` and refuses (exit 2) when a step is impossible or another seat would have to act.
+
+The answer is one JSON object:
+
+```json
+{"build":"<16 hex>","mode":"5.40","id":7,"type":"raise","amount":250,"roll":412,"samples":4096,"se":3.1,"ms":61.2,
+ "extended":false,"learned":true,"utility":"chips","choices":[{"type":"fold","amount":0,"value":0,"share":0},
+ {"type":"raise","amount":250,"value":31.4,"share":1000}],"assumed":[-1,1000,212,-1,-1,-1,-1,-1]}
+```
+
+`value`: estimated result in chips compared with folding now, or the expected prize. `share`: how often this choice is taken,
+per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
+list, exceed `roll`. `assumed`: per seat how many of all hands the opponent can effectively still hold, per mille (1000 = nothing
+known yet, -1 = not in the hand or our own seat). `samples` 0 only when there is a single choice. A choice from `also` that the
+solver would not consider itself carries `"also":true` and share 0. `learned:false`: the strategy has never seen such a
+situation; the estimates alone decide.
+
+`decision.check(reply, question)` refuses the answer unless id, build and utility match, every number is finite, the shares
+are right, every choice is legal, the chosen action is legal and the one that `roll` picks, and the sample count is one the
+solver uses (4,096 or 16,384).
+
+**5.39** (`mwcli --live539`) stays in the same program: as the setting "Old way of deciding" and for a bot platform whose hand
+history is not complete. Its line and its check are those of 6.12 (`wire539`, `check539`: the chosen action is the best of the list,
+16,384 or 32,768 samples, exact river 1 to 990). It knows one round of betting only and goes all-in far too often.
 
 ### 4.2 Tickets
 
 A ticket is created when a player's turn starts and allows at most one action: it is bound to one session, one table
 object, hand number, revision, seat and the exact solver line, and expires 1,500 ms after it was made. `commit`
 refuses with a code and changes nothing when the ticket was used, replaced or expired, the session is not playing, the
-table moved on, or the reply fails `check`. After an accepted action it confirms: the table's own record shows this
+table moved on, or the reply fails `check`. The user's own actions (4.6) go through the same ticket and the same confirmation,
+without a time limit. After an accepted action it confirms: the table's own record shows this
 seat, this action, this amount once; chips in the pot grew by exactly what was paid; the independent rule check
 (`sim-audit.js`) agrees. A failed confirmation holds the table.
 
@@ -208,18 +244,93 @@ session pauses, and each time this happens, also right after the start, the laun
 - Every table has its own cards, random numbers, stacks, history and errors. Table k of a session with a given seed
   plays exactly the same hands whether it runs alone or among ten.
 
-Config: `{tables:1..10, mode:"practice"|"tournament", seats:6|8, stackBB, speed:"relaxed"|"normal"|"fast"|"max",
-blinds:"fixed"|"rising", payouts:"winner"|"top3", seed:null|integer}`. Practice: every hand starts with fresh stacks, 2.1
-to 10,000 BB. Tournament: chips carry over until one player has them all, 10 to 1,000 BB, then a new one starts.
-`rising`: blinds go up every 8 hands. `top3`: 50/30/20 % and the solver values prize money instead of chips.
-Pause between actions: relaxed 1500 ms, normal 700, fast 150, max 0.
+Config (`config.js`: `defaults`, `validateConfig`; a field that is missing gets its default, so settings of 6.12 stay valid):
+
+| Field | Values | Default | Meaning |
+|---|---|---|---|
+| `tables` | 1..10 | 4 | with `you` always 1 |
+| `mode` | `practice` `tournament` `cash` | `practice` | practice: every hand starts with fresh stacks. Tournament: chips carry over until one player has them all, then a new one starts. Cash: chips carry over, who is broke buys in again |
+| `seats` | 2..8 | 8 | players at each table |
+| `stackBB` | practice 2.1..10,000, tournament 10..1,000, cash 5..1,000 | 25 | starting stack, buy-in |
+| `stacks` | `null` or one number (BB, same limits) per player | `null` | own stack for each seat; `null`: all have `stackBB` |
+| `speed` | `relaxed` `normal` `fast` `max` | `normal` | pause between actions 1500, 700, 150, 0 ms |
+| `ante` | `each` `big` `none` | `each` | everybody 0.1 BB; the big blind pays 1 BB for all; none. Not `big` in cash games |
+| `blinds` | `fixed` `rising` `turbo` `own` | `fixed` | tournaments only: standard or fast steps of the engine's presets, or `levels` |
+| `levelHands` | 1..200 | 8 | hands per level for `rising` and `turbo` |
+| `levels` | `null` or 1..30 × `{sb,bb,ante,hands}` | `null` | with `blinds:"own"`; chips, 100 chips = 1 BB of the starting stacks; never falling |
+| `payouts` | `winner` `top2` `top3` `top4` `own` | `winner` | tournaments only: 100; 65/35; 50/30/20; 40/30/20/10; `prizes`. With more than one prize the solver values prize money |
+| `prizes` | `null` or 1..8 percentages | `null` | with `payouts:"own"`: falling or equal, together 100, not more than players |
+| `straddle` | boolean | `false` | cash only: the player after the big blind posts 2 BB (from four players on) |
+| `rake`, `rakeCap` | 0..10 %, 0..100 BB (0 = no cap) | 0, 0 | cash only; nothing is taken before a flop |
+| `refill` | `broke` `always` | `broke` | cash only: buy in again when broke, or start every hand with at least the buy-in |
+| `you` | boolean | `false` | the user plays seat 1 (index 0) of table 1; `tables` is then 1 |
+| `solver` | `5.40` `5.39` | `5.40` | the old way of deciding is for comparison only |
+| `seed` | `null` or 1..2^32-1 | `null` | the same number deals the same cards |
+
+Fields that do not belong to the mode are checked but have no effect, so that switching the mode forgets nothing.
+
+### 4.6 The user plays a seat
+
+With `you` the session starts in `running` at once (no check in steps, no 60-second limit). When it is the user's turn the table has
+status `your-turn` and `turn` (section 6). Nothing happens until `POST /api/table/act`. There is no time limit, and the time the user
+takes is in no statistics.
+
+- **The page never receives what the user may not see.** While the hand goes on, `cards` of the other seats is `null`, `decision` is
+  `null`, and no decision of this hand is in the history, the downloads or the files; they are added when the hand is over. At a showdown the
+  hands that were shown have cards; after the hand the replay shows all of them.
+- An action is carried out only when the table is playing, it is the user's turn, `hand` and `revision` are the present ones, and the
+  action is legal. Otherwise it is refused with a sentence and nothing changes. A double click can therefore never act twice.
+- `POST /api/table/hint` asks the solver for the user's seat (the same question as for any other seat). The answer appears in `turn.hint`.
+- After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
+  `review` lists the user's decisions with the solver's choices and the estimated loss against the best one. A review that fails is left out.
+
+### 4.7 Cash games
+
+`sim-cash.js` of 6.6, unchanged. Who is broke buys in again for the starting stack before the next hand (`refill:"always"`: everybody with
+less is filled up). The table view carries `cash`: per seat what was bought in and the result so far, and the rake. The accounts
+must balance after every hand (`reconcile`), else the table is held.
+
+### 4.8 Saved games and saved settings
+
+- `saves.js` keeps the last 20 games of the modes tournament and cash (a game that is continued stays the same entry) in `saves\<start>_<8 hex>.json`: configuration, seed and the state of
+  every table between two hands. Written after a finished hand (at most every 2 s), at pause, stop, emergency stop and exit; written to a
+  second file first, then swapped in. `POST /api/save/continue` starts a new session from it: the same cards follow as if it had
+  never stopped. A damaged file is refused with a sentence and nothing else happens.
+- Saved settings: up to 30 names (1 to 40 characters, without spaces around them) with a configuration in `settings.json`. The same name,
+  also in other letters (A = a), replaces the old entry.
+
+### 4.9 Replay
+
+Every `hand` record holds what a replay needs (4.4). `replay.js` turns a record and its decisions into frames: a list of table views in
+the form of section 6, one after the deal, one after every action, one with the result. No rules are needed for that: after the
+deal a player has `before - ante - blind` chips, a bet of `blind` and a total of `ante + blind`; every action adds its `paid`; a new
+street sets the bets to 0 and shows its cards. A frame after an action carries the decision behind it (`decision.js`: `shown(record)`).
+Records are read from memory for the present session and from the files for earlier ones. Records of 6.12 lack `before`, `ante` and
+`blind`: such a hand is listed, and its replay is refused with a sentence.
 
 ### 4.4 History files
 
 `history\<date>_<time>_<8 hex>.jsonl`, one JSON object per line: `kind` = `session` (first line: settings, seed, `part`),
 `decision`, `hand`, `event`, `note`, `end` (last line: totals, times, checks). At 100 MB the session goes on in
 `…-2.jsonl`, `…-3.jsonl` and so on, each beginning with a `session` line. All files together stay below 300 MB; the oldest
-are removed first, and only files with such names. A line is written whole or not at all. What cannot be written waits in
+are removed first, and only files with such names.
+
+```jsonc
+{"kind":"session","id","source":"simulator"|"platform","startedAt","seed","config":{…},"build","part":1,"from":"id of the saved game"|undefined}
+{"kind":"hand","source","session","table","hand","startedAt","endedAt","mode":"practice|tournament|cash","sb","bb","ante","anteType":"each|big|none","straddle":0,
+ "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
+ "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
+ "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}]}
+{"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
+ "by":"solver"|"you","mode":"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value",
+ "choices":[{"type","amount","value","share":0..1000|null}],"assumed":[{"seat","permille"}],
+ "best":{"type","amount"}|null,"loss":0}                              // best, loss: only with "by":"you"
+```
+
+`value` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
+numbers come from the review (4.6), and when that failed `samples` is 0, `value`, `best` and `loss` are `null` and `choices` is empty.
+The decisions of a hand come before its `hand` line.
+ A line is written whole or not at all. What cannot be written waits in
 memory and is tried again every 5 s; beyond 5 MB the oldest waiting lines are given up and a `note` says so. A file that
 another program holds does not hold up the files of later sessions. In the file of a bot platform an `event` of a later
 connection test can stand behind the `end`.
@@ -228,10 +339,10 @@ connection test can stand behind the `end`.
 
 ```js
 const { Solver, SolverError } = require('./solver.js')
-new Solver({ exe, sha256, build, slots })            // slots default: logical processors - 1, 1..10
-await solver.verify()                                // {ok, code, text}; hash of the program file
+new Solver({ exe, sha256, build, version, data, slots })   // data: {file, sha256} of live540.dat, beside exe; slots default: logical processors - 1, 1..10
+await solver.verify()                                // {ok, code, text}; hashes of the program file and its data file
 await solver.selfTest()                              // {ok, ms, text}; one spot with a known exact answer
-solver.decide({ id, wire, signal, deadline })        // deadline: performance.now() time. -> {reply, waitMs, solveMs}
+solver.decide({ id, wire, old, signal, deadline })   // old: ask --live539; deadline: performance.now() time. -> {reply, waitMs, solveMs}
 solver.killAll()                                     // ends every question of a game; a running self test goes on
 solver.status()                                      // {status:"starting"|"ready"|"missing"|"blocked"|"failed", text, version, build, busy, queued, slots}
 solver.on('status', fn)
@@ -240,13 +351,23 @@ const { History } = require('./history.js')
 new History({ dir, build })                          // JSON lines under history/, size-limited
 history.recent({ table, limit }); history.hands({ limit }); history.seatStats()
 history.exportCsv(); history.exportJson(extra, now)  // strings / objects for download, the newest 20,000 decisions; now: totals of a session that still goes on
+await history.sessions()                             // [{id, startedAt, source, mode, tables, seats, current}] newest first: the present one and those in the files
+await history.pastHands({ session, table, limit, offset })   // {total, hands:[short lines]}   session: id or 'current'
+await history.record({ session, table, hand })       // {hand, decisions} for a replay, or null
 history.problem                                      // sentence when files cannot be written, else null; play goes on
 await history.flush()                                // everything so far is on the disk (or has failed)
+
+const { shown, PRIZE_POOL } = require('./decision.js') // shown(decision record) -> "decision" of section 6
 
 const { Session, defaults, validateConfig } = require('./session.js')
 const s = new Session({ solver, history })
 s.start(config); s.pause(code, text); s.resume(); s.stop(); s.emergency(source); s.reset()
 s.hold(table); s.release(table); s.setSpeed(speed)   // all throw UserError {code, message} when not possible now
+s.act({ table, hand, revision, type, amount })       // the user's action (4.6); returns when it is confirmed
+await s.hint({ table, hand, revision })              // the solver's answer for the user's seat, also in turn.hint
+s.saved()                                            // {config, seed, hands, tables:[…]} as of the last finished hands, plain JSON; null in practice mode or before the first hand
+s.start(config, saved)                               // goes on from it; UserError 'bad-save' when it is damaged, and then nothing has changed
+s.on('hand', fn)                                     // a hand is finished and in the history; saved() has it
 s.view()                                             // {session, tables} as in section 6
 s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
@@ -280,6 +401,13 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `POST /api/session/pause` `resume` `stop` `emergency` `reset` | |
 | `POST /api/session/speed` `{speed}` | |
 | `POST /api/table/hold` `release` `{table}` | |
+| `POST /api/table/act` `{table, hand, revision, type, amount}` | the user's own action (4.6); `amount` of a raise is the whole bet |
+| `POST /api/table/hint` `{table, hand, revision}` | what the solver would do in the user's place |
+| `GET /api/saves`, `POST /api/save/continue` `{id}`, `POST /api/save/delete` `{id}` | saved games (4.8): `saves:[{id, savedAt, mode, tables, seats, hands, text}]`, newest first |
+| `POST /api/profile/save` `{name, config}`, `POST /api/profile/delete` `{name}` | saved settings with names |
+| `GET /api/sessions` | sessions whose hands can be replayed, newest first: `sessions:[{id, startedAt, source, mode, tables, seats, current}]` |
+| `GET /api/hands?session=&table=&limit=&offset=` | `{total, hands:[{table, hand, endedAt, players, pot, bb, board, text, allIn, you}]}`, newest first; `pot` in chips; `you`: the user's result in chips or `null` |
+| `GET /api/replay?session=&table=&hand=` | `{title, frames:[table view of section 6 + "note"], previous, next}`; `previous` and `next` are hand numbers of the same table or `null` |
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
@@ -295,7 +423,7 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 
 The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
-`resume`, `release`, `check/run`, `study/start`, `platform/test`, `platform/connect`): nothing starts behind the user's back.
+`resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `platform/test`, `platform/connect`): nothing starts behind the user's back.
 What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
 it could take a press of Pause or Emergency stop with it.
 
@@ -313,21 +441,28 @@ it could take a press of Pause or Emergency stop with it.
     "startedAt":ms|null, "playedMs":0, "p50":ms|null,                     // typical decision time of this session
     "totals":{"hands","decisions","confirmed","late","refused","retries","tournaments"},
     "audited":{"hands","actions","showdowns","sidePotHands","splitPots","allInHands"}|null },      // agreed with the independent rule check
-  "solver": {"status","text","version":"5.39","build","busy","queued","slots"},
+  "solver": {"status","text","version":"5.40","build","busy","queued","slots"},
   "performance": {
     "cpu":{"percent","name","threads"}, "memory":{"percent","usedMB","totalMB","appMB"},
     "gpu":{"available":true,"name","percent","memoryUsedMB","memoryTotalMB","temperatureC"} | {"available":false,"text"},
     "latency":{"count","last","p50","p95","max","over","limit":1500},
     "series":{"everyMs":2000,"cpu":[…≤150],"memory":[…],"gpu":[…|null],"p50":[…|null],"p95":[…|null]} },
   "tables":[ {
-    "id":1, "status":"waiting|dealing|thinking|acting|result|held|paused|stopped", "text":"BTN is thinking",
+    "id":1, "status":"waiting|dealing|thinking|your-turn|acting|result|held|paused|stopped", "text":"BTN is thinking",
     "held":{"code","text","canRetry":true}|null,
-    "hand":12, "street":"preflop|flop|turn|river", "board":[…], "pot":455, "sb":50, "bb":100, "ante":10,
+    "hand":12, "revision":87, "street":"preflop|flop|turn|river", "board":[…], "pot":455, "sb":50, "bb":100, "ante":10, "anteType":"each|big|none", "straddle":0,
+    "you":0|null,                                                         // the user's seat
+    "turn":{"hand","revision","seat","canCheck","callAmount","canRaise","minRaiseTo","maxRaiseTo","currentBet","bet","pot",      // only when the user has to act
+            "sizes":[{"label":"half the pot","to":650}],                  // useful raises, rising, legal, without doubles; the last one is all-in
+            "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share"}],"evUnit"}|null}|null,
+    "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"evUnit":"bb"|"prize","choices":[{"type","amount","ev","share","yours":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice
+    "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
     "dealer":3, "actor":4|-1,
-    "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25],"last":{"type","amount"}|null} ],
+    "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25]|null,"last":{"type","amount"}|null} ],   // cards null: the user may not see them
     "decision": {"id","seat","position","street","cards":[…],"board":[…],"type":"fold|check|call|raise","amount","paid","allIn",
-                 "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev",
-                 "choices":[{"type","amount","ev","chosen"}]} | null,
+                 "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev","mode":"5.40"|"5.39","learned":true,
+                 "choices":[{"type","amount","ev","share":0..100|null,"chosen"}],          // share: how often this choice is taken, percent; null with 5.39
+                 "assumed":[{"seat","percent":21.2}]} | null,               // 5.40: how many of all hands the opponents can still hold
     "actions":[ {"street","seat","position","type","amount","paid","allIn","ms"} ],       // this hand
     "result":{"text":"BTN wins 12.4 BB","showdown":true,"winners":[{"seat","position","amount","hand":"a flush"}]}|null,   // hand only at a showdown
     "stats":{"hands","decisions","late","refused","retries","p50","p95"},
@@ -339,7 +474,8 @@ it could take a press of Pause or Emergency stop with it.
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
   "study": {"status":"off|starting|running|failed","url":null,"text"},
-  "settings": {"last":{…config…},"showCards":true} }
+  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}]},
+  "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves
 ```
 
 `amount` of a raise is the total bet it raises to; `paid` is what the player put in now. `ev` is in big blinds (relative
@@ -381,7 +517,7 @@ instance to exit first (`--quit`). Replaces an older version cleanly, keeps sett
 shortcut to the launcher. Uninstaller removes only files it installed plus shortcuts and its registry key; asks whether
 to remove the data folder too (default: keep). Silent (`/S`) works for tests.
 
-Release files: `EightMax-Workbench-0.37.0-M6.12-Setup.exe`, `EightMax-Workbench-0.37.0-M6.12-portable.zip`,
+Release files: `EightMax-Workbench-0.37.0-M6.13-Setup.exe`, `EightMax-Workbench-0.37.0-M6.13-portable.zip`,
 `…-source.zip`, `…-evidence.zip`, `BUILD-IDENTITY.json`, `SHA256SUMS.txt`, manual and report. Building twice gives the
 same bytes.
 
