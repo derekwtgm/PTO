@@ -28,8 +28,8 @@ function compare({ mock, truths, asked, p, history, known }) {
   truths.forEach(({ truth: t, hand, dealer }, i) => {
     const d = history.decisions[i], where = 'turn ' + (i + 1) + ' in ' + hand.id, first = parse(asked[at]), second = !first.old && d.mode === '5.39', questions = second ? [first, parse(asked[at + 1])] : [first]
     assert.equal(questions.at(-1).old, d.mode === '5.39', where)
-    // Every action was shown. This is certain as soon as the platform has shown another player's turn before ours.
-    if (!hand.quiet && t.early) assert.equal(first.old, false, where + ': the whole hand is known')
+    // Every action was shown. This is certain when only two play, and as soon as the platform has shown somebody who had folded before the flop.
+    if (t.certain) assert.equal(first.old, false, where + ': the whole hand is known')
     for (const q of questions) {
       const { canRaise, minRaiseTo, maxRaiseTo } = q.old ? t.legal : t.rules      // the old way hears what is offered, 5.40 works out by itself what the rules allow
       assert.deepEqual(around(q.rows, q.seat), around(t.rows, t.seat), where)

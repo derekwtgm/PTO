@@ -453,10 +453,11 @@ const told = ({ sb, bb, ante, dealer, chips, actions }) => ({ sb, bb, ante, chip
 
 /**
  * Plays hands and compares the story at every turn of ours with what has really happened. None may be wrong. How often there is one
- * is counted. The stand-in solver uses nothing of the engine; at the end of the story it has to see the same table.
+ * is counted, and how often it is missing (missed) although the table has already shown that somebody else had folded before the flop.
+ * The stand-in solver uses nothing of the engine; at the end of the story it has to see the same table.
  */
 function stories(options) {
-  const n = { turns: 0, stories: 0, refused: 0, allIn: 0, side: 0, forced: 0, checks: 0 }
+  const n = { turns: 0, stories: 0, missed: 0, refused: 0, allIn: 0, side: 0, forced: 0, checks: 0 }; let tells = false
   play(options, (b, s, turn, t, truth) => {
     let c
     try { c = b.question(s, turn) } catch (e) {        // somebody has put in chips and folded, and we have seen neither
@@ -464,7 +465,7 @@ function stories(options) {
       assert.match(e.message, /chips that nobody put in|The chips do not add up/); n.refused++; return false
     }
     const before = JSON.stringify(b.view()), story = b.story(c)
-    n.turns++; assert.equal(JSON.stringify(b.view()), before); if (!story) return
+    n.turns++; assert.equal(JSON.stringify(b.view()), before); if (!story) return void (n.missed += tells)
     n.stories++
     assert.deepEqual(told(story), told(truth)); assert.deepEqual([story.bigBlindAnte, story.straddle, story.rake, story.rakeCap, story.legal], [false, 0, 0, 0, capture(t).legal])
     const q = parse({ wire: wire(9, c, story, { luck: { roll: 500, seed: 7 } }), old: false }), left = ([stack, bet, total, folded]) => folded ? total : [stack, bet, total]
@@ -474,27 +475,28 @@ function stories(options) {
     if (capped.some((p) => live.filter((q) => q.total > p.total).length > 1)) n.side++
     if (live.some((p) => p.stack === 0 && !done.some((a) => t.players[a.seat] === p))) n.forced++        // all-in with a blind or an ante
     if (done.some((a, i) => a.type === 'check' && i + 1 < done.length && done[i + 1].street !== a.street)) n.checks++
-  })
+  }, (b, t, done, me) => { tells ||= !options.hide && t.street === 'preflop' && t.players.some((p, i) => p.folded && i !== me) })
   return n
 }
 const add = (list) => list.reduce((sum, n) => { for (const k of Object.keys(n)) sum[k] = (sum[k] || 0) + n[k]; return sum }, {})
 const mixed = (blinds) => (rng) => rng.next() < 0.5 ? blinds.ante + 1 + Math.floor(rng.next() * 8 * blinds.bb) : blinds.bb * (20 + Math.floor(rng.next() * 100))
 const anybody = (seats) => (rng) => Math.floor(rng.next() * seats)
 
-test('every action was shown: the story is there at every turn and tells the truth, for 2 to 8 players, antes, short stacks and side pots', () => {
+test('every action was shown: the story is there at every turn after the first hand and tells the truth, for 2 to 8 players, antes, short stacks and side pots', () => {
   const all = []
   for (let seats = 2; seats <= 8; seats++) for (const blinds of [{ sb: 50, bb: 100, ante: 10 }, { sb: 50, bb: 100, ante: 0 }, { sb: 10, bb: 20, ante: 0 }, { sb: 3, bb: 7, ante: 2 }]) {
     all.push(stories({ seed: seats * 1000 + blinds.bb + blinds.ante + 7, hands: 60, seats, blinds, stack: mixed(blinds), hero: anybody(seats) }))
   }
   const n = add(all)
-  assert.equal(n.stories, n.turns); assert.ok(n.turns > 2000 && n.allIn > 400 && n.side > 40 && n.forced > 100 && n.checks > 300, JSON.stringify(n))
+  assert.ok(n.missed === 0 && n.stories >= n.turns - 28 && n.turns > 2000 && n.allIn > 400 && n.side > 40 && n.forced > 100 && n.checks > 300, JSON.stringify(n))
 })
 
 test('the story does not depend on seat numbers, on the order of the list, or on blinds that are shown one after the other', () => {
   const base = { hands: 50, blinds: { sb: 10, bb: 20, ante: 0 }, stack: mixed({ bb: 20, ante: 0 }) }
   for (const more of [{ numbers: (i) => i + 1 }, { numbers: (i) => i * 3 + 2 }, { shuffle: true }, { posting: 'small' }, { posting: 'big' }, { posting: 'both' }, { posting: 'both', blinds: { sb: 20, bb: 20, ante: 0 } }, { hide: 'bare' }, { hide: 'gone' }]) for (const seats of [2, 3, 5, 6]) {
-    const n = stories({ ...base, ...more, seats, seed: seats * 31, hero: anybody(seats) }), first = more.hide ? 8 : 0      // at most the first hand in doubt, see below
-    assert.ok(n.turns > 50 && n.stories >= n.turns - first, JSON.stringify({ ...more, seats, n }))
+    // who hides that somebody has folded leaves the beginning of many hands in doubt; two players are always both there
+    const n = stories({ ...base, ...more, seats, seed: seats * 31, hero: anybody(seats) })
+    assert.ok(n.turns > 50 && n.missed === 0 && n.stories >= (more.hide && seats > 2 ? .1 * n.turns : n.turns - 8), JSON.stringify({ ...more, seats, n }))
   }
 })
 
@@ -515,7 +517,8 @@ const put = (x, list, folded = []) => { for (const p of x.s.players) { const bet
 /** The story in the scene after change(x). There is always a question: the old way of deciding can go on. */
 function tell(change = () => {}, b = new BotTable('Test')) { const c = ask(change, b); assert.ok(c.rows, JSON.stringify(c)); return b.story(c) }
 const nobody = (seat) => ({ seat, stack: null, bet: null, dealtIn: false, folded: null })
-const early = (hand = 'h0') => { const b = new BotTable('Test'), x = scene(); b.begin({ ...x.start, hand }); b.observe({ ...x.s, hand, actor: 5 }); b.finish(null); return b }      // a table that has already shown the turn of another player
+/** A table where a hand has already shown that somebody else had folded before the flop. */
+const early = (hand = 'h0') => { const b = new BotTable('Test'), x = scene(); b.begin({ ...x.start, hand }); b.observe({ ...x.s, hand, actor: 5 }); b.observe({ ...x.s, hand, actor: 6, players: x.s.players.map((p) => p.seat === 5 ? { ...p, folded: true } : p) }); b.finish(null); return b }
 
 test('a story has everything the question needs, also when somebody sits out', () => {
   const rules = { canCheck: false, callAmount: 20, canRaise: true, minRaiseTo: 40, maxRaiseTo: 2000 }, full = { sb: 10, bb: 20, ante: 0, dealer: 0, chips: [2000, 2000, 2000, 2000, 2000, 2000, 0, 0], bigBlindAnte: false, straddle: 0, rake: 0, rakeCap: 0, actions: [], legal: rules }
@@ -560,7 +563,7 @@ test('no story as soon as anything about the beginning of the hand is in doubt',
   const without = { ...clone(y.s), actor: null }; without.players[3].dealtIn = false; watched.begin(y.start); watched.observe(without); watched.observe({ ...without, street: 1, board: [0, 5, 10], actor: 2 }); watched.finish(null); assert.equal(tell(gap, watched), null)
   // a seat that was there in the last hand and is not shown any more: somebody who left, or who has folded
   const gone = (x) => { Object.assign(x.start, { hand: 'h2', dealer: 6 }); x.s.hand = x.turn.hand = 'h2'; put(x, { 1: 10, 2: 20 }); x.s.players.splice(2, 1) }, b = new BotTable('Test')
-  assert.ok(tell(gone)); ask(() => {}, b); b.finish(null); assert.equal(tell(gone, b), null); assert.ok(tell(gone, early()))
+  assert.equal(tell(gone), null); ask(() => {}, b); b.finish(null); assert.equal(tell(gone, b), null); assert.ok(tell(gone, early()))
   // At this table the seat numbers run against the direction of play. With equal blinds a later hand looks right all the same.
   const equal = (x) => { Object.assign(x.start, { hand: 'h2', sb: 20 }); x.s.hand = x.turn.hand = 'h2'; put(x, { 2: 20, 3: 20 }) }, wrong = new BotTable('Test')
   tell((x) => put(x, { 2: 20, 3: 10 }), wrong); wrong.finish(null); assert.equal(tell(equal, wrong), null); assert.ok(tell(equal, early()))

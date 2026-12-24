@@ -220,7 +220,7 @@ export function createSetup({ tell, goTo, online, began }) {
 
   const profiles = () => arr(obj(state.settings).profiles).map(obj).filter((p) => str(p.name)), named = (name) => profiles().find((p) => p.name.toLowerCase() === name.trim().toLowerCase())
   const drop = asking('Delete', () => 'Delete "' + $('profile').value + '"?', (b) => press(b, async () => { await post('/api/profile/delete', { name: $('profile').value }); $('profile').value = ''; $('profile').focus() }, tell)); $('profile-drop').append(drop.node)
-  $('profile').addEventListener('change', () => { tell(''); const p = named($('profile').value); if (p) { fill(p.config); $('profile').value = p.name } })
+  $('profile').addEventListener('change', () => { tell(''); const p = named($('profile').value); if (p) { fill(p.config); $('profile').value = p.name } drawProfiles() })
   function drawProfiles() {
     const all = profiles(), box = $('profile'), { value } = box, names = all.map((p) => p.name).sort((a, b) => a.localeCompare(b)), key = names.join('\n')
     if (box.dataset.names !== key) { box.dataset.names = key; box.replaceChildren(el('option', { value: '' }, 'Choose one of ' + names.length), ...names.map((n) => el('option', { value: n }, n))); box.value = names.includes(value) ? value : '' }

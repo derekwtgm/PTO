@@ -239,12 +239,12 @@ test('an ante is told too, when everybody has paid it', async () => {
 
 test('somebody may have folded before the first picture: without a word about it the old way decides', async () => {
   // Seat 6 has the button, seats 1 and 2 the blinds. Nobody can see whether seat 3 sits out or has folded, unless the platform says it,
-  // or shows us the turns of the others too.
+  // or has shown in an earlier hand that it says who has folded.
   const play = async (third, before = []) => {
     const r = await seated({ behave: () => ({ reply: answer('call') }) }), s = say.state(); for (const p of s.players) { p.bet = { 1: 10, 2: 20 }[p.seat] || 0; p.stack = 2000 - p.bet }
     s.players[2] = third; r.socket.say(...before, { ...say.start(), hand_id: 'h-3', dealer_seat: 6 }, { ...s, hand_id: 'h-3' }, { ...say.turn(), hand_id: 'h-3' }); await settle(); assert.equal(r.socket.actions.length, 1, r.p.view().text); r.p.disconnect(); return ways(r)
   }
-  const bare = { seat: 3, in_hand: false }, shown = [say.start(), { ...say.state(), actor_seat: 3 }, { ...say.state(), actor_seat: 5 }, say.result()]
+  const bare = { seat: 3, in_hand: false }, shown = [say.start(), { ...say.state(), actor_seat: 3 }, { ...say.state(), actor_seat: 5, players: say.state().players.map((p) => p.seat === 4 ? p : { ...p, folded: p.seat === 6 }) }, say.result()]
   assert.equal(await play(bare), 'old'); assert.equal(await play({ ...bare, folded: null }), 'old'); assert.equal(await play({ ...bare, folded: true }), 'old')
   assert.equal(await play({ ...bare, folded: false }), 'new'); assert.equal(await play(bare, shown), 'new')
 })
@@ -741,7 +741,7 @@ test('emergency stop from a listener at every single change: nothing is sent aft
     const behave = (q, n) => n === 1 ? { error: 'crash' } : n === 2 ? { error: 'refused-input' } : { reply: q.board.length ? answer('check') : answer('raise', 60) }
     const r = rig({ behave, onChange: (v, p) => { if (++changes === k) { p.emergency(); sent = r.socket ? r.socket.sent.length : 0 } } })
     r.p.connect(KEY)
-    for (const m of [say.connected(), say.joined(), say.start(), { ...say.state(), actor_seat: 3 }, say.state(), say.turn(), 'accept', say.flop(), say.flopTurn(), 'accept', say.result()]) {
+    for (const m of [say.connected(), say.joined(), say.start(), { ...say.state(), actor_seat: null }, say.state(), say.turn(), 'accept', say.flop(), say.flopTurn(), 'accept', say.result()]) {
       if (m === 'accept') { await settle(); for (const a of r.socket.actions) r.socket.say(say.ack(a)) } else r.socket.say(m)
       await settle(2)
     }

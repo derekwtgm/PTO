@@ -35,7 +35,7 @@ class MockOpenPoker {
     this.o = o; this.rng = new RNG(Math.imul(o.seed || 1, 2654435761)); for (let i = 0; i < 20; i++) this.rng.next()     // neighbouring seeds begin alike
     this.problems = []; this.hands = 0; this.actions = 0; this.sidePots = 0; this.allIns = 0; this.showdowns = 0; this.sizes = {}; this.used = new Set()
     this.did = []; this.shown = 0      // our actions as they were carried out; the hands that were shown before they were over
-    this.early = false                 // was the turn of another player shown before our own first one?
+    this.tells = false                 // has it shown before the flop that somebody else has folded?
     this.table = { id: 'table-' + (o.seed || 1), seats: o.seats || pick(this.rng, [[0, 1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6, 7, 8], [2, 5, 9, 14, 30, 31, 400], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]), blinds: o.blinds || pick(this.rng, [{ sb: 10, bb: 20, ante: 0 }, { sb: 50, bb: 100, ante: 0 }, { sb: 50, bb: 100, ante: 10 }, { sb: 1, bb: 2, ante: 0 }, { sb: 75, bb: 150, ante: 20 }]) }
   }
 
@@ -107,7 +107,7 @@ class MockOpenPoker {
     const s = this.state()
     if (this.t.status === 'playing') {
       if (!this.seen) { this.seen = true; this.shown++ }
-      if (this.t.street === 'preflop' && !this.acted && this.t.actor !== this.h.hero) this.early = true
+      if (this.t.street === 'preflop' && s.players.some((p) => p.folded && p.seat !== this.h.dealt[this.h.hero])) this.tells = true
     }
     this.say(s); if (this.h.repeat) this.say(s)
   }
@@ -150,7 +150,7 @@ class MockOpenPoker {
     const message = { type: 'your_turn', hand_id: h.id, table_id: this.table.id, turn_token: this.token, pot: t.pot(), community_cards: t.board.map(card), valid_actions: valid, time_limit_ms: 120000 }
     const truth = capture(t), raise = valid.find((v) => v.action === 'raise'), can = !!raise && raise.min <= raise.max, shove = !can && valid.some((v) => v.action === 'all_in'), all = me.stack + me.bet
     // rules: what the rules allow; legal: what is offered; story: everything that has happened in this hand
-    truth.rules = truth.legal; truth.story = { ...this.story, actions: this.story.actions.slice() }; truth.early = this.early
+    truth.rules = truth.legal; truth.story = { ...this.story, actions: this.story.actions.slice() }; truth.certain = !this.h.quiet && (this.tells || this.h.dealt.length === 2) && (this.h.blindsStated || this.hands > 1)
     truth.legal = { ...truth.legal, canRaise: can || shove, minRaiseTo: can ? raise.min : shove ? all : 0, maxRaiseTo: can ? raise.max : all }
     if (shove) this.shoves = (this.shoves || 0) + 1
     this.truth = truth

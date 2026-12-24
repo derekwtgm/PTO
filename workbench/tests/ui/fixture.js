@@ -165,7 +165,7 @@ class SimTable {
   /** The record of the finished hand (SPEC.md 4.4). */
   hand() {
     const t = this.t
-    return { kind: 'hand', source: 'simulator', table: this.id, hand: this.handNo, startedAt: this.startedAt, endedAt: Date.now(), mode: this.config.mode, ...this.stakes, dealer: t.dealer, you: this.config.you ? 0 : null, board: t.board.slice(), pot: sum(t.awards) + this.rake, rake: this.rake,
+    return { source: 'simulator', table: this.id, hand: this.handNo, startedAt: this.startedAt, endedAt: Date.now(), mode: this.config.mode, ...this.stakes, dealer: t.dealer, you: this.config.you ? 0 : null, board: t.board.slice(), pot: sum(t.awards) + this.rake, rake: this.rake,
       players: t.players.map((p, seat) => ({ seat, position: this.positions[seat] || null, cards: p.cards.slice(), ...this.forced[seat], stack: p.stack })).filter((p) => p.cards.length),
       actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text }
   }
@@ -288,7 +288,7 @@ class Fixture {
   /** Writes the decision into the history, in chips and per mille like the app. While the user plays, it waits there until the hand is over. */
   remember(t, where) {
     const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb, list = this.config && this.config.you && where.source === 'simulator' ? this.secret : this.decisions
-    list.push({ kind: 'decision', time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit } : {}), ev: undefined, evUnit: undefined })
+    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit } : {}), ev: undefined, evUnit: undefined })
     if (this.decisions.length > 3000) this.decisions.shift()
   }
   /** What was played before stays in the files. */
