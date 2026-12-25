@@ -35,8 +35,10 @@ test('a good run: the first step does not wait, the others tell how far it is, t
 })
 
 test('something goes wrong: the step that sees it first fails, the next one does not, and the result says what it was', () => {
-  start('bad', 'bad', 3, 0.02); const one = step('watch 1', 'bad'); assert.equal(one.code, 1); assert.match(one.orders[0], /^::error .*1 problems.*the last one: a table waits$/); const two = step('watch 2', 'bad'); assert.equal(two.code, 0, 'nothing new'); assert.match(two.orders[0], /^::notice .*1 problems/)
+  start('bad', 'bad', 8, 0.02); const one = step('watch 1', 'bad'); assert.equal(one.code, 1); assert.match(one.orders[0], /^::error .*1 problems.*the last one: a table waits$/); assert.equal(step('save', 'bad', '--to', folder('bad states/one')).code, 0)
+  const two = step('watch 2', 'bad'); assert.equal(two.code, 0, 'nothing new'); assert.match(two.orders[0], /^::notice .*1 problems/)
   const end = step('finish', 'bad', '--out', folder('bad out')), r = read(folder('bad out/result.json')); assert.equal(end.code, 1); assert.equal(r.class, 'FAIL'); assert.deepEqual([r.failed, r.reasons[0]], [1, 'Never without a reason: 1 problem']); assert.equal(fs.readFileSync(folder('bad out/logs/launcher.log'), 'utf8'), 'log of the app')
+  start('bad again', 'bad', 8, 0.02, '--state', folder('bad states')); const next = step('watch 1', 'bad again'); assert.match(next.orders[0], /^::notice .*1 problems/, 'the job that goes on does not call it new either'); assert.equal(next.code, 0); assert.equal(step('finish', 'bad again', '--out', folder('bad again out')).code, 1)
 })
 
 test('a run that cannot begin is told at once, with its last words', () => {
