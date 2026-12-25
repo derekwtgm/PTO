@@ -1,26 +1,31 @@
 #!/usr/bin/env node
 'use strict'
 // The finished Windows package from the installation to the uninstallation with all real parts: Setup, launcher, service
-// in the Windows Node.js, dashboard in a real browser, Windows solver, Solver study. It runs in Wine on Linux, NOT in Windows.
-//   node tests/system/windows.js <release folder> <scratch folder> [--seconds 40] [--tables 10] [--pc-test] [--out result.json]
+// in the Windows Node.js, dashboard in a real browser, Windows solver, Solver study. On Linux it runs in Wine, NOT in Windows;
+// on Windows itself it is started by tests/windows/run.js, because it deletes the installed app with its settings and history.
+//   node tests/system/windows.js <release folder> <scratch folder> [--seconds 40] [--tables 10] [--pc-test] [--shots <folder>] [--out result.json]
 // Ten tables need a computer that does nothing else: Wine on 4 cores is much slower than Windows on a real PC.
 // Parts run one after the other, because each one goes on with the program that the one before has left running.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), { spawn, spawnSync } = require('node:child_process'), assert = require('node:assert/strict')
-const { chromium } = require('playwright')
+const native = require('../windows/native.js'), { WIN, WHERE } = native
+if (WIN && process.env.GITHUB_ACTIONS !== 'true') { console.error('Only for a computer that is thrown away afterwards: this test deletes the installed app with its settings and history.'); process.exit(2) }
 
 const args = process.argv.slice(2), option = (name, value) => { const i = args.indexOf('--' + name); if (i < 0) return value; const [, v] = args.splice(i, value === false ? 1 : 2); return value === false ? true : v }
-const SECONDS = Number(option('seconds', '40')), TABLES = Number(option('tables', '10')), PC_TEST = option('pc-test', false), OUT = option('out', null), DISPLAY = option('display', ':93'), [RELEASE, SCRATCH] = args.map((x) => path.resolve(x))
+const SECONDS = Number(option('seconds', '40')), TABLES = Number(option('tables', '10')), PC_TEST = option('pc-test', false), SHOTS = option('shots', null), OUT = option('out', null), DISPLAY = option('display', ':93'), [RELEASE, SCRATCH] = args.map((x) => path.resolve(x))
 if (!RELEASE || !SCRATCH) { console.error('node tests/system/windows.js <release folder> <scratch folder> [--seconds 40] [--tables 10] [--pc-test] [--out result.json]'); process.exit(2) }
 const NAME = 'EightMax Workbench', EXE = NAME + '.exe', PREFIX = path.join(SCRATCH, 'prefix'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), results = [], file = (ending) => { const f = fs.readdirSync(RELEASE).filter((n) => ending.test(n)); assert.equal(f.length, 1, 'one file like ' + ending + ' in ' + RELEASE); return path.join(RELEASE, f[0]) }
 
-// ---- Wine
+// ---- Wine, or Windows itself
 
-const env = { HOME: process.env.HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WINEPREFIX: PREFIX, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d', DISPLAY }, WINE = '/usr/lib/wine/wine64'
-const wine = (list, ms = 120000) => { const r = spawnSync(WINE, list, { env, encoding: 'utf8', timeout: ms }); if (r.error) throw r.error; return r }
-const start = (list) => { const p = spawn(WINE, list, { env, stdio: 'ignore' }), x = { over: null }; x.ended = new Promise((r) => p.on('exit', (code) => { x.over = { code }; r(code) })); return x }
-const C = path.join(PREFIX, 'drive_c'), toLinux = (w) => path.join(C, w.slice(3).replaceAll('\\', '/')), toWindows = (l) => l.startsWith(C + '/') ? 'C:\\' + l.slice(C.length + 1).replaceAll('/', '\\') : 'Z:' + l.replaceAll('/', '\\')
+const env = native.environment({}, { HOME: process.env.HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WINEPREFIX: PREFIX, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d', DISPLAY }), WINE = '/usr/lib/wine/wine64'
+const wine = ([program, ...list], ms = 120000) => { const r = spawnSync(...native.command(WINE, program, list), { env, encoding: 'utf8', timeout: ms }); if (r.error) throw r.error; return r }
+const start = ([program, ...list]) => { const p = spawn(...native.command(WINE, program, list), { env, stdio: 'ignore' }), x = { over: null }; x.ended = new Promise((r) => p.on('exit', (code) => { x.over = { code }; r(code) })); return x }
+const C = WIN ? 'C:\\' : path.join(PREFIX, 'drive_c'), toLinux = (w) => WIN ? w : path.join(C, w.slice(3).replaceAll('\\', '/')), toWindows = (l) => WIN ? path.resolve(l) : l.startsWith(C + '/') ? 'C:\\' + l.slice(C.length + 1).replaceAll('/', '\\') : 'Z:' + l.replaceAll('/', '\\')
+/** Where the parts of the app lie that are tested here; on Windows a process belongs to them by the place of its file. */
+const folders = new Set()
 /** The Windows programs of this prefix that are running: [{ pid (of Linux), name, command }] */
 function programs() {
+  if (WIN) { const all = native.processes(NAME); return [...folders].flatMap((at) => native.below(at, all)).map((p) => ({ pid: p.id, name: p.name, command: p.line })) }
   const out = []
   for (const pid of fs.readdirSync('/proc')) {
     if (!/^\d+$/.test(pid)) continue
@@ -33,11 +38,13 @@ const gone = async (ms = 10000) => { const end = Date.now() + ms; while (ours().
 
 // ---- the program
 
-const browserReady = chromium.launch()
+const browserReady = native.browser()
+/** A picture for people: of the whole screen, or of the page. */
+const picture = async (name, page) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); if (page) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); else native.shot(path.join(SHOTS, name + '.png'), null, DISPLAY) }
 class Program {
   /** Starts the program like a double-click, only without its own browser window, and waits until the service is ready. */
   static async start(folder, { data, extra = [] } = {}) {
-    const p = new Program(), note = path.join(SCRATCH, 'address-' + Date.now() + '.txt'); p.folder = folder; p.began = Date.now()
+    const p = new Program(), note = path.join(SCRATCH, 'address-' + Date.now() + '.txt'); p.folder = folder; folders.add(folder); p.began = Date.now()
     p.launcher = start([toWindows(path.join(folder, EXE)), '--no-browser', '--url-file', toWindows(note), ...(data ? ['--data', toWindows(data)] : []), ...extra]); p.data = data || LOCAL_DATA
     while (!fs.existsSync(note) || !/#[0-9a-f]{64}$/.test(fs.readFileSync(note, 'utf8').trim())) { if (p.launcher.over) throw new Error('The launcher ended: ' + JSON.stringify(p.launcher.over) + '\n' + p.log()); if (Date.now() - p.began > 60000) throw new Error('Not ready within a minute\n' + p.log()); await wait(50) }
     p.address = fs.readFileSync(note, 'utf8').trim(); p.readyMs = Date.now() - p.began; p.port = Number(new URL(p.address).port); p.token = new URL(p.address).hash.slice(1); return p
@@ -75,28 +82,32 @@ async function watch(p, seconds, chips) {
 
 // ---- the parts
 
-let LOCAL = null, LOCAL_DATA = null, PROGRAM = null, p = null
+let LOCAL = null, LOCAL_DATA = null, PROGRAM = null, DATA = [], p = null
+/** The shortcuts of the app, wherever a Setup could put them. */
+const shortcuts = () => (WIN ? [...[process.env.APPDATA, process.env.ProgramData].map((at) => path.join(at, 'Microsoft/Windows/Start Menu')), ...[process.env.USERPROFILE, process.env.PUBLIC].map((at) => path.join(at, 'Desktop'))] : [C]).filter((at) => fs.existsSync(at))
+  .flatMap((at) => fs.readdirSync(at, { recursive: true }).map((f) => path.join(at, String(f)))).filter((f) => path.basename(f) === NAME + '.lnk')
 const parts = {
   async 'Setup installs without questions: files, shortcuts, entry in Windows'() {
-    const setup = file(/-Setup\.exe$/), r = wine([toWindows(setup), '/S']); assert.equal(r.status, 0); LOCAL = toLinux(wine(['cmd', '/c', 'echo %LOCALAPPDATA%']).stdout.trim()); LOCAL_DATA = path.join(LOCAL, NAME); PROGRAM = path.join(LOCAL, 'Programs', NAME)
-    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', 'app/solver/live540.dat', 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing')
-    const found = spawnSync('find', [C, '-name', NAME + '.lnk'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean); assert.equal(found.length, 2, 'shortcuts: ' + found); assert.equal(ours().length, 0, 'nothing runs after a silent installation')
-    return { files: Number(spawnSync('sh', ['-c', 'find "$0" -type f | wc -l', PROGRAM], { encoding: 'utf8' }).stdout), megabytes: Math.round(Number(spawnSync('du', ['-sb', PROGRAM], { encoding: 'utf8' }).stdout.split('\t')[0]) / 1e6) }
+    const setup = file(/-Setup\.exe$/), from = Date.now(), r = wine([toWindows(setup), '/S'], 600000), took = Date.now() - from; assert.equal(r.status, 0); LOCAL = WIN ? process.env.LOCALAPPDATA : toLinux(wine(['cmd', '/c', 'echo %LOCALAPPDATA%']).stdout.trim()); LOCAL_DATA = path.join(LOCAL, NAME); PROGRAM = path.join(LOCAL, 'Programs', NAME); folders.add(PROGRAM)
+    DATA = [].concat(JSON.parse(fs.readFileSync(path.join(PROGRAM, 'app/build.json'), 'utf8')).solver.data).map((d) => 'app/' + d.file); assert.ok(DATA.length)
+    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', ...DATA, 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing')
+    const found = shortcuts(); assert.equal(found.length, 2, 'shortcuts: ' + found); assert.equal(ours().length, 0, 'nothing runs after a silent installation')
+    const all = fs.readdirSync(PROGRAM, { recursive: true }).map((f) => fs.statSync(path.join(PROGRAM, String(f)))).filter((s) => s.isFile()); return { tookMs: took, files: all.length, megabytes: Math.round(all.reduce((n, s) => n + s.size, 0) / 1e6), learned: DATA }
   },
   async 'the program starts: files checked, service ready, solver tested, all checks in order'() {
-    p = await Program.start(PROGRAM); const page = await p.open(), v = await p.until((x) => x.solver.status === 'ready' && x.diagnostics.length && x.diagnostics.every((d) => d.status !== 'running'), 60000)
+    p = await Program.start(PROGRAM); await picture('launcher'); const page = await p.open(), v = await p.until((x) => x.solver.status === 'ready' && x.diagnostics.length && x.diagnostics.every((d) => d.status !== 'running'), 60000)
     assert.equal(v.files.ok, true, JSON.stringify(v.files)); assert.deepEqual(v.diagnostics.filter((d) => d.status === 'fail'), []); assert.equal(v.session.state, 'idle'); await page.waitForFunction(() => !document.querySelector('#do-start').disabled, null, { timeout: 5000 })
     return { readyMs: p.readyMs, files: v.files.count, solver: v.solver.version, notes: v.diagnostics.filter((d) => d.status !== 'ok').map((d) => d.label + ': ' + d.text), running: ours().map((x) => x.name) }
   },
   async [TABLES + ' tables play with the Windows solver, started with the mouse']() {
     await p.page.locator('input[name=tables][value="' + TABLES + '"]').evaluate((x) => x.click()); await p.page.locator('input[name=speed][value="fast"]').evaluate((x) => x.click()); await p.page.click('#do-start'); const from = Date.now(), v = await p.until((x) => x.session.state === 'running', 120000); assert.equal(v.tables.length, TABLES)
-    const opened = Date.now() - from, r = await watch(p, SECONDS, Math.round(v.session.config.stackBB * 100)); assert.ok(r.decisions > TABLES * SECONDS / 4, JSON.stringify(r)); assert.equal(await p.page.locator('#grid article.table').count(), TABLES); return { openedMs: opened, ...r }
+    const opened = Date.now() - from, r = await watch(p, SECONDS, Math.round(v.session.config.stackBB * 100)); assert.ok(r.decisions > TABLES * SECONDS / 4, JSON.stringify(r)); await picture('dashboard', p.page); assert.equal(await p.page.locator('#grid article.table').count(), TABLES); return { openedMs: opened, ...r }
   },
   async 'Pause and Resume with the mouse'() {
     await p.page.click('#do-pause'); let v = await p.until((x) => x.session.state === 'paused' && !x.solver.busy); const n = v.session.totals.decisions; await wait(1500); assert.equal((await p.state()).session.totals.decisions, n); await p.page.click('#do-resume'); v = await p.until((x) => x.session.totals.decisions > n + 5); return { decisions: n }
   },
   async 'the solver file is deleted while tables play: pause, "Repair files", Resume'() {
-    const solver = path.join(PROGRAM, 'app', 'solver', 'mwcli.exe'), before = fs.readFileSync(solver); fs.rmSync(solver); let v = await p.until((x) => x.session.state === 'paused'); assert.equal(v.session.reason.code, 'solver-missing')
+    const solver = path.join(PROGRAM, 'app', 'solver', 'mwcli.exe'), before = fs.readFileSync(solver); native.takeAway(solver, WIN ? () => ours().filter((x) => x.name === 'mwcli.exe').map((x) => x.pid) : undefined); let v = await p.until((x) => x.session.state === 'paused'); assert.equal(v.session.reason.code, 'solver-missing')
     await p.page.click('#notes button:has-text("Check & repair")'); await p.page.click('#fi-repair'); v = await p.until((x) => x.files.state === 'done' && x.files.ok && x.solver.status === 'ready' && x.session.can.resume, 60000); assert.ok(before.equals(fs.readFileSync(solver)), 'the same file is back')
     const n = v.session.totals.decisions; await p.page.waitForFunction(() => !document.querySelector('#do-resume').disabled); await p.page.click('#do-resume'); await p.until((x) => x.session.totals.decisions > n + 10); return { restored: v.files.restored }
   },
@@ -129,38 +140,38 @@ const parts = {
     await p.page.click('#leave-ask'); await p.page.click('#leave-yes'); const from = Date.now(), code = await Promise.race([p.launcher.ended, wait(15000).then(() => 'still running')]); assert.equal(code, 0); await gone(); assert.deepEqual(p.trouble, []); await p.page.context().close(); return { ms: Date.now() - from }
   },
   async 'damaged and missing files are repaired at the next start, the last choices are there again, and the saved game goes on'() {
-    for (const f of ['app/service/session.js', 'app/ui/app.js', 'app/solver/mwcli.exe', 'app/solver/live540.dat']) fs.rmSync(path.join(PROGRAM, f)); fs.appendFileSync(path.join(PROGRAM, 'app/service/main.js'), '// changed'); p = await Program.start(PROGRAM); const v = await p.until((x) => x.solver.status === 'ready')
-    assert.equal(v.files.ok, true); assert.equal(v.files.restored.length, 5, JSON.stringify(v.files.restored)); assert.equal(v.settings.last.mode, 'cash'); assert.equal(v.session.state, 'idle')
+    const lost = ['app/service/session.js', 'app/ui/app.js', 'app/solver/mwcli.exe', ...DATA]; for (const f of lost) fs.rmSync(path.join(PROGRAM, f)); fs.appendFileSync(path.join(PROGRAM, 'app/service/main.js'), '// changed'); p = await Program.start(PROGRAM); const v = await p.until((x) => x.solver.status === 'ready')
+    assert.equal(v.files.ok, true); assert.deepEqual([...v.files.restored].sort(), [...lost, 'app/service/main.js'].sort()); assert.equal(v.settings.last.mode, 'cash'); assert.equal(v.session.state, 'idle')
     const { saves } = await p.request('GET', '/api/saves'); await p.request('POST', '/api/save/continue', { id: saves[0].id }); const now = await p.until((x) => x.tables[0] && x.tables[0].turn, 60000), [t] = now.tables; assert.equal(now.session.config.mode, 'cash'); assert.ok(t.hand >= saves[0].hands, JSON.stringify([t.hand, saves[0]]))
     assert.equal(t.cash.seats.reduce((n, x) => n + x.boughtIn, 0), t.seats.reduce((n, x) => n + x.stack + x.total, 0) + t.cash.rake, 'no chip is lost'); await p.request('POST', '/api/session/stop', {}); await p.quit(); return { restored: v.files.restored, hand: t.hand }
   },
   async 'the uninstaller removes the program and keeps settings and history'() {
     // The uninstaller goes on in a copy of itself, so that it can delete itself.
     wine([toWindows(path.join(PROGRAM, 'Uninstall.exe')), '/S']); const end = Date.now() + 30000; while (fs.existsSync(PROGRAM) && Date.now() < end) await wait(200); assert.ok(!fs.existsSync(PROGRAM), 'the program folder is still there: ' + (fs.existsSync(PROGRAM) ? fs.readdirSync(PROGRAM) : ''))
-    assert.ok(fs.existsSync(path.join(LOCAL_DATA, 'settings.json'))); assert.ok(fs.readdirSync(path.join(LOCAL_DATA, 'history')).length > 0); assert.equal(spawnSync('find', [C, '-name', NAME + '.lnk'], { encoding: 'utf8' }).stdout.trim(), ''); assert.equal(ours().length, 0)
+    assert.ok(fs.existsSync(path.join(LOCAL_DATA, 'settings.json'))); assert.ok(fs.readdirSync(path.join(LOCAL_DATA, 'history')).length > 0); assert.deepEqual(shortcuts(), []); assert.equal(ours().length, 0)
   },
   // START-PLATFORMS.cmd of 6.10 failed because its paths depended on the folder it was started from. This program must work anywhere.
   async 'the portable program works in folders with spaces, brackets, &, %, !, umlauts and long names'() {
     const zip = file(/portable.*\.zip$/i), seen = {}
     for (const name of ['Program Files (x86) & Co', "100% it's! Käse ä^b;c,d=e", 'long ' + 'x'.repeat(120)]) {
-      const at = path.join(C, name); fs.mkdirSync(at); const u = spawnSync('unzip', ['-q', zip, '-d', at], { encoding: 'utf8' }); assert.equal(u.status, 0, u.stderr); const [top] = fs.readdirSync(at), folder = fs.existsSync(path.join(at, EXE)) ? at : path.join(at, top), q = await Program.start(folder, { data: path.join(at, 'my data') })
-      await q.until((x) => x.solver.status === 'ready'); await q.open(); await q.request('POST', '/api/session/start', { config: { tables: 2, mode: 'practice', seats: 6, stackBB: 25, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: null } }); const v = await q.until((x) => x.session.totals.decisions > 20); assert.equal(v.session.totals.refused, 0); seen[name.slice(0, 30)] = q.readyMs; await q.quit(); assert.deepEqual(q.trouble, []); fs.rmSync(at, { recursive: true, force: true })
+      const at = path.join(C, name); fs.mkdirSync(at); native.unzip(zip, at); const [top] = fs.readdirSync(at), folder = fs.existsSync(path.join(at, EXE)) ? at : path.join(at, top), q = await Program.start(folder, { data: path.join(at, 'my data') })
+      await q.until((x) => x.solver.status === 'ready'); await q.open(); await q.request('POST', '/api/session/start', { config: { tables: 2, mode: 'practice', seats: 6, stackBB: 25, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: null } }); const v = await q.until((x) => x.session.totals.decisions > 20); assert.equal(v.session.totals.refused, 0); seen[name.slice(0, 30)] = q.readyMs; await q.quit(); assert.deepEqual(q.trouble, []); native.remove(at)
     }
     return { readyMs: seen }
   },
 }
 
 ;(async () => {
-  fs.mkdirSync(SCRATCH, { recursive: true }); const screen = spawn('Xvfb', [DISPLAY, '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'], { stdio: 'ignore' }); await wait(700)
+  fs.mkdirSync(SCRATCH, { recursive: true }); const screen = WIN ? null : spawn('Xvfb', [DISPLAY, '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'], { stdio: 'ignore' }); await wait(700)
   // Without pipes: programs that stay in the background would keep them open for ever.
-  if (!fs.existsSync(C)) { fs.mkdirSync(PREFIX, { recursive: true }); spawnSync(WINE, ['wineboot', '-i'], { env, stdio: 'ignore', timeout: 180000 }); assert.ok(fs.existsSync(path.join(C, 'windows')), 'Wine could not make its folder') }
-  spawnSync('/usr/lib/wine/wineserver64', ['-p600'], { env, stdio: 'ignore' }); let failed = 0
+  if (!WIN && !fs.existsSync(C)) { fs.mkdirSync(PREFIX, { recursive: true }); spawnSync(WINE, ['wineboot', '-i'], { env, stdio: 'ignore', timeout: 180000 }); assert.ok(fs.existsSync(path.join(C, 'windows')), 'Wine could not make its folder') }
+  const server = (what) => { if (!WIN) spawnSync('/usr/lib/wine/wineserver64', [what], { env, stdio: 'ignore' }) }; server('-p600'); let failed = 0
   for (const [name, run] of Object.entries(parts)) {
     const from = Date.now(); let detail = null, error = null
     try { detail = (await run()) || null } catch (e) { error = e; failed++ }
     results.push({ name, ok: !error, seconds: +((Date.now() - from) / 1000).toFixed(1), ...(detail ? { detail } : {}), ...(error ? { error: String(error.stack || error).slice(0, 4000) } : {}) })
-    console.log((error ? 'FAIL ' : 'ok   ') + name + ' (' + results.at(-1).seconds + ' s) ' + (detail ? JSON.stringify(detail).slice(0, 500) : '') + (error ? '\n' + results.at(-1).error : '')); if (error && !/portable/.test(name)) break
+    console.log((error ? 'FAIL ' : 'ok   ') + name + ' (' + results.at(-1).seconds + ' s) ' + (detail ? JSON.stringify(detail).slice(0, 500) : '') + (error ? '\n' + results.at(-1).error : '')); if (error) await picture('failed-' + results.length).catch(() => {}); if (error && !/portable/.test(name)) break
   }
-  const all = Object.keys(parts).length; if (OUT) fs.writeFileSync(OUT, JSON.stringify({ environment: 'Wine 9 on Linux, not Windows', when: new Date().toISOString(), release: fs.readdirSync(RELEASE), tables: TABLES, passed: results.length - failed, failed, notRun: all - results.length, results }, null, 1) + '\n')
-  await (await browserReady).close(); spawnSync('/usr/lib/wine/wineserver64', ['-k'], { env, stdio: 'ignore' }); screen.kill(); console.log(failed ? 'FAILED' : results.length + ' of ' + all + ' parts passed (Wine, not Windows)'); process.exit(failed ? 1 : 0)
+  const all = Object.keys(parts).length; if (OUT) fs.writeFileSync(OUT, JSON.stringify({ environment: WHERE, when: new Date().toISOString(), release: fs.readdirSync(RELEASE), tables: TABLES, passed: results.length - failed, failed, notRun: all - results.length, results }, null, 1) + '\n')
+  await (await browserReady).close(); server('-k'); if (screen) screen.kill(); console.log(failed ? 'FAILED' : results.length + ' of ' + all + ' parts passed (' + WHERE + ')'); process.exit(failed ? 1 : 0)
 })().catch((e) => { console.error(e); process.exit(2) })

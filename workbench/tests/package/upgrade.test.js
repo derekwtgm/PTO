@@ -1,13 +1,12 @@
-// Setup and uninstaller in all the situations that are not the first installation. Runs under Wine, not under Windows.
+// Setup and uninstaller in all the situations that are not the first installation. On Linux it runs under Wine.
 // The program folder is a tiny one with a stand-in for the launcher; installer/setup.nsi is the real one.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const h = require('./helpers.js')
+const h = require('./helpers.js'), { SIZES, sizeName } = require('./smalls.js')
 const { APP, EXE, WORK } = h, UNINSTALLER = 'Uninstall.exe'
 
 const DONE = 0, STOPPED = 2, NOT_HERE = 3, STILL_OPEN = 4
-const before = h.small('before', { version: '0.36.0', files: { 'app/service/gone.js': '// only in the old version', 'app/old/deeper/gone.js': '// a folder only the old version has' } })
-const now = h.small('now', { version: '0.37.0', files: { 'app/service/new.js': '// only in the new version' } })
+const before = h.small('before'), now = h.small('now')
 const home = h.user().program, at = (rel) => path.join(home, rel)
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 
@@ -52,7 +51,7 @@ test('installing the same version again puts damaged and missing files back', ()
 })
 
 test('another build with the same version number is replaced completely', () => {
-  const first = h.small('first', { version: '0.37.0', files: { 'app/service/main.js': '// main 0.37.1', 'app/solver/mwcli.exe': 'solver of the first build', 'app/service/first.js': '// only in the first build' } })
+  const first = h.small('first')
   assert.equal(h.setup(first.setup).status, DONE)
   installed(first)
   write(path.join(h.user().data, 'settings.json'), '{"v":1}')
@@ -164,45 +163,47 @@ test('a PC or folder that cannot take the program is refused before anything cha
   const refused = (r, folder, name) => { assert.equal(r.status, NOT_HERE, name); assert.ok(!fs.existsSync(folder), name + ': no folder is left'); assert.equal(h.entry(), null, name) }
   // Wine shows this one program an older Windows.
   const old = 'HKCU\\Software\\Wine\\AppDefaults\\' + path.basename(now.setup)
-  h.wine(['reg', 'add', old, '/v', 'Version', '/d', 'win81', '/f'])
-  try { refused(h.setup(now.setup), home, 'Windows 8.1') } finally { h.wine(['reg', 'delete', old, '/f']) }
+  if (h.WIN) t.diagnostic('NOT TESTED: Windows 8.1 (only Wine can pretend to be it)')
+  else { h.wine(['reg', 'add', old, '/v', 'Version', '/d', 'win81', '/f']); try { refused(h.setup(now.setup), home, 'Windows 8.1') } finally { h.wine(['reg', 'delete', old, '/f']) } }
   refused(h.setup(now.setup, 'C:\\' + 'long '.repeat(40) + 'x'), h.linuxPath('C:\\' + 'long '.repeat(40) + 'x'), 'a long name')
   // A drive that is full or cannot be written, if this computer lets us make one.
   const drive = h.folder('small drive'), wanted = path.join(drive, APP)
   for (const [name, options] of [['a drive that cannot be written', 'size=50m,ro'], ['too little space', 'size=1m']]) {
-    if (h.run('mount', ['-t', 'tmpfs', '-o', options, 'none', drive]).status !== 0) { t.diagnostic('NOT TESTED: ' + name + ' (this user may not mount a drive)'); continue }
+    if (h.WIN || h.run('mount', ['-t', 'tmpfs', '-o', options, 'none', drive]).status !== 0) { t.diagnostic('NOT TESTED: ' + name + ' (this user may not mount a drive)'); continue }
     try { refused(h.setup(now.setup, h.windowsPath(wanted)), wanted, name) } finally { h.must('umount', [drive]) }
   }
 })
 
 // NSIS unpacks the whole program into a file in the temporary folder before it copies it. These Setups are tiny and only believe that they are big, so no drive is filled.
 test('there must be room for the program and for the temporary copy that Setup makes', async (t) => {
-  const free = (folder) => { const s = fs.statfsSync(folder); return Math.floor(s.bavail * s.bsize / 1048576) }, room = free(path.join(h.PREFIX, 'drive_c'))
+  const free = (folder) => { const s = fs.statfsSync(folder); return Math.floor(s.bavail * s.bsize / 1048576) }, room = free(h.linuxPath('C:\\'))
   if (room < 1000 || room > 1.5e6) return t.diagnostic('NOT TESTED: free space. This needs a drive with 1,000 to 1,500,000 MB, and here are ' + room)
-  const sized = (name, version, mb) => ({ mb: Math.round(mb), ...h.small(name, { version, mb }) }), nothing = (folder) => { assert.ok(!fs.existsSync(folder)); assert.equal(h.entry(), null) }
+  /** A Setup of about this size. On Windows one of those that were made before: the largest that is not above `most`. */
+  const sized = (name, version, mb, most) => { if (!h.WIN) return { mb: Math.round(mb), ...h.small(name, { version, mb }) }; const size = SIZES.findLast((s) => s <= most); assert.ok(size >= mb * 0.7, 'smalls.js has no Setup of about ' + mb + ' MB'); return { mb: size, ...h.small(sizeName(size, version)) } }, nothing = (folder) => { assert.ok(!fs.existsSync(folder)); assert.equal(h.entry(), null) }
 
   // Everything on one drive: there is room for the program and for the copy, but not for both.
-  const large = sized('large', '0.37.0', room * 0.7), fits = sized('fits', '0.36.0', room * 0.3)
+  const large = sized('large', '0.37.0', room * 0.7, room * 0.95), fits = sized('fits', '0.36.0', room * 0.3, room * 0.4)
   assert.equal(h.setup(large.setup).status, NOT_HERE); nothing(home)
   assert.equal(h.setup(fits.setup).status, DONE); installed(fits)
   // An update replaces the files one by one and needs no room for them. Its copy is as big as the first one.
-  assert.equal(h.setup(sized('huge', '0.37.0', room * 1.2).setup).status, NOT_HERE); installed(fits)
+  assert.equal(h.setup(sized('huge', '0.37.0', room * 1.2, room * 1.7).setup).status, NOT_HERE); installed(fits)
   assert.equal(h.setup(large.setup).status, DONE); installed(large); h.clean()
 
-  // Two drives, and only the one with the temporary folder is too small. The second drive is the memory drive of this computer.
-  const memory = fs.existsSync('/dev/shm') ? fs.mkdtempSync('/dev/shm/setup-') : null, letter = path.join(h.PREFIX, 'dosdevices/t:')
+  // Two drives, and only the one with the temporary folder is too small. On Linux the second drive is the memory drive of this computer.
+  const [D, base] = h.WIN ? ['D:', 'D:\\'] : ['T:', '/dev/shm/'], memory = fs.existsSync(base) ? fs.mkdtempSync(base + 'setup-') : null, letter = h.WIN ? null : path.join(h.PREFIX, 'dosdevices/t:')
   try {
     const other = memory ? free(memory) : room
-    if (Math.abs(other - room) < room * 0.2) return t.diagnostic('NOT TESTED: the temporary folder on another drive. This needs /dev/shm with another amount of free space than ' + room + ' MB')
-    fs.symlinkSync(memory, letter)
-    const [temp, folder] = other < room ? ['T:', home] : ['C:', path.join(memory, APP)], one = sized('one', '0.37.0', (other + room) / 2), command = path.join(WORK, 'two drives.txt'), title = APP + ' Setup'
-    const line = (silent) => 'cmd /c set TEMP=' + temp + '\\& set TMP=' + temp + '\\& "' + h.windowsPath(one.setup) + '"' + silent + (folder === home ? '' : ' /D=T:\\' + APP)
+    if (Math.abs(other - room) < room * 0.2) return t.diagnostic('NOT TESTED: the temporary folder on another drive. This needs ' + base + ' with another amount of free space than ' + room + ' MB')
+    if (letter) fs.symlinkSync(memory, letter)
+    const [temp, folder] = other < room ? [D, home] : ['C:', path.join(memory, APP)], one = sized('one', '0.37.0', (other + room) / 2, Math.max(other, room) * 0.9), command = path.join(WORK, 'two drives.txt'), title = APP + ' Setup'
+    if (one.mb < Math.min(other, room) * 1.05) return t.diagnostic('NOT TESTED: the temporary folder on another drive. No Setup of smalls.js lies between ' + room + ' and ' + other + ' MB')
+    const line = (silent) => 'cmd /c set TEMP=' + temp + '\\& set TMP=' + temp + '\\& "' + h.windowsPath(one.setup) + '"' + silent + (folder === home ? '' : ' /D=' + (h.WIN ? folder : 'T:\\' + APP))
     assert.equal(h.line(line(' /S')).status, NOT_HERE); nothing(folder)
     fs.writeFileSync(command, line('')); const s = h.start([path.join(WORK, 'helper.exe'), 'run', h.windowsPath(command)])
     assert.equal(h.helper('read', title, 'Install ' + APP, '20').status, 0); assert.equal(h.helper('press', title, 'Install').status, 0); const r = h.helper('read', title, 'There is not enough free space', '20')
     assert.match(r.stdout, new RegExp('There is not enough free space on drive ' + temp + '\\.\\s+Setup needs ' + (one.mb + 20) + ' MB there while it works, and only \\d+ MB are free\\.\\s+Delete some files.*Nothing has been changed\\.')); assert.doesNotMatch(r.stdout, /Remove folder/)
     assert.equal(h.helper('press', title, 'OK').status, 0); assert.equal(await s.ended, NOT_HERE); nothing(folder)
-  } finally { fs.rmSync(letter, { force: true }); if (memory) fs.rmSync(memory, { recursive: true, force: true }) }
+  } finally { if (letter) fs.rmSync(letter, { force: true }); if (memory) fs.rmSync(memory, { recursive: true, force: true }) }
 })
 
 test('a folder that cannot exist is ignored, and the program goes into the normal one', () => {

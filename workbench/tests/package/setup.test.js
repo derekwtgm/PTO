@@ -1,4 +1,4 @@
-// The real Setup program of the release: install, use, install again while the app runs, uninstall. Runs under Wine, not under Windows.
+// The real Setup program of the release: install, use, install again while the app runs, uninstall. On Linux it runs under Wine.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const h = require('./helpers.js'), privacy = require('./private.js')
@@ -44,7 +44,7 @@ test.after(() => { h.wine([path.join(home, EXE), '--quit']); h.clean() })
 test('silent installation into the normal folder', (t) => {
   const r = h.setup(SETUP)
   assert.equal(r.status, 0)
-  t.diagnostic('Setup took ' + (r.ms / 1000).toFixed(1) + ' s under Wine')
+  t.diagnostic('Setup took ' + (r.ms / 1000).toFixed(1) + ' s (' + h.WHERE + ')')
   complete(home)
   const e = h.entry(), where = h.windowsPath(home), size = Object.keys(shipped).reduce((sum, rel) => sum + fs.statSync(path.join(home, rel)).size, 0) / 1024
   assert.ok(Math.abs(e.EstimatedSize - size) < 2)
@@ -55,7 +55,7 @@ test('silent installation into the normal folder', (t) => {
   assert.ok(!fs.existsSync(data), 'Setup writes nothing into the data folder')
 })
 
-test('the installed uninstaller holds nothing private', () => {
+test('the installed uninstaller holds nothing private', { skip: h.WIN && 'the same file is looked at on Linux' }, () => {
   const words = privacy.words({ source: h.SOURCE, folders: [h.WORK, BUILD, process.env.EMW_INPUTS || h.SOURCE] }), all = [...words.personal, ...words.tools, ...words.inPrograms]
   h.must('python3', ['-I', path.join(__dirname, 'unpack.py'), path.join(home, 'Uninstall.exe'), path.join(work, 'uninstaller')])
   const parts = [path.join(home, 'Uninstall.exe'), ...h.list(path.join(work, 'uninstaller')).map((n) => path.join(work, 'uninstaller', n))]

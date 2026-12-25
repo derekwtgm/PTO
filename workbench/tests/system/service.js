@@ -3,7 +3,7 @@
 const { spawn } = require('node:child_process'), { randomBytes } = require('node:crypto'), fs = require('node:fs'), path = require('node:path'), http = require('node:http')
 
 class Service {
-  constructor(app, { data, node = path.join(app, 'runtime', 'node'), env = {} } = {}) {
+  constructor(app, { data, node = path.join(app, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node'), env = {} } = {}) {
     this.app = app; this.data = data; this.node = fs.existsSync(node) ? node : process.execPath; this.env = env
     this.token = randomBytes(32).toString('hex'); this.messages = []; this.log = ''; this.waiters = []
   }
@@ -67,4 +67,11 @@ class Service {
   async quit() { if (!this.over) { this.say({ op: 'quit' }); await Promise.race([this.exited, new Promise((r) => setTimeout(r, 5000).unref())]); if (!this.over) { this.child.kill('SIGKILL'); throw new Error('The service did not exit by itself') } } return this.over }
 }
 
-module.exports = { Service }
+/** The service of a program that its launcher has started (note: the file of --url-file). It answers the same questions, but its end goes through "EightMax Workbench.exe --quit". */
+class Attached extends Service {
+  constructor(app, { data, note, exe }) { super(app, { data }); const url = new URL(fs.readFileSync(note, 'utf8').trim()); this.port = Number(url.port); this.token = url.hash.slice(1); this.exe = exe }
+  async start() { return this }
+  async quit() { return { code: await new Promise((r) => { const p = spawn(this.exe, ['--quit', '--data', this.data], { stdio: 'ignore' }); p.on('exit', r); p.on('error', () => r(null)) }) } }
+}
+
+module.exports = { Service, Attached }

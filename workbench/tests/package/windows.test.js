@@ -1,5 +1,5 @@
 // The windows of Setup and of the uninstaller, used like a person does, with pictures in <work>/pictures.
-// Runs under Wine, not under Windows: the pictures show the texts and the layout, not the look of Windows itself.
+// On Linux it runs under Wine: those pictures show the texts and the layout, not the look of Windows itself.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const h = require('./helpers.js')
@@ -7,7 +7,7 @@ const { APP, EXE, WORK } = h, SETUP = APP + ' Setup', REMOVE = 'Remove ' + APP
 const DONE = 0, CANCELLED = 1, STOPPED = 2, NOT_HERE = 3, STILL_OPEN = 4
 
 const pictures = h.folder('pictures')
-const before = h.small('before', { version: '0.36.0' }), now = h.small('now', { version: '0.37.0' })
+const before = h.small('old'), now = h.small('new')
 const home = h.user().program, data = h.user().data, at = (rel) => path.join(home, rel)
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -17,7 +17,7 @@ function see(title, text, picture, seconds = 20) {
   const r = h.helper('read', title, text, String(seconds))
   assert.equal(r.status, 0, 'The window "' + title + '" should show "' + text + '", but shows:\n' + r.stdout)
   const all = r.stdout.trim().split('\n').map((l) => { const [kind, id, on, ticked, fits, ...rest] = l.trim().split('|'); return { kind, id: Number(id), on: on === 'on', ticked: ticked === 'ticked', cut: fits === 'CUT', text: rest.join('|') } })
-  if (picture) h.must('import', ['-window', 'root', path.join(pictures, picture + '.png')], { env: { ...process.env, DISPLAY: process.env.PACKAGE_DISPLAY } })
+  if (picture) h.picture(path.join(pictures, picture + '.png'))
   // The line with the version is drawn twice by NSIS, and a message box makes its own room.
   for (const c of all) assert.ok(!c.cut || [1028, 1256, 65535].includes(c.id), 'This text does not fit into its place: ' + c.text)
   return all
@@ -154,7 +154,7 @@ test('the uninstaller does not ask about data that is not there, and says which 
   assert.ok(fs.existsSync(at('My notes.txt')))
 })
 
-test('a PC that cannot take the program gets a sentence, not a code', async () => {
+test('a PC that cannot take the program gets a sentence, not a code', { skip: h.WIN && 'only Wine can pretend to be Windows 8.1' }, async () => {
   const old = 'HKCU\\Software\\Wine\\AppDefaults\\' + path.basename(now.setup)
   h.wine(['reg', 'add', old, '/v', 'Version', '/d', 'win81', '/f'])
   try {
@@ -165,7 +165,7 @@ test('a PC that cannot take the program gets a sentence, not a code', async () =
   } finally { h.wine(['reg', 'delete', old, '/f']) }
 })
 
-test('every page fits at 150 and 200 percent', async () => {
+test('every page fits at 150 and 200 percent', { skip: h.WIN && 'Windows takes over another size of the letters only after signing out' }, async () => {
   const scale = (dpi) => h.wine(['reg', 'add', 'HKCU\\Control Panel\\Desktop', '/v', 'LogPixels', '/t', 'REG_DWORD', '/d', String(dpi), '/f'])
   try {
     for (const dpi of [144, 192]) {
