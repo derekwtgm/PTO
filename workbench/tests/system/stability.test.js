@@ -16,7 +16,7 @@ test('the journal: cut off at any byte, it keeps every line that was finished, a
   const file = place('journal'), a = new Journal(file); for (let i = 0; i < 4; i++) a.add('step', { i, text: 'Zeile\n"' + i + '" é' }); a.close()
   const whole = fs.readFileSync(file), lines = plain(a.lines), ends = []; assert.equal(lines.length, 4); for (let i = 0; i < whole.length; i++) if (whole[i] === 10) ends.push(i)
   for (let cut = 0; cut <= whole.length; cut++) {
-    fs.writeFileSync(file, whole.subarray(0, cut)); const b = new Journal(file), full = ends.filter((e) => e <= cut).length; assert.deepEqual(b.lines, lines.slice(0, full), 'cut at ' + cut); assert.ok(b.broken <= 1)
+    fs.writeFileSync(file, whole.subarray(0, cut)); const b = new Journal(file), full = ends.filter((e) => e <= cut).length; assert.deepEqual(b.lines, lines.slice(0, full), 'cut at ' + cut); assert.equal(b.broken, cut && !ends.includes(cut) && whole[cut - 1] !== 10 ? 1 : 0)
     b.add('later', { cut }); b.close(); const c = new Journal(file); assert.equal(c.lines.length, full + 1); assert.deepEqual(c.lines.at(-1).cut, cut); assert.equal(c.broken, b.broken); c.close()
   }
 })
@@ -24,6 +24,12 @@ test('the journal: cut off at any byte, it keeps every line that was finished, a
 test('a file that is replaced is always whole: the old contents or the new ones', () => {
   const file = place('state.json'); assert.equal(get(file), null); put(file, { n: 1 }); fs.writeFileSync(file + '.new', '{"n":'); assert.deepEqual(get(file), { n: 1 }); put(file, { n: 2 }); assert.deepEqual(get(file), { n: 2 }); assert.ok(!fs.existsSync(file + '.new'))
   fs.writeFileSync(file, '{"n":3'); assert.equal(get(file), null); put(file, 'text\n'); assert.equal(fs.readFileSync(file, 'utf8'), 'text\n')
+  // cut off before the new file takes the place of the old one; and a virus scanner that holds the file for a moment
+  const { renameSync } = fs; let tries = 0; const failing = (code, times) => { tries = 0; fs.renameSync = (...a) => { if (tries++ < times) throw Object.assign(new Error(code), { code }); return renameSync(...a) } }
+  try {
+    put(file, { n: 4 }); failing('ENOSPC', 1); assert.throws(() => put(file, { n: 5 }), { code: 'ENOSPC' }); assert.equal(tries, 1); assert.deepEqual(get(file), { n: 4 })
+    failing('EBUSY', 3); put(file, { n: 6 }); assert.equal(tries, 4); assert.deepEqual(get(file), { n: 6 })
+  } finally { fs.renameSync = renameSync }
 })
 
 test('a history file stays there after the app has removed it, and with everything that was added later', () => {
@@ -102,6 +108,7 @@ test('answers that are late and counted are no silent failure, whatever else the
 test('a pause or a table on hold that nobody asked for is told, and is no standstill', () => {
   let x = watched(); x.play(2000); Object.assign(x.v.session, { state: 'paused', reason: { code: 'too-slow', text: 'slow' } }); x.state(30000); assert.deepEqual(kinds(x), ['paused']); assert.match(x.found[0].text, /too-slow, slow/); assert.equal(x.w.played, 2000)
   x = watched(); x.play(2000); x.v.tables[0].held = { code: 'solver', text: 'no answer' }; x.play(20000, x.v.tables.slice(1)); assert.deepEqual(x.found.map((f) => [f.kind, f.table]), [['held', 1]])
+  x = watched(); x.play(2000); for (const g of x.v.tables) g.held = { code: 'solver', text: 'no answer' }; x.state(20000); assert.deepEqual(x.found.map((f) => [f.kind, f.table]), [['held', 1], ['held', 2], ['held', 3]], 'all of them wait for the user')
   x = watched(); x.w.expect(false); x.v.session.state = 'paused'; x.state(30000); x.v.tables[0].held = { code: 'user', text: '' }; x.state(30000); assert.deepEqual(kinds(x), [], 'asked for'); x.v.session.state = 'running'; x.v.tables[0].held = null; x.w.expect(true); x.play(5000); assert.deepEqual(kinds(x), []); assert.equal(x.w.played, 5000)
 })
 
@@ -114,6 +121,7 @@ test('numbers that go back, unconfirmed decisions and a card twice are told', ()
 test('time in which the test itself stood still, or not all tables played, does not count', () => {
   const x = watched(); x.play(5000); x.jump(60000); assert.deepEqual(kinds(x), ['gap']); assert.equal(x.found[0].ms, 60000); assert.equal(x.w.played, 5000); x.play(5000); assert.deepEqual(kinds(x), ['gap']); assert.equal(x.w.played, 10000)
   const y = watched(); y.v.tables.pop(); y.play(5000); assert.equal(y.w.played, 0)
+  let t = 0; const z = new Watch({ tables: 1, now: () => t }); t = 90000; z.begin(); t = 90250; assert.deepEqual(z.look(), [], 'the start of the program, which can take minutes, is no standstill')
 })
 
 // ---- result
@@ -146,7 +154,12 @@ test('whatever goes wrong makes exactly its limit fail, and never the word "pass
   for (const c of CLASSES) wrong(fault(c), ['twice', 'table', 'illegal', 'stale'].includes(c) ? c : 'records')
   for (const code of ['refused:crash', 'held:solver', 'paused:solver-missing', 'paused:user', 'something:new', 'unread:crash']) assert.match(wrong(note(code), 'unasked').limits.find((x) => x.id === 'unasked').value, new RegExp(code)); wrong(note('late:late', 81), 'time'); assert.match(wrong(note('late:late', 80), [], 'passed').limits.find((x) => x.id === 'time').value, /^99\.9 %; 80 late answers/); wrong(note('unread:late', 9), [], 'passed'); wrong(note('resumed', 9), [], 'passed')
   wrong((x) => { const s = x.lines.find((l) => l.t === 'stepped' && l.kind === 'pause'); Object.assign(s, { ok: false, error: 'it went on' }) }, 'recovery'); wrong((x) => { for (const l of x.lines) if (l.t === 'sample' && l.n > 4) l.service.memoryMB += 95 }, 'memory'); wrong((x) => { for (const l of x.lines) if (l.t === 'sample' && l.n > 4) l.service.memoryMB += 80 }, [], 'passed')
-  wrong((x) => { x.unchecked = 1 }, 'checked'); wrong((x) => { for (const l of x.lines) if (l.n === 7 && 'played' in l) l.played = Math.min(l.played, 100000) }, 'length'); wrong((x) => { x.checked = [] }, ['twice', 'table', 'illegal', 'stale', 'records', 'time', 'crash', 'freeze', 'silent', 'unasked', 'checked'], 'passed, but not everything was tested')
+  wrong((x) => { x.unchecked = 1 }, 'checked'); wrong((x) => { for (const l of x.lines) if (l.n === 7 && 'played' in l) l.played = Math.min(l.played, 100000) }, 'length'); wrong((x) => { for (const l of x.lines) if ('played' in l) l.played = l.n === 7 ? Math.min(l.played, 100000) : l.played * 2 }, 'length'); wrong((x) => { x.checked = [] }, ['twice', 'table', 'illegal', 'stale', 'records', 'time', 'crash', 'freeze', 'silent', 'unasked', 'checked'], 'passed, but not everything was tested')
+})
+
+test('answers that are late while the solver was held up on purpose are told, but not held against the app', () => {
+  const x = goodRun(), { at } = x.lines.find((l) => l.t === 'step' && l.kind === 'freeze-solver'); for (let i = 0; i < 500; i++) x.checked[1].notes.push({ code: 'late:late', time: at + 1, table: 1 })
+  const r = resultOf(x); assert.deepEqual(failed(r), []); assert.deepEqual(r.late, { unasked: 0, onPurpose: 500 }); assert.equal(r.shareInTime.withoutFaults, '100 %'); assert.notEqual(r.shareInTime.withAll, '100 %'); assert.match(r.limits.find((l) => l.id === 'time').value, /^100 %; 0 late answers, and 500 more while something was done to the app on purpose$/)
 })
 
 test('what could not be tried says "not tested", and an unfinished run is not a passed one', () => {
@@ -157,7 +170,7 @@ test('what could not be tried says "not tested", and an unfinished run is not a 
 
 test('notes of the app are judged by the moment: allowed while that very thing was done on purpose, and shortly after', () => {
   const w = [{ kind: 'kill-solver', from: 1000, to: 2000 }, { kind: 'lie', from: 5000, to: null }], at = (time, code) => notesOf([{ name: 'a', notes: [{ time, code }] }], w)
-  assert.deepEqual(at(1500, 'refused:crash').outside, {}); assert.deepEqual(at(1500, 'refused:crash').planned, { 'refused:crash': 1 }); for (const [time, code] of [[999, 'refused:crash'], [2001, 'refused:crash'], [1500, 'refused:bad-reply'], [1500, 'late:late'], [4999, 'late:late']]) assert.deepEqual(at(time, code).outside, { [code]: 1 }, code + ' at ' + time); assert.deepEqual(at(9e9, 'held:too-slow').outside, {}, 'still going on')
+  assert.deepEqual(at(1500, 'refused:crash').outside, {}); assert.deepEqual(at(1500, 'refused:crash').planned, { 'refused:crash': 1 }); for (const [time, code] of [[999, 'refused:crash'], [2001, 'refused:crash'], [1500, 'refused:refused-input'], [1500, 'late:late'], [4999, 'late:late']]) assert.deepEqual(at(time, code).outside, { [code]: 1 }, code + ' at ' + time); assert.deepEqual(at(9e9, 'held:too-slow').outside, {}, 'still going on')
   const p = progressOf({ sessions: [{ ms: 1 }] }, [{ t: 'start', at: 1 }, { t: 'step', at: 10, n: 0, i: 0, kind: 'pause' }, { t: 'stepped', at: 20, n: 0, i: 0, ok: true }, { t: 'step', at: 30, n: 0, i: 1, kind: 'hold' }, { t: 'start', at: 90 }]); assert.deepEqual(p.windows.map((x) => [x.kind, x.from, x.to]), [['pause', 10, 1520], ['hold', 30, 90]])
 })
 

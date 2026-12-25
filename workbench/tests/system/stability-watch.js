@@ -22,6 +22,8 @@ class Watch {
     this.played = 0; this.longest = { play: 0, table: 0, state: 0 }; this.states = 0      // played: ms in which all tables played; longest: the longest times without a decision
   }
 
+  /** The looking begins. Before that the program was started, which may take a while. */
+  begin() { this.#looked = this.now() }
   /** From now on the tables are expected to play, or not. In between nothing that stands still is wrong. */
   expect(playing) { this.#playing = playing; this.#start() }
   /** Is a stream of states open? */
@@ -57,7 +59,7 @@ class Watch {
     const t = this.now(), gap = t - this.#looked, v = this.#last, found = this.#odd.splice(0).map(([kind, text, table]) => this.#tell(kind, text, table)); this.#looked = t
     if (gap > this.limits.gap) { this.#start(); return [{ kind: 'gap', text: 'the test itself stood still for ' + Math.round(gap / 1000) + ' s', ms: gap }] }
     const running = v && v.session.state === 'running'
-    if (running && v.tables.length === this.tables && t - this.#moved <= this.limits.play && t - this.#seen <= this.limits.play) this.played += gap
+    if (running && v.tables.length === this.tables && t - this.#moved <= this.limits.play) this.played += gap
     if (this.#open && t - this.#seen > this.limits.stream) found.push(this.#tell('stream', 'no state of the app for ' + Math.round((t - this.#seen) / 100) / 10 + ' s'))
     if (this.#playing && v && t - this.#seen <= this.limits.play) {
       if (!running) found.push(this.#tell('paused', v.session.state + ': ' + (v.session.reason ? v.session.reason.code + ', ' + v.session.reason.text : v.session.text)))

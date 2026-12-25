@@ -120,10 +120,10 @@ class Run {
   async go() {
     const lock = path.join(this.work, 'running.json'), other = get(lock); if (other && other.pid !== process.pid && alive(other)) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock); put(lock, me())
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { this.stopping = true })
-    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how); this.wrong = []
+    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
     try {
       await this.host.tidy(); await this.check(true); if (this.sessions.some((s) => s.steps.some((x) => x.kind === 'lie'))) try { this.standIn() } catch { /* told when it is needed */ }
-      await this.host.open(); this.#timer = setInterval(() => this.#look(), LOOK_MS); await this.lives('the program was started')
+      await this.host.open(); this.watch.begin(); this.#timer = setInterval(() => this.#look(), LOOK_MS); await this.lives('the program was started')
       for (const s of this.sessions) if (!s.finished) await this.session(s)
       this.journal.add('end')
     } catch (e) {
@@ -139,7 +139,7 @@ class Run {
   async session(s) {
     this.say('session ' + (s.n + 1) + ' of ' + this.sessions.length + ', ' + Math.round(s.ms / 6000) / 10 + ' minutes: ' + s.name + (s.played ? ', goes on after ' + Math.round(s.played / 6000) / 10 + ' minutes' : '')); this.#before = this.watch.played; this.#sampledAt = -Infinity
     await this.safely(s, () => this.begin(s)); this.#now = s; await this.playing(s); this.watch.expect(true); this.wrong.length = 0; this.tell()
-    while (s.played < s.ms) {
+    while (s.played < s.ms || s.steps.some((x, k) => !s.done.has(k))) {      // on a slow computer the time can be over before everything was tried
       if (this.stopping) throw new Stopped(); await wait(200)
       if (this.dead) { await this.crashed(s); continue }
       if (this.wrong.length) { await this.found(s, this.wrong.splice(0)); continue }

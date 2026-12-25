@@ -100,6 +100,8 @@ const proc = {
 }
 const together = (list) => ({ count: list.length, memoryMB: Math.round(list.reduce((n, x) => n + x.memoryMB, 0)) })
 const end = (pid, signal = 'SIGKILL') => { try { process.kill(pid, signal); return true } catch { return false } }
+/** Waits for the end of a program without standing still itself: its exit code, or null when it did not start or took too long. */
+const finish = (child, ms) => new Promise((resolve) => { const t = setTimeout(() => { child.kill('SIGKILL'); resolve(null) }, ms), over = (code) => { clearTimeout(t); resolve(code) }; child.on('error', () => over(null)).on('exit', over) })
 
 /** The app folder built for Linux, with the service of tests/system/service.js: started the way the launcher does it. */
 class LinuxHost extends Host {
@@ -151,10 +153,11 @@ class LauncherHost extends Host {
   async again() { if (!await sooner(async () => { if (this.ended) throw new Error('The launcher ended: ' + JSON.stringify(this.ended)); try { return await this.state({ ms: 2000 }) } catch { return null } }, 120000, 100)) throw new Error('The launcher did not start the service again\n' + this.log()) }
   get over() { return this.ended ? { ...this.ended, log: this.log() } : null }
   async shut() {
-    const { launcher } = this; this.call(this.exe, ['--quit', '--data', this.there(this.data)])
+    const { launcher } = this; await this.call(this.exe, ['--quit', '--data', this.there(this.data)])
     if (launcher && !await sooner(() => this.ended, 20000, 50)) throw new Error('The launcher did not end\n' + this.log()); const { code } = this.ended || { code: 0 }; this.launcher = null; this.ended = null; return { code, signal: null }
   }
   repair() { this.request('POST', '/api/files/repair', {}).catch(() => {}) }
+  call(exe, args) { return finish(this.run(exe, args), 60000) }
   async killService() { const { service } = await this.processes(); return Boolean(service && end(service.pid)) }
 }
 
@@ -167,14 +170,13 @@ class WineHost extends LauncherHost {
   }
   there(file) { return 'Z:' + file.replaceAll('/', '\\') }
   run(exe, args) { return spawn(this.wine, [this.there(exe), ...args], { env: this.env, stdio: 'ignore' }) }
-  call(exe, args) { return spawnSync(this.wine, [this.there(exe), ...args], { env: this.env, stdio: 'ignore', timeout: 60000 }) }
   async open() {
     const note = path.join(this.work, 'display.json'), old = get(note)
     if (!old || proc.born(old.pid) !== old.born) {
       const x = this.screen = spawn('Xvfb', [this.display, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], { stdio: 'ignore', detached: true }); x.unref(); let over = false; x.on('exit', () => { over = true }); await wait(1000)
       if (over) throw new Error('The display ' + this.display + ' is used by something else. Give another one with --display :<number>'); put(note, { pid: x.pid, born: proc.born(x.pid) })
     }
-    if (!fs.existsSync(path.join(this.prefix, 'system.reg'))) { fs.mkdirSync(this.prefix, { recursive: true }); spawnSync('/usr/lib/wine/wineserver64', ['-p600'], { env: this.env, stdio: 'ignore' }); const r = spawnSync(this.wine, ['wineboot', '-i'], { env: this.env, stdio: 'ignore', timeout: 180000 }); if (r.status !== 0) throw new Error('Wine could not be prepared: ' + r.status) }
+    if (!fs.existsSync(path.join(this.prefix, 'system.reg'))) { fs.mkdirSync(this.prefix, { recursive: true }); spawnSync('/usr/lib/wine/wineserver64', ['-p600'], { env: this.env, stdio: 'ignore' }); const code = await finish(spawn(this.wine, ['wineboot', '-i'], { env: this.env, stdio: 'ignore' }), 300000); if (code !== 0) throw new Error('Wine could not be prepared: ' + code) }
     return super.open()
   }
   #all() {
@@ -186,7 +188,7 @@ class WineHost extends LauncherHost {
     const all = this.#all(), of = (name) => all.filter((x) => x.name.toLowerCase() === name.toLowerCase()).map((x) => proc.look(x.pid)).filter(Boolean)
     return { service: of('node.exe')[0] || null, launcher: of(EXE)[0] || null, solvers: together([...of('mwcli.exe'), ...of('mwcli-real.exe')]) }
   }
-  async tidy() { if (this.#all().length) { this.call(this.exe, ['--quit', '--data', this.there(this.data)]); await sooner(() => !this.#all().some((x) => /^(EightMax|node|mwcli)/i.test(x.name)), 10000, 100); for (const x of this.#all()) if (/^(EightMax|node|mwcli)/i.test(x.name)) end(x.pid) } this.restoreSolver() }
+  async tidy() { if (this.#all().length) { await this.call(this.exe, ['--quit', '--data', this.there(this.data)]); await sooner(() => !this.#all().some((x) => /^(EightMax|node|mwcli)/i.test(x.name)), 10000, 100); for (const x of this.#all()) if (/^(EightMax|node|mwcli)/i.test(x.name)) end(x.pid) } this.restoreSolver() }
   async leave() { spawnSync('/usr/lib/wine/wineserver64', ['-k'], { env: this.env, timeout: 20000 }); const note = path.join(this.work, 'display.json'), old = get(note); if (old && proc.born(old.pid) === old.born) end(old.pid, 'SIGTERM'); fs.rmSync(note, { force: true }) }
 }
 
@@ -195,7 +197,6 @@ class WindowsHost extends LauncherHost {
   how = 'the Windows program in Windows'; canFreeze = false; #waiting = new Map(); #last = 0; #helper = null
   there(file) { return file }
   run(exe, args) { return spawn(exe, args, { stdio: 'ignore' }) }
-  call(exe, args) { return spawnSync(exe, args, { stdio: 'ignore', timeout: 60000 }) }
   #ask(what, ms = 30000) {
     if (!this.#helper) {
       const h = this.#helper = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'processes.ps1')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, EMW_FOLDER: this.program } })
@@ -213,7 +214,7 @@ class WindowsHost extends LauncherHost {
     const seen = (p) => p && { pid: p.pid, memoryMB: Math.round(p.memory / MIB * 10) / 10, ownMB: Math.round(p.own / MIB * 10) / 10, threads: p.threads, handles: p.handles, cpuS: p.cpu, childrenS: null }, of = (name) => all.filter((p) => p.name.toLowerCase() === name.toLowerCase()).map(seen)
     return { service: of('node.exe')[0] || null, launcher: of(EXE)[0] || null, solvers: together([...of('mwcli.exe'), ...of('mwcli-real.exe')]) }
   }
-  async tidy() { if ((await this.#all())?.length) { this.call(this.exe, ['--quit', '--data', this.data]); await wait(3000); for (const p of await this.#all() || []) end(p.pid) } this.restoreSolver() }
+  async tidy() { if ((await this.#all())?.length) { await this.call(this.exe, ['--quit', '--data', this.data]); await wait(3000); for (const p of await this.#all() || []) end(p.pid) } this.restoreSolver() }
   async leave() { this.#helper?.stdin.end() }
 }
 

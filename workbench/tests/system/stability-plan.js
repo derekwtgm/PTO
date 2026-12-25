@@ -27,7 +27,7 @@ const SHORT = [12, 2, 0, 5, 4, 9, 7, 13]      // when there is no time for all o
 // What is done while the tables play. codes: what the app may note until the step is over; at any other time such a note is a fault or counts against it.
 const STEPS = Object.freeze({
   pause: { text: 'Pause and Resume', codes: ['paused:user'] },
-  'kill-solver': { text: 'a solver process was ended by force', codes: ['refused:crash', 'unread:crash'] },
+  'kill-solver': { text: 'a solver process was ended by force', codes: ['refused:crash', 'refused:bad-reply', 'unread:'] },      // Wine tells the app that such a process ended in good order, but there is no answer
   hold: { text: 'a table on hold, and "Try again"', codes: ['held:user'] },
   burst: { text: 'forty requests at the same moment', codes: [] },
   stop: { text: 'Stop, then the saved game went on (practice hands began anew)', codes: [] },
