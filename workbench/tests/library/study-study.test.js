@@ -179,6 +179,8 @@ test('the emergency stop ends what the page waits for, and what the solver withd
   const S = new Told(() => new Promise(() => {})), L = library(S, { hands: [HAND()] }), waiting = [L.call('POST /api/library/answer', { spot: s }), L.call('POST /api/library/node', { spot: s }), L.call('POST /api/library/chart', { position: 'CO' })].map((x) => assert.rejects(x, says('aborted', /was stopped/)))
   await soon(() => S.open === 3); L.study.halt(); await Promise.all(waiting); assert.equal(S.open, 0); await L.close()
   const gone = library(new Told(() => { throw refused('aborted', 'The question was withdrawn') }), { hands: [HAND()] }); for (const [name, body] of [['review', { ids: ['aaaaaaaa'] }], ['compare', { spot: s }]]) await assert.rejects(async () => gone.finished(await gone.call('POST /api/library/' + name, body)), says('aborted', /^The calculation was stopped\.$/), name); assert.equal(gone.hand('aaaaaaaa').review, null); await gone.close()
+  let n = 0; const half = library(new Told((q) => { if (++n > 8) throw refused('aborted', 'The question was withdrawn'); return invented(q, { value: TASTE }) }), { hands: [HAND(), HAND({ id: 'bbbbbbbb' })] })
+  await assert.rejects(async () => half.finished(await half.call('POST /api/library/review', { ids: ['aaaaaaaa', 'bbbbbbbb'] })), says('aborted', /^The calculation was stopped\. 1 of 2 hands were finished, and their reviews are saved\.$/)); assert.ok(half.hand('aaaaaaaa').review); assert.equal(half.hand('bbbbbbbb').review, null); await half.close()
 })
 
 // ------------------------------------------------------------------ what is kept

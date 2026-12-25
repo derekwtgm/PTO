@@ -2,7 +2,7 @@
 // Charts before the flop and the strategy for all hands: numbers of hands, what happened before in words, the form for the page, and with the real solver a chart for every line of every menu.
 const test = require('node:test'), assert = require('node:assert/strict')
 const charts = require('../../app/service/library/charts.js'), spot = require('../../app/service/library/spot.js'), { LABELS } = require('../../app/engine/position-map.js')
-const { needs, Real, Told, library, invented, UserError } = require('./study-helpers.js')
+const { needs, Real, Told, read, library, invented, UserError } = require('./study-helpers.js')
 
 const ALL = process.env.EMW_LONG === '1'
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code); assert.match(e.message, words); return true }
@@ -88,6 +88,15 @@ test('a raise without a size gets the usual one, but none that makes the rest im
   const middle = library(new Told((q) => invented(q, { hand: (h, i) => i === 3 ? 900 : i === 1 ? 100 : 0 }))), first = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.equal(first.ask.facing, 'CO raise 5')
   const four = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise, CO raise, BTN raise' }); assert.equal(four.here.position, 'CO'); assert.equal(four.spot.actions.filter((a) => a.type === 'raise').length, 4); assert.ok(four.spot.actions[2].amount < 500, JSON.stringify(four.ask.facing))
   await middle.close()
+})
+
+test('a chart keeps the line that was played, and says which hands were never learned', async () => {
+  const S = new Told((q) => invented(q, { hand: (h, i) => h < 20 ? -1 : i === 0 ? 1000 : 0, value: (c, p, h) => c.type === 'raise' ? h - 15 : 0 })), L = library(S), chart = (o) => L.call('POST /api/library/chart', { players: 6, depthBB: 100, ...o })
+  const a = await chart({ position: 'BB', facing: 'UTG limp, SB call' }); assert.equal(a.ask.facing, 'UTG limp, SB limp'); assert.match(a.words, /^BB: UTG only calls the big blind, SB only calls the big blind \(6 players, 100 BB\)$/); assert.equal((await chart({ position: 'BB', facing: 'co raise 3, btn call' })).ask.facing, 'CO raise 3, BTN call'); assert.equal((await chart({ position: 'BB', facing: 'CO raise 100' })).ask.facing, 'CO all-in')
+  // twenty hands were never learned: they are played out, twice, and take what was worth most
+  assert.deepEqual(a.strategy.played, Array.from({ length: 20 }, (_, h) => h)); assert.equal(a.strategy.unlearned, 0); const first = a.strategy.choices.findIndex((c) => c.type === 'raise'); assert.deepEqual([0, 15, 16, 19, 20].map((h) => a.strategy.shares[first][h]), [0, 0, 1000, 1000, 0]); assert.match(a.notes.join(), /^20 starting hands were never learned by 5.41 in this situation. For them the best move was found by playing the hand out, which is less certain.$/)
+  const wants = S.asked.slice(0, 3).map((q) => read(q).sections.want?.[0]); assert.deepEqual(wants, [undefined, [1], [1]]); S.asked.length = 0; const b = await chart({ position: 'CO', version: '5.40' }); assert.equal(S.asked.length, 1, '5.40 cannot play hands out for this'); assert.equal(b.strategy.unlearned, 20); assert.match(b.notes.join(), /20 starting hands were never learned by 5.40 in this situation\.$/)
+  await L.close()
 })
 
 test('the menu names every line, and only possible ones', async () => {
