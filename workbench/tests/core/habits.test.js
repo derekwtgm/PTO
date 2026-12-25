@@ -70,6 +70,15 @@ test('in a session: what cannot be read does not count, is told in one line, and
     const n = history.hands.length; await until(() => history.hands.length > n + 1); assert.ok(table(s, 1).habits.hands > known, 'later hands count again')
   }
   assert.equal(s.view().session.totals.refused, 0); assert.equal(table(s, 1).held, null); s.stop()
+  const named = history.events.filter((e) => e.code.startsWith('unread:')).map((e) => Number(/^Hand (\d+)/.exec(e.text)[1])), { hands } = table(s, 1).habits; assert.equal(new Set(named).size, named.length, 'a hand is given up at once, and told only once')
+  assert.ok([0, 1].includes(history.hands.length - named.length - hands), 'every other hand counts, perhaps without the last one: ' + JSON.stringify([history.hands.length, named.length, hands]))
+})
+
+test('in a session: what a hand has told is in the saved game at once, and also that it could not be read', async () => {
+  for (const [how, hands] of [[{}, 1], [{ error: 'crash' }, 0]]) {
+    let read = false; const { s } = session((q) => { if (q.reading) { read = true; return how } return { never: read } }); s.start({ ...MAX, mode: 'cash', tables: 1 })
+    await until(() => table(s, 1)?.hand === 2 && table(s, 1).status === 'thinking'); s.stop(); const { habits } = s.saved().tables[0]; assert.deepEqual([habits.hands, habits.unread], [hands, null])
+  }
 })
 
 test('in a session: a pause or a hold while a hand is read costs nothing, and the game stays the same', async () => {
