@@ -30,6 +30,13 @@ test('packing again replaces the older parts, and only those', async () => {
   fs.writeFileSync(path.join(folder, 'my notes.txt'), 'mine'); await assert.rejects(pack(source, folder, fast), /holds other files: my notes\.txt/); assert.ok(fs.existsSync(path.join(folder, 'small.dat.br.00'))); assert.ok(!fs.existsSync(folder + '.new'))
 })
 
+test('an empty file, and a drive that does not keep what was written, are noticed before an older strategy is replaced', async () => {
+  const folder = await packed('kept'), before = fs.readFileSync(path.join(folder, 'parts.json'), 'utf8'), empty = at('empty.dat'); fs.writeFileSync(empty, ''); await assert.rejects(pack(empty, folder, fast), /is empty/)
+  const real = fs.writeSync; fs.writeSync = (file, part, ...more) => { const wrong = Buffer.from(part); wrong[7] ^= 1; return real(file, wrong, ...more) }
+  try { await assert.rejects(pack(source, folder, fast), /is damaged/) } finally { fs.writeSync = real }
+  assert.equal(fs.readFileSync(path.join(folder, 'parts.json'), 'utf8'), before); assert.ok(!fs.existsSync(folder + '.new'))
+})
+
 test('every kind of damage is noticed and nothing is written', async (t) => {
   const last = (list) => list.parts.at(-1), part = (folder, i) => path.join(folder, read(folder).parts.at(i).file)
   const kinds = {
