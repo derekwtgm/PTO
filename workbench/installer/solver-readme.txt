@@ -1,8 +1,10 @@
-mwcli.exe     EightMax solver 5.40, build feddc9c5be14cf24
+mwcli.exe     EightMax solver 5.41, build de035ef2115b6a7e
               answers one question at a time while tables are playing.
+              It can also decide like the older solvers 5.40 and 5.39.
               EightMax Workbench starts it by itself.
-live540.dat   is the strategy that mwcli.exe has learned.
-              Without it no table can play.
+live541.dat   is the strategy that solver 5.41 has learned,
+live540.dat   the one of solver 5.40. Both are needed: without them no
+              table can play.
 EightMax.exe  EightMax solver 5.39, build d93991ba8df8340a
               is the complete solver for studying single situations.
               Open it on the page "Solver study" of EightMax Workbench.
