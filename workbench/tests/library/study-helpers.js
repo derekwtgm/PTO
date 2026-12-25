@@ -132,14 +132,21 @@ function invented(q, { value = () => 0, share = null, hand = (h, i) => i === 1 ?
 const real = (name, standIn) => fs.existsSync(path.join(__dirname, '../../app/service/library', name)) ? require('../../app/service/library/' + name) : standIn
 const copy = (x) => JSON.parse(JSON.stringify(x))
 
+/** The store in memory. What stands under the same folder and name is there again when it is opened a second time, like the file of the real one. */
 class Shelf {
-  #all = new Map(); #next = 0
-  constructor({ most = Infinity, short = (x) => x } = {}) { this.most = most; this.short = short; this.problem = null }
+  static #disk = new Map(); #all
+  constructor({ dir, name, most = Infinity, short = (x) => x } = {}) {
+    const place = dir + '/' + name, before = Shelf.#disk.get(place); this.most = most; this.short = short; this.problem = null
+    this.#all = new Map([...before ?? []].map(([id, x]) => [id, this.#entry(x.record)])); Shelf.#disk.set(place, this.#all)
+  }
+  #entry(record) { const r = copy(record); return { record: r, short: this.short(copy(r)) } }
   get count() { return this.#all.size }
-  list() { return [...this.#all.values()].reverse().map(this.short) }
-  get(id) { return this.#all.has(id) ? copy(this.#all.get(id)) : null }
-  put(record) { const id = record.id ?? (++this.#next).toString(16).padStart(8, '0'); if (!this.#all.has(id) && this.count >= this.most) throw new UserError('library-full', 'The study library is full.'); this.#all.set(id, copy({ ...record, id })); return id }
-  change(id, fields) { if (!this.#all.has(id)) return null; this.#all.set(id, copy({ ...this.#all.get(id), ...fields, id })); return this.get(id) }
+  has(id) { return this.#all.has(id) }
+  list() { return [...this.#all.values()].map((x) => x.short).reverse() }
+  brief(id) { return this.#all.get(id)?.short ?? null }
+  get(id) { return this.#all.has(id) ? copy(this.#all.get(id).record) : null }
+  put(record) { let id = record.id, n = this.count; while (!id || (!record.id && this.has(id))) id = (++n).toString(16).padStart(8, '0'); if (!this.has(id) && this.count >= this.most) throw new UserError('library-full', 'The study library is full.'); this.#all.set(id, this.#entry({ ...record, id })); return id }
+  change(id, fields) { if (!this.has(id)) return null; this.#all.set(id, this.#entry({ ...this.get(id), ...fields, id })); return this.get(id) }
   remove(ids) { return ids.filter((id) => this.#all.delete(id)).length }
   async flush() {} async idle() {} async close() {}
 }
@@ -172,9 +179,9 @@ function readRange(text) {
   return { weights, text }
 }
 
-/** The study part with everything around it. hands: a list of hands of the library. */
-function library(solver, { hands = [], most, log = [] } = {}) {
-  const { Jobs } = real('jobs.js', { Jobs: Row }), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-study-')), stores = [], jobs = new Jobs()
+/** The study part with everything around it. hands: a list of hands of the library; dir: the folder of an earlier one, for a new start of the app with the same library (keep: it is not deleted at the end). */
+function library(solver, { hands = [], most, log = [], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-study-')), keep = false } = {}) {
+  const { Jobs } = real('jobs.js', { Jobs: Row }), stores = [], jobs = new Jobs()
   const store = (name, o) => { const { Store } = real('store.js', { Store: Shelf }), s = new Store({ dir, name, ...o, ...(most ? { most } : {}) }); stores.push(s); return s }
   const list = new Map(hands.map((h) => [h.id, h])), changed = []
   const ctx = { dir, solver, jobs, store, UserError, log: (x) => log.push(x), changed() {}, parts: { ranges: { readRange }, hands: { get: (id) => list.has(id) ? copy(list.get(id)) : null, change: (id, fields) => { changed.push([id, copy(fields)]); list.set(id, { ...list.get(id), ...copy(fields) }); return copy(list.get(id)) } } } }
@@ -182,7 +189,7 @@ function library(solver, { hands = [], most, log = [] } = {}) {
   const call = async (name, body = {}) => study.routes[name](name.startsWith('GET') ? new URLSearchParams(body) : body)
   /** Waits for a job and returns what it found, as the page would see it. */
   const finished = async ({ job }) => { for (;;) { const x = await call('GET /api/library/calculation', { id: job }); if (!x.job) return x; await new Promise((go) => setTimeout(go, 5)) } }
-  return { ctx, study, jobs, stores, call, finished, log, changed, hand: (id) => list.get(id), async close() { await jobs.halt(); await study.close(); for (const s of stores) await s.close(); fs.rmSync(dir, { recursive: true, force: true }) } }
+  return { ctx, study, jobs, stores, call, finished, log, changed, hand: (id) => list.get(id), async close() { await jobs.halt(); await study.close(); for (const s of stores) await s.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }) } }
 }
 
 module.exports = { inputs, needs, EXE, GAMES, games, hands, story, rulesOf, libraryHand, Real, Told, read, invented, library, readRange, Luck, refused, UserError, Refusal }

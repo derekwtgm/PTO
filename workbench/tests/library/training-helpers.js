@@ -1,7 +1,8 @@
 'use strict'
 // What the tests of the training share: names for cards and boards while the file of the library that knows them (marks.js) is not there yet, a solver that makes situations as the real one does, and the
 // training with everything around it. The rest comes from study-helpers.js.
-const fs = require('node:fs'), Module = require('node:module'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), Module = require('node:module'), path = require('node:path')
+const { Told, Luck, read, invented, library } = require('./study-helpers.js'), spot = require('../../app/service/library/spot.js')
 const APP = path.join(__dirname, '../../app/service/library'), MARKS = path.join(APP, 'marks.js')
 
 // ------------------------------------------------------------------ names for cards and boards, found by counting instead of by rules
@@ -22,6 +23,7 @@ const best = (cards) => choose(cards, 5).map(five).reduce((a, x) => above(x, a) 
 /** The part of marks.js that the training uses, written on its own from the description of the marks. */
 const names = {
   GROUPS: [
+    ['position', 'Position', ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB', 'BTN/SB'].map((x) => [x, x])], ['stack', 'Own stack', ['0-10', '10-20', '20-40', '40-80', '80-150', '150+'].map((x) => [x, 'Stack ' + x + ' BB'])],
     ['cards', 'Own cards', [['big-pair', 'Pair TT to AA'], ['middle-pair', 'Pair 66 to 99'], ['small-pair', 'Pair 22 to 55'], ['high-suited', 'Two cards T or higher, one suit'], ['high', 'Two cards T or higher, two suits'], ['ace-suited', 'Ace with a lower card, one suit'], ['ace', 'Ace with a lower card, two suits'],
       ['connectors', 'Neighbours of one suit (like 76s)'], ['gappers', 'One rank between, one suit (like 86s)'], ['suited', 'Other cards of one suit'], ['other', 'Other cards']]],
     ['suits', 'Suits of the flop', [['three', 'Flop with three suits'], ['two', 'Flop with two cards of one suit'], ['one', 'Flop of one suit']]],
@@ -89,4 +91,59 @@ function seen(here) {
   return out
 }
 
-module.exports = { APP, names, five, best, rank, suit, seen }
+// ------------------------------------------------------------------ a solver that makes situations
+
+/**
+ * What --spot541 answers: hands played by chance until this seat has to decide on this street, one of its decisions there. The same question gives the same answer. trick changes a situation before it is sent.
+ */
+function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {}) {
+  const { id, seed, sections, p } = read(q), [street, number, tries] = sections.pick[0], seat = sections.hand[0][11], given = sections.against?.[0] || [], style = {}, l = new Luck(seed % 2 ** 31 + 1), spots = []; let tried = 0
+  for (let i = 0; i < given.length; i += 2) style[given[i]] = given[i + 1]
+  while (spots.length < Math.min(number, most) && tried < Math.min(tries, 3000)) {
+    const deck = Array.from({ length: 52 }, (_, c) => c), card = () => deck.splice(l.below(deck.length), 1)[0], hands = p.hand.chips.map((c) => c ? [card(), card()] : null), board = Array.from({ length: 5 }, card), L = p.ledger.clone(), steps = [], ours = []; tried++
+    while (L.live.includes(seat) && (L.status === 'betting' || (L.status === 'awaiting-board' && L.street < street))) {
+      if (L.status === 'awaiting-board') { L.dealBoard(L.board.length ? [board[L.board.length]] : board.slice(0, 3)); continue }
+      const legal = L.legal(), who = L.actor, x = l.next(), bold = { 1: 0, 3: 0.5 }[style[who]] ?? 0.22; if (who === seat && L.street === street) ours.push(steps.length)
+      const raise = x < bold && legal.canRaise, fold = !raise && !legal.canCheck && x > (style[who] === 1 ? 2 : 0.75), size = Math.round(legal.minRaiseTo + l.next() ** 3 * L.pot * 2), to = raise ? l.below(9) ? Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, size)) : legal.maxRaiseTo : 0
+      steps.push([raise ? 2 : fold ? 0 : 1, to]); L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
+    }
+    if (ours.length) spots.push(trick({ steps: steps.slice(0, ours[l.below(ours.length)]), street, cards: hands[seat].slice(), board, known: [0, 3, 4, 5][street], hands, learned: [{ type: 'fold', amount: 0, share: l.below(1001) }] }, spots.length))
+  }
+  return { build, mode: 'spot541', id, spots, tried, ms: 1, ...more }
+}
+
+/** What a move is worth to this stand-in, in chips: chance, but always the same for the same place, cards and move. */
+function worth(c, p) { if (c.type === 'fold') return 0; const l = new Luck([...JSON.stringify([p.pot, p.history.length, p.cards, p.board, c.type, c.amount])].reduce((a, x) => (a * 31 + x.charCodeAt(0)) % 2147483647, 7)); l.next(); return Math.round((l.next() - 0.5) * 6 * Math.max(100, p.pot / 4)) }
+/** A solver for whole trainings. deal, value: other ways to make situations and values. real: a solver that makes the situations instead. */
+const player = ({ deal = {}, value = worth, real = null, slots, ...more } = {}) => new Told(async (q) => q.args[0] === '--spot541' ? real ? { ...await real.ask({ ...q, deadline: Infinity }), build: 'told' } : dealt(q, deal) : invented(q, { value, ...more }), { slots })
+
+// ------------------------------------------------------------------ the training with everything around it
+
+const has = (name) => fs.existsSync(path.join(APP, name)), WORD = ['best', 'fine', 'small', 'mistake', 'big']
+/** The hands of the library, as far as the training and the progress use them, as long as that part is not there. Every hand is played once, as the real part does it. */
+function shelfOfHands(ctx) {
+  const lossOf = (h) => { const own = (h.review?.decisions || []).filter((d) => d.word && d.seat === h.hero); return own.length ? Math.max(...own.map((d) => WORD.indexOf(d.word) > 0 ? d.lossBB : 0)) : null }
+  const store = ctx.store('hands', { most: 20000, what: 'hands', short: (h) => ({ id: h.id, title: h.title, playedAt: h.playedAt, origin: h.origin, kind: h.kind, hero: h.hero === null ? null : { seat: h.hero }, loss: lossOf(h) }) })
+  return { get: (id) => store.get(id), list: () => store.list(), change: (id, x) => store.change(id, x), put(raw) {
+    const stacks = Array.from({ length: 8 }, (_, i) => raw.players.find((p) => p.seat === i)?.before || 0), { sb, bb, ante, anteType, straddle, dealer } = raw, p = spot.play({ kind: 'cash', sb, bb, ante, anteType, straddle, dealer, stacks, board: raw.board, actions: raw.actions.map(({ type, amount }) => ({ type, amount })) })
+    if (p.history.some((h, i) => h.seat !== raw.actions[i].seat) || p.board.length !== raw.board.length || (p.status === 'over') === !!raw.unfinished || new Set([...raw.players.flatMap((x) => x.cards || []), ...raw.board]).size !== raw.board.length + 2 * raw.players.filter((x) => x.cards).length) throw new Error('This hand could not have happened')
+    return store.put({ review: null, ...raw, players: raw.players.map((x) => ({ ...x, position: p.positions[x.seat], stack: p.ledger.p[x.seat].stack })), actions: raw.actions.map((a, i) => ({ ...a, street: p.history[i].street, position: p.history[i].position })) })
+  } }
+}
+
+/** dir, keep: as library() of study-helpers.js has them, for a new start of the app. */
+function trainer(solver, { log = [], ...o } = {}) {
+  const L = library(solver, { log, ...o }), { ctx } = L; ctx.parts.hands = has('hands.js') ? require(path.join(APP, 'hands.js')).create(ctx) : shelfOfHands(ctx)
+  const training = require('../../app/service/library/training.js').create(ctx); ctx.parts.training = training
+  const call = async (name, body = {}) => { const [how, what] = name.split(' '), at = how + ' /api/library/' + what, out = await training.routes[at](how === 'GET' ? new URLSearchParams(body) : body); return JSON.parse(JSON.stringify(out)) }
+  return { ...L, log, training, call, start: (scenario, questions, seed) => call('POST training/start', { scenario, questions, seed }), look: (id, question) => call('GET training', { id, ...(question ? { question } : {}) }),
+    answer: (id, question, { type, amount }) => call('POST training/answer', { id, question, type, amount }), skip: (id, question) => call('POST training/skip', { id, question }), async close() { await training.close(); await L.close() } }
+}
+/** Some move that is possible here. x: from 0 to 1. */
+function moveOf({ here: { legal, pot, bb } }, x = 0) {
+  if (x < 0.4 || (x > 0.7 && !legal.canRaise)) return { type: legal.canCheck ? 'check' : 'call', amount: 0 }
+  if (x <= 0.7) return legal.canCheck ? { type: 'check', amount: 0 } : { type: 'fold', amount: 0 }
+  return { type: 'raise', amount: x > 0.95 ? legal.maxRaiseTo : Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, Math.round(legal.minRaiseTo + (x - 0.7) * 4 * (pot + bb)))) }
+}
+
+module.exports = { APP, names, five, best, rank, suit, seen, dealt, worth, player, trainer, moveOf, has }

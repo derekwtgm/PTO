@@ -147,10 +147,12 @@ function create(ctx) {
    * Judges an action in a situation: the heart of a review and of the training. o: { version, against ({ seat: way of playing or range }), adapt, seen, effort, signal, hands (false: without what the others can hold) }.
    * Returns { seat, position, street, cards, pot, toCall, type, amount (what was done), ev, word, sure, loss, noise, lossBB, lossPot, score, share, words, best { type, amount, ev }, main { type, amount }, notes,
    * assumed: [{ seat, position, percent, likely (names of starting hands), cells (169 numbers 0 to 100) }], and everything else that shown() gives }.
+   * known: what decision() has given for this situation before, with the same o. It is enough when the action is among its choices, because then the solver would calculate the same again.
    */
-  async function weigh(situation, taken, { version = '5.41', effort = 3, signal, hands = true, ...o } = {}) {
+  async function weigh(situation, taken, { version = '5.41', effort = 3, signal, hands = true, known = null, ...o } = {}) {
     if (version === '5.39') no('bad-version', '5.39 does not know what has happened in the hand, so it cannot judge a decision. Choose 5.41 or 5.40.')
-    const also = taken.type === 'raise' ? [taken.amount] : taken.type === 'call' ? [1] : [], { answer, at: p, notes } = await decision(situation, { ...o, version, effort, also, judge: true, signal })
+    const also = taken.type === 'raise' ? [taken.amount] : taken.type === 'call' ? [1] : [], had = known?.answer.choices.some(same(taken.type === 'raise' ? { ...taken, amount: Math.min(taken.amount, known.at.cap) } : taken, known.at))
+    const { answer, at: p, notes } = had ? { ...known, notes: known.notes.slice() } : await decision(situation, { ...o, version, effort, also, judge: true, signal })
     const rate = price(answer, p), j = judged(answer, p, taken, rate), unit = unitOf(answer, p.bb), { type, amount, ev, assumed, ...rest } = shown(answer, p, j.taken, rate)
     if (hands && assumed.length && !Object.keys(p.styles).length) {      // for a known way of playing the solver tells only how many hands are left
       const { answer: all } = await node(o.against ? spot.question(situation, { ...o, version, id: 1 }).at.situation : situation, { adapt: o.adapt, seen: o.seen, signal, ms: LIMITS.job })
@@ -387,7 +389,7 @@ function create(ctx) {
     'POST /api/library/calculation/delete': ({ id }) => { if (typeof id !== 'string') wrong(); return { deleted: kept.remove([id]) } },
   }
 
-  return { routes, decision, node, weigh, reviewHand, compare, chart: maker.make, here, shown, each, slots,
+  return { routes, ask: put, decision, node, weigh, reviewHand, compare, chart: maker.make, here, shown, each, slots,
     /** The small part of the state. */
     view: () => ({ calculations: kept.count }),
     /** The emergency stop: nothing of the study library calculates any more. Jobs are ended by the row of jobs. */

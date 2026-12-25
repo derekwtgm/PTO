@@ -1,0 +1,283 @@
+'use strict'
+// Training (docs/design-6.14.md 3.4, 3.6): questions that arise as in real hands, one after the other, and a judgement for every answer. The scenarios are in scenarios.js, the numbers of all trainings and
+// reviews together in progress.js; both come to the web server through this part.
+//
+// The solver plays hands (--spot541) until the user has to decide something that fits the scenario. Every choice is valued before the question is shown, so the judgement is there at once, and the next questions
+// are made while the user thinks. Question number n follows from the scenario, the seed and the questions before it. So nothing has to be saved of a question that is still open: after a new start of the app it
+// is found again. Before the answer only this leaves the service: what study.here() gives, which the player at the table would see too, and how the others are known to play.
+const { createHash, randomInt } = require('node:crypto')
+const { UserError, Refusal } = require('../errors.js'), { STREETS } = require('../decision.js')
+const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), S = require('./scenarios.js'), P = require('./progress.js')
+
+const AHEAD = 3                          // so many questions are ready before they are asked for
+const SPOTS = 200, HANDS = 50000         // situations in one question to the solver, and how many hands it may play for them
+const TABLES = 40, LOOKS = 8             // so many tables are tried for one question, and so many fitting situations of each
+const CLOSE = [0.25, 0.04]               // a close decision: the best move of another kind is worth at most so many big blinds or this part of the pot less, whichever is more
+const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, live: 4, title: 120, note: 5000 })      // wait, answer: ms, less than the page waits
+const REST = 10                          // ms of work before the tables have their turn
+const isInt = Number.isSafeInteger, whole = (x, least, most) => isInt(x) && x >= least && x <= most, no = (code, message) => { throw new UserError(code, message) }
+const wrong = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
+const sameMove = (a, b) => a?.type === b?.type && a?.amount === b?.amount
+
+/** Numbers from 0 to 1 that look like chance, but are always the same for the same words. */
+const luck = (...words) => { let n = 0; return () => createHash('sha256').update([...words, n++].join(' ')).digest().readUInt32LE(0) / 2 ** 32 }
+/** Lets other work have its turn now and then. */
+const breather = () => { let since = performance.now(); return async () => { if (performance.now() - since > REST) { await new Promise(setImmediate); since = performance.now() } } }
+
+// ------------------------------------------------------------------ situations of the solver
+
+const bad = (why) => { throw new Refusal('bad-reply', 'The solver answer was not usable: ' + why) }
+const isCard = (c) => whole(c, 0, 51)
+/** Checks what --spot541 answers. Whether the steps of a situation are possible shows playedOf(). */
+function read(reply, { id, build, table }) {
+  if (!reply || reply.mode !== 'spot541' || reply.id !== id) bad('it belongs to another question')
+  if (build && reply.build !== build) throw new Refusal('wrong-solver', 'Another solver program answered. Start the program again.')
+  if (!Array.isArray(reply.spots) || reply.spots.length > SPOTS) bad('the situations are missing')
+  for (const x of reply.spots) {
+    const { steps, cards, board, hands, known } = x || {}, dealt = Array.isArray(hands) && hands.length === table.stacks.length ? hands.filter(Boolean).flat() : [], all = [...dealt, ...(Array.isArray(board) ? board : [])]
+    if (!Array.isArray(steps) || !steps.every((s) => Array.isArray(s) && whole(s[0], 0, 2) && isInt(s[1])) || board?.length !== 5 || ![0, 3, 4, 5].includes(known)) bad('a situation is not whole')
+    if (!all.every(isCard) || new Set(all).size !== all.length || !table.stacks.every((stack, i) => stack ? hands[i]?.length === 2 : hands[i] === null) || !hands[0].every((c, i) => c === cards?.[i])) bad('the cards of a situation do not fit')
+  }
+  return reply.spots
+}
+/** What the solver has dealt and played, as a situation of spot.js: played through the rules of the app, with only the cards of the board that lie on the table. */
+function situationOf(table, { steps, cards, board, known }) {
+  const { ledger: L } = spot.play(table), actions = []
+  for (const [a, to] of steps) {
+    while (L.status === 'awaiting-board') L.dealBoard(L.board.length ? [board[L.board.length]] : board.slice(0, 3))
+    const l = L.legal(); if (!l) bad('a hand goes on after its end')
+    const type = a === 0 ? 'fold' : a === 2 ? 'raise' : l.canCheck ? 'check' : 'call', amount = a === 2 ? to : 0
+    try { L.apply({ seat: L.actor, type, amount }) } catch { bad('a move is not possible') }
+    actions.push({ type, amount })
+  }
+  return { ...table, cards, board: board.slice(0, known), actions }
+}
+
+/** The same as spot.play() gives it. It must be the turn of the user, on the street that was asked for. */
+function playedOf(table, x) {
+  const p = spot.play(situationOf(table.spot, x)); if (p.status !== 'betting' || p.actor !== table.seat || p.street !== table.street || p.board.length !== x.known) bad('a situation ends at another place')
+  return p
+}
+
+/** The 24 ways to give the suits other names. */
+const SWAPS = [0, 1, 2, 3].flatMap((a) => [0, 1, 2, 3].flatMap((b) => [0, 1, 2, 3].flatMap((c) => new Set([a, b, c]).size === 3 ? [[a, b, c, 6 - a - b - c]] : [])))
+/** What makes two questions the same for somebody who learns: position, the bets in whole big blinds, how deep the stack is (in steps of a quarter), who plays in which way, and the cards, whatever their suits are called. */
+function keyOf({ position, history, bb, situation: { stacks }, actor, cards, board, styles, positions }) {
+  const form = SWAPS.map((swap) => [cards, board.slice(0, 3), board.slice(3, 4), board.slice(4)].map((list) => list.map((c) => c - (c & 3) + swap[c & 3]).sort((a, b) => a - b).join('.')).join('/')).sort()[0]
+  return [position, Math.round(3 * Math.log2(stacks[actor] / bb)), Object.entries(styles).map(([seat, style]) => positions[seat] + style).join(), history.map((h) => h.type[0] + (h.amount ? Math.round(h.amount / bb) : '')).join(''), form].join(' ')
+}
+
+// ------------------------------------------------------------------ the part
+
+function create(ctx) {
+  const { log = () => {}, parts: { study } } = ctx, scenarios = S.create(ctx)
+  const sessions = ctx.store('training', { what: 'trainings', short: ({ id, name, kind, at, ended, questions, why }) => ({ id, name, kind, at, ended, questions, why }) })
+  /** One entry for every question that was answered or skipped. What stands in memory is enough for the lists and for progress.js. */
+  const answers = ctx.store('answers', { most: LIMITS.answers, what: 'answered questions', short: ({ id, session, question, at, facts, taken, judgement: { bb, cards, word, score, lossBB, evUnit }, hand }) => ({ id, session, question, at, ...facts, cards, bb, type: taken?.type ?? null, amount: taken?.amount ?? 0, word, score, lossBB, evUnit, hand }) })
+  const progress = P.create(ctx, { answers })
+  const live = new Map(), starting = new Set(), running = new Set()      // live: trainings that go on, the one that was used last at the end; starting: those that wait for their first question; running: what is being judged
+
+  // ------------------------------------------------------------------ making questions
+
+  /** Situations at one table, as the solver has played them. */
+  async function situations(table, seed, signal) {
+    const at = spot.play(table.spot), id = 1 + seed % 1e9, q = questions.spots(at, { id, seed, seat: table.seat, street: STREETS.indexOf(table.street), number: SPOTS, tries: HANDS })
+    try { return await study.ask({ ...q, at, read: (reply, build) => read(reply, { id, build, table: table.spot }) }, { signal }) } catch (e) { if (e.code === 'no-result') return []; throw e }
+  }
+  /** Everything that fits the scenario of a training and was not asked in it yet, in an order that follows from its seed. */
+  async function* fitting({ scenario, seed, keys }, n, signal) {
+    const pause = breather(), met = new Set()
+    for (let j = 0; j < TABLES; j++) {
+      const draw = luck(seed, n, j), table = S.tableOf(scenario, draw); let looks = 0
+      for (const x of await situations(table, Math.floor(draw() * 2 ** 31), signal)) {
+        await pause(); signal.throwIfAborted()
+        let p; try { p = playedOf(table, x) } catch (e) { if (!(e instanceof Refusal) && !(e instanceof UserError)) throw e; log('A situation of the solver was left out: ' + e.message); continue }
+        const styled = Object.keys(p.styles), facts = S.factsOf(p); if (!S.fits(scenario.filters, facts) || (styled.length && !styled.some((seat) => p.live.includes(Number(seat))))) continue
+        const key = keyOf(p); if (keys.has(key) || met.has(key)) continue
+        met.add(key); yield { n, key, p, situation: p.situation, facts, hands: x.hands, board: x.board }
+        if (++looks === LOOKS) break
+      }
+    }
+  }
+  /** Is another kind of move worth almost as much as the best one? unsure: also when it only could be, by the chance error of the calculation. */
+  async function isClose({ situation, p }, known, unsure = false) {
+    const { choices } = known.answer, best = judging.bestOf(choices), other = judging.bestOf(choices.filter((x) => x.type !== best.type)), { loss, lossBB, noise } = await study.weigh(situation, other, { known, hands: false })
+    return lossBB <= Math.max(CLOSE[0], CLOSE[1] * p.pot / p.bb) + (unsure && loss > 0 ? 2 * noise * lossBB / loss : 0)
+  }
+  /** What every choice of a question is worth. null: this cannot be asked, because there is no result, nothing to choose, or because it is not close and only close decisions are wanted. */
+  async function solve(q, close, signal) {
+    const ask = (effort) => study.decision(q.situation, { effort, judge: true, signal })
+    try {
+      if (close) { const quick = await ask(1); if (new Set(quick.answer.choices.map((x) => x.type)).size < 2 || !await isClose(q, quick, true)) return null }      // most of them are far from close, and that shows quickly
+      const known = await ask(3); return known.answer.choices.length < 2 || (close && !await isClose(q, known)) ? null : known
+    } catch (e) { if (e.code === 'no-result') return null; throw e }
+  }
+  async function find(t, n, signal) {
+    for await (const q of fitting(t, n, signal)) { const known = await solve(q, t.scenario.difficulty === 'close', signal); if (known) return { ...q, known } }
+    return null
+  }
+
+  /** Makes the next question of a training, and then the ones after it, until enough are ready. Returns what is being made now. */
+  function go(t) {
+    if (t.work || t.over || t.gone || t.ready.length >= AHEAD || t.done + t.ready.length >= t.questions) return t.work
+    const { signal } = t.stop = new AbortController(), made = find(t, t.done + t.ready.length + 1, signal).then((q) => { signal.throwIfAborted(); if (!q) t.over = true; else { t.ready.push(q); t.keys.add(q.key) } }).finally(() => { if (t.work === made) t.work = null })
+    made.then(() => go(t), (e) => { if (!isStop(e)) log('A question of a training could not be made: ' + (e?.stack || e)) })
+    return t.work = made
+  }
+  /** Ends what is being made. What is ready stays, and go() can begin anew at once. */
+  const rest = (t) => { t.stop?.abort(); t.work = t.stop = null }
+  /** The question that is open now. It is usually ready; else it is waited for. null: it takes longer than ms, or there is none (t.over). */
+  async function open(t, ms = Infinity) {
+    const end = performance.now() + ms; let timer
+    while (!t.ready.length && t.done < t.questions && !t.over && !t.gone) {
+      const late = new Promise((go) => { if (ms < Infinity) timer = setTimeout(go, Math.max(0, end - performance.now()), 'late') })
+      try { if (await Promise.race([go(t), late]) === 'late') return null } catch (e) { throw said(e) } finally { clearTimeout(timer) }
+    }
+    return t.ready[0] ?? null
+  }
+  const isStop = (e) => e?.name === 'AbortError' || e?.code === 'aborted', said = (e) => isStop(e) ? new UserError('aborted', 'The calculation was stopped. Nothing of this training is lost, you can go on with it.') : e
+
+  // ------------------------------------------------------------------ trainings
+
+  const begin = (record) => ({ ...record, done: 0, ready: [], keys: new Set(), shown: new Map(), work: null, stop: null, over: false, gone: false, turn: Promise.resolve() })
+  /** The questions of a training that were answered or skipped, as they stand in memory, the first one first. */
+  const doneOf = (id) => answers.list().filter((a) => a.session === id).sort((a, b) => a.question - b.question)
+  /** A training that goes on. The one that was used last prepares its questions, the others rest. */
+  function use(id) {
+    if (typeof id !== 'string') wrong()
+    let t = live.get(id)
+    if (!t) {
+      const record = sessions.get(id); if (!record) no('no-training', 'This training is not there any more.')
+      if (record.ended) return null
+      t = begin(record); for (const a of doneOf(id)) { t.done = Math.max(t.done, a.question); t.keys.add(answers.get(a.id).key) }
+    }
+    live.delete(id); live.set(id, t); for (const x of live.values()) if (x !== t) rest(x)
+    if (live.size > LIMITS.live) live.delete(live.keys().next().value)
+    return t
+  }
+  const forget = (id) => { const t = live.get(id); if (t) { t.gone = true; rest(t); live.delete(id) } }
+  /** One thing after the other for each training: a second click on an answer waits for the first one, and then finds the question answered. */
+  function turn(t, work) {
+    const stop = new AbortController(), run = t.turn.then(async () => { running.add(stop); try { return await work(stop.signal) } catch (e) { throw said(e) } finally { running.delete(stop) } })
+    t.turn = run.catch(() => {}); return run
+  }
+
+  /** A training as it stands in the list. */
+  function lineOf(id, list = doneOf(id)) {
+    const { name, kind, at, ended, questions: number, why } = sessions.brief(id), good = list.filter((a) => a.word), { score, loss, count } = judging.total(good)
+    return { id, name, kind, at, ended, questions: number, answered: good.length, skipped: list.length - good.length, score: score === null ? null : Math.round(score * 10) / 10, loss: Math.round(loss * 100) / 100, count, ...(why ? { why } : {}) }
+  }
+  function finish(id, why = null) { forget(id); sessions.change(id, { ended: Date.now(), ...(why ? { why } : {}) }) }
+
+  const stylesOf = (p) => Object.entries(p.styles).map(([seat, style]) => ({ seat: Number(seat), position: p.positions[seat], style, name: S.nameOf.get(style) }))
+  /** The open question for the page. This is all that leaves the service before the answer. */
+  function shown(t, q) { if (!t.shown.has(q.n)) t.shown.set(q.n, Date.now()); return { question: q.n, here: study.here(q.p), styles: stylesOf(q.p) } }
+  /** A question that is over, for the page: with the judgement, everybody's cards and the whole board. spot is its situation, for looking at it more closely (answer, node, compare). */
+  function told({ question, at, ms, situation, taken, judgement, hands, board, hand }) {
+    const p = spot.play(situation)
+    return { question, at, ms, here: study.here(p), styles: stylesOf(p), taken, judgement, cards: hands.map((cards, seat) => cards && { seat, position: p.positions[seat], cards, folded: !p.live.includes(seat) }).filter(Boolean), board, spot: situation, hand: hand ?? null }
+  }
+
+  const SEARCHING = 'The solver is still looking for a situation that fits this scenario.', LAST = 'No other situation was found that fits this scenario and is new in this training.'
+  /**
+   * Where a training stands. state: "question" (question is there), "searching" (it takes longer; ask again), "stopped" (text says why there is no question; asking again tries it again), "over".
+   * ms: how long a question may be waited for.
+   */
+  async function view(id, ms = LIMITS.wait) {
+    const t = use(id); let q = null, state = 'over', text = null
+    if (t) {
+      try { q = await open(t, ms); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
+      if (state === 'searching' && (t.over || t.done >= t.questions) && !t.gone) finish(id, t.over ? LAST : null)
+    }
+    const record = sessions.get(id); if (!record) no('no-training', 'This training is not there any more.')
+    if (record.ended) { state = 'over'; q = null; text = record.why ?? null }
+    return { state, text, session: lineOf(id), scenario: record.scenario, ...(record.ended ? { seed: record.seed } : {}), question: q && shown(t, q), answers: doneOf(id).map(({ id: _, session, ...a }) => a) }
+  }
+
+  /** Ends an open question with a move of the user, or without one (skip). Returns what the page gets to see. */
+  function settle(id, question, taken) {
+    if (typeof id !== 'string' || !isInt(question)) wrong()
+    const key = id + '-' + question, old = () => { const a = answers.get(key); return a && (sameMove(a.taken, taken) ? { session: lineOf(id), answer: told(a) } : no('answered', a.taken ? 'You have answered this question already.' : 'You have skipped this question already.')) }
+    const before = old(); if (before) return before
+    const t = use(id); if (!t) no('ended', 'This training is over. Start a new one.')
+    return turn(t, async (signal) => {
+      const again = old(); if (again) return again
+      if (t.gone) no('ended', 'This training is over. Start a new one.')
+      if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
+      const q = await open(t, LIMITS.answer); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
+      if (taken) spot.play({ ...q.situation, actions: [...q.situation.actions, taken] })      // says it when this is not possible
+      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: LIMITS.answer })
+      // a question that was skipped has no judgement, only the values of all choices
+      const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
+        words: 'You have skipped this question. By the calculation ' + judging.doing(best, q.p.bb, !q.p.view.currentBet) + ' is worth most here.' }
+      if (t.gone) no('no-training', 'This training is not there any more.')
+      const { kind, position, street, pot, stack } = q.facts, begun = t.shown.get(question)
+      answers.put({ id: key, session: id, question, at: Date.now(), ms: begun ? Date.now() - begun : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
+      t.ready.shift(); t.done++; if (t.done >= t.questions) finish(id); else go(t)
+      return { session: lineOf(id), answer: told(answers.get(key)) }
+    })
+  }
+
+  // ------------------------------------------------------------------ a question as a hand of the library
+
+  /**
+   * The hand up to the decision, with what the user did there. A question is never played to its end, so the hand stops at this place, unless that move was the last one of the hand. Everybody's cards are known.
+   * Of such a hand no rake is taken; its rules say what the game would take, for calculating.
+   */
+  function handOf({ question, at, situation: s, taken, hands, session }, { title, note }) {
+    const p = spot.play({ ...s, actions: [...s.actions, ...(taken ? [taken] : [])] }), { sb, bb, ante, anteType, straddle, dealer, kind, rakePercent, rakeCapBB, prizes, others } = p.situation
+    return { sb, bb, ante, anteType, straddle: p.ledger.straddleSeat < 0 ? 0 : straddle, dealer, you: null, players: s.stacks.flatMap((stack, seat) => stack ? [{ seat, before: stack, cards: hands[seat] }] : []), board: p.board, actions: p.history.map(({ seat, type, amount }) => ({ seat, type, amount })),
+      ...(p.status === 'over' ? {} : { unfinished: true }), origin: 'training', hero: 0, kind, playedAt: at, rules: { rakePercent, rakeCapBB, prizes, others, straddle },
+      title: title || 'Training: ' + sessions.brief(session).name + ', question ' + question, note: note ?? stylesOf(p).map((x) => x.position + ': ' + x.name + '.').join(' '), tags: [] }
+  }
+
+  // ------------------------------------------------------------------ what the page asks for
+
+  const routes = {
+    ...scenarios.routes, ...progress.routes,
+    /** { scenario (its id, or a scenario itself), questions (1 to 200, usually 20), seed? }. The same seed gives the same questions. Returns what GET training?id= gives. */
+    'POST /api/library/training/start': async ({ scenario: wanted, questions: number = 20, seed }) => {
+      const scenario = scenarios.wanted(wanted), end = performance.now() + LIMITS.wait; seed ??= randomInt(1, 2 ** 31)
+      if (!whole(number, 1, LIMITS.questions)) no('bad-number', 'Choose 1 to ' + LIMITS.questions + ' questions.'); if (!whole(seed, 0, Number.MAX_SAFE_INTEGER)) wrong()
+      const record = { name: scenario.name || 'Own scenario', kind: scenario.kind, at: Date.now(), ended: null, questions: number, seed, scenario }, t = begin(record); for (const x of live.values()) rest(x)
+      starting.add(t); try { if (!await open(t, LIMITS.wait) && t.over) no('nothing-found', 'The solver has played many hands and found ' + (scenario.difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.') } finally { starting.delete(t) }
+      const id = sessions.put(record); live.set(id, t)      // nothing is kept of a training that cannot begin
+      return view(id, end - performance.now())
+    },
+    /** Without an id: all trainings, the newest first. With id: where it stands (state "question", "searching" or "over"), its open question, and what was answered. With id and question: an answered question again. */
+    'GET /api/library/training': (query) => {
+      const id = query.get('id'), question = query.get('question')
+      if (!id) { const by = Map.groupBy(answers.list(), (a) => a.session); return { sessions: sessions.list().map((x) => lineOf(x.id, by.get(x.id) || [])) } }
+      if (!question) return view(id)
+      const a = answers.get(id + '-' + question) ?? no('no-question', 'This question was not answered yet, or its training was deleted.'); return { session: lineOf(id), answer: told(a) }
+    },
+    /** { id, question, type, amount }: fold, check, call, or raise with amount as the bet of this street in chips, like at the tables. The same answer twice gives the same reply. */
+    'POST /api/library/training/answer': ({ id, question, type, amount }) => {
+      if (!['fold', 'check', 'call', 'raise'].includes(type) || (type === 'raise' && !isInt(amount))) wrong()
+      return settle(id, question, { type, amount: type === 'raise' ? amount : 0 })
+    },
+    /** { id, question }: this question is not judged. The reply shows what each choice would have been worth. */
+    'POST /api/library/training/skip': ({ id, question }) => settle(id, question, null),
+    /** { id }: a training that nobody has answered a question of is not kept (session: null). */
+    'POST /api/library/training/end': async ({ id }) => {
+      const t = use(id); if (t) { rest(t); await turn(t, async () => { if (!sessions.get(id)?.ended) { if (doneOf(id).length) finish(id); else { forget(id); sessions.remove([id]) } } }) }
+      return { session: sessions.get(id) ? lineOf(id) : null }
+    },
+    /** { id }: the training with all its answers. */
+    'POST /api/library/training/delete': ({ id }) => { if (typeof id !== 'string') wrong(); forget(id); const list = doneOf(id).map((a) => a.id); if (list.length) answers.remove(list); return { deleted: sessions.remove([id]) } },
+    /** { id, question, title?, note? }: a question that was answered or skipped becomes a hand of the library. Returns { hand: its id }. */
+    'POST /api/library/training/keep': ({ id, question, title, note }) => {
+      if (typeof id !== 'string' || !isInt(question) || ![title, note].every((x) => x === undefined || typeof x === 'string')) wrong()
+      const a = answers.get(id + '-' + question) ?? no('no-question', 'Answer or skip this question first. Then you can keep it.')
+      const hand = ctx.parts.hands.put(handOf(a, { title: title?.trim().slice(0, LIMITS.title), note: note?.slice(0, LIMITS.note) })); answers.change(a.id, { hand }); return { hand }
+    },
+  }
+
+  const stop = () => { for (const t of [...live.values(), ...starting]) rest(t); for (const x of running) x.abort() }
+  return { routes, scenarios, progress,
+    /** The emergency stop: no more questions are made until somebody asks for one. */
+    halt: stop,
+    close() { stop(); return Promise.all([sessions.flush(), answers.flush()]) } }
+}
+
+module.exports = { create, read, situationOf, keyOf, luck, LIMITS, CLOSE, AHEAD }
