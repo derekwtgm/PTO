@@ -286,7 +286,7 @@ function split(lines) {
   return { starts, before }
 }
 /** The lines of a text without what cannot be seen: marks at the start of a file, signs for the direction of writing, empty bytes of another way of writing letters. */
-const tidyLines = (text) => text.split(/\r\n|\n|\r/).map((x) => x.slice(0, 2000).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))/g, '$1').replace(/\s+/g, ' ').trim())
+const tidyLines = (text) => text.split(/\r\n|\n|\r/).map((x) => x.slice(0, 2000).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))/g, '$1').replace(/\s{2,}|[^\S ]/g, ' ').trim())      // not /\s+/: that takes ten times as long, and nothing else gets its turn meanwhile
 /** "(1 500 in chips)": a space between the thousands. Only when the seats are written like that, else it would be another number. */
 const SPACED = /^seat\s*#?\s*\d+\s*:.*[([]\s*\p{Sc}?\s?\d{1,3}(?: \d{3})+(?:[.,]\d+)?\s*(?:\p{Sc}\s*)?(?:in chips\s*)?[)\]]/iu
 
