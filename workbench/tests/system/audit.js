@@ -222,6 +222,8 @@ class SessionAudit {
     const odd = { paused: this.#halted, resumed: this.#halted !== 'paused', held: t?.held || this.#halted === 'stopped', released: !t?.held || this.#halted === 'stopped', stopped: this.#halted === 'stopped', emergency: this.#halted === 'stopped' }[group]
     if (odd) this.#fault('wrong-event', e, e.code + ' while the ' + (this.#halted ? 'game was ' + this.#halted : 'game played') + (t ? ', table ' + t.id + (t.held ? ' on hold' : ' not on hold') : ''))
     if (group === 'paused') this.#halted = 'paused'; else if (e.code === 'resumed') this.#halted = null; else if (e.code === 'stopped' || e.code === 'emergency') this.#halted = 'stopped'
+    // too many chips for any solver at a table of a cash game: it begins again, with a new hand and the stacks of the beginning
+    if (e.code === 'chips') { if (this.config.mode !== 'cash' || t.list) this.#fault('wrong-event', e, 'the table began again ' + (t.list ? 'in the middle of hand ' + t.list.hand : 'in a game that is no cash game')); t.renewed = true }
     if (group === 'held') { this.counts.held++; t.held = true; if (e.code === 'held:sync' || e.code === 'held:internal') t.renewed = true } else if (e.code === 'released') t.held = false
     if (e.code === 'tournament') {
       this.counts.tournaments++

@@ -17,8 +17,8 @@ function progressOf(plan, lines) {
     const s = p.sessions[x.n]
     if (x.t === 'start') {
       p.startedAt ??= x.at; p.ranOn = x.ranOn; end(x.at)
-      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : 'the test was cut off' }); if (p.newest) p.killed.add(p.newest) }
-      life = null
+      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : p.gaveUp ? 'the test had given up' : 'the test was cut off' }); if (p.newest) p.killed.add(p.newest) }
+      life = null; p.gaveUp = null
     }
     if (x.t === 'life') p.lives.push(life = { life: p.lives.length + 1, at: x.at, how: x.how, samples: [] })
     if (x.t === 'game') { p.names.set(x.name, x.n); p.newest = x.name; if (x.how !== 'seat' && x.saves) s.game ||= x.name }

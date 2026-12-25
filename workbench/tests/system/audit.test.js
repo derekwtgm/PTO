@@ -59,12 +59,24 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   await played(dir, cup, 80, { saved: old }); await played(dir, cup, 0, { saved: old })      // the last one is stopped before a hand is over
   const results = await auditFolder(dir), all = joined(results); assert.deepEqual(all.faults, []); assert.deepEqual(results.map((r) => r.complete), [true, true, false, true, true]); assert.ok(all.counts.cut.hands >= 10); assert.equal(all.counts.events['paused:user'], 6)
   assert.deepEqual(results.slice(1).map((r) => r.from), new Array(4).fill(one.name))
+  // what the app itself has noted comes with its time, so that somebody who knows what was done to the app can say what was expected
+  for (const r of results) { const { tournament = 0, ...events } = r.counts.events; assert.equal(r.notes.length, Object.values(events).reduce((a, b) => a + b, 0)); for (const [code, n] of Object.entries(events)) assert.equal(r.notes.filter((x) => x.code === code).length, n); assert.ok(r.notes.every((x) => x.time >= r.startedAt && x.time <= Date.now()) && !r.notes.some((x) => x.code === 'tournament')) }
+  assert.deepEqual(results[0].notes.filter((x) => x.table).map((x) => [x.code, x.table]).slice(0, 4), [['held:user', 2], ['held:user', 4], ['released', 4], ['released', 2]])
   // the caller can say what must be there: a session that was not ended on purpose needs its last line
   assert.deepEqual((await auditFiles([file], { killed: true })).found, {}); const strict = await auditFiles([file], { killed: false }); assert.deepEqual(Object.keys(strict.found).sort(), ['broken-line', 'no-end'])
   // what the game before has left counts: other chips, another number of hands or another card are noticed in the next session
   const next = async (change) => { const before = structuredClone(results[0].tables); change(before); return (await auditFiles([path.join(dir, two.name + '.jsonl')], { before })).found }
   assert.deepEqual(await next(() => {}), {}); assert.ok((await next((t) => { const { left } = t[0], [a, b] = [0, 1, 2, 3, 4, 5].filter((i) => left[i]); left[a] -= 10; left[b] += 10 }))['wrong-start']); assert.ok((await next((t) => { t[1].hand++ }))['wrong-blinds'] === undefined)
   assert.ok((await next((t) => { for (const x of t) x.game += 3 }))['wrong-blinds']); const open = results[0].tables.findIndex((t) => t.open?.cards.length); assert.ok(open >= 0); assert.ok((await next((t) => { t[open].open.cards[0][1] = (t[open].open.cards[0][1] + 1) % 52 }))['wrong-start'])
+})
+
+test('a table of a cash game that has too many chips for the solver begins again, and only then', async () => {
+  const dir = folder(), config = { mode: 'cash', tables: 1, seats: 4, stackBB: 60, ante: 'none' }, read = async (seed) => { const { name } = await played(dir, { ...config, seed }, 30); return fs.readFileSync(path.join(dir, name + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) }
+  // the same table with other cards from its first hand on, as if the app had begun it again after hand 30
+  const a = await read(1), b = await read(2), cut = a.findLastIndex((x) => x.kind === 'hand') + 1, late = Date.now() - b[0].startedAt, hand = a[cut - 1].hand, more = b.slice(1).filter((x) => x.kind === 'decision' || x.kind === 'hand').map((x) => ({ ...x, session: a[0].id, hand: x.hand + hand, ...(x.kind === 'hand' ? { startedAt: x.startedAt + late, endedAt: x.endedAt + late } : { id: x.id + 1e6, time: x.time + late }) }))
+  const found = (list, event, change = {}) => { const x = new SessionAudit(); for (const l of [...a.slice(0, cut), ...(event ? [{ kind: 'event', time: Date.now(), code: 'chips', table: 1, text: 'x', ...event }] : []), ...list]) x.line(JSON.stringify(l.kind === 'session' ? { ...l, config: { ...l.config, ...change } } : l)); return x.finish() }
+  const good = found(more, {}); assert.deepEqual(good.found, {}); assert.ok(good.counts.hands >= 60); assert.ok(found(more, null).found['wrong-start'], 'without a word about it'); assert.ok(found(more.slice(3), {}).found['hand-missing'] || found(more.slice(3), {}).found['not-decided'])
+  const middle = found([more[0], { kind: 'event', time: Date.now(), code: 'chips', table: 1, text: 'x' }, ...more.slice(1)], {}); assert.equal(middle.found['wrong-event'], 1)
 })
 
 test('a long session has several files, and none of its hands is lost between them', async () => {

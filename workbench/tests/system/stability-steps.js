@@ -8,7 +8,7 @@ const { sooner, wait } = require('./stability-host.js')
 const must = (right, text) => { if (!right) throw new Error(text) }
 /** This cannot be tried here. It is told as "not tested", never as passed. */
 class NotTested extends Error {}
-const at = (v, id) => v.tables.find((g) => g.id === id)
+const at = (v, id) => v.tables.find((g) => g.id === id), there = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 const steps = {
   async pause(r) {
@@ -64,7 +64,8 @@ const steps = {
     if (!r.host.canFreeze) throw new NotTested('Windows has no way to let a process stand still from outside')
     const before = (await r.state()).session.totals.late, pid = await r.host.solverProcess('SIGSTOP'); if (!pid) throw new NotTested('no solver process could be caught while it was calculating')
     const began = performance.now(); try { await r.until((v) => v.session.totals.late > before, 6000 * r.slower, 'the app notices that a solver process stands still') } catch (e) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } throw e }
-    return { noticedMs: Math.round(performance.now() - began) }
+    const noticedMs = Math.round(performance.now() - began); if (!await sooner(() => !there(pid), 3000 * r.slower)) { process.kill(pid, 'SIGKILL'); throw new Error('the solver process that stood still was not ended') }
+    return { noticedMs }
   },
 
   async lie(r, s) {

@@ -13,11 +13,11 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold } = require('./stability-files.js'), { hostFor, proc, sooner, wait, EXE } = require('./stability-host.js')
 const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
 
-const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, TROUBLES = 25      // after so many standstills and crashes going on makes no sense
+const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
 class Stopped extends Error {}
 
 class Run {
-  watch = null; troubles = []; count = 0; expected = false; stopping = false; #stream = null; #timer = null; #sampledAt = 0; #sampling = null; #toldAt = 0; #lastCpu = null; #now = null; #before = 0; #lifeStarted = 0
+  watch = null; falls = 0; count = 0; expected = false; stopping = false; #stream = null; #timer = null; #sampledAt = 0; #sampling = null; #toldAt = 0; #lastCpu = null; #now = null; #before = 0; #lifeStarted = 0
 
   constructor(work, options) {
     this.work = work; this.options = options; this.plan = get(path.join(work, 'plan.json')); this.tables = this.plan.tables; this.journal = new Journal(path.join(work, 'journal.jsonl')); this.files = path.join(work, 'files'); this.checkedAt = path.join(work, 'checked')
@@ -53,9 +53,9 @@ class Run {
   async begin(s) {
     s.starts++; const saved = s.game && (await this.get('/api/saves')).saves.find((x) => x.id === s.game)
     if (saved) await this.post('/api/save/continue', { id: s.game }); else { s.game = null; await this.post('/api/session/start', { config: { ...s.config, seed: s.config.seed + 1000 * (s.starts - 1) + 100000 * this.progress.lives.length } }) }
-    s.handsBefore = saved ? saved.hands : 0; const why = 'all tables are opened'; let v = await this.until((x) => ['running', 'paused'].includes(x.session.state), 90000 * this.slower, why)
+    s.handsBefore = saved ? saved.hands : 0; const why = 'all tables are opened', end = performance.now() + 90000 * this.slower; let v = await this.until((x) => ['running', 'paused'].includes(x.session.state), 90000 * this.slower, why)
     await this.told(s, v, saved ? 'goes on' : 'new')
-    while (v.session.state === 'paused') { this.problem('opening', 'when the tables were opened, the app stopped: ' + v.session.reason.code + ', ' + v.session.reason.text); await this.post('/api/session/resume'); await wait(500); v = await this.until((x) => ['running', 'paused'].includes(x.session.state), 90000 * this.slower, why); if (this.troubles.length > TROUBLES) throw new Error('The tables cannot be opened') }
+    while (v.session.state === 'paused') { this.problem('opening', 'when the tables were opened, the app stopped: ' + v.session.reason.code + ', ' + v.session.reason.text); await this.post('/api/session/resume'); await wait(500); v = await this.until((x) => ['running', 'paused'].includes(x.session.state), 90000 * this.slower, why); must(performance.now() < end, 'the tables could not be opened') }
   }
   /** Writes down which history file belongs to the game that has just begun. */
   async told(s, v, how) { const name = await sooner(() => this.names().find((x) => x.endsWith('_' + v.session.id.slice(0, 8))), 10000 * this.slower, 100); must(name, 'there is no history file for the session ' + v.session.id); if (how !== 'seat' && s.config.mode !== 'practice') s.game ||= name; this.newest = name; this.journal.add('game', { n: s.n, name, how, saves: s.config.mode !== 'practice' }); this.link() }
@@ -68,7 +68,7 @@ class Run {
   /** The session that plays now ends without a last line, because its service is ended by force. */
   cut() { this.journal.add('killed', { name: this.newest }) }
 
-  problem(kind, text) { this.troubles.push(Date.now()); this.journal.add('problem', { n: this.#now?.n, kind, text }); this.say('PROBLEM ' + kind + ': ' + text) }
+  problem(kind, text) { this.journal.add('problem', { n: this.#now?.n, kind, text }); this.say('PROBLEM ' + kind + ': ' + text) }
 
   // ---- looking
 
@@ -118,7 +118,7 @@ class Run {
   // ---- the run
 
   async go() {
-    const lock = path.join(this.work, 'running.json'), other = get(lock); if (other && other.pid !== process.pid && alive(other)) throw new Error('This run goes on already, in process ' + other.pid); put(lock, { pid: process.pid, born: proc.born(process.pid) })
+    const lock = path.join(this.work, 'running.json'), other = get(lock); if (other && other.pid !== process.pid && alive(other)) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock); put(lock, me())
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { this.stopping = true })
     const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how); this.wrong = []
     try {
@@ -172,7 +172,7 @@ class Run {
     }
     this.stuck(s, { kind: 'freeze', text: 'the tables did not play again within ' + 60 * this.slower + ' s' }, v); return this.restart(s)
   }
-  async safely(s, work) { try { return await work() } catch (e) { if (e instanceof Stopped) throw e; this.problem('begin', e.message); await wait(1000); if (this.troubles.length > TROUBLES) throw new Error('Too much went wrong: ' + this.troubles.length + ' times'); return undefined } }
+  async safely(s, work) { try { return await work() } catch (e) { if (e instanceof Stopped) throw e; this.problem('begin', e.message); await wait(1000); return undefined } }
 
   /** Something is wrong although nothing was done on purpose. It is written down with everything that is known, and the run goes on: perhaps there is more to find. */
   async found(s, list) {
@@ -181,24 +181,26 @@ class Run {
     if (still.length) { let v = null; try { v = await this.state({ ms: 3000 }) } catch { /* it does not answer at all */ } this.stuck(s, { ...still[0], text: still.map((f) => f.text).join('; ') }, v || this.watch.last); await this.restart(s) } else await this.playing(s)
     this.enough(); this.wrong.length = 0; this.watch.expect(true)
   }
-  stuck(s, f, v) { const n = this.journal.of('freeze').length + 1; this.troubles.push(Date.now()); this.journal.add('freeze', { n: s.n, kind: f.kind, text: f.text }); this.say('STOOD STILL: ' + f.text); put(path.join(this.work, 'standstill-' + n + '.json'), { at: new Date().toISOString(), ...f, log: this.host.service?.log?.slice(-5000) || this.host.log?.() || '', state: v }) }
-  enough() { if (this.troubles.length > TROUBLES) throw new Error('Too much went wrong: ' + this.troubles.length + ' times') }
+  stuck(s, f, v) { const n = this.journal.of('freeze').length + 1; this.falls++; this.journal.add('freeze', { n: s.n, kind: f.kind, text: f.text }); this.say('STOOD STILL: ' + f.text); put(path.join(this.work, 'standstill-' + n + '.json'), { at: new Date().toISOString(), ...f, log: this.host.service?.log?.slice(-5000) || this.host.log?.() || '', state: v }) }
+  enough() { if (this.falls > FALLS) throw new Error('Too much went wrong: the program stood still or ended ' + this.falls + ' times') }
   /** Ends the service by force and begins again. */
   async restart(s) { this.expected = true; this.close(); this.cut(); await this.host.killService(); await this.host.again(); this.dead = null; await this.lives('the service was ended because it stood still'); this.enough(); await this.safely(s, () => this.begin(s)); return this.playing(s) }
   /** The service or the launcher has ended, and nobody has asked for it. */
   async crashed(s) {
-    const d = this.dead, text = 'the ' + d.who + ' ended by itself' + (d.code === undefined ? '' : ', code ' + d.code + (d.signal ? ', ' + d.signal : '')) + (d.text ? ': ' + d.text : ''); this.troubles.push(Date.now()); this.expected = true; this.close(); this.journal.add('crash', { n: s.n, text, log: d.log }); this.say('ENDED BY ITSELF: ' + text); this.cut()
+    const d = this.dead, text = 'the ' + d.who + ' ended by itself' + (d.code === undefined ? '' : ', code ' + d.code + (d.signal ? ', ' + d.signal : '')) + (d.text ? ': ' + d.text : ''); this.falls++; this.expected = true; this.close(); this.journal.add('crash', { n: s.n, text, log: d.log }); this.say('ENDED BY ITSELF: ' + text); this.cut()
     if (d.who === 'launcher') { await this.host.tidy(); await this.host.open() } else await this.host.again()
     this.dead = null; this.enough(); await this.lives('the ' + d.who + ' had ended by itself'); await this.safely(s, () => this.begin(s)); await this.playing(s); this.wrong.length = 0; this.watch.expect(true)
   }
 }
-/** Does this process still exist? On Linux also: is it the same one, and not a later one with the same number? */
-const alive = ({ pid, born }) => { try { process.kill(pid, 0); return !born || proc.born(pid) === born } catch { return false } }
+/** Is the process that wrote this still there? After a restart of the computer its number can belong to something else, on Linux also before. */
+const alive = ({ pid, born, booted }) => { try { process.kill(pid, 0) } catch { return false } return Math.abs(booted - me().booted) < 60 && born === proc.born(pid) }
+const me = () => ({ pid: process.pid, born: proc.born(process.pid), booted: Math.round(Date.now() / 1000 - os.uptime()) })
 
 /** Prepares a new run: a copy of the program, and the plan. */
 function prepare(program, work, o) {
   if (fs.existsSync(path.join(work, 'plan.json'))) throw new Error('There is a run in this folder already. Go on with it: --continue, or give an empty folder')
-  if (fs.existsSync(work) && fs.readdirSync(work).length) throw new Error('The work folder must be empty: ' + work)
+  if (fs.existsSync(work) && fs.readdirSync(work).some((x) => x !== 'program')) throw new Error('The work folder must be empty: ' + work)
+  fs.rmSync(path.join(work, 'program'), { recursive: true, force: true })      // a copy that was cut off: the plan comes last
   const app = path.join(program, fs.existsSync(path.join(program, 'app')) ? 'app' : '.'), info = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), wine = process.platform !== 'win32' && fs.existsSync(path.join(program, EXE))
   const plan = makePlan({ ...o, app: require(path.resolve(app, 'service', 'config.js')) }); fs.mkdirSync(work, { recursive: true }); fs.cpSync(program, path.join(work, 'program'), { recursive: true })
   Object.assign(plan, { slower: o.slower || (wine ? 3 : 1), program: { name: info.name, version: info.version, milestone: info.milestone, build: info.build, solver: info.solver.version, solverBuild: info.solver.build } }); put(path.join(work, 'plan.json'), plan); return plan
