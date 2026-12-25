@@ -120,6 +120,11 @@ test('settings that do not belong to the save are refused; only the speed may be
   }
 })
 
+test('a table also refuses a tournament with the same chips at other seats, whatever the session has checked before', async () => {
+  const { config, seed, tables: [saved] } = await good({ ...LATE, tables: 1 }), of = (stacks) => game({ ...config, stacks }, { seed, saved: again(saved) }), [a, b, c, d] = config.stacks
+  assert.equal(of([a, b, c, d]).handNo, saved.handNo); for (const other of [[b, a, c, d], [a, c, b, d], [a, b, d, c]]) assert.throws(() => of(other), /does not belong to the saved settings/, other.join())
+})
+
 test('a save changes nothing of the other rules for starting', async () => {
   const save = await good({ ...CASH, tables: 1 }), { s, solver } = session(); solver.state = 'missing'; assert.equal(code(() => s.start(save.config, again(save))), 'solver-missing'); assert.equal(code(() => s.start(save.config, {})), 'solver-missing'); solver.state = 'ready'
   s.start(save.config, again(save)); assert.equal(code(() => s.start(save.config, again(save))), 'already-playing'); s.pause(); assert.equal(code(() => s.start(save.config, again(save))), 'already-playing'); s.emergency(); assert.equal(code(() => s.start(save.config, again(save))), 'emergency'); s.reset(); assert.equal(code(() => s.start(save.config, again(save))), 'accepted'); s.stop()

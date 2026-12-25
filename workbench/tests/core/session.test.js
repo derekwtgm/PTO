@@ -157,6 +157,11 @@ test('a relaxed session really leaves time to watch', async () => {
   const { s, history } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 1, speed: 'normal' }); await until(() => state(s) === 'running', 9000); const n = history.decisions.length; await sleep(2200); const more = history.decisions.length - n; assert.ok(more >= 1 && more <= 4, 'decisions in 2.2 s: ' + more); s.stop()
 })
 
+test('the page is told the number of the cards, and with it the same cards are dealt again', async () => {
+  const dealt = async (seed) => { const { s, history } = session(); s.start({ ...MAX, tables: 1, seed }); await until(() => history.hands.length > 2); s.stop(); return [s.view().session.config.seed, history.hands.slice(0, 3).map((h) => [h.hand, h.players.map((p) => p.cards)])] }
+  const [seed, cards] = await dealt(null); assert.ok(cards.flat(4).length >= 48, 'the cards are in the history'); assert.deepEqual(await dealt(seed), [seed, cards]); assert.notDeepEqual((await dealt(seed === 1 ? 2 : seed - 1))[1], cards)
+})
+
 test('settings are checked with a sentence for the user', () => {
   assert.deepEqual(validateConfig({}), { ...defaults }); assert.equal(validateConfig({ stackBB: 2.1, extra: 1 }).extra, undefined)
   for (const bad of [null, [], 'x', { tables: 0 }, { tables: 11 }, { tables: 2.5 }, { tables: '4' }, { mode: 'cards' }, { seats: 9 }, { seats: 1 }, { stackBB: 2 }, { stackBB: 10001 }, { stackBB: NaN }, { stackBB: '25' }, { mode: 'tournament', stackBB: 9 }, { mode: 'tournament', stackBB: 1001 }, { speed: 'hasOwnProperty' }, { blinds: 'x' }, { payouts: 'x' }, { seed: 0 }, { seed: 2 ** 32 }, { seed: 1.5 }, { seed: '7' }]) {

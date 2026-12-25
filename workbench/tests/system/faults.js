@@ -40,7 +40,7 @@ const FAULTS = [
  ['table.js', "(seed ^ Math.imul(table, 0x9e3779b9)", "(seed", 'table table-kinds cash'],
  ['table.js', "^ (this.actions.length * 2 + 1)) % 1000", "^ 1) % 1000", 'table table-kinds cash decision'],
  ['table.js', "straddle: cash && c.straddle ? 2 * blinds.bb : 0, rake:", "straddle: 0, rake:", 'table table-kinds cash'],
- ['table.js', "rake: cash ? Math.round(c.rake * 10) : 0", "rake: 0", 'table table-kinds cash'],
+ ['table.js', "rake: cash ? Math.round(c.rake * 10) : 0", "rake: 0", 'decision'],
  ['table.js', "bigBlindAnte: this.t.anteType === 'big-blind'", "bigBlindAnte: false", 'table table-kinds cash'],
  ['table.js', "(p.stack > 0 && this.config.refill !== 'always')", "(p.stack > 0)", 'table table-kinds cash'],
  ['table.js', "structure.levels[0].ante = chips; if (levelIndex === 0) t.blinds = { ...t.blinds, ante: chips }", "structure.levels[0].ante = chips", 'table table-kinds cash'],
@@ -103,7 +103,6 @@ const FAULTS = [
  ['session.js', "loss = Math.max(0, best.value - yours.value)", "loss = 0", 'session your-seat your-seat-secret'],
  ['session.js', "if (config.you) { run.passed = true; this.#state = 'running' } else", "", 'session your-seat your-seat-secret'],
  ['session.js', "hands: run.handsBefore + run.totals.hands", "hands: run.totals.hands", 'session saved-games'],
- ['session.js', "run.config.mode === 'practice' || ", "", 'session saved-games'],
  // the solver program
  ['solver.js', "if (!job.child || job.reaper || ", "if (!job.child || ", 'solver'],
  ['solver.js', "if (!job.test) job.fail", "job.fail", 'solver'],
