@@ -1,0 +1,174 @@
+'use strict'
+// The hands of the study library (docs/design-6.14.md 3.1, 3.3, 3.4): taking them in, changing, finding and showing them. Every hand is played
+// again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
+const { createHash } = require('node:crypto')
+const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
+const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js')
+
+const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
+const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
+/** What else is kept of a hand when it is known: where it comes from, and what the simulator knew about the players at that time. */
+const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'place', 'unit']
+const LONG = { title: 120, note: 5000, tag: 40, tags: 20 }, LIMIT = 50, MOST_LISTED = 500
+const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), two = (x) => Math.round(x * 100) / 100
+const no = (code, message, status = 400) => { throw refusal(status, code, message) }
+const badRequest = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
+const isTime = (x) => Number.isSafeInteger(x) && x > 0 && x < 1e13
+const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a }
+
+// ---- one hand
+
+/**
+ * What tells two hands apart: everything that was played, and the number (ref) of a hand that came from a text. The size of a chip does not matter.
+ * The first eight digits are the id of the hand, so the same hand has the same id on every PC.
+ */
+function keyOf(h, ref = null) {
+  const unit = [h.sb, h.bb, h.ante, h.straddle, ...h.players.map((p) => p.before), ...h.actions.map((a) => a.amount)].reduce(gcd, 0) || 1, sorted = (cards) => cards && [...cards].sort((a, b) => a - b)
+  const all = [h.sb / unit, h.bb / unit, h.ante / unit, h.anteType, h.straddle / unit, h.dealer, h.players.map((p) => [p.seat, p.before / unit, sorted(p.cards)]), sorted(h.board.slice(0, 3)), h.board.slice(3), h.actions.map((a) => [a.seat, a.type, a.amount / unit]), ref, h.unfinished === true]
+  return createHash('sha256').update(JSON.stringify(all)).digest('hex')
+}
+/** The ids a hand with this key can have: the first one, unless another hand has it already. */
+const idsOf = (key) => [0, 8, 16, 24].map((i) => key.slice(i, i + 8))
+/** The number that stands in the text of a hand, for a hand that has none of its own; and is a number the one of this very hand? */
+const numberOf = (h) => h.ref || String(parseInt(h.id, 16))
+const refOf = (h, number) => (number && !idsOf(keyOf(h)).some((id) => String(parseInt(id, 16)) === number) ? number : null)
+
+/** The largest mistake of the hero that a review has found: { word, loss (in big blinds) }, word is "clean" when there is none. null without a review of the hero. */
+function worstOf(h) {
+  const list = isObject(h.review) && Array.isArray(h.review.decisions) ? h.review.decisions.filter((d) => isObject(d) && d.word && (h.hero === null || d.seat === h.hero)) : []
+  if (!list.length) return null
+  return list.reduce((a, d) => ({ word: WORDS[Math.max(WORDS.indexOf(a.word), WORDS.indexOf(d.word))] || 'clean', loss: WORDS.indexOf(d.word) > 0 ? Math.max(a.loss, two(Number(d.lossBB ?? d.loss) || 0)) : a.loss }), { word: 'clean', loss: 0 })
+}
+const marked = (h, list = steps(h)) => ({ ...h, marks: marksOf(h, list, worstOf(h)?.word ?? null) })
+
+/** What stands in memory of a hand: the line of the list, and what it is searched by. */
+function shortOf(h) {
+  const p = h.players.find((x) => x.seat === h.hero)
+  return { id: h.id, title: h.title, playedAt: h.playedAt, origin: h.origin, kind: h.kind, hero: p ? { seat: p.seat, position: p.position, cards: p.cards, resultBB: h.unfinished ? null : two((p.stack - p.before) / h.bb) } : null, players: h.players.length, potBB: two(wonOf(h) / h.bb), board: h.board,
+    marks: h.marks, tags: h.tags, star: h.star, loss: worstOf(h)?.loss ?? null, text: h.text, addedAt: h.addedAt, key: h.key, more: [h.note, h.ref, ...h.players.map((x) => x.name)].filter(Boolean).join(' ') }
+}
+const lineOf = ({ addedAt, key, find, ...line }) => line
+/** A hand as it stands in the list. */
+const summary = (hand) => lineOf(wake(shortOf(hand)))
+const shared = new Map()                  // twenty thousand hands have the same few marks and tags: one copy of each word is enough
+const once = (word) => { if (shared.size > 50000) shared.clear(); if (!shared.has(word)) shared.set(word, word); return shared.get(word) }
+function wake({ more, ...h }) { h.marks = h.marks.map(once); h.tags = h.tags.map(once); h.find = [h.title, h.text, ...h.tags, more].join('\n').toLowerCase(); return h }
+
+/** The words of the user, tidy. A tag cannot have a comma, because commas stand between the tags. */
+const line = (x, most) => x.replace(/\s+/g, ' ').trim().slice(0, most).trim()
+function fieldsOf(x, h) {
+  const out = {}
+  if (x.title !== undefined) { if (typeof x.title !== 'string') badRequest(); out.title = line(x.title, LONG.title) }
+  if (x.note !== undefined) { if (typeof x.note !== 'string') badRequest(); if (x.note.length > LONG.note) no('too-long', 'This note is too long: ' + LONG.note.toLocaleString('en-US') + ' letters are possible.'); out.note = x.note.replace(/\r\n?/g, '\n').trimEnd() }
+  if (x.tags !== undefined) {
+    if (!Array.isArray(x.tags) || !x.tags.every((t) => typeof t === 'string')) badRequest()
+    const tags = new Map(); for (const t of x.tags.map((t) => line(t.replaceAll(',', ' '), LONG.tag))) if (t && !tags.has(t.toLowerCase())) tags.set(t.toLowerCase(), t)
+    out.tags = [...tags.values()]; if (out.tags.length > LONG.tags) no('too-many-tags', 'A hand can have up to ' + LONG.tags + ' tags.')
+  }
+  if (x.star !== undefined) { if (typeof x.star !== 'boolean') badRequest(); out.star = x.star }
+  if (x.hero !== undefined) { if (x.hero !== null && !h.players.some((p) => p.seat === x.hero)) no('no-seat', 'There is no player at this seat in this hand.'); out.hero = x.hero }
+  return out
+}
+
+/** The rules of the game that a hand cannot tell itself, from the settings of a session. straddle: what is posted by a player who has the chips for it. */
+function rulesOf(c, h) {
+  const cash = c?.mode === 'cash', list = c?.mode === 'tournament' ? (c.payouts === 'own' ? c.prizes : PRIZES[c.payouts]) : null, stage = c?.mode === 'practice' && c.stage ? c.stage : null
+  return { rakePercent: cash ? c.rake || 0 : 0, rakeCapBB: cash ? c.rakeCap || 0 : 0, prizes: stage ? stage.prizes.slice() : list?.length > 1 ? list.slice(0, h.players.length) : null, others: stage?.others?.length ? stage.others.map((g) => ({ ...g })) : null, straddle: cash && c.straddle ? 2 * h.bb : 0 }
+}
+
+/** A hand of the history as something put() takes. found: the answer of History.record(). */
+function fromHistory({ hand, decisions, config }) {
+  if (!hand.players.every((p) => whole(p.before, 1))) no('no-chips', 'This hand cannot be kept, because the chips of the players were not saved with it. Choose a hand that the simulator has played with this version.', 409)
+  const c = config || { mode: hand.mode }
+  return { ...hand, origin: hand.you === null ? 'simulator' : 'you', hero: hand.you, playedAt: hand.endedAt, kind: c.mode === 'tournament' || (c.mode === 'practice' && c.stage) ? 'tournament' : 'cash', rules: rulesOf(c, hand),
+    decisions: decisions.map(({ source, session, table, hand: number, ...d }) => d) }
+}
+
+// ---- the hands
+
+function create(ctx) {
+  const store = ctx.store('hands', { most: MOST, what: 'hands', form: FORM, short: shortOf, wake }), { changed = () => {} } = ctx
+  const get = (id) => (typeof id === 'string' ? store.get(id) : null), need = (id) => get(id) || no('no-hand', 'This hand is not in the library any more.', 404)
+  let counted = null                      // the numbers of the overview, until something changes
+  const moved = () => { counted = null; changed() }
+
+  /**
+   * Takes a hand in: what complete() of walk.js needs, and what is known besides (origin, hero, kind, rules, title, …). Returns { id, fresh }: a hand that is there
+   * already stays as it is. made: what complete() has given, when somebody has asked it already.
+   */
+  function take(raw, made = complete(raw)) {
+    const { hand } = made, ref = raw.ref ? refOf(hand, String(raw.ref)) : null, key = keyOf(hand, ref), ids = idsOf(key), same = ids.find((id) => store.brief(id)?.key === key)
+    if (same) return { id: same, fresh: false }
+    const id = ids.find((x) => !store.has(x)); if (!id) throw new Error('No id is left for this hand')
+    const now = Date.now(), hero = hand.players.some((p) => p.seat === raw.hero) ? raw.hero : null, { players, board, actions, winners, showdown, text, unfinished, ...about } = hand
+    const { grain, marks, decisions, review, title, note, tags, star, ...rest } = raw, own = fieldsOf({ title: title ?? '', note: note ?? '', tags: tags ?? [], star: star === true }, hand)
+    const h = { id, key, origin: ORIGINS.includes(raw.origin) ? raw.origin : 'import', ...own, addedAt: isTime(raw.addedAt) ? raw.addedAt : now, playedAt: Math.floor((isTime(raw.playedAt) ? raw.playedAt : now) / 1000) * 1000, kind: raw.kind === 'tournament' ? 'tournament' : 'cash',
+      rules: { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, ...raw.rules }, hero, marks: [], review: isObject(review) ? review : null, ...Object.fromEntries(KEPT.filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]])), ...about, board, players, actions, winners, showdown, text, ...(unfinished && { unfinished }), ...(ref && { ref }), decisions: Array.isArray(decisions) ? decisions : [] }
+    store.put(marked(h, made.steps)); moved(); return { id, fresh: true }
+  }
+  const put = (hand) => take(hand).id
+
+  /** Replaces fields: what the user can change, and "review". Returns the new hand, or null when there is none with this id. */
+  function change(id, fields) {
+    const h = get(id); if (!h) return null
+    const next = { ...h, ...fieldsOf(fields, h), ...(fields.review !== undefined && { review: isObject(fields.review) ? fields.review : null }) }
+    const out = store.change(id, fields.hero !== undefined || fields.review !== undefined ? marked(next) : next); moved(); return out
+  }
+  function remove(ids) { const n = store.remove(ids); if (n) moved(); return n }
+
+  // ---- finding
+
+  const words = (q, name) => [...new Set((q.get(name) || '').split(',').map((x) => x.trim()).filter(Boolean))]
+  /** A number of milliseconds, or a day like 2026-12-24: its first moment, or with end its last one, on the clock of this PC. */
+  function time(x, end) {
+    const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(x || ''); if (!day) return x && Number.isFinite(Number(x)) ? Number(x) : null
+    return new Date(Number(day[1]), day[2] - 1, Number(day[3]) + (end ? 1 : 0)).getTime() - (end ? 1 : 0)
+  }
+  /** Sorts by a number. What is not known (null) comes at the end. */
+  const by = (of, sign) => (a, b) => { const x = of(a), y = of(b); return x === null || y === null ? (x === null) - (y === null) : sign * (x - y) }
+  const up = (of) => by(of, 1), down = (of) => by(of, -1), result = (h) => h.hero?.resultBB ?? null
+  const SORTS = { newest: down((h) => h.playedAt), oldest: up((h) => h.playedAt), added: null, pot: down((h) => h.potBB), won: down(result), lost: up(result), loss: down((h) => h.loss) }
+
+  /** The hands that fit the filters of the list (URLSearchParams), sorted: what stands in memory of them. */
+  function find(q) {
+    const tests = [], add = (test) => tests.push(test), text = (q.get('text') || '').toLowerCase().split(/\s+/).filter(Boolean), marks = new Map(), tags = words(q, 'tag').map((t) => t.toLowerCase()), origin = words(q, 'origin'), kind = words(q, 'kind'), from = time(q.get('from')), to = time(q.get('to'), true), loss = parseFloat(q.get('loss'))
+    for (const m of words(q, 'mark')) { const { group = m, several = true } = MARKS.get(m) || {}, key = several ? m : group; if (!marks.has(key)) marks.set(key, []); marks.get(key).push(m) }
+    if (origin.length) add((h) => origin.includes(h.origin)); if (kind.length) add((h) => kind.includes(h.kind)); if (/^(1|true|yes)$/.test(q.get('star') || '')) add((h) => h.star)
+    if (from !== null) add((h) => h.playedAt >= from); if (to !== null) add((h) => h.playedAt <= to); if (loss > 0) add((h) => h.loss !== null && h.loss >= loss)
+    // of a group in which a hand can have only one mark, any of the chosen ones is enough: UTG or HJ. Of the others all must be there
+    for (const list of marks.values()) add(list.length > 1 ? (h) => h.marks.some((m) => list.includes(m)) : (h) => h.marks.includes(list[0]))
+    if (tags.length) add((h) => tags.every((t) => h.tags.some((x) => x.toLowerCase() === t))); if (text.length) add((h) => text.every((w) => h.find.includes(w)))
+    const list = store.list().filter((h) => tests.every((test) => test(h))), sort = q.get('sort'), order = Object.hasOwn(SORTS, sort || '') ? SORTS[sort] : SORTS.newest
+    return order ? list.sort(order) : list      // equal ones stay in the order in which they were added, the newest first
+  }
+
+  /** How many hands there are of everything that can be chosen: { counts, tags, marks }. */
+  function overview() {
+    if (counted) return counted
+    const list = store.list(), number = (of) => { const n = new Map(); for (const h of list) for (const x of of(h)) n.set(x, (n.get(x) || 0) + 1); return n }, marks = number((h) => h.marks), all = new Map()
+    for (const h of list) for (const t of h.tags) { const key = t.toLowerCase(), e = all.get(key); if (e) e.hands++; else all.set(key, { id: t, hands: 1 }) }
+    return (counted = { counts: { hands: list.length, reviewed: list.filter((h) => h.loss !== null).length, star: list.filter((h) => h.star).length, kind: Object.fromEntries(number((h) => [h.kind])), origin: Object.fromEntries(number((h) => [h.origin])) },
+      tags: [...all.values()].sort((a, b) => a.id.localeCompare(b.id)), marks: [...MARKS.values()].filter((m) => marks.has(m.id)).map(({ id, name, group }) => ({ id, name, group, hands: marks.get(id) })) })
+  }
+
+  const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }
+  const routes = {
+    'GET /api/library/hands': (q) => { const list = find(q), offset = count(q.get('offset'), 0, 1e9, 0); return { total: list.length, hands: list.slice(offset, offset + count(q.get('limit'), 1, MOST_LISTED, LIMIT)).map(lineOf) } },
+    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review } },
+    'POST /api/library/hand/keep': async ({ session = 'current', table = null, hand }) => {
+      if (typeof session !== 'string' || !whole(hand, 1) || (table !== null && !whole(table, 1))) badRequest()
+      const found = await ctx.history.record({ session, table, hand }); if (!found) no('no-hand', 'This hand is not in the history any more. Choose another one.', 404)
+      const { id, fresh } = take(fromHistory(found)); return { id, same: !fresh }
+    },
+    'POST /api/library/hand/change': ({ id, title, note, tags, star, hero }) => { need(id); return { hand: summary(change(id, { title, note, tags, star, hero })) } },
+    'POST /api/library/hand/delete': ({ ids }) => { if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) badRequest(); return { deleted: remove(ids) } },
+  }
+
+  return {
+    routes, view: () => ({ hands: store.count }), overview, get, put, take, change, remove, find, frames, steps, summary,
+    /** All hands as they stand in the list, newest first by the time they were added. */
+    list: () => store.list(), get count() { return store.count }, get room() { return store.room },
+  }
+}
+
+module.exports = { create, keyOf, idsOf, numberOf, refOf, worstOf, rulesOf, fromHistory, MOST, LONG, ORIGINS, SEATS }
