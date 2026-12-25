@@ -60,9 +60,10 @@ its own, and prize money: the strategy was learned for chips.
 5. The share of each choice is its learned share, made smaller the more its value is behind the best. Shares below 5 % are
    dropped. A number from the app (0 to 999) then picks one. The same question always gets the same answer.
 
-What the strategy never met while it learned is asked as what is most like it: a first raise to 20 big blinds counts like a
-third raise, because it is as large (with few chips smaller ones do too), and with a straddle a seat counts like the one that has as many players behind it. Where
-nothing was learned at all, a cautious rule says what the others do, and for its own choice only the estimates count.
+What the strategy never met while it learned is asked as what is most like it. A first raise to 20 big blinds counts like a
+third raise, because it is as large; with few chips smaller ones do too. With a straddle a seat counts like the one that has as
+many players behind it. Where nothing was learned at all, a cautious rule says what the others do, and for its own choice only
+the estimates count.
 
 The numbers that steer step 5 were chosen by calculating thousands of decisions twice with different cards: taken after the
 first calculation, how good was the choice in the second?
