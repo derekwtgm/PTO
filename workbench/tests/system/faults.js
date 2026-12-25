@@ -75,7 +75,9 @@ const FAULTS = [
  ['decision.js', "if (reply.utility !== (prizes[0] > 0 ? 'ICM' : 'chips'))", "if (false)", 'decision'],
  ['decision.js', "hero: t.players[t.actor].cards.slice()", "hero: t.players[(t.actor + 1) % t.players.length].cards.slice()", 'decision'],
  ['decision.js', "exact = c.board.length === 5 && live === 2", "exact = false", 'decision'],
- ['decision.js', "close: reply.extended === true", "close: false", 'table decision'],
+ ['decision.js', "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true", "close: false", 'table decision'],
+ ['decision.js', "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true", "close: reply.extended === true", 'table decision'],
+ ['decision.js', "if (reply.close && !reply.extended)", "if (false)", 'decision'],
  // the session: pause, stop, hold, opening step by step
  ['session.js', "    if (abort.signal.aborted || run.over || !this.playing || t.held) return\n", "", 'session'],
  ['session.js', "for (const t of this.#run.tables) { t.game.discard(); t.abort?.abort(); t.abort = null; t.yours = null; t.hint = null }", "", 'session'],

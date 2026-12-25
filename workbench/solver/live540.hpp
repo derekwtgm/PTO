@@ -138,7 +138,7 @@ inline void nearest(const Options& o, const Table& t, int to, float* w) {
 struct Prizes {
   double prize[SEATS] = {}; int places = 0; std::unordered_map<uint64_t, double> known;
   double value(const int* chips, const int* before, int seat) {
-    uint64_t key = 1469598103934665603ull; for (int i = 0; i < SEATS; i++) key = (key ^ uint64_t(uint32_t(chips[i]))) * 1099511628211ull;
+    uint64_t key = 1469598103934665603ull ^ uint64_t(seat + 1); for (int i = 0; i < SEATS; i++) key = (key ^ uint64_t(uint32_t(chips[i]))) * 1099511628211ull;
     const auto hit = known.find(key); if (hit != known.end()) return hit->second;
     int at[SEATS], n = 0, out = 0, place = 0; double sum = 0, v = 0;
     for (int i = 0; i < SEATS; i++) { if (chips[i] > 0) { at[n++] = i; sum += chips[i]; } else if (before[i] > 0) out++; }
@@ -170,8 +170,8 @@ struct Question {
   struct Step { int action, to; }; std::vector<Step> steps;
 };
 struct Choice { const char* type; int amount; double value, error; float learned; int share; bool also; double gap = 0, noise = 0; };      // gap: behind the best value; noise: standard error of that
-struct Answer {
-  std::vector<Choice> choices; int chosen = -1; long deals = 0; double error = 0, ms = 0; bool prizes = false, extended = false, learned = true; int assumed[SEATS]; double unknown = 0;
+struct Answer {      // extended: more deals were calculated; close: they were, because the two best choices were close together
+  std::vector<Choice> choices; int chosen = -1; long deals = 0; double error = 0, ms = 0; bool prizes = false, extended = false, close = false, learned = true; int assumed[SEATS]; double unknown = 0;
 };
 /** first, most: deals per decision. doubt: how far an opponent may play differently from the learned strategy. The others: see Live::weigh(); dear: the floor when prize
  *  money counts, because the strategy was learned for chips. calm, small and early were chosen by matches (tune540.cpp). The estimates expect everybody to play like us:
@@ -342,8 +342,11 @@ struct Live {
     return true;
   }
 
-  /** How many of 1,326 hands an opponent has effectively left, in tenths of a percent. */
-  int width(int i) const { double a = 0, b = 0; for (float x : range[i]) { a += x; b += double(x) * x; } return b > 0 ? int(std::lround(1000 * a * a / b / COMBOS)) : 0; }
+  /** How many hands an opponent has effectively left, in tenths of a percent of all hands that the cards we see leave possible. */
+  int width(int i) const {
+    double a = 0, b = 0; int possible = 0; for (int h = 0; h < COMBOS; h++) { const double x = range[i][h]; a += x; b += x * x; possible += !(dead & (1ull << T.first[h] | 1ull << T.second[h])); }
+    return b > 0 ? std::min(1000, int(std::lround(1000 * a * a / b / possible))) : 0;
+  }
 
   Answer decide() {
     const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat; const Legal l = table.legal(); const Spot s = asked(table, texture); const Options o = options(table, s);
@@ -355,7 +358,7 @@ struct Live {
     if (q.also == 1 ? l.canCheck : q.also && (!l.canRaise || q.also <= table.currentBet || q.also > l.maxRaiseTo || (q.also < l.minRaiseTo && q.also != l.maxRaiseTo))) { wrong = "the choice to value too is impossible"; return out; }
     struct Way { Action a; int to; }; std::vector<Way> ways;
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
-      if (a > CALL && ways.back().a > CALL && ways.back().to == o.to[a]) { out.choices.back().learned += learned[a]; continue; }      // the same bet under another name
+      if (a > CALL && !ways.empty() && ways.back().a > CALL && ways.back().to == o.to[a]) { out.choices.back().learned += learned[a]; continue; }      // the same bet under another name
       ways.push_back({ Action(a), o.to[a] });
       out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a > CALL ? o.to[a] : 0, 0, 0, learned[a], 0, false });
     }
@@ -385,7 +388,7 @@ struct Live {
           size_t a = 0, b = 1; if (sum[b] > sum[a]) std::swap(a, b);
           for (size_t k = 2; k < extra; k++) if (sum[k] > sum[a]) { b = a; a = k; } else if (sum[k] > sum[b]) b = k;
           const double gap = (sum[a] - sum[b]) / double(done), noise = std::sqrt(std::max(0., cross[std::max(a, b) * m + std::min(a, b)] / double(done) - gap * gap) / double(done));
-          if (gap < 3 * noise || learned[ways[a].a] < .5f) { most = tuning.most; out.extended = true; }
+          out.close = gap < 3 * noise; if (out.close || learned[ways[a].a] < .5f) { most = tuning.most; out.extended = true; }
         }
       }
       out.unknown = strategy.asked > asked ? double(strategy.unknown - unknown) / double(strategy.asked - asked) : 0;
@@ -407,7 +410,7 @@ struct Live {
   void mix(Answer& out, const std::vector<double>& sum, const std::vector<double>& cross, const std::vector<double>& square, size_t m, size_t own) {
     const double n = double(std::max(1L, out.deals)), base = money ? 0 : table.stack[q.seat]; size_t best = 0;
     if (out.deals) for (size_t k = 0; k < own; k++) if (sum[k] > sum[best]) best = k;
-    unit = money ? prizes.prize[0] / double(std::max(1, bankroll())) : 1;                              // about what one chip is worth
+    unit = worth();
     for (size_t k = 0; k < m; k++) if (Choice& c = out.choices[k]; out.deals) {
       const double mean = sum[k] / n; c.gap = (sum[best] - sum[k]) / n;
       c.noise = k == best ? 0 : std::sqrt(std::max(0., cross[std::max(k, best) * m + std::min(k, best)] / n - c.gap * c.gap) / n);
@@ -424,7 +427,13 @@ struct Live {
     return -1;
   }
   double unit = 1;
-  int bankroll() const { double s = 0; for (int c : q.chips) s += c; return int(s); }
+  /** What one chip is worth to us: 1, or with prizes how much our expected prize rises for each chip that comes from the others. What everybody left has already won does not count. */
+  double worth() {
+    if (!money) return 1;
+    double all = 0; for (int c : q.chips) all += c; const double many = std::max(1., std::floor(1e9 / all)), mine = q.chips[q.seat] * many, rest = all * many - mine, step = std::min(all * many / 1000, mine / 2);
+    const auto with = [&](double move) { int c[SEATS]; for (int i = 0; i < SEATS; i++) c[i] = int(std::lround(i == q.seat ? mine + move : q.chips[i] * many * (1 - move / rest))); return prizes.value(c, c, q.seat); };
+    return std::max((with(step) - with(-step)) / (2 * step) * many, 1e-6 * prizes.prize[0] / all);      // never quite 0, also when all places left win the same
+  }
 };
 
 // ---------------------------------------------------------------- one question from the program
@@ -444,8 +453,8 @@ inline bool ask(std::istream& in, Question& q) {
 
 inline void print(const Question& q, const Answer& a, const char* build) {
   const Choice& c = a.choices[size_t(a.chosen)];
-  std::printf("{\"build\":\"%s\",\"mode\":\"5.40\",\"id\":%d,\"type\":\"%s\",\"amount\":%d,\"roll\":%d,\"samples\":%ld,\"se\":%.12g,\"ms\":%.5f,\"extended\":%s,\"learned\":%s,\"utility\":\"%s\",\"choices\":[",
-    build, q.id, c.type, c.amount, q.roll, a.deals, a.error, a.ms, a.extended ? "true" : "false", a.learned ? "true" : "false", a.prizes ? "ICM" : "chips");
+  std::printf("{\"build\":\"%s\",\"mode\":\"5.40\",\"id\":%d,\"type\":\"%s\",\"amount\":%d,\"roll\":%d,\"samples\":%ld,\"se\":%.12g,\"ms\":%.5f,\"extended\":%s,\"close\":%s,\"learned\":%s,\"utility\":\"%s\",\"choices\":[",
+    build, q.id, c.type, c.amount, q.roll, a.deals, a.error, a.ms, a.extended ? "true" : "false", a.close ? "true" : "false", a.learned ? "true" : "false", a.prizes ? "ICM" : "chips");
   for (size_t k = 0; k < a.choices.size(); k++) { const Choice& x = a.choices[k]; std::printf("%s{\"type\":\"%s\",\"amount\":%d,\"value\":%.12g,\"share\":%d%s}", k ? "," : "", x.type, x.amount, x.value, x.share, x.also ? ",\"also\":true" : ""); }
   std::printf("],\"assumed\":["); for (int i = 0; i < SEATS; i++) std::printf("%s%d", i ? "," : "", a.assumed[i]); std::printf("]}");
 }

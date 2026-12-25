@@ -7,6 +7,8 @@
 //   L hands seed straddle <live540.dat>   -> plays hands after the learned strategy: decisions before the flop, how many of them it has no answer for
 //   C stack <live540.dat>                 -> the first of six players goes all-in, the second calls: the per mille of all hands that the third believes the caller can hold
 //   V stack raise <live540.dat>           -> the last of six players raises to so many big blinds: percent of all hands with which the big blind goes all-in, and the share of all-in with seven two
+//   P chips*8 prizes*8                    -> the expected prize of every seat, all asked from the same table of prizes
+//   W <live540.dat>                       -> an opponent who can hold every hand that the visible cards leave possible: per mille of all hands, before the flop, on flop, turn and river
 //   N stack <live540.dat>                 -> the first of six players goes all-in: with how many of the 169 hands the second meets something never learned, and how often the best estimate then does not get the largest share
 #include <iostream>
 #include <map>
@@ -79,6 +81,25 @@ static void caller(int stack, const std::string& file) {
   Tuning plain; plain.rollouts = false; Live g(strategy, plain, q); if (!g.replay()) std::cout << g.wrong << "\n"; else std::cout << g.decide().assumed[4] << "\n";
 }
 
+static void prizes() {
+  Prizes p; int chips[SEATS]; for (int& c : chips) std::cin >> c;
+  for (int i = 0; i < SEATS; i++) { std::cin >> p.prize[i]; if (p.prize[i] > 0) p.places = i + 1; }
+  for (int i = 0; i < SEATS; i++) std::cout << (chips[i] ? p.value(chips, chips, i) : 0) << (i < SEATS - 1 ? " " : "\n");
+}
+
+static void anything(const std::string& file) {
+  Policy policy; if (!policy.open(file.c_str())) { std::cout << "no file\n"; return; }
+  const Strategy rule(policy); const int board[5] = { 0, 5, 10, 15, 20 };
+  for (int n : { 0, 3, 4, 5 }) {
+    Question q; q.chips[0] = q.chips[1] = 2500; q.seat = 1; q.dealer = 0; q.card[0] = 51; q.card[1] = 46; q.n = n; std::copy(board, board + 5, q.board); q.steps = { { 1, 0 } };
+    for (int street = 3; street <= n; street++) q.steps.insert(q.steps.end(), { { 1, 0 }, { 1, 0 } });
+    if (n) q.steps.pop_back();      // after the flop the big blind acts first
+    Live g(rule, Tuning{}, q); if (!g.replay()) { std::cout << g.wrong << "\n"; return; }
+    for (int h = 0; h < COMBOS; h++) g.range[0][h] = g.dead & (1ull << T.first[h] | 1ull << T.second[h]) ? 0 : 1;
+    std::cout << g.width(0) << (n < 5 ? " " : "\n");
+  }
+}
+
 static void never(int stack, const std::string& file) {
   Policy policy; if (!policy.open(file.c_str())) { std::cout << "no file\n"; return; }
   const Strategy strategy(policy); Tuning quick; quick.first = quick.most = 1024; int hands = 0, wrong = 0; std::set<int> seen;
@@ -112,6 +133,8 @@ int main() {
       int n, more = 0; uint64_t seed = 0; std::string file; std::cin >> n; if (kind == 'L') std::cin >> seed; if (kind == 'L' || kind == 'V') std::cin >> more; std::getline(std::cin >> std::ws, file);
       kind == 'L' ? learned(n, seed, more, file) : kind == 'C' ? caller(n, file) : kind == 'V' ? huge(n, more, file) : never(n, file); continue;
     }
+    if (kind == 'P') { prizes(); continue; }
+    if (kind == 'W') { std::string file; std::getline(std::cin >> std::ws, file); anything(file); continue; }
     if (kind == 'G' || kind == 'S') { int n; uint64_t seed; std::cin >> n >> seed; kind == 'G' ? grouping(n, seed) : situations(n, seed); continue; }
     if (kind == 'E') { Board b; int c[7]; for (int& x : c) std::cin >> x; uint8_t u[5]; for (int i = 0; i < 5; i++) u[i] = uint8_t(c[i + 2]); b.set(u, 5); std::cout << b.of(c[0], c[1]) << "\n"; continue; }
     int seats, button, anteKind, chips[8], card[16], board[5], n; Stakes k; std::cin >> seats >> button >> k.sb >> k.bb >> k.ante >> anteKind >> k.straddle; k.bigBlindAnte = anteKind == 1;

@@ -187,7 +187,7 @@ id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips×8  card ca
 - `chips`: what each seat had **before** the hand, before ante and blinds; 0 = no player.
 - `prizes`: eight amounts from first place down; all 0 = chips count.
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 0 = none, 1 = to call, else a raise
-  (whole bet). The solver itself never just calls the big blind when two or more players are still to come.
+  (whole bet). The solver itself is never the first to just call the big blind when two or more players are still to come.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
   `app/engine` and refuses (exit 2) when a step is impossible or another seat would have to act.
 
@@ -195,15 +195,16 @@ The answer is one JSON object:
 
 ```json
 {"build":"<16 hex>","mode":"5.40","id":7,"type":"raise","amount":250,"roll":412,"samples":4096,"se":3.1,"ms":61.2,
- "extended":false,"learned":true,"utility":"chips","choices":[{"type":"fold","amount":0,"value":0,"share":0},
+ "extended":false,"close":false,"learned":true,"utility":"chips","choices":[{"type":"fold","amount":0,"value":0,"share":0},
  {"type":"raise","amount":250,"value":31.4,"share":1000}],"assumed":[-1,1000,212,-1,-1,-1,-1,-1]}
 ```
 
 `value`: estimated result in chips compared with folding now, or the expected prize. `share`: how often this choice is taken,
 per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
-list, exceed `roll`. `assumed`: per seat how many of all hands the opponent can effectively still hold, per mille (1000 = nothing
-known yet, -1 = not in the hand or our own seat). `samples` 0 only when there is a single choice. A choice from `also` that the
-solver would not consider itself carries `"also":true` and share 0. `learned:false`: the strategy has never seen such a
+list, exceed `roll`. `assumed`: per seat how many of all hands without a card known to us the opponent can effectively still hold,
+per mille (1000 = nothing known yet, -1 = not in the hand or our own seat). `samples` 0 only when there is a single choice. A choice from `also` that the
+solver would not consider itself carries `"also":true` and share 0. `extended`: four times as many deals, because the best two
+estimates were close (`close`) or because the strategy takes the best one less than half of the time. `learned:false`: the strategy has never seen such a
 situation; the estimates alone decide.
 
 `decision.check(reply, question)` refuses the answer unless id, build and utility match, every number is finite, the shares
@@ -285,7 +286,7 @@ takes is in no statistics.
 - An action is carried out only when the table is playing, it is the user's turn, `hand` and `revision` are the present ones, and the
   action is legal. Otherwise it is refused with a sentence and nothing changes. A double click can therefore never act twice.
 - `POST /api/table/hint` asks the solver for the user's seat (the same question as for any other seat). The answer appears in `turn.hint`:
-  all choices, and as `type` and `amount` the one the solver takes most often. Help and review always come from 5.40.
+  all choices, `learned`, and as `type` and `amount` the one the solver takes most often. Help and review always come from 5.40.
 - `decision` stays `null` in the table view for the whole session: the user's own play is shown in `review`, that of the others in the replay.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.

@@ -92,7 +92,7 @@ function sameQuestion(reply, id, c, build, prizes, numbers) {
 
 const decided = (reply, c, chosen) => {
   const paid = paidFor(reply.type, reply.amount, c)
-  return { type: reply.type, amount: reply.amount, paid, allIn: paid > 0 && paid === c.rows[c.seat][0], samples: reply.samples, close: reply.extended === true, value: chosen.value, se: reply.se, solverMs: reply.ms, utility: reply.utility }
+  return { type: reply.type, amount: reply.amount, paid, allIn: paid > 0 && paid === c.rows[c.seat][0], samples: reply.samples, close: (reply.mode === '5.40' ? reply.close : reply.extended) === true, value: chosen.value, se: reply.se, solverMs: reply.ms, utility: reply.utility }
 }
 
 /**
@@ -102,7 +102,8 @@ const decided = (reply, c, chosen) => {
 function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   const chosen = sameQuestion(reply, id, c, build, prizes, ['se', 'ms', 'samples'])
   if (reply.mode !== '5.40' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
-  for (const k of ['learned', 'extended']) if (typeof reply[k] !== 'boolean') bad('a remark is missing')
+  for (const k of ['learned', 'extended', 'close']) if (typeof reply[k] !== 'boolean') bad('a remark is missing')
+  if (reply.close && !reply.extended) bad('a close decision was not looked at longer')
   const own = reply.choices.filter((x) => x.also === undefined), extra = reply.choices.filter((x) => x.also !== undefined)
   const asked = (x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also
   if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || !asked(x))) bad('it lists a choice nobody asked for')

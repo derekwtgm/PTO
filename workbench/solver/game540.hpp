@@ -288,7 +288,7 @@ inline Options options(const Table& t, bool shove) {
   } else if (t.raises == 0) { add(SMALL, pot * .33); add(BIG, pot * .75); }
   else add(SMALL, t.currentBet + pot * .65);
   if (shove) { o.mask |= 1 << ALLIN; o.to[ALLIN] = cap; }
-  if (t.street == 0 && t.raises == 0 && t.callers == 0 && bits(t.pending) > 2) { o.mask &= ~(1 << CALL); o.rare = 1 << CALL; }      // first in with two or more players behind: raise or fold
+  if (t.street == 0 && t.raises == 0 && t.callers == 0 && bits(t.pending) > 2 && !l.canCheck) { o.mask &= ~(1 << CALL); o.rare = 1 << CALL; }      // first in with two or more players behind: raise or fold
   return o;
 }
 

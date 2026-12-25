@@ -119,6 +119,17 @@ test('In a situation it never met while it learned, only the estimates count, as
   }
 })
 
+test('Prize money: all seats together expect exactly all prizes, also when the same table is asked for one seat after the other', () => {
+  for (const [chips, prizes] of [[[4000, 1500, 1500, 400], [5000, 3000, 2000]], [[1800, 1600], [5000, 3000, 2000]], [[2500, 2500, 2500, 2500, 2500, 2500, 2500, 2500], [10000]], [[100, 90000, 3000], [2500, 2500, 2500, 2500]]]) {
+    const eight = (x) => [...x, ...new Array(8 - x.length).fill(0)], out = probe(['P ' + eight(chips).join(' ') + ' ' + eight(prizes).join(' ')])[0].split(' ').map(Number), open = prizes.slice(0, chips.length).reduce((a, b) => a + b)
+    assert.ok(Math.abs(out.reduce((a, b) => a + b) - open) < 0.1, out.join()); for (const [i, a] of chips.entries()) for (const [j, b] of chips.entries()) if (a > b) assert.ok(out[i] >= out[j], 'more chips are worth more: ' + out)
+  }
+})
+
+test('Who can still hold every hand holds "all hands", also when some cards can be seen', needsData, () => {
+  assert.deepEqual(probe(['W ' + DATA])[0].split(' ').map(Number), [1000, 1000, 1000, 1000])
+})
+
 test('The live mode can be compiled for Windows too, whose headers take short names like "far"', { skip: spawnSync(WINDOWS, ['--version']).status === 0 ? false : WINDOWS + ' is missing' }, () => {
   const r = spawnSync(WINDOWS, ['-std=c++20', '-fsyntax-only', '-I', path.join(__dirname, '../../solver'), '-x', 'c++', '-'], { input: '#include <windows.h>\n#include "live540.hpp"\nint main() { return em540::live("0"); }\n', encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr.split('\n').filter((l) => l.includes('error')).join('\n'))

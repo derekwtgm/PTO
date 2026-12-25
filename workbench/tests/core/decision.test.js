@@ -230,7 +230,7 @@ test('a good answer of 5.40 is accepted and described completely', () => {
   games(40, (g, id, config) => {
     const q = g.question(id), r = think(q), d = g.read(q, r), me = g.t.players[g.t.actor], live = g.t.players.map((p, i) => i).filter((i) => !g.t.players[i].folded && i !== g.t.actor)
     assert.equal(d.paid, D.paidFor(r.type, r.amount, q.view)); assert.equal(d.allIn, d.paid > 0 && d.paid === me.stack)
-    assert.deepEqual({ ...d, paid: 0, allIn: 0 }, { type: r.type, amount: r.amount, paid: 0, allIn: 0, samples: r.samples, close: r.extended, value: r.choices.find((x) => x.type === r.type && x.amount === r.amount).value, se: 3.5, solverMs: 12.5, utility: config.payouts === 'top3' ? 'ICM' : 'chips', exact: false, mode: '5.40', learned: r.learned,
+    assert.deepEqual({ ...d, paid: 0, allIn: 0 }, { type: r.type, amount: r.amount, paid: 0, allIn: 0, samples: r.samples, close: r.close, value: r.choices.find((x) => x.type === r.type && x.amount === r.amount).value, se: 3.5, solverMs: 12.5, utility: config.payouts === 'top3' ? 'ICM' : 'chips', exact: false, mode: '5.40', learned: r.learned,
       choices: r.choices.map(({ type, amount, value, share }) => ({ type, amount, value, share })), assumed: live.map((seat) => ({ seat, permille: r.assumed[seat] })) })
     raises += d.type === 'raise'; allIns += d.allIn; close += d.close; unknown += !d.learned; never += d.choices.some((x) => x.share === 0)
   })
@@ -251,6 +251,7 @@ test('every kind of unusable answer of 5.40 is refused with the right reason', (
     ['bad-reply', { ...good, utility: 'ICM' }], ['bad-reply', { ...good, utility: undefined }], ['bad-reply', { ...good, se: NaN }], ['bad-reply', { ...good, se: -1 }], ['bad-reply', { ...good, ms: null }], ['bad-reply', { ...good, samples: undefined }], ['bad-reply', { ...good, samples: '4096' }], ['bad-reply', { ...good, samples: -4096 }],
     ['unsupported', { ...good, samples: 4095 }], ['unsupported', { ...good, samples: 0 }], ['unsupported', { ...good, samples: 16384 }], ['unsupported', { ...good, samples: 4096, extended: true }], ['unsupported', { ...good, samples: 32768, extended: true }],
     ['bad-reply', { ...good, learned: undefined }], ['bad-reply', { ...good, learned: 1 }], ['bad-reply', { ...good, extended: undefined }], ['bad-reply', { ...good, extended: 'no' }],
+    ['bad-reply', { ...good, close: undefined }], ['bad-reply', { ...good, close: 1 }], ['bad-reply', { ...good, close: true }],                 // close means that it was looked at longer
     ['bad-reply', { ...good, choices: [] }], ['bad-reply', { ...good, choices: undefined }], ['bad-reply', { ...good, choices: {} }], ['bad-reply', { ...good, choices: new Array(9).fill(good.choices[0]) }], ['bad-reply', { ...good, choices: [null] }], ['bad-reply', extra(good.choices[0])],
     ['bad-reply', change(1, { value: Infinity })], ['bad-reply', change(1, { value: undefined })], ['bad-reply', change(0, { value: '0' })],
     ['bad-reply', change(0, { share: good.choices[0].share + 1 })], ['bad-reply', change(0, { share: good.choices[0].share - 1 })], ['bad-reply', change(0, { share: undefined })], ['bad-reply', change(0, { share: String(good.choices[0].share) })],
@@ -262,7 +263,7 @@ test('every kind of unusable answer of 5.40 is refused with the right reason', (
     ['bad-reply', { ...good, assumed: undefined }], ['bad-reply', { ...good, assumed: good.assumed.slice(1) }], ['bad-reply', { ...good, assumed: [...good.assumed, -1] }], ['bad-reply', assumed(me, 500)], ['bad-reply', assumed(out, 500)], ['bad-reply', assumed(7, 0)],
     ['bad-reply', assumed(rival, -1)], ['bad-reply', assumed(rival, 1001)], ['bad-reply', assumed(rival, 2.5)], ['bad-reply', assumed(rival, null)],
   ]
-  assert.equal(code(() => g.read(q, good)), 'accepted')
+  assert.equal(code(() => g.read(q, good)), 'accepted'); for (const close of [true, false]) assert.equal(g.read(q, { ...good, extended: true, samples: 16384, close }).close, close, 'looked at longer, for one reason or the other')
   for (const [want, reply] of cases) assert.equal(code(() => g.read(q, reply)), want, JSON.stringify(reply))
   assert.equal(code(() => g.read(q, only({ type: 'raise', amount: minRaiseTo + 33 }))), 'accepted'); assert.equal(code(() => g.read(q, assumed(rival, 0))), 'accepted')
 
@@ -280,10 +281,10 @@ test('every kind of unusable answer of 5.40 is refused with the right reason', (
 
 test('one choice needs no calculated hands; the shares and the roll decide which choice counts', () => {
   const g = game({ seats: 3 }); g.deal(); const q = g.question(1), base = think(q), list = (...shares) => { const names = [['fold', 0], ['call', 0], ['raise', 300]]; return shares.map((share, i) => ({ type: names[i][0], amount: names[i][1], value: i, share })) }
-  const of = (roll, shares, pick) => { const c = list(...shares); return code(() => D.check({ ...base, roll, extended: false, samples: 4096, type: c[pick].type, amount: c[pick].amount, choices: c }, 1, q.view, { build: BUILD, luck: { roll } })) }
+  const of = (roll, shares, pick) => { const c = list(...shares); return code(() => D.check({ ...base, roll, extended: false, close: false, samples: 4096, type: c[pick].type, amount: c[pick].amount, choices: c }, 1, q.view, { build: BUILD, luck: { roll } })) }
   for (const [roll, shares, pick] of [[0, [1, 999, 0], 0], [1, [1, 999, 0], 1], [999, [1, 999, 0], 1], [0, [0, 0, 1000], 2], [499, [500, 250, 250], 0], [500, [500, 250, 250], 1], [749, [500, 250, 250], 1], [750, [500, 250, 250], 2], [999, [1000, 0, 0], 0]])
     for (const k of [0, 1, 2]) assert.equal(of(roll, shares, k), k === pick ? 'accepted' : 'bad-reply', JSON.stringify([roll, shares, k]))
-  const one = { ...base, type: 'call', amount: 0, extended: false, choices: [{ type: 'call', amount: 0, value: 0, share: 1000 }] }
+  const one = { ...base, type: 'call', amount: 0, extended: false, close: false, choices: [{ type: 'call', amount: 0, value: 0, share: 1000 }] }
   assert.equal(code(() => g.read(q, { ...one, samples: 0 })), 'accepted'); for (const samples of [1, 4096, 16384]) assert.equal(code(() => g.read(q, { ...one, samples })), 'unsupported')
 })
 

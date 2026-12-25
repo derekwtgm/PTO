@@ -25,15 +25,16 @@ Nothing is learned on the PC of the user.
   raise, all-in. After the flop: a third and three quarters of the pot, one size for a raise, all-in when at most about
   three pots are left. A bet that takes most of the stack becomes all-in. Opponents take in one of five raises 0.7 to 2.2
   times as much and now and then do something odd, so that the answers to that are learned too.
-- **Situations:** 361,920, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30 (river). A
-  situation is made of position, number of players, what was done, who raised first (somebody with few or with many players
+- **Situations:** 361,920 can be told apart, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30
+  (river). 115,616 of them came up often enough to be in the shipped file; the others are rare or impossible. A situation is
+  made of position, number of players, what was done, who raised first (somebody with few or with many players
   behind), the price of a call, the stack in relation to the pot, and the kind of board. Chips between two fixed points are
   mixed from both. All hands of one situation have the same choices: `tests/solver/rules.test.js` checks that, because
   learning goes wrong without it.
 - **Groups of hands:** on the flop by how the hand develops on all turns and rivers, on turn and river by the share of
   better hands, before the river also by the kind of draw.
 
-**To learn again** (Linux, about 1 GB of memory; more minutes give a better strategy, and every run a slightly different one):
+**To learn again** (Linux, about 1.8 GB of memory; more minutes give a better strategy, and every run a slightly different one):
 
 ```sh
 g++ -std=c++20 -O3 -march=native -fno-math-errno train540.cpp -o train540 -lpthread
@@ -55,7 +56,7 @@ its own, and prize money: the strategy was learned for chips.
    A small part (8 %) is kept for "plays differently", so no hand is ever quite impossible. After a raise far beyond the
    usual sizes, for example all-in with 100 big blinds, those hands count more that would also have called such a bet.
 3. The rest of the hand is dealt 4,096 times, and every choice is played to the end with the same cards; everybody follows
-   the learned strategy. When the two best are close, or the best is something the strategy rarely does, 16,384 times.
+   the learned strategy. When the two best are close, or the strategy takes the best one less than half of the time, 16,384 times.
    For our own later turns two ways are tried: after the learned strategy, and without another chip. The better one counts,
    so a check does not look worse than giving up at once.
 4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).

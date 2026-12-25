@@ -24,7 +24,7 @@ class Quiet extends EventEmitter {
     const r = l.canRaise && h % 100 < 18 ? choose({ wire }, 'raise', [least, Math.min(l.maxRaiseTo, least + q.bb), Math.min(l.maxRaiseTo, 3 * least), l.maxRaiseTo][(h >>> 8) % (h % 100 < 3 ? 4 : 3)]) : choose({ wire }, l.canCheck ? 'check' : h % 100 < 45 ? 'fold' : 'call')
     const mine = r.choices.at(-1), others = r.choices.slice(0, -1); Object.assign(mine, { value: of(1) % 900, share: 1000 }); others.forEach((c, i) => { if (c.type !== 'fold') c.value = of(i + 2) % 900 })
     if (this.mind > 1 && q.roll < 1000 - 3 * others.length) { mine.share -= 3 * others.length; for (const c of others) c.share = 3 }
-    return { ...r, choices: [mine, ...others], samples: others.length ? [4096, 16384][of(20) % 2] : 0, extended: others.length > 0 && of(20) % 2 === 1, learned: of(21) % 3 > 0, se: of(22) % 50, ms: this.mind * 7, assumed: r.assumed.map((x, i) => x < 0 ? x : of(30 + i) % 1001) }
+    return { ...r, choices: [mine, ...others], samples: others.length ? [4096, 16384][of(20) % 2] : 0, extended: others.length > 0 && of(20) % 2 === 1, close: others.length > 0 && of(20) % 4 === 3, learned: of(21) % 3 > 0, se: of(22) % 50, ms: this.mind * 7, assumed: r.assumed.map((x, i) => x < 0 ? x : of(30 + i) % 1001) }
   }
 }
 
@@ -64,7 +64,9 @@ async function play(config, { hands, mind = 1, swap = () => [], time = () => 0, 
 const searched = { views: 0, hidden: 0, shown: 0 }
 function look(v, t, game, history) {
   const text = JSON.stringify(v), { players } = game.t, watching = !players[0].cards.length; searched.views++
-  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)"/.test(text), text)
+  // help and review are about the user's own seat: there it is told whether the solver has learned something like it, and nothing else
+  const own = (x) => x && { ...x, learned: undefined }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
+  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)"/.test(rest), rest)
   players.forEach(({ cards: [a, b], folded }, i) => {
     if (i === 0 || a === undefined) return
     const pair = text.includes('[' + a + ',' + b + ']') || text.includes('[' + b + ',' + a + ']'), open = watching || (t.result?.showdown === true && !folded)

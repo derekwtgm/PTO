@@ -32,7 +32,7 @@ function answer(q, luck, style = 'usual') {
   const choices = list.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : value(), share: shares[i] }))
   let left = q.luck.roll; const chosen = choices.find((x) => (left -= x.share) < 0)
   if (q.also && !choices.some((x) => x.type === 'raise' && x.amount === q.also)) choices.push({ type: 'raise', amount: q.also, value: value(), share: 0, also: true })
-  return { ...base, mode: '5.40', type: chosen.type, amount: chosen.amount, roll: q.luck.roll, samples: choices.length === 1 ? 0 : base.extended ? 16384 : 4096, learned: luck.below(20) > 0, choices, assumed: c.rows.map((r, seat) => r[3] || seat === c.seat ? -1 : luck.below(1001)) }
+  return { ...base, close: base.extended && luck.below(5) > 0, mode: '5.40', type: chosen.type, amount: chosen.amount, roll: q.luck.roll, samples: choices.length === 1 ? 0 : base.extended ? 16384 : 4096, learned: luck.below(20) > 0, choices, assumed: c.rows.map((r, seat) => r[3] || seat === c.seat ? -1 : luck.below(1001)) }
 }
 
 // A solver sees only the line of a question. The stand-in needs the question itself, so it remembers what the tables have asked.

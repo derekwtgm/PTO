@@ -53,9 +53,9 @@ export class Choices {
     if (!this.full) return
     const [note, ahead] = this.compare(d, list, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
     // 5.40 only: what it mostly takes is not always the choice with the best number
-    const usual = list.reduce((a, c) => (c.share > (a ? a.share : 0) ? c : a), null), behind = !!usual && list.some((c) => c.ev > usual.ev + 0.005)
-    show(this.mix, mixed && d.learned !== false && (behind || (ahead < 0 && word === 'chosen') || list.filter((c) => c.share > 0).length > 1))
-    put(this.mix, 'The solver mixes its play so that it cannot be read, and it also follows what it has learned. So it does not always take the best estimate.')
+    const usual = usually(list), behind = !!usual && list.some((c) => c.ev > usual.ev + 0.005), known = d.learned !== false
+    show(this.mix, mixed && (list.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))))
+    put(this.mix, 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
   /** ["The next best choice, call, looked 0.80 BB worse.", 0.8] */
   compare(d, list, size, prize) {
@@ -77,13 +77,16 @@ export function wouldDo(choice, bigBlind, allIn, bet) {
   const c = obj(choice)
   return c.type === 'raise' ? allIn ? 'go all-in' : (bet ? 'bet ' : 'raise to ') + bb(c.amount, bigBlind) + BB : str(c.type, DASH)
 }
+/** The choice that 5.40 takes most often */
+const usually = (choices) => arr(choices).reduce((a, c) => (obj(c).share > (a ? a.share : 0) ? c : a), null)
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
   if (loss === null || !best.type) return 'The solver has no estimate for this decision.'
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
-  const other = wouldDo(best, bigBlind, false, unbet(d))
-  return loss < 0.005 ? 'To ' + other + ' looked just as good to the solver.' : 'To ' + other + ' looked better to the solver. Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
+  const other = wouldDo(best, bigBlind, false, unbet(d)), usual = usually(d.choices), same = !!usual && usual.type === d.type && (usual.amount || 0) === (d.amount || 0)
+  if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
+  return 'To ' + other + (same ? ' had the better estimate, but the solver would usually do what you did.' : ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
 }
 
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */
@@ -108,7 +111,7 @@ export class DecisionView {
     const old = d.mode === '5.39', own = d.by === 'you', lines = holding(d.assumed, (seat) => this.known.names[seat] || 'Seat ' + (seat + 1)).join('\n')
     this.choices.update(d, table, { word: own ? 'your choice' : 'chosen' })
     show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
-    show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver never met it while it learned, so only the estimate counted.')
+    show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver met nothing like it while it learned, so only the estimates counted.')
     show(this.time.node, num(d.ms) !== null); put(this.time.value, ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
     put(this.basis.value, d.exact ? 'every possible hand of the opponent, ' + whole(d.samples) + ' in all' : num(d.samples) ? whole(d.samples) + ' calculated hands' + (old ? '' : ', each played to its end') : own && !arr(d.choices).length ? 'nothing, because the solver did not answer in time' : 'nothing to calculate, there was only one choice')
     show(this.others.node, !!lines); put(this.others.value, lines)

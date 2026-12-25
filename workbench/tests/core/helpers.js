@@ -123,7 +123,7 @@ function brain540(wire) {
   const list = choices.map((x, i) => ({ ...x, value: x.type === 'fold' ? 0 : value(x.type + x.amount), share: shares[i] })), extra = q.also === 1 ? { type: 'call', amount: 0 } : { type: 'raise', amount: q.also }
   let left = q.roll; const chosen = list.find((x) => (left -= x.share) < 0), extended = list.length > 1 && h % 7 === 0
   if (q.also && !list.some((x) => x.type === extra.type && x.amount === extra.amount)) list.push({ ...extra, value: value(extra.type + extra.amount), share: 0, also: true })
-  return { build: BUILD, mode: '5.40', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.roll, samples: list.length === 1 ? 0 : extended ? 16384 : 4096, se: 3.5, ms: 12.5, extended, learned: h % 5 > 0,
+  return { build: BUILD, mode: '5.40', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.roll, samples: list.length === 1 ? 0 : extended ? 16384 : 4096, se: 3.5, ms: 12.5, extended, close: extended && h % 3 > 0, learned: h % 5 > 0,
     utility: q.prizes[0] > 0 ? 'ICM' : 'chips', choices: list, assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : q.steps.length ? hash(h + ' ' + i) % 1001 : 1000) }
 }
 
@@ -134,7 +134,7 @@ const think = ({ wire, old }) => old ? brain539(wire) : brain540(wire)
 function choose(q, type, amount = 0) {
   const r = think(q), others = r.choices.filter((x) => !x.also && (x.type !== type || x.amount !== amount))
   if (q.old) return { ...r, type, amount, choices: [...others.map((x) => ({ ...x, value: 1 })), { type, amount, value: 7 }] }
-  return { ...r, type, amount, extended: false, samples: others.length ? 4096 : 0, choices: [...others.map((x) => ({ ...x, share: 0 })), { type, amount, value: 7, share: 1000 }] }
+  return { ...r, type, amount, extended: false, close: false, samples: others.length ? 4096 : 0, choices: [...others.map((x) => ({ ...x, share: 0 })), { type, amount, value: 7, share: 1000 }] }
 }
 
 // ------------------------------------------------------------------ stand-ins

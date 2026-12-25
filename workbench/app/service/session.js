@@ -120,7 +120,7 @@ class Session extends EventEmitter {
     this.emit('change')
     try {
       const d = t.game.read(q, (await this.#background(q)).reply), best = [...d.choices].sort((a, b) => b.share - a.share)[0]
-      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, q.view.bb), share: x.share / 10 })) })
+      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: d.learned, choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, q.view.bb), share: x.share / 10 })) })
     } catch { Object.assign(hint, { state: 'failed', text: 'The solver could not answer. Please try again.' }) }
     if (t.hint === hint) this.emit('change')
   }
@@ -140,7 +140,7 @@ class Session extends EventEmitter {
     const work = this.#background(question).then(({ reply }) => {
       const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value)
       Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, best: { type: best.type, amount: best.amount }, loss })
-      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: worth(loss, d, d.bb), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}) })) }
+      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: worth(loss, d, d.bb), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}) })) }
     }).catch(() => {})      // left out: the user has lost nothing
     t.reviews.push(work)
   }

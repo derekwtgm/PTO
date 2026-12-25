@@ -121,7 +121,7 @@ test('help: the choice the solver takes most often, and all choices, from the sa
     const one = askHint(s); assert.deepEqual(at(s).turn.hint, { state: 'asking', text: 'The solver is thinking' }); const two = askHint(s); await Promise.all([one, two]); assert.equal(solver.asked, before + 1, 'asked twice')
     const q = solver.log.at(-1), g = brain540(q.wire), { hint } = at(s).turn, prize = over.payouts === 'top3', unit = prize ? 100 : t.bb
     assert.equal(q.old, false, 'help always comes from 5.40'); assert.equal(q.wire.split(' ')[31 + t.board.length], '0')
-    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', choices: g.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10 })) })
+    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', learned: g.learned, choices: g.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10 })) })
     await askHint(s); assert.equal(solver.asked, before + 1); assert.equal(at(s).decision, null); move(s, t.turn.canCheck ? 'check' : 'call'); assert.ok(!at(s).turn); await myTurn(s); assert.equal(at(s).turn.hint, null, 'help belongs to one turn'); s.stop()
   }
 })
@@ -159,7 +159,7 @@ test('the review: every decision of the user with its values, the best choice an
       assert.deepEqual([review.length, records.length], [did.length, did.length])
       did.forEach((d, i) => {
         const r = brain540(d.wire), best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value
-        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, evUnit: prize ? 'prize' : 'bb', choices: r.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c === yours ? { yours: true } : {}) })) })
+        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, evUnit: prize ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c === yours ? { yours: true } : {}) })) })
         const h = records[i]; assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.old], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, '5.40', false]); rows++
         if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
       })

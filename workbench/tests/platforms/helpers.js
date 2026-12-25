@@ -112,7 +112,7 @@ function brain(question) {
   const weight = choices.map(([type], i) => pick(i, 4) * (type === 'fold' || type === 'raise' ? 1 : 6)), share = weight.map((x) => Math.floor(1000 * x / Math.max(1, add(weight)))), extended = choices.length > 1 && h % 7 === 0
   share[weight.indexOf(Math.max(...weight))] += 1000 - add(share)
   let left = q.roll; const taken = share.findIndex((x) => (left -= x) < 0)
-  return { ...reply, mode: '5.40', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, samples: choices.length < 2 ? 0 : extended ? 16384 : 4096, extended, learned: h % 11 > 0,
+  return { ...reply, mode: '5.40', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, samples: choices.length < 2 ? 0 : extended ? 16384 : 4096, extended, close: extended && h % 3 > 0, learned: h % 11 > 0,
     choices: choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, share: share[i] })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
 }
 

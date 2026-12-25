@@ -172,8 +172,9 @@ test('the blinds go up after every eighth hand of a tournament, and not at a tab
 })
 
 for (const solver of WAYS) test('a close decision is marked as one: the solver looked at more deals (' + solver + ')', () => {
-  const g = make({ solver }); g.deal(); const [usual, more] = solver === '5.39' ? [16384, 32768] : [4096, 16384], one = (extended) => { const k = g.issue(nextId++, 0), r = choose(k, 'call'); return g.commit(k, { reply: { ...r, extended, samples: extended ? more : usual } }, 1) }
+  const g = make({ solver }); g.deal(); const [usual, more] = solver === '5.39' ? [16384, 32768] : [4096, 16384], one = (extended, close = extended) => { const k = g.issue(nextId++, 0), r = choose(k, 'call'); return g.commit(k, { reply: { ...r, extended, ...(solver === '5.40' ? { close } : {}), samples: extended ? more : usual } }, 1) }
   assert.equal(one(true).close, true); assert.equal(g.view().decision.close, true); if (!g.playing) g.deal(); assert.equal(one(false).close, false)
+  if (solver === '5.40') { if (!g.playing) g.deal(); const d = one(true, false); assert.deepEqual([d.close, d.samples], [false, more], 'looked at longer because the strategy rarely does it: that is not close') }
 })
 
 test('the independent rule check has the last word also about the result of a tournament', () => {
