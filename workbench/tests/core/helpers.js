@@ -180,11 +180,12 @@ function brain540(wire) {
 const counted = (q) => Object.entries(q.seen).filter(([seat, x]) => x[0] >= 1000 * q.adapt[2] && !q.rows[seat][3] && Number(seat) !== q.seat)
 const situation541 = (q) => JSON.stringify([q.sb, q.bb, q.ante, q.kind, q.straddle, q.rake, q.cap, q.dealer, q.seat, q.chips, q.hero, q.board, q.steps, q.prizes, q.field, q.style, counted(q)])
 
-/** A well-formed answer of 5.41 (docs/design-6.14.md 1.2), in the same way: up to 24 choices, and every method where it can be. */
+/** A well-formed answer of 5.41 (docs/design-6.14.md 1.2), in the same way: up to 24 choices, and every method where it can be. No raise is higher than what somebody can match. */
 function brain541(wire) {
   const q = replay(wire), { legal: l } = q, h = hash(situation541(q)), choices = l.canCheck ? [{ type: 'check', amount: 0 }] : [{ type: 'fold', amount: 0 }], two = q.rows.filter((r) => !r[3]).length === 2, value = (k) => (hash(h + ' ' + k) % 2000 - 800) / 4
   if (!l.canCheck) choices.push({ type: 'call', amount: 0 })
-  if (l.canRaise) { const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = 1 + h % 10, step = (l.maxRaiseTo - least) / (2 * sizes); for (const to of new Set([least, l.maxRaiseTo, ...Array.from({ length: q.style === null ? 2 * sizes : 1 }, (_, i) => Math.round(least + i * step))])) choices.push({ type: 'raise', amount: to }) }
+  const cap = Math.min(l.maxRaiseTo, Math.max(l.minRaiseTo, ...q.rows.map(([stack, bet, , out], i) => out || !stack || i === q.seat ? 0 : stack + bet)))
+  if (l.canRaise) { const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = 1 + h % 10, step = (cap - least) / (2 * sizes); for (const to of new Set([least, cap, ...Array.from({ length: q.style === null ? 2 * sizes : 1 }, (_, i) => Math.round(least + i * step))])) choices.push({ type: 'raise', amount: to }) }
   const parts = choices.map((x, i) => ({ fold: 28, check: 60, call: 45 })[x.type] ?? (i < 6 ? h >>> 4 * i & 15 : 0)), all = parts.reduce((a, b) => a + b), shares = parts.map((x) => Math.floor(x * 1000 / all))
   shares[0] += 1000 - shares.reduce((a, b) => a + b)
   const own = choices.map((x, i) => ({ ...x, value: q.style !== null || x.type === 'fold' ? 0 : value(x.type + x.amount), se: 0, share: shares[i], learned: q.style !== null ? shares[i] : i < 6 ? (hash(h + 'l' + i) % 160) : 0 })), list = q.style === null ? own : own.filter((x) => x.share)
