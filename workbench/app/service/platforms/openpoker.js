@@ -233,7 +233,7 @@ class OpenPoker extends EventEmitter {
   view() {
     const p = this.#play, game = p && p.table.view(), time = p && p.timing.view()
     return { id: 'openpoker', name: NAME, verified: VERIFIED, status: this.#status, text: this.#text, hands: p ? p.stats.hands : 0, decisions: p ? p.sent : 0, confirmed: p ? p.stats.decisions : 0,
-      table: game ? { id: 1, status: p.status, text: p.text, held: null, ...game, turn: null, review: null, decision: p.decision, stats: { ...p.stats, p50: time.p50, p95: time.p95 }, tournament: null, cash: null } : null }
+      table: game ? { id: 1, status: p.status, text: p.text, held: null, ...game, turn: null, review: null, decision: p.decision, stats: { ...p.stats, p50: time.p50, p95: time.p95 }, tournament: null, cash: null, habits: null } : null }
   }
 
   // ---- opening and closing

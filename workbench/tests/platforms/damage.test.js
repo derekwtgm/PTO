@@ -1,7 +1,7 @@
 'use strict'
 // Complete hands in which messages get lost, come twice, come late, are old ones or are changed at random. Whatever
 // happens: every action that is sent is allowed at the real table, there is one per turn, and the end is an orderly one. And what
-// solver 5.40 hears about a hand is what has really happened, as long as the pictures that do arrive are right.
+// solver 5.41 or 5.40 hears about a hand is what has really happened, as long as the pictures that do arrive are right.
 require('./luck.js')
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { RNG } = require('../../app/engine/engine.js')
@@ -37,7 +37,7 @@ test('300 connections with random damage: only allowed actions, one per turn, al
     let moving = 0, done = false, count = 0, asked = null
     const wrong = [], listen = (q) => {
       // A platform that does not show who has folded can lose exactly the picture from which we would have known it.
-      if (q.old) without++; else if (!damage.some((x) => x.startsWith('changed')) && !asked.hand.foldedBare && !asked.hand.foldedLeave) { stories++; if (JSON.stringify(told(q)) !== JSON.stringify(told(asked.truth.story))) wrong.push(asked.hand.id) }
+      if (q.version === '5.39') without++; else if (!damage.some((x) => x.startsWith('changed')) && !asked.hand.foldedBare && !asked.hand.foldedLeave) { stories++; if (JSON.stringify(told(q)) !== JSON.stringify(told(asked.truth.story))) wrong.push(asked.hand.id) }
       return {}
     }
     const post = (f) => { moving++; setImmediate(() => { moving--; f() }) }

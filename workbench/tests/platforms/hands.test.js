@@ -1,11 +1,11 @@
 'use strict'
 // Complete hands against the stand-in platform: 2 to 8 players, side pots, all kinds of seat numbers, blinds and antes.
-// No legal turn may be refused, and every question to the solver must be the one the simulator would have asked, in both ways
-// of deciding.
+// No legal turn may be refused, and every question to the solver must be the one the simulator would have asked, whichever
+// of its versions is asked.
 require('./luck.js')
-const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
+const { test } = require('node:test'), assert = require('node:assert/strict')
 const { OpenPoker } = require('../../app/service/platforms/openpoker.js')
-const { Solver } = require('../../app/service/solver.js')
+const { needs, realSolver } = require('../core/helpers.js')
 const PM = require('../../app/engine/position-map.js')
 const { MockOpenPoker } = require('./mock-openpoker.js')
 const { serve } = require('./ws-server.js')
@@ -17,34 +17,32 @@ const cards = (list) => list.slice().sort((a, b) => a - b).join()
 
 /**
  * Compares the questions to the solver, the actions, the history and the counters with what really happened at the table.
- * known: the stand-in solver answered, so it is known what it said. Returns how often each way of deciding was used:
- * whole = 5.40, unseen = the old way because pictures were missing, other = the old way because 5.40 chose what was not offered.
+ * known: the stand-in solver answered, so it is known what it said. Returns how often each way of deciding was used: whole = 5.41, unseen = 5.39 because
+ * pictures were missing, second and third = 5.40 and 5.39 because 5.41, and then 5.40 as well, chose what was not offered.
  */
 function compare({ mock, truths, asked, p, history, known }) {
-  const v = p.view(), end = v.text, used = { whole: 0, unseen: 0, other: 0 }
+  const v = p.view(), end = v.text, used = { whole: 0, unseen: 0, second: 0, third: 0 }, order = ['5.41', '5.40', '5.39']
   assert.deepEqual(mock.problems, [], end)
   assert.equal(history.decisions.length, truths.length, 'one decision per turn: ' + end)
   let unnamed = 0, at = 0
   truths.forEach(({ truth: t, hand, dealer }, i) => {
-    const d = history.decisions[i], where = 'turn ' + (i + 1) + ' in ' + hand.id, first = parse(asked[at]), second = !first.old && d.mode === '5.39', questions = second ? [first, parse(asked[at + 1])] : [first]
-    assert.equal(questions.at(-1).old, d.mode === '5.39', where)
+    const d = history.decisions[i], where = 'turn ' + (i + 1) + ' in ' + hand.id, first = parse(asked[at]), whole = first.version === '5.41', questions = (whole ? order.slice(0, order.indexOf(d.mode) + 1) : [d.mode]).map((_, k) => parse(asked[at + k]))
+    assert.deepEqual(questions.map((q) => q.version), whole ? order.slice(0, questions.length) : ['5.39'], where)
     // Every action was shown. This is certain when only two play, and as soon as the platform has shown somebody who had folded before the flop.
-    if (t.certain) assert.equal(first.old, false, where + ': the whole hand is known')
+    if (t.certain) assert.equal(whole, true, where + ': the whole hand is known')
     for (const q of questions) {
-      const { canRaise, minRaiseTo, maxRaiseTo } = q.old ? t.legal : t.rules      // the old way hears what is offered, 5.40 works out by itself what the rules allow
+      const { canRaise, minRaiseTo, maxRaiseTo } = q.version === '5.39' ? t.legal : t.rules      // 5.39 hears what is offered, the others work out by themselves what the rules allow
       assert.deepEqual(around(q.rows, q.seat), around(t.rows, t.seat), where)
       assert.deepEqual([q.target, q.minimum, cards(q.hero), q.board], [t.currentBet, canRaise ? Math.min(minRaiseTo, maxRaiseTo) : 0, cards(t.hero), t.board], where)
-      if (!q.old) assert.deepEqual(told(q), told(t.story), where)
+      if (q.version !== '5.39') assert.deepEqual(told(q), told(t.story), where)
     }
     assert.deepEqual([d.source, d.pot, d.bb, d.street, cards(d.cards), d.board, 'hand-' + d.hand, d.by], ['openpoker', t.pot, t.bb, t.street, cards(t.hero), t.board, hand.id, 'solver'], where)
     assert.equal(d.seat, first.seat, where); assert.deepEqual({ type: d.type, amount: d.amount }, mock.did[i], where + ': the record shows what was played')
     if (known) {
-      const said = brain(asked[at]), raise = said.type === 'raise'
-      assert.equal(second, !first.old && raise && !t.legal.canRaise, where + ': the old way only when it is needed')
-      const { type, amount } = second ? brain(asked[at + 1]) : said
+      const said = questions.map((_, k) => brain(asked[at + k])), { type, amount } = said.at(-1); if (whole) for (const [k, x] of said.entries()) assert.equal(k + 1 < said.length, k < 2 && x.type === 'raise' && !t.legal.canRaise, where + ': an older version only when it is needed')
       assert.deepEqual([d.type, d.amount], [type, type === 'raise' ? Math.min(amount, t.legal.maxRaiseTo) : 0], where + ': what the roll picks is played')
     }
-    at += questions.length; used[second ? 'other' : first.old ? 'unseen' : 'whole']++
+    at += questions.length; used[whole ? ['whole', 'second', 'third'][questions.length - 1] : 'unseen']++
     const position = PM.assign(hand.dealt.map(() => ({ status: 'active' })), dealer).positionOf[hand.hero]
     if (d.position === null) unnamed++; else assert.equal(d.position, position, where)
   })
@@ -80,10 +78,10 @@ test('2,400 hands through 60 connections: every legal turn is played, every ques
   assert.ok(sizes.every((n) => n > 50), 'hands with 2 to 8 players: ' + sizes)
   assert.ok(total(mocks, 'actions') > 2000 && total(mocks, 'sidePots') > 50 && total(mocks, 'allIns') > 200, JSON.stringify({ actions: total(mocks, 'actions'), sidePots: total(mocks, 'sidePots'), allIns: total(mocks, 'allIns') }))
   assert.ok(total(mocks, 'shoves') > 50 && total(mocks, 'shoved') > 15, 'the all-in as an offer of its own: ' + total(mocks, 'shoves') + ' times offered, ' + total(mocks, 'shoved') + ' times played')
-  assert.ok(total(ways, 'whole') > 1500 && total(ways, 'unseen') > 200 && total(ways, 'other') > 10, 'both ways of deciding: ' + say(ways))
+  assert.ok(total(ways, 'whole') > 1500 && total(ways, 'unseen') > 200 && total(ways, 'second') > 5 && total(ways, 'third') > 0, 'every way of deciding: ' + say(ways))
   tt.diagnostic(total(mocks, 'actions') + ' turns: ' + say(ways))
 })
-const say = (ways) => total(ways, 'whole') + ' decided by 5.40, ' + (total(ways, 'unseen') + total(ways, 'other')) + ' in the old way (' + total(ways, 'unseen') + ' because pictures were missing, ' + total(ways, 'other') + ' because the choice of 5.40 was not offered)'
+const say = (ways) => total(ways, 'whole') + ' decided by 5.41, ' + total(ways, 'unseen') + ' by 5.39 because pictures were missing; because a choice was not offered ' + total(ways, 'second') + ' by 5.40 and ' + total(ways, 'third') + ' by 5.39'
 
 /** The real WebSocket class of Node, but every connection to Open Poker goes to the test server. Only a test can do this. */
 const local = (port, seen = []) => class extends globalThis.WebSocket { constructor(address, options) { seen.push(address); super('ws://127.0.0.1:' + port + new URL(address).pathname, options) } }
@@ -117,17 +115,14 @@ test('300 hands over a real local WebSocket', async (t) => {
   assert.deepEqual(solver.refused, []); t.diagnostic(mock.actions + ' turns: ' + say([used]))
 })
 
-const inputs = process.env.EMW_INPUTS
-test('80 hands over a real local WebSocket with the real solver', { skip: inputs ? false : 'EMW_INPUTS is not set' }, async (t) => {
-  const { solver: { build, version }, linux } = require('../../tools/inputs.json'), pinned = (name) => ({ file: path.join(inputs, 'linux', linux['solver/' + name].from), sha256: linux['solver/' + name].sha256 }), { file: exe, sha256 } = pinned('mwcli')
-  const solver = new Solver({ exe, sha256, build, version, data: pinned('live540.dat'), slots: 1 })
-  assert.equal((await solver.verify()).ok, true); assert.equal((await solver.selfTest()).ok, true, solver.status().text)
+test('80 hands over a real local WebSocket with the real solver', needs, async (t) => {
+  const solver = await realSolver({ slots: 1 })
   const asked = [], decide = solver.decide
   solver.decide = function (q) { asked.push(q); return decide.call(this, q) }
   const { mock, history, view, used } = await overNetwork({ solver, hands: 80, seed: 99, quiet: 0.25, asked: () => asked, known: false })
   t.diagnostic(mock.actions + ' turns, all accepted by the stand-in platform: ' + say([used]))
   assert.ok(mock.actions > 60 && mock.sizes[2] && mock.sizes[8] && used.whole > 40 && used.unseen > 5, JSON.stringify({ sizes: mock.sizes, used }))
   assert.deepEqual([view.table.stats.late, view.table.stats.refused, view.table.stats.retries], [0, 0, 0])
-  assert.ok(history.decisions.every((d) => d.solverMs > 0 && d.ms < 1500 && (d.mode === '5.40' ? d.samples >= 4096 || d.choices.length === 1 : d.exact || d.samples >= 16384)))
-  assert.deepEqual(history.events.filter((e) => e.code.startsWith('old-way:')).map((e) => e.code), new Array(used.other).fill('old-way:illegal'), 'the solver could calculate every hand')
+  assert.ok(history.decisions.every((d) => d.solverMs > 0 && d.ms < 1500 && (d.mode === '5.41' ? d.samples > 0 || ['learned', 'exact'].includes(d.method) : d.mode === '5.40' ? d.samples >= 4096 || d.choices.length === 1 : d.exact || d.samples >= 16384)))
+  assert.deepEqual(history.events.filter((e) => e.code.startsWith('old-way:')).map((e) => e.code), new Array(used.second + 2 * used.third).fill('old-way:illegal'), 'the solver could calculate every hand')
 })
