@@ -2,11 +2,13 @@
 // The page "Study library" (docs/design-6.14.md 3 and 4): the frame with its parts and the line of a calculation, and the list of the hands
 // with its filters, with what can be done with chosen hands, and with hands from a text. One hand and its review: library-review.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), { registerHooks } = require('node:module')
-const { ui, FAILED_REQUEST } = require('./browser.js'), { until, still } = require('./library-service.js')
+const browser = require('./browser.js'), { FAILED_REQUEST } = browser, { until, still } = require('./library-service.js')
 
 registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
 
 const STILL = { reducedMotion: 'reduce' }, plain = (s) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+/** Without movement: the strict reader measures colours, and a button that can be pressed again must not be caught in the middle of its change. */
+const ui = (name, options, run) => browser.ui(name, { media: STILL, ...options }, run)
 const rows = async (d) => (await d.page.locator('.kept .open').allInnerTexts()).map(plain), entry = (d, i) => d.page.locator('.kept li').nth(i)
 /** Opens the page and waits for the list. */
 const open = async (d) => { await d.tab('library'); await d.page.waitForFunction(() => document.querySelector('.kept .open') || document.querySelector('.library-first').checkVisibility()) }
@@ -218,7 +220,7 @@ ui('missing, unknown and wrong data never break the list', { scene: 'library' },
 // ---- windows of every size
 
 const LOOKS = { hands: async () => {}, 'some chosen': async (d) => { await d.page.check('#library-all') }, 'the question before deleting': async (d) => { await d.page.check('#library-all'); await d.page.click('.library-tools .btn.quiet') }, 'hands from a text': async (d) => { await d.page.click('#library-add'); await d.page.fill('#add-text', 'hand\nsame\n' + 'nothing\n'.repeat(30)); await d.page.click('#add-send'); await d.page.locator('.left-out li').first().waitFor() } }
-for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], [1101, 621], [1101, 800], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) ui(width + ' x ' + height + ': the list and what belongs to it, from top to bottom', { scene: 'library', size: { width, height }, media: STILL }, async (d) => {
+for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], [1101, 621], [1101, 800], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) ui(width + ' x ' + height + ': the list and what belongs to it, from top to bottom', { scene: 'library', size: { width, height } }, async (d) => {
   for (const [what, look] of Object.entries(LOOKS)) {
     await d.scene('library'); await d.tab('library'); await part(d, 'hands'); if (await d.$('add-back').isVisible()) await d.page.click('#add-back'); await counts(d, 64); if (width <= 1100) await d.page.evaluate(() => { document.querySelector('.library-filter details').open = true }); await look(d); await d.drawn()
     const where = width + ' x ' + height + ', ' + what; await d.clean(where)

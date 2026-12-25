@@ -3,13 +3,15 @@
 // calculations that were kept. The frame and the list of the hands: library.test.js.
 //   node --test tests/ui/library-review.test.js
 const { test, before } = require('node:test'), assert = require('node:assert/strict'), { registerHooks } = require('node:module')
-const { ui, FAILED_REQUEST } = require('./browser.js'), { until, still } = require('./library-service.js')
+const browser = require('./browser.js'), { FAILED_REQUEST } = browser, { until, still } = require('./library-service.js')
 
 registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
 let V, K, R
 before(async () => { V = await import('../../app/ui/values.js'); K = await import('../../app/ui/kit.js'); R = await import('../../app/ui/review.js') })
 
 const STILL = { reducedMotion: 'reduce' }, WORD = { best: 'Good', fine: 'Fine', small: 'Small mistake', mistake: 'Mistake', big: 'Big mistake' }, SIGN = { best: 'good', fine: 'good', small: 'info', mistake: 'warn', big: 'bad' }, STREET = { preflop: 'Before the flop', flop: 'On the flop', turn: 'On the turn', river: 'On the river' }
+/** Without movement: the strict reader measures colours, and a button that can be pressed again must not be caught in the middle of its change. */
+const ui = (name, options, run) => browser.ui(name, { media: STILL, ...options }, run)
 const plain = (s) => s.replace(/[\u00a0\s]+/g, ' ').trim(), blinds = (x) => x.toFixed(2) + ' BB', posted = (d, name) => d.f.requests.filter((r) => r.name === 'POST /api/library/' + name).map((r) => r.body), asked = (d, name) => d.f.requests.filter((r) => r.name === 'GET /api/library/' + name)
 const mine = (d, h) => d.f.library.steps(h).filter((s) => s.seat === h.hero), view = (d, name) => d.page.click('label:has(input[name=study-view][value=' + name + '])'), button = (d, name) => d.page.locator('.deed-more:visible').getByRole('button', { name, exact: true })
 /** Hands of the user with several decisions on several streets, newest first. */
@@ -245,7 +247,7 @@ ui('the same state writes nothing, in every view of a hand', { scene: 'library' 
 
 // ---- windows of every size
 
-for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], [1101, 621], [1101, 800], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) ui(width + ' x ' + height + ': one hand with everything beside it, from top to bottom', { scene: 'library', size: { width, height }, media: STILL }, async (d) => {
+for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], [1101, 621], [1101, 800], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) ui(width + ' x ' + height + ': one hand with everything beside it, from top to bottom', { scene: 'library', size: { width, height } }, async (d) => {
   const { library } = d.f, h = rich(d, 3)[0], s = mine(d, h)[1], all = async (what) => { for (let i = 0; i <= 3; i++) { await d.page.evaluate((x) => { for (const e of [document.scrollingElement, ...document.querySelectorAll('main, .scroll')]) if (e.scrollHeight > e.clientHeight + 1) e.scrollTop = (e.scrollHeight - e.clientHeight) * x / 3 }, i); await d.clean(width + ' x ' + height + ', ' + what + ', scrolled ' + i + ' of 3') } }
   await open(d, h); await all('not reviewed'); library.review(h, { seat: 'all' }); library.changed(); d.f.push(); await d.page.waitForFunction((n) => document.querySelectorAll('.deed:not([data-quiet])').length === n, h.actions.length); await all('everybody'); await d.page.selectOption('#review-seat', String(h.hero)); await d.page.locator('.deed').nth(1).click()
   await button(d, 'Compare the solvers').click(); await finish(d); await d.page.locator('.side-by-side').waitFor(); await button(d, 'What if …').click(); await d.page.locator('.what-if:visible select').selectOption(s.legal.canCheck ? 'check' : 'call'); await button(d, 'Calculate').click(); await d.page.locator('.what-if:visible .worth li').first().waitFor(); await d.page.locator('.what-if:visible .worth + .btn').click().catch(() => {}); await all('a decision with everything')
