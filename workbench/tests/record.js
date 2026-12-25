@@ -5,7 +5,7 @@
 // Parts: solver core service dashboard platform browser launcher package windows faults (without a name: these ten), and
 //        stability=<minutes>  ten tables with the real solver on Linux       windows-long=<minutes>  the same with the Windows files in Wine
 //        style=<seconds>      how the solver plays, four settings, so many seconds for each and each way of deciding (nothing to pass)
-//        matches=<seconds>    the solver against others, eleven matches, so many seconds for each (nothing to pass). Needs also
+//        matches=<seconds>    the solver against others, nineteen matches, so many seconds for each (nothing to pass). Needs also
 //                             --old-source <folder source/native of EightMax-solver-5.39-source.zip>
 // Many tests measure time: nothing else should run meanwhile. results.json gets one entry for each part, replaced when a
 // part runs again. The folder names of this computer are replaced in everything that is kept.
