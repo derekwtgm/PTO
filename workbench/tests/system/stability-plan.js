@@ -28,7 +28,7 @@ const SHORT = [12, 2, 0, 5, 4, 9, 7, 13]      // when there is no time for all o
 const STEPS = Object.freeze({
   pause: { text: 'Pause and Resume', codes: ['paused:user'] },
   'kill-solver': { text: 'a solver process was ended by force', codes: ['refused:crash', 'refused:bad-reply', 'unread:'] },      // Wine tells the app that such a process ended in good order, but there is no answer
-  hold: { text: 'a table on hold, and "Try again"', codes: ['held:user'] },
+  hold: { text: 'a table on hold, and "Try again"', codes: ['held:user', 'paused:all-held'] },      // the pause: when it was the only table
   burst: { text: 'forty requests at the same moment', codes: [] },
   stop: { text: 'Stop, then the saved game went on (practice hands began anew)', codes: [] },
   'freeze-solver': { text: 'a solver process stood still', codes: ['late:late', 'late:expired', 'unread:late'] },

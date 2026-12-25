@@ -89,7 +89,7 @@ test('settings that the app knows are used, and what it does not know is told', 
 
 test('every step of the plan can be done, and allows only what belongs to it', () => {
   assert.deepEqual(Object.keys(steps).sort(), Object.keys(STEPS).sort()); assert.ok(GAMES.length >= 16)
-  assert.ok(allows('lie', 'refused:bad-reply') && allows('no-solver', 'paused:solver-missing') && allows('dashboard', 'paused:dashboard-closed') && allows('freeze-solver', 'late:late')); assert.ok(!allows('pause', 'refused:crash') && !allows('burst', 'late:late') && !allows('dashboard', 'paused:user') && !allows('freeze-solver', 'late:latest') && !allows('nothing', 'late:late'))
+  assert.ok(allows('lie', 'refused:bad-reply') && allows('no-solver', 'paused:solver-missing') && allows('dashboard', 'paused:dashboard-closed') && allows('freeze-solver', 'late:late') && allows('hold', 'paused:all-held')); assert.ok(!allows('pause', 'refused:crash') && !allows('burst', 'late:late') && !allows('dashboard', 'paused:user') && !allows('freeze-solver', 'late:latest') && !allows('nothing', 'late:late'))
   // solver 5.41 also reads what a finished hand says about the players; that can fail for the same reasons
   assert.ok(['kill-solver', 'lie', 'no-solver', 'no-strategy'].every((k) => allows(k, 'unread:crash')) && allows('freeze-solver', 'unread:late') && !allows('hold', 'unread:late') && !allows('freeze-solver', 'unread:crash'))
 })
