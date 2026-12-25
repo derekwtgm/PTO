@@ -109,6 +109,9 @@ test('two players; a straddle; everybody folds; nobody called; the button at an 
   assert.deepEqual([straddled.straddle, story(straddled), won(straddled)], [200, 'BTN f, SB f, BB c, UTG x | 2c3c4c: BB x, UTG r100, BB f', 'UTG 450'])
   const walked = one(`Hand #8: Hold'em No Limit (50/100)\nTable 'x' 6-max Seat #2 is the button\nSeat 1: a (10000)\nSeat 2: gone (3000) is sitting out\nSeat 3: b (10000)\nSeat 4: c (10000)\nb: posts small blind 50\nc: posts big blind 100\n*** HOLE CARDS ***\na: folds\nb: folds\nUncalled bet (50) returned to c\nc collected 100 from pot`)
   assert.deepEqual([story(walked), won(walked), walked.dealer, walked.players.length], ['BTN f, SB f', 'BB 100', 0, 3])
+  // the player of the small blind has only the ante, so nobody pays this blind, and the button lies where nobody sits
+  const none = one(`Hand #9: Hold'em No Limit (50/100 ante 10)\nTable 'x' 6-max Seat #5 is the button\nSeat 1: a (1000)\nSeat 2: b (10)\nSeat 3: c (1000)\na: posts the ante 10\nb: posts the ante 10 and is all-in\nc: posts the ante 10\nc: posts big blind 100\n*** HOLE CARDS ***\na: folds\nUncalled bet (100) returned to c\n*** FLOP *** [2c 3c 4c]\n*** TURN *** [2c 3c 4c] [9h]\n*** RIVER *** [2c 3c 4c 9h] [Jd]\n*** SHOW DOWN ***\nc: shows [Ah Ad]\nb: shows [Kh Kd]\nc collected 30 from pot`)
+  assert.deepEqual([story(none), won(none), stacks(none), none.dealer, none.sb, none.ante, none.players.map((p) => p.blind)], ['BTN f | 2c3c4c:  | 9h:  | Jd: ', 'BB 30', 'BTN 1000, SB 10, BB 1000', 0, 50, 10, [0, 0, 100]])
 })
 
 test('money as it is written in many places', () => {
@@ -139,7 +142,7 @@ test('the first line of a hand: numbers, kinds of games, and when it was played'
     ['Wednesday, November 15, 10:00:00 ET 2023', '2023-11-15T15:00:00'], ['15 Nov 2023 at 10:00:00 UTC', '2023-11-15T10:00:00'], ['Nov 15, 2023 10:00:00 UTC', '2023-11-15T10:00:00'], ["Hold'em - 20:15:30 ET - 2024/01/15", '2024-01-16T01:15:30'], ['2023/06/15 10:00:00 UTC-3:30', '2023-06-15T13:30:00'], ['2024/02/30 10:00:00', null], ['nothing', null], ['$0.50/$1.00 10:00', null]]) assert.equal(at(text), want, text)
   const local = new Date(2024, 0, 15, 20, 15, 30).getTime(); assert.equal(T.timeIn('2024/01/15 20:15:30'), local, 'without a zone: the clock of this PC')
   // [first lines, ref, kind]
-  const body = CASH.split('\n').slice(1).join('\n'); for (const [head, ref, kind] of [["Hand #123-4-5: Hold'em No Limit ($0.50/$1)", '123-4-5', 'cash'], ['Game #12: $0.50/$1 - No Limit Hold\'em', '12', 'cash'], ['HandId: #1887-49-17 - Holdem no limit (0.50€/1€)', '1887-49-17', 'cash'], ['***** Hand History for Game 1234567 *****\n$100 USD NL Texas Hold\'em - Wednesday, November 15, 10:00:00 ET 2023', '1234567', 'cash'],
+  const body = CASH.split('\n').slice(1).join('\n'); for (const [head, ref, kind] of [["Hand #123-4-5: Hold'em No Limit ($0.50/$1)", '123-4-5', 'cash'], ['Game #12: $0.50/$1 - No Limit Hold\'em', '12', 'cash'], ['HandId: #1887-49-17 - Holdem no limit (0.50€/1€)', '1887-49-17', 'cash'], ['***** Hand History for Game 1234567 *****\n$100 USD NL Texas Hold\'em - Wednesday, November 15, 10:00:00 ET 2023', '1234567', 'cash'], ["Game #555 starts.\n\n#Game No : 555\n***** Hand History for Game 555 *****\nNL Hold'em $0.50/$1", '555', 'cash'],
     ['Hand ID: 77 NLHE $0.50/$1', '77', 'cash'], ['Hand no. 78 (NLH $0.50/$1)', '78', 'cash'], ['Hand 123456 - NL100 Holdem - $0.50/$1', '123456', 'cash'], ["Hand #9 - Holdem(No Limit) - $0.50/$1.00", '9', 'cash'], ["Hand #TM12: Tournament #1, Freeroll Hold'em No Limit - Level2(50/100)", 'TM12', 'tournament'], ["Hand #10: Sit & Go, Hold'em (50/100)", '10', 'tournament']]) { const h = one(head + '\n' + body); assert.deepEqual([h.ref, h.kind, story(h).slice(0, 8)], [ref, kind, 'BTN r300'], head) }
 })
 
@@ -151,6 +154,7 @@ test('marks at the start, line ends of Windows, letters of two bytes, signs of t
   assert.equal(one(CASH.replace('*** FLOP *** [7c 8h Ks]', '*** FLOP *** [7c 10h Ks]').replaceAll('[7c 8h Ks', '[7c 10h Ks')).board[1], cards('Th')[0])
   // several hands in one text, one of them twice; something in front that belongs to none
   const text = 'Hello,\nthese are my hands:\n\n' + CASH + '\n\n' + TOURNAMENT.replaceAll('\n', '\r\n') + '\r\n\r\n' + CASH, at = text.split(/\r?\n/).flatMap((x, i) => (x.startsWith('Hand #') ? [i + 1] : [])); assert.deepEqual(read(text).map((x) => [x.line, x.reason ?? x.about.ref]), [[1, 'This is not the beginning of a hand.'], [at[0], '123456789'], [at[1], '7'], [at[2], '123456789']])
+  assert.deepEqual(read(CASH + '\n' + CASH).map((x) => [x.line, x.about?.ref]), [[1, '123456789'], [34, '123456789']], 'the same hand twice, without a line between them')
 })
 
 test('names can be anything', () => {
