@@ -13,7 +13,7 @@ const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, validateConfig, structureOf, 
 const { UserError } = require('../../app/service/errors.js')
 
 const UI = path.resolve(__dirname, '../../app/ui')
-const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'icon.svg']
+const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'player.js', 'icon.svg']
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' }
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP }

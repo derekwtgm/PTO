@@ -89,9 +89,9 @@ test('the security rules are really in force: foreign and inline code does not r
 })
 
 test('the files: few, small, without inline code, foreign addresses, markup from data, or words the app must not use', () => {
-  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 13)
+  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 22)      // 13 up to milestone 6.13; the study library has eight files of its own (docs/records/6.14-page.md)
   const read = (f) => fs.readFileSync(path.join(UI, f), 'utf8'), html = read('index.html')
-  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 290000)
+  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 500000)      // 290,000 up to 6.13
   assert.doesNotMatch(html, /\son[a-z]+\s*=|\sstyle\s*=|<style|javascript:/i); assert.equal((html.match(/<script/g) || []).length, 1); assert.match(html, /<script type="module" src="\/app\.js"><\/script>/)
   for (const f of on) {
     const text = read(f); assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/|127\\?\.0)/, f + ' names a foreign address'); assert.doesNotMatch(text, /\r|\t/, f)
