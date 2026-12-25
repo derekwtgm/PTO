@@ -33,7 +33,7 @@ Source (this folder, `workbench/`), with one owner per part:
 |---|---|---|
 | `app/engine/` | eight table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
 | `app/service/decision.js solver.js table.js session.js config.js errors.js` | the core | core |
-| `app/service/main.js http.js settings.js monitor.js checks.js study.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
+| `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
 | `app/service/platforms/` | bot-platform connectors | platform |
 | `app/ui/` | dashboard (`index.html app.css app.js` and further files), except `icon.svg` | ui |
 | `solver/` | the live solver 5.40: its additions to the source of 5.39, how its strategy was learned | lead |
@@ -423,7 +423,8 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `GET /api/replay?session=&table=&hand=` | `{title, frames:[table view of section 6 + "note"], previous, next}`; `previous` and `next` are hand numbers of the same table or `null` |
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
-| `POST /api/check/run` `{length:"quick"\|"long"}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
+| `POST /api/check/run` `{length:"quick"\|"long"\|"hours", goOn}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
+| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides |
 | `POST /api/diagnostics/run` | run the checks again |
 | `POST /api/files/check` `repair` | through the launcher |
 | `POST /api/open` `{what:"logs"\|"reports"\|"manual"\|"windows-security"}` | through the launcher |
@@ -482,7 +483,8 @@ it could take a press of Pause or Emergency stop with it.
     "tournament":{"number","level","sb","bb","ante","handsToNextLevel":3|null,"left","players","lastWinner":"Seat 3"|null}|null } ],
   "platform": {"id":"openpoker","name":"Open Poker","verified":false,"status":"off|connecting|signed-in|waiting|playing|error",
                "text","hands","decisions","confirmed","table":<table as above>|null},
-  "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null},
+  "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null,
+            "unfinished":{"minutes","of","canGoOn":true,"text"}|null},           // a test of four hours that was interrupted; canGoOn: false when it was begun with another build
   "diagnostics":[ {"id","label","status":"ok|warn|fail|running","text","fix":"sentence"|null,"action":"repair-files|open-windows-security|…"|null} ],
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
