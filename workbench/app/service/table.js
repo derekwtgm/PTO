@@ -11,6 +11,7 @@ const { Refusal, SyncError } = require('./errors.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
 const YOU = 0                          // the seat of the user
+const OLD_CHIPS = 8000000              // 5.39 refuses to calculate with more chips at one table
 const isInt = Number.isSafeInteger
 
 /** Independent number stream per table, round and session (splitmix32). Depends on nothing else, so a table plays the same alone or among ten. */
@@ -144,7 +145,8 @@ class GameTable {
 
   /** One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit. */
   issue(id, turnStarted) {
-    const q = this.question(id, { old: this.config.solver === '5.39' }), mine = this.yours
+    // A long cash game can have more chips at the table than the old way calculates with. From then on the new way decides.
+    const q = this.question(id, { old: this.config.solver === '5.39' && this.t.bankroll <= OLD_CHIPS }), mine = this.yours
     const ticket = Object.freeze({ id, table: this.id, hand: this.handNo, revision: this.t.revision, seat: q.view.seat, wire: q.wire, old: q.old, by: mine ? 'you' : 'solver', turnStarted, expires: mine ? Infinity : turnStarted + LIMIT_MS })
     this.#issued.set(ticket, q); this.#open = ticket
     return ticket

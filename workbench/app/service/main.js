@@ -84,7 +84,7 @@ async function run(o) {
   const history = new History({ dir: folder('history'), build: info.build })
   // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
   const platformHistory = new History({ dir: folder('history'), build: info.build })
-  const session = new Session({ solver, history }), saves = new Saves({ dir: folder('saves'), log, take: () => session.saved(), busy: () => session.playing || session.state === 'paused' })
+  const session = new Session({ solver, history }), saves = new Saves({ dir: folder('saves'), log, take: () => session.saved(), busy: () => session.playing || session.state === 'paused', before: () => history.flush() })
   const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })

@@ -9,7 +9,7 @@ const name = (n) => nameOf({ startedAt: START + n * 1000, id: String(n).padStart
 const files = (dir) => fs.readdirSync(dir).sort()
 /** A session with its saved games, put together as main.js does it. */
 function table(dir, o = {}) {
-  const log = [], history = new History({ keep: { decisions: 20000, hands: 20000, events: 100 } }), session = new Session({ solver: new StandIn(o), history }), saves = new Saves({ dir, log: (t) => log.push(t), take: () => session.saved(), busy: () => session.view().session.can.stop, gapMs: o.gapMs, againMs: o.againMs })
+  const log = [], history = new History({ keep: { decisions: 20000, hands: 20000, events: 100 } }), session = new Session({ solver: new StandIn(o), history }), saves = new Saves({ dir, log: (t) => log.push(t), take: () => session.saved(), busy: () => session.view().session.can.stop, before: () => history.flush(), gapMs: o.gapMs, againMs: o.againMs })
   session.on('hand', () => { if (session.playing) saves.touch(); else saves.flush() }); session.on('change', () => { if (!session.playing) saves.flush() }); open.push(session)
   return { log, history, session, saves, hands: () => session.view().session.totals.hands,
     start(config) { session.start(config); saves.begin(nameOf(session.view().session)) }, async go(id) { const saved = await saves.open(id); session.start(saved.config, saved); saves.begin(id) },
@@ -59,6 +59,13 @@ test('a continued game goes on as if it had never stopped, also after a restart 
     }
     for (let k = 1; k <= config.tables; k++) { const all = parts.flatMap((t) => story(t, k)), full = story(whole, k); assert.ok(all.length > 4, String(all.length)); assert.deepEqual(all.slice(0, full.length), full.slice(0, all.length), config.mode + ', table ' + k) }
   }
+})
+
+test('a tournament that was won is told once, also when the game is stopped at that very moment and goes on from its file', async () => {
+  const dir = folder('saves'), a = table(dir, { gapMs: 0 }), told = (t) => t.session.view().session.totals.tournaments; let before = null
+  a.start({ mode: 'tournament', tables: 1, seats: 2, stackBB: 10, speed: 'fast', seed: 1234 }); await until('the first one is won', () => told(a) === 1, 30000, 1); await wait(20); a.session.stop(); await a.saves.flush()
+  const b = table(dir), [one] = await b.saves.list(); b.session.once('hand', () => { before = told(b) }); await b.go(one.id); await b.until(1); b.session.stop()
+  assert.equal(before, 0, 'the winner was told again before the next hand'); assert.equal(b.session.view().tables[0].tournament.number, 2)
 })
 
 test('damaged files: listed when they are ours, refused with a sentence, and never opened by the tables', async () => {

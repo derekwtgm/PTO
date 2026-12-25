@@ -72,4 +72,15 @@ for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats:
   assert.ok(met.own > 5 && met.extra > 1, JSON.stringify(met)); t.diagnostic(JSON.stringify(met))
 })
 
+test('a cash game with the old way of deciding goes on when more has been bought than the old way can calculate with', needs, async () => {
+  const solver = await real(), first = session(); first.s.start({ ...MAX, mode: 'cash', tables: 1, stackBB: 1000, solver: '5.39' }); await until(() => first.history.hands.length); first.s.stop(); const saved = again(first.s.saved()), [{ cash }] = saved.tables
+  for (const [chips, mode, answers] of [[1000000, '5.39', true], [1000001, '5.40', false]]) {
+    cash.stacks = cash.stacks.map(() => chips); cash.accounts = cash.accounts.map((a) => ({ ...a, rebuy: chips - a.buyIn, rebuys: 1 })); const x = session(null, { solver }); x.s.start(saved.config, saved); await until(() => x.history.decisions.length > 7 || state(x.s) === 'paused', 25000); x.s.stop(); clean(x)
+    const hand = x.history.decisions[0].hand, used = new Set(x.history.decisions.filter((d) => d.hand === hand).map((d) => d.mode)); assert.deepEqual([...used], [mode], chips + ' chips each')
+    // why it is this number: the old program refuses a single chip more
+    const rows = [[chips - 10, 0, 10, 0], ...new Array(5).fill([chips - 10, 0, 10, 1]), [chips - 60, 50, 60, 0], [chips - 110, 100, 110, 0]], wire = ['9 0 0 100 200 50 49', ...rows.flat(), 1, ...new Array(8).fill(0), ...new Array(8).fill('100 85 65 40')].join(' ')
+    assert.equal(await solver.decide({ id: 9, wire, old: true, deadline: performance.now() + 10000 }).then(() => true, (e) => { assert.equal(e.code, 'refused-input'); return false }), answers)
+  }
+})
+
 test('all those questions described their tables, and no process is left', needs, async () => { const solver = await real(); await until(() => solver.status().busy === 0, 3000); assert.ok(proofs.count > 800, 'only ' + proofs.count) })

@@ -310,7 +310,7 @@ class Session extends EventEmitter {
     if (t.game.deal() === 'won') {
       run.totals.tournaments++; t.saved = t.game.save()        // a game that goes on from here does not tell the end again
       this.#show(t, 'result', (t.game.lastWinner === t.game.you ? 'You win' : 'Seat ' + (t.game.lastWinner + 1) + ' wins') + ' the tournament')
-      this.#history.event({ code: 'tournament', table: t.id, text: t.text })
+      this.#history.event({ code: 'tournament', table: t.id, text: t.text }); this.emit('hand')
       return this.#rest(t, 3)
     }
     t.handStarted = this.#clock(); Object.assign(t, { kept: [], reviews: [], notes: [], review: null })

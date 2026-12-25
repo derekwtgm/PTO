@@ -49,6 +49,14 @@ test('the user can go broke in a cash game and is dealt in again', () => {
   assert.equal(broke, 5); assert.ok(g.view().cash.seats[0].boughtIn >= 2500)
 })
 
+test('more chips than the old way of deciding can calculate with: from then on the new way decides, and the game goes on', () => {
+  const config = { mode: 'cash', seats: 8, stackBB: 1000, solver: '5.39' }, luck = new Luck(9), first = game(config); hand(first, luck); const saved = first.save()
+  for (const [chips, mode] of [[1000000, '5.39'], [1000001, '5.40']]) {
+    const g = game(config, { saved: { ...saved, cash: { ...saved.cash, stacks: new Array(8).fill(chips), rakeTotal: 0, accounts: saved.cash.accounts.map((a) => ({ ...a, rebuy: chips - a.buyIn, rebuys: 1 })) } } }), used = new Set(), h = hand(g, luck, (t) => { if (g.decision) used.add(g.decision.mode); return anything(t, luck, 3) })
+    used.add(g.decision.mode); assert.deepEqual([...used], [mode], chips + ' chips for each of 8 players'); assert.equal(sum(h.players.map((p) => p.before)), 8 * chips)
+  }
+})
+
 // what is changed, and who notices it: the rule check sees every chip at the table, the accounts what everybody has bought in
 const { CashSession } = require('../../app/engine/sim-cash.js')
 for (const [what, damage, why] of [['a chip of the rake', (x) => { x.t.rakeTotal++ }, /./], ['a chip that nobody bought', (x) => { x.accounts[0].buyIn++ }, /do not match what was bought in and won/]]) test('accounts that do not balance hold the table: ' + what, async () => {

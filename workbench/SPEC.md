@@ -210,9 +210,10 @@ situation; the estimates alone decide.
 are right, every choice is legal, the chosen action is legal and the one that `roll` picks, and the sample count is one the
 solver uses (4,096 or 16,384).
 
-**5.39** (`mwcli --live539`) stays in the same program: as the setting "Old way of deciding" and for a bot platform whose hand
+**5.39** (`mwcli --live539`) stays in the same program: as the setting "The old way, 5.39" and for a bot platform whose hand
 history is not complete. Its line and its check are those of 6.12 (`wire539`, `check539`: the chosen action is the best of the list,
-16,384 or 32,768 samples, exact river 1 to 990). It knows one round of betting only and goes all-in far too often.
+16,384 or 32,768 samples, exact river 1 to 990). It knows one round of betting only and goes all-in far too often. It refuses
+more than 8,000,000 chips at one table; a long cash game can get there, and from then on 5.40 decides at this table.
 
 ### 4.2 Tickets
 
@@ -314,7 +315,7 @@ the form of section 6, one after the deal, one after every action, one with the 
 deal a player has `before - ante - blind` chips, a bet of `blind` and a total of `ante + blind`; every action adds its `paid`; a new
 street sets the bets to 0 and shows its cards. A frame after an action carries the decision behind it (`decision.js`: `shown(record)`).
 Records are read from memory for the present session and from the files for earlier ones. Records of 6.12 lack `before`, `ante` and
-`blind`: such a hand is listed, and its replay is refused with a sentence.
+`blind`: such a hand is listed, and its replay is refused with a sentence, as is that of a hand on a bot platform.
 
 ### 4.4 History files
 
@@ -337,7 +338,7 @@ are removed first, and only files with such names.
 
 `value` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
 numbers come from the review (4.6), and when that failed `samples` is 0, `value`, `best` and `loss` are `null` and `choices` is empty.
-The decisions of a hand come before its `hand` line.
+The decisions of a hand come before its `hand` line. (On a bot platform the last one can come after it.)
  A line is written whole or not at all. What cannot be written waits in
 memory and is tried again every 5 s; beyond 5 MB the oldest waiting lines are given up and a `note` says so. A file that
 another program holds does not hold up the files of later sessions. In the file of a bot platform an `event` of a later
@@ -375,7 +376,7 @@ s.act({ table, hand, revision, type, amount })       // the user's action (4.6);
 await s.hint({ table, hand, revision })              // the solver's answer for the user's seat, also in turn.hint
 s.saved()                                            // {config, seed, hands, tables:[…]} as of the last finished hands, plain JSON; null in practice mode or before the first hand
 s.start(config, saved)                               // goes on from it; UserError 'bad-save' when it is damaged, and then nothing has changed
-s.on('hand', fn)                                     // a hand is finished and in the history; saved() has it
+s.on('hand', fn)                                     // a hand is finished and in the history, or the end of a tournament was told; saved() has it
 s.view()                                             // {session, tables} as in section 6
 s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file; audited: with a game that goes on also its earlier hands
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)

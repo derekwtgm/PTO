@@ -48,6 +48,12 @@ test('nothing is continued while something else plays, and a double click starts
   const both = await Promise.all([s.post('/api/save/continue', { id }), begin(s, { mode: 'cash' }).then(() => ({ status: 200 }), () => ({ status: 409 }))]); assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]); await s.good('/api/session/stop')
 })
 
+test('cut off right after a game was saved: the history has every hand that the saved game counts', async () => {
+  const s = await start(), dir = path.join(s.data, 'saves'); await begin(s, { mode: 'cash', tables: 4, stackBB: 20 }); await until('the first save', () => fs.readdirSync(dir).some((f) => f.endsWith('.json')), 60000, 1); s.child.kill('SIGKILL'); await s.ended
+  const [file] = fs.readdirSync(dir).filter((f) => f.endsWith('.json')), { hands: n, game } = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')), played = lines(s).filter((l) => l.kind === 'hand'); assert.ok(n > 0)
+  for (const [i, t] of game.tables.entries()) for (let hand = 1; hand <= (t ? t.handNo : 0); hand++) assert.ok(played.some((h) => h.table === i + 1 && h.hand === hand), 'hand ' + hand + ' of table ' + (i + 1) + ' is missing')
+})
+
 test('a slow disk: nothing is overtaken, and Exit still waits for the game', { skip: WINE ? 'only on Linux, where the disk can be made slow' : false }, async () => {
   const slow = path.join(folder('preload'), 'slow.js'); fs.writeFileSync(slow, `const { promises } = require('node:fs'), late = (f) => /saves/.test(String(f)) ? new Promise((r) => setTimeout(r, 400)) : null
 for (const name of ['open', 'readFile']) { const real = promises[name]; promises[name] = async (f, ...a) => { await late(f); return real.call(promises, f, ...a) } }`)

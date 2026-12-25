@@ -31,17 +31,17 @@ function look(id, text) {
 }
 
 class Saves extends EventEmitter {
-  #dir; #log; #take; #busy; #gapMs; #againMs
+  #dir; #log; #take; #busy; #before; #gapMs; #againMs
   #known = new Map()                     // id -> { size, at, found: look() } of every file with a name of ours, as it was when it was read
   #game = null; #news = false            // the game that was begun last, and whether it has hands that are not written yet
   #waiting = new Map()                   // id -> text that still has to be written
   #timer = null; #again = null; #tookAt = -Infinity; #work
   problem = null                         // sentence for the diagnostics when a game cannot be saved; play goes on
 
-  /** o: { dir, log, take() -> the game as Session.saved() gives it, busy() -> is it being played or paused? } */
-  constructor({ dir, log, take, busy, gapMs = GAP_MS, againMs = AGAIN_MS }) {
+  /** o: { dir, log, take() -> the game as Session.saved() gives it, busy() -> is it being played or paused?, before() -> resolves when the history has its hands } */
+  constructor({ dir, log, take, busy, before = () => {}, gapMs = GAP_MS, againMs = AGAIN_MS }) {
     super()
-    this.#dir = dir; this.#log = log; this.#take = take; this.#busy = busy; this.#gapMs = gapMs; this.#againMs = againMs
+    this.#dir = dir; this.#log = log; this.#take = take; this.#busy = busy; this.#before = before; this.#gapMs = gapMs; this.#againMs = againMs
     this.#work = this.#start()
   }
 
@@ -127,9 +127,10 @@ class Saves extends EventEmitter {
   }
 
   async #write() {
-    const { problem } = this
+    const { problem } = this, waiting = [...this.#waiting]
     let failed = null
-    for (const [id, text] of this.#waiting) {
+    await this.#before()                 // the history first: when the program is cut off now, the game must not count hands that are in no file
+    for (const [id, text] of waiting) {
       try { await fs.promises.mkdir(this.#dir, { recursive: true }); await swapIn(this.#file(id), text); if (this.#waiting.get(id) === text) this.#waiting.delete(id) } catch (e) { failed = e; this.#log('A game could not be saved: ' + (e.code || e.stack)) }
     }
     if (failed) this.#again ??= setTimeout(() => { this.#again = null; this.flush() }, this.#againMs).unref()
