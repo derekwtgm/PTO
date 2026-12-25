@@ -22,6 +22,9 @@ const chunks = (list, size) => list.length ? Array.from({ length: Math.ceil(list
 const rank = (x) => x.type === 'fold' ? -2 : x.type === 'raise' ? x.amount : -1
 const sameAs = (a) => (b) => a.type === b.type && a.amount === b.amount
 
+/** A saved calculation as it stands in the list. The rest of it, some hundred kilobytes, stays on the disk until somebody opens it. */
+const lineOf = ({ id, what, title, note, words, at, versions, build, hand, step, bb }) => ({ id, what, title, note, words, at, versions, build, hand, step, bb })
+
 /** Runs fn for every entry, some at a time. When one fails, the others are withdrawn, and only then the first error is thrown. */
 async function each(list, many, signal, fn) {
   const stop = new AbortController(), end = () => stop.abort(), out = [], next = list.entries(); let first = null
@@ -60,7 +63,7 @@ function joined([first, ...more]) {
 }
 
 function create(ctx) {
-  const { solver, jobs, log = () => {} } = ctx, kept = ctx.store('calculations', { most: MOST, what: 'calculations' }), recent = new Map(), running = new Set(), prices = new Map()
+  const { solver, jobs, log = () => {} } = ctx, kept = ctx.store('calculations', { most: MOST, what: 'calculations', short: lineOf }), recent = new Map(), running = new Set(), models = new Map()
   let count = 0
   spot.useRanges((text) => ctx.parts.ranges.readRange(text))
 
@@ -111,15 +114,21 @@ function create(ctx) {
     players: p.ledger.p.map((x, seat) => ({ seat, position: p.positions[seat] ?? null, stack: x.stack, bet: x.bet, total: x.total, folded: p.ledger.displayFolded(seat) })).filter((x) => x.position), history: p.history })
 
   const unitOf = (answer, bb) => answer.unit === 'prize' ? PRIZE_POOL / 100 : bb
-  /** What one chip is worth to the player to act, in the unit of the answer. It takes some milliseconds and is needed again and again, so it is remembered. */
-  const price = (answer, p) => {
-    if (answer.unit !== 'prize') return 1
-    const key = JSON.stringify([p.prizes, p.others, p.hand.chips, p.actor, p.live]); let x = prices.get(key)
-    if (x === undefined) { x = judging.chipValue({ prizes: p.prizes.map((y) => y * PRIZE_POOL / 100), others: p.others, chips: p.hand.chips, seat: p.actor, live: p.live }).value; if (prices.size > RECENT) prices.clear(); prices.set(key, x) }
+  /** What chips are worth in prize money. With many players at other tables it takes some tenths of a second to get ready, and the same tournament is asked about again and again, so it is remembered. */
+  const modelOf = (p) => {
+    const key = JSON.stringify([p.prizes, p.others, p.others ? 0 : sum(p.hand.chips)]); let x = models.get(key)
+    if (!x) { if (models.size >= RECENT) models.clear(); models.set(key, x = { worth: judging.prizeModel(p.prizes.map((y) => y * PRIZE_POOL / 100), p.others), chip: new Map() }) }
     return x
   }
+  /** What one chip is worth to the player to act, in the unit of the answer. */
+  const price = (answer, p) => {
+    if (answer.unit !== 'prize') return 1
+    const { worth, chip } = modelOf(p), key = p.actor + ' ' + p.hand.chips
+    if (!chip.has(key)) { if (chip.size >= RECENT) chip.clear(); chip.set(key, judging.chipValue({ model: worth, chips: p.hand.chips, seat: p.actor }).value) }
+    return chip.get(key)
+  }
   /** The prizes that a player can expect when he gives up a hand in which he could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
-  const givenUp = (p) => { const model = judging.prizeModel(p.prizes.map((y) => y * PRIZE_POOL / 100), p.others), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => model(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
+  const givenUp = (p) => { const { worth } = modelOf(p), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => worth(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
   const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet })
 
   /**
@@ -362,7 +371,7 @@ function create(ctx) {
     'POST /api/library/chart': async (body) => { const x = await maker.chart(body); return x.job ? x : reply(x) },
     'GET /api/library/chart': async (query) => { const x = await maker.chart(Object.fromEntries(query)); return x.job ? x : reply(x) },
     'GET /api/library/chart/options': (query) => maker.options(Object.fromEntries(query)),
-    'GET /api/library/calculations': () => ({ calculations: kept.list().map(({ id, what, title, note, words, at, versions, build, hand, step, bb }) => ({ id, what, title, note, words, at, versions, build, hand, step, bb })) }),
+    'GET /api/library/calculations': () => ({ calculations: kept.list().map(lineOf) }),
     'GET /api/library/calculation': (query) => {
       const id = query.get('id') || '', state = jobs.state?.(id) ?? null
       if (state && ['waiting', 'running'].includes(state.state)) return { id, job: state }

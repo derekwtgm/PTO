@@ -1,7 +1,7 @@
 'use strict'
 // The calculations of the study library: one decision, all hands, the versions side by side, reviews, what is kept, and what happens when the solver fails or somebody has seen enough.
 const test = require('node:test'), assert = require('node:assert/strict')
-const { mean, joined, each } = require('../../app/service/library/study.js'), spot = require('../../app/service/library/spot.js'), { prizeModel } = require('../../app/service/library/judge.js')
+const { mean, joined, each } = require('../../app/service/library/study.js'), spot = require('../../app/service/library/spot.js'), { prizeModel, chipValue } = require('../../app/service/library/judge.js')
 const { needs, games, story, Real, Told, read, invented, library, refused, UserError } = require('./study-helpers.js')
 
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code, e.message); assert.match(e.message, words); return true }
@@ -132,6 +132,10 @@ test('with prizes: values in percent, and beside them what they are in big blind
   // where nobody has bet, giving up is no choice; there the zero is what is left when the big blind gets the pot of 5.5 big blinds
   const flop = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 4 })), [check, bet] = [flop.rows[0], flop.rows.at(-1)].map((x) => x.cells['5.41'].evBB), zero = prizeModel([5000, 3000, 2000], [{ players: 5, chips: 10000 }])([9750, 9950, 10300, 0, 0, 0, 0, 0], 0)
   assert.equal(flop.rows[0].type, 'check'); assert.ok(Math.abs(check / (bet - check) - (2000 - zero) / 75) < 1e-3, [check, bet, zero].join()); assert.equal(flop.rows[0].cells['5.40'].evBB, 0)
+  // what a chip is worth depends on the stacks and on the player, also within the same tournament
+  for (const [stacks, dealer, seat] of [[[10000, 5000, 20000], 0, 0], [[10000, 5000, 20000], 1, 1], [[3000, 5000, 20000], 0, 0], [[10000, 5000, 20000], 0, 0]]) {
+    const one = await L.finished(await L.call('POST /api/library/compare', { spot: { kind: 'tournament', stacks, dealer, cards: 'AhKd', ...rules } })), chip = chipValue({ prizes: [5000, 3000, 2000], others: [{ players: 5, chips: 10000 }], chips: [...stacks, 0, 0, 0, 0, 0], seat }).value; assert.equal(one.here.actor, seat); assert.ok(Math.abs(one.rows.at(-1).cells['5.41'].evBB - 0.75 / chip) < 1e-3, [stacks, seat].join())
+  }
   await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); const { review } = L.hand('aaaaaaaa'), d = review.decisions.at(-1); assert.equal(review.unit, 'prize'); assert.equal(d.loss, 0.75); assert.ok(Math.abs(d.lossBB - raise.cells['5.41'].evBB) < 1e-3); assert.match(d.words, /0.75 % of the prizes/); await L.close()
 })
 

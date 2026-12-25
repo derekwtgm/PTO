@@ -113,10 +113,10 @@ function prizeModel(prizes, others = []) {
 
 /**
  * What one chip is worth to a seat, in the unit of the prizes: the mean between winning and losing all that he and another player can play for, over all others at the table; the same as
- * in the solver. risk: how much more a lost chip counts than a won one, against the worst of the players in live. p: what spot.play() gives.
+ * in the solver. risk: how much more a lost chip counts than a won one, against the worst of the players in live. model: what prizeModel() gives, for who has it already.
  */
-function chipValue({ prizes, others, chips, seat, live = chips.map((_, i) => i) }) {
-  const model = prizeModel(prizes, others), now = model(chips, seat); let per = 0, n = 0, risk = 1
+function chipValue({ prizes, others, model = prizeModel(prizes, others), chips, seat, live = chips.map((_, i) => i) }) {
+  const now = model(chips, seat); let per = 0, n = 0, risk = 1
   for (const [i, theirs] of chips.entries()) if (i !== seat && theirs > 0) {
     const e = Math.min(chips[seat], theirs), moved = (by) => model(chips.map((x, k) => k === seat ? x + by : k === i ? x - by : x), seat, chips), gain = moved(e) - now, loss = now - moved(-e)
     per += (gain + loss) / (2 * e); n++; if (live.includes(i)) risk = Math.max(risk, gain > 0 ? Math.min(16, loss / gain) : 16)
