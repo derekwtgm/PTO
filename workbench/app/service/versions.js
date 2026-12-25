@@ -5,13 +5,13 @@ const { wire541, wire, wire539, check541, check, check539 } = require('./decisio
 const { SOLVERS } = require('./config.js')
 
 // data: the file beside the program with what the version has learned. story: it needs the whole hand so far, not only the chips on the table.
-// mostChips: with more at one table it refuses to calculate; a long cash game can come there.
+// mostChips: with more at one table it refuses to calculate; a long cash game can come there. MOST_CHIPS: the same for 5.41 and 5.40.
 const VERSIONS = Object.freeze({
   '5.41': { args: ['--live541'], data: 'live541.dat', story: true, write: wire541, check: check541 },
   '5.40': { args: ['--live540'], data: 'live540.dat', story: true, write: wire, check },
   '5.39': { args: ['--live539'], data: null, story: false, mostChips: 8000000, write: (id, c, hand, { prizes }) => wire539(id, c, prizes), check: check539 },
 })
-const NEWEST = SOLVERS[0], READ = Object.freeze(['--read541'])      // READ: asks 5.41 what a finished hand says about its players
+const NEWEST = SOLVERS[0], MOST_CHIPS = 1e9, READ = Object.freeze(['--read541'])      // READ: asks 5.41 what a finished hand says about its players
 
 /** The version that helps the user in a game with this one: 5.39 knows nothing of what happened before in the hand. */
 const helperOf = (version) => version === '5.39' ? '5.40' : version
@@ -26,4 +26,4 @@ const ask = (version, id, view, hand, more = {}) => ({ ...more, id, version, vie
 /** The decision in the answer to a question, or a Refusal. */
 const read = (q, reply) => VERSIONS[q.version].check(reply, q.id, q.view, q)
 
-module.exports = { VERSIONS, NEWEST, READ, helperOf, ableWith, ask, read }
+module.exports = { VERSIONS, NEWEST, MOST_CHIPS, READ, helperOf, ableWith, ask, read }

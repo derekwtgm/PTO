@@ -315,7 +315,12 @@ class Session extends EventEmitter {
   async #deal(run, t) {
     if (t.game.habits?.unread) return this.#getToKnow(run, t)
     if (t.renew) { t.game.renew(); t.renew = false }
-    if (t.game.deal() === 'won') {
+    const now = t.game.deal()
+    if (now === 'full') {
+      t.saved = t.game.save(); this.#show(t, 'result', 'All players start again with the chips they had at the beginning, because there were more chips at this table than the solver can calculate with')
+      this.#history.event({ code: 'chips', table: t.id, text: t.text }); return this.#rest(t, 1)
+    }
+    if (now === 'won') {
       run.totals.tournaments++; t.saved = t.game.save()        // a game that goes on from here does not tell the end again
       this.#show(t, 'result', (t.game.lastWinner === t.game.you ? 'You win' : 'Seat ' + (t.game.lastWinner + 1) + ' wins') + ' the tournament')
       this.#history.event({ code: 'tournament', table: t.id, text: t.text }); this.emit('hand')

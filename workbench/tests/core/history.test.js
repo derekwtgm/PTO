@@ -55,7 +55,7 @@ test('the table download opens correctly in a spreadsheet', () => {
   all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type === 'raise' && open(d) ? 'bet' : c.type)) })
   // the columns of 6.12 stay where they were, the new ones stand behind them
   assert.deepEqual(rows[0], ['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss'])
-  all.forEach((d, i) => { const share = d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10; assert.deepEqual(rows[i + 1].slice(19), ['solver', 'EightMax 5.40', String(share), '', '']); assert.deepEqual([...rows[i + 1][18].matchAll(/ \(([\d.]+) %\)(?:;|$)/g)].map((m) => Number(m[1])), d.choices.map((c) => c.share / 10)) })
+  all.forEach((d, i) => { const share = d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10; assert.deepEqual(rows[i + 1].slice(19), ['solver', 'EightMax 5.41', String(share), '', '']); assert.deepEqual([...rows[i + 1][18].matchAll(/ \(([\d.]+) %\)(?:;|$)/g)].map((m) => Number(m[1])), d.choices.map((c) => c.share / 10)) })
   // no cell may be read as a formula by a spreadsheet; numbers such as -4.25 are fine
   for (const r of rows.slice(1)) for (const c of r) assert.ok(!/^[=+@]|^-[^\d]/.test(c), c)
 })
@@ -107,7 +107,7 @@ test('a very long session keeps its newest parts and never the one that is being
 test('the oldest files make room, and nothing else in the folder is touched', async () => {
   const dir = folder(); fs.mkdirSync(dir); const put = (n) => fs.writeFileSync(path.join(dir, n), 'x'.repeat(1000))
   const ours = Array.from({ length: 9 }, (_, i) => '2026-01-0' + (i + 1) + '_120000_0000000' + i + '.jsonl'), foreign = ['my notes.txt', '2026-01-01_120000_00000000.jsonl.bak', 'x2026-01-01_120000_00000000.jsonl']; [...ours, ...foreign].forEach(put)
-  const h = new History({ dir, limits: { file: 20000, folder: 24500 } }); begin(h); record(h, 1); await h.flush(); const left = fs.readdirSync(dir); assert.deepEqual(left.filter((f) => f.startsWith('2026-01') && f.endsWith('.jsonl')).sort(), ours.slice(-4)); for (const f of foreign) assert.ok(left.includes(f)); assert.equal(left.length, 8)
+  const h = new History({ dir, limits: { file: 20000, folder: 24500 } }); begin(h); record(h, 1, 1, 8, { solver: '5.40' }); await h.flush(); const left = fs.readdirSync(dir); assert.deepEqual(left.filter((f) => f.startsWith('2026-01') && f.endsWith('.jsonl')).sort(), ours.slice(-4)); for (const f of foreign) assert.ok(left.includes(f)); assert.equal(left.length, 8)
 })
 
 test('when nothing can be written, play goes on and the reason can be shown', async () => {

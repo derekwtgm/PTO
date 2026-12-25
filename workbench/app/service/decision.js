@@ -170,8 +170,8 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
     choices: choices.map((x) => ({ type: x.type, amount: x.amount, value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
     method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
 }
-/** Three digits after the point say more than a value is good for, and the history stays small. */
-const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits
+/** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. */
+const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits + 0
 
 /** What the answer of --read541 says about each player, or a Refusal. players: the seats that were in the hand; seen: what was known before it. */
 function checkRead(reply, id, { build, players, seen }) {

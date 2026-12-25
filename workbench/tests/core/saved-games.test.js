@@ -2,7 +2,7 @@
 // Saved games (SPEC.md 4.8): a game that is saved, read again from its text and continued goes on as if it had never stopped, and
 // a save that is damaged or belongs to other settings is refused without changing anything.
 const test = require('node:test'), assert = require('node:assert/strict'), { crc32 } = require('node:zlib')
-const { think, game, hash, session, until, sleep, code, state, table, MAX } = require('./helpers.js')
+const { think, readBrain, proofs, game, hash, session, until, sleep, code, state, table, MAX } = require('./helpers.js')
 
 const again = (x) => JSON.parse(JSON.stringify(x)), tick = () => new Promise(setImmediate)
 const sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -19,7 +19,8 @@ const least = (history, tables) => Math.min(...Array.from({ length: tables }, (_
 
 const RISING = { mode: 'tournament', blinds: 'turbo', levelHands: 5, payouts: 'top3', stackBB: 30 }, CASH = { mode: 'cash', seats: 5, straddle: true, rake: 5, rakeCap: 1, stackBB: 20, refill: 'always' }
 const LATE = { mode: 'tournament', seats: 4, stacks: [40, 60, 80, 100], blinds: 'own', levels: [{ sb: 50, bb: 100, ante: 0, hands: 3 }, { sb: 75, bb: 150, ante: 20, hands: 4 }, { sb: 200, bb: 400, ante: 50, hands: 5 }] }
-for (const config of [{ ...RISING, tables: 1 }, { ...RISING, tables: 4, solver: '5.39', seats: 6 }, { ...LATE, tables: 3 }, { ...RISING, you: true, seats: 5 }, { ...CASH, tables: 1 }, { ...CASH, tables: 4, seats: 8, ante: 'none' }, { ...CASH, you: true, refill: 'broke', solver: '5.39' }]) test('a game that is stopped and continued again and again is the game that never stopped: ' + JSON.stringify(config), async () => {
+const MIXED = { players: ['solver', 'wild', '5.40', 'calls', '5.39'], adapt: 'quick' }
+for (const config of [{ ...RISING, tables: 1 }, { ...RISING, tables: 2, solver: '5.40' }, { ...CASH, ...MIXED, tables: 3 }, { ...RISING, tables: 4, solver: '5.39', seats: 6 }, { ...LATE, tables: 3 }, { ...RISING, you: true, seats: 5 }, { ...CASH, tables: 1 }, { ...CASH, tables: 4, seats: 8, ante: 'none' }, { ...CASH, you: true, refill: 'broke', solver: '5.39' }]) test('a game that is stopped and continued again and again is the game that never stopped: ' + JSON.stringify(config), async () => {
   const wanted = { ...MAX, ...config }, tables = config.tables || 1, whole = session(), HANDS = tables > 1 ? 24 : 45; whole.s.start(wanted); await on(whole.s, () => least(whole.history, tables) >= HANDS, 'enough hands'); whole.s.stop()
   const never = new Map(whole.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)])), found = new Map(); let saved = null, sessions = 0
   while (Array.from({ length: tables }, (_, i) => [...found.keys()].filter((k) => k.startsWith(i + 1 + ' ')).length).some((n) => n < HANDS)) {
@@ -43,17 +44,19 @@ test('the end of a tournament is told once, wherever the game is stopped', async
 })
 
 test('a table saved after any hand goes on exactly like the original', () => {
-  let id = 0; const hand = (g) => { while (g.deal() === 'won'); while (g.playing) { const k = g.issue(++id, 0); g.commit(k, { reply: think(k) }, 1) } return JSON.stringify(g.record()) }
-  for (const config of [RISING, LATE, CASH, { ...CASH, seats: 2, refill: 'broke', stackBB: 5 }, { ...RISING, seats: 2, payouts: 'winner', ante: 'big', solver: '5.39' }]) {
+  let id = 0; const hand = (g) => { const last = g.reading(++id); if (last) g.learn(last, readBrain(last.wire)); while (g.deal() === 'won'); while (g.playing) { const k = g.issue(++id, 0); g.commit(k, { reply: think(k) }, 1) } return JSON.stringify(g.record()) }
+  for (const config of [RISING, LATE, CASH, { ...CASH, ...MIXED }, { ...CASH, seats: 2, refill: 'broke', stackBB: 5 }, { ...RISING, seats: 2, payouts: 'winner', ante: 'big', solver: '5.39' }]) {
     const g = game(config, { id: 3 }); let copy = null
-    for (let n = 0; n < 60; n++) { const now = hand(g); if (copy) { assert.equal(hand(copy), now, 'hand ' + n); assert.deepEqual(copy.save(), g.save()); const a = g.view(), b = copy.view(); assert.deepEqual([b.seats, b.tournament, b.cash], [a.seats, a.tournament, a.cash]); assert.deepEqual(copy.audited, g.audited) } copy = game(config, { id: 3, saved: again(g.save()) }) }
+    for (let n = 0; n < 60; n++) { const now = hand(g); if (copy) { assert.equal(hand(copy), now, 'hand ' + n); assert.deepEqual(copy.save(), g.save()); const a = g.view(), b = copy.view(); assert.deepEqual([b.seats, b.tournament, b.cash, b.habits], [a.seats, a.tournament, a.cash, a.habits]); assert.deepEqual(copy.habits, g.habits); assert.deepEqual(copy.audited, g.audited) } copy = game(config, { id: 3, saved: again(g.save()) }) }
   }
 })
 
 test('tables that had not finished a hand begin again, the others go on', async () => {
   for (const config of [RISING, CASH]) {
     const wanted = { ...MAX, ...config, tables: 5 }, a = session(); a.s.start(wanted); await until(() => a.history.hands.length); a.s.stop(); const saved = again(a.s.saved()); assert.ok(saved.tables[0] && saved.tables.slice(1).every((t) => t === null), JSON.stringify(saved.tables))
-    const b = session(), c = session(); b.s.start(saved.config, saved); c.s.start(wanted); assert.deepEqual(b.s.view().tables.map((t) => t.hand), [2, 0, 0, 0, 0]); for (const { s, history } of [b, c]) { await on(s, () => least(history, 5) >= 4, 'four hands'); s.stop() }
+    const b = session(), c = session(); b.s.start(saved.config, saved); c.s.start(wanted)
+    // table 1 deals its second hand as soon as the solver has read what the first one says about the players
+    assert.ok(saved.tables[0].habits.unread); assert.deepEqual(b.s.view().tables.map((t) => t.hand), [1, 0, 0, 0, 0]); await until(() => table(b.s, 1).hand === 2); for (const { s, history } of [b, c]) { await on(s, () => least(history, 5) >= 4, 'four hands'); s.stop() }
     const never = new Map(c.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)])); let same = 0; for (const h of b.history.hands) if (never.has(h.table + ' ' + h.hand)) { assert.equal(plain(h), never.get(h.table + ' ' + h.hand)); same++ } assert.ok(same >= 15); assert.ok(!b.history.hands.some((h) => h.table === 1 && h.hand === 1))
   }
 })
@@ -111,8 +114,16 @@ test('a damaged table is refused', async () => {
     ['another seed', (x) => { x.seed++ }], ['a player at an empty chair', at((t) => { const i = t.cash.stacks.findIndex((x) => x > 100); t.cash.stacks[i] -= 100; t.cash.stacks[5] = 100 })], ['chips bought in by another player', at((t) => { t.cash.accounts[1].buyIn -= 100; t.cash.accounts[0].buyIn += 100 })], ['a stack that is a text', at((t) => { t.cash.stacks[2] = String(t.cash.stacks[2]) })], ['a wrong account', at((t) => { t.cash.accounts[1].buyIn += 100 })], ['an account without a number', at((t) => { delete t.cash.accounts[1].rebuy })], ['an account too few', at((t) => { t.cash.accounts.pop() })]]))
 })
 
+test('a save whose knowledge about the players is damaged is refused', async () => {
+  let save; for (let seed = 1; !save || !save.tables[0].habits.unread || save.tables[0].habits.unread.shown.length < 2; seed++) save = await good({ ...CASH, tables: 1, seed }, 4)
+  const all = (of, key, values) => values.map((v) => [key + ' ' + JSON.stringify(v), (x) => { const o = of(x.tables[0].habits); if (v === undefined) delete o[key]; else o[key] = v }]), self = (h) => h, seat = (h) => h.seats[1], last = (h) => h.unread, numbers = save.tables[0].habits.seats[1].seen
+  proofs.on = false; await refused(spoil(save, [...[null, 5, 'x', [], {}].map((v) => ['instead of it: ' + JSON.stringify(v), (x) => { x.tables[0].habits = v }]), ...all(self, 'hands', [undefined, null, -1, 1.5, '3']), ...all(self, 'seats', [undefined, null, {}, [], new Array(7).fill(null), new Array(8).fill(5)]), ...all(self, 'unread', [undefined, 5, 'x', {}, []]),
+    ...all(seat, 'seen', [undefined, null, [], numbers.slice(1), [...numbers, 0], numbers.map(String), [...numbers.slice(0, 130), 0.5], [...numbers.slice(0, 130), null], [numbers[0] + 1000, ...numbers.slice(1)]]), ...all(seat, 'hands', [undefined, null, -1, '3', numbers[0] / 1000 + 1]), ...all(seat, 'used', [undefined, null, 1]), ...all(seat, 'traits', [undefined, null, 'x']),
+    ...all(last, 'hand', [undefined, null, {}, 5]), ...all(last, 'board', [undefined, null, 5, ['x']]), ...all(last, 'shown', [undefined, null, 5, [[1, null, 3]]])])); proofs.on = true
+})
+
 test('settings that do not belong to the save are refused; only the speed may be another', async () => {
-  const other = { tables: 3, mode: 'cash', seats: 5, stackBB: 31, stacks: [30, 30, 30, 30, 30, 31], ante: 'none', blinds: 'rising', levelHands: 6, payouts: 'winner', you: true, solver: '5.39', seed: 99 }
+  const other = { tables: 3, mode: 'cash', seats: 5, stackBB: 31, stacks: [30, 30, 30, 30, 30, 31], ante: 'none', blinds: 'rising', levelHands: 6, payouts: 'winner', you: true, solver: '5.39', adapt: 'off', adaptZ: 2, adaptLeast: 13, players: new Array(6).fill('solver'), seed: 99 }
   for (const [base, changes] of [[{ ...RISING, tables: 2, seats: 6 }, other], [{ ...CASH, tables: 2 }, { tables: 1, mode: 'tournament', seats: 6, stackBB: 21, stacks: [20, 20, 20, 20, 21], ante: 'none', straddle: false, rake: 4, rakeCap: 2, refill: 'broke', you: true, solver: '5.39', seed: 99 }], [{ ...LATE, tables: 1 }, { stacks: [40, 60, 80, 101], levels: [...LATE.levels.slice(0, 2), { sb: 200, bb: 400, ante: 60, hands: 5 }], payouts: 'top2', prizes: null }]]) {
     const save = await good(base), list = Object.entries(changes).filter(([k, v]) => JSON.stringify(save.config[k]) !== JSON.stringify(v)); assert.ok(list.length >= 3)
     await refused(list.map(([key, value]) => ['another ' + key, { ...save.config, [key]: value }, again(save)]))

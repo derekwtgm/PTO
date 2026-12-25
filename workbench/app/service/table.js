@@ -6,7 +6,7 @@ const CS = require('../engine/sim-cash.js')
 const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
 const { LIMIT_MS, NO_PRIZES, SEATS, KNOWN, capture, wireRead, checkRead, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
-const { NEWEST, helperOf, ableWith, ask, read } = require('./versions.js')
+const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
 const { BLINDS, PRIZE_POOL, ANTES, STYLES, structureOf, stacksOf, payoutsOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
 
@@ -82,11 +82,11 @@ class GameTable {
   get positions() { return this.#audit ? this.#audit.positions() || [] : [] }
   position(seat) { return this.positions[seat] || 'Seat ' + (seat + 1) }
 
-  /** Deals the next hand. Returns 'dealt', or 'won' when the tournament just ended (the next call starts a new one). */
+  /** Deals the next hand. Returns 'dealt', or 'won' when the tournament just ended (the next call starts a new one), or 'full' (see #dealCash). */
   deal() {
     if (this.playing) throw new SyncError('A new hand was asked for while one is being played')
     const now = this.#session ? this.#dealTournament() : this.#cash ? this.#dealCash() : this.#dealPractice()
-    if (now === 'won') return now
+    if (now) return now
     this.#mustAgree()
     this.handNo++; this.result = null; this.actions = []; this.decision = null; this.#last.fill(null)
     // Everybody can be all-in from the blinds alone. The engine has then paid out already, so the bets follow from the stacks.
@@ -115,14 +115,15 @@ class GameTable {
     if (now !== 'started') throw new SyncError('The next hand could not be dealt (' + now + ')')
   }
 
-  /** Who is broke buys in again for the own starting stack; with "always" everybody who has less than that. */
+  /**
+   * Who is broke buys in again for the own starting stack; with "always" everybody who has less than that. So the chips at the table only become more. Returns 'full'
+   * when they are more than any solver can calculate with: nothing is dealt, and all players have again what they had at the beginning.
+   */
   #dealCash() {
-    this.#before = this.t.players.map((p, seat) => {
-      const missing = (this.stacks[seat] || 0) - p.stack
-      if (missing <= 0 || (p.stack > 0 && this.config.refill !== 'always')) return p.stack
-      this.#cash.request({ kind: 'rebuy', seat, chips: missing })
-      return p.stack + missing
-    })
+    const chips = this.t.players.map((p, seat) => p.stack > 0 && this.config.refill !== 'always' ? p.stack : Math.max(p.stack, this.stacks[seat] || 0))
+    if (chips.reduce((a, b) => a + b, 0) > MOST_CHIPS) { this.renew(); return 'full' }
+    chips.forEach((to, seat) => { const { stack } = this.t.players[seat]; if (to > stack) this.#cash.request({ kind: 'rebuy', seat, chips: to - stack }) })
+    this.#before = chips
     if (!this.#cash.nextHand()) throw new SyncError('The next hand could not be dealt')
   }
 
@@ -337,7 +338,7 @@ class GameTable {
     const no = () => { throw new Error('What the saved table knows about its players is not complete') }, count = (x) => isInt(x) && x >= 0
     if (!count(hands) || !Array.isArray(seats) || seats.length !== SEATS || !seats.every((x) => x === null || (Array.isArray(x.seen) && x.seen.length === KNOWN && x.seen.every(isInt) && count(x.hands) && x.seen[0] === x.hands * 1000 && typeof x.used === 'boolean' && x.traits && typeof x.traits === 'object'))) no()
     Object.assign(this.habits, { hands, seats: seats.slice(), unread })
-    if (unread !== null && !/^hand( [a-z]+| -?\d+)+$/.test(this.reading(1).wire)) no()
+    if (unread !== null && !/^hand( -?\d+)+( (prizes|field|adapt|seen|shown)( -?\d+)+)*$/.test(this.reading(1).wire)) no()
   }
 
   /** The loaded tournament must be the one that the settings describe, with the cards of this table. */

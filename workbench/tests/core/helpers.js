@@ -1,6 +1,6 @@
 'use strict'
 // What the tests of the core share: a replay of the questions of the solvers 5.41 and 5.40, stand-ins for the solver and the history, and small tools.
-const test = require('node:test'), assert = require('node:assert/strict'), { EventEmitter } = require('node:events')
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { EventEmitter } = require('node:events')
 const { Session, validateConfig } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal } = require('../../app/service/errors.js')
 
 const BUILD = '0123456789abcdef'         // of the stand-in solver
@@ -263,6 +263,19 @@ class FakeHistory {
   end(e) { this.#keep(this.ended, 'end', e) }
 }
 
+/** What the class Solver needs to know about the real programs in the folder EMW_INPUTS, as tools/inputs.json names them. Without that folder the tests with them are skipped. */
+const inputs = process.env.EMW_INPUTS, needs = { skip: inputs ? false : 'EMW_INPUTS is not set' }
+function programs(system = 'linux') {
+  const { solver, ...pinned } = require('../../tools/inputs.json'), of = (name) => ({ file: path.join(inputs, system, name), sha256: pinned[system]['solver/' + name].sha256 }), { file: exe, sha256 } = of(system === 'linux' ? 'mwcli' : 'mwcli.exe')
+  return { exe, sha256, build: solver.build, version: solver.version, data: [{ version: '5.41', ...of('live541.dat') }, { version: '5.40', ...of('live540.dat') }] }
+}
+/** The real solver, checked in the same way as at the start of the app. */
+async function realSolver(o = {}) {
+  const { Solver } = require('../../app/service/solver.js'), solver = new Solver({ ...programs(), ...o })
+  for (const step of ['verify', 'selfTest']) { const r = await solver[step](); assert.ok(r.ok, step + ': ' + JSON.stringify(r)) }
+  return solver
+}
+
 // ------------------------------------------------------------------ tools
 
 const until = async (test, ms = 10000, what = test.toString()) => { const end = performance.now() + ms; while (!test()) { if (performance.now() > end) throw new Error('Did not happen in ' + ms + ' ms: ' + what); await new Promise((r) => setTimeout(r, 2)) } }
@@ -293,4 +306,4 @@ function anything(t, luck, calm = 1) {
   return { type: l.canCheck ? 'check' : luck.below(2 + calm) === 0 ? 'fold' : 'call', amount: 0 }
 }
 
-module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
+module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, needs, programs, realSolver, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
