@@ -564,4 +564,6 @@ opened for the first time. It asks for data only while it can be seen, and again
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
+A file with hands that is too large for one request (4 MB) is cut by the page where a hand begins, and sent in parts one after the other.
+Without the library (`library` missing in the state, or `rev` 0) the page says so and asks for nothing.
 A question about a decision of a hand names the hand and the step; the service makes the situation from it, so that both cannot differ.

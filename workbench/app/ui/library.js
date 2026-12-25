@@ -231,27 +231,31 @@ export function decode(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return new TextDecoder('windows-1252').decode(bytes) }
 }
 
-const bytesOf = (text) => new TextEncoder().encode(text).length
+/** How many bytes a text (or a part of it) has in a request. Counted without making anything, because a file can have a hundred million letters and the page must not stand still. */
+function bytesOf(text, from = 0, to = text.length) { let n = 0; for (let i = from; i < to; i++) { const c = text.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3 } return n }
+/** The line with the number of a hand in the texts of other programs: "Hand #123", "Game ID: 123", "Hand no. 12", "Hand history for game 123456". The app looks for the same (service/library/text.js). */
+const HEAD = /\b(?:hand|game)(?:\b[^#"]{0,12}#|\s?-?id\b\W{0,4}| (?:no|nr|number)\b\W{0,4}|\s(?=\d{4}))\s*[A-Z]{0,4}\d/i
 /**
- * A text that is too large for one request, cut where a hand begins: [{ text, line }], line = so many lines stand before this part. A file that the app has written has one hand
- * in each line. In other texts an empty line stands before a hand. So everything that was saved here can be read again, also a whole library.
+ * A text that is too large for one request, cut where a hand begins: [{ text, line, bytes }], line = so many lines stand before this part. A file that the app has written has one hand
+ * in each line. In other texts an empty line stands before a hand, and its number in one of the first lines. So everything that was saved here can be read again, also a whole library.
  */
 export function cut(text, most = LARGEST) {
-  if (bytesOf(text) <= most) return [{ text, line: 0 }]
-  const own = /^[\s\ufeff]*[[{]/.test(text), lines = text.split('\n'), out = []; let from = 0, start = 0, size = 0, since = 0      // start: the last line where a hand begins; since: the bytes from there on
-  lines.forEach((line, n) => {
-    if (n > from && (own || (!lines[n - 1].trim() && /\d/.test(line) && /#|hand|game/i.test(line)))) { start = n; since = 0 }
-    const more = bytesOf(line) + 1; size += more; since += more
-    if (size > most && start > from) { out.push({ text: lines.slice(from, start).join('\n') + '\n', line: from }); from = start; size = since }
-  })
-  return [...out, { text: lines.slice(from).join('\n'), line: from }]
+  const own = /^[\s\ufeff]*[[{]/.test(text), out = []; let bytes = 0, empty = true, from = { here: 0, line: 0, bytes: 0 }, start = from, block = from      // where this part, its last hand and the last lines without an empty one begin
+  for (let here = 0, end, line = 0; here < text.length; here = end, line++) {
+    end = text.indexOf('\n', here) + 1 || text.length; const blank = text.charCodeAt(here) <= 32 && !text.slice(here, end).trim()
+    if (own || (empty && !blank)) block = { here, line, bytes }
+    if (own || (!blank && line - block.line < 3 && HEAD.test(text.slice(here, end)))) start = block
+    bytes += bytesOf(text, here, end); empty = blank
+    if (bytes - from.bytes > most && start.here > from.here) { out.push({ text: text.slice(from.here, start.here), line: from.line, bytes: start.bytes - from.bytes }); from = start }
+  }
+  return [...out, { text: text.slice(from.here), line: from.line, bytes: bytes - from.bytes }]
 }
 
 /** Hands from a text or from files. The page reads the files itself, and the app gets only what stands in them. done(): something may have been added. leave(fresh): back to the list; fresh: show what was added first. */
 function createAdder({ tell, online, done, leave }) {
   const text = el('textarea', { id: 'add-text', rows: '9', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'add-hint add-problem' }), problem = el('p', { class: 'problem', id: 'add-problem', role: 'alert', hidden: true })
   const file = el('input', { type: 'file', id: 'add-file', accept: '.txt,.json,.log,text/plain,application/json', multiple: true, class: 'sr', tabindex: '-1', 'aria-label': 'Files with hands' }), pick = el('button', { type: 'button', class: 'btn', id: 'add-pick', 'data-busy': 'Reading', onclick: () => file.click() }, el('span', { class: 'say' }, 'Choose files'))
-  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.'); text.focus(); return undefined } return press(send, () => run([{ name: '', read: async () => text.value }]), tell) } }, el('span', { class: 'say' }, 'Add these hands'))
+  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.'); text.focus(); return undefined } return start(send, [{ name: '', read: async () => text.value }]) } }, el('span', { class: 'say' }, 'Add these hands'))
   const back = el('button', { type: 'button', class: 'btn', id: 'add-back', onclick: () => leave(false) }, icon('back'), el('span', {}, 'Back to the list')), seeThem = el('button', { type: 'button', class: 'btn', id: 'add-show', hidden: true, onclick: () => leave(true) }, 'Show the added hands')
   const result = el('p', { class: 'note', role: 'status' }), left = el('ul', { class: 'left-out', 'aria-label': 'What was left out' }), rest = el('p', { class: 'hint', hidden: true })
   const node = el('section', { class: 'panel library-add', hidden: true, 'aria-label': 'Add hands' }, el('div', { class: 'library-head' }, el('h2', {}, 'Add hands'), back), el('p', { id: 'add-hint' }, 'Paste the text of finished hands, as many poker programs save them, or choose the files. Files that were saved here can be read again too. Only no-limit hold\'em with 2 to 8 players can be added.'),
@@ -266,7 +270,7 @@ function createAdder({ tell, online, done, leave }) {
     try {
       for (const { name, size = 0, read } of sources) {
         if (size > FILE) throw tooLarge(name, 100)
-        const all = cut(await read()); if (all.some((x) => bytesOf(x.text) > LARGEST)) throw tooLarge(name, 4)
+        const all = cut(await read()); if (all.some((x) => x.bytes > LARGEST)) throw tooLarge(name, 4)
         for (const [i, { text: words, line }] of all.entries()) {
           if (all.length > 1) put(result, 'Part ' + (i + 1) + ' of ' + all.length + (name ? ' of "' + name + '"' : '') + ' is being read.')
           const got = obj(await post('/api/library/import', { text: words }, 120000)), odd = arr(got.skipped).map((x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name })), added = num(got.added) ?? 0, same = num(got.same) ?? 0
@@ -282,6 +286,9 @@ function createAdder({ tell, online, done, leave }) {
       if (sum.added) done()
     }
   }
-  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) press(pick, () => run(all.map((f) => ({ name: f.name, size: f.size, read: async () => decode(new Uint8Array(await f.arrayBuffer())) }))), tell) })
-  return { node, begin() { text.focus() }, update() { able(send, online()); able(pick, online()) } }
+  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) start(pick, all.map((f) => ({ name: f.name, size: f.size, read: async () => decode(new Uint8Array(await f.arrayBuffer())) }))) })
+  /** One after the other: while one of the two buttons is at work, the other one rests. */
+  const update = () => { for (const [button, other] of [[send, pick], [pick, send]]) able(button, online() && !other.hasAttribute('aria-busy')) }
+  async function start(button, sources) { const over = press(button, () => run(sources), tell); update(); await over; update() }
+  return { node, begin() { text.focus() }, update }
 }
