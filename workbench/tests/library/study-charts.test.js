@@ -133,7 +133,7 @@ test('the big blind has a chart for every raise it can face, of any size', { ...
 
 test('5.40 and all-in or fold with the real program', { ...needs, timeout: 900000 }, async () => {
   const L = library(new Real()), old = await L.call('GET /api/library/chart', { players: '6', depthBB: '100', position: 'BB', facing: 'CO raise', version: '5.40' }); assert.equal(old.strategy.version, '5.40'); assert.equal(old.strategy.unlearned, 0); assert.ok(old.notes.some((x) => /comes from solver 5.41/.test(x)))
-  const r = await L.finished(await L.call('POST /api/library/chart', { kind: 'tournament', players: 6, depthBB: 8, ante: 'each', position: 'SB', facing: 'push' })), s = r.strategy; assert.deepEqual(s.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 800]]); assert.equal(s.method, 'played')
+  const r = await L.finished(await L.call('POST /api/library/chart', { kind: 'tournament', players: 6, depthBB: 8, ante: 'each', position: 'SB', facing: 'push' })), s = r.strategy; assert.deepEqual(s.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 790]], '8 big blinds, of which 0.1 were paid as an ante'); assert.equal(s.method, 'played')
   const push = (name) => s.shares[1][Array.from({ length: 169 }, (_, h) => h).find((h) => charts.handName(h) === name)]; assert.deepEqual(['AA', 'KK', 'AKs', 'AKo', 'TT'].map(push), [1000, 1000, 1000, 1000, 1000]); assert.equal(s.noise.length, 2); assert.ok(s.noise[1].every((x) => x > 0 && x < 1), 'the chance error of each value is told')
   await L.close()
 })

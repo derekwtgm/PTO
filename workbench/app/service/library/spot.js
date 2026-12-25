@@ -8,7 +8,7 @@ const questions = require('./questions.js')
 const { STYLES, COMBOS, OLD_CHIPS } = questions
 const RANKS = '23456789TJQKA', SUITS = 'cdhs'
 const ANTES = Object.freeze(['none', 'each', 'big'])
-const LIMITS = Object.freeze({ bb: 10000000, chips: 1e9, steps: 400, prizes: 1000, others: 10, players: 100000 })
+const LIMITS = Object.freeze({ bb: 10000000, chips: 1e9, steps: 400, prizes: 300, others: 10, players: 100000 })
 
 const isInt = Number.isSafeInteger
 const whole = (x, least, most) => isInt(x) && x >= least && x <= most
@@ -53,7 +53,8 @@ function check(s) {
 
   let prizes = s.prizes ?? null, others = s.others ?? null
   if (prizes !== null) {
-    if (!Array.isArray(prizes) || !whole(prizes.length, 1, LIMITS.prizes) || !prizes.every((x) => number(x, 0, 100)) || prizes.some((x, i) => i > 0 && x > prizes[i - 1]) || !(prizes[0] > 0)) no('The prizes must be percent, the first place first, and no place may get more than the one before it.')
+    if (Array.isArray(prizes) && prizes.length > LIMITS.prizes) no('There can be at most ' + LIMITS.prizes + ' prizes.')
+    if (!Array.isArray(prizes) || !prizes.length || !prizes.every((x) => number(x, 0, 100)) || prizes.some((x, i) => i > 0 && x > prizes[i - 1]) || !(prizes[0] > 0)) no('The prizes must be percent, the first place first, and no place may get more than the one before it.')
     if (sum(prizes) > 100.5) no('The prizes add up to more than 100 percent.')
     prizes = prizes.slice()
   }

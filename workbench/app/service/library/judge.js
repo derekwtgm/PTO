@@ -76,19 +76,21 @@ function total(list) {
 function prizeModel(prizes, others = []) {
   const places = prizes.length, SEATS = 8, groups = (others || []).filter((x) => x.chips > 0 && x.players > 0), away = sum(groups.map((x) => x.players)), mean = away ? sum(groups.map((x) => x.chips * x.players)) / away : 0
   // Moments of time, in steps of a part of a doubling. Near the bubble the prizes change within a few places, so many places need finer steps.
-  const FINE = Math.min(120, 12 + Math.ceil(3.6 * Math.sqrt(places))), moments = []
+  const FINE = Math.min(120, 12 + Math.ceil(3.6 * Math.sqrt(places))), moments = [], logs = new Float64Array(1 + Math.max(0, ...groups.map((x) => x.players))); for (let n = 1; n < logs.length; n++) logs[n] = logs[n - 1] + Math.log(n)      // logs[n]: of 1 x 2 x ... x n
   const spread = (scale) => {
     if (moments.length) return
     for (let y = -26 * FINE; y < 12 * FINE; y++) {
-      const t = 2 ** ((y + 0.5) / FINE) / scale; let gone = new Float64Array(places); gone[0] = 1      // gone[k]: the chance that k players of the other tables have finished
-      for (const g of groups) {
-        const stay = Math.exp(-g.chips * t), go = -Math.expm1(-g.chips * t), next = new Float64Array(places), n = g.players, most = Math.min(places - 1, n)
-        let c = -g.chips * t * n; const odds = Math.log(go) - Math.log(stay), chance = []
-        for (let k = 0; k <= most; k++) { chance.push(Math.exp(c)); c += Math.log((n - k) / (k + 1)) + odds }
-        for (let k = 0; k <= most; k++) if (chance[k] > 1e-18) for (let i = 0; i + k < places; i++) next[i + k] += gone[i] * chance[k]
+      const t = 2 ** ((y + 0.5) / FINE) / scale; let gone = new Float64Array(places), from = 0, to = 0; gone[0] = 1      // gone[k]: the chance that k players of the other tables have finished; outside of from..to it is as good as 0
+      for (const g of groups) {            // so many of n players: only the numbers around the mean have a chance worth counting
+        const go = -Math.expm1(-g.chips * t), next = new Float64Array(places), n = g.players, wide = 9 * Math.sqrt(n * go * (1 - go)) + 9, first = Math.max(0, Math.floor(n * go - wide)), last = Math.min(places - 1, n, Math.ceil(n * go + wide))
+        for (let k = first; k <= last; k++) {
+          const chance = Math.exp(logs[n] - logs[k] - logs[n - k] - g.chips * t * (n - k) + k * Math.log(go))
+          for (let i = from; i <= to && i + k < places; i++) next[i + k] += gone[i] * chance
+        }
+        if (first > last) { from = 0; to = -1 } else { from += first; to = Math.min(places - 1, to + last) }
         gone = next
       }
-      const worth = Array.from({ length: SEATS }, (_, j) => { let v = 0; for (let i = 0; i + j < places; i++) v += gone[i] * prizes[i + j]; return v })      // for who finishes now, when j players of his own table have finished
+      const worth = Array.from({ length: SEATS }, (_, j) => { let v = 0; for (let i = from; i <= to && i + j < places; i++) v += gone[i] * prizes[i + j]; return v })      // for who finishes now, when j players of his own table have finished
       if (worth[0] > 0) moments.push({ t, width: t * Math.LN2 / FINE, worth })
     }
   }

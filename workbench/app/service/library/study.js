@@ -45,15 +45,22 @@ function mean(list) {
   }
   return { ...list[0], samples: sum(list.map((a) => a.samples)), ms: sum(list.map((a) => a.ms)), choices: all }
 }
-/** Answers to the same question in which other sizes were valued too: one answer with all of them. */
+/**
+ * Answers to the same question in which other sizes were valued too: one answer with all of them. The answers can have played out different numbers of hands, so the value of a size is taken
+ * over as its distance to the nearest choice that both know: choices of one answer are played with the same cards, and that distance is much surer than the value itself.
+ */
 function joined([first, ...more]) {
-  const out = { ...first, choices: first.choices.slice() }
-  for (const a of more) { for (const c of a.choices) if (c.also && !out.choices.some(sameAs(c))) out.choices.push(c); out.ms += a.ms }
+  const out = { ...first, choices: first.choices.slice() }, far = (x) => (y) => y.type === 'raise' ? Math.abs(y.amount - x.amount) : x.amount
+  for (const a of more) {
+    const both = a.choices.map((x) => [x, first.choices.find(sameAs(x))]).filter(([, y]) => y && y.type !== 'fold')
+    for (const x of a.choices) if (x.also && !out.choices.some(sameAs(x))) { const [near, same] = both.reduce((c, y) => !c || far(x)(y[0]) < far(x)(c[0]) ? y : c, null) || [x, x]; out.choices.push({ ...x, value: x.value + same.value - near.value }) }
+    out.ms += a.ms
+  }
   return out
 }
 
 function create(ctx) {
-  const { solver, jobs, log = () => {} } = ctx, kept = ctx.store('calculations', { most: MOST, what: 'calculations' }), recent = new Map(), running = new Set()
+  const { solver, jobs, log = () => {} } = ctx, kept = ctx.store('calculations', { most: MOST, what: 'calculations' }), recent = new Map(), running = new Set(), prices = new Map()
   let count = 0
   spot.useRanges((text) => ctx.parts.ranges.readRange(text))
 
@@ -104,8 +111,13 @@ function create(ctx) {
     players: p.ledger.p.map((x, seat) => ({ seat, position: p.positions[seat] ?? null, stack: x.stack, bet: x.bet, total: x.total, folded: p.ledger.displayFolded(seat) })).filter((x) => x.position), history: p.history })
 
   const unitOf = (answer, bb) => answer.unit === 'prize' ? PRIZE_POOL / 100 : bb
-  /** What one chip is worth to the player to act, in the unit of the answer. */
-  const price = (answer, p) => answer.unit === 'prize' ? judging.chipValue({ prizes: p.prizes.map((x) => x * PRIZE_POOL / 100), others: p.others, chips: p.hand.chips, seat: p.actor, live: p.live }).value : 1
+  /** What one chip is worth to the player to act, in the unit of the answer. It takes some milliseconds and is needed again and again, so it is remembered. */
+  const price = (answer, p) => {
+    if (answer.unit !== 'prize') return 1
+    const key = JSON.stringify([p.prizes, p.others, p.hand.chips, p.actor, p.live]); let x = prices.get(key)
+    if (x === undefined) { x = judging.chipValue({ prizes: p.prizes.map((y) => y * PRIZE_POOL / 100), others: p.others, chips: p.hand.chips, seat: p.actor, live: p.live }).value; if (prices.size > RECENT) prices.clear(); prices.set(key, x) }
+    return x
+  }
   const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet })
 
   /**
@@ -131,7 +143,8 @@ function create(ctx) {
     const rate = price(answer, p), j = judged(answer, p, taken, rate), unit = unitOf(answer, p.bb), { type, amount, ev, assumed, ...rest } = shown(answer, p, j.taken, rate)
     if (hands && assumed.length && !Object.keys(p.styles).length) {      // for a known way of playing the solver tells only how many hands are left
       const { answer: all } = await node(o.against ? spot.question(situation, { ...o, version, id: 1 }).at.situation : situation, { adapt: o.adapt, seen: o.seen, signal, ms: LIMITS.job })
-      for (const x of assumed) Object.assign(x, { likely: charts.likely(all.ranges[x.seat], p.board), cells: charts.cells(all.ranges[x.seat], p.board) })
+      for (const x of assumed) { const range = all.ranges[x.seat]; Object.assign(x, { likely: charts.likely(range, p.board), cells: charts.cells(range, p.board) }, version !== '5.41' && { percent: charts.percent(range, p.board) }) }
+      if (version !== '5.41') notes.push('What the others can hold here comes from solver 5.41.')
     }
     return { seat: p.actor, position: p.position, street: p.street, cards: p.cards, pot: p.pot, toCall: p.toCall, type: taken.type, amount: taken.type === 'raise' ? taken.amount : 0, ev: cut(j.taken.value / unit), word: j.word, sure: j.sure, loss: cut(j.loss), noise: cut(j.noise), lossBB: cut(j.lossBB), lossPot: cut(j.lossPot), score: cut(j.score, 1),
       share: j.share === null ? null : cut(j.share / 10, 1), words: j.words, best: { type: j.best.type, amount: j.best.amount, ev: cut(j.best.value / unit) }, main: { type, amount }, assumed, ...rest, ...(notes.length ? { notes } : {}) }
@@ -242,10 +255,11 @@ function create(ctx) {
     const folded = (step, s) => hand.actions.slice(0, step).some((a) => a.seat === s && a.type === 'fold'), rivals = (a) => Object.fromEntries(Object.entries(against || {}).filter(([s]) => Number(s) !== a.seat && known.has(Number(s)) && !folded(a.step, Number(s))))
     const adapt = version === '5.41' && hand.seen ? { adapt: { z: 1.5, least: 12 }, seen: hand.seen } : {}; let done = 0, trouble = 0
     const decisions = await each(steps, slots(), signal, async (a, stop) => {
-      const taken = { type: a.type, amount: a.type === 'raise' ? a.amount : 0 }, list = rivals(a), ask = (more) => weigh(spot.fromHand(hand, a.step, a.seat), taken, { version, signal: stop, ...adapt, ...more }); let out
+      const taken = { type: a.type, amount: a.type === 'raise' ? a.amount : 0 }, list = rivals(a), ask = (more) => weigh(spot.fromHand(hand, a.step, a.seat), taken, { version, signal: stop, ...adapt, ...more }), styled = Object.values(list).some((x) => Object.hasOwn(spot.STYLES, x)); let out
       try {
-        try { out = await ask(Object.keys(list).length ? { against: list } : {}) } catch (e) {
-          if (e.code !== 'no-result' || !Object.values(list).some((x) => Object.hasOwn(spot.STYLES, x))) throw e
+        // how somebody is known to play counts more than what was seen of him in this game
+        try { out = await ask(Object.keys(list).length ? { against: list, ...(styled ? { adapt: null, seen: null } : {}) } : {}) } catch (e) {
+          if (e.code !== 'no-result' || !styled) throw e
           out = await ask({}); out.notes = [...(out.notes || []), 'A player with the way of playing you chose would hardly have acted like this. So here the others play as the solver usually expects it.']
         }
         trouble = 0

@@ -39,6 +39,15 @@ const GAMES = [
 /** Hands of all these games, played by the engine; the players act by chance, each hand in another manner. */
 function games(solver, each, seed = 1) { return GAMES.flatMap((config, i) => hands({ config: { ...config, solver }, seed: seed * 100 + i, hands: each }).map((x) => ({ ...x, config }))) }
 
+/** A hand of the library written in short: play "r250 f c k r300 c" (r raise to, c call, k check, f fold), cards { seat: 'AhKd' }. Whose turn it is and on which street follows from the rules. */
+function story({ id = 'aaaaaaaa', stacks = [10000, 10000, 10000], cards = { 0: 'AhKd' }, board = '7c8h9sTd2c', hero = 0, dealer = 0, sb = 50, bb = 100, ante = 0, anteType = 'none', kind = 'cash', rules = {}, play: moves, ...more }) {
+  const actions = [], shared = spot.cardsIn(board, 'The board'), base = { kind, sb, bb, ante, anteType, dealer, stacks, board, straddle: 0 }
+  for (const word of moves.split(' ')) { const p = spot.play({ ...base, actions: actions.map(({ type, amount }) => ({ type, amount })) }); actions.push({ seat: p.actor, position: p.position, street: p.street, type: { f: 'fold', k: 'check', c: 'call', r: 'raise' }[word[0]], amount: Number(word.slice(1)) }) }
+  const { positions, board: dealt } = spot.play({ ...base, actions: actions.map(({ type, amount }) => ({ type, amount })) })
+  return { id, origin: 'import', kind, hero, dealer, sb, bb, ante, anteType, board: shared.slice(0, dealt.length), rules: { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, ...rules }, actions, marks: [], review: null,
+    players: stacks.flatMap((before, seat) => before ? [{ seat, position: positions[seat], before, stack: before, cards: cards[seat] ? spot.cardsIn(cards[seat], 'The cards') : null }] : []), ...more }
+}
+
 // ------------------------------------------------------------------ solvers
 
 const refused = (code, message) => Object.assign(new Refusal(code, message), { code })
@@ -176,4 +185,4 @@ function library(solver, { hands = [], most, log = [] } = {}) {
   return { ctx, study, jobs, call, finished, log, changed, hand: (id) => list.get(id), async close() { await jobs.halt(); await study.close(); for (const s of stores) await s.close(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
 
-module.exports = { inputs, needs, EXE, GAMES, games, hands, rulesOf, libraryHand, Real, Told, read, invented, library, readRange, Luck, refused, UserError, Refusal }
+module.exports = { inputs, needs, EXE, GAMES, games, hands, story, rulesOf, libraryHand, Real, Told, read, invented, library, readRange, Luck, refused, UserError, Refusal }
