@@ -52,6 +52,12 @@ const money = (prizes, field) => [['prizes', prizes.filter((x) => x > 0)], ['fie
 /** What is known about the players, and when it counts. trust: { z, least } or null; seen: by seat the numbers of --read541 or nothing. */
 const habits = (trust, seen, own) => trust ? [['adapt', [1, Math.round(trust.z * 100), trust.least]], ...seen.flatMap((x, seat) => x && seat !== own ? [['seen', [seat, ...x]]] : [])] : []
 
+/** The highest bet of the player to act that somebody can still match, as 5.41 names it when it goes all-in. A user who bets more has made the same bet. */
+const matched = (amount, c) => {
+  const { minRaiseTo, maxRaiseTo } = c.legal, richest = Math.max(0, ...c.rows.map(([stack, bet, , out], seat) => out || !stack || seat === c.seat ? 0 : stack + bet))
+  return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount
+}
+
 /**
  * The line for "mwcli --live541". prizes: what the places still to be won pay, the first one first; field: other players of the tournament as
  * [chips, how many]. also: a choice that is valued too, although nobody takes it: 0 nothing, 1 to call, else a raise. effort 0..4: how much is
@@ -59,7 +65,7 @@ const habits = (trust, seen, own) => trust ? [['adapt', [1, Math.round(trust.z *
  */
 function wire541(id, c, hand, { prizes = NO_PRIZES, field = [], luck, also = 0, effort = 2, style = null, trust = null, seen = [] }) {
   return sections([['hand', [...opening(id, c, hand, luck), ...steps(hand)]], ...money(prizes, field),
-    ...(style ? [['style', [STYLES[style]]]] : [...habits(trust, seen, c.seat), ['also', also ? [also] : []], ['effort', effort === 2 ? [] : [effort]]])])
+    ...(style ? [['style', [STYLES[style]]]] : [...habits(trust, seen, c.seat), ['also', also ? [matched(also, c)] : []], ['effort', effort === 2 ? [] : [effort]]])])
 }
 
 /** The line for "mwcli --read541": a whole finished hand and what was known before it. board: as far as it was dealt; shown: [seat, card, card] of everybody who showed. */
@@ -153,7 +159,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   if (typeof reply.learned !== 'boolean' || !(reply.unknown <= 1) || !Number.isFinite(gap)) bad('a remark is missing')
   if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined) bad('the risk does not belong to this question')
   if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0)) bad('a number of a choice is missing')
-  const own = onlyAsked(reply, also), two = c.rows.filter((r) => !r[3]).length === 2
+  const to = matched(also, c), own = onlyAsked(reply, to), two = c.rows.filter((r) => !r[3]).length === 2
   // nothing is claimed that cannot be so: "exact" only where a call ends the betting between two players, "solved" only on the river between two, a style only when it was asked for
   const fits = style || method === 'style' ? style && method === 'style' && reply.samples === 0
     : method === 'learned' ? choices.length === 1 && reply.samples === 0
@@ -165,9 +171,9 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   const assumed = holding(reply, c, !!style), { adapted } = reply
   if (!Array.isArray(adapted) || new Set(adapted).size !== adapted.length || !adapted.every((seat) => trust && !style && seen[seat] && assumed.some((x) => x.seat === seat))) bad('it adjusts to a player nobody knows')
   // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
-  const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1
-  return { ...decided(reply, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
-    choices: choices.map((x) => ({ type: x.type, amount: x.amount, value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
+  const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1, named = (x) => to > 1 && x.type === 'raise' && x.amount === to ? also : x.amount      // the bet that was asked about has the amount it was asked with
+  return { ...decided({ ...reply, amount: named(reply) }, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
+    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
     method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
 }
 /** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. */

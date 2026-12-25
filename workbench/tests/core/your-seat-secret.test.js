@@ -3,28 +3,33 @@
 // them (SPEC.md 4.6). Two proofs: every view is searched after every change, and games are played twice with other hidden cards and
 // other thoughts of the solver. What leaves the session must then be the same, letter by letter, however a secret might be hidden in it.
 const test = require('node:test'), assert = require('node:assert/strict'), { EventEmitter } = require('node:events')
-const { Session } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js')
-const { BUILD, FakeHistory, replay, brain540, choose, hash } = require('./helpers.js')
+const { Session } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal } = require('../../app/service/errors.js')
+const { BUILD, FakeHistory, replay, think, readBrain, choose, hash } = require('./helpers.js')
 
 /** Plays like the real solver, but what the others do follows only from what everybody has seen. mind: other numbers behind the same choices. takes: called with every question. */
 class Quiet extends EventEmitter {
   constructor(mind, takes) { super(); this.mind = mind; this.takes = takes }
-  status() { return { status: 'ready', text: 'Ready', version: '5.40', build: BUILD, busy: 0, queued: 0, slots: 1 } }
+  status() { return { status: 'ready', text: 'Ready', version: '5.41', build: BUILD, busy: 0, queued: 0, slots: 1, study: 0 } }
   killAll() {}
-  decide({ wire, signal }) {
+  decide(q) { return this.#soon(q.signal, () => { this.takes(q.wire); return { reply: this.answer(q), waitMs: this.mind, solveMs: 5 * this.mind } }) }
+  /** What a finished hand says about the players. It follows from what everybody has seen. */
+  ask({ wire, signal }) { return this.#soon(signal, () => readBrain(wire)) }
+  #soon(signal, answer) {
     return new Promise((resolve, reject) => {
-      const stop = () => reject(Object.assign(new Error('withdrawn'), { code: 'aborted' }))
+      const stop = () => reject(new Refusal('aborted', 'withdrawn'))
       if (signal.aborted) return stop()
-      signal.addEventListener('abort', stop, { once: true }); setImmediate(() => { this.takes(wire); resolve({ reply: this.answer(wire), waitMs: this.mind, solveMs: 5 * this.mind }) })
+      signal.addEventListener('abort', stop, { once: true }); setImmediate(() => resolve(answer()))
     })
   }
-  answer(wire) {
-    const q = replay(wire); if (q.seat === 0) return brain540(wire)      // help and review for the user's own seat
-    const w = wire.split(' '), h = hash([...w.slice(3, 20), ...w.slice(22)].join(' ')), { legal: l } = q, least = Math.min(l.minRaiseTo, l.maxRaiseTo), of = (n) => hash(h + ' ' + this.mind + ' ' + q.hero + ' ' + n)
-    const r = l.canRaise && h % 100 < 18 ? choose({ wire }, 'raise', [least, Math.min(l.maxRaiseTo, least + q.bb), Math.min(l.maxRaiseTo, 3 * least), l.maxRaiseTo][(h >>> 8) % (h % 100 < 3 ? 4 : 3)]) : choose({ wire }, l.canCheck ? 'check' : h % 100 < 45 ? 'fold' : 'call')
+  answer({ wire, version }) {
+    const q = replay(wire); if (q.seat === 0) return think({ wire, version })      // help and review for the user's own seat
+    const h = hash(JSON.stringify([q.seat, q.sb, q.bb, q.ante, q.dealer, q.chips, q.board, q.steps])), { legal: l } = q, least = Math.min(l.minRaiseTo, l.maxRaiseTo), of = (n) => hash(h + ' ' + this.mind + ' ' + q.hero + ' ' + n)
+    const r = l.canRaise && h % 100 < 18 ? choose({ wire, version }, 'raise', [least, Math.min(l.maxRaiseTo, least + q.bb), Math.min(l.maxRaiseTo, 3 * least), l.maxRaiseTo][(h >>> 8) % (h % 100 < 3 ? 4 : 3)]) : choose({ wire, version }, l.canCheck ? 'check' : h % 100 < 45 ? 'fold' : 'call')
     const mine = r.choices.at(-1), others = r.choices.slice(0, -1); Object.assign(mine, { value: of(1) % 900, share: 1000 }); others.forEach((c, i) => { if (c.type !== 'fold') c.value = of(i + 2) % 900 })
     if (this.mind > 1 && q.roll < 1000 - 3 * others.length) { mine.share -= 3 * others.length; for (const c of others) c.share = 3 }
-    return { ...r, choices: [mine, ...others], samples: others.length ? [4096, 16384][of(20) % 2] : 0, extended: others.length > 0 && of(20) % 2 === 1, close: others.length > 0 && of(20) % 4 === 3, learned: of(21) % 3 > 0, se: of(22) % 50, ms: this.mind * 7, assumed: r.assumed.map((x, i) => x < 0 ? x : of(30 + i) % 1001) }
+    if (version === '5.41') r.choices.forEach((c, i) => Object.assign(c, { se: of(40 + i) % 50, learned: of(70 + i) % 900 }))
+    const thought = version === '5.41' ? { samples: r.method === 'played' ? 1024 << of(20) % 5 : r.samples, unknown: of(23) % 1000 / 1000, adapted: r.adapted.filter((seat) => of(60 + seat) % 2) } : { samples: others.length ? [4096, 16384][of(20) % 2] : 0, extended: others.length > 0 && of(20) % 2 === 1, close: others.length > 0 && of(20) % 4 === 3 }
+    return { ...r, choices: [mine, ...others], ...thought, learned: of(21) % 3 > 0, se: of(22) % 50, ms: this.mind * 7, assumed: r.assumed.map((x, i) => x < 0 ? x : of(30 + i) % 1001) }
   }
 }
 
@@ -34,7 +39,7 @@ class Quiet extends EventEmitter {
  * it before the result of hand n.
  */
 async function play(config, { hands, mind = 1, swap = () => [], time = () => 0, spoil }) {
-  let now = 0; const out = [], history = new FakeHistory(), solver = new Quiet(mind, (wire) => { now += time(hand, wire.split(' ').slice(20, 22).join()) }), s = new Session({ solver, history, now: () => now, clock: () => 0 }), { deal, view } = GameTable.prototype; let game = null, hand = 0, over = true, id = null, found = null
+  let now = 0; const out = [], history = new FakeHistory(), solver = new Quiet(mind, (wire) => { now += time(hand, replay(wire).hero.join()) }), s = new Session({ solver, history, now: () => now, clock: () => 0 }), { deal, view } = GameTable.prototype; let game = null, hand = 0, over = true, id = null, found = null
   const say = (kind, x) => out.push({ hand, over, text: kind + ' ' + JSON.stringify(x).replaceAll(id, 'this session').replace(/"playedMs":\d+/, '"playedMs":"what every clock shows"') })
   GameTable.prototype.deal = function () {
     const r = deal.call(this); game = this; if (!this.playing) return r
@@ -64,8 +69,8 @@ async function play(config, { hands, mind = 1, swap = () => [], time = () => 0, 
 const searched = { views: 0, hidden: 0, shown: 0 }
 function look(v, t, game, history) {
   const text = JSON.stringify(v), { players } = game.t, watching = !players[0].cards.length; searched.views++
-  // help and review are about the user's own seat: there it is told whether the solver has learned something like it, and nothing else
-  const own = (x) => x && { ...x, learned: undefined }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
+  // help and review are about the user's own seat: there it is told how much was calculated and what the solver has learned about it, and nothing else
+  const own = (x) => x && { ...x, learned: undefined, samples: undefined, exact: undefined, choices: x.choices?.map((c) => ({ ...c, learned: undefined, se: undefined })) }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
   assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)"/.test(rest), rest)
   players.forEach(({ cards: [a, b], folded }, i) => {
     if (i === 0 || a === undefined) return
@@ -75,7 +80,7 @@ function look(v, t, game, history) {
   if (!t.result && t.hand) for (const [kind, x] of history.order) assert.ok(kind === 'begin' || kind === 'event' || x.hand < t.hand, 'something about this hand is already in the history')
 }
 
-const met = { showdowns: 0, others: 0 }, GAMES = [{ mode: 'practice', seats: 8 }, { mode: 'practice', seats: 3, ante: 'big', stackBB: 12 }, { mode: 'tournament', seats: 6, blinds: 'turbo', levelHands: 3, payouts: 'top3', stackBB: 40 }, { mode: 'cash', seats: 5, straddle: true, rake: 5, rakeCap: 2, ante: 'none' }], HANDS = 20
+const met = { showdowns: 0, others: 0 }, GAMES = [{ mode: 'practice', seats: 8 }, { mode: 'practice', seats: 3, ante: 'big', stackBB: 12, solver: '5.40' }, { mode: 'tournament', seats: 6, blinds: 'turbo', levelHands: 3, payouts: 'top3', stackBB: 40 }, { mode: 'cash', seats: 5, straddle: true, rake: 5, rakeCap: 2, ante: 'none' }], HANDS = 20
 /** Where two lists differ first, for a message that can be read. */
 function differs(a, b) { const at = a.findIndex((x, i) => x !== b[i]); if (at < 0) return a.length === b.length ? null : 'one of them goes on'; const [x, y] = [a[at], b[at] || ''], c = [...x].findIndex((z, i) => z !== y[i]); return x.slice(Math.max(0, c - 60), c + 60) + '   and   ' + y.slice(Math.max(0, c - 60), c + 60) }
 

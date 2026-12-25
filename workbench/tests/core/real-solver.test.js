@@ -1,10 +1,9 @@
 'use strict'
 // The real solver at the real tables: every kind of game, several tables at top speed, the user's own seat. It needs the programs of
 // tools/inputs.json in the folder EMW_INPUTS. What the solver decides is not judged here: its strategy may change, the rules do not.
-const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
-const { until, session, state, proofs, MAX } = require('./helpers.js')
+const test = require('node:test'), assert = require('node:assert/strict')
+const { until, session, state, proofs, MAX, needs, realSolver } = require('./helpers.js')
 
-const inputs = process.env.EMW_INPUTS, needs = { skip: inputs ? false : 'EMW_INPUTS is not set' }, pinned = require('../../tools/inputs.json')
 /** More chips than anybody can match are the same bet as all that can be matched. The help names that amount, the review the one the user has bet; everything else is the same. */
 const sameAllIn = (yours, hint, review) => {
   const missing = hint.choices.filter((c) => !review.choices.some((x) => x.type === c.type && x.amount === c.amount)); assert.equal(missing.length, 1); assert.equal(review.choices.length, hint.choices.length)
@@ -12,16 +11,12 @@ const sameAllIn = (yours, hint, review) => {
 }
 const again = (x) => JSON.parse(JSON.stringify(x)), near = (a, b) => Math.abs(a - b) < 1e-6, sum = (list) => list.reduce((a, b) => a + b, 0)
 let ready = null
-/** One solver for the whole file, checked in the same way as at the start of the app. */
-const real = () => ready ??= (async () => {
-  const { Solver } = require('../../app/service/solver.js'), { linux } = pinned, file = (name) => path.join(inputs, 'linux', name)
-  const solver = new Solver({ exe: file('mwcli'), sha256: linux['solver/mwcli'].sha256, build: pinned.solver.build, data: { file: file('live540.dat'), sha256: linux['solver/live540.dat'].sha256 } })
-  assert.ok((await solver.verify()).ok); assert.ok((await solver.selfTest()).ok); return solver
-})()
+/** One solver for the whole file. */
+const real = () => ready ??= realSolver()
 
 /** Nothing was refused, held or stopped by the app itself. */
 function clean({ s, history }) {
-  const { totals } = s.view().session; assert.equal(totals.refused, 0); assert.equal(totals.confirmed, totals.decisions); assert.deepEqual(history.events.filter((e) => /^(refused|held|paused)/.test(e.code)), []); assert.deepEqual(s.view().tables.filter((t) => t.held), [])
+  const { totals } = s.view().session; assert.equal(totals.refused, 0); assert.equal(totals.confirmed, totals.decisions); assert.deepEqual(history.events.filter((e) => /^(refused|held|paused|unread)/.test(e.code)), []); assert.deepEqual(s.view().tables.filter((t) => t.held), [])
   for (const h of history.hands) { assert.equal(sum(h.players.map((p) => p.before)), sum(h.players.map((p) => p.stack)) + h.rake); assert.equal(h.pot, sum(h.players.map((p) => p.ante + p.blind)) + sum(h.actions.map((a) => a.paid))) }
 }
 
@@ -41,13 +36,23 @@ const KINDS = [
   { mode: 'practice' }, { mode: 'practice', seats: 3, ante: 'big', stacks: [10, 60.5, 1000] },
   { mode: 'tournament', seats: 6, blinds: 'turbo', levelHands: 2, payouts: 'top3', stackBB: 20 }, { mode: 'tournament', seats: 4, stacks: [30, 40, 50, 60], blinds: 'own', levels: [{ sb: 50, bb: 100, ante: 0, hands: 2 }, { sb: 75, bb: 150, ante: 20, hands: 3 }, { sb: 400, bb: 800, ante: 100, hands: 9 }], payouts: 'own', prizes: [60, 40] },
   { mode: 'cash', seats: 5, straddle: true, rake: 5, rakeCap: 3, stackBB: 100, refill: 'always' }, { mode: 'cash', seats: 2, ante: 'none', rake: 2.5, stackBB: 15 },
+  { mode: 'practice', solver: '5.40' }, { mode: 'cash', seats: 4, stackBB: 60, solver: '5.40' }, { mode: 'practice', tables: 1, seats: 6, stage: { prizes: [40, 25, 15, 10], others: [{ players: 3, stackBB: 14 }] } },
+  // the others play in many different ways, and the solver adjusts to them soon
+  { mode: 'tournament', stackBB: 15, blinds: 'rising', levelHands: 3, payouts: 'top4', adapt: 'own', adaptZ: 0, adaptLeast: 1, players: ['solver', 'learned', 'calls', 'tight', 'wild', 'random', '5.40', '5.39'] }, { mode: 'cash', seats: 6, stackBB: 40, adapt: 'own', adaptZ: 0, adaptLeast: 1, players: ['5.41', 'shoves', 'folds', 'raises', 'big', 'solver'] },
 ]
+/** Was a decision made in the way its player decides, with everything that belongs to it? */
+const fine = (d, kind) => {
+  const who = kind.players?.[d.seat] ?? 'solver', version = who === 'solver' ? kind.solver || '5.41' : /^5/.test(who) ? who : '5.41', style = /^(solver|5)/.test(who) ? undefined : who, samples = { '5.41': (n) => d.method === 'played' ? n >= 1024 && n <= 16384 : d.method === 'solved' ? n > 0 : n === 0, '5.40': (n) => (d.choices.length < 2 ? [0] : d.close ? [16384] : [4096, 16384]).includes(n), '5.39': (n) => n > 0 }[version]
+  assert.deepEqual([d.mode, d.by, d.style, d.utility], [version, 'solver', style, kind.mode === 'tournament' || kind.stage ? 'ICM' : 'chips']); assert.ok(samples(d.samples), JSON.stringify(d)); if (version !== '5.39') assert.equal(sum(d.choices.map((c) => c.share)), 1000)
+  if (version === '5.41') { assert.equal(d.value === null, style !== undefined); assert.equal(d.risk !== undefined, d.utility === 'ICM'); if (style) assert.deepEqual([d.method, d.samples, d.assumed, d.adapted], ['style', 0, [], []]) } else assert.equal(d.method, undefined)
+}
 for (const kind of KINDS) test('two games with the same seed are the same game, and nothing is refused: ' + JSON.stringify(kind), needs, async (t) => {
   const solver = await real(), config = { ...MAX, tables: 3, ...kind }, story = new Story(), one = session(null, { solver }), two = session(null, { solver }), all = [one, two], enough = (x, n) => () => x.history.decisions.length >= n
   one.s.start(config); two.s.start(config); await until(enough(two, 40), 25000)
   if (kind.mode !== 'practice') { await until(() => two.history.hands.length > 1, 25000); two.s.stop(); const three = session(null, { solver }), saved = again(two.s.saved()); three.s.start(saved.config, saved); all.push(three) }      // the second one is stopped and goes on
   await until(enough(one, 80), 25000); await until(enough(all.at(-1), kind.mode === 'practice' ? 80 : 50), 25000); for (const { s } of all) if (state(s) !== 'stopped') s.stop()
-  for (const x of all) { clean(x); story.add(x.history); assert.ok(x.history.decisions.every((d) => d.mode === '5.40' && d.by === 'solver' && d.utility === (kind.mode === 'tournament' ? 'ICM' : 'chips') && sum(d.choices.map((c) => c.share)) === 1000 && (d.choices.length < 2 ? [0] : d.close ? [16384] : [4096, 16384]).includes(d.samples))) }
+  for (const x of all) { clean(x); story.add(x.history); x.history.decisions.forEach((d) => fine(d, kind)) }
+  if (kind.adapt) { const adapted = one.history.decisions.filter((d) => d.adapted?.length).length; assert.ok(adapted > 5, 'adjusted to somebody in ' + adapted + ' decisions only') }
   assert.ok(story.twice.size >= 50, 'only ' + story.twice.size + ' decisions were made twice'); t.diagnostic(story.known.size + ' decisions, ' + story.twice.size + ' of them made twice; late: ' + sum(all.map((x) => x.s.view().session.totals.late)))
 })
 
@@ -103,7 +108,7 @@ test('a cash game with the old way of deciding goes on when more has been bought
     const hand = x.history.decisions[0].hand, used = new Set(x.history.decisions.filter((d) => d.hand === hand).map((d) => d.mode)); assert.deepEqual([...used], [mode], chips + ' chips each')
     // why it is this number: the old program refuses a single chip more
     const rows = [[chips - 10, 0, 10, 0], ...new Array(5).fill([chips - 10, 0, 10, 1]), [chips - 60, 50, 60, 0], [chips - 110, 100, 110, 0]], wire = ['9 0 0 100 200 50 49', ...rows.flat(), 1, ...new Array(8).fill(0), ...new Array(8).fill('100 85 65 40')].join(' ')
-    assert.equal(await solver.decide({ id: 9, wire, old: true, deadline: performance.now() + 10000 }).then(() => true, (e) => { assert.equal(e.code, 'refused-input'); return false }), answers)
+    assert.equal(await solver.decide({ wire, version: '5.39', deadline: performance.now() + 10000 }).then(() => true, (e) => { assert.equal(e.code, 'refused-input'); return false }), answers)
   }
 })
 
