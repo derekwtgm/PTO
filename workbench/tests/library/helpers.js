@@ -26,3 +26,22 @@ const plain = (x) => JSON.parse(JSON.stringify(x))
 const SENTENCE = /^[A-Z"][^{}<>]*[.?]$/
 
 module.exports = { LIBRARY, folder, wait, until, Luck, instead, refused, plain, SENTENCE }
+
+// ---- hands written by hand
+
+const { positionsOf } = require('../../app/service/library/walk.js')
+const RANKS = '23456789TJQKA', SUITS = 'cdhs', TYPES = { f: 'fold', x: 'check', c: 'call', b: 'raise', r: 'raise' }
+/** "AhKd" -> [50, 45] */
+const cards = (text) => (text.match(/../g) || []).map((x) => RANKS.indexOf(x[0]) * 4 + SUITS.indexOf(x[1]))
+/**
+ * A hand in short form, ready for complete() of walk.js: { seats, hero (a position), cards: { BB: '7c2d' }, stacks: { BB: 600 } (else 10,000), play, … }.
+ * play: "UTG f, HJ r250, BB c | 7h6c2h | BB x, HJ b200, BB f": f folds, x checks, c calls, b and r bet or raise to so much; between two lines the shared cards.
+ */
+function hand({ seats = 6, dealer = 0, hero = null, cards: own = {}, stacks = {}, play, sb = 50, bb = 100, ante = 0, anteType = ante ? 'each' : 'none', straddle = 0, wins = null, ...more }) {
+  const names = positionsOf(Array.from({ length: seats }, (_, i) => i), dealer), seat = Object.fromEntries([...names].map(([s, name]) => [name, s])), at = (name) => { if (!(name in seat)) throw new Error('No position ' + name); return seat[name] }
+  const parts = play.split('|').map((x) => x.trim()), actions = parts.filter((_, i) => i % 2 === 0).flatMap((x) => x.split(',').map((y) => y.trim()).filter(Boolean)).map((x) => { const [name, what] = x.split(' '); return { seat: at(name), type: TYPES[what[0]], amount: Number(what.slice(1)) || 0 } })
+  const h = { sb, bb, ante, anteType, straddle, dealer, you: null, hero: hero && at(hero), board: parts.filter((_, i) => i % 2).flatMap(cards), actions, players: [...names].map(([s, name]) => ({ seat: s, before: stacks[name] ?? 10000, cards: own[name] ? cards(own[name]) : null })), ...more }
+  if (wins) { const paid = new Map(h.players.map((p) => [p.seat, 0])); h.winners = [{ seat: at(wins), amount: 0 }]; const { walk } = require('../../app/service/library/walk.js'), { ledger } = walk(h); h.winners[0].amount = ledger.pots().pots.reduce((a, p) => a + p.amount, 0); paid.clear() }
+  return h
+}
+Object.assign(module.exports, { cards, hand })
