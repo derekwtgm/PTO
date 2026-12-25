@@ -41,7 +41,7 @@ function hand({ seats = 6, dealer = 0, hero = null, cards: own = {}, stacks = {}
   const names = positionsOf(Array.from({ length: seats }, (_, i) => i), dealer), seat = Object.fromEntries([...names].map(([s, name]) => [name, s])), at = (name) => { if (!(name in seat)) throw new Error('No position ' + name); return seat[name] }
   const parts = play.split('|').map((x) => x.trim()), actions = parts.filter((_, i) => i % 2 === 0).flatMap((x) => x.split(',').map((y) => y.trim()).filter(Boolean)).map((x) => { const [name, what] = x.split(' '); return { seat: at(name), type: TYPES[what[0]], amount: Number(what.slice(1)) || 0 } })
   const h = { sb, bb, ante, anteType, straddle, dealer, you: null, hero: hero && at(hero), board: parts.filter((_, i) => i % 2).flatMap(cards), actions, players: [...names].map(([s, name]) => ({ seat: s, before: stacks[name] ?? 10000, cards: own[name] ? cards(own[name]) : null })), ...more }
-  if (wins) { const paid = new Map(h.players.map((p) => [p.seat, 0])); h.winners = [{ seat: at(wins), amount: 0 }]; const { walk } = require('../../app/service/library/walk.js'), { ledger } = walk(h); h.winners[0].amount = ledger.pots().pots.reduce((a, p) => a + p.amount, 0); paid.clear() }
+  if (wins) { h.winners = [{ seat: at(wins), amount: 0 }]; const { walk } = require('../../app/service/library/walk.js'), { ledger } = walk(h); h.winners[0].amount = ledger.pots().pots.reduce((a, p) => a + p.amount, 0) }
   return h
 }
 Object.assign(module.exports, { cards, hand })

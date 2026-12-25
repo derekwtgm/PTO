@@ -2,7 +2,7 @@
 // The hands of the library: kept from the history, changed, deleted, found again with every filter and order; step by step and with all that
 // was possible at each step, also when cards are not known and when a hand is not finished.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { LIBRARY, folder, Luck, hand, plain, SENTENCE } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require('../../app/service/history.js'), { frames: replay } = require('../../app/service/replay.js')
+const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require('../../app/service/history.js'), { frames: replay } = require('../../app/service/replay.js')
 const { createLibrary } = require(path.join(LIBRARY, 'index.js')), { keyOf, idsOf } = require(path.join(LIBRARY, 'hands.js')), { complete, frames, steps } = require(path.join(LIBRARY, 'walk.js')), { MARKS } = require(path.join(LIBRARY, 'marks.js'))
 
 const open = (o = {}) => { const log = [], lib = createLibrary({ dir: folder('library'), log: (t) => log.push(t), ...o }); return Object.assign(lib, { log, hands: lib.parts.hands, ask: (address, x) => lib.routes[address](typeof x === 'string' ? new URLSearchParams(x) : x) }) }
@@ -46,6 +46,7 @@ test('the same hand has the same id, whatever is written beside it; every other 
   assert.equal(lib.hands.put({ ...doubled, hero: 0, title: 'x', kind: 'tournament' }), id, 'other chips, another order of the cards'); assert.equal(lib.hands.count, 1); assert.equal(lib.hands.get(id).title, '')
   const others = [{ dealer: 1 }, { cards: { CO: 'AhKs' } }, { cards: { CO: 'AhKd', BTN: '2c2d' } }, { play: o.play.replace('b300', 'b301') }, { play: o.play.replace('7c8d2s', '7c8d2h') }, { stacks: { BB: 9999 } }, { ante: 10 }, { ref: '77' }, { ref: '78' }], ids = others.map((x) => lib.hands.put(hand({ ...o, ...x }))); assert.equal(new Set([id, ...ids]).size, others.length + 1)
   const long = (turn, river) => keyOf(complete(hand({ seats: 2, play: `BTN/SB c, BB x | 7c8d2s | BB x, BTN/SB x | ${turn} | BB x, BTN/SB x | ${river} | BB b200, BTN/SB f` })).hand); assert.equal(long('3h', '4c'), long('3h', '4c')); assert.notEqual(long('3h', '4c'), long('4c', '3h'), 'the turn and the river are not the same')
+  const blind = (dealer) => keyOf(complete({ sb: 50, bb: 100, ante: 0, anteType: 'none', dealer, players: [{ seat: 0, before: 50, cards: cards('AhAd') }, { seat: 1, before: 50, cards: cards('KhKd') }], board: cards('2c3c7d9sJh'), actions: [] }).hand); assert.notEqual(blind(0), blind(1), 'both are all-in with their blinds: only the button tells who paid which')
   // two hands whose ids begin alike: the later one gets the next digits, and is found again
   const other = hand({ ...o, dealer: 2 }), k = keyOf(complete(other).hand), taken = idsOf(k)[0], store = lib.store('hands'); store.put({ ...lib.hands.get(id), id: taken, key: 'something else' }); assert.equal(lib.hands.put(other), idsOf(k)[1]); assert.equal(lib.hands.put(other), idsOf(k)[1])
 })
