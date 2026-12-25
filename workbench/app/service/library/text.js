@@ -157,12 +157,12 @@ function gather(lines, from, to) {
   return s
 }
 
-/** What a raise with a single number means: what is added to the own bet, the new bet, or how much is on top of the last bet. The likeliest first. */
-const READINGS = ['added', 'to', 'by']
+/** What a raise with a single number means: what is added to the own bet, the new bet, or how much is on top of the last bet. The likeliest first. AHEAD: so many hands are asked at most what is meant, once in a text. */
+const READINGS = ['added', 'to', 'by'], AHEAD = 20
 /** What the clear hands of a text have shown about the unclear ones, because a text says a thing the same way everywhere: how often each reading was the only one that fits, and whether chips that nobody called count as won. */
-const habits = () => ({ added: 0, to: 0, by: 0, counted: false })
+const habits = () => ({ added: 0, to: 0, by: 0, counted: false, asked: false })
 
-/** The hand of these lines: { made (what complete() of walk.js gives), about (what else is known) }. habit: see habits(). Throws Unreadable. */
+/** The hand of these lines: { made (what complete() of walk.js gives), about (what else is known), unsure (can it also have been another hand?) }. habit: see habits(). Throws Unreadable. */
 function readLines(lines, from, to, number, habit = habits()) {
   const s = gather(lines, from, to), head = s.head.join('\n'), game = s.head.filter((x) => !/^table\b/i.test(x)).join('\n'), tournament = TOURNAMENT.test(game)
   if (OTHER_GAMES.test(game) || !HOLDEM.test(game)) no(from, "This is not Texas hold'em. The library knows only no-limit hold'em.")
@@ -202,7 +202,7 @@ function readLines(lines, from, to, number, habit = habits()) {
 
   const raw = { sb, bb, ante, anteType: !ante ? 'none' : only ? 'big' : 'each', straddle: straddle ? chips(straddle.text) : 0, dealer: seat.get(dealer), you: null, board: [], actions: [], ...(unit && { unit }),
     players: players.map((p) => ({ seat: seat.get(p), before: before.get(p), cards: s.cards.get(p) || null, ...nameIn(p.name) })) }
-  const player = new Map(players.map((p) => [seat.get(p), p])), where = []; let unclear = false      // where: the line of each action; unclear: was there a raise with a single number?
+  const player = new Map(players.map((p) => [seat.get(p), p])), where = []; let unclear = false, counted = habit.counted      // where: the line of each action; unclear: was there a raise with a single number? counted: did chips that nobody called count as won?
   /** What the rules say about a hand stands with the line of the action it is about. */
   const judged = (f, last) => { try { return f() } catch (e) { if (e.code !== 'impossible') throw e; return no(e.step === null ? last : where[e.step] ?? last, e.message) } }
   const start = judged(() => begin(raw), straddle ? straddle.n : from), hidden = new Set([...s.cards].filter(([p]) => seat.has(p)).flatMap(([, list]) => list))
@@ -248,7 +248,8 @@ function readLines(lines, from, to, number, habit = habits()) {
     for (const x of s.collected.length ? s.collected : s.told) got.set(x.p, (got.get(x.p) || 0) + chips(x.text))
     const taken = s.rake ? chips(s.rake.text) : null, fees = sum(s.fees.map(chips)), grain = 2 * (unit?.grain || 1)
     if (!got.size) { if (L.live.length > 1) { if (taken) no(last, 'The text does not say who won this hand.'); return { rake: 0 } } got.set(player.get(L.live[0]), pot - (taken || 0)) }
-    if (!s.back.length && back.size) { habit.counted ||= sum([...got.values()]) > pot; if (habit.counted) for (const [p, x] of back) if ((got.get(p) || 0) >= x) got.set(p, got.get(p) - x) }
+    counted = habit.counted
+    if (!s.back.length && back.size) { counted ||= sum([...got.values()]) > pot; if (counted) for (const [p, x] of back) if ((got.get(p) || 0) >= x) got.set(p, got.get(p) - x) }
     const paidOut = sum([...got.values()]), rake = pot - paidOut
     if (rake < 0) no(last, 'The winners got ' + say(paidOut) + ', but there was only ' + say(pot) + ' in the pot.')
     if (taken !== null ? rake > taken + fees + grain || rake < taken - grain : rake > pot / 10 + grain) no(last, 'The pot does not add up: ' + say(pot) + ' was paid in, ' + say(paidOut) + ' was won' + (taken === null ? '.' : ', and ' + say(taken) + ' was taken as rake.'))
@@ -257,14 +258,14 @@ function readLines(lines, from, to, number, habit = habits()) {
 
   const open = s.dealt.filter((x) => x.open).map((x) => x.p), hero = s.me || (open.length === 1 ? open[0] : open.length ? open.find((p) => /^hero$/i.test(p.name)) : s.dealt.length === 1 ? s.dealt[0].p : null)
   const about = { ref: number, playedAt: timeIn(head), kind: tournament ? 'tournament' : 'cash', origin: 'import', hero: hero ? seat.get(hero) : null, rules: { rakePercent: tournament ? 0 : null, rakeCapBB: tournament ? 0 : null }, ...(unit && { unit }) }
-  const fits = []; let made = null, problem = null
+  const fits = []; let made = null, problem = null, unsure = false
   for (const reading of READINGS.slice().sort((a, b) => habit[b] - habit[a])) {
-    try { const m = judged(() => complete(play(reading)), last); fits.push(reading); made ??= m } catch (e) { if (!(e instanceof Unreadable)) throw e; if (!problem || e.n > problem.n) problem = e }      // the reading that comes furthest is the likely one
+    try { const m = judged(() => complete(play(reading)), last); fits.push(reading); if (!made) { made = m; habit.counted = counted } unsure ||= m.hand.actions.some((a, i) => a.amount !== made.hand.actions[i].amount) } catch (e) { if (!(e instanceof Unreadable)) throw e; if (!problem || e.n > problem.n) problem = e }      // the reading that comes furthest is the likely one
     if (!unclear) break
   }
   if (!made) throw problem
   if (unclear && fits.length === 1) habit[fits[0]]++
-  return { made, about }
+  return { made, about, unsure }
 }
 /** The name of a player, tidy. "Player 3" is what the app itself writes for somebody without a name. */
 const nameIn = (x) => { const name = x.replace(/\s+/g, ' ').trim().slice(0, 60).trim(); return name && !/^player \d$/i.test(name) ? { name } : {} }
@@ -298,9 +299,15 @@ function* read(text) {
   const start = /\S/.exec(clean)?.[0]; if (start === '{' || start === '[') { yield* readJson(clean); return }
   const lines = tidyLines(clean), { starts, before } = split(lines), habit = habits()
   if (before >= 0) yield { line: before + 1, reason: starts.length ? 'This is not the beginning of a hand.' : 'No hand was found here. A hand begins with a line like "Hand #123: Hold\'em No Limit (50/100)".' }
-  for (const { from, to, number } of starts) {
+  const hand = ({ from, to, number }) => {
     if (lines.slice(from, Math.min(to, from + 25)).some((x) => SPACED.test(x))) for (let n = from + 1; n < to; n++) lines[n] = lines[n].replace(/(?<![\d:/.,-])\d{1,3}(?: \d{3})+(?![\d:/-])/g, (x) => x.replaceAll(' ', ''))
-    try { yield { line: from + 1, ...readLines(lines, from, to, number, habit) } } catch (e) { if (!(e instanceof Unreadable)) throw e; yield { line: e.n + 1, reason: e.message } }
+    try { const { unsure, ...found } = readLines(lines, from, to, number, habit); return [{ line: from + 1, ...found }, unsure] } catch (e) { if (!(e instanceof Unreadable)) throw e; return [{ line: e.n + 1, reason: e.message }, false] }
+  }
+  for (const [i, start] of starts.entries()) {
+    let [found, unsure] = hand(start)
+    // a raise can mean several things, and no hand before this one has shown which: the next ones may show it
+    if (unsure && !habit.asked && !READINGS.some((x) => habit[x])) { habit.asked = true; for (const next of starts.slice(i + 1, i + 1 + AHEAD)) hand(next); [found] = hand(start) }
+    yield found
   }
 }
 
