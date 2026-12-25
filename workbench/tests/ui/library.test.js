@@ -208,3 +208,12 @@ test('what a file says is read in every usual way of writing letters', async () 
   const { decode } = await import('../../app/ui/library.js'), bytes = (s, kind) => new Uint8Array(Buffer.from(s, kind))
   assert.equal(decode(bytes('Ä 10 €', 'utf8')), 'Ä 10 €'); assert.equal(decode(new Uint8Array([255, 254, ...bytes('Ä 1', 'utf16le')])), 'Ä 1'); assert.equal(decode(new Uint8Array([254, 255, 0, 196, 0, 49])), 'Ä1'); assert.equal(decode(new Uint8Array([0x80, 0x31, 0xe4])), '€1ä'); assert.equal(decode(new Uint8Array([])), '')
 })
+
+ui('the styles of the library change nothing on the other pages', { scene: 'history', tables: 2 }, async (d) => {
+  const looks = () => d.page.evaluate(() => { const sheet = document.querySelector('link[href="/library.css"]').sheet, of = ['display', 'position', 'width', 'height', 'margin', 'padding', 'color', 'backgroundColor', 'border', 'borderRadius', 'font', 'gap', 'gridTemplateColumns', 'gridTemplateRows', 'alignItems', 'justifyContent', 'textAlign', 'overflow', 'opacity', 'visibility'], all = [...document.querySelectorAll('body *')].filter((e) => !e.closest('#p-library, svg') && e.checkVisibility()), read = () => all.map((e) => { const s = getComputedStyle(e); return of.map((p) => s[p]).join('|') })
+    const on = read(); sheet.disabled = true; const off = read(); sheet.disabled = false; return { n: all.length, other: all.filter((_, i) => on[i] !== off[i]).map((e) => e.tagName + '.' + e.className + ' "' + e.textContent.trim().slice(0, 30) + '"').slice(0, 5) } })
+  const check = async (where) => { const { n, other } = await looks(); assert.ok(n > 40, where + ' ' + n); assert.deepEqual(other, [], where) }
+  await d.tab('library'); for (const name of ['play', 'performance', 'platform', 'study', 'repair', 'help', 'history']) { await d.tab(name); await d.drawn(); await check(name) }
+  await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.locator('.hands .hand').first().click(); await d.page.locator('.replay .player').waitFor(); await check('the replay')
+  await d.scene('idle'); await d.tab('play'); await d.page.evaluate(() => { for (const x of document.querySelectorAll('details')) x.open = true }); await check('the settings, everything open'); await d.scene('your-turn'); await check('the seat of the user')
+})

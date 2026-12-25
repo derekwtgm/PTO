@@ -72,7 +72,7 @@ export class Judgement {
   constructor() {
     this.mark = icon('good', 'mark'); this.word = el('b'); this.words = el('p'); this.facts = {}
     const fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); this.facts[name] = { node, text }; return node }
-    this.node = el('div', { class: 'judged' }, el('p', { class: 'verdict' }, this.mark, this.word), this.words, el('dl', { class: 'figures' }, fact('Lost'), fact('Chance error'), fact('Score')))
+    this.node = el('div', { class: 'judged' }, el('p', { class: 'judged-word' }, this.mark, this.word), this.words, el('dl', { class: 'figures' }, fact('Lost'), fact('Chance error'), fact('Score')))
   }
   update(decision) {
     const d = obj(decision), [word, sign] = JUDGED[d.word] || ['No result', 'off'], prize = d.evUnit === 'prize', known = !!JUDGED[d.word], lost = num(d.loss), blinds = num(d.lossBB)
@@ -85,7 +85,7 @@ export class Judgement {
 
 /** What the others can hold, one line for each player. The place behind the words is for a small picture of these hands (matrix.js); data-seat tells whose hands they are. */
 export class Holding {
-  constructor() { this.list = el('ul', { class: 'holding' }); this.node = el('div', { class: 'others' }, el('h4', {}, 'What the others can hold here, as the solver sees it'), this.list) }
+  constructor() { this.list = el('ul', { class: 'holding' }); this.node = el('div', { class: 'can-hold' }, el('h4', {}, 'What the others can hold here, as the solver sees it'), this.list) }
   update(list) {
     const all = arr(list).map(obj).filter((x) => num(x.percent) !== null); show(this.node, all.length > 0)
     keyed(this.list, all, (x) => x.seat, (x) => { const words = el('span'); return { words, node: el('li', { 'data-seat': x.seat }, words, el('div', { class: 'picture', hidden: true })) } }, (v, x) => {

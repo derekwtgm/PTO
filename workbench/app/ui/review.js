@@ -20,7 +20,7 @@ export function createReview({ tell, online, go, part }) {
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
   const star = el('button', { type: 'button', class: 'star', id: 'study-star', onclick: () => press(star, async () => { const { hand } = data, yes = hand.star !== true; await post('/api/library/hand/change', { id: hand.id, star: yes }); hand.star = yes; draw() }, tell) }, icon('star'))
   const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), words = el('p'), choose = button('Choose a hand', () => go('hands'), { id: 'study-choose' }), none = el('section', { class: 'study-none' }, el('h2', {}, 'No hand is open'), words, choose)
-  const heading = el('h2', {}, 'Kept calculations'), scroll = el('div', { class: 'scroll' }, Object.values(views)), side = el('section', { class: 'panel study-side', 'aria-label': 'About this hand' }, el('div', { class: 'study-head' }, heading, tabs, star), problem, scroll), node = el('div', { class: 'study' }, none, player.node, side)
+  const heading = el('h2', {}, 'Kept calculations'), scroll = el('div', { class: 'scroll' }, Object.values(views)), side = el('section', { class: 'panel study-side', 'aria-label': 'About this hand' }, el('div', { class: 'study-head' }, heading, tabs, star), problem, scroll), node = el('div', { class: 'one-hand' }, none, player.node, side)
   tabs.addEventListener('change', (e) => { view = e.target.value; draw() })
 
   /** What stands in the part "Story" at a step without values from the game. */
@@ -113,7 +113,7 @@ function createDecisions({ tell, online, toStep }) {
   }
 
   function create() {
-    const mark = icon('off', 'mark'), did = el('span', { class: 'did' }), says = el('span', { class: 'word' }), points = el('span', { class: 'points' }), more = createMore({ tell, online, hand: () => data.hand, name: () => nameOf(data.hand) + ': ' + did.textContent })
+    const mark = icon('off', 'mark'), did = el('span', { class: 'did' }), says = el('span', { class: 'deed-word' }), points = el('span', { class: 'points' }), more = createMore({ tell, online, hand: () => data.hand, name: () => nameOf(data.hand) + ': ' + did.textContent })
     const row = { mark, did, says, points, more, deed: el('button', { type: 'button', class: 'deed', onclick: () => { closed = row.d.step === current() && closed !== row.d.step ? row.d.step : null; toStep(row.d.step); draw() } }, mark, did, says, points) }
     return Object.assign(row, { node: el('li', {}, row.deed, more.node) })
   }
@@ -148,13 +148,13 @@ function createDecisions({ tell, online, toStep }) {
 /** What stands below a decision when it is open: the judgement, the values, what the others can hold, the versions side by side, and another choice. */
 function createMore({ tell, online, hand, name }) {
   let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false      // made: the elements, made when the decision is opened for the first time
-  const node = el('div', { class: 'more', hidden: true })
+  const node = el('div', { class: 'deed-more', hidden: true })
 
   function make() {
     const judgement = new Judgement(), values = new Values(), others = new Holding(), compare = button('Compare the solvers', () => press(compare, async () => { job = str(obj(await post('/api/library/compare', { id: hand().id, step: d.step })).job) || null; looked = null; draw() }, tell), { 'data-busy': 'Starting' })
     const wait = el('p', { class: 'hint', role: 'status' }), side = new Result(), sideKeep = createKeeper({ tell, online }), sideBox = el('div', { class: 'outcome-box', hidden: true }, el('h4', {}, 'The versions of the solver side by side'), side.node, sideKeep.node)
     const act = el('select', { onchange: () => draw() }), size = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), sizeName = el('span'), sizeField = el('label', { class: 'one' }, sizeName, size), hint = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), other = new Result(), otherKeep = createKeeper({ tell, online }), otherBox = el('div', { class: 'outcome-box', hidden: true }, other.node, otherKeep.node)
-    const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('form', { class: 'what-if', hidden: true, onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, el('div', { class: 'review-options' }, field('Another choice', act), sizeField, calculate), hint, wrong, otherBox)
+    const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('div', { class: 'what-if', hidden: true }, el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, field('Another choice', act), sizeField, calculate), hint, wrong, otherBox)
     const what = button('What if …', () => { show(form, form.hidden); attr(what, 'aria-expanded', String(!form.hidden)); if (!form.hidden) act.focus() }, { 'aria-expanded': 'false' }); comma(size); size.addEventListener('input', () => say(''))
     const say = (words) => { put(wrong, words); show(wrong, !!words); attr(size, 'aria-invalid', words ? 'true' : null) }
     node.append(judgement.node, values.node, others.node, el('div', { class: 'row' }, compare, what), wait, sideBox, form)
@@ -209,7 +209,7 @@ function createMore({ tell, online, hand, name }) {
 /** A title and a button below a result: it stays in the library when the user wants it. */
 function createKeeper({ tell, online }) {
   let calculation = null
-  const title = el('input', { type: 'text', maxlength: '120', autocomplete: 'off' }), keep = button('Keep this calculation', () => press(keep, async () => { const had = document.activeElement === keep; await post('/api/library/calculation/keep', { id: calculation.id, title: title.value.trim() }); calculation = null; draw(); if (had) told.focus() }, tell), { 'data-busy': 'Keeping' }), told = el('p', { class: 'fine', role: 'status', tabindex: '-1' }), row = el('div', { class: 'review-options' }, field('Title', title), keep), node = el('div', { class: 'keeper' }, row, told)
+  const title = el('input', { type: 'text', maxlength: '120', autocomplete: 'off' }), keep = button('Keep this calculation', () => press(keep, async () => { const had = row.contains(document.activeElement); await post('/api/library/calculation/keep', { id: calculation.id, title: title.value.trim() }); calculation = null; draw(); if (had) told.focus() }, tell), { 'data-busy': 'Keeping' }), told = el('p', { class: 'fine', role: 'status', tabindex: '-1' }), row = el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!keep.disabled) keep.click() } }, field('Title', title), keep), node = el('div', { class: 'keeper' }, row, told)
   function draw() { show(row, !!calculation); put(told, calculation ? '' : 'It is kept. You find it under "Calculations".'); enable() }
   const enable = () => able(keep, online() && !!calculation)
   return { node, enable, set(next, name) { calculation = str(obj(next).id) && obj(next).kept !== true ? next : null; title.value = name.slice(0, 120); draw() } }
@@ -243,7 +243,7 @@ function createNotes({ tell, online, gone }) {
     const marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
     for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand)].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
     show(named, foreign); if (reveal.checked !== open) reveal.checked = open
-    keyed(people, players, (p) => p.seat, () => { const who = el('b'), name = el('span', { class: 'name' }), chips = el('span'), cards = el('span', { class: 'shown-cards' }), hidden = el('span', { class: 'fine' }, 'cards not known'), end = el('span', { class: 'gain' }); return { who, name, chips, cards, hidden, end, node: el('li', {}, who, name, chips, cards, hidden, end) } }, (v, p) => {
+    keyed(people, players, (p) => p.seat, () => { const who = el('b'), name = el('span', { class: 'name' }), chips = el('span'), cards = el('span', { class: 'shown-cards' }), hidden = el('span', { class: 'meta' }, 'cards not known'), end = el('span', { class: 'gain' }); return { who, name, chips, cards, hidden, end, node: el('li', {}, who, name, chips, cards, hidden, end) } }, (v, p) => {
       put(v.who, str(p.position, 'Seat ' + (p.seat + 1))); put(v.name, foreign && open ? str(p.name) : ''); show(v.name, !!v.name.textContent); put(v.chips, bb(p.before, size) + BB); const two = arr(p.cards).length === 2; lay(v.cards, two ? p.cards : []); show(v.cards, two); show(v.hidden, !two); put(v.end, gain(won(p), size)); attr(v.end, 'data-tone', won(p) > 0 ? 'good' : null)
     })
   }
@@ -273,7 +273,7 @@ function createKept({ tell, online, open: toHand, explore }) {
   }
   function create(c) {
     const title = el('b'), meta = el('span', { class: 'meta' }), result = new Result(), about = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), hand = button('Open the hand', () => { const { id, step } = obj(v.whole.ask); toHand({ id, step }) }), charts = button('Open it in the charts', () => explore({ calculation: v.c.id }))
-    const drop = asking('Delete', () => 'Delete this calculation?', (b) => press(b, async () => { await post('/api/library/calculation/delete', { id: v.c.id }); list = list.filter((x) => x.id !== v.c.id); draw(); (rows.querySelector('.calculation') || node.closest('.panel').querySelector('input:checked'))?.focus() }, tell)), box = el('div', { class: 'more', hidden: true }, about, wrong, result.node, el('div', { class: 'row' }, hand, charts, drop.node))
+    const drop = asking('Delete', () => 'Delete this calculation?', (b) => press(b, async () => { await post('/api/library/calculation/delete', { id: v.c.id }); list = list.filter((x) => x.id !== v.c.id); draw(); (rows.querySelector('.calculation') || node.closest('.panel').querySelector('input:checked'))?.focus() }, tell)), box = el('div', { class: 'deed-more', hidden: true }, about, wrong, result.node, el('div', { class: 'row' }, hand, charts, drop.node))
     const v = { c, title, meta, result, about, wrong, hand, charts, drop, box, whole: null, deed: el('button', { type: 'button', class: 'calculation', onclick: () => { opened = opened === v.c.id ? null : v.c.id; draw() } }, title, meta) }
     return Object.assign(v, { node: el('li', {}, v.deed, box) })
   }
