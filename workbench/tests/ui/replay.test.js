@@ -63,6 +63,10 @@ ui('every step of a hand: note, cards, shared cards, bets and the decision behin
   await d.says('.replay .tour', 'Blinds 0.5 and 1.0 BB'); await d.clean('the last step')
 })
 
+for (const width of [1101, 1240]) ui('three columns in a window ' + width + ' pixels wide: the values stand completely beside the table at every step', { scene: 'history', size: { width, height: 800 } }, async (d) => {
+  await open(d); const [h] = await choose(d, 1), all = await show(d, 1, h); let n = 1, values = 0; for (;;) { if (all[n - 1].decision) values++; assert.deepEqual(await d.audit(), [], 'step ' + n); if (n === all.length) break; await d.page.click('#replay-next'); await step(d, ++n) } assert.ok(values > 3, String(values))
+})
+
 ui('first, back, play, pause, next, last: with the mouse and with the keyboard', { scene: 'history' }, async (d) => {
   await open(d); const list = await choose(d, 1), h = list.find((x) => frames(d, 1, x).frames.length > 7 && x.hand > 2 && x.hand < 8), n = frames(d, 1, h).frames.length; await show(d, 1, h); assert.deepEqual(await at(d), [1, n]); assert.equal(await off(d), 'first back')
   const press = async (name, to) => { await d.page.click('#replay-' + name); await step(d, to) }; await press('next', 2); assert.equal(await off(d), ''); await press('next', 3); await press('back', 2); await press('last', n); assert.equal(await off(d), 'next last'); await press('first', 1)
