@@ -36,7 +36,7 @@ function answer(q, luck, style = 'usual') {
   let left = q.luck.roll; const chosen = choices.find((x) => (left -= x.share) < 0)
   if (also && !choices.some((x) => x.type === 'raise' && x.amount === also)) choices.push({ type: 'raise', amount: also, value: value(), share: 0, also: true })
   if (q.version === '5.41') {
-    const method = q.style ? 'style' : choices.length === 1 ? 'learned' : live === 2 && c.board.length === 5 ? 'solved' : 'played', known = c.rows.flatMap((r, seat) => !r[3] && seat !== c.seat && q.seen[seat] ? [seat] : [])
+    const method = q.style ? 'style' : choices.length === 1 ? 'learned' : live === 2 && c.board.length === 5 ? 'solved' : live === 2 && choices.every((x) => x.type === 'fold' || x.type === 'call') ? 'exact' : 'played', known = c.rows.flatMap((r, seat) => !r[3] && seat !== c.seat && q.seen[seat] ? [seat] : [])
     return { build: q.build, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.luck.roll, method, samples: { played: 1024 << luck.below(5), solved: 60 + luck.below(190) }[method] || 0, se: method === 'played' ? 2.5 : 0, gap: method === 'solved' ? luck.below(90) / 1e4 : 0, ms: base.ms, learned: !!q.style || luck.below(20) > 0, unknown: 0, utility, ...(utility === 'ICM' ? { risk: q.style ? 1 : 1.2 } : {}),
       choices: choices.map((x) => ({ ...x, ...(q.style ? { value: 0 } : {}), se: method === 'played' ? 2.5 : 0, learned: x.also ? 0 : q.style ? x.share : luck.below(400) })), assumed: c.rows.map((r, seat) => q.style || r[3] || seat === c.seat ? -1 : luck.below(1001)), adapted: q.style || !q.trust ? [] : known.filter(() => luck.below(2)) }
   }

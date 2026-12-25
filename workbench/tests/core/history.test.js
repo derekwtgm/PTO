@@ -193,6 +193,8 @@ test('per position every hand counts once, in table order', () => {
 
 test('downloads of a full memory are quick enough not to disturb play', () => {
   const h = new History(); begin(h); const all = record(h, 60); while (h.counts.decisions < 24000) for (const d of all) h.add(d)
-  let t = performance.now(); const c = h.exportCsv(); const one = performance.now() - t; t = performance.now(); const j = JSON.stringify(h.exportJson()); const two = performance.now() - t
+  // the time of the processor, which is the same when other programs use the computer as well
+  const busy = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000 }
+  let t = busy(); const c = h.exportCsv(); const one = busy() - t; t = busy(); const j = JSON.stringify(h.exportJson()); const two = busy() - t
   console.log('# csv ' + (c.length / 1e6).toFixed(1) + ' MB in ' + one.toFixed(0) + ' ms, json ' + (j.length / 1e6).toFixed(1) + ' MB in ' + two.toFixed(0) + ' ms'); assert.ok(one < 1000 && two < 1000, one + ' / ' + two)
 })

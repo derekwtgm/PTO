@@ -48,7 +48,7 @@ function listFiles(dir) {
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    const tooBig = () => reject(refusal(413, 'too-big', 'This request is too large. Reload the page and try again.'))
+    const tooBig = () => reject(refusal(413, 'too-big', limit > BODY_LIMIT ? 'This is too much at once. Divide it, and add the parts one after the other.' : 'This request is too large. Reload the page and try again.'))
     if (Number(req.headers['content-length']) > limit) return tooBig()
     const parts = []
     let size = 0

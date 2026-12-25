@@ -41,10 +41,12 @@ test('its addresses answer like all others, and its part of the state comes with
 })
 
 test('its requests have more room, and all others have as much as before', async () => {
-  const s = await start({ app }), body = (n) => JSON.stringify({ x: 'y'.repeat(n - 8) }), status = async (where, n) => { const r = await s.post(where, body(n)); if (r.status === 413) assert.equal(r.json.code, 'too-big'); else if (r.status === 200) assert.equal(r.json.size, n); return r.status }, KB = 1024
+  // like a browser: the connection stays open, so a request that is refused can be sent to its end
+  const s = await start({ app }), body = (n) => JSON.stringify({ x: 'y'.repeat(n - 8) }), post = (where, n) => request(s.port, where, { method: 'POST', token: s.token, body: body(n), headers: { Connection: 'keep-alive' } }), KB = 1024
+  const status = async (where, n) => { const r = await post(where, n); if (r.status === 413) { assert.equal(r.json.code, 'too-big'); assert.match(r.json.message, where.startsWith('/api/library/') ? /^This is too much at once\. Divide it, / : /Reload the page and try again\.$/) } else if (r.status === 200) assert.equal(r.json.size, n); return r.status }
   assert.deepEqual([await status('/api/library/hand/change', 64 * KB), await status('/api/library/hand/change', 64 * KB + 1)], [200, 413])
   assert.deepEqual([await status('/api/library/import', 64 * KB + 1), await status('/api/library/import', 8192 * KB), await status('/api/library/import', 8192 * KB + 1)], [200, 200, 413], 'a text of 4 MB fits, also when every sign of it needs two')
-  for (const where of ['/api/session/start', '/api/table/hint', '/api/settings', '/api/profile/save']) assert.deepEqual([(await s.post(where, body(16 * KB))).status !== 413, await status(where, 16 * KB + 1)], [true, 413], where)
+  for (const where of ['/api/session/start', '/api/table/hint', '/api/settings', '/api/profile/save']) assert.deepEqual([(await post(where, 16 * KB)).status !== 413, await status(where, 16 * KB + 1)], [true, 413], where)
   assert.equal((await s.state()).session.state, 'idle')
 })
 
