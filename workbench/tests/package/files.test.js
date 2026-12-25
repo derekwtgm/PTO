@@ -92,7 +92,7 @@ test('Setup is a 64-bit program without administrator rights, with our version, 
 })
 
 test('only expected kinds of files, and no script that Windows would run', () => {
-  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/(build|package)\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/(platforms\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
+  for (const rel of Object.keys(inProgram)) assert.match(rel, /^(EightMax Workbench\.exe|READ ME FIRST\.txt|User Manual\.pdf|repair\.dat|app\/(build|package)\.json|app\/runtime\/(node\.exe|LICENSE|PROVENANCE\.json)|app\/solver\/(mwcli\.exe|live540\.dat|EightMax\.exe|README\.txt)|app\/engine\/[\w-]+\.(js|txt)|app\/service\/(platforms\/)?[\w-]+\.js|app\/ui\/[\w/-]+\.(html|css|js|svg|png|ico|woff2))$/)
   for (const rel of [...Object.keys(inProgram), ...list(unpacked.source)]) assert.ok(!SCRIPT.test(rel), rel)
 })
 
