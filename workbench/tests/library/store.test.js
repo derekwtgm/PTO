@@ -137,6 +137,12 @@ test('the file is made smaller when more than half of it is out of date, and wor
   const t = open(dir); assert.deepEqual(all(t), now); assert.equal(t.problem, null); assert.deepEqual(t.list().map((e) => e.n).slice(-3), [4, 2, 0], 'the order stays'); assert.deepEqual(fs.readdirSync(dir), ['hands.jsonl']); assert.deepEqual(s.log, [])
 })
 
+test('the end of the program: what is waiting is written, and nothing is taken in that could not be saved any more', async () => {
+  const { dir, s } = await filled(3, { saveMs: 60000 }), id = s.put({ n: 3 }), [, two] = s.list(), end = s.close()
+  for (const work of [() => s.put({ n: 4 }), () => s.change(two.id, { n: 5 }), () => s.remove([two.id])]) assert.throws(work, (e) => e.name === 'UserError' && e.code === 'library-ending' && SENTENCE.test(e.message))
+  await end; assert.throws(() => s.put({ n: 4 }), { code: 'library-ending' }); assert.deepEqual(s.list().map((e) => e.n), [3, 2, 1, 0]); const t = open(dir); assert.deepEqual(all(t), all(s)); assert.equal(t.get(id).n, 3); assert.equal(t.problem, null)
+})
+
 test('a file that cannot be swapped goes on as it is; a half written new one is removed at the next start', async () => {
   const dir = folder('swap'), s = open(dir), text = 'x'.repeat(30000), id = s.put({ text }); let tries = 0
   await instead(fs, 'renameSync', () => () => { tries++; throw refused('EPERM', 'rename') }, async () => { for (let i = 0; i < 90; i++) s.change(id, { i, text }); await s.flush(); await s.idle(); assert.equal(tries, 6) })
