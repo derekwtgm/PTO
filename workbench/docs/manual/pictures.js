@@ -48,7 +48,7 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
       await set('mode', 'practice'); await page.click('#more > summary')
     },
     async 'your-turn'() {
-      await sit(613, (t) => t.turn && t.board.length === 3 && t.turn.canRaise && t.seats.filter((x) => !x.folded).length >= 2); await page.click('#detail button:has-text("What would the solver do?")'); await until((s) => s.tables[0].turn?.hint?.state === 'ready')
+      await sit(20, (t) => t.turn && t.board.length === 3 && t.turn.canRaise && t.seats.filter((x) => !x.folded).length >= 2); await page.click('#detail button:has-text("What would the solver do?")'); await until((s) => s.tables[0].turn?.hint?.state === 'ready')
       await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
     },
     async review() {
