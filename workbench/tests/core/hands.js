@@ -19,9 +19,11 @@ const STYLES = { calm: [4, 5, 1, 0], usual: [4, 4, 2, 0.2], wild: [1, 3, 4, 1], 
 /** The answer to a question of a table, as "mwcli" would write it. */
 function answer(q, luck, style = 'usual') {
   const { view: c } = q, l = c.legal, [fold, stay, raise, shove] = STYLES[style], list = l.canCheck ? [['check', 0, fold + stay]] : [['fold', 0, fold], ['call', 0, stay]]
+  // the highest raise: all chips; 5.41 stops where nobody else can go any further
+  const most = q.version === '5.41' ? Math.min(l.maxRaiseTo, Math.max(l.minRaiseTo, ...c.rows.map(([stack, bet, , out], seat) => out || !stack || seat === c.seat ? 0 : stack + bet))) : l.maxRaiseTo, also = q.also > 1 ? Math.min(q.also, most) : 0
   if (l.canRaise) {
-    const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = new Set([least, least + luck.below(Math.max(1, l.maxRaiseTo - least)), Math.min(l.maxRaiseTo, least + luck.below(3 * c.bb)), l.maxRaiseTo])
-    for (const to of [...sizes].sort((a, b) => a - b)) list.push(['raise', to, to === l.maxRaiseTo ? shove : raise])
+    const least = Math.min(l.minRaiseTo, l.maxRaiseTo), sizes = new Set([least, least + luck.below(Math.max(1, most - least)), Math.min(most, least + luck.below(3 * c.bb)), most])
+    for (const to of [...sizes].sort((a, b) => a - b)) list.push(['raise', to, to === most ? shove : raise])
   }
   const utility = q.prizes[0] > 0 ? 'ICM' : 'chips', value = () => Math.round((luck.next() * 500 - 150) * 10) / 10, base = { build: q.build, id: q.id, utility, se: 2.5, ms: 40 + luck.below(90), extended: luck.below(5) === 0 }
   const live = c.rows.filter((r) => !r[3]).length
@@ -32,7 +34,7 @@ function answer(q, luck, style = 'usual') {
   const weights = list.map(([, , w]) => w * luck.next()), sum = weights.reduce((a, b) => a + b, 0) || 1, shares = weights.map((w) => Math.floor(w / sum * 1000)); shares[shares.length - 1] += 1000 - shares.reduce((a, b) => a + b, 0)
   const choices = list.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : value(), share: shares[i] }))
   let left = q.luck.roll; const chosen = choices.find((x) => (left -= x.share) < 0)
-  if (q.also > 1 && !choices.some((x) => x.type === 'raise' && x.amount === q.also)) choices.push({ type: 'raise', amount: q.also, value: value(), share: 0, also: true })
+  if (also && !choices.some((x) => x.type === 'raise' && x.amount === also)) choices.push({ type: 'raise', amount: also, value: value(), share: 0, also: true })
   if (q.version === '5.41') {
     const method = q.style ? 'style' : choices.length === 1 ? 'learned' : live === 2 && c.board.length === 5 ? 'solved' : 'played', known = c.rows.flatMap((r, seat) => !r[3] && seat !== c.seat && q.seen[seat] ? [seat] : [])
     return { build: q.build, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.luck.roll, method, samples: { played: 1024 << luck.below(5), solved: 60 + luck.below(190) }[method] || 0, se: method === 'played' ? 2.5 : 0, gap: method === 'solved' ? luck.below(90) / 1e4 : 0, ms: base.ms, learned: !!q.style || luck.below(20) > 0, unknown: 0, utility, ...(utility === 'ICM' ? { risk: q.style ? 1 : 1.2 } : {}),

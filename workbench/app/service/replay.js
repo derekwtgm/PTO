@@ -30,7 +30,7 @@ function frames(h, decisions = [], seats = 0) {
   const show = (status, note, { decision = null, result = null } = {}) => {
     const next = h.actions[done]
     out.push({ id: h.table, status, text: note, note, held: null, hand: h.hand, revision: out.length, street, board: h.board.slice(0, CARDS[street]), pot: sum(all.map((p) => p.total)), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType, straddle: h.straddle,
-      dealer: h.dealer, actor: next && next.street === street ? next.seat : -1, you: h.you, turn: null, review: null, cash: null, tournament: null, decision, actions: h.actions.slice(0, done), result, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0, p50: null, p95: null },
+      dealer: h.dealer, actor: next && next.street === street ? next.seat : -1, you: h.you, turn: null, review: null, cash: null, tournament: null, habits: null, decision, actions: h.actions.slice(0, done), result, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0, p50: null, p95: null },
       seats: Array.from({ length: size }, (_, seat) => { const p = at.get(seat); return p ? { seat, ...p, allIn: !result && !p.folded && p.stack === 0, out: false } : { seat, position: null, stack: 0, bet: 0, total: 0, folded: false, cards: [], last: null, allIn: false, out: true } }) })
   }
   const open = (next) => { street = next; must(h.board.length >= CARDS[street]); for (const p of all) p.bet = 0 }

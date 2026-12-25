@@ -53,9 +53,10 @@ test('the table download opens correctly in a spreadsheet', () => {
   const open = (d) => d.street !== 'preflop' && d.choices.some((c) => c.type === 'check'), words = all.map((d) => d.type === 'raise' && open(d) ? 'bet' : d.type)
   assert.deepEqual(rows.slice(1, -1).map((r) => r[10]), words); assert.ok(words.includes('bet') && words.includes('raise'), String(new Set(words)))
   all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type === 'raise' && open(d) ? 'bet' : c.type)) })
-  // the columns of 6.12 stay where they were, the new ones stand behind them
-  assert.deepEqual(rows[0], ['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss'])
-  all.forEach((d, i) => { const share = d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10; assert.deepEqual(rows[i + 1].slice(19), ['solver', 'EightMax 5.41', String(share), '', '']); assert.deepEqual([...rows[i + 1][18].matchAll(/ \(([\d.]+) %\)(?:;|$)/g)].map((m) => Number(m[1])), d.choices.map((c) => c.share / 10)) })
+  // the columns of 6.12 and 6.13 stay where they were, the new ones stand behind them
+  assert.deepEqual(rows[0], ['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss',
+    'Calculation', 'Standard error', 'Distance from the solution (% of pot)', 'In the learned strategy (%)', 'Adjusted to seats', 'Risk with prizes', 'Practice opponent'])
+  all.forEach((d, i) => { const share = d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10; assert.deepEqual(rows[i + 1].slice(19, 24), ['solver', 'EightMax 5.41', String(share), '', '']); assert.deepEqual([...rows[i + 1][18].matchAll(/ \(([\d.]+) %\)(?:;|$)/g)].map((m) => Number(m[1])), d.choices.map((c) => c.share / 10)) })
   // no cell may be read as a formula by a spreadsheet; numbers such as -4.25 are fine
   for (const r of rows.slice(1)) for (const c of r) assert.ok(!/^[=+@]|^-[^\d]/.test(c), c)
 })
@@ -78,9 +79,23 @@ test('the table download tells the user\'s own decisions from those of the solve
 test('the table download of the old way of deciding, of prizes and of records without the new fields', () => {
   const h = new History(); begin(h); const all = record(h, 10, 1, 8, { solver: '5.39' }), prizes = record(h, 20, 2, 6, { mode: 'tournament', payouts: 'top3', stackBB: 20 }), { by, mode, learned, assumed, ...older } = all[0]
   h.add({ ...older, choices: older.choices.map(({ share, ...c }) => c) }); const rows = csv(h.exportCsv().slice(1)), column = (name) => rows[0].indexOf(name)
-  for (const r of rows.slice(1, all.length + 1)) { assert.deepEqual(r.slice(19), ['solver', 'EightMax 5.39', '', '', '']); assert.doesNotMatch(r[column('All choices')], /%/) }
+  for (const r of rows.slice(1, all.length + 1)) { assert.deepEqual(r.slice(19), ['solver', 'EightMax 5.39', '', '', '', ...new Array(7).fill('')]); assert.doesNotMatch(r[column('All choices')], /%/) }
   for (const r of rows.slice(all.length + 1, -1)) { assert.match(r[column('Estimated value')], /^-?\d+\.\d\d % of prizes$/); assert.match(r[column('All choices')], /^\w+( [\d.]+ BB)?: -?\d+\.\d\d % of prizes \([\d.]+ %\)/) }
-  assert.equal(rows.length, all.length + prizes.length + 2); assert.deepEqual(rows.at(-1).slice(19), ['solver', '', '', '', '']); assert.deepEqual(rows.at(-1).slice(0, 19), rows[1].slice(0, 19))
+  assert.equal(rows.length, all.length + prizes.length + 2); assert.deepEqual(rows.at(-1).slice(19), ['solver', '', '', '', '', ...new Array(7).fill('')]); assert.deepEqual(rows.at(-1).slice(0, 19), rows[1].slice(0, 19))
+})
+
+test('the table download tells how solver 5.41 has calculated, to whom it has adjusted, and which player is a practice opponent', () => {
+  const h = new History(); begin(h); const chips = record(h, 60, 1, 6, { adapt: 'own', adaptZ: 0, adaptLeast: 1, players: ['solver', 'wild', '5.40', 'solver', 'folds', '5.39'] }), prizes = record(h, 40, 2, 2, { stackBB: 10, stage: { prizes: [60, 40], others: [] } }), all = [...chips, ...prizes], rows = csv(h.exportCsv().slice(1)), met = {}
+  const HOW = { played: 'hands played to their end', solved: 'river solved', exact: 'exact', learned: 'only one choice', style: 'none' }
+  all.forEach((d, i) => {
+    const at = (name) => rows[i + 1][rows[0].indexOf(name)], mine = d.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = (x) => d.utility === 'ICM' ? (x / 100).toFixed(2) + ' % of prizes' : (x / d.bb).toFixed(2) + ' BB'; met[d.method] = (met[d.method] || 0) + 1; if (d.adapted?.length) met.adapted = (met.adapted || 0) + 1
+    if (d.mode !== '5.41') return assert.deepEqual(rows[i + 1].slice(24), new Array(7).fill(''))
+    assert.deepEqual([at('Calculation'), at('In the learned strategy (%)'), at('Adjusted to seats'), at('Risk with prizes'), at('Practice opponent')], [HOW[d.method], String(mine.learned / 10), d.adapted.map((seat) => seat + 1).join(' '), d.utility === 'ICM' ? String(d.risk) : '', d.style || ''])
+    assert.equal(at('Standard error'), d.style ? '' : unit(mine.se)); assert.equal(at('Distance from the solution (% of pot)'), d.method === 'solved' ? String(Math.round(d.gap * 1e4) / 100) : '')
+    if (d.style) { assert.deepEqual([at('Calculated hands'), at('Close decision'), at('Estimated value')], ['', '', ''], 'nothing was calculated'); assert.match(at('All choices'), /^\w+( [\d.]+ BB)? \([\d.]+ %\)(; \w+( [\d.]+ BB)? \([\d.]+ %\))*$/) }
+  })
+  for (const k of ['played', 'solved', 'exact', 'style', 'undefined', 'adapted']) assert.ok(met[k] >= 3, k + ': ' + JSON.stringify(met))
+  const j = JSON.parse(JSON.stringify(h.exportJson())); assert.deepEqual(j.decisions, JSON.parse(JSON.stringify(h.decisions.all())), 'the other download has all of it'); assert.ok(j.decisions.some((d) => d.style === 'wild') && j.decisions.some((d) => d.adapted?.length) && j.decisions.some((d) => d.risk > 1))
 })
 
 test('the session download is complete and readable', () => { const h = new History({ build: 'b1' }); begin(h); record(h, 5); const j = JSON.parse(JSON.stringify(h.exportJson({ note: 1 }))); assert.equal(j.format, 'eightmax-workbench-session'); assert.equal(j.session.build, 'b1'); assert.equal(j.hands.length, 5); assert.equal(j.note, 1); assert.equal(j.statistics.bySeat.length, 8) })
