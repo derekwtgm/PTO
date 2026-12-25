@@ -73,15 +73,15 @@ struct Ranker {
  *    learned. They count as the seat that has as many players behind it, and against a raise as the small blind it knows. */
 inline Spot asked(const Table& t, const uint8_t* texture) {
   if (t.street) return situation(t, texture);
-  Table u = t; const int p = t.actor;
+  Table u = t; const int p = t.actor; int limpers = 0; for (int i = 0; i < SEATS; i++) limpers += t.called >> i & 1 && t.bet[i] == t.unit;
   if (t.raises) {
-    // The number of the raise that mostly has this size. For a first raise it depends on the chips: with few of them the usual sizes take more, and with very few there is
-    // no second or third raise that is not all-in. A later raise is large because the one before was, and offers the usual price.
+    // The number of the raise that mostly has this size: up to about 4 big blinds the first, up to about 12 the second. With few chips the sizes are smaller, and with very few
+    // there is no second or third raise that is not all-in. A later raise is large because the one before was, and offers the usual price.
     const auto usual = [&](int x) {
       const double bet = double(t.bet[x]) / t.unit; if (bet <= 1) return 0; if (t.raises - (x != t.aggressor) > 1) return bet <= 6.5 ? 1 : bet <= 17 ? 2 : 3;
-      int other = 0, limpers = 0; for (int i = 0; i < SEATS; i++) { if (i != x && t.live() >> i & 1) other = std::max(other, t.stack[i] + t.bet[i]); limpers += t.called >> i & 1 && t.bet[i] == t.unit; }
+      int other = 0; for (int i = 0; i < SEATS; i++) if (i != x && t.live() >> i & 1) other = std::max(other, t.stack[i] + t.bet[i]);
       const double deep = double(std::min(other, t.stack[x] + t.bet[x])) / t.unit;
-      return deep < 14 || bet <= std::clamp(.14 * deep, 3.4, 6.5) + limpers ? 1 : deep < 30 || bet <= std::clamp(.24 * deep, 8.4, 12.5) + 3.6 * limpers ? 2 : 3;
+      return deep < 14 || bet <= std::clamp(3.4 + (deep - 45) * .02, 3.4, 4.2) + limpers ? 1 : deep < 30 || bet <= std::clamp(.24 * deep, 8.4, 12.5) + 3.6 * limpers ? 2 : 3;
     };
     const int a = t.aggressor, mine = t.stack[p] + t.bet[p], size = usual(a), own = (t.raised | t.called) >> p & 1 ? usual(p) + 1 : 0;
     u.raises = int8_t(std::max<int>(t.raises, own));
@@ -90,7 +90,12 @@ inline Spot asked(const Table& t, const uint8_t* texture) {
       else { u.raises = int8_t(std::max<int>(u.raises, size)); u.pending |= uint8_t(1u << a); }      // after a second raise there is always somebody who has to answer
     }
   }
-  Spot s = situation(u, texture); if (t.unit <= t.bb) return s;
+  Spot s = situation(u, texture);
+  if (u.raises == 1 && !limpers) {      // to 3 or 4 big blinds: the usual first raise. The second size of situation() was learned after somebody had only called, and from the small blind with many chips.
+    const bool small = t.opened <= 1 && bits(t.in) > 2 && std::min(t.stack[p] + t.bet[p], t.stack[t.aggressor] + t.bet[t.aggressor]) > 40 * t.unit;
+    if (!small) for (int i = 0; i < s.n; i++) if ((s.at[i] / 2 / DEPTHS - ONE) % 4 == 1) s.at[i] -= DEPTHS * 2;
+  }
+  if (t.unit <= t.bb) return s;
   for (int i = 0; i < s.n; i++) {
     const int spot = s.at[i] / 2 / DEPTHS, x = spot - ONE, waiting = x < 0 ? spot / 6 : x / 16 % 4; int by = 0;
     if (x < 0) by = waiting == 3 && spot % 2 ? -1 : waiting == 2 && spot % 2 == 0 ? 1 : 0;      // nobody has raised: the last digit says who acts last after the flop

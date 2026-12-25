@@ -105,10 +105,10 @@ test('Who calls an all-in is never believed to hold just any hand, however many 
   held.forEach((x, i) => assert.ok(x > 0 && x < 300, 'a call of ' + stacks[i] + ' big blinds: ' + x + ' of 1,000 hands'))
 })
 
-test('A large raise is answered with strong hands, not with all-in whatever it holds', needsData, () => {
-  for (const [stack, to] of [[100, 10], [100, 20], [100, 30], [60, 15], [40, 5], [40, 10], [40, 15], [25, 4], [25, 5], [25, 8], [20, 4]]) {
+test('A raise of any size is answered with strong hands, not with all-in whatever it holds', needsData, () => {
+  for (const [stack, to] of [[100, 3], [100, 5], [100, 10], [100, 20], [100, 30], [60, 3], [60, 15], [40, 3], [40, 4], [40, 5], [40, 10], [40, 15], [25, 3], [25, 4], [25, 5], [25, 8], [20, 3], [20, 4]]) {
     const [allIn, worst] = probe(['V ' + stack + ' ' + to + ' ' + DATA])[0].split(' ').map(Number), what = 'a raise to ' + to + ' with ' + stack + ' big blinds: all-in with '
-    assert.ok(allIn > 1 && allIn < 35, what + allIn + ' % of all hands'); assert.equal(worst, 0, what + 'seven two in ' + worst + ' % of the hands')
+    assert.ok(allIn < 35 && (allIn > 1 || to < stack / 10), what + allIn + ' % of all hands'); assert.equal(worst, 0, what + 'seven two in ' + worst + ' % of the hands')
   }
 })
 
