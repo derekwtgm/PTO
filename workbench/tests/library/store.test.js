@@ -109,7 +109,7 @@ test('a full disk: the entries stay in memory, the user is told, and later they 
   await instead(fs.promises, 'truncate', busy('EIO', 'ftruncate'), () => instead(fs.promises, 'open', full, async () => { s.put({ n: 7 }); await s.flush(); assert.ok(s.problem) })); await until('it is written', () => !s.problem); const t = open(dir, { changed: () => changes++ })
   assert.deepEqual(t.list().map((e) => e.n), [7, 6, 55, 4, 3, 2, 1, 0]); assert.match(t.problem, /One line could not be read/, 'the half line is kept as damaged'); await t.idle(); all(t); assert.equal(open(dir).problem, null)
   // a disk that stays full: at some time nothing more is taken in
-  const big = 'x'.repeat(9e6); await instead(fs.promises, 'open', full, async () => { let n = 0; assert.throws(() => { for (;; n++) t.put({ big }) }, { code: 'library-not-saved' }); assert.ok(n > 6 && n < 10, String(n)); assert.equal(t.remove([t.list()[0].id]), 1, 'what is not needed can be deleted all the same') })
+  const big = 'x'.repeat(9e6); await instead(fs.promises, 'open', full, async () => { let n = 0; assert.throws(() => { for (; n < 12; n++) t.put({ big }) }, { code: 'library-not-saved' }); assert.ok(n > 6 && n < 10, String(n)); assert.equal(t.remove([t.list()[0].id]), 1, 'what is not needed can be deleted all the same') })
 })
 
 test('a file that another program holds: while reading, writing and swapping', async () => {
