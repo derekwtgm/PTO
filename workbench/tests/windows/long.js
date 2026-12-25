@@ -3,7 +3,7 @@
 // The long run (tests/system/stability.js) on a computer of GitHub. Nobody sees what a step of a job does before the step is over, and a job
 // ends after six hours. So the run is a process of its own; several steps after each other wait and tell how far it is; and its state is saved
 // from time to time, so that a second job can go on with it when the first one was cut off.
-//   node tests/windows/long.js start --at <folder> --release <folder> --minutes <n> --tables <n> [--state <folder with saved states>]
+//   node tests/windows/long.js start --at <folder> --release <folder> --tools <folder> --minutes <n> --tables <n> [--state <folder with saved states>]
 //   node tests/windows/long.js watch <1 to 12> --at <folder>         waits until this part of the time is over, or the run
 //   node tests/windows/long.js save --at <folder> --to <new folder>  a copy of the state, while the run goes on
 //   node tests/windows/long.js finish --at <folder> --out <folder>   waits for the end, stops what is still running, writes result.json for report.js
@@ -48,9 +48,10 @@ function unpacked() {
 const actions = {
   start() {
     if (fs.existsSync(NOTE)) throw new Error('There is a run in this folder already'); fs.mkdirSync(AT, { recursive: true })
-    const old = o.state && newest(o.state); let args = [RUN, '--continue']
+    const old = o.state && newest(o.state), liar = path.join(path.resolve(o.tools || AT), 'lying-solver.exe'); let args = [RUN, '--continue']
     if (old && old.lines.some((l) => l.t === 'end')) { outputs({ finished: true }); console.log('The run has reached its end in an earlier job: ' + old.name); return 0 }
     if (old) { native.copy(old.at, RUN); native.copy(unpacked(), path.join(RUN, 'program')) } else args = [unpacked(), RUN, '--minutes', o.minutes, '--tables', o.tables]
+    if (fs.existsSync(liar)) args.push('--liar', liar)
     remember({ startedAt: Date.now(), span: Number(o.span || SPAN), shown: 0, wrong: old ? progress().wrong : 0, from: old ? old.name : null })
     // Nothing of this step may stay open in it, or GitHub would wait here for the end of the run: no input, no output, a group of its own.
     spawn(process.execPath, [__filename, 'hold', '--at', AT, '--', path.resolve(o.runs || path.join(__dirname, '../system/stability.js')), ...args], { detached: true, stdio: 'ignore', windowsHide: true }).unref()

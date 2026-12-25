@@ -12,3 +12,5 @@ x86_64-w64-mingw32-g++-posix -std=c++20 -O1 -Wall -Wextra -municode -static -s "
 printf 'EMWMAN1 0000000000000000 0\n' >"$out/package/no-files.txt"
 bash "$root/tests/package/standin.sh" "$out/package/no-files.txt" "$out/package/standin.exe"
 PACKAGE_WORK=$out/package PACKAGE_BUILD=$build node "$root/tests/package/smalls.js" "$out/package/smalls"
+# The long run: a solver that gives wrong answers on purpose.
+node -e 'console.log(require(process.argv[1]).buildLiar(process.argv[2], true))' "$root/tests/system/stability-steps.js" "$out"
