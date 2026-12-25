@@ -10,7 +10,7 @@
 // the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
 // More options: --display :96 (Wine), --slower 3 (everything may take so many times as long; 3 for Wine), --liar <file> (lying-solver.cpp as a program).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, proc, sooner, wait, EXE } = require('./stability-host.js')
+const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, claim, sooner, wait, EXE } = require('./stability-host.js')
 const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
 
 const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
@@ -118,7 +118,7 @@ class Run {
   // ---- the run
 
   async go() {
-    const lock = path.join(this.work, 'running.json'), other = get(lock); if (other && other.pid !== process.pid && alive(other)) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock); put(lock, me())
+    const lock = path.join(this.work, 'running.json'), other = await claim(lock); if (other) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock)
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { this.stopping = true })
     const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
     try {
@@ -192,10 +192,6 @@ class Run {
     this.dead = null; this.enough(); await this.lives('the ' + d.who + ' had ended by itself'); await this.safely(s, () => this.begin(s)); await this.playing(s); this.wrong.length = 0; this.watch.expect(true)
   }
 }
-/** Is the process that wrote this still there? After a restart of the computer its number can belong to something else, on Linux also before. */
-const alive = ({ pid, born, booted }) => { try { process.kill(pid, 0) } catch { return false } return Math.abs(booted - me().booted) < 60 && born === proc.born(pid) }
-const me = () => ({ pid: process.pid, born: proc.born(process.pid), booted: Math.round(Date.now() / 1000 - os.uptime()) })
-
 /** Prepares a new run: a copy of the program, and the plan. */
 function prepare(program, work, o) {
   if (fs.existsSync(path.join(work, 'plan.json'))) throw new Error('There is a run in this folder already. Go on with it: --continue, or give an empty folder')

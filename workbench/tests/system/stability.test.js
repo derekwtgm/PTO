@@ -2,8 +2,8 @@
 // The parts of the long run (stability.js): its files survive every kind of interruption, its plan contains what it must, its watcher notices
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName, inWine } = require('./stability-host.js')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName, inWine, claim, proc } = require('./stability-host.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -43,6 +43,17 @@ test('the program folder is copied with everything in it, whatever the folders a
   for (const x of names) if (x.endsWith('/')) fs.mkdirSync(file(x), { recursive: true }); else fs.writeFileSync(file(x), x); if (process.platform !== 'win32') { fs.chmodSync(file('app/solver/mwcli'), 0o755); fs.symlinkSync('app/service', file('link')); names.push('link') }
   const to = place('to/\u00e9'); copy(from, to); assert.deepEqual(fs.readdirSync(to, { recursive: true }).sort(), fs.readdirSync(from, { recursive: true }).sort()); for (const x of names.slice(0, 3)) assert.equal(fs.readFileSync(path.join(to, x), 'utf8'), x)
   if (process.platform !== 'win32') { assert.equal(fs.statSync(path.join(to, 'app/solver/mwcli')).mode & 0o777, 0o755); assert.equal(fs.readlinkSync(path.join(to, 'link')), 'app/service') }
+})
+
+test('a run belongs to one process at a time; one that was ended by force a moment ago is no hindrance', async (t) => {
+  const lock = place('running.json'), other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }), gone = new Promise((r) => other.on('exit', r)); t.after(() => other.kill('SIGKILL')); assert.equal(await claim(lock), null); const mine = get(lock); assert.equal(mine.pid, process.pid); assert.equal(await claim(lock), null, 'this process itself')
+  const its = { ...mine, pid: other.pid, born: proc.born(other.pid) }; put(lock, its); assert.deepEqual(await claim(lock, 200), its); assert.deepEqual(get(lock), its)
+  setTimeout(() => other.kill('SIGKILL'), 300); assert.equal(await claim(lock), null); assert.deepEqual(get(lock), mine); await gone; put(lock, { ...its, booted: mine.booted - 3600, pid: process.ppid }); assert.equal(await claim(lock, 200), null, 'before a restart of the computer')
+  if (process.platform !== 'linux') return
+  put(lock, { ...mine, pid: process.ppid, born: 1 }); assert.equal(await claim(lock, 200), null, 'the number belongs to something else now')
+  // one that has ended, but its parent never looks: its number and its beginning are still there
+  const parent = spawn('sh', ['-c', 'sleep 0.3 & echo $!; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] }); t.after(() => parent.kill('SIGKILL')); const pid = Number(await new Promise((r) => parent.stdout.once('data', (x) => r(String(x))))), born = proc.born(pid); assert.ok(born > 0); put(lock, { ...mine, pid, born })
+  assert.equal(await claim(lock, 5000), null); assert.match(fs.readFileSync('/proc/' + pid + '/stat', 'utf8'), /\) Z /)
 })
 
 // ---- plan

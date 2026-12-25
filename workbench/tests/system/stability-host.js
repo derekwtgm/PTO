@@ -89,8 +89,8 @@ const windowsName = (command) => { const i = command.toLowerCase().indexOf('.exe
 const proc = {
   children: (pid) => text('/proc/' + pid + '/task/' + pid + '/children').trim().split(' ').filter(Boolean).map(Number),
   command: (pid) => text('/proc/' + pid + '/cmdline').replaceAll('\0', ' ').trim(),
-  /** Tells apart two processes that had the same number one after the other. */
-  born: (pid) => Number(text('/proc/' + pid + '/stat').split(') ').pop().split(' ')[19]) || null,
+  /** Tells apart two processes that had the same number one after the other. null: there is none, or it has ended and only its parent has not looked yet. */
+  born: (pid) => { const x = text('/proc/' + pid + '/stat').split(') ').pop().split(' '); return /^[ZX]$/.test(x[0]) ? null : Number(x[19]) || null },
   look(pid) {
     const status = text('/proc/' + pid + '/status'), kb = (what, from = status) => [...from.matchAll(new RegExp('^' + what + ':\\s+(\\d+)', 'gm'))].reduce((n, m) => n + Number(m[1]), 0), times = text('/proc/' + pid + '/stat').split(') ').pop().split(' ')
     if (!status || !kb('VmRSS')) return null
@@ -100,6 +100,11 @@ const proc = {
 }
 const together = (list) => ({ count: list.length, memoryMB: Math.round(list.reduce((n, x) => n + x.memoryMB, 0)) })
 const end = (pid, signal = 'SIGKILL') => { try { process.kill(pid, signal); return true } catch { return false } }
+/** A run is done by one process at a time. Is the one that wrote this still there? After a restart of the computer its number can belong to something else, on Linux also before. */
+const me = () => ({ pid: process.pid, born: proc.born(process.pid), booted: Math.round(Date.now() / 1000 - os.uptime()) })
+const alive = ({ pid, born, booted }) => { try { process.kill(pid, 0) } catch { return false } return Math.abs(booted - me().booted) < 60 && born === proc.born(pid) }
+/** Notes in this file that the run belongs to this process now; null, or who has it. One that was ended by force a moment ago can take some time to go when the computer is busy. */
+async function claim(lock, ms = 10000) { const other = get(lock); if (other && other.pid !== process.pid && !await sooner(() => !alive(other), ms, 50)) return other; put(lock, me()); return null }
 /** Waits for the end of a program without standing still itself: its exit code, or null when it did not start or took too long. */
 const finish = (child, ms) => new Promise((resolve) => { const t = setTimeout(() => { child.kill('SIGKILL'); resolve(null) }, ms), over = (code) => { clearTimeout(t); resolve(code) }; child.on('error', () => over(null)).on('exit', over) })
 
@@ -228,4 +233,4 @@ function hostFor(o) {
   return windows ? new WineHost(o) : new LinuxHost(o)
 }
 
-module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, inWine, EXE }
+module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, inWine, claim, EXE }
