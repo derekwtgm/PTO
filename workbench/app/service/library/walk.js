@@ -13,7 +13,9 @@ function shown(x, unit) {
   if (!unit) return String(x)
   const text = String(Number((x / unit.factor).toFixed(Math.round(Math.log10(unit.factor))))); return unit.sign + (unit.sign && /\.\d$/.test(text) ? text + '0' : text)
 }
-/** The same for a sentence. */
+/** The smallest sum of a game in chips: what is left when a pot cannot be divided evenly is smaller than that for each player. */
+const grainOf = (h) => SEATS * (h.unit?.grain || 1)
+/** A sum for a sentence. */
 const chipsOf = (h) => (x) => (h.unit ? shown(x, h.unit) : x.toLocaleString('en-US'))
 /** What two cards and five shared ones make, as a number: the larger one wins. */
 const strength = (cards, board) => EM.evaluate([...cards, ...board])
@@ -75,9 +77,9 @@ function walk(h) {
 
 /**
  * Who won what: { winners: [{ seat, amount }], back: chips that nobody called, for each seat }. h.winners is what somebody has told about it; without that it
- * follows from the cards, or because everybody else has folded. grain: the smallest sum of the game in chips, for pots that cannot be divided evenly.
+ * follows from the cards, or because everybody else has folded.
  */
-function settle(h, L, grain = 1) {
+function settle(h, L) {
   const chips = chipsOf(h), { pots, refunds } = L.pots(), left = sum(pots.map((p) => p.amount)) - h.rake, live = L.live, hole = Array(SEATS).fill(null), end = h.actions.length, back = Array(SEATS).fill(0)
   for (const p of h.players) hole[p.seat] = p.cards
   for (const r of refunds) back[r.seat] += r.amount
@@ -89,7 +91,7 @@ function settle(h, L, grain = 1) {
   if (new Set(winners.map((w) => w.seat)).size !== winners.length || winners.some((w) => !live.includes(w.seat))) no('A player who has folded cannot win.', end)
   if (paid !== left) no('The winners got ' + chips(paid) + ', but there was ' + chips(left) + ' to win.', end)
   for (const s of live) {
-    const got = winners.find((w) => w.seat === s)?.amount || 0, spare = SEATS * grain
+    const got = winners.find((w) => w.seat === s)?.amount || 0, spare = grainOf(h)
     if (due && (got > due[s] + spare || got < due[s] - h.rake - spare)) no('The pot did not go to the best hand.', end)
   }
   return { winners, back }
@@ -99,7 +101,7 @@ function settle(h, L, grain = 1) {
 function result(h, winners) {
   const bb = (x) => inBlinds(x, h.bb), name = (w) => (w.seat === h.you ? 'You' : w.position), using = (w) => (w.hand ? ' with ' + w.hand : ''), [first] = winners
   if (!first) return 'The bets were returned'
-  if (winners.length > 1 && winners.every((w) => Math.abs(w.amount - first.amount) <= SEATS && w.hand === first.hand)) {
+  if (winners.length > 1 && winners.every((w) => Math.abs(w.amount - first.amount) <= grainOf(h) && w.hand === first.hand)) {
     const names = winners.map(name).sort((a, b) => (b === 'You') - (a === 'You'))
     return names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' share ' + bb(sum(winners.map((w) => w.amount))) + using(first)
   }
@@ -111,7 +113,7 @@ const isCards = (list, n) => Array.isArray(list) && (n === undefined || list.len
 
 /**
  * The whole record of a hand from the parts that cannot be worked out: { sb, bb, ante, anteType, straddle, dealer, you, players: [{ seat, before, cards, name? }],
- * board, actions: [{ seat, type, amount, ms? }], rake?, winners?, unfinished?, grain? }. Returns { hand, steps }. hand has the fields of a hand of the
+ * board, actions: [{ seat, type, amount, ms? }], rake?, winners?, unfinished?, unit? }. Returns { hand, steps }. hand has the fields of a hand of the
  * history (SPEC.md 4.4) that say what happened. Throws Impossible.
  */
 function complete(raw) {
@@ -124,13 +126,13 @@ function complete(raw) {
   const seen = [...h.players.flatMap((p) => p.cards || []), ...h.board]
   if (new Set(seen).size !== seen.length) no('The same card is in this hand twice.')
   const first = begin(h), forced = first.p.map((p) => ({ ante: p.antePaid, blind: p.bet })), { ledger: L, steps, names } = walk(h)
-  const { winners, back } = h.unfinished ? { winners: [], back: Array(SEATS).fill(0) } : settle(h, L, h.grain), showdown = !h.unfinished && L.live.length > 1, won = Array(SEATS).fill(0)
+  const { winners, back } = h.unfinished ? { winners: [], back: Array(SEATS).fill(0) } : settle(h, L), showdown = !h.unfinished && L.live.length > 1, won = Array(SEATS).fill(0)
   for (const w of winners) won[w.seat] = w.amount
   const hand = { sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, anteType: h.ante ? h.anteType : 'none', straddle: h.straddle, dealer: h.dealer, you: h.you, board: h.board.slice(), pot: L.pot, rake: h.rake,
     players: h.players.slice().sort((a, b) => a.seat - b.seat).map((p) => ({ seat: p.seat, position: names.get(p.seat), ...(p.name && { name: p.name }), cards: p.cards && p.cards.slice(), before: p.before, ...forced[p.seat], stack: L.p[p.seat].stack + back[p.seat] + won[p.seat] })),
     actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...((h.actions[i].ms === null || whole(h.actions[i].ms)) && { ms: h.actions[i].ms }) })),
     winners: winners.map((w) => { const cards = showdown && h.players.find((p) => p.seat === w.seat).cards; return { seat: w.seat, position: names.get(w.seat), amount: w.amount, ...(cards && { hand: madeOf(strength(cards, h.board)) }) } }), showdown }
-  hand.text = h.unfinished ? 'The hand is not finished' : result(hand, hand.winners)
+  hand.text = h.unfinished ? 'The hand is not finished' : result({ ...hand, unit: h.unit }, hand.winners)
   if (h.unfinished) hand.unfinished = true
   return { hand, steps }
 }

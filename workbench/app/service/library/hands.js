@@ -104,7 +104,7 @@ function create(ctx) {
     if (same) return { id: same, fresh: false }
     const id = ids.find((x) => !store.has(x)); if (!id) throw new Error('No id is left for this hand')
     const now = Date.now(), hero = hand.players.some((p) => p.seat === raw.hero) ? raw.hero : null, { players, board, actions, winners, showdown, text, unfinished, ...about } = hand
-    const { grain, marks, decisions, review, title, note, tags, star, ...rest } = raw, own = fieldsOf({ title: title ?? '', note: note ?? '', tags: tags ?? [], star: star === true }, hand)
+    const { marks, decisions, review, title, note, tags, star, ...rest } = raw, own = fieldsOf({ title: title ?? '', note: note ?? '', tags: tags ?? [], star: star === true }, hand)
     const h = { id, key, origin: ORIGINS.includes(raw.origin) ? raw.origin : 'import', ...own, addedAt: isTime(raw.addedAt) ? raw.addedAt : now, playedAt: Math.floor((isTime(raw.playedAt) ? raw.playedAt : now) / 1000) * 1000, kind: raw.kind === 'tournament' ? 'tournament' : 'cash',
       rules: { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, ...raw.rules }, hero, marks: [], review: isObject(review) ? review : null, ...Object.fromEntries(KEPT.filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]])), ...about, board, players, actions, winners, showdown, text, ...(unfinished && { unfinished }), ...(ref && { ref }), decisions: Array.isArray(decisions) ? decisions : [] }
     store.put(marked(h, made.steps)); moved(); return { id, fresh: true }
