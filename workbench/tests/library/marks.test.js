@@ -3,7 +3,7 @@
 // simulator; and against hands written by hand, for which somebody has thought about what must come out.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
 const { LIBRARY, Luck, hand, cards } = require('./helpers.js'), { play } = require('../core/hands.js'), EM = require('../../app/engine/engine.js')
-const { complete } = require(path.join(LIBRARY, 'walk.js')), { MARKS, GROUPS, marksOf, handOf, drawsOf, valueOf } = require(path.join(LIBRARY, 'marks.js'))
+const { complete } = require(path.join(LIBRARY, 'walk.js')), { MARKS, GROUPS, marksOf, handOf, drawsOf, kindOf, valueOf } = require(path.join(LIBRARY, 'marks.js')), R = require(path.join(LIBRARY, 'ranges.js'))
 
 const all = (h, hero, worst) => { const { hand, steps } = complete(h); return marksOf({ ...hand, hero }, steps, worst) }
 const KINDS = ['high', 'pair', 'two', 'three', 'straight', 'flush', 'full', 'four', 'straight flush'], strength = (cards) => valueOf(cards), kind = (cards) => KINDS[valueOf(cards) >> 20]
@@ -47,6 +47,13 @@ test('thousands of hands of the simulator: a second way finds the same simple ma
     })
   }
   assert.ok(n > 2000, String(n)); const never = [...MARKS.keys()].filter((m) => !seen.has(m) && !m.startsWith('review:')); assert.ok(never.length < 6, 'never seen: ' + never.join(' ')); console.log('# hands ' + n + ', marks never seen: ' + (never.join(' ') || 'none'))
+})
+
+test('the kind of the own cards, for all pairs of cards', () => {
+  const list = (text) => text.split(' '), named = new Map(Object.entries({ 'big-pair': 'TT JJ QQ KK AA', 'middle-pair': '66 77 88 99', 'small-pair': '22 33 44 55', 'high-suited': 'AKs AQs AJs ATs KQs KJs KTs QJs QTs JTs', high: 'AKo AQo AJo ATo KQo KJo KTo QJo QTo JTo',
+    'ace-suited': 'A9s A8s A7s A6s A5s A4s A3s A2s', ace: 'A9o A8o A7o A6o A5o A4o A3o A2o', connectors: 'T9s 98s 87s 76s 65s 54s 43s 32s', gappers: 'J9s T8s 97s 86s 75s 64s 53s 42s' }).flatMap(([kind, hands]) => list(hands).map((h) => [h, kind])))
+  const count = {}; for (let combo = 0; combo < 1326; combo++) { const [a, b] = R.cardsOf(combo), name = R.nameOf(R.classOf(combo)), want = named.get(name) || (name.endsWith('s') ? 'suited' : 'other'); assert.equal(kindOf([a, b]), want, name); assert.equal(kindOf([b, a]), want, name); count[want] = (count[want] || 0) + 1 }
+  assert.equal(count['big-pair'], 30); assert.equal(count.connectors, 32); assert.equal(Object.keys(count).length, 11)
 })
 
 test('the value of five to seven cards: the engine and simple counting say the same', () => {
