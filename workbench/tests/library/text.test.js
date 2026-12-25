@@ -208,6 +208,15 @@ test('hands of the engine in six wordings: the same hand is read from all of the
   }
 })
 
+test('the text of the app says the same as another program would write', () => {
+  // the lines about the play, against the first of the six wordings, which was written without the code of the app
+  const AT = '2024/01/15 20:15:30', lines = (text) => text.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^(?:Seat \d: .* in chips|Player \d: (?:posts|folds|checks|calls|bets|raises)|Dealt|\*\*\*|Uncalled|Total pot|Board)/.test(x)).map((x) => x.replace(/ folds \[.*\]$/, ' folds')), sorted = (list) => [list.filter((x) => / posts /.test(x)).sort(), list.filter((x) => !/ posts /.test(x))]
+  for (const { hand: h } of engine(6)) for (const unit of [undefined, { factor: 100, sign: '$', grain: 1 }]) {
+    const hero = h.players[0].seat, names = new Map(h.players.map((p) => [p.seat, 'Player ' + (p.seat + 1)])), m = unit ? money({ before: '$', per: 100 }) : money({}), other = FORMS.colon(h, { names, number: 5, at: AT, money: m, noise: () => [], hero, show: true })
+    assert.deepEqual(sorted(lines(T.writeText({ ...h, hero, unit, playedAt: 1766440000000 }, 5))), sorted(lines(other.join('\n'))))
+  }
+})
+
 /** Adds a text to a library. A large file goes there in parts, divided where a line ends (JSON) or where a hand begins. */
 async function into(lib, text) {
   const out = { added: 0, same: 0, skipped: [], ids: [] }, pieces = text.startsWith('{') ? text.split(/(?<=\n)/) : text.split(/(?=^Hand #)/m); let part = ''
