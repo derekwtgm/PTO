@@ -68,6 +68,7 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   const next = async (change) => { const before = structuredClone(results[0].tables); change(before); return (await auditFiles([path.join(dir, two.name + '.jsonl')], { before })).found }
   assert.deepEqual(await next(() => {}), {}); assert.ok((await next((t) => { const { left } = t[0], [a, b] = [0, 1, 2, 3, 4, 5].filter((i) => left[i]); left[a] -= 10; left[b] += 10 }))['wrong-start']); assert.ok((await next((t) => { t[1].hand++ }))['wrong-blinds'] === undefined)
   assert.ok((await next((t) => { for (const x of t) x.game += 3 }))['wrong-blinds']); const open = results[0].tables.findIndex((t) => t.open?.cards.length); assert.ok(open >= 0); assert.ok((await next((t) => { t[open].open.cards[0][1] = (t[open].open.cards[0][1] + 1) % 52 }))['wrong-start'])
+  const down = await auditFiles([path.join(dir, one.name + '.jsonl')], { before: structuredClone(results[0].tables).map((t) => ({ ...t, game: null, level: 1 })) }); assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
 })
 
 test('a table of a cash game that has too many chips for the solver begins again, and only then', async () => {

@@ -3,7 +3,7 @@
 // goes on and knows everything; and an app that is ill on purpose (it stands still, does not answer, ends) is found out every time.
 //   EMW_INPUTS  folder with the pinned solver files; without it there is nothing to run
 // On a busy computer many answers come too late. Then the run rightly says "failed" for the limit of 99.9 %; these tests look at the other limits, and
-// they give the run more time before it calls something a standstill.
+// they give the run fewer tables, and more time before it calls something a standstill.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js')
 
@@ -25,7 +25,7 @@ const app = (name) => { const dir = path.join(folder, name); require('../../tool
 const verdicts = (r) => Object.fromEntries(r.limits.map((l) => [l.id, l.verdict]))
 
 test('ended by force twice and stopped once, always while something is being done: it goes on, and all of it is checked', { skip }, async () => {
-  const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', '3', '--steps', 'pause,no-solver,hold,stop,kill-service', ...SLOWER], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
+  const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', CROWDED ? '1' : '3', '--steps', 'pause,no-solver,hold,stop,kill-service', ...SLOWER], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
   // at this moment the solver program is not at its place, and the service may still play. A second run in the same folder is refused, whatever it wants.
   assert.notEqual(get(path.join(work, 'result.json'))?.complete, true); const other = await start([app('other'), work], work); assert.equal(other.code, 2); assert.match(other.text, /There is a run in this folder already\. Go on with it: --continue/)
   const two = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'sample')); assert.equal(two.signal, 'SIGKILL', two.text); fs.appendFileSync(path.join(work, 'journal.jsonl'), '{"t":"sample","at":17')      // and the last line was only half written
@@ -45,7 +45,7 @@ test('an app that stands still, that lets one table stand still, that never hear
 const ill = () => performance.now() > 9000, never = () => new Promise(() => {}); if (kind === 'end') setTimeout(() => process.exit(7), 9000)
 module.exports = { deal: (t) => ill() && (kind === 'all' || (kind === 'one' && t.id === 2)) ? never() : null, ask: () => ill() && kind === 'silent' ? never() : null }`)
   change('session.js', 'async #deal(run, t) {', "async #deal(run, t) { await require('./illness.js').deal(t)"); change('session.js', 'try { answer = await this.#solver.decide({', "try { await require('./illness.js').ask(); answer = await this.#solver.decide({")
-  const { code, text } = await start([program, work, '--minutes', CROWDED ? '2' : '1', '--tables', '3', '--steps', 'none', ...SLOWER], work); assert.equal(code, 1, text)
+  const { code, text } = await start([program, work, '--minutes', CROWDED ? '2' : '1', '--tables', CROWDED ? '2' : '3', '--steps', 'none', ...SLOWER], work); assert.equal(code, 1, text)
   const r = get(path.join(work, 'result.json')), v = verdicts(r); for (const id of ['crash', 'freeze', 'silent']) assert.equal(v[id], 'failed', id + '\n' + text); for (const id of ['twice', 'table', 'illegal', 'stale', 'records', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text)
   const seen = lines(work).filter((x) => x.t === 'freeze' || x.t === 'crash').map((x) => x.t === 'crash' ? 'crash' : x.kinds.join()); assert.deepEqual(seen, ['freeze', 'table', 'freeze,silent', 'crash'], text); for (const n of [1, 2, 3]) assert.ok(get(path.join(work, 'standstill-' + n + '.json')), 'what was known at that moment is kept')
   assert.match(text, /^failed +Play never stands still: /m); assert.match(text, /^Long run: FAILED/m); assert.deepEqual(left(work), [])
