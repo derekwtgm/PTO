@@ -17,12 +17,15 @@ test('starting hands and combinations have the numbers of the solver', () => {
 
 test('how much of a range is left, as a number, as 169 cells and by name', () => {
   const none = () => new Array(169).fill(0), aces = none(); aces[168] = 1000; aces[12 * 13 + 11] = 500
-  assert.equal(charts.percent(aces, []), 0.6); assert.equal(charts.percent(new Array(169).fill(1000), []), 100); assert.deepEqual(charts.likely(aces, []), ['AA', 'AKs']); assert.equal(charts.cells(aces, [])[12 * 13 + 11], 50)
+  assert.equal(charts.percent(aces, []), 0.7, 'eight hands of 1,326 count like nine equal ones'); assert.equal(charts.percent(new Array(169).fill(1000), []), 100); assert.equal(charts.percent(none(), []), 0)
+  // one hand that is ten times as likely as all others: nearly every hand is still possible
+  const wide = new Array(169).fill(100); wide[168] = 1000; assert.equal(charts.percent(wide, []), 74.8, '992 of 1,326')
+  assert.deepEqual(charts.likely(aces, []), ['AA', 'AKs']); assert.equal(charts.cells(aces, [])[12 * 13 + 11], 50)
   aces[11 * 13 + 12] = 400; assert.deepEqual(charts.likely(aces, []), ['AA', 'AKs'], 'less than half as likely as the first one')
   assert.deepEqual(charts.likely(new Array(169).fill(1000), []), [], 'everything is possible: nothing to name')
   // after the flop: cards on the board are gone. The board has the ace of spades, so three combinations of aces are left
   const board = [51, 0, 5], after = charts.COMBO.map(([, , c]) => c === 168 ? 1000 : c === 0 ? 250 : 0)
-  assert.equal(charts.cells(after, board)[168], 100); assert.equal(charts.cells(after, board)[0], 25); assert.equal(charts.percent(after, board), Math.round((3 + 3 * 0.25) / (49 * 48 / 2) * 1000) / 10); assert.deepEqual(charts.likely(after, board), ['AA'])
+  assert.equal(charts.cells(after, board)[168], 100); assert.equal(charts.cells(after, board)[0], 25); assert.equal(charts.percent(after, board), Math.round((3 + 3 * 0.25) ** 2 / (3 + 3 * 0.25 ** 2) / (49 * 48 / 2) * 1000) / 10); assert.deepEqual(charts.likely(after, board), ['AA'])
   assert.equal(charts.counts(1326, board).reduce((a, b) => a + b), 49 * 48 / 2)
 })
 
@@ -32,7 +35,7 @@ const at = (o = {}) => ({ actor: 0, position: 'BTN', positions: ['BTN', 'BB'], s
 test('the form for the page: units, shares of all hands, hands that were never learned', () => {
   const only = new Array(169).fill(0); only[0] = 1000; only[1] = 500      // 22 folds, the next one (23o: twelve combinations, half as likely) calls
   const s = charts.strategy(answer({ ranges: { 0: only, 1: new Array(169).fill(1000) }, values: [new Array(169).fill(0), new Array(169).fill(250), new Array(169).fill(null)] }), at())
-  assert.deepEqual(s.choices.map((c) => c.percent), [50, 50, 0]); assert.equal(s.values[1][5], 2.5); assert.equal(s.values[2][5], null); assert.equal(s.hands, 169); assert.equal(s.unlearned, 0); assert.deepEqual(s.players, [{ seat: 0, position: 'BTN', percent: 0.9 }, { seat: 1, position: 'BB', percent: 100 }])
+  assert.deepEqual(s.choices.map((c) => c.percent), [50, 50, 0]); assert.equal(s.values[1][5], 2.5); assert.equal(s.values[2][5], null); assert.equal(s.hands, 169); assert.equal(s.unlearned, 0); assert.deepEqual(s.players, [{ seat: 0, position: 'BTN', percent: 1.2 }, { seat: 1, position: 'BB', percent: 100 }])
   const shares = answer().shares.map((r) => r.map((x, h) => h < 10 ? -1 : x)), t = charts.strategy(answer({ shares, unit: 'prize', values: [0, 1, 2].map(() => new Array(169).fill(125)) }), at()); assert.equal(t.unlearned, 10); assert.equal(t.values[0][3], 1.25); assert.equal(t.evUnit, 'prize')
   const flop = charts.strategy(answer({ shares: [0, 1, 2].map((c) => charts.COMBO.map(([x, y]) => [51, 0, 5].includes(x) || [51, 0, 5].includes(y) ? -1 : c ? 0 : 1000)), ranges: { 0: new Array(1326).fill(1000) } }), at({ board: [51, 0, 5], street: 'flop' })); assert.equal(flop.unlearned, 0, 'hands with a card of the board are not missing'); assert.equal(flop.choices[0].percent, 100)
 })

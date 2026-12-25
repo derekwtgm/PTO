@@ -26,8 +26,11 @@ const cardsOf = (c) => { const a = Math.floor(c / 13), b = c % 13; return a > b 
 /** How many combinations stand behind each number of a list for all hands: those of the starting hand, or 1; 0 for cards that lie on the board. */
 const counts = (n, board) => n === CLASSES ? SIZE : COMBO.map(([x, y]) => board.includes(x) || board.includes(y) ? 0 : 1)
 
-/** How many of all possible hands a player still holds, in percent. range: 0 to 1000 for each hand, 1000 the most likely one. */
-function percent(range, board) { const n = counts(range.length, board); return cut(sum(range.map((x, h) => x * n[h])) / sum(n) / 10, 1) }
+/**
+ * How many hands a player effectively has left, in percent of all that the board leaves possible; range: 0 to 1000 for each hand, 1000 the most likely one. The same measure as in the answer for one
+ * decision: a single hand that is far more likely than the others does not make those disappear.
+ */
+function percent(range, board) { const n = counts(range.length, board), squares = sum(range.map((x, h) => x * x * n[h])); return squares ? cut(sum(range.map((x, h) => x * n[h])) ** 2 / squares / sum(n) * 100, 1) : 0 }
 /** A range as 169 numbers from 0 to 100, for a small matrix: how much of each starting hand is left. */
 function cells(range, board) {
   if (range.length === CLASSES) return range.map((x) => Math.round(x / 10))
