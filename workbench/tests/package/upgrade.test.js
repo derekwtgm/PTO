@@ -51,6 +51,16 @@ test('installing the same version again puts damaged and missing files back', ()
   assert.ok(fs.existsSync(h.user().desktop))
 })
 
+test('another build with the same version number is replaced completely', () => {
+  const first = h.small('first', { version: '0.37.0', files: { 'app/service/main.js': '// main 0.37.1', 'app/solver/mwcli.exe': 'solver of the first build', 'app/service/first.js': '// only in the first build' } })
+  assert.equal(h.setup(first.setup).status, DONE)
+  installed(first)
+  write(path.join(h.user().data, 'settings.json'), '{"v":1}')
+  assert.equal(h.setup(now.setup).status, DONE)
+  installed(now)
+  assert.equal(fs.readFileSync(path.join(h.user().data, 'settings.json'), 'utf8'), '{"v":1}')
+})
+
 test('going back to an older version works the same way', () => {
   h.setup(now.setup)
   assert.equal(h.setup(before.setup).status, DONE)
