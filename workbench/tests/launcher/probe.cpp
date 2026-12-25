@@ -11,7 +11,7 @@
 //   probe.exe front <ms>                    a window of another program that has the keyboard
 //   probe.exe own-key <ms>                  owns Ctrl+Alt+F12 for a while, like another program would
 //   probe.exe hold <file> <ms>              keeps a file open so that nobody else can use it
-//   probe.exe eat <file> <ms>               deletes this file whenever it appears, like a virus scanner; prints how often
+//   probe.exe eat <file> <ms>               deletes this file whenever it appears, like a virus scanner, until <ms> after the last time; prints how often
 //   probe.exe short <file>                  the same path with the old 8.3 names, as JSON
 // On Windows itself there is no /proc, no X11 and no SIGSTOP. Instead:
 //   probe.exe processes [text]              all processes as JSON, or those whose command line or file contains this text
@@ -264,7 +264,9 @@ int main(int count, char** list) {
     int eaten = 0;
     printf("1\n");
     fflush(stdout);
-    for (const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(number); GetTickCount64() < until; Sleep(20)) eaten += DeleteFileW(file.c_str()) ? 1 : 0;
+    // The time counts from the last meal: a busy computer can need many seconds before there is something to eat again.
+    for (ULONGLONG until = GetTickCount64() + 60000; GetTickCount64() < until; Sleep(20))
+      if (DeleteFileW(file.c_str())) ++eaten, until = GetTickCount64() + static_cast<ULONGLONG>(number);
     printf("%d\n", eaten);
     return 0;
   }

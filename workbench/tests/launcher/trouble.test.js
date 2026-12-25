@@ -72,7 +72,7 @@ module.exports = [
 
   ['a file that cannot stay, asked for again and again', async (t) => {
     const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); fs.rmSync(solver)
-    const scanner = await probeStart('eat', win(solver), 26000)
+    const scanner = await probeStart('eat', win(solver), 12000)      // longer than one round can take
     for (let i = 1; i <= 6; i++) {
       await l.say({ ev: 'request', what: 'repair-files' })
       await until('answer ' + i, 9000, () => l.received('files').filter((m) => m.result.state === 'done').length === i); await sleep(1050)
