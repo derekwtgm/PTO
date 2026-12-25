@@ -24,9 +24,9 @@ def change(name, pairs):
         s = s.replace(old, new)
     open(name, 'w', encoding='utf-8').write(s)
 change(sys.argv[1] + '/mwcli.cpp', [
-    ('  "--live539", "--live538",', '  "--live541", "--read541", "--node541", "--live540", "--live539", "--live538",', 1),
+    ('  "--live539", "--live538",', '  "--live541", "--read541", "--node541", "--spot541", "--live540", "--live539", "--live538",', 1),
     ('#include "live539.hpp"\n', '#include "live539.hpp"\n#include "live540.hpp"\nint em541_mode(const char* name, const char* build);\n', 1),
-    ('  if(argc==2 && !std::strcmp(argv[1],"--live539")) return live539();\n', '  if(argc==2 && (!std::strcmp(argv[1],"--live541") || !std::strcmp(argv[1],"--read541") || !std::strcmp(argv[1],"--node541"))) return em541_mode(argv[1],EM_BUILD_ID);\n  if(argc==2 && !std::strcmp(argv[1],"--live540")) return em540::live(EM_BUILD_ID);\n  if(argc==2 && !std::strcmp(argv[1],"--live539")) return live539();\n', 1)])
+    ('  if(argc==2 && !std::strcmp(argv[1],"--live539")) return live539();\n', '  if(argc==2 && (!std::strcmp(argv[1],"--live541") || !std::strcmp(argv[1],"--read541") || !std::strcmp(argv[1],"--node541") || !std::strcmp(argv[1],"--spot541"))) return em541_mode(argv[1],EM_BUILD_ID);\n  if(argc==2 && !std::strcmp(argv[1],"--live540")) return em540::live(EM_BUILD_ID);\n  if(argc==2 && !std::strcmp(argv[1],"--live539")) return live539();\n', 1)])
 # The live solver of 5.41 is compiled apart, for speed, and stands behind mwcli.cpp: what both contain is taken from mwcli.cpp, so the older modes stay what they were. -ffp-contract=off: the same answers everywhere.
 change(sys.argv[1] + '/build.sh', [
     (' mwcli.cpp "$obj/mw.o"', ' mwcli.cpp "$obj/live541.o" "$obj/mw.o"', 2),

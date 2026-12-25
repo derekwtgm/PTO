@@ -1,0 +1,35 @@
+name: M6.14 machine check
+# Asks only: does a push to the working branch start a Windows machine, what is it like, and how much text can be read back as notices?
+# Starts only when this file changes. No secrets, no other files of the repository are used.
+on:
+  push:
+    branches: [claude/eloquent-mendel-0yv73h]
+    paths: [.github/workflows/m614-check.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: machine
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem; $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1; $c = Get-CimInstance Win32_ComputerSystem
+          Add-Type -AssemblyName System.Windows.Forms; $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $avx2 = [System.Runtime.Intrinsics.X86.Avx2]::IsSupported; $avx512 = [System.Runtime.Intrinsics.X86.Avx512F]::IsSupported
+          $edge = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' -ErrorAction SilentlyContinue).'(default)'
+          $guard = try { $s = Get-MpComputerStatus; "service $($s.AMServiceEnabled), real time $($s.RealTimeProtectionEnabled), signatures $($s.AntivirusSignatureVersion)" } catch { "not readable: $_" }
+          $disk = Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name): $([math]::Round($_.Free/1GB)) GB free" }
+          $video = Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }
+          "::notice title=machine::$($os.Caption) $($os.Version) | $($cpu.Name), $($c.NumberOfLogicalProcessors) logical processors, AVX2 $avx2, AVX-512 $avx512 | $([math]::Round($c.TotalPhysicalMemory/1GB,1)) GB | screen $($screen.Width) x $($screen.Height), interactive $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId) | Edge $edge | Defender: $guard | $($disk -join ', ') | graphics: $($video -join ', ') | user folder $env:LOCALAPPDATA | node $(node --version)"
+      - name: how long may a notice be
+        shell: pwsh
+        run: |
+          foreach ($n in 1000, 4000, 16000, 60000, 200000) { "::notice title=long $n::" + ('x' * ($n - 3)) + 'END' }
+      - name: how many notices for each step
+        shell: pwsh
+        run: 1..14 | ForEach-Object { "::notice title=many::number $_" }
+      - name: and in the next step
+        shell: pwsh
+        run: 1..14 | ForEach-Object { "::notice title=again::number $_" }
