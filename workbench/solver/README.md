@@ -23,13 +23,15 @@ Nothing is learned on the PC of the user.
 - **Tables:** 2 to 8 players, 2 to 250 big blinds, equal and different stacks, with individual ante, big blind ante or none.
 - **Choices:** fold, check or call, one opening size (2.2 or 2.5 big blinds, more after limpers), one size for each further
   raise, all-in. After the flop: a third and three quarters of the pot, one size for a raise, all-in when at most about
-  three pots are left and always in answer to a raise. A bet that takes most of the stack becomes all-in. Opponents take in one of five raises 0.7 to 2.2
-  times as much and now and then do something odd, so that the answers to that are learned too.
+  three pots are left and always in answer to a raise. A bet that takes most of the stack becomes all-in. Opponents take in
+  one of five raises 0.7 to 2.2 times as much and now and then do something odd, so that the answers to that are learned too.
 - **Situations:** 361,920 can be told apart, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30
   (river). 115,616 of them came up often enough to be in the shipped file; the others are rare or impossible. A situation is
   made of position, number of players, what was done, who raised first (somebody with few or with many players
-  behind), the price of a call, the stack in relation to the pot, and the kind of board. Chips between two fixed points are
-  mixed from both. All hands of one situation have the same choices: `tests/solver/rules.test.js` checks that, because
+  behind), the price of a call, the stack in relation to the pot, and the kind of board. The pot is what the player can win:
+  who has 20 big blinds and meets an all-in of 100 plays for 20 of them. (While the shipped file was learned, the whole pot
+  counted. That made a difference only when three or more players with different stacks were in a hand.) Chips between two
+  fixed points are mixed from both. All hands of one situation have the same choices: `tests/solver/rules.test.js` checks that, because
   learning goes wrong without it.
 - **Groups of hands:** on the flop by how the hand develops on all turns and rivers, on turn and river by the share of
   better hands, before the river also by the kind of draw.
@@ -51,7 +53,8 @@ its own, and prize money: the strategy was learned for chips.
 
 ## What happens at a decision
 
-1. The hand is replayed by the rules of the table. An impossible step is refused.
+1. The hand is replayed by the rules of the table. An impossible step is refused. What somebody bets beyond the chips of all
+   others changes nothing.
 2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it.
    A small part (8 %) is kept for "plays differently", so no hand is ever quite impossible. After a raise far beyond the
    usual sizes, for example all-in with 100 big blinds, those hands count more that would also have called such a bet.

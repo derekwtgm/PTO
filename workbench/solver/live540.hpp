@@ -92,7 +92,7 @@ inline Spot asked(const Table& t, const uint8_t* texture) {
   }
   Spot s = situation(u, texture);
   if (u.raises == 1 && !limpers) {      // to 3 or 4 big blinds: the usual first raise. The second size of situation() was learned after somebody had only called, and from the small blind with many chips.
-    const bool small = t.opened <= 1 && bits(t.in) > 2 && std::min(t.stack[p] + t.bet[p], t.stack[t.aggressor] + t.bet[t.aggressor]) > 40 * t.unit;
+    const bool small = t.opened <= 1 && bits(t.in) > 2 && std::min(t.stack[p] + t.bet[p], t.stack[t.aggressor] + t.bet[t.aggressor]) > 40. * t.unit;
     if (!small) for (int i = 0; i < s.n; i++) if ((s.at[i] / 2 / DEPTHS - ONE) % 4 == 1) s.at[i] -= DEPTHS * 2;
   }
   if (t.unit <= t.bb) return s;
@@ -138,7 +138,7 @@ inline void nearest(const Options& o, const Table& t, int to, float* w) {
 struct Prizes {
   double prize[SEATS] = {}; int places = 0; std::unordered_map<uint64_t, double> known;
   double value(const int* chips, const int* before, int seat) {
-    uint64_t key = 1469598103934665603ull ^ uint64_t(seat + 1); for (int i = 0; i < SEATS; i++) key = (key ^ uint64_t(uint32_t(chips[i]))) * 1099511628211ull;
+    uint64_t key = (1469598103934665603ull ^ uint64_t(seat + 1)) * 1099511628211ull; for (int i = 0; i < SEATS; i++) key = (key ^ uint64_t(uint32_t(chips[i]))) * 1099511628211ull;
     const auto hit = known.find(key); if (hit != known.end()) return hit->second;
     int at[SEATS], n = 0, out = 0, place = 0; double sum = 0, v = 0;
     for (int i = 0; i < SEATS; i++) { if (chips[i] > 0) { at[n++] = i; sum += chips[i]; } else if (before[i] > 0) out++; }
@@ -226,9 +226,9 @@ struct Live {
 
   /** An action of an opponent: hands that act so more often become more likely. */
   void learn(int p, Action a, int to) {
-    const Spot s = asked(table, texture); const Options o = options(table, s); const Legal l = table.legal();
+    const Spot s = asked(table, texture); const Options o = options(table, s); const Legal l = table.legal(); to = std::min(to, highest(table, l));      // more than anybody can match is the same bet
     float w[ACTIONS] = {}; if (a == CALL) w[CALL] = 1; else nearest(o, table, to, w);
-    const int hands = table.street == 0 ? 169 : table.street == 3 ? RIVER : GROUPS; const double price = double(l.callAmount) / (table.pot() + l.callAmount);
+    const int hands = table.street == 0 ? 169 : table.street == 3 ? RIVER : GROUPS; const double price = double(l.callAmount) / (table.pot(p) + l.callAmount);
     float like[169], rule[169]; double sum = 0, mass = 0; bool met = false;
     for (int g = 0; g < hands; g++) { float x[ACTIONS]; const bool seen = strategy.shares(s, o, g, price, x); met |= seen; rule[g] = 0; for (int k = 0; k < ACTIONS; k++) rule[g] += w[k] * x[k]; like[g] = seen ? rule[g] : -1; }
     if (!met && !l.canCheck) std::copy(rule, rule + hands, like);      // never learned, for example a call of all-in with 100 big blinds: then the cautious rule says who calls
@@ -253,7 +253,7 @@ struct Live {
     t.act(ALLIN, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, to))); while (!t.over && t.street == table.street && t.actor != p) t.act(FOLD, 0);
     if (t.over || t.street != table.street) return;
     const Spot spot = asked(t, texture); const Options o = options(t, spot); const Legal k = t.legal();
-    for (int g = 0; g < hands; g++) if (like[g] > 0) { float x[ACTIONS]; strategy.shares(spot, o, g, double(k.callAmount) / (t.pot() + k.callAmount), x); like[g] *= float(1 - s + s * (.1 + .9 * (1 - x[FOLD]))); }
+    for (int g = 0; g < hands; g++) if (like[g] > 0) { float x[ACTIONS]; strategy.shares(spot, o, g, double(k.callAmount) / (t.pot(p) + k.callAmount), x); like[g] *= float(1 - s + s * (.1 + .9 * (1 - x[FOLD]))); }
   }
 
   /** The ranking of a turn or river board (street 2 or 3) of this deal. After the flop few boards are possible: they are kept. */
@@ -290,7 +290,7 @@ struct Live {
       if (!money && t.folded >> q.seat & 1) return t.stack[q.seat];
       const int p = t.actor; if (quiet && p == q.seat) { t.act(t.legal().canCheck ? CALL : FOLD, 0); continue; }
       const int g = groupOf(d, t.street, p); const Spot s = asked(t, d.texture); const Options o = options(t, s); const Legal l = t.legal();
-      float x[ACTIONS]; strategy.shares(s, o, g, double(l.callAmount) / (t.pot() + l.callAmount), x);
+      float x[ACTIONS]; strategy.shares(s, o, g, double(l.callAmount) / (t.pot(p) + l.callAmount), x);
       float u = d.u[p][used[p] % DECISIONS]; used[p]++; int a = CALL;
       static constexpr int order[ACTIONS] = { FOLD, CALL, SMALL, BIG, ALLIN };
       for (int k : order) if (o.mask >> k & 1) { a = k; if (u < x[k]) break; u -= x[k]; }
@@ -353,7 +353,7 @@ struct Live {
     for (int i = 0; i < SEATS; i++) out.assumed[i] = i != h && (table.live() >> i & 1) ? fresh[i] ? 1000 : width(i) : -1;
     out.prizes = money; 
     const int mine = T.combo[q.card[0]][q.card[1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(mine)] : T.pre[mine];
-    float learned[ACTIONS]; out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot() + l.callAmount), learned);
+    float learned[ACTIONS]; out.learned = strategy.shares(s, o, g, double(l.callAmount) / (table.pot(h) + l.callAmount), learned);
     if (!out.learned) std::fill(learned, learned + ACTIONS, 0.f);      // never met: the estimates alone decide, not the cautious rule
     if (q.also == 1 ? l.canCheck : q.also && (!l.canRaise || q.also <= table.currentBet || q.also > l.maxRaiseTo || (q.also < l.minRaiseTo && q.also != l.maxRaiseTo))) { wrong = "the choice to value too is impossible"; return out; }
     struct Way { Action a; int to; }; std::vector<Way> ways;
@@ -363,7 +363,8 @@ struct Live {
       out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a > CALL ? o.to[a] : 0, 0, 0, learned[a], 0, false });
     }
     size_t extra = ways.size(); if (q.also) {
-      const bool calls = q.also == 1; bool listed = false; for (const Way& w : ways) listed |= calls ? w.a == CALL : w.a > CALL && w.to == q.also;
+      const bool calls = q.also == 1; bool listed = false; const int cap = highest(table, l);      // more than anybody can match is the same bet as all they can match
+      for (size_t k = 0; k < ways.size(); k++) if (calls ? ways[k].a == CALL : ways[k].a > CALL && ways[k].to == std::min(q.also, cap)) { listed = true; if (!calls) out.choices[k].amount = q.also; }
       if (!listed) { ways.push_back({ calls ? CALL : SMALL, calls ? 0 : q.also }); out.choices.push_back({ calls ? "call" : "raise", calls ? 0 : q.also, 0, 0, 0, 0, true }); }
     }
     const size_t m = ways.size(); std::vector<double> sum(m), cross(m * m), square(m); long done = 0;
@@ -390,7 +391,7 @@ struct Live {
           size_t a = 0, b = 1; if (sum[b] > sum[a]) std::swap(a, b);
           for (size_t k = 2; k < extra; k++) if (sum[k] > sum[a]) { b = a; a = k; } else if (sum[k] > sum[b]) b = k;
           const double gap = (sum[a] - sum[b]) / double(done), noise = std::sqrt(std::max(0., cross[std::max(a, b) * m + std::min(a, b)] / double(done) - gap * gap) / double(done));
-          out.close = gap < 3 * noise; if (out.close || out.choices[a].learned < .5f) { most = tuning.most; out.extended = true; }
+          out.close = gap <= 3 * noise + 1e-9 * std::abs(sum[a] / double(done)); if (out.close || out.choices[a].learned < .5f) { most = tuning.most; out.extended = true; }
         }
         if (done < until || done >= most) break;
       }
@@ -404,7 +405,7 @@ struct Live {
   /** How often each choice is taken: the learned share, made smaller the more its value is behind the best. What is behind by less than chance, a tenth of a big blind or a fiftieth of the pot is not punished much. */
   static void weigh(const Tuning& u, const std::vector<Choice>& c, size_t own, double pot, double bb, double* x) {
     double all = 0;
-    for (size_t k = 0; k < c.size(); k++) { x[k] = k < own ? std::max<double>(c[k].learned, u.floor) * std::exp(-c[k].gap / std::max({ u.calm * pot, u.noise * c[k].noise, u.small * bb })) : 0; all += x[k]; }
+    for (size_t k = 0; k < c.size(); k++) { x[k] = k < own ? std::max<double>(c[k].learned, u.floor) * (c[k].gap > 0 ? std::exp(-c[k].gap / std::max({ u.calm * pot, u.noise * c[k].noise, u.small * bb })) : 1) : 0; all += x[k]; }
     double left = 0; for (size_t k = 0; k < c.size(); k++) { x[k] /= all; if (x[k] < u.least) x[k] = 0; left += x[k]; }
     for (size_t k = 0; k < c.size(); k++) x[k] /= left;
   }
@@ -419,7 +420,7 @@ struct Live {
       c.noise = k == best ? 0 : std::sqrt(std::max(0., cross[std::max(k, best) * m + std::min(k, best)] / n - c.gap * c.gap) / n);
       c.value = mean - base; c.error = std::sqrt(std::max(0., square[k] / n - mean * mean) / n);
     }
-    std::vector<double> x(m); const double s = unit * soft(tuning, out.learned, table.street, money); weigh(tuning, out.choices, own, table.pot() * s, table.bb * s, x.data());
+    std::vector<double> x(m); const double s = unit * soft(tuning, out.learned, table.street, money); weigh(tuning, out.choices, own, table.pot(q.seat) * s, table.bb * s, x.data());
     out.chosen = draw(out.choices, x, m, q.roll); out.error = out.choices[size_t(out.chosen)].error;
   }
   /** The shares in thousandths, and the choice that the number of the app (0 to 999) picks among them. */

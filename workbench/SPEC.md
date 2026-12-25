@@ -187,7 +187,9 @@ id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips×8  card ca
 - `chips`: what each seat had **before** the hand, before ante and blinds; 0 = no player.
 - `prizes`: eight amounts from first place down; all 0 = chips count.
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 0 = none, 1 = to call, else a raise
-  (whole bet). The solver itself is never the first to just call the big blind when two or more players are still to come.
+  (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched: when the solver considers
+  that one, the choice stands in the list once, with the amount of the question and its own share.
+  The solver itself is never the first to just call the big blind when two or more players are still to come.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
   `app/engine` and refuses (exit 2) when a step is impossible or another seat would have to act.
 

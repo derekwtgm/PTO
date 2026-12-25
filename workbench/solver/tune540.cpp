@@ -12,7 +12,7 @@ struct Setting { std::string name; int kind; Tuning u; };
 
 /** The estimates of a question do not depend on the setting, so each question is calculated only once for all of them. */
 struct Series : Match {
-  struct Known { Answer a; double pot, bb; int street; }; std::unordered_map<std::string, Known> live; std::unordered_map<std::string, std::pair<int, int>> old; int turn = 0;
+  struct Known { Answer a; double pot, bb; int street; }; std::unordered_map<std::string, Known> live; std::unordered_map<std::string, std::pair<int, int>> old; int turn = 0; const int* side = nullptr;
   std::string key(const Question& q) const { std::string k = std::to_string(turn) + ' ' + std::to_string(q.seat); for (const auto& s : q.steps) k += ',' + std::to_string(s.action) + ':' + std::to_string(s.to); return k; }
 
   void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) override {
@@ -22,8 +22,9 @@ struct Series : Match {
     }
     if (kind != LIVE) return Match::choose(q, t, kind, own, r, s, action, to);
     const std::string k = key(q); auto i = live.find(k);
-    if (i == live.end()) { Live g(own, tuning, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); } Known x; x.a = g.decide(); x.pot = g.table.pot() * g.unit; x.bb = g.table.bb * g.unit; x.street = g.table.street; i = live.emplace(k, std::move(x)).first; }
-    std::vector<Choice> c = i->second.a.choices; std::vector<double> x(c.size()); const double soft = Live::soft(tuning, i->second.a.learned, i->second.street, money); Live::weigh(tuning, c, c.size(), i->second.pot * soft, i->second.bb * soft, x.data());
+    if (i == live.end()) { Live g(own, tuning, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); } Known x; x.a = g.decide(); x.pot = g.table.pot(g.q.seat) * g.unit; x.bb = g.table.bb * g.unit; x.street = g.table.street; i = live.emplace(k, std::move(x)).first; }
+    const Tuning u = side[q.seat] ? Tuning{} : tuning;      // the setting is measured against 5.40 as shipped, not against itself
+    std::vector<Choice> c = i->second.a.choices; std::vector<double> x(c.size()); const double soft = Live::soft(u, i->second.a.learned, i->second.street, money); Live::weigh(u, c, c.size(), i->second.pot * soft, i->second.bb * soft, x.data());
     const Choice& z = c[size_t(Live::draw(c, x, c.size(), q.roll))]; action = !std::strcmp(z.type, "fold") ? 0 : !std::strcmp(z.type, "raise") ? 2 : 1; to = action == 2 ? z.amount : 0;
   }
 };
@@ -47,7 +48,7 @@ int main(int n, char** a) {
       for (int i = 0; i < seats; i++) { cards[i][0] = deck[2 * i]; cards[i][1] = deck[2 * i + 1]; order[i] = i; chips[i] = int(stack * 100 * (m.money ? .4 + 1.2 * r.real() : 1)); }
       for (int i = seats - 1; i > 0; i--) std::swap(order[i], order[r.below(i + 1)]);
       for (int i = 0; i < seats; i++) side[order[i]] = i % 2;
-      const int dealer = r.below(seats); m.live.clear(); m.old.clear();
+      const int dealer = r.below(seats); m.live.clear(); m.old.clear(); m.side = side;
       for (size_t s = 0; s < N; s++) {
         m.tuning = list[s].u; kinds[0] = list[s].kind; kinds[1] = against; double sum = 0;
         for (m.turn = 0; m.turn < 2; m.turn++) { double got[SEATS] = {}; m.hand(chips, dealer, k, cards, deck + 16, side, kinds, seed * 2 + uint64_t(m.turn), got); for (int i = 0; i < seats; i++) { if (!side[i]) sum += got[i]; side[i] ^= 1; } }

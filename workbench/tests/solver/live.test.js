@@ -42,6 +42,35 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
     const r = run('55 844 3260825488 50 100 10 0 0 0 0 1 1 1000000 1000000 1000000 1000000 0 0 0 0 26 30 3 51 49 29 0 0 0 0 0 0 0 0 0 6 0 0 2 250 1 0 1 0 1 0 1 0'); assert.equal(r.status, 0, r.stderr); assert.ok(JSON.parse(r.stdout).choices.find((c) => c.type === 'check').value >= 0, r.stdout)
   })
 
+  test('chips that nobody can match change nothing: an all-in of ten times our chips is the same as one of exactly our chips', () => {
+    const spots = [
+      { own: 20, seat: 1, hero: 'Kc9s', actions: '', put: 0.1 }, { own: 20, seat: 1, hero: 'Ts9s', board: 'Kd8c2h', actions: 'r2.2 c c', put: 2.3 }, { own: 20, seat: 1, hero: 'Ah7h', board: 'Kd8c2h4s', actions: 'r2.2 c c c c', put: 2.3 },
+      { own: 20, seat: 1, hero: 'Jh8h', board: 'KdQc4h3s2d', actions: 'r2.2 c c c c c c', put: 2.3 }, { own: 100, seat: 1, hero: '8h7h', board: 'Kd8c2h', actions: 'c c c', put: 1.1 }, { own: 16, seat: 1, hero: 'Jh9h', board: 'Td8c2h', actions: 'c c c', put: 1.1 }, { own: 100, seat: 1, hero: 'AhQd', actions: '', put: 0.1 },
+      { own: 20, seat: 1, hero: 'Ts9s', board: 'Kd8c2h', actions: 'r2.2 c c', put: 2.3, prizes: [6500, 3500] }, { own: 25, seat: 2, hero: 'QhJh', board: 'Jd8c2h', actions: 'r2.2 c c c c', put: 2.3, third: true }
+    ]
+    for (const { own, put, third, ...q } of spots) {
+      const [first, ...more] = [1, 2, 3, 10].map((n) => ask({ dealer: 0, ...q, chips: [own * n, own, ...(third ? [own] : [])], actions: q.actions + ' r' + (own * n - put).toFixed(2) + (third ? ' f' : '') })), what = (a) => [a.choices, a.assumed, a.type, a.samples, a.close]
+      if (q.prizes) continue      // the opponent keeps the rest: with prizes that is another question, see below
+      for (const a of more) assert.deepEqual(what(a), what(first), JSON.stringify(q)); assert.ok(first.choices.some((c) => c.type === 'fold') && first.choices.some((c) => c.type === 'call'))
+    }
+    // the all-in of a user with more chips is the all-in that the solver considers, and it keeps the amount of the user
+    for (const q of [{ hero: 'AsAd', board: 'Kd8c2h' }, { hero: '7s6s', board: 'Kd8c2h' }]) {
+      const at = { chips: [20, 100], dealer: 0, seat: 1, actions: 'r2.2 c', ...q }, plain = ask(at), user = ask({ ...at, also: 9770 }); assert.ok(plain.of('raise', 1770).value)
+      assert.deepEqual(user.choices, plain.choices.map((c) => c.amount === 1770 ? { ...c, amount: 9770 } : c))
+    }
+    // with three players the estimates of its own choices must stay what they are without the question about the user's bet
+    const [without, asked] = ['0', '10990'].map((also) => run('101772 477 0 50 100 10 0 0 3 0 5 3 397 3483 6333 11605 8437 1358 0 0 51 38 3 1 39 3 0 0 0 0 0 0 0 0 ' + also + ' 7 2 605 1 0 0 0 1 0 1 0 0 0 1 0')).map((r) => { assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout).choices }); assert.deepEqual(asked, without.map((c) => c.amount === 5718 ? { ...c, amount: 10990 } : c)); assert.notDeepEqual(asked, without)
+    const deep = { chips: [100, 400], dealer: 0, seat: 1, hero: '7s6s', board: 'Kd8c2h', actions: 'r2.2 c' }, [all, too] = [9770, 39770].map((also) => ask({ ...deep, also }).choices.at(-1)); assert.equal(all.also, true); assert.deepEqual({ ...too, amount: 9770 }, all)
+  })
+
+  test('the size of a chip does not matter, also with a straddle of 60 million', () => {
+    const at = (n, card, chips) => { const r = run([7, 500, 1, 500 * n, 1000 * n, 0, 0, 6000 * n, 0, 0, 0, 3, 500 * n, 700 * n, chips * n, chips * n, 0, 0, 0, 0, 18, card, 0, ...new Array(8).fill(0), 0, 3, 0, 0, 0, 0, 2, 18000 * n].join(' ')); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout) }
+    for (const [card, chips] of [[44, 25000], [34, 49000], [19, 40000], [50, 49000]]) {
+      const [small, large] = [1, 10000].map((n) => at(n, card, chips)); assert.deepEqual(large.choices.map((c) => [c.type, c.share, c.amount / 10000]), small.choices.map((c) => [c.type, c.share, c.amount]))
+      large.choices.forEach((c, i) => assert.ok(Math.abs(c.value / 10000 - small.choices[i].value) < 1, c.value + ' and ' + small.choices[i].value))
+    }
+  })
+
   test('spots with a clear answer, on the river', () => {
     const at = { chips: [100, 100], seat: 0, dealer: 0 }, street = 'r2.5 c c c c c'
     const nuts = ask({ ...at, hero: 'AsKs', board: 'QsJsTs2h3d', actions: street + ' r5' }); assert.equal(nuts.of('fold').share, 0); assert.ok(nuts.choices.some((c) => c.type === 'raise' && c.share > 0), 'the best possible hand raises')
@@ -81,6 +110,8 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
   test('"close" says that the best two estimates were close, not only that it was looked at longer', () => {
     const clear = ask({ chips: [25, 25], dealer: 1, seat: 1, hero: 'Jd4h', board: 'Th7h4s7c', actions: 'r2.2 c c c r22.7' }), near = ask({ chips: eight(25), seat: 1, hero: 'Ah2h', actions: 'f f f f f f' }), sure = ask({ chips: eight(25), seat: 0, hero: '7s7h', actions: 'f f f f f' })
     assert.deepEqual([clear.extended, clear.close, clear.samples], [true, false, 16384], JSON.stringify(clear.choices)); assert.ok(clear.of('fold').value - clear.of('call').value > 1000)
+    // when all prizes are equal, every choice is worth the same: nothing is closer than that
+    for (const prize of ['5000', '12.5']) { const a = JSON.parse(run('7 23 12345 50 100 10 0 0 0 0 0 1 2000 2000 0 0 0 0 0 0 10 37 0 ' + prize + ' ' + prize + ' 0 0 0 0 0 0 0 1 2 1990').stdout); assert.deepEqual([a.close, a.extended], [true, true], JSON.stringify(a)) }
     // two of its raises can come to the same amount: then what it has learned about both counts together, and nothing is unusual here
     const r = run('415 606 1917579670 50 100 10 0 0 0 0 2 5 3680 4540 2785 1130 2530 335 0 0 50 37 0 5000 3000 2000 0 0 0 0 0 0 0'), one = JSON.parse(r.stdout); assert.deepEqual([one.extended, one.close, one.samples], [false, false, 4096], r.stdout)
     assert.deepEqual([near.extended, near.close, near.samples], [true, true, 16384], JSON.stringify(near.choices)); assert.deepEqual([sure.extended, sure.close, sure.samples], [false, false, 4096], JSON.stringify(sure.choices))

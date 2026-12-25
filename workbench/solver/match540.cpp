@@ -42,7 +42,7 @@ struct Match {
   virtual void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
     if (kind <= LEARNED) {
-      Tuning u = tuning; u.rollouts = kind == LIVE; if (kind == LEARNED) u.floor = 1e-9;      // the learned strategy alone: nothing that it never does
+      Tuning u; if (kind == LIVE) u = tuning; else { u.rollouts = false; u.floor = 1e-9; }      // the learned strategy alone: nothing that it never does
       Live g(own, u, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
       const Answer a = g.decide(); const Choice& c = a.choices[size_t(a.chosen)]; s.decisions++; s.ms += a.ms; s.slow = std::max(s.slow, a.ms); s.extended += a.extended; s.unknown += !a.learned;
       return say(!std::strcmp(c.type, "fold") ? 0 : !std::strcmp(c.type, "raise") ? 2 : 1, c.amount);
@@ -71,7 +71,7 @@ struct Match {
     if (t.street == 0) { const int k = T.pre[T.combo[q.card[0]][q.card[1]]], hi = std::max(k / 13, k % 13), lo = std::min(k / 13, k % 13); good = hi == lo ? .62 + hi * .03 : hi * .045 + lo * .025 + (k / 13 > k % 13 ? .04 : 0); }      // about .84 for ace king
     else { Board b; uint8_t c[5]; for (int i = 0; i < q.n; i++) c[i] = uint8_t(q.board[i]); b.set(c, q.n); Ranker k; k.set(b); const uint32_t s = b.of(q.card[0], q.card[1]); good = 1 - k.better(s) + (b.draw(q.card[0], q.card[1], s) >= 2 ? .1 : 0); }
     if (kind == SHOVES) return good <= (t.street ? .6 : .53) ? say(l.canCheck ? 1 : 0, 0) : l.canRaise ? say(2, l.maxRaiseTo) : say(1, 0);      // all-in with nearly every second hand, as 5.39 does, but at once
-    const double price = double(l.callAmount) / (t.pot() + l.callAmount);
+    const double price = double(l.callAmount) / (t.pot(t.actor) + l.callAmount);
     if (t.street == 0) return good > (t.raises > 1 ? .9 : t.raises ? .82 : .70) && l.canRaise ? say(2, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, 3 * t.currentBet))) : good > .7 || l.canCheck ? say(1, 0) : say(0, 0);
     return good > .85 && l.canRaise && t.raises < 2 ? say(2, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, t.currentBet + (t.pot() + l.toCall) * 2 / 3))) : l.canCheck || good > .55 + price ? say(1, 0) : say(0, 0);
   }

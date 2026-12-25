@@ -87,9 +87,9 @@ test('The fast grouping of single hands gives the same groups as the full rankin
   assert.ok(all > 3e6); assert.equal(wrong, 0)
 })
 
-test('Every situation of random hands has a valid description, valid sizes and nearly always the same choices, and no chip gets lost', () => {
-  const [decisions, wrong, kinds, other] = probe(['S 60000 9'])[0].split(' ').map(Number)
-  assert.equal(wrong, 0); assert.ok(decisions > 400000 && kinds > 20000, decisions + ' decisions, ' + kinds + ' situations')
+test('Every situation of random hands has a valid description, valid sizes, the pot that a player can win and nearly always the same choices, and no chip gets lost', () => {
+  const [decisions, wrong, kinds, other, beyond] = probe(['S 60000 9'])[0].split(' ').map(Number)
+  assert.equal(wrong, 0); assert.ok(decisions > 400000 && kinds > 20000 && beyond > 1000, decisions + ' decisions, ' + kinds + ' situations, ' + beyond + ' with chips that the player to act cannot win')
   assert.ok(other < .01 * decisions, 'situations whose hands have different choices spoil what is learned: ' + other + ' of ' + decisions)      // only after an all-in that is no full raise
 })
 
@@ -124,6 +124,14 @@ test('Prize money: all seats together expect exactly all prizes, also when the s
     const eight = (x) => [...x, ...new Array(8 - x.length).fill(0)], out = probe(['P ' + eight(chips).join(' ') + ' ' + eight(prizes).join(' ')])[0].split(' ').map(Number), open = prizes.slice(0, chips.length).reduce((a, b) => a + b)
     assert.ok(Math.abs(out.reduce((a, b) => a + b) - open) < 0.1, out.join()); for (const [i, a] of chips.entries()) for (const [j, b] of chips.entries()) if (a > b) assert.ok(out[i] >= out[j], 'more chips are worth more: ' + out)
   }
+})
+
+test('What is remembered about prize money is never taken for another seat with other chips', () => {
+  const lines = [[100, 900, 2000], [103, 900, 2000], [102, 900, 2000]].map((chips) => 'P ' + [...chips, 0, 0, 0, 0, 0, 5000, 3000, 2000, 0, 0, 0, 0, 0].join(' ')), alone = lines.map((l) => probe([l])[0]); assert.deepEqual(probe(lines), alone); assert.equal(new Set(alone).size, 3)
+})
+
+test('The strictest setting takes the best choice, not the first one', () => {
+  for (const setting of ['0 0', '0 0.1', '0.02 0']) { const [worse, best] = probe(['Q ' + setting])[0].split(' ').map(Number); assert.ok(best > .9 && Math.abs(worse + best - 1) < 1e-9, setting + ': ' + worse + ' ' + best) }
 })
 
 test('With two players left a chip is worth its part of what is still open, also when one of them has nearly everything', () => {

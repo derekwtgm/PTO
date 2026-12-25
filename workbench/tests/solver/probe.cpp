@@ -3,12 +3,13 @@
 //   H seats button sb bb ante kind(0 each, 1 big blind) straddle chips*8 cards*16(-1) board*5 n (action to)*n
 //        -> before each action: street actor pot currentBet canCheck callAmount canRaise minRaiseTo maxRaiseTo | chips and bets of all seats ; at the end: "end" and what each seat gets back
 //   G boards seed  -> compares the fast grouping of single hands with the full ranking of a board: hands compared, differences
-//   S hands seed   -> plays random hands and checks how their situations are described: decisions, errors, different situations, decisions with other choices than usual in their situation
+//   S hands seed   -> plays random hands and checks how their situations are described: decisions, errors, different situations, decisions with other choices than usual in their situation, decisions with chips in the pot that the player to act cannot win
 //   L hands seed straddle <live540.dat>   -> plays hands after the learned strategy: decisions before the flop, how many of them it has no answer for
 //   C stack <live540.dat>                 -> the first of six players goes all-in, the second calls: the per mille of all hands that the third believes the caller can hold
 //   V stack raise <live540.dat>           -> the last of six players raises to so many big blinds: percent of all hands with which the big blind goes all-in, and the share of all-in with seven two
 //   P chips*8 prizes*8                    -> the expected prize of every seat, all asked from the same table of prizes
 //   U chips*8 prizes*8 seat               -> what one chip more is worth to this seat
+//   Q calm small                          -> shares of a choice that is worth 40 chips less and of the best one, with this strictness
 //   W <live540.dat>                       -> an opponent who can hold every hand that the visible cards leave possible: per mille of all hands, before the flop, on flop, turn and river
 //   N stack <live540.dat>                 -> the first of six players goes all-in: with how many of the 169 hands the second meets something never learned, and how often the best estimate then does not get the largest share
 #include <iostream>
@@ -30,7 +31,7 @@ static void grouping(int n, uint64_t seed) {
 
 static void situations(int n, uint64_t seed) {
   const std::vector<int32_t> nothing(SITUATIONS, -1); Policy blank; blank.index = nothing.data(); const Strategy rule(blank);      // what it does where nothing was learned
-  Rng r(seed); long decisions = 0, wrong = 0, other = 0; std::set<int> seen; std::map<int, std::array<int, 32>> masks;
+  Rng r(seed); long decisions = 0, wrong = 0, other = 0, beyond = 0; std::set<int> seen; std::map<int, std::array<int, 32>> masks;
   for (int i = 0; i < n; i++) {
     int chips[SEATS] = {}; const int seats = 2 + r.below(7); for (int s = 0; s < seats; s++) chips[s] = 1 + int(100 * std::pow(300., r.real()));
     Stakes k; const int x = r.below(4); k.ante = x == 0 ? 10 : x == 1 ? 0 : 100; k.bigBlindAnte = x > 1; k.straddle = x == 3 ? 200 : 0;
@@ -38,6 +39,8 @@ static void situations(int n, uint64_t seed) {
     const uint8_t texture[3] = { uint8_t(r.below(3)), uint8_t(r.below(3)), uint8_t(r.below(3)) };
     while (!t.over) {
       const Spot s = situation(t, texture); const Options o = options(t, s); const Legal l = t.legal(); double sum = 0; decisions++; masks[s.at[0]][options(t, shoves(s.at[0])).mask]++;
+      Table u = t; u.act(CALL, 0); uint32_t best[SEATS]; double takes[SEATS]; for (int z = 0; z < SEATS; z++) best[z] = z == t.actor ? 2 : 1; u.settle(best, takes);      // calls and has the best hand: what it gets is its pot
+      if (std::abs(takes[t.actor] - l.callAmount - t.pot(t.actor)) > 1e-6) wrong++; beyond += t.pot(t.actor) < t.pot();
       const int from = t.street == 0 ? 0 : t.street == 1 ? PRE : t.street == 2 ? PRE + POST : PRE + POST * 3, to = t.street == 0 ? PRE : t.street == 1 ? PRE + POST : t.street == 2 ? PRE + POST * 3 : SITUATIONS;
       for (int j = 0; j < s.n; j++) { sum += s.share[j]; seen.insert(s.at[j]); if (s.at[j] < from || s.at[j] >= to || !(s.share[j] > 0)) wrong++; }
       if (s.n < 1 || std::abs(sum - 1) > 1e-5 || !((o.mask | o.rare) >> CALL & 1) || (o.mask >> FOLD & 1) == l.canCheck) wrong++;
@@ -45,18 +48,18 @@ static void situations(int n, uint64_t seed) {
       if (l.canRaise && !(o.mask >> SMALL)) wrong++;
       const Spot k = asked(t, texture); const Options live = options(t, k); float p[ACTIONS]; sum = 0;      // the same in the live mode, and what it does where nothing was learned
       for (int j = 0; j < k.n; j++) { sum += k.share[j]; if (k.at[j] < from || k.at[j] >= to) wrong++; }
-      if (std::abs(sum - 1) > 1e-5 || rule.shares(k, live, r.below(handsIn(k.at[0])), double(l.callAmount) / (t.pot() + l.callAmount), p)) wrong++;
+      if (std::abs(sum - 1) > 1e-5 || rule.shares(k, live, r.below(handsIn(k.at[0])), double(l.callAmount) / (t.pot(t.actor) + l.callAmount), p)) wrong++;
       for (int a = 0; a < ACTIONS; a++) if (p[a] > 0 && !(live.mask >> a & 1)) wrong++;
       int a; do a = r.below(ACTIONS); while (!(o.mask >> a & 1));
       if (a == FOLD && r.below(2)) a = CALL;
-      t.act(Action(a), o.to[a]);
+      t.act(Action(a), o.to[a] && r.below(8) == 0 ? l.maxRaiseTo : o.to[a]);      // sometimes all chips, also more than anybody can match
     }
     double won[SEATS]; uint32_t score[SEATS]; for (uint32_t& z : score) z = 1 + uint32_t(r.below(3)); t.settle(score, won);
     double paid = 0; int brought = 0, left = 0; for (int s = 0; s < SEATS; s++) { paid += won[s]; brought += chips[s]; left += t.stack[s]; if (t.stack[s] < 0) wrong++; }
     if (std::abs(paid + left - brought) > 1e-6) wrong++;
   }
   for (const auto& m : masks) { int all = 0, most = 0; for (int x : m.second) { all += x; most = std::max(most, x); } other += all - most; }
-  std::cout << decisions << " " << wrong << " " << seen.size() << " " << other << "\n";
+  std::cout << decisions << " " << wrong << " " << seen.size() << " " << other << " " << beyond << "\n";
 }
 
 static void learned(int n, uint64_t seed, int straddle, const std::string& file) {
@@ -83,9 +86,15 @@ static void caller(int stack, const std::string& file) {
 }
 
 static void prizes() {
-  Prizes p; int chips[SEATS]; for (int& c : chips) std::cin >> c;
-  for (int i = 0; i < SEATS; i++) { std::cin >> p.prize[i]; if (p.prize[i] > 0) p.places = i + 1; }
+  static Prizes p; int chips[SEATS]; double prize[SEATS]; for (int& c : chips) std::cin >> c;
+  for (double& x : prize) std::cin >> x;
+  if (std::memcmp(prize, p.prize, sizeof prize)) { p = Prizes{}; std::memcpy(p.prize, prize, sizeof prize); }      // the same prizes: what is remembered must fit the next table too
+  for (int i = 0; i < SEATS; i++) if (p.prize[i] > 0) p.places = i + 1;
   for (int i = 0; i < SEATS; i++) std::cout << (chips[i] ? p.value(chips, chips, i) : 0) << (i < SEATS - 1 ? " " : "\n");
+}
+
+static void strict() {      // the best choice keeps its share however strict the setting is
+  Tuning u; std::cin >> u.calm >> u.small; u.noise = 0; std::vector<Choice> c{ { "fold", 0, 0, 0, .5f, 0, false, 40, 0 }, { "call", 0, 40, 0, .5f, 0, false, 0, 0 } }; double x[2]; Live::weigh(u, c, 2, 500, 100, x); std::cout << x[0] << " " << x[1] << "\n";
 }
 
 static void chip() {
@@ -143,6 +152,7 @@ int main() {
     }
     if (kind == 'P') { prizes(); continue; }
     if (kind == 'U') { chip(); continue; }
+    if (kind == 'Q') { strict(); continue; }
     if (kind == 'W') { std::string file; std::getline(std::cin >> std::ws, file); anything(file); continue; }
     if (kind == 'G' || kind == 'S') { int n; uint64_t seed; std::cin >> n >> seed; kind == 'G' ? grouping(n, seed) : situations(n, seed); continue; }
     if (kind == 'E') { Board b; int c[7]; for (int& x : c) std::cin >> x; uint8_t u[5]; for (int i = 0; i < 5; i++) u[i] = uint8_t(c[i + 2]); b.set(u, 5); std::cout << b.of(c[0], c[1]) << "\n"; continue; }

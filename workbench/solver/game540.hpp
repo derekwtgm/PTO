@@ -179,6 +179,8 @@ struct Table {
   static int next(int from, unsigned who) { const unsigned w = (who | who << 8) >> (from + 1) & 0xff; return w ? (from + 1 + __builtin_ctz(w)) & 7 : -1; }
   int pay(int i, int amount, bool street_) { const int n = std::min(amount, stack[i]); stack[i] -= n; total[i] += n; if (street_) bet[i] += n; if (!stack[i]) funded &= uint8_t(~(1u << i)); return n; }
   int pot() const { int n = 0; for (int x : total) n += x; return n; }
+  /** The part of the pot that seat p can win: from each player at most as much as p can put in. What somebody bets beyond that comes back to him or is for the others. */
+  int pot(int p) const { const int most = total[p] + stack[p] - (p == deadSeat ? dead : 0); int n = dead; for (int i = 0; i < SEATS; i++) n += std::min(total[i] - (i == deadSeat ? dead : 0), most); return n; }
   unsigned live() const { return in & ~folded; }
   unsigned able() const { return in & ~folded & funded; }
 
@@ -195,7 +197,7 @@ struct Table {
     if (k.bigBlindAnte && k.ante > 0) { deadSeat = int8_t(big); dead = pay(big, k.ante, false); }
     int last = big;
     if (k.straddle && bits(in) >= 4) { const int s = next(big, in); if (stack[s] > k.straddle) { pay(s, k.straddle, true); unit = currentBet = lastRaise = k.straddle; last = s; } }
-    extra = std::max(0, pot() - unit * 3 / 2);
+    extra = int(std::max<int64_t>(0, pot() - int64_t(unit) * 3 / 2));
     pending = uint8_t(able()); actor = int8_t(next(last, pending)); advance(last);
     return true;
   }
@@ -268,15 +270,20 @@ struct Options { uint8_t mask = 0, rare = 0; int to[ACTIONS] = {}; };      // to
 
 /** All hands of one situation must have the same choices, or the strategy would learn a mixture that fits none of them. So a raise that takes most of the
  *  stack does not disappear, it becomes all-in (two choices can then be the same bet), and whether all-in is offered beside it depends on the situation. */
+/** The highest bet of the player to act that somebody can still match. */
+inline int highest(const Table& t, const Legal& l) {
+  int richest = 0; const unsigned others = t.able() & ~(1u << t.actor);
+  for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.bet[i]);
+  return std::min(l.maxRaiseTo, std::max(l.minRaiseTo, richest));
+}
+
 inline Options options(const Table& t, bool shove) {
   const Legal l = t.legal(); const int p = t.actor; Options o;
   o.mask = l.canCheck ? 1 << CALL : 1 << FOLD | 1 << CALL;
   if (!l.canRaise) return o;
-  int richest = 0; const unsigned others = t.able() & ~(1u << p);
-  for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.bet[i]);
-  const int cap = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, richest)), unit = std::max(1, t.bb / 20), pot = t.pot() + l.toCall;
+  const int cap = highest(t, l), unit = std::max(1, t.bb / 20), pot = t.pot() + l.toCall;
   const auto add = [&](Action a, double to) {
-    int x = std::max({ int(to / unit + .5) * unit, l.minRaiseTo, o.to[SMALL] });
+    int x = to >= cap ? cap : std::max({ int(to / unit + .5) * unit, l.minRaiseTo, o.to[SMALL] });
     if (x - t.bet[p] > .6 * (cap - t.bet[p])) x = cap;
     o.mask |= uint8_t(1u << a); o.to[a] = x;
   };
@@ -342,7 +349,7 @@ inline Spot situation(const Table& t, const uint8_t* texture) {      // texture[
     for (int d = 0; d < 2; d++) for (int a = 0; a < 2; a++) add((spot * DEPTHS + low + d) * 2 + a, (d ? part : 1 - part) * (a ? extra : 1 - extra));
     return s;
   }
-  const int rivals = std::min(bits(others), 3) - 1, pot = t.pot(), need = std::min(t.stack[p], std::max(0, t.currentBet - t.bet[p]));
+  const int rivals = std::min(bits(others), 3) - 1, pot = t.pot(p), need = std::min(t.stack[p], std::max(0, t.currentBet - t.bet[p]));
   int after = 0, most = 0; const unsigned can = t.able() & ~me;
   for (int i = t.next(t.dealer, 0xff), k = 0, passed = 0; k < SEATS; k++, i = (i + 1) % SEATS) { if (i == p) passed = 1; else if (can >> i & 1) after += passed; }
   for (int i = 0; i < SEATS; i++) if (others >> i & 1) most = std::max(most, t.stack[i] + t.bet[i]);
