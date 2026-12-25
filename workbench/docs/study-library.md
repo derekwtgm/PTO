@@ -148,7 +148,7 @@ Refused, with the line and the reason: 9 or more players, missed blinds, shared 
   ]}
   ```
 
-  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so some 300 of them can already be larger than the 4 MB of one import. Then the file has to be divided, between any two lines; the parts can be read one after the other.
+  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so some 300 of them can already be larger than the 4 MB of one import. The page cuts a larger file by itself where a hand begins (`cut()` in `app/ui/library.js`), and sends the parts one after the other.
 - **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
 
 ## 6. Ranges

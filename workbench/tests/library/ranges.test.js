@@ -16,7 +16,7 @@ test('the numbers of cards, pairs of cards and kinds of hands are those of the s
 test('every usual way to write hands', () => {
   for (const [text, want] of [
     ['AA', 'AA'], ['QQ+', 'QQ KK AA'], ['TT-77', 'TT 99 88 77'], ['77-TT', 'TT 99 88 77'], ['AK', 'AKs AKo'], ['AKs', 'AKs'], ['KAo', 'AKo'], ['ATs+', 'ATs AJs AQs AKs'], ['K9o+', 'K9o KTo KJo KQo'], ['AT+', 'ATs AJs AQs AKs ATo AJo AQo AKo'], ['AKs+', 'AKs'], ['JTs+', 'JTs QJs KQs AKs'],
-    ['A5s-A2s', 'A5s A4s A3s A2s'], ['A2s-A5s', 'A5s A4s A3s A2s'], ['76s-54s', '76s 65s 54s'], ['54s-76s', '76s 65s 54s'], ['K9s-T6s', 'K9s Q8s J7s T6s'], ['QT-T8', 'QTs QTo J9s J9o T8s T8o'], ['aks, qq+;tt\n99', 'AKs QQ KK AA TT 99'], ['10 10 9', null], ['1010, A10s', 'TT ATs'], ['QQ - TT , AKs : 0.5', 'QQ JJ TT AKs'], ['', ''], [' , ;', '']]) {
+    ['A5s-A2s', 'A5s A4s A3s A2s'], ['A2s-A5s', 'A5s A4s A3s A2s'], ['76s-54s', '76s 65s 54s'], ['54s-76s', '76s 65s 54s'], ['K9s-T6s', 'K9s Q8s J7s T6s'], ['QT-T8', 'QTs QTo J9s J9o T8s T8o'], ['aks, qq+;tt\n99', 'AKs QQ KK AA TT 99'], ['10 10 9', null], ['1010, A10s', 'TT ATs'], ['QQ - TT , AKs : 0.5', 'QQ JJ TT AKs'], ['A5s\u2013A3s 99 \u2014 88', 'A5s A4s A3s 99 88'], ['', ''], [' , ;', '']]) {
     if (want === null) { assert.throws(() => names(text), { code: 'bad-range' }); continue }
     assert.deepEqual(names(text), list(want), text)
   }

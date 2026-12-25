@@ -70,7 +70,7 @@ function readRange(text, { empty = false } = {}) {
   const no = (message) => { throw refusal(400, 'bad-range', message) }, weights = Array(COMBOS).fill(0)
   if (typeof text !== 'string') no('The program did not understand this range. ' + HELP)
   if (text.length > LONGEST) no('This range is too long.')
-  const pieces = text.replace(/\s*([:=@-])\s*/g, '$1').replace(/\s+%/g, '%').split(/[\s,;]+/).filter(Boolean)
+  const pieces = text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s*([:=@-])\s*/g, '$1').replace(/\s+%/g, '%').split(/[\s,;]+/).filter(Boolean)
   for (const [i, piece] of pieces.entries()) {
     const at = '"' + piece.slice(0, 30) + '" (piece ' + (i + 1) + ') ', [what, weight, more] = piece.split(/[:=@]/), amount = weight === undefined ? 1 : /^(\d+(\.\d+)?|\.\d+)%?$/.test(weight) ? parseFloat(weight) / (weight.endsWith('%') || parseFloat(weight) > 1 ? 100 : 1) : NaN
     if (more !== undefined || !(amount >= 0 && amount <= 1)) no(at + 'has a wrong weight. Write a number from 0 to 1 behind the colon, like AKs:0.5, or a percentage, like AKs:50%.')
