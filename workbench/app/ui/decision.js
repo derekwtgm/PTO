@@ -105,7 +105,7 @@ export class DecisionView {
     show(this.choices.node, !!d); show(this.list, !!d); if (!d) { for (const t of [this.yours, this.close, this.rare]) show(t.node, false); return }
     const old = d.mode === '5.39', own = d.by === 'you', lines = holding(d.assumed, (seat) => this.known.names[seat] || 'Seat ' + (seat + 1)).join('\n')
     this.choices.update(d, table, { word: own ? 'your choice' : 'chosen' })
-    show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, 'The two best choices looked almost equal, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
+    show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
     show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver never met it while it learned, so only the estimate counted.')
     show(this.time.node, num(d.ms) !== null); put(this.time.value, ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
     put(this.basis.value, d.exact ? 'every possible hand of the opponent, ' + whole(d.samples) + ' in all' : num(d.samples) ? whole(d.samples) + ' calculated hands' + (old ? '' : ', each played to its end') : own && !arr(d.choices).length ? 'nothing, because the solver did not answer in time' : 'nothing to calculate, there was only one choice')

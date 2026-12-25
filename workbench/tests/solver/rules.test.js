@@ -1,10 +1,12 @@
 'use strict'
 // The live solver 5.40 plays whole hands in its head. Its table rules and its card evaluation must be those of the app.
-const test = require('node:test'), assert = require('node:assert/strict')
+// EMW_INPUTS=<folder>: also with the learned strategy.
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { spawnSync } = require('node:child_process')
 const { probe } = require('./helpers.js')
 const EM = require('../../app/engine/engine.js'), ST = require('../../app/engine/sim-tournament.js'), SC = require('../../app/engine/sim-cash.js')
 
-const HANDS = Number(process.env.HANDS || 6000)
+const WINDOWS = 'x86_64-w64-mingw32-g++-posix'      // the compiler of build.sh
+const HANDS = Number(process.env.HANDS || 6000), DATA = process.env.EMW_INPUTS && path.join(process.env.EMW_INPUTS, 'linux/live540.dat'), needsData = { skip: DATA ? false : 'EMW_INPUTS is not set' }
 
 test('Ranking of hands: the same order as the evaluation of the app, for random and for special hands', () => {
   const rng = new EM.RNG(77), hands = []
@@ -89,4 +91,35 @@ test('Every situation of random hands has a valid description, valid sizes and n
   const [decisions, wrong, kinds, other] = probe(['S 60000 9'])[0].split(' ').map(Number)
   assert.equal(wrong, 0); assert.ok(decisions > 400000 && kinds > 20000, decisions + ' decisions, ' + kinds + ' situations')
   assert.ok(other < .01 * decisions, 'situations whose hands have different choices spoil what is learned: ' + other + ' of ' + decisions)      // only after an all-in that is no full raise
+})
+
+test('Before the flop the strategy has an answer in nearly every situation, also with a straddle', needsData, () => {
+  for (const straddle of [0, 200]) {
+    const [decisions, none] = probe(['L 20000 3 ' + straddle + ' ' + DATA])[0].split(' ').map(Number)
+    assert.ok(decisions > 60000, decisions + ' decisions'); assert.ok(none < .005 * decisions, (straddle ? 'with' : 'without') + ' a straddle: no answer in ' + none + ' of ' + decisions)
+  }
+})
+
+test('Who calls an all-in is never believed to hold just any hand, however many chips it is', needsData, () => {
+  const stacks = [25, 50, 100, 200, 400], held = probe(stacks.map((x) => 'C ' + x + ' ' + DATA)).map(Number)
+  held.forEach((x, i) => assert.ok(x > 0 && x < 300, 'a call of ' + stacks[i] + ' big blinds: ' + x + ' of 1,000 hands'))
+})
+
+test('A large raise is answered with strong hands, not with all-in whatever it holds', needsData, () => {
+  for (const [stack, to] of [[100, 10], [100, 20], [100, 30], [60, 15], [40, 5], [40, 10], [40, 15], [25, 4], [25, 5], [25, 8], [20, 4]]) {
+    const [allIn, worst] = probe(['V ' + stack + ' ' + to + ' ' + DATA])[0].split(' ').map(Number), what = 'a raise to ' + to + ' with ' + stack + ' big blinds: all-in with '
+    assert.ok(allIn > 1 && allIn < 35, what + allIn + ' % of all hands'); assert.equal(worst, 0, what + 'seven two in ' + worst + ' % of the hands')
+  }
+})
+
+test('In a situation it never met while it learned, only the estimates count, as the app says', needsData, () => {
+  for (const stack of [100, 250]) {
+    const [hands, wrong] = probe(['N ' + stack + ' ' + DATA])[0].split(' ').map(Number)
+    assert.equal(hands, 169, 'nobody goes all-in with ' + stack + ' big blinds while learning'); assert.equal(wrong, 0, 'with ' + stack + ' big blinds the best estimate is not what it mostly does with ' + wrong + ' hands')
+  }
+})
+
+test('The live mode can be compiled for Windows too, whose headers take short names like "far"', { skip: spawnSync(WINDOWS, ['--version']).status === 0 ? false : WINDOWS + ' is missing' }, () => {
+  const r = spawnSync(WINDOWS, ['-std=c++20', '-fsyntax-only', '-I', path.join(__dirname, '../../solver'), '-x', 'c++', '-'], { input: '#include <windows.h>\n#include "live540.hpp"\nint main() { return em540::live("0"); }\n', encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr.split('\n').filter((l) => l.includes('error')).join('\n'))
 })
