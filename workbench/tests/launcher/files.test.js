@@ -7,7 +7,7 @@ const { parse } = require('../../tools/pack.js')
 const { list } = require('../../tools/tree.js')
 
 const covered = (folder) => list(folder).filter((f) => f !== EXE && f !== 'repair.dat')
-const COUNT = 12
+const COUNT = 13
 const as = (folder, file) => sha256(fs.readFileSync(path.join(folder, file)))
 /** Everything is as delivered, and nothing else lies around. */
 const complete = (folder, extra = []) => {
@@ -37,7 +37,7 @@ module.exports = [
   ['a complete folder', async (t) => {
     const folder = await t.folder(), r = await t.headless(folder, ['--check'])
     assert.equal(r.code, 0); wellFormed(r)
-    assert.equal(r.result.text, 'All 12 program files are complete.')
+    assert.equal(r.result.text, 'All 13 program files are complete.')
     assert.ok(!fs.existsSync(t.data), 'a check leaves no trace')
     const again = await t.headless(folder, ['--repair'])
     assert.equal(again.code, 0); assert.deepEqual(again.result.restored, [])
@@ -61,7 +61,7 @@ module.exports = [
     const repair = await t.headless(folder, ['--repair'])
     assert.equal(repair.code, 0); wellFormed(repair)
     assert.deepEqual(repair.result.restored, ['app/service/main.js', 'app/solver/mwcli.exe', 'app/ui/app.js', 'app/ui/index.html'])
-    assert.equal(repair.result.text, '4 files were restored. All 12 program files are complete now.')
+    assert.equal(repair.result.text, '4 files were restored. All 13 program files are complete now.')
     complete(folder, ['app/ui/notes of mine.txt', 'my list.txt'])
     assert.equal((await t.headless(folder, ['--check'])).code, 0)
   }],
@@ -69,9 +69,9 @@ module.exports = [
   ['the app folder is missing completely', async (t) => {
     const folder = await t.folder(); fs.rmSync(path.join(folder, 'app'), { recursive: true }); fs.rmSync(path.join(folder, 'User Manual.pdf'))
     const check = await t.headless(folder, ['--check'])
-    assert.equal(check.code, 1); assert.equal(check.result.problems.length, 11)
+    assert.equal(check.code, 1); assert.equal(check.result.problems.length, 12)
     const r = await t.headless(folder, ['--repair'])
-    assert.equal(r.code, 0, r.result.text); assert.equal(r.result.restored.length, 11); complete(folder)
+    assert.equal(r.code, 0, r.result.text); assert.equal(r.result.restored.length, 12); complete(folder)
     return 'restored in ' + r.ms + ' ms'
   }],
 

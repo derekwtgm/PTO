@@ -144,10 +144,10 @@ function copyTo(name) {
   return dir
 }
 /** Runs these tests in a copy. noticed: null when they all pass, or the name of the first test that does not. */
-async function run(dir, tests) {
+async function run(dir, tests, limit = 120000) {
   const p = spawn(process.execPath, ['--test', '--test-timeout=60000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
   let said = ''; p.stdout.on('data', (d) => { said += d })
-  const end = setTimeout(() => p.kill('SIGKILL'), 120000), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
+  const end = setTimeout(() => p.kill('SIGKILL'), limit), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
   clearTimeout(end); fs.rmSync(dir, { recursive: true, force: true })
   return code === 0 ? null : (/^not ok \d+ - (.*)/m.exec(said) || [null, 'the test run ended with ' + code])[1]
 }
@@ -159,7 +159,7 @@ async function one([file, a, b, tests], i) {
 }
 ;(async () => {
   // Without a fault every test has to pass in such a copy. Otherwise "noticed" would mean nothing.
-  const wrong = await run(copyTo('control'), [...new Set(FAULTS.flatMap((f) => f[3].split(' ')))].join(' '))
+  const wrong = await run(copyTo('control'), [...new Set(FAULTS.flatMap((f) => f[3].split(' ')))].join(' '), 900000)   // all test files, one after the other
   if (wrong) { console.log('Even without a fault a test does not pass: ' + wrong); fs.rmSync(work, { recursive: true, force: true }); process.exitCode = 2; return }
   const list = FAULTS.map((f, i) => [f, i]).filter(([, i]) => !only || only.split(',').map(Number).includes(i)), results = []
   await Promise.all(Array.from({ length: parallel }, async () => { while (list.length) { const [f, i] = list.shift(), r = await one(f, i); results.push(r); console.log(r.outcome.padEnd(12), String(i).padStart(3), r.file.padEnd(12), r.rule.slice(0, 80).replace(/\n/g, ' '), '|', r.by || '') } }))

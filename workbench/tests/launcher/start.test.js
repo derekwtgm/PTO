@@ -50,15 +50,15 @@ module.exports = [
 
   ['the app folder is missing, repair.dat is there', async (t) => {
     const folder = await t.folder(); fs.rmSync(path.join(folder, 'app'), { recursive: true })
-    const l = t.start(folder), v = await l.until('repairing', (w) => /Restoring program files: \d+ of 10\./.test(w.all)); assert.ok(!v.buttons.includes(BUTTON.open))
-    await l.ready(); await l.until('done', (w) => w.all.includes('Repaired. All 12 program files are complete.')); assert.equal(l.services()[0].hello.files.restored.length, 10)
+    const l = t.start(folder), v = await l.until('repairing', (w) => /Restoring program files: \d+ of 11\./.test(w.all)); assert.ok(!v.buttons.includes(BUTTON.open))
+    await l.ready(); await l.until('done', (w) => w.all.includes('Repaired. All 13 program files are complete.')); assert.equal(l.services()[0].hello.files.restored.length, 11)
     await l.close(); assert.equal(await l.end(), 0)
   }],
 
   ['nothing to repair from, until the user brings it back', async (t) => {
     const folder = await t.folder(), kept = path.join(t.home, 'kept.dat'); fs.renameSync(path.join(folder, 'repair.dat'), kept); fs.rmSync(path.join(folder, 'app/runtime/node.exe'))
     const l = t.start(folder), v = await l.until('the problem', (w) => w.headline === 'A program file is missing or damaged')
-    assert.match(v.body, /^1 of 12 program files is missing or changed, and the repair file \(repair\.dat\) is not there\. Install EightMax Workbench again, or extract the whole ZIP file again\.$/)
+    assert.match(v.body, /^1 of 13 program files is missing or changed, and the repair file \(repair\.dat\) is not there\. Install EightMax Workbench again, or extract the whole ZIP file again\.$/)
     assert.deepEqual(v.buttons, [BUTTON.logs, BUTTON.repair, BUTTON.exit]); assert.equal(l.services().length, 0)
     await l.click('repair'); await l.until('still', (w) => w.buttons.includes(BUTTON.repair) && w.headline === 'A program file is missing or damaged')
     fs.renameSync(kept, path.join(folder, 'repair.dat')); await l.click('repair'); await l.ready(); await l.close(); assert.equal(await l.end(), 0)
@@ -77,7 +77,7 @@ module.exports = [
   ['a missing manual does not stop the start', async (t) => {
     const folder = await t.folder(); for (const f of ['repair.dat', 'User Manual.pdf', 'app/solver/EightMax.exe']) fs.rmSync(path.join(folder, f))
     const l = t.start(folder); await l.ready()
-    const v = await l.until('ready', (w) => w.headline === 'Ready'); assert.match(v.all, /2 files have a problem/); assert.match(v.body, /2 of 12 program files are missing or changed, and the repair file/)
+    const v = await l.until('ready', (w) => w.headline === 'Ready'); assert.match(v.all, /2 files have a problem/); assert.match(v.body, /2 of 13 program files are missing or changed, and the repair file/)
     await l.close(); assert.equal(await l.end(), 0)
   }],
 

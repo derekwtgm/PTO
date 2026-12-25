@@ -12,12 +12,12 @@ module.exports = [
     assert.match(read(l.urlFile), /^http:\/\/127\.0\.0\.1:\d+\/#[0-9a-f]{64}$/)
     const [s] = l.services()
     assert.deepEqual([s.hello.op, s.hello.v, s.hello.port, s.hello.restarted, s.hello.data], ['hello', 1, 0, 0, win(t.data)])
-    assert.equal(s.hello.token, l.url.hash.slice(1)); assert.equal(s.hello.files.ok, true); assert.equal(s.hello.files.count, 12)
+    assert.equal(s.hello.token, l.url.hash.slice(1)); assert.equal(s.hello.files.ok, true); assert.equal(s.hello.files.count, 13)
     assert.deepEqual(s.argv, [win(path.join(l.folder, 'app/runtime/node.exe')), win(path.join(l.folder, 'app/service/main.js')), '--launcher'])
     assert.equal(s.cwd, win(t.data)); assert.deepEqual(s.env, [])
     const v = await l.until('the window is ready', (w) => w.headline === 'Ready')
     assert.equal(v.title, 'EightMax Workbench'); assert.deepEqual(v.buttons, [BUTTON.open, BUTTON.emergency, BUTTON.repair, BUTTON.exit])
-    assert.match(v.all, /Program folder\n.*\nProgram files\nAll 12 program files are complete\.\nPoker service\nRunning\nDashboard\nNot opened yet\nEmergency key\nCtrl \+ Alt \+ F12 stops all play/)
+    assert.match(v.all, /Program folder\n.*\nProgram files\nAll 13 program files are complete\.\nPoker service\nRunning\nDashboard\nNot opened yet\nEmergency key\nCtrl \+ Alt \+ F12 stops all play/)
     const from = performance.now(); await l.close()
     assert.equal(await l.end(), 0); const took = Math.round(performance.now() - from)
     assert.deepEqual(l.received().map((m) => m.op), ['hello', 'hotkey', 'quit']); assert.deepEqual(l.received('hotkey'), [{ op: 'hotkey', works: true }]); assert.match(l.serviceLog(), /fake service: started\n.*exit 0/s); await gone(t, l)
@@ -45,7 +45,7 @@ module.exports = [
     t.replace(page, wrong); await l.say({ ev: 'request', what: 'check-files' })
     await until('the answer', 8000, () => l.received('files').some((m) => m.result.state === 'done' && !m.result.ok))
     assert.equal(read(page), wrong, 'checking changes nothing'); assert.deepEqual(l.received('files').at(-1).result.problems.map((p) => [p.path, p.problem]), [['app/ui/app.js', 'changed']])
-    await l.until('the window says so', (w) => /1 of 12 program files is missing or changed\. Click Check & repair\./.test(w.body))
+    await l.until('the window says so', (w) => /1 of 13 program files is missing or changed\. Click Check & repair\./.test(w.body))
     await sleep(1000); await l.say({ ev: 'request', what: 'repair-files' })
     await until('repaired', 8000, () => l.received('files').some((m) => m.result.state === 'done' && m.result.restored.length === 1))
     assert.equal(read(page), read(path.join(template, 'app/ui/app.js'))); assert.ok(l.received('files').some((m) => m.result.state === 'repairing') && l.received('files').some((m) => m.result.state === 'checking'), 'progress is told')
@@ -58,10 +58,10 @@ module.exports = [
     for (const state of ['running', 'paused']) {
       await l.state({ state, text: '3 tables ' + state, playing: state === 'running' }); const r = await ask('check-files')
       assert.deepEqual([r.ok, r.problems.map((p) => [p.path, p.problem])], [false, [['app/solver/mwcli.exe', 'missing']]]); assert.ok(!fs.existsSync(solver), 'checking changes nothing')
-      const v = await l.until('the window says what is wrong', (w) => w.headline === 'A program file is missing or damaged'); assert.equal(v.body, '1 of 12 program files is missing or changed. Click Check & repair.'); assert.ok(v.minimised, 'and stays out of the way'); await sleep(1000)
+      const v = await l.until('the window says what is wrong', (w) => w.headline === 'A program file is missing or damaged'); assert.equal(v.body, '1 of 13 program files is missing or changed. Click Check & repair.'); assert.ok(v.minimised, 'and stays out of the way'); await sleep(1000)
     }
     const r = await ask('repair-files'); assert.deepEqual([r.ok, r.restored, r.problems], [true, ['app/solver/mwcli.exe'], []]); assert.equal(sha256(fs.readFileSync(solver)), sha256(fs.readFileSync(path.join(template, 'app/solver/mwcli.exe'))))
-    const v = await l.until('all is well again', (w) => w.headline === '3 tables paused' && w.all.includes('Program files\nRepaired. All 12 program files are complete.')); assert.ok(v.minimised)
+    const v = await l.until('all is well again', (w) => w.headline === '3 tables paused' && w.all.includes('Program files\nRepaired. All 13 program files are complete.')); assert.ok(v.minimised)
     // Windows Security may take it away again and again, until the user allows it: every press of "Repair" repairs
     for (let i = 2; i <= 8; i++) { await sleep(1000); fs.rmSync(solver); const x = await ask('repair-files'); assert.deepEqual([i, x.ok, x.restored], [i, true, ['app/solver/mwcli.exe']]) }
     assert.deepEqual([l.services().length, ...new Set(l.received().map((m) => m.op || 'a dashboard'))], [1, 'hello', 'hotkey', 'a dashboard', 'files'], 'the service was neither stopped nor started again')
