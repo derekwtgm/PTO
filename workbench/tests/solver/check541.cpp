@@ -1,0 +1,104 @@
+// Checks of solver 5.41 from the inside. Each prints one line of JSON; 541.test.js says what must come out.
+//   check541 situations <hands>             random hands: every choice of a situation must be possible at every table that falls into it
+//   check541 prizes                         prize money against the plain definition, and in large tournaments against exact results
+//   check541 river                          a river with a known solution, and how fast the solver gets close for a normal river
+//   check541 play <live541.dat> <hands>     random hands played by the live calculation: every answer must be possible
+#include <cstdio>
+#include "../../solver/learn541.hpp"
+#include "../../solver/live541.hpp"
+using namespace em541;
+
+static int situations(int hands) {
+  Rng r(5); long n = 0, bad = 0, many = 0; std::vector<bool> seen(SITUATIONS); std::string first; const auto fault = [&](const char* what, const Table& t, int a, int b) { if (!bad++) { char s[200]; std::snprintf(s, sizeof s, "%s: street %d, raises %d, %d, %d", what, t.street, t.raises, a, b); first = s; } };
+  for (int h = 0; h < hands; h++) {
+    const int seats = 2 + r.below(7); int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = std::max(20, int(100 * .5 * std::pow(700., r.real()))); const double a = r.real();
+    Stakes k{ 50, 100, a < .5 ? 10 : a < .8 ? 0 : 100, a >= .8, r.real() < .1 ? 200 : 0 }; Table t; if (!t.start(chips, r.below(seats), k)) continue;
+    uint8_t x[3] = { uint8_t(r.below(TEXTURES)), uint8_t(r.below(TEXTURES)), uint8_t(r.below(TEXTURES)) }; Risk risk; for (auto& q : risk.of) for (float& z : q) z = float(r.real() * 2.2); const bool prized = h % 3 == 0;
+    while (!t.over) {
+      const Spot s = situation(t, x, prized ? &risk : nullptr); n++; float sum = 0; const Legal l = t.legal(); std::vector<int> at;
+      s.each([&](int i, float share) {
+        sum += share; many++; at.push_back(i); if (i < 0 || i >= SITUATIONS || (t.street ? i < PRE : i >= PRE)) return fault("outside", t, i, 0); seen[size_t(i)] = true;
+        const uint8_t m = choices(i); if ((m >> FOLD & 1) == l.canCheck) fault("fold", t, l.canCheck, m); if (m >> R1 && !l.canRaise) fault("raise not possible", t, m, t.stack[t.actor]);
+        const Options o = options(t, m); int last = 0; for (int a = R1; a <= ALLIN; a++) if (o.mask >> a & 1) { if (o.to[a] < last || o.to[a] > l.maxRaiseTo || (o.to[a] < l.minRaiseTo && o.to[a] != l.maxRaiseTo) || o.to[a] <= t.currentBet) fault("size", t, a, o.to[a]); last = o.to[a]; } });
+      if (std::abs(sum - 1) > 1e-5) fault("the shares of the fixed points", t, int(1e6 * sum), 0);
+      const int one = s.pick(r.next()); if (std::find(at.begin(), at.end(), one) == at.end()) fault("picked", t, one, 0);
+      const Options o = options(t, choices(one)); int c; do c = r.below(ACTIONS); while (!(o.mask >> c & 1)); if (c == FOLD && r.real() < .6) c = CALL; int to = o.to[c];
+      if (c >= R1 && r.real() < .3) to = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, int(to * (.6 + 2 * r.real())))); t.act(c, to);
+    }
+  }
+  long pre = 0, post = 0; for (int i = 0; i < SITUATIONS; i++) (i < PRE ? pre : post) += seen[size_t(i)];
+  std::printf("{\"decisions\":%ld,\"faults\":%ld,\"first\":\"%s\",\"before\":%ld,\"after\":%ld}\n", n, bad, first.c_str(), pre, post); return 0;
+}
+
+/** The plain definition of the chances of all places: everybody can be first, with his share of the chips, then the same for the others. All orders (memory: one number for each set). */
+static std::vector<double> plain(const std::vector<double>& s, const std::vector<double>& prize) {
+  const int n = int(s.size()); std::vector<double> p(size_t(1) << n, 0.), v(size_t(n), 0.); p[0] = 1; double all = 0; for (double x : s) all += x;
+  for (size_t m = 0; m < p.size(); m++) { const int k = __builtin_popcountll(m); if (k >= int(prize.size()) || p[m] == 0) continue; double left = all; for (int i = 0; i < n; i++) if (m >> i & 1) left -= s[size_t(i)];
+    for (int i = 0; i < n; i++) if (!(m >> i & 1)) { const double q = p[m] * s[size_t(i)] / left; v[size_t(i)] += q * prize[size_t(k)]; p[m | size_t(1) << i] += q; } }
+  return v;
+}
+static int prizes() {
+  Rng r(3); double table = 0, others = 0, sums = 0;
+  for (int i = 0; i < 3000; i++) {      // one table: also with players who lose everything in this hand
+    const Setup s = prizeTable(r); double c[SEATS]; int after[SEATS]; for (int k = 0; k < SEATS; k++) after[k] = s.chips[k]; const int a = r.below(s.seats), b = (a + 1 + r.below(s.seats - 1)) % s.seats, e = std::min(after[a], after[b]); if (i % 2) { after[a] += e; after[b] -= e; } for (int k = 0; k < SEATS; k++) c[k] = after[k];
+    std::vector<double> v; std::vector<int> who; for (int j = 0; j < s.seats; j++) if (after[j] > 0) { v.push_back(after[j]); who.push_back(j); } const std::vector<double> exact = plain(v, std::vector<double>(s.prize, s.prize + s.places)); double sum = 0, paid = 0;
+    for (int k = 0; k < s.seats; k++) sum += worth(c, s.chips, k, s.prize, s.places); for (size_t j = 0; j < who.size(); j++) table = std::max(table, std::abs(worth(c, s.chips, who[j], s.prize, s.places) - exact[j])); for (int k = 0; k < std::min(s.places, s.seats); k++) paid += s.prize[k]; sums = std::max(sums, std::abs(sum - paid));
+  }
+  for (int c = 0; c < 60; c++) {      // with players at other tables
+    const int here = 2 + r.below(7), other = 1 + r.below(9); int chips[SEATS] = {}; std::vector<double> s; std::vector<std::pair<double, int>> field;
+    for (int i = 0; i < here; i++) { chips[i] = r.real() < .2 ? 20 + r.below(200) : 100 + r.below(9900); s.push_back(chips[i]); }
+    for (int i = 0; i < other;) { const int k = std::min(other - i, 1 + r.below(3)); const double x = 100 + r.below(9900); field.push_back({ x, k }); for (int j = 0; j < k; j++) s.push_back(x); i += k; }
+    std::vector<double> prize; double sum = 0, x = 1; const double step = r.real() < .3 ? 1 : .4 + .6 * r.real(); const int places = 1 + r.below(int(s.size())); for (int i = 0; i < places; i++) { prize.push_back(x); sum += x; x *= step; } for (double& p : prize) p /= sum;
+    const auto exact = plain(s, prize); Money m; m.set(prize, field, chips); for (int i = 0; i < here; i++) others = std::max(others, std::abs(m.value(chips, i) - exact[size_t(i)]));
+  }
+  int same[SEATS]; for (int& x : same) x = 5000; std::vector<double> prize; double x = 1, sum = 0; for (int i = 0; i < 150; i++) { prize.push_back(x); sum += x; x *= .96; } for (double& p : prize) p /= sum;
+  Money m; m.set(prize, { { 5000, 992 } }, same); const double equal = m.value(same, 3); m.set(std::vector<double>(100, .01), { { 5000, 93 } }, same); const double bubble = m.value(same, 0); m.set(std::vector<double>(500, .002), { { 5000, 4992 } }, same); const double large = m.value(same, 0);
+  double total = 0; const std::vector<std::pair<double, int>> groups = { { 2000, 200 }, { 5000, 392 }, { 9000, 300 }, { 30000, 100 } }; for (size_t g = 0; g < groups.size(); g++) { auto f = groups; f[g].second -= 8; int c[SEATS]; for (int& y : c) y = int(groups[g].first); Money n; n.set(prize, f, c); total += n.value(c, 0) * groups[g].second; }
+  std::printf("{\"table\":%.3e,\"sums\":%.3e,\"others\":%.3e,\"thousandEqual\":%.9f,\"mixedSum\":%.9f,\"bubble\":%.9f,\"fiveThousand\":%.9f}\n", table, sums, others, equal, total, bubble, large); return 0;
+}
+
+/** Two players, 10 big blinds in the middle, 10 behind, board 2 2 3 4 9. The first has aces or queens (six hands each), the second kings. The known solution: the first bets everything with aces and, as a
+ *  bluff, with half as many queens (the call is worth nothing then: 1/3 of the bets are bluffs); the second calls half the time. */
+static int river() {
+  std::string out;
+  for (int stack : { 1000, 4500 }) {
+    int chips[SEATS] = { 500 + stack, 500 + stack }; Table t; t.start(chips, 0, Stakes{ 50, 100, 0, false, 0 }); t.act(ALLIN, 500); t.act(CALL, 0); while (t.street < 3) { t.act(CALL, 0); t.act(CALL, 0); }
+    const uint8_t c[5] = { 0, 1, 4 + 2, 8 + 3, 28 + 0 }; Board b; b.set(c, 5); std::vector<float> r[2] = { std::vector<float>(COMBOS, 0.f), std::vector<float>(COMBOS, 0.f) }; const int first = t.actor;
+    if (stack == 1000) { for (int s = 0; s < 4; s++) for (int q = 0; q < s; q++) { r[0][T.combo[48 + s][48 + q]] = 1; r[0][T.combo[40 + s][40 + q]] = 1; r[1][T.combo[44 + s][44 + q]] = 1; } }
+    else for (auto& x : r) for (int h = 0; h < COMBOS; h++) if (!(b.used >> T.first[h] & 1) && !(b.used >> T.second[h] & 1)) x[size_t(h)] = 1;
+    const int seats[2] = { first, 1 - first }; const float* range[2] = { r[0].data(), r[1].data() }; const double pot = t.pot(); const Table root = t;
+    const auto pays = [&](const Table& e, bool, float (*u)[3]) { for (int k = 0; k < 2; k++) for (int x = 0; x < 3; x++) { uint32_t s[SEATS] = {}; s[seats[k]] = uint32_t(1 + x); s[seats[1 - k]] = 2; double w[SEATS]; e.settle(s, w); u[k][x] = float((e.stack[seats[k]] + w[seats[k]] - root.stack[seats[k]]) / pot); } };
+    River g; g.build(b, t, seats, range, {}, pays, [](const Table&, const River::Node&, int, std::vector<float>&) { return 0.f; }); std::vector<double> s, v; char line[400];
+    if (stack == 1000) {
+      g.learn(400); double bets[2] = {}, value[2] = {}; for (int k = 0; k < 2; k++) if (g.answer(0, g.find(0, k ? T.combo[43][42] : T.combo[51][50]), s, v)) for (size_t a = 0; a < s.size(); a++) { if (g.nodes[0].act[a] != CALL) bets[k] += s[a]; value[k] += s[a] * v[a]; }
+      std::snprintf(line, sizeof line, "{\"aces\":%.5f,\"queens\":%.5f,\"valueAces\":%.5f,\"valueQueens\":%.5f,\"gap\":%.6f", bets[0], bets[1], value[0], value[1], g.missing()); out = line;
+    } else { g.learn(100); const double early = g.missing(); g.learn(300); std::snprintf(line, sizeof line, ",\"wideGap100\":%.6f,\"wideGap400\":%.6f,\"decisions\":%zu}", early, g.missing(), g.nodes.size()); out += line; }
+  }
+  std::printf("%s\n", out.c_str()); return 0;
+}
+
+static int play(const char* file, int hands) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(5); long wrong = 0, decisions = 0, street[4] = {}, kinds[4] = {}; double most = 0; std::string first; static const char* names[] = { "learned", "exact", "played", "solved" };
+  for (int k = 0; k < hands; k++) {
+    const Setup s = anyTable(r); uint8_t deck[52]; for (int i = 0; i < 52; i++) deck[i] = uint8_t(i); for (int i = 0; i < 21; i++) std::swap(deck[i], deck[i + r.below(52 - i)]);
+    Table t; if (!t.start(s.chips, s.dealer, s.stakes)) continue; Question q; q.stakes = s.stakes; q.dealer = s.dealer; for (int i = 0; i < SEATS; i++) q.chips[i] = s.chips[i]; if (r.real() < .3 && s.seats > 2) q.prize = { 50, 30, 20 };
+    while (!t.over) {
+      q.id++; q.seat = t.actor; q.card[0] = deck[2 * t.actor]; q.card[1] = deck[2 * t.actor + 1]; q.n = t.street ? t.street + 2 : 0; for (int i = 0; i < q.n; i++) q.board[i] = deck[16 + i]; q.seed = r.next() >> 12; q.roll = r.below(1000);
+      Live live(policy, Tuning{}, q); if (!live.replay()) { std::fprintf(stderr, "refused: %s\n", live.wrong); return 1; } const Answer x = live.decide(); if (x.chosen < 0) { std::fprintf(stderr, "no result: %s\n", live.wrong ? live.wrong : ""); return 1; }
+      decisions++; street[int(t.street)]++; for (int i = 0; i < 4; i++) kinds[i] += !std::strcmp(x.method, names[i]); most = std::max(most, x.ms);
+      int sum = 0; for (const auto& c : x.choices) sum += c.share; const Choice& c = x.choices[size_t(x.chosen)]; const Legal l = t.legal();
+      if (sum != 1000 || c.also || c.share <= 0 || !(std::abs(c.value) < 1e9) || (c.act == ALLIN && (!l.canRaise || c.to > l.maxRaiseTo || (c.to < l.minRaiseTo && c.to != l.maxRaiseTo))) || (c.act == FOLD && l.canCheck)) { if (!wrong++) first = std::string(c.type) + " " + std::to_string(c.to) + ", street " + std::to_string(int(t.street)) + ", hand " + std::to_string(k); }
+      q.steps.push_back({ c.act == ALLIN ? 2 : c.act, c.to }); t.act(c.act, c.to);
+    }
+  }
+  std::printf("{\"decisions\":%ld,\"wrong\":%ld,\"first\":\"%s\",\"street\":[%ld,%ld,%ld,%ld],\"learned\":%ld,\"exact\":%ld,\"played\":%ld,\"solved\":%ld,\"longestMs\":%.0f}\n", decisions, wrong, first.c_str(), street[0], street[1], street[2], street[3], kinds[0], kinds[1], kinds[2], kinds[3], most); return 0;
+}
+
+int main(int n, char** a) {
+  const std::string what = n > 1 ? a[1] : "";
+  if (what == "situations" && n == 3) return situations(std::atoi(a[2]));
+  if (what == "prizes") return prizes();
+  if (what == "river") return river();
+  if (what == "play" && n == 4) return play(a[2], std::atoi(a[3]));
+  std::fprintf(stderr, "see the first lines of check541.cpp\n"); return 2;
+}

@@ -8,14 +8,16 @@ using em540::SEATS; using em540::COMBOS; using em540::T; using em540::Rng; using
 constexpr int ACTIONS = 6;
 enum Action : uint8_t { FOLD = 0, CALL = 1, R1 = 2, R2 = 3, R3 = 4, ALLIN = 5 };      // CALL is also "check"; R1 < R2 < R3: three sizes of a bet or raise
 
-/** The table of 5.40, which also remembers who bet last before the round that has just ended. */
+/** The table of 5.40, which also remembers who bet last before the round that has just ended, and how much was in the middle when the flop came. */
 struct Table : em540::Table {
-  int8_t older = -1;
-  bool start(const int* chips, int button, const Stakes& k) { older = -1; return em540::Table::start(chips, button, k); }
+  int8_t older = -1; int atFlop = 0;
+  bool start(const int* chips, int button, const Stakes& k) { older = -1; atFlop = 0; return em540::Table::start(chips, button, k); }
   void act(int a, int to) {
     const int s = street, last = lastAggressor; em540::Table::act(a == FOLD ? em540::FOLD : a == CALL ? em540::CALL : em540::SMALL, to);
-    if (street != s && last >= 0) older = int8_t(last);
+    if (street != s) { if (last >= 0) older = int8_t(last); if (s == 0) { atFlop = 0; for (int x : total) atFlop += x; } }
   }
+  /** How many times as much as at the flop was in the middle when this round began. */
+  double grown() const { int x = 0; for (int i = 0; i < SEATS; i++) x += total[i] - bet[i]; return atFlop > 0 ? double(x) / atFlop : 1; }
 };
 
 // ---------------------------------------------------------------- groups of hands and kinds of boards
@@ -79,7 +81,9 @@ constexpr double ROOM[ROOMS] = { 0, .25, .6, 1.1, 1.8, 3, 5, 9, 18, 40 };       
 constexpr double BET[4] = { .2, .3, .375, .44 }, RAISE[2] = { .28, .36 };                                                       // after the flop: price of a bet (a third, three quarters, one and a half, more than three pots) and of a raise
 constexpr int LIMP = 48, ONCE = 6 * 3 * 5 * 3 * 2 * (OPENS + 2), TWICE = 3 * 2 * 2 * 3 * 3 * 6, THRICE = 3 * 2 * 2 * 2 * 2 * 5, LATER = 3 * 2 * 2 * 2 * 3 * 2;
 constexpr int PRE_SPOTS = LIMP + ONCE + TWICE + THRICE + LATER, PRE_CHIPS = PRE_SPOTS * DEPTHS * 2, PRE_RISKS = 7, PRE = PRE_CHIPS * PRE_RISKS;
-constexpr int PLACES = 14, FACING = 8, LEADS = 5, POTS = 7, PARTS = 6, POST_CHIPS = PARTS * PLACES * FACING * LEADS * POTS * TEXTURES * ROOMS, POST_RISKS = 3, POST = POST_CHIPS * POST_RISKS;
+// After the flop: two players left (most of the hands, described finely) and several (coarsely).
+constexpr int FACING = 8, TWO_PARTS = 12, TWO_PLACES = 2, TWO_LEADS = 5, TWO_POTS = 11, MORE_PARTS = 6, MORE_PLACES = 12, MORE_LEADS = 3, MORE_POTS = 4, FORMS = TEXTURES * ROOMS;
+constexpr int POST_TWO = TWO_PARTS * TWO_PLACES * FACING * TWO_LEADS * TWO_POTS * FORMS, POST_MORE = MORE_PARTS * MORE_PLACES * FACING * MORE_LEADS * MORE_POTS * FORMS, POST_CHIPS = POST_TWO + POST_MORE, POST_RISKS = 3, POST = POST_CHIPS * POST_RISKS;
 constexpr int SITUATIONS = PRE + POST;
 constexpr int groupsIn(int s) { return s < PRE ? CLASSES : GROUPS; }
 
@@ -142,16 +146,22 @@ inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk =
   int behind = 0, most = 0; const unsigned can = t.able() & ~me;
   for (int i = t.next(t.dealer, 0xff), k = 0, passed = 0; k < SEATS; k++, i = (i + 1) % SEATS) { if (i == p) passed = 1; else if (can >> i & 1) behind += passed; }
   for (int i = 0; i < SEATS; i++) if (others >> i & 1) most = std::max(most, t.stack[i] + t.bet[i]);
-  const int place = rivals == 0 ? std::min(behind, 1) : 2 + ((rivals - 1) * 3 + std::min(behind, 2)) * 2 + (need > 0 && t.callers > 0);
+  const int place = rivals == 0 ? std::min(behind, 1) : ((rivals - 1) * 3 + std::min(behind, 2)) * 2 + (need > 0 && t.callers > 0);
   const double price = double(need) / (pot + need), room = std::max(0, std::min(t.stack[p] - need, most - t.currentBet)) / double(pot + need);
   Points face; if (need) { if (t.raises <= 1) { face = points(price, BET, 4); face.low += 1; } else if (t.raises == 2) { face = points(price, RAISE, 2); face.low += 5; } else face.low = 7; }
   const int L = t.lastAggressor, O = t.older; const auto in = [&](int i) { return i >= 0 && (l >> i & 1); };
   const int lead = L == p ? 0 : in(L) ? 1 : L >= 0 || t.street == 1 ? 4 : O == p ? 2 : in(O) ? 3 : 4;      // who bet last in the round before: we, somebody who is still in; nobody, but before that we, or somebody; nobody
-  const int made = t.preRaises == 0 ? 0 : t.preRaises == 1 ? (t.opened <= 1 ? 1 : t.opened == 2 ? 2 : t.opened <= 4 ? 3 : 4) : t.preRaises == 2 ? 5 : 6;      // a raise with few players behind means more hands
-  const int part = t.street == 1 ? 0 : t.street == 2 ? 1 + std::min<int>(t.betRounds, 1) : 3 + std::min<int>(t.betRounds, 2);
+  // What happened before the flop says most about the hands that are still in: how often it was raised, and how many players were behind the first raiser (few: he raises with many hands).
+  const int small = bits(t.in) == 2 ? t.dealer : t.next(t.dealer, t.in); const bool blinds = l == (1u << small | 1u << t.next(small, t.in));
+  const int made = t.preRaises == 0 ? (blinds ? 0 : 1) : t.preRaises == 1 ? (t.opened <= 1 ? 2 : t.opened == 2 ? 3 : t.opened <= 4 ? 4 : 5) : t.preRaises == 2 ? (t.opened <= 1 ? 6 : t.opened <= 3 ? 7 : 8) : t.opened <= 2 ? 9 : 10;
+  // The street, and how much was bet on the streets before: a call of small bets keeps other hands in than a call of big ones.
+  const double g_ = t.grown(); const int part = t.street == 1 ? 0 : t.street == 2 ? (t.betRounds < 1 ? 1 : g_ < 2.05 ? 2 : g_ < 3.2 ? 3 : 4) : t.betRounds < 1 ? 5 : t.betRounds < 2 ? (g_ < 2.05 ? 6 : g_ < 3.2 ? 7 : 8) : g_ < 3.3 ? 9 : g_ < 7 ? 10 : 11;
+  static constexpr int8_t FEW_PARTS[TWO_PARTS] = { 0, 1, 2, 2, 2, 3, 4, 4, 4, 5, 5, 5 }, FEW_LEADS[TWO_LEADS] = { 0, 1, 2, 1, 2 }, FEW_POTS[TWO_POTS] = { 0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 3 };
   Points r = points(room, ROOM, ROOMS); if (room < .05 || !g.canRaise) r = { 0, 0 }; else if (r.low == 0) r = { 1, 0 };      // "nothing behind", or no raise is allowed: a situation of its own
-  s.base = PRE + ((((part * PLACES + place) * FACING + face.low) * LEADS + lead) * POTS + made) * TEXTURES * ROOMS + texture[t.street - 1] * ROOMS + r.low;
-  s.add(LEADS * POTS * TEXTURES * ROOMS, face.part); s.add(1, r.part);
+  const int form = texture[t.street - 1] * ROOMS + r.low; int step;
+  if (rivals == 0) { step = TWO_LEADS * TWO_POTS * FORMS; s.base = PRE + ((((part * TWO_PLACES + place) * FACING + face.low) * TWO_LEADS + lead) * TWO_POTS + made) * FORMS + form; }
+  else { step = MORE_LEADS * MORE_POTS * FORMS; s.base = PRE + POST_TWO + ((((FEW_PARTS[part] * MORE_PLACES + place) * FACING + face.low) * MORE_LEADS + FEW_LEADS[lead]) * MORE_POTS + FEW_POTS[made]) * FORMS + form; }
+  s.add(step, face.part); s.add(1, r.part);
   if (risk) { s.base += (1 + own.low) * POST_CHIPS; s.add(POST_CHIPS, own.part); }
   return s;
 }
@@ -171,7 +181,8 @@ inline uint8_t choices(int s) {
     spot -= TWICE; if (spot < THRICE) { const int size = spot % 5; if (size == 4) return F | C; if (size == 3) return F | C | A; return uint8_t(F | C | (d >= 100 ? X : 0) | A); }
     spot -= THRICE; return spot / 2 % 3 == 2 ? F | C : F | C | A;
   }
-  const int x = (s - PRE) % POST_CHIPS, k = x % ROOMS, face = x / (ROOMS * TEXTURES * POTS * LEADS) % FACING, part = x / (ROOMS * TEXTURES * POTS * LEADS * FACING * PLACES); const bool river = part >= 3;
+  const int y = (s - PRE) % POST_CHIPS, k = y % ROOMS; const bool two = y < POST_TWO; const int x = two ? y : y - POST_TWO, step = two ? TWO_LEADS * TWO_POTS * FORMS : MORE_LEADS * MORE_POTS * FORMS;
+  const int face = x / step % FACING, part = x / step / FACING / (two ? TWO_PLACES : MORE_PLACES); const bool river = part >= (two ? 5 : 3);
   if (face == 0) return uint8_t(C | (k == 0 ? 0 : (k >= 2 ? X : 0) | (k >= 4 ? Y : 0) | (k >= 5 ? Z : 0) | (k <= 6 || (river && k == 7) ? A : 0)));
   if (k == 0) return F | C;
   if (face <= 4) return uint8_t(F | C | (k >= 4 ? X : 0) | (k >= 5 ? Y : 0) | (k <= 6 || (river && k == 7) ? A : 0));

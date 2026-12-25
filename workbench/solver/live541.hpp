@@ -373,19 +373,25 @@ struct Live {
   }
 
   /** What may be missing at the best value before a choice becomes rare: a part of the pot, a part of the big blind, or the noise of the estimate. */
-  double tau(double noise) const {
-    const double soft = !met ? tuning.unmet : adapted ? tuning.adapted : table.street ? 1 : money.on && risky ? tuning.prized : tuning.early; return std::max({ tuning.calm * table.pot(q.seat) * unit * soft, tuning.small * table.bb * unit * soft, tuning.noise * noise });
+  struct Where { bool met = true, adapted = false, prize = false, plain = false; int street = 0; double pot = 0, bb = 0, unit = 1; };      // plain: nothing was calculated
+  static double tau(const Tuning& u, const Where& w, double noise) {
+    const double soft = !w.met ? u.unmet : w.adapted ? u.adapted : w.street ? 1 : w.prize ? u.prized : u.early; return std::max({ u.calm * w.pot * w.unit * soft, u.small * w.bb * w.unit * soft, u.noise * noise });
   }
-  void mix(Answer& out) {
-    auto& c = out.choices; const size_t m = c.size(); size_t best = 0; for (size_t k = 0; k < m; k++) if (!c[k].also && (c[best].also || c[k].value > c[best].value)) best = k;
-    if (out.method[0] != 'l') {
-      for (auto& x : c) x.gap = c[best].value - x.value;
-      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::sqrt(c[k].noise * c[k].noise + c[lead].noise * c[lead].noise) + .5 * tau(0)) { c[k].learned = a.learned; c[lead].leads = false; c[k].leads = true; } }
+  Where place(const Answer& out) const { return { met, adapted, money.on && risky, out.method[0] == 'l', table.street, double(table.pot(q.seat)), double(table.bb), unit }; }
+  double tau(double noise) const { return tau(tuning, { met, adapted, money.on && risky, false, table.street, double(table.pot(q.seat)), double(table.bb), unit }, noise); }
+  /** From values to shares. The learned shares are the start; a choice loses its share the more it stays behind the best one. */
+  static void weigh(const Tuning& u, const Where& w, std::vector<Choice>& c, std::vector<double>& x) {
+    const size_t m = c.size(); size_t best = 0; for (size_t k = 0; k < m; k++) if (!c[k].also && (c[best].also || c[k].value > c[best].value)) best = k;
+    if (!w.plain) {
+      for (auto& y : c) y.gap = c[best].value - y.value;
+      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::sqrt(c[k].noise * c[k].noise + c[lead].noise * c[lead].noise) + .5 * tau(u, w, 0)) { c[k].learned = a.learned; c[lead].leads = false; c[k].leads = true; } }
     }
-    std::vector<double> x(m, 0.); double all = 0; for (size_t k = 0; k < m; k++) if (c[k].leads && !c[k].also) { x[k] = std::max<double>(c[k].learned, met && out.method[0] == 'l' ? 0 : tuning.floor) * (c[k].gap > 0 ? expOf(-c[k].gap / tau(c[k].noise)) : 1); all += x[k]; }
-    if (all <= 0) { x[best] = all = 1; } trim(x, all); out.chosen = draw(c, x, q.roll);
+    x.assign(m, 0.); double all = 0; for (size_t k = 0; k < m; k++) if (c[k].leads && !c[k].also) { x[k] = std::max<double>(c[k].learned, w.met && w.plain ? 0 : u.floor) * (c[k].gap > 0 ? expOf(-c[k].gap / tau(u, w, c[k].noise)) : 1); all += x[k]; }
+    if (all <= 0) { x[best] = all = 1; } trim(u, x, all);
   }
-  void trim(std::vector<double>& x, double all) const { double left = 0; for (double& y : x) { y /= all; if (y < tuning.least) y = 0; left += y; } if (left > 0) for (double& y : x) y /= left; }
+  std::vector<Choice>* keep = nullptr;      // measuring only: the choices with their values as they were before the shares were made
+  void mix(Answer& out) { if (keep) *keep = out.choices; std::vector<double> x; weigh(tuning, place(out), out.choices, x); out.chosen = draw(out.choices, x, q.roll); }
+  static void trim(const Tuning& u, std::vector<double>& x, double all) { double left = 0; for (double& y : x) { y /= all; if (y < u.least) y = 0; left += y; } if (left > 0) for (double& y : x) y /= left; }
   /** The shares in thousandths, and the choice that the number of the app (0 to 999) picks among them. */
   static int draw(std::vector<Choice>& c, const std::vector<double>& x, int roll) {
     int left = 1000; size_t top = 0; for (size_t k = 0; k < c.size(); k++) { c[k].share = int(1000 * x[k] + .5); left -= c[k].share; if (x[k] > x[top]) top = k; }
@@ -435,7 +441,7 @@ struct Live {
     for (size_t j = 0; j < out.choices.size(); j++) { double d = 1e8; for (int i = 0; i < k.n; i++) if (const double e = far(out.choices[j], i); e < d) { d = e; at[j] = i; } if (at[j] < 0) return false; out.choices[j].value = value[size_t(at[j])] * factor + x_.shift; }
     for (int i = 0; i < k.n; i++) { double d = 1e8; int to = -1; for (size_t j = 0; j < out.choices.size(); j++) if (!out.choices[j].also) if (const double e = far(out.choices[j], i); e < d) { d = e; to = int(j); } if (to < 0) return false; x[size_t(to)] += share[size_t(i)]; all += share[size_t(i)]; }
     double best = -1e300; for (const auto& y : out.choices) if (!y.also) best = std::max(best, y.value); for (auto& y : out.choices) y.gap = best - y.value;
-    if (all <= 0) return false; trim(x, all); out.chosen = draw(out.choices, x, q.roll); return out.chosen >= 0;
+    if (all <= 0) return false; trim(tuning, x, all); out.chosen = draw(out.choices, x, q.roll); return out.chosen >= 0;
   }
 
   // ---------------------------------------------------------------- after the hand: what it says about how everybody plays
