@@ -7,7 +7,7 @@
 const fs = require('node:fs'), path = require('node:path'), readline = require('node:readline')
 const { HandLedger } = require('../../app/engine/hand-ledger.js')
 
-const LIMIT_MS = 1500, SEATS = 8, EXAMPLES = 40
+const LIMIT_MS = 1500, SEATS = 8, EXAMPLES = 40, NOTES = 5000
 const MEMORY = 20                        // so many hands of a table are remembered: a game can go on from a save that is a little older than its history
 const CLOCK_MS = 1000                    // a computer corrects its clock now and then; smaller steps back are nobody's fault
 const OLD_CHIPS = 8000000                // with more chips at the table solver 5.39 is not asked any more
@@ -152,7 +152,7 @@ class SessionAudit {
   /** before: `tables` of the result of the session whose saved game goes on here. */
   constructor({ before = null } = {}) {
     this.#before = before
-    this.head = null; this.times = new Times(); this.faults = []; this.found = {}
+    this.head = null; this.times = new Times(); this.faults = []; this.found = {}; this.notes = []      // notes: what the app itself has noted, except finished tournaments
     this.counts = { hands: 0, decisions: 0, actions: 0, tournaments: 0, late: 0, refused: 0, retries: 0, held: 0, events: {}, cut: { hands: 0, decisions: 0 } }
     this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, uncontested: 0 }
   }
@@ -215,6 +215,7 @@ class SessionAudit {
   event(e) {
     const { events } = this.counts, group = e.code.split(':')[0], t = this.#tables.get(e.table)
     events[e.code] = (events[e.code] || 0) + 1
+    if (e.code !== 'tournament' && this.notes.length < NOTES) this.notes.push({ time: e.time, code: e.code, ...(e.table === undefined ? {} : { table: e.table }) })
     if (group === 'late' || group === 'refused') this.counts[group]++
     if (e.table !== undefined && !t) return this.#fault('no-table', e, 'table ' + e.table)
     // a pause needs a game that plays, Resume a pause, "Try again" a table on hold
@@ -480,7 +481,7 @@ class SessionAudit {
     const classes = Object.fromEntries(CLASSES.map((c) => [c, 0])); for (const [kind, n] of Object.entries(this.found)) classes[KINDS[kind][0]] += n
     const { id = null, from = null, build = null, config = null, startedAt = null } = this.head || {}
     return { session: id, from, build, startedAt, config, parts: this.#part, complete: Boolean(this.#end), endedAt: this.#end?.time ?? this.#last?.time ?? null, playedMs: this.#end?.playedMs ?? null, clockSet: this.#steps,
-      counts: this.counts, times: this.times.toJSON(), seen: this.seen, found: this.found, classes, faults: this.faults, tables }
+      counts: this.counts, times: this.times.toJSON(), seen: this.seen, found: this.found, classes, faults: this.faults, notes: this.notes, tables }
   }
 }
 
