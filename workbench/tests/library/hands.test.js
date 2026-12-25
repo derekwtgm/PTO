@@ -37,6 +37,7 @@ test('a hand of the history is kept as it was played, once, and is still there a
 test('a stage of a larger tournament, and a hand of an old version without the chips', async () => {
   const [{ hand: h, decisions }] = (await history(2)).sessions[2].hands, stage = { prizes: [30, 20, 10], others: [{ players: 12, stackBB: 30 }] }, seen = { 1: Array(131).fill(7) }; let answer = { hand: { ...h, seen }, decisions, config: { mode: 'practice', stage } }; const lib = open({ history: { record: async () => answer } })
   const { id } = await lib.ask('POST /api/library/hand/keep', { hand: 1 }), kept = lib.hands.get(id); assert.equal(kept.kind, 'tournament'); assert.deepEqual([kept.rules.prizes, kept.rules.others], [[30, 20, 10], stage.others]); assert.deepEqual(kept.seen, seen)
+  answer = { hand: h, decisions, config: { mode: 'tournament', payouts: 'winner', rake: 5, rakeCap: 3, straddle: true } }; const other = open({ history: { record: async () => answer } }), { id: first } = await other.ask('POST /api/library/hand/keep', { hand: 1 }); assert.deepEqual([other.hands.get(first).kind, other.hands.get(first).rules], ['tournament', { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, straddle: 0 }], 'what is only for cash games does not count')
   answer = { hand: { ...h, players: h.players.map(({ before, ...p }) => p) }, decisions, config: null }; await assert.rejects(lib.ask('POST /api/library/hand/keep', { hand: 1 }), told('no-chips'))
 })
 
@@ -98,6 +99,7 @@ test('title, note, tags, star and hero can be changed; the marks follow, and wro
   change({ hero: null }); assert.equal(lib.hands.summary(lib.hands.get(id)).hero, null); assert.ok(!lib.hands.get(id).marks.some((m) => m.startsWith('position:')))
   for (const [x, code] of [[{ title: 5 }, 'bad-request'], [{ note: 'x'.repeat(5001) }, 'too-long'], [{ tags: 'x' }, 'bad-request'], [{ tags: [5] }, 'bad-request'], [{ tags: Array.from({ length: 21 }, (_, i) => 't' + i) }, 'too-many-tags'], [{ star: 1 }, 'bad-request'], [{ hero: 7 }, 'no-seat']]) assert.throws(() => change(x), told(code)); assert.throws(() => lib.ask('POST /api/library/hand/change', { id: 'nobody', star: true }), (e) => told('no-hand')(e) && e.status === 404)
   assert.equal(change({ title: 'x'.repeat(500) }).hand.title.length, 120); assert.deepEqual(change({}).hand.tags, ['Check-raise', 'cbet', 'a b'])
+  const before = lib.hands.get(id); change({ review: { decisions: [] }, marks: [], origin: 'you', board: [], players: [] }); assert.deepEqual(lib.hands.get(id), before, 'nothing else can be changed from outside')
 })
 
 test('a review: the largest mistake of the hero is found by its word, its size and its mark', () => {
