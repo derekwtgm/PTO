@@ -1,7 +1,7 @@
 // Where the program is started and what is there: from inside a ZIP, twice, from odd folders, with damaged files.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { EXE, NAME, BUTTON, PREFIX, WIN, tools, template, place, sleep, until, win, wine, sha256, read, probe, probeStart, registry, dialog, processesOf } = require('./bench.js')
+const { IN_WINE } = require('../windows/native.js'), { EXE, NAME, BUTTON, PREFIX, WIN, tools, template, place, sleep, until, win, wine, sha256, read, probe, probeStart, registry, dialog, processesOf } = require('./bench.js')
 
 const UNINSTALL = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EightMaxWorkbench'
 const alone = (t) => { const folder = path.join(t.home, 'Temp1_EightMax.zip'); fs.mkdirSync(folder); place(path.join(template, EXE), path.join(folder, EXE)); return folder }
@@ -123,6 +123,7 @@ module.exports = [
 
   ['started through the old short name of the user\'s folder', async (t) => {        // C:\Users\SOMEBO~1 for C:\Users\Somebody Else
     // On Windows itself the user of these tests must have such a name: "runneradmin" is RUNNER~1.
+    if (IN_WINE) return { skipped: 'the user of Wine has no other name for that' }
     const user = WIN ? USER : 'Somebody Else', home = WIN ? HOME : path.join(PREFIX, 'drive_c/users', user), own = WIN ? HOME : 'C:\\users\\' + user, desktop = own + '\\Desktop\\' + NAME, made = WIN ? path.join(home, 'Desktop', NAME) : home
     assert.ok(!WIN || !fs.existsSync(made), made + ' is not of this test'); fs.rmSync(made, { recursive: true, force: true }); t.after.push(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 9, retryDelay: 250 }))
     const folder = await t.folder(path.relative(t.home, path.join(home, 'Desktop', NAME))), short = async (file) => (await probe('short', file)).json, brief = await short(own), program = await short(desktop + '\\' + EXE)

@@ -3,7 +3,7 @@
 // One part of the tests on Windows itself. However it ends, <out>/result.json says so (report.js brings it to the people who read it):
 //   node tests/windows/run.js machine --out <folder> [--width 1920] [--height 1080] [--scale 100] [--guard on]
 //   node tests/windows/run.js system|package|launcher|defender --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>]
-// release: the files that tools/build.sh made; tools: the test programs that tests/windows/tools.sh made on Linux.
+// release: the files that tools/build.sh made; tools: the test programs that tests/windows/tools.sh made on Linux. For trials: --only <group,group>.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
 const native = require('./native.js')
 
@@ -12,7 +12,7 @@ if (!native.WIN || process.env.GITHUB_ACTIONS !== 'true') { console.error('Only 
 
 const ROOT = path.resolve(__dirname, '../..'), NAME = 'EightMax Workbench', [part, ...rest] = process.argv.slice(2), o = {}
 for (let i = 0; i < rest.length; i += 2) o[rest[i].replace(/^--/, '')] = rest[i + 1]
-const OUT = path.resolve(o.out), MINUTES = Number(o.minutes || 30), TABLES = String(o.tables || 10), RELEASE = o.release && path.resolve(o.release), TOOLS = o.tools && path.resolve(o.tools)
+const OUT = path.resolve(o.out), MINUTES = Number(o.minutes || 30), TABLES = String(o.tables || 10), RELEASE = o.release && path.resolve(o.release), TOOLS = o.tools && path.resolve(o.tools), ONLY = o.only ? o.only.split(',') : []
 // A space and a special letter are in every path of these tests, as they can be in the name of a person.
 const BIG = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'EightMax é tests')      // on the runner on drive D:, with a lot of room
 const HOME = path.join(fs.realpathSync.native(os.tmpdir()), 'EightMax é tests')        // on drive C:, where the program is installed. realpath: not RUNNER~1
@@ -70,14 +70,14 @@ const parts = {
   async package() {
     const work = fresh(BIG, 'package'), build = fresh(BIG, 'package build'); native.copy(path.join(TOOLS, 'package'), work); native.copy(RELEASE, path.join(build, 'release'))
     fs.renameSync(portable(fresh(BIG, 'unpacked')), path.join(build, 'program')); let all = none
-    for (const group of ['setup', 'upgrade', 'windows']) all = add(all, tap(group, await run('package-' + group, process.execPath, ['--test', '--test-reporter=tap', path.join(ROOT, 'tests/package', group + '.test.js')], { minutes: MINUTES / 3, env: { PACKAGE_WORK: work, PACKAGE_BUILD: build, PACKAGE_SMALLS: path.join(work, 'smalls') } })))
+    for (const group of ONLY.length ? ONLY : ['setup', 'upgrade', 'windows']) all = add(all, tap(group, await run('package-' + group, process.execPath, ['--test', '--test-reporter=tap', path.join(ROOT, 'tests/package', group + '.test.js')], { minutes: MINUTES / 3, env: { PACKAGE_WORK: work, PACKAGE_BUILD: build, PACKAGE_SMALLS: path.join(work, 'smalls') } })))
     for (const at of fs.readdirSync(work).filter((n) => /^pictures/.test(n))) native.copy(path.join(work, at), path.join(OUT, at))
     return all
   },
   /** The launcher with the stand-in for the service, then with the real program. On drive C:, because start.test.js links and moves folders into the program folder of the user. */
   async launcher() {
     const work = fresh(HOME, 'launcher'); native.copy(path.join(TOOLS, 'launcher'), work)
-    const r = await run('launcher', process.execPath, [path.join(ROOT, 'tests/launcher/run.js'), '--shots', path.join(OUT, 'pictures')], { env: { EMW_WORK: work, EMW_PROGRAM: portable(fresh(HOME, 'portable')) } }), x = json(path.join(work, 'results.json')); if (!x) return lost(r)
+    const r = await run('launcher', process.execPath, [path.join(ROOT, 'tests/launcher/run.js'), ...ONLY, '--shots', path.join(OUT, 'pictures')], { env: { EMW_WORK: work, EMW_PROGRAM: portable(fresh(HOME, 'portable')) } }), x = json(path.join(work, 'results.json')); if (!x) return lost(r)
     fs.copyFileSync(path.join(work, 'results.json'), path.join(OUT, 'launcher.json')); const bad = x.results.filter((t) => !t.ok), left = x.results.filter((t) => t.skipped), strange = left.filter((t) => !known(t.title))
     return { passed: x.results.length - bad.length - left.length, failed: bad.length + strange.length, skipped: left.length, late: r.late, reasons: [...bad.map((t) => t.group + ', ' + t.title + ': ' + short(t.error)), ...strange.map((t) => t.group + ', skipped: ' + t.title)] }
   },

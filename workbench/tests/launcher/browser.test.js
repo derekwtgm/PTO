@@ -12,6 +12,8 @@ async function browser(t, name, { mode = '', works = true } = {}) {
   return { exe, calls: () => read(exe + '.log').split('\n').filter(Boolean).map((l) => ({ process: Number(l.slice(0, l.indexOf(' '))), line: l.slice(l.indexOf(' ') + 1) })), register: () => registry(t, APPS + name + '.exe', null, '"' + win(exe) + '"') }
 }
 const BESIDES = ' --no-first-run --no-default-browser-check --disable-component-update --disable-sync --disable-features=AutofillServerCommunication,AimEnabled,Prewarm'
+/** How the launcher hands over the folder for the data of the browser: in quotes when there is a space in it. */
+const store = (t, name) => { const a = '--user-data-dir=' + win(path.join(t.data, 'browser', name)); return ' ' + (a.includes(' ') ? '"' + a + '"' : a) }
 const open = async () => (await probe('browsers')).json
 const connected = (l) => l.until('the dashboard is there and the window out of the way', (w) => w.minimised && /Dashboard\nOpen/.test(w.all))
 
@@ -22,7 +24,7 @@ module.exports = [
     assert.match(v.all, /Dashboard\nOpen in Microsoft Edge\n/); assert.equal(chrome.calls().length, 0)
     assert.deepEqual(l.received().map((m) => m.op || 'a dashboard'), ['hello', 'hotkey', 'a dashboard'], 'the first dashboard already knows whether the key works')
     const [call] = edge.calls(); assert.equal(edge.calls().length, 1)
-    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + ' --user-data-dir=' + win(path.join(t.data, 'browser/edge')) + BESIDES)
+    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + store(t, 'edge') + BESIDES)
     assert.doesNotMatch(BESIDES, /sandbox|web-security|certificate|isolation|safe-?browsing|background-networking|proxy|remote-debugging/i, 'every protection of the browser stays on')
     assert.deepEqual(await open(), [call.process]); assert.ok(!l.log().includes(l.url.hash.slice(1)), 'the address is in no log')
     await sleep(2700); assert.ok(!read(path.join(t.data, 'browser/dashboard.json')).includes('#') && JSON.parse(read(path.join(t.data, 'browser/dashboard.json'))).process === call.process)
@@ -34,7 +36,7 @@ module.exports = [
     const chrome = await browser(t, 'chrome'); await chrome.register(); const folder = await t.folder()
     if (!WIN) {                                                                // Windows always has the real Edge
       const l = t.start(folder, []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
-      assert.ok(chrome.calls()[0].line.endsWith(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + BESIDES)); await l.close(); await l.end(); fs.rmSync(l.urlFile)
+      assert.ok(chrome.calls()[0].line.endsWith(store(t, 'chrome') + BESIDES)); await l.close(); await l.end(); fs.rmSync(l.urlFile)
     }
     const edge = await browser(t, 'msedge', { works: false }); await edge.register()
     const again = t.start(folder, []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)

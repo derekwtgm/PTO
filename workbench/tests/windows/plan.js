@@ -4,6 +4,7 @@
 //   node tests/windows/plan.js jobs <request.json>                            lines for $GITHUB_OUTPUT: what the jobs of the workflow need
 //   node tests/windows/plan.js check <request.json> <release folder>          is this the build that the request expects?
 //   node tests/windows/plan.js built <exit code> <results> <release folder>   the result of the build job for report.js
+//   node tests/windows/plan.js verdict <folder with the results of all jobs>  what came out; $NEEDS says how the jobs ended
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto')
 
 const PARTS = ['system', 'package', 'launcher', 'defender'], RUNNERS = ['windows-latest', 'windows-2025', 'windows-2022']
@@ -19,13 +20,13 @@ function plan(text) {
   if (r.format !== 'm614-windows-request' || r.version !== 1) wrong('another format'); only(r, ['format', 'version', 'round', 'expect', 'tests', 'long'], 'the request'); number(r.round, 1, 1000, 'round')
   const { build = null, files = {} } = r.expect || {}; only(r.expect || {}, ['build', 'files'], 'expect'); if (build !== null && !/^[0-9a-f]{16}$/.test(build)) wrong('expect.build is no build id'); for (const [f, sum] of Object.entries(files)) if (!/^[\w.-]+$/.test(f) || !/^[0-9a-f]{64}$/.test(sum)) wrong('expect.files, ' + f)
   const tests = (r.tests || []).map((t) => {
-    only(t, ['id', 'part', 'runner', 'scale', 'guard', 'minutes', 'tables'], 'a test'); if (!/^[a-z0-9-]{1,30}$/.test(t.id || '')) wrong('the id of a test has small letters, digits and -')
+    only(t, ['id', 'part', 'runner', 'scale', 'guard', 'minutes', 'tables'], 'a test'); if (!/^[a-z0-9-]{1,30}$/.test(t.id || '') || /^(plan|programs|build|verdict|long.*)$/.test(t.id)) wrong('the id of a test has small letters, digits and -, and is no name of another job: ' + t.id)
     const minutes = number(t.minutes ?? 45, 1, 150, 'minutes of ' + t.id); return { id: t.id, part: one(t.part ?? t.id, PARTS, 'part of ' + t.id), runner: one(t.runner ?? 'windows-latest', RUNNERS, 'runner of ' + t.id), scale: one(t.scale ?? 100, [100, 125, 150], 'scale of ' + t.id), guard: one(t.guard ?? false, [true, false], 'guard of ' + t.id) ? 'on' : 'off', tables: number(t.tables ?? 10, 1, 10, 'tables of ' + t.id), minutes, limit: minutes + AROUND }
   })
   if (new Set(tests.map((t) => t.id)).size !== tests.length) wrong('two tests have the same id')
   let long = null; if (r.long) { only(r.long, ['minutes', 'tables', 'runner', 'guard'], 'long'); const minutes = number(r.long.minutes, 1, LONGEST, 'long.minutes'); long = { minutes, tables: number(r.long.tables ?? 10, 1, 10, 'long.tables'), runner: one(r.long.runner ?? 'windows-latest', RUNNERS, 'long.runner'), guard: one(r.long.guard ?? false, [true, false], 'long.guard') ? 'on' : 'off' } }
   if (!tests.length && !long) wrong('nothing is asked for')
-  return { round: r.round, expect: { build, files }, tests, long, legs: long ? Array.from({ length: LEGS }, (_, i) => i + 1) : [], names: ['build', ...tests.map((t) => t.id), ...(long ? ['long'] : [])] }
+  return { round: r.round, expect: { build, files }, tests, long, legs: long ? Array.from({ length: LEGS }, (_, i) => i + 1) : [], names: ['programs', 'build', ...tests.map((t) => t.id), ...(long ? ['long'] : [])] }
 }
 
 const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
@@ -38,7 +39,17 @@ function differences({ expect }, release) {
   return out
 }
 
-module.exports = { plan, differences }
+/** What came out, one line for each part that was asked for. Only a result that says PASS is one: not a job that ended well without a result, and not one that was cut off. */
+function verdict(folder, needs) {
+  const have = fs.existsSync(folder) ? fs.readdirSync(folder) : [], ended = (job) => (needs[job] ? needs[job].result : 'missing')
+  return JSON.parse(needs.plan.outputs.names).map((name) => {
+    if (name === 'programs') return { name, ok: ended(name) === 'success', text: ended(name) }
+    const from = (name === 'long' ? have.filter((n) => /^results-long-\d+$/.test(n)).sort() : ['results-' + name]).map((n) => read(path.join(folder, n, 'result.json'))).filter(Boolean), r = from.at(-1)      // the last job of the long run counts
+    return r ? { name, ok: r.class === 'PASS', text: r.class + ', ' + r.passed + ' passed, ' + r.failed + ' failed, ' + r.skipped + ' skipped, ' + (r.minutes === null ? '' : r.minutes + ' minutes, ') + 'build ' + r.build + ', ' + r.where } : { name, ok: false, text: 'NO RESULT' + (name === 'build' || name === 'long' ? ', the job: ' + ended(name) : '') }
+  })
+}
+
+module.exports = { plan, differences, verdict }
 
 if (require.main === module) {
   const [what, ...args] = process.argv.slice(2), stop = (text) => { console.error(text); console.log('::error title=request::' + text.replaceAll('\n', ' ')); process.exit(1) }
@@ -51,6 +62,9 @@ if (require.main === module) {
       const [code, results, release] = args, about = read(path.join(release, 'BUILD-IDENTITY.json')), log = fs.readFileSync(path.join(results, 'build.txt'), 'utf8').trimEnd().split('\n'), good = code === '0'
       if (about) for (const f of ['BUILD-IDENTITY.json', 'SHA256SUMS.txt']) if (fs.existsSync(path.join(release, f))) fs.copyFileSync(path.join(release, f), path.join(results, f))
       fs.writeFileSync(path.join(results, 'result.json'), JSON.stringify({ format: 'm614-result', version: 1, part: 'build', class: good ? 'PASS' : 'FAIL', build: about ? about.build : null, where: 'Linux', minutes: null, passed: good ? 1 : 0, failed: good ? 0 : 1, skipped: 0, reasons: good ? [] : log.slice(-8) }, null, 1) + '\n')
-    } else stop('node tests/windows/plan.js jobs|check|built ..., see its first lines')
+    } else if (what === 'verdict') {
+      const list = verdict(args[0], JSON.parse(process.env.NEEDS)), good = list.filter((x) => x.ok), text = good.length + ' of ' + list.length + ' parts passed\n' + list.map((x) => (x.ok ? 'ok     ' : 'NOT OK ') + x.name + ': ' + x.text).join('\n')
+      console.log(text + '\n::' + (good.length === list.length ? 'notice' : 'error') + ' title=verdict::' + text.replaceAll('%', '%25').replaceAll('\n', '%0A')); if (good.length < list.length) process.exitCode = 1
+    } else stop('node tests/windows/plan.js jobs|check|built|verdict ..., see its first lines')
   } catch (e) { stop(e.message) }
 }
