@@ -115,7 +115,7 @@ function gather(lines, from, to) {
       if (is(/\b(?:dead|missed|returning|both|blinds)\b|small\s*(?:&|and|\+|\/)\s*big/)) no(at, 'A player pays a missed blind here. The library has no place for that.')
       const kind = is(/\bantes?\b/) ? 'ante' : is(/\bstraddle/) ? 'straddle' : is(/\bsmall blind\b|\bsb\b/) ? 'sb' : is(/\bbig blind\b|\bbb\b/) ? 'bb' : null
       if (!kind || !amounts.length) no(at, 'It is not clear what this player pays here.')
-      s.posts.push({ p, kind, text: amounts[0], n: at })
+      s.posts.push({ p, kind, text: amounts[0], all, n: at })
     } else if (is(/^folds?\b/)) { own(p, text, at); event('fold') } else if (is(/^checks?\b/)) event('check')
     else if (is(/^calls?\b/)) event('call', { text: amounts[0] ?? null })
     else if (is(/^bets?\b/)) event('raise', { text: amounts[0], bet: true })
@@ -183,7 +183,8 @@ function readLines(lines, from, to, number, habit = habits()) {
   for (const p of players) if (!before.get(p)) no(p.n, 'This player takes part in the hand, but has no chips.')
 
   // the blinds are what was paid. Who had not enough for a whole one paid less, and then the first line knows
-  const paid = (p) => sum(s.posts.filter((x) => x.p === p).map((x) => chips(x.text))), broke = players.some((p) => paid(p) === before.get(p))
+  const paid = (p) => sum(s.posts.filter((x) => x.p === p).map((x) => chips(x.text))), broke = players.some((p) => paid(p) === before.get(p)), odd = s.posts.find((x) => x.all && paid(x.p) !== before.get(x.p))
+  if (odd) no(odd.n, odd.p.name + ' is all-in in the text, but would have ' + say(before.get(odd.p) - paid(odd.p)) + ' left here.')
   const size = (post, told, name) => {
     if (!post && !broke) no(from, 'Nobody pays the ' + name + ' blind in this hand. The library has no place for that.')
     if (post && paid(post.p) < before.get(post.p)) return chips(post.text)

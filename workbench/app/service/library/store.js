@@ -139,6 +139,7 @@ class Store {
 
   /** May something new be taken in now? */
   #usable(more = true) {
+    if (this.#leaving) throw new UserError('library-ending', 'The program is about to end, so nothing more can be saved in the study library.')
     if (this.#newer || this.#closed) throw new UserError(this.#newer ? 'library-newer' : 'library-closed', this.problem)
     if (more && this.#bytes > WAITING) throw new UserError('library-not-saved', this.#failed ? this.problem : 'The study library is still being saved. Wait a moment, then try again.')
   }
