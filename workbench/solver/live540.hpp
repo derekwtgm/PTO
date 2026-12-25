@@ -75,11 +75,13 @@ inline Spot asked(const Table& t, const uint8_t* texture) {
   if (t.street) return situation(t, texture);
   Table u = t; const int p = t.actor;
   if (t.raises) {
-    // The number of the raise that mostly has this size. With few chips the usual sizes take more of them, and with very few there is no second or third one that is not all-in.
+    // The number of the raise that mostly has this size. For a first raise it depends on the chips: with few of them the usual sizes take more, and with very few there is
+    // no second or third raise that is not all-in. A later raise is large because the one before was, and offers the usual price.
     const auto usual = [&](int x) {
+      const double bet = double(t.bet[x]) / t.unit; if (bet <= 1) return 0; if (t.raises - (x != t.aggressor) > 1) return bet <= 6.5 ? 1 : bet <= 17 ? 2 : 3;
       int other = 0, limpers = 0; for (int i = 0; i < SEATS; i++) { if (i != x && t.live() >> i & 1) other = std::max(other, t.stack[i] + t.bet[i]); limpers += t.called >> i & 1 && t.bet[i] == t.unit; }
-      const double bet = double(t.bet[x]) / t.unit, deep = double(std::min(other, t.stack[x] + t.bet[x])) / t.unit;
-      return bet <= 1 ? 0 : deep < 14 || bet <= std::clamp(.14 * deep, 3.4, 6.5) + limpers ? 1 : deep < 30 || bet <= std::clamp(.24 * deep, 8.4, 12.5) + 3.6 * limpers ? 2 : 3;
+      const double deep = double(std::min(other, t.stack[x] + t.bet[x])) / t.unit;
+      return deep < 14 || bet <= std::clamp(.14 * deep, 3.4, 6.5) + limpers ? 1 : deep < 30 || bet <= std::clamp(.24 * deep, 8.4, 12.5) + 3.6 * limpers ? 2 : 3;
     };
     const int a = t.aggressor, mine = t.stack[p] + t.bet[p], size = usual(a), own = (t.raised | t.called) >> p & 1 ? usual(p) + 1 : 0;
     u.raises = int8_t(std::max<int>(t.raises, own));
