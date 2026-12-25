@@ -54,4 +54,13 @@ function hold(file, folder) {
   return to
 }
 
-module.exports = { Journal, put, get, hold, patiently }
+/** Copies a folder with everything in it. Not fs.cpSync: that of Node.js 22 for Windows spoils letters like \u00eb in the names of folders. */
+function copy(from, to) {
+  fs.mkdirSync(to, { recursive: true })
+  for (const x of fs.readdirSync(from, { withFileTypes: true })) {
+    const a = path.join(from, x.name), b = path.join(to, x.name)
+    if (x.isDirectory()) copy(a, b); else if (x.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(a), b); else fs.copyFileSync(a, b)
+  }
+}
+
+module.exports = { Journal, put, get, hold, copy, patiently }

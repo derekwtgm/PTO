@@ -3,7 +3,7 @@
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { Journal, put, get, hold } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps } = require('./stability-steps.js'), { windowsName } = require('./stability-host.js')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName } = require('./stability-host.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -36,6 +36,13 @@ test('a history file stays there after the app has removed it, and with everythi
   const file = place('a.jsonl'), to = place('kept'); fs.mkdirSync(to); fs.writeFileSync(file, '1\n'); const second = hold(file, to); assert.equal(hold(file, to), second); fs.appendFileSync(file, '2\n'); assert.equal(fs.readFileSync(second, 'utf8'), '1\n2\n'); fs.rmSync(file); assert.equal(fs.readFileSync(second, 'utf8'), '1\n2\n'); assert.equal(hold(file, to), null)
   // where the disk knows no second names, there is a copy instead, which follows
   const other = place('b.jsonl'), copy = path.join(to, 'b.jsonl'); fs.writeFileSync(other, '1\n'); fs.writeFileSync(copy, '1\n'); fs.appendFileSync(other, '2\n'); hold(other, to); assert.equal(fs.readFileSync(copy, 'utf8'), '1\n2\n')
+})
+
+test('the program folder is copied with everything in it, whatever the folders are called', () => {
+  const from = place('from'), file = (...x) => { const f = path.join(from, ...x); fs.mkdirSync(path.dirname(f), { recursive: true }); return f }, names = ['app/service/main.js', 'Zo\u00eb & \u4f60\u597d/a b.txt', 'app/solver/mwcli', 'empty/']
+  for (const x of names) if (x.endsWith('/')) fs.mkdirSync(file(x), { recursive: true }); else fs.writeFileSync(file(x), x); if (process.platform !== 'win32') { fs.chmodSync(file('app/solver/mwcli'), 0o755); fs.symlinkSync('app/service', file('link')); names.push('link') }
+  const to = place('to/\u00e9'); copy(from, to); assert.deepEqual(fs.readdirSync(to, { recursive: true }).sort(), fs.readdirSync(from, { recursive: true }).sort()); for (const x of names.slice(0, 3)) assert.equal(fs.readFileSync(path.join(to, x), 'utf8'), x)
+  if (process.platform !== 'win32') { assert.equal(fs.statSync(path.join(to, 'app/solver/mwcli')).mode & 0o777, 0o755); assert.equal(fs.readlinkSync(path.join(to, 'link')), 'app/service') }
 })
 
 // ---- plan
@@ -74,6 +81,29 @@ test('every step of the plan can be done, and allows only what belongs to it', (
   assert.ok(allows('lie', 'refused:bad-reply') && allows('no-solver', 'paused:solver-missing') && allows('dashboard', 'paused:dashboard-closed') && allows('freeze-solver', 'late:late')); assert.ok(!allows('pause', 'refused:crash') && !allows('burst', 'late:late') && !allows('dashboard', 'paused:user') && !allows('freeze-solver', 'late:latest') && !allows('nothing', 'late:late'))
   // solver 5.41 also reads what a finished hand says about the players; that can fail for the same reasons
   assert.ok(['kill-solver', 'lie', 'no-solver', 'no-strategy'].every((k) => allows(k, 'unread:crash')) && allows('freeze-solver', 'unread:late') && !allows('hold', 'unread:late') && !allows('freeze-solver', 'unread:crash'))
+})
+
+// ---- steps
+
+/** An app in Windows: a program in use stays where it is, and a moment without one while tables play is noticed. o: what goes wrong. */
+function windows(o = {}) {
+  let looks = 0; const x = { state: 'running', busy: true, log: [], ...o }, still = (what) => { x.log.push(what); assert.ok(x.state !== 'running' && !x.busy, what + ' while a solver process works') }, view = () => ({ session: { state: x.state, reason: x.state === 'paused' ? { code: x.reason || 'user' } : null, can: { resume: x.state === 'paused' }, totals: { decisions: 9, late: 0, refused: o.unnoticed ? 0 : ++looks } }, solver: { busy: x.busy, status: 'ready' }, tables: [] })
+  const post = async (url) => { const what = url.split('/').at(-1); if (what === 'pause') { if (x.state !== 'running') throw new Error('409'); x.state = 'paused'; setTimeout(() => { x.busy = false }, 80) } if (what === 'resume') { x.state = 'running'; x.busy = true } x.log.push(what) }
+  const host = { solver: '/x/mwcli.exe', aside: place('aside'), request: async (_, url) => post(url), repair: () => { x.log.push('repair'); if (x.file) fs.writeFileSync(x.file, 'x') }, replaceSolver: () => { still('exchange'); return !o.stuck }, restoreSolver: () => still('back'),
+    take: (file) => { if (x.busy) return false; x.log.push('take'); if (o.stuck) return false; fs.rmSync(file); setTimeout(() => { x.state = 'paused'; x.reason = 'solver-missing' }, 100); return true } }
+  const until = async (fits) => { for (let i = 0; i < 200; i++) { if (fits(view())) return view(); await new Promise((r) => setTimeout(r, 10)) } throw new Error('not within 2 s') }
+  return { x, r: { slower: 0.1, host, post, until, state: async () => view(), standIn: () => 'liar' } }
+}
+
+test('the program that gives wrong answers takes the place of the solver while nothing plays, and the real one comes back in the same way', async () => {
+  const order = ['pause', 'exchange', 'resume', 'pause', 'back', 'repair'], a = windows(); assert.ok((await steps.lie(a.r, { ms: 1000 })).refused > 0); assert.deepEqual(a.x.log, order)
+  const b = windows({ unnoticed: true }); await assert.rejects(steps.lie(b.r, { ms: 1000 }), /none of the wrong answers was noticed/); assert.deepEqual(b.x.log, order, 'also when something is wrong')
+  const c = windows({ stuck: true }); await assert.rejects(steps.lie(c.r, { ms: 1000 }), NotTested); assert.deepEqual(c.x.log, ['pause', 'exchange', 'resume'], 'play goes on')
+})
+
+test('a file that a solver process uses is taken away while nothing plays; one that never comes free is "not tested", and play goes on', async () => {
+  const file = place('mwcli.exe'); fs.writeFileSync(file, 'x'); fs.mkdirSync(place('aside'), { recursive: true }); const a = windows({ file }); a.r.host.solver = file; assert.equal((await steps['no-solver'](a.r)).file, 'mwcli.exe'); assert.deepEqual(a.x.log, ['pause', 'take', 'resume', 'repair', 'resume'])
+  const b = windows({ stuck: true }); await assert.rejects(steps['no-solver'](b.r), NotTested); assert.deepEqual(b.x.log, ['pause', 'take', 'resume']); assert.equal(b.x.state, 'running')
 })
 
 // ---- watcher

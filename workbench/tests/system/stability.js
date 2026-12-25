@@ -10,7 +10,7 @@
 // the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
 // More options: --display :96 (Wine), --slower 3 (everything may take so many times as long; 3 for Wine), --liar <file> (lying-solver.cpp as a program).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold } = require('./stability-files.js'), { hostFor, proc, sooner, wait, EXE } = require('./stability-host.js')
+const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, proc, sooner, wait, EXE } = require('./stability-host.js')
 const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
 
 const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
@@ -202,7 +202,7 @@ function prepare(program, work, o) {
   if (fs.existsSync(work) && fs.readdirSync(work).some((x) => x !== 'program')) throw new Error('The work folder must be empty: ' + work)
   fs.rmSync(path.join(work, 'program'), { recursive: true, force: true })      // a copy that was cut off: the plan comes last
   const app = path.join(program, fs.existsSync(path.join(program, 'app')) ? 'app' : '.'), info = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), wine = process.platform !== 'win32' && fs.existsSync(path.join(program, EXE))
-  const plan = makePlan({ ...o, app: require(path.resolve(app, 'service', 'config.js')) }); fs.mkdirSync(work, { recursive: true }); fs.cpSync(program, path.join(work, 'program'), { recursive: true })
+  const plan = makePlan({ ...o, app: require(path.resolve(app, 'service', 'config.js')) }); fs.mkdirSync(work, { recursive: true }); copy(program, path.join(work, 'program'))
   Object.assign(plan, { slower: o.slower || (wine ? 3 : 1), program: { name: info.name, version: info.version, milestone: info.milestone, build: info.build, solver: info.solver.version, solverBuild: info.solver.build } }); put(path.join(work, 'plan.json'), plan); return plan
 }
 

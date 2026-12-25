@@ -71,15 +71,16 @@ const steps = {
     return { noticedMs }
   },
 
+  /** The programs change places while play is paused: Windows does not let go of a program that is in use, and between the two names the app would miss its solver. */
   async lie(r, s) {
-    const program = r.standIn(); if (!r.host.replaceSolver(program)) throw new NotTested('the solver program could not be replaced while it was in use')
+    const program = r.standIn(); await calm(r); const exchanged = r.host.replaceSolver(program); await r.post('/api/session/resume'); if (!exchanged) throw new NotTested('the solver program could not be replaced')
     const a = (await r.state()).session.totals, until = Date.now() + Math.min(12000 * r.slower, Math.max(5000, s.ms / 12)); let released = 0, v
     try {
       while (Date.now() < until) {
         await wait(300); v = await r.state(); if (v.session.state === 'paused' && v.session.can.resume) await r.host.request('POST', '/api/session/resume', {}); if (v.session.state !== 'running') continue
         for (const g of v.tables) if (g.held) { released++; await r.host.request('POST', '/api/table/release', { table: g.id }) }
       }
-    } finally { r.host.restoreSolver(); r.host.repair() }
+    } finally { try { await calm(r) } catch { /* paused already, or it does not answer: the real solver comes back all the same */ } r.host.restoreSolver(); r.host.repair() }
     const b = v.session.totals, n = b.refused + b.late - a.refused - a.late; must(n > 0, 'none of the wrong answers was noticed'); return { decisions: b.decisions - a.decisions, refused: b.refused - a.refused, late: b.late - a.late, released }
   },
 
@@ -119,10 +120,13 @@ const steps = {
   },
 }
 
+/** Pauses play and waits until no solver process works any more. */
+async function calm(r) { await r.post('/api/session/pause'); await r.until((v) => !v.solver.busy, 3000 * r.slower, 'no solver process works after Pause'); await wait(500) }
+
 /** Takes a file away while tables play. The app must pause and say why; the file comes back through "Repair files". */
 async function without(r, file) {
   if (!r.host.take(file)) {      // Windows: always in use by one of the tables
-    await r.post('/api/session/pause'); await r.until((v) => !v.solver.busy, 3000, 'no solver process works after Pause'); await wait(500); if (!r.host.take(file, 100)) throw new NotTested('the file could not be moved: ' + path.basename(file)); await r.post('/api/session/resume')
+    await calm(r); const gone = r.host.take(file, 100); await r.post('/api/session/resume'); if (!gone) throw new NotTested('the file could not be moved: ' + path.basename(file))
   }
   const began = performance.now(), v = await r.until((x) => x.session.state === 'paused' && x.session.reason.code !== 'user', 20000 * r.slower, 'play pauses when ' + path.basename(file) + ' is missing'), ms = Math.round(performance.now() - began); must(/^solver-/.test(v.session.reason.code), 'paused because of ' + v.session.reason.code)
   await wait(500); r.host.repair(); await r.until((x) => x.session.can.resume && x.solver.status === 'ready', 90000 * r.slower, 'the solver is ready again after the repair'); must(fs.existsSync(file), 'the file did not come back'); fs.rmSync(path.join(r.host.aside, path.basename(file)), { force: true })
