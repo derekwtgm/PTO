@@ -380,7 +380,7 @@ struct Live {
     auto& c = out.choices; const size_t m = c.size(); size_t best = 0; for (size_t k = 0; k < m; k++) if (!c[k].also && (c[best].also || c[k].value > c[best].value)) best = k;
     if (out.method[0] != 'l') {
       for (auto& x : c) x.gap = c[best].value - x.value;
-      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::hypot(c[k].noise, c[lead].noise) + .5 * tau(0)) { c[k].learned = a.learned; c[lead].leads = false; c[k].leads = true; } }
+      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::sqrt(c[k].noise * c[k].noise + c[lead].noise * c[lead].noise) + .5 * tau(0)) { c[k].learned = a.learned; c[lead].leads = false; c[k].leads = true; } }
     }
     std::vector<double> x(m, 0.); double all = 0; for (size_t k = 0; k < m; k++) if (c[k].leads && !c[k].also) { x[k] = std::max<double>(c[k].learned, met && out.method[0] == 'l' ? 0 : tuning.floor) * (c[k].gap > 0 ? expOf(-c[k].gap / tau(c[k].noise)) : 1); all += x[k]; }
     if (all <= 0) { x[best] = all = 1; } trim(x, all); out.chosen = draw(c, x, q.roll);

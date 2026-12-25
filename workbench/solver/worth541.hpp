@@ -27,8 +27,8 @@ struct Money {
       for (const auto& f : field) if (f.first > 0 && f.second > 0) {
         const double rate = f.first * scale * t, stay = expOf(-rate), go = rate < 1e-5 ? rate * (1 - rate / 2) : 1 - stay; if (go * f.second < 1e-17) continue;
         if (f.second <= 6) { for (int k = 0; k < f.second; k++) { for (int i = places - 1; i > 0; i--) many[size_t(i)] = many[size_t(i)] * stay + many[size_t(i - 1)] * go; many[0] *= stay; } continue; }
-        const int most = std::min(places - 1, f.second); chance.assign(size_t(most) + 1, 0.); const double odds = std::log2(go) + 1.4426950408889634 * rate; double c = -1.4426950408889634 * rate * f.second;      // many equal players: the binomial distribution
-        for (int k = 0; k <= most; k++) { chance[size_t(k)] = c < -200 ? 0 : exp2of(c); c += std::log2(double(f.second - k) / (k + 1) + 1e-300) + odds; }
+        const int most = std::min(places - 1, f.second); chance.assign(size_t(most) + 1, 0.); const double odds = logOf(go) + 1.4426950408889634 * rate; double c = -1.4426950408889634 * rate * f.second;      // many equal players: the binomial distribution
+        for (int k = 0; k <= most; k++) { chance[size_t(k)] = c < -200 ? 0 : exp2of(c); c += logOf(double(f.second - k) / (k + 1) + 1e-300) + odds; }
         std::fill(next.begin(), next.end(), 0.); for (int k = 0; k <= most; k++) if (chance[size_t(k)] > 0) for (int i = 0; i + k < places; i++) next[size_t(i + k)] += many[size_t(i)] * chance[size_t(k)];
         many.swap(next);
       }

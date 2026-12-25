@@ -20,6 +20,11 @@ inline double exp2of(double x) {      // 2^x
   const uint64_t b = uint64_t(int64_t(whole) + 1023) << 52; double p; std::memcpy(&p, &b, 8); return s * p;
 }
 inline double expOf(double x) { return exp2of(x * 1.4426950408889634); }
+/** Base-2 logarithm with full precision, the same on every system. */
+inline double logOf(double x) {
+  uint64_t b; std::memcpy(&b, &x, 8); int e = int(b >> 52) - 1023; b = (b & 0xfffffffffffffull) | 0x3ff0000000000000ull; double m; std::memcpy(&m, &b, 8); if (m > 1.4142135623730951) { m *= .5; e++; }
+  const double z = (m - 1) / (m + 1), q = z * z; double s = 0; for (int k = 25; k > 0; k -= 2) s = s * q + 1. / k; return e + 2.8853900817779268 * z * s;
+}
 
 // ---------------------------------------------------------------- how good a group of hands is: the share of better hands
 
