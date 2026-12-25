@@ -24,7 +24,7 @@ function shell(args, env) {
 const isShell = (file) => /powershell\.exe$/i.test(String(file)), node = process.execPath, { spawn, spawnSync } = child
 child.spawnSync = (file, args, options = {}) => { if (!isShell(file)) return spawnSync(file, args, options); try { shell(args, options.env || process.env); return { status: 0, stdout: '', stderr: '' } } catch (error) { return { status: 1, stdout: '', stderr: String(error.stack) } } }
 child.spawn = (file, args, options = {}) => { if (!isShell(file)) return spawn(file, args, options); return spawn(node, [__filename, ...args], options) }
-if (require.main === module) shell(process.argv.slice(2), process.env)
+if (path.resolve(process.argv[1] || '') === __filename) { shell(process.argv.slice(2), process.env); process.exit(0) }      // not require.main: it was loaded before already
 
 // Playwright: connect instead of start.
 const load = Module._load

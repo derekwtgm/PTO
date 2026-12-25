@@ -30,7 +30,9 @@ mkdir -p "$work/prefix"
 for font in 'Segoe UI' 'Segoe UI Semibold'; do "${wine[@]}" "$wine64" reg add 'HKCU\Software\Wine\Fonts\Replacements' /v "$font" /d 'Liberation Sans' /f </dev/null >>"$work/wineboot.log" 2>&1; done
 script=run.js
 if [ "$part" = long ]; then script=long.js; set -- "$@" --work "$(there "$work/long")"; else set -- "$part" "$@"; fi
-set +e
-"${wine[@]}" "$wine64" "$inputs/windows/node.exe" "$(there "$here/$script")" "$@" --release "$(there "$release")" --tools "$(there "$tools")" --out "$(there "$work/results")" </dev/null
-exit $?
+set +e      # the output goes to a file, because Node.js for Windows cannot use a pipe of Linux
+"${wine[@]}" "$wine64" "$inputs/windows/node.exe" "$(there "$here/$script")" "$@" --release "$(there "$release")" --tools "$(there "$tools")" --out "$(there "$work/results")" </dev/null >"$work/output.txt" 2>&1
+code=$?
+cat "$work/output.txt"
+exit $code
 }
