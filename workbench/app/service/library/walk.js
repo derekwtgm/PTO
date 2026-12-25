@@ -121,7 +121,7 @@ function complete(raw) {
   for (const w of winners) won[w.seat] = w.amount
   const hand = { sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, anteType: h.ante ? h.anteType : 'none', straddle: h.straddle, dealer: h.dealer, you: h.you, board: h.board.slice(), pot: L.pot, rake: h.rake,
     players: h.players.slice().sort((a, b) => a.seat - b.seat).map((p) => ({ seat: p.seat, position: names.get(p.seat), ...(p.name && { name: p.name }), cards: p.cards && p.cards.slice(), before: p.before, ...forced[p.seat], stack: L.p[p.seat].stack + back[p.seat] + won[p.seat] })),
-    actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...(whole(h.actions[i].ms) && { ms: h.actions[i].ms }) })),
+    actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...((h.actions[i].ms === null || whole(h.actions[i].ms)) && { ms: h.actions[i].ms }) })),
     winners: winners.map((w) => { const cards = showdown && h.players.find((p) => p.seat === w.seat).cards; return { seat: w.seat, position: names.get(w.seat), amount: w.amount, ...(cards && { hand: madeOf(strength(cards, h.board)) }) } }), showdown }
   hand.text = h.unfinished ? 'The hand is not finished' : result(hand, hand.winners)
   if (h.unfinished) hand.unfinished = true
