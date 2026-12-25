@@ -295,7 +295,7 @@ async function solver(o, report) {
     const compiler = linux ? quote(spawnSync('sh', ['-c', 'command -v g++'], { encoding: 'utf8' }).stdout.trim()) : mingw + ' -static'
     script(path.join(dir, 'bin/g++'), ['for a in "$@"; do [ "$last" = -o ] && out=$a; last=$a; done', compiler + ' "$@" || exit 1',
       linux ? 'mv "$out" "$out.program"' : 'mv "$out.exe" "$out.program.exe"', 'cp ' + quote(path.join(dir, 'start')) + ' "$out"'])
-    script(path.join(dir, 'start'), [(linux ? '"$0.program"' : quote(o.wine) + ' "$0.program.exe"') + ' > ' + quote(numbers), 'code=$?', 'cat ' + quote(numbers), 'exit $code'])
+    script(path.join(dir, 'start'), [(linux ? '"$0.program"' : 'env -u TMPDIR ' + quote(o.wine) + ' "$0.program.exe"') + ' > ' + quote(numbers), 'code=$?', 'cat ' + quote(numbers), 'exit $code'])
     const icm = await twice(() => run('python3', [path.join(checks, 'check-icm.py')], { cwd: checks, out: of(p, 'check-icm.out'), err: of(p, 'check-icm.err'),
       env: { ...(linux ? env : o.wineEnv), TMPDIR: env.TMPDIR, PATH: path.join(dir, 'bin') + ':' + env.PATH, PYTHONDONTWRITEBYTECODE: '1' } }), [of(p, 'check-icm.out'), of(p, 'check-icm.err')])
     result.icm[p] = { ...icm, ...(icm.exit === 0 && { result: json(of(p, 'check-icm.out')) }) }

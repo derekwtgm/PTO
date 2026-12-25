@@ -10,7 +10,7 @@ real PC can show is in section 5 of the progress report.
 
 | File | What was tested | Where |
 |---|---|---|
-| `solver.txt` | The new solver 5.40: rules, a small game with a known solution, what it believes about the others, example hands | Linux, real solver |
+| `solver.txt` | The new solver 5.40: rules, a small game with a known solution, what it believes about the others, example hands, the old way of 5.39 inside it | Linux, real solver |
 | `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, connection to the solver | Linux. A few tests with the real solver, the others with a stand-in or none |
 | `service.txt` | Local web server, saved games and choices, replay, self-checks, settings, "Test this PC", Solver study | Linux |
 | `dashboard.txt` | Every page of the dashboard, most of them with a stand-in for the service | Linux, Chromium |
@@ -24,7 +24,8 @@ real PC can show is in section 5 of the progress report.
 | `stability.txt`, `stability.json` | Long run with ten tables: one session over a third of the time, then many short ones. All rules are checked in every state, and the history files after every session | Linux |
 | `style.json` | How solver 5.40 and the old 5.39 play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
 | `matches.json`, `matches.txt` | Solver 5.40 against 5.39, against simple ways to play, and against its own learned strategy without playing hands to the end. A measurement, nothing to pass | Linux |
-| `regression/` | The tests of milestone 6.6, 6.10 and of the solver 5.39 | Linux and Wine |
+| `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux |
+| `regression-windows/` | A shorter run of the same tests with the Windows programs | Wine |
 | `build.txt` | What the build program wrote while it made these files | Linux |
 | `report-values.json` | The numbers printed in the progress report, collected from the results above | |
 
