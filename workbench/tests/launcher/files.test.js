@@ -2,7 +2,7 @@
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib')
 const { execFileSync } = require('node:child_process')
-const { EXE, template, win, wine, sha256, read, probeStart } = require('./bench.js')
+const { EXE, WIN, template, win, wine, sha256, read, probeStart } = require('./bench.js')
 const { parse } = require('../../tools/pack.js')
 const { list } = require('../../tools/tree.js')
 
@@ -79,14 +79,15 @@ module.exports = [
     const folder = await t.folder(), at = (f) => path.join(folder, f)
     t.replace(at('app/ui/app.js'), 'wrong'); fs.chmodSync(at('app/ui/app.js'), 0o444)
     fs.writeFileSync(at('app/ui/app.js.0123abcd.emw-new'), 'half')
-    // In Wine the extra stream of a file is a second file with this name.
-    const marks = ['app/service/main.js:Zone.Identifier', 'repair.dat:Zone.Identifier', EXE + ':Zone.Identifier', 'app/solver/mwcli.exe:Zone.Identifier']
+    // In Wine the extra stream of a file is a second file with this name. In Windows it belongs to the file, so also to all its hard links: here only to files of this folder.
+    const marked = ['app/service/main.js', 'repair.dat', EXE, 'app/solver/mwcli.exe'], marks = marked.map((f) => f + ':Zone.Identifier'), there = (m) => read(at(m)).includes('ZoneId=3')
+    for (const f of marked) t.replace(at(f), fs.readFileSync(at(f)))
     for (const m of marks) fs.writeFileSync(at(m), '[ZoneTransfer]\nZoneId=3\n')
     await t.headless(folder, ['--check'])
-    assert.ok(marks.every((m) => fs.existsSync(at(m))), '--check only looks')
+    assert.ok(marks.every(there), '--check only looks')
     const r = await t.headless(folder, ['--repair'])
     assert.equal(r.code, 0, r.result.text); complete(folder)
-    assert.ok(!marks.some((m) => fs.existsSync(at(m))), 'the marks are gone')
+    assert.ok(!marks.some(there), 'the marks are gone')
   }],
 
   ['repair.dat is missing, empty, cut off or not ours', async (t) => {
@@ -128,9 +129,14 @@ module.exports = [
 
   ['a read-only program folder', async (t) => {
     const folder = await t.folder(); fs.rmSync(path.join(folder, 'app/ui/app.js'))
-    execFileSync('mount', ['--bind', folder, folder]); t.after.push(() => execFileSync('umount', [folder]))
-    execFileSync('mount', ['-o', 'remount,ro,bind', folder])
-    assert.throws(() => fs.writeFileSync(path.join(folder, 'x'), ''), /EROFS/)
+    if (WIN) {                                                                // as in "C:\Program Files": everybody may read, nobody may write
+      const rights = (...what) => execFileSync('icacls', [folder, ...what], { stdio: 'pipe' }); t.after.push(() => rights('/remove:d', '*S-1-1-0'))
+      rights('/deny', '*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA,DC)')
+    } else {
+      execFileSync('mount', ['--bind', folder, folder]); t.after.push(() => execFileSync('umount', [folder]))
+      execFileSync('mount', ['-o', 'remount,ro,bind', folder])
+    }
+    assert.throws(() => fs.writeFileSync(path.join(folder, 'x'), ''), WIN ? /EPERM|EACCES/ : /EROFS/)
     assert.equal((await t.headless(folder, ['--check'])).code, 1)
     const r = await t.headless(folder, ['--repair'])
     assert.equal(r.code, 1); wellFormed(r); assert.deepEqual(problems(r), [['app/ui/app.js', 'repair-failed']])
@@ -138,6 +144,7 @@ module.exports = [
   }],
 
   ['no space left on the drive', async (t) => {
+    if (WIN) return { skipped: 'needs a drive of 8 KB, which only Linux makes' }
     const folder = await t.folder(), ui = path.join(folder, 'app/ui'); fs.rmSync(ui, { recursive: true }); fs.mkdirSync(ui)
     execFileSync('mount', ['-t', 'tmpfs', '-o', 'size=8k', 'none', ui]); t.after.push(() => execFileSync('umount', [ui]))
     fs.writeFileSync(path.join(ui, 'other.bin'), Buffer.alloc(4096))
@@ -176,7 +183,7 @@ module.exports = [
     for (const [i, name] of names.entries()) {
       const folder = await t.folder(name + '/EightMax Workbench'), repair = i >= names.length - 2      // the two hardest also get something to repair
       if (repair) fs.rmSync(path.join(folder, 'app/service/main.js'))
-      const r = await t.headless(folder, [repair ? '--repair' : '--check'], { cwd: ['/usr', t.home, path.dirname(folder)][i % 3] })
+      const r = await t.headless(folder, [repair ? '--repair' : '--check'], { cwd: [WIN ? 'C:\\Windows' : '/usr', t.home, WIN && path.dirname(folder).length > 250 ? t.home : path.dirname(folder)][i % 3] })
       assert.equal(r.code, 0, name + ': ' + (r.result && r.result.text)); assert.deepEqual(r.result.restored, repair ? ['app/service/main.js'] : []); complete(folder)
     }
     return names.length + ' folders, the longest with ' + win(path.join(t.home, names.at(-1), 'EightMax Workbench/app/service/main.js')).length + ' characters'

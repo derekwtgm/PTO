@@ -1,11 +1,13 @@
 // Where the program is started and what is there: from inside a ZIP, twice, from odd folders, with damaged files.
 'use strict'
-const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, NAME, BUTTON, PREFIX, tools, template, sleep, until, win, wine, sha256, read, probe, probeStart, registry, dialog, processesOf } = require('./bench.js')
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { EXE, NAME, BUTTON, PREFIX, WIN, tools, template, place, sleep, until, win, wine, sha256, read, probe, probeStart, registry, dialog, processesOf } = require('./bench.js')
 
 const UNINSTALL = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EightMaxWorkbench'
-const alone = (t) => { const folder = path.join(t.home, 'Temp1_EightMax.zip'); fs.mkdirSync(folder); fs.linkSync(path.join(template, EXE), path.join(folder, EXE)); return folder }
-const programs = path.join(PREFIX, 'drive_c/users', process.env.USER || 'root', 'AppData/Local/Programs')
+const alone = (t) => { const folder = path.join(t.home, 'Temp1_EightMax.zip'); fs.mkdirSync(folder); place(path.join(template, EXE), path.join(folder, EXE)); return folder }
+/** The user's own folder: where this test finds it, and what Windows calls it. */
+const USER = WIN ? path.basename(os.homedir()) : process.env.USER || 'root', HOME = WIN ? os.homedir() : 'C:\\users\\' + USER
+const programs = WIN ? path.join(process.env.LOCALAPPDATA, 'Programs') : path.join(PREFIX, 'drive_c/users', USER, 'AppData/Local/Programs')
 const asksForZip = async (t, l) => {
   const v = await until('the message', 8000, () => l.view('Incomplete'))
   assert.equal(v.headline, 'Please extract the ZIP file first'); assert.match(v.body, /not here\. This happens when it is started from inside the ZIP file\.\n\n1\. .*Exit.*\n2\. .*Extract All.*\n3\. .*folder EightMax Workbench\.\n4\. /s)
@@ -36,14 +38,14 @@ module.exports = [
     await registry(t, UNINSTALL, 'InstallLocation', 'C:\\no such folder')
     const none = t.start(zip, []); await asksForZip(t, none); none.child.kill('SIGKILL'); await none.ended
     fs.mkdirSync(usual, { recursive: true }); t.after.push(() => fs.rmSync(usual, { recursive: true, force: true }))
-    fs.linkSync(path.join(template, EXE), path.join(usual, EXE))                          // the remains of an installation
+    place(path.join(template, EXE), path.join(usual, EXE))                                // the remains of an installation
     for (const p of processesOf(t.home)) process.kill(p.id, 'SIGKILL')
     const rest = t.start(zip, []); await asksForZip(t, rest); for (const p of processesOf(t.home)) process.kill(p.id, 'SIGKILL'); await rest.ended
     fs.rmSync(usual, { recursive: true }); fs.renameSync(await t.folder('whole'), usual)
     const l = t.start(zip); assert.equal(await l.end(), 0); await until('ready', 10000, () => read(l.urlFile))
-    assert.equal(l.services()[0].argv[0], 'C:\\users\\' + (process.env.USER || 'root') + '\\AppData\\Local\\Programs\\EightMax Workbench\\app\\runtime\\node.exe')
+    assert.equal(l.services()[0].argv[0], HOME + '\\AppData\\Local\\Programs\\EightMax Workbench\\app\\runtime\\node.exe')
     // people send the logs to others, so the name of the user's folder must not be in them; also not when it comes in two pieces
-    const own = 'C:\\Users\\' + (process.env.USER || 'root'); for (const part of ['at ' + own.slice(0, 11), own.slice(11) + '\\x.js, file:///' + own.replaceAll('\\', '/') + '/y.js\nlast words']) { await l.request('POST', '/errors', part); await sleep(200) }
+    const own = 'C:\\Users\\' + USER; for (const part of ['at ' + own.slice(0, 11), own.slice(11) + '\\x.js, file:///' + own.replaceAll('\\', '/') + '/y.js\nlast words']) { await l.request('POST', '/errors', part); await sleep(200) }
     assert.equal((await wine(path.join(usual, EXE), ['--quit', '--data', win(t.data)])).code, 0)
     assert.match(l.log(), /Started: .*, folder ~\\AppData\\Local\\Programs\\EightMax Workbench\r\n/); assert.match(l.serviceLog(), /at ~\\x\.js, file:\/\/\/~\/y\.js\nlast words/); assert.doesNotMatch(l.log() + l.serviceLog(), /\busers\b/i)
   }],
@@ -111,7 +113,7 @@ module.exports = [
     assert.ok((await l.view()).all.includes(win(folder))); await l.close(); assert.equal(await l.end(), 0)
   }],
 
-  ['paths far beyond 260 characters', async (t) => {
+  ['paths far beyond 260 characters', async (t) => {        // on Windows itself the program can only be started through its old short name then
     const deep = ['p'.repeat(100), 'q'.repeat(100), 'r'.repeat(60)].join('/'), folder = await t.folder(deep + '/' + NAME), data = path.join(t.home, 'd'.repeat(150), 'e'.repeat(120))
     fs.rmSync(path.join(folder, 'app/ui/app.js'))
     const l = t.start(folder, ['--no-browser'], { data }); await l.ready()
@@ -120,15 +122,16 @@ module.exports = [
   }],
 
   ['started through the old short name of the user\'s folder', async (t) => {        // C:\Users\SOMEBO~1 for C:\Users\Somebody Else
-    const user = 'Somebody Else', home = path.join(PREFIX, 'drive_c/users', user), own = 'C:\\users\\' + user, desktop = own + '\\Desktop\\' + NAME
-    fs.rmSync(home, { recursive: true, force: true }); t.after.push(() => fs.rmSync(home, { recursive: true, force: true }))
+    // On Windows itself the user of these tests must have such a name: "runneradmin" is RUNNER~1.
+    const user = WIN ? USER : 'Somebody Else', home = WIN ? HOME : path.join(PREFIX, 'drive_c/users', user), own = WIN ? HOME : 'C:\\users\\' + user, desktop = own + '\\Desktop\\' + NAME, made = WIN ? path.join(home, 'Desktop', NAME) : home
+    assert.ok(!WIN || !fs.existsSync(made), made + ' is not of this test'); fs.rmSync(made, { recursive: true, force: true }); t.after.push(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 9, retryDelay: 250 }))
     const folder = await t.folder(path.relative(t.home, path.join(home, 'Desktop', NAME))), short = async (file) => (await probe('short', file)).json, brief = await short(own), program = await short(desktop + '\\' + EXE)
     assert.match(brief, /^C:\\users\\\w*~\w+$/i); assert.ok(program.startsWith(brief + '\\') && /\\\w*~\w+\.exe$/i.test(program), program)
-    const l = t.start(folder, undefined, { env: { USER: user }, program }); await l.ready()
+    const l = t.start(folder, undefined, { env: WIN ? {} : { USER: user }, program }); await l.ready()
     assert.equal(l.services()[0].argv[1], desktop + '\\app\\service\\main.js'); assert.ok((await l.view()).all.includes('Program folder\n' + desktop + '\n'), 'with its real names from now on')
     await l.request('POST', '/errors', ['', brief + '\\x.js', JSON.stringify(brief + '\\x.js'), 'file:///' + brief.replaceAll('\\', '/').toLowerCase() + '/x.js', own + '\\x.js', ''].join('\n')); await sleep(200)
     await l.close(); assert.equal(await l.end(), 0)
-    assert.match(l.log(), /Started: .*, folder ~\\Desktop\\EightMax Workbench\r\n/); assert.match(l.serviceLog(), /\n~\\x\.js\n"~\\\\x\.js"\nfile:\/\/\/~\/x\.js\n~\\x\.js\n/); assert.doesNotMatch(l.log() + l.serviceLog(), /\busers\b|some/i)
+    assert.match(l.log(), /Started: .*, folder ~\\Desktop\\EightMax Workbench\r\n/); assert.match(l.serviceLog(), /\n~\\x\.js\n"~\\\\x\.js"\nfile:\/\/\/~\/x\.js\n~\\x\.js\n/); assert.doesNotMatch(l.log() + l.serviceLog(), /\busers\b/i); for (const name of WIN ? [user, path.basename(brief)] : ['some']) assert.ok(!(l.log() + l.serviceLog()).toLowerCase().includes(name.toLowerCase()), name)
     return program
   }],
 

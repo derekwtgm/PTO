@@ -1,13 +1,13 @@
 // The dashboard window: which browser, how it is called, and what happens when it is closed. The browsers are stand-ins.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, tools, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
+const { EXE, WIN, tools, place, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
 
 const APPS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\'
 /** Installs a stand-in under the name of a browser. Its folder has a space and brackets, like the real ones. */
 async function browser(t, name, { mode = '', works = true } = {}) {
   const folder = path.join(t.home, 'Program Files (x86)', name), exe = path.join(folder, name + '.exe'); fs.mkdirSync(folder, { recursive: true })
-  if (works) fs.linkSync(path.join(tools, 'fake-browser.exe'), exe); else fs.writeFileSync(exe, 'no program')
+  if (works) place(path.join(tools, 'fake-browser.exe'), exe); else fs.writeFileSync(exe, 'no program')
   if (mode) fs.writeFileSync(exe + '.mode', mode)
   return { exe, calls: () => read(exe + '.log').split('\n').filter(Boolean).map((l) => ({ process: Number(l.slice(0, l.indexOf(' '))), line: l.slice(l.indexOf(' ') + 1) })), register: () => registry(t, APPS + name + '.exe', null, '"' + win(exe) + '"') }
 }
@@ -31,15 +31,18 @@ module.exports = [
   }],
 
   ['Google Chrome when Edge is missing or does not start', async (t) => {
-    const chrome = await browser(t, 'chrome'); await chrome.register()
-    const l = t.start(await t.folder(), []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
-    assert.ok(chrome.calls()[0].line.endsWith(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + BESIDES)); await l.close(); await l.end()
-    const edge = await browser(t, 'msedge', { works: false }); await edge.register(); fs.rmSync(l.urlFile)
-    const again = t.start(path.join(t.home, 'EightMax Workbench'), []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)
+    const chrome = await browser(t, 'chrome'); await chrome.register(); const folder = await t.folder()
+    if (!WIN) {                                                                // Windows always has the real Edge
+      const l = t.start(folder, []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
+      assert.ok(chrome.calls()[0].line.endsWith(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + BESIDES)); await l.close(); await l.end(); fs.rmSync(l.urlFile)
+    }
+    const edge = await browser(t, 'msedge', { works: false }); await edge.register()
+    const again = t.start(folder, []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)
     await again.close(); assert.equal(await again.end(), 0)
   }],
 
   ['the standard browser when neither is there, and none at all', async (t) => {
+    if (WIN) return { skipped: 'Microsoft Edge and Google Chrome are installed here' }
     const other = await browser(t, 'other'), key = 'HKLM\\Software\\Classes\\http\\shell\\open\\command', before = /REG_\w+\s+(.*\S)/.exec((await wine('reg', ['query', key, '/ve'])).out)?.[1]
     await registry(t, key, null, '"' + win(other.exe) + '" "%1"'); if (before) t.after.unshift(() => wine('reg', ['add', key, '/ve', '/d', before, '/f']))     // Wine looks only here
     const l = t.start(await t.folder(), []); await l.ready(); const v = await connected(l); assert.match(v.all, /Open in your browser/)

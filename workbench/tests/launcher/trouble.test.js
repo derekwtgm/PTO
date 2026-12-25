@@ -1,7 +1,7 @@
 // The launcher with a fake service that misbehaves.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, BUTTON, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf } = require('./bench.js')
+const { EXE, BUTTON, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf, memoryOf } = require('./bench.js')
 
 const gone = async (t, l) => { await sleep(100); assert.deepEqual(processesOf(t.home).map((p) => p.line), [], 'no process is left'); assert.ok(!l.log().includes(l.url.hash.slice(1)) && !l.serviceLog().includes(l.url.hash.slice(1)), 'the secret is in no log') }
 const running = async (t, options) => { const folder = await t.folder(), l = t.start(folder, ['--no-browser'], options); await l.ready(); return l }
@@ -27,7 +27,7 @@ module.exports = [
     for (let i = 0; i < 10; i++) await l.say('{"ev":"status","state":"dancing","text":"' + 'x'.repeat(500) + '","dashboards":0}\nnonsense\n'.repeat(500))
     await l.say('z'.repeat(5e6)); await l.say('\n{"ev":"status","state":"stopped","text":"Fine\\n again \\u202e","dashboards":1,"playing":false}\n')
     const after = await l.until('messages still arrive', (w) => w.headline === 'Fine again')
-    const memory = Number(/VmRSS:\s+(\d+)/.exec(read('/proc/' + processesOf(l.folder).find((p) => p.line.includes(EXE)).id + '/status'))[1]) >> 10
+    const memory = memoryOf(processesOf(l.folder).find((p) => p.line.includes(EXE)).id)
     assert.ok(memory < 120, memory + ' MB'); assert.ok(after && l.log().length < 6000, 'the log stays short: ' + l.log().length)
     await l.close(); assert.equal(await l.end(), 0); assert.match(l.log(), /Ignored from the service: \d+ unknown lines, 3 lines that were too long/); await gone(t, l)
     return memory + ' MB of memory afterwards'
