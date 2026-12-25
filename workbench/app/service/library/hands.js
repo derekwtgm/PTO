@@ -3,13 +3,16 @@
 // again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
 const { createHash } = require('node:crypto')
 const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
-const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js')
+const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js')
 
 const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
 const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
 /** What else is kept of a hand when it is known: where it comes from, and what the simulator knew about the players at that time. */
-const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'place', 'unit']
+const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'unit']
 const LONG = { title: 120, note: 5000, tag: 40, tags: 20 }, LIMIT = 50, MOST_LISTED = 500
+const LARGEST = 4e6, LEFT_OUT = 5000, SLICE = 10      // bytes of a text; reasons in one answer; milliseconds of reading or writing before other work has its turn
+const FORMS = { text: ['txt', 'text/plain; charset=utf-8'], csv: ['csv', 'text/csv; charset=utf-8'], json: ['json', 'application/json; charset=utf-8'] }
+const ORIGIN = { simulator: 'Simulator', you: 'Played by you', import: 'Added from a text', training: 'Training', platform: 'Bot platform' }, KIND = { cash: 'Cash game', tournament: 'Tournament' }
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), two = (x) => Math.round(x * 100) / 100
 const no = (code, message, status = 400) => { throw refusal(status, code, message) }
 const badRequest = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
@@ -151,6 +154,47 @@ function create(ctx) {
       tags: [...all.values()].sort((a, b) => a.id.localeCompare(b.id)), marks: [...MARKS.values()].filter((m) => marks.has(m.id)).map(({ id, name, group }) => ({ id, name, group, hands: marks.get(id) })) })
   }
 
+  // ---- texts and files
+
+  /** Gives other work its turn now and then: the tables must not wait for a long text. */
+  function breather() { let since = performance.now(); return async () => { if (performance.now() - since > SLICE) { await new Promise(setImmediate); since = performance.now() } } }
+
+  /**
+   * Adds the hands of a text (text.js): { added, same (were there already), skipped: [{ line, reason }], ids (of the added ones) }. When there is no room for
+   * more, the first ones that fitted stay.
+   */
+  async function read(text) {
+    if (typeof text !== 'string') badRequest()
+    if (Buffer.byteLength(text) > LARGEST) no('too-large', 'This text is larger than 4 MB. Divide it, and add the parts one after the other.', 413)
+    if (!text.trim()) no('no-text', 'There is no text here. Paste the text of a finished hand, or choose a file.')
+    const out = { added: 0, same: 0, skipped: [], ids: [] }, rest = breather(); let more = 0, last = 0
+    for (const x of T.read(text)) {
+      let { reason } = x, over = false
+      if (x.made) try { const { id, fresh } = take(x.about, x.made); if (fresh) { out.added++; out.ids.push(id) } else out.same++ } catch (e) {
+        if (e.name !== 'UserError') throw e
+        over = e.code.startsWith('library-'); reason = e.message + (over ? ' The hands of this text from here on were not added.' : '')      // the library is full, or nothing more can be saved
+      }
+      if (reason) { last = x.line; if (out.skipped.length < LEFT_OUT) out.skipped.push({ line: x.line, reason }); else more++ }
+      if (over) break; await rest()
+    }
+    if (more) out.skipped.push({ line: last, reason: 'There were ' + more.toLocaleString('en-US') + ' more parts that could not be used. This is the last one.' })
+    return out
+  }
+
+  /** The hands of these ids, or those that fit the filters, as one file. names: with the names of the players? */
+  async function write(q) {
+    const form = q.get('form') || 'json', ids = words(q, 'ids'); if (!Object.hasOwn(FORMS, form)) badRequest()
+    const list = ids.length ? ids.map((id) => store.brief(id)).filter(Boolean) : find(q), names = q.get('names') ? /^(1|true|yes)$/.test(q.get('names')) : form === 'json'; if (!list.length) no('no-hands', 'There is no hand to save.', 404)
+    const table = T.csv({ origins: ORIGIN, kinds: KIND }), pieces = [], rest = breather(); let open = form === 'csv' ? table.head() : form === 'json' ? T.JSON_HEAD : '', first = true
+    for (const { id } of list) {
+      await rest(); const h = get(id); if (!h) continue      // deleted a moment ago
+      open += form === 'csv' ? table.line(summary(h), h.note) : form === 'json' ? (first ? '' : ',\n') + T.writeJson(h, { names }) : (first ? '' : '\r\n') + T.writeText(h, numberOf(h), { names }); first = false
+      if (open.length > 1e6) { pieces.push(Buffer.from(open)); open = '' }
+    }
+    if (form === 'json') open += T.JSON_END
+    return { download: { name: 'EightMax-hands.' + FORMS[form][0], type: FORMS[form][1], data: Buffer.concat([...pieces, Buffer.from(open)]) } }
+  }
+
   const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }
   const routes = {
     'GET /api/library/hands': (q) => { const list = find(q), offset = count(q.get('offset'), 0, 1e9, 0); return { total: list.length, hands: list.slice(offset, offset + count(q.get('limit'), 1, MOST_LISTED, LIMIT)).map(lineOf) } },
@@ -161,6 +205,8 @@ function create(ctx) {
       const { id, fresh } = take(fromHistory(found)); return { id, same: !fresh }
     },
     'POST /api/library/hand/change': ({ id, title, note, tags, star, hero }) => { need(id); return { hand: summary(change(id, { title, note, tags, star, hero })) } },
+    'POST /api/library/import': ({ text }) => read(text),
+    'GET /api/library/export': write,
     'POST /api/library/hand/delete': ({ ids }) => { if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) badRequest(); return { deleted: remove(ids) } },
   }
 

@@ -7,7 +7,14 @@ const { UserError } = require('../errors.js'), { inBlinds } = require('../decisi
 
 const SEATS = 8, STREETS = ['preflop', 'flop', 'turn', 'river'], CARDS = [0, 3, 4, 5]
 const MADE = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
-const sum = (list) => list.reduce((a, b) => a + b, 0), chips = (n) => n.toLocaleString('en-US')
+const sum = (list) => list.reduce((a, b) => a + b, 0)
+/** A sum in the money of the text a hand comes from: 250 with the unit { factor: 100, sign: '$' } is "$2.50". Without a unit these are the chips. */
+function shown(x, unit) {
+  if (!unit) return String(x)
+  const text = String(Number((x / unit.factor).toFixed(Math.round(Math.log10(unit.factor))))); return unit.sign + (unit.sign && /\.\d$/.test(text) ? text + '0' : text)
+}
+/** The same for a sentence. */
+const chipsOf = (h) => (x) => (h.unit ? shown(x, h.unit) : x.toLocaleString('en-US'))
 /** What two cards and five shared ones make, as a number: the larger one wins. */
 const strength = (cards, board) => EM.evaluate([...cards, ...board])
 const madeOf = (value) => MADE[Math.floor(value / 15 ** 5)]
@@ -38,7 +45,7 @@ function begin(h) {
  * Throws Impossible for an action that was not possible at this place, for missing cards and for a hand that is not over.
  */
 function walk(h) {
-  const L = begin(h), names = positionsOf(h.players.map((p) => p.seat), h.dealer), steps = [], who = (seat) => names.get(seat) || 'Seat ' + (seat + 1)
+  const chips = chipsOf(h), L = begin(h), names = positionsOf(h.players.map((p) => p.seat), h.dealer), steps = [], who = (seat) => h.players.find((p) => p.seat === seat)?.name || names.get(seat) || 'Seat ' + (seat + 1)
   const deal = (step) => {
     while (L.status === 'awaiting-board') {
       const have = L.board.length, need = have ? 1 : 3, cards = h.board.slice(have, have + need)
@@ -56,7 +63,7 @@ function walk(h) {
     if (a.type === 'call' && canCheck) no(who(seat) + ' cannot call here: there is no bet.', step)
     if (raise && !canRaise) no(who(seat) + ' cannot raise here.', step)
     if (raise && (a.amount < minRaiseTo || a.amount > maxRaiseTo)) no(who(seat) + ' cannot ' + (L.currentBet ? 'raise to ' : 'bet ') + chips(a.amount) + ' here: possible is ' + (minRaiseTo < maxRaiseTo ? 'from ' + chips(minRaiseTo) + ' to ' : 'only ') + chips(maxRaiseTo) + '.', step)
-    const s = { step, seat, position: who(seat), street: STREETS[L.street], pot: L.pot, toCall: canCheck ? 0 : callAmount, currentBet: L.currentBet, bet, stack, players: L.live.length, legal: { canCheck, callAmount: canCheck ? 0 : callAmount, canRaise, minRaiseTo: canRaise ? minRaiseTo : 0, maxRaiseTo: canRaise ? maxRaiseTo : 0 }, type: a.type, amount: raise ? a.amount : 0 }
+    const s = { step, seat, position: names.get(seat), street: STREETS[L.street], pot: L.pot, toCall: canCheck ? 0 : callAmount, currentBet: L.currentBet, bet, stack, players: L.live.length, legal: { canCheck, callAmount: canCheck ? 0 : callAmount, canRaise, minRaiseTo: canRaise ? minRaiseTo : 0, maxRaiseTo: canRaise ? maxRaiseTo : 0 }, type: a.type, amount: raise ? a.amount : 0 }
     try { L.apply({ seat, type: a.type, amount: s.amount }) } catch { no('This action of ' + who(seat) + ' is not possible.', step) }
     s.paid = stack - p.stack; s.allIn = p.stack === 0 && s.paid > 0; steps.push(s)
   })
@@ -71,7 +78,7 @@ function walk(h) {
  * follows from the cards, or because everybody else has folded. grain: the smallest sum of the game in chips, for pots that cannot be divided evenly.
  */
 function settle(h, L, grain = 1) {
-  const { pots, refunds } = L.pots(), left = sum(pots.map((p) => p.amount)) - h.rake, live = L.live, hole = Array(SEATS).fill(null), end = h.actions.length, back = Array(SEATS).fill(0)
+  const chips = chipsOf(h), { pots, refunds } = L.pots(), left = sum(pots.map((p) => p.amount)) - h.rake, live = L.live, hole = Array(SEATS).fill(null), end = h.actions.length, back = Array(SEATS).fill(0)
   for (const p of h.players) hole[p.seat] = p.cards
   for (const r of refunds) back[r.seat] += r.amount
   if (left < 0) no('More was taken from the pot than was in it.', end)
@@ -144,4 +151,4 @@ function frames(hand) {
   return list
 }
 
-module.exports = { SEATS, STREETS, CARDS, MADE, Impossible, positionsOf, begin, walk, settle, complete, steps, frames, strength, madeOf, whole, isCards }
+module.exports = { SEATS, STREETS, CARDS, MADE, Impossible, positionsOf, begin, walk, settle, complete, steps, frames, strength, madeOf, shown, whole, isCards }
