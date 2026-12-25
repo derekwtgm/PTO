@@ -2,7 +2,7 @@
 // The page "Study library" (docs/design-6.14.md 3 and 4): the frame with its parts and the line of a calculation, and the list of the hands
 // with its filters, with what can be done with chosen hands, and with hands from a text. One hand and its review: library-review.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), { registerHooks } = require('node:module')
-const { ui, FAILED_REQUEST } = require('./browser.js')
+const { ui, FAILED_REQUEST } = require('./browser.js'), { until, still } = require('./library-service.js')
 
 registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
 
@@ -63,10 +63,10 @@ ui('Esc closes what is open first, and only the next press stops', { scene: 'lib
 })
 
 ui('the same state writes nothing, in every part', { scene: 'library' }, async (d) => {
-  await open(d); d.f.library.add('review', 'Work', () => 'Done.'); d.f.push(); await d.says('.library-work', 'Work'); await d.page.waitForTimeout(500)
+  await open(d); d.f.library.add('review', 'Work', () => 'Done.'); d.f.push(); await d.says('.library-work', 'Work'); await still(d)
   await d.page.evaluate(() => { window.seen = []; new MutationObserver((l) => window.seen.push(...l.map((m) => m.type + ' ' + (m.attributeName || '') + ' ' + (m.target.className || m.target.parentElement?.className || m.target.tagName)))).observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }) })
   for (const name of ['hands', 'review', 'explorer', 'ranges', 'training', 'progress']) {
-    await part(d, name); await d.page.waitForTimeout(300); await d.page.evaluate(() => { window.seen = [] })
+    await part(d, name); await still(d); await d.page.evaluate(() => { window.seen = [] })
     for (let i = 0; i < 4; i++) { d.f.rev++; d.f.push(); await d.drawn() }
     assert.deepEqual(await d.page.evaluate(() => window.seen), [], name)
   }
@@ -102,7 +102,7 @@ ui('search and filters: the service is asked for exactly this, the chips can be 
   for (const [id, value, q] of [['kind', 'cash', { kind: 'cash' }], ['origin', 'import', { origin: 'import' }], ['loss', '0.5', { loss: '0.5' }]]) { await d.page.selectOption('#library-' + id, value); await now(q); await d.page.selectOption('#library-' + id, ''); await now({}) }
   assert.ok(await d.page.locator('#library-origin option', { hasText: 'Added from a text (' + library.hands.filter((h) => h.origin === 'import').length + ')' }).count() === 1)
   await d.page.click('.switch:has(#library-star)'); await now({ star: '1' }); await d.page.click('.switch:has(#library-star)'); await now({})
-  await d.page.selectOption('#library-days', '1'); await d.page.waitForFunction(() => /chosen/.test(document.querySelector('.library-filter summary').textContent)); assert.equal(Number(last().from), new Date().setHours(0, 0, 0, 0)); await d.page.selectOption('#library-days', '7'); await d.page.waitForTimeout(200); assert.equal(Number(last().from), new Date().setHours(0, 0, 0, 0) - 6 * 864e5)
+  const day = new Date().setHours(0, 0, 0, 0); await d.page.selectOption('#library-days', '1'); await until(() => Number(last().from) === day); await d.says('.library-filter summary', 'Filters (1 chosen)'); await d.page.selectOption('#library-days', '7'); await until(() => Number(last().from) === day - 6 * 864e5)
   await d.page.click('#library-clear'); await now({}); await d.$('library-text').fill('nothing like this'); await counts(d, 0); await d.says('.library-list .empty', 'No hand fits these filters.'); assert.equal(await d.page.locator('.library-tools').isVisible(), false); await d.clean('no hand fits')
 })
 
@@ -197,10 +197,10 @@ ui('a hand of the page History is kept in the library, once, and can be opened t
 ui('late answers never take the place of newer ones; without a connection the list stays, and it goes on by itself', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
   await open(d); await counts(d, 64); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r })
   d.f.answer = async (req, res) => { if (req.url.includes('origin=you')) await gate; return real(req, res) }      // the answer comes when the newer one has long been there
-  await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); const late = d.page.waitForResponse((r) => r.url().includes('origin=you')); free(); await (await late).finished(); await d.page.waitForTimeout(300); await counts(d, n)
+  await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); const late = d.page.waitForResponse((r) => r.url().includes('origin=you')); free(); await (await late).finished(); await still(d); await counts(d, n)
   // something changed in the library: the open list asks again by itself, the closed one does not
   const before = asked(d).length; d.f.library.hands.find((h) => h.origin === 'import').title = 'Changed by another window'; d.f.library.changed(); d.f.push(); await d.says('.kept', 'Changed by another window'); assert.equal(asked(d).length, before + 1)
-  await d.tab('help'); d.f.library.changed(); d.f.push(); await d.drawn(); await d.page.waitForTimeout(400); assert.equal(asked(d).length, before + 1); await d.tab('library'); await d.page.waitForTimeout(300); assert.equal(asked(d).length, before + 2)
+  await d.tab('help'); d.f.library.changed(); d.f.push(); await d.drawn(); await d.page.waitForTimeout(400); assert.equal(asked(d).length, before + 1); await d.tab('library'); await until(() => asked(d).length > before + 1); await still(d); assert.equal(asked(d).length, before + 2)
   await d.f.vanish(); await d.page.waitForFunction(() => document.documentElement.dataset.link === 'lost'); await d.page.selectOption('#library-origin', ''); await d.says('.library-list .problem', 'The app did not answer.'); assert.equal((await rows(d)).length, n); await d.f.comeBack(); await counts(d, 64); assert.equal(await d.page.locator('.library-list .problem').isVisible(), false)
 })
 

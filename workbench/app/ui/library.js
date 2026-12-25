@@ -173,7 +173,7 @@ function createHands({ tell, online, goTo, go }) {
 
   function create(h) {
     const v = { h }, box = el('input', { type: 'checkbox', onchange: () => { if (box.checked) chosen.add(v.h.id); else chosen.delete(v.h.id); drawChosen() } })
-    const star = el('button', { type: 'button', class: 'star', onclick: () => press(star, async () => { await post('/api/library/hand/change', { id: v.h.id, star: v.h.star !== true }); v.h = { ...v.h, star: v.h.star !== true }; fill(v, v.h) }, tell) }, icon('star'))
+    const star = el('button', { type: 'button', class: 'star', onclick: () => press(star, async () => { const yes = v.h.star !== true; await post('/api/library/hand/change', { id: v.h.id, star: yes }); fill(v, { ...v.h, star: yes }); if (busy) load() }, tell) }, icon('star'))      // a list that was asked for before that would bring the old star back
     const cards = el('span'), seat = el('span', { class: 'seat-name' }), title = el('b'), text = el('span'), meta = el('span', { class: 'meta' }), board = el('span', { class: 'shared' }), figure = (name) => { const value = el('span'); return { value, node: el('span', { class: 'figure', 'data-name': name }, el('span', { class: 'sr' }, name + ' '), value) } }, pot = figure('Pot'), result = figure('Result'), worst = figure('Largest mistake')
     const open = el('button', { type: 'button', class: 'open', onclick: () => go('review', v.h.id) }, el('span', { class: 'mine' }, cards, seat), el('span', { class: 'what' }, el('span', { class: 'result-line' }, title, text), meta), board, pot.node, result.node, worst.node)
     return Object.assign(v, { node: el('li', { 'data-key': h.id }, el('label', { class: 'tick' }, box), star, open), box, star, cards, seat, title, text, meta, board, pot, result, worst })

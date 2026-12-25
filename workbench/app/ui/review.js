@@ -16,9 +16,9 @@ export const nameOf = (hand) => { const h = obj(hand); return str(h.title) || (n
 export function createReview({ tell, online, go, part }) {
   let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, asked = 0, last = 0, pause = 0      // id: the hand that was asked for; data: the one on the table
   const player = createPlayer({ id: 'study', other: (way) => { const to = part('hands')?.beside(obj(data?.hand).id)[way]; if (to) open(to) }, stepped: (frame) => decisions.at(arr(frame.actions).length - 1), silent })
-  const decisions = createDecisions({ tell, online, toStep }), notes = createNotes({ tell, online, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
+  const decisions = createDecisions({ tell, online, toStep }), notes = createNotes({ tell, online, renew, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
-  const star = el('button', { type: 'button', class: 'star', id: 'study-star', onclick: () => press(star, async () => { const { hand } = data, yes = hand.star !== true; await post('/api/library/hand/change', { id: hand.id, star: yes }); hand.star = yes; draw() }, tell) }, icon('star'))
+  const star = el('button', { type: 'button', class: 'star', id: 'study-star', onclick: () => press(star, async () => { const { id: of } = data.hand, yes = data.hand.star !== true; await post('/api/library/hand/change', { id: of, star: yes }); if (data?.hand.id === of) data.hand.star = yes; renew(of); draw() }, tell) }, icon('star'))
   const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), words = el('p'), choose = button('Choose a hand', () => go('hands'), { id: 'study-choose' }), none = el('section', { class: 'study-none' }, el('h2', {}, 'No hand is open'), words, choose)
   const heading = el('h2', {}, 'Kept calculations'), scroll = el('div', { class: 'scroll' }, Object.values(views)), side = el('section', { class: 'panel study-side', 'aria-label': 'About this hand' }, el('div', { class: 'study-head' }, heading, tabs, star), problem, scroll), node = el('div', { class: 'one-hand' }, none, player.node, side)
   tabs.addEventListener('change', (e) => { view = e.target.value; draw() })
@@ -27,6 +27,8 @@ export function createReview({ tell, online, go, part }) {
   function silent(frame) { const [head, text] = without(frame); return head === 'No values for this step' ? ['No values from the game', 'The hand was not played here, or what the solver thought was not kept. "Review" shows what it thinks now.'] : head === 'The hand begins' ? [head, 'The next step shows the first action.'] : [head, text] }
   /** Shows the table right after this decision. */
   function toStep(step) { const at = player.hand ? player.hand.frames.findIndex((f) => arr(f.actions).length === step + 1) : -1; if (at >= 0) player.go(at) }
+  /** Something was changed here. What was asked for before that is old now, and would show for a moment what was there before. */
+  function renew(of) { if (busy && of === id) load() }
   function leave() { asked++; id = null; data = null; drawn = ''; busy = false; player.set(null); draw() }
 
   function open(what) {
@@ -219,30 +221,31 @@ function createKeeper({ tell, online }) {
 
 // ---- what the user writes about the hand, and where it comes from
 
-function createNotes({ tell, online, gone }) {
-  let hand = null, names = null, open = false, quiet = 0
+function createNotes({ tell, online, renew, gone }) {
+  let hand = null, names = null, open = false, quiet = 0, lost = false      // lost: something was not saved because the app did not answer
   const title = el('input', { type: 'text', id: 'note-title', maxlength: '120', autocomplete: 'off' }), note = el('textarea', { id: 'note-text', rows: '5', maxlength: '5000' }), tags = el('input', { type: 'text', id: 'note-tags', maxlength: '900', autocomplete: 'off', 'aria-describedby': 'note-hint' }), told = el('p', { class: 'fine', role: 'status' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), again = button('Try to save again', () => press(again, store, tell), { id: 'note-again', hidden: true, 'data-busy': 'Saving' })
-  const hero = el('select', { id: 'note-hero', onchange: () => press(hero, async () => { await post('/api/library/hand/change', { id: hand.id, hero: hero.value === '' ? null : Number(hero.value) }); put(told, 'Saved.') }, tell) }), facts = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); facts[name] = { text, node }; return node }
+  const hero = el('select', { id: 'note-hero', onchange: () => press(hero, async () => { const { id } = hand, seat = hero.value === '' ? null : Number(hero.value); await post('/api/library/hand/change', { id, hero: seat }); renew(id); if (hand?.id === id) { hand.hero = seat; put(told, 'Saved.') } }, tell).then(() => { hero.value = looked() }) }), facts = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); facts[name] = { text, node }; return node }
   const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
-  const drop = asking('Delete this hand', () => 'Delete this hand with its notes? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [hand.id] }); gone() }, tell))
+  const drop = asking('Delete this hand', () => 'Delete this hand with its notes? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [hand.id] }); clearTimeout(quiet); hand = null; gone() }, tell))
   const node = el('div', { class: 'study-view' }, field('Title', title), field('Note', note), field('Your tags', tags), el('p', { class: 'hint', id: 'note-hint' }, 'Separate several tags with commas, for example: river, big pot. What you write is saved by itself.'), told, wrong, again, field('The player you look at', hero), el('h3', {}, 'About this hand'), list, named, people, drop.node)
 
   const words = () => ({ title: title.value.trim(), note: note.value.trim(), tags: [...new Set(tags.value.split(',').map((x) => x.trim().replace(/^#/, '')).filter(Boolean))] }), was = () => ({ title: str(hand.title), note: str(hand.note), tags: arr(hand.tags).filter((x) => str(x)) }), unsaved = () => !!hand && JSON.stringify(words()) !== JSON.stringify(was())
   /** Saves what was written. When this is not possible the words stay in the fields, and the reason is told. */
   async function store() {
-    clearTimeout(quiet); if (!unsaved()) { show(wrong, false); show(again, false); return }
+    clearTimeout(quiet); lost = false; if (!unsaved()) { show(wrong, false); show(again, false); return }
     const mine = hand, now = words()
-    try { await post('/api/library/hand/change', { id: mine.id, ...now }); Object.assign(mine, now); if (hand?.id === mine.id) { Object.assign(hand, now); put(told, 'Saved.'); show(wrong, false); show(again, false) } } catch (e) {
-      const text = e instanceof AppError ? e.message : 'Something went wrong in this window.'; if (hand?.id !== mine.id) tell('What you wrote about "' + nameOf(mine) + '" was not saved. ' + text); else { put(told, ''); put(wrong, 'This was not saved yet. ' + text); show(wrong, true); show(again, true) }
+    try { await post('/api/library/hand/change', { id: mine.id, ...now }); Object.assign(mine, now); renew(mine.id); if (hand?.id === mine.id) { Object.assign(hand, now); put(told, 'Saved.'); show(wrong, false); show(again, false) } } catch (e) {
+      const text = e instanceof AppError ? e.message : 'Something went wrong in this window.'; if (hand?.id !== mine.id) tell('What you wrote about "' + nameOf(mine) + '" was not saved. ' + text); else { lost = e.code === 'no-answer'; put(told, ''); put(wrong, 'This was not saved yet. ' + text); show(wrong, true); show(again, true) }
       if (!(e instanceof AppError)) console.error(e)
     }
   }
   // when a field is left, and when no key is pressed for a moment: the window can be closed at any time
   for (const f of [title, note, tags]) { f.addEventListener('change', store); f.addEventListener('input', () => { put(told, ''); clearTimeout(quiet); quiet = setTimeout(() => { if (online()) store() }, QUIET_MS) }) }
 
+  const looked = () => (arr(obj(hand).players).some((p) => obj(p).seat === hand.hero) ? String(hand.hero) : '')
   function draw() {
-    if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, me = players.find((p) => p.seat === hand.hero), won = (p) => (hand.unfinished === true || num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before), foreign = players.some((p) => str(p.name))
-    keyed(hero, [['', 'Nobody'], ...players.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.you ? ' (you played this seat)' : '')])], ([v]) => 'o' + v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, w]) => put(v.node, w)); const seat = me ? String(me.seat) : ''; if (hero.value !== seat && document.activeElement !== hero) hero.value = seat
+    if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, won = (p) => (hand.unfinished === true || num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before), foreign = players.some((p) => str(p.name))
+    keyed(hero, [['', 'Nobody'], ...players.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.you ? ' (you played this seat)' : '')])], ([v]) => 'o' + v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, w]) => put(v.node, w)); if (hero.value !== looked() && document.activeElement !== hero && !hero.hasAttribute('aria-busy')) hero.value = looked()
     const marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
     for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand).replace('Blinds', 'blinds')].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
     show(named, foreign); if (reveal.checked !== open) reveal.checked = open
@@ -252,7 +255,7 @@ function createNotes({ tell, online, gone }) {
   }
   return {
     node,
-    enable() { able(again, online()); able(hero, online()); drop.able(online()) },
+    enable() { able(again, online()); able(hero, online()); drop.able(online()); if (lost && online()) store() },
     set(next, fresh) {
       if (fresh && unsaved()) store()      // it belongs to the hand before
       const keep = !fresh && unsaved(), typed = document.activeElement; hand = next; const now = was()

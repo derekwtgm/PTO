@@ -173,4 +173,9 @@ class Library {
   file(q) { const ids = (q.get('ids') || '').split(',').filter(Boolean), list = ids.length ? this.hands.filter((h) => ids.includes(h.id)) : this.wanted(q), form = q.get('form'); return { name: 'EightMax-hands.' + (form === 'text' ? 'txt' : form), type: { json: 'application/json', csv: 'text/csv; charset=utf-8', text: 'text/plain; charset=utf-8' }[form], body: list.map((h) => h.id).join('\n') } }
 }
 
-module.exports = { Library, marksOf }
+/** Waits until something is true in the stand-in. */
+const until = async (f) => { for (const end = Date.now() + 15000; !f(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error('Not reached: ' + f) }
+/** Waits until the page "Study library" has written nothing for a moment, so that everything it has asked for has arrived, also on a slow machine. */
+const still = (d) => d.page.evaluate(() => new Promise((r) => { let timer; const done = () => { watch.disconnect(); r() }, again = () => { clearTimeout(timer); timer = setTimeout(done, 400) }, watch = new MutationObserver(again); watch.observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }); again() }))
+
+module.exports = { Library, marksOf, until, still }
