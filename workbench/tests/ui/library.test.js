@@ -27,9 +27,9 @@ ui('six parts: each one is made when it is opened for the first time, and only t
   await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.match(await d.text('.library > :visible'), /^Your own ranges/)
 })
 
-ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library' }, async (d) => {
+ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library', setup: (f) => { f.library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' } } }, async (d) => {
   const line = '.library-work', { library } = d.f, begin = (text) => { library.add('compare', text, () => {}); d.f.push() }
-  library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' }; await open(d); assert.equal(await d.page.locator(line).isVisible(), false, 'old news')
+  await open(d); d.f.push(); await d.drawn(); assert.equal(await d.page.locator(line).isVisible(), false, 'old news')
   begin('First work'); await d.says(line, 'First work'); library.work(0.4); d.f.push(); await d.page.waitForFunction(() => Math.abs(document.querySelector('.library-work progress').value - 0.4) < 0.001); await d.clean('a calculation')
   await part(d, 'training'); assert.equal(await d.page.locator(line).isVisible(), true, 'it can be seen in every part')
   library.finish(); d.f.push(); await d.says(line, 'Finished: first work.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'good'); await d.clean('it is over'); assert.equal(await d.page.locator(line + ' progress').isVisible(), false)

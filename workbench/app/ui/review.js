@@ -6,7 +6,7 @@ import { createPlayer, without } from './player.js'
 import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Judgement, Holding, Result } from './values.js'
 
 const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET), NEWEST = '5.41'
-const SOON_MS = 300, AGAIN_MS = 2500, MANY = 50      // how soon a hand is asked for again after a change and after a failure; so many kept calculations are listed at first
+const SOON_MS = 300, AGAIN_MS = 2500, QUIET_MS = 2000, MANY = 50      // how soon a hand is asked for again after a change and after a failure; after this time without a key a note is saved; so many kept calculations are listed at first
 const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
 const field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
 /** What a hand is called: its title, or where it was played. */
@@ -220,30 +220,31 @@ function createKeeper({ tell, online }) {
 // ---- what the user writes about the hand, and where it comes from
 
 function createNotes({ tell, online, gone }) {
-  let hand = null, names = null, open = false
+  let hand = null, names = null, open = false, quiet = 0
   const title = el('input', { type: 'text', id: 'note-title', maxlength: '120', autocomplete: 'off' }), note = el('textarea', { id: 'note-text', rows: '5', maxlength: '5000' }), tags = el('input', { type: 'text', id: 'note-tags', maxlength: '900', autocomplete: 'off', 'aria-describedby': 'note-hint' }), told = el('p', { class: 'fine', role: 'status' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), again = button('Try to save again', () => press(again, store, tell), { id: 'note-again', hidden: true, 'data-busy': 'Saving' })
   const hero = el('select', { id: 'note-hero', onchange: () => press(hero, async () => { await post('/api/library/hand/change', { id: hand.id, hero: hero.value === '' ? null : Number(hero.value) }); put(told, 'Saved.') }, tell) }), facts = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); facts[name] = { text, node }; return node }
   const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
   const drop = asking('Delete this hand', () => 'Delete this hand with its notes? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [hand.id] }); gone() }, tell))
-  const node = el('div', { class: 'study-view' }, field('Title', title), field('Note', note), field('Your tags', tags), el('p', { class: 'hint', id: 'note-hint' }, 'Separate several tags with commas, for example: river, big pot. What you write is saved when you leave the field.'), told, wrong, again, field('The player you look at', hero), el('h3', {}, 'About this hand'), list, named, people, drop.node)
+  const node = el('div', { class: 'study-view' }, field('Title', title), field('Note', note), field('Your tags', tags), el('p', { class: 'hint', id: 'note-hint' }, 'Separate several tags with commas, for example: river, big pot. What you write is saved by itself.'), told, wrong, again, field('The player you look at', hero), el('h3', {}, 'About this hand'), list, named, people, drop.node)
 
   const words = () => ({ title: title.value.trim(), note: note.value.trim(), tags: [...new Set(tags.value.split(',').map((x) => x.trim().replace(/^#/, '')).filter(Boolean))] }), was = () => ({ title: str(hand.title), note: str(hand.note), tags: arr(hand.tags).filter((x) => str(x)) }), unsaved = () => !!hand && JSON.stringify(words()) !== JSON.stringify(was())
   /** Saves what was written. When this is not possible the words stay in the fields, and the reason is told. */
   async function store() {
-    if (!unsaved()) { show(wrong, false); show(again, false); return }
+    clearTimeout(quiet); if (!unsaved()) { show(wrong, false); show(again, false); return }
     const mine = hand, now = words()
     try { await post('/api/library/hand/change', { id: mine.id, ...now }); Object.assign(mine, now); if (hand?.id === mine.id) { Object.assign(hand, now); put(told, 'Saved.'); show(wrong, false); show(again, false) } } catch (e) {
       const text = e instanceof AppError ? e.message : 'Something went wrong in this window.'; if (hand?.id !== mine.id) tell('What you wrote about "' + nameOf(mine) + '" was not saved. ' + text); else { put(told, ''); put(wrong, 'This was not saved yet. ' + text); show(wrong, true); show(again, true) }
       if (!(e instanceof AppError)) console.error(e)
     }
   }
-  for (const f of [title, note, tags]) { f.addEventListener('change', store); f.addEventListener('input', () => put(told, '')) }
+  // when a field is left, and when no key is pressed for a moment: the window can be closed at any time
+  for (const f of [title, note, tags]) { f.addEventListener('change', store); f.addEventListener('input', () => { put(told, ''); clearTimeout(quiet); quiet = setTimeout(() => { if (online()) store() }, QUIET_MS) }) }
 
   function draw() {
     if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, me = players.find((p) => p.seat === hand.hero), won = (p) => (hand.unfinished === true || num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before), foreign = players.some((p) => str(p.name))
     keyed(hero, [['', 'Nobody'], ...players.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.you ? ' (you played this seat)' : '')])], ([v]) => 'o' + v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, w]) => put(v.node, w)); const seat = me ? String(me.seat) : ''; if (hero.value !== seat && document.activeElement !== hero) hero.value = seat
     const marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
-    for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand)].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
+    for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand).replace('Blinds', 'blinds')].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
     show(named, foreign); if (reveal.checked !== open) reveal.checked = open
     keyed(people, players, (p) => p.seat, () => { const who = el('b'), name = el('span', { class: 'name' }), chips = el('span'), cards = el('span', { class: 'shown-cards' }), hidden = el('span', { class: 'meta' }, 'cards not known'), end = el('span', { class: 'gain' }); return { who, name, chips, cards, hidden, end, node: el('li', {}, who, name, chips, cards, hidden, end) } }, (v, p) => {
       put(v.who, str(p.position, 'Seat ' + (p.seat + 1))); put(v.name, foreign && open ? str(p.name) : ''); show(v.name, !!v.name.textContent); put(v.chips, bb(p.before, size) + BB); const two = arr(p.cards).length === 2; lay(v.cards, two ? p.cards : []); show(v.cards, two); show(v.hidden, !two); put(v.end, gain(won(p), size)); attr(v.end, 'data-tone', won(p) > 0 ? 'good' : null)
