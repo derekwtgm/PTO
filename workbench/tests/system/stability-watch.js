@@ -62,13 +62,13 @@ class Watch {
     if (this.#playing && v && t - this.#seen <= this.limits.play) {
       if (!running) found.push(this.#tell('paused', v.session.state + ': ' + (v.session.reason ? v.session.reason.code + ', ' + v.session.reason.text : v.session.text)))
       else {
-        const still = t - this.#moved, held = v.tables.filter((g) => g.held)
+        const now = this.#seen, still = now - this.#moved, held = v.tables.filter((g) => g.held)      // now: when the app was last heard. What it does not tell is a matter of the stream
         for (const g of held) found.push(this.#tell('held', 'table ' + g.id + ' waits: ' + g.held.code + ', ' + g.held.text, g.id))
         if (still > this.limits.play && held.length < v.tables.length) found.push(this.#tell('freeze', 'no decision at any table for ' + Math.round(still / 100) / 10 + ' s'))
         for (const [id, x] of this.#tables) {
           if (x.held) continue
-          if (x.status === 'thinking' && t - x.asked > this.limits.think) found.push(this.#tell('silent', 'table ' + id + ' has waited ' + Math.round((t - x.asked) / 100) / 10 + ' s for the solver, and nothing was counted as late', id))
-          else if (t - x.moved > this.limits.table) found.push(this.#tell('table', 'table ' + id + ' stands still for ' + Math.round((t - x.moved) / 100) / 10 + ' s', id))
+          if (x.status === 'thinking' && now - x.asked > this.limits.think) found.push(this.#tell('silent', 'table ' + id + ' has waited ' + Math.round((now - x.asked) / 100) / 10 + ' s for the solver, and nothing was counted as late', id))
+          else if (now - x.moved > this.limits.table) found.push(this.#tell('table', 'table ' + id + ' stands still for ' + Math.round((now - x.moved) / 100) / 10 + ' s', id))
         }
       }
     }
