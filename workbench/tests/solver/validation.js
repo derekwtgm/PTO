@@ -1,6 +1,6 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
-//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, prizes, river, situations, known, best
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, prizes, river, situations, known, recognise, best
 // The result file is written after each part. Started again, it goes on with what is missing (for another strategy file it begins anew).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
 const [data, past, out, ...parts] = process.argv.slice(2)
@@ -10,6 +10,9 @@ if (!data || !past || !out) { console.error('node tests/solver/validation.js <li
 const KNOWN = [{ bb: 5 }, { bb: 7, ante: 0.1 }, { bb: 10 }, { bb: 15 }, { bb: 20, ante: 0.1 }, { prizes: '50 30 20', chips: '10 10 10' }, { prizes: '50 30 20', chips: '10 10 4 4' }, { prizes: '1 1 1', chips: '12 8 6 3' }, { prizes: '50 30 20', chips: '8 15 20 10 6', ante: 0.1 }, { prizes: '65 35', chips: '6 14 12' }]
 // The best answer to the learned strategy: players, big blinds, prizes
 const BEST = [[2, 10], [2, 25], [2, 50], [2, 100], [2, 200], [3, 25], [6, 25], [6, 50], [6, 100], [8, 25], [3, 15, '50 30 20'], [6, 15, '50 30 20'], [8, 25, '50 30 20']]
+
+// How soon the solver notices how somebody plays, and how often it sees something in a player like itself: players, big blinds, sessions of 300 hands, styles
+const NOTICE = [[6, 50, 300, ['learned']], [2, 25, 300, ['learned']], [6, 50, 40, ['calls', 'wild', 'shoves', 'raises']], [6, 50, 40, ['tight', 'folds', 'random', 'big']]]
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-validation-')), source = (f) => path.join(__dirname, '../../solver', f), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex')
 const run = (program, args, env = {}) => { const r = spawnSync(path.join(dir, program), args.map(String), { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1 << 26 }); return { ok: r.status === 0, text: (r.stdout || '') + (r.stderr || '') } }
@@ -37,6 +40,11 @@ try {
   listed('known', KNOWN, (x) => {
     build('known541', source('known541.cpp')); fs.rmSync(lines, { force: true }); const r = run('known541', [equity, x.bb || 10, 3, x.ante || 0], { JSON: lines, ...(x.prizes ? { PRIZES: x.prizes, CHIPS: x.chips } : {}) })
     if (!fs.existsSync(lines)) throw new Error(r.text); return { ok: r.ok, ...JSON.parse(fs.readFileSync(lines, 'utf8')) }
+  })
+  // A false alarm may not be more frequent than its mathematical limit (2.6 standard errors of the measurement above it are allowed for chance); every clear habit must be noticed within 300 hands.
+  listed('recognise', NOTICE, ([players, bb, sessions, styles]) => {
+    build('recognise541', source('recognise541.cpp')); const r = run('recognise541', [path.resolve(data), sessions, players, bb, 300, ...styles]); if (!r.ok) throw new Error(r.text); const rows = r.text.trim().split('\n').map((x) => JSON.parse(x))
+    return { ok: rows.every((x) => x.style === 'learned' ? x.ever <= x.atMost + 2.6 * Math.sqrt(x.atMost * (1 - x.atMost) / x.sessions) : x.setting !== 'normal' || x.after.at(-1).adjusted >= 0.9), rows }
   })
   listed('best', BEST.flatMap(([players, bb, prizes]) => ['5.41', '5.40'].map((solver) => ({ solver, players, bb, prizes }))), (x) => {
     build('exploit541', source('exploit541.cpp')); const r = run('exploit541', ['best', table, equity, x.solver === '5.41' ? path.resolve(data) : 'old:' + path.resolve(past), x.players, x.bb, 1], { DEALS: '.3', ...(x.prizes ? { PRIZES: x.prizes } : {}) })

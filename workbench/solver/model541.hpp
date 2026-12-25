@@ -1,6 +1,8 @@
 // EightMax 5.41, live solver: what the hands so far say about how one opponent plays, and how that changes what is expected of him.
 // Everybody is expected to play the learned strategy. Each decision that was seen moves this expectation a little, each kind of decision for itself; the more decisions of a kind were
-// seen, the surer the result. Only the part of a difference that is certain enough counts (see Trust), so a few hands change nothing and somebody who plays like the strategy stays what he is.
+// seen, the surer the result. Two things must hold before any of it counts (see Trust). First, all his decisions together must prove that he does not play like the learned strategy:
+// Seen::proof is a test that may be looked at after every hand, and its rate of false alarms has a mathematical upper limit. Then only the part of a difference counts that is certain enough.
+// So a few hands change nothing, and somebody who plays like the strategy stays what he is.
 #pragma once
 #include "policy541.hpp"
 namespace em541 {
@@ -24,6 +26,11 @@ inline double expOf(double x) { return exp2of(x * 1.4426950408889634); }
 inline double logOf(double x) {
   uint64_t b; std::memcpy(&b, &x, 8); int e = int(b >> 52) - 1023; b = (b & 0xfffffffffffffull) | 0x3ff0000000000000ull; double m; std::memcpy(&m, &b, 8); if (m > 1.4142135623730951) { m *= .5; e++; }
   const double z = (m - 1) / (m + 1), q = z * z; double s = 0; for (int k = 25; k > 0; k -= 2) s = s * q + 1. / k; return e + 2.8853900817779268 * z * s;
+}
+/** The part of a normal distribution that is more than z standard errors away from the middle, on both sides together. */
+inline double beyondOf(double z) {
+  static constexpr double C[10] = { -1.26551223, 1.00002368, .37409196, .09678418, -.18628806, .27886807, -1.13520398, 1.48851587, -.82215223, .17087277 };
+  const double x = z / 1.4142135623730951, t = 1 / (1 + .5 * x); double s = 0; for (int i = 9; i >= 0; i--) s = s * t + C[i]; return std::min(1., t * expOf(s - x * x));
 }
 
 // ---------------------------------------------------------------- how good a group of hands is: the share of better hands
@@ -55,15 +62,30 @@ struct Seen {
   double shift[KINDS][ACTS] = {}, sure[KINDS][ACTS];                                    // how much more (or less) likely the action is, as a logarithm; and how sure that is (1 / variance)
   double raises[2] = {}, size[2] = {};                                                  // before and after the flop: raises that were not all-in, and the sum of log2(size / usual size)
   double cards[5] = {}, shown = 0;                                                      // shown hands: how well "his cards do not matter" 0, 1/4 ... 1 explains what he did with them (logarithms)
+  double proof = -LEAST;                                                                // the evidence that he does not play like the learned strategy (a logarithm, see note)
   Seen() { for (auto& k : sure) for (double& x : k) x = 1; }
-  static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6;
+  static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6 + 1;
   /** All numbers in one row, in thousandths, for the app that keeps them between the hands. */
-  template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); }
+  template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); f(proof); }
   double count(int kind) const { double n = 0; for (double x : did[kind]) n += x; return n; }
+  double count() const { double n = 0; for (int k = 0; k < KINDS; k++) n += count(k); return n; }
 
   static constexpr double MOST = 40, FAR = 9;      // surer than this it never gets: what was seen long ago counts less and less; no action becomes more than e^9 times as likely
-  /** One decision: what he did, what the learned strategy does here with the hands he can hold (base), and what was expected of him (now). */
-  void note(int kind, int act, const double* base, const double* now) {
+  static constexpr double SLIPS = .03, LEAST = 20, PROVEN = 16;
+  /** His raises are so much larger (or smaller) than usual, as a power of 2, with some caution. */
+  double larger(int later) const { return std::clamp(size[later] / (raises[later] + 6), -1.5, 1.5); }
+  /** For the bet on the size of his next raise: a size counts 2^(lean * its power of 2) times as much as usual. Fair, whatever it is, when it is divided by the average of that over the usual sizes. */
+  double lean(int later) const { return std::clamp(larger(later) * 4, -3., 3.); }
+  /**
+   * One decision: what he did, what the learned strategy does here with the hands he can hold (base), and what was expected of him (now).
+   * The evidence is a bet at fair odds against the learned strategy: before each decision everything is laid on the forecast "now", and what he really does pays 1 / base. Against somebody
+   * who plays the learned strategy, also with slips in up to 3 of 100 decisions, such a bet wins nothing on average, whatever the forecast is. So the chance that it ever grows to the
+   * n-fold is at most 1 / n (Ville's inequality), however often one looks. Half of the money is laid from the first decision on, the rest little by little later, for somebody who changes.
+   * size: the same bet on the size of a raise (1 when there was none, see lean).
+   */
+  void note(int kind, int act, const double* base, const double* now, double size_ = 1) {
+    const double n = count() + 1, start = n < 1.5 ? .5 : .5 / (n * (n - 1)), pays = std::max(base[act], (1 - SLIPS) * base[act] + SLIPS / ACTS), laid = (1 - SLIPS) * now[act] + SLIPS / ACTS;
+    proof = std::clamp(logOf((expOf(proof) + start) * laid / pays * std::min(size_, 8.)) * .6931471805599453, -LEAST, PROVEN);
     for (int a = 0; a < ACTS; a++) {
       did[kind][a] += a == act; usual[kind][a] += base[a]; spread[kind][a] += base[a] * (1 - base[a]); if (now[a] <= 0 && a != act) continue;
       sure[kind][a] = std::min(MOST, sure[kind][a] + now[a] * (1 - now[a])); shift[kind][a] = std::clamp(shift[kind][a] + (double(a == act) - now[a]) / sure[kind][a], -FAR, FAR);
@@ -71,8 +93,11 @@ struct Seen {
   }
 };
 
-/** How careful to be: z = how many standard errors of a difference are not believed, least = decisions of a kind that must have been seen before it counts at all. */
+/** How careful to be: z = how many standard errors of a difference are not believed, least = decisions of a kind that must have been seen before it counts at all. The same z says how
+ *  strong the evidence must be: 1.5 allows a false alarm in at most 13.4 %, 2.5 in at most 1.2 % of all sessions with somebody who plays like the learned strategy. */
 struct Trust { bool on = false; double z = 1.5; int least = 12; };
+/** How often somebody who plays like the learned strategy would ever look so different, at most (1: nothing is proven). */
+inline double chanceOf(const Seen& s) { const double n = s.count(); return n > 0 ? std::min(1., 1 / (expOf(s.proof) + .5 / n)) : 1; }
 
 constexpr double EXTRA = .02;      // so much room has every hand for what the learned strategy never does with it
 /** What counts of all that, ready for use. */
@@ -82,11 +107,12 @@ struct Model {
   /** all: also what is not certain yet (used only to learn from the next decision). */
   static Model of(const Seen& s, const Trust& t, bool all = false) {
     Model m; for (auto& k : m.factor) for (float& x : k) x = 1; if (!t.on && !all) return m; m.loose = float(looseOf(s));
+    if (!all && t.z > 0 && chanceOf(s) > beyondOf(t.z)) return m;      // nothing is proven
     for (int k = 0; k < KINDS; k++) {
       if (!all && s.count(k) < t.least) continue;
       for (int a = 0; a < ACTS; a++) { const double x = s.shift[k][a], part = all ? std::abs(x) : std::max(0., std::abs(x) - t.z / std::sqrt(s.sure[k][a])); if (part > 0) { m.factor[k][a] = float(expOf(x < 0 ? -part : part)); m.use[k] = m.on = true; } }
     }
-    for (int i = 0; i < 2; i++) if (s.raises[i] >= (all ? 1 : std::max(3, t.least / 2))) { const double x = std::clamp(s.size[i] / (s.raises[i] + 6), -1.5, 1.5); if (std::abs(x) > .25) { m.size[i] = float(x); m.on = true; } }
+    for (int i = 0; i < 2; i++) if (s.raises[i] >= (all ? 1 : std::max(3, t.least / 2))) { const double x = s.larger(i); if (std::abs(x) > (all ? .25 : std::max(.25, .6 * t.z / std::sqrt(s.raises[i])))) { m.size[i] = float(x); m.on = true; } }      // .6: about the usual spread
     return m;
   }
   /** Changes the shares of one group of hands. With loose = 1 his cards do not matter for what he does beyond the learned strategy, with 0 he does it with the next best hands. */

@@ -61,15 +61,22 @@ struct Truth : Live {
     if (past) { pastGroup.assign(3 * COMBOS, 255); em540::Scratch w; for (int s = 0; s < 3; s++) if (q.n >= s + 3) { Board b; uint8_t c[5]; for (int i = 0; i < 5; i++) c[i] = uint8_t(q.board[i]); b.set(c, s + 3); pastForm[s] = uint8_t(b.texture()); if (s) em540::groups(b, w, &pastGroup[size_t(s) * COMBOS]); else em540::groupsFlop(b, past->flop, &pastGroup[0]); } }
   }
 
-  /** An action really says this about the hands of a player of this style. */
+  /** An action really says this about the hands of a player of this style. A raise counts as the nearest one that he makes in this situation; when he never does such a thing, it says nothing. */
   void really(int p, int action, int to) {
-    const Table& t = table; auto& r = range[p]; float like[CLASSES], top = 0; const uint8_t* g = t.street ? &group[size_t(t.street - 1) * COMBOS] : T.pre; const int s = style[p]; const auto part = [&](const Move* m, int n) { double x = 0; for (int i = 0; i < n; i++) if (action == 2 ? m[i].act == ALLIN && m[i].to == to : m[i].act == action) x += m[i].p; return float(x); }; Move m[16];
+    const Table& t = table; auto& r = range[p]; const std::vector<float> before_ = r; float like[CLASSES], top = 0; const uint8_t* g = t.street ? &group[size_t(t.street - 1) * COMBOS] : T.pre; const int s = style[p]; Move m[16]; double far = 1e300; int size_ = 0;
+    const auto look = [&](int n) { for (int i = 0; i < n; i++) if (m[i].act == ALLIN && m[i].p > 0) { const double d = std::abs(log2of(double(m[i].to) / to)); if (d < far) { far = d; size_ = m[i].to; } } };
+    const auto part = [&](int n) { double x = 0; for (int i = 0; i < n; i++) if (action == 2 ? m[i].act == ALLIN && m[i].to == size_ : m[i].act == action) x += m[i].p; return float(x); };
     if (s == S_LEARNED || s == S_FOLDS || s == S_RAISES || s == S_BIG) {
-      std::fill(like, like + CLASSES, 0.f); situation(t, form, risky ? &risk : nullptr).each([&](int at, float w) { for (int k = 0; k < (t.street ? GROUPS : CLASSES); k++) like[k] += w * part(m, learnedMoves(p, t, at, k, m)); });
+      const int hands = t.street ? GROUPS : CLASSES; std::fill(like, like + CLASSES, 0.f);
+      situation(t, form, risky ? &risk : nullptr).each([&](int at, float w) { far = 1e300; if (action == 2) for (int k = 0; k < hands; k++) look(learnedMoves(p, t, at, k, m)); for (int k = 0; k < hands; k++) like[k] += w * part(learnedMoves(p, t, at, k, m)); });
       for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) r[size_t(h)] *= like[g[h]];
-    } else if (s == S_OLD) { const uint8_t* o = t.street ? &pastGroup[size_t(t.street - 1) * COMBOS] : T.pre; std::fill(like, like + CLASSES, -1.f); for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) { float& x = like[o[h]]; if (x < 0) x = part(m, oldMoves(t, pastForm, o[h], m)); r[size_t(h)] *= x; } }
-    else for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) r[size_t(h)] *= part(m, moves(s, t, !simple(s) ? 0 : t.street ? good[t.street - 1][size_t(h)] : goodPre(T.pre[h]), m));
-    for (float x : r) top = std::max(top, x); if (top > 0) for (float& x : r) x /= top; fresh[p] = false;
+    } else {
+      const uint8_t* const o = s != S_OLD ? nullptr : t.street ? &pastGroup[size_t(t.street - 1) * COMBOS] : T.pre; bool done[CLASSES] = {};
+      const auto of = [&](int h) { return o ? oldMoves(t, pastForm, o[h], m) : moves(s, t, !simple(s) ? 0 : t.street ? good[t.street - 1][size_t(h)] : goodPre(T.pre[h]), m); };
+      if (action == 2) for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) { if (o) { if (done[o[h]]) continue; done[o[h]] = true; } look(of(h)); if (!o && !simple(s)) break; }
+      std::fill(like, like + CLASSES, -1.f); for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) { if (o) { float& x = like[o[h]]; if (x < 0) x = part(of(h)); r[size_t(h)] *= x; } else r[size_t(h)] *= part(of(h)); }
+    }
+    for (float x : r) top = std::max(top, x); if (top > 0) for (float& x : r) x /= top; else r = before_; fresh[p] = false;
   }
   bool replayReally() {
     if (!open(false)) return false; ready();

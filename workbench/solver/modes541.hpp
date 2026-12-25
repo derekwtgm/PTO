@@ -56,7 +56,7 @@ inline void begin(Out& w, const char* build, const char* mode, const Question& q
 inline void print(const Question& q, const Answer& a, const char* build) {
   Out w; const Choice& c = a.choices[size_t(a.chosen)]; begin(w, build, "5.41", q); w.field("type", c.type); w.field("amount", c.act == ALLIN ? c.to : 0); w.field("roll", q.roll); w.field("method", a.method); w.field("samples", double(a.deals)); w.field("se", a.error); w.field("gap", a.gap); w.field("ms", a.ms);
   w.flag("learned", a.met); w.field("unknown", a.unknown); w.field("utility", a.money ? "ICM" : "chips"); if (a.money) w.field("risk", a.risk); w.text("\"choices\":[");
-  for (const Choice& x : a.choices) { w.text("{"); w.field("type", x.type); w.field("amount", x.act == ALLIN ? x.to : 0); w.field("value", x.value); w.field("se", x.error); w.field("share", x.share); w.field("learned", std::floor(x.leads || x.act <= CALL || x.learned > 0 ? 1000 * x.learned + .5 : 0)); if (x.also) w.flag("also", true); w.close('}'); w.text(","); }
+  for (const Choice& x : a.choices) { w.text("{"); w.field("type", x.type); w.field("amount", x.act == ALLIN ? x.to : 0); w.field("value", x.value); w.field("se", x.error); w.field("noise", x.noise); w.field("share", x.share); w.field("learned", std::floor(x.leads || x.act <= CALL || x.learned > 0 ? 1000 * x.learned + .5 : 0)); if (x.also) w.flag("also", true); w.close('}'); w.text(","); }
   w.close(']'); w.text(",\"assumed\":["); for (int x : a.assumed) { w.whole(x); w.text(","); } w.close(']'); w.text(",\"adapted\":["); bool any = false; for (int i = 0; i < SEATS; i++) if (a.adapted[i]) { w.whole(i); w.text(","); any = true; } if (any) w.close(']'); else w.text("]"); w.text("}"); w.send();
 }
 
@@ -74,7 +74,7 @@ inline int live(const char* build) {
     if (x.empty()) return 3; double left = 0; for (double y : x) left += y; for (double& y : x) y /= left; a.chosen = Live::draw(a.choices, x, q.roll); a.method = "style"; for (int& y : a.assumed) y = -1; a.money = t.money.on; a.risk = 1; a.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); if (a.chosen < 0) return 3; print(q, a, build); return 0;
   }
   if (o.rivals) {      // the others really play these styles: what they can hold and how they go on is known
-    Tuning t; t.solve = false; o.against[q.seat] = S_LEARNED; Truth game(policy, t, q, o.against); if (!game.replayReally()) return refuse(game.wrong ? game.wrong : "it is not the turn of this seat"); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
+    Tuning t; t.solve = false; t.calm = .002; t.small = .01; t.unmet = t.prized = t.early = 1; o.against[q.seat] = S_LEARNED;      // their play is known, so the best choice may be taken nearly alone Truth game(policy, t, q, o.against); if (!game.replayReally()) return refuse(game.wrong ? game.wrong : "it is not the turn of this seat"); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
   }
   Live game(policy, Tuning{}, q); if (!game.replay()) return refuse(game.wrong); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
 }
@@ -87,7 +87,7 @@ inline std::vector<Trait> traits(const Seen& s, const Trust& trust) {
   sum("plays", { 0, 1 }, { 1, 2, 3 }); sum("raises", { 0, 1, 2, 3, 4, 5 }, { 2, 3 }); sum("allin", { 0, 1, 2, 3, 4, 5 }, { 3 }); sum("folds", { 1, 2, 4, 5 }, { 0 }); sum("calls", { 1, 2, 4, 5 }, { 1 }); const double n = s.raises[0] + s.raises[1], x = s.size[0] + s.size[1]; v.push_back({ "size", n ? 100 * exp2of(x / n) : 100, 100, n ? x / std::sqrt(n) / .6 : 0, m.size[0] != 0 || m.size[1] != 0 }); return v;
 }
 inline void tell(Out& w, int seat, const Seen& s, const Trust& t) {
-  double n = 0; for (int k = 0; k < KINDS; k++) n += s.count(k); w.text("{"); w.field("seat", seat); w.field("hands", s.hands); w.field("decisions", n); w.field("loose", Model::looseOf(s)); w.flag("used", Model::of(s, t).on); w.text("\"traits\":{"); for (const auto& x : traits(s, t)) { w.text("\""); w.text(x.name); w.text("\":{"); w.field("did", x.did); w.field("usual", x.usual); w.field("z", x.z); w.flag("counts", x.counts); w.close('}'); w.text(","); } w.close('}');
+  double n = 0; for (int k = 0; k < KINDS; k++) n += s.count(k); w.text("{"); w.field("seat", seat); w.field("hands", s.hands); w.field("decisions", n); w.field("loose", Model::looseOf(s)); w.field("sure", 100 * (1 - chanceOf(s))); w.flag("used", Model::of(s, t).on); w.text("\"traits\":{"); for (const auto& x : traits(s, t)) { w.text("\""); w.text(x.name); w.text("\":{"); w.field("did", x.did); w.field("usual", x.usual); w.field("z", x.z); w.flag("counts", x.counts); w.close('}'); w.text(","); } w.close('}');
   w.text(",\"seen\":["); Seen c = s; c.each([&](double& x) { w.number(std::floor(x * 1000 + .5)); w.text(","); }); w.close(']'); w.text("}");
 }
 inline int read(const char* build) {

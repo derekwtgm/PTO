@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EightMax Solver 5.41: mathematical validation</title>
+<link rel="stylesheet" href="../manual/manual.css">
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<h1>Mathematical validation</h1>
+<p class="sub">EightMax Solver 5.41, build [[solver.build]], in EightMax Workbench 0.37.0, milestone 6.14. [[date]].</p>
+
+<section>
+  <h2>What can be checked, and what cannot</h2>
+  <p>There are two kinds of results in this report, and they mean very different things.</p>
+  <ul>
+    <li><b>Known answers.</b> Where the right result is known, or can be counted in a second, independent way, the solver has to hit it. Sections 2 to 6 are of this kind. They can pass or fail.</li>
+    <li><b>Measurements.</b> For the whole game no exact solution is known, for more than two players there is not even a safe way to prove that a strategy is good. What can be measured is how much a player could still win against the learned strategy who knows it completely and searches for its mistakes. Section 7 does that. The number found is a <b>lower limit</b>: somebody who searches longer finds more.</li>
+  </ul>
+  <p>So nothing here says that the solver plays perfectly. It does not. [[best.words]]</p>
+  <p class="caption">All checks at a glance</p>
+  [[table.summary]]
+  <p>All checks ran on a computer with Linux, with the strategy file that is shipped (its checksum begins with [[data.sha]]). You can repeat them with the source code: <code>node tests/solver/validation.js</code>.</p>
+</section>
+
+<section>
+  <h2>Who wins when all cards are dealt</h2>
+  <p>Before the flop the solver uses a table with the exact chances of every hand against every other hand. The table is calculated by one program. A second program, written in a plainer way, compared the hands again on all 1,712,304 possible boards for [[chances.pairs]] pairs of hands.</p>
+  [[table.chances]]
+  <p>In [[chances.compared]] comparisons of two hands the two programs named another winner [[chances.other]] times. The largest difference to the table was [[chances.difference]], which is the rounding of the stored numbers.</p>
+</section>
+
+<section>
+  <h2>Estimated values against exact ones</h2>
+  <p>In most situations the solver plays the hand to its end many times and takes the average. When a call ends the betting, the exact value can be calculated, too. In [[calls.count]] such situations, [[calls.prizes]] of them with prize money, both were compared.</p>
+  [[table.calls]]
+  <p>The solver says itself how far off its estimate can be by chance (the standard error). If that is honest, 95 % of all estimates lie within 1.96 standard errors of the exact value.</p>
+</section>
+
+<section>
+  <h2>Prize money</h2>
+  <p>In a tournament a chip is not worth the same to everybody. The solver uses the usual model (ICM): the chance to finish first is the share of all chips, then the same among the others for the second place, and so on. For a table of up to eight players it calculates this exactly. For players at other tables it uses a faster method, because thousands of players cannot be put into all possible orders.</p>
+  [[table.prizes]]
+</section>
+
+<section>
+  <h2>The river between two players</h2>
+  <p>On the river the last bets between two players are solved for the hands that both can hold, instead of played out. There is a small situation whose solution is known from theory: one player has either the best hand or nothing, the other one always has something in between, and the bet is as large as the pot. Then the first player always bets the best hand and bluffs just often enough, and the other one calls half of the time.</p>
+  [[table.river]]
+</section>
+
+<section>
+  <h2>Small games with a known solution</h2>
+  <p>When everybody else has folded and the small blind can only go all-in or fold, and the big blind can only call or fold, the exact solution can be calculated. A separate program did that, with its own calculation of the prize money. Then the learning method of the solver played the same game, without knowing the solution.</p>
+  [[table.known]]
+  <p>"Still to win" is what somebody could win who knows the learned strategy exactly and answers it perfectly, per 100 hands. In a perfect solution it would be zero.</p>
+</section>
+
+<section>
+  <h2>The whole game: how much can still be won</h2>
+  <p>Here a second learning program plays against the finished strategy, which does not change any more, and searches for the best answer to it. What it wins is a lower limit for what a perfect opponent would win. The same search was done against the strategy of the earlier version 5.40. <b>These numbers are about the learned strategy alone, without the calculation at the table and without adjusting to the opponent.</b></p>
+  [[table.best]]
+  <p>A negative number means that the search found nothing that wins: the strategy may still have mistakes, but this search was too short to find them.</p>
+  <p class="caption">While it learned: what could still be won, two players with 25 big blinds</p>
+  [[chart.curve]]
+  <p>[[curve.words]]</p>
+</section>
+
+<section>
+  <h2>Noticing how somebody plays</h2>
+  <p>The solver adjusts to an opponent only when his decisions prove that he plays differently. The proof is a bet at fair odds: against somebody who plays exactly like the learned strategy it cannot grow to the n-fold in more than one of n sessions, no matter how often one looks. So the rate of false alarms has a mathematical upper limit. Here it was measured with sessions of [[recognise.hands]] hands.</p>
+  [[table.alarms]]
+  <p>How many hands it took until the solver began to adjust to a player with a clear habit (the middle one of [[recognise.sessions]] sessions, at a table of [[recognise.players]]):</p>
+  [[table.noticed]]
+</section>
+
+<section>
+  <h2>Every situation has a legal answer</h2>
+  <p>[[situations.words]]</p>
+</section>
+
+<section>
+  <h2>What is not shown here</h2>
+  <ul>
+    <li><b>Perfect play.</b> The learned strategy sorts hands and situations into groups and knows a limited number of bet sizes. That alone leaves mistakes that more learning does not remove.</li>
+    <li><b>Three and more players.</b> For them even a strategy without any mistakes of this kind can lose, because two opponents can hurt a third one together without wanting to. No solver has a proof there.</li>
+    <li><b>The calculation at the table as a whole.</b> It changes the learned strategy in each hand. How much it can be exploited was not measured, only how well it plays against fixed opponents. The comparison report has those results.</li>
+    <li><b>Strong human players.</b> The solver was not tested against them.</li>
+  </ul>
+</section>
+</body>
+</html>
