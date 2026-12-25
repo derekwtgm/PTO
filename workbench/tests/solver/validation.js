@@ -1,0 +1,46 @@
+'use strict'
+// The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, prizes, river, situations, known, best
+// The result file is written after each part. Started again, it goes on with what is missing (for another strategy file it begins anew).
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
+const [data, past, out, ...parts] = process.argv.slice(2)
+if (!data || !past || !out) { console.error('node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]'); process.exit(2) }
+
+// Fold or all-in, the small blind against the big blind: [big blinds, ante], or prizes and big blinds of the small blind, the big blind and the others, who have folded
+const KNOWN = [{ bb: 5 }, { bb: 7, ante: 0.1 }, { bb: 10 }, { bb: 15 }, { bb: 20, ante: 0.1 }, { prizes: '50 30 20', chips: '10 10 10' }, { prizes: '50 30 20', chips: '10 10 4 4' }, { prizes: '1 1 1', chips: '12 8 6 3' }, { prizes: '50 30 20', chips: '8 15 20 10 6', ante: 0.1 }, { prizes: '65 35', chips: '6 14 12' }]
+// The best answer to the learned strategy: players, big blinds, prizes
+const BEST = [[2, 10], [2, 25], [2, 50], [2, 100], [2, 200], [3, 25], [6, 25], [6, 50], [6, 100], [8, 25], [3, 15, '50 30 20'], [6, 15, '50 30 20'], [8, 25, '50 30 20']]
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-validation-')), source = (f) => path.join(__dirname, '../../solver', f), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex')
+const run = (program, args, env = {}) => { const r = spawnSync(path.join(dir, program), args.map(String), { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1 << 26 }); return { ok: r.status === 0, text: (r.stdout || '') + (r.stderr || '') } }
+const build = (name, file) => { if (fs.existsSync(path.join(dir, name))) return; const r = spawnSync('g++', ['-std=c++20', '-O3', '-march=native', file, '-o', path.join(dir, name), '-pthread'], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr) }
+const files = { 'live541.dat': hash(data), 'live540.dat': hash(past) }, lines = path.join(dir, 'lines.jsonl'), table = path.join(dir, 'tables.bin'), equity = path.join(dir, 'equity.bin')
+let result = { files, parts: {} }
+if (fs.existsSync(out)) { const before = JSON.parse(fs.readFileSync(out, 'utf8')); if (JSON.stringify(before.files) === JSON.stringify(files)) result = before; else fs.renameSync(out, out + '.before') }
+const save = () => { fs.writeFileSync(out + '.new', JSON.stringify(result, null, 1) + '\n'); fs.renameSync(out + '.new', out) }, wanted = (p) => (!parts.length || parts.includes(p)) && !(result.parts[p] && result.parts[p].ok)
+const inside = (part, args, fits) => {      // one of the checks of check541.cpp
+  if (!wanted(part)) return; build('check541', path.join(__dirname, 'check541.cpp')); const r = run('check541', [part, ...args]); if (!r.ok) throw new Error(part + ': ' + r.text)
+  const found = JSON.parse(r.text); result.parts[part] = { ok: fits(found), ...found }; save(); console.log((result.parts[part].ok ? 'passed  ' : 'FAILED  ') + part + '  ' + r.text.trim().slice(0, 300))
+}
+const listed = (part, plan, of) => {      // a list of runs, each saved at once
+  if (!wanted(part)) return; const list = (result.parts[part] ||= { ok: false, list: [] }).list
+  for (const x of plan) { const key = JSON.stringify(x); if (list.some((y) => y.key === key)) continue; const found = of(x); list.push({ key, ...found }); save(); console.log(part + '  ' + JSON.stringify(found)) }
+  result.parts[part].ok = plan.every((x) => list.some((y) => y.key === JSON.stringify(x) && y.ok !== false)); save()
+}
+try {
+  inside('chances', [data, 12], (x) => x.otherWinner === 0 && x.largestDifference < 8e-6 && x.pairs.every((p) => p.boards === 1712304))
+  inside('calls', [data, 4000], (x) => Math.abs(x.mean) < 0.08 && x.within196 > 0.92 && x.within350 > 0.99)
+  inside('prizes', [], (x) => x.table < 1e-12 && x.sums < 1e-12 && x.others < 2e-6 && Math.abs(x.thousandEqual - 0.001) < 1e-7 && Math.abs(x.mixedSum - 1) < 1e-4 && Math.abs(x.fiveThousand - 0.0002) < 1e-7)
+  inside('river', [], (x) => x.aces > 0.999 && Math.abs(x.queens - 0.5) < 0.01 && x.gap < 0.001 && x.wideGap400 < 0.005)
+  inside('situations', [200000], (x) => x.faults === 0)
+  if (wanted('known') || wanted('best')) { build('train541', source('train541.cpp')); const r = run('train541', ['parts', path.resolve(data), table, equity]); if (!r.ok) throw new Error(r.text) }
+  listed('known', KNOWN, (x) => {
+    build('known541', source('known541.cpp')); fs.rmSync(lines, { force: true }); const r = run('known541', [equity, x.bb || 10, 3, x.ante || 0], { JSON: lines, ...(x.prizes ? { PRIZES: x.prizes, CHIPS: x.chips } : {}) })
+    if (!fs.existsSync(lines)) throw new Error(r.text); return { ok: r.ok, ...JSON.parse(fs.readFileSync(lines, 'utf8')) }
+  })
+  listed('best', BEST.flatMap(([players, bb, prizes]) => ['5.41', '5.40'].map((solver) => ({ solver, players, bb, prizes }))), (x) => {
+    build('exploit541', source('exploit541.cpp')); const r = run('exploit541', ['best', table, equity, x.solver === '5.41' ? path.resolve(data) : 'old:' + path.resolve(past), x.players, x.bb, 1], { DEALS: '.3', ...(x.prizes ? { PRIZES: x.prizes } : {}) })
+    const m = /\(([\d.]+) billion decisions\) wins (-?[\d.]+) \+- ([\d.]+) (.*?) per 100 hands/.exec(r.text); if (!r.ok || !m) throw new Error(r.text); return { ...x, wins: Number(m[2]), plusMinus: Number(m[3]), unit: m[4], billionDecisions: Number(m[1]) }
+  })
+} finally { fs.rmSync(dir, { recursive: true, force: true }) }
+const failed = Object.entries(result.parts).filter(([, p]) => !p.ok).map(([k]) => k); console.log(failed.length ? 'FAILED: ' + failed.join(', ') : 'all parts that were run have passed'); process.exitCode = failed.length ? 1 : 0

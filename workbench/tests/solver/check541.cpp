@@ -3,6 +3,8 @@
 //   check541 prizes                         prize money against the plain definition, and in large tournaments against exact results
 //   check541 river                          a river with a known solution, and how fast the solver gets close for a normal river
 //   check541 play <live541.dat> <hands>     random hands played by the live calculation: every answer must be possible
+//   check541 chances <live541.dat> <pairs>  who wins before the flop, counted again over all 1,712,304 boards with a second, plain way to compare hands
+//   check541 calls <live541.dat> <calls>    calls that end the betting: the value from hands played to their end against the exact one
 #include <cstdio>
 #include "../../solver/learn541.hpp"
 #include "../../solver/live541.hpp"
@@ -94,8 +96,50 @@ static int play(const char* file, int hands) {
   std::printf("{\"decisions\":%ld,\"wrong\":%ld,\"first\":\"%s\",\"street\":[%ld,%ld,%ld,%ld],\"learned\":%ld,\"exact\":%ld,\"played\":%ld,\"solved\":%ld,\"longestMs\":%.0f}\n", decisions, wrong, first.c_str(), street[0], street[1], street[2], street[3], kinds[0], kinds[1], kinds[2], kinds[3], most); return 0;
 }
 
+/** What five cards are worth, in the plainest way: the kind of the hand, then its ranks, the most frequent and highest first. */
+static int five(const int* c) {
+  int count[13] = {}, suit = 1 << (c[0] & 3), any = 0; for (int i = 0; i < 5; i++) { count[c[i] >> 2]++; suit |= 1 << (c[i] & 3); any |= 1 << (c[i] >> 2); }
+  int run = -1; for (int top = 12; top >= 3 && run < 0; top--) { const int need = top == 3 ? 1 << 12 | 15 : 31 << (top - 4); if (any == need) run = top; }      // 5 4 3 2 A: the five is the highest
+  int groups[5] = {}, n = 0, value = 0; for (int k = 4; k > 0; k--) for (int x = 12; x >= 0; x--) if (count[x] == k) { groups[n++] = k; value = value * 13 + x; }
+  const bool flush = !(suit & (suit - 1)); int kind; if (run >= 0) { kind = flush ? 8 : 4; value = run; } else kind = groups[0] == 4 ? 7 : groups[0] == 3 && groups[1] == 2 ? 6 : flush ? 5 : groups[0] == 3 ? 3 : groups[0] == 2 ? (groups[1] == 2 ? 2 : 1) : 0;
+  return kind * 1000000 + value;
+}
+static int seven(const int* c) { int best = 0; for (int i = 0; i < 7; i++) for (int j = 0; j < i; j++) { int x[5], n = 0; for (int k = 0; k < 7; k++) if (k != i && k != j) x[n++] = c[k]; best = std::max(best, five(x)); } return best; }
+static int chances(const char* file, int pairs) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(11); double most = 0; long order = 0, compared = 0; std::string list;
+  for (int i = 0; i < 300000; i++) {      // random boards: both ways must find the same winner
+    int c[9]; uint64_t used = 0; for (int& x : c) { do x = r.below(52); while (used >> x & 1); used |= 1ull << x; } int one[7], two[7]; for (int k = 0; k < 5; k++) one[k] = two[k] = c[k]; one[5] = c[5]; one[6] = c[6]; two[5] = c[7]; two[6] = c[8];
+    uint8_t b5[5]; for (int k = 0; k < 5; k++) b5[k] = uint8_t(c[k]); Board b; b.set(b5, 5); const uint32_t x = b.of(c[5], c[6]), y = b.of(c[7], c[8]); const int u = seven(one), v = seven(two); order += (x > y) != (u > v) || (x == y) != (u == v); compared++;
+  }
+  for (int i = 0; i < pairs; i++) {
+    int h[4]; uint64_t used = 0; for (int& x : h) { do x = r.below(52); while (used >> x & 1); used |= 1ull << x; } std::vector<int> left; for (int x = 0; x < 52; x++) if (!(used >> x & 1)) left.push_back(x);
+    std::atomic<int> next{0}; std::atomic<int64_t> win{0}, tie{0}, all{0};
+    parallel([&](int) { int64_t w = 0, e = 0, n = 0; for (int a; (a = next++) < 48;) for (int b = 0; b < a; b++) for (int c = 0; c < b; c++) for (int d = 0; d < c; d++) for (int f = 0; f < d; f++) { int one[7] = { left[size_t(a)], left[size_t(b)], left[size_t(c)], left[size_t(d)], left[size_t(f)], h[0], h[1] }, two[7]; std::memcpy(two, one, sizeof two); two[5] = h[2]; two[6] = h[3]; const int u = seven(one), v = seven(two); w += u > v; e += u == v; n++; } win += w; tie += e; all += n; });
+    std::vector<std::array<float, 2>> odds(COMBOS); if (!policy.chances(h[0], h[1], reinterpret_cast<float(*)[2]>(odds.data()))) return 2; const auto& o = odds[size_t(T.combo[h[2]][h[3]])]; const double w = double(win) / double(all), e = double(tie) / double(all); most = std::max({ most, std::abs(w - o[0]), std::abs(e - o[1]) });
+    char line[160]; std::snprintf(line, sizeof line, "%s{\"cards\":[%d,%d,%d,%d],\"boards\":%lld,\"win\":%.6f,\"share\":%.6f}", i ? "," : "", h[0], h[1], h[2], h[3], static_cast<long long>(all), w, e); list += line;
+  }
+  std::printf("{\"compared\":%ld,\"otherWinner\":%ld,\"largestDifference\":%.7f,\"pairs\":[%s]}\n", compared, order, most, list.c_str()); return 0;
+}
+
+/** Somebody is all-in and nobody else is left: the value of a call can be counted exactly, and it can be estimated like all other values, by playing hands to their end. Both must agree within the error that the estimate gives itself. */
+static int calls(const char* file, int count) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(21); long within = 0, two = 0, done = 0, street[4] = {}, prized = 0; double sum = 0, square = 0, most = 0;
+  while (done < count) {
+    Setup s = anyTable(r); const bool money = r.real() < .3; if (money) s = prizeTable(r); uint8_t deck[52]; for (int i = 0; i < 52; i++) deck[i] = uint8_t(i); for (int i = 0; i < 21; i++) std::swap(deck[i], deck[i + r.below(52 - i)]);
+    Table t; if (!t.start(s.chips, s.dealer, s.stakes)) continue; Question q; q.stakes = s.stakes; q.dealer = s.dealer; for (int i = 0; i < SEATS; i++) q.chips[i] = s.chips[i]; if (money) q.prize.assign(s.prize, s.prize + s.places); const int when = r.below(4);
+    while (!t.over && bits(t.live()) > 2) { t.act(FOLD, 0); q.steps.push_back({ 0, 0 }); } while (!t.over && t.street < when) { t.act(CALL, 0); q.steps.push_back({ 1, 0 }); }      // the last two play on to one of the four streets without a bet
+    if (t.over || !t.legal().canRaise) continue; const int to = highest(t, t.legal()); t.act(ALLIN, to); q.steps.push_back({ 2, to }); if (t.over) continue; Table u = t; u.act(CALL, 0); if (u.over != 2) continue;
+    q.id = 1; q.seat = t.actor; q.card[0] = deck[2 * t.actor]; q.card[1] = deck[2 * t.actor + 1]; q.n = t.street ? t.street + 2 : 0; for (int i = 0; i < q.n; i++) q.board[i] = deck[16 + i]; q.seed = r.next() >> 12; double v[2], e = 0; bool usable = true;
+    for (int k = 0; k < 2 && usable; k++) { Tuning g; g.solve = false; g.exact = !k; Live live(policy, g, q); if (!live.replay()) { std::fprintf(stderr, "refused: %s\n", live.wrong); return 1; } const Answer x = live.decide(); usable = !std::strcmp(x.method, k ? "played" : "exact"); for (const auto& c : x.choices) if (c.act == CALL) { v[k] = c.value / live.unit; if (k) e = c.error / live.unit; } }
+    if (!usable || !(e > 0)) continue; const double z = (v[1] - v[0]) / e; done++; street[int(t.street)]++; prized += money; within += std::abs(z) <= 1.96; two += std::abs(z) <= 3.5; sum += z; square += z * z; most = std::max(most, std::abs(z));
+  }
+  std::printf("{\"calls\":%ld,\"withPrizes\":%ld,\"street\":[%ld,%ld,%ld,%ld],\"within196\":%.4f,\"within350\":%.4f,\"mean\":%.4f,\"spread\":%.4f,\"most\":%.2f}\n", done, prized, street[0], street[1], street[2], street[3], double(within) / double(done), double(two) / double(done), sum / double(done), std::sqrt(square / double(done)), most); return 0;
+}
+
 int main(int n, char** a) {
   const std::string what = n > 1 ? a[1] : "";
+  if (what == "chances" && n == 4) return chances(a[2], std::atoi(a[3]));
+  if (what == "calls" && n == 4) return calls(a[2], std::atoi(a[3]));
   if (what == "situations" && n == 3) return situations(std::atoi(a[2]));
   if (what == "prizes") return prizes();
   if (what == "river") return river();

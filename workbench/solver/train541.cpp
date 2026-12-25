@@ -4,6 +4,7 @@
 //   train541 train <tables> <equity> <memory> <minutes> chips|prizes            learn; goes on where the memory file ends, saves it every CHECK minutes (20) and at the end
 //   train541 write <tables> <equity> <memory chips> <memory prizes|-> <live541.dat> [least, .1] [lean, 200]      the file that is shipped (see write)
 //   train541 show <memory>                                                      how far it is
+//   train541 parts <live541.dat> <tables> <equity>                              takes both tables out of a shipped file again
 // equity: who wins before the flop, made by equity541.cpp. THREADS, GIGABYTES (room for the memory, 9), BOARDS (complete boards prepared at a time, 150000)
 // For experiments: ONLY="players big-blinds" (one kind of table), FEW="players low high" (players: one bit for each number, 4 = two players; equal stacks from low to high big blinds), DEALS (millions; an
 // amount of work instead of a time, so that the result does not depend on how busy the machine is)
@@ -141,11 +142,17 @@ static void write(const std::string& tables, const std::string& equity, const st
   std::printf("%zu situations learned, %zu borrowed, %zu groups (%zu never seen), %.1f MB; learned for %.0f minutes with chips and %.0f with prize money\n", kept, borrowed, all, empty, double(body.size() + index.size() * 4 + TABLE_BYTES + EQUITY_BYTES) / 1e6, minutes[0], minutes[1]);
 }
 
+static void parts(const char* file, const std::string& tables, const std::string& equity) {
+  Policy p; if (!p.open(file) || !p.wins) fail("cannot read it"); const auto put = [](const std::string& name, const void* x, size_t bytes) { FILE* f = std::fopen(name.c_str(), "wb"); if (!f || std::fwrite(x, 1, bytes, f) != bytes || std::fclose(f)) fail("cannot write " + name); };
+  put(tables, p.strength.flopRow, TABLE_BYTES); put(equity, p.wins, EQUITY_BYTES);
+}
+
 int main(int n, char** a) {
   const std::string what = n > 1 ? a[1] : "";
   if (what == "tables" && n == 3) makeTables(a[2]);
   else if (what == "train" && n == 7) train(a[2], a[3], a[4], std::atof(a[5]), std::string(a[6]) == "prizes");
   else if (what == "write" && n >= 7) write(a[2], a[3], a[4], a[5], a[6], n > 7 ? std::atof(a[7]) : .1, n > 8 ? std::atof(a[8]) : 200);
   else if (what == "show" && n == 3) { Memory m; if (!m.load(a[2])) fail("cannot read it"); std::printf("%.1f minutes, %.1f million deals, %.2f billion decisions, %.2f GB\n", m.minutes, m.deals / 1e6, m.visits / 1e9, m.gigabytes()); }
+  else if (what == "parts" && n == 5) parts(a[2], a[3], a[4]);
   else { std::fprintf(stderr, "see the first lines of train541.cpp\n"); return 2; }
 }

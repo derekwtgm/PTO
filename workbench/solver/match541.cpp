@@ -125,7 +125,7 @@ int main(int n, char** a) {
   for (int k : kinds) if (k == LIVE540 || k == LEARNED540) { const char* o = std::getenv("OLD"); if (!m.past.data && (!o || !m.past.open(o))) { std::fprintf(stderr, "OLD=<live540.dat>\n"); return 2; } em540::flops(); }
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
   const auto set = [](const char* name, double& x) { if (const char* e = std::getenv(name)) x = std::atof(e); }; Tuning& u = m.tuning;
-  set("CALM", u.calm); set("NOISE", u.noise); set("DOUBT", u.doubt); set("LEAST", u.least); set("FLOOR", u.floor); set("SMALL", u.small); set("EARLY", u.early); set("PRIZED", u.prized); set("ADAPTED", u.adapted); set("UNMET", u.unmet); set("ODD", u.odd); set("HABIT", u.habit); set("WORK", u.work);
+  set("CALM", u.calm); set("NOISE", u.noise); set("DOUBT", u.doubt); set("LEAST", u.least); set("FLOOR", u.floor); set("SMALL", u.small); set("EARLY", u.early); set("PRIZED", u.prized); set("ADAPTED", u.adapted); set("UNMET", u.unmet); set("HABIT", u.habit); set("WORK", u.work);
   if (const char* e = std::getenv("ADAPT")) std::sscanf(e, "%lf %d", &m.trust.z, &m.trust.least);
   if (const char* e = std::getenv("PRIZES")) { std::istringstream in(e); for (int i = 0; i < SEATS && in >> m.prize[i]; i++) m.money = true; }
   const int session = std::getenv("SESSION") ? std::max(1, std::atoi(std::getenv("SESSION"))) : 300; const bool watch = kinds[0] == ADAPT || kinds[1] == ADAPT;

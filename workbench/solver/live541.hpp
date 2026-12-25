@@ -46,7 +46,7 @@ struct Answer {
 /** doubt: how far everybody may play differently from the learned strategy. The others: see Live::weigh(). All of them were chosen by measuring (tune541.cpp). */
 struct Tuning {
   double doubt = .08, calm = .02, noise = 1, small = .1, floor = .03, least = .05;      // calm: of the pot, small: big blinds
-  double early = 10, prized = 2, adapted = 1, unmet = .5, odd = 1;                      // factors for the softness: before the flop, there with prize money, with a known opponent, without learned shares, far from everything learned
+  double early = 10, prized = 2, adapted = 1, unmet = .5;                               // factors for the softness: before the flop, there with prize money, with a known opponent, without learned shares
   double habit = .85, path = .1;                                                        // river: how much a known opponent is held to his habits; learned part of what has already happened
   long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true, sizes = true;
 };
@@ -163,7 +163,10 @@ struct Live {
       }
     });
     for (int k = 0; k < hands; k++) out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : able > 0 && !out.met ? rough[k] : -1;
-    if (action == 2 && to < cap ? false : action == 2) { bool listed = false; situation(table, form, risky ? &risk : nullptr).each([&](int at, float) { listed |= choices(at) >> ALLIN & 1; }); if (!listed) beyond(p, to, hands, out.like); } else if (action == 2) beyond(p, usual, hands, out.like);
+    if (action == 2) {      // perhaps far more than everything learned; an all-in that the strategy knows is not
+      bool listed = false; if (to >= cap) situation(table, form, risky ? &risk : nullptr).each([&](int at, float) { listed |= choices(at) >> ALLIN & 1; });
+      if (!listed) beyond(p, to >= cap ? to : usual, hands, out.like);
+    }
   }
   float rough[CLASSES] = {};
 

@@ -95,8 +95,14 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
     const x = of('river'); assert.ok(x.aces > .98, 'aces bet: ' + x.aces); assert.ok(Math.abs(x.queens - .5) < .03, 'half of the queens bluff: ' + x.queens); assert.ok(Math.abs(x.valueAces - 1.5) < .02, 'aces win one and a half pots: ' + x.valueAces); assert.ok(Math.abs(x.valueQueens) < .02); assert.ok(x.gap < .002); assert.ok(x.wideGap400 < x.wideGap100 && x.wideGap400 < .005, JSON.stringify(x))
   })
   test('random hands: every answer of the live calculation is possible', { ...needs, timeout: 600000 }, () => { const x = of('play', DATA, '120'); assert.equal(x.wrong, 0, x.first); assert.ok(x.decisions > 500 && x.solved > 5 && x.played > 100) })
-  test('the learning method finds the exact solution of a small game', { ...needs, timeout: 600000 }, () => {
+  test('who wins before the flop, counted again over all boards with a second way to compare hands', { ...needs, timeout: 600000 }, () => {
+    const x = of('chances', DATA, '2'); assert.equal(x.otherWinner, 0); assert.ok(x.compared === 300000 && x.largestDifference < 8e-6, String(x.largestDifference)); assert.deepEqual(x.pairs.map((p) => p.boards), [1712304, 1712304])
+  })
+  test('values that are estimated agree with exact ones, within the error they give themselves', { ...needs, timeout: 600000 }, () => {
+    const x = of('calls', DATA, '1000'); assert.ok(x.withPrizes > 100 && x.street.every((n) => n > 100), JSON.stringify(x)); assert.ok(Math.abs(x.mean) < .12 && x.within196 > .92 && x.within350 > .985, JSON.stringify(x))
+  })
+  test('the learning method finds the exact solutions of small games, for chips and for prize money', { ...needs, timeout: 600000 }, () => {
     const equity = path.join(dir, 'equity541.bin'), size = fs.statSync(DATA).size, fd = fs.openSync(DATA, 'r'), b = Buffer.alloc(EQUITY_BYTES); fs.readSync(fd, b, 0, b.length, size - EQUITY_BYTES); fs.closeSync(fd); fs.writeFileSync(equity, b)
-    const known = build('../../solver/known541.cpp', ['-O3', '-march=native']); for (const [bb, ante] of [['10', '0'], ['20', '0.1']]) { const r = spawnSync(known, [equity, bb, '0.25', ante], { encoding: 'utf8' }); console.log(r.stdout.trim()); assert.equal(r.status, 0, r.stdout + r.stderr) }
+    const known = build('../../solver/known541.cpp', ['-O3', '-march=native']); for (const [bb, ante, more] of [['10', '0'], ['20', '0.1'], ['0', '0', { PRIZES: '50 30 20', CHIPS: '10 10 10' }], ['0', '0', { PRIZES: '50 30 20', CHIPS: '10 10 4 4' }]]) { const r = spawnSync(known, [equity, bb, '0.25', ante], { encoding: 'utf8', env: { ...process.env, ...more } }); console.log(r.stdout.trim()); assert.equal(r.status, 0, r.stdout + r.stderr) }
   })
 })
