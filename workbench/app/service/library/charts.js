@@ -7,7 +7,7 @@ const spot = require('./spot.js'), { CLASSES, COMBOS } = require('./questions.js
 
 const RANKS = '23456789TJQKA', SB = 50, BB = 100      // the blinds of the simulator, so the sizes are those of its tables
 const LIMITS = Object.freeze({ players: [2, SEATS], depthBB: [1, 1000], steps: 40 })
-const RUNS = Object.freeze({ fill: 2, values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
+const RUNS = Object.freeze({ values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
 const VERSIONS = Object.freeze(['5.41', '5.40', '5.39'])
 const SHORT = 50                         // big blinds: up to here going all-in at once is one of the first moves that 5.41 has learned
 
@@ -69,12 +69,6 @@ function mean(list) {
 }
 
 const bestAt = (values, h) => values.reduce((a, r, c) => r[h] !== null && (a < 0 || r[h] > values[a][h]) ? c : a, -1)
-/** Hands for which nothing was learned take what was worth most when they were played out. played: which ones. */
-function filled(answer) {
-  const open = answer.shares[0].flatMap((x, h) => x < 0 && bestAt(answer.values, h) >= 0 ? [h] : []); if (!open.length) return answer
-  const shares = answer.shares.map((r) => r.slice()); for (const h of open) { const best = bestAt(answer.values, h); shares.forEach((r, c) => { r[h] = c === best ? 1000 : 0 }) }
-  return { ...answer, shares, played: open }
-}
 /** All-in or fold and nothing else: each hand takes what is worth more. Needs the values of both. */
 function pushOnly(answer, p) {
   const keep = [answer.choices.findIndex((x) => x.type === 'fold' || x.type === 'check'), answer.choices.findIndex((x) => x.type === 'raise' && x.amount === p.legal.maxRaiseTo)]
@@ -192,6 +186,20 @@ function create({ node, decision, each, slots, job, result, now, here }) {
     return { situation, steps: done, push, line: [...done.map(written), ...(push ? ['push'] : [])].join(', ') || 'nothing' }
   }
 
+  /**
+   * Hands for which nothing was learned at this place are asked for one by one, as a table would do it, and take what is worth most of the moves in the chart. played: which ones. A hand for which there is no result
+   * stays open. To play out all hands at once took longer even for fifty of them, and was wrong more often.
+   */
+  async function filled(answer, situation, signal) {
+    const shares = answer.shares.map((r) => r.slice()), played = []
+    await each(answer.shares[0].flatMap((x, h) => x < 0 ? [h] : []), slots(), signal, async (h, stop) => {
+      let choices; try { ({ choices } = (await decision({ ...situation, cards: cardsOf(h) }, { effort: 2, signal: stop })).answer) } catch (e) { if (e.code === 'no-result') return; throw e }
+      const worth = answer.choices.map((c) => choices.find((x) => x.type === c.type && x.amount === c.amount)?.value ?? -Infinity), best = worth.indexOf(Math.max(...worth))
+      shares.forEach((r, c) => { r[h] = c === best ? 1000 : 0 }); played.push(h)
+    })
+    return played.length ? { ...answer, shares, played: played.sort((a, b) => a - b) } : answer
+  }
+
   /** Solver 5.39 has learned nothing: each of the 169 starting hands is asked for. */
   async function byHand(situation, { signal, progress }) {
     let at = null, done = 0
@@ -215,8 +223,9 @@ function create({ node, decision, each, slots, job, result, now, here }) {
       answer = pushOnly(answer, at)
       notes.push('Only all-in and ' + answer.choices[0].type + ' are compared here.' + (own ? ' The values come from hands that were played out against players who play like the solver, so close ones can be wrong.' : ''))
     } else if (open) {
-      if (own) answer = filled((await node(situation, { want: ['values'], runs: RUNS.fill, signal })).answer)
-      notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (answer.played ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : ''))
+      if (own) answer = await filled(answer, situation, signal)
+      const found = answer.played?.length ?? 0, left = open - found
+      notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (found ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : '') + (own && left ? ' The solver found no result for ' + (one ? 'it' : left + ' of them') + '.' : ''))
     }
     const words = position + ': ' + (steps.length ? phrase(steps) : 'everybody before has folded') + (push ? ', only all-in or ' + answer.choices[0].type : '') + ' (' + ask.players + ' players, ' + cut(ask.depthBB, 2) + ' BB)'
     return result(words, { ...ask, facing: line }, version, { bb: at.bb, spot: at.situation, here: here(at), strategy: strategy(answer, at), notes })
@@ -248,4 +257,4 @@ function create({ node, decision, each, slots, job, result, now, here }) {
   return { chart, options, make, reach }
 }
 
-module.exports = { LIMITS, RUNS, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, filled, pushOnly, readLine, phrase, wanted, usual, walk, possible, create }
+module.exports = { LIMITS, RUNS, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, pushOnly, readLine, phrase, wanted, usual, walk, possible, create }

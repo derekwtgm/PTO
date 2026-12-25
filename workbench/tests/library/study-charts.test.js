@@ -2,7 +2,7 @@
 // Charts before the flop and the strategy for all hands: numbers of hands, what happened before in words, the form for the page, and with the real solver a chart for every line of every menu.
 const test = require('node:test'), assert = require('node:assert/strict')
 const charts = require('../../app/service/library/charts.js'), spot = require('../../app/service/library/spot.js'), { LABELS } = require('../../app/engine/position-map.js')
-const { needs, Real, Told, read, library, invented, UserError } = require('./study-helpers.js')
+const { needs, Real, Told, read, library, invented, refused, UserError } = require('./study-helpers.js')
 
 const ALL = process.env.EMW_LONG === '1'
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code); assert.match(e.message, words); return true }
@@ -40,9 +40,8 @@ test('the form for the page: units, shares of all hands, hands that were never l
   const flop = charts.strategy(answer({ shares: [0, 1, 2].map((c) => charts.COMBO.map(([x, y]) => [51, 0, 5].includes(x) || [51, 0, 5].includes(y) ? -1 : c ? 0 : 1000)), ranges: { 0: new Array(1326).fill(1000) } }), at({ board: [51, 0, 5], street: 'flop' })); assert.equal(flop.unlearned, 0, 'hands with a card of the board are not missing'); assert.equal(flop.choices[0].percent, 100)
 })
 
-test('hands that were never learned are filled with what was worth most; all-in or fold compares only these two', () => {
-  const values = [new Array(169).fill(0), Array.from({ length: 169 }, (_, h) => h - 5), new Array(169).fill(-1)], shares = answer().shares.map((r) => r.map((x, h) => h < 10 ? -1 : x)), f = charts.filled(answer({ shares, values }))
-  assert.deepEqual(f.played, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]); assert.deepEqual([0, 5, 6, 12].map((h) => f.shares.map((r) => r[h])), [[1000, 0, 0], [1000, 0, 0], [0, 1000, 0], [1000, 0, 0]]); assert.equal(charts.filled(answer({ values })).played, undefined)
+test('all-in or fold compares only these two', () => {
+  const values = [new Array(169).fill(0), Array.from({ length: 169 }, (_, h) => h - 5), new Array(169).fill(-1)]
   const push = charts.pushOnly(answer({ values: [new Array(169).fill(0), new Array(169).fill(900), Array.from({ length: 169 }, (_, h) => h - 100)], noise: [0, 1, 2].map(() => new Array(169).fill(3)) }), at())
   assert.deepEqual(push.choices.map((c) => c.type), ['fold', 'raise']); assert.equal(push.shares[1].filter((x) => x === 1000).length, 68); assert.equal(push.shares[0][100], 1000); assert.equal(push.noise.length, 2); assert.equal(push.method, 'played')
   assert.throws(() => charts.pushOnly(answer({ values }), at({ legal: { canRaise: true, maxRaiseTo: 9000 } })), says('no-push', /fewer big blinds/)); assert.throws(() => charts.pushOnly(answer({ values }), at({ legal: { canRaise: false, maxRaiseTo: 0 } })), says('no-push', /nothing to raise/))
@@ -94,11 +93,18 @@ test('a raise without a size gets the usual one, but none that makes the rest im
 })
 
 test('a chart keeps the line that was played, and says which hands were never learned', async () => {
-  const S = new Told((q) => invented(q, { hand: (h, i) => h < 20 ? -1 : i === 0 ? 1000 : 0, value: (c, p, h) => c.type === 'raise' ? h - 15 : 0 })), L = library(S), chart = (o) => L.call('POST /api/library/chart', { players: 6, depthBB: 100, ...o })
+  // twenty hands were never learned; a raise is worth more the higher the number of the hand is, and more than nothing from number 16 on. For number 7 there is no result
+  const handIn = ([x, y]) => charts.COMBO.find(([a, b]) => a === Math.max(x, y) && b === Math.min(x, y))[2]; let trouble = 'refused-input'
+  const S = new Told((q) => {
+    const cards = q.args[0] === '--live541' && read(q).p.cards; if (cards && handIn(cards) === 7) throw refused(trouble, 'no hands fit together')
+    return invented(q, { hand: (h, i) => h < 20 ? -1 : i === 0 ? 1000 : 0, value: (c, p) => c.type === 'raise' ? handIn(p.cards) - 15 + c.amount / 1e6 : 0 })
+  }), L = library(S), chart = (o) => L.call('POST /api/library/chart', { players: 6, depthBB: 100, ...o })
   const a = await chart({ position: 'BB', facing: 'UTG limp, SB call' }); assert.equal(a.ask.facing, 'UTG limp, SB limp'); assert.match(a.words, /^BB: UTG only calls the big blind, SB only calls the big blind \(6 players, 100 BB\)$/); assert.equal((await chart({ position: 'BB', facing: 'co raise 3, btn call' })).ask.facing, 'CO raise 3, BTN call'); assert.equal((await chart({ position: 'BB', facing: 'CO raise 100' })).ask.facing, 'CO all-in')
-  // twenty hands were never learned: they are played out, twice, and take what was worth most
-  assert.deepEqual(a.strategy.played, Array.from({ length: 20 }, (_, h) => h)); assert.equal(a.strategy.unlearned, 0); const first = a.strategy.choices.findIndex((c) => c.type === 'raise'); assert.deepEqual([0, 15, 16, 19, 20].map((h) => a.strategy.shares[first][h]), [0, 0, 1000, 1000, 0]); assert.match(a.notes.join(), /^20 starting hands were never learned by 5.41 in this situation. For them the best move was found by playing the hand out, which is less certain.$/)
-  const wants = S.asked.slice(0, 3).map((q) => read(q).sections.want?.[0]); assert.deepEqual(wants, [undefined, [1], [1]]); S.asked.length = 0; const b = await chart({ position: 'CO', version: '5.40' }); assert.equal(S.asked.length, 1, '5.40 cannot play hands out for this'); assert.equal(b.strategy.unlearned, 20); assert.match(b.notes.join(), /20 starting hands were never learned by 5.40 in this situation\.$/)
+  // each of the twenty is asked for by itself and takes what is worth most
+  assert.deepEqual(a.strategy.played, Array.from({ length: 20 }, (_, h) => h).filter((h) => h !== 7)); assert.equal(a.strategy.unlearned, 1); const last = a.strategy.choices.length - 1; assert.deepEqual([0, 15, 16, 19, 20].map((h) => a.strategy.shares[last][h]), [0, 1000, 1000, 1000, 0]); assert.deepEqual(a.strategy.shares.map((r) => r[7]), a.strategy.choices.map(() => -1)); assert.deepEqual(a.strategy.shares.map((r) => r[14]), a.strategy.choices.map((c, i) => i ? 0 : 1000))
+  assert.match(a.notes.join(), /^20 starting hands were never learned by 5.41 in this situation. For them the best move was found by playing the hand out, which is less certain. The solver found no result for 1 of them.$/); assert.deepEqual(S.asked.slice(0, 21).map((q) => q.args[0]), ['--node541', ...new Array(20).fill('--live541')])
+  trouble = 'crash'; await assert.rejects(chart({ position: 'BB', facing: 'UTG limp' }), says('crash', /stopped unexpectedly/), 'a solver that fails is no hand without a result')
+  S.asked.length = 0; const b = await chart({ position: 'CO', version: '5.40' }); assert.equal(S.asked.length, 1, '5.40 cannot play hands out for this'); assert.equal(b.strategy.unlearned, 20); assert.match(b.notes.join(), /20 starting hands were never learned by 5.40 in this situation\.$/)
   await L.close()
 })
 
