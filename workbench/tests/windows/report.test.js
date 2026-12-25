@@ -66,7 +66,7 @@ test('the verdict and the text of the part itself come first', () => {
 })
 
 test('read.js: from the answers of GitHub to a table and the files', () => {
-  const results = folder('results', FILES), steps = [['notices', 'main'], ['notices', 'texts'], ['log']].map((a) => printed([...a, results])), at = path.join(temp, 'answers'), to = path.join(temp, 'read')
+  const results = folder('results', FILES), steps = [['notices', 'main'], ['notices', 'texts'], ['log']].map((a) => printed([...a, results])), at = path.join(temp, 'answers'), to = path.join(temp, 'deep/down/read')      // so deep that a name which leads out ends in this test
   assert.ok(steps[0][0].startsWith('::notice title=results main 1 of ')); fs.mkdirSync(at)
   const job = (id, name, more) => ({ id, name, status: 'completed', conclusion: 'success', started_at: '2026-12-25T20:00:00Z', completed_at: '2026-12-25T20:12:00Z', steps: [], ...more })
   const jobs = [job(1, 'build'), job(2, 'system 2025', { conclusion: 'failure', steps: [{ name: 'run system', status: 'completed', conclusion: 'failure' }] }), job(3, 'long', { status: 'in_progress', conclusion: null, completed_at: null, steps: [{ name: 'start', status: 'completed', conclusion: 'success' }, { name: 'so far 20 minutes, 1234 hands', status: 'in_progress', conclusion: null }] }), job(4, 'defender', { conclusion: 'skipped' })]
@@ -85,7 +85,7 @@ test('read.js: from the answers of GitHub to a table and the files', () => {
   // A job without any result; a file whose end came as a notice and which is whole in the log; a name that leads out of the folder.
   put('jobs-1.json', { jobs: [job(8, 'package', { conclusion: 'failure' })] }); assert.equal(read().status, 1); const whole = Buffer.from('from the beginning to the end\n'), one = (set, text, way) => lines(set, [file('run.txt', text), file('../../../out.txt', 'x')], way)
   put('jobs-1.json', { jobs: [job(9, 'launcher')] }); put('notices-9-1.json', annotations([one('texts', 'the end\n', NOTICE).map((l) => '::notice title=results::' + l)])); put('log-9.txt', jobLog([one('all', whole, LOG)])); assert.equal(read().status, 0)
-  assert.ok(whole.equals(fs.readFileSync(path.join(to, 'launcher/run.txt')))); assert.ok(fs.existsSync(path.join(to, 'launcher/out.txt'))); assert.ok(!fs.existsSync(path.join(to, '../../out.txt')) && !fs.existsSync(path.join(to, '../out.txt')))
+  assert.ok(whole.equals(fs.readFileSync(path.join(to, 'launcher/run.txt')))); assert.ok(fs.existsSync(path.join(to, 'launcher/out.txt'))); for (const out of ['../out.txt', '../../out.txt', '../../../out.txt']) assert.ok(!fs.existsSync(path.join(to, out)), out)
 })
 
 test('no results at all are said, not hidden', () => { fs.mkdirSync(path.join(temp, 'nothing')); assert.deepEqual(printed(['notices', 'main', path.join(temp, 'nothing')]), ['::notice title=results::there are no files with results']); assert.deepEqual(printed(['log', path.join(temp, 'not there')]), ['::notice title=results::there are no files with results']) })
