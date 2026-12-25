@@ -23,6 +23,7 @@ test('the times: median, average, 95 and 99 of 100 and the longest one', () => {
   times.forEach((ms, i) => r.add(turn(i, 1, i, 0, { ms }))); times.sort((a, b) => a - b)
   const { median, average, p95, p99, max, decisions, wrong } = m.result(), at = (share) => Math.round(times[Math.ceil(times.length * share) - 1])
   assert.deepEqual([median, p95, p99, max, decisions], [at(0.5), at(0.95), at(0.99), Math.round(times.at(-1) * 10) / 10, 2000]); assert.ok(Math.abs(average - times.reduce((a, b) => a + b) / 2000) <= 0.05); assert.equal(wrong.old, 0)
+  const few = fresh(), f = few.recorder(3, 0); [100, 200, 300].forEach((ms, i) => f.add(turn(i, 1, i, 0, { ms }))); assert.deepEqual([0.3, 0.5, 0.95, 0.99, 1].map((x) => few.within(x)), [100, 200, 300, 300, 300], 'at least this share, never less')
   const empty = fresh().result(); assert.deepEqual([empty.median, empty.average, empty.p99, empty.max, empty.inTimePercent, empty.processor, empty.memoryOfProgram], new Array(7).fill(null)); assert.equal(empty.ok, false); assert.deepEqual(empty.trouble, ['No action was played.'])
 })
 
@@ -116,6 +117,11 @@ test('tables that play on after a pause, or not again after it, are told', async
   const deaf = await plays({ rules: { deaf: true }, more: { wanted: 900 }, step: { gameMs: 900 } }); assert.ok(deaf.m.tried.pause.not === 1 && deaf.m.tried.pause.well === 0); assert.match(deaf.m.notes[0].text, /^Something was still played: pause and go on\.$/)
   const rules = {}; rules.did = (kind) => { if (kind === 'resume') rules.still = true }; let from = null
   const gone = await plays({ rules, more: { wanted: 900 }, step: { gameMs: 900, stillMs: 600 }, during: () => { if (rules.still) { from ??= performance.now(); if (performance.now() - from > 1200) { rules.still = false; rules.did = null } } } }); assert.deepEqual([gone.m.stoodStill, gone.m.tried.pause.not], [1, 1]); assert.match(gone.m.notes[0].text, /^Nothing was played for \d seconds?\. The tables were started again\.$/); assert.match(gone.r.trouble.join(' '), /stood still 1 time.*did not go on as it should 1 time/)
+})
+
+test('while only late answers come nothing stands still, but it is no time in which was played either', async () => {
+  const began = performance.now(), { m, r } = await plays({ rules: { still: true, look: (s) => { s.totals.late++ } }, during: (m, all, stop) => { if (performance.now() - began > 3000) stop.abort() } })
+  assert.equal(m.stoodStill, 0); assert.ok(m.played < 1300, 'a third of the time after which play has stood still, and one look more: ' + m.played); assert.equal(r.complete, false)
 })
 
 test('a table on hold is counted, gets another try after a moment, and one that plays again is told', async () => {

@@ -230,7 +230,7 @@ class PcTest extends EventEmitter {
 
   /** goOn: the interrupted test of four hours goes on. */
   start(length, goOn = false) {
-    if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose the quick or the long test.')
+    if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose one of the three tests.')
     if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
     const keeps = this.o.plan[length].some((s) => s.keeps), kept = keeps ? this.#kept : null
     if (goOn && !(kept && this.#unfinished().canGoOn)) throw new UserError('no-test', 'There is no test that can go on. Start a new one.')

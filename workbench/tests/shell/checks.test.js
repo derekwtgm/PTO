@@ -119,7 +119,7 @@ test('the plan is the one of the specification', () => {
 test('a short test with real tables: progress, result, report', async () => {
   const p = parts({ plan: { quick: [{ tables: 1, ms: 1200 }, { tables: 3, ms: 1500 }], long: [{ tables: 1, ms: 500 }] } }), seen = []
   p.pc.on('change', () => seen.push(p.pc.view()))
-  assert.throws(() => p.pc.start('huge'), { code: 'bad-length' }); await assert.rejects(p.pc.report(), { code: 'no-report', status: 404 })
+  assert.throws(() => p.pc.start('huge'), { code: 'bad-length', message: 'Choose one of the three tests.' }); await assert.rejects(p.pc.report(), { code: 'no-report', status: 404 })
   const done = p.pc.start('quick'); assert.throws(() => p.pc.start('quick'), { code: 'test-running' }); assert.equal(p.pc.running, true)
   await done
   assert.equal(p.pc.running, false)
