@@ -134,12 +134,15 @@ test('a chart of 5.39 asks every starting hand once, as a job; one of 5.40 has n
   await L.close()
 })
 
+/** A chart, also one that comes as a job because many hands were never learned. */
+const made = async (L, body) => { const r = await L.call('POST /api/library/chart', body); return r.job ? L.finished(r) : r }
+
 /** Every line of the menu of one table: how many charts there are, and what is missing in them. */
 async function sweep(L, base, seen) {
   const menu = await L.call('GET /api/library/chart/options', base), lines = menu.facing.flatMap((g) => g.list.map((x) => x.id)).filter((x) => x !== 'push')
   if (!lines.length) assert.ok(base.position === 'BB' && base.depthBB === 1, JSON.stringify(base))
   await L.study.each(ALL ? lines : lines.filter((_, i) => i % 9 === base.players % 9 || lines.length < 4), 2, null, async (facing) => {
-    const { strategy: s, here, ask } = await L.call('POST /api/library/chart', { ...base, facing }), name = JSON.stringify({ ...base, facing })
+    const { strategy: s, here, ask } = await made(L, { ...base, facing }), name = JSON.stringify({ ...base, facing })
     assert.equal(here.position, base.position, name); assert.equal(ask.facing.split(',').length, facing.split(',').length, name); assert.equal(s.shares.length, s.choices.length); assert.equal(s.unlearned, 0, name)
     for (let h = 0; h < 169; h++) { const all = s.shares.reduce((a, r) => a + r[h], 0); assert.ok(all >= 995 && all <= 1005, name + ' ' + charts.handName(h) + ' ' + all) }
     seen.charts++; if (s.played) seen.played++
@@ -156,14 +159,14 @@ test('the big blind has a chart for every raise it can face, of any size', { ...
   const L = library(new Real()); let charts = 0
   for (const [players, depthBB] of [[2, 100], [6, 100], [8, 25], [6, 6]]) for (const from of players === 2 ? ['BTN/SB'] : ['UTG', 'BTN', 'SB']) {
     const sizes = [2, 2.05, 2.2, 2.5, 2.75, 3, 3.5, 4, 5, 6, 8, 11, 15, 22, 40, 70, 99].filter((x) => x < depthBB)
-    await L.study.each([...(ALL ? sizes : sizes.filter((_, i) => i % 3 === 0)).map((x) => from + ' raise ' + x), from + ' all-in'], 2, null, async (facing) => { const { strategy: s, here } = await L.call('POST /api/library/chart', { players, depthBB, position: 'BB', facing }); assert.equal(here.position, 'BB'); assert.equal(s.unlearned, 0, facing); assert.deepEqual(s.choices.slice(0, 2).map((c) => c.type), ['fold', 'call']); charts++ })
+    await L.study.each([...(ALL ? sizes : sizes.filter((_, i) => i % 3 === 0)).map((x) => from + ' raise ' + x), from + ' all-in'], 2, null, async (facing) => { const { strategy: s, here } = await made(L, { players, depthBB, position: 'BB', facing }); assert.equal(here.position, 'BB'); assert.equal(s.unlearned, 0, facing); assert.deepEqual(s.choices.slice(0, 2).map((c) => c.type), ['fold', 'call']); charts++ })
   }
   assert.ok(charts > 40); await L.close()
 })
 
 test('5.40 and all-in or fold with the real program', { ...needs, timeout: 900000 }, async () => {
   const L = library(new Real()), old = await L.call('GET /api/library/chart', { players: '6', depthBB: '100', position: 'BB', facing: 'CO raise', version: '5.40' }); assert.equal(old.strategy.version, '5.40'); assert.equal(old.strategy.unlearned, 0); assert.ok(old.notes.some((x) => /comes from solver 5.41/.test(x)))
-  const r = await L.finished(await L.call('POST /api/library/chart', { kind: 'tournament', players: 6, depthBB: 8, ante: 'each', position: 'SB', facing: 'push' })), s = r.strategy; assert.deepEqual(s.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 790]], '8 big blinds, of which 0.1 were paid as an ante'); assert.equal(s.method, 'played')
+  const { strategy: s } = await made(L, { kind: 'tournament', players: 6, depthBB: 8, ante: 'each', position: 'SB', facing: 'push' }); assert.deepEqual(s.choices.map((c) => [c.type, c.amount]), [['fold', 0], ['raise', 790]], '8 big blinds, of which 0.1 were paid as an ante'); assert.equal(s.method, 'played')
   const push = (name) => s.shares[1][Array.from({ length: 169 }, (_, h) => h).find((h) => charts.handName(h) === name)]; assert.deepEqual(['AA', 'KK', 'AKs', 'AKo', 'TT'].map(push), [1000, 1000, 1000, 1000, 1000]); assert.equal(s.noise.length, 2); assert.ok(s.noise[1].every((x) => x > 0 && x < 1), 'the chance error of each value is told')
   await L.close()
 })
