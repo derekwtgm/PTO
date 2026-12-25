@@ -1,6 +1,6 @@
 'use strict'
 // What the tests of the core share: a replay of the questions of the solvers 5.41 and 5.40, stand-ins for the solver and the history, and small tools.
-const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), { EventEmitter } = require('node:events')
+const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), os = require('node:os'), { EventEmitter } = require('node:events')
 const { Session, validateConfig } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal } = require('../../app/service/errors.js')
 
 const BUILD = '0123456789abcdef'         // of the stand-in solver
@@ -283,6 +283,8 @@ async function realSolver(o = {}) {
  */
 const CALM = { now: () => performance.now() / 30 }, PATIENT_MS = 45000
 function patient(solver) { for (const name of ['decide', 'ask']) { const real = solver[name]; solver[name] = (q) => real.call(solver, { ...q, deadline: performance.now() + PATIENT_MS }) } return solver }
+/** Do other programs use this computer so much that its speed says nothing about the app? Windows gives no such number; there the speed always counts. */
+const busy = () => os.loadavg()[0] > 2 * os.availableParallelism()
 
 // ------------------------------------------------------------------ tools
 
@@ -314,4 +316,4 @@ function anything(t, luck, calm = 1) {
   return { type: l.canCheck ? 'check' : luck.below(2 + calm) === 0 ? 'fold' : 'call', amount: 0 }
 }
 
-module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, needs, programs, realSolver, patient, CALM, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
+module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, needs, programs, realSolver, patient, CALM, busy, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
