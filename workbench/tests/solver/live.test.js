@@ -31,6 +31,11 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
     assert.ok(worth.every((x, i) => i === 0 || x < worth[i - 1]), 'better hands are worth more: ' + worth)
   })
 
+  test('a check never looks worse than giving up, also with a hand that nobody should have there', () => {
+    const at = { chips: eight(50).slice(0, 6), dealer: 0, seat: 0, actions: 'r2.5 r7.5 f c f f f c' }      // the button has called two raises, and the raiser checks
+    for (const hero of ['9s4s', '7c2d', 'Js6c', 'Tc3c', 'KsQs']) for (const board of ['Ad8hQh', 'Kh9d2c', '7h6h5h']) { const a = ask({ ...at, hero, board }); assert.ok(a.of('check').value > -3, hero + ' on ' + board + ': ' + a.of('check').value / 100 + ' BB') }
+  })
+
   test('spots with a clear answer, on the river', () => {
     const at = { chips: [100, 100], seat: 0, dealer: 0 }, street = 'r2.5 c c c c c'
     const nuts = ask({ ...at, hero: 'AsKs', board: 'QsJsTs2h3d', actions: street + ' r5' }); assert.equal(nuts.of('fold').share, 0); assert.ok(nuts.choices.some((c) => c.type === 'raise' && c.share > 0), 'the best possible hand raises')

@@ -282,11 +282,13 @@ struct Live {
     return d.group[s][p];
   }
 
-  /** Plays the hand to its end; everybody follows the learned strategy. Gives the chips or the prize money of our seat. */
-  double finish(Table t, Deal& d) {
+  /** Plays the hand to its end; everybody follows the learned strategy. quiet: our seat puts in no more chips, it checks or folds. Gives the chips or the prize money of our seat. */
+  double finish(Table t, Deal& d, bool quiet) {
     int used[SEATS] = {};
     while (!t.over) {
-      const int p = t.actor, g = groupOf(d, t.street, p); const Spot s = asked(t, d.texture); const Options o = options(t, s); const Legal l = t.legal();
+      if (!money && t.folded >> q.seat & 1) return t.stack[q.seat];
+      const int p = t.actor; if (quiet && p == q.seat) { t.act(t.legal().canCheck ? CALL : FOLD, 0); continue; }
+      const int g = groupOf(d, t.street, p); const Spot s = asked(t, d.texture); const Options o = options(t, s); const Legal l = t.legal();
       float x[ACTIONS]; strategy.shares(s, o, g, double(l.callAmount) / (t.pot() + l.callAmount), x);
       float u = d.u[p][used[p] % DECISIONS]; used[p]++; int a = CALL;
       static constexpr int order[ACTIONS] = { FOLD, CALL, SMALL, BIG, ALLIN };
@@ -361,13 +363,23 @@ struct Live {
       if (!listed) { ways.push_back({ calls ? CALL : SMALL, calls ? 0 : q.also }); out.choices.push_back({ calls ? "call" : "raise", calls ? 0 : q.also, 0, 0, 0, 0, true }); }
     }
     const size_t m = ways.size(); std::vector<double> sum(m), v(m), cross(m * m), square(m); long done = 0;
+    const auto count = [&] { for (size_t k = 0; k < m; k++) { sum[k] += v[k]; square[k] += v[k] * v[k]; for (size_t j = 0; j < k; j++) cross[k * m + j] += (v[k] - v[j]) * (v[k] - v[j]); } done++; };
     if (tuning.rollouts && m > 1) {
       prepare(); Rng r(q.seed * 2654435761u + 0x540); const Table after0 = table; std::vector<Table> after(m, after0); for (size_t k = 0; k < m; k++) after[k].act(ways[k].a, ways[k].to);
       const uint64_t asked = strategy.asked, unknown = strategy.unknown; Deal d;
+      // How do we play on ourselves? After the learned strategy, or without one more chip: with a hand that the strategy never has here, its bluffs only cost. The first deals show
+      // which is better for each choice. So a check does not look worse than to fold at once.
+      const auto play = [&](size_t k, bool quiet) { return !money && ways[k].a == FOLD ? table.stack[h] : finish(after[k], d, quiet); };
+      std::vector<char> quiet(m); std::vector<double> tried;
+      for (long i = std::min(tuning.first, 1024L); i > 0 && deal(d, r); i--) for (size_t k = 0; k < m; k++) {
+        const double x = play(k, false); tried.push_back(x); tried.push_back(ways[k].a == FOLD || after[k].over || after[k].stack[h] == 0 ? x : play(k, true)); sum[k] += tried.back() - x;
+      }
+      for (size_t k = 0; k < m; k++) { quiet[k] = sum[k] > 0; sum[k] = 0; }
+      for (size_t i = 0; i < tried.size(); i += 2 * m) { for (size_t k = 0; k < m; k++) v[k] = tried[i + 2 * k + size_t(quiet[k])]; count(); }
       for (long most = tuning.first; done < most;) {
         if (!deal(d, r)) break;
-        for (size_t k = 0; k < m; k++) { v[k] = !money && ways[k].a == FOLD ? table.stack[h] : finish(after[k], d); sum[k] += v[k]; square[k] += v[k] * v[k]; for (size_t j = 0; j < k; j++) cross[k * m + j] += (v[k] - v[j]) * (v[k] - v[j]); }
-        done++;
+        for (size_t k = 0; k < m; k++) v[k] = play(k, quiet[k]);
+        count();
         if (done == most && most < tuning.most && extra > 1) {      // two choices close together, or the best one is not what the strategy mostly does: look longer
           size_t a = 0, b = 1; if (sum[b] > sum[a]) std::swap(a, b);
           for (size_t k = 2; k < extra; k++) if (sum[k] > sum[a]) { b = a; a = k; } else if (sum[k] > sum[b]) b = k;

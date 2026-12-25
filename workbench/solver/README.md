@@ -56,6 +56,8 @@ its own, and prize money: the strategy was learned for chips.
    usual sizes, for example all-in with 100 big blinds, those hands count more that would also have called such a bet.
 3. The rest of the hand is dealt 4,096 times, and every choice is played to the end with the same cards; everybody follows
    the learned strategy. When the two best are close, or the best is something the strategy rarely does, 16,384 times.
+   For our own later turns two ways are tried: after the learned strategy, and without another chip. The better one counts,
+   so a check does not look worse than giving up at once.
 4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
 5. The share of each choice is its learned share, made smaller the more its value is behind the best. Shares below 5 % are
    dropped. A number from the app (0 to 999) then picks one. The same question always gets the same answer.
