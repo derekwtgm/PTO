@@ -1,0 +1,100 @@
+'use strict'
+// How a decision is judged (design 3.5): every border, the certainty, prizes, and what a chip is worth in prize money.
+const test = require('node:test'), assert = require('node:assert/strict')
+const { judge, total, prizeModel, chipValue, mainOf, WORDS } = require('../../app/service/library/judge.js'), { Luck } = require('./study-helpers.js')
+
+/** An answer with a call that is worth 1,000 chips and a raise that is worth less by loss. */
+const answer = (loss, { share = 0, noise = 0.001, unit = 'bb', ...more } = {}) => ({ version: '5.41', method: 'played', samples: 8192, gap: 0, unit, type: 'call', amount: 0, learned: true, choices: [{ type: 'fold', amount: 0, value: 0, se: 0, noise: 5, share: 0, learned: 0 }, { type: 'call', amount: 0, value: 1000, se: 9, noise: 0, share: 1000 - share, learned: 500 }, { type: 'raise', amount: 600, value: 1000 - loss, se: 12, noise, share, learned: 500 }], ...more })
+const TAKEN = { type: 'raise', amount: 600 }, small = { taken: TAKEN, bb: 100, pot: 400 }, large = { taken: TAKEN, bb: 100, pot: 10000 }
+const word = (loss, o = {}, at = small) => judge({ answer: answer(loss, o), ...at }).word
+
+test('the borders in big blinds and in parts of the pot', () => {
+  // a small pot: the limits in big blinds are the larger ones; a large pot: the parts of the pot are
+  assert.deepEqual([[0.01, 'fine'], [10, 'fine'], [10.01, 'small'], [50, 'small'], [50.01, 'mistake'], [200, 'mistake'], [200.01, 'big'], [5000, 'big']].map(([x]) => word(x)), ['fine', 'fine', 'small', 'small', 'mistake', 'mistake', 'big', 'big'])
+  assert.deepEqual([99, 100, 100.1, 400, 400.1, 1200, 1200.1].map((x) => word(x, {}, large)), ['fine', 'fine', 'small', 'small', 'mistake', 'mistake', 'big'])
+  assert.equal(word(0), 'best'); assert.equal(word(-20), 'best')                       // the taken one is worth as much, or more than all others
+  const better = judge({ answer: answer(-20), ...small }); assert.equal(better.loss, 0); assert.equal(better.best, better.taken); assert.equal(better.score, 100)
+})
+
+test('what the solver does itself is not a mistake', () => {
+  assert.equal(word(5000, { share: 250 }), 'best'); assert.equal(word(5000, { share: 249 }), 'fine'); assert.equal(word(5000, { share: 50 }), 'fine'); assert.equal(word(5000, { share: 49 }), 'big'); assert.equal(word(30, { share: 49 }), 'small')
+  const j = judge({ answer: answer(300, { share: 250 }), ...small }); assert.equal(j.score, 100); assert.equal(j.sure, null); assert.equal(j.loss, 3); assert.match(j.words, /^Good: calling seems to be worth 3\.0 BB more, but the solver plays it both ways\. The solver does the same in 25 of 100 cases\.$/)
+  // a version that tells no shares is judged by its values alone
+  const quiet = answer(300); for (const x of quiet.choices) x.share = null; const q = judge({ answer: quiet, ...small }); assert.equal(q.word, 'big'); assert.equal(q.share, null)
+})
+
+test('no mistake is claimed within the chance error of the calculation', () => {
+  const at = (loss, noise) => { const j = judge({ answer: answer(loss, { noise }), ...small }); return [j.word, j.sure] }
+  assert.deepEqual([at(300, 150), at(300, 149), at(300, 100), at(300, 99), at(300, 0)], [['best', null], ['big', 'likely'], ['big', 'likely'], ['big', 'sure'], ['big', 'sure']])
+  assert.match(judge({ answer: answer(300, { noise: 150 }), ...small }).words, /no clear difference to calling/); assert.match(judge({ answer: answer(300, { noise: 120 }), ...small }).words, /^Big mistake: calling is worth about 3\.0 BB more\. This is likely, but not certain\.$/)
+  // without the error of the difference, that of the two values counts: 12 and 9 give 15
+  const old = (loss) => { const a = answer(loss); for (const x of a.choices) delete x.noise; const j = judge({ answer: a, ...small }); return [j.word, j.sure, j.noise] }
+  assert.deepEqual([old(30), old(30.1), old(45), old(45.1)], [['best', null, 0.15], ['small', 'likely', 0.15], ['small', 'likely', 0.15], ['small', 'sure', 0.15]])
+  // the best one can be a size that was only asked for: its own error against the best choice of the solver counts too
+  const asked = answer(30, { noise: 9 }); asked.choices.push({ type: 'raise', amount: 900, value: 1010, se: 20, noise: 12, share: 0, learned: 0, also: true }); assert.equal(judge({ answer: asked, ...small }).noise, 0.15)
+  // exact and solved: nothing by chance, but a solution can be some way from its end
+  assert.equal(judge({ answer: answer(30, { method: 'exact', noise: 99 }), ...small }).noise, 0)
+  const solved = (loss) => { const j = judge({ answer: answer(loss, { method: 'solved', gap: 0.01 }), ...large }); return [j.word, j.sure, j.noise] }
+  assert.deepEqual([solved(200), solved(201), solved(301)], [['best', null, 1], ['small', 'likely', 1], ['small', 'sure', 1]])
+})
+
+test('the score falls with the loss, and only that of a good decision is 100', () => {
+  const score = (loss, at = small, o = {}) => judge({ answer: answer(loss, o), ...at }).score
+  assert.equal(score(0), 100); assert.equal(score(20), 90); assert.equal(score(100), 50); assert.equal(score(200), 0); assert.equal(score(900), 0)      // 1 BB and a quarter of 4 BB
+  assert.equal(score(1300, large), 50); assert.equal(score(5, small, { noise: 3 }), 100); assert.equal(score(5), 97.5)
+  const t = total([0, 20, 100, 900].map((x) => judge({ answer: answer(x), ...small }))); assert.equal(t.score, 60); assert.equal(t.decisions, 4); assert.ok(Math.abs(t.loss - 10.2) < 1e-9); assert.deepEqual(t.count, { best: 1, fine: 0, small: 1, mistake: 1, big: 1 })
+  assert.equal(total([]).score, null); assert.deepEqual(Object.keys(t.count), WORDS)
+})
+
+test('with prizes the limits count in chips, and the loss is told in percent of the prizes', () => {
+  // a chip is worth 0.5 units of 0.01 %: 100 units are 200 chips, 2 BB
+  const at = (loss, noise = 0.001) => judge({ answer: answer(loss, { unit: 'prize', noise }), ...small, rate: 0.5 })
+  assert.deepEqual([5, 5.1, 25, 25.1, 100, 100.1].map((x) => at(x).word), ['fine', 'small', 'small', 'mistake', 'mistake', 'big'])
+  const j = at(100); assert.equal(j.loss, 1); assert.equal(j.lossBB, 2); assert.equal(j.lossPot, 0.5); assert.equal(j.score, 0); assert.equal(at(50).score, 50); assert.match(j.words, /^Mistake: calling is worth about 1\.00 % of the prizes more\./)
+  assert.equal(at(100, 50).word, 'best'); assert.equal(at(100, 40).sure, 'likely'); assert.equal(at(100, 40).noise, 0.4)
+  assert.throws(() => judge({ answer: answer(5, { unit: 'prize' }), ...small, rate: 0 }), /value of a chip/)
+  // a solved river: the gap is a part of the pot, so it is worth what the chips are worth
+  assert.equal(judge({ answer: answer(5, { unit: 'prize', method: 'solved', gap: 0.01 }), ...small, rate: 0.5 }).noise, 0.02)
+})
+
+test('the action is found, also when it is written as another size of the same bet', () => {
+  assert.throws(() => judge({ answer: answer(5), ...small, taken: { type: 'raise', amount: 700 } }), RangeError); assert.throws(() => judge({ answer: answer(5), ...small, taken: { type: 'check', amount: 0 } }), RangeError)
+  assert.equal(judge({ answer: answer(5), ...small, taken: { type: 'raise', amount: 700 }, most: 550 }).taken.amount, 600)      // nobody can match more than 550
+  assert.equal(judge({ answer: answer(5), ...small, taken: { type: 'call', amount: 0 } }).word, 'best')
+  assert.equal(mainOf(answer(5, { share: 700 })).type, 'raise'); assert.equal(mainOf(answer(5, { share: 100 })).type, 'call')
+  const quiet = answer(5); for (const x of quiet.choices) x.share = null; assert.equal(mainOf(quiet).type, 'call')
+})
+
+test('the words for the user are plain and promise nothing', () => {
+  for (const o of [{}, { share: 100 }, { noise: 40 }, { learned: false }]) for (const loss of [0, 5, 20, 100, 900]) for (const unit of ['bb', 'prize']) {
+    const { words } = judge({ answer: answer(loss, { ...o, unit }), ...small, rate: 0.5 }); assert.doesNotMatch(words, /GTO|optimal|perfect|unbeatable|\bAI\b|\bEV\b|undefined|NaN|null/); assert.match(words, /^(Good|Fine|Small mistake|Mistake|Big mistake): .*\.$/)
+    if (o.learned === false) assert.match(words, /never learned such a situation/)
+  }
+})
+
+/** The expected prize by going through all orders of finishing: a second way to the same number. */
+function allOrders(prizes, chips, seat) {
+  const go = (left, k) => { if (k >= prizes.length || !left.length) return 0; const all = left.reduce((a, i) => a + chips[i], 0); return left.reduce((v, i) => v + chips[i] / all * (i === seat ? prizes[k] : go(left.filter((x) => x !== i), k + 1)), 0) }
+  return go(chips.map((_, i) => i).filter((i) => chips[i] > 0), 0)
+}
+test('the value of chips in prize money is that of all orders of finishing', () => {
+  const luck = new Luck(3)
+  for (let n = 0; n < 60; n++) {
+    const chips = Array.from({ length: 8 }, (_, i) => i < 2 || luck.below(4) ? 1 + luck.below(luck.below(3) ? 5000 : 60000) : 0), left = [6000, 2500, 1000, 500].slice(0, 1 + luck.below(4)), model = prizeModel(left)
+    for (const [i, x] of chips.entries()) if (x) assert.ok(Math.abs(model(chips, i) - allOrders(left, chips, i)) < 0.01, JSON.stringify([chips, left, i]))
+  }
+  // players of other tables count like players of this one
+  const here = prizeModel([5000, 3000, 2000]), there = prizeModel([5000, 3000, 2000], [{ chips: 700, players: 2 }, { chips: 4000, players: 1 }]), chips = [2500, 900, 3300, 0, 0, 0, 0, 0]
+  for (const i of [0, 1, 2]) assert.ok(Math.abs(there(chips, i) - here([2500, 900, 3300, 700, 700, 4000, 0, 0], i)) < 0.01)
+  // a large field: all prizes together go to all players
+  const field = prizeModel(Array.from({ length: 60 }, (_, i) => 300 - 4 * i), [{ chips: 3000, players: 190 }]), each = field([3000, 3000, 0, 0, 0, 0, 0, 0], 0), all = 60 * 300 - 4 * 59 * 30; assert.ok(Math.abs(each * 192 - all) < all * 1e-4, each * 192 + ' of ' + all)
+  // who has lost everything is placed by the chips he had before the hand
+  assert.equal(here([0, 900, 3300, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 2000); assert.equal(here([0, 0, 6700, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 3000); assert.equal(here([0, 0, 5000, 0, 0, 0, 0, 0], 0, [900, 900, 3200, 0, 0, 0, 0, 0]), 2500)
+})
+
+test('a chip is worth the same for everybody when the winner takes all, and a lost one more than a won one near the prizes', () => {
+  const chips = [4000, 2000, 1000, 3000, 0, 0, 0, 0], one = chipValue({ prizes: [10000], chips, seat: 1 }); assert.ok(Math.abs(one.value - 1) < 1e-3); assert.ok(Math.abs(one.risk - 1) < 1e-3)
+  const bubble = chipValue({ prizes: [5000, 5000], others: null, chips: [3000, 3000, 3000, 0, 0, 0, 0, 0], seat: 0 }); assert.ok(bubble.risk > 1.9 && bubble.risk < 16, String(bubble.risk))
+  assert.ok(Math.abs(chipValue({ prizes: [5000, 3000, 2000], chips: [2500, 2500, 2500, 2500, 0, 0, 0, 0], seat: 3 }).risk - 1.875) < 1e-3)      // the same number as the solver, see study-real.test.js
+  assert.ok(chipValue({ prizes: [5000, 5000], chips: [3000, 9000, 100, 0, 0, 0, 0, 0], seat: 0, live: [0, 2] }).risk < chipValue({ prizes: [5000, 5000], chips: [3000, 9000, 100, 0, 0, 0, 0, 0], seat: 0, live: [0, 1] }).risk)
+})
