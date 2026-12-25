@@ -109,10 +109,11 @@ test('a chart keeps the line that was played, and says which hands were never le
 })
 
 test('a chart for which many hands have to be played out becomes a job that says how far it is', async () => {
-  let open = charts.QUICK; const S = new Told((q) => invented(q, { hand: (h, i) => h < open ? -1 : i === 0 ? 1000 : 0, value: (c) => c.type === 'call' ? 5 : 0 })), L = library(S), chart = () => L.call('POST /api/library/chart', { players: 6, depthBB: 100, position: 'CO' })
+  let open = charts.QUICK; const soon = () => new Promise((go) => setTimeout(go, 2)), S = new Told(async (q) => { await soon(); return invented(q, { hand: (h, i) => h < open ? -1 : i === 0 ? 1000 : 0, value: (c) => c.type === 'call' ? 5 : 0 }) }), L = library(S), chart = () => L.call('POST /api/library/chart', { players: 6, depthBB: 100, position: 'CO' })
   assert.equal((await chart()).strategy.played.length, charts.QUICK); open++; S.asked.length = 0
-  const { job, ...more } = await chart(); assert.ok(job); assert.deepEqual(more, {}); const r = await L.finished({ job }), call = r.strategy.choices.findIndex((c) => c.type === 'call'); assert.equal(r.what, 'chart'); assert.equal(r.strategy.played.length, charts.QUICK + 1); assert.ok(r.strategy.shares[call].slice(0, open).every((x) => x === 1000) && r.strategy.shares[call][open] === 0)
-  assert.equal(S.asked.length, 2 + open, 'the learned strategy twice, then each hand once'); assert.equal(L.jobs.state(job).progress, 1); assert.match(L.jobs.state(job).text, /hand 41 of 41|Finished/); await L.close()
+  const { job, ...more } = await chart(); assert.ok(job); assert.deepEqual(more, {}); const said = new Set(); for (let x; (x = (await L.call('GET /api/library/calculation', { id: job })).job); await soon()) said.add(x.text)
+  assert.ok([...said].some((x) => /^Playing out hand \d+ of 41$/.test(x)), [...said].join()); const r = await L.finished({ job }), call = r.strategy.choices.findIndex((c) => c.type === 'call'); assert.equal(r.what, 'chart'); assert.equal(r.strategy.played.length, open); assert.ok(r.strategy.shares[call].slice(0, open).every((x) => x === 1000) && r.strategy.shares[call][open] === 0)
+  assert.equal(S.asked.length, 2 + open, 'the learned strategy twice, then each hand once'); assert.equal(L.jobs.state(job).progress, 1); await L.close()
 })
 
 test('the menu names every line, and only possible ones', async () => {
