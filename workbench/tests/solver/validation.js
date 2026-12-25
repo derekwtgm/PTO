@@ -1,6 +1,6 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
-//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, prizes, river, situations, known, recognise, best
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, prizes, river, situations, positions, known, recognise, best
 // The result file is written after each part. Started again, it goes on with what is missing (for another strategy file it begins anew).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
 const [data, past, out, ...parts] = process.argv.slice(2)
@@ -33,9 +33,15 @@ const listed = (part, plan, of) => {      // a list of runs, each saved at once
 try {
   inside('chances', [data, 12], (x) => x.otherWinner === 0 && x.largestDifference < 8e-6 && x.pairs.every((p) => p.boards === 1712304))
   inside('calls', [data, 4000], (x) => Math.abs(x.mean) < 0.08 && x.within196 > 0.92 && x.within350 > 0.99)
+  inside('clashes', [data, 1000000], (x) => x.ways.every((w) => w.clashes === 0 && w.spread < 1.5 && w.largestDifference < 0.002))
   inside('prizes', [], (x) => x.table < 1e-12 && x.sums < 1e-12 && x.others < 2e-6 && Math.abs(x.thousandEqual - 0.001) < 1e-7 && Math.abs(x.mixedSum - 1) < 1e-4 && Math.abs(x.fiveThousand - 0.0002) < 1e-7)
   inside('river', [], (x) => x.aces > 0.999 && Math.abs(x.queens - 0.5) < 0.01 && x.gap < 0.001 && x.wideGap400 < 0.005)
   inside('situations', [200000], (x) => x.faults === 0)
+  if (wanted('positions')) {      // the live solver as the app asks it, with the strategy file beside it
+    const at = path.join(dir, 'solver'), code = path.join(dir, 'ask541.cpp'); fs.mkdirSync(at); fs.writeFileSync(code, '#include "modes541.hpp"\nint main(int n, char** a) { return n == 2 ? em541::mode(a[1], "check") : 2; }\n'); fs.symlinkSync(path.resolve(data), path.join(at, 'live541.dat'))
+    const c = spawnSync('g++', ['-std=c++20', '-O3', '-march=native', '-I' + source(''), code, '-o', path.join(at, 'ask541'), '-pthread'], { encoding: 'utf8' }); if (c.status !== 0) throw new Error(c.stderr)
+    const { ok, ...found } = require('./positions.js').positions(path.join(at, 'ask541')); result.parts.positions = { ok, ...found }; save(); console.log((ok ? 'passed  ' : 'FAILED  ') + 'positions  ' + found.asked + ' situations, faults: ' + JSON.stringify(found.faults))
+  }
   if (wanted('known') || wanted('best')) { build('train541', source('train541.cpp')); const r = run('train541', ['parts', path.resolve(data), table, equity]); if (!r.ok) throw new Error(r.text) }
   listed('known', KNOWN, (x) => {
     build('known541', source('known541.cpp')); fs.rmSync(lines, { force: true }); const r = run('known541', [equity, x.bb || 10, 3, x.ante || 0], { JSON: lines, ...(x.prizes ? { PRIZES: x.prizes, CHIPS: x.chips } : {}) })

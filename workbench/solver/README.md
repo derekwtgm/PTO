@@ -15,7 +15,7 @@ Everything it says is an estimate. It is not a proven perfect strategy: how much
 | `players541.hpp` | practice opponents with a fixed style (calls everything, wild, tight and others) |
 | `modes541.hpp`, `live541.cpp` | the four modes: `--live541` a decision, `--read541` what a finished hand says about the players, `--node541` the strategy for all hands, `--spot541` situations for training |
 | `learn541.hpp`, `train541.cpp`, `equity541.cpp` | how the strategy was learned (only for making a release) |
-| `exploit541.cpp`, `known541.cpp`, `gain541.cpp`, `match541.cpp`, `tune541.cpp`, `rules541.hpp` | only for measuring |
+| `exploit541.cpp`, `known541.cpp`, `gain541.cpp`, `match541.cpp`, `tune541.cpp`, `recognise541.cpp`, `rules541.hpp` | only for measuring |
 
 Tests: `tests/solver`. The exact form of a question stands at the top of `live541.hpp`.
 
@@ -69,8 +69,15 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 Everybody is expected to play the learned strategy until the hands show something else. After each hand `--read541` compares every decision with what the learned strategy does there with the hands this player can hold. Six kinds of decisions are
 kept apart (before the flop: nobody has raised, one raise, more; after it: no bet, a bet, a raise), and for each: folds, calls, raises and all-ins, the size of the bets, and what the cards shown at the end say about whether he does it with any hand.
 
-What is seen counts only when two conditions hold, both can be set in the app: enough decisions of the kind were seen, and the difference is larger than what chance alone explains. Only the part beyond that counts. So after a few hands nothing
-changes, and against somebody who plays like the strategy nothing changes later either. Switched off, the baseline strategy stays as it is.
+What is seen counts only when three conditions hold; how strict they are can be set in the app:
+
+1. All decisions of the player together must prove that he does not play like the learned strategy. The proof is a bet at fair odds: before each decision something is laid on what is expected of him by now, and what he does pays as if he played the
+   learned strategy. Somebody who really plays like it, also with slips in up to 3 of 100 decisions, lets such a bet grow to the n-fold in at most one of n sessions, no matter how often one looks (Ville's inequality). So the setting is also a
+   guaranteed limit for false alarms: 1.2 % of the sessions (careful), 13.4 % (normal) or 45.3 % (quick). `recognise541.cpp` measures how many there really are; there were always fewer. `--read541` says how sure the solver is (`sure`).
+2. Enough decisions of the kind were seen.
+3. The difference is larger than what chance alone explains. Only the part beyond that counts.
+
+So after a few hands nothing changes, and against somebody who plays like the strategy nothing changes later either. Switched off, the baseline strategy stays as it is.
 
 ## What is measured
 
@@ -78,6 +85,7 @@ changes, and against somebody who plays like the strategy nothing changes later 
 - **Rules, prize money, river** (`tests/solver/check541.cpp`): random hands against the rules, prize money against the plain definition, the river against a small game with a known solution.
 - **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What he wins is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
 - **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
+- **Noticing how somebody plays** (`recognise541.cpp`): after how many hands the solver begins to adjust to a player, and how often it does so with somebody who plays exactly like itself. For that second number there is a mathematical limit.
 - **Matches** (`match541.cpp`): against 5.40, 5.39 and simple styles; every deal is played twice with changed seats. A match shows who wins between these two, not how good a player is.
 - **Settings** (`tune541.cpp`): how strictly the values count in step 6 was chosen from recorded decisions and confirmed with new ones.
 

@@ -50,6 +50,15 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
   test('one to three hundred big blinds, two to eight players, all kinds of antes', () => {
     for (const bb of [1, 1.5, 3, 8, 40, 120, 300]) for (const players of [2, 5, 8]) for (const ante of ['each', 'big', 'none']) { const chips = new Array(players).fill(bb), a = decide({ chips, seat: players === 2 ? 0 : 3 % players, hero: 'AdTd', ante }); assert.ok(a.choices.length >= 2 && a.learned === true, [bb, players, ante].join(' ') + JSON.stringify(a)) }
   })
+  test('six players who all saw the flop, on every street, also with a bet and a raise before', () => {
+    const chips = new Array(6).fill(60), limped = 'c c c c c c', at = { chips, dealer: 0, hero: 'QsJs' };      // seat 3 begins before the flop, seat 1 after it
+    for (const [board, more] of [['Ts7s2h', ''], ['Ts7s2h', 'r3 c c'], ['Ts7s2h', 'r3 r9'], ['Ts7s2h4d', 'c c c c c c'], ['Ts7s2h4d', 'c c c c c c r5 c'], ['Ts7s2h4dKs', 'c c c c c c c c c c c c'], ['Ts7s2h4dKs', 'c c c c c c c c c c c c r6 r18']]) {
+      const last = more.split(' ').filter((x) => x).slice(board.length === 6 ? 0 : board.length === 8 ? 6 : 12).length, a = decide({ ...at, seat: 1 + last, board, actions: limped + (more ? ' ' + more : '') }); assert.ok(a.samples >= 1000 && a.choices.length >= 2, board + ' ' + more + ': ' + JSON.stringify(a.choices.map((c) => [c.type, c.amount]))); if (board.length === 10) assert.ok(a.of('fold').share <= 100, 'a flush is not given up: ' + a.of('fold').share)
+    }
+  })
+  test('every position, big blind included, at three to three hundred big blinds: no contradictions', { timeout: 300000 }, () => {
+    const r = require('./positions.js').positions(EXE); assert.deepEqual(r.faults, []); assert.ok(r.asked > 400)
+  })
   test('prize money: with a big stack behind and small stacks at the table a middle stack calls an all-in less often', () => {
     const at = { chips: [30, 30, 3, 3], seat: 1, hero: 'Ad9c', actions: 'f r29.9' }, spot = { ...at, dealer: 2, seat: 0, actions: 'f f f' }
     const call = (prizes) => { const a = decide({ chips: [30, 30, 3, 3], dealer: 3, seat: 1, hero: 'Ad9c', actions: 'f f r29.9', prizes }); return a.of('call').value - a.of('fold').value }; void at; void spot
@@ -70,8 +79,19 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
   test('a finished hand is read, the numbers can be given back, and they change the answer only when that is switched on', () => {
     const hand = { chips: [50, 50], actions: 'r2.5 c c r4 c c r12 c c r31.4 c', board: '9h8h2c5sKd', hero: '' }; let seen = { 0: undefined, 1: undefined }
     for (let i = 0; i < 40; i++) { const more = { shown: [0, ...cards('7s6s')], ...(seen[0] ? { seen: [[0, ...seen[0]], [1, ...seen[1]]] } : {}) }, a = ask({ ...hand, more }, '--read541'); seen = Object.fromEntries(a.seats.map((x) => [x.seat, x.seen])) }
-    assert.ok(seen[0].length > 50 && seen[1].length === seen[0].length); const q = { chips: [50, 50], seat: 1, hero: 'KsTs', board: '9h8h2c5sKd', actions: 'r2.5 c c r4 c c c c r12' }, plain = still(ask(q))
+    assert.ok(seen[0].length === 141 && seen[1].length === 141, 'numbers for each player: ' + seen[0].length); const q = { chips: [50, 50], seat: 1, hero: 'KsTs', board: '9h8h2c5sKd', actions: 'r2.5 c c r4 c c c c r12' }, plain = still(ask(q))
     const known = (on) => still(ask({ ...q, more: { adapt: [on, 50, 5], seen: [0, ...seen[0]] } })); assert.deepEqual(known(0).choices, plain.choices, 'switched off'); assert.notDeepEqual(known(1).choices, plain.choices, 'switched on')
+  })
+  test('how sure it is that somebody plays differently grows with what he does, and only slowly', () => {
+    // somebody raises all-in with everything, again and again; and somebody who only folds once
+    const go = (hands, actions, seat) => { let seen; const sure = []; for (let i = 0; i < hands; i++) { const a = ask({ chips: [50, 50], actions, hero: '', more: { adapt: [1, 150, 12], ...(seen ? { seen } : {}) } }, '--read541'); seen = a.seats.map((x) => [x.seat, ...x.seen]); sure.push(a.seats[seat].sure); assert.ok(sure.at(-1) >= 0 && sure.at(-1) <= 100) } return sure }
+    const shoves = go(12, 'r49.9 f', 0), folds = go(1, 'f', 0); assert.ok(shoves[0] < 95 && shoves.at(-1) > 98, 'all-in every time: ' + shoves); assert.ok(folds[0] < 60, 'one fold: ' + folds)
+  })
+  test('each choice says how far its distance to the best one can be chance', () => {
+    const a = decide({ chips: [50, 50], seat: 1, hero: 'KhQh', board: 'Jh7h2c', actions: 'r2.5 c' }); for (const c of a.choices) assert.ok(c.noise >= 0 && Number.isFinite(c.noise), JSON.stringify(c)); assert.ok(a.choices.filter((c) => c.noise > 0).length >= a.choices.length - 1)
+  })
+  test('against a known way of playing every size gets an answer, also one that this player never makes', () => {
+    for (const style of [1, 2, 3, 4, 5, 6, 7, 8]) for (const q of [{ chips: [50, 50], seat: 1, hero: 'AhQd', actions: 'r2.7' }, { chips: [50, 50], seat: 0, hero: 'AhQd', board: 'Qc7h2s', actions: 'r2.5 c r3.3' }]) { const a = decide({ ...q, more: { against: [1 - q.seat, style] } }); assert.ok(a.samples > 0 && a.choices.length >= 2 && a.of('fold').share <= 20, 'style ' + style + ': ' + JSON.stringify(a.choices.map((c) => [c.type, c.amount, c.share]))) }
   })
   test('the strategy of all hands at a decision adds up, and a practice situation can be found', () => {
     const a = ask({ chips: eight(25), seat: 3, hero: '' }, '--node541'); assert.ok(a.choices.length >= 3); const s = run('--spot541', line({ chips: [50, 50], seat: 1, more: { pick: [2, 3, 20000] } })); assert.equal(s.status, 0, s.stderr); const spots = JSON.parse(s.stdout).spots; assert.equal(spots.length, 3); for (const x of spots) assert.ok(x.street === 2 && x.known === 4 && x.cards.length === 2 && x.learned.length >= 2, JSON.stringify(x))
@@ -100,6 +120,13 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   })
   test('values that are estimated agree with exact ones, within the error they give themselves', { ...needs, timeout: 600000 }, () => {
     const x = of('calls', DATA, '1000'); assert.ok(x.withPrizes > 100 && x.street.every((n) => n > 100), JSON.stringify(x)); assert.ok(Math.abs(x.mean) < .12 && x.within196 > .92 && x.within350 > .985, JSON.stringify(x))
+  })
+  test('hands of others who can hold only a few cards come up as often as a count over all combinations says', { ...needs, timeout: 300000 }, () => {
+    const x = of('clashes', DATA, '100000'); assert.deepEqual(x.ways.map((w) => [w.players, w.oneAfterTheOther, w.clashes]), [[3, false, 0], [3, true, 0], [4, true, 0]]); for (const w of x.ways) assert.ok(w.spread < 1.5 && w.largestDifference < .006, JSON.stringify(w))
+  })
+  test('somebody who plays like the solver is hardly ever taken for somebody else, clear habits are noticed soon', { ...needs, timeout: 600000 }, () => {
+    const program = build('../../solver/recognise541.cpp', ['-O3', '-march=native']), go = (...a) => { const r = spawnSync(program, [DATA, ...a], { encoding: 'utf8', timeout: 600000 }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split('\n').map((x) => JSON.parse(x)) }
+    for (const x of go('60', '2', '25', '100', 'learned')) assert.ok(x.ever <= x.atMost + 2.6 * Math.sqrt(x.atMost * (1 - x.atMost) / 60), x.setting + ': ' + x.ever); for (const x of go('10', '6', '50', '100', 'calls', 'wild', 'shoves')) if (x.setting === 'normal') assert.ok(x.after.at(-1).adjusted >= .9, x.style + ': ' + JSON.stringify(x.after))
   })
   test('the learning method finds the exact solutions of small games, for chips and for prize money', { ...needs, timeout: 600000 }, () => {
     const equity = path.join(dir, 'equity541.bin'), size = fs.statSync(DATA).size, fd = fs.openSync(DATA, 'r'), b = Buffer.alloc(EQUITY_BYTES); fs.readSync(fd, b, 0, b.length, size - EQUITY_BYTES); fs.closeSync(fd); fs.writeFileSync(equity, b)

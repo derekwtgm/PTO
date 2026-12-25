@@ -56,17 +56,30 @@ inline float better(int street, int group) { return BEST.of[street == 0 ? 0 : st
 
 // ---------------------------------------------------------------- what was seen
 
+/** Ways to play differently that the test of evidence knows from the start (see Seen::note): how much of its money each of them gets, the kinds of decisions it is about (bits), how many times as
+ *  often as usual somebody of this way does each action, and whether his raises are larger (or smaller) than usual. The first one is no fixed way: it is what the numbers say about him by now. */
+struct Way { double part; int kinds; double times[ACTS]; double lean; };
+constexpr int WAYS = 10, FACED = 1 << 1 | 1 << 2 | 1 << 4 | 1 << 5, BEFORE = 1 | 1 << 1 | 1 << 2, EVERY = 63;
+constexpr Way WAY[WAYS] = {
+  { .5, EVERY, { 1, 1, 1, 1 }, 0 },
+  { .07, FACED, { 3, 1, 1, 1 }, 0 }, { .07, FACED, { 1. / 3, 1, 1, 1 }, 0 },          // gives up too often against bets; hardly ever gives up
+  { .07, EVERY, { 1, 1, 3, 3 }, 0 }, { .07, EVERY, { 1, 1, 1. / 3, 1. / 3 }, 0 },      // raises too often; hardly ever raises
+  { .06, EVERY, { 1, 1, 1, 5 }, 0 },                                                  // all-in too often
+  { .05, BEFORE, { 3, 1, 1, 1 }, 0 }, { .05, BEFORE, { 1. / 3, 1, 1, 1 }, 0 },         // plays too few hands; too many
+  { .03, 0, { 1, 1, 1, 1 }, 2 }, { .03, 0, { 1, 1, 1, 1 }, -2 } };                     // bets too much; too little
+constexpr int LEANS = 3; constexpr double LEAN[LEANS] = { 0, 2, -2 };      // 0: Seen::lean
+
 struct Seen {
   double hands = 0;
   double did[KINDS][ACTS] = {}, usual[KINDS][ACTS] = {}, spread[KINDS][ACTS] = {};      // how often he did it; how often the learned strategy would have done it; variance of that number
   double shift[KINDS][ACTS] = {}, sure[KINDS][ACTS];                                    // how much more (or less) likely the action is, as a logarithm; and how sure that is (1 / variance)
   double raises[2] = {}, size[2] = {};                                                  // before and after the flop: raises that were not all-in, and the sum of log2(size / usual size)
   double cards[5] = {}, shown = 0;                                                      // shown hands: how well "his cards do not matter" 0, 1/4 ... 1 explains what he did with them (logarithms)
-  double proof = -LEAST;                                                                // the evidence that he does not play like the learned strategy (a logarithm, see note)
-  Seen() { for (auto& k : sure) for (double& x : k) x = 1; }
-  static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6 + 1;
+  double proof[WAYS];                                                                   // the evidence that he does not play like the learned strategy, for each way (logarithms, see note)
+  Seen() { for (auto& k : sure) for (double& x : k) x = 1; for (double& x : proof) x = -LEAST; }
+  static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6 + WAYS;
   /** All numbers in one row, in thousandths, for the app that keeps them between the hands. */
-  template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); f(proof); }
+  template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); for (double& x : proof) f(x); }
   double count(int kind) const { double n = 0; for (double x : did[kind]) n += x; return n; }
   double count() const { double n = 0; for (int k = 0; k < KINDS; k++) n += count(k); return n; }
 
@@ -81,11 +94,16 @@ struct Seen {
    * The evidence is a bet at fair odds against the learned strategy: before each decision everything is laid on the forecast "now", and what he really does pays 1 / base. Against somebody
    * who plays the learned strategy, also with slips in up to 3 of 100 decisions, such a bet wins nothing on average, whatever the forecast is. So the chance that it ever grows to the
    * n-fold is at most 1 / n (Ville's inequality), however often one looks. Half of the money is laid from the first decision on, the rest little by little later, for somebody who changes.
-   * size: the same bet on the size of a raise (1 when there was none, see lean).
+   * The money is shared out between several forecasts, each of them a fair bet of its own (WAY): so clear habits show after few hands, without having to be discovered first.
+   * size: the same bet on the size of a raise, for each lean (1 when there was none).
    */
-  void note(int kind, int act, const double* base, const double* now, double size_ = 1) {
-    const double n = count() + 1, start = n < 1.5 ? .5 : .5 / (n * (n - 1)), pays = std::max(base[act], (1 - SLIPS) * base[act] + SLIPS / ACTS), laid = (1 - SLIPS) * now[act] + SLIPS / ACTS;
-    proof = std::clamp(logOf((expOf(proof) + start) * laid / pays * std::min(size_, 8.)) * .6931471805599453, -LEAST, PROVEN);
+  void note(int kind, int act, const double* base, const double* now, const double* size_ = nullptr) {
+    const double n = count() + 1, start = n < 1.5 ? .5 : .5 / (n * (n - 1)), pays = std::max(base[act], (1 - SLIPS) * base[act] + SLIPS / ACTS);
+    for (int i = 0; i < WAYS; i++) {
+      const Way& w = WAY[i]; double all = 0, his = now[act]; if (i) { for (int a = 0; a < ACTS; a++) all += base[a] * w.times[a]; his = (w.kinds >> kind & 1) && all > 0 ? base[act] * w.times[act] / all : base[act]; }
+      const double sized = !size_ ? 1 : i == 0 ? size_[0] : w.lean > 0 ? size_[1] : w.lean < 0 ? size_[2] : 1;
+      proof[i] = std::clamp(logOf((expOf(proof[i]) + start) * ((1 - SLIPS) * his + SLIPS / ACTS) / pays * std::min(sized, 8.)) * .6931471805599453, -LEAST, PROVEN);
+    }
     for (int a = 0; a < ACTS; a++) {
       did[kind][a] += a == act; usual[kind][a] += base[a]; spread[kind][a] += base[a] * (1 - base[a]); if (now[a] <= 0 && a != act) continue;
       sure[kind][a] = std::min(MOST, sure[kind][a] + now[a] * (1 - now[a])); shift[kind][a] = std::clamp(shift[kind][a] + (double(a == act) - now[a]) / sure[kind][a], -FAR, FAR);
@@ -97,7 +115,7 @@ struct Seen {
  *  strong the evidence must be: 1.5 allows a false alarm in at most 13.4 %, 2.5 in at most 1.2 % of all sessions with somebody who plays like the learned strategy. */
 struct Trust { bool on = false; double z = 1.5; int least = 12; };
 /** How often somebody who plays like the learned strategy would ever look so different, at most (1: nothing is proven). */
-inline double chanceOf(const Seen& s) { const double n = s.count(); return n > 0 ? std::min(1., 1 / (expOf(s.proof) + .5 / n)) : 1; }
+inline double chanceOf(const Seen& s) { const double n = s.count(); if (n <= 0) return 1; double all = .5 / n; for (int i = 0; i < WAYS; i++) all += WAY[i].part * expOf(s.proof[i]); return std::min(1., 1 / all); }
 
 constexpr double EXTRA = .02;      // so much room has every hand for what the learned strategy never does with it
 /** What counts of all that, ready for use. */

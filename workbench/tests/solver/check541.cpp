@@ -5,6 +5,7 @@
 //   check541 play <live541.dat> <hands>     random hands played by the live calculation: every answer must be possible
 //   check541 chances <live541.dat> <pairs>  who wins before the flop, counted again over all 1,712,304 boards with a second, plain way to compare hands
 //   check541 calls <live541.dat> <calls>    calls that end the betting: the value from hands played to their end against the exact one
+//   check541 clashes <live541.dat> <deals>  hands of others who can hold only a few cards: how often each comes up, against a count over all combinations
 #include <cstdio>
 #include "../../solver/learn541.hpp"
 #include "../../solver/live541.hpp"
@@ -136,10 +137,29 @@ static int calls(const char* file, int count) {
   std::printf("{\"calls\":%ld,\"withPrizes\":%ld,\"street\":[%ld,%ld,%ld,%ld],\"within196\":%.4f,\"within350\":%.4f,\"mean\":%.4f,\"spread\":%.4f,\"most\":%.2f}\n", done, prized, street[0], street[1], street[2], street[3], double(within) / double(done), double(two) / double(done), sum / double(done), std::sqrt(square / double(done)), most); return 0;
 }
 
+/** Players who can hold only the eight aces and kings, each with other weights: how often each hand should come up is counted over all combinations, and the dealt hands must agree. Three players:
+ *  independent draws, and the way for hands that nearly always clash; four players, who need all eight cards together: only that second way gets anywhere. */
+static int clashes(const char* file, int deals) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(33); std::printf("{\"deals\":%d,\"ways\":[", deals);
+  for (int way = 0; way < 3; way++) {
+    const int others = way == 2 ? 4 : 3; Question q; q.stakes.sb = 50; q.stakes.bb = 100; for (int i = 0; i <= others; i++) q.chips[i] = 10000; q.dealer = 0; q.seat = 2; q.card[0] = 0; q.card[1] = 5; for (int i = 0; i < others; i++) q.steps.push_back({ 1, 0 });
+    Live live(policy, Tuning{}, q); if (!live.replay()) { std::fprintf(stderr, "refused: %s\n", live.wrong); return 1; } std::vector<int> seat, hand; for (int h = 0; h < COMBOS; h++) if (T.first[h] >= 44 && T.second[h] >= 44) hand.push_back(h); const size_t m = hand.size();
+    for (int i = 0; i <= others; i++) if (i != q.seat) { seat.push_back(i); live.fresh[i] = false; for (float& x : live.range[i]) x = 0; for (int h : hand) live.range[i][size_t(h)] = float(.05 + .95 * r.real()); }
+    std::vector<std::vector<double>> should(seat.size(), std::vector<double>(m, 0)), did = should; double all = 0; std::vector<size_t> at(seat.size());
+    const auto count = [&](auto&& self, size_t k, uint64_t used, double w) -> void { if (k == seat.size()) { all += w; for (size_t j = 0; j < k; j++) should[j][at[j]] += w; return; } for (size_t i = 0; i < m; i++) if (!(used & Live::two(hand[i]))) { at[k] = i; self(self, k + 1, used | Live::two(hand[i]), w * double(live.range[seat[k]][size_t(hand[i])])); } };
+    count(count, 0, 0, 1); if (!live.prepare()) return 1; live.chained = way == 1; Rng u(44); long clash = 0;
+    for (int d = 0; d < deals; d++) { Deal x; if (!live.deal(x, u)) { std::fprintf(stderr, "no deal\n"); return 1; } uint64_t used = 0; for (size_t k = 0; k < seat.size(); k++) { const int h = T.combo[x.card[seat[k]][0]][x.card[seat[k]][1]]; clash += (used & Live::two(h)) != 0; used |= Live::two(h); did[k][size_t(std::find(hand.begin(), hand.end(), h) - hand.begin())]++; } }
+    double most = 0, square = 0; for (size_t k = 0; k < seat.size(); k++) for (size_t i = 0; i < m; i++) { const double p = should[k][i] / all, f = did[k][i] / deals; most = std::max(most, std::abs(f - p)); square += (f - p) * (f - p) / (p * (1 - p) / deals); }
+    std::printf("%s{\"players\":%d,\"oneAfterTheOther\":%s,\"clashes\":%ld,\"largestDifference\":%.6f,\"spread\":%.4f}", way ? "," : "", others, live.chained ? "true" : "false", clash, most, square / double(seat.size() * m));
+  }
+  std::printf("]}\n"); return 0;
+}
+
 int main(int n, char** a) {
   const std::string what = n > 1 ? a[1] : "";
   if (what == "chances" && n == 4) return chances(a[2], std::atoi(a[3]));
   if (what == "calls" && n == 4) return calls(a[2], std::atoi(a[3]));
+  if (what == "clashes" && n == 4) return clashes(a[2], std::atoi(a[3]));
   if (what == "situations" && n == 3) return situations(std::atoi(a[2]));
   if (what == "prizes") return prizes();
   if (what == "river") return river();

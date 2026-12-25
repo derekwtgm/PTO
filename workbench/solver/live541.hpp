@@ -144,7 +144,7 @@ struct Live {
   }
 
   /** Shares of all groups of hands for what the player to act does: base: the learned strategy, now: with what is known about him. like: how often each group does exactly this (action, to). */
-  struct Acts { double base[ACTS] = {}, now[ACTS] = {}, size = 0, sized = 0, lean = 0, leant = 0; float like[CLASSES] = {}; bool met = false; };      // size: of the raises that are not all-in; leant: see Seen::lean
+  struct Acts { double base[ACTS] = {}, now[ACTS] = {}, size = 0, sized = 0, lean[LEANS] = {}, leant[LEANS] = {}; float like[CLASSES] = {}; bool met = false; };      // size: of the raises that are not all-in; leant: see Seen::lean
   void study(int p, int action, int to, const Model& m, Acts& out) {
     const Legal l = table.legal(); const int cap = l.canRaise ? highest(table, l) : l.maxRaiseTo, street = table.street, hands = street ? GROUPS : CLASSES, kind = kindOf(table); to = std::min(to, cap);
     const double by = m.size[street > 0]; int usual = to; if (action == 2 && by != 0 && to < cap) usual = std::max(l.minRaiseTo, int(table.currentBet + (to - table.currentBet) * exp2of(-by) + .5));
@@ -156,7 +156,7 @@ struct Live {
       total += weight; if (can) able += weight;
       for (int k = 0; k < hands; k++) if (mass[k] > 0) {
         float x[ACTIONS]; const bool seen = policy.shares(at, k, x); if (!seen) { if (l.canCheck) { for (float& y : x) y = 0; x[CALL] = 1; } else rule(table, mask, k, x); } out.met |= seen;
-        const double y = weight * mass[k] / all; for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) { out.base[actOf(a, o.to[a], cap)] += y * x[a]; if (a > CALL && o.to[a] < cap) { const double z = log2of(std::max(1, o.to[a] - table.currentBet)); out.size += y * x[a] * z; out.sized += y * x[a]; if (out.lean != 0) out.leant += y * x[a] * exp2of(out.lean * z); } }
+        const double y = weight * mass[k] / all; for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) { out.base[actOf(a, o.to[a], cap)] += y * x[a]; if (a > CALL && o.to[a] < cap) { const double z = log2of(std::max(1, o.to[a] - table.currentBet)); out.size += y * x[a] * z; out.sized += y * x[a]; for (int i = 0; i < LEANS; i++) if (out.lean[i] != 0) out.leant[i] += y * x[a] * exp2of(out.lean[i] * z); } }
         if (m.on) m.apply(kind, street, k, mask, o.to, cap, x);
         for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) out.now[actOf(a, o.to[a], cap)] += y * x[a];
         if (can && seen) { double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; out.like[k] += float(weight * s); part[k] += weight; } else if (can && !l.canCheck) { double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; rough[k] = float(s); }
@@ -260,25 +260,32 @@ struct Live {
     }
     return true;
   }
-  std::vector<size_t> held; long tried = 0, dealt = 0; bool chained = false;
+  std::vector<int> held; long tried = 0, dealt = 0; bool chained = false;
   static uint64_t two(int h) { return 1ull << T.first[h] | 1ull << T.second[h]; }
-  /** Rarely the hands that are still likely overlap so much that independent draws nearly always clash. Then one player after the other gets a new hand that fits to those that the others hold
-   *  (a Gibbs sampler: in the long run every combination of hands comes up as often as it should). */
+  /** Rarely the hands that are still likely overlap so much that independent draws nearly always clash. Then the players get new hands one after the other that fit to those that the others hold,
+   *  and every two of them share out their four cards anew (a Gibbs sampler: in the long run every combination of hands comes up as often as it should). */
   bool chain(Rng& r) {
-    const size_t n = known.size(); const auto weight = [&](const Sampler& s, size_t i) { return s.until[i] - (i ? s.until[i - 1] : 0); };
+    const size_t n = known.size(); const auto weight = [&](size_t k, int h) { return double(range[known[k].seat][size_t(h)]); };
     if (held.empty()) {      // some combination without a clash: the likeliest hands first, back again where nothing fits
-      std::vector<std::vector<size_t>> order(n); for (size_t k = 0; k < n; k++) { order[k].resize(known[k].hand.size()); for (size_t i = 0; i < order[k].size(); i++) order[k][i] = i; std::stable_sort(order[k].begin(), order[k].end(), [&](size_t a, size_t b) { return weight(known[k], a) > weight(known[k], b); }); }
+      std::vector<std::vector<int>> order(n); for (size_t k = 0; k < n; k++) { order[k] = known[k].hand; std::stable_sort(order[k].begin(), order[k].end(), [&](int a, int b) { return weight(k, a) > weight(k, b); }); }
       std::vector<size_t> at(n, 0); std::vector<uint64_t> used(n + 1, dead | mine); size_t k = 0;
       for (long steps = 0; k < n; steps++) {
-        if (steps > 2000000) return false; const auto& s = known[k]; while (at[k] < s.hand.size() && (used[k] & two(s.hand[order[k][at[k]]]))) at[k]++;
-        if (at[k] < s.hand.size()) { used[k + 1] = used[k] | two(s.hand[order[k][at[k]]]); if (++k < n) at[k] = 0; } else { if (!k) return false; k--; at[k]++; }
+        if (steps > 2000000) return false; const auto& o = order[k]; while (at[k] < o.size() && (used[k] & two(o[at[k]]))) at[k]++;
+        if (at[k] < o.size()) { used[k + 1] = used[k] | two(o[at[k]]); if (++k < n) at[k] = 0; } else { if (!k) return false; k--; at[k]++; }
       }
       held.resize(n); for (k = 0; k < n; k++) held[k] = order[k][at[k]];
     }
-    for (int round = 0; round < 3; round++) for (size_t k = 0; k < n; k++) {
-      uint64_t used = dead | mine; for (size_t j = 0; j < n; j++) if (j != k) used |= two(known[j].hand[held[j]]);
-      const Sampler& s = known[k]; double sum = 0; for (size_t i = 0; i < s.hand.size(); i++) if (!(used & two(s.hand[i]))) sum += weight(s, i);
-      double x = r.real() * sum; for (size_t i = 0; i < s.hand.size(); i++) if (!(used & two(s.hand[i]))) { held[k] = i; x -= weight(s, i); if (x < 0) break; }
+    for (int round = 0; round < 3; round++) {
+      for (size_t k = 0; k < n; k++) {
+        uint64_t used = dead | mine; for (size_t j = 0; j < n; j++) if (j != k) used |= two(held[j]);
+        double sum = 0; for (int h : known[k].hand) if (!(used & two(h))) sum += weight(k, h);
+        double x = r.real() * sum; for (int h : known[k].hand) if (!(used & two(h))) { held[k] = h; x -= weight(k, h); if (x < 0) break; }
+      }
+      for (size_t j = 0; j < n; j++) for (size_t k = j + 1; k < n; k++) {
+        const int c[4] = { T.first[held[j]], T.second[held[j]], T.first[held[k]], T.second[held[k]] }; static constexpr int SHARED[6][4] = { { 0, 1, 2, 3 }, { 2, 3, 0, 1 }, { 0, 2, 1, 3 }, { 1, 3, 0, 2 }, { 0, 3, 1, 2 }, { 1, 2, 0, 3 } };
+        int a[6], b[6]; double w[6], sum = 0; for (int i = 0; i < 6; i++) { const int* o = SHARED[i]; a[i] = T.combo[c[o[0]]][c[o[1]]]; b[i] = T.combo[c[o[2]]][c[o[3]]]; sum += w[i] = weight(j, a[i]) * weight(k, b[i]); }
+        double x = r.real() * sum; for (int i = 0; i < 6; i++) if (w[i] > 0) { held[j] = a[i]; held[k] = b[i]; x -= w[i]; if (x < 0) break; }
+      }
     }
     return true;
   }
@@ -286,7 +293,7 @@ struct Live {
     uint64_t used = 0; dealt++;
     for (int tries = 0;; tries++) {
       if (chained || tries > 2000 || (tried > 2000 && tried > 40 * dealt)) {
-        chained = true; if (!chain(r)) return false; used = dead | mine; for (size_t k = 0; k < known.size(); k++) { const int h = known[k].hand[held[k]]; used |= two(h); d.card[known[k].seat][0] = T.first[h]; d.card[known[k].seat][1] = T.second[h]; } break;
+        chained = true; if (!chain(r)) return false; used = dead | mine; for (size_t k = 0; k < known.size(); k++) { const int h = held[k]; used |= two(h); d.card[known[k].seat][0] = T.first[h]; d.card[known[k].seat][1] = T.second[h]; } break;
       }
       tried++; used = dead | mine; bool ok = true;
       for (const auto& s : known) {      // independent draws; a clash of cards discards all of them, so the joint chances stay right
@@ -482,9 +489,10 @@ struct Live {
       if (!possible(step)) return false; const int p = table.actor, kind = kindOf(table); const Legal l = table.legal(); const bool forced = l.callAmount == 0 && !l.canRaise;
       if (!forced) {
         const int cap = l.canRaise ? highest(table, l) : l.maxRaiseTo, act = step.action < 2 ? step.action : step.to >= cap ? 3 : 2; Acts x, usual; study(p, step.action, step.to, model[p], x); Seen& s = next[p];
-        const int later = table.street > 0; if (act == 2) usual.lean = s.lean(later); range[p].swap(plain[p]); study(p, step.action, step.to, none, usual); if (step.action) note(p, usual); range[p].swap(plain[p]);
+        const int later = table.street > 0; if (act == 2) for (int i = 0; i < LEANS; i++) usual.lean[i] = i ? LEAN[i] : s.lean(later); range[p].swap(plain[p]); study(p, step.action, step.to, none, usual); if (step.action) note(p, usual); range[p].swap(plain[p]);
         const double z = log2of(double(std::max(1, step.to - table.currentBet))); const bool sized = act == 2 && usual.sized > .002;
-        if (usual.met) s.note(kind, act, usual.base, x.now, sized && usual.leant > 0 ? exp2of(usual.lean * z) * usual.sized / usual.leant : 1);      // where nothing was learned nothing is usual
+        double of_size[LEANS] = { 1, 1, 1 }; if (sized) for (int i = 0; i < LEANS; i++) if (usual.leant[i] > 0) of_size[i] = exp2of(usual.lean[i] * z) * usual.sized / usual.leant[i];
+        if (usual.met) s.note(kind, act, usual.base, x.now, of_size);      // where nothing was learned nothing is usual
         if (sized) { s.raises[later]++; s.size[later] += std::clamp(z - usual.size / usual.sized, -3., 3.); }
         if (q.shown[p][0] >= 0) {      // his cards were shown: does he do such things with good hands only, or with any?
           const int k = T.combo[q.shown[p][0]][q.shown[p][1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(k)] : T.pre[k]; if (g == 255) return fail("shown cards"); bool some = false;

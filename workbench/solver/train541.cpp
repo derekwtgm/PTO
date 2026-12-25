@@ -2,7 +2,7 @@
 // Runs only when a release is prepared, never on the user's PC.
 //   train541 tables <tables>                                                    strength of all hands on all kinds of flops and turns
 //   train541 train <tables> <equity> <memory> <minutes> chips|prizes            learn; goes on where the memory file ends, saves it every CHECK minutes (20) and at the end
-//   train541 write <tables> <equity> <memory chips> <memory prizes|-> <live541.dat> [least, .1] [lean, 200]      the file that is shipped (see write)
+//   train541 write <tables> <equity> <memory chips> <memory prizes|-> <live541.dat> [least, .1] [lean, 200] [cut, 0] [grain, 1]      the file that is shipped (see write)
 //   train541 show <memory>                                                      how far it is
 //   train541 parts <live541.dat> <tables> <equity>                              takes both tables out of a shipped file again
 // equity: who wins before the flop, made by equity541.cpp. THREADS, GIGABYTES (room for the memory, 9), BOARDS (complete boards prepared at a time, 150000)
@@ -83,8 +83,9 @@ struct Similar {
   }
 };
 
-/** least: so many meetings with average weight a situation needs in all to be written. lean: so many meetings of its neighbours are added to what it has learned itself. */
-static void write(const std::string& tables, const std::string& equity, const std::string& chips, const std::string& prizes, const std::string& out, double least, double lean) {
+/** least: so many meetings with average weight a situation needs in all to be written. lean: so many meetings of its neighbours are added to what it has learned itself. cut: shares below this are left out,
+ *  they are mostly what is left of the first rounds of learning. grain: shares are rounded to so many 250ths, for a smaller file. */
+static void write(const std::string& tables, const std::string& equity, const std::string& chips, const std::string& prizes, const std::string& out, double least, double lean, double cut, int grain) {
   Tables t; if (!t.load(tables)) fail("cannot read " + tables); std::vector<uint8_t> wins(EQUITY_BYTES + 1); { FILE* f = std::fopen(equity.c_str(), "rb"); if (!f || std::fread(wins.data(), 1, wins.size(), f) != EQUITY_BYTES) fail("cannot read " + equity); std::fclose(f); } std::vector<int32_t> index(SITUATIONS, -1); std::vector<uint8_t> body; size_t kept = 0, empty = 0, all = 0; double minutes[2] = {};
   const Similar open_{ { 2, DEPTHS, PRE_SPOTS }, { 2, 1, 9 } }, pre{ { 2, DEPTHS, PRE_SPOTS, 2, 3 }, { 2, 1, 9, 2, 3 } }, two{ { ROOMS, TEXTURES, TWO_POTS, TWO_LEADS, FACING, TWO_PLACES, TWO_PARTS }, { 2, 3, 2, 3, 6, 5, 4 }, RIVER_TWO }, more{ { ROOMS, TEXTURES, MORE_POTS, MORE_LEADS, FACING, MORE_PLACES, MORE_PARTS }, { 2, 3, 3, 3, 6, 5, 8 }, RIVER_MORE };
   std::vector<double> others(size_t(CLASSES) * ACTIONS);
@@ -111,7 +112,8 @@ static void write(const std::string& tables, const std::string& equity, const st
         for (int a = 0; a < ACTIONS; a++) sum += used[a] = n.used(h)[a] + much * others[size_t(h * ACTIONS + a)]; all++; uint8_t q[ACTIONS] = {}; int k = 0;
         if (sum <= least * m.minutes * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
         else {
-          int left = 250, top = 0; for (int a = 0; a < ACTIONS; a++) if (a != CALL && (mask >> a & 1)) { const int y = std::min(left, int(std::lround(used[a] / sum * 250))); q[k] = uint8_t(y); if (y > q[top]) top = k; left -= y; k++; }
+          double most = 0, rest = 0; for (double x : used) most = std::max(most, x); for (double& x : used) { if (x < cut * sum && x < most) x = 0; rest += x; } sum = rest;
+          int left = 250, top = 0; for (int a = 0; a < ACTIONS; a++) if (a != CALL && (mask >> a & 1)) { const int y = std::min(left, int(std::lround(used[a] / sum * 250 / grain)) * grain); q[k] = uint8_t(y); if (y > q[top]) top = k; left -= y; k++; }
           if (used[CALL] <= 0) q[top] = uint8_t(q[top] + left);
         }
         body.insert(body.end(), q, q + w);
@@ -151,7 +153,7 @@ int main(int n, char** a) {
   const std::string what = n > 1 ? a[1] : "";
   if (what == "tables" && n == 3) makeTables(a[2]);
   else if (what == "train" && n == 7) train(a[2], a[3], a[4], std::atof(a[5]), std::string(a[6]) == "prizes");
-  else if (what == "write" && n >= 7) write(a[2], a[3], a[4], a[5], a[6], n > 7 ? std::atof(a[7]) : .1, n > 8 ? std::atof(a[8]) : 200);
+  else if (what == "write" && n >= 7) write(a[2], a[3], a[4], a[5], a[6], n > 7 ? std::atof(a[7]) : .1, n > 8 ? std::atof(a[8]) : 200, n > 9 ? std::atof(a[9]) : 0, n > 10 ? std::max(1, std::atoi(a[10])) : 1);
   else if (what == "show" && n == 3) { Memory m; if (!m.load(a[2])) fail("cannot read it"); std::printf("%.1f minutes, %.1f million deals, %.2f billion decisions, %.2f GB\n", m.minutes, m.deals / 1e6, m.visits / 1e9, m.gigabytes()); }
   else if (what == "parts" && n == 5) parts(a[2], a[3], a[4]);
   else { std::fprintf(stderr, "see the first lines of train541.cpp\n"); return 2; }
