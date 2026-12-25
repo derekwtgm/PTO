@@ -3,6 +3,7 @@
 import { DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, get, post, press } from './kit.js'
 import { KIND } from './setup.js'
 import { createPlayer } from './player.js'
+import { hasLibrary } from './library.js'
 export { without } from './player.js'
 
 const PAGE = 50, MOST = 1000, AGAIN_MS = 2500      // hands: more with every press on "More", and at most; how often a list that grows is asked for again
@@ -34,10 +35,10 @@ export function createReplay({ online, tell, library }) {
   const node = el('div', { class: 'replay', hidden: true }, el('section', { class: 'panel', 'aria-label': 'Choose a hand' }, count, problem, none, scroll), empty, player.node, side), choice = el('div', { class: 'row', hidden: true })
 
   // the history deletes its oldest files by itself; what is kept in the study library stays
-  let kept = null      // { hand, id }: the hand on the table is in the library already
+  let kept = null, can = false      // kept: { hand, id }: the hand on the table is in the library already. can: there is a library
   const keep = el('button', { type: 'button', class: 'btn', id: 'replay-keep', 'data-busy': 'Keeping', hidden: true, onclick: () => press(keep, async () => { const { hand } = player, { id } = obj(await post('/api/library/hand/keep', { session: hand.session, table: hand.table, hand: hand.hand })), here = document.activeElement === keep; if (!str(id)) throw new AppError('no-id', 'The hand could not be kept. Please try again.'); kept = { hand, id }; draw(); if (here && !there.hidden) there.focus() }, tell) }, icon('star'), el('span', { class: 'say' }, 'Keep in the library'))
   const there = el('button', { type: 'button', class: 'btn', id: 'replay-kept', hidden: true, onclick: () => library(kept.id) }, icon('starred'), el('span', {}, 'Show it in the library')), told = el('p', { class: 'sr', role: 'status' })
-  choice.append(session.node, table.node, keep, there, told)
+  choice.append(session.node, table.node, keep, there); node.append(told)
 
   // ---- the sessions and their hands
 
@@ -102,7 +103,7 @@ export function createReplay({ online, tell, library }) {
   const beside = (way) => { const h = player.hand; return h[way] ?? (way === 'next' ? hands.filter((x) => x.table === h.table && x.hand > h.hand && h.session === about().id).reduce((a, x) => Math.min(a, x.hand), Infinity) : Infinity) }
   const other = (way) => { const h = player.hand, hand = h && beside(way); if (Number.isFinite(hand)) open({ session: h.session, table: h.table, hand }) }
   const reach = () => { if (player.hand) player.reach({ previous: Number.isFinite(beside('previous')), next: Number.isFinite(beside('next')) }) }
-  function draw() { const none = !player.hand; show(side, !none); show(empty, none); show(refused, !!refused.textContent); show(nothing, !refused.textContent); reach(); const mine = !none && kept?.hand === player.hand; show(keep, !none && !mine); show(there, mine); put(told, mine ? 'This hand is in the study library now.' : '') }
+  function draw() { const none = !player.hand; show(side, !none); show(empty, none); show(refused, !!refused.textContent); show(nothing, !refused.textContent); reach(); const mine = !none && kept?.hand === player.hand; show(keep, !none && !mine && can); show(there, mine); put(told, mine ? 'This hand is in the study library now.' : '') }
   draw()
 
   return {
@@ -111,7 +112,8 @@ export function createReplay({ online, tell, library }) {
     show(yes, open) { visible = yes; player.show(yes); show(node, open); show(choice, open); if (yes) load() },
     open(hand) { picked = hand.session; if (tableNo !== hand.table) tableNo = 0; due = true; anew(); open(hand) },
     update(state) {
-      able(keep, online()); const s = obj(state.session), now = s.id + '/' + s.state, plays = ['checking', 'running'].includes(s.state)
+      able(keep, online()); if (hasLibrary(state) !== can) { can = !can; draw() }
+      const s = obj(state.session), now = s.id + '/' + s.state, plays = ['checking', 'running'].includes(s.state)
       if (now !== was) { was = now; due = true }
       if (visible && online() && !asking && Date.now() - last > AGAIN_MS && (due || (plays && about().current && scroll.scrollTop < 40))) load()
     },

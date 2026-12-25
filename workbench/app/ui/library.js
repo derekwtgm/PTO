@@ -13,20 +13,23 @@ const PARTS = {
   ranges: ['Ranges', createRanges], training: ['Training', createTraining], progress: ['Progress', createProgress],
 }
 
+const MISSING = 'The study library could not be loaded. Open "Check & repair" and press "Repair files". Everything else works.'
+/** The service has a study library. Then its number of changes is above 0. */
+export const hasLibrary = (state) => num(obj(obj(state).library).rev) > 0
+
 /** goTo(page): opens another page of the app. */
 export function createLibrary({ tell, online, goTo }) {
-  const names = Object.keys(PARTS), parts = {}, work = createWork({ tell, online }), home = el('div', { class: 'library' })
-  let at = 'hands', open = false, state = {}
-  $('p-library').append(el('div', { class: 'toolbar' }, segment('library-view', names.map((n) => [n, PARTS[n][0]]), at, 'What to show')), work.node, home)
-  $('p-library').querySelector('.toolbar').addEventListener('change', (e) => turn(e.target.value))
+  const parts = {}, work = createWork({ tell, online }), home = el('div', { class: 'library' }), bar = el('div', { class: 'toolbar' }, segment('library-view', Object.entries(PARTS).map(([n, [words]]) => [n, words]), 'hands', 'What to show'))
+  let at = 'hands', open = false, there = false, state = {}      // there: the service has a library; without one nothing is asked for
+  $('p-library').append(bar, work.node, home); bar.addEventListener('change', (e) => turn(e.target.value))
   /** What every part gets. go(part, what) opens a part and tells it what to show; part(name) is null as long as nobody has opened it. */
   const frame = { tell, online, goTo, go, part: (name) => parts[name] || null }
 
   function turn(to) {
     at = to; choose('library-view', to)
-    if (open && !parts[to]) home.append((parts[to] = PARTS[to][1](frame)).node)
-    for (const [name, part] of Object.entries(parts)) { show(part.node, name === to); part.show?.(open && name === to) }
-    if (open) parts[to].update?.(state)
+    if (open && there && !parts[to]) home.append((parts[to] = PARTS[to][1](frame)).node)
+    for (const [name, part] of Object.entries(parts)) { show(part.node, name === to); part.show?.(open && there && name === to) }
+    if (open && there) parts[to].update?.(state)
   }
   function go(name, what) { turn(name); parts[name]?.open?.(what) }
   return {
@@ -34,7 +37,10 @@ export function createLibrary({ tell, online, goTo }) {
     show(yes) { open = yes; turn(at) },
     /** Esc: true when something was open and is closed now. */
     close: () => parts[at]?.close?.() === true,
-    update(next) { state = next; if (open) { work.update(obj(next.library)); parts[at].update?.(next) } },
+    update(next) {
+      state = next; if (!open) return; const library = obj(next.library), yes = hasLibrary(next); if (yes !== there) { there = yes; turn(at) } else if (yes) parts[at].update?.(next)
+      show(bar, yes); show(home, yes); work.update(yes ? library : { ...library, problem: str(library.problem, MISSING) })
+    },
   }
 }
 

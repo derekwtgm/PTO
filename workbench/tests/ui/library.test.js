@@ -44,6 +44,17 @@ ui('what is calculated: its words, how far it is, Cancel; how it ended is told o
   library.problem = 'A part of the library could not be read. It was put aside.'; d.f.push(); await d.says('.library-status .problem', 'It was put aside.'); await d.clean('a problem')
 })
 
+ui('an app without the study library, or with a damaged one: the page says so and asks for nothing, and everything else works', { scene: 'history' }, async (d) => {
+  const about = () => d.f.requests.filter((r) => r.name.includes('/api/library')).length, lost = 'The study library could not be loaded. Press "Repair files". The tables still work.'
+  for (const [library, words] of [[undefined, 'Open "Check & repair" and press "Repair files". Everything else works.'], [null, 'Open "Check & repair"'], [{ hands: 0, rev: 0, job: null, last: null, problem: lost }, lost]]) {
+    d.f.patch = (x) => ({ ...x, library }); d.f.push(); await d.tab('library'); await d.says('.library-status .problem', words); assert.equal(await d.page.locator('#p-library .toolbar, .library').filter({ visible: true }).count(), 0); await d.clean('no library')
+    await d.tab('history'); await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.click('.hands .hand >> nth=0'); await d.page.locator('.player').waitFor(); assert.equal(await d.$('replay-keep').isVisible(), false, 'a hand cannot be kept'); await d.clean('the history without a library')
+  }
+  assert.equal(about(), 0)
+  // the files were repaired: it is there without opening the page again
+  await d.tab('library'); d.f.patch = null; d.f.library.fill(3); d.f.push(); await d.page.locator('.library-list').waitFor(); await counts(d, 3); assert.equal(await d.page.locator('.library-status .problem').isVisible(), false); await d.tab('history'); assert.equal(await d.$('replay-keep').isVisible(), true)
+})
+
 ui('Esc closes what is open first, and only the next press stops', { scene: 'library-playing', tables: 2 }, async (d) => {
   await open(d); const esc = () => d.page.keyboard.press('Escape'), stops = () => d.posts().filter((p) => /emergency/.test(p)).length
   await d.page.click('#library-add'); assert.equal(await d.$('add-text').isVisible(), true); await esc(); assert.equal(await d.$('add-text').isVisible(), false); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'library-add'); assert.equal(stops(), 0)
@@ -178,9 +189,9 @@ ui('a hand of the page History is kept in the library, once, and can be opened t
 // ---- when something goes wrong
 
 ui('late answers never take the place of newer ones; without a connection the list stays, and it goes on by itself', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
-  await open(d); await counts(d, 64); const answer = d.f.library.answer.bind(d.f.library), real = d.f.answer.bind(d.f); let slow = true
-  d.f.answer = async (req, res) => { if (slow && req.url.includes('origin=you')) await new Promise((r) => setTimeout(r, 900)); return real(req, res) }
-  await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); await d.page.waitForTimeout(1100); await counts(d, n); slow = false; assert.ok(answer)
+  await open(d); await counts(d, 64); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r })
+  d.f.answer = async (req, res) => { if (req.url.includes('origin=you')) await gate; return real(req, res) }      // the answer comes when the newer one has long been there
+  await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); const late = d.page.waitForResponse((r) => r.url().includes('origin=you')); free(); await (await late).finished(); await d.page.waitForTimeout(300); await counts(d, n)
   // something changed in the library: the open list asks again by itself, the closed one does not
   const before = asked(d).length; d.f.library.hands.find((h) => h.origin === 'import').title = 'Changed by another window'; d.f.library.changed(); d.f.push(); await d.says('.kept', 'Changed by another window'); assert.equal(asked(d).length, before + 1)
   await d.tab('help'); d.f.library.changed(); d.f.push(); await d.drawn(); await d.page.waitForTimeout(400); assert.equal(asked(d).length, before + 1); await d.tab('library'); await d.page.waitForTimeout(300); assert.equal(asked(d).length, before + 2)
