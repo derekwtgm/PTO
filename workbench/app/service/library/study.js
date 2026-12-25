@@ -118,6 +118,8 @@ function create(ctx) {
     if (x === undefined) { x = judging.chipValue({ prizes: p.prizes.map((y) => y * PRIZE_POOL / 100), others: p.others, chips: p.hand.chips, seat: p.actor, live: p.live }).value; if (prices.size > RECENT) prices.clear(); prices.set(key, x) }
     return x
   }
+  /** The prizes that a player can expect when he gives up a hand in which he could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
+  const givenUp = (p) => { const model = judging.prizeModel(p.prizes.map((y) => y * PRIZE_POOL / 100), p.others), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => model(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
   const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet })
 
   /**
@@ -184,14 +186,14 @@ function create(ctx) {
   /** All versions on the same decision. taken: what was done in the hand, or null. Returns { here, taken, answers (the oldest version first), rows, views, judged, says, failed }. */
   async function compare(situation, { taken = null, signal, progress = () => {} } = {}) {
     const p = spot.ready(spot.play(situation), true), columns = [], failed = [], also = taken?.type === 'raise' ? [taken.amount] : taken?.type === 'call' ? [1] : []; let done = 0
-    const ask = (version, sizes) => decision(situation, { version, also: sizes, effort: 3, judge: true, signal }), open = (c, rows) => rows.filter((x) => x.type === 'raise' && !c.answer.choices.some(same(x, p))).map((x) => x.amount)
+    const ask = (version, sizes) => decision(situation, { version, also: sizes, effort: 3, judge: true, signal }), open = (c, rows) => rows.filter((x) => ['call', 'raise'].includes(x.type) && !c.answer.choices.some(same(x, p))).map((x) => x.type === 'call' ? 1 : x.amount)
     for (const version of questions.VERSIONS) {
       progress(done++ / 6, 'Asking solver ' + version)
       try { columns.push({ version, ...await ask(version, also) }) } catch (e) { if (e.code === 'aborted' || STOPS.includes(e.code)) throw e; failed.push({ version, text: e.message }) }
     }
     if (!columns.length) no('no-result', failed[0].text)
     const rows = rowsOf(columns, taken, p)
-    for (const c of columns) {           // sizes that a version did not look at by itself are asked for
+    for (const c of columns) {           // what a version did not look at by itself is asked for
       progress(done++ / 6, 'Asking solver ' + c.version + ' about the other sizes')
       const sizes = open(c, rows); if (sizes.length) try { c.answer = joined([c.answer, (await ask(c.version, sizes)).answer]) } catch (e) { if (e.code === 'aborted' || STOPS.includes(e.code)) throw e; failed.push({ version: c.version, text: 'Not every size could be calculated: ' + e.message }) }
     }
@@ -202,15 +204,16 @@ function create(ctx) {
 
   /**
    * rows: [{ type, amount, cells: { '5.41': { ev (unit of this version), evBB, noise, share (percent), size (when it uses a slightly other one), also, best, main } or null }, difference: { '5.40': big blinds more than by 5.41 }, chosen }].
-   * Prizes are turned into big blinds with the value of a chip here, so the numbers of all versions can be compared. views: what one version says about the favourite of another one.
+   * evBB: big blinds more than giving up the hand here, so the numbers of all versions can be compared: prizes are turned into them with the value of a chip. views: what one version says about the favourite of another one.
    */
   function table(columns, rows, taken, p) {
-    const base = columns[0]; for (const c of columns) Object.assign(c, { rate: price(c.answer, p), best: judging.bestOf(c.answer.choices), main: judging.mainOf(c.answer), unit: unitOf(c.answer, p.bb) })
+    let none; const base = columns[0], nothing = (answer) => answer.unit !== 'prize' ? 0 : answer.choices.find((x) => x.type === 'fold')?.value ?? (none ??= givenUp(p))
+    for (const c of columns) Object.assign(c, { rate: price(c.answer, p), zero: nothing(c.answer), best: judging.bestOf(c.answer.choices), main: judging.mainOf(c.answer), unit: unitOf(c.answer, p.bb) })
     // a choice belongs to the row with the nearest size
     const rowOf = (x) => x.type !== 'raise' ? rows.find((r) => r.type === x.type) : rows.filter((r) => r.type === 'raise').reduce((a, r) => !a || Math.abs(r.amount - Math.min(x.amount, p.cap)) < Math.abs(a.amount - Math.min(x.amount, p.cap)) ? r : a, null)
     const cell = (c, row) => {
       const x = c.answer.choices.find(same(row, p)), own = c.answer.choices.filter((y) => !y.also && rowOf(y) === row), told = c.answer.choices.some((y) => y.share !== null); if (!x && !own.length) return null
-      return { ev: x ? cut(x.value / c.unit) : null, evBB: x ? cut(x.value / c.rate / p.bb) : null, noise: x ? cut(judging.noiseOf(c.answer, c.best, x, p.pot, c.rate) / c.unit) : null, share: told ? cut(sum(own.map((y) => y.share)) / 10, 1) : null,
+      return { ev: x ? cut(x.value / c.unit) : null, evBB: x ? cut((x.value - c.zero) / c.rate / p.bb) : null, noise: x ? cut(judging.noiseOf(c.answer, c.best, x, p.pot, c.rate) / c.unit) : null, share: told ? cut(sum(own.map((y) => y.share)) / 10, 1) : null,
         ...(own.length && !own.some(same(row, p)) ? { size: own[0].amount } : {}), ...(x?.also ? { also: true } : {}), ...(rowOf(c.best) === row ? { best: true } : {}), ...(rowOf(c.main) === row ? { main: true } : {}) }
     }
     const lines = rows.map((row) => {

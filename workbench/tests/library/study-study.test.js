@@ -6,7 +6,7 @@ const { needs, games, story, Real, Told, read, invented, library, refused, UserE
 
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code, e.message); assert.match(e.message, words); return true }
 const soon = async (done, ms = 5000) => { for (const end = Date.now() + ms; !done();) { assert.ok(Date.now() < end, 'it did not happen'); await new Promise((go) => setTimeout(go, 2)) } }
-/** Three players, 100 BB: the button raises, bets and calls a bet on the river; four of its decisions, one of the small blind, four of the big blind. */
+/** Three players, 100 BB: the button raises, bets and calls a bet on the river; four decisions of the button, one of the small blind, five of the big blind. */
 const HAND = (o) => story({ cards: { 0: 'AhKd', 2: '9c9d' }, play: 'r250 f c k r300 c k k r600 c', ...o })
 /** What the scripted solver thinks: raising is worth 300 chips, but on the river calling costs 900. */
 const TASTE = (c, p) => c.type === 'raise' ? 300 : c.type === 'call' && p?.street === 'river' ? -900 : 0
@@ -30,7 +30,7 @@ test('several answers to one question: the mean, and the noise from their spread
 
 test('a size from another answer keeps its distance to the nearest size that both know', () => {
   const answer = (call, small, large, also) => ({ ms: 2, choices: [{ type: 'fold', amount: 0, value: 0 }, { type: 'call', amount: 0, value: call }, { type: 'raise', amount: 200, value: small }, { type: 'raise', amount: 900, value: large }, ...also] }), extra = (amount, value) => ({ type: 'raise', amount, value, also: true })
-  const j = joined([answer(10, 20, 30, [extra(250, 25)]), answer(12, 26, 40, [extra(300, 31), extra(800, 38), extra(250, 99)])]); assert.deepEqual(j.choices.slice(4).map((c) => [c.amount, c.value]), [[250, 25], [300, 25], [800, 28]]); assert.equal(j.ms, 4)
+  const j = joined([answer(10, 20, 30, [extra(250, 25)]), answer(12, 26, 40, [extra(300, 31), extra(800, 38), extra(250, 29)])]); assert.deepEqual(j.choices.slice(4).map((c) => [c.amount, c.value]), [[250, 25], [300, 27], [800, 28]]); assert.equal(j.ms, 4)
   assert.equal(joined([answer(1, 2, 3, []), { ms: 1, choices: [{ type: 'fold', amount: 0, value: 0 }, extra(500, 7)] }]).choices.at(-1).value, 7)
 })
 
@@ -72,7 +72,7 @@ test('the review of a hand: every decision of one player with its judgement, sto
   assert.deepEqual(river.assumed.map((x) => [x.seat, x.position, x.percent, x.cells.length, x.likely]), [[2, 'BB', 40, 169, []]]); assert.ok(!JSON.stringify(S.asked.map((q) => read(q).p.situation.cards).filter(Boolean)).includes('9c'), 'the solver never hears what the others had')
   // the same question gets the same numbers: the seeds do not depend on the time
   const seeds = by(S, '5.41').map((q) => read(q).seed); assert.equal(new Set(seeds).size, 1); assert.ok(by(S, '5.41').every((q) => read(q).sections.effort[0][0] === 3)); assert.equal(by(S, '5.41').length, 4); assert.equal(by(S, 'node').length, 4)
-  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], seat: 'all' })); const all = L.hand('aaaaaaaa').review; assert.equal(all.seat, 'all'); assert.equal(all.decisions.length, 8, 'the small blind has no known cards'); assert.deepEqual(Object.keys(all.seats), ['0', '2']); assert.equal(all.seats[0].loss, 15)
+  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], seat: 'all' })); const all = L.hand('aaaaaaaa').review; assert.equal(all.seat, 'all'); assert.equal(all.decisions.length, 9, 'the small blind has no known cards'); assert.deepEqual(Object.keys(all.seats), ['0', '2']); assert.equal(all.seats[0].loss, 15)
   await L.close()
 })
 
@@ -86,7 +86,7 @@ test('what cannot be reviewed is said, and the other hands go on', async () => {
 
 test('a review with 5.40: four questions for each decision, because it does not tell its error', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }); await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], version: '5.40' })); const { review } = L.hand('aaaaaaaa')
-  assert.equal(by(S, '5.40').length, 16); assert.equal(new Set(by(S, '5.40').slice(0, 4).map((q) => read(q).seed)).size, 4); assert.equal(review.version, '5.40'); assert.equal(review.decisions[3].version, '5.40'); assert.equal(review.decisions[3].choices.find((c) => c.chosen).learned, null); assert.match(review.decisions[3].notes.join(), /can hold here comes from solver 5.41/); assert.equal(review.decisions[3].assumed[0].percent, 100, 'of the same solver as the hands beside it'); await L.close()
+  assert.equal(by(S, '5.40').length, 16); for (const [, list] of Map.groupBy(by(S, '5.40'), (q) => read(q).p.street)) assert.equal(new Set(list.map((q) => read(q).seed)).size, 4); assert.equal(review.version, '5.40'); assert.equal(review.decisions[3].version, '5.40'); assert.equal(review.decisions[3].choices.find((c) => c.chosen).learned, null); assert.match(review.decisions[3].notes.join(), /can hold here comes from solver 5.41/); assert.equal(review.decisions[3].assumed[0].percent, 100, 'of the same solver as the hands beside it'); await L.close()
 })
 
 test('what is known about the others goes into the questions', async () => {
@@ -107,15 +107,19 @@ test('the versions side by side: the same sizes, the differences in big blinds, 
   const S = new Told((q) => { const v = q.args[0]; return invented(q, { value: (c) => v === '--live541' ? (c.type === 'raise' ? 300 - c.amount / 1000 : c.type === 'call' ? 100 : 0) : v === '--live540' ? (c.type === 'call' ? 200 : c.type === 'raise' ? 50 : 0) : c.type === 'fold' ? 0 : -100 }) }), L = library(S, { hands: [HAND()] })
   const r = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 9 })); assert.deepEqual(r.versions, ['5.39', '5.40', '5.41']); assert.deepEqual(r.answers.map((a) => [a.version, a.type]), [['5.39', 'fold'], ['5.40', 'call'], ['5.41', 'raise']]); assert.deepEqual([r.hand, r.step, r.bb, r.what, r.failed.length], ['aaaaaaaa', 9, 100, 'compare', 0])
   assert.deepEqual(r.rows.slice(0, 2).map((x) => x.type), ['fold', 'call']); const call = r.rows[1]; assert.equal(call.chosen, true); assert.deepEqual([call.cells['5.41'].evBB, call.cells['5.40'].evBB, call.cells['5.39'].evBB], [1, 2, -1]); assert.deepEqual(call.difference, { '5.40': 1, '5.39': -2 }); assert.equal(call.cells['5.40'].share, 100); assert.equal(call.cells['5.40'].main, true); assert.equal(call.cells['5.39'].share, null)
-  assert.ok(r.rows.every((x) => Object.values(x.cells).every((c) => c && c.evBB !== null)), 'every version has a value for every row'); assert.deepEqual(r.judged.map((x) => [x.by, x.word]), [['5.41', 'big'], ['5.40', 'best']])
+  assert.ok(r.rows.every((x) => Object.values(x.cells).every((c) => c && c.evBB !== null)), 'every version has a value for every row'); assert.deepEqual(r.judged.map((x) => [x.by, x.word, x.lossBB]), [['5.41', 'mistake', 1.988], ['5.40', 'best', 0]])
   assert.deepEqual(r.says, ['5.41 raises to 12.0 BB.', '5.40 calls.', '5.39 folds.', 'By the numbers of 5.41, what 5.40 does is worth about 2.0 BB less than its best choice.', 'By the numbers of 5.41, what 5.39 does is worth about 3.0 BB less than its best choice.']); assert.equal(r.views.length, 6); assert.ok(S.asked.every((q) => q.lane === 'study'))
   const same = library(told((c) => c.type === 'call' ? 500 : 0)), x = await same.finished(await same.call('POST /api/library/compare', { spot: { stacks: [10000, 10000], cards: 'AhKd' } })); assert.deepEqual(x.says, ['5.41, 5.40 and 5.39 do the same: the solver calls.']); assert.equal(x.taken, null); assert.deepEqual(x.judged, []); await same.close(); await L.close()
 })
 
 test('sizes that only one version knows are asked from the others; almost equal ones are one row', async () => {
-  const pick = { '--live541': [450, 5000], '--live540': [455], '--live539': [700] }, S = new Told((q) => { const a = invented(q, { value: (c) => c.type === 'raise' ? 100 : 0 }), own = pick[q.args[0]]; a.choices = [...a.choices.filter((c) => c.type !== 'raise' || c.also), ...own.filter((x) => !a.choices.some((c) => c.also && c.amount === x)).map((amount, i) => ({ type: 'raise', amount, value: 100 + i, ...(q.args[0] === '--live539' ? {} : { share: i ? 0 : 1000 }), ...(q.args[0] === '--live541' ? { se: 1, learned: 0 } : {}) }))]
-    if (q.args[0] === '--live539') { const least = Number(q.wire.split(' ')[4]); if (least !== 200) a.choices.push({ type: 'raise', amount: least, value: 100 }); a.choices = a.choices.filter((c, i, all) => all.findIndex((x) => x.amount === c.amount && x.type === c.type) === i) } else a.choices = a.choices.map((c) => c.type === 'raise' ? c : { ...c, share: 0 }); const top = a.choices.filter((c) => !c.also).reduce((m, c) => (c.share ?? c.value) > (m.share ?? m.value) ? c : m); return { ...a, type: top.type, amount: top.amount, ...(a.continueEV === undefined ? {} : { continueEV: top.value }) } })
-  const L = library(S), r = await L.finished(await L.call('POST /api/library/compare', { spot: { stacks: [10000, 10000], cards: 'AhKd' } })), raises = r.rows.filter((x) => x.type === 'raise'); assert.deepEqual(raises.map((x) => x.amount), [450, 700, 5000]); assert.equal(raises[0].cells['5.40'].size, 455); assert.equal(raises[0].cells['5.40'].also, true); assert.equal(raises[0].cells['5.40'].share, 100); assert.ok(raises.every((x) => Object.values(x.cells).every((c) => c.ev !== null)))
+  // by itself 5.41 looks at 450 and 5,000, 5.40 at 455 and 5.39 at 700; 5.40 does not even think of calling. 5.39 gives no size below the one it is asked for
+  const own = { '--live541': [450, 5000], '--live540': [455], '--live539': [700] }, S = new Told((q) => {
+    const [mode] = q.args, a = invented(q), extra = a.choices.filter((c) => c.also), least = mode === '--live539' ? Number(q.wire.split(' ')[4]) : 0, sizes = mode === '--live539' ? [...new Set([...(least > 200 ? [least] : []), ...own[mode].filter((x) => x >= least)])] : own[mode].filter((x) => !extra.some((c) => c.amount === x))
+    const choices = [...a.choices.filter((c) => c.type === 'fold' || (c.type === 'call' && mode !== '--live540')).map((c) => ({ ...c, ...(mode === '--live539' ? {} : { share: 0 }) })), ...(mode === '--live540' && read(q).sections.also[0][0] === 1 ? [{ type: 'call', amount: 0, value: -50, share: 0, also: true }] : []), ...sizes.map((amount, i) => ({ type: 'raise', amount, value: 100 + i, ...(mode === '--live539' ? {} : { share: i ? 0 : 1000 }), ...(mode === '--live541' ? { se: 1, learned: 0 } : {}) })), ...extra.map((c) => ({ ...c, value: 100, share: 0 }))]
+    const top = choices.filter((c) => !c.also).reduce((m, c) => (c.share ?? c.value) > (m.share ?? m.value) ? c : m); return { ...a, choices, type: top.type, amount: top.amount, ...(mode === '--live539' ? { continueEV: top.value } : {}) }
+  })
+  const L = library(S), r = await L.finished(await L.call('POST /api/library/compare', { spot: { stacks: [10000, 10000], cards: 'AhKd' } })), raises = r.rows.filter((x) => x.type === 'raise'); assert.deepEqual(raises.map((x) => x.amount), [450, 700, 5000]); assert.equal(raises[0].cells['5.40'].size, 455); assert.equal(raises[0].cells['5.40'].also, true); assert.equal(raises[0].cells['5.40'].share, 100); assert.ok(r.rows.every((x) => Object.values(x.cells).every((c) => c && c.ev !== null)), JSON.stringify(r.rows)); assert.equal(r.failed.length, 0); assert.deepEqual([r.rows[1].type, r.rows[1].cells['5.40'].also, r.rows[1].cells['5.40'].ev, r.rows[1].cells['5.40'].share], ['call', true, -0.5, 0])
   assert.equal(raises[1].cells['5.41'].share, 0); assert.equal(raises[1].cells['5.39'].main, true); await L.close()
 })
 
