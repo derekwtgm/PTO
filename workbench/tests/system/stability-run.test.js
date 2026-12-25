@@ -1,0 +1,51 @@
+'use strict'
+// The long run (stability.js) itself, two minutes long, with the real app and the real solver on Linux: interrupted three times at bad moments it
+// goes on and knows everything; and an app that is ill on purpose (it stands still, does not answer, ends) is found out every time.
+//   EMW_INPUTS  folder with the pinned solver files; without it there is nothing to run
+// On a busy computer many answers come too late. Then the run rightly says "failed" for the limit of 99.9 %; these tests look at the other limits.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
+const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js')
+
+const INPUTS = process.env.EMW_INPUTS, skip = !INPUTS && 'needs EMW_INPUTS', folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run (2) ')), RUN = path.join(__dirname, 'stability.js'), BUSY = ['time', 'unasked']
+test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
+const lines = (work) => { try { return fs.readFileSync(path.join(work, 'journal.jsonl'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)) } catch { return [] } }
+
+/** One start of the run. at(lines) -> true: it is ended with this signal, in the middle of whatever it does. Resolves to { code, signal, text }. */
+function start(args, work, at = null, signal = 'SIGKILL') {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [RUN, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }), before = lines(work).length; let text = '', timer = null
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { text += d }); if (at) timer = setInterval(() => { if (at(lines(work).slice(before))) { clearInterval(timer); child.kill(signal) } }, 40)
+    child.on('close', (code, by) => { clearInterval(timer); resolve({ code, signal: by, text }) })
+  })
+}
+/** Processes that were started from this folder and still run. */
+const left = (work) => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid).filter((d) => { try { return fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(work + '/program') } catch { return false } })
+const app = (name) => { const dir = path.join(folder, name); require('../../tools/tree.js').build('linux', dir, INPUTS); return path.join(dir, 'app') }
+const verdicts = (r) => Object.fromEntries(r.limits.map((l) => [l.id, l.verdict]))
+
+test('ended by force twice and stopped once, always while something is being done: it goes on, and all of it is checked', { skip }, async () => {
+  const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', '3', '--steps', 'pause,no-solver,hold,stop,kill-service'], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
+  // at this moment the solver program is not at its place, and the service may still play. A second run in the same folder is refused, whatever it wants.
+  assert.notEqual(get(path.join(work, 'result.json'))?.complete, true); const other = await start([app('other'), work], work); assert.equal(other.code, 2); assert.match(other.text, /There is a run in this folder already\. Go on with it: --continue/)
+  const two = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'sample')); assert.equal(two.signal, 'SIGKILL', two.text); fs.appendFileSync(path.join(work, 'journal.jsonl'), '{"t":"sample","at":17')      // and the last line was only half written
+  const three = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'game'), 'SIGTERM'); assert.equal(three.code, 3, three.text); assert.deepEqual(left(work), [], 'a run that is stopped ends the app')
+  const four = await start([work, '--continue'], work); assert.ok([0, 1].includes(four.code), four.text); assert.deepEqual(left(work), [])
+  const r = get(path.join(work, 'result.json')), v = verdicts(r), text = fs.readFileSync(path.join(work, 'result.txt'), 'utf8'); for (const id of ['crash', 'freeze', 'silent', 'twice', 'table', 'illegal', 'stale', 'records', 'recovery', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text); assert.equal(v.memory, 'not tested', 'two minutes say nothing about memory')
+  assert.equal(four.code, BUSY.every((id) => v[id] === 'passed') ? 0 : 1); assert.deepEqual(r.interruptions.filter((x) => /cut off|on request/.test(x.why)).map((x) => x.why), ['the test was cut off', 'the test was cut off', 'the test was stopped on request']); assert.ok(r.playedMinutes >= 2 && r.playedMinutes < 2.5)
+  // the same history files, checked once more from the beginning, say the same; and none of them is missing
+  const all = sessionsIn(path.join(work, 'files')); let hands = 0, decisions = 0; for (const s of all) { const a = await auditFiles(s.files); hands += a.counts.hands; decisions += a.counts.decisions } assert.deepEqual([r.hands, r.decisions], [hands, decisions]); assert.ok(hands > 20 && all.length >= 5)
+  const again = await start([work, '--continue'], work); assert.equal(again.code, 0, 'a finished run only shows its result'); assert.match(again.text, /Long run: /); assert.equal(get(path.join(work, 'state.json')).what, 'finished')
+})
+
+test('an app that stands still, that lets one table stand still, that never hears from its solver, and that ends by itself', { skip }, async () => {
+  const program = app('ill'), service = path.join(program, 'service'), work = path.join(folder, 'ill run'), change = (file, from, to) => { const f = path.join(service, file), s = fs.readFileSync(f, 'utf8'); assert.equal(s.split(from).length, 2, file + ' has changed: ' + from); fs.writeFileSync(f, s.replace(from, () => to)) }
+  // every life of the service has another illness, some seconds after it began; the fifth one is healthy
+  fs.writeFileSync(path.join(service, 'illness.js'), `const fs = require('node:fs'), file = __dirname + '/lives', life = fs.existsSync(file) ? fs.statSync(file).size : 0, kind = ['all', 'one', 'silent', 'end'][life]; fs.appendFileSync(file, 'x')
+const ill = () => performance.now() > 9000, never = () => new Promise(() => {}); if (kind === 'end') setTimeout(() => process.exit(7), 9000)
+module.exports = { deal: (t) => ill() && (kind === 'all' || (kind === 'one' && t.id === 2)) ? never() : null, ask: () => ill() && kind === 'silent' ? never() : null }`)
+  change('session.js', 'async #deal(run, t) {', "async #deal(run, t) { await require('./illness.js').deal(t)"); change('session.js', 'try { answer = await this.#solver.decide({', "try { await require('./illness.js').ask(); answer = await this.#solver.decide({")
+  const { code, text } = await start([program, work, '--minutes', '1', '--tables', '3', '--steps', 'none'], work); assert.equal(code, 1, text)
+  const r = get(path.join(work, 'result.json')), v = verdicts(r); for (const id of ['crash', 'freeze', 'silent']) assert.equal(v[id], 'failed', id + '\n' + text); for (const id of ['twice', 'table', 'illegal', 'stale', 'records', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text)
+  const seen = lines(work).filter((x) => x.t === 'freeze' || x.t === 'crash').map((x) => x.t === 'crash' ? 'crash' : x.kinds.join()); assert.deepEqual(seen, ['freeze', 'table', 'freeze,silent', 'crash'], text); for (const n of [1, 2, 3]) assert.ok(get(path.join(work, 'standstill-' + n + '.json')), 'what was known at that moment is kept')
+  assert.match(text, /^failed +Play never stands still: /m); assert.match(text, /^Long run: FAILED/m); assert.deepEqual(left(work), [])
+})

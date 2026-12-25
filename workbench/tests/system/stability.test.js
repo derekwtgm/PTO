@@ -1,8 +1,8 @@
 'use strict'
 // The parts of the long run (stability.js): its files survive every kind of interruption, its plan contains what it must, its watcher notices
-// what stands still, and its result never says "passed" about something that went wrong or was not tried. At the end a very short
-// real run, which is killed twice and goes on (needs the solver files in EMW_INPUTS, like the tests of the service).
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
+// what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
+// is in stability-run.test.js.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { Journal, put, get, hold } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps } = require('./stability-steps.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
@@ -66,6 +66,8 @@ test('settings that the app knows are used, and what it does not know is told', 
 test('every step of the plan can be done, and allows only what belongs to it', () => {
   assert.deepEqual(Object.keys(steps).sort(), Object.keys(STEPS).sort()); assert.ok(GAMES.length >= 16)
   assert.ok(allows('lie', 'refused:bad-reply') && allows('no-solver', 'paused:solver-missing') && allows('dashboard', 'paused:dashboard-closed') && allows('freeze-solver', 'late:late')); assert.ok(!allows('pause', 'refused:crash') && !allows('burst', 'late:late') && !allows('dashboard', 'paused:user') && !allows('freeze-solver', 'late:latest') && !allows('nothing', 'late:late'))
+  // solver 5.41 also reads what a finished hand says about the players; that can fail for the same reasons
+  assert.ok(['kill-solver', 'lie', 'no-solver', 'no-strategy'].every((k) => allows(k, 'unread:crash')) && allows('freeze-solver', 'unread:late') && !allows('hold', 'unread:late') && !allows('freeze-solver', 'unread:crash'))
 })
 
 // ---- watcher
@@ -140,7 +142,7 @@ test('a run in which everything went well has passed every limit, with all its n
 test('whatever goes wrong makes exactly its limit fail, and never the word "passed" for the whole', () => {
   const wrong = (change, ids, verdict = 'failed') => { const x = goodRun(); change(x); const r = resultOf(x); assert.deepEqual(failed(r).sort(), [ids].flat().sort(), String(change)); assert.equal(r.verdict, verdict); if (verdict === 'failed') assert.match(told(r), /^Long run: FAILED/); return r }
   const line = (t, more) => (x) => { x.lines.splice(-1, 0, { t, at: x.lines.at(-1).at, n: 0, ...more }) }, note = (code, n = 1) => (x) => { for (let i = 0; i < n; i++) x.checked[1].notes.push({ code, time: x.lines.at(-1).at + 5000, table: 1 }) }, fault = (kind) => (x) => { x.checked[2].classes[kind] = 1; x.checked[2].found['x-' + kind] = 1; x.checked[2].faults.push({ kind: 'x', line: 1, table: 1, hand: 1, text: 'y' }) }
-  wrong(line('crash', { text: 'the service ended by itself', log: '' }), 'crash'); wrong(line('freeze', { kind: 'freeze', text: 'x' }), 'freeze'); wrong(line('freeze', { kind: 'table', text: 'x' }), 'freeze'); wrong(line('freeze', { kind: 'stream', text: 'x' }), 'freeze'); wrong(line('freeze', { kind: 'silent', text: 'x' }), 'silent'); wrong(line('problem', { kind: 'held', text: 'x' }), 'unasked')
+  wrong(line('crash', { text: 'the service ended by itself', log: '' }), 'crash'); for (const [kinds, ids] of [[['freeze'], 'freeze'], [['table'], 'freeze'], [['stream'], 'freeze'], [['silent'], 'silent'], [['freeze', 'silent'], ['freeze', 'silent']]]) wrong(line('freeze', { kinds, text: 'x' }), ids); wrong(line('problem', { kind: 'held', text: 'x' }), 'unasked')
   for (const c of CLASSES) wrong(fault(c), ['twice', 'table', 'illegal', 'stale'].includes(c) ? c : 'records')
   for (const code of ['refused:crash', 'held:solver', 'paused:solver-missing', 'paused:user', 'something:new', 'unread:crash']) assert.match(wrong(note(code), 'unasked').limits.find((x) => x.id === 'unasked').value, new RegExp(code)); wrong(note('late:late', 81), 'time'); assert.match(wrong(note('late:late', 80), [], 'passed').limits.find((x) => x.id === 'time').value, /^99\.9 %; 80 late answers/); wrong(note('unread:late', 9), [], 'passed'); wrong(note('resumed', 9), [], 'passed')
   wrong((x) => { const s = x.lines.find((l) => l.t === 'stepped' && l.kind === 'pause'); Object.assign(s, { ok: false, error: 'it went on' }) }, 'recovery'); wrong((x) => { for (const l of x.lines) if (l.t === 'sample' && l.n > 4) l.service.memoryMB += 95 }, 'memory'); wrong((x) => { for (const l of x.lines) if (l.t === 'sample' && l.n > 4) l.service.memoryMB += 80 }, [], 'passed')

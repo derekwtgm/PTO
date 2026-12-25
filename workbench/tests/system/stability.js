@@ -178,10 +178,10 @@ class Run {
   async found(s, list) {
     const still = list.filter((f) => ['freeze', 'table', 'silent', 'stream'].includes(f.kind)); this.watch.expect(false)
     for (const f of list) if (!still.includes(f)) this.problem(f.kind, f.text)
-    if (still.length) { let v = null; try { v = await this.state({ ms: 3000 }) } catch { /* it does not answer at all */ } this.stuck(s, { ...still[0], text: still.map((f) => f.text).join('; ') }, v || this.watch.last); await this.restart(s) } else await this.playing(s)
+    if (still.length) { let v = null; try { v = await this.state({ ms: 3000 }) } catch { /* it does not answer at all */ } this.stuck(s, { ...still[0], kinds: [...new Set(still.map((f) => f.kind))], text: still.map((f) => f.text).join('; ') }, v || this.watch.last); await this.restart(s) } else await this.playing(s)
     this.enough(); this.wrong.length = 0; this.watch.expect(true)
   }
-  stuck(s, f, v) { const n = this.journal.of('freeze').length + 1; this.falls++; this.journal.add('freeze', { n: s.n, kind: f.kind, text: f.text }); this.say('STOOD STILL: ' + f.text); put(path.join(this.work, 'standstill-' + n + '.json'), { at: new Date().toISOString(), ...f, log: this.host.service?.log?.slice(-5000) || this.host.log?.() || '', state: v }) }
+  stuck(s, f, v) { const n = this.journal.of('freeze').length + 1; this.falls++; this.journal.add('freeze', { n: s.n, kinds: f.kinds || [f.kind], text: f.text }); this.say('STOOD STILL: ' + f.text); put(path.join(this.work, 'standstill-' + n + '.json'), { at: new Date().toISOString(), ...f, log: this.host.service?.log?.slice(-5000) || this.host.log?.() || '', state: v }) }
   enough() { if (this.falls > FALLS) throw new Error('Too much went wrong: the program stood still or ended ' + this.falls + ' times') }
   /** Ends the service by force and begins again. */
   async restart(s) { this.expected = true; this.close(); this.cut(); await this.host.killService(); await this.host.again(); this.dead = null; await this.lives('the service was ended because it stood still'); this.enough(); await this.safely(s, () => this.begin(s)); return this.playing(s) }

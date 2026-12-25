@@ -27,18 +27,18 @@ const SHORT = [12, 2, 0, 5, 4, 9, 7, 13]      // when there is no time for all o
 // What is done while the tables play. codes: what the app may note until the step is over; at any other time such a note is a fault or counts against it.
 const STEPS = Object.freeze({
   pause: { text: 'Pause and Resume', codes: ['paused:user'] },
-  'kill-solver': { text: 'a solver process was ended by force', codes: ['refused:crash'] },
+  'kill-solver': { text: 'a solver process was ended by force', codes: ['refused:crash', 'unread:crash'] },
   hold: { text: 'a table on hold, and "Try again"', codes: ['held:user'] },
   burst: { text: 'forty requests at the same moment', codes: [] },
   stop: { text: 'Stop, then the saved game went on (practice hands began anew)', codes: [] },
-  'freeze-solver': { text: 'a solver process stood still', codes: ['late:late', 'late:expired'] },
+  'freeze-solver': { text: 'a solver process stood still', codes: ['late:late', 'late:expired', 'unread:late'] },
   speed: { text: 'another speed while playing', codes: [] },
-  lie: { text: 'a solver that gives wrong answers, two answers, or none', codes: ['refused:', 'late:', 'held:solver', 'held:too-slow', 'paused:all-held'] },
+  lie: { text: 'a solver that gives wrong answers, two answers, or none', codes: ['refused:', 'late:', 'unread:', 'held:solver', 'held:too-slow', 'paused:all-held', 'paused:solver-'] },
   emergency: { text: 'emergency stop, Reset, then the saved game went on', codes: [] },
   dashboard: { text: 'the dashboard was closed and opened again', codes: ['paused:dashboard-closed'] },
-  'no-strategy': { text: 'the strategy file of the solver was taken away and came back', codes: ['paused:solver-', 'refused:crash', 'refused:refused-input'] },
+  'no-strategy': { text: 'the strategy file of the solver was taken away and came back', codes: ['paused:solver-', 'refused:crash', 'refused:refused-input', 'unread:'] },
   seat: { text: 'a game with a seat of the user: wrong, old, doubled and forbidden actions', codes: [] },
-  'no-solver': { text: 'the solver program was taken away and came back', codes: ['paused:solver-', 'refused:crash'] },
+  'no-solver': { text: 'the solver program was taken away and came back', codes: ['paused:solver-', 'refused:crash', 'unread:'] },
   'kill-service': { text: 'the service was ended by force; it started again and the saved game went on', codes: [] },
   restart: { text: 'the whole program was closed and started again; the saved game went on', codes: [] },
 })

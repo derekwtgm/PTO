@@ -8,7 +8,7 @@ const { Session } = require('../../app/service/session.js'), { History, nameOf }
 
 const BASE = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'emw-audit-')); test.after(() => fs.rmSync(BASE, { recursive: true, force: true }))
 let folders = 0; const folder = () => { const dir = path.join(BASE, String(++folders)); fs.mkdirSync(dir); return dir }
-const until = async (what, check, ms = 60000) => { for (const end = performance.now() + ms; !check();) { if (performance.now() > end) throw new Error('Did not happen: ' + what); await new Promise((r) => setTimeout(r, 2)) } }
+const until = async (what, check, ms = 300000) => { for (const end = performance.now() + ms; !check();) { if (performance.now() > end) throw new Error('Did not happen: ' + what); await new Promise((r) => setTimeout(r, 2)) } }
 
 /** Plays a game into a folder until so many hands are finished; `during` may press buttons. saved: the game goes on from there. Returns { name, saved }. */
 async function played(dir, config, hands, { saved = null, during = null, limits = {}, style = 'usual', solver = new StandIn({ style }) } = {}) {

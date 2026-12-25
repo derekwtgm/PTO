@@ -56,8 +56,11 @@ const steps = {
   },
 
   async 'kill-solver'(r) {
-    const before = (await r.state()).session.totals.refused, pid = await r.host.solverProcess('SIGKILL'); if (!pid) throw new NotTested('no solver process could be caught while it was calculating')
-    const began = performance.now(); await r.until((v) => v.session.totals.refused > before, 5000 * r.slower, 'the app notices that a solver process has gone'); return { noticedMs: Math.round(performance.now() - began) }
+    // One that only read what a finished hand says about the players (5.41) leaves no refused answer, so there is more than one try.
+    for (let tries = 1; ; tries++) {
+      const before = (await r.state()).session.totals.refused, pid = await r.host.solverProcess('SIGKILL'); if (!pid) throw new NotTested('no solver process could be caught while it was calculating')
+      const began = performance.now(); try { await r.until((v) => v.session.totals.refused > before, 5000 * r.slower, 'the app notices that a solver process has gone'); return { noticedMs: Math.round(performance.now() - began), tries } } catch (e) { if (tries === 3 || !/not within/.test(e.message)) throw e }
+    }
   },
 
   async 'freeze-solver'(r) {

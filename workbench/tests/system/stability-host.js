@@ -82,6 +82,8 @@ class Host {
 // ------------------------------------------------------------------ processes of Linux, also those that Wine runs
 
 const text = (file) => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } }
+/** Is this the command line of a solver process that works out a decision? Solver 5.41 has others that read what a finished hand says about the players. */
+const decides = (command, name) => command.includes(name) && !command.includes('--read')
 const proc = {
   children: (pid) => text('/proc/' + pid + '/task/' + pid + '/children').trim().split(' ').filter(Boolean).map(Number),
   command: (pid) => text('/proc/' + pid + '/cmdline').replaceAll('\0', ' ').trim(),
@@ -119,7 +121,7 @@ class LinuxHost extends Host {
   repair() { this.#files(true) }
   killService() { return end(this.service.child.pid) }
   /** Does something to a solver process that is calculating just now; its number, or null when none was seen. */
-  async solverProcess(signal, ms = 5000) { return sooner(() => proc.children(this.service.child.pid).find((p) => proc.command(p).includes(path.basename(this.solver)) && end(p, signal)), ms, 2) }
+  async solverProcess(signal, ms = 5000) { return sooner(() => proc.children(this.service.child.pid).find((p) => decides(proc.command(p), path.basename(this.solver)) && end(p, signal)), ms, 2) }
   async processes() {
     const { pid } = this.service.child, service = proc.look(pid); return { service, launcher: null, solvers: together(proc.children(pid).map(proc.look).filter(Boolean)) }
   }
@@ -177,7 +179,7 @@ class WineHost extends LauncherHost {
     const mine = 'WINEPREFIX=' + this.prefix
     return fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).map(Number).map((pid) => ({ pid, name: (/([^\\/]+\.exe)\b/i.exec(proc.command(pid)) || [])[1] })).filter((x) => x.name && text('/proc/' + x.pid + '/environ').split('\0').includes(mine))
   }
-  async solverProcess(signal, ms = 10000) { const name = path.basename(this.solver); return sooner(() => this.#all().find((x) => x.name === name && end(x.pid, signal))?.pid, ms, 5) }
+  async solverProcess(signal, ms = 10000) { const name = path.basename(this.solver); return sooner(() => this.#all().find((x) => x.name === name && decides(proc.command(x.pid), name) && end(x.pid, signal))?.pid, ms, 5) }
   async processes() {
     const all = this.#all(), of = (name) => all.filter((x) => x.name.toLowerCase() === name.toLowerCase()).map((x) => proc.look(x.pid)).filter(Boolean)
     return { service: of('node.exe')[0] || null, launcher: of(EXE)[0] || null, solvers: together([...of('mwcli.exe'), ...of('mwcli-real.exe')]) }
