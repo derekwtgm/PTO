@@ -255,30 +255,32 @@ export function cut(text, most = LARGEST) {
 function createAdder({ tell, online, done, leave }) {
   const text = el('textarea', { id: 'add-text', rows: '9', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'add-hint add-problem' }), problem = el('p', { class: 'problem', id: 'add-problem', role: 'alert', hidden: true })
   const file = el('input', { type: 'file', id: 'add-file', accept: '.txt,.json,.log,text/plain,application/json', multiple: true, class: 'sr', tabindex: '-1', 'aria-label': 'Files with hands' }), pick = el('button', { type: 'button', class: 'btn', id: 'add-pick', 'data-busy': 'Reading', onclick: () => file.click() }, el('span', { class: 'say' }, 'Choose files'))
-  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.'); text.focus(); return undefined } return start(send, [{ name: '', read: async () => text.value }]) } }, el('span', { class: 'say' }, 'Add these hands'))
+  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.', true); text.focus(); return undefined } return start(send, [{ name: '', read: async () => text.value }]) } }, el('span', { class: 'say' }, 'Add these hands'))
   const back = el('button', { type: 'button', class: 'btn', id: 'add-back', onclick: () => leave(false) }, icon('back'), el('span', {}, 'Back to the list')), seeThem = el('button', { type: 'button', class: 'btn', id: 'add-show', hidden: true, onclick: () => leave(true) }, 'Show the added hands')
   const result = el('p', { class: 'note', role: 'status' }), left = el('ul', { class: 'left-out', 'aria-label': 'What was left out' }), rest = el('p', { class: 'hint', hidden: true })
   const node = el('section', { class: 'panel library-add', hidden: true, 'aria-label': 'Add hands' }, el('div', { class: 'library-head' }, el('h2', {}, 'Add hands'), back), el('p', { id: 'add-hint' }, 'Paste the text of finished hands, as many poker programs save them, or choose the files. Files that were saved here can be read again too. Only no-limit hold\'em with 2 to 8 players can be added.'),
     el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Large files take a while.')), file, el('div', { class: 'row' }, result, seeThem), left, rest)
-  const wrong = (words) => { put(problem, words); show(problem, !!words); attr(text, 'aria-invalid', words ? 'true' : null) }
+  const wrong = (words, typed = false) => { put(problem, words); show(problem, !!words); attr(text, 'aria-invalid', words && typed ? 'true' : null) }      // typed: the fault is in the field, not in a file
 
   const tooLarge = (name, most) => new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than ' + most + ' MB. Divide it, and add the parts one after the other.')
 
-  /** Texts one after the other. What was added before one of them failed stays, and is told. */
+  async function read(source, sum) {
+    const { name, size = 0 } = source; if (size > FILE) throw tooLarge(name, 100)
+    const all = cut(await source.read()); if (all.some((x) => x.bytes > LARGEST)) throw tooLarge(name, 4); if (name && !all[0].text.trim()) throw new AppError('empty', '"' + name + '" is empty.')
+    for (const [i, { text: words, line }] of all.entries()) {
+      if (all.length > 1) put(result, 'Part ' + (i + 1) + ' of ' + all.length + (name ? ' of "' + name + '"' : '') + ' is being read.')
+      const got = obj(await post('/api/library/import', { text: words }, 120000)), odd = arr(got.skipped).map((x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name })), added = num(got.added) ?? 0, same = num(got.same) ?? 0
+      sum.added += added; sum.same += same; sum.skipped.push(...odd); if (!added && !same && odd.length < 2) break      // not one hand in so much text: it is another kind of file, or the library is full
+    }
+  }
+  /** Texts one after the other. A file that cannot be used does not keep the others from being read; only without the app it goes no further. What was added stays, and is told. */
   async function run(sources) {
-    const sum = { added: 0, same: 0, skipped: [] }; wrong(''); put(result, ''); keyed(left, [], null, null)
+    const sum = { added: 0, same: 0, skipped: [] }, faults = []; wrong(''); put(result, ''); keyed(left, [], null, null)
     try {
-      for (const { name, size = 0, read } of sources) {
-        if (size > FILE) throw tooLarge(name, 100)
-        const all = cut(await read()); if (all.some((x) => x.bytes > LARGEST)) throw tooLarge(name, 4)
-        for (const [i, { text: words, line }] of all.entries()) {
-          if (all.length > 1) put(result, 'Part ' + (i + 1) + ' of ' + all.length + (name ? ' of "' + name + '"' : '') + ' is being read.')
-          const got = obj(await post('/api/library/import', { text: words }, 120000)), odd = arr(got.skipped).map((x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name })), added = num(got.added) ?? 0, same = num(got.same) ?? 0
-          sum.added += added; sum.same += same; sum.skipped.push(...odd); if (!added && !same && odd.length < 2) break      // not one hand in so much text: it is another kind of file, or the library is full
-        }
-      }
-      if (sources[0].name === '' && !sum.skipped.length && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
-    } catch (e) { wrong(e.message); if (!(e instanceof AppError)) throw e } finally {
+      for (const source of sources) try { await read(source, sum) } catch (e) { if (!(e instanceof AppError)) throw e; faults.push(e.message); if (e.code === 'no-answer') break }
+      if (sources[0].name === '' && !faults.length && !sum.skipped.length && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
+    } finally {
+      wrong(faults.join(' '), sources[0].name === '')
       const told = [sum.added && plural(sum.added, 'hand') + (sum.added === 1 ? ' was added' : ' were added'), sum.same && plural(sum.same, 'hand') + (sum.same === 1 ? ' was' : ' were') + ' in the library already', sum.skipped.length && plural(sum.skipped.length, 'part') + ' of the text could not be used'].filter(Boolean)
       put(result, told.length ? listed(told) + '.' : problem.textContent ? '' : 'No hand was found in this text.'); show(seeThem, sum.added > 0)
       keyed(left, sum.skipped.slice(0, 200).map((x, i) => ({ ...x, i })), (x) => x.i, (x) => ({ node: el('li', {}, el('b', {}, (x.name ? x.name + ', line ' : 'Line ') + whole(x.line)), ' ' + str(x.reason, 'This could not be read.')) }))
@@ -286,7 +288,7 @@ function createAdder({ tell, online, done, leave }) {
       if (sum.added) done()
     }
   }
-  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) start(pick, all.map((f) => ({ name: f.name, size: f.size, read: async () => decode(new Uint8Array(await f.arrayBuffer())) }))) })
+  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) start(pick, all.map((f) => ({ name: f.name, size: f.size, read: () => f.arrayBuffer().then((x) => decode(new Uint8Array(x)), () => { throw new AppError('unreadable', '"' + f.name + '" could not be read. Perhaps another program is using it. Close that program and try again.') }) }))) })
   /** One after the other: while one of the two buttons is at work, the other one rests. */
   const update = () => { for (const [button, other] of [[send, pick], [pick, send]]) able(button, online() && !other.hasAttribute('aria-busy')) }
   async function start(button, sources) { const over = press(button, () => run(sources), tell); update(); await over; update() }

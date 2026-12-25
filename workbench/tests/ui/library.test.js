@@ -156,13 +156,19 @@ ui('hands from a text: what was added, what was there already, what could not be
   await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); assert.match((await rows(d))[0], /Added from a text/)
 })
 
-ui('hands from files: several at once, with other letters, and too large ones', { scene: 'library' }, async (d) => {
+ui('hands from files: several at once, with other letters, and some that cannot be used', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
   await open(d); await counts(d, 64); await d.page.click('#library-add'); const wide = Buffer.concat([Buffer.from([255, 254]), Buffer.from('hand\r\nZürich\r\n', 'utf16le')]), old = Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from('\nhand\nhand\n')])
   await d.page.setInputFiles('#add-file', [{ name: 'wide.txt', mimeType: 'text/plain', buffer: wide }, { name: 'old.txt', mimeType: 'text/plain', buffer: old }]); await d.says('.library-add .note', '3 hands were added and 2 parts of the text could not be used.')
   assert.deepEqual(posted(d, 'import').map((x) => x.text), ['hand\r\nZürich\r\n', 'café\nhand\nhand\n']); assert.deepEqual((await d.page.locator('.left-out b').allInnerTexts()).map(plain), ['wide.txt, line 2', 'old.txt, line 1'])
   // what was added before the one that is too large stays, and is told
   await d.page.setInputFiles('#add-file', [{ name: 'good.txt', mimeType: 'text/plain', buffer: Buffer.from('hand\n') }, { name: 'huge.txt', mimeType: 'text/plain', buffer: Buffer.alloc(4000001, 'a') }]); await d.says('#add-problem', '"huge.txt" is larger than 4 MB. Divide it, and add the parts one after the other.'); await d.says('.library-add .note', '1 hand was added.'); assert.equal(posted(d, 'import').length, 3)
-  await d.page.click('#add-back'); await counts(d, 68)
+  // files that cannot be used do not keep the others from being read; the text field has nothing to do with it
+  await d.page.evaluate(() => { const real = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { return this.name === 'locked.txt' ? Promise.reject(new DOMException('in use', 'NotReadableError')) : real.call(this) } }); const some = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+  await d.page.setInputFiles('#add-file', [some('empty.txt', ' \r\n'), some('locked.txt', 'hand'), some('huge.txt', 'a'.repeat(4000001)), some('last.txt', 'hand\nhand\n')]); await d.says('.library-add .note', '2 hands were added.'); assert.equal(posted(d, 'import').length, 4); assert.equal(await d.$('add-text').getAttribute('aria-invalid'), null); await d.clean('files that cannot be used')
+  assert.equal(await d.text('#add-problem'), '"empty.txt" is empty. "locked.txt" could not be read. Perhaps another program is using it. Close that program and try again. "huge.txt" is larger than 4 MB. Divide it, and add the parts one after the other.')
+  // without the app it makes no sense to go on
+  await d.page.route('**/api/library/import', (r) => r.abort()); await d.page.setInputFiles('#add-file', [some('one.txt', 'hand'), some('two.txt', 'hand')]); await d.says('#add-problem', /^The app did not answer\. Please try again in a moment\.$/); assert.equal(await d.text('.library-add .note'), ''); await d.page.unroute('**/api/library/import')
+  await d.page.click('#add-back'); await counts(d, 70)
 })
 
 ui('the empty library says what to do first', { scene: 'idle' }, async (d) => {
