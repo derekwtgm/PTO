@@ -52,7 +52,7 @@ const actions = {
     if (old && old.lines.some((l) => l.t === 'end')) { outputs({ finished: true }); console.log('The run has reached its end in an earlier job: ' + old.name); return 0 }
     if (old) { native.copy(old.at, RUN); native.copy(unpacked(), path.join(RUN, 'program')) } else args = [unpacked(), RUN, '--minutes', o.minutes, '--tables', o.tables]
     if (fs.existsSync(liar)) args.push('--liar', liar)
-    remember({ startedAt: Date.now(), span: Number(o.span || SPAN), shown: 0, wrong: old ? progress().wrong : 0, from: old ? old.name : null })
+    remember({ startedAt: Date.now(), probe: o.tools ? path.join(path.resolve(o.tools), 'launcher', 'tools', 'probe.exe') : '', span: Number(o.span || SPAN), shown: 0, wrong: old ? progress().wrong : 0, from: old ? old.name : null })
     // Nothing of this step may stay open in it, or GitHub would wait here for the end of the run: no input, no output, a group of its own.
     spawn(process.execPath, [__filename, 'hold', '--at', AT, '--', path.resolve(o.runs || path.join(__dirname, '../system/stability.js')), ...args], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
     outputs({ finished: false }); console.log(old ? 'The run goes on with ' + old.name + ': ' + progress().text : 'The run has begun: ' + o.minutes + ' minutes, ' + o.tables + ' tables'); return 0
@@ -82,7 +82,7 @@ const actions = {
   },
   async finish() {
     const out = path.resolve(o.out); fs.mkdirSync(out, { recursive: true }); while (!over() && Date.now() < note.startedAt + PARTS * note.span * 60000) await wait(Math.min(2000, note.span * 5000))
-    const x = over(), took = minutes(), p = progress(); if (!x) { native.kill([note.holder, note.pid].filter(Boolean)); await wait(1000); if (native.WIN) native.kill(native.below(path.join(RUN, 'program'))) }
+    const x = over(), took = minutes(), p = progress(); if (!x) { native.kill([note.holder, note.pid].filter(Boolean)); await wait(1000); if (native.WIN) { process.env.EMW_PROBE = note.probe; native.kill(native.below(path.join(RUN, 'program'))) } }
     show(text(OUTPUT).slice(note.shown).slice(-20000)); const r = get(path.join(RUN, 'result.json')), plan = get(path.join(RUN, 'plan.json')), limits = r ? r.limits : [], of = (v) => limits.filter((l) => l.verdict === v)
     const verdict = !x ? 'NOT FINISHED' : x.code === 0 && r && r.complete ? 'PASS' : 'FAIL'
     const reasons = [...(!x ? [p.text] : r && r.complete ? [] : ['the run did not reach its end: ' + (x.error || 'exit code ' + x.code) + (r && r.gaveUp ? ', ' + r.gaveUp : ''), ...text(OUTPUT).trim().split('\n').slice(-5).map((l) => l.slice(0, 300))]), ...of('failed').map((l) => l.limit + ': ' + l.value), ...of('not tested').map((l) => 'not tested: ' + l.limit + ': ' + l.value)]

@@ -39,7 +39,7 @@ async function startApp(folder) {
 }
 
 test.before(() => h.clean())
-test.after(() => { h.wine([path.join(home, EXE), '--quit']); h.clean() })
+test.after(() => { if (fs.existsSync(path.join(home, EXE))) h.wine([path.join(home, EXE), '--quit']); h.clean() })
 
 test('silent installation into the normal folder', (t) => {
   const r = h.setup(SETUP)
