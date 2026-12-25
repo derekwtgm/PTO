@@ -241,6 +241,7 @@ class PcTest extends EventEmitter {
     this.emit('change')
     return this.#run(job).catch((e) => {
       this.o.log('The test of this PC failed: ' + (e && e.stack || e))
+      if (this.#job === job && job.long) this.cancel('An error in the program ended the test.')
       return { state: 'done', length, progress: 1, text: 'The test could not be finished because of an error in the program. Please try again.', result: null }
     }).then((done) => {
       clearInterval(ticker)
@@ -254,7 +255,11 @@ class PcTest extends EventEmitter {
     const job = this.#job, { long } = job || {}
     if (!job) return this.#saving
     this.#job = null
-    if (long) { long.stop(text.replace(NOTHING_SAVED, '')); text = long.stopped.why + ' What was measured until then is kept.'; this.#kept = long; this.#save(long) }
+    if (long) {
+      text = text.replace(NOTHING_SAVED, ''); this.#kept = long
+      if (!long.stopped) { long.stop(text); this.#save(long) }      // it had not gone on yet: then the interruption is still the one before
+      text += ' What was measured until then is kept.'
+    }
     this.done = { state: 'cancelled', length: job.length, progress: 0, text, result: null }
     job.stop.abort()
     this.#stopTables(job)

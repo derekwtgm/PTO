@@ -207,6 +207,23 @@ ui('Test this PC: quick and long, progress, cancel, result table, file with the 
   await d.scene('playing', { tables: 2 }); assert.deepEqual([await d.$('pc-quick').isDisabled(), await d.$('pc-long').isDisabled()], [true, true]); await d.says('#pc-hint', 'Press Stop first. The test needs the whole PC.')
 })
 
+ui('Test this PC for four hours: it can be interrupted, goes on when the user says so, and shows everything it has measured', { scene: 'idle' }, async (d) => {
+  const sees = async () => { await d.drawn(); const out = {}; for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'pc-cancel', 'pc-kept', 'pc-go-on', 'pc-end', 'pc-save']) out[id.slice(3)] = await d.$(id).isVisible(); return Object.keys(out).filter((k) => out[k]).join(' ') }, sent = () => { const { name, body } = d.f.requests.at(-1); return [name, body] }
+  await d.tab('repair'); await d.says('#pc-hint', 'the longest one a little more than 4 hours'); assert.equal(await sees(), 'quick long hours')
+  await d.page.click('#pc-hours'); await d.says('#pc-stay', 'Keep this window open. If you close it, the test stops and the program closes. What was measured is kept, and the test can go on later.'); assert.deepEqual(sent(), ['POST /api/check/run', { length: 'hours' }]); assert.equal(await d.text('#pc-cancel'), 'Interrupt the test')
+  await d.page.click('#pc-cancel'); await d.says('#pc-result', 'You cancelled the test. What was measured until then is kept.'); await d.says('#pc-kept-text', 'The test of 4 hours is not finished. Measured so far: 74 minutes.'); assert.equal(await sees(), 'quick long kept go-on end', 'a new one can only begin when this one is ended'); await d.clean('a test that is not finished')
+  // a short test in between does not take it away
+  await d.page.click('#pc-quick'); await d.says('#pc-result', 'Passed. This PC plays 10 tables at full speed without problems.'); assert.equal(await sees(), 'quick long kept go-on end save'); assert.equal(await d.page.locator('#pc-result .long-part').count(), 0)
+  await d.page.click('#pc-go-on'); await d.says('#pc-text', 'Step'); assert.deepEqual(sent(), ['POST /api/check/run', { length: 'hours', goOn: true }]); assert.equal(await d.$('pc-kept').isVisible(), false); await d.says('#pc-result', '10 tables also went well for 4 hours.'); assert.equal(await sees(), 'quick long hours save')
+  const h = d.f.check.result.hours, list = Object.fromEntries(await d.page.evaluate(() => [...document.querySelectorAll('#pc-result .long-part tbody tr')].map((r) => [...r.children].map((c) => c.innerText.trim())))), table = await rows(d.page, '#pc-result .scroll:not(.long-part)'); assert.match(table.at(-1)[0], /^10 for 4 h$/)
+  assert.deepEqual([list.Played, list['Hands and decisions'], list['Time of a decision'], list['95 and 99 of 100 within'], list.Slowest, list['Too late'], list['Graphics card'], list['Memory of the program'], list['Carried out twice'], list['Tried on purpose'], list.Interrupted],
+    ['4 h with 10 tables', whole(h.hands) + ' and ' + whole(h.decisions), 'half within 117 ms, average 131 ms', '236 ms and 341 ms', whole(h.max) + ' ms', '12, none of them was used; 99.998% came in time', '3% on average, highest 9%', '142 MB at the beginning, 152 MB at the end', '0 times', '96 times, 0 times with a problem', '1 time']); await d.clean('the numbers of four hours')
+  // of another version: it can only be ended. And while tables play it cannot go on.
+  await d.scene('check-unfinished-old'); assert.equal(await sees(), 'quick long kept end'); await d.page.click('#pc-end'); await d.says('#pc-result', 'also went well for 4 hours'); assert.deepEqual(sent(), ['POST /api/check/end', {}]); assert.equal(await sees(), 'quick long hours save')
+  await d.scene('check-hours'); await d.says('#pc-text', '2 hours 46 minutes left.'); await d.clean('the four-hour test plays')
+  await d.scene('playing', { tables: 2 }); d.f.check = { ...d.f.check, unfinished: { minutes: 1, of: 240, canGoOn: true, text: 'The test of 4 hours is not finished.' } }; d.f.push(); await d.says('#pc-kept-text', 'not finished'); assert.deepEqual([await d.$('pc-go-on').isDisabled(), await d.$('pc-end').isDisabled()], [true, false])
+})
+
 ui('Help: the manual opens, the version is shown, the words are explained', { scene: 'idle' }, async (d) => {
   await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.13, build 0123456789abcdef. Solver: EightMax 5.40, build 4c1d0e7fa2b98356.')
   await d.page.click('#he-manual'); await d.page.waitForTimeout(100); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/open', query: {}, body: { what: 'manual' } })

@@ -229,8 +229,9 @@ async function run(o) {
       const { version, build } = solver.status(), { cpu, memory } = monitor.view(), from = recorded(query)
       return download('EightMax-' + (from === history ? 'session-' : 'platform-') + today() + '.json', 'application/json', JSON.stringify(from.exportJson({ app, solver: { version, build }, pc: { processor: cpu.name, logicalProcessors: cpu.threads, memoryMB: memory.totalMB } }, from === history ? session.summary() : null)))
     },
-    'POST /api/check/run': ({ length }) => { onlyOne('test'); test.start(length) },
+    'POST /api/check/run': ({ length, goOn }) => { onlyOne('test'); test.start(length, goOn === true) },
     'POST /api/check/cancel': () => { if (!test.running) throw new UserError('no-test', 'No test is running.'); test.cancel() },
+    'POST /api/check/end': () => test.end(),
     'GET /api/check/report': async () => { const { file, data } = await test.report(); return download(file, 'application/json', data) },
     'POST /api/diagnostics/run': () => { diagnostics.run() },
     'POST /api/files/check': () => ask('check-files'),
@@ -307,7 +308,7 @@ async function run(o) {
     log('Closing: ' + why)
     const late = setTimeout(() => leave(code), CLOSE_MS), work = []
     clearInterval(watch); clearTimeout(telling)
-    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => solver.killAll(),
+    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => work.push(test.cancel('The program was closed. No report was saved.')), () => solver.killAll(),
       () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(saves.flush()), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
     for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
     await Promise.allSettled(work)
