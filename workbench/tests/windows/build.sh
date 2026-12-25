@@ -20,9 +20,9 @@ from() { node -p 'const m = require(process.argv[1]).windows[process.argv[2]].ob
 
 source539() {
   # the source of the older solver is on another branch of the same repository. solver/build.sh compares the check sum of this ZIP
-  local commit; commit=$(from solver/EightMax.exe 'commit ([0-9a-f]{40})')
-  git -C "$root" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$root" fetch -q --depth 1 origin "$commit"
-  git -C "$root" archive --format=zip -9 "$commit" EightMax >"$out/work/source539.zip"
+  local commit top; commit=$(from solver/EightMax.exe 'commit ([0-9a-f]{40})') top=$(git -C "$root" rev-parse --show-toplevel)
+  git -C "$top" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$top" fetch -q --depth 1 origin "$commit"
+  git -C "$top" archive --format=zip -9 "$commit" EightMax >"$out/work/source539.zip"      # from the top folder: elsewhere git looks for another EightMax
 }
 live() { bash "$root/solver/build.sh" "$out/work/source539.zip" "$out/work/live" windows; cp "$out/work/live/windows/mwcli.exe" "$in/"; }
 study() (
