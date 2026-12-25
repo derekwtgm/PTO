@@ -115,7 +115,7 @@ function createHands({ tell, online, goTo, go }) {
   const add = el('button', { type: 'button', class: 'btn go', id: 'library-add', onclick: () => turn(true) }, icon('add'), el('span', {}, 'Add hands'))
   const all = el('input', { type: 'checkbox', id: 'library-all', onchange: () => { chosen = new Set(all.checked ? hands.map((h) => h.id) : []); drawChosen() } }), many = el('span', { role: 'status' })
   const enable = () => { const yes = online(); able(review, yes); drop.able(yes); for (const b of files.querySelectorAll('button')) able(b, yes); for (const v of list.known?.values() ?? []) able(v.star, yes) }      // without a connection nothing can be changed
-  const review = button('library-review', 'Review', () => press(review, () => post('/api/library/review', { ids: [...chosen] }), tell), { 'data-busy': 'Starting' })
+  const review = button('library-review', 'Review', () => press(review, judge, tell), { 'data-busy': 'Starting' })
   const drop = asking('Delete', () => 'Delete ' + plural(chosen.size, 'hand') + '? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [...chosen] }); chosen.clear(); await load(); (list.querySelector('.open:not([tabindex])') || add).focus() }, tell))
   const file = (form, words) => { const b = button('library-save-' + form, words, () => press(b, async () => { const name = await save('/api/library/export?' + asFile(form), 'EightMax-hands.' + (form === 'text' ? 'txt' : form)); put(saved, name + ' was saved in your Downloads folder.') }, tell), { 'data-busy': 'Saving' }); return b }
   const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), file('text', 'Text'), file('csv', 'Excel (CSV)'), file('json', 'Everything (JSON)')), saved = el('p', { class: 'fine', role: 'status' })
@@ -140,6 +140,11 @@ function createHands({ tell, online, goTo, go }) {
   const asFile = (form) => { const q = chosen.size ? new URLSearchParams({ ids: [...chosen].join() }) : query(); q.set('form', form); return q }
   const filtered = () => { const q = query(); q.delete('sort'); return [...q.keys()].length }
 
+  /** A hand that was only watched does not say who the user was. There everybody whose cards are known is judged, as in the part "Review". */
+  async function judge() {
+    const picked = hands.filter((h) => chosen.has(h.id)), mine = (h) => num(obj(h.hero).seat) !== null
+    for (const [seat, list] of [['hero', picked.filter(mine)], ['all', picked.filter((h) => !mine(h))]]) if (list.length) await post('/api/library/review', { ids: list.map((h) => h.id), seat })
+  }
   /** Other hands are wanted: from the first page on, and nothing is chosen any more, so that nothing is deleted that nobody sees. */
   function anew() { page = 0; chosen.clear(); scroll.scrollTop = 0; put(saved, ''); drawFilters(); load() }
   function leaf(by) { page = Math.max(0, page + by); chosen.clear(); scroll.scrollTop = 0; load() }
