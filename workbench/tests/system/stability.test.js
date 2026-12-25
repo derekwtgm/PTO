@@ -3,7 +3,7 @@
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName } = require('./stability-host.js')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName, inWine } = require('./stability-host.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -214,6 +214,10 @@ test('a run that was cut off: the time between does not count, and every beginni
 test('a Windows program is found in Wine by its name, however long the command lines of other programs are', () => {
   for (const [line, name] of [['Z:\\a b\\program\\app\\solver\\mwcli.exe --live540   ', 'mwcli.exe'], ['app\\solver\\mwcli-real.exe --live540', 'mwcli-real.exe'], ['Z:\\x\\EightMax Workbench.exe --data Z:\\y\\z.exe', 'EightMax Workbench.exe'], ['/usr/bin/node a.js', null], ['', null], ['x'.repeat(2e5), null]]) assert.equal(windowsName(line), name)
   const began = performance.now(); for (let i = 0; i < 50; i++) windowsName('a'.repeat(2e5) + ' b.ex'); assert.ok(performance.now() - began < 1000, 'a search pattern needs minutes for this, and a solver process is gone after half a second')
+})
+
+test('a trial of the Windows half in Wine is never told as a run in Windows', () => {
+  const root = place('windows'); fs.mkdirSync(path.join(root, 'System32'), { recursive: true }); assert.equal(inWine(root), false); fs.writeFileSync(path.join(root, 'System32', 'winecfg.exe'), ''); assert.equal(inWine(root), true)
 })
 
 test('memory: the longest time without a restart, its first third against its last one', () => {

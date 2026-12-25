@@ -192,9 +192,12 @@ class WineHost extends LauncherHost {
   async leave() { spawnSync('/usr/lib/wine/wineserver64', ['-k'], { env: this.env, timeout: 20000 }); const note = path.join(this.work, 'display.json'), old = get(note); if (old && proc.born(old.pid) === old.born) end(old.pid, 'SIGTERM'); fs.rmSync(note, { force: true }) }
 }
 
+/** This test can also run in Wine as a whole, to try it out. That proves nothing about Windows, so the result must say it. */
+const inWine = (root = process.env.SystemRoot || 'C:\\Windows') => fs.existsSync(path.join(root, 'System32', 'winecfg.exe'))
+
 /** The Windows program in Windows itself. One PowerShell program (processes.ps1) stays open and answers questions about processes. */
 class WindowsHost extends LauncherHost {
-  how = 'the Windows program in Windows'; canFreeze = false; #waiting = new Map(); #last = 0; #helper = null
+  how = inWine() ? 'the Windows program and this test in Wine (not in Windows itself)' : 'the Windows program in Windows'; canFreeze = false; #waiting = new Map(); #last = 0; #helper = null
   there(file) { return file }
   run(exe, args) { return spawn(exe, args, { stdio: 'ignore' }) }
   #ask(what, ms = 30000) {
@@ -225,4 +228,4 @@ function hostFor(o) {
   return windows ? new WineHost(o) : new LinuxHost(o)
 }
 
-module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, EXE }
+module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, inWine, EXE }
