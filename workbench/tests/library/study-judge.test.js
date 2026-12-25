@@ -109,6 +109,8 @@ test('the value of chips in prize money is that of all orders of finishing', () 
 
 test('a chip is worth the same for everybody when the winner takes all, and a lost one more than a won one near the prizes', () => {
   const chips = [4000, 2000, 1000, 3000, 0, 0, 0, 0], one = chipValue({ prizes: [10000], chips, seat: 1 }); assert.ok(Math.abs(one.value - 1) < 1e-3); assert.ok(Math.abs(one.risk - 1) < 1e-3)
+  // the value of a chip: the mean between winning and losing a whole stack. Four equal players: twice the chips, or the fourth place, which gets nothing
+  assert.ok(Math.abs(chipValue({ prizes: [5000, 3000, 2000], chips: [2500, 2500, 2500, 2500, 0, 0, 0, 0], seat: 0 }).value - allOrders([5000, 3000, 2000], [5000, 0, 2500, 2500], 0) / 5000) < 1e-3)
   const bubble = chipValue({ prizes: [5000, 5000], others: null, chips: [3000, 3000, 3000, 0, 0, 0, 0, 0], seat: 0 }); assert.ok(bubble.risk > 1.9 && bubble.risk < 16, String(bubble.risk))
   assert.ok(Math.abs(chipValue({ prizes: [5000, 3000, 2000], chips: [2500, 2500, 2500, 2500, 0, 0, 0, 0], seat: 3 }).risk - 1.875) < 1e-3)      // the same number as the solver, see study-real.test.js
   assert.ok(chipValue({ prizes: [5000, 5000], chips: [3000, 9000, 100, 0, 0, 0, 0, 0], seat: 0, live: [0, 2] }).risk < chipValue({ prizes: [5000, 5000], chips: [3000, 9000, 100, 0, 0, 0, 0, 0], seat: 0, live: [0, 1] }).risk)

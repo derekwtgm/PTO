@@ -1,7 +1,8 @@
 'use strict'
 // Situations of the study library: the question that is built from a stored hand must be the one the table has asked, and what cannot be must be refused in words.
 const test = require('node:test'), assert = require('node:assert/strict')
-const spot = require('../../app/service/library/spot.js'), { hands, games, GAMES } = require('./study-helpers.js')
+const spot = require('../../app/service/library/spot.js'), { hands, games, GAMES, read, readRange } = require('./study-helpers.js')
+spot.useRanges(readRange)
 
 for (const [version, each] of [['5.40', 60], ['5.39', 60]]) test('questions from stored hands are those of the table, character by character: ' + version, () => {
   let count = 0, unposted = 0; const kinds = new Set(), streets = {}
@@ -56,6 +57,7 @@ test('what cannot be is refused in words', () => {
   const asks = (change, o, pattern, code) => assert.throws(() => spot.question({ ...BASE, ...change }, o), (e) => { assert.equal(e.name, 'UserError'); assert.match(e.message, pattern); if (code) assert.equal(e.code, code); return true })
   asks({ hero: 0 }, {}, /turn of SB here, not of BTN/, 'not-your-turn'); asks({ cards: null }, {}, /cards of SB are missing/, 'needs-cards'); asks({ board: '7c8h9s' }, {}, /turn is missing/, 'needs-board'); asks({ actions: [{ type: 'fold' }, { type: 'fold' }] }, {}, /over/, 'hand-over'); asks({}, { version: '5.38' }, /versions/); asks({}, { version: '5.39', want: 'node' }, /no strategy/)
   asks({ styles: { 1: 'wild' } }, {}, /only for the other players/); asks({ stacks: [9000000, 10000, 10000], sb: 50 }, { version: '5.39' }, /8,000,000/)
+  asks({ ranges: { 2: 'AA' } }, {}, /BB has folded/, 'folded'); asks({ ranges: { 1: 'AA' } }, {}, /only for the other players/, 'own-range'); asks({ ranges: { 0: 'XX' } }, {}, /"XX" is not a hand/, 'bad-range'); asks({ ranges: { 0: 'AA:0' } }, {}, /hands you gave BTN are empty/)
   assert.doesNotThrow(() => spot.question({ ...BASE, cards: null }, { want: 'node' }))
 })
 
@@ -69,4 +71,19 @@ test('a hand gives only what the player could know, and names what is missing', 
   assert.throws(() => spot.fromHand({ ...hand, players: hand.players.map(({ before, ...p }) => p) }, 0), /chips of the players are missing/); assert.throws(() => spot.fromHand(hand, 999), /no such step/)
   // the situation after the last action: the hand is over, or it goes on where the record ends
   assert.ok(['over', 'awaiting-board'].includes(spot.play(spot.fromHand(hand, hand.actions.length)).status))
+})
+
+test('prizes, other tables and what is known about the others stand in the question as each version wants them', () => {
+  const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: new Array(131).fill(4), 1: new Array(131).fill(5), 2: new Array(131).fill(6) }
+  const ask = (s, o) => { const q = spot.question(s, o); return { ...q, sections: o?.version === '5.39' ? null : read(q).sections, numbers: q.wire.split(' ').map(Number) } }, plain = ask(BASE).sections
+  assert.deepEqual(Object.keys(plain), ['hand', 'effort']); assert.deepEqual(plain.effort, [[3]]); const s = ask(stage, { effort: 4, also: [300, 100, 700], adapt: { z: 1.96, least: 30 }, seen, against: { 0: 'shoves' } }).sections
+  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 132, 4]], 'only of players who are still in the hand, and never of the one who acts')
+  const range = ask(BASE, { against: { 0: 'AA, KK:0.25' } }).sections.range; assert.equal(range.length, 1); assert.equal(range[0].length, 1327); assert.equal(range[0].slice(1).reduce((a, b) => a + b), 6 * 1000 + 6 * 250)
+  // when the winner takes everything, a chip is always worth the same: chips are counted, and big blinds shown
+  for (const prizes of [[100], [100, 0, 0]]) { assert.equal(ask({ ...stage, prizes }).sections.prizes, undefined); assert.equal(ask({ ...stage, prizes }).sections.field, undefined); assert.equal(spot.play({ ...stage, prizes }).prizes, null) }
+  // the older versions know prizes of one table only, in eight whole numbers; with other tables they count chips, and that is said
+  const eight = (o, version) => version === '5.40' ? ask(o, { version }).numbers.slice(27, 35) : ask(o, { version }).numbers.slice(-40, -32); for (const version of ['5.40', '5.39']) { assert.deepEqual(eight({ ...stage, others: null }, version), [5050, 2925, 2025, 0, 0, 0, 0, 0]); assert.deepEqual(eight(stage, version), new Array(8).fill(0)); assert.match(ask(stage, { version }).missing.join(), /does not know other tables/); assert.equal(ask({ ...stage, others: null }, { version }).missing.some((x) => /other tables/.test(x)), false) }
+  assert.deepEqual(['AA', 'wild'].map((x) => ask(BASE, { version: '5.40', against: { 0: x } }).missing), [['5.40 does not use the hands you gave the others.'], ['5.40 does not know how the others play.']]); assert.deepEqual(ask(BASE).missing, [])
+  // a size of ours is asked from 5.39 as the smallest raise, and is not one of its own choices
+  const old = ask(BASE, { version: '5.39', also: [300] }); assert.equal(old.numbers[4], 300); assert.equal(ask(BASE, { version: '5.39' }).numbers[4], 100); assert.equal(ask(BASE, { version: '5.39', also: [1] }).numbers[4], 100)
 })
