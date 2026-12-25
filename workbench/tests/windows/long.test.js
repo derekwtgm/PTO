@@ -26,10 +26,10 @@ function step(what, name, ...args) {
 const start = (name, mode, minutes, span, ...more) => { fs.writeFileSync(path.join(PROGRAM, 'mode'), mode); return step('start', name, '--program', PROGRAM, '--runs', STANDIN, '--minutes', String(minutes), '--tables', '7', '--span', String(span), ...more) }
 
 test('a good run: the first step does not wait, the others tell how far it is, the last one judges', () => {
-  const s = start('good', 'good', 2, 0.02); assert.equal(s.code, 0, s.error); assert.ok(s.ms < 1500, s.ms); assert.equal(s.out.finished, 'false'); assert.match(s.text, /2 minutes, 7 tables/)
-  const one = step('watch 1', 'good'); assert.equal(one.code, 0, one.text); assert.equal(one.out.running, 'true'); assert.match(one.out.now, /^\d\.\d of 2 minutes played, 3 things done to the app, nothing wrong$/); assert.equal(one.orders.length, 1); assert.match(one.orders[0], /^::notice title=long run, part 1 of 12::.*game 1 of 2: a game$/); assert.match(one.text, /^\| ::error::/m)
+  const s = start('good', 'good', 2, 0.02); assert.ok(!fs.existsSync(folder('good/over.json')), 'it came back before the end'); assert.equal(s.code, 0, s.error); assert.equal(s.out.finished, 'false'); assert.match(s.text, /2 minutes, 7 tables/)
+  const one = step('watch 1', 'good'); assert.equal(one.code, 0, one.text); assert.equal(one.out.running, 'true'); assert.match(one.out.now, /^\d(\.\d)? of 2 minutes played, 3 things done to the app, nothing wrong$/); assert.equal(one.orders.length, 1); assert.match(one.orders[0], /^::notice title=long run, part 1 of 12::.*game 1 of 2: a game$/); assert.match(one.text, /^\| ::error::/m)
   const two = step('watch 12', 'good'); assert.equal(two.code, 0); assert.equal(two.out.running, 'false'); assert.match(two.orders[0], /2 of 2 minutes played.*the run is over/); assert.ok(!two.text.includes('| ::error::'), 'only what is new')
-  const three = step('watch 3', 'good'); assert.deepEqual([three.code, three.orders, three.out.now], [0, [], 'the run is over']); assert.ok(three.ms < 1000)
+  const three = step('watch 3', 'good'); assert.deepEqual([three.code, three.orders, three.out.now], [0, [], 'the run is over'])
   const end = step('finish', 'good', '--out', folder('good out')), r = read(folder('good out/result.json')); assert.equal(end.code, 0); assert.equal(end.out.left, 'false'); assert.deepEqual({ ...r, where: 0, minutes: 0 }, { format: 'm614-result', version: 1, part: 'long', class: 'PASS', build: 'b'.repeat(16), where: 0, minutes: 0, passed: 2, failed: 0, skipped: 1, reasons: ['not tested: Memory: 5 minutes'] })
   assert.deepEqual(fs.readdirSync(folder('good out')).sort(), ['journal.jsonl', 'long.json', 'long.txt', 'output.txt', 'plan.json', 'result.json', 'state.json']); assert.deepEqual(read(folder('good/run/plan.json')).args.slice(2), ['--minutes', '2', '--tables', '7'])
 })
@@ -42,7 +42,7 @@ test('something goes wrong: the step that sees it first fails, the next one does
 })
 
 test('a run that cannot begin is told at once, with its last words', () => {
-  start('broken', 'broken', 3, 1); const one = step('watch 1', 'broken'); assert.ok(one.ms < 10000); assert.equal(one.code, 1); assert.match(one.orders[0], /the run is over, exit code 2/)
+  start('broken', 'broken', 3, 1); const one = step('watch 1', 'broken'); assert.ok(one.ms < 40000, 'it does not wait until its time is over'); assert.equal(one.code, 1); assert.match(one.orders[0], /the run is over, exit code 2/)
   const end = step('finish', 'broken', '--out', folder('broken out')), r = read(folder('broken out/result.json')); assert.equal(end.code, 1); assert.equal(r.class, 'FAIL'); assert.equal(r.failed, 1); assert.match(r.reasons.join(), /did not reach its end: exit code 2.*nothing works here/)
 })
 

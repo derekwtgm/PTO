@@ -60,6 +60,12 @@ test('the workflow: what a job downloads was uploaded before, and no job has mor
   for (const [name, j] of jobs) { const n = j.steps.reduce((sum, s) => sum + (/report\.js notices/.test(s.run) ? 10 : /long\.js/.test(s.run) ? 1 : 0), 0); assert.ok(n <= 45, name + ': ' + n) }
 })
 
+test('the workflow: the verdict waits for every job, and finds each result under the name it looks for', { skip }, () => {
+  const { verdict: last, ...others } = flow.jobs; assert.deepEqual([...last.needs].sort(), Object.keys(others).sort()); assert.equal(last.if, '${{ always() }}')
+  const sent = steps.filter((s) => s.uses?.includes('/upload-') && s.with.path.endsWith('/results')); assert.deepEqual(sent.map((s) => [s.job, s.with.name]), [['build', 'results-build'], ['windows', 'results-${{ matrix.test.id }}'], ['long', 'results-long-${{ matrix.leg }}']])
+  for (const s of sent) assert.ok(s.if.includes('always()'), s.job); assert.equal(others.windows.name, '${{ matrix.test.id }}')
+})
+
 test('the workflow and long.js: twelve parts, each after the one before, and the states are saved', { skip }, () => {
   const { long } = flow.jobs, watch = long.steps.filter((s) => /long\.js watch/.test(s.run)); assert.deepEqual(watch.map((s) => Number(/watch (\d+)/.exec(s.run)[1])), Array.from({ length: 12 }, (_, i) => i + 1)); assert.match(fs.readFileSync(path.join(__dirname, 'long.js'), 'utf8'), /PARTS = 12, SPAN = 27\b/); assert.ok(12 * 27 + 20 < long['timeout-minutes'] && long['timeout-minutes'] < 360)
   watch.forEach((s, i) => { assert.equal(s.id, 'w' + (i + 1)); assert.ok(s.name.startsWith('Part ' + (i + 1) + ' of 12')); if (i) assert.ok(s.if.includes('steps.w' + i + '.outputs.running') && s.name.includes('steps.w' + i + '.outputs.now')) }); assert.equal(long.strategy['max-parallel'], 1)
