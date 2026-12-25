@@ -46,6 +46,18 @@ test('the score falls with the loss, and only that of a good decision is 100', (
   assert.equal(total([]).score, null); assert.deepEqual(Object.keys(t.count), WORDS)
 })
 
+test('what is not claimed as a mistake costs nothing, and the worst decision is the one with the gravest word', () => {
+  const at = (loss, o, place = small) => judge({ answer: answer(loss, o), ...place }), good = at(300, { share: 250 }), unclear = at(90, { noise: 45 }), fine = at(8), little = at(40), wrong = at(900, {}, large), bad = at(850)
+  assert.deepEqual([good, unclear, fine, little, wrong, bad].map((x) => x.word), ['best', 'best', 'fine', 'small', 'mistake', 'big']); assert.equal(good.lossBB, 3); assert.deepEqual(total([good, unclear]), { decisions: 2, score: 100, loss: 0, count: { best: 2, fine: 0, small: 0, mistake: 0, big: 0 }, worst: null })
+  const t = total([good, fine, little, wrong, bad]); assert.ok(Math.abs(t.loss - 17.98) < 1e-9, 'all but the good one'); assert.equal(t.worst, bad, 'although the mistake in the large pot costs more'); assert.equal(total([good, fine]).worst, null); assert.equal(total([little, at(45), fine]).worst.lossBB, 0.45)
+})
+
+test('a bet is called a bet, and a raise a raise', () => {
+  const best = answer(0, { share: 1000 }); best.choices[1].value = -300; const word = (o) => judge({ answer: best, bb: 100, pot: 400, taken: { type: 'call', amount: 0 }, ...o }).words
+  assert.match(word({ open: true }), /^Big mistake: betting 6\.0 BB is worth/); assert.match(word({ open: false }), /^Big mistake: raising to 6\.0 BB is worth/); assert.match(word({}), /raising to/, 'who has to call faces a bet')
+  best.choices[1].type = 'check'; best.choices.shift(); assert.match(judge({ answer: best, bb: 100, pot: 400, taken: { type: 'check', amount: 0 } }).words, /betting 6\.0 BB/)
+})
+
 test('with prizes the limits count in chips, and the loss is told in percent of the prizes', () => {
   // a chip is worth 0.5 units of 0.01 %: 100 units are 200 chips, 2 BB
   const at = (loss, noise = 0.001) => judge({ answer: answer(loss, { unit: 'prize', noise }), ...small, rate: 0.5 })
@@ -88,6 +100,9 @@ test('the value of chips in prize money is that of all orders of finishing', () 
   for (const i of [0, 1, 2]) assert.ok(Math.abs(there(chips, i) - here([2500, 900, 3300, 700, 700, 4000, 0, 0], i)) < 0.01)
   // a large field: all prizes together go to all players
   const field = prizeModel(Array.from({ length: 60 }, (_, i) => 300 - 4 * i), [{ chips: 3000, players: 190 }]), each = field([3000, 3000, 0, 0, 0, 0, 0, 0], 0), all = 60 * 300 - 4 * 59 * 30; assert.ok(Math.abs(each * 192 - all) < all * 1e-4, each * 192 + ' of ' + all)
+  // the same with unequal groups: what every single player can expect, asked for one of each kind, makes up all prizes
+  const prizes = Array.from({ length: 45 }, (_, i) => 5000 / (i + 2)), groups = [[900, 240], [2600, 130], [9000, 31]], worth = (chips, k) => prizeModel(prizes, [...groups.map(([x, n], i) => ({ chips: x, players: n - (i === k ? 1 : 0) })), { chips: 5000, players: 1 }])([chips, 700, 0, 0, 0, 0, 0, 0], 0)
+  const own = prizeModel(prizes, groups.map(([x, n]) => ({ chips: x, players: n }))), sum = own([5000, 700, 0, 0, 0, 0, 0, 0], 0) + own([5000, 700, 0, 0, 0, 0, 0, 0], 1) + groups.reduce((a, [x, n], k) => a + n * worth(x, k), 0), whole = prizes.reduce((a, b) => a + b, 0); assert.ok(Math.abs(sum / whole - 1) < 1e-3, sum + ' of ' + whole)
   // who has lost everything is placed by the chips he had before the hand
   assert.equal(here([0, 900, 3300, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 2000); assert.equal(here([0, 0, 6700, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 3000); assert.equal(here([0, 0, 5000, 0, 0, 0, 0, 0], 0, [900, 900, 3200, 0, 0, 0, 0, 0]), 2500)
 })
