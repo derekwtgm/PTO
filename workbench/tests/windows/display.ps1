@@ -2,7 +2,7 @@
      powershell -File display.ps1 -Width 1920 -Height 1080 -ScalePercent 125 -Out display.json
    Size: ChangeDisplaySettings. Letters: DisplayConfigSetDeviceInfo with the request that the settings of Windows use (types -3 get, -4 set,
    counted from the recommended size). Neither needs signing out. A screen that refuses is no error here: the result says what it has.
-   Proven on such computers since milestone 3.2. ASCII only. #>
+   The same calls have worked there since milestone 3.2, in an older script. ASCII only. #>
 param([int]$Width = 1920, [int]$Height = 1080, [int]$ScalePercent = 100, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"

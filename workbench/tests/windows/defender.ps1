@@ -7,7 +7,7 @@
              detections, entries in the log of Windows).
    The computers of GitHub leave out whole drives: these exceptions are removed before pass A. Passes A and B use MpCmdRun
    -DisableRemediation: nothing is taken away and archives are opened, so the answer names the file inside. User and computer names are
-   replaced by <runner>. Proven on such computers since milestone 6.4. ASCII only. #>
+   replaced by <runner>. The same calls have worked there since milestone 6.4, in an older script. ASCII only. #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
     [Parameter(Mandatory = $true)][string]$Zip,
