@@ -82,7 +82,7 @@ constexpr double BET[4] = { .2, .3, .375, .44 }, RAISE[2] = { .28, .36 };       
 constexpr int LIMP = 48, ONCE = 6 * 3 * 5 * 3 * 2 * (OPENS + 2), TWICE = 3 * 2 * 2 * 3 * 3 * 6, THRICE = 3 * 2 * 2 * 2 * 2 * 5, LATER = 3 * 2 * 2 * 2 * 3 * 2;
 constexpr int PRE_SPOTS = LIMP + ONCE + TWICE + THRICE + LATER, PRE_CHIPS = PRE_SPOTS * DEPTHS * 2, PRE_RISKS = 7, PRE = PRE_CHIPS * PRE_RISKS;
 // After the flop: two players left (most of the hands, described finely) and several (coarsely).
-constexpr int FACING = 8, TWO_PARTS = 12, TWO_PLACES = 2, TWO_LEADS = 5, TWO_POTS = 11, MORE_PARTS = 6, MORE_PLACES = 12, MORE_LEADS = 3, MORE_POTS = 4, FORMS = TEXTURES * ROOMS;
+constexpr int FACING = 8, TWO_PARTS = 12, TWO_PLACES = 2, TWO_LEADS = 5, TWO_POTS = 11, MORE_PARTS = 6, MORE_PLACES = 12, MORE_LEADS = 3, MORE_POTS = 4, FORMS = TEXTURES * ROOMS, RIVER_TWO = 5, RIVER_MORE = 3;      // from these parts on it is the river
 constexpr int POST_TWO = TWO_PARTS * TWO_PLACES * FACING * TWO_LEADS * TWO_POTS * FORMS, POST_MORE = MORE_PARTS * MORE_PLACES * FACING * MORE_LEADS * MORE_POTS * FORMS, POST_CHIPS = POST_TWO + POST_MORE, POST_RISKS = 3, POST = POST_CHIPS * POST_RISKS;
 constexpr int SITUATIONS = PRE + POST;
 constexpr int groupsIn(int s) { return s < PRE ? CLASSES : GROUPS; }
@@ -182,7 +182,7 @@ inline uint8_t choices(int s) {
     spot -= THRICE; return spot / 2 % 3 == 2 ? F | C : F | C | A;
   }
   const int y = (s - PRE) % POST_CHIPS, k = y % ROOMS; const bool two = y < POST_TWO; const int x = two ? y : y - POST_TWO, step = two ? TWO_LEADS * TWO_POTS * FORMS : MORE_LEADS * MORE_POTS * FORMS;
-  const int face = x / step % FACING, part = x / step / FACING / (two ? TWO_PLACES : MORE_PLACES); const bool river = part >= (two ? 5 : 3);
+  const int face = x / step % FACING, part = x / step / FACING / (two ? TWO_PLACES : MORE_PLACES); const bool river = part >= (two ? RIVER_TWO : RIVER_MORE);
   if (face == 0) return uint8_t(C | (k == 0 ? 0 : (k >= 2 ? X : 0) | (k >= 4 ? Y : 0) | (k >= 5 ? Z : 0) | (k <= 6 || (river && k == 7) ? A : 0)));
   if (k == 0) return F | C;
   if (face <= 4) return uint8_t(F | C | (k >= 4 ? X : 0) | (k >= 5 ? Y : 0) | (k <= 6 || (river && k == 7) ? A : 0));

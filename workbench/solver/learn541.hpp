@@ -92,8 +92,8 @@ struct Setup { int seats = 0, dealer = 0, chips[SEATS] = {}; Stakes stakes; doub
 inline void antes(Rng& r, Setup& s) { const double a = r.real(); s.stakes = Stakes{ 50, 100, a < .5 ? 10 : a < .62 ? 13 : a < .82 ? 0 : 100, a >= .82, 0 }; }
 /** Tables of all kinds for the strategy that counts chips. */
 inline Setup anyTable(Rng& r) {
-  Setup s; static const int kinds[] = { 2, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 6, 7, 7, 8, 8, 8, 8, 8 };
-  s.seats = kinds[r.below(20)]; s.dealer = r.below(s.seats);
+  Setup s; static const int kinds[] = { 2, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 6, 6, 7, 7, 8, 8, 8, 8, 8 };      // a deal with two players is learned much faster than one with eight
+  s.seats = kinds[r.below(24)]; s.dealer = r.below(s.seats);
   static const double range[3][2] = { { 7, 45 }, { 45, 220 }, { 1, 320 } }; const double kind = r.real(), *depth = range[kind < .5 ? 0 : kind < .8 ? 1 : 2];      // big blinds
   const double base = depth[0] * std::pow(depth[1] / depth[0], r.real()); const bool same = r.real() < .45;
   for (int i = 0; i < s.seats; i++) { const double x = same ? base : base * std::exp(1.5 * (r.real() + r.real() - 1)); s.chips[i] = std::max(50, int(x * 100)); }

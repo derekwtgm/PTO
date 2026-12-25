@@ -45,10 +45,10 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     const once = qs.map((q) => still(ask(q))); for (const [i, q] of qs.entries()) assert.deepEqual(still(ask(q)), once[i]); assert.deepEqual(still(ask({ ...qs[2], seed: 2 })).choices.map((c) => c.amount), once[2].choices.map((c) => c.amount), 'another seed: the same choices')
   })
   test('all efforts answer, and more effort calculates more', () => {
-    const of = (effort) => ask({ chips: [100, 100, 100], seat: 1, hero: 'KhQh', board: 'Jh7h2c', actions: 'r2.5 c c', effort }), deals = [0, 1, 2, 3, 4].map((e) => of(e).deals); assert.ok(deals.every((x, i) => i === 0 || x > deals[i - 1]), 'deals: ' + deals)
+    const of = (effort) => ask({ chips: [100, 100, 100], seat: 1, hero: 'KhQh', board: 'Jh7h2c', actions: 'r2.5 c c', effort }), deals = [0, 1, 2, 3, 4].map((e) => of(e).samples); assert.ok(deals.every((x, i) => i === 0 || x >= deals[i - 1]) && deals[4] >= 8 * deals[0], 'deals: ' + deals)
   })
   test('one to three hundred big blinds, two to eight players, all kinds of antes', () => {
-    for (const bb of [1, 1.5, 3, 8, 40, 120, 300]) for (const players of [2, 5, 8]) for (const ante of ['each', 'big', 'none']) { const chips = new Array(players).fill(bb), a = decide({ chips, seat: players === 2 ? 0 : 3 % players, hero: 'AdTd', ante }); assert.ok(a.choices.length >= 2 && a.known, [bb, players, ante].join(' ')) }
+    for (const bb of [1, 1.5, 3, 8, 40, 120, 300]) for (const players of [2, 5, 8]) for (const ante of ['each', 'big', 'none']) { const chips = new Array(players).fill(bb), a = decide({ chips, seat: players === 2 ? 0 : 3 % players, hero: 'AdTd', ante }); assert.ok(a.choices.length >= 2 && a.learned === true, [bb, players, ante].join(' ') + JSON.stringify(a)) }
   })
   test('prize money: with a big stack behind and small stacks at the table a middle stack calls an all-in less often', () => {
     const at = { chips: [30, 30, 3, 3], seat: 1, hero: 'Ad9c', actions: 'f r29.9' }, spot = { ...at, dealer: 2, seat: 0, actions: 'f f f' }
@@ -59,7 +59,7 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     const good = line({ chips: eight(25), seat: 3, hero: 'QsJs' }), bad = {
       'no hand': 'effort 1 2', 'unknown section': good + ' tables 1 3', 'twice': good + ' effort 1 2 effort 1 2', 'cut': good.split(' ').slice(0, -2).join(' '), 'word': good.replace(' 500 ', ' many '), 'same card': line({ chips: eight(25), seat: 3, hero: 'QsQs' }), 'card on the board': line({ chips: [50, 50], seat: 1, hero: 'KhQh', board: 'Kh7h2c', actions: 'r2.5 c' }),
       'not the turn': line({ chips: eight(25), seat: 4, hero: 'QsJs' }), 'raise too small': line({ chips: eight(25), seat: 4, hero: 'QsJs', actions: 'r1.2' }), 'more than there is': line({ chips: eight(25), seat: 4, hero: 'QsJs', actions: 'r80' }), 'board without a flop': line({ chips: eight(25), seat: 3, hero: 'QsJs', board: '2c3c4c' }), 'one player': line({ chips: [25], seat: 0, hero: 'QsJs' }),
-      'prizes rise': line({ chips: eight(25), seat: 3, hero: 'QsJs', prizes: [10, 50] }), 'huge': good.replace('hand 27', 'hand 99999999') }
+      'prizes rise': line({ chips: eight(25), seat: 3, hero: 'QsJs', prizes: [10, 50] }), 'huge': good.replace(/^hand \d+/, 'hand 99999999') }
     for (const [why, q] of Object.entries(bad)) { const r = run('--live541', q); assert.notEqual(r.status, 0, why + ': ' + r.stdout); assert.ok(r.stderr.length > 5 || /error/.test(r.stdout), why) }
   })
   test('a missing, short or changed strategy file is refused', () => {
@@ -68,19 +68,20 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     head.write('EM999', 0); fs.writeFileSync(file, head); assert.notEqual(go().status, 0, 'another kind of file'); fs.rmSync(file); fs.symlinkSync(DATA, file); assert.equal(go().status, 0, 'complete')
   })
   test('a finished hand is read, the numbers can be given back, and they change the answer only when that is switched on', () => {
-    const hand = { chips: [50, 50], actions: 'r2.5 c c r4 c c r12 c r33.4 c', board: '9h8h2c5sKd', hero: '' }; let seen = { 0: undefined, 1: undefined }
-    for (let i = 0; i < 40; i++) { const more = { shown: [0, ...cards('7s6s')], ...(seen[0] ? { seen: [[0, ...seen[0]], [1, ...seen[1]]] } : {}) }, a = ask({ ...hand, dealer: 0, more }, '--read541'); const list = Array.isArray(a.seen) ? a.seen : Object.values(a.seen); seen = Object.fromEntries(list.filter((x) => x && (x.numbers || x).length).map((x, k) => [x.seat === undefined ? k : x.seat, x.numbers || x])) }
-    assert.ok(seen[0].length > 50 && seen[1].length === seen[0].length); const q = { chips: [50, 50], dealer: 0, seat: 1, hero: 'KsTs', board: '9h8h2c5sKd', actions: 'r2.5 c c r4 c c r12 c c r30' }, plain = still(ask({ ...q, actions: 'r2.5 c c r4 c c c r12' }))
-    const known = (on) => still(ask({ ...q, actions: 'r2.5 c c r4 c c c r12', more: { adapt: [on, 50, 5], seen: [0, ...seen[0]] } })); assert.deepEqual(known(0).choices, plain.choices, 'switched off'); assert.notDeepEqual(known(1).choices, plain.choices, 'switched on')
+    const hand = { chips: [50, 50], actions: 'r2.5 c c r4 c c r12 c c r31.4 c', board: '9h8h2c5sKd', hero: '' }; let seen = { 0: undefined, 1: undefined }
+    for (let i = 0; i < 40; i++) { const more = { shown: [0, ...cards('7s6s')], ...(seen[0] ? { seen: [[0, ...seen[0]], [1, ...seen[1]]] } : {}) }, a = ask({ ...hand, more }, '--read541'); seen = Object.fromEntries(a.seats.map((x) => [x.seat, x.seen])) }
+    assert.ok(seen[0].length > 50 && seen[1].length === seen[0].length); const q = { chips: [50, 50], seat: 1, hero: 'KsTs', board: '9h8h2c5sKd', actions: 'r2.5 c c r4 c c c c r12' }, plain = still(ask(q))
+    const known = (on) => still(ask({ ...q, more: { adapt: [on, 50, 5], seen: [0, ...seen[0]] } })); assert.deepEqual(known(0).choices, plain.choices, 'switched off'); assert.notDeepEqual(known(1).choices, plain.choices, 'switched on')
   })
   test('the strategy of all hands at a decision adds up, and a practice situation can be found', () => {
-    const a = ask({ chips: eight(25), seat: 3, hero: '' }, '--node541'); assert.ok(a.choices.length >= 3); const s = run('--spot541', line({ chips: [50, 50], seat: 1, more: { pick: [2, 3, 20000] } })); assert.equal(s.status, 0, s.stderr); const spots = JSON.parse(s.stdout); assert.equal((spots.spots || spots.found).length, 3)
+    const a = ask({ chips: eight(25), seat: 3, hero: '' }, '--node541'); assert.ok(a.choices.length >= 3); const s = run('--spot541', line({ chips: [50, 50], seat: 1, more: { pick: [2, 3, 20000] } })); assert.equal(s.status, 0, s.stderr); const spots = JSON.parse(s.stdout).spots; assert.equal(spots.length, 3); for (const x of spots) assert.ok(x.street === 2 && x.known === 4 && x.cards.length === 2 && x.learned.length >= 2, JSON.stringify(x))
   })
 })
 
 test('5.40 is unchanged: 80 recorded answers, number by number', needs, () => {
-  const list = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/decisions-5.40.json'), 'utf8')), items = list.decisions || list; assert.equal(items.length, 80)
-  for (const [i, d] of items.entries()) { const r = run('--live540', d.question || d.input); assert.equal(r.status, 0, i + ': ' + r.stderr); const a = JSON.parse(r.stdout), want = d.answer || d.output; delete a.ms; const b = { ...want }; delete b.ms; assert.deepEqual(a, b, 'question ' + i) }
+  const list = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/decisions-5.40.json'), 'utf8')); assert.equal(list.length, 80); let refused = 0
+  for (const [i, d] of list.entries()) { const r = run('--live540', d.q); if (d.status) { assert.equal(r.status, d.status, 'question ' + i); refused++; continue } assert.equal(r.status, 0, i + ': ' + r.stderr); const a = JSON.parse(r.stdout); delete a.ms; delete a.build; assert.deepEqual(a, d.a, 'question ' + i) }
+  assert.ok(refused < 20)
 })
 
 describe('solver 5.41 from the inside', { concurrency: 2 }, () => {

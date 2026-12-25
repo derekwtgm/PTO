@@ -1,98 +1,89 @@
-# The live solver 5.40
+# The live solver 5.41
 
-What the app asks at every decision. It is added to the unchanged source of solver 5.39 (`build.sh`), as `mwcli --live540`.
-Everything it says is an estimate.
+What the app asks at every decision, and what the study library calculates with. It is added to the unchanged source of solver 5.39 (`build.sh`),
+as four new modes of the program `mwcli`. The older modes `--live540` (described in `README-5.40.md`) and `--live539` stay as they are.
+Everything it says is an estimate. It is not a proven perfect strategy: how much a perfect opponent could still win against it is measured and reported, see "What is measured".
 
 | File | Content |
 |---|---|
-| `game540.hpp` | cards, table rules (the same as `app/engine`), and how a situation is described |
-| `policy540.hpp` | the file with the learned strategy, `live540.dat` |
-| `live540.hpp` | the live mode: replays the hand, works out what the opponents can hold, plays the hand to its end, mixes the choices |
-| `learn540.hpp`, `train540.cpp` | how the strategy was learned (only for making a release) |
-| `look540.cpp`, `match540.cpp`, `tune540.cpp` | looking at the strategy, matches between solvers, how strictly the estimates should count (only for measuring) |
+| `game541.hpp` | groups of hands, kinds of boards, how a situation is described, which bet sizes are known there |
+| `policy541.hpp` | the file with the learned strategy, `live541.dat` |
+| `prizes541.hpp`, `worth541.hpp` | what chips are worth in prize money: one table; whole tournaments with players at other tables |
+| `model541.hpp` | what the hands so far say about how one opponent plays, and how that changes what is expected |
+| `river541.hpp` | solves the river between two players for all their possible hands |
+| `live541.hpp` | the calculation at a decision |
+| `players541.hpp` | practice opponents with a fixed style (calls everything, wild, tight and others) |
+| `modes541.hpp`, `live541.cpp` | the four modes: `--live541` a decision, `--read541` what a finished hand says about the players, `--node541` the strategy for all hands, `--spot541` situations for training |
+| `learn541.hpp`, `train541.cpp`, `equity541.cpp` | how the strategy was learned (only for making a release) |
+| `exploit541.cpp`, `known541.cpp`, `gain541.cpp`, `match541.cpp`, `tune541.cpp`, `rules541.hpp` | only for measuring |
 
-Tests: `tests/solver`.
+Tests: `tests/solver`. The exact form of a question stands at the top of `live541.hpp`.
 
 ## What it learned, and how
 
-The strategy was learned by playing against itself: external-sampling Monte Carlo CFR, in which later rounds count more.
-All-in hands count as the mean of 12 ways to deal the rest of the board, which takes much of the luck out. How many hands
-it played, for how long, and which file came out is written in `solver/learned.json` of the Workbench source.
-Nothing is learned on the PC of the user.
+By playing against itself: external-sampling Monte Carlo CFR, in which later rounds count more. Nothing is learned on the PC of the user.
+What the shipped file has behind it (deals, hours, number of situations, its checksum) is written in `solver/learned541.json`.
 
-- **Tables:** 2 to 8 players, 2 to 250 big blinds, equal and different stacks, with individual ante, big blind ante or none.
-- **Choices:** fold, check or call, one opening size (2.2 or 2.5 big blinds, more after limpers), one size for each further
-  raise, all-in. After the flop: a third and three quarters of the pot, one size for a raise, all-in when at most about
-  three pots are left and always in answer to a raise. A bet that takes most of the stack becomes all-in. Opponents take in
-  one of five raises 0.7 to 2.2 times as much and now and then do something odd, so that the answers to that are learned too.
-- **Situations:** 361,920 can be told apart, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30
-  (river). 115,616 of them came up often enough to be in the shipped file; the others are rare or impossible. A situation is
-  made of position, number of players, what was done, who raised first (somebody with few or with many players
-  behind), the price of a call, the stack in relation to the pot, and the kind of board. The pot is what the player can win:
-  who has 20 big blinds and meets an all-in of 100 plays for 20 of them. (While the shipped file was learned, the whole pot
-  counted. That made a difference only when three or more players with different stacks were in a hand.) Chips between two
-  fixed points are mixed from both. All hands of one situation have the same choices: `tests/solver/rules.test.js` checks that, because
-  learning goes wrong without it.
-- **Groups of hands:** on the flop by how the hand develops on all turns and rivers, on turn and river by the share of
-  better hands, before the river also by the kind of draw.
+- **Tables:** 2 to 8 players, 1 to 300 big blinds, equal and different stacks, individual ante, big blind ante or none.
+- **Two strategies in one file:** one for chips, and one for prize money. The second was learned at tables with random numbers of places and prizes (from "the winner takes all" to a satellite), random stacks and
+  random players elsewhere. A situation there also says how much more a lost chip costs than a won one brings, for the player and for the opponent.
+- **Sizes it knows.** Before the flop: three sizes to open, two for each of the next two raises, one after that, and all-in. After the flop: a third, three quarters and one and a half of the pot, two sizes for a raise, and all-in.
+  Which of them exist depends on the depth. At the table more sizes are valued, see below.
+- **Situations before the flop:** position and players behind, how many have called, how often it was raised, by whom (somebody with few or many players behind), the size of the raise, who acts first later, the depth, the antes.
+- **Situations after the flop:** the street, who acts when, the price of a call, who has bet on the streets before and how much, what happened before the flop, what is behind in relation to the pot, 12 kinds of boards.
+  With two players left all that is told apart finely, with more players coarsely. A situation between two fixed points is mixed from both.
+- **Groups of hands:** before the flop all 169. On flop and turn 16 levels of strength, which also count how a hand can still improve on all cards to come, times four kinds of draws. On the river 48 levels by the share of better hands,
+  and 16 for hands that hold a high card of the suit of a possible flush (such a card makes bluffs better and calls better).
 
-**To learn again** (Linux, about 1.8 GB of memory; more minutes give a better strategy, and every run a slightly different one):
+How one step of learning works: a deal is made for the whole table. For the player who learns, 64 hands are followed at once, and for each opponent 64 hands are weighed by how likely they are after what this opponent has done.
+Before the flop the chances of an all-in come from a table with the exact numbers for all 169 starting hands against all 1,326 hands; on flop and turn from 12 ways to deal the rest. What a mistake costs counts in relation to the pot, because
+the same situation comes up with small and with huge pots.
+
+**To learn again** (Linux with AVX-512 or AVX2; 6 to 12 GB of memory; every run gives a slightly different strategy):
 
 ```sh
-g++ -std=c++20 -O3 -march=native -fno-math-errno train540.cpp -o train540 -lpthread
-./train540 flops flops.bin                                  # strength of all hands on all kinds of flops, once
-./train540 train flops.bin memory.bin <minutes> [resume]    # "resume" goes on where the last run ended
-./train540 write flops.bin memory.bin live540.dat           # the small file that is shipped
+g++ -std=c++20 -O3 -march=native -I../native train541.cpp -o train541 -pthread      # -I only in the source ZIP
+g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
+./equity541 equity.bin                                                # chances before the flop, once
+./train541 tables tables.bin                                          # strength of all hands on all kinds of flops and turns, once
+./train541 train tables.bin equity.bin chips.mem <minutes> chips      # goes on where chips.mem ends; saves it every 20 minutes and at the end
+./train541 train tables.bin equity.bin prizes.mem <minutes> prizes
+./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat
 ```
-
-In the source ZIP of the solver these files are in `source/live540`; the three headers are in `source/native`, so add
-`-I../native`.
-
-What this leaves out: exact cards inside a group (blockers), what exactly happened on earlier streets, other bet sizes of
-its own, and prize money: the strategy was learned for chips.
 
 ## What happens at a decision
 
-1. The hand is replayed by the rules of the table. An impossible step is refused. What somebody bets beyond the chips of all
-   others changes nothing.
-2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it.
-   A small part (8 %) is kept for "plays differently", so no hand is ever quite impossible. After a raise far beyond the
-   usual sizes, for example all-in with 100 big blinds, those hands count more that would also have called such a bet.
-3. The rest of the hand is dealt 4,096 times, and every choice is played to the end with the same cards; everybody follows
-   the learned strategy. When the two best are close, or the strategy takes the best one less than half of the time, 16,384 times.
-   For our own later turns two ways are tried until it is clear which one is better: after the learned strategy, and without
-   another chip. The better one counts, so a check does not look worse than giving up at once.
-4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
-5. The share of each choice is its learned share, made smaller the more its value is behind the best: to about a third for
-   every tenth of a big blind, or in large pots for every fiftieth of the pot. Before the flop it takes ten times as much,
-   because there the learned strategy knows every single hand and later only groups of hands. A distance that can be chance is
-   not punished much (one standard error: to a third). Every choice counts with a learned share of at least 3 %, so one that
-   was never learned can be taken too, when its estimate is clearly the best. Shares below 5 % are dropped at the end.
-   With prize money it takes only twice as much before the flop, because the strategy was learned for chips.
-   A number from the app (0 to 999) then picks one. The same question always gets the same answer.
+1. The hand is replayed by the rules of the table. An impossible step is refused, nothing is guessed.
+2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it. A small part is kept for "plays differently", so no hand is ever quite impossible.
+   What is known about how this opponent plays changes these weights and what is expected of him from now on (next section).
+3. The choices are listed: those the strategy knows and, in between, more sizes. After the flop 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them.
+4. Each choice is valued, in one of three ways. *Exactly*, when only a call or a fold is left against one opponent. *Solved*, on the river between two players: the rest of the hand is calculated for all hands both can have, with the cards that
+   each hand takes from the other one. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
+   For our own later turns three ways are tried: after the learned strategy, without another chip, and without folding again. The best one counts.
+5. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville), with the players at other tables.
+6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. A number from the app (0 to 999) then picks one.
+   The same question always gets the same answer: the amount of work depends on the question, never on the clock.
 
-What the strategy never met while it learned is asked as what is most like it. A first raise to 3 or 4 big blinds counts like
-the usual one to 2.5; a first raise to 20 counts like a third raise, because it is as large. With few chips these borders are
-lower. With a straddle a seat counts like the one that has as many players behind it. Where nothing was learned at all, a
-cautious rule says what the others do, and for its own choice only the estimates count.
+## Opponents who play differently
 
-How strictly the estimates count in step 5 was chosen by matches (`tune540.cpp`): the same deals were played with several
-settings and with the learned strategy alone, against the learned strategy, against 5.39 and against four simple kinds of
-players. The estimates expect that everybody plays like 5.40. When they decide nearly alone, 5.40 wins much more against
-itself, but against players who are more careful or wilder than itself it plays worse than without them, above all before the
-flop. The shipped setting keeps the gain and loses little against the others. For prize money the setting before the flop was
-chosen separately, in the same way.
+Everybody is expected to play the learned strategy until the hands show something else. After each hand `--read541` compares every decision with what the learned strategy does there with the hands this player can hold. Six kinds of decisions are
+kept apart (before the flop: nobody has raised, one raise, more; after it: no bet, a bet, a raise), and for each: folds, calls, raises and all-ins, the size of the bets, and what the cards shown at the end say about whether he does it with any hand.
 
-## What was measured
+What is seen counts only when two conditions hold, both can be set in the app: enough decisions of the kind were seen, and the difference is larger than what chance alone explains. Only the part beyond that counts. So after a few hands nothing
+changes, and against somebody who plays like the strategy nothing changes later either. Switched off, the baseline strategy stays as it is.
 
-- **A game with a known solution** (`tests/solver/known.cpp`): two players with eleven big blinds, all-in or fold. The exact
-  solution is calculated separately, and what was learned is compared with it.
-- **Beliefs** (`tests/solver/beliefs.cpp`): what the live mode thinks the others hold is compared with what they hold.
-- **Matches** (`tests/solver/matches.js`): against solver 5.39, against simple ways to play, and the live mode against the
-  learned strategy alone. Every deal is played twice with changed seats. A match shows who wins between these two, not how
-  good a player is.
-- **What the estimates add** (`tests/solver/tuning.js`): the shipped setting and others against six kinds of players, compared
-  with the learned strategy alone on the same deals.
-- **Way of playing** (`tests/system/style.js`): how often it plays, raises and goes all-in in the finished app.
+## What is measured
 
-The results for the shipped file are in the records of the release (`evidence`: `solver.txt`, `matches.json`, `tuning.json`, `style.json`).
+- **A game with a known solution** (`known541.cpp`): fold or all-in between two players. The exact solution is calculated separately with exact chances; what the learner finds is compared with it.
+- **Rules, prize money, river** (`tests/solver/check541.cpp`): random hands against the rules, prize money against the plain definition, the river against a small game with a known solution.
+- **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What he wins is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
+- **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
+- **Matches** (`match541.cpp`): against 5.40, 5.39 and simple styles; every deal is played twice with changed seats. A match shows who wins between these two, not how good a player is.
+- **Settings** (`tune541.cpp`): how strictly the values count in step 6 was chosen from recorded decisions and confirmed with new ones.
+
+The results for the shipped file are in the records of the release.
+
+## What is left out
+
+Exact cards inside a group of hands count only on the river between two players and in all-in calls. With three or more players the strategy is coarser, and no method guarantees that self-play ends at a balance there. Agreements between players, time,
+and what somebody shows on purpose do not exist for it. The model for prize money gives equal skill to everybody and does not know about blinds that will rise.

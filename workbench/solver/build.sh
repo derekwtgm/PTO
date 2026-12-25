@@ -12,7 +12,7 @@ export LC_ALL=C.UTF-8 TZ=UTC; umask 022; mkdir -p "$out/tree"
 (cd "$out/tree" && python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall()' "$zip")
 tree=$(find "$out/tree" -maxdepth 3 -name VERSION -path '*/source/VERSION' | head -1); tree=${tree%/source/VERSION}; [ -n "$tree" ] || fail "the source ZIP has another shape"
 cp "$here"/{game540,policy540,live540}.hpp "$here"/{game,prizes,policy,model,river,worth,live,players,modes}541.hpp "$here/live541.cpp" "$tree/source/native/"
-mkdir -p "$tree/source/live540" "$tree/source/live541"; cp "$here"/{train540,look540,match540,tune540}.cpp "$here/learn540.hpp" "$here/README.md" "$tree/source/live540/"
+mkdir -p "$tree/source/live540" "$tree/source/live541"; cp "$here"/{train540,look540,match540,tune540}.cpp "$here/learn540.hpp" "$here/README-5.40.md" "$tree/source/live540/"
 cp "$here"/{train,exploit,gain,equity,known,match,tune}541.cpp "$here"/{learn,rules}541.hpp "$here/README.md" "$tree/source/live541/"
 printf '5.41\n' >"$tree/source/VERSION"
 python3 - "$tree/source/native" <<'PY'
