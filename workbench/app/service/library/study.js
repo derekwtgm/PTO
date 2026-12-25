@@ -168,7 +168,7 @@ function create(ctx) {
     try { return await work(stop.signal) } catch (e) { throw stopped(e) } finally { running.delete(stop) }
   }
   /** The emergency stop withdraws the questions; that is no fault, and the user has to know why there is no answer. */
-  const stopped = (e, more = '') => e?.code === 'aborted' ? new UserError('aborted', 'The calculation was stopped.' + more) : e
+  const stopped = (e, more = '') => e?.code === 'aborted' && !(e instanceof UserError) ? new UserError('aborted', 'The calculation was stopped.' + more) : e
   const job = (what, text, work) => ({ job: jobs.add({ what, text, work: async (o) => { try { return await work(o) } catch (e) { throw o.signal.aborted ? e : stopped(e) } } }) })
 
   // ------------------------------------------------------------------ the versions side by side
