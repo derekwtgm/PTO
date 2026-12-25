@@ -21,14 +21,17 @@ if (counts(totals.old) !== counts(totals.new)) fail('The old tests ended differe
 if (!(r.stability.problems >= 0)) fail('The long run does not say how many problems it had')
 
 // How the solver plays, and what the report says about it in words
-const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../solver/learned.json'), 'utf8')), played = json(evidence, 'style.json'), { matches, data: used } = json(evidence, 'matches.json')
-if (played.solver.data.sha256 !== data.sha256 || used.sha256 !== data.sha256) fail('The way of playing was measured with another data file than the one that is shipped')
+const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../solver/learned.json'), 'utf8')), played = json(evidence, 'style.json'), { matches, data: used } = json(evidence, 'matches.json'), tuning = json(evidence, 'tuning.json')
+if ([played.solver.data, used, tuning.data].some((x) => x.sha256 !== data.sha256)) fail('The way of playing was measured with another data file than the one that is shipped')
 const style = {}; for (const s of played.settings) { const at = [[8, 25], [6, 50], [8, 100], [2, 25]].findIndex(([a, b]) => a === s.seats && b === s.stackBB), key = 'style.' + at + (s.solver === '5.39' ? '.old.' : '.new.'); if (at < 0) fail('An unknown setting'); Object.assign(style, { [key + 'allIn']: Math.round(s.handsWithAllInPercent), [key + 'each']: s.eachPlayerPercent.goesAllIn.toFixed(1), [key + 'plays']: Math.round(s.eachPlayerPercent.putsChipsInBeforeFlop) }) }
 const MATCHES = [[8, 25, 'old'], [6, 50, 'old'], [2, 25, 'old'], [8, 25, 'tight'], [6, 100, 'tight'], [2, 25, 'tight'], [6, 50, 'calls'], [6, 50, 'wild'], [8, 25, 'learned'], [2, 25, 'learned']]
-const of540 = (kind, list) => list.map(([p, bb, b]) => matches.find((m) => m.a === kind && m.players === p && m.stackBB === bb && m.b === b && m.unit === 'BB') || fail('No match of ' + kind + ', ' + p + ' players against ' + b))
-const pairs = of540('live', MATCHES), alone = of540('learned', MATCHES.slice(0, 8)), prizes = matches.find((m) => m.unit !== 'BB') || fail('No match for prize money'), fine = (m) => (m.per100Hands < 0 ? '−' : '+') + Math.abs(m.per100Hands).toFixed(1) + ' ± ' + m.plusMinus.toFixed(1)
-const match = { ...Object.fromEntries(pairs.map((m, i) => ['match.' + i, range(m.per100Hands, m.plusMinus)])), ...Object.fromEntries(alone.map((m, i) => ['alone.' + i, fine(m)])), 'match.prizes': fine(prizes) }, unclear = [...pairs, ...alone, prizes].filter((m) => m.per100Hands <= m.plusMinus)
-if (unclear.length) console.log('Not clearly won, so the words of the report must say so: ' + unclear.map((m) => m.a + ', ' + m.players + ' players against ' + m.b).join('; '))
+const pairs = MATCHES.map(([p, bb, b]) => matches.find((m) => m.a === 'live' && m.players === p && m.stackBB === bb && m.b === b && m.unit === 'BB') || fail('No match of ' + p + ' players against ' + b)), prizes = matches.find((m) => m.unit !== 'BB') || fail('No match for prize money')
+const fine = (x, plusMinus) => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(1) + ' ± ' + plusMinus.toFixed(1), match = { ...Object.fromEntries(pairs.map((m, i) => ['match.' + i, range(m.per100Hands, m.plusMinus)])), 'match.prizes': fine(prizes.per100Hands, prizes.plusMinus) }
+// What the calculation at the table adds to the learned strategy alone, on the same deals
+const added = {}; for (const s of tuning.series) { const x = s.settings.find((y) => y.setting === 'shipped') || fail('The shipped setting was not measured'); const key = 'adds.' + s.against + '.' + s.players + (s.unit === 'BB' ? '' : '.prizes'); if (added[key]) fail('Two results for ' + key); added[key] = x }
+Object.assign(match, Object.fromEntries(Object.entries(added).map(([k, x]) => [k, k.endsWith('prizes') ? fine(x.more, x.morePlusMinus) : range(x.more, x.morePlusMinus)])))
+const unclear = [...pairs, prizes].filter((m) => m.per100Hands <= m.plusMinus).map((m) => m.players + ' players against ' + m.b), worse = Object.entries(added).filter(([, x]) => x.more < -x.morePlusMinus).map(([k]) => k), better = Object.entries(added).filter(([, x]) => x.more > x.morePlusMinus).map(([k]) => k)
+console.log('The words of the report must fit to this. Not clearly won: ' + (unclear.join('; ') || 'none') + '. The calculation makes it clearly worse: ' + (worse.join('; ') || 'nowhere') + '. Clearly better: ' + (better.join('; ') || 'nowhere'))
 const text = fs.readFileSync(path.join(evidence, 'solver.txt'), 'utf8'), known = (word) => (new RegExp(word + ':\\s+small blind all-in with ([\\d.]+) %, big blind calls with ([\\d.]+) %').exec(text) || fail('No result for the game with the known solution')).slice(1), exact = known('exact'), found = known('learned')
 
 const values = {

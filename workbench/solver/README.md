@@ -9,7 +9,7 @@ Everything it says is an estimate.
 | `policy540.hpp` | the file with the learned strategy, `live540.dat` |
 | `live540.hpp` | the live mode: replays the hand, works out what the opponents can hold, plays the hand to its end, mixes the choices |
 | `learn540.hpp`, `train540.cpp` | how the strategy was learned (only for making a release) |
-| `look540.cpp`, `match540.cpp` | looking at the strategy, matches between solvers (only for measuring) |
+| `look540.cpp`, `match540.cpp`, `tune540.cpp` | looking at the strategy, matches between solvers, how strictly the estimates should count (only for measuring) |
 
 Tests: `tests/solver`.
 
@@ -59,16 +59,21 @@ its own, and prize money: the strategy was learned for chips.
    For our own later turns two ways are tried: after the learned strategy, and without another chip. The better one counts,
    so a check does not look worse than giving up at once.
 4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
-5. The share of each choice is its learned share, made smaller the more its value is behind the best. Shares below 5 % are
-   dropped. A number from the app (0 to 999) then picks one. The same question always gets the same answer.
+5. The share of each choice is its learned share, made smaller the more its value is behind the best: to about a third for
+   every tenth of a big blind, or in large pots for every fiftieth of the pot. Before the flop it takes ten times as much,
+   because there the learned strategy knows every single hand and later only groups of hands. Shares below 5 % are dropped.
+   A number from the app (0 to 999) then picks one. The same question always gets the same answer.
 
 What the strategy never met while it learned is asked as what is most like it. A first raise to 3 or 4 big blinds counts like
 the usual one to 2.5; a first raise to 20 counts like a third raise, because it is as large. With few chips these borders are
 lower. With a straddle a seat counts like the one that has as many players behind it. Where nothing was learned at all, a
 cautious rule says what the others do, and for its own choice only the estimates count.
 
-The numbers that steer step 5 were chosen by calculating thousands of decisions twice with different cards: taken after the
-first calculation, how good was the choice in the second?
+How strictly the estimates count in step 5 was chosen by matches (`tune540.cpp`): the same deals were played with several
+settings and with the learned strategy alone, against the learned strategy, against 5.39 and against four simple kinds of
+players. The estimates expect that everybody plays like 5.40. When they decide nearly alone, 5.40 wins much more against
+itself, but against players who are more careful or wilder than itself it plays worse than without them, above all before the
+flop. The shipped setting keeps the gain and loses little against the others.
 
 ## What was measured
 
@@ -78,6 +83,8 @@ first calculation, how good was the choice in the second?
 - **Matches** (`tests/solver/matches.js`): against solver 5.39, against simple ways to play, and the live mode against the
   learned strategy alone. Every deal is played twice with changed seats. A match shows who wins between these two, not how
   good a player is.
+- **What the estimates add** (`tests/solver/tuning.js`): the shipped setting and others against six kinds of players, compared
+  with the learned strategy alone on the same deals.
 - **Way of playing** (`tests/system/style.js`): how often it plays, raises and goes all-in in the finished app.
 
-The results for the shipped file are in the records of the release (`evidence`: `solver.txt`, `matches.json`, `style.json`).
+The results for the shipped file are in the records of the release (`evidence`: `solver.txt`, `matches.json`, `tuning.json`, `style.json`).

@@ -5,8 +5,9 @@
 // Parts: solver core service dashboard platform browser launcher package windows faults (without a name: these ten), and
 //        stability=<minutes>  ten tables with the real solver on Linux       windows-long=<minutes>  the same with the Windows files in Wine
 //        style=<seconds>      how the solver plays, four settings, so many seconds for each and each way of deciding (nothing to pass)
-//        matches=<seconds>    the solver against others, nineteen matches, so many seconds for each (nothing to pass). Needs also
-//                             --old-source <folder source/native of EightMax-solver-5.39-source.zip>
+//        matches=<seconds>    the solver against others, eleven matches, so many seconds for each (nothing to pass)
+//        tuning=<seconds>     what its calculation at the table adds to the learned strategy, 16 series, so many seconds for each (nothing to pass)
+//                             These two also need --old-source <folder source/native of EightMax-solver-5.39-source.zip>
 // Many tests measure time: nothing else should run meanwhile. results.json gets one entry for each part, replaced when a
 // part runs again. The folder names of this computer are replaced in everything that is kept.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
@@ -78,6 +79,10 @@ const PARTS = {
   async matches(name, seconds) {
     const file = path.join(folder('matches'), 'matches.json'), { code, text } = await run(process.execPath, ['tests/solver/matches.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('matches.txt', text)
     if (!code) keep('matches.json', fs.readFileSync(file, 'utf8')); return { about: 'The live solver against 5.39 and simple players: a measurement, nothing to pass', where: LINUX, code }
+  },
+  async tuning(name, seconds) {
+    const file = path.join(folder('tuning'), 'tuning.json'), { code, text } = await run(process.execPath, ['tests/solver/tuning.js', path.join(inputs, 'linux/live540.dat'), options['old-source'], String(seconds), file]); keep('tuning.txt', text)
+    if (!code) keep('tuning.json', fs.readFileSync(file, 'utf8')); return { about: 'What the calculation at the table adds to the learned strategy: a measurement, nothing to pass', where: LINUX, code }
   },
   async stability(name, minutes) {
     const dir = folder('stability'), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/soak.js', linuxTree(), path.join(dir, 'data'), String(minutes), '10', file]); keep('stability.txt', text); keep('stability.json', fs.readFileSync(file, 'utf8')); const r = json(file)

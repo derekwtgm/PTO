@@ -28,7 +28,7 @@ mark { background: #ffd24a; }
     <li><b>A new live solver.</b> 5.39 went all-in in nearly every hand. That was the first point on the list after 6.12. The new 5.40 has learned to play by playing [[solver.deals]] million hands against itself, works out from the actions of the others what they can hold, and plays every hand to its end before it answers. At a table of eight with 25 big blinds somebody is now all-in in [[style.0.new.allIn]] % of the hands, before it was [[style.0.old.allIn]] %.</li>
     <li><b>You can play yourself.</b> Take a seat, play against the solver, ask it what it would do, and see after the hand how your decisions looked to it.</li>
     <li><b>The missing kinds of game are back:</b> cash games with straddle, rake and buying in again, an own stack for each seat, own blinds, antes and prizes. You can save your choices under a name, go on with a saved tournament or cash game later, and look at every finished hand again, step by step.</li>
-    <li><b>The solver is still not proven good.</b> It wins clearly against simple players. Against the old one it wins clearly with eight and with two players; with six players and 50 big blinds no clear difference could be measured. It was not compared with strong players. Section 3 has the numbers.</li>
+    <li><b>The solver is still not proven good.</b> @@SHORT@@ Section 3 has the numbers. It was not compared with strong players.</li>
     <li><b>Still not tested on a real Windows PC.</b> I have none. The Windows files were tested in Wine, a Windows replacement on Linux. Section 5 lists what you should check, in about [[pc.minutes]] minutes.</li>
     <li><b>Still not built, for the same reason as before:</b> reading and clicking the window of another poker program (section 6).</li>
   </ul>
@@ -86,14 +86,20 @@ mark { background: #ffd24a; }
     <tr><td>a careful simple player</td><td>[[match.3]]</td><td>[[match.4]] (100 BB)</td><td>[[match.5]]</td></tr>
     <tr><td>a player who always calls</td><td></td><td>[[match.6]] (50 BB)</td><td></td></tr>
     <tr><td>a player who raises half of the time</td><td></td><td>[[match.7]] (50 BB)</td><td></td></tr>
-    <tr class="head"><th colspan="4">Only the learned strategy, without the calculation at the table. It answers at once, so far more hands could be played</th></tr>
-    <tr><td>5.39, the solver before</td><td>[[alone.0]]</td><td>[[alone.1]] (50 BB)</td><td>[[alone.2]]</td></tr>
-    <tr><td>a careful simple player</td><td>[[alone.3]]</td><td>[[alone.4]] (100 BB)</td><td>[[alone.5]]</td></tr>
-    <tr><td>a player who always calls</td><td></td><td>[[alone.6]] (50 BB)</td><td></td></tr>
-    <tr><td>a player who raises half of the time</td><td></td><td>[[alone.7]] (50 BB)</td><td></td></tr>
   </table>
-  <p><b>What the numbers say.</b> Against the simple players 5.40 wins in every setting. Against 5.39 it wins with eight and with two players. <b>With six players and 50 BB there is no clear difference</b>, also not in two earlier matches with nearly the same solver. The likely reason: 5.39 goes all-in with nearly every second hand, and 5.40 does not adjust to that. It expects that an all-in means what it would mean from itself, a good hand, and so it gives up too often.</p>
-  <p><b>What the calculation at the table adds.</b> 5.40 also played against its own learned strategy, without working out the hands of the others and without playing hands to their end: [[match.8]] BB with eight players and [[match.9]] BB with two. In a tournament for six with prizes for three it won [[match.10]] of the prize money for each player and tournament hand.</p>
+  <p><b>What the numbers say.</b> @@NUMBERS@@</p>
+  <p><b>What the calculation at the table adds.</b> 5.40 follows its learned strategy, and before every decision it also calculates what each choice is worth. To see whether that helps, the learned strategy also played alone, with the same cards and against the same players. The table says by how much the calculation makes 5.40 better (+) or worse (−):</p>
+  <table class="plain-table play">
+    <tr><th>Against</th><th>8 players, 25 BB</th><th>6 players, 50 or 100 BB</th><th>2 players, 25 BB</th></tr>
+    <tr><td>its own learned strategy</td><td>[[adds.learned.8]]</td><td>[[adds.learned.6]] (50 BB)</td><td>[[adds.learned.2]]</td></tr>
+    <tr><td>5.39, the solver before</td><td>[[adds.old.8]]</td><td>[[adds.old.6]] (50 BB)</td><td>[[adds.old.2]]</td></tr>
+    <tr><td>a careful simple player</td><td>[[adds.tight.8]]</td><td>[[adds.tight.6]] (100 BB)</td><td>[[adds.tight.2]]</td></tr>
+    <tr><td>a player who goes all-in with nearly every second hand</td><td>[[adds.shoves.8]]</td><td>[[adds.shoves.6]] (50 BB)</td><td>[[adds.shoves.2]]</td></tr>
+    <tr><td>a player who raises half of the time</td><td></td><td>[[adds.wild.6]] (50 BB)</td><td></td></tr>
+    <tr><td>a player who always calls</td><td></td><td>[[adds.calls.6]] (50 BB)</td><td></td></tr>
+  </table>
+  <p>@@ADDS@@</p>
+  <p><b>Correction of the first files.</b> The first files of this milestone, which I sent you some hours earlier (build 51bf2064eec479cd), followed these estimates almost blindly. The estimates expect that everybody plays like 5.40 itself. So that build was strong against itself, but against others it played worse than its learned strategy alone, for example against 5.39 with six players. I found this in the last matches and corrected it: before the flop the learned strategy now counts more than the estimates. I chose the new setting by comparisons with the same kinds of players, so against other players the numbers can be a little less good.</p>
   <p><b>What this does not show:</b> how it does against strong players. I have none here, and no exact solution for these games exists that I could compare with. For one small game the exact solution is known (two players, 11 BB, all-in or fold). The way of learning found it: [[known.text]].</p>
   <p><b>What it leaves out:</b> it puts similar situations and similar hands together, knows only a few bet sizes of its own, and expects everybody else to play as it does. With prize money at stake it plays very carefully, because in its picture the others still play for chips.</p>
 </section>
@@ -117,6 +123,7 @@ mark { background: #ffd24a; }
     <tr><td>Long run, [[wine.tables]] tables, [[wine.minutes]] minutes</td><td>[[wine.decisions]] decisions, [[wine.late]] late answers. [[wine.passed]] of [[wine.total]] parts from Setup to uninstall passed</td><td>Wine</td></tr>
   </table>
   <p>An answer is late after 1.5 seconds. It is never played: it is thrown away and the question is asked again.</p>
+  <p><b>What failed at first.</b> The evidence ZIP holds only the last run of each test, so here are the runs before it. Of the 74 tests of the start program 15 failed: one because the start program still carried the version number of 6.12, a real mistake, and 14 because they did not yet know the new data file of the solver; the same was wrong in one test of the package. One test of the dashboard did not wait long enough. Of 114 faults built in on purpose 4 were not noticed at first: for two there was no test, now there is one; for one I had started the wrong tests; and one was no fault, because it changed nothing. All this was corrected, the app was built again, and the tests were repeated. Two more tests failed once while many ran at the same time, and never again: ten tables that were not all open after 20 seconds, and one start of the start program in Wine. I found no fault behind them.</p>
   <p><b>Review:</b> four reviewers (AI agents that had not written these parts) looked for faults in the program, in the solver, on every page and in the texts. They proved each one and corrected it, with a test wherever one was possible. They reported 26 faults, 4 of them important: the new solver could not be built for Windows; it answered a large raise before the flop with all-in, whatever it held; a key pressed in the moment in which your next turn appeared acted on that turn; and a typed comma was dropped, so that 7,5 became 75. One weakness they only reported: too many all-ins with few chips against a raise to 4 or 5 BB. I corrected it afterwards, together with two more faults of the solver that I found while I looked at hands: the same happened against a raise to 3 BB, and a free check could look worse than folding. These last corrections were tested, but not reviewed again.</p>
   <p><b>Not tested at all:</b> a real Windows PC, Microsoft Defender, SmartScreen, Edge, an NVIDIA card, a 4K display, and the live service of Open Poker.</p>
 </section>
@@ -150,7 +157,7 @@ mark { background: #ffd24a; }
   <h2>What should come next</h2>
   <ol class="steps">
     <li><b>Confirm this version on your PC</b> with the steps above, and correct what they show. Nothing else should come first.</li>
-    <li><b>Then the next development priority: a solver that also learned for prize money.</b> In tournaments with several prizes it now plays too carefully. After that: more kinds of situations (it now treats many sizes of a first raise alike), more bet sizes, and finer groups of hands.</li>
+    <li><b>Then the next development priority: a solver that adjusts to the others.</b> It must notice when somebody goes all-in far more often than it would itself, and the calculation at the table must never be worse than the learned strategy alone. After that: learning for prize money, because in tournaments with several prizes it now plays too carefully; more kinds of situations (it now treats many sizes of a first raise alike), more bet sizes, and finer groups of hands.</li>
     <li><b>Verify the bot interface</b> with a key of your own from Open Poker, one table, watched. Only then can the label "not verified" go.</li>
     <li><b>After that, what you miss most</b> from the older versions, for example the study library.</li>
   </ol>

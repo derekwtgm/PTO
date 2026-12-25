@@ -1,6 +1,6 @@
 // EightMax 5.40: matches between players of two kinds, for measuring only.
 //   match540 <live540.dat> <seconds> <players 2..8> <big blinds> <ante each|big|none> <kind A> <kind B> [first seed] [processes]
-// Kinds: live (5.40 as shipped), learned (5.40 without playing hands to the end), old (5.39), calls, tight, wild, random
+// Kinds: live (5.40 as shipped), learned (5.40 without playing hands to the end), old (5.39), calls, tight, wild, random, shoves
 // Every deal is played twice with the same cards; the second time the two kinds have exchanged their seats, so most luck cancels out.
 // The chips at the start are the same for all players. Result: big blinds won by kind A per 100 hands of one player, +- 1.96 standard errors.
 // PRIZES="5000 3000 2000": prize money counts (10000 = all of it), and each player starts with 0.4 to 1.6 times the big blinds. Result: percent of the prizes.
@@ -29,8 +29,8 @@ int liveScore538(const int* board, int a, int b) { em540::Board x; uint8_t c[5];
 #endif
 using namespace em540;
 
-enum Kind { LIVE, LEARNED, OLD, CALLS, TIGHT, WILD, RANDOM };
-static int kindOf(const std::string& s) { static const char* n[] = { "live", "learned", "old", "calls", "tight", "wild", "random" }; for (int i = 0; i < 7; i++) if (s == n[i]) return i; return -1; }
+enum Kind { LIVE, LEARNED, OLD, CALLS, TIGHT, WILD, RANDOM, SHOVES };
+static int kindOf(const std::string& s) { static const char* n[] = { "live", "learned", "old", "calls", "tight", "wild", "random", "shoves" }; for (int i = 0; i < 8; i++) if (s == n[i]) return i; return -1; }
 
 struct Stats { double hands = 0, plays = 0, raises = 0, allin = 0, shown = 0, decisions = 0, ms = 0, slow = 0, sum = 0, square = 0, deals = 0, extended = 0, unknown = 0; };
 constexpr int FIELDS = sizeof(Stats) / sizeof(double);
@@ -38,7 +38,8 @@ constexpr int FIELDS = sizeof(Stats) / sizeof(double);
 struct Match {
   Policy policy, other; Strategy strategy{ policy }, second{ other }; Stats stats[2]; Tuning tuning; double prize[SEATS] = {}; bool money = false;
 
-  void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) {
+  virtual ~Match() = default;
+  virtual void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
     if (kind <= LEARNED) {
       Tuning u = tuning; u.rollouts = kind == LIVE; Live g(own, u, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
@@ -68,6 +69,7 @@ struct Match {
     double good;
     if (t.street == 0) { const int k = T.pre[T.combo[q.card[0]][q.card[1]]], hi = std::max(k / 13, k % 13), lo = std::min(k / 13, k % 13); good = hi == lo ? .62 + hi * .03 : hi * .045 + lo * .025 + (k / 13 > k % 13 ? .04 : 0); }      // about .84 for ace king
     else { Board b; uint8_t c[5]; for (int i = 0; i < q.n; i++) c[i] = uint8_t(q.board[i]); b.set(c, q.n); Ranker k; k.set(b); const uint32_t s = b.of(q.card[0], q.card[1]); good = 1 - k.better(s) + (b.draw(q.card[0], q.card[1], s) >= 2 ? .1 : 0); }
+    if (kind == SHOVES) return good <= (t.street ? .6 : .53) ? say(l.canCheck ? 1 : 0, 0) : l.canRaise ? say(2, l.maxRaiseTo) : say(1, 0);      // all-in with nearly every second hand, as 5.39 does, but at once
     const double price = double(l.callAmount) / (t.pot() + l.callAmount);
     if (t.street == 0) return good > (t.raises > 1 ? .9 : t.raises ? .82 : .70) && l.canRaise ? say(2, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, 3 * t.currentBet))) : good > .7 || l.canCheck ? say(1, 0) : say(0, 0);
     return good > .85 && l.canRaise && t.raises < 2 ? say(2, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, t.currentBet + (t.pot() + l.toCall) * 2 / 3))) : l.canCheck || good > .55 + price ? say(1, 0) : say(0, 0);
@@ -144,4 +146,5 @@ int main(int n, char** a) {
     for (int i = 0; i < 2; i++) { const Stats& x = all[i]; std::fprintf(f, "%s{\"hands\":%.0f,\"playsPercent\":%.1f,\"raisesPercent\":%.1f,\"allInPercent\":%.1f,\"decisions\":%.0f,\"meanMs\":%.1f,\"notLearnedPercent\":%.2f}", i ? "," : "", x.hands, 100 * x.plays / x.hands, 100 * x.raises / x.hands, 100 * x.allin / x.hands, x.decisions, x.decisions ? x.ms / x.decisions : 0, x.decisions ? 100 * x.unknown / x.decisions : 0); }
     std::fprintf(f, "]}\n"); if (std::fclose(f)) return 1;
   }
+  return 0;
 }

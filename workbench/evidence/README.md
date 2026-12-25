@@ -24,6 +24,7 @@ real PC can show is in section 5 of the progress report.
 | `stability.txt`, `stability.json` | Long run with ten tables: one session over a third of the time, then many short ones. All rules are checked in every state, and the history files after every session | Linux |
 | `style.json` | How solver 5.40 and the old 5.39 play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
 | `matches.json`, `matches.txt` | Solver 5.40 against 5.39, against simple ways to play, and against its own learned strategy without playing hands to the end. A measurement, nothing to pass | Linux |
+| `tuning.json`, `tuning.txt` | What the calculation at the table adds: 5.40 and its learned strategy alone play the same deals against the same players. A measurement, nothing to pass | Linux |
 | `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux |
 | `regression-windows/` | A shorter run of the same tests with the Windows programs | Wine |
 | `build.txt` | What the build program wrote while it made these files | Linux |

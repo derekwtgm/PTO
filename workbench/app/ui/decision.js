@@ -52,8 +52,10 @@ export class Choices {
     })
     if (!this.full) return
     const [note, ahead] = this.compare(d, list, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
-    // 5.40 only: the chosen one is not always the one with the best number
-    show(this.mix, mixed && d.learned !== false && ((ahead < 0 && word === 'chosen') || list.filter((c) => c.share > 0).length > 1)); put(this.mix, 'The solver mixes its play so that it cannot be read. So it does not always take the best estimate.')
+    // 5.40 only: what it mostly takes is not always the choice with the best number
+    const usual = list.reduce((a, c) => (c.share > (a ? a.share : 0) ? c : a), null), behind = !!usual && list.some((c) => c.ev > usual.ev + 0.005)
+    show(this.mix, mixed && d.learned !== false && (behind || (ahead < 0 && word === 'chosen') || list.filter((c) => c.share > 0).length > 1))
+    put(this.mix, 'The solver mixes its play so that it cannot be read, and it also follows what it has learned. So it does not always take the best estimate.')
   }
   /** ["The next best choice, call, looked 0.80 BB worse.", 0.8] */
   compare(d, list, size, prize) {
@@ -81,7 +83,7 @@ export function verdict(x, bigBlind) {
   if (loss === null || !best.type) return 'The solver has no estimate for this decision.'
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
   const other = wouldDo(best, bigBlind, false, unbet(d))
-  return loss < 0.005 ? 'To ' + other + ' looked just as good to the solver.' : 'The solver would rather ' + other + '. Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
+  return loss < 0.005 ? 'To ' + other + ' looked just as good to the solver.' : 'To ' + other + ' looked better to the solver. Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
 }
 
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */

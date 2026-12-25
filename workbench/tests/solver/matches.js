@@ -13,10 +13,6 @@ const MATCHES = [
   [8, 25, 'each', 'live', 'tight'], [6, 100, 'each', 'live', 'tight'], [2, 25, 'each', 'live', 'tight'],
   [6, 50, 'each', 'live', 'calls'], [6, 50, 'each', 'live', 'wild'],
   [8, 25, 'each', 'live', 'learned'], [2, 25, 'each', 'live', 'learned'], [6, 15, 'each', 'live', 'learned', '5000 3000 2000'],
-  // the learned strategy alone: it needs no time to think, so many more deals can be played, and chance counts less
-  [8, 25, 'each', 'learned', 'old'], [6, 50, 'each', 'learned', 'old'], [2, 25, 'each', 'learned', 'old'],
-  [8, 25, 'each', 'learned', 'tight'], [6, 100, 'each', 'learned', 'tight'], [2, 25, 'each', 'learned', 'tight'],
-  [6, 50, 'each', 'learned', 'calls'], [6, 50, 'each', 'learned', 'wild'],
 ]
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-matches-')), program = path.join(dir, 'match540'), lines = path.join(dir, 'lines.jsonl')
 try {

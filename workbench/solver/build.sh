@@ -12,7 +12,7 @@ export LC_ALL=C.UTF-8 TZ=UTC; umask 022; mkdir -p "$out/tree"
 (cd "$out/tree" && python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall()' "$zip")
 tree=$(find "$out/tree" -maxdepth 3 -name VERSION -path '*/source/VERSION' | head -1); tree=${tree%/source/VERSION}; [ -n "$tree" ] || fail "the source ZIP has another shape"
 cp "$here"/{game540,policy540,live540}.hpp "$tree/source/native/"
-mkdir -p "$tree/source/live540"; cp "$here"/{train540,look540,match540}.cpp "$here/learn540.hpp" "$here/README.md" "$tree/source/live540/"
+mkdir -p "$tree/source/live540"; cp "$here"/{train540,look540,match540,tune540}.cpp "$here/learn540.hpp" "$here/README.md" "$tree/source/live540/"
 printf '5.40\n' >"$tree/source/VERSION"
 python3 - "$tree/source/native/mwcli.cpp" <<'PY'
 import sys
