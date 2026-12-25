@@ -14,7 +14,7 @@ async function history(each = 12) {
   const h = new History({ dir: folder('history') }), sessions = []
   for (const [i, config] of [CASH, TOURNAMENT, MINE].entries()) {
     const id = 'abcdef0' + i + '-1', about = { id, startedAt: 1766440000000 + i, hands: [], config: null }, all = []
-    const g = play({ config, seed: i + 5, hands: each, session: id }, (hand, decisions) => all.push([hand, decisions])); about.config = g.config; h.begin({ id, startedAt: about.startedAt, config: g.config })
+    const g = play({ config, seed: i + 5, hands: each, session: id }, (hand, decisions) => { for (const a of hand.actions) if (a.ms !== null) a.ms += 0.37; all.push([hand, decisions]) }); about.config = g.config; h.begin({ id, startedAt: about.startedAt, config: g.config })
     for (const [hand, decisions] of all) { for (const d of decisions) h.add(d); h.hand(hand); about.hands.push({ hand, decisions }) }
     sessions.push(about)
   }
@@ -25,7 +25,7 @@ test('a hand of the history is kept as it was played, once, and is still there a
   const { h, sessions } = await history(), dir = folder('library'), lib = open({ dir, history: h }), ids = new Set()
   for (const [i, { id: session, hands }] of sessions.entries()) for (const { hand, decisions } of hands) {
     const { id, same } = await lib.ask('POST /api/library/hand/keep', { session, table: hand.table, hand: hand.hand }); assert.match(id, /^[0-9a-f]{8}$/); assert.equal(same, false); ids.add(id); const kept = lib.hands.get(id)
-    for (const k of Object.keys(hand)) assert.deepEqual(kept[k], hand[k], k); assert.deepEqual(kept.decisions, plain(decisions.map(({ source, session: s, table, hand: n, ...d }) => d)))
+    for (const k of Object.keys(hand)) assert.deepEqual(kept[k], k === 'actions' ? hand[k].map((a) => ({ ...a, ms: a.ms && Math.round(a.ms) })) : hand[k], k); assert.deepEqual(kept.decisions, plain(decisions.map(({ source, session: s, table, hand: n, ...d }) => d)))
     assert.deepEqual([kept.origin, kept.hero, kept.kind, kept.title, kept.note, kept.tags, kept.star, kept.review], [i === 2 ? 'you' : 'simulator', hand.you, i === 1 ? 'tournament' : 'cash', '', '', [], false, null]); assert.equal(kept.playedAt, Math.floor(hand.endedAt / 1000) * 1000); assert.ok(Date.now() - kept.addedAt < 60000)
     assert.deepEqual(kept.rules, [{ rakePercent: 5, rakeCapBB: 3, prizes: null, others: null, straddle: 200 }, { rakePercent: 0, rakeCapBB: 0, prizes: [50, 30, 20].slice(0, hand.players.length), others: null, straddle: 0 }, { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, straddle: 0 }][i])
     const again = await lib.ask('POST /api/library/hand/keep', { session, table: hand.table, hand: hand.hand }); assert.deepEqual(again, { id, same: true })

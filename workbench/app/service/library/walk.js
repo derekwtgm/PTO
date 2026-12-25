@@ -110,6 +110,8 @@ function result(h, winners) {
 
 const whole = (x, least = 0) => Number.isSafeInteger(x) && x >= least && x <= 1e12
 const isCards = (list, n) => Array.isArray(list) && (n === undefined || list.length === n) && list.every((c) => whole(c) && c < 52)
+/** How long somebody thought, in whole milliseconds; null: not known, the user has played this action. */
+const timeOf = (ms) => ms === null ? { ms } : Number.isFinite(ms) && ms >= 0 && ms < 1e9 ? { ms: Math.round(ms) } : {}
 
 /**
  * The whole record of a hand from the parts that cannot be worked out: { sb, bb, ante, anteType, straddle, dealer, you, players: [{ seat, before, cards, name? }],
@@ -130,7 +132,7 @@ function complete(raw) {
   for (const w of winners) won[w.seat] = w.amount
   const hand = { sb: h.sb, bb: h.bb, ante: h.anteType === 'none' ? 0 : h.ante, anteType: h.ante ? h.anteType : 'none', straddle: h.straddle, dealer: h.dealer, you: h.you, board: h.board.slice(), pot: L.pot, rake: h.rake,
     players: h.players.slice().sort((a, b) => a.seat - b.seat).map((p) => ({ seat: p.seat, position: names.get(p.seat), ...(p.name && { name: p.name }), cards: p.cards && p.cards.slice(), before: p.before, ...forced[p.seat], stack: L.p[p.seat].stack + back[p.seat] + won[p.seat] })),
-    actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...((h.actions[i].ms === null || whole(h.actions[i].ms)) && { ms: h.actions[i].ms }) })),
+    actions: steps.map((s, i) => ({ street: s.street, seat: s.seat, position: s.position, type: s.type, amount: s.amount, paid: s.paid, allIn: s.allIn, ...timeOf(h.actions[i].ms) })),
     winners: winners.map((w) => { const cards = showdown && h.players.find((p) => p.seat === w.seat).cards; return { seat: w.seat, position: names.get(w.seat), amount: w.amount, ...(cards && { hand: madeOf(strength(cards, h.board)) }) } }), showdown }
   hand.text = h.unfinished ? 'The hand is not finished' : result({ ...hand, unit: h.unit }, hand.winners)
   if (h.unfinished) hand.unfinished = true
