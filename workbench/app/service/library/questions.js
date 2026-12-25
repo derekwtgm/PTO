@@ -36,7 +36,7 @@ function sections(p, o, more) {
   if (p.prizes) out.push(section('prizes', p.prizes.map(units)))
   if (p.prizes && p.others) out.push(section('field', p.others.flatMap((x) => [x.chips, x.players])))
   if (o.adapt) out.push(section('adapt', [1, Math.round(o.adapt.z * 100), o.adapt.least]))
-  if (o.adapt) for (const [seat, numbers] of Object.entries(o.seen || {})) if (p.live.includes(Number(seat)) && Number(seat) !== o.seat) out.push(section('seen', [seat, ...numbers]))
+  if (o.adapt) for (const [seat, numbers] of Object.entries(o.seen || {})) if (Number(seat) !== o.seat) out.push(section('seen', [seat, ...numbers]))
   for (const [seat, weights] of Object.entries(p.ranges)) out.push(section('range', [seat, ...Array.from(weights, (w) => Math.round(w * 1000))]))
   return [...out, ...more].join(' ')
 }
@@ -65,7 +65,7 @@ function live(p, { version = '5.41', id = 1, roll = 500, seed = 1, also = [], ef
     return { ...q, read: (reply, build) => { const x = common(D.check539(reply, id, mine, { build: build || reply?.build, prizes }), reply, version); return { ...x, choices: x.choices.map(asked) } } }
   }
   const against = styled(p, seat), wire = sections(p, { id, roll, seed, seat, cards: view.hero, adapt, seen },
-    [...(list.length ? [section('also', list)] : []), section('effort', [effort]), ...(against.length ? [section('against', against)] : [])])
+    [...(list.length ? [section('also', list)] : []), ...(effort !== 2 ? [section('effort', [effort])] : []), ...(against.length ? [section('against', against)] : [])])
   return { version, args: ARGS[version], id, also: list, view, prizes: p.prizes, wire, read: (reply, build) => read541(reply, { id, roll, also: list, view, money: !!p.prizes, build: build || reply?.build, cap: p.cap, unknown: against.length ? [] : null }) }
 }
 

@@ -1,7 +1,7 @@
 'use strict'
 // Situations of the study library: the question that is built from a stored hand must be the one the table has asked, and what cannot be must be refused in words.
 const test = require('node:test'), assert = require('node:assert/strict')
-const spot = require('../../app/service/library/spot.js'), { hands, games, GAMES, read, readRange } = require('./study-helpers.js')
+const { SOLVERS = [] } = require('../../app/service/config.js'), spot = require('../../app/service/library/spot.js'), { hands, games, GAMES, read, readRange } = require('./study-helpers.js')
 spot.useRanges(readRange)
 
 for (const [version, each] of [['5.40', 60], ['5.39', 60]]) test('questions from stored hands are those of the table, character by character: ' + version, () => {
@@ -20,6 +20,15 @@ for (const [version, each] of [['5.40', 60], ['5.39', 60]]) test('questions from
   }
   assert.ok(count >= 3000, count + ' decisions'); assert.equal(kinds.size, GAMES.length); assert.ok(version === '5.39' || unposted > 10)
   assert.ok(Object.values(streets).length === 4 && Object.values(streets).every((x) => x > 100), JSON.stringify(streets))
+})
+
+test('the same with 5.41, with prizes and with what was known about the players at that time', { skip: SOLVERS.includes('5.41') ? false : 'the tables do not know solver 5.41 yet' }, () => {
+  let count = 0; const names = new Set(), stage = { mode: 'practice', seats: 6, stackBB: 30, ante: 'big', stage: { prizes: [30, 20, 14.5, 11, 8.25, 6.25, 5, 5], others: [{ players: 12, stackBB: 30 }, { players: 3, stackBB: 8.5 }] } }
+  for (const [i, config] of [...GAMES, stage].entries()) for (const { hand, lines } of hands({ config: { ...config, solver: '5.41', you: true }, seed: 700 + i, hands: 30 })) lines.forEach((line, step) => {
+    const [id, roll, seed] = line.split(' ').slice(2, 5).map(Number); assert.equal(spot.question(spot.fromHand(hand, step), { id, roll, seed, effort: 2, adapt: { z: 1.5, least: 12 }, seen: hand.seen }).wire, line, JSON.stringify(config) + ', hand ' + hand.hand + ', step ' + step)
+    count++; for (const name of line.match(/[a-z]+/g)) names.add(name)
+  })
+  assert.ok(count >= 3000, count + ' decisions'); assert.deepEqual([...names].sort(), ['adapt', 'field', 'hand', 'prizes', 'seen'])
 })
 
 const BASE = { kind: 'cash', sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 0, rakePercent: 5, rakeCapBB: 3, prizes: null, others: null, dealer: 0, stacks: [10000, 10000, 10000, 0, 0, 0, 0, 0], hero: 1, cards: 'AhKd', board: '7c8h9sTd',
@@ -77,7 +86,7 @@ test('prizes, other tables and what is known about the others stand in the quest
   const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: new Array(131).fill(4), 1: new Array(131).fill(5), 2: new Array(131).fill(6) }
   const ask = (s, o) => { const q = spot.question(s, o); return { ...q, sections: o?.version === '5.39' ? null : read(q).sections, numbers: q.wire.split(' ').map(Number) } }, plain = ask(BASE).sections
   assert.deepEqual(Object.keys(plain), ['hand', 'effort']); assert.deepEqual(plain.effort, [[3]]); const s = ask(stage, { effort: 4, also: [300, 100, 700], adapt: { z: 1.96, least: 30 }, seen, against: { 0: 'shoves' } }).sections
-  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 132, 4]], 'only of players who are still in the hand, and never of the one who acts')
+  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 132, 4], [2, 132, 6]], 'never of the one who acts')
   const range = ask(BASE, { against: { 0: 'AA, KK:0.25' } }).sections.range; assert.equal(range.length, 1); assert.equal(range[0].length, 1327); assert.equal(range[0].slice(1).reduce((a, b) => a + b), 6 * 1000 + 6 * 250)
   // when the winner takes everything, a chip is always worth the same: chips are counted, and big blinds shown
   for (const prizes of [[100], [100, 0, 0]]) { assert.equal(ask({ ...stage, prizes }).sections.prizes, undefined); assert.equal(ask({ ...stage, prizes }).sections.field, undefined); assert.equal(spot.play({ ...stage, prizes }).prizes, null) }

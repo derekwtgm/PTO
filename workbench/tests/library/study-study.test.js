@@ -92,7 +92,7 @@ test('a review with 5.40: four questions for each decision, because it does not 
 
 test('what is known about the others goes into the questions', async () => {
   const seen = { 1: new Array(131).fill(7), 2: new Array(131).fill(8) }, S = told(), L = library(S, { hands: [HAND({ seen })] }), all = (name) => by(S, '5.41').map((q) => read(q).sections[name])
-  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.deepEqual(all('adapt'), Array(4).fill([[1, 150, 12]])); assert.deepEqual(all('seen').map((x) => x.map((y) => y[0])), [[1, 2], [2], [2], [2]]); assert.ok(by(S, 'node').every((q) => read(q).sections.adapt))
+  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.deepEqual(all('adapt'), Array(4).fill([[1, 150, 12]])); assert.deepEqual(all('seen').map((x) => x.map((y) => y[0])), Array(4).fill([1, 2])); assert.ok(by(S, 'node').every((q) => read(q).sections.adapt))
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 1: 'QQ+', 2: 'AA, KQs:0.5' } })); assert.deepEqual(all('range').map((x) => x.map((y) => y[0])), [[1, 2], [2], [2], [2]], 'who has folded holds nothing'); assert.deepEqual(L.hand('aaaaaaaa').review.against, { 1: 'QQ+', 2: 'AA, KQs:0.5' }); assert.ok(by(S, 'node').every((q) => read(q).sections.range), 'the hands beside the judgement are the given ones')
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: 'wild', 0: 'tight' } })); assert.deepEqual(all('against'), Array(4).fill([[2, 3]])); assert.deepEqual(all('seen'), Array(4).fill(undefined), 'a known way of playing counts more'); assert.equal(by(S, 'node').length, 0)
   await L.close()

@@ -16,9 +16,9 @@ const asked = [], { issue } = GameTable.prototype
 GameTable.prototype.issue = function (...a) { const ticket = issue.apply(this, a); asked.push(ticket.wire); return ticket }
 
 /** The rules of a game as the library keeps them with a hand. straddle: what is posted when the player has enough chips for it. */
-const rulesOf = (c) => ({ rakePercent: c.mode === 'cash' ? c.rake : 0, rakeCapBB: c.mode === 'cash' ? c.rakeCap : 0, prizes: c.mode === 'tournament' && payoutsOf(c) ? (c.payouts === 'own' ? c.prizes : PRIZES[c.payouts]).slice() : null, others: null, straddle: c.mode === 'cash' && c.straddle ? 200 : 0 })
+const rulesOf = (c) => ({ rakePercent: c.mode === 'cash' ? c.rake : 0, rakeCapBB: c.mode === 'cash' ? c.rakeCap : 0, prizes: c.stage ? c.stage.prizes.slice() : c.mode === 'tournament' && payoutsOf(c) ? (c.payouts === 'own' ? c.prizes : PRIZES[c.payouts]).slice() : null, others: c.stage?.others ?? null, straddle: c.mode === 'cash' && c.straddle ? 200 : 0 })
 /** The record of the history as a hand of the library (design 3.1). */
-const libraryHand = (h, config, id = '00000001') => ({ ...h, id, origin: 'simulator', title: '', note: '', tags: [], star: false, addedAt: 1, playedAt: h.startedAt, kind: config.mode === 'tournament' ? 'tournament' : 'cash', rules: rulesOf(config), hero: h.you, marks: [], review: null })
+const libraryHand = (h, config, id = '00000001') => ({ ...h, id, origin: 'simulator', title: '', note: '', tags: [], star: false, addedAt: 1, playedAt: h.startedAt, kind: config.mode === 'tournament' || config.stage ? 'tournament' : 'cash', rules: rulesOf(config), hero: h.you, marks: [], review: null })
 
 /** Hands of one table: [{ hand (of the library), lines (what the table asked before each action) }]. */
 function hands(o) {
