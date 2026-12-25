@@ -264,7 +264,7 @@ export class TableView {
     if (winners.length === 1) { put(this.potWord, isYou(winners[0].seat, t) ? 'You win' : str(winners[0].position, 'A player') + ' wins'); put(this.potSize, bb(winners[0].amount, t.bb) + BB) } else if (winners.length) { put(this.potWord, winners.length + ' players win'); put(this.potSize, bb(winners.reduce((sum, x) => sum + (num(x.amount) || 0), 0), t.bb) + BB) } else { const gone = result && num(t.pot) === 0; put(this.potWord, gone ? str(result.text, 'The hand is over') : 'Pot'); put(this.potSize, gone ? '' : bb(t.pot, t.bb) + BB) }
     attr(this.pot, 'data-tone', winners.length ? 'won' : null); attr(this.pot, 'title', result ? str(result.text) || null : null)
 
-    put(this.last, d ? sentence(d, t) : 'No decision yet'); put(this.took, d && num(d.ms) !== null ? ms(d.ms) : ''); attr(this.foot, 'data-earlier', !!d && earlier(d, t)); show(this.key, !!d); show(this.foot, !waiting); if (d) attr(this.key, 'data-kind', colourOf(d, d.choices))
+    put(this.last, d ? sentence(d, t) : 'No decision yet'); put(this.took, d && num(d.ms) !== null ? ms(d.ms) : ''); attr(this.foot, 'data-earlier', !!d && earlier(d, t)); show(this.key, !!d); show(this.foot, !waiting && num(t.you) === null); if (d) attr(this.key, 'data-kind', colourOf(d, d.choices))
     attr(this.took, 'data-late', num(d && d.ms) > 1500)
     this.explain()
     this.arrange()

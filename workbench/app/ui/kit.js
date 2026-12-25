@@ -196,6 +196,15 @@ async function ask(method, path, body, wait) {
 function agreed(data) { if (obj(data).ok === false) throw new AppError(str(data.code, 'no'), str(data.message, 'The app could not do that. Please try again.')); return data }
 export const get = async (path, wait = 10000) => agreed((await ask('GET', path, null, wait)).data)
 export const post = async (path, body, wait = 15000) => agreed((await ask('POST', path, body, wait)).data)
+/** post() for a button that is gone or switched off afterwards. The app answers first, and the new state follows up to 200 ms later: until the page shows it, the button stays busy, because a second press would only be refused. */
+export async function settle(button, path, body) { await post(path, body); for (let i = 0; i < 40 && button.checkVisibility() && !button.disabled; i++) await new Promise((r) => setTimeout(r, 25)) }
+
+/** An English browser drops a comma without a word, and 7,5 would become 75. Here it stands for the point; three digits behind it are thousands in a field that takes so many. */
+export function comma(field, thousands = () => false) {
+  let typed = false
+  field.addEventListener('beforeinput', (e) => { if (e.data === ',' && document.execCommand('insertText', false, '.')) { typed = true; e.preventDefault() } })
+  field.addEventListener('input', () => { if (typed && thousands() && /^\d+\.\d{3}$/.test(field.value)) { typed = false; field.value = field.value.replace('.', '') } })
+}
 
 /** Saves a file of the app. The address needs the key, so a plain link would not do. */
 export async function save(path, name) {

@@ -1,6 +1,6 @@
 // The seat of the user: the buttons under the table, what the solver would do in this place, and what it thinks of the user's
 // decisions when the hand is over.
-import { $, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, bb, BB, two, unbet, post, press } from './kit.js'
+import { $, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, bb, BB, two, unbet, comma, post, press } from './kit.js'
 import { Choices, verdict, wouldDo } from './decision.js'
 import { stateOf } from './table.js'
 
@@ -20,6 +20,7 @@ export function chipsOf(text, turn, bigBlind) {
 }
 
 const CALM = 400      // ms. A press so soon after the last one belongs to a double click, not to the next turn
+const SEEN = 300      // ms. Nobody can have seen a turn that is younger: the press was meant for what was there before
 const upper = (text) => text[0].toUpperCase() + text.slice(1)
 
 /** online(): is there a connection to the app? replay(hand): shows a finished hand step by step */
@@ -73,6 +74,7 @@ export function createSeat({ online, replay }) {
     if (chips !== null) { if (!typing) field.value = inField(chips, table.bb); slide.value = chips; attr(slide, 'aria-valuetext', bb(chips, table.bb) + ' big blinds'); if (chips >= turn.maxRaiseTo) say('That would be all your chips. Use the button "All-in" for it.') }
     draw()
   }
+  comma(field, () => room() && turn.maxRaiseTo >= 1000 * table.bb)
   field.addEventListener('input', () => { if (room()) set(chipsOf(field.value, turn, table.bb), true) })
   field.addEventListener('change', () => { if (!room()) return; if (amount === null) wrong(); else field.value = inField(amount, table.bb) })
   slide.addEventListener('input', () => { if (room()) set(snap(Number(slide.value), turn, table.bb)) })
@@ -161,7 +163,8 @@ export function createSeat({ online, replay }) {
       table = t; session = s; turn = t.turn && !t.held ? obj(t.turn) : null
       const now = turn ? [s.id, t.id, turn.hand, turn.revision].join() : ''
       if (now !== key) {
-        key = now; const at = told, text = performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
+        key = now; if (turn) { calm = Math.max(calm, performance.now() + SEEN); setTimeout(draw, SEEN + 10) }
+        const at = told, text = performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
         if (room()) {
           const word = isBet() ? 'Bet' : 'Raise to'; put(fieldName, word + ', in big blinds'); attr(slide, 'aria-label', word); attr(sizes, 'aria-label', word)
           attr(field, 'min', inField(turn.minRaiseTo, t.bb)); attr(field, 'max', inField(turn.maxRaiseTo, t.bb)); attr(slide, 'min', turn.minRaiseTo); attr(slide, 'max', turn.maxRaiseTo)

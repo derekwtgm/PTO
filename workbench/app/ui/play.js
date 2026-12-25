@@ -1,5 +1,5 @@
 // The page "Play": the line while playing, the tables, one table in detail. What comes before the start is in setup.js.
-import { $, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, ms, bb, BB, gain, intoView, post, press } from './kit.js'
+import { $, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, ms, bb, BB, gain, intoView, post, settle, press } from './kit.js'
 import { COUNTS, choose, createSetup, describe } from './setup.js'
 import { DecisionView } from './decision.js'
 import { TableView, Story, plan, fitted, stakes, isYou, againWord } from './table.js'
@@ -7,14 +7,14 @@ import { createSeat } from './seat.js'
 
 /** changed: called when a table is opened or closed in detail, because the messages above depend on it. online(): is there a connection to the app? replay(hand): shows a finished hand on the page "History" */
 export function createPlay({ tell, goTo, changed, online, replay }) {
-  let state = {}, openId = null, lastShown = false, showCards = true, cardsAsked = null, opener = null, seated = null
+  let state = {}, openId = null, lastShown = false, showCards = true, cardsAsked = null, speedAsked = 0, opener = null, seated = null
   const grid = $('grid'), views = new Map(), setup = createSetup({ tell, goTo, online, began: () => { lastShown = false } })
   $('last-tables').addEventListener('click', () => { lastShown = !lastShown; render(); if (lastShown) grid.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) })
   $('last-history').addEventListener('click', () => goTo('history'))
 
   // ---- the line while playing
 
-  $('run-speed').addEventListener('change', (e) => { tell(''); post('/api/session/speed', { speed: e.target.value }).catch((x) => { tell(x.message); drawLine() }) })
+  $('run-speed').addEventListener('change', (e) => { speedAsked = Date.now(); tell(''); post('/api/session/speed', { speed: e.target.value }).catch((x) => { speedAsked = 0; tell(x.message); drawLine() }) })
   $('show-cards').addEventListener('change', (e) => {
     showCards = e.target.checked; cardsAsked = Date.now(); render()
     post('/api/settings', { showCards }).catch(() => { /* the switch still works in this window */ })
@@ -22,7 +22,7 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
 
   function drawLine() {
     const s = obj(state.session), c = obj(s.config), step = s.step ? obj(s.step) : null
-    put($('run-what'), describe(c)); choose('run-speed', c.speed)
+    put($('run-what'), describe(c)); if (Date.now() - speedAsked > 1000) choose('run-speed', c.speed)      // states from before the press do not turn it back
     $('show-cards').checked = showCards; show($('show-cards').closest('label'), !c.you); able($('run-speed').closest('fieldset'), online() && ['checking', 'running', 'paused'].includes(s.state))
     show($('run-step'), !!step)
     if (step) {
@@ -36,10 +36,10 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
 
   /** When play was paused because of held tables, trying again also has to continue: Resume does both. */
   const stuck = () => { const s = obj(state.session); return s.state === 'paused' && ['check-failed', 'all-held'].includes(obj(s.reason).code) }
-  const release = (id, button) => press(button, () => stuck() ? post('/api/session/resume') : post('/api/table/release', { table: id }), tell)
+  const release = (id, button) => press(button, () => stuck() ? settle(button, '/api/session/resume') : settle(button, '/api/table/release', { table: id }), tell)
   /** Can a table on hold go on now? */
   const free = () => { const s = obj(state.session); return online() && ['checking', 'running', 'paused'].includes(s.state) && (!stuck() || obj(s.can).resume === true) }
-  function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed(); $('detail').focus({ preventScroll: true }); intoView($('detail')) }
+  function open(id, from) { openId = id; opener = from || document.activeElement; $('main').scrollTop = 0; render(); changed(); $('detail').focus({ preventScroll: true }); if ($('setup').hidden) intoView($('detail')); else $('detail').scrollIntoView({ block: 'start' }) }
   function close() {
     if (openId === null) return false
     const id = openId; openId = null; render(); changed()
@@ -80,7 +80,7 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
     if (openId !== null && (!looking || !tables.some((t) => t.id === openId))) openId = null
     const single = looking && tables.length === 1 && !ended, table = single ? tables[0] : tables.find((t) => t.id === openId)
     // everything that takes room comes first: the tables measure the room that is left for them
-    attr($('p-play'), 'data-view', table ? 'detail' : looking ? (playing ? 'grid' : 'both') : 'setup')
+    attr($('p-play'), 'data-view', table && !ended ? 'detail' : looking ? (playing ? 'grid' : 'both') : 'setup')
     show($('setup'), !playing); show($('runline'), playing && (!table || single)); show($('detail'), !!table); show(grid, looking && !table)
     setup.update(state, !playing); if (!playing) drawSetup(s, ended); else if (!table || single) drawLine()
     if (table) detail.update(table, tables, s, showCards, single); else if (looking) drawTables(tables)
@@ -116,7 +116,7 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
   const top = el('div', { class: 'detail-top' }, back, others)
   const view = new TableView({ foot: false }), stage = el('div', { class: 'detail-stage' }, view.node), decision = new DecisionView(['This table']), about = decision.more[0], seat = createSeat({ online, replay })
   const held = el('div', { class: 'held', hidden: true }), heldText = el('p'), againSay = el('span', { class: 'say' }, 'Try again'), again = el('button', { type: 'button', class: 'btn go', 'data-busy': 'Trying', onclick: () => release(id, again) }, againSay); held.append(el('b', {}, 'This table is on hold'), heldText, again)
-  const hold = el('button', { type: 'button', class: 'btn', 'data-busy': 'Holding', onclick: () => press(hold, () => post('/api/table/hold', { table: id }), tell) }, icon('pause'), el('span', { class: 'say' }, 'Hold this table')), holdRow = el('div', { class: 'row holdrow' }, hold, el('p', { class: 'hint' }, 'Hold stops only this table, so that you can read in peace.'))
+  const hold = el('button', { type: 'button', class: 'btn', 'data-busy': 'Holding', onclick: () => press(hold, () => settle(hold, '/api/table/hold', { table: id }), tell) }, icon('pause'), el('span', { class: 'say' }, 'Hold this table')), holdRow = el('div', { class: 'row holdrow' }, hold, el('p', { class: 'hint' }, 'Hold stops only this table, so that you can read in peace.'))
   const story = new Story(), bets = el('p', { class: 'tour' }), money = new Accounts(), judged = section('The last decision', decision.node)
   const side = el('div', { class: 'detail-side' }, held, judged, ...seat.sides, section('This hand', holdRow, bets, money.node, el('h3', {}, 'What happened in this hand'), story.node))
   box.append(top, el('div', { class: 'detail-left' }, stage, seat.bar), side)

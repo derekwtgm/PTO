@@ -1,5 +1,5 @@
 // The frame of the dashboard: key, connection, the five buttons, the state in words, messages, pages, the Esc key.
-import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, listed, takeToken, authorized, post, press, NO_ANSWER } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, listed, takeToken, authorized, post, settle, press, NO_ANSWER } from './kit.js'
 import { createPlay } from './play.js'
 import { createPerformance, createHistory, createPlatform, createStudy, createRepair, createHelp, platformWords } from './pages.js'
 
@@ -28,7 +28,7 @@ const pages = { play, performance: createPerformance(), history: createHistory({
 // ---- the buttons
 
 const act = (id, run) => $(id).addEventListener('click', () => run($(id)))
-const send = (name) => (button) => press(button, () => post('/api/session/' + name), tell)
+const send = (name) => (button) => press(button, () => settle(button, '/api/session/' + name), tell)
 act('do-start', (b) => play.start(b)); act('do-pause', send('pause')); act('do-resume', send('resume')); act('do-stop', send('stop'))
 
 /** Every press sends its own request: nothing may stand between the button and the stop. */
@@ -57,6 +57,13 @@ document.addEventListener('keydown', (e) => {
 }, true)
 // Enter that is kept pressed would press a button again and again, also the one that takes its place.
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && e.target.closest?.('button')) e.preventDefault() }, true)
+
+// The second press of a double click belongs to the first one. It must not press what has come into its place meanwhile: a table where "Start" was, "Close the app" where "Reset" was.
+let first = null, firstAt = 0
+document.addEventListener('click', (e) => {
+  const on = e.target.closest('label') || e.target.closest('button, summary, input, select, article')
+  if (e.detail > 1 && on !== first && e.timeStamp - firstAt < 500) { e.preventDefault(); e.stopPropagation() } else { first = on; firstAt = e.timeStamp }
+}, true)
 
 // The keys Ctrl+Alt+F12 belong to the small window. While another program has taken them, no text here may promise them.
 const keyWorks = () => obj(obj(state).app).hotkey !== false
@@ -154,7 +161,7 @@ function drawNotes(s) {
   const all = messages(s), few = all.slice(0, 3)
   if (all.length > 3) few.push({ key: 'more', tone: 'info', text: 'There ' + (all.length === 4 ? 'is 1 more message' : 'are ' + (all.length - 3) + ' more messages') + '. They appear when the ones above are solved.' })
   keyed($('notes'), few, (m) => m.key + arr(m.acts).map((a) => a.name).join(), (m) => {
-    const text = el('p'), box = el('div', { class: 'row' }), buttons = arr(m.acts).map((a) => { const b = el('button', { type: 'button', class: 'btn' + (a.gold ? ' go' : ''), 'data-busy': a.busy || null }, el('span', { class: 'say' }, a.name)); b.addEventListener('click', () => { if (a.send) press(b, () => post(a.send), tell); else { tell(''); a.run() } }); return b })
+    const text = el('p'), box = el('div', { class: 'row' }), buttons = arr(m.acts).map((a) => { const b = el('button', { type: 'button', class: 'btn' + (a.gold ? ' go' : ''), 'data-busy': a.busy || null }, el('span', { class: 'say' }, a.name)); b.addEventListener('click', () => { if (a.send) press(b, () => settle(b, a.send), tell); else { tell(''); a.run() } }); return b })
     if (m.closes || m.puts) box.append(el('button', { type: 'button', class: 'btn quiet', 'aria-label': 'Close this message', onclick: () => { own.delete(m.closes); putAway.add(m.puts); schedule() } }, icon('close')))
     box.prepend(...buttons)
     return { node: el('div', { class: 'message', 'data-tone': m.tone }, icon(m.tone === 'info' ? 'info' : m.tone, 'mark'), text, box), text, buttons }

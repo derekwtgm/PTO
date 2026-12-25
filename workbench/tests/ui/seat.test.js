@@ -87,7 +87,7 @@ ui('an answer that does not come: the page says so, and nothing is sent twice', 
 // ---- the keys
 
 ui('keys: F folds, C checks or calls, R goes to the amount, Enter there raises', { scene: 'your-turn' }, async (d) => {
-  let t = turnOf(d); await d.page.keyboard.press('f'); await shut(d); await d.drawn(); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'fold', amount: 0 }])
+  await ready(d); let t = turnOf(d); await d.page.keyboard.press('f'); await shut(d); await d.drawn(); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'fold', amount: 0 }])
   t = await next(d, (x) => !x.canCheck && x.canRaise); await d.page.keyboard.press('C'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'call', amount: 0 })
   t = await next(d, (x) => x.canCheck); let n = asked(d).length; await d.page.keyboard.press('f'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n, 'nothing is folded while checking is free'); await d.page.keyboard.press('c'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'check', amount: 0 })
   t = await next(d, (x) => x.sizes.length > 2); await d.page.keyboard.press('r'); assert.equal(await focus(d), 'move-amount'); assert.equal(await d.page.evaluate(() => getSelection().toString() || document.activeElement.value), one(t.sizes[0].to, big(d)), 'the number is selected, so that typing replaces it')
@@ -100,9 +100,20 @@ ui('keys: F folds, C checks or calls, R goes to the amount, Enter there raises',
   t = await next(d); await d.page.keyboard.press('Escape'); await d.says('#s-play dd', 'Emergency stop'); await d.page.keyboard.press('c'); await d.page.waitForTimeout(100); assert.equal(asked(d).length, n + 1)
 })
 
+ui('a press in the moment in which a turn appears was meant for what was there before: it does nothing', { scene: 'your-turn' }, async (d) => {
+  // the clock of the page stands still, so that "in the same moment" is exact
+  await d.context.clock.install(); await d.page.reload(); await ready(d); await d.context.clock.pauseAt(Date.now() + 5000)
+  for (const wanted of [(t) => t.canCheck, (t) => !t.canCheck]) {
+    const old = turnOf(d); d.f.untilTurn((t) => wanted(t) && (!old || t.revision !== old.revision)); d.f.push(); await d.page.waitForFunction((r) => document.querySelector('.seat-bar').hasAttribute('data-turn') && Number(r) > 0, turnOf(d).revision); for (let i = 0; i < 4; i++) { await d.page.waitForTimeout(20); await d.context.clock.runFor(20) }
+    const n = asked(d).length; assert.match(await d.text('.move-head [role=status]'), /^Your turn /, 'the page says at once that it is your turn'); assert.equal(await can(d), '', 'the buttons follow a little later')
+    for (const key of ['c', 'f', 'r']) await d.page.keyboard.press(key); await d.page.click('.move.call', { force: true }); await d.context.clock.runFor(100); assert.equal(asked(d).length, n); assert.notEqual(await focus(d), 'move-amount')
+    await d.context.clock.runFor(200); assert.match(await can(d), /call/); const t = turnOf(d); await d.page.keyboard.press('c'); await d.context.clock.runFor(100); assert.equal(asked(d).length, n + 1); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: t.canCheck ? 'check' : 'call', amount: 0 }); await d.context.clock.runFor(500)
+  }
+})
+
 ui('no key goes all-in by itself', { scene: 'your-call-all-in' }, async (d) => {
   // a call for all chips: C only goes to the button, and Enter there is the second press
-  let t = turnOf(d); await d.page.keyboard.press('c'); await d.says('#move-problem', 'This call takes all your chips. Press Enter if you want it.'); assert.match(await focus(d), /\bcall\b/); await d.page.keyboard.down('c'); await d.page.keyboard.up('c'); await d.page.waitForTimeout(100); assert.deepEqual(asked(d), []); await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'call', amount: 0 }])
+  await ready(d); let t = turnOf(d); await d.page.keyboard.press('c'); await d.says('#move-problem', 'This call takes all your chips. Press Enter if you want it.'); assert.match(await focus(d), /\bcall\b/); await d.page.keyboard.down('c'); await d.page.keyboard.up('c'); await d.page.waitForTimeout(100); assert.deepEqual(asked(d), []); await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d), [{ ...HAND(t), type: 'call', amount: 0 }])
   // the largest amount in the field: Raise is blocked, Enter goes to the button "All-in", also when the key stays pressed
   await d.scene('your-turn'); await ready(d); t = turnOf(d); await d.page.keyboard.press('r'); await d.page.keyboard.type(one(t.maxRaiseTo, big(d))); await d.says('#move-problem', 'That would be all your chips. Use the button "All-in" for it.'); assert.equal(await can(d), 'fold call all-in')
   await d.page.keyboard.down('Enter'); for (let i = 0; i < 6; i++) await d.page.keyboard.down('Enter'); await d.page.keyboard.up('Enter'); assert.match(await focus(d), /all-in/); await d.page.waitForTimeout(150); assert.equal(asked(d).length, 1); await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d).slice(1), [{ ...HAND(t), type: 'raise', amount: t.maxRaiseTo }])
@@ -130,6 +141,12 @@ ui('the amount: sizes, field and slider always show the same, and the button say
   await d.page.focus('#move-amount'); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type('2-3'); assert.equal(await can(d), 'fold call all-in'); await d.page.keyboard.press('Enter'); assert.equal(await d.$('move-problem').isVisible(), true); assert.deepEqual(asked(d), [])
   // a new state of the same turn leaves the typing alone; Enter on the slider raises as well
   await d.page.fill('#move-amount', one(low + bb, bb)); d.f.hands.length = 0; for (let i = 0; i < 3; i++) { d.f.sample(); d.f.changed(); d.f.push(); await d.drawn() } assert.equal((await all()).field, one(low + bb, bb)); assert.equal(await focus(d), 'move-amount'); await d.page.focus('#move-slide'); await d.page.keyboard.press('Enter'); await shut(d); assert.equal(asked(d).at(-1).type, 'raise'); assert.equal(asked(d).at(-1).amount, S.chipsOf(one(low + bb, bb), t, bb))
+})
+
+ui('an amount with a comma: 7,5 is never 75, but 1,200 are thousands where so much is possible', { scene: 'your-turn', config: { stackBB: 100 } }, async (d) => {
+  let t = await next(d, (x) => x.minRaiseTo < 5 * big(d) && x.maxRaiseTo > 80 * big(d)); await d.page.keyboard.press('r'); await d.page.keyboard.type('7,5', { delay: 30 }); assert.equal(await d.page.inputValue('#move-amount'), '7.5'); assert.match(await word(d, 'raise'), / 7\.5 BB$/)
+  await d.page.keyboard.press('Enter'); await shut(d); assert.deepEqual(asked(d).at(-1), { ...HAND(t), type: 'raise', amount: 7.5 * big(d) })
+  await d.scene('your-turn', { stackBB: 5000 }); t = await next(d, (x) => x.maxRaiseTo > 2000 * big(d)); await d.page.keyboard.press('r'); await d.page.keyboard.type('1,200', { delay: 30 }); assert.equal(await d.page.inputValue('#move-amount'), '1200'); assert.match(await word(d, 'raise'), / 1,200 BB$/)
 })
 
 ui('amounts that are no round number of big blinds: exactly the limits of the app are sent', { scene: 'your-turn', config: { mode: 'tournament', blinds: 'own', levels: [{ sb: 63, bb: 127, ante: 13, hands: 200 }], stackBB: 24 } }, async (d) => {
@@ -193,6 +210,10 @@ ui('Pause, Stop, Emergency stop and a lost connection in the middle of a turn', 
   await next(d); await d.page.click('#do-emergency'); await head('Emergency stop Nothing is being played.'); assert.equal(await can(d), ''); await d.scene('your-turn'); await ready(d); await d.page.click('#do-stop'); await d.says('#s-play dd', 'Stopped'); assert.equal(await d.page.locator('.seat-bar').isVisible(), false, 'nothing to press after the end'); await d.clean('after Stop')
 })
 
+ui('after Stop the table of the user does not claim that nothing was decided', { scene: 'your-turn' }, async (d) => {
+  await d.page.click('.move.call'); await shut(d); await d.page.click('#do-stop'); await d.says('#s-play dd', 'Stopped'); await d.page.click('#last-tables'); await d.page.locator('#grid .table').waitFor(); assert.equal(await d.page.locator('#grid .story b', { hasText: 'You' }).count() > 0, true); assert.doesNotMatch(await d.text('#grid'), /No decision yet/)
+})
+
 ui('the hand moves on or ends while the user still chooses', { scene: 'your-turn' }, async (d) => {
   // another window of the same app acts: this one sees the new hand and forgets the amount of the old one
   const t = turnOf(d); await d.page.fill('#move-amount', one(t.minRaiseTo + 3 * big(d), big(d))); d.f.act({ ...HAND(t), type: 'fold' }); d.f.push(); await d.says('.move-head', /^You folded/); assert.equal(await can(d), ''); assert.equal(await d.$('move-amount').isEnabled(), false)
@@ -213,7 +234,7 @@ ui('the user sees only the own cards until the hand is over, and all cards when 
 })
 
 ui('two quick presses on different buttons, and a hint while acting: one action', { scene: 'your-turn', setup: (f) => { f.delay = 0 } }, async (d) => {
-  d.f.delay = 200; await d.page.evaluate(() => { document.querySelector('.move.call').click(); document.querySelector('.move.fold').click(); document.querySelector('.move.all-in').click() }); await shut(d); await d.page.waitForTimeout(350); assert.equal(asked(d).length, 1); assert.equal(asked(d)[0].type, 'call'); d.f.delay = 0
+  await ready(d); d.f.delay = 200; await d.page.evaluate(() => { document.querySelector('.move.call').click(); document.querySelector('.move.fold').click(); document.querySelector('.move.all-in').click() }); await shut(d); await d.page.waitForTimeout(350); assert.equal(asked(d).length, 1); assert.equal(asked(d)[0].type, 'call'); d.f.delay = 0
   await next(d); await d.page.evaluate(() => { document.querySelector('.move-head button').click(); document.querySelector('.move.call').click() }); await shut(d); await d.drawn(); assert.equal(asked(d).length, 2); assert.equal(asked(d, HINT).length, 1); assert.equal(await d.page.locator('#notes .message').count(), 0)
 })
 

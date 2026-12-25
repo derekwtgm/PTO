@@ -185,6 +185,13 @@ ui('wrong numbers are explained next to the field and are not sent', { scene: 'i
   await d.page.fill('#seed', '7'); await d.page.press('#seed', 'Enter'); await d.says('#s-play dd', 'Checking table 1'); assert.deepEqual(d.posts(), ['/api/session/start'])
 })
 
+ui('a comma stands for the point: 0,5 percent are never 5, and 1,200 are thousands where so much is possible', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const type = async (field, text) => { await d.page.fill(field, ''); await d.page.focus(field); await d.page.keyboard.type(text); return d.page.inputValue(field) }
+  await pick(d, 'mode', 'cash'); await more(d); for (const [field, text, value] of [['#rake', '0,5', '0.5'], ['#rake-cap', '1,5', '1.5'], ['#stack-own', '1,200', '1200'], ['#stack-own', '12,5', '12.5']]) assert.equal(await type(field, text), value, field + ': ' + text)
+  let c = await sent(d); assert.deepEqual([c.rake, c.rakeCap, c.stackBB], [0.5, 1.5, 12.5]); await turn(d, 'stacks-on'); assert.equal(await type('#stack-2', '37,5'), '37.5'); assert.equal(await type('#stack-3', '1,200'), '1200'); await d.page.fill('#stack-3', '40'); c = await sent(d); assert.deepEqual(c.stacks.slice(0, 4), [12.5, 37.5, 40, 12.5])
+  await pick(d, 'mode', 'tournament'); await pick(d, 'payouts', 'own'); for (const [field, text, value] of [['#prize-1', '62,5', '62.5'], ['#prize-2', '25', '25'], ['#prize-3', '12,5', '12.5']]) assert.equal(await type(field, text), value); assert.equal(await d.text('#prizes-sum'), 'Together 100%')
+})
+
 ui('a text that is no number is explained too, and nothing starts with another number instead', { scene: 'idle' }, async (d) => {
   const type = async (field, text) => { await d.page.focus(field); await d.page.keyboard.press('ControlOrMeta+a'); await d.page.keyboard.type(text) }, bad = (field) => d.page.evaluate((x) => document.querySelector(x).validity.badInput, field)
   for (const text of ['--4', '1-3', '5e']) {

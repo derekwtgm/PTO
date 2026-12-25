@@ -103,6 +103,13 @@ ui('hidden cards: only the player whose turn it is keeps them, and the choice is
   await d.page.reload(); await d.drawn(); assert.equal(await d.$('show-cards').isChecked(), false); assert.ok((await faces()).some(([, f]) => f === 'back,back'))
 })
 
+ui('the switch of the speed stays where it was put while the app follows; when the app refuses, it shows again what is played', { scene: 'playing', tables: 4, allow: FAILED_REQUEST }, async (d) => {
+  await d.page.evaluate(() => { window.seen = []; const look = () => { const now = document.querySelector('#run-speed input:checked')?.value; if (seen.at(-1) !== now) seen.push(now); requestAnimationFrame(look) }; look() })
+  for (const s of ['fast', 'max', 'relaxed']) { await d.page.click('#run-speed label:has(input[value=' + s + '])'); await d.page.waitForTimeout(450) }
+  assert.deepEqual(await d.page.evaluate(() => seen), ['normal', 'fast', 'max', 'relaxed'], 'it never jumps back')
+  d.f.refuse['POST /api/session/speed'] = 'The speed could not be changed.'; await d.page.click('#run-speed label:has(input[value=normal])'); await d.says('#notes', 'The speed could not be changed.'); await d.page.waitForFunction(() => document.querySelector('#run-speed input:checked').value === 'relaxed')
+})
+
 ui('speed can be changed while playing', { scene: 'playing', tables: 4 }, async (d) => {
   for (const s of ['relaxed', 'fast', 'max', 'normal']) { await d.page.click('#run-speed label:has(input[value=' + s + '])'); await d.page.waitForFunction((x) => document.querySelector('#run-speed input:checked').value === x, s); await d.drawn(); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/session/speed', query: {}, body: { speed: s } }) }
 })
@@ -194,6 +201,23 @@ ui('a button answers at once, cannot be pressed twice, and a refusal is told in 
   await d.scene('playing', { tables: 2 }); await d.page.route('**/api/session/emergency', (r) => r.abort()); await d.page.click('#do-emergency'); await d.says('#notes', 'Press Ctrl+Alt+F12, or press "Emergency stop" in the small EightMax Workbench window.')
 })
 
+ui('a double click on what begins, continues or ends play is sent once, and it presses nothing that comes into the place of the button', { size: { width: 1280, height: 720 } }, async (d) => {
+  // as Windows reports it: the second press at the same place has the count 2. The new state follows 200 ms after the answer of the app.
+  const twice = async (where, gap) => { const b = await d.page.locator(where).first().boundingBox(), n = d.posts().length; await d.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); for (const clickCount of [1, 2]) { await d.page.mouse.down({ clickCount }); await d.page.mouse.up({ clickCount }); if (clickCount === 1) await d.page.waitForTimeout(gap) } await d.page.waitForTimeout(400); return d.posts().slice(n) }
+  const calm = async (where, message = 0) => { assert.equal(await d.$('leave-box').isVisible(), false, where + ' asks whether the app should be closed'); assert.equal(await d.page.locator('#notes .message').count(), message, where); assert.equal(await d.page.locator('#notes [data-tone=bad]').count(), 0, where) }
+  for (const gap of [30, 90, 150, 280, 420]) {
+    await d.scene('idle'); assert.deepEqual(await twice('#setup-start', gap), ['/api/session/start'], 'Start, ' + gap); await calm('Start, ' + gap); assert.equal(await d.$('detail').isVisible(), false, 'Start, ' + gap + ': no table is opened')
+    d.f.passChecks(); d.f.push(); await d.drawn(); assert.deepEqual(await twice('#do-pause', gap), ['/api/session/pause']); await calm('Pause, ' + gap, 1); assert.deepEqual(await twice('#notes .message .btn', gap), ['/api/session/resume']); await calm('Resume, ' + gap)
+    assert.deepEqual(await twice('#do-stop', gap), ['/api/session/stop'], 'Stop, ' + gap); await calm('Stop, ' + gap); await d.scene('emergency'); assert.deepEqual(await twice('#notes .message .btn', gap), ['/api/session/reset'], 'Reset, ' + gap); await calm('Reset, ' + gap)
+    await d.scene('held'); await d.page.locator('#grid .table .notice .btn:visible').first().waitFor(); assert.deepEqual(await twice('#grid .table .notice .btn:visible', gap), ['/api/table/release'], 'Try again, ' + gap); assert.equal(await d.$('detail').isVisible(), false)
+    await d.scene('saves'); await d.page.locator('#games-list .row > .btn').first().waitFor(); assert.deepEqual(await twice('#games-list .row > .btn', gap), ['/api/save/continue'], 'Continue, ' + gap); await calm('Continue, ' + gap)
+    await d.scene('playing', { tables: 2 }); await d.page.click('#grid .table-name >> nth=0'); assert.deepEqual(await twice('.holdrow .btn', gap), ['/api/table/hold'], 'Hold, ' + gap); await calm('Hold, ' + gap)
+    assert.deepEqual(await twice('.detail .held .btn', gap), ['/api/table/release'], 'Continue of a table, ' + gap); await calm('Continue of a table, ' + gap); await d.page.click('.detail-back')
+  }
+  // presses that follow each other more slowly are two presses, also at the same place
+  await d.scene('emergency'); const b = await d.page.locator('#notes .message .btn').first().boundingBox(); await d.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await d.page.waitForTimeout(600); await d.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); assert.equal(await d.$('leave-box').isVisible(), true)
+})
+
 ui('messages: the most important first, at most three, with a way to the solution', {}, async (d) => {
   for (const [scene, words] of [['solver-blocked', 'Windows did not allow the solver to start.'], ['files-changed', '2 of 41 program files are missing or changed.'], ['files-damaged', 'Windows Security probably removed the poker solver'], ['platform-error', 'Open Poker did not accept the key.']]) { await d.scene(scene); await d.says('#notes', words); assert.equal(await d.page.locator('#notes .message').count(), 1, scene) }
   await d.page.locator('#notes button').click(); assert.equal(await d.$('p-platform').isVisible(), true); await d.page.waitForFunction(() => !document.querySelector('#notes .message')); await d.tab('play')
@@ -211,7 +235,7 @@ ui('what was told about your own press goes away with the next button, and when 
   const start = () => d.page.click('#setup-start'), hold = () => d.page.click('text=Hold this table'), goOn = () => d.page.click('.detail .held button'), inside = () => d.page.locator('#notes button', { hasText: 'Resume' }).click(), speed = (s) => d.page.click('#run-speed label:has(input[value=' + s + '])')
   const slow = async (press, says) => { d.f.delay = 400; await press(); await d.page.waitForTimeout(100); assert.equal(await told(), 0, 'the old message still stands there: ' + press); d.f.delay = 0; await says() }
   await refuse(start); await slow(start, () => d.says('#s-play dd', 'Checking table 1')); d.f.passChecks(); d.f.push(); await d.says('#s-play dd', '4 tables playing')
-  await refuse(() => speed('fast')); await slow(() => speed('max'), () => d.page.waitForFunction(() => document.querySelector('#run-speed input:checked').value === 'max'))
+  await refuse(() => speed('fast')); await slow(() => speed('max'), async () => { while (d.f.state().session.config.speed !== 'max') await d.page.waitForTimeout(20) })
   await d.page.click('#grid .table >> nth=1'); await refuse(hold); await slow(hold, () => d.says('.detail .held', 'You put this table on hold.')); await refuse(goOn); await slow(goOn, () => d.says('#s-play dd', '4 tables playing')); await d.page.click('.detail-back')
   await d.page.click('#do-pause'); await d.says('#s-play dd', 'Paused'); await refuse(inside); await slow(inside, () => d.says('#s-play dd', '4 tables playing'))
   await d.scene('held', { tables: 4 }); const again = () => d.page.click('#grid .table:nth-child(3) .notice button'), show = () => d.page.click('text=Show table 3'); await refuse(again); await show(); await d.page.waitForTimeout(100); assert.equal(await told(), 0); await d.page.click('.detail-back'); await refuse(again); await slow(again, () => d.says('#s-play dd', '4 tables playing'))
@@ -352,6 +376,15 @@ ui('a table opened in a low window stands below the bar, and the keyboard never 
     let v = await place(); assert.ok(v.top >= v.bar && v.top < height, width + ': "' + v.name + '" at ' + v.top.toFixed(0) + ', the bar ends at ' + v.bar.toFixed(0))
     for (let i = 0; i < 10; i++) { await d.page.keyboard.press('Tab'); v = await place(); if (!v.on) break; assert.ok(v.inBar || v.top >= v.bar - 1, width + ', Tab ' + (i + 1) + ': "' + v.name + '" is behind the bar') }
     await d.page.keyboard.press('Escape')
+  }
+})
+
+ui('after Stop: a table of the session that has ended opens where it can be seen, with enough height, and goes back to its place', { scene: 'stopped', tables: 10 }, async (d) => {
+  for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080], [3072, 1728], [1000, 800], [1093, 534]]) {
+    const size = width + 'x' + height; await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); if ((await d.text('#last-tables')) === 'Show its tables') await d.page.click('#last-tables'); await d.page.locator('#grid .table-name').nth(6).click(); await d.$('detail').waitFor(); await d.page.waitForTimeout(120)
+    const at = await d.page.evaluate(() => { const r = (x) => document.querySelector(x).getBoundingClientRect(), stage = r('#detail .detail-stage'), bar = r('.bar'); return { top: r('#detail').top, bar: bar.bottom, high: stage.height, seen: Math.min(innerHeight, stage.bottom) - stage.top, name: document.querySelector('#detail .table-name').textContent, focus: document.activeElement.id } })
+    assert.equal(at.name, 'Table 7'); assert.equal(at.focus, 'detail'); assert.ok(at.top >= at.bar - 1, size + JSON.stringify(at)); assert.ok(at.high >= 250 && at.seen >= 0.9 * Math.min(at.high, height - at.bar - 160), size + ' ' + JSON.stringify(at))
+    await d.page.click('.detail-back'); assert.equal(await d.text('.table-name:focus'), 'Table 7'); const name = await d.page.locator('.table-name:focus').boundingBox(); assert.ok(name.y >= 0 && name.y < height, size)
   }
 })
 

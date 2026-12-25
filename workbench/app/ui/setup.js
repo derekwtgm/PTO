@@ -1,5 +1,5 @@
 // The page "Play" before the start: all choices, what is wrong with them, saved settings and saved games.
-import { $, DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, listed, moment, asking, get, post, press } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, listed, moment, asking, comma, get, post, settle, press } from './kit.js'
 
 export const COUNTS = [1, 2, 4, 6, 8, 10]
 const STACKS = [10, 25, 50, 100, 200], SEATS = 8, MOST_LEVELS = 30, FEW = 3
@@ -118,6 +118,8 @@ export function createSetup({ tell, goTo, online, began }) {
   const cell = (id, name, more) => { const field = el('input', { type: 'number', id, step: 'any', inputmode: 'decimal', ...more }); return { field, node: el('label', { class: 'cell' }, el('span', {}, name), field) } }
   const seats = Array.from({ length: SEATS }, (_, i) => cell('stack-' + (i + 1), 'Seat ' + (i + 1), { 'aria-describedby': 'stacks-problem' })); $('stacks').append(...seats.map((s) => s.node))
   const prizes = Array.from({ length: SEATS }, (_, i) => cell('prize-' + (i + 1), ['1st', '2nd', '3rd'][i] || i + 1 + 'th', { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'prizes-sum prizes-problem' })); $('prizes').append(...prizes.map((p) => p.node))
+  for (const f of [$('stack-own'), ...seats.map((x) => x.field)]) comma(f, () => true)
+  for (const f of [$('rake'), $('rake-cap'), ...prizes.map((x) => x.field)]) comma(f)
   let places = 3
   const CELLS = { sb: 'small blind', bb: 'big blind', ante: 'ante', hands: 'hands' }, levels = []
   function addLevel(l) {
@@ -212,7 +214,7 @@ export function createSetup({ tell, goTo, online, began }) {
     tell(''); goTo('play')
     const config = ready(); if (!config) return Promise.resolve()
     began(); edited = false
-    return press(button, () => post('/api/session/start', { config }), tell)
+    return press(button, () => settle(button, '/api/session/start', { config }), tell)
   }
   $('setup-start').addEventListener('click', () => start($('setup-start')))
 
@@ -251,7 +253,7 @@ export function createSetup({ tell, goTo, online, began }) {
     const few = all ? arr(list) : arr(list).slice(0, FEW)
     show($('games'), num(state.saves) > 0 && (failed || few.length > 0)); put($('games-problem'), failed ? 'The list of saved games could not be read. The app tries again by itself.' : ''); show($('games-problem'), failed)
     keyed($('games-list'), few, (g) => g.id, (g) => {
-      const name = el('b'), about = el('p', { class: 'hint' }), go = el('button', { type: 'button', class: 'btn', 'data-busy': 'Continuing', onclick: () => { began(); press(go, () => post('/api/save/continue', { id: g.id }), tell) } }, el('span', { class: 'say' }, 'Continue'))
+      const name = el('b'), about = el('p', { class: 'hint' }), go = el('button', { type: 'button', class: 'btn', 'data-busy': 'Continuing', onclick: () => { began(); press(go, () => settle(go, '/api/save/continue', { id: g.id }), tell) } }, el('span', { class: 'say' }, 'Continue'))
       const away = asking('Delete', () => 'Delete this game?', (b) => press(b, async () => { await post('/api/save/delete', { id: g.id }); list = arr(list).filter((x) => x.id !== g.id); drawGames(); ($('games-list').querySelector('button') || $('setup-start')).focus() }, tell))
       return { node: el('li', {}, el('div', {}, name, about), el('div', { class: 'row' }, go, away.node)), name, about, go, away }
     }, (v, g) => {      // for a game that cannot be continued the app tells the reason instead of what it is

@@ -36,7 +36,7 @@ ui('without a connection nothing that starts or changes something can be pressed
     ['the set-up', ['#setup-start'], () => d.scene('idle')],
     ['the name of a setting', ['#save-yes'], () => d.page.click('#save-ask')],
     ['saved settings and games', ['#profiles .btn.quiet', '#games-list li:first-child .btn:not(.quiet)', '#games-list li:first-child .btn.quiet'], async () => { await d.scene('saves'); await d.page.selectOption('#profile', { index: 1 }) }],
-    ['the turn of the user', ['.move.fold', '.move.call', '.move.raise', '.move.all-in', '.sizes .btn', '#move-amount', '.amounts > input', '.move-head button'], () => d.scene('your-turn')],
+    ['the turn of the user', ['.move.fold', '.move.call', '.move.raise', '.move.all-in', '.sizes .btn', '#move-amount', '.amounts > input', '.move-head button'], async () => { await d.scene('your-turn'); await d.page.waitForFunction(() => !document.querySelector('.move.call').disabled) }],
     ['the speed', [SPEED], () => d.scene('playing', { tables: 4 })],
     ['a table on hold', ['#grid .table:nth-child(3) .notice button'], () => d.scene('held', { tables: 4 })],
     ['one table', [HOLD], () => d.page.click('#grid .table-name >> nth=0')],
