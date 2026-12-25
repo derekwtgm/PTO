@@ -1,7 +1,7 @@
 'use strict'
 // The request, the verdict, and the workflow itself, which can only run at GitHub: whatever can be wrong in it before that is looked for here.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
-const { plan, differences, verdict } = require('./plan.js'), REPOSITORY = path.resolve(__dirname, '../../..'), WORKFLOW = path.join(REPOSITORY, '.github/workflows/m614-windows.yml'), REQUEST = path.join(REPOSITORY, 'm614-windows-request.json')
+const { BUTTONS, plan, differences, verdict } = require('./plan.js'), REPOSITORY = path.resolve(__dirname, '../../..'), WORKFLOW = path.join(REPOSITORY, '.github/workflows/m614-windows.yml'), REQUEST = path.join(REPOSITORY, 'm614-windows-request.json')
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-')); test.after(() => fs.rmSync(temp, { recursive: true, force: true }))
 const write = (name, data) => { const at = path.join(temp, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, typeof data === 'string' ? data : JSON.stringify(data)); return at }
 const GOOD = { format: 'm614-windows-request', version: 1, round: 3, tests: [{ id: 'system', scale: 125 }, { id: 'system-2022', part: 'system', runner: 'windows-2022', guard: true, minutes: 60, tables: 4 }], long: { minutes: 240 } }
@@ -12,10 +12,14 @@ test('a request gets every value that it does not say', () => {
 })
 
 test('a request with a mistake is refused, so that no round tests less than was meant', () => {
-  const one = (t) => ({ ...GOOD, tests: [t] }), wrong = { 'another format': { ...GOOD, format: 'x' }, '"longer" is not known': { ...GOOD, longer: {} }, '"table" is not known': one({ id: 'system', table: 4 }), 'part of all': one({ id: 'all' }), 'minutes of system': one({ id: 'system', minutes: 500 }), 'tables of system': one({ id: 'system', tables: '10' }), 'runner of system': one({ id: 'system', runner: 'ubuntu-latest' }), 'scale of system': one({ id: 'system', scale: 110 }),
+  const one = (t) => ({ ...GOOD, tests: [t] }), wrong = { 'another format': { ...GOOD, format: 'x' }, '"longer" is not known': { ...GOOD, longer: {} }, '"table" is not known': one({ id: 'system', table: 4 }), 'part of all': one({ id: 'all' }), 'minutes of system': one({ id: 'system', minutes: 500 }), 'tables of system': one({ id: 'system', tables: '10' }), 'tables of system must be one of 1, 2, 4': one({ id: 'system', tables: 3 }), 'runner of system': one({ id: 'system', runner: 'ubuntu-latest' }), 'scale of system': one({ id: 'system', scale: 110 }),
     'same id': { ...GOOD, tests: [{ id: 'system' }, { id: 'system' }] }, 'name of another job': one({ id: 'long-1', part: 'system' }), 'small letters': one({ id: 'a b', part: 'system' }), 'nothing is asked for': { ...GOOD, tests: [], long: null }, 'long.minutes': { ...GOOD, long: { minutes: 400 } }, round: { ...GOOD, round: 0 }, 'expect.build': { ...GOOD, expect: { build: 'new' } }, 'expect.files': { ...GOOD, expect: { files: { '../x': 'a'.repeat(64) } } } }
   for (const [says, request] of Object.entries(wrong)) assert.throws(() => plan(JSON.stringify(request)), (e) => e.message.startsWith('The request is not valid: ') && e.message.includes(says), says)
   assert.throws(() => plan('{ "format": '))
+})
+
+test('a request may ask for the numbers of tables that the page offers', () => {
+  const page = fs.readFileSync(path.join(REPOSITORY, 'workbench/app/ui/index.html'), 'utf8'); assert.deepEqual([...page.matchAll(/name="tables" value="(\d+)"/g)].map((m) => Number(m[1])), BUTTONS)
 })
 
 test('only the expected build is accepted', () => {

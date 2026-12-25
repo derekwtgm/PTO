@@ -10,6 +10,7 @@ const fs = require('node:fs'), path = require('node:path'), { createHash } = req
 const PARTS = ['system', 'package', 'launcher', 'defender'], RUNNERS = ['windows-latest', 'windows-2025', 'windows-2022']
 const AROUND = 20         // minutes for everything before and after the test itself: files, screen, browser, results
 const LONGEST = 300       // GitHub ends a job after 360 minutes, whatever is asked for
+const BUTTONS = [1, 2, 4, 6, 8, 10]      // the numbers of tables that the page offers: the test of the whole app clicks on one of them
 const LEGS = 2            // the long run goes on in a second job when the first one was cut off
 
 /** The checked request with every value filled in. A wrong word must not become a round that tests less than was meant. */
@@ -21,7 +22,7 @@ function plan(text) {
   const { build = null, files = {} } = r.expect || {}; only(r.expect || {}, ['build', 'files'], 'expect'); if (build !== null && !/^[0-9a-f]{16}$/.test(build)) wrong('expect.build is no build id'); for (const [f, sum] of Object.entries(files)) if (!/^[\w.-]+$/.test(f) || !/^[0-9a-f]{64}$/.test(sum)) wrong('expect.files, ' + f)
   const tests = (r.tests || []).map((t) => {
     only(t, ['id', 'part', 'runner', 'scale', 'guard', 'minutes', 'tables'], 'a test'); if (!/^[a-z0-9-]{1,30}$/.test(t.id || '') || /^(plan|programs|build|verdict|long.*)$/.test(t.id)) wrong('the id of a test has small letters, digits and -, and is no name of another job: ' + t.id)
-    const minutes = number(t.minutes ?? 45, 1, 150, 'minutes of ' + t.id); return { id: t.id, part: one(t.part ?? t.id, PARTS, 'part of ' + t.id), runner: one(t.runner ?? 'windows-latest', RUNNERS, 'runner of ' + t.id), scale: one(t.scale ?? 100, [100, 125, 150], 'scale of ' + t.id), guard: one(t.guard ?? false, [true, false], 'guard of ' + t.id) ? 'on' : 'off', tables: number(t.tables ?? 10, 1, 10, 'tables of ' + t.id), minutes, limit: minutes + AROUND }
+    const minutes = number(t.minutes ?? 45, 1, 150, 'minutes of ' + t.id); return { id: t.id, part: one(t.part ?? t.id, PARTS, 'part of ' + t.id), runner: one(t.runner ?? 'windows-latest', RUNNERS, 'runner of ' + t.id), scale: one(t.scale ?? 100, [100, 125, 150], 'scale of ' + t.id), guard: one(t.guard ?? false, [true, false], 'guard of ' + t.id) ? 'on' : 'off', tables: one(t.tables ?? 10, BUTTONS, 'tables of ' + t.id), minutes, limit: minutes + AROUND }
   })
   if (new Set(tests.map((t) => t.id)).size !== tests.length) wrong('two tests have the same id')
   let long = null; if (r.long) { only(r.long, ['minutes', 'tables', 'runner', 'guard'], 'long'); const minutes = number(r.long.minutes, 1, LONGEST, 'long.minutes'); long = { minutes, tables: number(r.long.tables ?? 10, 1, 10, 'long.tables'), runner: one(r.long.runner ?? 'windows-latest', RUNNERS, 'long.runner'), guard: one(r.long.guard ?? false, [true, false], 'long.guard') ? 'on' : 'off' } }
@@ -49,7 +50,7 @@ function verdict(folder, needs) {
   })
 }
 
-module.exports = { plan, differences, verdict }
+module.exports = { BUTTONS, plan, differences, verdict }
 
 if (require.main === module) {
   const [what, ...args] = process.argv.slice(2), stop = (text) => { console.error(text); console.log('::error title=request::' + text.replaceAll('\n', ' ')); process.exit(1) }
