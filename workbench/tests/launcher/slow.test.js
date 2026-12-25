@@ -7,8 +7,9 @@ module.exports = [
   ['the service never gets ready', async (t) => {
     t.mode('never-ready'); const l = t.start(await t.folder())
     const slow = await l.until('a first word', (w) => /This takes longer than usual/.test(w.body), 14000); assert.match(slow.all, /Poker service\nStarting/)
-    const v = await l.until('the end of the patience', (w) => w.headline === 'The poker service did not start in time', 40000), waited = (performance.now() - l.began) / 1000
-    assert.ok(waited > 40 && waited < 46, waited + ' s'); assert.match(v.body, /ended after 40 seconds\. The PC may be very busy\./); assert.deepEqual(v.buttons, [BUTTON.retry, BUTTON.logs, BUTTON.repair, BUTTON.exit]); assert.equal(l.services().length, 1)
+    const v = await l.until('the end of the patience', (w) => w.headline === 'The poker service did not start in time', 40000), log = l.log(), at = (what) => Date.parse(new RegExp('^(.{23})  ' + what, 'm').exec(log)[1].replace(' ', 'T'))
+    const waited = (at('The service did not get ready in time') - at('Service started')) / 1000      // the check of the files before that takes long on a busy computer
+    assert.ok(waited > 39.9 && waited < 43, waited + ' s'); assert.match(v.body, /ended after 40 seconds\. The PC may be very busy\./); assert.deepEqual(v.buttons, [BUTTON.retry, BUTTON.logs, BUTTON.repair, BUTTON.exit]); assert.equal(l.services().length, 1)
     assert.equal(processesOf(t.home).filter((p) => p.line.includes('node.exe')).length, 0)
     t.mode(''); await l.click('retry'); await l.ready(); await l.close(); assert.equal(await l.end(), 0)
     return waited.toFixed(1) + ' s'

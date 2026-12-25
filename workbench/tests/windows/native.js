@@ -30,6 +30,10 @@ const probe = (...args) => execFileSync(process.env.EMW_PROBE, args.map(String),
 const processes = (text = '') => JSON.parse(probe('processes', text))
 /** The processes of a program folder. */
 const below = (folder, list = processes()) => list.filter((p) => p.file.toLowerCase().startsWith(path.resolve(folder).toLowerCase() + '\\'))
+/** Windows only: the windows of our launcher: [{ process, title, visible, minimised, parts }]. */
+const launchers = () => JSON.parse(probe('list'))
+/** Windows only: closes the windows of a browser, as with the cross in the corner. */
+const closeBrowser = (id) => { probe('close-browser', id) }
 /** Ends processes; one that is gone meanwhile is fine. */
 const kill = (list) => { for (const p of list) try { process.kill(p.id ?? p, 'SIGKILL') } catch { /* gone */ } }
 
@@ -69,4 +73,4 @@ const page = (url) => new Promise((resolve, reject) => { http.get(url, (r) => { 
 /** A browser for the tests: Chromium on Linux, Microsoft Edge on Windows. The package needs no browser of its own for that. */
 const browser = () => { let p; try { p = require('playwright') } catch { p = require('playwright-core') } return p.chromium.launch(WIN ? { channel: 'msedge' } : {}) }
 
-module.exports = { WIN, IN_WINE, WHERE, ANYWHERE, toWindows, command, environment, probe, processes, below, kill, remove, place, mirror, copy, takeAway, unzip, shot, page, browser }
+module.exports = { WIN, IN_WINE, WHERE, ANYWHERE, toWindows, command, environment, probe, processes, below, launchers, closeBrowser, kill, remove, place, mirror, copy, takeAway, unzip, shot, page, browser }

@@ -139,6 +139,20 @@ const parts = {
   async '"Close the app" in the dashboard ends every part'() {
     await p.page.click('#leave-ask'); await p.page.click('#leave-yes'); const from = Date.now(), code = await Promise.race([p.launcher.ended, wait(15000).then(() => 'still running')]); assert.equal(code, 0); await gone(); assert.deepEqual(p.trouble, []); await p.page.context().close(); return { ms: Date.now() - from }
   },
+  // As people do it: Windows opens the shortcut, and nothing of this test is in the way, neither an address file nor "no browser".
+  async 'a double click on the shortcut starts the app with its own window; when that is closed, every part ends'() {
+    const link = shortcuts().find((f) => path.basename(path.dirname(f)) === 'Desktop'), notes = path.join(LOCAL_DATA, 'logs', 'launcher.log'), before = fs.statSync(notes).size, said = () => fs.readFileSync(notes).subarray(before).toString(), q = Object.assign(new Program(), { folder: PROGRAM, data: LOCAL_DATA })
+    const soon = async (what, ms, look) => { for (const end = Date.now() + ms; ; await wait(200)) { const found = look(); if (found) return found; if (Date.now() > end) throw new Error('Not within ' + ms / 1000 + ' s: ' + what) } }
+    try {
+      const from = Date.now(), real = WIN && !native.IN_WINE; assert.ok(link, 'no shortcut on the desktop: ' + shortcuts())
+      if (real) start([path.join(process.env.SystemRoot, 'explorer.exe'), link]); else start(['start', toWindows(link)])     // in Wine, "start" does what Explorer does
+      await soon('the service is ready', 60000, () => /Service ready on port/.test(said())); const readyMs = Date.now() - from, running = ours().map((x) => x.name).sort(); assert.equal(running.filter((n) => n === EXE).length, 1)
+      if (!real) { await soon('the launcher tries a browser', 15000, () => /Dashboard opened in the standard browser|No browser could be started/.test(said())); await q.quit(); return { readyMs, running, browser: 'none in Wine, so the page was not opened here' } }
+      const edge = await soon('Microsoft Edge with our page', 30000, () => native.processes('--app=http://127.0.0.1:').find((x) => /^msedge\.exe$/i.test(x.name)))
+      await soon('the page has connected, and the window of the launcher makes room for it', 30000, () => native.launchers().some((w) => w.minimised)); const openMs = Date.now() - from; await wait(2000); await picture('double-click')
+      native.closeBrowser(edge.id); await gone(30000); await soon('Microsoft Edge has ended', 20000, () => !native.processes(path.join(LOCAL_DATA, 'browser')).length); return { readyMs, openMs, running, browser: 'Microsoft Edge' }
+    } catch (e) { e.message += '\n' + said(); await q.quit().catch(() => native.kill(ours().map((x) => x.pid))); throw e }
+  },
   async 'damaged and missing files are repaired at the next start, the last choices are there again, and the saved game goes on'() {
     const lost = ['app/service/session.js', 'app/ui/app.js', 'app/solver/mwcli.exe', ...DATA]; for (const f of lost) fs.rmSync(path.join(PROGRAM, f)); fs.appendFileSync(path.join(PROGRAM, 'app/service/main.js'), '// changed'); p = await Program.start(PROGRAM); const v = await p.until((x) => x.solver.status === 'ready')
     assert.equal(v.files.ok, true); assert.deepEqual([...v.files.restored].sort(), [...lost, 'app/service/main.js'].sort()); assert.equal(v.settings.last.mode, 'cash'); assert.equal(v.session.state, 'idle')
@@ -170,7 +184,7 @@ const parts = {
     const from = Date.now(); let detail = null, error = null
     try { detail = (await run()) || null } catch (e) { error = e; failed++ }
     results.push({ name, ok: !error, seconds: +((Date.now() - from) / 1000).toFixed(1), ...(detail ? { detail } : {}), ...(error ? { error: String(error.stack || error).slice(0, 4000) } : {}) })
-    console.log((error ? 'FAIL ' : 'ok   ') + name + ' (' + results.at(-1).seconds + ' s) ' + (detail ? JSON.stringify(detail).slice(0, 500) : '') + (error ? '\n' + results.at(-1).error : '')); if (error) await picture('failed-' + results.length).catch(() => {}); if (error && !/portable/.test(name)) break
+    console.log((error ? 'FAIL ' : 'ok   ') + name + ' (' + results.at(-1).seconds + ' s) ' + (detail ? JSON.stringify(detail).slice(0, 500) : '') + (error ? '\n' + results.at(-1).error : '')); if (error) await picture('failed-' + results.length).catch(() => {}); if (error && !/portable|double click/.test(name)) break
   }
   const all = Object.keys(parts).length; if (OUT) fs.writeFileSync(OUT, JSON.stringify({ environment: WHERE, when: new Date().toISOString(), release: fs.readdirSync(RELEASE), tables: TABLES, passed: results.length - failed, failed, notRun: all - results.length, results }, null, 1) + '\n')
   await (await browserReady).close(); server('-k'); if (screen) screen.kill(); console.log(failed ? 'FAILED' : results.length + ' of ' + all + ' parts passed (' + WHERE + ')'); process.exit(failed ? 1 : 0)
