@@ -1,7 +1,7 @@
 'use strict'
 // What the tests of the study part share: hands of the simulator in the form of the library, a solver that starts the real program, one that answers as it is told,
 // and small stand-ins for the parts of the library that belong to others (store, jobs, hands, ranges). Their forms are those of the agreement between the parts.
-const { spawn } = require('node:child_process'), path = require('node:path')
+const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { GameTable } = require('../../app/service/table.js'), { payoutsOf, PRIZES } = require('../../app/service/config.js'), { UserError, Refusal } = require('../../app/service/errors.js')
 const { play, Luck } = require('../core/hands.js')
 
@@ -71,4 +71,76 @@ class Real {
   }
 }
 
-module.exports = { inputs, needs, EXE, GAMES, games, hands, rulesOf, libraryHand, Real, Luck, refused, UserError, Refusal }
+/** A solver that answers as a function tells it: reply(q, n) -> the answer (or a promise), or it throws. Like the real one it can be withdrawn at any time. */
+class Told {
+  constructor(reply, { slots = 4, build = 'told' } = {}) { this.reply = reply; this.slots = slots; this.build = build; this.asked = []; this.open = 0; this.most = 0 }
+  status() { return { status: 'ready', text: 'Ready', version: '5.41', build: this.build, slots: this.slots } }
+  async ask(q) {
+    this.asked.push(q); this.open++; this.most = Math.max(this.most, this.open)
+    try {
+      if (q.signal?.aborted) throw refused('aborted', 'The question was withdrawn')
+      return await Promise.race([(async () => this.reply(q, this.asked.length))(), new Promise((_, reject) => q.signal?.addEventListener('abort', () => reject(refused('aborted', 'The question was withdrawn')), { once: true }))])
+    } finally { this.open-- }
+  }
+}
+
+// ------------------------------------------------------------------ the other parts of the library
+
+/** A file of the library when it is there, else the stand-in: so these tests use the real parts as soon as all of them are in one place. */
+const real = (name, standIn) => fs.existsSync(path.join(__dirname, '../../app/service/library', name)) ? require('../../app/service/library/' + name) : standIn
+const copy = (x) => JSON.parse(JSON.stringify(x))
+
+class Shelf {
+  #all = new Map(); #next = 0
+  constructor({ most = Infinity } = {}) { this.most = most; this.problem = null }
+  get count() { return this.#all.size }
+  list() { return [...this.#all.values()].reverse() }
+  get(id) { return this.#all.has(id) ? copy(this.#all.get(id)) : null }
+  put(record) { const id = record.id ?? (++this.#next).toString(16).padStart(8, '0'); if (!this.#all.has(id) && this.count >= this.most) throw new UserError('library-full', 'The study library is full.'); this.#all.set(id, copy({ ...record, id })); return id }
+  change(id, fields) { if (!this.#all.has(id)) return null; this.#all.set(id, copy({ ...this.#all.get(id), ...fields, id })); return this.get(id) }
+  remove(ids) { return ids.filter((id) => this.#all.delete(id)).length }
+  async flush() {} async idle() {} async close() {}
+}
+class Row {
+  #jobs = new Map(); #work = Promise.resolve(); #next = 0
+  add({ what, text, work }) {
+    const id = 'job' + ++this.#next, job = { id, what, text, state: 'waiting', progress: 0, stop: new AbortController(), said: [] }; this.#jobs.set(id, job)
+    this.#work = this.#work.then(async () => {
+      if (job.stop.signal.aborted) { job.state = 'cancelled'; return }
+      job.state = 'running'
+      try { job.result = await work({ signal: job.stop.signal, progress: (part, said) => { job.progress = part; if (said) { job.text = said; job.said.push(said) } } }); job.state = job.stop.signal.aborted ? 'cancelled' : 'done' } catch (e) { job.state = job.stop.signal.aborted ? 'cancelled' : 'failed'; job.error = e }
+    })
+    return id
+  }
+  state(id) { const x = this.#jobs.get(id); return x ? { state: x.state, text: x.text, progress: x.progress } : null }
+  result(id) { const x = this.#jobs.get(id); if (x?.state === 'failed') throw x.error; return x?.state === 'done' ? x.result : null }
+  cancel(id) { this.#jobs.get(id)?.stop.abort(); return true }
+  halt() { for (const id of this.#jobs.keys()) this.cancel(id); return this.idle() }
+  idle() { return this.#work }
+}
+/** Text to weights: "QQ+, AKs:0.5, KhQh" (only what these tests need). */
+function readRange(text) {
+  const R = '23456789TJQKA', S = 'cdhs', weights = new Float64Array(1326), put = (a, b, w) => { const [x, y] = a > b ? [a, b] : [b, a]; weights[x * (x - 1) / 2 + y] = w }
+  for (const item of text.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const [, hand, plus, w = '1'] = /^([2-9TJQKA][cdhs]?[2-9TJQKA][cdhs]?[so]?)(\+)?(?::([\d.]+))?$/.exec(item) || (() => { throw new UserError('bad-range', '"' + item + '" is not a hand.') })()
+    if (/[cdhs]/.test(hand[1])) { put(R.indexOf(hand[0]) * 4 + S.indexOf(hand[1]), R.indexOf(hand[2]) * 4 + S.indexOf(hand[3]), Number(w)); continue }
+    const a = R.indexOf(hand[0]), b = R.indexOf(hand[1]), kind = hand[2]
+    for (let i = 0; i < (plus ? 13 : 1); i++) { const x = a === b ? a + i : a, y = b + i; if (x > 12 || (a !== b && y >= a)) break; for (let s = 0; s < 4; s++) for (let t = 0; t < 4; t++) if (x === y ? s < t : !kind || (s === t) === (kind === 's')) put(x * 4 + s, y * 4 + t, Number(w)) }
+  }
+  return { weights, text }
+}
+
+/** The study part with everything around it. hands: a list of hands of the library. */
+function library(solver, { hands = [], most, log = [] } = {}) {
+  const { Jobs } = real('jobs.js', { Jobs: Row }), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-study-')), stores = [], jobs = new Jobs()
+  const store = (name, o) => { const { Store } = real('store.js', { Store: Shelf }), s = new Store({ dir, name, ...o, ...(most ? { most } : {}) }); stores.push(s); return s }
+  const list = new Map(hands.map((h) => [h.id, h])), changed = []
+  const ctx = { dir, solver, jobs, store, UserError, log: (x) => log.push(x), changed() {}, parts: { ranges: { readRange }, hands: { get: (id) => list.has(id) ? copy(list.get(id)) : null, change: (id, fields) => { changed.push([id, copy(fields)]); list.set(id, { ...list.get(id), ...copy(fields) }); return copy(list.get(id)) } } } }
+  const study = require('../../app/service/library/study.js').create(ctx); ctx.parts.study = study
+  const call = async (name, body = {}) => study.routes[name](name.startsWith('GET') ? new URLSearchParams(body) : body)
+  /** Waits for a job and returns what it found, as the page would see it. */
+  const finished = async ({ job }) => { for (;;) { const x = await call('GET /api/library/calculation', { id: job }); if (!x.job) return x; await new Promise((go) => setTimeout(go, 5)) } }
+  return { ctx, study, jobs, call, finished, log, changed, hand: (id) => list.get(id), async close() { await jobs.halt(); await study.close(); for (const s of stores) await s.close(); fs.rmSync(dir, { recursive: true, force: true }) } }
+}
+
+module.exports = { inputs, needs, EXE, GAMES, games, hands, rulesOf, libraryHand, Real, Told, library, readRange, Luck, refused, UserError, Refusal }

@@ -30,11 +30,11 @@ function noiseOf(answer, a, b, pot, rate = 1) {
 
 /**
  * Judges the action that was taken. answer: in the common form, taken: { type, amount }, bb and pot in chips, rate: with prizes, what one chip is worth here in the unit of the answer (chipValue).
- * most: a raise above it is the same bet as this one (spot.play: cap). Returns
+ * most: a raise above it is the same bet as this one (spot.play: cap). open: nobody has bet yet, so a raise is called a bet. Returns
  *   word (best, fine, small, mistake, big), sure ('sure', 'likely', or null when no mistake is claimed), loss (big blinds, or percent of the prizes), noise (the same unit), lossBB (big blinds in any case),
  *   lossPot (part of the pot), score (0 to 100), best and taken (the choices of the answer), share (per mille, how often the solver does the same; null when it does not tell) and words.
  */
-function judge({ answer, taken, bb, pot, rate = 1, most = Infinity }) {
+function judge({ answer, taken, bb, pot, rate = 1, most = Infinity, open = answer.choices.some((x) => x.type === 'check') }) {
   const same = (x) => x.type === taken.type && (x.type !== 'raise' || Math.min(x.amount, most) === Math.min(taken.amount, most)), prize = answer.unit === 'prize'
   const own = answer.choices.find(same); if (!own) throw new RangeError('The action to judge is not one of the choices')
   if (prize && !(rate > 0)) throw new RangeError('The value of a chip is missing')
@@ -43,23 +43,27 @@ function judge({ answer, taken, bb, pot, rate = 1, most = Infinity }) {
   const word = own === best || lost <= 2 * noise + EPS || share >= OFTEN ? 'best' : upTo(LIMITS.fine) || share >= SOMETIMES ? 'fine' : upTo(LIMITS.small) ? 'small' : upTo(LIMITS.mistake) ? 'mistake' : 'big'
   const sure = word === 'best' ? null : lost > 3 * noise ? 'sure' : 'likely', unit = prize ? PRIZE_POOL / 100 : bb
   return { word, sure, loss: lost / unit, noise: noise / unit, lossBB: chips / bb, lossPot: pot > 0 ? chips / pot : 0, score: word === 'best' ? 100 : 100 * (1 - Math.min(1, chips / (bb + 0.25 * pot))), best, taken: own, share,
-    words: words({ word, sure, lost, noise, share, best, own, bb, prize, learned: answer.learned }) }
+    words: words({ word, sure, lost, noise, share, best: doing(best, bb, open), own: own === best, bb, prize, learned: answer.learned }) }
 }
 
 const amount = (x, bb, prize) => prize ? (x / (PRIZE_POOL / 100)).toFixed(2) + ' % of the prizes' : inBlinds(x, bb)
-const doing = (x, bb) => x.type === 'raise' ? 'betting ' + inBlinds(x.amount, bb) : x.type === 'call' ? 'calling' : x.type === 'check' ? 'checking' : 'folding'
+const doing = (x, bb, open) => x.type === 'raise' ? (open ? 'betting ' : 'raising to ') + inBlinds(x.amount, bb) : x.type === 'call' ? 'calling' : x.type === 'check' ? 'checking' : 'folding'
 
 /** The judgement in a sentence or two, for somebody who has just begun. */
 function words({ word, sure, lost, noise, share, best, own, bb, prize, learned }) {
   const often = share >= 10 ? ' The solver does the same in ' + Math.round(share / 10) + ' of 100 cases.' : '', doubt = learned === false ? ' The solver has never learned such a situation, so take this with care.' : ''
-  if (word === 'best') return (own === best ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + doing(best, bb) + '.' : 'Good: ' + doing(best, bb) + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver plays it both ways.') + often + doubt
-  return TITLE[word] + ': ' + doing(best, bb) + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + doubt
+  if (word === 'best') return (own ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' : 'Good: ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver plays it both ways.') + often + doubt
+  return TITLE[word] + ': ' + best + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + doubt
 }
 
-/** The mean score of several judged decisions, what they cost together in big blinds, and how many there are of each word. */
+/**
+ * The mean score of several judged decisions, what they cost together in big blinds, and how many there are of each word. A decision with the word "best" costs nothing: its difference is chance or a matter of
+ * taste, and adding up such differences, which are never below zero, would make losses out of nothing. worst: the one with the gravest word, and of these the most expensive one; null when no mistake was found.
+ */
 function total(list) {
-  const count = Object.fromEntries(WORDS.map((w) => [w, 0])); for (const x of list) count[x.word]++
-  return { decisions: list.length, score: list.length ? sum(list.map((x) => x.score)) / list.length : null, loss: sum(list.map((x) => x.lossBB)), count }
+  const count = Object.fromEntries(WORDS.map((w) => [w, 0])), grave = (x) => WORDS.indexOf(x.word); for (const x of list) count[x.word]++
+  return { decisions: list.length, score: list.length ? sum(list.map((x) => x.score)) / list.length : null, loss: sum(list.map((x) => x.word === 'best' ? 0 : x.lossBB)), count,
+    worst: list.filter((x) => grave(x) > 1).reduce((a, x) => !a || grave(x) > grave(a) || (grave(x) === grave(a) && x.lossBB > a.lossBB) ? x : a, null) }
 }
 
 // ------------------------------------------------------------------ what a chip is worth in prize money
