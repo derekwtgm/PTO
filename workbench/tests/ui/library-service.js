@@ -161,11 +161,11 @@ class Library {
     }
     return null
   }
-  /** Text in: every line "hand" is one, "same" is one that is there already, everything else cannot be read. */
+  /** Text in: every line "hand" or "hand 7" is one, "same" is one that is there already, everything else cannot be read. */
   read(text) {
-    const ids = [], skipped = []; let same = 0
-    const fresh = this.played({ mode: 'cash', seats: 6, tables: 1, seed: 900 + this.number }, text.split('\n').filter((x) => x.trim() === 'hand').length)
-    text.split('\n').forEach((line, i) => { const word = line.trim(); if (word === 'hand') { const one = fresh.shift(), hero = one.hand.players[0].seat; ids.push(this.keep(one, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000 })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
+    const ids = [], skipped = [], one = /^hand( \d+)?$/; let same = 0
+    const fresh = this.played({ mode: 'cash', seats: 6, tables: 1, seed: 900 + this.number }, text.split('\n').filter((x) => one.test(x.trim())).length)
+    text.split('\n').forEach((line, i) => { const word = line.trim(); if (one.test(word)) { const next = fresh.shift(), hero = next.hand.players[0].seat; ids.push(this.keep(next, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000 })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
     if (ids.length) this.changed()
     return { added: ids.length, same, skipped, ids }
   }

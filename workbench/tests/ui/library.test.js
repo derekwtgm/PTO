@@ -219,6 +219,27 @@ for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], 
   }
 })
 
+// Every hand of this text takes a little more than one MB, so three of them fit into a request.
+ui('a file that is too large for one request is read in parts, each with whole hands; the lines are those of the file', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); await d.page.click('#library-add'); const room = (' '.repeat(999) + '\n').repeat(1010), big = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'hand ' + i + '\n' + room + (i === 5 ? 'nothing\n' : '') + '\n').join(''), at = big.split('\n').indexOf('nothing') + 1, sent = () => posted(d, 'import').map((x) => x.text)
+  await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', '8 hands were added and 1 part of the text could not be used.')
+  assert.deepEqual(sent().map((x) => x.match(/hand \d/g)), [['hand 1', 'hand 2', 'hand 3'], ['hand 4', 'hand 5', 'hand 6'], ['hand 7', 'hand 8']]); assert.equal(sent().join(''), big); assert.deepEqual((await d.page.locator('.left-out li').allInnerTexts()).map(plain), ['big.txt, line ' + at.toLocaleString('en-US') + ' This is not the beginning of a hand.'])
+  // while it is read, the page says how far it is
+  let free, n = 0; const gate = new Promise((r) => { free = r }), answer = d.f.answer.bind(d.f); d.f.answer = async (req, res) => { if (req.url.endsWith('/import') && ++n === 2) await gate; return answer(req, res) }
+  await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', 'Part 2 of 3 of "big.txt" is being read.'); await d.clean('a large file'); free(); await d.says('.library-add .note', '8 hands were added')
+  // another kind of file: after the first part it is clear that nothing can be used
+  d.f.library.read = () => ({ added: 0, same: 0, skipped: [{ line: 1, reason: 'No hand was found here.' }], ids: [] }); const before = sent().length; await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', '1 part of the text could not be used.'); assert.equal(sent().length, before + 1)
+})
+
+test('a large text is cut only where a hand begins, and nothing gets lost', async () => {
+  const { cut } = await import('../../app/ui/library.js'), size = (x) => Buffer.byteLength(x), hand = (i) => 'Hand #' + i + ': Hold\'em\r\nSeat 1: Zoë (100 in chips)\r\n\r\nSeat 2: b (100 in chips)\r\n\r\n\r\n', text = Array.from({ length: 50 }, (_, i) => hand(i + 1)).join('')
+  assert.deepEqual(cut(text), [{ text, line: 0 }]); const parts = cut(text, 1000); assert.ok(parts.length > 4); assert.equal(parts.map((x) => x.text).join(''), text); for (const p of parts) { assert.ok(size(p.text) <= 1000 && p.text.startsWith('Hand #'), p.text.slice(0, 40)); assert.equal(text.split('\n')[p.line], p.text.split('\n')[0]) }
+  // the file of the app: a hand in each line, and lines that look like the beginning of a hand mean nothing there
+  const own = '{"format":"x","hands":[\n' + Array.from({ length: 40 }, (_, i) => JSON.stringify({ id: i, note: 'é'.repeat(20) })).join(',\n') + '\n]}\n', some = cut(own, 300); assert.ok(some.length > 5); assert.equal(some.map((x) => x.text).join(''), own); for (const p of some) { assert.ok(size(p.text) <= 300); assert.equal(own.split('\n')[p.line], p.text.split('\n')[0]) }
+  // no place to cut, or a hand that is too large itself: it stays in one piece, and the page refuses it
+  assert.deepEqual(cut('a'.repeat(500), 100), [{ text: 'a'.repeat(500), line: 0 }]); const odd = cut(hand(1) + '\r\nHand #2: x\r\n' + 'b'.repeat(300) + '\r\n\r\n' + hand(3), 200); assert.deepEqual(odd.map((x) => /#(\d)/.exec(x.text)[1]), ['1', '2', '3']); assert.ok(size(odd[1].text) > 200)
+})
+
 test('what a file says is read in every usual way of writing letters', async () => {
   const { decode } = await import('../../app/ui/library.js'), bytes = (s, kind) => new Uint8Array(Buffer.from(s, kind))
   assert.equal(decode(bytes('Ä 10 €', 'utf8')), 'Ä 10 €'); assert.equal(decode(new Uint8Array([255, 254, ...bytes('Ä 1', 'utf16le')])), 'Ä 1'); assert.equal(decode(new Uint8Array([254, 255, 0, 196, 0, 49])), 'Ä1'); assert.equal(decode(new Uint8Array([0x80, 0x31, 0xe4])), '€1ä'); assert.equal(decode(new Uint8Array([])), '')

@@ -82,7 +82,7 @@ function createWork({ tell, online }) {
 
 // ---- the part "Hands"
 
-const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, LARGEST = 4e6      // hands on a page; how soon the list is asked for again after a change and after a failure; how large a text with hands may be
+const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, LARGEST = 4e6, FILE = 1e8      // hands on a page; how soon the list is asked for again after a change and after a failure; how large a text for one request and a file with hands may be
 const SORTS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['added', 'Added last'], ['pot', 'Largest pot'], ['won', 'Largest win'], ['lost', 'Largest loss'], ['loss', 'Largest mistake']]
 const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'], ['30', 'In the last 30 days'], ['365', 'In the last 12 months']], MISTAKES = [['', 'Any'], ['0.5', '0.5 BB or more'], ['2', '2 BB or more'], ['5', '5 BB or more'], ['10', '10 BB or more']]
 
@@ -231,6 +231,22 @@ export function decode(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return new TextDecoder('windows-1252').decode(bytes) }
 }
 
+const bytesOf = (text) => new TextEncoder().encode(text).length
+/**
+ * A text that is too large for one request, cut where a hand begins: [{ text, line }], line = so many lines stand before this part. A file that the app has written has one hand
+ * in each line. In other texts an empty line stands before a hand. So everything that was saved here can be read again, also a whole library.
+ */
+export function cut(text, most = LARGEST) {
+  if (bytesOf(text) <= most) return [{ text, line: 0 }]
+  const own = /^[\s\ufeff]*[[{]/.test(text), lines = text.split('\n'), out = []; let from = 0, start = 0, size = 0, since = 0      // start: the last line where a hand begins; since: the bytes from there on
+  lines.forEach((line, n) => {
+    if (n > from && (own || (!lines[n - 1].trim() && /\d/.test(line) && /#|hand|game/i.test(line)))) { start = n; since = 0 }
+    const more = bytesOf(line) + 1; size += more; since += more
+    if (size > most && start > from) { out.push({ text: lines.slice(from, start).join('\n') + '\n', line: from }); from = start; size = since }
+  })
+  return [...out, { text: lines.slice(from).join('\n'), line: from }]
+}
+
 /** Hands from a text or from files. The page reads the files itself, and the app gets only what stands in them. done(): something may have been added. leave(fresh): back to the list; fresh: show what was added first. */
 function createAdder({ tell, online, done, leave }) {
   const text = el('textarea', { id: 'add-text', rows: '9', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'add-hint add-problem' }), problem = el('p', { class: 'problem', id: 'add-problem', role: 'alert', hidden: true })
@@ -239,19 +255,23 @@ function createAdder({ tell, online, done, leave }) {
   const back = el('button', { type: 'button', class: 'btn', id: 'add-back', onclick: () => leave(false) }, icon('back'), el('span', {}, 'Back to the list')), seeThem = el('button', { type: 'button', class: 'btn', id: 'add-show', hidden: true, onclick: () => leave(true) }, 'Show the added hands')
   const result = el('p', { class: 'note', role: 'status' }), left = el('ul', { class: 'left-out', 'aria-label': 'What was left out' }), rest = el('p', { class: 'hint', hidden: true })
   const node = el('section', { class: 'panel library-add', hidden: true, 'aria-label': 'Add hands' }, el('div', { class: 'library-head' }, el('h2', {}, 'Add hands'), back), el('p', { id: 'add-hint' }, 'Paste the text of finished hands, as many poker programs save them, or choose the files. Files that were saved here can be read again too. Only no-limit hold\'em with 2 to 8 players can be added.'),
-    el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Up to 4 MB at once')), file, el('div', { class: 'row' }, result, seeThem), left, rest)
+    el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Large files take a while.')), file, el('div', { class: 'row' }, result, seeThem), left, rest)
   const wrong = (words) => { put(problem, words); show(problem, !!words); attr(text, 'aria-invalid', words ? 'true' : null) }
 
-  const tooLarge = (name) => new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than 4 MB. Divide it, and add the parts one after the other.')
+  const tooLarge = (name, most) => new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than ' + most + ' MB. Divide it, and add the parts one after the other.')
 
   /** Texts one after the other. What was added before one of them failed stays, and is told. */
   async function run(sources) {
     const sum = { added: 0, same: 0, skipped: [] }; wrong(''); put(result, ''); keyed(left, [], null, null)
     try {
       for (const { name, size = 0, read } of sources) {
-        if (size > 2 * LARGEST) throw tooLarge(name)      // with two bytes for a letter a file can be twice as large as its text
-        const words = await read(); if (new Blob([words]).size > LARGEST) throw tooLarge(name)
-        const got = obj(await post('/api/library/import', { text: words }, 120000)); sum.added += num(got.added) ?? 0; sum.same += num(got.same) ?? 0; sum.skipped.push(...arr(got.skipped).map((x) => ({ ...obj(x), name })))
+        if (size > FILE) throw tooLarge(name, 100)
+        const all = cut(await read()); if (all.some((x) => bytesOf(x.text) > LARGEST)) throw tooLarge(name, 4)
+        for (const [i, { text: words, line }] of all.entries()) {
+          if (all.length > 1) put(result, 'Part ' + (i + 1) + ' of ' + all.length + (name ? ' of "' + name + '"' : '') + ' is being read.')
+          const got = obj(await post('/api/library/import', { text: words }, 120000)), odd = arr(got.skipped).map((x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name })), added = num(got.added) ?? 0, same = num(got.same) ?? 0
+          sum.added += added; sum.same += same; sum.skipped.push(...odd); if (!added && !same && odd.length < 2) break      // not one hand in so much text: it is another kind of file, or the library is full
+        }
       }
       if (sources[0].name === '' && !sum.skipped.length && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
     } catch (e) { wrong(e.message); if (!(e instanceof AppError)) throw e } finally {
