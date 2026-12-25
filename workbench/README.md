@@ -30,9 +30,9 @@ See `docs/BUILD.md` (in the Git repository: `installer/BUILD.md`). In short, on 
     node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder>
 
 This runs ten groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
-what can be added: two long runs, and a measurement of how the solver plays. The tests of the earlier versions have a
-program of their own, `tests/regression/run.js`. The tests of the dashboard also need Playwright with its Chromium (used
-here: 1.63), found through `NODE_PATH`; the app itself does not.
+what can be added: two long runs, a measurement of how the solver plays, and matches against other players. The tests of
+the earlier versions have a program of their own, `tests/regression/run.js`. The tests of the dashboard also need
+Playwright with its Chromium (used here: 1.63), found through `NODE_PATH`; the app itself does not.
 **None of this replaces a test on a real Windows PC:** the app has "Test this PC" for that, on its page Check & repair.
 
 ## Limits that are intended
@@ -49,6 +49,6 @@ here: 1.63), found through `NODE_PATH`; the app itself does not.
   exact solutions (except for one small game that has one). It knows few bet sizes, puts similar situations and hands
   together, and expects everybody to play like itself. Where prize money counts, its opponents still play for chips.
   How it was learned and measured is in `solver/README.md`.
-- **Not taken over from the older versions:** breaks in blind plans and a straddle by others than the player after the big
-  blind (6.6), the study library, training kits and the card groups that a user can give to each opponent (6.9, 6.10). The
-  old folders still have all of it.
+- **Not taken over from the older versions:** blind levels by the clock, breaks, a straddle of more than two big blinds,
+  buying in by hand, and players who come, leave or sit out in a cash game (6.6), the study library, training kits and the
+  card groups that a user can give to each opponent (6.9, 6.10). The old folders still have all of it.

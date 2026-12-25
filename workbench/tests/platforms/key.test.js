@@ -19,6 +19,7 @@ test('a platform that repeats the key in all its messages cannot make the progra
     'identifiers': async (r) => { r.socket.say(say.connected(), { ...say.joined(), table_id: x }, { ...say.start(), hand_id: x }, { ...say.state(), hand_id: x, table_id: x }, { ...say.turn(), hand_id: x, table_id: x, turn_token: 'short' }); await settle(); r.socket.end(1000, x) },
     'the action is refused': async (r) => { r.socket.say(say.connected(), say.joined(), say.start(), say.state(), say.turn()); await settle(); r.socket.say({ type: 'action_rejected', reason: x }) },
     'a strange field': (r) => r.socket.say(say.connected(), { ...say.start(), hand_id: { [x]: x } }),
+    'an action we do not know': async (r) => { r.socket.say(say.connected(), say.joined(), say.start(), say.state(), { ...say.turn(), valid_actions: [{ action: 'fold' }, { action: 'call', amount: 20 }, { action: x }] }); await settle() },
   })) {
     const r = rig({ behave: () => ({ reply: answer('call') }) }), going = r.p.connect(KEY)
     await flow(r); r.p.disconnect(); r.socket.sent = r.socket.sent.map(({ hand_id, ...m }) => m)      // the platform's own words go back to it

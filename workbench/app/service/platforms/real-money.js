@@ -35,7 +35,7 @@ const TEXT = /\b(?:messages?|texts?|notes?|descriptions?|about|info|news|notices
 const CODES = new Set(('aed afn amd ang aoa ars aud awg azn bam bbd bdt bgn bhd bif bmd bnd bob brl bsd btn bwp byn bzd cad cdf chf clp cny cop crc cup cve czk djf dkk dop dzd egp ern etb eur fjd fkp gbp gel ghs gip gmd gnf gtq gyd hkd hnl htg huf idr ils inr iqd irr isk jmd jod jpy kes kgs khr kmf kpw krw kwd kyd kzt lak lbp lkr lrd lsl lyd mad mdl mga mkd mmk mnt mop mru mur mvr mwk mxn myr mzn nad ngn nio nok npr nzd omr pab pen pgk php pkr pln pyg qar ron rsd rub rwf sar sbd scr sdg sek sgd shp sle sos srd ssp stn svc syp szl thb tjs tmt tnd try ttd twd tzs uah ugx usd uyu uzs ves vnd vuv wst xaf xcd xof xpf yer zar zmw zwl ' +
   'btc xbt mbtc ubtc wbtc sat sats satoshi cents eth weth ether sol usdt usdc busd tusd fdusd pyusd eurc dai ltc bch xrp doge bnb matic pol avax trx ton ada fiat crypto stablecoin cash real rmb yen yuan rubles dollars euros pounds $ \u20ac \u00a3').split(' '))
 const SIGN = '\\p{Sc}', CODE = '(?:usd[ct]?|eurc?|gbp|jpy|cny|inr|brl|cad|aud|nzd|chf|sek|nok|dkk|pln|czk|huf|mxn|krw|thb|vnd|zar|rub|btc|sats|eth|(?:us )?dollars?|euros?|rupees?|cents?|bitcoins?)'
-const CURRENCY = /\b(?:currency|currencies|ccy|denominated in|denomination|denom)\b|^(?:money|chips?)(?: (?:type|kind|unit|symbol))?$|^type of (?:money|chips)$/      // may be a text
+const CURRENCY = /\b(?:currency|currencies|ccy|denominated in|denomination|denom|settle(?:ment|d in))\b|^(?:money|chips?)(?: (?:type|kind|unit|symbol))?$|^type of (?:money|chips)$/      // may be a text
 const UNIT = /^(?:(?:chips?|money|table|game|stakes?|settlement|base) )*(?:token|asset|coin|unit|symbol)(?: (?:code|symbol))?$/      // a code or nothing
 const MENTIONED = new RegExp(SIGN + '|\\b(?:' + CODE + '|fiat|crypto|real|cash(?! (?:games?|tables?)\\b))\\b', 'gu'), A_CODE = new RegExp('\\b' + CODE + '\\b')
 const STAKES = /\b(?:stakes?|blinds?|limits?|buy ?ins?)$/                                          // here a code alone is enough: "No limit, USD"
@@ -53,7 +53,7 @@ const REAL = /\breal (?:money|cash|stakes|funds)\b/
 const FLAG = /\breal (?:money|cash|stakes|funds)\b|\bcash value$|^(?:is |uses? |for )?real(?: (?:chips|play|table|game|mode))?$/      // "real_money": true
 const PLAY = /^(?:is )?(?:(?:table|game|chips) )?(?:is |are |uses? |for |with )?(?:play (?:money|chips)|virtual(?: (?:money|chips|currency))?)(?: (?:only|table|game|mode|enabled))?$/      // "play_money": false
 const SWITCH = /^(?:is |are |uses? |for )|(?:only|table|game|mode|enabled|^virtual)$/             // here 0 is a no. "virtual_chips": 0 is an amount
-const KIND = /(?:^| )(?:modes?|types?|kinds?|formats?|category|categories|variants?|class|money|chips?|stakes?|funds?|tables?|games?|rooms?|lobby|session|wallet|bankroll|environment|pool|multiplayer|tags?|flags?|labels?|play|play(?:ed|ing)? for)$|^(?:table|game|room|lobby) (?:display )?(?:name|title|label)$|^(?:title|label)$/      // what is played
+const KIND = /(?:^| )(?:modes?|types?|kinds?|formats?|category|categories|variants?|class|money|chips?|stakes?|funds?|tables?|games?|rooms?|lobby|session|wallet|bankroll|environment|economy|pool|multiplayer|tags?|flags?|labels?|play|play(?:ed|ing)? for)$|^(?:table|game|room|lobby) (?:display )?(?:name|title|label)$|^(?:title|label)$/      // what is played
 const KIND_OF_PERSON = /\b(?:players?|opponents?|users?|bots?|agents?|seats?)\b.*\b(?:types?|kinds?|class|category)$/      // "player_type": "real" is a human being
 const ONLY_REAL = /^(?:(?:cash|ring|table|game|mode|play|for|nlhe?|holdem|plo) )?real(?: (?:chips|play|modes?|games?|tables?|ring|cash|poker|nlhe?|holdem|plo|currency|value|account|wallet|bets|\d+ ?max))?$|^(?:played )?for money$/
 const IN_CURRENCY = /\b(?:usd[ct]?|eurc?|gbp|fiat|real dollars)\b/                             // a table type "cash_usd"
@@ -92,6 +92,7 @@ const ofMoney = (name) => { const words = name.split(' '), rest = words.filter((
 
 /** Does this field say it? key: its name, or that of the list it stands in. within: what is known about the part it stands in, and about itself. */
 function says(key, value, within) {
+  if (/\bplay(?:ed|ing)? for$/.test(key) && /^\s*(?:cash|money)\s*$/i.test(value)) return true      // "mode": "cash" is only a kind of game
   if (!within.byName) {
     if (FLAG.test(key) && !DENIED.test(bare(key)) && !/prize|reward|award|bonus/.test(key) && !(within.person && /^(?:is )?real$/.test(key)) &&
       ((yes(value) && !(key === 'real' && value === 1)) || (typeof value === 'string' && CODES.has(tidy(value))) || (amount(value) && ofStakes(key.replace(REAL, '').split(' ').filter(Boolean))))) return true

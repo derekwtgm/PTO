@@ -101,7 +101,7 @@ async function overNetwork({ solver, hands, seed, quiet, asked, known }) {
     const answer = await p.connect(KEY)
     assert.deepEqual(answer.ok, true, answer.text)
     await until(() => done || !p.playing, 100000)
-    await until(() => p.view().confirmed === mock.actions || !p.playing)
+    await until(() => (p.view().confirmed === mock.actions && p.view().hands === mock.shown) || !p.playing)      // the end of the last hand may still be on its way
     assert.equal(p.playing, true, p.view().text)
     p.disconnect()
     await until(() => mock.closed)

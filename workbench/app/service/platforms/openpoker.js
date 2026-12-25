@@ -76,7 +76,7 @@ function offers(list, at, kind) {
   if (!Array.isArray(list)) unreadable()
   list.forEach((x, i) => {
     const here = at + '[' + i + '].', { action } = pick({ action: ['action', 'what we may do', id] }, x, true, kind, here), type = Object.keys(ACTIONS).find((k) => ACTIONS[k] === action)
-    if (!type) return void out.other.push(plain(action))      // an action this program never uses
+    if (!type) return void out.other.push(String(action))     // an action this program never uses
     if (seen.has(type)) unreadable()
     seen.add(type)
     if (type === 'call') out.call = pick({ amount: ['amount', 'how much it costs to call', chips] }, x, true, kind, here).amount
@@ -337,7 +337,11 @@ class OpenPoker extends EventEmitter {
     if (kind === 'seated') return this.#seated(link, read(kind, m))
     if (kind === 'handStart') return this.#handStart(link, read(kind, m))
     if (kind === 'picture') return this.#picture(link, m, read(kind, m, false))
-    if (kind === 'turn') return this.#turn(link, read(kind, m))
+    if (kind === 'turn') {
+      const turn = read(kind, m), { offers } = turn
+      offers.other = offers.other.map((x) => safe(x, link.key) || '...')      // these names can be shown and saved
+      return this.#turn(link, turn)
+    }
     if (kind === 'accepted') return this.#accepted(link, read(kind, m))
     if (kind === 'handEnd') return this.#handEnd(link, read(kind, m))
   }

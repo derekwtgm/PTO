@@ -92,7 +92,8 @@ WHAT THIS PROGRAM DOES NOT DO
 
 - It does not play for real money. It leaves a table of a bot platform that
   says it is for real money. It cannot check more than the platform tells it,
-  so use only a key for virtual chips.
+  so use only a key for virtual chips. This connection was tested only with a
+  stand-in for the platform, never with the real one.
 - It does not look at your screen or at the windows of other programs. It does
   not move your mouse or press keys for you.
 - It does not change the security settings of Windows.
