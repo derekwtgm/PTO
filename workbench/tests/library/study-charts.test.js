@@ -108,6 +108,13 @@ test('a chart keeps the line that was played, and says which hands were never le
   await L.close()
 })
 
+test('a chart for which many hands have to be played out becomes a job that says how far it is', async () => {
+  let open = charts.QUICK; const S = new Told((q) => invented(q, { hand: (h, i) => h < open ? -1 : i === 0 ? 1000 : 0, value: (c) => c.type === 'call' ? 5 : 0 })), L = library(S), chart = () => L.call('POST /api/library/chart', { players: 6, depthBB: 100, position: 'CO' })
+  assert.equal((await chart()).strategy.played.length, charts.QUICK); open++; S.asked.length = 0
+  const { job, ...more } = await chart(); assert.ok(job); assert.deepEqual(more, {}); const r = await L.finished({ job }), call = r.strategy.choices.findIndex((c) => c.type === 'call'); assert.equal(r.what, 'chart'); assert.equal(r.strategy.played.length, charts.QUICK + 1); assert.ok(r.strategy.shares[call].slice(0, open).every((x) => x === 1000) && r.strategy.shares[call][open] === 0)
+  assert.equal(S.asked.length, 2 + open, 'the learned strategy twice, then each hand once'); assert.equal(L.jobs.state(job).progress, 1); assert.match(L.jobs.state(job).text, /hand 41 of 41|Finished/); await L.close()
+})
+
 test('the menu names every line, and only possible ones', async () => {
   const L = library(new Told((q) => invented(q))), menu = async (o) => L.call('GET /api/library/chart/options', o), ids = (m, id) => m.facing.find((g) => g.id === id)?.list.map((x) => x.id) || []
   const bb = await menu({ players: '6', depthBB: '100', position: 'BB' }); assert.deepEqual(bb.positions, LABELS[6]); assert.deepEqual(bb.facing.map((g) => g.id), ['limp', 'raise', 'all-in', 'squeeze', 'cold', '4-bet']); assert.equal(ids(bb, 'raise').length, 5 * 2); assert.deepEqual(ids(bb, 'all-in'), ['UTG', 'HJ', 'CO', 'BTN', 'SB'].map((x) => x + ' all-in')); assert.equal(ids(bb, 'squeeze').length, 10)

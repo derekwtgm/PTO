@@ -9,6 +9,7 @@ const RANKS = '23456789TJQKA', SB = 50, BB = 100      // the blinds of the simul
 const LIMITS = Object.freeze({ players: [2, SEATS], depthBB: [1, 1000], steps: 40 })
 const RUNS = Object.freeze({ values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
 const VERSIONS = Object.freeze(['5.41', '5.40', '5.39'])
+const QUICK = 40                         // so many hands are played out while the page waits; a chart that needs more of them becomes a job
 const SHORT = 50                         // big blinds: up to here going all-in at once is one of the first moves that 5.41 has learned
 
 const sum = (list) => list.reduce((a, b) => a + b, 0), isInt = Number.isSafeInteger
@@ -190,10 +191,11 @@ function create({ node, decision, each, slots, job, result, now, here }) {
    * Hands for which nothing was learned at this place are asked for one by one, as a table would do it, and take what is worth most of the moves in the chart. played: which ones. A hand for which there is no result
    * stays open. To play out all hands at once took longer even for fifty of them, and was wrong more often.
    */
-  async function filled(answer, situation, signal) {
-    const shares = answer.shares.map((r) => r.slice()), played = []
-    await each(answer.shares[0].flatMap((x, h) => x < 0 ? [h] : []), slots(), signal, async (h, stop) => {
-      let choices; try { ({ choices } = (await decision({ ...situation, cards: cardsOf(h) }, { effort: 2, signal: stop })).answer) } catch (e) { if (e.code === 'no-result') return; throw e }
+  async function filled(answer, situation, { signal, progress }) {
+    const shares = answer.shares.map((r) => r.slice()), open = shares[0].flatMap((x, h) => x < 0 ? [h] : []), played = []; let done = 0
+    await each(open, slots(), signal, async (h, stop) => {
+      let choices = []; try { ({ choices } = (await decision({ ...situation, cards: cardsOf(h) }, { effort: 2, signal: stop })).answer) } catch (e) { if (e.code !== 'no-result') throw e }
+      progress(++done / open.length, 'Playing out hand ' + done + ' of ' + open.length); if (!choices.length) return
       const worth = answer.choices.map((c) => choices.find((x) => x.type === c.type && x.amount === c.amount)?.value ?? -Infinity), best = worth.indexOf(Math.max(...worth))
       shares.forEach((r, c) => { r[h] = c === best ? 1000 : 0 }); played.push(h)
     })
@@ -211,8 +213,8 @@ function create({ node, decision, each, slots, job, result, now, here }) {
       shares: choices.map((c) => list.map((a) => a.type === c.type && a.amount === c.amount ? 1000 : 0)), values: choices.map((c) => list.map((a) => of(a, c)?.value ?? null)), noise: choices.map((c) => list.map((a) => of(a, c)?.se ?? null)) } }
   }
 
-  /** The chart itself. Returns what is remembered and shown. */
-  async function make(o, { signal, progress = () => {} }) {
+  /** The chart itself. Returns what is remembered and shown, or null when more than "most" hands would have to be played out for it. */
+  async function make(o, { signal, progress = () => {}, most = Infinity }) {
     const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = []
     if (push && version === '5.40') no('no-values', '5.40 cannot say what every hand is worth, so it has no chart for all-in or fold. Choose 5.41 or 5.39.')
     const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress, want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found
@@ -223,7 +225,8 @@ function create({ node, decision, each, slots, job, result, now, here }) {
       answer = pushOnly(answer, at)
       notes.push('Only all-in and ' + answer.choices[0].type + ' are compared here.' + (own ? ' The values come from hands that were played out against players who play like the solver, so close ones can be wrong.' : ''))
     } else if (open) {
-      if (own) answer = await filled(answer, situation, signal)
+      if (own && open > most) return null
+      if (own) answer = await filled(answer, situation, { signal, progress })
       const found = answer.played?.length ?? 0, left = open - found
       notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (found ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : '') + (own && left ? ' The solver found no result for ' + (one ? 'it' : left + ' of them') + '.' : ''))
     }
@@ -232,10 +235,9 @@ function create({ node, decision, each, slots, job, result, now, here }) {
   }
 
   /** The reply to POST /api/library/chart: the chart, or { job } when it takes longer. */
-  function chart(body) {
-    const o = wanted(body), { push } = readLine(o.line, o.names)
-    if (o.version === '5.40' || (o.version === '5.41' && !push)) return now((signal) => make(o, { signal }))
-    return job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))
+  async function chart(body) {
+    const o = wanted(body), { push } = readLine(o.line, o.names), quick = o.version === '5.40' || (o.version === '5.41' && !push)
+    return (quick && await now((signal) => make(o, { signal, most: QUICK }))) || job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))
   }
 
   /**
@@ -257,4 +259,4 @@ function create({ node, decision, each, slots, job, result, now, here }) {
   return { chart, options, make, reach }
 }
 
-module.exports = { LIMITS, RUNS, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, pushOnly, readLine, phrase, wanted, usual, walk, possible, create }
+module.exports = { LIMITS, RUNS, QUICK, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, pushOnly, readLine, phrase, wanted, usual, walk, possible, create }
