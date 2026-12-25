@@ -1,6 +1,7 @@
 // EightMax 5.41, live solver: the file with the learned strategy (live541.dat) and how it is asked.
 //   "EM541S1\n"  number of situations, bytes of shares | position of each situation (-1: not learned; below -1: borrowed from the most similar one) |
-//   the four tables with the strength of all hands on flops and turns | shares: for each group one byte (0..250) for each choice but check/call, which has the rest
+//   the four tables with the strength of all hands on flops and turns | shares: for each group one byte (0..250) for each choice but check/call, which has the rest |
+//   who wins before the flop (169 x 1,326 numbers of 16 bits: wins; the same: shares the pot), see equity.cpp
 #pragma once
 #include <cstdio>
 #include <string>
@@ -22,11 +23,12 @@
 namespace em541 {
 
 constexpr char MAGIC[8] = { 'E', 'M', '5', '4', '1', 'S', '1', '\n' };
+constexpr size_t EQUITY_BYTES = size_t(CLASSES) * COMBOS * 4;
 constexpr size_t TABLE_BYTES = size_t(FLOP_SETS) * 2 + size_t(TURN_SETS) * 2 + size_t(FLOPS) * LINE + size_t(TURNS) * LINE;
 inline int width(uint8_t mask) { return bits(mask) - 1; }      // bytes for one group
 
 struct Policy {
-  const uint8_t* data = nullptr; size_t size = 0; const int32_t* index = nullptr; const uint8_t* body = nullptr; uint32_t bytes = 0; Strengths strength;
+  const uint8_t* data = nullptr; size_t size = 0; const int32_t* index = nullptr; const uint8_t* body = nullptr; uint32_t bytes = 0; Strengths strength; const uint16_t* wins = nullptr;
 
   /** Opens the file that lies beside the program, whatever the working folder is and however long or foreign its path. */
   bool beside(const char* name) {
@@ -59,9 +61,22 @@ struct Policy {
 #endif
     uint32_t head[2]; if (size < 16 || std::memcmp(data, MAGIC, 8)) return false;
     std::memcpy(head, data + 8, 8); const size_t tables = 16 + size_t(head[0]) * 4, at = tables + TABLE_BYTES;
-    if (head[0] != uint32_t(SITUATIONS) || size != at + size_t(head[1])) return false;
+    const size_t end = at + size_t(head[1]), last = (end + 1) & ~size_t(1);
+    if (head[0] != uint32_t(SITUATIONS) || (size != end && size != last + EQUITY_BYTES)) return false;
+    wins = size == end ? nullptr : reinterpret_cast<const uint16_t*>(data + last);
     index = reinterpret_cast<const int32_t*>(data + 16); bytes = head[1]; body = data + at; const uint8_t* x = data + tables;
     strength.flopRow = reinterpret_cast<const uint16_t*>(x); x += size_t(FLOP_SETS) * 2; strength.turnRow = reinterpret_cast<const uint16_t*>(x); x += size_t(TURN_SETS) * 2; strength.flop = x; x += size_t(FLOPS) * LINE; strength.turn = x;
+    return true;
+  }
+
+  /** Before the flop: how often the hand x y wins against each other hand when all cards are dealt, and how often it shares the pot. Exact. out: win, share for each of the 1,326 hands. */
+  bool chances(int x, int y, float (*out)[2]) const {
+    if (!wins) return false; const int kind = T.pre[T.combo[x][y]]; static const std::array<std::array<uint8_t, 2>, CLASSES> first = [] { std::array<std::array<uint8_t, 2>, CLASSES> f{}; for (int k = COMBOS - 1; k >= 0; k--) f[T.pre[k]] = { T.first[k], T.second[k] }; return f; }();
+    const int a = first[size_t(kind)][0], b = first[size_t(kind)][1]; if ((x >> 2) != (a >> 2)) std::swap(x, y);
+    int to[4] = { -1, -1, -1, -1 }; to[x & 3] = a & 3; if ((y & 3) != (x & 3)) to[y & 3] = b & 3; bool used[4] = {}; for (int s : to) if (s >= 0) used[s] = true;      // rename the suits so that our hand becomes the stored one
+    for (int s = 0, f = 0; s < 4; s++) if (to[s] < 0) { while (used[f]) f++; to[s] = f; used[f] = true; }
+    const uint16_t *w = wins + size_t(kind) * COMBOS, *e = w + size_t(CLASSES) * COMBOS;
+    for (int k = 0; k < COMBOS; k++) { const int c = T.first[k], d = T.second[k], m = T.combo[(c & ~3) | to[c & 3]][(d & ~3) | to[d & 3]]; out[k][0] = float(w[m]) / 65535; out[k][1] = float(e[m]) / 65535; }
     return true;
   }
 

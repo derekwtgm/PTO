@@ -1,0 +1,96 @@
+// EightMax 5.41, live solver: what the hands so far say about how one opponent plays, and how that changes what is expected of him.
+// Everybody is expected to play the learned strategy. Each decision that was seen moves this expectation a little, each kind of decision for itself; the more decisions of a kind were
+// seen, the surer the result. Only the part of a difference that is certain enough counts (see Trust), so a few hands change nothing and somebody who plays like the strategy stays what he is.
+#pragma once
+#include "policy541.hpp"
+namespace em541 {
+
+constexpr int KINDS = 6, ACTS = 4;      // kinds of decisions; what can be done: fold, check or call, raise, all-in
+/** Before the flop 0: nobody has raised, 1: one raise, 2: more raises or an all-in. After it 3: no bet, 4: a bet, 5: a raise or an all-in. */
+inline int kindOf(const Table& t) {
+  const bool all = t.raises && t.aggressor >= 0 && !t.stack[t.aggressor];
+  if (!t.street) return !t.raises ? 0 : t.raises == 1 && !all ? 1 : 2;
+  return !t.currentBet ? 3 : t.raises == 1 && !all ? 4 : 5;
+}
+inline int actOf(int a, int to, int cap) { return a <= CALL ? a : to >= cap ? 3 : 2; }      // cap: the highest bet that anybody can match
+
+/** e^x, the same on every system (only plus, times and divided). */
+inline double exp2of(double x) {      // 2^x
+  if (x < -1000) return 0; if (x > 1000) x = 1000; const double whole = std::floor(x), y = (x - whole) * .6931471805599453; double s = 1; for (int k = 13; k > 0; k--) s = 1 + s * y / k;
+  const uint64_t b = uint64_t(int64_t(whole) + 1023) << 52; double p; std::memcpy(&p, &b, 8); return s * p;
+}
+inline double expOf(double x) { return exp2of(x * 1.4426950408889634); }
+
+// ---------------------------------------------------------------- how good a group of hands is: the share of better hands
+
+constexpr uint8_t BETTER[CLASSES] = {      // before the flop, in 255ths (won against any two cards, exact)
+  122, 254, 252, 247, 249, 245, 232, 217, 195, 174, 149, 120, 82, 241, 90, 242, 237, 239, 235, 229, 208, 189, 165, 138, 113, 72,
+  231, 218, 64, 223, 225, 220, 215, 202, 180, 158, 132, 102, 65, 227, 212, 197, 35, 211, 205, 198, 187, 176, 152, 125, 95, 54,
+  228, 213, 200, 185, 21, 192, 183, 172, 161, 145, 115, 86, 57, 222, 207, 194, 178, 164, 9, 168, 155, 143, 130, 106, 80, 46,
+  206, 201, 185, 170, 157, 142, 8, 140, 128, 110, 93, 68, 40, 191, 182, 178, 162, 147, 134, 117, 6, 108, 97, 75, 52, 31,
+  169, 163, 154, 151, 135, 118, 100, 88, 5, 78, 62, 42, 23, 148, 136, 135, 126, 119, 103, 89, 74, 60, 4, 50, 33, 18,
+  123, 117, 104, 100, 91, 85, 70, 58, 43, 36, 3, 28, 16, 99, 88, 84, 73, 67, 59, 47, 37, 26, 25, 20, 2, 13,
+  60, 48, 44, 37, 38, 29, 25, 22, 14, 11, 10, 8, 1 };
+struct Better {
+  float of[3][CLASSES] = {};      // before the flop; flop and turn; river
+  Better() {
+    for (int g = 0; g < CLASSES; g++) of[0][g] = float(BETTER[g]) / 255;
+    for (int g = 0; g < GROUPS; g++) { const int l = g / 4; of[1][g] = (l ? ABOVE[l - 1] : 0) * .5f + std::min(1.f, ABOVE[l]) * .5f; }
+    for (int g = 0; g < GROUPS; g++) { const bool b = g >= RIVER_LEVELS; const int l = b ? g - RIVER_LEVELS : g; const float* up = b ? ABOVE_BLOCK : ABOVE_RIVER; of[2][g] = (l ? up[l - 1] : b ? .179f : 0) * .5f + std::min(1.f, up[l]) * .5f; }
+  }
+};
+inline const Better BEST;
+inline float better(int street, int group) { return BEST.of[street == 0 ? 0 : street == 3 ? 2 : 1][group]; }
+
+// ---------------------------------------------------------------- what was seen
+
+struct Seen {
+  double hands = 0;
+  double did[KINDS][ACTS] = {}, usual[KINDS][ACTS] = {}, spread[KINDS][ACTS] = {};      // how often he did it; how often the learned strategy would have done it; variance of that number
+  double shift[KINDS][ACTS] = {}, sure[KINDS][ACTS];                                    // how much more (or less) likely the action is, as a logarithm; and how sure that is (1 / variance)
+  double raises[2] = {}, size[2] = {};                                                  // before and after the flop: raises that were not all-in, and the sum of log2(size / usual size)
+  double cards[5] = {}, shown = 0;                                                      // shown hands: how well "his cards do not matter" 0, 1/4 ... 1 explains what he did with them (logarithms)
+  Seen() { for (auto& k : sure) for (double& x : k) x = 1; }
+  static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6;
+  /** All numbers in one row, in thousandths, for the app that keeps them between the hands. */
+  template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); }
+  double count(int kind) const { double n = 0; for (double x : did[kind]) n += x; return n; }
+
+  static constexpr double MOST = 40, FAR = 9;      // surer than this it never gets: what was seen long ago counts less and less; no action becomes more than e^9 times as likely
+  /** One decision: what he did, what the learned strategy does here with the hands he can hold (base), and what was expected of him (now). */
+  void note(int kind, int act, const double* base, const double* now) {
+    for (int a = 0; a < ACTS; a++) {
+      did[kind][a] += a == act; usual[kind][a] += base[a]; spread[kind][a] += base[a] * (1 - base[a]); if (now[a] <= 0 && a != act) continue;
+      sure[kind][a] = std::min(MOST, sure[kind][a] + now[a] * (1 - now[a])); shift[kind][a] = std::clamp(shift[kind][a] + (double(a == act) - now[a]) / sure[kind][a], -FAR, FAR);
+    }
+  }
+};
+
+/** How careful to be: z = how many standard errors of a difference are not believed, least = decisions of a kind that must have been seen before it counts at all. */
+struct Trust { bool on = false; double z = 1.5; int least = 12; };
+
+constexpr double EXTRA = .02;      // so much room has every hand for what the learned strategy never does with it
+/** What counts of all that, ready for use. */
+struct Model {
+  bool on = false, use[KINDS] = {}; float factor[KINDS][ACTS], loose = .5f, size[2] = { 0, 0 };
+  static double looseOf(const Seen& s) { double top = -1e9, all = 0, sum = 0; for (double x : s.cards) top = std::max(top, x); for (int i = 0; i < 5; i++) { const double p = expOf(s.cards[i] - top); all += p; sum += p * i / 4; } return sum / all; }
+  /** all: also what is not certain yet (used only to learn from the next decision). */
+  static Model of(const Seen& s, const Trust& t, bool all = false) {
+    Model m; for (auto& k : m.factor) for (float& x : k) x = 1; if (!t.on && !all) return m; m.loose = float(looseOf(s));
+    for (int k = 0; k < KINDS; k++) {
+      if (!all && s.count(k) < t.least) continue;
+      for (int a = 0; a < ACTS; a++) { const double x = s.shift[k][a], part = all ? std::abs(x) : std::max(0., std::abs(x) - t.z / std::sqrt(s.sure[k][a])); if (part > 0) { m.factor[k][a] = float(expOf(x < 0 ? -part : part)); m.use[k] = m.on = true; } }
+    }
+    for (int i = 0; i < 2; i++) if (s.raises[i] >= (all ? 1 : std::max(3, t.least / 2))) { const double x = std::clamp(s.size[i] / (s.raises[i] + 6), -1.5, 1.5); if (std::abs(x) > .25) { m.size[i] = float(x); m.on = true; } }
+    return m;
+  }
+  /** Changes the shares of one group of hands. With loose = 1 his cards do not matter for what he does beyond the learned strategy, with 0 he does it with the next best hands. */
+  void apply(int kind, int street, int group, uint8_t mask, const int* to, int cap, float* x) const {
+    if (!use[kind]) return; const float r = better(street, group); int ways[ACTS] = {}; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) ways[actOf(a, to[a], cap)]++;
+    const auto near = [](float d) { return float(6.015 * expOf(-6 * double(d))); }; const float high = loose + (1 - loose) * near(r), low = loose + (1 - loose) * near(1 - r); float sum = 0;
+    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const int k = actOf(a, to[a], cap); x[a] = (x[a] + float(EXTRA) * (k == 0 ? low : k == 1 ? 1 : high) / float(ways[k])) * factor[kind][k]; sum += x[a]; }
+    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) x[a] /= sum;
+  }
+};
+
+}   // namespace em541
