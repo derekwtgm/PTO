@@ -1,7 +1,7 @@
 'use strict'
 // The long part of the test of four hours: what it counts and how it judges, with stand-ins for the tables that do what they are told. With real
 // tables it runs in checks.test.js; at the end the real service is interrupted in every way that a user can bring about.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { EventEmitter } = require('node:events')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { EventEmitter } = require('node:events')
 const { SERVICE, folder, programFolder, Service, until, wait, processes } = require('./helpers.js'), { Endurance, endure, GAMES, TRIED } = require(path.join(SERVICE, 'endurance.js')), { validateConfig, defaults } = require(path.join(SERVICE, 'config.js')), { UserError } = require(path.join(SERVICE, 'errors.js'))
 
 const SENTENCE = /^[A-Z0-9"].*\.$/, HOUR = 3600000
@@ -31,12 +31,13 @@ test('actions that are not right are counted, each kind for itself, and good one
   const a = turn(1, 1, 5), b = turn(2, 1, 5, 1, { type: 'fold', amount: 0, paid: 0 }), c = turn(3, 1, 6), d = turn(4, 2, 9)
   assert.deepEqual(played(['add', a], ['add', d], ['add', b], hand(1, 5, a, b), hand(1, 6), ['add', turn(5, 1, 7)], hand(1, 7, turn(5, 1, 7)), hand(2, 9, d)), none, 'also a hand without any action')
   assert.deepEqual(played(['add', a], ['add', a], ['add', b], hand(1, 5, a, b)), { ...none, twice: 1 }, 'the same decision again')
+  assert.equal(played(['add', a], hand(1, 5, a), ['add', { ...a, hand: 6 }], hand(1, 6, a)).twice, 1, 'the same decision for the next hand as well'); assert.equal(played(['add', a], ['add', { ...a, table: 2 }]).twice, 1, 'and at another table')
   assert.deepEqual(played(['add', a], ['add', b], ['add', { ...b, id: 9 }], hand(1, 5, a, b)), { ...none, twice: 1 }, 'one decision more than actions')
   assert.deepEqual(played(['add', a], hand(1, 5, a), ['add', turn(8, 1, 5)], ['add', c], hand(1, 6, c)), { ...none, old: 1 }, 'after the hand was over'); assert.deepEqual(played(['add', { ...a, ms: 1500.4 }], hand(1, 5, a)), { ...none, old: 1 }, 'after the time limit')
   assert.deepEqual(played(['add', a], ['add', c], hand(1, 5, a)), { ...none, table: 1 }, 'for a hand that is not played yet'); assert.deepEqual(played(['add', { ...a, table: 7 }]), { ...none, table: 1 }, 'a table that does not exist'); assert.deepEqual(played(['add', a], hand(1, 6, a)), { ...none, table: 1 })
   for (const other of [{ seat: 3 }, { type: 'raise' }, { amount: 101 }, { paid: 99 }, { street: 'flop' }]) assert.deepEqual(played(['add', a], hand(1, 5, { ...a, ...other })), { ...none, rules: 1 }, JSON.stringify(other)); assert.deepEqual(played(['add', a], hand(1, 5, a, b)), { ...none, rules: 1 }, 'an action without a decision')
   // the program itself did not agree with a table: it begins a new hand there, and what was left of the old one is no fault of its own
-  assert.deepEqual(played(['add', a], ['event', { code: 'held:sync', table: 1 }], ['add', c], hand(1, 6, c)), { ...none, rules: 1 })
+  for (const why of ['sync', 'internal']) assert.deepEqual(played(['add', a], ['event', { code: 'held:' + why, table: 1 }], ['add', c], hand(1, 6, c)), { ...none, rules: 1 }, why)
   const m = fresh(), r = m.recorder(3, 4); for (const code of ['late:late', 'late:expired', 'refused:crash', 'held:too-slow', 'tournament', 'tournament', 'unread:late', 'chips', 'paused:check-failed', 'released', 'checked']) r.event({ code, table: 1 })
   assert.deepEqual([m.late, m.refused, m.retries, m.tournaments, m.games[4].late, m.wrong.rules], [2, 1, 2, 2, 2, 0])
 })
@@ -102,7 +103,7 @@ async function plays({ rules = {}, more = {}, step = {}, during = () => {}, stat
 }
 
 test('a test in which everything goes well: every kind of game, everything tried in each of them, saved again and again', async () => {
-  const { m, code, all, shown, saves, r } = await plays({ more: { wanted: 6500 } }); assert.equal(code, null); assert.deepEqual(r.trouble, []); assert.equal(r.complete, true); assert.ok(m.played >= 6500 && m.played < 7500)
+  const k = os.loadavg()[0] > 2 * os.availableParallelism() ? 2 : 1, { m, code, all, shown, saves, r } = await plays({ more: { wanted: 6500 * k }, step: { gameMs: 800 * k } }); assert.equal(code, null); assert.deepEqual(r.trouble, []); assert.equal(r.complete, true); assert.ok(m.played >= 6500 * k && m.played < 7500 * k)      // a crowded computer needs more time for the same
   assert.deepEqual([...new Set(shown.map((x) => x[1]))], GAMES.map((g) => g.name)); assert.deepEqual(r.games.map((g) => g.name), GAMES.map((g) => g.name)); assert.ok(m.games.every((g) => g.ms > 500 && g.decisions > 0 && g.hands > 0)); assert.ok(Math.abs(m.games.reduce((n, g) => n + g.ms, 0) - m.played) < 1)
   // the last kind has another time of its own when the test ends: 6,500 are 8 times 800 and 100 more
   for (const [k, x] of Object.entries(m.tried)) assert.deepEqual([k, x], [k, { well: 8, not: 0 }]); assert.deepEqual(r.tried.map((x) => x.what), Object.values(TRIED))
