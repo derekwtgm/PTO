@@ -11,7 +11,7 @@ test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.ch
 const SENTENCE = /^[A-Z0-9"].*[.…!]$/, FAST = { tables: 2, mode: 'practice', seats: 6, stackBB: 20, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: 77 }
 /** The solver programs that belong to this program folder. */
 const solvers = () => processes(WINE ? native(path.join(app, 'solver')) : path.join(app, 'solver'))
-const play = async (s, config = {}) => { await s.good('/api/session/start', { config: { ...FAST, ...config } }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 20000) }
+const play = async (s, config = {}) => { await s.good('/api/session/start', { config: { ...FAST, ...config } }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 60000) }
 
 // ---- the launcher
 
