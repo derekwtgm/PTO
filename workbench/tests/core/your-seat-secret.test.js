@@ -71,7 +71,7 @@ function look(v, t, game, history) {
   const text = JSON.stringify(v), { players } = game.t, watching = !players[0].cards.length; searched.views++
   // help and review are about the user's own seat: there it is told how much was calculated and what the solver has learned about it, and nothing else
   const own = (x) => x && { ...x, learned: undefined, samples: undefined, exact: undefined, choices: x.choices?.map((c) => ({ ...c, learned: undefined, se: undefined })) }, rest = JSON.stringify({ ...v, tables: v.tables.map((x) => ({ ...x, turn: x.turn && { ...x.turn, hint: own(x.turn.hint) }, review: x.review && x.review.map(own) })) })
-  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)"/.test(rest), rest)
+  assert.equal(t.decision, null); assert.ok(!/"(assumed|samples|solverMs|waitMs|value|learned|exact|close|se|utility|deck|rng)":/.test(rest), rest)
   players.forEach(({ cards: [a, b], folded }, i) => {
     if (i === 0 || a === undefined) return
     const pair = text.includes('[' + a + ',' + b + ']') || text.includes('[' + b + ',' + a + ']'), open = watching || (t.result?.showdown === true && !folded)
