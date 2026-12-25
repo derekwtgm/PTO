@@ -97,7 +97,7 @@ function createHands({ tell, online, goTo, go }) {
   const days = pick('library-days', 'Played', PERIODS, (v) => { want.days = v; anew() }), loss = pick('library-loss', 'Largest mistake', MISTAKES, (v) => { want.loss = v; anew() }), order = pick('library-sort', 'Order', SORTS, (v) => { sort = v; anew() })
   const star = el('input', { type: 'checkbox', id: 'library-star', role: 'switch', onchange: () => { want.star = star.checked; anew() } }), starred = el('label', { class: 'switch' }, star, el('i'), el('span', {}, 'Only with a star'))
   const chips = el('ul', { class: 'chips', 'aria-label': 'Chosen marks and tags' }), clear = el('button', { type: 'button', class: 'btn', id: 'library-clear', hidden: true, onclick: () => { want = blank(); anew(); search.focus() } }, 'Clear the filters')
-  const heading = el('summary', {}, 'Filters'), filters = el('details', { class: 'panel library-filter', open: matchMedia('(min-width: 1101px)').matches }, heading, el('div', { class: 'filters' }, el('label', { class: 'one' }, el('span', {}, 'Search'), search), mark.node, tag.node, chips, kind.node, origin.node, days.node, loss.node, starred, clear))
+  const heading = el('summary', {}, 'Filters'), filters = el('section', { class: 'panel library-filter', 'aria-label': 'Filters' }, el('div', { class: 'scroll' }, el('details', { open: matchMedia('(min-width: 1101px)').matches }, heading, el('div', { class: 'filters' }, el('label', { class: 'one' }, el('span', {}, 'Search'), search), mark.node, tag.node, chips, kind.node, origin.node, days.node, loss.node, starred, clear))))
 
   // ---- the list and what can be done with it
 
@@ -233,15 +233,18 @@ function createAdder({ tell, online, done, leave }) {
     el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Up to 4 MB at once')), file, el('div', { class: 'row' }, result, seeThem), left, rest)
   const wrong = (words) => { put(problem, words); show(problem, !!words); attr(text, 'aria-invalid', words ? 'true' : null) }
 
+  const tooLarge = (name) => new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than 4 MB. Divide it, and add the parts one after the other.')
+
   /** Texts one after the other. What was added before one of them failed stays, and is told. */
   async function run(sources) {
     const sum = { added: 0, same: 0, skipped: [] }; wrong(''); put(result, ''); keyed(left, [], null, null)
     try {
-      for (const { name, read } of sources) {
-        const words = await read(); if (new Blob([words]).size > LARGEST) throw new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than 4 MB. Divide it, and add the parts one after the other.')
+      for (const { name, size = 0, read } of sources) {
+        if (size > 2 * LARGEST) throw tooLarge(name)      // with two bytes for a letter a file can be twice as large as its text
+        const words = await read(); if (new Blob([words]).size > LARGEST) throw tooLarge(name)
         const got = obj(await post('/api/library/import', { text: words }, 120000)); sum.added += num(got.added) ?? 0; sum.same += num(got.same) ?? 0; sum.skipped.push(...arr(got.skipped).map((x) => ({ ...obj(x), name })))
       }
-      if (sources[0].name === '' && !sum.skipped.length) text.value = ''
+      if (sources[0].name === '' && !sum.skipped.length && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
     } catch (e) { wrong(e.message); if (!(e instanceof AppError)) throw e } finally {
       const told = [sum.added && plural(sum.added, 'hand') + (sum.added === 1 ? ' was added' : ' were added'), sum.same && plural(sum.same, 'hand') + (sum.same === 1 ? ' was' : ' were') + ' in the library already', sum.skipped.length && plural(sum.skipped.length, 'part') + ' of the text could not be used'].filter(Boolean)
       put(result, told.length ? listed(told) + '.' : problem.textContent ? '' : 'No hand was found in this text.'); show(seeThem, sum.added > 0)
@@ -250,6 +253,6 @@ function createAdder({ tell, online, done, leave }) {
       if (sum.added) done()
     }
   }
-  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) press(pick, () => run(all.map((f) => ({ name: f.name, read: async () => { if (f.size > 2 * LARGEST) return ' '.repeat(LARGEST + 1); return decode(new Uint8Array(await f.arrayBuffer())) } }))), tell) })
+  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) press(pick, () => run(all.map((f) => ({ name: f.name, size: f.size, read: async () => decode(new Uint8Array(await f.arrayBuffer())) }))), tell) })
   return { node, begin() { text.focus() }, update() { able(send, online()); able(pick, online()) } }
 }

@@ -49,13 +49,13 @@ export function createPerformance() {
 
 // ---- History
 
-export function createHistory({ tell, online }) {
+export function createHistory({ tell, online, library }) {
   const filter = el('div', { class: 'seg', id: 'history-filter' }), box = el('fieldset', { class: 'opt inline' }, el('legend', {}, 'Table'), filter)
   const csv = el('button', { type: 'button', class: 'btn', id: 'save-csv', 'data-busy': 'Saving' }, icon('save'), el('span', { class: 'say' }, 'Decisions for Excel (CSV)')), json = el('button', { type: 'button', class: 'btn', id: 'save-json', 'data-busy': 'Saving' }, icon('save'), el('span', { class: 'say' }, 'Everything (JSON)'))
   const saved = el('p', { class: 'fine', role: 'status' })
   const list = table('Recent decisions', 'Time', 'Table', 'Hand', 'Player', 'Cards', 'Shared cards', 'Decision', 'Value', 'Needed'), hands = table('Finished hands', 'Time', 'Table', 'Hand', 'Result', 'Shared cards'), players = table('How the players play', 'Player', 'Hands', 'Plays', 'Raises', 'Raises again')
   const none = el('p', { class: 'empty' }, 'No decisions yet. They appear here as soon as tables are playing.'), noHands = el('p', { class: 'empty' }, 'No finished hands yet.'), noPlayers = el('p', { class: 'empty' }, 'This needs some finished hands.'), playersTitle = el('h2')
-  const again = createReplay({ online }), way = (value, name) => el('label', {}, el('input', { type: 'radio', name: 'history-view', value, checked: value === 'lists' }), el('span', {}, name)), ways = el('div', { class: 'seg' }, way('lists', 'Overview'), way('replay', 'Replay hands'))
+  const again = createReplay({ online, tell, library }), way = (value, name) => el('label', {}, el('input', { type: 'radio', name: 'history-view', value, checked: value === 'lists' }), el('span', {}, name)), ways = el('div', { class: 'seg' }, way('lists', 'Overview'), way('replay', 'Replay hands'))
   const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), csv, json), lists = el('div', { class: 'history' }, el('section', { class: 'panel wide' }, el('h2', {}, 'Recent decisions'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Recent decisions' }, list.node), none),
     el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
       el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), el('div', { class: 'scroll' }, players.node), noPlayers)))

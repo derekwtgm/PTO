@@ -16,7 +16,7 @@ const open = async (d) => { await d.tab('history'); await d.page.click('label:ha
 const choose = async (d, i) => { const want = hands(d, i); await d.page.selectOption('#replay-session', session(d, i).id); await d.page.waitForFunction((n) => document.querySelectorAll('.hands .hand').length === n, want.hands.length); return want.hands }
 const at = (d) => d.page.evaluate(() => /^Step (\d+) of (\d+)$/.exec(document.querySelector('.player-bar .hint').textContent).slice(1).map(Number)), step = (d, n) => d.page.waitForFunction((x) => document.querySelector('.player-bar .hint').textContent.startsWith('Step ' + x + ' of '), n)
 /** A hand of the list is on the page, at its first step. */
-const show = async (d, i, h) => { await d.page.click('.hand[data-key="' + h.table + '/' + h.hand + '"]'); await d.says('.player-head h2', 'Table ' + h.table + ', hand ' + h.hand); await step(d, 1); return frames(d, i, h).frames }
+const show = async (d, i, h) => { await d.page.click('.hand[data-key="' + h.table + '/' + h.hand + '"]'); await d.says('.player-head h2', new RegExp('^Table ' + h.table + ', hand ' + h.hand + '$')); await step(d, 1); return frames(d, i, h).frames }
 const off = (d) => d.page.evaluate(() => ['earlier', 'later', 'first', 'back', 'next', 'last'].filter((n) => document.getElementById('replay-' + n).getAttribute('aria-disabled') === 'true').join(' '))
 /** Everything that a step shows is what the service sent for it. */
 const checkStep = async (d, all, n) => {
