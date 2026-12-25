@@ -39,13 +39,13 @@ test('ended by force twice and stopped once, always while something is being don
 })
 
 test('an app that stands still, that lets one table stand still, that never hears from its solver, and that ends by itself', { skip }, async () => {
-  const program = app('ill'), service = path.join(program, 'service'), work = path.join(folder, 'ill run'), change = (file, from, to) => { const f = path.join(service, file), s = fs.readFileSync(f, 'utf8'); assert.equal(s.split(from).length, 2, file + ' has changed: ' + from); fs.writeFileSync(f, s.replace(from, () => to)) }
-  // every life of the service has another illness, some seconds after it began; the fifth one is healthy
+  const program = app('ill'), service = path.join(program, 'service'), work = path.join(folder, 'ill run'), TABLES = CROWDED ? 2 : 3, change = (file, from, to) => { const f = path.join(service, file), s = fs.readFileSync(f, 'utf8'); assert.equal(s.split(from).length, 2, file + ' has changed: ' + from); fs.writeFileSync(f, s.replace(from, () => to)) }
+  // every life of the service has another illness, which breaks out when every table has played some hands; the fifth one is healthy
   fs.writeFileSync(path.join(service, 'illness.js'), `const fs = require('node:fs'), file = __dirname + '/lives', life = fs.existsSync(file) ? fs.statSync(file).size : 0, kind = ['all', 'one', 'silent', 'end'][life]; fs.appendFileSync(file, 'x')
-const ill = () => performance.now() > 9000, never = () => new Promise(() => {}); if (kind === 'end') setTimeout(() => process.exit(7), 9000)
-module.exports = { deal: (t) => ill() && (kind === 'all' || (kind === 'one' && t.id === 2)) ? never() : null, ask: () => ill() && kind === 'silent' ? never() : null }`)
+const hands = {}, ill = () => Object.values(hands).filter((n) => n > 3).length === ${TABLES}, never = () => new Promise(() => {})
+module.exports = { deal: (t) => { hands[t.id] = (hands[t.id] || 0) + 1; if (ill() && kind === 'end') process.exit(7); return ill() && (kind === 'all' || (kind === 'one' && t.id === 2)) ? never() : null }, ask: () => ill() && kind === 'silent' ? never() : null }`)
   change('session.js', 'async #deal(run, t) {', "async #deal(run, t) { await require('./illness.js').deal(t)"); change('session.js', 'try { answer = await this.#solver.decide({', "try { await require('./illness.js').ask(); answer = await this.#solver.decide({")
-  const { code, text } = await start([program, work, '--minutes', CROWDED ? '2' : '1', '--tables', CROWDED ? '2' : '3', '--steps', 'none', ...SLOWER], work); assert.equal(code, 1, text)
+  const { code, text } = await start([program, work, '--minutes', CROWDED ? '2' : '1', '--tables', String(TABLES), '--steps', 'none', ...SLOWER], work); assert.equal(code, 1, text)
   const r = get(path.join(work, 'result.json')), v = verdicts(r); for (const id of ['crash', 'freeze', 'silent']) assert.equal(v[id], 'failed', id + '\n' + text); for (const id of ['twice', 'table', 'illegal', 'stale', 'records', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text)
   const seen = lines(work).filter((x) => x.t === 'freeze' || x.t === 'crash').map((x) => x.t === 'crash' ? 'crash' : x.kinds.join()); assert.deepEqual(seen, ['freeze', 'table', 'freeze,silent', 'crash'], text); for (const n of [1, 2, 3]) assert.ok(get(path.join(work, 'standstill-' + n + '.json')), 'what was known at that moment is kept')
   assert.match(text, /^failed +Play never stands still: /m); assert.match(text, /^Long run: FAILED/m); assert.deepEqual(left(work), [])
