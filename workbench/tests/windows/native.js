@@ -1,7 +1,7 @@
 'use strict'
 // The only place that knows whether a test runs on Windows itself or in Wine on Linux. Used by the tests of the launcher,
 // of the package and of the whole app; the tests ask here instead of having two versions.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { execFileSync, spawnSync } = require('node:child_process')
+const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path'), { execFileSync, spawnSync } = require('node:child_process')
 
 const WIN = process.platform === 'win32', runner = process.env.GITHUB_ACTIONS === 'true'
 /** The Windows half of the tests can also run in Wine, with the node.exe for Windows (tests/windows/in-wine.sh). That proves the scripts, not Windows. */
@@ -38,10 +38,12 @@ const remove = (at) => fs.rmSync(at, { recursive: true, force: true, maxRetries:
 /** Another name for the same file. Windows does not delete any name of a program while one of them runs, so programs are copied there. */
 const place = (from, to) => (WIN && /\.exe$/i.test(to) ? fs.copyFileSync(from, to) : fs.linkSync(from, to))
 /** A folder with the same files, see place(). */
-function mirror(from, to) {
+function mirror(from, to, each = place) {
   fs.mkdirSync(to, { recursive: true })
-  for (const e of fs.readdirSync(from, { withFileTypes: true })) (e.isDirectory() ? mirror : place)(path.join(from, e.name), path.join(to, e.name))
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) { const a = path.join(from, e.name), b = path.join(to, e.name); if (e.isDirectory()) mirror(a, b, each); else each(a, b) }
 }
+/** A folder with copies of all files. Not fs.cpSync: for Windows that one of Node.js 22 makes another name of a folder with a special letter. */
+const copy = (from, to) => mirror(from, to, (a, b) => fs.copyFileSync(a, b))
 /** Takes a program away that may be running. Windows refuses to delete it then, but not to rename it: so it gets another name first. */
 function takeAway(file, running = () => []) {
   if (!WIN) { fs.rmSync(file); kill(running()); return }
@@ -62,7 +64,9 @@ function shot(file, part, screen) {
   execFileSync('import', ['-display', screen, '-window', 'root', ...crop, file])
 }
 
+/** One page or answer: { status, text }. Not fetch(): in Wine that one of the Node.js for Windows gets no connection. */
+const page = (url) => new Promise((resolve, reject) => { http.get(url, (r) => { let text = ''; r.setEncoding('utf8').on('data', (t) => { text += t }).on('end', () => resolve({ status: r.statusCode, text })).on('error', reject) }).on('error', reject) })
 /** A browser for the tests: Chromium on Linux, Microsoft Edge on Windows. The package needs no browser of its own for that. */
 const browser = () => { let p; try { p = require('playwright') } catch { p = require('playwright-core') } return p.chromium.launch(WIN ? { channel: 'msedge' } : {}) }
 
-module.exports = { WIN, IN_WINE, WHERE, ANYWHERE, toWindows, command, environment, probe, processes, below, kill, remove, place, mirror, takeAway, unzip, shot, browser }
+module.exports = { WIN, IN_WINE, WHERE, ANYWHERE, toWindows, command, environment, probe, processes, below, kill, remove, place, mirror, copy, takeAway, unzip, shot, page, browser }

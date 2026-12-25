@@ -94,7 +94,7 @@ module.exports = [
   ['exit from the dashboard, and unknown or repeated wishes', async (t) => {
     const l = await running(t)
     for (const what of ['format-disk', '', 'EXIT', 'x'.repeat(5000), 'check-files ']) await l.say({ ev: 'request', what })
-    for (let i = 0; i < 300; i++) l.say({ ev: 'request', what: 'check-files' }).catch(() => {})
+    l.say((JSON.stringify({ ev: 'request', what: 'check-files' }) + '\n').repeat(300)).catch(() => {})      // in one piece: a slow computer needs longer for 300 requests than for a check
     await until('one check', 8000, () => l.received('files').some((m) => m.result.state === 'done')); await sleep(500)
     assert.equal(l.received('files').filter((m) => m.result.state === 'done').length, 1, 'a storm of wishes is one wish')
     await l.say({ ev: 'request', what: 'exit' }); assert.equal(await l.end(), 0); assert.match(l.log(), /Closing: the dashboard asked for it/); await gone(t, l)

@@ -2,7 +2,7 @@
 // The program folder is a tiny one with a stand-in for the launcher; installer/setup.nsi is the real one.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const h = require('./helpers.js'), { SIZES, sizeName } = require('./smalls.js')
+const h = require('./helpers.js'), { SIZES, sizeName } = require('./smalls.js'), native = require('../windows/native.js')
 const { APP, EXE, WORK } = h, UNINSTALLER = 'Uninstall.exe'
 
 const DONE = 0, STOPPED = 2, NOT_HERE = 3, STILL_OPEN = 4
@@ -128,7 +128,7 @@ test('another folder: the old copy goes away, and there is one entry in Windows'
 test('an old uninstaller does not touch the shortcuts and the entry of a newer copy elsewhere', () => {
   h.setup(before.setup)
   const old = path.join(h.folder('older copy'), APP)
-  fs.cpSync(home, old, { recursive: true })
+  native.copy(home, old)
   h.uninstall(old)
   assert.ok(!fs.existsSync(old))
   installed(before)

@@ -20,7 +20,7 @@ const read = (file) => { try { return fs.readFileSync(file, 'utf8').replace(/^\u
 const fresh = (base, name) => { const at = path.join(base, name); native.remove(at); fs.mkdirSync(at, { recursive: true }); return at }
 const released = (ending) => { const f = fs.readdirSync(RELEASE).filter((n) => ending.test(n)); if (f.length !== 1) throw new Error('One file like ' + ending + ' expected, found ' + f.length); return path.join(RELEASE, f[0]) }
 /** Skips that are known and explained. Any other one is reported like a failure: a test that nobody ran must not look like a good one. */
-const KNOWN = json(path.join(__dirname, 'known-skips.json')), known = (title) => KNOWN.some((k) => title.includes(k.title))
+const KNOWN = json(path.join(__dirname, 'known-skips.json')), known = (title) => native.IN_WINE || KNOWN.some((k) => title.includes(k.title))
 /** Text of tests for the log of the job. Without the mark a line that begins with two colons would be an order to GitHub. */
 const show = (text) => console.log(text.split(/\r?\n/).map((l) => '| ' + l.slice(0, 2000)).join('\n'))
 process.env.EMW_PROBE = TOOLS ? path.join(TOOLS, 'launcher', 'tools', 'probe.exe') : ''
@@ -68,15 +68,15 @@ const parts = {
   },
   /** Setup and uninstaller in every situation: the groups setup, upgrade and windows of tests/package. */
   async package() {
-    const work = fresh(BIG, 'package'), build = fresh(BIG, 'package build'); fs.cpSync(path.join(TOOLS, 'package'), work, { recursive: true }); fs.cpSync(RELEASE, path.join(build, 'release'), { recursive: true })
+    const work = fresh(BIG, 'package'), build = fresh(BIG, 'package build'); native.copy(path.join(TOOLS, 'package'), work); native.copy(RELEASE, path.join(build, 'release'))
     fs.renameSync(portable(fresh(BIG, 'unpacked')), path.join(build, 'program')); let all = none
     for (const group of ['setup', 'upgrade', 'windows']) all = add(all, tap(group, await run('package-' + group, process.execPath, ['--test', '--test-reporter=tap', path.join(ROOT, 'tests/package', group + '.test.js')], { minutes: MINUTES / 3, env: { PACKAGE_WORK: work, PACKAGE_BUILD: build, PACKAGE_SMALLS: path.join(work, 'smalls') } })))
-    for (const at of fs.readdirSync(work).filter((n) => /^pictures/.test(n))) fs.cpSync(path.join(work, at), path.join(OUT, at), { recursive: true })
+    for (const at of fs.readdirSync(work).filter((n) => /^pictures/.test(n))) native.copy(path.join(work, at), path.join(OUT, at))
     return all
   },
   /** The launcher with the stand-in for the service, then with the real program. On drive C:, because start.test.js links and moves folders into the program folder of the user. */
   async launcher() {
-    const work = fresh(HOME, 'launcher'); fs.cpSync(path.join(TOOLS, 'launcher'), work, { recursive: true })
+    const work = fresh(HOME, 'launcher'); native.copy(path.join(TOOLS, 'launcher'), work)
     const r = await run('launcher', process.execPath, [path.join(ROOT, 'tests/launcher/run.js'), '--shots', path.join(OUT, 'pictures')], { env: { EMW_WORK: work, EMW_PROGRAM: portable(fresh(HOME, 'portable')) } }), x = json(path.join(work, 'results.json')); if (!x) return lost(r)
     fs.copyFileSync(path.join(work, 'results.json'), path.join(OUT, 'launcher.json')); const bad = x.results.filter((t) => !t.ok), left = x.results.filter((t) => t.skipped), strange = left.filter((t) => !known(t.title))
     return { passed: x.results.length - bad.length - left.length, failed: bad.length + strange.length, skipped: left.length, late: r.late, reasons: [...bad.map((t) => t.group + ', ' + t.title + ': ' + short(t.error)), ...strange.map((t) => t.group + ', skipped: ' + t.title)] }

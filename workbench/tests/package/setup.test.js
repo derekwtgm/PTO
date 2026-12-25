@@ -1,7 +1,7 @@
 // The real Setup program of the release: install, use, install again while the app runs, uninstall. On Linux it runs under Wine.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const h = require('./helpers.js'), privacy = require('./private.js')
+const h = require('./helpers.js'), privacy = require('./private.js'), { page } = require('../windows/native.js')
 const { APP, EXE, BUILD } = h
 
 const SETUP = h.released('-Setup.exe'), shipped = h.sums(path.join(BUILD, 'program')), work = h.folder('setup')
@@ -33,7 +33,7 @@ async function startApp(folder) {
   const app = h.start([path.join(folder, EXE), '--no-browser', '--url-file', h.windowsPath(file)])
   for (let i = 0; i < 600 && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('#')); i++) await pause(100)
   const address = new URL(fs.readFileSync(file, 'utf8').trim())
-  const answers = () => fetch(address.origin + '/').then((r) => r.ok, () => false)
+  const answers = () => page(address.origin + '/').then((r) => r.status === 200, () => false)
   assert.ok(await answers(), 'the dashboard answers at ' + address.origin)
   return { ...app, answers }
 }

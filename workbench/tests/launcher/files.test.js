@@ -2,7 +2,7 @@
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib')
 const { execFileSync } = require('node:child_process')
-const { EXE, WIN, template, win, wine, sha256, read, probeStart } = require('./bench.js')
+const { IN_WINE } = require('../windows/native.js'), { EXE, WIN, template, win, wine, sha256, read, probeStart } = require('./bench.js')
 const { parse } = require('../../tools/pack.js')
 const { list } = require('../../tools/tree.js')
 
@@ -128,6 +128,7 @@ module.exports = [
   }],
 
   ['a read-only program folder', async (t) => {
+    if (IN_WINE) return { skipped: 'Wine knows no rights for folders' }
     const folder = await t.folder(); fs.rmSync(path.join(folder, 'app/ui/app.js'))
     if (WIN) {                                                                // as in "C:\Program Files": everybody may read, nobody may write
       const rights = (...what) => execFileSync('icacls', [folder, ...what], { stdio: 'pipe' }); t.after.push(() => rights('/remove:d', '*S-1-1-0'))

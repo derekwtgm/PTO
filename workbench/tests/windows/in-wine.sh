@@ -13,11 +13,12 @@ unset TMPDIR
 display=${EMW_DISPLAY:-:149}
 there() { echo "Z:${1//\//\\}"; }
 mkdir -p "$work/temp" "$work/results"
+modules=$(dirname "$(realpath "$(node -p 'path.dirname(require.resolve("playwright/package.json"))')")")      # Wine does not follow links of Linux
 started=()
 stop() { "${wine[@]}" "$server" -k || true; for p in "${started[@]}"; do kill "$p" 2>/dev/null || true; done; }
 server=$(command -v wineserver64 || ls /usr/lib/wine/wineserver64) wine64=/usr/lib/wine/wine64
 wine=(env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 WINEPREFIX="$work/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d" DISPLAY="$display"
-  GITHUB_ACTIONS=true RUNNER_TEMP="$(there "$work/temp")" ImageOS=wine EMW_STANDIN="$(there "$work/browser.txt")" NODE_PATH="$(there "${NODE_PATH:-}")" NODE_OPTIONS="--require $(there "$here/in-wine.js" | sed 's/\\/\\\\/g')")
+  GITHUB_ACTIONS=true RUNNER_TEMP="$(there "$work/temp")" ImageOS=wine EMW_STANDIN="$(there "$work/browser.txt")" NODE_PATH="$(there "$modules")" NODE_OPTIONS="--require $(there "$here/in-wine.js" | sed 's/\\/\\\\/g')")
 trap stop EXIT
 Xvfb "$display" -screen 0 1920x1080x24 -nolisten tcp 2>/dev/null & started+=($!)
 # A Chromium for Linux that listens; the tests connect to it instead of starting Microsoft Edge.
