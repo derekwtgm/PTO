@@ -116,7 +116,7 @@ function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   const assumed = reply.assumed.map((permille, seat) => ({ seat, permille }))
   if (assumed.some(({ seat, permille }) => !isInt(permille) || (c.rows[seat][3] || seat === c.seat ? permille !== -1 : permille < 0 || permille > 1000))) bad('the hands of the opponents are wrong')
   return { ...decided(reply, c, chosen), exact: false, mode: '5.40', learned: reply.learned,
-    choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: x.share })), assumed: assumed.filter((x) => x.permille >= 0) }
+    choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: x.share, ...(x.also ? { also: true } : {}) })), assumed: assumed.filter((x) => x.permille >= 0) }
 }
 
 /** The same for an answer of the old way of deciding: the best number is taken. */
@@ -136,7 +136,7 @@ function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
     ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
-    choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, chosen: x.type === d.type && x.amount === d.amount })),
+    choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, chosen: x.type === d.type && x.amount === d.amount, ...(x.also ? { also: true } : {}) })),
     assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss) } : {}) }
 }
 

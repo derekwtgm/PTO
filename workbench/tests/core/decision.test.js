@@ -188,7 +188,7 @@ test('the cards of the other players never reach the solver 5.40, and neither do
 })
 
 test('a choice to value too: none, to call, or a raise; it changes nothing else', () => {
-  let calls = 0, raises = 0
+  let calls = 0, raises = 0, marks = 0
   games(12, (g, id) => {
     const l = g.t.legal(), plain = g.question(id), at = (w) => { const x = w.split(' '); return x[31 + Number(x[22])] }
     for (const also of [...(l.canCheck ? [] : [1]), ...(l.canRaise ? [Math.min(l.minRaiseTo, l.maxRaiseTo), l.maxRaiseTo] : [])]) {
@@ -196,11 +196,12 @@ test('a choice to value too: none, to call, or a raise; it changes nothing else'
       const q = g.question(id, { also }); assert.equal(at(q.wire), String(also)); assert.equal(situation(q.wire), situation(plain.wire)); assert.deepEqual(q.luck, plain.luck); assert.equal(q.wire.split(' ').length, plain.wire.split(' ').length)
       also === 1 ? calls++ : raises++
       const d = g.read(q, think(q)), mine = d.choices.find((x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also); assert.ok(mine && Number.isFinite(mine.value))
+      const marked = think(q).choices.map((x) => x.also === true); for (const list of [d.choices, D.shown({ ...d, bb: 100, cards: [], board: [] }).choices]) assert.deepEqual(list.map((x) => x.also === true), marked, 'the mark reaches the page'); marks += marked.includes(true)
       assert.equal(d.type + d.amount, g.read(plain, think(plain)).type + g.read(plain, think(plain)).amount, 'what is valued too is never chosen')
     }
     assert.equal(at(plain.wire), '0')
   })
-  assert.ok(calls > 200 && raises > 400, calls + ' and ' + raises)
+  assert.ok(calls > 200 && raises > 400 && marks > 50, [calls, raises, marks].join())
 })
 
 test('roll and seed follow from the seed, the table, the round, the hand and the number of actions before, and from nothing else', () => {

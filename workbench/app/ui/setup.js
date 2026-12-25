@@ -166,7 +166,7 @@ export function createSetup({ tell, goTo, online, began }) {
     put($('stack-name'), c.mode === 'cash' ? 'Buy-in' : 'Starting stack'); put($('you-hint'), c.you ? 'One table. You have seat 1 and see only your own cards until a hand is over.' : 'Otherwise the solver plays every seat, and you watch.')
     put($('ante-hint'), own.levels && c.ante !== 'none' ? 'How much is paid stands in your plan below.' : RULE.ante[c.ante]); put($('ante-cash-hint'), RULE.cash[c.ante]); put($('blinds-hint'), RULE.blinds[c.blinds]); show($('blinds-hint'), !own.levels); put($('refill-hint'), RULE.refill[c.refill]); put($('solver-hint'), RULE.solver[c.solver])
     const first = own.levels && levels.length ? value(levels[0].fields.bb) : NaN; if (own.levels) put($('levels-hint'), (first > 0 && !c.stacks && c.stackBB > 0 ? 'Everything is in chips. ' + large(c.stackBB) + ' BB of level 1 are ' + large(Math.round(c.stackBB * first)) + ' chips. ' : 'Everything is in chips. ') + 'The last level stays until the end.')
-    const ready = PRIZES[c.payouts]; put($('prizes-hint'), (ready ? ready.length > 1 ? 'They get ' + listed(ready) + '% of the prizes. ' : '' : 'In percent of all prizes. ') + 'These are points, no money.' + (c.payouts === 'winner' ? '' : ' The solver then plays for prizes, not for chips.'))
+    const ready = PRIZES[c.payouts]; put($('prizes-hint'), (ready ? ready.length > 1 ? 'They get ' + listed(ready) + '% of the prizes. ' : '' : 'In percent of all prizes. ') + 'These are points, no money.' + (c.payouts === 'winner' || (own.prizes && places < 2) ? '' : ' The solver then plays for prizes, not for chips.'))
     if (own.prizes) put($('prizes-sum'), sumOf(arr(c.prizes)).text)
   }
   /** Shows what would be started, and what is wrong with a number. */

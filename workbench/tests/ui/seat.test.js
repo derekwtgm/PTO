@@ -166,6 +166,19 @@ ui('"What would the solver do?": asked once, thinking, the answer with estimates
   await d.page.click('.move.call'); await next(d); assert.equal(await d.page.locator(help).isVisible(), false); assert.equal(await d.page.locator('.move-head button').isEnabled(), true)
 })
 
+ui('help and look back where the solver has learned nothing: it mixes, but it does not follow what it has learned', { scene: 'your-hand-over' }, async (d) => {
+  const NEW = 'The solver mixes its play so that it cannot be read. So it does not always take the best estimate.', OLD = 'and it also follows what it has learned', mixed = [{ type: 'fold', amount: 0, ev: 0, share: 13 }, { type: 'call', amount: 0, ev: 0.2, share: 87 }], look = 'section[aria-label="Your decisions"]', help = 'section[aria-label="What the solver would do"]'
+  for (const learned of [true, false]) {
+    d.f.patch = (s) => { s.tables[0].review = [{ street: 'preflop', type: 'call', amount: 0, best: { type: 'call', amount: 0 }, loss: 0, evUnit: 'bb', learned, choices: mixed.map((c, i) => i ? { ...c, yours: true } : c) }]; return s }; d.f.push(); await d.page.reload(); await d.drawn()
+    await d.page.click(look + ' .seen summary'); await d.says(look, learned ? OLD : NEW); assert.equal((await d.text(look)).includes(OLD), learned)
+  }
+  d.f.patch = null; await d.scene('your-turn'); await d.drawn()
+  for (const learned of [true, false]) {
+    d.f.patch = (s) => { const { turn } = s.tables[0]; if (turn) turn.hint = { state: 'ready', text: '', type: 'call', amount: 0, evUnit: 'bb', learned, choices: mixed }; return s }; d.f.push(); await d.page.reload(); await d.drawn()
+    await d.says(help, learned ? OLD : NEW); assert.equal((await d.text(help)).includes(OLD), learned)
+  }
+})
+
 ui('help that is refused, fails or comes too late', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
   const ask = d.page.locator('.move-head button'), help = d.page.locator('section[aria-label="What the solver would do"]')
   d.f.refuse[HINT] = 'It is not your turn.'; await ask.click(); await d.says('#move-problem', 'It is not your turn.'); await ready(d); assert.equal(await ask.isEnabled(), true); delete d.f.refuse[HINT]
@@ -178,7 +191,7 @@ ui('after the hand: what you did, what the solver would have preferred, and how 
   const look = 'section[aria-label="Your decisions"]', view = () => d.f.state().tables[0], t = view(), lost = t.review.reduce((s, x) => s + x.loss, 0); await d.says(look, 'Your decisions in hand ' + t.hand); await d.says('.move-head', /^The hand is over /); assert.equal(await can(d), '')
   await d.says(look, 'Estimated loss in this hand: ' + lost.toFixed(2)); await d.says(look, 'All of this is an estimate. The solver knew only what you knew, not the cards of the others.')
   const rows = await d.page.evaluate((x) => [...document.querySelectorAll(x + ' .seen summary')].map((s) => s.textContent.replace(/[\u00a0\s]+/g, ' ').trim()), look); assert.equal(rows.length, t.review.length)
-  t.review.forEach((x, i) => { assert.match(rows[i], /^(Before the flop|On the flop|On the turn|On the river): you (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB)\. /); assert.match(rows[i], x.loss < 0.005 ? /The solver saw nothing better\.$/ : /(To|By the estimate alone, to) (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB) looked better( to the solver|\. But the solver would usually do the same as you)\. Estimated loss: \d+\.\d\d BB\.$/); assert.doesNotMatch(rows[i], /mistake|wrong|bad|error/i) })
+  t.review.forEach((x, i) => { assert.match(rows[i], /^(Before the flop|On the flop|On the turn|On the river): you (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB)\. /); assert.match(rows[i], x.loss < 0.005 ? /The solver saw nothing better\.$/ : /(To|By the estimate alone, to) (fold|check|call|bet [\d.]+ BB|raise to [\d.]+ BB) looked better( to the solver|\. But the solver takes your choice most often)\. Estimated loss: \d+\.\d\d BB\.$/); assert.doesNotMatch(rows[i], /mistake|wrong|bad|error/i) })
   // the values behind each decision, with the keyboard too
   assert.equal(await d.page.locator(look + ' .choices:visible').count(), 0); await d.page.focus(look + ' .seen summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator(look + ' .choices:visible').count(), 1); assert.equal(await d.page.locator(look + ' .choices:visible li').count(), t.review[0].choices.length); assert.match(await d.page.locator(look + ' .choices:visible li[data-chosen]').first().getAttribute('aria-label'), /your choice$/); await d.clean('the look back')
   // the cards of everybody who showed them are open now, and the review stays while the next hand is dealt and played

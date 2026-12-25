@@ -159,9 +159,9 @@ test('the review: every decision of the user with its values, the best choice an
       assert.deepEqual([review.length, records.length], [did.length, did.length])
       did.forEach((d, i) => {
         const r = brain540(d.wire), best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value
-        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, evUnit: prize ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c === yours ? { yours: true } : {}) })) })
+        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, evUnit: prize ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c === yours ? { yours: true } : {}), ...(c.also ? { also: true } : {}) })) })
         const h = records[i]; assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.old], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, '5.40', false]); rows++
-        if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
+        assert.deepEqual(h.choices.map((c) => c.also === true), r.choices.map((c) => c.also === true)); if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
       })
     }
     assert.ok(rows >= 15, 'only ' + rows); s.stop(); orderly(history)

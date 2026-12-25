@@ -291,8 +291,9 @@ takes is in no statistics.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
-  `review` lists the user's decisions with the solver's choices and the estimated loss against the best one. A review that fails, or is not
-  there 3 s after the end of the hand, is left out.
+  `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. `yours` marks what
+  the user did, `also` a size that the solver itself does not consider. A review that fails, or is not there 3 s after the end of the hand,
+  is left out.
 
 ### 4.7 Cash games
 
@@ -333,7 +334,7 @@ are removed first, and only files with such names.
  "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}]}
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
  "by":"solver"|"you","mode":"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value",
- "choices":[{"type","amount","value","share":0..1000|null}],"assumed":[{"seat","permille"}],
+ "choices":[{"type","amount","value","share":0..1000|null,"also":true}],"assumed":[{"seat","permille"}],
  "best":{"type","amount"}|null,"loss":0}                              // best, loss: only with "by":"you"
 ```
 
@@ -464,14 +465,14 @@ it could take a press of Pause or Emergency stop with it.
     "you":0|null,                                                         // the user's seat
     "turn":{"hand","revision","seat","canCheck","callAmount","canRaise","minRaiseTo","maxRaiseTo","currentBet","bet","pot",      // only when the user has to act
             "sizes":[{"label":"half the pot","to":650}],                  // useful raises, rising, legal, without doubles; the last one is all-in
-            "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share"}],"evUnit"}|null}|null,
-    "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"evUnit":"bb"|"prize","choices":[{"type","amount","ev","share","yours":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice
+            "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share"}],"evUnit","learned":true}|null}|null,
+    "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"evUnit":"bb"|"prize","learned":true,"choices":[{"type","amount","ev","share","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice
     "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
     "dealer":3, "actor":4|-1,
     "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25]|null,"last":{"type","amount"}|null} ],   // cards null: the user may not see them
     "decision": {"id","seat","position","street","cards":[…],"board":[…],"type":"fold|check|call|raise","amount","paid","allIn",
                  "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev","mode":"5.40"|"5.39","learned":true,
-                 "choices":[{"type","amount","ev","share":0..100|null,"chosen"}],          // share: how often this choice is taken, percent; null with 5.39
+                 "choices":[{"type","amount","ev","share":0..100|null,"chosen","also":true}],          // share: how often this choice is taken, percent; null with 5.39. also: only valued, because the user did it
                  "assumed":[{"seat","percent":21.2}]} | null,               // 5.40: how many of all hands the opponents can still hold
     "actions":[ {"street","seat","position","type","amount","paid","allIn","ms"} ],       // this hand
     "result":{"text":"BTN wins 12.4 BB","showdown":true,"winners":[{"seat","position","amount","hand":"a flush"}]}|null,   // hand only at a showdown

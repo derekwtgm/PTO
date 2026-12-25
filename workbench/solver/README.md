@@ -23,7 +23,7 @@ Nothing is learned on the PC of the user.
 - **Tables:** 2 to 8 players, 2 to 250 big blinds, equal and different stacks, with individual ante, big blind ante or none.
 - **Choices:** fold, check or call, one opening size (2.2 or 2.5 big blinds, more after limpers), one size for each further
   raise, all-in. After the flop: a third and three quarters of the pot, one size for a raise, all-in when at most about
-  three pots are left. A bet that takes most of the stack becomes all-in. Opponents take in one of five raises 0.7 to 2.2
+  three pots are left and always in answer to a raise. A bet that takes most of the stack becomes all-in. Opponents take in one of five raises 0.7 to 2.2
   times as much and now and then do something odd, so that the answers to that are learned too.
 - **Situations:** 361,920 can be told apart, each for all 169 starting hands, for 56 groups of hands (flop, turn) or for 30
   (river). 115,616 of them came up often enough to be in the shipped file; the others are rare or impossible. A situation is
@@ -57,8 +57,8 @@ its own, and prize money: the strategy was learned for chips.
    usual sizes, for example all-in with 100 big blinds, those hands count more that would also have called such a bet.
 3. The rest of the hand is dealt 4,096 times, and every choice is played to the end with the same cards; everybody follows
    the learned strategy. When the two best are close, or the strategy takes the best one less than half of the time, 16,384 times.
-   For our own later turns two ways are tried: after the learned strategy, and without another chip. The better one counts,
-   so a check does not look worse than giving up at once.
+   For our own later turns two ways are tried until it is clear which one is better: after the learned strategy, and without
+   another chip. The better one counts, so a check does not look worse than giving up at once.
 4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
 5. The share of each choice is its learned share, made smaller the more its value is behind the best: to about a third for
    every tenth of a big blind, or in large pots for every fiftieth of the pot. Before the flop it takes ten times as much,

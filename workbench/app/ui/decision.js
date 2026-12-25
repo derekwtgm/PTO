@@ -27,6 +27,7 @@ export const times = (share) => (share <= 0 ? 0 : share >= 100 ? 100 : Math.min(
  * Bars from the line that stands for zero. In big blinds zero is folding; with prizes the values are shares of the prize pool.
  * The name stands beside every bar, so the colour is never needed to tell them apart.
  */
+const OWN = 'Your choice is not one of those that the solver considers here. It was valued just for this comparison.'
 export class Choices {
   /** full: there is room for words: how often a choice is taken, how far away the next best one was, and why not always the best is taken */
   constructor(full = true) {
@@ -53,9 +54,9 @@ export class Choices {
     if (!this.full) return
     const [note, ahead] = this.compare(d, list, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
     // 5.40 only: what it mostly takes is not always the choice with the best number
-    const usual = usually(list), behind = !!usual && list.some((c) => c.ev > usual.ev + 0.005), known = d.learned !== false
-    show(this.mix, mixed && (list.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))))
-    put(this.mix, 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
+    const usual = usually(list), own = list.find((c) => c.also === true), behind = !!usual && list.some((c) => c !== own && c.ev > usual.ev + 0.005), known = d.learned !== false      // own: a size of the user that the solver never takes
+    const mixes = mixed && (list.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
+    put(this.mix, !mixes ? OWN : (own ? OWN + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
   /** ["The next best choice, call, looked 0.80 BB worse.", 0.8] */
   compare(d, list, size, prize) {
@@ -86,7 +87,7 @@ export function verdict(x, bigBlind) {
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
   const other = wouldDo(best, bigBlind, false, unbet(d)), usual = usually(d.choices), same = !!usual && usual.type === d.type && (usual.amount || 0) === (d.amount || 0)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
-  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver would usually do the same as you.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
+  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver takes your choice most often.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
 }
 
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */

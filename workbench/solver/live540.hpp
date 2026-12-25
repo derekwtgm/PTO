@@ -366,30 +366,33 @@ struct Live {
       const bool calls = q.also == 1; bool listed = false; for (const Way& w : ways) listed |= calls ? w.a == CALL : w.a > CALL && w.to == q.also;
       if (!listed) { ways.push_back({ calls ? CALL : SMALL, calls ? 0 : q.also }); out.choices.push_back({ calls ? "call" : "raise", calls ? 0 : q.also, 0, 0, 0, 0, true }); }
     }
-    const size_t m = ways.size(); std::vector<double> sum(m), v(m), cross(m * m), square(m); long done = 0;
-    const auto count = [&] { for (size_t k = 0; k < m; k++) { sum[k] += v[k]; square[k] += v[k] * v[k]; for (size_t j = 0; j < k; j++) cross[k * m + j] += (v[k] - v[j]) * (v[k] - v[j]); } done++; };
+    const size_t m = ways.size(); std::vector<double> sum(m), cross(m * m), square(m); long done = 0;
     if (tuning.rollouts && m > 1) {
       prepare(); Rng r(q.seed * 2654435761u + 0x540); const Table after0 = table; std::vector<Table> after(m, after0); for (size_t k = 0; k < m; k++) after[k].act(ways[k].a, ways[k].to);
       const uint64_t asked = strategy.asked, unknown = strategy.unknown; Deal d;
-      // How do we play on ourselves? After the learned strategy, or without one more chip: with a hand that the strategy never has here, its bluffs only cost. The first deals show
-      // which is better for each choice. So a check does not look worse than to fold at once.
+      // How do we play on ourselves? After the learned strategy, or without one more chip: with a hand that the strategy never has here, its bluffs only cost. Both ways are tried until
+      // it is clear which one is better, and the better one counts. So a check does not look worse than to fold at once. With very many chips the learned way can lose a fortune
+      // in one deal of thousands, so nothing is clear there before the end.
       const auto play = [&](size_t k, bool quiet) { return !money && ways[k].a == FOLD ? table.stack[h] : finish(after[k], d, quiet); };
-      std::vector<char> quiet(m); std::vector<double> tried;
-      for (long i = std::min(tuning.first, 1024L); i > 0 && deal(d, r); i--) for (size_t k = 0; k < m; k++) {
-        const double x = play(k, false); tried.push_back(x); tried.push_back(ways[k].a == FOLD || after[k].over || after[k].stack[h] == 0 ? x : play(k, true)); sum[k] += tried.back() - x;
-      }
-      for (size_t k = 0; k < m; k++) { quiet[k] = sum[k] > 0; sum[k] = 0; }
-      for (size_t i = 0; i < tried.size(); i += 2 * m) { for (size_t k = 0; k < m; k++) v[k] = tried[i + 2 * k + size_t(quiet[k])]; count(); }
-      for (long most = tuning.first; done < most;) {
-        if (!deal(d, r)) break;
-        for (size_t k = 0; k < m; k++) v[k] = play(k, quiet[k]);
-        count();
-        if (done == most && most < tuning.most && extra > 1) {      // two choices close together, or the best one is not what the strategy mostly does: look longer
+      const bool deep = table.stack[h] > 200 * table.bb; std::vector<char> both(m), quiet(m); for (size_t k = 0; k < m; k++) both[k] = ways[k].a != FOLD && !after[k].over && after[k].stack[h] > 0;
+      std::vector<double> tried;      // for each deal and choice: the result of the one way and of the other; the same twice when only one way is played
+      for (long until = std::min(tuning.first, 1024L), most = tuning.first;; until = std::min(most, 2 * until)) {
+        for (; done < until && deal(d, r); done++) for (size_t k = 0; k < m; k++) { const double x = play(k, !both[k] && quiet[k]); tried.push_back(x); tried.push_back(both[k] ? play(k, true) : x); }
+        for (size_t k = 0; k < m; k++) if (both[k]) {
+          double more = 0, all = 0; for (size_t i = 2 * k; i < tried.size(); i += 2 * m) { const double x = tried[i + 1] - tried[i]; more += x; all += x * x; }
+          quiet[k] = more > 0; both[k] = (deep && !quiet[k]) || more * more < 9 * (all - more * more / double(std::max(1L, done)));      // clear: more than three standard errors
+        }
+        for (std::vector<double>* x : { &sum, &square, &cross }) std::fill(x->begin(), x->end(), 0.);
+        for (size_t i = 0; i < tried.size(); i += 2 * m) for (size_t k = 0; k < m; k++) {
+          const double x = tried[i + 2 * k + size_t(quiet[k])]; sum[k] += x; square[k] += x * x; for (size_t j = 0; j < k; j++) { const double y = x - tried[i + 2 * j + size_t(quiet[j])]; cross[k * m + j] += y * y; }
+        }
+        if (done == tuning.first && most < tuning.most && extra > 1) {      // two choices close together, or the best one is not what the strategy mostly does: look longer
           size_t a = 0, b = 1; if (sum[b] > sum[a]) std::swap(a, b);
           for (size_t k = 2; k < extra; k++) if (sum[k] > sum[a]) { b = a; a = k; } else if (sum[k] > sum[b]) b = k;
           const double gap = (sum[a] - sum[b]) / double(done), noise = std::sqrt(std::max(0., cross[std::max(a, b) * m + std::min(a, b)] / double(done) - gap * gap) / double(done));
-          out.close = gap < 3 * noise; if (out.close || learned[ways[a].a] < .5f) { most = tuning.most; out.extended = true; }
+          out.close = gap < 3 * noise; if (out.close || out.choices[a].learned < .5f) { most = tuning.most; out.extended = true; }
         }
+        if (done < until || done >= most) break;
       }
       out.unknown = strategy.asked > asked ? double(strategy.unknown - unknown) / double(strategy.asked - asked) : 0;
     }

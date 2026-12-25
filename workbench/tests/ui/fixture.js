@@ -145,7 +145,7 @@ class SimTable {
   actYou({ type, amount = 0 }) {
     const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0
     const choices = d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.ev, share: c.share, ...(c.type === type && c.amount === amount ? { yours: true } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
-    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, evUnit: d.evUnit, choices })
+    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, evUnit: d.evUnit, learned: d.learned, choices })
     return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, ev: did.ev, choices: d.choices.map((c) => ({ ...c, chosen: c.type === type && c.amount === amount })), best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev }, 'you')
   }
 
@@ -355,7 +355,7 @@ class Fixture {
     this.changed(); await new Promise((r) => setTimeout(r, this.adviceMs))
     if (t.hint !== hint) return
     if (this.adviceFails) t.hint = { state: 'failed', text: TEXT.noAdvice }
-    else { const d = t.weigh(t.side, t.adviser.decide(t.t)), best = [...d.choices].sort((a, b) => b.share - a.share)[0]; t.hint = { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.evUnit, choices: d.choices.map(({ chosen, ...c }) => c) } }
+    else { const d = t.weigh(t.side, t.adviser.decide(t.t)), best = [...d.choices].sort((a, b) => b.share - a.share)[0]; t.hint = { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.evUnit, learned: d.learned, choices: d.choices.map(({ chosen, ...c }) => c) } }
     this.changed()
   }
 

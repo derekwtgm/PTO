@@ -36,6 +36,12 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
     for (const hero of ['9s4s', '7c2d', 'Js6c', 'Tc3c', 'KsQs']) for (const board of ['Ad8hQh', 'Kh9d2c', '7h6h5h']) { const a = ask({ ...at, hero, board }); assert.ok(a.of('check').value > -3, hero + ' on ' + board + ': ' + a.of('check').value / 100 + ' BB') }
   })
 
+  test('with very many chips a free check is never worth less than giving up either', () => {
+    const at = (deep, hero, board, seed) => ask({ chips: [deep, deep], dealer: 0, seat: 1, hero, board, actions: 'r2.5 c', seed }).of('check').value
+    for (const deep of [250, 1000, 10000]) for (const [i, hand] of ['7c2d Kh9d2c', '8h8d QsJs4c', 'Ts9s 8d3c2h', 'Ac4c AhKd7s', 'Jd5h Td9c5s', '6s5s 7h4d2s'].entries()) for (const seed of [1, 2]) { const [hero, board] = hand.split(' '), x = at(deep, hero, board, 10 * i + seed); assert.ok(x >= 0, [deep, hand, seed, x].join(' ')) }
+    const r = run('55 844 3260825488 50 100 10 0 0 0 0 1 1 1000000 1000000 1000000 1000000 0 0 0 0 26 30 3 51 49 29 0 0 0 0 0 0 0 0 0 6 0 0 2 250 1 0 1 0 1 0 1 0'); assert.equal(r.status, 0, r.stderr); assert.ok(JSON.parse(r.stdout).choices.find((c) => c.type === 'check').value >= 0, r.stdout)
+  })
+
   test('spots with a clear answer, on the river', () => {
     const at = { chips: [100, 100], seat: 0, dealer: 0 }, street = 'r2.5 c c c c c'
     const nuts = ask({ ...at, hero: 'AsKs', board: 'QsJsTs2h3d', actions: street + ' r5' }); assert.equal(nuts.of('fold').share, 0); assert.ok(nuts.choices.some((c) => c.type === 'raise' && c.share > 0), 'the best possible hand raises')
@@ -75,6 +81,8 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
   test('"close" says that the best two estimates were close, not only that it was looked at longer', () => {
     const clear = ask({ chips: [25, 25], dealer: 1, seat: 1, hero: 'Jd4h', board: 'Th7h4s7c', actions: 'r2.2 c c c r22.7' }), near = ask({ chips: eight(25), seat: 1, hero: 'Ah2h', actions: 'f f f f f f' }), sure = ask({ chips: eight(25), seat: 0, hero: '7s7h', actions: 'f f f f f' })
     assert.deepEqual([clear.extended, clear.close, clear.samples], [true, false, 16384], JSON.stringify(clear.choices)); assert.ok(clear.of('fold').value - clear.of('call').value > 1000)
+    // two of its raises can come to the same amount: then what it has learned about both counts together, and nothing is unusual here
+    const r = run('415 606 1917579670 50 100 10 0 0 0 0 2 5 3680 4540 2785 1130 2530 335 0 0 50 37 0 5000 3000 2000 0 0 0 0 0 0 0'), one = JSON.parse(r.stdout); assert.deepEqual([one.extended, one.close, one.samples], [false, false, 4096], r.stdout)
     assert.deepEqual([near.extended, near.close, near.samples], [true, true, 16384], JSON.stringify(near.choices)); assert.deepEqual([sure.extended, sure.close, sure.samples], [false, false, 4096], JSON.stringify(sure.choices))
   })
 
