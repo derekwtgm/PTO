@@ -4,14 +4,16 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, PRIZE_POOL, inBlinds, unbet } = require('./decision.js')
+const { LIMIT_MS, PRIZE_POOL, choiceShown, calculated, inBlinds, unbet } = require('./decision.js')
+const { READ } = require('./versions.js')
 const { PAUSES, defaults, validateConfig } = require('./config.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
 
 const STEPS = [1, 2, 4, 6, 8, 10]
 const STEP_LIMIT_MS = 60000
 const RETRIES = 2
-const THINK_MS = 5000                    // for the solver when nobody waits for its move: help for the user, review of a decision
+const THINK_MS = 5000                    // for the solver when nobody waits for its move: help for the user, review of a decision, what a finished hand says about the players
+const EFFORT = 3                         // so much is calculated for help and review; 2 is the usual at a table
 const REVIEW_MS = 3000                   // so long a finished hand waits for its last review
 
 /** Times of the decisions that were played, over the whole session. An answer after the limit is never played, so it never gets here. */
@@ -32,6 +34,7 @@ class Timing {
   view() { return { count: this.count, last: this.last, p50: this.within(0.5), p95: this.within(0.95), max: this.max } }
 }
 
+const GONE = ['missing', 'blocked', 'not-ready']      // why nothing can be asked at all
 const READY_AGAIN = Object.freeze({ code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' })
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 const emptyTotals = () => ({ hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 })
@@ -100,7 +103,7 @@ class Session extends EventEmitter {
   act({ table, hand, revision, type, amount = 0 }) {
     const t = this.#turnOf(table, hand, revision), run = this.#run, g = t.game, { ticket } = t.yours
     // For the review, from before the action. A choice of 1 means "to call"; a raise to 1 is going all-in with the last chip, which is valued anyway.
-    const question = g.question(this.#nextId(), { also: type === 'call' ? 1 : type === 'raise' && amount > 1 ? amount : 0 })
+    const question = g.question(this.#nextId(), { effort: EFFORT, also: type === 'call' ? 1 : type === 'raise' && amount > 1 ? amount : 0 })
     let d
     try { d = g.play(ticket, type, amount, this.#now()) } catch (e) {
       if (e instanceof Refusal) throw new UserError(e.code, e.code === 'illegal' ? e.message + '. Choose something else.' : 'The table has moved on. Look at it again, then choose.')
@@ -116,11 +119,11 @@ class Session extends EventEmitter {
   async hint({ table, hand, revision }) {
     const t = this.#turnOf(table, hand, revision)
     if (t.hint && t.hint.state !== 'failed') return
-    const q = t.game.question(this.#nextId()), hint = t.hint = { state: 'asking', text: 'The solver is thinking' }
+    const q = t.game.question(this.#nextId(), { effort: EFFORT }), hint = t.hint = { state: 'asking', text: 'The solver is thinking' }
     this.emit('change')
     try {
       const d = t.game.read(q, (await this.#background(q)).reply), best = [...d.choices].sort((a, b) => b.share - a.share)[0]
-      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: d.learned, choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, q.view.bb), share: x.share / 10 })) })
+      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices: d.choices.map((x) => choiceShown(x, (v) => worth(v, d, q.view.bb))) })
     } catch { Object.assign(hint, { state: 'failed', text: 'The solver could not answer. Please try again.' }) }
     if (t.hint === hint) this.emit('change')
   }
@@ -138,15 +141,16 @@ class Session extends EventEmitter {
   #review(t, question, d) {
     const { notes } = t, at = notes.push(null) - 1        // its place in the review of this hand, whenever the answer comes
     const work = this.#background(question).then(({ reply }) => {
-      const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value)
-      Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, best: { type: best.type, amount: best.amount }, loss })
-      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: worth(loss, d, d.bb), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((x) => ({ type: x.type, amount: x.amount, ev: worth(x.value, d, d.bb), share: x.share / 10, ...(x === yours ? { yours: true } : {}), ...(x.also ? { also: true } : {}) })) }
+      const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value), unit = (x) => worth(x, d, d.bb)
+      Object.assign(d, { samples: r.samples, exact: r.exact, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: { type: best.type, amount: best.amount }, loss })
+      // noise: how unsure the difference is. A loss that is not clearly larger can be chance.
+      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: unit(loss), ...(r.method ? { noise: unit(Math.hypot(best.se, yours.se)) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, mode: r.mode, samples: r.samples, ...calculated(r), choices: r.choices.map((x) => ({ ...choiceShown(x, unit), ...(x === yours ? { yours: true } : {}) })) }
     }).catch(() => {})      // left out: the user has lost nothing
     t.reviews.push(work)
   }
 
   /** A question outside the game's own turns. It is withdrawn when play stops. */
-  #background(q) { return this.#solver.decide({ id: q.id, wire: q.wire, signal: this.#run.quiet.signal, deadline: this.#now() + THINK_MS }) }
+  #background(q) { return this.#solver.decide({ id: q.id, wire: q.wire, version: q.version, signal: this.#run.quiet.signal, deadline: this.#now() + THINK_MS }) }
 
   #nextId() { return this.#lastId = this.#lastId % 2000000000 + 1 }
 
@@ -199,6 +203,9 @@ class Session extends EventEmitter {
     if (!t.held) throw new UserError('not-held', 'Table ' + id + ' is not on hold.')
     this.#unhold(t); this.#rouse(t); this.emit('change')
   }
+
+  /** Everything that is known about the players of a table. */
+  habits(id) { return this.#table(id).game.known() }
 
   setSpeed(speed) {
     if (!Object.hasOwn(PAUSES, speed)) throw new UserError('bad-setting', 'Choose one of the four speeds.')
@@ -306,6 +313,7 @@ class Session extends EventEmitter {
   }
 
   async #deal(run, t) {
+    if (t.game.habits?.unread) return this.#getToKnow(run, t)
     if (t.renew) { t.game.renew(); t.renew = false }
     if (t.game.deal() === 'won') {
       run.totals.tournaments++; t.saved = t.game.save()        // a game that goes on from here does not tell the end again
@@ -319,12 +327,30 @@ class Session extends EventEmitter {
     return this.#rest(t, 0.5)
   }
 
+  /**
+   * Asks what the last hand says about how everybody plays. The next hand is dealt only after that, so the same game always knows the same, also when it was
+   * paused or continued in between. When it fails, this hand does not count and play goes on.
+   */
+  async #getToKnow(run, t) {
+    const g = t.game, abort = t.abort = new AbortController()
+    try {
+      const q = g.reading(this.#nextId()), reply = await this.#solver.ask({ args: READ, wire: q.wire, lane: 'play', signal: abort.signal, deadline: this.#now() + THINK_MS })
+      if (!abort.signal.aborted) g.learn(q, reply)
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e
+      if (abort.signal.aborted) return                  // asked again when play goes on
+      if (GONE.includes(e.code)) return this.pause('solver-' + e.code, e.message)
+      g.unlearned(); this.#history.event({ code: 'unread:' + e.code, table: t.id, text: 'Hand ' + g.handNo + ' does not count in what is known about the players. ' + e.message })
+    } finally { if (t.abort === abort) t.abort = null }
+    if (!abort.signal.aborted) t.saved = g.save()
+  }
+
   async #turn(run, t) {
     const g = t.game, began = this.#now(), id = this.#nextId()
     const ticket = g.issue(id, began), abort = t.abort = new AbortController()
     this.#show(t, 'thinking', g.position(ticket.seat) + ' is thinking')
     let answer
-    try { answer = await this.#solver.decide({ id, wire: ticket.wire, old: ticket.old, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
+    try { answer = await this.#solver.decide({ id, wire: ticket.wire, version: ticket.version, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
       if (t.abort === abort) { t.abort = null; g.discard() }
       if (e.code !== 'aborted' && this.playing && !t.held && !run.over) this.#trouble(run, t, e.code, e.message)
       return
@@ -382,7 +408,7 @@ class Session extends EventEmitter {
 
   /** An answer that could not be used. New tickets are tried a limited number of times, then this table waits for the user. */
   #trouble(run, t, code, message) {
-    if (code === 'missing' || code === 'blocked' || code === 'not-ready') return this.pause('solver-' + code, message)
+    if (GONE.includes(code)) return this.pause('solver-' + code, message)
     const late = code === 'late' || code === 'expired', kind = late ? 'late' : 'refused'
     t.stats[kind]++; run.totals[kind]++; t.failures++
     this.#history.event({ code: kind + ':' + code, table: t.id, text: message })

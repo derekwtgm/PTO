@@ -1,6 +1,6 @@
 'use strict'
 // Every kind of game that can be chosen, from the settings to what is kept of its hands: random but allowed settings, played by a
-// stand-in for the solver. helpers.js proves every question to 5.40 with rules of its own.
+// stand-in for the solver. helpers.js proves every question to 5.41 and 5.40 with rules of its own.
 const test = require('node:test'), assert = require('node:assert/strict')
 const { validateConfig, defaults } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { frames } = require('../../app/service/replay.js')
 const { BUILD, parse, think, Luck, proofs } = require('./helpers.js')

@@ -2,7 +2,7 @@
 // What the live solver is asked, and how its answer is checked before anything happens at a table (SPEC.md 4.1).
 // Pure functions. Used for the simulator and for platforms with an official bot interface.
 const { Refusal } = require('./errors.js')
-const { PRIZE_POOL } = require('./config.js')
+const { PRIZE_POOL, STYLES } = require('./config.js')
 
 const LIMIT_MS = 1500                    // from the start of a player's turn to the confirmed action
 const SEATS = 8                          // the solver always takes eight seats; missing ones are empty
@@ -10,6 +10,9 @@ const WEIGHTS = [100, 85, 65, 40]        // 5.39: how often opponents hold stron
 const NO_PRIZES = Object.freeze(new Array(SEATS).fill(0))
 const STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'])
 const STEP = Object.freeze({ fold: 0, check: 1, call: 1, raise: 2 })
+const KNOWN = 131                        // so many whole numbers of --read541 say what is known about a player
+const TRAITS = Object.freeze(['plays', 'raises', 'allin', 'folds', 'calls', 'size'])
+const MOST_SAMPLES = Object.freeze([4096, 8192, 16384, 65536, 262144])      // 5.41: the most hands that are played out for one decision, by effort
 
 const isInt = Number.isSafeInteger
 const TENTHS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
@@ -35,15 +38,37 @@ function capture(t) {
 }
 
 /**
- * The line for "mwcli --live540". hand: what everybody at the table has seen of this hand,
+ * How the questions of 5.41 and 5.40 begin and end. hand: what everybody at the table has seen of this hand,
  * { sb, bb, ante, bigBlindAnte, straddle, rake (per mille), rakeCap, dealer, chips (before the hand, by seat), actions: [{type, amount}] }.
- * luck: { roll 0..999, seed }. also: what is valued too, although the solver might not consider it: 0 nothing, 1 to call, else a raise.
+ * luck: { roll 0..999, seed }.
  */
-function wire(id, c, hand, { prizes = NO_PRIZES, luck, also = 0 }) {
-  const chips = Array.from({ length: SEATS }, (_, i) => hand.chips[i] || 0)
-  return [id, luck.roll, luck.seed, hand.sb, hand.bb, hand.ante, hand.bigBlindAnte ? 1 : 0, hand.straddle || 0, hand.rake || 0, hand.rakeCap || 0, hand.dealer, c.seat, ...chips,
-    ...c.hero, c.board.length, ...c.board, ...prizes, also, hand.actions.length, ...hand.actions.flatMap((a) => [STEP[a.type], a.type === 'raise' ? a.amount : 0])].join(' ')
+const opening = (id, c, hand, luck) => [id, luck.roll, luck.seed, hand.sb, hand.bb, hand.ante, hand.bigBlindAnte ? 1 : 0, hand.straddle || 0, hand.rake || 0, hand.rakeCap || 0, hand.dealer, c.seat,
+  ...Array.from({ length: SEATS }, (_, i) => hand.chips[i] || 0), ...c.hero, c.board.length, ...c.board]
+const steps = (hand) => [hand.actions.length, ...hand.actions.flatMap((a) => [STEP[a.type], a.type === 'raise' ? a.amount : 0])]
+/** Several parts of a question for 5.41, each with its name and how many numbers follow. A part without numbers is left out. */
+const sections = (parts) => parts.filter(([, list]) => list.length).map(([name, list]) => name + ' ' + list.length + ' ' + list.join(' ')).join(' ')
+/** What somebody has to know who asks 5.41 about a hand with prize money: the prizes that can still be won, and the players at other tables. */
+const money = (prizes, field) => [['prizes', prizes.filter((x) => x > 0)], ['field', field.flat()]]
+/** What is known about the players, and when it counts. trust: { z, least } or null; seen: by seat the numbers of --read541 or nothing. */
+const habits = (trust, seen, own) => trust ? [['adapt', [1, Math.round(trust.z * 100), trust.least]], ...seen.flatMap((x, seat) => x && seat !== own ? [['seen', [seat, ...x]]] : [])] : []
+
+/**
+ * The line for "mwcli --live541". prizes: what the places still to be won pay, the first one first; field: other players of the tournament as
+ * [chips, how many]. also: a choice that is valued too, although nobody takes it: 0 nothing, 1 to call, else a raise. effort 0..4: how much is
+ * calculated. style: the name of a practice opponent, who acts without calculating. trust, seen: see habits().
+ */
+function wire541(id, c, hand, { prizes = NO_PRIZES, field = [], luck, also = 0, effort = 2, style = null, trust = null, seen = [] }) {
+  return sections([['hand', [...opening(id, c, hand, luck), ...steps(hand)]], ...money(prizes, field),
+    ...(style ? [['style', [STYLES[style]]]] : [...habits(trust, seen, c.seat), ['also', also ? [also] : []], ['effort', effort === 2 ? [] : [effort]]])])
 }
+
+/** The line for "mwcli --read541": a whole finished hand and what was known before it. board: as far as it was dealt; shown: [seat, card, card] of everybody who showed. */
+function wireRead(id, hand, { board, shown, prizes = NO_PRIZES, field = [], trust, seen }) {
+  return sections([['hand', [...opening(id, { seat: hand.dealer, hero: [-1, -1], board }, hand, { roll: 0, seed: 0 }), ...steps(hand)]], ...money(prizes, field), ...habits(trust, seen, null), ['shown', shown.flat()]])
+}
+
+/** The line for "mwcli --live540". prizes: eight amounts from first place down, or all 0 to value chips. */
+function wire(id, c, hand, { prizes = NO_PRIZES, luck, also = 0 }) { return [...opening(id, c, hand, luck), ...prizes, also, ...steps(hand)].join(' ') }
 
 /** The line for "mwcli --live539". prizes: eight amounts from first place down, or all 0 to value chips. */
 function wire539(id, c, prizes = NO_PRIZES) {
@@ -69,14 +94,14 @@ function illegal(type, amount, c) {
 const paidFor = (type, amount, c) => type === 'call' ? c.legal.callAmount : type === 'raise' ? amount - c.rows[c.seat][1] : 0
 const bad = (why) => refuse('bad-reply', 'The solver answer was not usable: ' + why)
 
-/** What both ways of deciding have in common: the answer belongs to the question, and every choice in it is possible. */
-function sameQuestion(reply, id, c, build, prizes, numbers) {
+/** What the answers of all versions have in common: the answer belongs to the question, and every choice in it is possible. most: so many choices it can have. */
+function sameQuestion(reply, id, c, build, prizes, numbers, most = 8) {
   if (!reply || typeof reply !== 'object' || Array.isArray(reply)) bad('it is empty')
   if (reply.build !== build) refuse('wrong-solver', 'The answer came from another solver version')
   if (reply.id !== id) refuse('wrong-solver', 'The answer belongs to another question')
   if (reply.utility !== (prizes[0] > 0 ? 'ICM' : 'chips')) bad('it values something else than asked')
   for (const k of numbers) if (!Number.isFinite(reply[k]) || (k !== 'continueEV' && reply[k] < 0)) bad('a number is missing')
-  if (!Array.isArray(reply.choices) || !reply.choices.length || reply.choices.length > 8) bad('the list of choices is missing')
+  if (!Array.isArray(reply.choices) || !reply.choices.length || reply.choices.length > most) bad('the list of choices is missing')
   const seen = new Set()
   for (const x of reply.choices) {
     if (!x || !Number.isFinite(x.value)) bad('a choice has no value')
@@ -90,36 +115,92 @@ function sameQuestion(reply, id, c, build, prizes, numbers) {
   return chosen
 }
 
-const decided = (reply, c, chosen) => {
+/** The own choices of an answer of 5.41 or 5.40, after a look at the one that is only valued: it is there when it was asked for, and nothing takes it. */
+function onlyAsked(reply, also) {
+  const extra = reply.choices.filter((x) => x.also !== undefined), asked = (x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also
+  if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || !asked(x))) bad('it lists a choice nobody asked for')
+  if (also && !reply.choices.some(asked)) bad('the choice to value is missing')
+  return reply.choices.filter((x) => x.also === undefined)
+}
+
+const permille = (x) => isInt(x) && x >= 0 && x <= 1000
+/** The shares of the choices make a whole, and the chosen one is the one that the number of the question picks among them. */
+function drawn(own, chosen, luck) {
+  if (!own.every((x) => permille(x.share)) || own.reduce((a, x) => a + x.share, 0) !== 1000) bad('the shares of the choices are wrong')
+  let left = luck.roll
+  if (own.find((x) => (left -= x.share) < 0) !== chosen) bad('the chosen action is not the one that was drawn')
+}
+
+/** How many of all possible hands each opponent can still hold; a number stands exactly for those who are in the hand. nobody: a practice opponent does not think about it. */
+function holding(reply, c, nobody = false) {
+  if (!Array.isArray(reply.assumed) || reply.assumed.length !== SEATS) bad('the hands of the opponents are missing')
+  reply.assumed.forEach((x, seat) => { if (nobody || c.rows[seat][3] || seat === c.seat ? x !== -1 : !permille(x)) bad('the hands of the opponents are wrong') })
+  return reply.assumed.map((permille, seat) => ({ seat, permille })).filter((x) => x.permille >= 0)
+}
+
+const decided = (reply, c, chosen, close) => {
   const paid = paidFor(reply.type, reply.amount, c)
-  return { type: reply.type, amount: reply.amount, paid, allIn: paid > 0 && paid === c.rows[c.seat][0], samples: reply.samples, close: (reply.mode === '5.40' ? reply.close : reply.extended) === true, value: chosen.value, se: reply.se, solverMs: reply.ms, utility: reply.utility }
+  return { type: reply.type, amount: reply.amount, paid, allIn: paid > 0 && paid === c.rows[c.seat][0], samples: reply.samples, close, value: chosen.value, se: reply.se, solverMs: reply.ms, utility: reply.utility }
 }
 
 /**
- * Checks an answer of solver 5.40 against the question it belongs to. Returns the decision, or throws a Refusal:
- * wrong-solver (another program or another question), unsupported (not enough samples behind it), bad-reply, illegal.
+ * Checks an answer of solver 5.41 against the question it belongs to. Returns the decision, or throws a Refusal:
+ * wrong-solver (another program or another question), unsupported (not calculated as it must be here), bad-reply, illegal.
  */
+function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, effort = 2, style = null, trust = null, seen = [] }) {
+  const chosen = sameQuestion(reply, id, c, build, prizes, ['se', 'ms', 'samples', 'unknown'], 24), { choices, method, gap } = reply, won = prizes[0] > 0
+  if (reply.mode !== '5.41' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
+  if (typeof reply.learned !== 'boolean' || !(reply.unknown <= 1) || !Number.isFinite(gap)) bad('a remark is missing')
+  if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined) bad('the risk does not belong to this question')
+  if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0)) bad('a number of a choice is missing')
+  const own = onlyAsked(reply, also), two = c.rows.filter((r) => !r[3]).length === 2
+  // nothing is claimed that cannot be so: "exact" only where a call ends the betting between two players, "solved" only on the river between two, a style only when it was asked for
+  const fits = style || method === 'style' ? style && method === 'style' && reply.samples === 0
+    : method === 'learned' ? choices.length === 1 && reply.samples === 0
+      : method === 'exact' ? two && choices.every((x) => x.type === 'fold' || x.type === 'call') && reply.samples === 0
+        : method === 'solved' ? two && c.board.length === 5 && isInt(reply.samples) && reply.samples > 0
+          : method === 'played' && choices.length > 1 && isInt(reply.samples) && reply.samples > 0 && reply.samples <= MOST_SAMPLES[effort]
+  if (!fits || (method !== 'solved' && gap !== 0) || Math.abs(gap) > 1) refuse('unsupported', 'The answer was not calculated in a way that fits this situation')
+  drawn(own, chosen, luck)
+  const assumed = holding(reply, c, !!style), { adapted } = reply
+  if (!Array.isArray(adapted) || new Set(adapted).size !== adapted.length || !adapted.every((seat) => trust && !style && seen[seat] && assumed.some((x) => x.seat === seat))) bad('it adjusts to a player nobody knows')
+  // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
+  const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1
+  return { ...decided(reply, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
+    choices: choices.map((x) => ({ type: x.type, amount: x.amount, value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
+    method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
+}
+/** Three digits after the point say more than a value is good for, and the history stays small. */
+const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits
+
+/** What the answer of --read541 says about each player, or a Refusal. players: the seats that were in the hand; seen: what was known before it. */
+function checkRead(reply, id, { build, players, seen }) {
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply)) bad('it is empty')
+  if (reply.build !== build || reply.id !== id || reply.mode !== 'read541') refuse('wrong-solver', 'The answer belongs to another question')
+  if (!Array.isArray(reply.seats) || reply.seats.map((x) => x?.seat).join() !== players.join()) bad('it does not name the players of the hand')
+  const count = (x) => isInt(x) && x >= 0
+  return reply.seats.map(({ seat, hands, decisions, loose, used, traits, seen: now }) => {
+    if (!Array.isArray(now) || now.length !== KNOWN || !now.every(isInt) || now[0] !== hands * 1000 || hands !== (seen[seat] ? seen[seat][0] / 1000 : 0) + 1) bad('the numbers of a player are wrong')
+    if (!count(decisions) || !(loose >= 0 && loose <= 1) || typeof used !== 'boolean') bad('a number of a player is missing')
+    const told = TRAITS.map((name) => { const { did, usual, z, counts } = traits?.[name] || {}; if (![did, usual, z].every(Number.isFinite) || typeof counts !== 'boolean') bad('a number of a player is missing'); return [name, { did: cut(did, 1), usual: cut(usual, 1), z: cut(z, 2), counts }] })
+    return { seat, hands, decisions, loose: cut(loose), used, traits: Object.fromEntries(told), seen: now.slice() }
+  })
+}
+
+/** The same as check541() for an answer of solver 5.40. */
 function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   const chosen = sameQuestion(reply, id, c, build, prizes, ['se', 'ms', 'samples'])
   if (reply.mode !== '5.40' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
   for (const k of ['learned', 'extended', 'close']) if (typeof reply[k] !== 'boolean') bad('a remark is missing')
   if (reply.close && !reply.extended) bad('a close decision was not looked at longer')
-  const own = reply.choices.filter((x) => x.also === undefined), extra = reply.choices.filter((x) => x.also !== undefined)
-  const asked = (x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also
-  if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || !asked(x))) bad('it lists a choice nobody asked for')
-  if (also && !reply.choices.some(asked)) bad('the choice to value is missing')
+  const own = onlyAsked(reply, also)
   if (reply.samples !== (reply.choices.length === 1 ? 0 : reply.extended ? 16384 : 4096)) refuse('unsupported', 'The answer is not based on enough calculated hands')
-  if (!own.every((x) => isInt(x.share) && x.share >= 0 && x.share <= 1000) || own.reduce((a, x) => a + x.share, 0) !== 1000) bad('the shares of the choices are wrong')
-  let left = luck.roll
-  if (own.find((x) => (left -= x.share) < 0) !== chosen) bad('the chosen action is not the one that was drawn')
-  if (!Array.isArray(reply.assumed) || reply.assumed.length !== SEATS) bad('the hands of the opponents are missing')
-  const assumed = reply.assumed.map((permille, seat) => ({ seat, permille }))
-  if (assumed.some(({ seat, permille }) => !isInt(permille) || (c.rows[seat][3] || seat === c.seat ? permille !== -1 : permille < 0 || permille > 1000))) bad('the hands of the opponents are wrong')
-  return { ...decided(reply, c, chosen), exact: false, mode: '5.40', learned: reply.learned,
-    choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: x.share, ...(x.also ? { also: true } : {}) })), assumed: assumed.filter((x) => x.permille >= 0) }
+  drawn(own, chosen, luck)
+  return { ...decided(reply, c, chosen, reply.close), exact: false, mode: '5.40', learned: reply.learned,
+    choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: x.share, ...(x.also ? { also: true } : {}) })), assumed: holding(reply, c) }
 }
 
-/** The same for an answer of the old way of deciding: the best number is taken. */
+/** The same for an answer of solver 5.39: the best number is taken. */
 function check539(reply, id, c, { build, prizes = NO_PRIZES }) {
   const chosen = sameQuestion(reply, id, c, build, prizes, ['continueEV', 'se', 'ms'])
   // two players left on the river: every possible hand is counted; otherwise 16,384 deals, 32,768 when it is close
@@ -128,7 +209,7 @@ function check539(reply, id, c, { build, prizes = NO_PRIZES }) {
     : reply.exact === false && reply.samples === (reply.extended === true ? 32768 : 16384)
   if (!supported) refuse('unsupported', 'The answer is not based on enough calculated hands')
   if (reply.choices.some((x) => x.value > chosen.value + 1e-9)) bad('the chosen action is not the best of the list')
-  return { ...decided(reply, c, chosen), exact: reply.exact, mode: '5.39', learned: true, choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: null })), assumed: [] }
+  return { ...decided(reply, c, chosen, reply.extended === true), exact: reply.exact, mode: '5.39', learned: true, choices: reply.choices.map((x) => ({ type: x.type, amount: x.amount, value: x.value, share: null })), assumed: [] }
 }
 
 /** A decision as the dashboard shows it (SPEC.md section 6). d: a record of the history (SPEC.md 4.4). */
@@ -136,8 +217,12 @@ function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
     ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
-    choices: d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, chosen: x.type === d.type && x.amount === d.amount, ...(x.also ? { also: true } : {}) })),
-    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss) } : {}) }
+    choices: d.choices.map((x) => ({ ...choiceShown(x, unit), chosen: x.type === d.type && x.amount === d.amount })),
+    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss) } : {}) }
 }
+/** One choice in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned) and how sure a value is (se). */
+const choiceShown = (x, unit) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se) }) })
+/** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
+const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, capture, wire, wire539, illegal, paidFor, check, check539, shown, inBlinds, unbet }
+module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, shown, choiceShown, calculated, inBlinds, unbet }

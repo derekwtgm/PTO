@@ -80,7 +80,7 @@ async function run(o) {
   const program = (file) => { const full = path.join(APP, ...file.split('/')); return full.length < 240 ? full : path.toNamespacedPath(full) }
   for (const name of ['history', 'saves', 'reports']) try { fs.mkdirSync(folder(name), { recursive: true }) } catch (e) { log('The folder "' + name + '" could not be made: ' + e.code) }
 
-  const { data } = info.solver, solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, data: { file: program(data.file), sha256: data.sha256 }, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
+  const solver = new Solver({ ...info.solver, exe: program(info.solver.file), data: info.solver.data.map((d) => ({ ...d, file: program(d.file) })), playing: () => playing(), log }), solverCheck = new SolverCheck(solver)
   const history = new History({ dir: folder('history'), build: info.build })
   // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
   const platformHistory = new History({ dir: folder('history'), build: info.build })
@@ -272,7 +272,7 @@ async function run(o) {
   session.on('change', () => { if (!session.playing) saves.flush() })
   monitor.on('sample', () => dashboard.push())
   // The solver is gone, although the launcher had found its file: that is no longer true, so it looks again, once each time.
-  const ours = [info.solver.file, data.file].map((file) => 'app/' + file)
+  const ours = [info.solver, ...info.solver.data].map(({ file }) => 'app/' + file)
   let looked = false, unsure = 0      // unsure: so many answers of the launcher came after which the solver was not looked at yet
   function lookAgain() {
     if (unsure) return

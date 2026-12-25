@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const { GameTable, tableSeed } = require('../../app/service/table.js'), { defaults } = require('../../app/service/config.js'), { ScriptedPolicy } = require('../../app/engine/sim-tournament.js')
 const { BUILD, parse, replay, think, choose, unproved } = require('./helpers.js')
 
-const PRACTICE = { mode: 'practice', seats: 8, stackBB: 25, blinds: 'fixed', payouts: 'winner' }, WAYS = ['5.40', '5.39']
+const PRACTICE = { mode: 'practice', seats: 8, stackBB: 25, blinds: 'fixed', payouts: 'winner' }, WAYS = ['5.41', '5.40', '5.39']
 /** Without validateConfig, because some of these stacks cannot be chosen in the app. */
 const make = (over = {}, id = 1, seed = 11) => new GameTable({ id, seed, build: BUILD, config: { ...defaults, ...PRACTICE, ...over } })
 const code = (fn) => { try { fn() } catch (e) { return e.name + ':' + e.code } return 'accepted' }
@@ -17,7 +17,7 @@ for (const solver of WAYS) test('a ticket allows one action, and a refused one c
   const g = make({ solver }), other = make({ solver }, 2); g.deal(); other.deal()
   const refused = (want, fn) => { const before = picture(g); assert.equal(code(fn), want); assert.equal(picture(g), before) }
   const first = g.issue(1, 1000), good = { reply: think(first) }
-  assert.ok(Object.isFrozen(first)); assert.equal(first.expires, 2500); assert.deepEqual([first.old, first.by], [solver === '5.39', 'solver'])
+  assert.ok(Object.isFrozen(first)); assert.equal(first.expires, 2500); assert.deepEqual([first.version, first.by], [solver, 'solver'])
   refused('Refusal:expired', () => g.commit(first, good, 2500.01)); refused('Refusal:expired', () => g.commit(first, good, NaN))
   refused('Refusal:wrong-table', () => g.commit(other.issue(1, 1000), good, 1001))
   refused('Refusal:wrong-table', () => g.commit({ ...first }, good, 1001))                      // a copy is not a ticket
@@ -33,7 +33,7 @@ for (const solver of WAYS) test('a ticket allows one action, and a refused one c
 })
 
 for (const solver of WAYS) test('a ticket is worthless as soon as the table has changed (' + solver + ')', () => unproved(() => {
-  // The question of 5.40 tells the chips from before the hand. A stack that changes in between can only be a fault of the program: the rule check finds it.
+  // The questions of 5.41 and 5.40 tell the chips from before the hand. A stack that changes in between can only be a fault of the program: the rule check finds it.
   const spoiled = make({ solver }); spoiled.deal(); const s = spoiled.issue(1, 0); spoiled.t.players[(s.seat + 1) % 8].stack -= 1
   assert.equal(code(() => spoiled.commit(s, { reply: think(s) }, 1)), solver === '5.39' ? 'Refusal:stale' : 'SyncError:sync')
 
@@ -92,7 +92,7 @@ for (const config of CONFIGS) test('many hands: ' + JSON.stringify(config), () =
 })
 
 for (const solver of WAYS) test('prizes reach the solver only when the top three are paid (' + solver + ')', () => {
-  const read = (g) => { const k = g.issue(1, 0); return (k.old ? parse : replay)(k.wire).prizes }
+  const read = (g) => { const k = g.issue(1, 0); return [...(solver === '5.39' ? parse : replay)(k.wire).prizes, ...new Array(8).fill(0)].slice(0, 8) }      // 5.41 is told only the prizes that there are
   const a = make({ mode: 'tournament', payouts: 'top3', stackBB: 25, solver }), b = make({ mode: 'tournament', payouts: 'winner', stackBB: 25, solver }); a.deal(); b.deal()
   assert.deepEqual(read(a), [5000, 3000, 2000, 0, 0, 0, 0, 0]); assert.deepEqual(read(b), new Array(8).fill(0))
   for (const g of [a, b]) { const k = g.issue(2, 0), r = choose(k, 'call'); r.choices.at(-1).value = 50; g.commit(k, { reply: r }, 1) }
@@ -171,7 +171,7 @@ test('the blinds go up after every eighth hand of a tournament, and not at a tab
   assert.deepEqual([...new Set(of('fixed').map(String))], ['1,100'])
 })
 
-for (const solver of WAYS) test('a close decision is marked as one: the solver looked at more deals (' + solver + ')', () => {
+for (const solver of WAYS.slice(1)) test('a close decision is marked as one: the solver looked at more deals (' + solver + ')', () => {
   const g = make({ solver }); g.deal(); const [usual, more] = solver === '5.39' ? [16384, 32768] : [4096, 16384], one = (extended, close = extended) => { const k = g.issue(nextId++, 0), r = choose(k, 'call'); return g.commit(k, { reply: { ...r, extended, ...(solver === '5.40' ? { close } : {}), samples: extended ? more : usual } }, 1) }
   assert.equal(one(true).close, true); assert.equal(g.view().decision.close, true); if (!g.playing) g.deal(); assert.equal(one(false).close, false)
   if (solver === '5.40') { if (!g.playing) g.deal(); const d = one(true, false); assert.deepEqual([d.close, d.samples], [false, more], 'looked at longer because the strategy rarely does it: that is not close') }

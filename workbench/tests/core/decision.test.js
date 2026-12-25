@@ -1,7 +1,10 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
 const D = require('../../app/service/decision.js'), { TournamentTable, ScriptedPolicy } = require('../../app/engine/sim-tournament.js'), EM = require('../../app/engine/engine.js')
-const { BUILD, brain539, parse, replay, think, choose, situation, game, Luck, anything, proofs } = require('./helpers.js')
+const { BUILD, brain539, parse, replay, think, choose, situation, game: any, Luck, anything, proofs } = require('./helpers.js')
+
+// What 5.41 is asked and how its answer is checked: newest.test.js. This file is about the two older versions, whose questions and answers stay as they are.
+const game = (over = {}, o) => any({ solver: '5.40', ...over }, o)
 
 const table = (seed, stack = 2500, seats = 8) => { const t = new TournamentTable(1, seed, seats, { persistentStacks: false }); t.setNextStacks(Array.isArray(stack) ? stack : new Array(seats).fill(stack)); return t }
 const code = (fn) => { try { fn() } catch (e) { return e.name === 'Refusal' ? e.code : e.stack } return 'accepted' }
@@ -32,9 +35,9 @@ function games(hands, visit) {
   })
 }
 
-// ------------------------------------------------------------------ the old way of deciding, as in 6.12
+// ------------------------------------------------------------------ 5.39, as in 6.12
 
-test('the old way of deciding gets exactly the questions 6.10 asked', () => {
+test('5.39 gets exactly the questions 6.10 asked', () => {
   let compared = 0
   for (const g of require('./fixtures/questions-6.10.json').games) {
     const t = new TournamentTable(g.table, g.seed, 8, { persistentStacks: false }); t.setNextStacks(new Array(8).fill(g.stack)); t.startHand()
@@ -46,7 +49,7 @@ test('the old way of deciding gets exactly the questions 6.10 asked', () => {
   assert.equal(compared, 720)
 })
 
-test('the cards of the other players never reach the old solver', () => {
+test('the cards of the other players never reach the solver 5.39', () => {
   situations(400, (t, n) => {
     const before = D.wire539(n, D.capture(t)), me = t.actor, own = t.players.map((p) => p.cards)
     const free = Array.from({ length: 52 }, (_, i) => i).filter((c) => !own[me].includes(c) && !t.board.includes(c))
@@ -75,7 +78,7 @@ test('"allowed" means the same as in the table rules, for every kind of action',
   assert.ok(agreed > 1500 && refused > 4000, agreed + ' / ' + refused)
 })
 
-test('a good answer of the old way is accepted and described completely', () => {
+test('a good answer of 5.39 is accepted and described completely', () => {
   let raises = 0, allIns = 0
   situations(600, (t, n) => {
     const c = D.capture(t), w = D.wire539(n, c), d = D.check539(brain539(w), n, c, OLD)
@@ -86,7 +89,7 @@ test('a good answer of the old way is accepted and described completely', () => 
   assert.ok(raises > 50 && allIns > 10)
 })
 
-test('every kind of unusable answer of the old way is refused with the right reason', () => {
+test('every kind of unusable answer of 5.39 is refused with the right reason', () => {
   const t = table(9); t.startHand()
   const c = D.capture(t), good = brain539(D.wire539(5, c)), { minRaiseTo, maxRaiseTo } = c.legal
   const choice = (over) => ({ ...good, type: over.type, amount: over.amount, choices: [...good.choices.map((x) => ({ ...x, value: -1 })).filter((x) => x.type !== over.type || x.amount !== over.amount), { value: 9, ...over }] })
@@ -105,7 +108,7 @@ test('every kind of unusable answer of the old way is refused with the right rea
   assert.equal(code(() => D.check539(choice({ type: 'raise', amount: minRaiseTo + 33 }), 5, c, OLD)), 'accepted')
 })
 
-test('the old way: the river between two players must be counted completely', () => {
+test('5.39: the river between two players must be counted completely', () => {
   let seen = 0
   for (let seed = 1; seed <= 150; seed++) {
     const t = table(seed, 4000, 2 + seed % 3); t.startHand()
@@ -123,7 +126,7 @@ test('the old way: the river between two players must be counted completely', ()
   assert.ok(seen > 200, 'only ' + seen)
 })
 
-test('prizes are passed on and must be used, in both ways of deciding', () => {
+test('prizes are passed on and must be used, by 5.39 and by 5.40', () => {
   const t = table(4); t.startHand()
   const prizes = [5000, 3000, 2000, 0, 0, 0, 0, 0], c = D.capture(t), w = D.wire539(1, c, prizes)
   assert.deepEqual(parse(w).prizes, prizes); assert.deepEqual(parse(D.wire539(1, c)).prizes, new Array(8).fill(0))
@@ -205,7 +208,7 @@ test('a choice to value too: none, to call, or a raise; it changes nothing else'
 })
 
 test('roll and seed follow from the seed, the table, the round, the hand and the number of actions before, and from nothing else', () => {
-  const luck = (g) => { const { luck, wire } = g.question(1 + Math.floor(Math.random() * 1e6)); assert.deepEqual(wire.split(' ').slice(1, 3), [String(luck.roll), String(luck.seed)]); return luck.roll + '/' + luck.seed }
+  const luck = (g) => { const { luck, wire } = g.question(1 + Math.floor(Math.random() * 1e6), { version: '5.40' }); assert.deepEqual(wire.split(' ').slice(1, 3), [String(luck.roll), String(luck.seed)]); return luck.roll + '/' + luck.seed }
   const go = (g, type) => { const k = g.issue(1, 0), l = g.t.legal(); g.commit(k, { reply: type === 'raise' ? choose(k, 'raise', Math.min(l.minRaiseTo, l.maxRaiseTo)) : choose(k, l.canCheck ? 'check' : type) }, 1) }
   const finish = (g) => { while (g.playing) go(g, 'fold') }
   // the same numbers although everything at the table is different
@@ -292,8 +295,8 @@ test('one choice needs no calculated hands; the shares and the roll decide which
 test('whatever an answer contains, it is accepted or refused with a reason, never anything else', () => {
   const luck = new Luck(77), counts = { accepted: 0, refused: 0 }, CODES = ['bad-reply', 'wrong-solver', 'unsupported', 'illegal']
   games(6, (g, id) => {
-    for (const old of [false, true]) for (let i = 0; i < 12; i++) {
-      const q = g.question(id, { old }), r = structuredClone(think(q)), junk = GARBAGE[luck.below(GARBAGE.length)], keys = Object.keys(r), k = keys[luck.below(keys.length)]
+    for (const version of ['5.40', '5.39']) for (let i = 0; i < 12; i++) {
+      const q = g.question(id, { version }), r = structuredClone(think(q)), junk = GARBAGE[luck.below(GARBAGE.length)], keys = Object.keys(r), k = keys[luck.below(keys.length)]
       if (luck.below(3)) r[k] = junk; else if (r[k] && typeof r[k] === 'object') { const at = luck.below(r[k].length), inner = r[k][at]; if (inner && typeof inner === 'object' && luck.below(4)) { const f = Object.keys(inner); inner[f[luck.below(f.length)]] = junk } else r[k][at] = junk } else continue
       const got = code(() => g.read(q, r)); if (got === 'accepted') { counts.accepted++; continue }
       counts.refused++; assert.ok(CODES.includes(got), got + ' for ' + k + ' in ' + JSON.stringify(r))
