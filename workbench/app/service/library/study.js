@@ -291,7 +291,6 @@ function create(ctx) {
         const r = await reviewHand(hand, { ...o, signal, progress: (part, k, n) => progress((i + part) / ids.length, 'Reviewing ' + name + ': decision ' + k + ' of ' + n) })
         signal.throwIfAborted(); hands.change(id, { review: r }); done.push({ id, score: r.score, loss: r.loss, worst: r.worst })
       } catch (e) {
-        if (signal.aborted) throw e
         if (e?.code === 'aborted') throw stopped(e, finished())
         if (!(e instanceof UserError)) throw e
         if ([...STOPS, 'crash', 'late'].includes(e.code)) throw new UserError(e.code, e.message + finished())
@@ -308,7 +307,13 @@ function create(ctx) {
   const text = (x, most) => typeof x === 'string' && x.trim() ? x.trim().slice(0, most) : null
   const versionOf = (x = '5.41', list = questions.VERSIONS) => list.includes(x) ? x : no('no-version', 'Choose one of these versions of the solver: ' + list.join(', ') + '.')
   /** Ways of playing or ranges for the other players: { seat: word or text }. */
-  const againstOf = (x) => { if (x === undefined || x === null) return null; if (!plain(x) || !Object.entries(x).every(([s, y]) => /^[0-7]$/.test(s) && (typeof y === 'string' || y === null))) wrong(); const list = Object.entries(x).filter(([, y]) => y); for (const [, y] of list) if (!Object.hasOwn(spot.STYLES, y)) ctx.parts.ranges.readRange(y); return list.length ? Object.fromEntries(list) : null }
+  const againstOf = (x) => {
+    if (x === undefined || x === null) return null
+    if (!plain(x) || !Object.entries(x).every(([s, y]) => /^[0-7]$/.test(s) && (typeof y === 'string' || y === null))) wrong()
+    const list = Object.entries(x).filter(([, y]) => y), isStyle = ([, y]) => Object.hasOwn(spot.STYLES, y), ranges = list.filter((y) => !isStyle(y))
+    for (const [, y] of ranges) ctx.parts.ranges.readRange(y)
+    spot.either(ranges.length, list.length - ranges.length); return list.length ? Object.fromEntries(list) : null
+  }
   /** The situation of a request: { spot }, or { id, step } for a decision of a hand in the library; then the fields of spot replace those of the hand. */
   function asked({ spot: s, id, step }) {
     if (id === undefined) return { situation: s, taken: null, from: {} }

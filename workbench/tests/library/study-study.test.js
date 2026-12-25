@@ -1,7 +1,7 @@
 'use strict'
 // The calculations of the study library: one decision, all hands, the versions side by side, reviews, what is kept, and what happens when the solver fails or somebody has seen enough.
 const test = require('node:test'), assert = require('node:assert/strict')
-const { mean, joined, each } = require('../../app/service/library/study.js'), spot = require('../../app/service/library/spot.js')
+const { mean, joined, each } = require('../../app/service/library/study.js'), spot = require('../../app/service/library/spot.js'), { prizeModel } = require('../../app/service/library/judge.js')
 const { needs, games, story, Real, Told, read, invented, library, refused, UserError } = require('./study-helpers.js')
 
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code, e.message); assert.match(e.message, words); return true }
@@ -49,7 +49,8 @@ test('one decision: all the sizes that somebody wants to know, as the page needs
 test('a situation is checked and played without a calculation, also the one of a hand', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }), r = await L.call('POST /api/library/spot', { id: 'aaaaaaaa', step: 9 }); assert.equal(S.asked.length, 0)
   assert.equal(r.here.street, 'river'); assert.equal(r.here.position, 'BTN'); assert.deepEqual(r.taken, { type: 'call', amount: 0 }); assert.equal(r.here.legal.callAmount, 600); assert.equal(r.here.history.length, 9); assert.equal(r.spot.cards, 'AhKd'); assert.deepEqual(r.here.players.map((p) => [p.position, p.folded]), [['BTN', false], ['SB', true], ['BB', false]]); assert.ok(!JSON.stringify(r).includes('9c9d'), 'the cards of the others stay out')
-  const other = await L.call('POST /api/library/spot', { id: 'aaaaaaaa', step: 9, spot: { cards: 'QsQh', styles: { 2: 'wild' } } }); assert.equal(other.spot.cards, 'QsQh'); assert.deepEqual(other.spot.styles, { 2: 'wild' }); const next = await L.call('POST /api/library/spot', { spot: { stacks: [1000, 1000], actions: [{ type: 'call' }, { type: 'check' }] } }); assert.equal(next.here.missing, 3)
+  const other = await L.call('POST /api/library/spot', { id: 'aaaaaaaa', step: 9, spot: { cards: 'QsQh', styles: { 2: 'wild' } } }); assert.equal(other.spot.cards, 'QsQh'); assert.deepEqual(other.spot.styles, { 2: 'wild' }); assert.deepEqual(other.taken, { type: 'call', amount: 0 })
+  const shorter = await L.call('POST /api/library/spot', { id: 'aaaaaaaa', step: 9, spot: { actions: r.spot.actions.slice(0, 7) } }); assert.equal(shorter.here.street, 'turn'); assert.equal(shorter.taken, null, 'nobody has acted in a line that was changed'); const next = await L.call('POST /api/library/spot', { spot: { stacks: [1000, 1000], actions: [{ type: 'call' }, { type: 'check' }] } }); assert.equal(next.here.missing, 3)
   await L.close()
 })
 
@@ -80,7 +81,7 @@ test('what cannot be reviewed is said, and the other hands go on', async () => {
   const L = library(told(), { hands: [HAND(), HAND({ id: 'bbbbbbbb', hero: null }), HAND({ id: 'cccccccc', hero: 1 }), HAND({ id: 'dddddddd', hero: 1, cards: { 1: '2c2d' }, play: 'f f' })] })
   const r = await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'eeeeeeee', 'dddddddd', 'aaaaaaaa'] })); assert.deepEqual(r.hands.map((h) => h.id), ['aaaaaaaa', 'dddddddd']); assert.deepEqual(r.skipped.map((x) => x.id), ['bbbbbbbb', 'cccccccc', 'eeeeeeee']); assert.match(r.skipped[0].reason, /which player you were/); assert.match(r.skipped[1].reason, /cards of this player are not known/); assert.match(r.skipped[2].reason, /not in the library/); assert.equal(r.words, '2 hands reviewed, 3 left out.')
   await assert.rejects(async () => L.finished(await L.call('POST /api/library/review', { ids: ['bbbbbbbb'] })), says('no-review', /which player you were/)); await assert.rejects(async () => L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], seat: 7 })), says('no-review', /no such player/))
-  for (const [body, code] of [[{ ids: [] }, 'bad-request'], [{ ids: 'aaaaaaaa' }, 'bad-request'], [{ ids: ['aaaaaaaa'], seat: 9 }, 'bad-request'], [{ ids: ['aaaaaaaa'], version: '5.39' }, 'no-version'], [{ ids: ['aaaaaaaa'], against: { 2: 'XX+' } }, 'bad-range'], [{ ids: ['aaaaaaaa'], against: { 9: 'wild' } }, 'bad-request']]) await assert.rejects(L.call('POST /api/library/review', body), says(code, /./), JSON.stringify(body))
+  for (const [body, code] of [[{ ids: [] }, 'bad-request'], [{ ids: 'aaaaaaaa' }, 'bad-request'], [{ ids: ['aaaaaaaa'], seat: 9 }, 'bad-request'], [{ ids: ['aaaaaaaa'], version: '5.39' }, 'no-version'], [{ ids: ['aaaaaaaa'], against: { 2: 'XX+' } }, 'bad-range'], [{ ids: ['aaaaaaaa'], against: { 9: 'wild' } }, 'bad-request'], [{ ids: ['aaaaaaaa'], against: { 1: 'QQ+', 2: 'wild' } }, 'bad-situation']]) await assert.rejects(L.call('POST /api/library/review', body), says(code, /./), JSON.stringify(body))
   await L.close()
 })
 
@@ -123,9 +124,14 @@ test('sizes that only one version knows are asked from the others; almost equal 
   assert.equal(raises[1].cells['5.41'].share, 0); assert.equal(raises[1].cells['5.39'].main, true); await L.close()
 })
 
-test('with prizes: values in percent, and beside them what they are in big blinds', async () => {
-  const chip = 0.25 * 100, S = told((c) => c.type === 'raise' ? 3 * chip : 0), rules = { prizes: [50, 30, 20], others: [{ players: 5, stackBB: 100 }] }, L = library(S, { hands: [HAND({ kind: 'tournament', rules })] })
-  const r = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 9 })), raise = r.rows.at(-1); assert.deepEqual(r.answers.map((a) => a.evUnit), ['bb', 'bb', 'prize'], 'the older versions know no other tables and count chips'); assert.equal(raise.cells['5.41'].ev, 0.75, 'percent of the prizes'); assert.ok(raise.cells['5.41'].evBB > 0.5 && raise.cells['5.41'].evBB < 30); assert.equal(raise.cells['5.40'].evBB, 0.75); assert.match(r.answers[1].notes.join(), /does not know other tables/)
+test('with prizes: values in percent, and beside them what they are in big blinds more than giving up', async () => {
+  // with prizes the solver tells what the player can expect of all prizes (here 20 % and more), without them what he wins from now on
+  const S = told((c, p) => (p?.prizes ? 2000 : 0) + (c.type === 'raise' ? 75 : 0)), rules = { prizes: [50, 30, 20], others: [{ players: 5, stackBB: 100 }] }, L = library(S, { hands: [HAND({ kind: 'tournament', rules })] })
+  const r = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 9 })), raise = r.rows.at(-1); assert.deepEqual(r.answers.map((a) => a.evUnit), ['bb', 'bb', 'prize'], 'the older versions know no other tables and count chips'); assert.equal(raise.cells['5.41'].ev, 20.75, 'percent of the prizes'); assert.ok(raise.cells['5.41'].evBB > 0.5 && raise.cells['5.41'].evBB < 30); assert.equal(raise.cells['5.40'].evBB, 0.75); assert.match(r.answers[1].notes.join(), /does not know other tables/)
+  assert.deepEqual(r.rows.slice(0, 2).map((x) => r.versions.map((v) => x.cells[v].evBB)), [[0, 0, 0], [0, 0, 0]], 'folding is the zero of every version')
+  // where nobody has bet, giving up is no choice; there the zero is what is left when the big blind gets the pot of 5.5 big blinds
+  const flop = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 4 })), [check, bet] = [flop.rows[0], flop.rows.at(-1)].map((x) => x.cells['5.41'].evBB), zero = prizeModel([5000, 3000, 2000], [{ players: 5, chips: 10000 }])([9750, 9950, 10300, 0, 0, 0, 0, 0], 0)
+  assert.equal(flop.rows[0].type, 'check'); assert.ok(Math.abs(check / (bet - check) - (2000 - zero) / 75) < 1e-3, [check, bet, zero].join()); assert.equal(flop.rows[0].cells['5.40'].evBB, 0)
   await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); const { review } = L.hand('aaaaaaaa'), d = review.decisions.at(-1); assert.equal(review.unit, 'prize'); assert.equal(d.loss, 0.75); assert.ok(Math.abs(d.lossBB - raise.cells['5.41'].evBB) < 1e-3); assert.match(d.words, /0.75 % of the prizes/); await L.close()
 })
 

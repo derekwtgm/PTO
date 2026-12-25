@@ -32,6 +32,8 @@ function cardsIn(x, what) {
 let readRange = (text) => require('./ranges.js').readRange(text)
 const useRanges = (read) => { readRange = read }
 
+const either = (ranges, styles) => { if (ranges && styles) no('Choose either hands of your own or a known way of playing for the other players. The solver cannot use both in one calculation.') }
+
 /**
  * Checks a situation from the page, a file or another part of the app. Returns a tidy copy in which nothing is missing, or throws a
  * UserError that says what has to be changed. Whether the actions are possible shows play().
@@ -82,7 +84,7 @@ function check(s) {
   for (const [name, list] of [['ranges', s.ranges], ['styles', s.styles]]) if (list !== null && list !== undefined && (!plain(list) || !bySeat(list).every(([seat, x]) => whole(seat, 0, SEATS - 1) && stacks[seat] && typeof x === 'string'))) no(name === 'ranges' ? 'The hands you gave a player could not be read.' : 'The way of playing you chose for a player could not be read.')
   const ranges = Object.fromEntries(bySeat(s.ranges)), styles = Object.fromEntries(bySeat(s.styles))
   for (const word of Object.values(styles)) if (!Object.hasOwn(STYLES, word)) no('There is no way of playing called "' + word.slice(0, 20) + '".')
-  if (Object.keys(ranges).length && Object.keys(styles).length) no('Choose either hands of your own or a known way of playing for the other players. The solver cannot use both in one calculation.')
+  either(Object.keys(ranges).length, Object.keys(styles).length)
 
   return { kind, sb, bb, ante: anteType === 'none' ? 0 : ante, anteType: ante ? anteType : 'none', straddle, rakePercent, rakeCapBB, prizes, others, dealer, stacks, hero, cards: own.length ? own.map(nameOf).join('') : null, board: board.map(nameOf).join(''), actions: steps, ranges, styles }
 }
@@ -201,4 +203,4 @@ function question(situation, { version = '5.41', seat, against = null, want = nu
   return { ...questions.live(p, { ...o, version }), at: p, missing }
 }
 
-module.exports = { check, play, question, fromHand, ready, useRanges, cardsIn, nameOf, told, LIMITS, STYLES }
+module.exports = { check, play, question, fromHand, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES }

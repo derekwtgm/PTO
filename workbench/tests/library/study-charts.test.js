@@ -84,6 +84,10 @@ test('a raise without a size gets the usual one, but none that makes the rest im
   const two = await L.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise' }); assert.equal(two.here.position, 'CO'); assert.equal(two.what, 'chart'); assert.equal(two.strategy.hands, 169); assert.match(two.words, /^CO: CO raises to [\d.]+ BB, BTN raises again to [\d.]+ BB \(6 players, 10 BB\)$/)
   for (const q of L.ctx.solver.asked) assert.equal(q.lane, 'study')
   await L.close()
+  // this one likes to raise to 5 of the 10 big blinds; then only one more raise would fit, and three are asked for
+  const middle = library(new Told((q) => invented(q, { hand: (h, i) => i === 3 ? 900 : i === 1 ? 100 : 0 }))), first = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'BB', facing: 'CO raise' }); assert.equal(first.ask.facing, 'CO raise 5')
+  const four = await middle.call('POST /api/library/chart', { players: 6, depthBB: 10, position: 'CO', facing: 'CO raise, BTN raise, CO raise, BTN raise' }); assert.equal(four.here.position, 'CO'); assert.equal(four.spot.actions.filter((a) => a.type === 'raise').length, 4); assert.ok(four.spot.actions[2].amount < 500, JSON.stringify(four.ask.facing))
+  await middle.close()
 })
 
 test('the menu names every line, and only possible ones', async () => {
