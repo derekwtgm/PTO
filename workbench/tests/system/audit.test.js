@@ -83,6 +83,9 @@ test('a long session has several files, and none of its hands is lost between th
   const dir = folder(), { name } = await played(dir, { ...GAMES[3], seed: 3 }, 200, { limits: { file: 300000, folder: 1e9 } }), [{ files }] = sessionsIn(dir); assert.ok(files.length > 5, files.length + ' files'); assert.deepEqual(files.slice(0, 2).map((f) => path.basename(f)), [name + '.jsonl', name + '-2.jsonl'])
   const r = await auditFiles(files, { killed: false }); assert.deepEqual(r.found, {}); assert.equal(r.parts, files.length); assert.ok(r.counts.hands >= 200)
   const gap = await auditFiles([...files.slice(0, 2), ...files.slice(3)], { killed: false }); assert.ok(gap.found['hand-missing'] > 0 && gap.found['wrong-totals'] > 0, JSON.stringify(gap.found))
+  // without its first file; and with a second file that was written with other settings, or by another session
+  assert.equal((await auditFiles(files.slice(1), { killed: false })).found['lost-lines'], 1); const second = fs.readFileSync(files[1], 'utf8'), rest = second.slice(second.indexOf('\n')), head = JSON.parse(second.slice(0, second.indexOf('\n')))
+  for (const other of [{ config: { ...head.config, seats: 4 } }, { id: 'another' }]) { fs.writeFileSync(files[1], JSON.stringify({ ...head, ...other }) + rest); const x = await auditFiles(files, { killed: false }); assert.equal(x.found['foreign-line'], 1); assert.match(x.faults[0].text, /part 2 belongs to another session/) }
 })
 
 // ---- wrong records
