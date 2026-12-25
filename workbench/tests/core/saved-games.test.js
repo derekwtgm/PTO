@@ -53,7 +53,8 @@ test('a table saved after any hand goes on exactly like the original', () => {
 
 test('tables that had not finished a hand begin again, the others go on', async () => {
   for (const config of [RISING, CASH]) {
-    const wanted = { ...MAX, ...config, tables: 5 }, a = session(); a.s.start(wanted); await until(() => a.history.hands.length); a.s.stop(); const saved = again(a.s.saved()); assert.ok(saved.tables[0] && saved.tables.slice(1).every((t) => t === null), JSON.stringify(saved.tables))
+    const wanted = { ...MAX, ...config, tables: 5 }, a = session((q) => ({ never: q.reading === true })); a.s.start(wanted);      // stopped before the first hand was read
+    await until(() => a.history.hands.length); a.s.stop(); const saved = again(a.s.saved()); assert.ok(saved.tables[0] && saved.tables.slice(1).every((t) => t === null), JSON.stringify(saved.tables))
     const b = session(), c = session(); b.s.start(saved.config, saved); c.s.start(wanted)
     // table 1 deals its second hand as soon as the solver has read what the first one says about the players
     assert.ok(saved.tables[0].habits.unread); assert.deepEqual(b.s.view().tables.map((t) => t.hand), [1, 0, 0, 0, 0]); await until(() => table(b.s, 1).hand === 2); for (const { s, history } of [b, c]) { await on(s, () => least(history, 5) >= 4, 'four hands'); s.stop() }

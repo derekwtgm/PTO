@@ -277,6 +277,13 @@ async function realSolver(o = {}) {
   return solver
 }
 
+/**
+ * For tests of what is asked and answered, not of how fast: other programs can need this computer at the same time. CALM goes to the session, whose
+ * clock then goes slower, and a patient solver gives every question more time.
+ */
+const CALM = { now: () => performance.now() / 30 }, PATIENT_MS = 45000
+function patient(solver) { for (const name of ['decide', 'ask']) { const real = solver[name]; solver[name] = (q) => real.call(solver, { ...q, deadline: performance.now() + PATIENT_MS }) } return solver }
+
 // ------------------------------------------------------------------ tools
 
 const until = async (test, ms = 10000, what = test.toString()) => { const end = performance.now() + ms; while (!test()) { if (performance.now() > end) throw new Error('Did not happen in ' + ms + ' ms: ' + what); await new Promise((r) => setTimeout(r, 2)) } }
@@ -307,4 +314,4 @@ function anything(t, luck, calm = 1) {
   return { type: l.canCheck ? 'check' : luck.below(2 + calm) === 0 ? 'fold' : 'call', amount: 0 }
 }
 
-module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, needs, programs, realSolver, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
+module.exports = { BUILD, parse, parts, replay, prove, proofs, unproved, hash, brain539, brain540, brain541, readBrain, situation, think, choose, FakeSolver, FakeHistory, needs, programs, realSolver, patient, CALM, until, sleep, session, code, state, table, actions, MAX, rnd, game, Luck, anything }
