@@ -65,6 +65,7 @@ for (const size of Object.keys(SIZES)) {
     const rows = () => d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 20)
     await d.tab('play'); await d.scene('playing', { tables: 10 }); await d.tab('history'); await rows(); await d.clean(name + ', history')
     await d.page.click('#history-filter label >> nth=3'); await d.page.waitForFunction(() => /at table 3/.test(document.querySelector('#p-history').textContent)); await d.clean(name + ', history of table 3')
+    await all('library', [['library'], ['idle']])      // more about this page in library.test.js
     await all('platform', [['platform-playing'], ['platform-waiting'], ['platform-paused', { tables: 2 }], ['platform-error'], ['idle']])
     await all('study', [['idle'], ['study-starting'], ['study-running'], ['study-failed']])
     await all('repair', [['check-problem'], ['check-done'], ['check-running'], ['check-cancelled'], ['files-damaged'], ['files-changed'], ['files-repairing'], ['files-restored'], ['no-launcher'], ['disk-full', { tables: 2 }], ['restarted'], ['key-taken'], ['idle']])

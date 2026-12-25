@@ -66,6 +66,29 @@ export function keyed(parent, items, keyOf, create, update) {
   return known
 }
 
+/** Buttons in a row of which one is chosen, made of radio buttons: [[value, words], …] */
+export const segment = (name, items, chosen, label) => el('fieldset', { class: 'opt inline', 'aria-label': label }, el('div', { class: 'seg' }, items.map(([value, words]) => el('label', {}, el('input', { type: 'radio', name, value, checked: value === chosen }), el('span', {}, words)))))
+
+/**
+ * A long list is one stop for the Tab key, and the arrow keys go through it. entry, control: selectors; an entry can hold several controls from left
+ * to right, Tab comes to the last of them. here(entry): the one where Tab comes in first. Returns mark(), to be called when the list has changed.
+ */
+export function walkable(list, entry, control = '', here = () => false) {
+  const all = () => [...list.querySelectorAll(entry)], inside = (one) => (control ? [...one.querySelectorAll(control)] : [one]), within = (n, most) => Math.max(0, Math.min(n, most))
+  function mark() {
+    const entries = all(), now = document.activeElement, stop = entries.find((x) => x.contains(now)) || entries.find(here) || entries[0]
+    for (const x of entries) { const parts = inside(x), at = x === stop ? (parts.includes(now) ? parts.indexOf(now) : parts.length - 1) : -1; parts.forEach((c, i) => attr(c, 'tabindex', i === at ? null : '-1')) }
+  }
+  list.addEventListener('focusin', mark)
+  list.addEventListener('keydown', (e) => {
+    const entries = all(), row = entries.findIndex((x) => x.contains(e.target)); if (row < 0 || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    const parts = inside(entries[row]), at = parts.indexOf(e.target), to = { ArrowDown: [row + 1, at], ArrowUp: [row - 1, at], Home: [0, at], End: [entries.length - 1, at], ...(parts.length > 1 ? { ArrowLeft: [row, at - 1], ArrowRight: [row, at + 1] } : {}) }[e.key]
+    if (at < 0 || !to) return
+    e.preventDefault(); const next = inside(entries[within(to[0], entries.length - 1)]); next[within(to[1], next.length - 1)].focus()
+  })
+  return mark
+}
+
 // ---- numbers and words
 
 const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }), ONE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), TWO = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

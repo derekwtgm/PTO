@@ -17,11 +17,11 @@ export function without(frame) {
 
 /**
  * id: the ids of the buttons begin with it, so every player needs its own. other(way): "Previous hand" or "Next hand" was pressed, way is
- * 'previous' or 'next'. stepped(frame, at): another step is on the table.
+ * 'previous' or 'next'. stepped(frame, at): another step is on the table. silent(frame): [headline, sentence] for a step without a decision.
  * Returns { node: the table with its buttons, decision and story: two sections to put beside it, hand, at, set(hand), go(step), reach({ previous, next }), show(yes), stop() }.
  * A hand is { title, frames } and whatever else the caller wants to find there again.
  */
-export function createPlayer({ id, other = () => {}, stepped = () => {} }) {
+export function createPlayer({ id, other = () => {}, stepped = () => {}, silent = without }) {
   let hand = null, at = 0, timer = null, visible = false, told = null      // told: the step that stepped() has heard of
   const view = new TableView({ foot: false }), stage = el('div', { class: 'detail-stage' }, view.node), fit = fitted(stage, view), title = el('h2'), note = el('p', { class: 'note', role: 'status' }), step = el('p', { class: 'hint' })
   const button = (what, name, drawing, run, about, after) => el('button', { type: 'button', class: 'btn' + (after ? ' after' : ''), id: id + '-' + what, title: about || null, onclick: run }, icon(drawing), el('span', {}, name))      // after: the arrow stands behind the word
@@ -44,12 +44,12 @@ export function createPlayer({ id, other = () => {}, stepped = () => {} }) {
     const frame = obj(hand.frames[at])
     put(title, hand.title); view.update(frame, { showCards: true }); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + hand.frames.length)
     can(first, at > 0); can(back, at > 0); can(next, at < lastStep()); can(end, at < lastStep()); setIcon(play.firstChild, timer ? 'pause' : 'start'); put(play.lastChild, timer ? 'Pause' : 'Play')
-    thought.update(frame.decision, frame, ...without(frame)); put(bets, stakes(frame) + '.'); acts.update(frame)
+    thought.update(frame.decision, frame, ...silent(frame)); put(bets, stakes(frame) + '.'); acts.update(frame)
     if (told !== frame) { told = frame; stepped(frame, at) }
   }
   document.addEventListener('keydown', (e) => {
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1 }[e.key]
-    if (to === undefined || !visible || !hand || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target.closest('input, select, textarea, [role=tab], [role=grid]')) return
+    if (to === undefined || e.defaultPrevented || !visible || !hand || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target.closest('input, select, textarea, [role=tab], [role=grid]')) return
     e.preventDefault(); go(to)
   })
 

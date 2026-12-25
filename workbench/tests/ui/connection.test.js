@@ -43,6 +43,8 @@ ui('without a connection nothing that starts or changes something can be pressed
     ['one table on hold', [AGAIN], async () => { await d.page.click('.detail-back'); await d.page.click('#grid .table-name >> nth=2') }],
     ['a message', [], async () => { await d.page.click('.detail-back'); await d.scene('paused', { tables: 4 }); assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isEnabled(), true) }],
     ['Bot platforms', ['#pf-connect', '#pf-test'], async () => { await d.scene('idle'); await d.tab('platform') }], ['a connected platform', ['#pf-disconnect'], () => d.scene('platform-waiting')],
+    ['hands of the study library', ['#library-review', '.library-tools .btn.quiet', '#library-save-text', '#library-save-csv', '#library-save-json', '.star'], async () => { await d.scene('library'); await d.tab('library'); await d.page.check('.kept input >> nth=0') }],
+    ['hands from a text', ['#add-send', '#add-pick'], () => d.page.click('#library-add')], ['a calculation for the library', ['#library-cancel'], async () => { d.f.library.answer('POST /api/library/review', null, { ids: [d.f.library.hands[0].id] }); d.f.push(); await d.$('library-cancel').waitFor() }],
     ['the test of this PC', ['#pc-quick', '#pc-long'], async () => { await d.scene('idle'); await d.tab('repair') }], ['a running test', ['#pc-cancel'], () => d.scene('check-running')]]
   for (const [what, list, go] of CASES) {
     await go(); assert.deepEqual(await off(list), list, what + ': nothing to press here even with a connection'); const n = d.f.requests.length

@@ -6,9 +6,9 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
   const out = [], W = document.documentElement.clientWidth, H = innerHeight
   const label = (n) => { const e = n.nodeType === 3 ? n.parentElement : n, words = (n.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 50), box = e.closest('[id]'); return e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().replace(/\s+/g, '.') : '') + (box ? ' in #' + box.id : '') + ' "' + words + '"' }
   const rect = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }), meet = (a, b) => ({ l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) }), empty = (r) => r.r - r.l < 1 || r.b - r.t < 1
-  const homes = '.btn, .seat, .you, .card, .message, .panel, .table, .count-box span, .kind span, .seg span, .tip, .popover, td, th, .tag, .pick, .count, .stepper li, .hand, select'      // .you: the small sign that sits on the edge of the user's seat
+  const homes = '.btn, .seat, .you, .card, .message, .panel, .table, .count-box span, .kind span, .seg span, .tip, .popover, td, th, .tag, .pick, .count, .stepper li, .hand, .open, .chip, select'      // .you: the small sign that sits on the edge of the user's seat
   const named = document.querySelector('.brand h1'), unseen = named && getComputedStyle(named).clipPath !== 'none'      // in a narrow window the name of the app is there only for screen readers
-  const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !e.closest('.sr, noscript, symbol') && !(unseen && named.contains(e)) && !(e.matches('input[type=radio], input[type=checkbox]'))
+  const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) && !e.closest('.sr, noscript, symbol') && !(unseen && named.contains(e)) && !(e.matches('input[type=radio], .switch input'))
   const layer = (e) => e.closest('.popover, .tip, .away')      // these lie above the page on purpose
 
   // ---- nothing scrolls sideways
@@ -59,7 +59,7 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
 
   // ---- nothing lies on top of something else
   const seenBox = (e) => free(e, clips(e.parentElement).reduce((r, c) => meet(r, c.box), rect(e.getBoundingClientRect())))
-  const boxes = [...document.querySelectorAll('button, input, select, .seat, .you, .card, .pot, .board, .message, .panel, .chart, .tile, .table, iframe, progress, .seg label, .count-box, .kind, .stepper li, .switch, .strip > div, .plot-box, .checks li')].filter(shown).map((e) => ({ e, box: seenBox(e), layer: layer(e) })).filter((b) => !empty(b.box))
+  const boxes = [...document.querySelectorAll('button, input, select, textarea, .seat, .you, .card, .pot, .board, .message, .panel, .chart, .tile, .table, iframe, progress, .seg label, .count-box, .kind, .stepper li, .switch, .strip > div, .plot-box, .checks li')].filter(shown).map((e) => ({ e, box: seenBox(e), layer: layer(e) })).filter((b) => !empty(b.box))
   const over = (a, b, d) => a.l < b.r - d && b.l < a.r - d && a.t < b.b - d && b.t < a.b - d
   for (let i = 0; i < boxes.length; i++) for (let k = i + 1; k < boxes.length; k++) { const a = boxes[i], b = boxes[k]; if (a.layer === b.layer && over(a.box, b.box, 1) && !a.e.contains(b.e) && !b.e.contains(a.e)) out.push('overlap: ' + label(a.e) + ' and ' + label(b.e)) }
   for (let i = 0; i < texts.length; i++) {
