@@ -567,7 +567,7 @@ it could take a press of Pause or Emergency stop with it.
     "hand":12, "revision":87, "street":"preflop|flop|turn|river", "board":[…], "pot":455, "sb":50, "bb":100, "ante":10, "anteType":"each|big|none", "straddle":0,
     "you":0|null,                                                         // the user's seat
     "turn":{"hand","revision","seat","canCheck","callAmount","canRaise","minRaiseTo","maxRaiseTo","currentBet","bet","pot",      // only when the user has to act
-            "sizes":[{"label":"half the pot","to":650}],                  // useful raises, rising, legal, without doubles; the last one is all-in
+            "sizes":[{"label":"half the pot","to":650,"percent":50}],     // useful raises, rising, legal, without doubles; the last one is all-in. percent: after the flop, 20 25 33 50 66 75 100 125 150 200 % of the pot
             "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
     "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
                 "choices":[{"type","amount","ev","share","learned","se","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: standard error of loss

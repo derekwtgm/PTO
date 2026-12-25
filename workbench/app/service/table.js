@@ -12,6 +12,9 @@ const { Refusal, SyncError } = require('./errors.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
 const YOU = 0                          // the seat of the user
+/** The bets and raises that are offered to him after the flop, as parts of the pot (after a call): the sizes that 5.41 looks at too. */
+const POT_SIZES = Object.freeze([[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'],
+  [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']])
 const isInt = Number.isSafeInteger
 
 /** Independent number stream per table, round and session (splitmix32). Depends on nothing else, so a table plays the same alone or among ten. */
@@ -390,12 +393,12 @@ class GameTable {
   #sizes(l) {
     const t = this.t, { bb } = t.blinds, unit = Math.max(1, Math.round(bb / 10)), first = t.street === 'preflop' && t.currentBet <= Math.max(bb, this.#straddle), pot = t.pot() + l.toCall
     const wanted = first ? [2, 2.5, 3, 4].map((x) => [t.currentBet * x, null]) : t.street === 'preflop' ? [2.5, 3, 4].map((x) => [t.currentBet * x, x + ' times the bet'])
-      : [[1 / 3, 'a third of the pot'], [1 / 2, 'half the pot'], [3 / 4, 'three quarters of the pot'], [1, 'the pot']].map(([x, label]) => [t.currentBet + pot * x, label])
+      : POT_SIZES.map(([x, label]) => [t.currentBet + pot * x, label, Math.floor(x * 100)])
     const out = []
-    for (const [to, label] of wanted) {
+    for (const [to, label, percent] of wanted) {
       const x = Math.round(to / unit) * unit
       if (x < l.minRaiseTo || x > l.maxRaiseTo * 0.9 || (out.length && x <= out.at(-1).to)) continue
-      out.push({ label: label || inBlinds(x, bb), to: x })
+      out.push({ label: label || inBlinds(x, bb), to: x, ...(percent ? { percent } : {}) })
     }
     return [...out, { label: 'all-in', to: l.maxRaiseTo }]
   }
