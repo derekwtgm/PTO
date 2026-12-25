@@ -1,0 +1,125 @@
+// EightMax 5.41: learns the strategy of the live solver by playing against itself (external-sampling Monte Carlo CFR, later rounds count more).
+// Runs only when a release is prepared, never on the user's PC.
+//   train541 tables <tables>                                         strength of all hands on all kinds of flops and turns
+//   train541 train <tables> <memory> <minutes> chips|prizes          learn; goes on where the memory file ends, saves it every CHECK minutes (20) and at the end
+//   train541 write <tables> <memory chips> <memory prizes|-> <live541.dat> [least]      the file that is shipped
+//   train541 show <memory>                                           how far it is
+// THREADS, GIGABYTES (room for the memory, 9), BOARDS (complete boards prepared at a time, 150000)
+#include <queue>
+#include "learn541.hpp"
+#include "policy541.hpp"
+using namespace em541;
+
+// ---------------------------------------------------------------- the strength of all hands on all kinds of flops and turns
+
+static void makeTables(const std::string& out) {
+  Tables t; const double began = seconds(); std::vector<std::array<uint8_t, 4>> kinds[2];
+  for (int n = 3; n <= 4; n++) {
+    auto& row = n == 3 ? t.flopRow : t.turnRow; std::vector<uint8_t> c(static_cast<size_t>(n)); uint8_t x[4]; const uint8_t* way;
+    const auto visit = [&] { for (int i = 0; i < n; i++) x[i] = c[size_t(i)]; const int k = Strengths::index(x, n); if (Strengths::smallest(x, n, way) == k) { row[size_t(k)] = uint16_t(kinds[n - 3].size()); kinds[n - 3].push_back({ x[0], x[1], x[2], n > 3 ? x[3] : uint8_t(0) }); } };
+    for (int a = 0; a < 52; a++) for (int b = 0; b < a; b++) for (int d = 0; d < b; d++) { c[0] = uint8_t(a); c[1] = uint8_t(b); c[2] = uint8_t(d); if (n == 3) visit(); else for (int e = 0; e < d; e++) { c[3] = uint8_t(e); visit(); } }
+  }
+  if (kinds[0].size() != FLOPS || kinds[1].size() != TURNS) fail("wrong number of kinds of boards");
+  std::atomic<int> todo{0};
+  parallel([&](int) {
+    em540::Scratch w; std::vector<double> sum(COMBOS); std::vector<std::pair<double, int>> v;
+    for (int f; (f = todo++) < FLOPS + TURNS;) {
+      const int n = f < FLOPS ? 3 : 4; uint8_t c[5]; std::memcpy(c, (n == 3 ? kinds[0][size_t(f)] : kinds[1][size_t(f - FLOPS)]).data(), size_t(n)); uint64_t used = 0; for (int i = 0; i < n; i++) used |= 1ull << c[i];
+      std::fill(sum.begin(), sum.end(), 0.); Board b; const auto add = [&] { b.set(c, 5); em540::ranked(b, w, [&](int k, uint32_t, float better) { sum[size_t(k)] += (1. - better) * (1. - better); }); };
+      for (int x = 0; x < 52; x++) if (!(used >> x & 1)) { c[n] = uint8_t(x); if (n == 4) add(); else for (int y = 0; y < x; y++) if (!(used >> y & 1)) { c[4] = uint8_t(y); add(); } }
+      v.clear(); for (int k = 0; k < COMBOS; k++) if (!(used >> T.first[k] & 1) && !(used >> T.second[k] & 1)) v.push_back({ sum[size_t(k)], k });
+      std::sort(v.begin(), v.end()); uint8_t* line = n == 3 ? &t.flop[size_t(f) * LINE] : &t.turn[size_t(f - FLOPS) * LINE];
+      for (size_t i = 0; i < v.size();) {
+        size_t j = i; while (j < v.size() && v[j].first - v[i].first < 1e-9) j++;
+        const int l = level(float((double(v.size() - j) + .5 * double(j - i)) / double(v.size())));
+        for (size_t k = i; k < j; k++) line[v[k].second >> 1] |= uint8_t(l << (v[k].second & 1 ? 4 : 0));
+        i = j;
+      }
+    }
+  });
+  if (!t.save(out)) fail("cannot write " + out);
+  std::printf("tables: %.1f s\n", seconds() - began);
+}
+
+// ---------------------------------------------------------------- learning
+
+static void train(const std::string& tables, const std::string& file, double minutes, bool prizes) {
+  Tables t; if (!t.load(tables)) fail("cannot read " + tables); const Strengths strength = t.view();
+  Memory m; if (FILE* f = std::fopen(file.c_str(), "rb")) { std::fclose(f); if (!m.load(file)) fail("cannot continue " + file); }
+  Setup only; if (const char* o = std::getenv("ONLY")) { double big = 25; std::sscanf(o, "%d %lf", &only.seats, &big); for (int i = 0; i < only.seats; i++) only.chips[i] = int(big * 100); only.stakes.ante = 10; }      // for experiments: one kind of table
+  const char *e = std::getenv("BOARDS"), *c = std::getenv("CHECK"); const int many = e ? std::atoi(e) : 150000; const double check = c ? std::atof(c) : 20;
+  std::printf("%s, %d threads, goes on after %.1f minutes, %.1f million deals\n", prizes ? "prizes" : "chips", threads(), m.minutes, m.deals / 1e6); std::fflush(stdout);
+  for (double left = minutes; left > 0;) {
+    const double began = seconds(); Boards boards(many, strength, 1 + uint64_t(m.minutes * 60 * 1000003)); const double start = seconds(), piece = std::min(left, check), end = start + piece * 60, before = m.minutes; std::atomic<uint64_t> deals{0}, visits{0};
+    parallel([&](int id) {
+      Learner l(m, &boards, 1000003 * uint64_t(id + 1) + uint64_t(before * 60 * 7919)); uint64_t n = 0; Setup s;
+      for (;; n++) {
+        if (n % 256 == 0) { const double now = seconds(); if (now >= end) break; l.weight = float(.02 + before + (now - start) / 60); }      // later rounds count more; in minutes, so that a run can be continued
+        if (only.seats) { if (!n) { s = only; l.sit(s); } l.deal(s, l.r.below(s.seats)); }
+        else if (!prizes) { s = anyTable(l.r); l.sit(s); l.deal(s, s.dealer); } else { if (n % 16 == 0) { s = prizeTable(l.r); l.sit(s); } l.deal(s, l.r.below(s.seats)); }
+      }
+      deals += n; visits += l.visits;
+    });
+    const double took = seconds() - start; m.minutes += took / 60; m.deals += double(deals); m.visits += double(visits); left -= took / 60;
+    if (!m.save(file)) fail("cannot write " + file);
+    int64_t pre = 0, post = 0; for (int s = 0; s < SITUATIONS; s++) (s < PRE ? pre : post) += m.at[size_t(s)] >= 0;
+    std::printf("%7.1f min  %8.1f million deals  %7.2f billion decisions  %.2f million/s  situations %lld + %lld  %.2f GB  (boards %.0f s, saving %.0f s)\n", m.minutes, m.deals / 1e6, m.visits / 1e9, double(visits) / took / 1e6, static_cast<long long>(pre), static_cast<long long>(post), double(m.count) * sizeof(Node) / 1e9, start - began, seconds() - start - took); std::fflush(stdout);
+  }
+}
+
+// ---------------------------------------------------------------- the file that is shipped
+
+/** Situations that were hardly ever met borrow from the most similar one with the same choices: neighbours in the steps of one or two properties. */
+struct Similar {
+  std::vector<int> radix, cost;      // the properties from the last to the first: how many values, and how bad a step is
+  std::vector<std::pair<int, int>> steps(int x) const {      // (cost, neighbour)
+    std::vector<std::pair<int, int>> v; int unit = 1; for (size_t i = 0; i < radix.size(); i++) { const int d = x / unit % radix[i]; if (d + 1 < radix[i]) v.push_back({ cost[i], x + unit }); if (d > 0) v.push_back({ cost[i], x - unit }); unit *= radix[i]; } return v;
+  }
+};
+
+static void write(const std::string& tables, const std::string& chips, const std::string& prizes, const std::string& out, double least) {
+  Tables t; if (!t.load(tables)) fail("cannot read " + tables); std::vector<int32_t> index(SITUATIONS, -1); std::vector<uint8_t> body; size_t kept = 0, empty = 0, all = 0; double minutes[2] = {};
+  for (int part = 0; part < 2; part++) {
+    const std::string& name = part ? prizes : chips; if (name == "-") continue; Memory m; if (!m.load(name)) fail("cannot read " + name); minutes[part] = m.minutes;
+    for (int s = 0; s < SITUATIONS; s++) {
+      if ((s < PRE ? s >= PRE_CHIPS : s >= PRE + POST_CHIPS) != (part == 1)) continue; const Node* n = m.find(s); if (!n) continue;
+      double total = 0; for (int h = 0; h < groupsIn(s); h++) for (float x : n[h].used) total += x;
+      if (total < least * m.minutes * groupsIn(s)) continue;
+      const uint8_t mask = choices(s); const int w = width(mask); if (!w) continue; index[size_t(s)] = int32_t(body.size()); kept++; if (body.size() > 2000000000) fail("the file would be too large");
+      for (int h = 0; h < groupsIn(s); h++) {
+        double sum = 0; for (float x : n[h].used) sum += x; all++; uint8_t q[ACTIONS] = {}; int k = 0;
+        if (sum <= least * m.minutes * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
+        else {
+          int left = 250, top = 0; for (int a = 0; a < ACTIONS; a++) if (a != CALL && (mask >> a & 1)) { const int y = std::min(left, int(std::lround(n[h].used[a] / sum * 250))); q[k] = uint8_t(y); if (y > q[top]) top = k; left -= y; k++; }
+          if (n[h].used[CALL] <= 0) q[top] = uint8_t(q[top] + left);
+        }
+        body.insert(body.end(), q, q + w);
+      }
+    }
+  }
+  // borrow: a search from all learned situations at once, cheapest steps first
+  const Similar pre{ { 2, DEPTHS, PRE_SPOTS, 2, 3 }, { 2, 1, 9, 2, 3 } }, post{ { ROOMS, TEXTURES, POTS, LEADS, FACING, PLACES, PARTS, POST_RISKS }, { 2, 3, 2, 3, 6, 5, 8, 2 } }; size_t borrowed = 0;
+  std::vector<int32_t> from = index; using Item = std::pair<int, int>; std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open; std::vector<int> far(SITUATIONS, 1 << 30);
+  for (int s = 0; s < SITUATIONS; s++) if (index[size_t(s)] >= 0) { far[size_t(s)] = 0; open.push({ 0, s }); }
+  while (!open.empty()) {
+    const auto [d, s] = open.top(); open.pop(); if (d != far[size_t(s)] || d > 24) continue; const bool early = s < PRE; const int base = early ? (s < PRE_CHIPS ? 0 : PRE_CHIPS) : PRE; const uint8_t mask = choices(s);
+    // chips and prize money before the flop have their own numbering: class 0 is not a neighbour of the others
+    if (early && s < PRE_CHIPS) { const Similar c{ { 2, DEPTHS, PRE_SPOTS }, { 2, 1, 9 } }; for (const auto& [e, x] : c.steps(s)) if (choices(x) == mask && d + e < far[size_t(x)]) { far[size_t(x)] = d + e; from[size_t(x)] = from[size_t(s)]; open.push({ d + e, x }); } }
+    else for (const auto& [e, x] : (early ? pre : post).steps(s - base)) if (choices(x + base) == mask && d + e < far[size_t(x + base)]) { far[size_t(x + base)] = d + e; from[size_t(x + base)] = from[size_t(s)]; open.push({ d + e, x + base }); }
+  }
+  for (int s = 0; s < SITUATIONS; s++) if (index[size_t(s)] < 0 && from[size_t(s)] >= 0) { index[size_t(s)] = -2 - from[size_t(s)]; borrowed++; }
+  FILE* f = std::fopen(out.c_str(), "wb"); if (!f) fail("cannot write " + out); const uint32_t head[2] = { uint32_t(SITUATIONS), uint32_t(body.size()) };
+  bool ok = std::fwrite(MAGIC, 1, 8, f) == 8 && std::fwrite(head, 4, 2, f) == 2 && std::fwrite(index.data(), 4, index.size(), f) == index.size();
+  ok = ok && std::fwrite(t.flopRow.data(), 2, FLOP_SETS, f) == FLOP_SETS && std::fwrite(t.turnRow.data(), 2, TURN_SETS, f) == TURN_SETS && std::fwrite(t.flop.data(), 1, t.flop.size(), f) == t.flop.size() && std::fwrite(t.turn.data(), 1, t.turn.size(), f) == t.turn.size();
+  ok = ok && std::fwrite(body.data(), 1, body.size(), f) == body.size(); if (std::fclose(f) || !ok) fail("cannot write " + out);
+  std::printf("%zu situations learned, %zu borrowed, %zu groups (%zu never seen), %.1f MB; learned for %.0f minutes with chips and %.0f with prize money\n", kept, borrowed, all, empty, double(body.size() + index.size() * 4 + TABLE_BYTES) / 1e6, minutes[0], minutes[1]);
+}
+
+int main(int n, char** a) {
+  const std::string what = n > 1 ? a[1] : "";
+  if (what == "tables" && n == 3) makeTables(a[2]);
+  else if (what == "train" && n == 6) train(a[2], a[3], std::atof(a[4]), std::string(a[5]) == "prizes");
+  else if (what == "write" && n >= 6) write(a[2], a[3], a[4], a[5], n > 6 ? std::atof(a[6]) : 1);
+  else if (what == "show" && n == 3) { Memory m; if (!m.load(a[2])) fail("cannot read it"); std::printf("%.1f minutes, %.1f million deals, %.2f billion decisions, %.2f GB\n", m.minutes, m.deals / 1e6, m.visits / 1e9, double(m.count) * sizeof(Node) / 1e9); }
+  else { std::fprintf(stderr, "see the first lines of train541.cpp\n"); return 2; }
+}
