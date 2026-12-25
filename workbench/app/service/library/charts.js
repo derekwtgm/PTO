@@ -7,8 +7,9 @@ const spot = require('./spot.js'), { CLASSES, COMBOS } = require('./questions.js
 
 const RANKS = '23456789TJQKA', SB = 50, BB = 100      // the blinds of the simulator, so the sizes are those of its tables
 const LIMITS = Object.freeze({ players: [2, SEATS], depthBB: [1, 1000], steps: 40 })
-const RUNS = Object.freeze({ values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
+const RUNS = Object.freeze({ fill: 2, values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
 const VERSIONS = Object.freeze(['5.41', '5.40', '5.39'])
+const SHORT = 50                         // big blinds: up to here going all-in at once is one of the first moves that 5.41 has learned
 
 const sum = (list) => list.reduce((a, b) => a + b, 0), isInt = Number.isSafeInteger
 const no = (code, message) => { throw new UserError(code, message) }
@@ -97,7 +98,13 @@ function readLine(text, names) {
     return { position, type: /^(limp|call)/.test(what) ? 'call' : /^(check|fold)/.test(what) ? what.replace(/s$/, '') : /^(all|push)/.test(what) ? 'all-in' : 'raise', to: /^(raise|bet)/.test(what) ? to : null }
   }) }
 }
-const written = (s, bb) => s.position + ' ' + (s.type === 'call' ? (s.limp ? 'limp' : 'call') : s.type === 'raise' ? 'raise' + (s.to ? ' ' + cut(s.to, 3) : '') : s.type)
+const written = (s) => s.position + ' ' + (s.type === 'call' ? (s.limp ? 'limp' : 'call') : s.type === 'raise' ? 'raise' + (s.to ? ' ' + cut(s.to, 3) : '') : s.type)
+/** The same as a sentence for the user. */
+function phrase(steps) {
+  let raised = false
+  return steps.map((s) => { const again = raised; raised ||= s.type === 'raise' || s.type === 'all-in'
+    return s.position + (s.type === 'call' ? (raised ? ' calls' : ' only calls the big blind') : s.type === 'raise' ? (again ? ' raises again' : ' raises') + (s.to ? ' to ' + cut(s.to, 3) + ' BB' : '') : s.type === 'all-in' ? ' goes all-in' : ' ' + s.type + 's') }).join(', ')
+}
 
 /** The words that need no list: who comes before and after is chosen in the most usual way. from: another player than that. */
 function usual(word, position, names, from, to) {
@@ -131,36 +138,55 @@ function wanted({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', ante
   return { base, names, position: where, line: usual(facing, where, names, from, toBB), version, effort, ask: { kind, players, depthBB, ante, ...(anteBB === undefined ? {} : { anteBB }), position: where, version, ...(prizes ? { prizes, others } : {}), ...(effort === 3 ? { effort } : {}) } }
 }
 
+/**
+ * Plays a line: everybody who is not named folds. Where a raise has no size it stops and wants one: { i (number of the step), situation }. Returns { situation (its actor is the position), done (the steps, limps and
+ * all-ins by their name) }, or throws a UserError that says why this cannot happen.
+ */
+function* walk(base, steps, position) {
+  const actions = [], done = []
+  for (let i = 0; ;) {
+    const situation = { ...base, actions: actions.slice() }, p = spot.play(situation), step = steps[i], who = p.position
+    if (p.status !== 'betting' || p.street !== 'preflop') no('bad-chart', step ? step.position + ' has nothing to decide any more at this point.' : steps.length || position !== 'BB' ? position + ' has nothing to decide any more after this.' : 'When everybody else folds, the big blind has won: there is nothing to decide.')
+    if (!step && who === position) return { situation, done }
+    if (step?.position !== who) {
+      if (who === position) no('bad-chart', position + ' has to act before ' + step.position + '. Say first what ' + position + ' does, for example "' + position + ' raise, ' + step.position + ' raise".')
+      actions.push({ type: p.legal.canCheck ? 'check' : 'fold' }); continue
+    }
+    const l = p.legal, { type } = step, raise = type === 'raise' || type === 'all-in'
+    if (raise ? !l.canRaise : type === 'fold' ? l.canCheck : l.canCheck === (type === 'call')) no('bad-chart', who + ' cannot ' + (raise ? 'raise' : type) + ' here.')
+    if (raise) {
+      const to = type === 'all-in' ? l.maxRaiseTo : step.to ? Math.round(step.to * BB) : yield { i, situation }
+      if (to < l.minRaiseTo || to > l.maxRaiseTo) no('bad-chart', who + ' can raise to ' + (l.minRaiseTo < l.maxRaiseTo ? 'between ' + inBlinds(l.minRaiseTo, BB) + ' and ' : '') + inBlinds(l.maxRaiseTo, BB) + ' here.')
+      actions.push({ type: 'raise', amount: to }); done.push(to === l.maxRaiseTo ? { position: who, type: 'all-in' } : { position: who, type, to: to / BB })
+    } else { actions.push({ type }); done.push({ position: who, type, limp: type === 'call' && p.view.currentBet <= BB }) }
+    i++
+  }
+}
+/** Can this happen, when raises without a size are as small as possible? */
+function possible(base, steps, position) {
+  try { const way = walk(base, steps, position); let x = way.next(); while (!x.done) x = way.next(spot.play(x.value.situation).legal.minRaiseTo); return true } catch (e) { if (e instanceof UserError) return false; throw e }
+}
+
 // ------------------------------------------------------------------ with the solver
 
 /** tools of study.js: node(situation, o) and decision(situation, o) ask the solver, each() runs some at a time, job() puts work into the row, result() remembers what was found. */
 function create({ node, decision, each, slots, job, result, now, here }) {
-  /** What the solver does most often when it raises here, in chips. 5.39 has learned nothing; for it 5.41 is asked. */
-  async function raiseOf(situation, version, signal) {
-    const { answer, at } = await node(situation, { version: version === '5.40' ? version : '5.41', signal }), all = strategy(answer, at).choices.filter((c) => c.type === 'raise')
-    return (all.filter((c) => c.amount < at.legal.maxRaiseTo).reduce((a, c) => !a || c.percent > a.percent ? c : a, null) || all[0] || { amount: at.legal.maxRaiseTo }).amount
+  /** The sizes with which a solver raises here, in chips, the usual one first. 5.39 has learned nothing; for it 5.41 is asked. */
+  async function sizesAt(situation, version, signal) {
+    const { answer, at } = await node(situation, { version: version === '5.40' ? version : '5.41', signal }), all = strategy(answer, at).choices.filter((c) => c.type === 'raise'), full = (c) => c.amount === at.legal.maxRaiseTo
+    return [...all.sort((a, b) => full(a) - full(b) || b.percent - a.percent).map((c) => c.amount), at.legal.minRaiseTo]
   }
 
-  /** The situation of a chart: everybody who is not named folds. Returns { situation, line (with all sizes) }. */
+  /** The situation of a chart. A raise without a size gets the usual one, but none that makes the rest of the line impossible. Returns { situation, steps (with their sizes), line, push }. */
   async function reach({ base, names, position, line, version }, signal) {
-    const { steps, push } = readLine(line, names), actions = [], done = []
-    for (let i = 0; ;) {
-      const situation = { ...base, actions }, p = spot.play(situation), step = steps[i], who = p.position
-      if (p.status !== 'betting' || p.street !== 'preflop') no('bad-chart', step ? step.position + ' has nothing to decide any more after this.' : done.length || position !== names.at(-1) ? 'After this ' + position + ' has nothing to decide before the flop.' : 'When everybody else folds, the big blind has won: there is nothing to decide.')
-      if (!step && who === position) return { situation, push, line: [...done.map((s) => written(s)), ...(push ? ['push'] : [])].join(', ') || 'nothing' }
-      if (step?.position !== who) {
-        if (who === position) no('bad-chart', position + ' has to act before ' + step.position + '. Say first what ' + position + ' does, for example "' + position + ' raise, ' + step.position + ' raise".')
-        actions.push({ type: p.legal.canCheck ? 'check' : 'fold' }); continue
-      }
-      const l = p.legal, { type } = step, wrong = type === 'raise' || type === 'all-in' ? !l.canRaise && 'raise' : type === 'call' ? l.canCheck && 'call' : type === 'check' ? !l.canCheck && 'check' : false
-      if (wrong) no('bad-chart', who + ' cannot ' + wrong + ' here.')
-      if (type === 'raise' || type === 'all-in') {
-        const to = type === 'all-in' ? l.maxRaiseTo : step.to ? Math.round(step.to * BB) : await raiseOf(situation, version, signal)
-        if (to < l.minRaiseTo || to > l.maxRaiseTo) no('bad-chart', who + ' can raise to ' + (l.minRaiseTo < l.maxRaiseTo ? 'between ' + inBlinds(l.minRaiseTo, BB) + ' and ' : '') + inBlinds(l.maxRaiseTo, BB) + ' here.')
-        actions.push({ type: 'raise', amount: to }); done.push(to === l.maxRaiseTo ? { position: who, type: 'all-in' } : { position: who, type: 'raise', to: to / BB })
-      } else { actions.push({ type }); done.push({ position: who, type, limp: type === 'call' && p.view.currentBet <= BB }) }
-      i++
+    const { steps, push } = readLine(line, names), way = walk(base, steps, position)
+    let x = way.next()
+    while (!x.done) {
+      const { i, situation } = x.value, sizes = await sizesAt(situation, version, signal), rest = (to) => steps.map((s, k) => k === i ? { ...s, to: to / BB } : s)
+      steps[i].to = (sizes.find((to) => possible(base, rest(to), position)) ?? sizes[0]) / BB; x = way.next(Math.round(steps[i].to * BB))
     }
+    const { situation, done } = x.value
+    return { situation, steps: done, push, line: [...done.map(written), ...(push ? ['push'] : [])].join(', ') || 'nothing' }
   }
 
   /** Solver 5.39 has learned nothing: each of the 169 starting hands is asked for. */
@@ -176,19 +202,20 @@ function create({ node, decision, each, slots, job, result, now, here }) {
 
   /** The chart itself. Returns what is remembered and shown. */
   async function make(o, { signal, progress = () => {} }) {
-    const { situation, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = []
+    const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = []
     if (push && version === '5.40') no('no-values', '5.40 cannot say what every hand is worth, so it has no chart for all-in or fold. Choose 5.41 or 5.39.')
     const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress, want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found
     let { answer } = found; const open = answer.shares[0].filter((x) => x < 0).length, one = open === 1
-    if (version === '5.39') notes.push('5.39 does not know what has happened in the hand. It sees only cards, chips and the pot.')
+    if (version === '5.39') notes.push('5.39 does not know what has happened in the hand. It sees only cards, chips and the pot. The percentages count all starting hands, also those that ' + position + ' would not hold here any more.')
+    if (version === '5.40') notes.push('What the players can hold comes from solver 5.41.')
     if (push) {
       answer = pushOnly(answer, at)
       notes.push('Only all-in and ' + answer.choices[0].type + ' are compared here.' + (own ? ' The values come from hands that were played out against players who play like the solver, so close ones can be wrong.' : ''))
     } else if (open) {
-      if (own) answer = filled((await node(situation, { want: ['values'], runs: RUNS.values, signal })).answer)
+      if (own) answer = filled((await node(situation, { want: ['values'], runs: RUNS.fill, signal })).answer)
       notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (answer.played ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : ''))
     }
-    const words = position + ', ' + (line === 'nothing' ? 'nobody has bet before' : line === 'push' ? 'all-in or fold' : line) + ': ' + ask.players + ' players, ' + cut(ask.depthBB, 2) + ' BB'
+    const words = position + ': ' + (steps.length ? phrase(steps) : 'everybody before has folded') + (push ? ', only all-in or ' + answer.choices[0].type : '') + ' (' + ask.players + ' players, ' + cut(ask.depthBB, 2) + ' BB)'
     return result(words, { ...ask, facing: line }, version, { bb: at.bb, spot: at.situation, here: here(at), strategy: strategy(answer, at), notes })
   }
 
@@ -199,20 +226,23 @@ function create({ node, decision, each, slots, job, result, now, here }) {
     return job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))
   }
 
-  /** What can have happened before a position has to act, for the menus of the page. The sizes are those that the solver uses itself; any other one can be asked for as well. */
+  /**
+   * What can have happened before a position has to act, for the menus of the page: { positions, position, versions, limits, facing: [{ id, name, list: [{ id (what "facing" wants), words }] }] }.
+   * The sizes of a first raise are those that the solver uses itself. Any other one can be asked for as well.
+   */
   async function options(query) {
-    const o = wanted({ ...query, facing: 'nothing' }), { names, position, base } = o, at = names.indexOf(position), before = names.slice(0, at), after = names.slice(at + 1), last = position === names.at(-1)
-    const sizes = await now((signal) => each(before, slots(), signal, async (who, stop) => { const { situation } = await reach({ ...o, position: who, line: 'nothing' }, stop), { answer, at: p } = await node(situation, { version: o.version === '5.40' ? '5.40' : '5.41', signal: stop })
-      return [...new Set(answer.choices.filter((c) => c.type === 'raise' && c.amount < p.legal.maxRaiseTo).map((c) => c.amount / BB))].sort((a, b) => a - b) })), group = (id, name, list) => list.length ? [{ id, name, list: list.map((x) => ({ id: x })) }] : [], pairs = (list) => list.flatMap((x, i) => list.slice(i + 1).map((y) => [x, y]))
+    const o = wanted({ ...query, facing: 'nothing' }), { names, position, base } = o, at = names.indexOf(position), before = names.slice(0, at), after = names.slice(at + 1), pairs = before.flatMap((x, i) => before.slice(i + 1).map((y) => [x, y])), able = (line) => possible(base, readLine(line, names).steps, position)
+    const first = before.filter((x) => able(x + ' raise')), sizes = await now((signal) => each(first, slots(), signal, async (who, stop) => { const { situation } = await reach({ ...o, position: who, line: 'nothing' }, stop); return (await sizesAt(situation, o.version, stop)).filter((to) => to < base.stacks[0]).sort((a, b) => a - b) }))
+    const group = (id, name, list) => { const good = [...new Set(list)].filter(able); return good.length ? [{ id, name, list: good.map((x) => ({ id: x, words: x === 'nothing' ? 'Everybody before has folded' : x === 'push' ? 'Everybody before has folded; only all-in or fold' : phrase(readLine(x, names).steps) })) }] : [] }
     return { positions: names, position, versions: VERSIONS, limits: { players: LIMITS.players, depthBB: LIMITS.depthBB }, facing: [
-      ...(last ? [] : group('first', 'Nobody has bet before', ['nothing', ...(base.stacks[0] > 60 * BB || o.version === '5.40' ? [] : ['push'])])), ...group('limp', 'Somebody has only called the big blind', before.map((x) => x + ' limp')),
-      ...group('raise', 'Somebody has raised', before.flatMap((x, i) => sizes[i].map((s) => x + ' raise ' + s))), ...group('all-in', 'Somebody has gone all-in', before.map((x) => x + ' all-in')),
-      ...group('squeeze', 'A raise and a call', pairs(before).map(([x, y]) => x + ' raise, ' + y + ' call')), ...group('3-bet', 'You have raised, and somebody raises again (3-bet)', after.map((y) => position + ' raise, ' + y + ' raise')),
-      ...group('cold', 'Two others have raised', pairs(before).map(([x, y]) => x + ' raise, ' + y + ' raise')), ...group('4-bet', 'You have made a 3-bet, and it is raised again (4-bet)', before.map((x) => x + ' raise, ' + position + ' raise, ' + x + ' raise')),
-      ...group('limped', 'You have only called the big blind, and somebody raises', last ? [] : after.map((y) => position + ' limp, ' + y + ' raise'))] }
+      ...group('first', 'Nobody has bet before', ['nothing', ...(o.version === '5.40' || base.stacks[0] > SHORT * BB || base.stacks[0] <= BB ? [] : ['push'])]), ...group('limp', 'Somebody has only called the big blind', before.map((x) => x + ' limp')),
+      ...group('raise', 'Somebody has raised', first.flatMap((x, i) => sizes[i].map((to) => x + ' raise ' + to / BB))), ...group('all-in', 'Somebody has gone all-in', before.map((x) => x + ' all-in')),
+      ...group('squeeze', 'A raise and a call', pairs.map(([x, y]) => x + ' raise, ' + y + ' call')), ...group('3-bet', 'You have raised, and somebody raises again (3-bet)', after.map((y) => position + ' raise, ' + y + ' raise')),
+      ...group('cold', 'Two others have raised', pairs.map(([x, y]) => x + ' raise, ' + y + ' raise')), ...group('4-bet', 'You have made a 3-bet, and it is raised again (4-bet)', before.map((x) => x + ' raise, ' + position + ' raise, ' + x + ' raise')),
+      ...group('limped', 'You have only called the big blind, and somebody raises', after.map((y) => position + ' limp, ' + y + ' raise'))] }
   }
 
   return { chart, options, make, reach }
 }
 
-module.exports = { LIMITS, RUNS, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, filled, pushOnly, readLine, wanted, usual, create }
+module.exports = { LIMITS, RUNS, COMBO, SIZE, handName, cardsOf, counts, percent, cells, likely, strategy, mean, filled, pushOnly, readLine, phrase, wanted, usual, walk, possible, create }

@@ -61,8 +61,8 @@ function live(p, { version = '5.41', id = 1, roll = 500, seed = 1, also = [], ef
   if (version === '5.39') {
     // This version chooses its sizes by itself. A size of ours can still be valued: it is asked for as the smallest raise that is allowed.
     const size = list.find((x) => x > 1), mine = size ? { ...view, legal: { ...view.legal, minRaiseTo: size } } : view
-    const q = { version, args: ARGS[version], id, also: list, view: mine, prizes, wire: D.wire539(id, mine, prizes) }
-    return { ...q, read: (reply, build) => common(D.check539(reply, id, mine, { build: build || reply?.build, prizes }), reply, version) }
+    const q = { version, args: ARGS[version], id, also: list, view: mine, prizes, wire: D.wire539(id, mine, prizes) }, asked = (x) => x.type === 'raise' && x.amount === size ? { ...x, also: true } : x
+    return { ...q, read: (reply, build) => { const x = common(D.check539(reply, id, mine, { build: build || reply?.build, prizes }), reply, version); return { ...x, choices: x.choices.map(asked) } } }
   }
   const against = styled(p, seat), wire = sections(p, { id, roll, seed, seat, cards: view.hero, adapt, seen },
     [...(list.length ? [section('also', list)] : []), section('effort', [effort]), ...(against.length ? [section('against', against)] : [])])

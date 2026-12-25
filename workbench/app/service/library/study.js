@@ -84,7 +84,8 @@ function create(ctx) {
     const want = (list, i = 0) => spot.question(situation, { ...o, version, also: list, id: number(), seed: seed + i * 7919, roll: i ? (i * 250 + 125) % 1000 : 500 })
     const { at, missing } = want([]), l = at.legal, sizes = [...new Set([].concat(also))].filter((x) => x > 1 || !l.canCheck)
     for (const x of sizes) if (x !== 1 && (!isInt(x) || illegal('raise', x, at.view))) no('bad-size', at.position + ' cannot ' + (l.canRaise ? (at.view.currentBet ? 'raise to ' : 'bet ') + inBlinds(x, at.bb) + ' here. Possible is ' + inBlinds(l.minRaiseTo, at.bb) + ' to ' + inBlinds(l.maxRaiseTo, at.bb) + '.' : 'raise here.'))
-    const parts = chunks(sizes, version === '5.41' ? 6 : 1), times = judge && version === '5.40' ? AGAIN : 1
+    // 5.39 leaves out smaller bets when it is asked for a size of ours, so it is asked without one first
+    const parts = [...(version === '5.39' && sizes.some((x) => x > 1) ? [[]] : []), ...chunks(version === '5.39' ? sizes.filter((x) => x > 1) : sizes, version === '5.41' ? 6 : 1)], times = judge && version === '5.40' ? AGAIN : 1
     const answers = await each(parts.flatMap((list) => Array.from({ length: times }, (_, i) => want(list, i))), slots(), signal, (q, stop) => put(q, { signal: stop, ms }))
     return { answer: joined(parts.map((_, k) => mean(answers.slice(k * times, (k + 1) * times)))), at, notes: missing }
   }
@@ -129,7 +130,7 @@ function create(ctx) {
     const also = taken.type === 'raise' ? [taken.amount] : taken.type === 'call' ? [1] : [], { answer, at: p, notes } = await decision(situation, { ...o, version, effort, also, judge: true, signal })
     const rate = price(answer, p), j = judged(answer, p, taken, rate), unit = unitOf(answer, p.bb), { type, amount, ev, assumed, ...rest } = shown(answer, p, j.taken, rate)
     if (hands && assumed.length && !Object.keys(p.styles).length) {      // for a known way of playing the solver tells only how many hands are left
-      const { answer: all } = await node(o.against ? spot.question(situation, { ...o, version, id: 1 }).at.situation : situation, { signal, ms: LIMITS.job })
+      const { answer: all } = await node(o.against ? spot.question(situation, { ...o, version, id: 1 }).at.situation : situation, { adapt: o.adapt, seen: o.seen, signal, ms: LIMITS.job })
       for (const x of assumed) Object.assign(x, { likely: charts.likely(all.ranges[x.seat], p.board), cells: charts.cells(all.ranges[x.seat], p.board) })
     }
     return { seat: p.actor, position: p.position, street: p.street, cards: p.cards, pot: p.pot, toCall: p.toCall, type: taken.type, amount: taken.type === 'raise' ? taken.amount : 0, ev: cut(j.taken.value / unit), word: j.word, sure: j.sure, loss: cut(j.loss), noise: cut(j.noise), lossBB: cut(j.lossBB), lossPot: cut(j.lossPot), score: cut(j.score, 1),
@@ -290,7 +291,7 @@ function create(ctx) {
   const text = (x, most) => typeof x === 'string' && x.trim() ? x.trim().slice(0, most) : null
   const versionOf = (x = '5.41', list = questions.VERSIONS) => list.includes(x) ? x : no('no-version', 'Choose one of these versions of the solver: ' + list.join(', ') + '.')
   /** Ways of playing or ranges for the other players: { seat: word or text }. */
-  const againstOf = (x) => { if (x === undefined || x === null) return null; if (!plain(x) || !Object.entries(x).every(([s, y]) => /^[0-7]$/.test(s) && (typeof y === 'string' || y === null))) wrong(); const list = Object.entries(x).filter(([, y]) => y); return list.length ? Object.fromEntries(list) : null }
+  const againstOf = (x) => { if (x === undefined || x === null) return null; if (!plain(x) || !Object.entries(x).every(([s, y]) => /^[0-7]$/.test(s) && (typeof y === 'string' || y === null))) wrong(); const list = Object.entries(x).filter(([, y]) => y); for (const [, y] of list) if (!Object.hasOwn(spot.STYLES, y)) ctx.parts.ranges.readRange(y); return list.length ? Object.fromEntries(list) : null }
   /** The situation of a request: { spot }, or { id, step } for a decision of a hand in the library; then the fields of spot replace those of the hand. */
   function asked({ spot: s, id, step }) {
     if (id === undefined) return { situation: s, taken: null, from: {} }
