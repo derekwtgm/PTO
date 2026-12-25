@@ -187,7 +187,7 @@ function checkRead(reply, id, { build, players, seen }) {
   const count = (x) => isInt(x) && x >= 0
   return reply.seats.map(({ seat, hands, decisions, loose, used, traits, seen: now }) => {
     if (!Array.isArray(now) || now.length !== KNOWN || !now.every(isInt) || now[0] !== hands * 1000 || hands !== (seen[seat] ? seen[seat][0] / 1000 : 0) + 1) bad('the numbers of a player are wrong')
-    if (!count(decisions) || !(loose >= 0 && loose <= 1) || typeof used !== 'boolean') bad('a number of a player is missing')
+    if (!count(decisions) || !Number.isFinite(loose) || loose < 0 || loose > 1 || typeof used !== 'boolean') bad('a number of a player is missing')
     const told = TRAITS.map((name) => { const { did, usual, z, counts } = traits?.[name] || {}; if (![did, usual, z].every(Number.isFinite) || typeof counts !== 'boolean') bad('a number of a player is missing'); return [name, { did: cut(did, 1), usual: cut(usual, 1), z: cut(z, 2), counts }] })
     return { seat, hands, decisions, loose: cut(loose), used, traits: Object.fromEntries(told), seen: now.slice() }
   })

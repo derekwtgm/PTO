@@ -205,7 +205,7 @@ class Session extends EventEmitter {
   }
 
   /** Everything that is known about the players of a table. */
-  habits(id) { return this.#table(id).game.known() }
+  habits(id) { return { table: id, ...this.#table(id).game.known() } }
 
   setSpeed(speed) {
     if (!Object.hasOwn(PAUSES, speed)) throw new UserError('bad-setting', 'Choose one of the four speeds.')
