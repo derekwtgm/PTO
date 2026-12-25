@@ -49,8 +49,10 @@ for (const kind of KINDS) test('two games with the same seed are the same game, 
 for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats: 3, payouts: 'top2', stackBB: 40, blinds: 'rising' }, { mode: 'cash', seats: 6, straddle: true, rake: 5, rakeCap: 1, stackBB: 50 }]) test('help and review for the user: ' + JSON.stringify(kind), needs, async (t) => {
   const solver = await real(), game = session(null, { solver }), { s, history } = game, reviews = new Map(), mine = []; s.on('change', () => { const [v] = s.view().tables; if (v?.review) reviews.set(v.hand, v.review) })
   s.start({ ...MAX, ...kind, you: true }); const unit = kind.mode === 'tournament' ? 'prize' : 'bb', met = { extra: 0, limp: 0, own: 0 }
-  while (mine.length < 24) {
-    await until(() => s.view().tables[0].status === 'your-turn', 25000); const [{ turn, hand }] = s.view().tables, at = { table: 1, hand, revision: turn.revision }
+  const enough = () => mine.length >= 24 && (history.hands.some((h) => h.hand >= mine.at(-1).hand) || state(s) !== 'running')      // the last hand is played to its end
+  for (;;) {
+    await until(() => enough() || s.view().tables[0].status === 'your-turn', 25000); if (enough()) break
+    const [{ turn, hand }] = s.view().tables, at = { table: 1, hand, revision: turn.revision }
     await s.hint(at); const { hint } = s.view().tables[0].turn; assert.equal(hint.state, 'ready', hint.text); assert.equal(hint.evUnit, unit); assert.ok(near(sum(hint.choices.map((c) => c.share)), 100))
     const most = Math.max(...hint.choices.map((c) => c.share)); assert.equal(hint.choices.find((c) => c.type === hint.type && c.amount === hint.amount).share, most)
     for (const c of hint.choices) assert.ok(c.type === 'raise' ? turn.canRaise && c.amount >= turn.minRaiseTo && c.amount <= turn.maxRaiseTo : c.amount === 0 && (c.type === 'call') === (turn.callAmount > 0 && c.type !== 'fold'), JSON.stringify([c, turn]))
@@ -58,7 +60,7 @@ for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats:
     const odd = turn.minRaiseTo + 7, easy = { type: turn.canCheck ? 'check' : 'call', amount: 0 }, way = [{ type: hint.type, amount: hint.amount }, turn.canRaise && odd < turn.maxRaiseTo ? { type: 'raise', amount: odd } : easy, easy, easy, mine.length % 10 === 4 && turn.canRaise ? { type: 'raise', amount: turn.maxRaiseTo } : easy, turn.canCheck ? easy : { type: 'fold', amount: 0 }][mine.length % 6]
     s.act({ ...at, ...way }); mine.push({ hand, way, hint }); await new Promise(setImmediate)
   }
-  await until(() => history.hands.some((h) => h.hand >= mine.at(-1).hand) || state(s) !== 'running', 25000); s.stop(); clean(game)
+  s.stop(); clean(game)
   for (const { hand } of history.hands) {
     const asked = mine.filter((m) => m.hand === hand), kept = history.decisions.filter((d) => d.by === 'you' && d.hand === hand); assert.equal(kept.length, asked.length); if (!asked.length) continue
     const notes = reviews.get(hand); assert.equal(notes.length, asked.length, 'every decision of hand ' + hand + ' has its review')
