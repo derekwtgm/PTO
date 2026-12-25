@@ -1,7 +1,7 @@
 // EightMax 5.40: how strictly should the live mode follow its own estimates? The same deals are played with several settings and with the learned
 // strategy alone, and the differences are counted. Because the cards are the same, far fewer deals show who is better than in a plain match.
 //   tune540 <live540.dat> <seconds> <players> <big blinds> <opponent> <first seed> <processes> [setting ...]
-// Opponents: the kinds of match540.cpp. A setting is calm,small[,early[,floor[,dear]]] (Live::weigh and Live::soft in live540.hpp); without one the shipped setting is measured.
+// Opponents: the kinds of match540.cpp. A setting is calm,small[,early[,floor]] (Live::weigh and Live::soft in live540.hpp; with prizes the third is prized); without one the shipped setting is measured.
 // PRIZES, JSON=<file>: as in match540.cpp. Result: big blinds per 100 hands of one player, +- 1.96 standard errors.
 #define main match540_main
 #include "match540.cpp"
@@ -23,7 +23,7 @@ struct Series : Match {
     if (kind != LIVE) return Match::choose(q, t, kind, own, r, s, action, to);
     const std::string k = key(q); auto i = live.find(k);
     if (i == live.end()) { Live g(own, tuning, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); } Known x; x.a = g.decide(); x.pot = g.table.pot() * g.unit; x.bb = g.table.bb * g.unit; x.street = g.table.street; i = live.emplace(k, std::move(x)).first; }
-    std::vector<Choice> c = i->second.a.choices; std::vector<double> x(c.size()); const double soft = Live::soft(tuning, i->second.a.learned, i->second.street); Live::weigh(tuning, c, c.size(), money, i->second.pot * soft, i->second.bb * soft, x.data());
+    std::vector<Choice> c = i->second.a.choices; std::vector<double> x(c.size()); const double soft = Live::soft(tuning, i->second.a.learned, i->second.street, money); Live::weigh(tuning, c, c.size(), i->second.pot * soft, i->second.bb * soft, x.data());
     const Choice& z = c[size_t(Live::draw(c, x, c.size(), q.roll))]; action = !std::strcmp(z.type, "fold") ? 0 : !std::strcmp(z.type, "raise") ? 2 : 1; to = action == 2 ? z.amount : 0;
   }
 };
@@ -34,7 +34,7 @@ int main(int n, char** a) {
   const double limit = std::atof(a[2]), stack = std::atof(a[4]); const uint64_t first = std::strtoull(a[6], nullptr, 10); Stakes k; k.ante = 10;
   if (const char* e = std::getenv("PRIZES")) { std::istringstream in(e); for (int i = 0; i < SEATS && in >> m.prize[i]; i++) m.money = true; }
   std::vector<Setting> list{ { "learned", LEARNED, Tuning{} } }; if (n == 8) list.push_back({ "shipped", LIVE, Tuning{} });
-  for (int i = 8; i < n; i++) { Setting s{ a[i], LIVE, Tuning{} }; double* to[] = { &s.u.calm, &s.u.small, &s.u.early, &s.u.floor, &s.u.dear }; std::istringstream in(a[i]); std::string x; for (double* t : to) if (std::getline(in, x, ',')) *t = std::atof(x.c_str()); list.push_back(s); }
+  for (int i = 8; i < n; i++) { Setting s{ a[i], LIVE, Tuning{} }; double* to[] = { &s.u.calm, &s.u.small, m.money ? &s.u.prized : &s.u.early, &s.u.floor }; std::istringstream in(a[i]); std::string x; for (double* t : to) if (std::getline(in, x, ',')) *t = std::atof(x.c_str()); list.push_back(s); }
   const size_t N = list.size(); std::vector<double> total(4 * N + 1); std::vector<int> pipes; bool child = false; int me = 0, end[2];
   for (int i = 0; i < processes && !child; i++) { if (pipe(end)) return 1; const pid_t p = fork(); if (p < 0) return 1; if (!p) { child = true; me = i; close(end[0]); } else { close(end[1]); pipes.push_back(end[0]); } }
   const size_t size = total.size() * sizeof(double);

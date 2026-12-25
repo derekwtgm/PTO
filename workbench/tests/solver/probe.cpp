@@ -8,6 +8,7 @@
 //   C stack <live540.dat>                 -> the first of six players goes all-in, the second calls: the per mille of all hands that the third believes the caller can hold
 //   V stack raise <live540.dat>           -> the last of six players raises to so many big blinds: percent of all hands with which the big blind goes all-in, and the share of all-in with seven two
 //   P chips*8 prizes*8                    -> the expected prize of every seat, all asked from the same table of prizes
+//   U chips*8 prizes*8 seat               -> what one chip more is worth to this seat
 //   W <live540.dat>                       -> an opponent who can hold every hand that the visible cards leave possible: per mille of all hands, before the flop, on flop, turn and river
 //   N stack <live540.dat>                 -> the first of six players goes all-in: with how many of the 169 hands the second meets something never learned, and how often the best estimate then does not get the largest share
 #include <iostream>
@@ -87,6 +88,13 @@ static void prizes() {
   for (int i = 0; i < SEATS; i++) std::cout << (chips[i] ? p.value(chips, chips, i) : 0) << (i < SEATS - 1 ? " " : "\n");
 }
 
+static void chip() {
+  const Policy policy; const Strategy rule(policy); Question q; for (int& c : q.chips) std::cin >> c;
+  for (double& p : q.prize) std::cin >> p;
+  std::cin >> q.seat; Live g(rule, Tuning{}, q); g.money = true; for (int i = 0; i < SEATS; i++) { g.prizes.prize[i] = q.prize[i]; if (q.prize[i] > 0) g.prizes.places = i + 1; }
+  std::cout << std::setprecision(9) << g.worth() << "\n";
+}
+
 static void anything(const std::string& file) {
   Policy policy; if (!policy.open(file.c_str())) { std::cout << "no file\n"; return; }
   const Strategy rule(policy); const int board[5] = { 0, 5, 10, 15, 20 };
@@ -134,6 +142,7 @@ int main() {
       kind == 'L' ? learned(n, seed, more, file) : kind == 'C' ? caller(n, file) : kind == 'V' ? huge(n, more, file) : never(n, file); continue;
     }
     if (kind == 'P') { prizes(); continue; }
+    if (kind == 'U') { chip(); continue; }
     if (kind == 'W') { std::string file; std::getline(std::cin >> std::ws, file); anything(file); continue; }
     if (kind == 'G' || kind == 'S') { int n; uint64_t seed; std::cin >> n >> seed; kind == 'G' ? grouping(n, seed) : situations(n, seed); continue; }
     if (kind == 'E') { Board b; int c[7]; for (int& x : c) std::cin >> x; uint8_t u[5]; for (int i = 0; i < 5; i++) u[i] = uint8_t(c[i + 2]); b.set(u, 5); std::cout << b.of(c[0], c[1]) << "\n"; continue; }

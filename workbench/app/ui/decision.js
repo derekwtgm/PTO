@@ -86,7 +86,7 @@ export function verdict(x, bigBlind) {
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
   const other = wouldDo(best, bigBlind, false, unbet(d)), usual = usually(d.choices), same = !!usual && usual.type === d.type && (usual.amount || 0) === (d.amount || 0)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
-  return 'To ' + other + (same ? ' had the better estimate, but the solver would usually do what you did.' : ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
+  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver would usually do the same as you.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
 }
 
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */

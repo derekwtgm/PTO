@@ -173,10 +173,10 @@ struct Choice { const char* type; int amount; double value, error; float learned
 struct Answer {      // extended: more deals were calculated; close: they were, because the two best choices were close together
   std::vector<Choice> choices; int chosen = -1; long deals = 0; double error = 0, ms = 0; bool prizes = false, extended = false, close = false, learned = true; int assumed[SEATS]; double unknown = 0;
 };
-/** first, most: deals per decision. doubt: how far an opponent may play differently from the learned strategy. The others: see Live::weigh(); dear: the floor when prize
- *  money counts, because the strategy was learned for chips. calm, small and early were chosen by matches (tune540.cpp). The estimates expect everybody to play like us:
- *  when they decide nearly alone, that wins against ourselves and loses against everybody who plays differently, above all before the flop. */
-struct Tuning { long first = 4096, most = 16384; double doubt = .08, calm = .02, noise = 1, floor = .03, dear = .1, small = .1, least = .05, early = 10, unmet = .5; bool rollouts = true; };
+/** first, most: deals per decision. doubt: how far an opponent may play differently from the learned strategy. The others: see Live::weigh() and Live::soft(); prized takes
+ *  the place of early when prize money counts, because the strategy was learned for chips. All of them were chosen by matches (tune540.cpp). The estimates expect everybody to
+ *  play like us: when they decide nearly alone, that wins against ourselves and loses against everybody who plays differently, above all before the flop. */
+struct Tuning { long first = 4096, most = 16384; double doubt = .08, calm = .02, noise = 1, floor = .03, small = .1, least = .05, early = 10, prized = 2, unmet = .5; bool rollouts = true; };
 
 constexpr int DECISIONS = 10;
 struct Deal { uint8_t card[SEATS][2], board[5], group[3][SEATS], have[3], texture[3]; bool scored; uint32_t score[SEATS]; float u[SEATS][DECISIONS]; long number; };
@@ -399,14 +399,14 @@ struct Live {
   }
 
   /** How often each choice is taken: the learned share, made smaller the more its value is behind the best. What is behind by less than chance, a tenth of a big blind or a fiftieth of the pot is not punished much. */
-  static void weigh(const Tuning& u, const std::vector<Choice>& c, size_t own, bool money, double pot, double bb, double* x) {
-    double all = 0; const double floor = money ? u.dear : u.floor;
-    for (size_t k = 0; k < c.size(); k++) { x[k] = k < own ? std::max<double>(c[k].learned, floor) * std::exp(-c[k].gap / std::max({ u.calm * pot, u.noise * c[k].noise, u.small * bb })) : 0; all += x[k]; }
+  static void weigh(const Tuning& u, const std::vector<Choice>& c, size_t own, double pot, double bb, double* x) {
+    double all = 0;
+    for (size_t k = 0; k < c.size(); k++) { x[k] = k < own ? std::max<double>(c[k].learned, u.floor) * std::exp(-c[k].gap / std::max({ u.calm * pot, u.noise * c[k].noise, u.small * bb })) : 0; all += x[k]; }
     double left = 0; for (size_t k = 0; k < c.size(); k++) { x[k] /= all; if (x[k] < u.least) x[k] = 0; left += x[k]; }
     for (size_t k = 0; k < c.size(); k++) x[k] /= left;
   }
   /** Before the flop the strategy knows every single hand, later only groups of hands: there the estimates count less. Where it learned nothing, only they count, and strictly. */
-  static double soft(const Tuning& u, bool learned, int street) { return !learned ? u.unmet : street ? 1 : u.early; }
+  static double soft(const Tuning& u, bool learned, int street, bool money) { return !learned ? u.unmet : street ? 1 : money ? u.prized : u.early; }
   void mix(Answer& out, const std::vector<double>& sum, const std::vector<double>& cross, const std::vector<double>& square, size_t m, size_t own) {
     const double n = double(std::max(1L, out.deals)), base = money ? 0 : table.stack[q.seat]; size_t best = 0;
     if (out.deals) for (size_t k = 0; k < own; k++) if (sum[k] > sum[best]) best = k;
@@ -416,7 +416,7 @@ struct Live {
       c.noise = k == best ? 0 : std::sqrt(std::max(0., cross[std::max(k, best) * m + std::min(k, best)] / n - c.gap * c.gap) / n);
       c.value = mean - base; c.error = std::sqrt(std::max(0., square[k] / n - mean * mean) / n);
     }
-    std::vector<double> x(m); const double s = unit * soft(tuning, out.learned, table.street); weigh(tuning, out.choices, own, money, table.pot() * s, table.bb * s, x.data());
+    std::vector<double> x(m); const double s = unit * soft(tuning, out.learned, table.street, money); weigh(tuning, out.choices, own, table.pot() * s, table.bb * s, x.data());
     out.chosen = draw(out.choices, x, m, q.roll); out.error = out.choices[size_t(out.chosen)].error;
   }
   /** The shares in thousandths, and the choice that the number of the app (0 to 999) picks among them. */
@@ -430,7 +430,7 @@ struct Live {
   /** What one chip is worth to us: 1, or with prizes how much our expected prize rises for each chip that comes from the others. What everybody left has already won does not count. */
   double worth() {
     if (!money) return 1;
-    double all = 0; for (int c : q.chips) all += c; const double many = std::max(1., std::floor(1e9 / all)), mine = q.chips[q.seat] * many, rest = all * many - mine, step = std::min(all * many / 1000, mine / 2);
+    double all = 0; for (int c : q.chips) all += c; const double many = std::max(1., std::floor(1e9 / all)), mine = q.chips[q.seat] * many, rest = all * many - mine, step = std::min({ all * many / 1000, mine / 2, rest / 2 });
     const auto with = [&](double move) { int c[SEATS]; for (int i = 0; i < SEATS; i++) c[i] = int(std::lround(i == q.seat ? mine + move : q.chips[i] * many * (1 - move / rest))); return prizes.value(c, c, q.seat); };
     return std::max((with(step) - with(-step)) / (2 * step) * many, 1e-6 * prizes.prize[0] / all);      // never quite 0, also when all places left win the same
   }

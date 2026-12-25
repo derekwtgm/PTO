@@ -68,13 +68,14 @@ describe('the live solver 5.40', { skip: INPUTS ? false : 'EMW_INPUTS is not set
     const at = { chips: [18.33, 15.64], dealer: 0, seat: 1, hero: 'JcTc', board: 'Js5cAc', actions: 'c c c r1 r3.75 r14.54' }, two = [[5000, 3000, 2000], [2000, 0, 0], [3000, 1000]].map((prizes) => ask({ ...at, prizes }))
     for (const a of two) { assert.equal(a.utility, 'ICM'); assert.deepEqual(a.choices.map((c) => [c.type, c.amount, c.share]), two[0].choices.map((c) => [c.type, c.amount, c.share])) }
     assert.ok(Math.abs(two[0].of('fold').value - two[1].of('fold').value - 3000) < 1e-6)
+    const few = [[5000, 3000, 2000], [2000]].map((prizes) => ask({ chips: [1999.2, 0.8], dealer: 0, seat: 0, hero: '9s5h', prizes })); assert.deepEqual(few[0].choices.map((c) => c.share), few[1].choices.map((c) => c.share), 'the other one has nearly nothing left')
     const same = ask({ ...at, prizes: [2500, 2500] }); assert.ok(same.choices.every((c) => Math.abs(c.value - 2500) < 1e-6 && Number.isInteger(c.share)), 'nothing is open any more, and there still is an answer')
   })
 
   test('"close" says that the best two estimates were close, not only that it was looked at longer', () => {
-    const clear = ask({ chips: [25, 25], dealer: 1, seat: 1, hero: '4h9d', board: 'Ts7hQc4d7c', actions: 'r2.2 c c c c r22.7' }), near = ask({ chips: eight(25), seat: 2, hero: 'As5d', actions: 'f f f f f r2.2 f' })
+    const clear = ask({ chips: [25, 25], dealer: 1, seat: 1, hero: 'Jd4h', board: 'Th7h4s7c', actions: 'r2.2 c c c r22.7' }), near = ask({ chips: eight(25), seat: 1, hero: 'Ah2h', actions: 'f f f f f f' }), sure = ask({ chips: eight(25), seat: 0, hero: '7s7h', actions: 'f f f f f' })
     assert.deepEqual([clear.extended, clear.close, clear.samples], [true, false, 16384], JSON.stringify(clear.choices)); assert.ok(clear.of('fold').value - clear.of('call').value > 1000)
-    for (const a of [clear, near]) { assert.equal(a.extended, a.samples === 16384); assert.ok(!a.close || a.extended) }
+    assert.deepEqual([near.extended, near.close, near.samples], [true, true, 16384], JSON.stringify(near.choices)); assert.deepEqual([sure.extended, sure.close, sure.samples], [false, false, 4096], JSON.stringify(sure.choices))
   })
 
   test('small blind, big blind and straddle of the same size: who may check gets an answer too', () => {

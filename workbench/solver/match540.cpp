@@ -5,7 +5,7 @@
 // The chips at the start are the same for all players. Result: big blinds won by kind A per 100 hands of one player, +- 1.96 standard errors.
 // PRIZES="5000 3000 2000": prize money counts (10000 = all of it), and each player starts with 0.4 to 1.6 times the big blinds. Result: percent of the prizes.
 // JSON=<file>: the result also as one line of JSON, added to this file.
-// DAT2=<other live540.dat>: what kind B has learned. CALM NOISE FLOOR DEAR SMALL LEAST DOUBT DEALS: other settings of "live" (Tuning in live540.hpp).
+// DAT2=<other live540.dat>: what kind B has learned. CALM NOISE FLOOR SMALL EARLY PRIZED LEAST DOUBT DEALS: other settings of "live" (Tuning in live540.hpp).
 #include <cstdarg>
 #include <cstdlib>
 #include <map>
@@ -42,7 +42,7 @@ struct Match {
   virtual void choose(const Question& q, const Table& t, int kind, const Strategy& own, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
     if (kind <= LEARNED) {
-      Tuning u = tuning; u.rollouts = kind == LIVE; if (kind == LEARNED) u.floor = u.dear = 1e-9;      // the learned strategy alone: nothing that it never does
+      Tuning u = tuning; u.rollouts = kind == LIVE; if (kind == LEARNED) u.floor = 1e-9;      // the learned strategy alone: nothing that it never does
       Live g(own, u, q); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
       const Answer a = g.decide(); const Choice& c = a.choices[size_t(a.chosen)]; s.decisions++; s.ms += a.ms; s.slow = std::max(s.slow, a.ms); s.extended += a.extended; s.unknown += !a.learned;
       return say(!std::strcmp(c.type, "fold") ? 0 : !std::strcmp(c.type, "raise") ? 2 : 1, c.amount);
@@ -108,7 +108,7 @@ int main(int n, char** a) {
   if (seats < 2 || seats > 8 || kinds[0] < 0 || kinds[1] < 0) return 2;
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
   const auto set = [](const char* name, double& x) { if (const char* e = std::getenv(name)) x = std::atof(e); };
-  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); set("FLOOR", m.tuning.floor); set("SMALL", m.tuning.small); set("DEAR", m.tuning.dear);
+  set("CALM", m.tuning.calm); set("NOISE", m.tuning.noise); set("DOUBT", m.tuning.doubt); set("LEAST", m.tuning.least); set("FLOOR", m.tuning.floor); set("SMALL", m.tuning.small); set("EARLY", m.tuning.early); set("PRIZED", m.tuning.prized);
   if (const char* e = std::getenv("DAT2")) if (!m.other.open(e)) { std::fprintf(stderr, "no strategy: %s\n", e); return 2; }
   if (const char* e = std::getenv("PRIZES")) { std::istringstream in(e); for (int i = 0; i < SEATS && in >> m.prize[i]; i++) m.money = true; }
   double deals = double(m.tuning.first); set("DEALS", deals); if (deals != double(m.tuning.first)) { m.tuning.first = long(deals); m.tuning.most = long(deals) * 4; }

@@ -62,7 +62,10 @@ its own, and prize money: the strategy was learned for chips.
 4. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville).
 5. The share of each choice is its learned share, made smaller the more its value is behind the best: to about a third for
    every tenth of a big blind, or in large pots for every fiftieth of the pot. Before the flop it takes ten times as much,
-   because there the learned strategy knows every single hand and later only groups of hands. Shares below 5 % are dropped.
+   because there the learned strategy knows every single hand and later only groups of hands. A distance that can be chance is
+   not punished much (one standard error: to a third). Every choice counts with a learned share of at least 3 %, so one that
+   was never learned can be taken too, when its estimate is clearly the best. Shares below 5 % are dropped at the end.
+   With prize money it takes only twice as much before the flop, because the strategy was learned for chips.
    A number from the app (0 to 999) then picks one. The same question always gets the same answer.
 
 What the strategy never met while it learned is asked as what is most like it. A first raise to 3 or 4 big blinds counts like
@@ -74,7 +77,8 @@ How strictly the estimates count in step 5 was chosen by matches (`tune540.cpp`)
 settings and with the learned strategy alone, against the learned strategy, against 5.39 and against four simple kinds of
 players. The estimates expect that everybody plays like 5.40. When they decide nearly alone, 5.40 wins much more against
 itself, but against players who are more careful or wilder than itself it plays worse than without them, above all before the
-flop. The shipped setting keeps the gain and loses little against the others.
+flop. The shipped setting keeps the gain and loses little against the others. For prize money the setting before the flop was
+chosen separately, in the same way.
 
 ## What was measured
 

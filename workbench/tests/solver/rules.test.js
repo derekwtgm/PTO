@@ -126,6 +126,13 @@ test('Prize money: all seats together expect exactly all prizes, also when the s
   }
 })
 
+test('With two players left a chip is worth its part of what is still open, also when one of them has nearly everything', () => {
+  for (const chips of [[1800, 1600], [199920, 80], [80, 199920], [1, 199999], [2000000, 1]]) for (const prizes of [[10000], [5000, 3000, 2000], [2000]]) for (const seat of [0, 1]) {
+    const eight = (x) => [...x, ...new Array(8 - x.length).fill(0)], all = chips[0] + chips[1], got = Number(probe(['U ' + eight(chips).join(' ') + ' ' + eight(prizes).join(' ') + ' ' + seat])[0]), want = (prizes[0] - (prizes[1] || 0)) / all
+    assert.ok(Math.abs(got / want - 1) < 1e-4, [chips, prizes, seat, got, want].join(' '))
+  }
+})
+
 test('Who can still hold every hand holds "all hands", also when some cards can be seen', needsData, () => {
   assert.deepEqual(probe(['W ' + DATA])[0].split(' ').map(Number), [1000, 1000, 1000, 1000])
 })
