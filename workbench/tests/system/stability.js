@@ -133,7 +133,7 @@ class Run {
       try { await this.host.tidy(); await this.host.leave() } catch (e) { this.say('could not tidy up: ' + e.message) }
     }
     if (this.stopping) { this.journal.add('stopped'); this.tell('stopped'); this.result(); return 3 }
-    await this.check(); const r = this.result(); this.tell('finished'); this.say('\n' + told(r)); this.journal.close(); fs.rmSync(lock); return r.verdict.startsWith('passed') ? 0 : 1
+    await this.check(); const r = this.result(); this.tell('finished'); this.say('\n' + told(r)); this.journal.close(); fs.rmSync(lock, { force: true }); return r.verdict.startsWith('passed') ? 0 : 1
   }
 
   async session(s) {

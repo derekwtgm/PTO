@@ -84,6 +84,8 @@ class Host {
 const text = (file) => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } }
 /** Is this the command line of a solver process that works out a decision? Solver 5.41 has others that read what a finished hand says about the players. */
 const decides = (command, name) => command.includes(name) && !command.includes('--read')
+/** The name of the Windows program that this command line starts, or null. No search pattern: other programs have command lines of 100,000 letters, and a solver process lives for half a second. */
+const windowsName = (command) => { const i = command.toLowerCase().indexOf('.exe'); return i < 0 ? null : command.slice(Math.max(command.lastIndexOf('\\', i), command.lastIndexOf('/', i)) + 1, i + 4) }
 const proc = {
   children: (pid) => text('/proc/' + pid + '/task/' + pid + '/children').trim().split(' ').filter(Boolean).map(Number),
   command: (pid) => text('/proc/' + pid + '/cmdline').replaceAll('\0', ' ').trim(),
@@ -172,12 +174,12 @@ class WineHost extends LauncherHost {
       const x = this.screen = spawn('Xvfb', [this.display, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], { stdio: 'ignore', detached: true }); x.unref(); let over = false; x.on('exit', () => { over = true }); await wait(1000)
       if (over) throw new Error('The display ' + this.display + ' is used by something else. Give another one with --display :<number>'); put(note, { pid: x.pid, born: proc.born(x.pid) })
     }
-    if (!fs.existsSync(path.join(this.prefix, 'system.reg'))) { fs.mkdirSync(this.prefix, { recursive: true }); spawnSync('/usr/lib/wine/wineserver64', ['-p600'], { env: this.env }); const r = spawnSync(this.wine, ['wineboot', '-i'], { env: this.env, stdio: 'ignore', timeout: 180000 }); if (r.status !== 0) throw new Error('Wine could not be prepared: ' + r.status) }
+    if (!fs.existsSync(path.join(this.prefix, 'system.reg'))) { fs.mkdirSync(this.prefix, { recursive: true }); spawnSync('/usr/lib/wine/wineserver64', ['-p600'], { env: this.env, stdio: 'ignore' }); const r = spawnSync(this.wine, ['wineboot', '-i'], { env: this.env, stdio: 'ignore', timeout: 180000 }); if (r.status !== 0) throw new Error('Wine could not be prepared: ' + r.status) }
     return super.open()
   }
   #all() {
     const mine = 'WINEPREFIX=' + this.prefix
-    return fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).map(Number).map((pid) => ({ pid, name: (/([^\\/]+\.exe)\b/i.exec(proc.command(pid)) || [])[1] })).filter((x) => x.name && text('/proc/' + x.pid + '/environ').split('\0').includes(mine))
+    return fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).map(Number).map((pid) => ({ pid, name: windowsName(proc.command(pid)) })).filter((x) => x.name && text('/proc/' + x.pid + '/environ').split('\0').includes(mine))
   }
   async solverProcess(signal, ms = 10000) { const name = path.basename(this.solver); return sooner(() => this.#all().find((x) => x.name === name && decides(proc.command(x.pid), name) && end(x.pid, signal))?.pid, ms, 5) }
   async processes() {
@@ -222,4 +224,4 @@ function hostFor(o) {
   return windows ? new WineHost(o) : new LinuxHost(o)
 }
 
-module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, EXE }
+module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, EXE }

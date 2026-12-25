@@ -3,7 +3,7 @@
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { Journal, put, get, hold } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps } = require('./stability-steps.js')
+const { Journal, put, get, hold } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps } = require('./stability-steps.js'), { windowsName } = require('./stability-host.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -166,6 +166,11 @@ test('a run that was cut off: the time between does not count, and every beginni
   for (let i = 0; i <= lines.length; i++) { const p = progressOf(plan, lines.slice(0, i)); assert.ok(p.playedMs <= full.playedMs); resultOf({ ...x, lines: lines.slice(0, i) }); const again = progressOf(plan, [...lines.slice(0, i), { t: 'start', at: T0 * 2 }]); assert.equal(again.playedMs, p.playedMs); if (i > 0 && i < lines.length) assert.equal(again.cuts.length, 1); assert.ok(!again.windows.some((w) => w.to === null)) }
   const at = lines.findIndex((l) => l.t === 'sample' && l.n === 1) + 1, p = progressOf(plan, [...lines.slice(0, at), { t: 'start', at: T0 + 9e6 }]); assert.deepEqual([...p.killed], ['game1']); assert.equal(p.sessions[1].game, 'game1'); assert.equal(p.sessions[0].finished, true); assert.equal(p.sessions[1].finished, false); assert.equal(p.sessions[1].played, 10000); assert.match(p.cuts[0].why, /cut off/)
   const asked = progressOf(plan, [...lines.slice(0, at), { t: 'stopped', at: T0 + 8e6 }, { t: 'start', at: T0 + 9e6 }]); assert.match(asked.cuts[0].why, /on request/); assert.equal(asked.cuts[0].ms, 1e6)
+})
+
+test('a Windows program is found in Wine by its name, however long the command lines of other programs are', () => {
+  for (const [line, name] of [['Z:\\a b\\program\\app\\solver\\mwcli.exe --live540   ', 'mwcli.exe'], ['app\\solver\\mwcli-real.exe --live540', 'mwcli-real.exe'], ['Z:\\x\\EightMax Workbench.exe --data Z:\\y\\z.exe', 'EightMax Workbench.exe'], ['/usr/bin/node a.js', null], ['', null], ['x'.repeat(2e5), null]]) assert.equal(windowsName(line), name)
+  const began = performance.now(); for (let i = 0; i < 50; i++) windowsName('a'.repeat(2e5) + ' b.ex'); assert.ok(performance.now() - began < 1000, 'a search pattern needs minutes for this, and a solver process is gone after half a second')
 })
 
 test('memory: the longest time without a restart, its first third against its last one', () => {
