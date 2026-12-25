@@ -4,7 +4,8 @@
 // together again (report.js explains how they travel). It only reads.
 //   node tests/windows/read.js [last | <run id>] [<folder for the files>] [--repo <owner/name>]      with the program "gh"
 //   node tests/windows/read.js --saved <folder> [<folder for the files>]                             from answers that were saved before
-// Every answer of GitHub is saved below <folder for the files>/answers. Exit code: 0 all passed, 1 something did not, 3 not finished yet.
+// Every answer of GitHub is saved below <folder for the files>/answers. Exit code: 0 all passed, 1 something did not, 3 not finished yet and nothing
+// wrong so far.
 const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process')
 const { together, OVER } = require('./report.js')
 
@@ -56,7 +57,9 @@ function read() {
     if (files.size) console.log('  ' + files.size + ' files from ' + sets.filter((s) => !s.problem).map((s) => s.set).join(', ') + ' in ' + folder)
     if (!over) open++; else if (j.conclusion !== 'success' || (r && r.class !== 'PASS')) bad++
   }
-  process.exitCode = bad ? 1 : open ? 3 : 0
+  if (!jobs.length && !open) { bad++; console.log('  GitHub has started no job. Probably it could not read the workflow or the request.') }
+  // The job "verdict" knows more: a first part of the long run may end without a result when a second one goes on with it.
+  const verdict = jobs.find((j) => j.name === 'verdict' && j.status === 'completed'); process.exitCode = verdict ? (verdict.conclusion === 'success' ? 0 : 1) : bad ? 1 : open ? 3 : 0
 }
 
 read()

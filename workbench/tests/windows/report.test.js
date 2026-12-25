@@ -36,6 +36,7 @@ test('a hole and a damaged piece are named, and nothing is guessed', () => {
   const [hole] = together(all.filter((_, i) => i !== 1)); assert.equal(hole.problem, 'piece 2 of ' + n + ' is missing'); assert.equal(hole.files.size, 0)
   const [cut] = together(all.map((l, i) => i === 0 ? l.slice(0, 3000) : l)); assert.equal(cut.problem, 'piece 1 of ' + n + ' is damaged'); assert.equal(cut.files.size, 0)
   const [good] = together([...all.map((l, i) => i === 0 ? l.slice(0, 3000) : l), all[0]]); assert.equal(good.problem, null)      // the whole one came by the other way
+  const [other] = together(all.map((l) => l.replace(/ [0-9a-f]{10} /, ' 0123456789 '))); assert.equal(other.problem, 'the pieces do not belong together'); assert.equal(other.files.size, 0)
 })
 
 test('two packings with the same name are kept apart', () => {
@@ -77,6 +78,14 @@ test('read.js: from the answers of GitHub to a table and the files', () => {
   put('log-2.txt', jobLog(steps)); r = read(); assert.ok(FILES.find((f) => f.name === 'pictures/one.jpg').data.equals(fs.readFileSync(path.join(to, 'system-2025/pictures/one.jpg'))), 'the picture came with the log')
   put('notices-2-1.json', annotations(steps).filter((n) => !n.message.startsWith('emw1 main 2/'))); fs.rmSync(path.join(at, 'log-2.txt')); r = read(); assert.match(r.stdout, /results "main" cannot be read: piece 2 of \d+ is missing/)
   put('jobs-1.json', { total_count: 1, jobs: [jobs[0], jobs[2]] }); assert.equal(read().status, 3); put('jobs-1.json', { total_count: 1, jobs: [jobs[0]] }); put('run.json', { id: 77, head_sha: 'abcdef0123456789', status: 'completed', conclusion: 'success', created_at: '2026-12-25T19:59:00Z' }); assert.equal(read().status, 0)
+  // The first job of the long run was not at its end, the second one was: the verdict says that this is good.
+  put('notices-5-1.json', annotations([lines('main', [file('result.json', { ...RESULT, class: 'NOT FINISHED', reasons: [] })], NOTICE).map((l) => '::notice title=results::' + l)])); const long = job(5, 'long-1'), all = [jobs[0], long, job(6, 'long-2')]
+  put('jobs-1.json', { jobs: all }); assert.equal(read().status, 1); put('jobs-1.json', { jobs: [...all, job(7, 'verdict')] }); assert.equal(read().status, 0); put('jobs-1.json', { jobs: [...all, job(7, 'verdict', { conclusion: 'failure' })] }); assert.equal(read().status, 1)
+  put('jobs-1.json', { jobs: [] }); r = read(); assert.equal(r.status, 1); assert.match(r.stdout, /started no job/)
+  // A job without any result; a file whose end came as a notice and which is whole in the log; a name that leads out of the folder.
+  put('jobs-1.json', { jobs: [job(8, 'package', { conclusion: 'failure' })] }); assert.equal(read().status, 1); const whole = Buffer.from('from the beginning to the end\n'), one = (set, text, way) => lines(set, [file('run.txt', text), file('../../../out.txt', 'x')], way)
+  put('jobs-1.json', { jobs: [job(9, 'launcher')] }); put('notices-9-1.json', annotations([one('texts', 'the end\n', NOTICE).map((l) => '::notice title=results::' + l)])); put('log-9.txt', jobLog([one('all', whole, LOG)])); assert.equal(read().status, 0)
+  assert.ok(whole.equals(fs.readFileSync(path.join(to, 'launcher/run.txt')))); assert.ok(fs.existsSync(path.join(to, 'launcher/out.txt'))); assert.ok(!fs.existsSync(path.join(to, '../../out.txt')) && !fs.existsSync(path.join(to, '../out.txt')))
 })
 
 test('no results at all are said, not hidden', () => { fs.mkdirSync(path.join(temp, 'nothing')); assert.deepEqual(printed(['notices', 'main', path.join(temp, 'nothing')]), ['::notice title=results::there are no files with results']); assert.deepEqual(printed(['log', path.join(temp, 'not there')]), ['::notice title=results::there are no files with results']) })
