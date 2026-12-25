@@ -42,7 +42,7 @@ test('cut off anywhere: every whole line is there, the rest is kept and told, an
   for (let bytes = 0; bytes <= whole.length; bytes += bytes > places[3] ? 1 : 7) {
     const at = folder('cut'); fs.writeFileSync(file(at), whole.subarray(0, bytes)); const t = open(at), want = expected(bytes), ends = bytes === 0 || places.includes(bytes) || places.includes(bytes + 1)
     assert.deepEqual(t.list().map((e) => e.n).reverse(), want, 'after ' + bytes + ' bytes'); assert.equal(t.problem === null, ends, bytes + ': ' + t.problem); if (!ends) { assert.match(t.problem, SENTENCE); assert.match(t.problem, /cut off.*The last change is missing, everything else is there/) }
-    t.put({ n: 'more' }); await t.idle(); const u = open(at); assert.deepEqual(u.list().map((e) => e.n).reverse(), [...want, 'more']); assert.equal(u.problem, null, 'told once'); all(u); await u.close()
+    all(t); t.put({ n: 'more' }); await t.idle(); const u = open(at); assert.deepEqual(u.list().map((e) => e.n).reverse(), [...want, 'more']); assert.equal(u.problem, null, 'told once'); all(u); await u.close()
     if (!ends) assert.equal(read(file(at, '.damaged')).toString(), whole.subarray(places.filter((p) => p <= bytes).at(-1) || 0, bytes).toString() + '\n'); else assert.equal(fs.existsSync(file(at, '.damaged')), false)
   }
 })

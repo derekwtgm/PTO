@@ -183,7 +183,8 @@ class Store {
   #line(e) {
     if (e.line) return e.line
     this.#handle ??= fs.openSync(this.#file, 'r')
-    const line = Buffer.allocUnsafe(e.length), bytes = fs.readSync(this.#handle, line, 0, e.length, e.from)
+    const line = Buffer.allocUnsafe(e.length); let bytes = fs.readSync(this.#handle, line, 0, e.length, e.from)
+    if (bytes === e.length - 1) line[bytes++] = 10      // the last line of a file whose end was cut off just before the line break
     if (bytes !== e.length || line[e.length - 1] !== 10 || !intact(line.subarray(0, -1), line.toString('latin1', 8, 16))) throw Object.assign(new Error('The file has something else at this place'), { code: 'changed', syscall: 'read' })
     return line
   }

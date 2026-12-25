@@ -40,7 +40,7 @@ function createLibrary({ dir, solver = null, history = null, session = null, log
   return {
     routes, parts, store,
     /** The small part of the state of the app that is about the library. */
-    view: () => ({ hands: parts.hands?.count ?? 0, rev, ...jobs.view(), problem: problem(), ...Object.assign({}, ...each('extra')) }),
+    view: () => ({ ...Object.assign({}, ...each('view')), hands: parts.hands?.count ?? 0, rev, ...jobs.view(), problem: problem() }),
     /** Ends what is being calculated, for example because the user stops everything. */
     halt: () => Promise.all([jobs.halt(), ...each('halt')]),
     /** The end of the program: everything that is new is written. */
