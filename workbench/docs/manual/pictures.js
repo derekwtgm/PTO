@@ -71,7 +71,7 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
       await mark('table-detail', { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + tables[0].decision.position + ':"]', 0.5, -0.36], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .unit', 0.68, 0.5], time: ['#detail .decision .facts', 0.93, 0.13] }); await shot('table-detail'); await page.keyboard.press('Escape')
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running'); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
-    async history() { await tab('history'); await wait(1200); await shot('history') },
+    async history() { await tab('history'); await set('history-view', 'lists'); await wait(1200); await shot('history') },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform') },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
     async check() { await calm(); await tab('repair'); await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('check') },
@@ -79,7 +79,7 @@ const SIZE = { width: 1440, height: 900 }, IN_WINDOWS = ['check', 'pc-test', 'mi
     async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); await shot('emergency'); await calm() },
     async 'missing-solver'() {
       await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); fs.renameSync(solverFile, solverFile + '.away')
-      try { await until((s) => s.session.state === 'paused'); await tab('repair'); await wait(800); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
+      try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
   }
   for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run(); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
