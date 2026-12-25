@@ -60,12 +60,16 @@ its own, and prize money: the strategy was learned for chips.
 5. The share of each choice is its learned share, made smaller the more its value is behind the best. Shares below 5 % are
    dropped. A number from the app (0 to 999) then picks one. The same question always gets the same answer.
 
+What the strategy never met while it learned is asked as what is most like it: a first raise to 20 big blinds counts like a
+third raise, because it is as large, and with a straddle a seat counts like the one that has as many players behind it. Where
+nothing was learned at all, a cautious rule says what the others do, and for its own choice only the estimates count.
+
 The numbers that steer step 5 were chosen by calculating thousands of decisions twice with different cards: taken after the
 first calculation, how good was the choice in the second?
 
 ## What was measured
 
-- **A game with a known solution** (`tests/solver/known.cpp`): two players with ten big blinds, all-in or fold. The exact
+- **A game with a known solution** (`tests/solver/known.cpp`): two players with eleven big blinds, all-in or fold. The exact
   solution is calculated separately, and what was learned is compared with it.
 - **Beliefs** (`tests/solver/beliefs.cpp`): what the live mode thinks the others hold is compared with what they hold.
 - **Matches** (`tests/solver/matches.js`): against solver 5.39, against simple ways to play, and the live mode against the
