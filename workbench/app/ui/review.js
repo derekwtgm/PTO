@@ -3,7 +3,7 @@
 import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, get, post, press, asking } from './kit.js'
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
-import { ORIGIN, GAME, JUDGED, counted, lay, spotOf, aboutOf, Values, Judgement, Holding, Result } from './values.js'
+import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Judgement, Holding, Result } from './values.js'
 
 const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET), NEWEST = '5.41'
 const SOON_MS = 300, AGAIN_MS = 2500, MANY = 50      // how soon a hand is asked for again after a change and after a failure; so many kept calculations are listed at first
@@ -157,8 +157,8 @@ function createMore({ tell, online, hand, name }) {
     const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('div', { class: 'what-if', hidden: true }, el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, field('Another choice', act), sizeField, calculate), hint, wrong, otherBox)
     const what = button('What if …', () => { show(form, form.hidden); attr(what, 'aria-expanded', String(!form.hidden)); if (!form.hidden) act.focus() }, { 'aria-expanded': 'false' }); comma(size); size.addEventListener('input', () => say(''))
     const say = (words) => { put(wrong, words); show(wrong, !!words); attr(size, 'aria-invalid', words ? 'true' : null) }
-    node.append(judgement.node, values.node, others.node, el('div', { class: 'row' }, compare, what), wait, sideBox, form)
-    made = { judgement, values, others, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
+    const notes = el('p', { class: 'hint' }); node.append(judgement.node, values.node, others.node, notes, el('div', { class: 'row' }, compare, what), wait, sideBox, form)
+    made = { judgement, values, others, notes, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
     const { legal, currentBet, pot, toCall } = d, chips = about.size, least = num(obj(legal).minRaiseTo) ?? 0, most = num(obj(legal).maxRaiseTo) ?? 0, like = Math.round((num(currentBet) ?? 0) + (num(pot) ?? 0) + (num(toCall) ?? 0)), start = Math.max(least, Math.min(most, like === d.amount ? Math.round(like * 0.6) : like))      // at first a bet as large as the pot
     act.append(...[...(obj(legal).canCheck ? [['check', 'Check']] : [['fold', 'Fold'], ['call', 'Call ' + bb(obj(legal).callAmount, chips) + BB]]), ...(obj(legal).canRaise ? [['raise', about.bet ? 'Bet' : 'Raise'], ...(least < most ? [['all-in', 'All-in, ' + bb(most, chips) + BB]] : [])] : [])].map(([v, w]) => el('option', { value: v }, w)))
     if (obj(legal).canRaise) { act.value = 'raise'; size.value = plain(start / chips) }
@@ -174,16 +174,17 @@ function createMore({ tell, online, hand, name }) {
   }
   async function ask() {
     const idea = chosen(); if (typeof idea === 'string') { made.say(idea); made.size.focus(); return }
-    const step = d.step, id = hand().id, got = obj(await post('/api/library/answer', { spot: spotOf(hand(), step), version: NEWEST, effort: 3, also: idea.type === 'raise' ? [idea.amount] : idea.type === 'call' ? [1] : [] }))
+    // what was played is valued too, so that both can be compared. 1 stands for a call
+    const step = d.step, id = hand().id, { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), got = obj(await post('/api/library/answer', { id, step, version: NEWEST, effort: 3, also: [...new Set(also)] }))
     if (hand().id !== id || d.step !== step) return
-    made.other.update(got, { ...about, idea }); made.otherKeep.set(got, 'What if: ' + name()); show(made.otherBox, true)
+    const on = { ...about, idea }; made.other.update(got, on); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + toDo(idea, on).slice(3) + '. ' + compared(arr(got.answers)[0], on)); show(made.otherBox, true)
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
   async function fetchIt(key) {
     const want = job; fetching = true; looked = key
     try {
       const got = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: want }))); if (job !== want) return
-      if (got.calculation) { job = null; made.side.update(got.calculation, about); made.sideKeep.set(got.calculation, name()); show(made.sideBox, true) }
+      if (!got.job) { job = null; made.side.update(got, about); made.sideKeep.set(got, name()); show(made.sideBox, true) }
     } catch (e) { if (job === want) { if (e.code === 'no-answer') looked = null; else job = null } if (!(e instanceof AppError)) console.error(e) } finally { fetching = false; draw() }
   }
   function draw() {
@@ -195,10 +196,11 @@ function createMore({ tell, online, hand, name }) {
   return {
     node, enable,
     update(decision, j, size, open) {
-      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); show(node, open); if (!open && !made) return
+      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; show(node, open); if (!open && !made) return
       if (!made) make()
       const has = !!judged; show(made.judgement.node, has); show(made.values.node, has && arr(judged.choices).length > 0); show(made.others.node, has)
-      if (has) { made.judgement.update(judged); made.values.update({ choices: judged.choices, evUnit: judged.evUnit }, about); made.others.update(judged.holding) }
+      if (has) { made.judgement.update(judged); made.values.update({ choices: judged.choices, evUnit: judged.evUnit }, about); made.others.update(judged.assumed) }
+      const notes = has ? arr(judged.notes).filter((x) => str(x)).join(' ') : ''; put(made.notes, notes); show(made.notes, !!notes)
       draw()
     },
     follow(library) { if (!job || fetching || obj(library.job).id === job || !online()) return; const key = obj(library.job).id + '|' + obj(library.last).id; if (key !== looked) fetchIt(key) },
@@ -208,18 +210,18 @@ function createMore({ tell, online, hand, name }) {
 
 /** A title and a button below a result: it stays in the library when the user wants it. */
 function createKeeper({ tell, online }) {
-  let calculation = null
-  const title = el('input', { type: 'text', maxlength: '120', autocomplete: 'off' }), keep = button('Keep this calculation', () => press(keep, async () => { const had = row.contains(document.activeElement); await post('/api/library/calculation/keep', { id: calculation.id, title: title.value.trim() }); calculation = null; draw(); if (had) told.focus() }, tell), { 'data-busy': 'Keeping' }), told = el('p', { class: 'fine', role: 'status', tabindex: '-1' }), row = el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!keep.disabled) keep.click() } }, field('Title', title), keep), node = el('div', { class: 'keeper' }, row, told)
+  let calculation = null, note = ''
+  const title = el('input', { type: 'text', maxlength: '120', autocomplete: 'off' }), keep = button('Keep this calculation', () => press(keep, async () => { const had = row.contains(document.activeElement); await post('/api/library/calculation/keep', { id: calculation.id, title: title.value.trim(), note }); calculation = null; draw(); if (had) told.focus() }, tell), { 'data-busy': 'Keeping' }), told = el('p', { class: 'fine', role: 'status', tabindex: '-1' }), row = el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!keep.disabled) keep.click() } }, field('Title', title), keep), node = el('div', { class: 'keeper' }, row, told)
   function draw() { show(row, !!calculation); put(told, calculation ? '' : 'It is kept. You find it under "Calculations".'); enable() }
   const enable = () => able(keep, online() && !!calculation)
-  return { node, enable, set(next, name) { calculation = str(obj(next).id) && obj(next).kept !== true ? next : null; title.value = name.slice(0, 120); draw() } }
+  return { node, enable, set(next, name, words = '') { calculation = str(obj(next).id) && obj(next).kept !== true ? next : null; note = words; title.value = name.slice(0, 120); draw() } }
 }
 
 // ---- what the user writes about the hand, and where it comes from
 
 function createNotes({ tell, online, gone }) {
   let hand = null, names = null, open = false
-  const title = el('input', { type: 'text', id: 'note-title', maxlength: '120', autocomplete: 'off' }), note = el('textarea', { id: 'note-text', rows: '5', maxlength: '4000' }), tags = el('input', { type: 'text', id: 'note-tags', maxlength: '300', autocomplete: 'off', 'aria-describedby': 'note-hint' }), told = el('p', { class: 'fine', role: 'status' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), again = button('Try to save again', () => press(again, store, tell), { id: 'note-again', hidden: true, 'data-busy': 'Saving' })
+  const title = el('input', { type: 'text', id: 'note-title', maxlength: '120', autocomplete: 'off' }), note = el('textarea', { id: 'note-text', rows: '5', maxlength: '5000' }), tags = el('input', { type: 'text', id: 'note-tags', maxlength: '900', autocomplete: 'off', 'aria-describedby': 'note-hint' }), told = el('p', { class: 'fine', role: 'status' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), again = button('Try to save again', () => press(again, store, tell), { id: 'note-again', hidden: true, 'data-busy': 'Saving' })
   const hero = el('select', { id: 'note-hero', onchange: () => press(hero, async () => { await post('/api/library/hand/change', { id: hand.id, hero: hero.value === '' ? null : Number(hero.value) }); put(told, 'Saved.') }, tell) }), facts = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); facts[name] = { text, node }; return node }
   const list = el('dl', { class: 'facts' }, ['Played', 'Game', 'Comes from', 'Added', 'Result', 'Marks'].map(fact)), people = el('ul', { class: 'people', 'aria-label': 'The players' }), reveal = el('input', { type: 'checkbox', id: 'note-names', role: 'switch', onchange: () => { open = reveal.checked; draw() } }), named = el('label', { class: 'switch' }, reveal, el('i'), el('span', {}, 'Show the names of the players'))
   const drop = asking('Delete this hand', () => 'Delete this hand with its notes? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [hand.id] }); gone() }, tell))
@@ -230,15 +232,15 @@ function createNotes({ tell, online, gone }) {
   async function store() {
     if (!unsaved()) { show(wrong, false); show(again, false); return }
     const mine = hand, now = words()
-    try { await post('/api/library/hand/change', { id: mine.id, ...now }); Object.assign(mine, now); if (hand === mine) { put(told, 'Saved.'); show(wrong, false); show(again, false) } } catch (e) {
-      const text = e instanceof AppError ? e.message : 'Something went wrong in this window.'; if (hand !== mine) tell('What you wrote about "' + nameOf(mine) + '" was not saved. ' + text); else { put(told, ''); put(wrong, 'This was not saved yet. ' + text); show(wrong, true); show(again, true) }
+    try { await post('/api/library/hand/change', { id: mine.id, ...now }); Object.assign(mine, now); if (hand?.id === mine.id) { Object.assign(hand, now); put(told, 'Saved.'); show(wrong, false); show(again, false) } } catch (e) {
+      const text = e instanceof AppError ? e.message : 'Something went wrong in this window.'; if (hand?.id !== mine.id) tell('What you wrote about "' + nameOf(mine) + '" was not saved. ' + text); else { put(told, ''); put(wrong, 'This was not saved yet. ' + text); show(wrong, true); show(again, true) }
       if (!(e instanceof AppError)) console.error(e)
     }
   }
   for (const f of [title, note, tags]) { f.addEventListener('change', store); f.addEventListener('input', () => put(told, '')) }
 
   function draw() {
-    if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, me = players.find((p) => p.seat === hand.hero), won = (p) => num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before, foreign = players.some((p) => str(p.name))
+    if (!hand) return; const players = arr(hand.players).map(obj), size = hand.bb, me = players.find((p) => p.seat === hand.hero), won = (p) => (hand.unfinished === true || num(p.stack) === null || num(p.before) === null ? null : p.stack - p.before), foreign = players.some((p) => str(p.name))
     keyed(hero, [['', 'Nobody'], ...players.map((p) => [String(p.seat), str(p.position, 'Seat ' + (p.seat + 1)) + (p.seat === hand.you ? ' (you played this seat)' : '')])], ([v]) => 'o' + v, ([v]) => ({ node: el('option', { value: v }) }), (v, [, w]) => put(v.node, w)); const seat = me ? String(me.seat) : ''; if (hero.value !== seat && document.activeElement !== hero) hero.value = seat
     const marks = arr(hand.marks).map((m) => str(m) || str(obj(m).id)).filter(Boolean).map((m) => names?.get(m) || (names ? m.replace(/^[^:]*:/, '') : '')).filter(Boolean)
     for (const [name, text] of Object.entries({ Played: moment(hand.playedAt), Game: [GAME[hand.kind], plural(players.length, 'player'), stakes(hand)].filter(Boolean).join(', '), 'Comes from': (ORIGIN[hand.origin] || 'Unknown') + (num(hand.table) && num(hand.hand) ? ', table ' + hand.table + ', hand ' + hand.hand : ''), Added: moment(hand.addedAt), Result: str(hand.text), Marks: marks.join(', ') })) { put(facts[name].text, text === DASH ? '' : text); show(facts[name].node, !!facts[name].text.textContent) }
@@ -272,23 +274,25 @@ function createKept({ tell, online, open: toHand, explore }) {
     busy = false; last = Date.now(); draw()
   }
   function create(c) {
-    const title = el('b'), meta = el('span', { class: 'meta' }), result = new Result(), about = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), hand = button('Open the hand', () => { const { id, step } = obj(v.whole.ask); toHand({ id, step }) }), charts = button('Open it in the charts', () => explore({ calculation: v.c.id }))
+    const title = el('b'), meta = el('span', { class: 'meta' }), result = new Result(), about = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), hand = button('Open the hand', () => toHand({ id: v.c.hand, step: v.c.step })), charts = button('Open it in the charts', () => explore({ calculation: v.c.id }))
     const drop = asking('Delete', () => 'Delete this calculation?', (b) => press(b, async () => { await post('/api/library/calculation/delete', { id: v.c.id }); list = list.filter((x) => x.id !== v.c.id); draw(); (rows.querySelector('.calculation') || node.closest('.panel').querySelector('input:checked'))?.focus() }, tell)), box = el('div', { class: 'deed-more', hidden: true }, about, wrong, result.node, el('div', { class: 'row' }, hand, charts, drop.node))
-    const v = { c, title, meta, result, about, wrong, hand, charts, drop, box, whole: null, deed: el('button', { type: 'button', class: 'calculation', onclick: () => { opened = opened === v.c.id ? null : v.c.id; draw() } }, title, meta) }
+    const v = { c, title, meta, result, about, wrong, hand, charts, drop, box, whole: null, deed: el('button', { type: 'button', class: 'calculation', onclick: () => { opened = opened === v.c.id ? null : v.c.id; draw(); bring(v) } }, title, meta) }
     return Object.assign(v, { node: el('li', {}, v.deed, box) })
   }
   /** The whole calculation is asked for when it is opened for the first time. */
   async function read(v) {
     v.reading = true
-    try { v.whole = obj(obj(await get('/api/library/calculation?' + new URLSearchParams({ id: v.c.id }))).calculation); put(v.wrong, '') } catch (e) { v.whole = null; put(v.wrong, e.message); if (!(e instanceof AppError)) console.error(e) }
-    v.reading = false; v.read = true; draw()
+    try { v.whole = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: v.c.id }))); put(v.wrong, '') } catch (e) { v.whole = null; put(v.wrong, e.message); if (!(e instanceof AppError)) console.error(e) }
+    v.reading = false; v.read = true; draw(); bring(v)
   }
+  /** What was opened comes into view, at least its beginning. */
+  const bring = (v) => { if (opened === v.c.id && v.node.checkVisibility()) v.node.scrollIntoView({ block: 'nearest' }) }
   function draw() {
     show(problem, !!problem.textContent); show(none, came && !list.length); show(more, list.length > many)
     keyed(rows, list.slice(0, many), (c) => c.id, create, (v, c) => {
-      const open = c.id === opened; v.c = c; put(v.title, str(c.title, 'A calculation')); put(v.meta, [moment(c.at), str(c.words), str(c.version) && 'solver ' + c.version].filter((x) => x && x !== DASH).join(' · ')); attr(v.deed, 'aria-expanded', String(open)); show(v.box, open); if (!open) return
+      const open = c.id === opened; v.c = c; put(v.title, str(c.title, 'A calculation')); put(v.meta, [moment(c.at), str(c.words), arr(c.versions).length && 'solver ' + arr(c.versions).map((x) => str(x)).join(', ')].filter((x) => x && x !== DASH).join(' · ')); attr(v.deed, 'aria-expanded', String(open)); show(v.box, open); if (!open) return
       if (!v.whole && !v.reading && !v.read) read(v)
-      const whole = obj(v.whole), known = !!v.whole && v.result.update(whole); show(v.result.node, known); show(v.wrong, !!v.wrong.textContent); show(v.charts, !!v.whole && !known); show(v.hand, !!str(obj(whole.ask).id)); put(v.about, str(c.note)); show(v.about, !!v.about.textContent)
+      const whole = obj(v.whole), known = !!v.whole && v.result.update(whole); show(v.result.node, known); show(v.wrong, !!v.wrong.textContent); show(v.charts, !!v.whole && !known); show(v.hand, !!str(c.hand)); put(v.about, str(c.note)); show(v.about, !!v.about.textContent)
     })
     enable()
   }

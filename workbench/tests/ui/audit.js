@@ -50,9 +50,9 @@ module.exports = function audit({ contrast = 4.5 } = {}) {
     if (all.l < -1 || all.r > W + 1) out.push('stands outside the window: ' + label(n))
     if (empty(seen)) continue      // scrolled away
     if (size < 9.3) out.push('letters of only ' + size.toFixed(1) + ' px: ' + label(n))
-    // text must also stay inside its own button, seat or card
+    // text must also stay inside its own button, seat or card; only what scrolls inside of a panel goes on below its edge
     const home = e.closest(homes)
-    if (home && !home.contains(e.closest('svg'))) { const b = rect(home.getBoundingClientRect()), high = (all.b - all.t) * 0.22; if (all.l < b.l - 1 || all.r > b.r + 1 || all.t + high < b.t - 1 || all.b - high > b.b + 1) out.push('does not fit into ' + label(home).slice(0, 60) + ': ' + label(n)) }
+    if (home && !home.contains(e.closest('svg'))) { const b = rect(home.getBoundingClientRect()), high = (all.b - all.t) * 0.22, rolls = clips(e).some((c) => !c.hard && c.e !== home && home.contains(c.e)); if (all.l < b.l - 1 || all.r > b.r + 1 || (!rolls && (all.t + high < b.t - 1 || all.b - high > b.b + 1))) out.push('does not fit into ' + label(home).slice(0, 60) + ': ' + label(n)) }
     // the lines of a paragraph are looked at one by one, without the empty part above and below the letters
     for (const line of range.getClientRects()) { const l = rect(line), high = (l.b - l.t) * 0.22, part = meet({ l: l.l, r: l.r, t: l.t + high, b: l.b - high }, seen); if (!empty(part)) texts.push({ n, e, box: part, layer: layer(e) }) }
   }

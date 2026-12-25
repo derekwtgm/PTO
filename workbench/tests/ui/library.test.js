@@ -28,17 +28,19 @@ ui('six parts: each one is made when it is opened for the first time, and only t
 })
 
 ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library' }, async (d) => {
-  const line = '.library-work', { library } = d.f, begin = (text) => { library.add('review', text, () => text + ' is done.'); d.f.push() }
+  const line = '.library-work', { library } = d.f, begin = (text) => { library.add('compare', text, () => {}); d.f.push() }
   library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' }; await open(d); assert.equal(await d.page.locator(line).isVisible(), false, 'old news')
   begin('First work'); await d.says(line, 'First work'); library.work(0.4); d.f.push(); await d.page.waitForFunction(() => Math.abs(document.querySelector('.library-work progress').value - 0.4) < 0.001); await d.clean('a calculation')
   await part(d, 'training'); assert.equal(await d.page.locator(line).isVisible(), true, 'it can be seen in every part')
-  library.finish(); d.f.push(); await d.says(line, 'First work is done.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'good'); await d.clean('it is over'); assert.equal(await d.page.locator(line + ' progress').isVisible(), false)
-  assert.equal(await d.page.locator('.library-status [role=status]').textContent(), 'First work is done.'); await d.page.click('#library-ended'); assert.equal(await d.page.locator(line).isVisible(), false)
+  library.finish(); d.f.push(); await d.says(line, 'Finished: first work.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'good'); await d.clean('it is over'); assert.equal(await d.page.locator(line + ' progress').isVisible(), false)
+  assert.equal(await d.page.locator('.library-status [role=status]').textContent(), 'Finished: first work.'); await d.page.click('#library-ended'); assert.equal(await d.page.locator(line).isVisible(), false)
   // it was not possible: the reason; the next work takes its place
   begin('Second work'); await d.says(line, 'Second work'); library.fail('The solver did not answer in time. Please try again.'); d.f.push(); await d.says(line, 'The solver did not answer in time.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'bad')
-  begin('Third work'); library.add('review', 'Fourth work', () => 'over'); d.f.push(); await d.says(line, 'Third work')
-  await d.page.click('#library-cancel'); await d.says(line, 'Fourth work'); assert.deepEqual(posted(d, 'job/cancel').length, 1); await d.page.click('#library-cancel'); await d.says(line, 'The calculation was cancelled.')
+  begin('Third work'); library.add('compare', 'Fourth work', () => {}); d.f.push(); await d.says(line, 'Third work')
+  await d.page.click('#library-cancel'); await d.says(line, 'Fourth work'); assert.deepEqual(posted(d, 'job/cancel').length, 1); await d.page.click('#library-cancel'); await d.says(line, 'Cancelled: fourth work.')
   assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'info', 'what the user wanted is no fault'); assert.equal(library.job, null)
+  // a calculation that takes its time to end: it is told, and there is nothing more to press
+  library.slow = true; begin('Fifth work'); await d.page.click('#library-cancel'); await d.says(line, 'Cancelling'); assert.equal(await d.$('library-cancel').isDisabled(), true); await d.clean('cancelling'); library.over(false, 'Cancelled: fifth work.', true); d.f.push(); await d.says(line, 'Cancelled: fifth work.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'info')
   library.problem = 'A part of the library could not be read. It was put aside.'; d.f.push(); await d.says('.library-status .problem', 'It was put aside.'); await d.clean('a problem')
 })
 
@@ -108,7 +110,9 @@ ui('the order of the list, and pages of fifty hands', { scene: 'library', config
 ui('chosen hands: review, delete with a question, and the keyboard keeps its place', { scene: 'library' }, async (d) => {
   await open(d); await counts(d, 64); const { library } = d.f, [a, b, c] = library.hands.map((h) => h.id), acts = d.page.locator('.library-tools > .row').first(); assert.equal(await acts.isVisible(), false, 'nothing is chosen')
   await entry(d, 0).locator('input').check(); await entry(d, 2).locator('input').check(); await d.says('.library-tools .tick', '2 hands chosen'); assert.equal(await d.$('library-all').evaluate((x) => x.indeterminate), true); await d.clean('two chosen')
-  await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); assert.deepEqual(posted(d, 'review'), [{ ids: [a, c] }]); library.finish(); d.f.push(); await d.says('.library-work', '2 hands were reviewed.'); await d.page.waitForFunction(() => !/not reviewed/.test(document.querySelector('.kept li').textContent)); assert.ok(!(await rows(d))[0].includes('not reviewed'))
+  await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); assert.deepEqual(posted(d, 'review'), [{ ids: [a, c] }]); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands.'); await d.page.waitForFunction(() => !/not reviewed/.test(document.querySelector('.kept li').textContent)); assert.ok(!(await rows(d))[0].includes('not reviewed'))
+  // some of them cannot be judged: which reasons there were is told, also when the user is in another part by then
+  library.hands[2].hero = null; await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); await part(d, 'ranges'); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands. 1 hand was left out. This hand does not say which player you were. Choose a player first.'); await d.clean('one was left out'); await part(d, 'hands')
   assert.equal(await entry(d, 0).locator('input').isChecked(), true, 'they stay chosen')
   await d.page.locator('.library-tools .btn.quiet').focus(); await d.page.keyboard.press('Enter'); await d.says('.asking:not([hidden])', 'Delete 2 hands?'); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Keep'); await d.page.keyboard.press('Enter'); assert.equal(library.hands.length, 64)
   await d.page.keyboard.press('Enter'); await d.page.keyboard.press('Shift+Tab'); await d.page.keyboard.press('Enter'); await counts(d, 62); assert.deepEqual(posted(d, 'hand/delete'), [{ ids: [a, c] }]); assert.equal(library.hands[0].id, b); assert.equal(await d.page.evaluate(() => document.activeElement.className), 'open', 'the focus stands on the list'); assert.equal(await acts.isVisible(), false)

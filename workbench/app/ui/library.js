@@ -40,19 +40,26 @@ export function createLibrary({ tell, online, goTo }) {
 
 /** One line for what the library calculates. When it is over the line says how it ended, until it is closed or something else begins. */
 function createWork({ tell, online }) {
-  let job = null, seen, ended = null, stopped = null      // seen: the last result that is known; what was over before this window was opened is no news
+  let job = null, seen, ended = null, more = ''      // seen: the last result that is known; what was over before this window was opened is no news. more: which hands a review has left out
   const mark = icon('busy', 'mark'), text = el('p'), bar = el('progress', { max: '1', 'aria-label': 'How far the calculation is' }), spoken = el('p', { class: 'sr', role: 'status' })
   const stop = el('button', { type: 'button', class: 'btn', id: 'library-cancel', 'data-busy': 'Stopping', onclick: () => press(stop, cancel, tell) }, el('span', { class: 'say' }, 'Cancel'))
   const away = el('button', { type: 'button', class: 'btn quiet', id: 'library-ended', 'aria-label': 'Close this message', onclick: () => { ended = null; draw() } }, icon('close'))
   const line = el('div', { class: 'library-work', hidden: true }, mark, text, bar, stop, away), problem = el('p', { class: 'problem', role: 'alert', hidden: true })
 
   /** The app answers first, and the new state follows. Until then the button stays busy; when the next calculation has taken its place, it can be pressed again. */
-  async function cancel() { const { id } = job; stopped = id; await post('/api/library/job/cancel', { id }); for (let i = 0; i < 40 && job?.id === id; i++) await new Promise((r) => setTimeout(r, 25)) }
+  async function cancel() { const { id } = job; await post('/api/library/job/cancel', { id }); for (let i = 0; i < 40 && job?.id === id; i++) await new Promise((r) => setTimeout(r, 25)) }
+  /** A review of several hands leaves out those that cannot be judged. It says why, wherever the user is when it ends. */
+  async function leftOut(id) {
+    try {
+      const skipped = arr(obj(await get('/api/library/calculation?' + new URLSearchParams({ id }))).skipped).map(obj); if (ended?.id !== id || !skipped.length) return
+      more = ' ' + plural(skipped.length, 'hand') + (skipped.length === 1 ? ' was' : ' were') + ' left out. ' + [...new Set(skipped.map((x) => str(x.reason)).filter(Boolean))].slice(0, 3).join(' '); draw()
+    } catch (e) { if (!(e instanceof AppError)) console.error(e) }
+  }
   function draw() {
     show(line, !!(job || ended)); show(bar, !!job); show(stop, !!job); show(away, !job)
     if (!job && !ended) return
-    const tone = job ? 'busy' : ended.ok ? 'good' : ended.id === stopped ? 'info' : 'bad', words = str(obj(job || ended).text, job ? 'The solver is calculating' : ended.ok ? 'The calculation is finished.' : 'The calculation could not be finished.')
-    setIcon(mark, tone); attr(mark, 'data-mark', tone); put(text, words); able(stop, online())
+    const tone = job ? 'busy' : ended.ok ? 'good' : ended.cancelled === true ? 'info' : 'bad', words = str(obj(job || ended).text, job ? 'The solver is calculating' : ended.ok ? 'The calculation is finished.' : 'The calculation could not be finished.') + (job ? '' : more)
+    setIcon(mark, tone); attr(mark, 'data-mark', tone); put(text, words); able(stop, online() && obj(job).cancel !== false)
     if (job) { const part = Math.max(0, Math.min(1, num(job.progress) ?? 0)); if (bar.value !== part) bar.value = part } else put(spoken, words)      // read out only once: how far it is changes all the time
   }
   return {
@@ -60,7 +67,7 @@ function createWork({ tell, online }) {
     update(library) {
       const now = obj(library.job), last = obj(library.last), id = last.id ?? null
       job = now.id === undefined || now.id === null ? null : now
-      if (seen !== undefined && id !== seen && id !== null) ended = last
+      if (seen !== undefined && id !== seen && id !== null) { ended = last; more = ''; if (last.ok === true && last.what === 'review') leftOut(id) }
       if (job) ended = null
       seen = id; draw(); put(problem, str(library.problem)); show(problem, !!problem.textContent)
     },
