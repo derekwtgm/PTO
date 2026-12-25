@@ -106,7 +106,8 @@ ui('only what belongs to the chosen game takes room, and "More choices" stays as
   await pick(d, 'mode', 'tournament'); assert.deepEqual(await seen(), [...FEW, 'Who pays the ante?', 'Different stacks', 'Blinds', 'Prizes', 'Way of deciding', 'Same cards again'])
   await pick(d, 'mode', 'cash'); assert.deepEqual(await seen(), [...FEW.with(3, 'Buy-in'), 'Who pays the ante?', 'Different stacks', 'Straddle', 'Rake', 'Buy in again', 'Way of deciding', 'Same cards again'])
   for (const id of ['profiles', 'games', 'last-session', 'save-box']) assert.equal(await d.$(id).isVisible(), false, id)      // nothing is saved yet
-  const open = () => d.$('more').evaluate((e) => e.open); await d.page.reload(); await d.drawn(); assert.equal(await open(), true); await more(d); await d.page.reload(); await d.drawn(); assert.equal(await open(), false); await d.tab('help'); await d.tab('play'); assert.equal(await open(), false)
+  const open = () => d.$('more').evaluate((e) => e.open), kept = (is) => d.page.waitForFunction((is) => (sessionStorage.getItem('more') || '') === is, is)      // the browser reports the click a moment later
+  await kept('open'); await d.page.reload(); await d.drawn(); assert.equal(await open(), true); await more(d); await kept(''); await d.page.reload(); await d.drawn(); assert.equal(await open(), false); await d.tab('help'); await d.tab('play'); assert.equal(await open(), false)
 })
 
 ui('"I want to play myself": one table, seat 1, and the number of tables is not forgotten', { scene: 'idle' }, async (d) => {

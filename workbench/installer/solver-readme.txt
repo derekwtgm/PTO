@@ -1,4 +1,4 @@
-mwcli.exe     EightMax solver 5.40, build c548ef3b998e4e8d
+mwcli.exe     EightMax solver 5.40, build feddc9c5be14cf24
               answers one question at a time while tables are playing.
               EightMax Workbench starts it by itself.
 live540.dat   is the strategy that mwcli.exe has learned.

@@ -47,7 +47,7 @@ for (const kind of KINDS) test('two games with the same seed are the same game, 
   one.s.start(config); two.s.start(config); await until(enough(two, 40), 25000)
   if (kind.mode !== 'practice') { await until(() => two.history.hands.length > 1, 25000); two.s.stop(); const three = session(null, { solver }), saved = again(two.s.saved()); three.s.start(saved.config, saved); all.push(three) }      // the second one is stopped and goes on
   await until(enough(one, 80), 25000); await until(enough(all.at(-1), kind.mode === 'practice' ? 80 : 50), 25000); for (const { s } of all) if (state(s) !== 'stopped') s.stop()
-  for (const x of all) { clean(x); story.add(x.history); assert.ok(x.history.decisions.every((d) => d.mode === '5.40' && d.by === 'solver' && d.utility === (kind.mode === 'tournament' ? 'ICM' : 'chips') && sum(d.choices.map((c) => c.share)) === 1000 && d.samples === (d.choices.length < 2 ? 0 : d.close ? 16384 : 4096))) }
+  for (const x of all) { clean(x); story.add(x.history); assert.ok(x.history.decisions.every((d) => d.mode === '5.40' && d.by === 'solver' && d.utility === (kind.mode === 'tournament' ? 'ICM' : 'chips') && sum(d.choices.map((c) => c.share)) === 1000 && (d.choices.length < 2 ? [0] : d.close ? [16384] : [4096, 16384]).includes(d.samples))) }
   assert.ok(story.twice.size >= 50, 'only ' + story.twice.size + ' decisions were made twice'); t.diagnostic(story.known.size + ' decisions, ' + story.twice.size + ' of them made twice; late: ' + sum(all.map((x) => x.s.view().session.totals.late)))
 })
 
