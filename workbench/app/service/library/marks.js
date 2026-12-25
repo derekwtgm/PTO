@@ -108,7 +108,7 @@ function marksOf(h, steps, worst = null) {
     if (s.type === 'raise') {
       if (!raises) { if (limpers) { add('before', 'isolation'); did('isolate') } else did('open') } else did(raises === 1 ? '3bet' : '4bet')
       if (raises === 1 && callers) { add('before', 'squeeze'); did('squeeze') }
-      raises++; callers = 0; last = s.seat
+      raises++; last = s.seat
     }
     if (blind && (s.type === 'call' || s.type === 'raise')) { add('before', 'defence'); did('defend') }
     acted.add(s.seat)
@@ -135,7 +135,7 @@ function marksOf(h, steps, worst = null) {
     const mine = s.seat === h.hero
     if (s.type === 'check') checked.add(s.seat)
     if (s.type !== 'raise') continue
-    if (bets && checked.has(s.seat)) { add('play', 'check-raise'); if (mine) add('play', 'own-check-raise') }
+    if (checked.has(s.seat)) { add('play', 'check-raise'); if (mine) add('play', 'own-check-raise') }      // who has checked has another turn only after a bet
     if (overbet(s, steps, h)) { add('play', 'overbet'); if (mine) add('play', 'own-overbet') }
     if (!bets && street === 'flop' && s.seat === last && mine) add('play', 'own-cbet')
     bets++; bettor = street === 'river' ? s : null

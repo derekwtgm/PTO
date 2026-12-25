@@ -87,8 +87,8 @@ test('foreign and strange files: nothing is thrown away, and nothing breaks', as
 })
 
 test('a file of a newer version is left alone', async () => {
-  const { dir } = await filled(3), text = lines(file(dir)).slice(1).join('\n') + '\n', head = '"format":"eightmax-workbench-library","version":2,"store":"hands"}'
-  for (const newer of ['{' + head + '\n' + text, '{"crc":"' + crc32(head).toString(16).padStart(8, '0') + '",' + head + '\n' + text]) {
+  const { dir } = await filled(3), text = lines(file(dir)).slice(1).join('\n') + '\n', sealed = (head) => '{"crc":"' + crc32(head).toString(16).padStart(8, '0') + '",' + head + '\n' + text, head = '"format":"eightmax-workbench-library","version":2,"store":"hands"}', other = '"format":"something-else","version":1,"store":"hands"}'
+  for (const newer of ['{' + head + '\n' + text, sealed(head), sealed(other)]) {
     fs.writeFileSync(file(dir), newer); const s = open(dir)
     assert.equal(s.count, 0); assert.match(s.problem, SENTENCE); assert.match(s.problem, /newer version/); for (const work of [() => s.put({ n: 1 }), () => s.remove(['a'])]) assert.throws(work, { name: 'UserError', code: 'library-newer' }); await s.close(); assert.equal(read(file(dir)).toString(), newer)
   }
