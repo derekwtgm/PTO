@@ -5,10 +5,13 @@
 #         <folder>/out      the release, made by tools/build.sh. Without docs/User Manual.pdf in the repository it is a test build
 #         <folder>/tools    the test programs, made by tools.sh
 #         <folder>/results  what was done, for report.js
-# For a trial on a computer that has some of it already: EMW_READY=<folder with finished input files>, EMW_STRATEGY=<folder like "strategy">.
+# Finished input files in the folder strategy/ready are taken as they are (the build compares their check sums), the others are made here. So a solver
+# program that this computer cannot build with the same bytes can lie in the repository instead.
+# For trials: EMW_READY=<another folder than strategy/ready>, EMW_STRATEGY=<another folder than strategy>.
 set -euo pipefail
 {    # bash reads up to the closing brace before it starts, so an edit of this file meanwhile does no harm
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) here=$root/tests/windows out=$(realpath -m "$1") request=$(realpath "$2") strategy=${EMW_STRATEGY:-$root/strategy} ready=${EMW_READY:-}
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd) here=$root/tests/windows out=$(realpath -m "$1") request=$(realpath "$2") strategy=${EMW_STRATEGY:-$root/strategy}
+ready=${EMW_READY:-$strategy/ready}
 [ -z "$(ls -A "$out" 2>/dev/null)" ] || { echo "build.sh: the folder is not empty: $out" >&2; exit 1; }
 in=$out/in/windows
 mkdir -p "$in" "$out/results" "$out/work"
@@ -42,7 +45,7 @@ learned() { local f; for f in $(node -p 'Object.values(require(process.argv[1]).
 
 main() (
   set -euo pipefail      # not inherited: main is called on the left side of a pipe, and its exit code is asked for
-  if [ -n "$ready" ]; then step "finished input files from $ready"; cp "$ready"/* "$in/"; fi
+  if [ -d "$ready" ]; then step "finished input files from $ready"; cp "$ready"/* "$in/"; fi
   if [ ! -f "$in/node.exe" ]; then step "Node.js for Windows from nodejs.org"; runtime; fi
   step "strategy files"; learned
   if [ ! -f "$in/mwcli.exe" ] || [ ! -f "$in/EightMax.exe" ]; then
