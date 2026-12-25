@@ -19,7 +19,7 @@ export function without(frame) {
  * id: the ids of the buttons begin with it, so every player needs its own. other(way): "Previous hand" or "Next hand" was pressed, way is
  * 'previous' or 'next'. stepped(frame, at): another step is on the table. silent(frame): [headline, sentence] for a step without a decision.
  * Returns { node: the table with its buttons, decision and story: two sections to put beside it, hand, at, set(hand), go(step), reach({ previous, next }), show(yes), stop() }.
- * A hand is { title, frames } and whatever else the caller wants to find there again.
+ * A hand is { title, frames, label } and whatever else the caller wants to find there again. label: stands on the table in the place of its number and that of the hand.
  */
 export function createPlayer({ id, other = () => {}, stepped = () => {}, silent = without }) {
   let hand = null, at = 0, timer = null, visible = false, told = null      // told: the step that stepped() has heard of
@@ -42,7 +42,7 @@ export function createPlayer({ id, other = () => {}, stepped = () => {}, silent 
     for (const part of [node, decision, story]) show(part, !!hand)
     if (!hand) return
     const frame = obj(hand.frames[at])
-    put(title, hand.title); view.update(frame, { showCards: true }); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + hand.frames.length)
+    put(title, hand.title); view.update(frame, { showCards: true, label: hand.label }); attr(node, 'data-named', !!hand.label); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + hand.frames.length)
     can(first, at > 0); can(back, at > 0); can(next, at < lastStep()); can(end, at < lastStep()); setIcon(play.firstChild, timer ? 'pause' : 'start'); put(play.lastChild, timer ? 'Pause' : 'Play')
     thought.update(frame.decision, frame, ...silent(frame)); put(bets, stakes(frame) + '.'); acts.update(frame)
     if (told !== frame) { told = frame; stepped(frame, at) }

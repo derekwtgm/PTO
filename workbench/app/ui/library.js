@@ -1,7 +1,8 @@
 // The page "Study library": the frame with its six parts, the line that says what is being calculated for it, and the first part, the list of the hands.
 // A part is made when it is opened for the first time. It asks for data only while it can be seen, and again when the state says that something has changed (library.rev).
-import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, cardLine, AppError, get, post, save, press, asking } from './kit.js'
+import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, AppError, get, post, save, press, asking } from './kit.js'
 import { choose } from './setup.js'
+import { ORIGIN, GAME, counted, lay } from './values.js'
 import { createReview } from './review.js'
 import { createExplorer } from './explorer.js'
 import { createRanges } from './ranges.js'
@@ -70,14 +71,9 @@ function createWork({ tell, online }) {
 
 const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, LARGEST = 4e6      // hands on a page; how soon the list is asked for again after a change and after a failure; how large a text with hands may be
 const SORTS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['added', 'Added last'], ['pot', 'Largest pot'], ['won', 'Largest win'], ['lost', 'Largest loss'], ['loss', 'Largest mistake']]
-export const ORIGIN = { simulator: 'Simulator', you: 'Played by you', import: 'Added from a text', training: 'Training', platform: 'Bot platform' }, GAME = { cash: 'Cash game', tournament: 'Tournament' }
 const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'], ['30', 'In the last 30 days'], ['365', 'In the last 12 months']], MISTAKES = [['', 'Any'], ['0.5', '0.5 BB or more'], ['2', '2 BB or more'], ['5', '5 BB or more'], ['10', '10 BB or more']]
 
-/** The marks and tags of the overview with their numbers: [{ id, name, group, hands }] */
-export const counted = (list) => arr(list).map((x) => (typeof x === 'string' ? { id: x } : obj(x))).map((x) => ({ id: str(x.id, str(x.name)), name: str(x.name, str(x.id)), group: str(x.group), hands: num(x.hands) })).filter((x) => x.id)
 const withNumber = (words, n) => words + (num(n) === null ? '' : ' (' + whole(n) + ')')
-/** Cards in a place that stays: they are laid anew only when they are other ones. */
-export function lay(node, cards, face = 'dark') { const key = arr(cards).join(); if (node.laid !== key) { node.laid = key; node.replaceChildren(...(key ? [cardLine(cards, face)] : [])) } }
 /** The options of a box in step with a list: [value, words] or { group, items: [[value, words], …] } */
 function options(box, items) {
   keyed(box, items, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) })

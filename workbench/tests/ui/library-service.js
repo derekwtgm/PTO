@@ -19,7 +19,7 @@ class Library {
   /** played(options): hands with their decisions as a session of the stand-in has them; frames: the replay of a hand; shown: a decision in the form of the state. */
   constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.clear() }
 
-  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, slow: 0 }) }
+  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null }) }
   changed() { this.rev++; this.owner.changed() }
   get marks() { const all = new Map(); for (const h of this.hands) for (const [id, name, group] of marksOf(h)) { const m = all.get(id) || { id, name, group, hands: 0 }; m.hands++; all.set(id, m) } return [...all.values()].sort((a, b) => a.group.localeCompare(b.group) || b.hands - a.hands) }
   view() { const { job, last } = this; return { hands: this.hands.length, rev: this.rev, job: job && { id: job.id, what: job.what, text: job.text, progress: job.progress, cancel: true }, last, problem: this.problem } }
@@ -46,7 +46,7 @@ class Library {
   }
   find(id) { return this.hands.find((h) => h.id === id) || no('no-hand', 'This hand is not in the library any more.') }
   title(h) { return h.title || (h.table ? 'Table ' + h.table + ', hand ' : 'Hand ') + h.hand }
-  lossOf(h) { return h.review ? Math.max(0, ...h.review.decisions.map((d) => d.loss)) : null }
+  lossOf(h) { return h.review ? h.review.worst?.loss ?? 0 : null }
   summary(h) {
     const p = h.players.find((x) => x.seat === h.hero)
     return { id: h.id, title: h.title, playedAt: h.playedAt, origin: h.origin, kind: h.kind, hero: p ? { seat: p.seat, position: p.position, cards: p.cards, resultBB: two((p.stack - p.before) / h.bb) } : null, players: h.players.length, potBB: two(h.pot / h.bb), board: h.board, marks: marksOf(h).map(([id]) => id), tags: h.tags, star: h.star, loss: this.lossOf(h), text: h.text }
@@ -67,35 +67,50 @@ class Library {
     const frames = this.frames(h)
     return h.actions.map((a, step) => {
       const f = frames.filter((x) => x.actions.length === step && x.status !== 'result').pop(), s = f.seats[a.seat], fresh = f.street !== a.street, top = fresh ? 0 : Math.max(...f.seats.map((x) => x.bet)), bet = fresh ? 0 : s.bet, all = s.stack + bet
-      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, pot: f.pot, toCall: Math.min(top - bet, s.stack), legal: { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
+      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, paid: a.paid, allIn: a.allIn, pot: f.pot, toCall: Math.min(top - bet, s.stack), currentBet: top, bet, stack: s.stack, players: f.seats.filter((x) => !x.out && !x.folded).length, legal: { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
     })
   }
 
-  // ---- what the solver says, invented but always the same for the same question
+  // ---- what the solver says, invented but always the same for the same question. The forms are those of app/service/library/study.js.
 
-  /** An answer in the form of the state (SPEC.md 6): big blinds, shares in percent. */
-  think(h, step, version = '5.41', also = []) {
-    const d = this.steps(h)[step] || no('no-step', 'This hand has no such step.'), { legal } = d, luck = (k) => mixed(parseInt(h.id, 16) + step * 131 + VERSIONS.indexOf(version) * 17 + k) % 1000 / 1000, player = h.players.find((p) => p.seat === d.seat)
+  /** An answer: values in big blinds or percent of the prizes, shares in percent, the choices from fold to all-in. noise: how far the difference to the best choice can be wrong by chance. */
+  think(h, step, version = '5.41', also = [], taken = null) {
+    const d = this.steps(h)[step] || no('no-step', 'This hand has no such step.'), { legal } = d, luck = (k) => mixed(parseInt(h.id, 16) + step * 131 + VERSIONS.indexOf(version) * 17 + k) % 1000 / 1000, player = h.players.find((p) => p.seat === d.seat), tenth = (x) => Math.round(x * 10) / 10
     if (!player.cards) no('needs-cards', 'The cards of ' + d.position + ' are missing. Choose two cards.')
-    const pot = d.pot / h.bb, sizes = !legal.canRaise ? [] : [...new Set((version === '5.41' ? [0.33, 0.5, 0.75, 1, 1.5] : version === '5.40' ? [0.5, 1] : [0.66]).map((x) => Math.round((d.toCall + x * (d.pot + d.toCall)) / 10) * 10 + (legal.canCheck ? 0 : d.toCall)).filter((x) => x >= legal.minRaiseTo && x < legal.maxRaiseTo * 0.9)), legal.maxRaiseTo]
-    const taken = version === '5.41' && d.type === 'raise' && !sizes.includes(d.amount) ? [d.amount] : [], extra = [...taken, ...also.filter((x) => x > 1)].filter((x) => !sizes.includes(x))
-    const list = [...(legal.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x]), ...extra.map((x) => ['raise', x, true])]
-    const choices = list.map(([type, amount, own], k) => ({ type, amount, ev: type === 'fold' ? 0 : two((luck(k + 1) - 0.45) * (1 + pot / 3)), se: type === 'fold' ? 0 : two(0.02 + luck(k + 40) * pot / 60), share: 0, ...(own ? { also: true } : {}) })).sort((a, b) => (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount)
-    const own = choices.filter((c) => !c.also).sort((a, b) => b.ev - a.ev), often = own.length > 1 ? 55 + Math.floor(luck(77) * 45) : 100; const mixes = own[1] && own[0].ev - own[1].ev < 0.4; own[0].share = mixes ? often : 100; if (mixes) own[1].share = 100 - often
-    if (version === '5.39') for (const c of choices) c.share = null
-    for (const c of choices) c.chosen = c === own[0]
-    return { version, build: BUILD[version], mode: version, method: 'played', samples: 65536, ms: 180 + Math.round(luck(5) * 200), learned: true, bb: h.bb, evUnit: 'bb', type: own[0].type, amount: own[0].amount, ev: own[0].ev, choices, assumed: h.players.filter((p) => p.seat !== d.seat && !h.actions.slice(0, step).some((a) => a.seat === p.seat && a.type === 'fold')).map((p, i) => ({ seat: p.seat, percent: two(4 + luck(60 + i) * 60) })) }
+    for (const x of also) if (x > 1 && !(legal.canRaise && x >= legal.minRaiseTo && x <= legal.maxRaiseTo)) no('bad-size', d.position + ' cannot raise to ' + x / h.bb + ' BB here. Possible is ' + legal.minRaiseTo / h.bb + ' to ' + legal.maxRaiseTo / h.bb + ' BB.')
+    const pot = d.pot / h.bb, part = this.prize ? 0.1 : 1, sizes = !legal.canRaise ? [] : [...new Set((version === '5.41' ? [0.25, 0.33, 0.5, 0.66, 0.75, 1, 1.25, 1.5, 2] : version === '5.40' ? [0.5, 1] : [0.66]).map((x) => Math.round((d.toCall + x * (d.pot + d.toCall)) / 10) * 10 + (legal.canCheck ? 0 : d.toCall)).filter((x) => x >= legal.minRaiseTo && x < legal.maxRaiseTo * 0.9)), legal.maxRaiseTo]
+    const extra = [...new Set(also)].filter((x) => x > 1 && !sizes.includes(x)), worth = (x, k) => two((luck(k) - (x > 0 ? 0.35 + Math.abs(Math.log(x / (d.pot + d.toCall + 1))) * 0.12 : 0.4)) * (1 + pot / 3) * part)
+    const choices = [...(legal.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x]), ...extra.map((x) => ['raise', x, true])].map(([type, amount, own], k) => ({ type, amount, ev: type === 'fold' ? 0 : worth(amount, k + 1), noise: two((0.02 + luck(k + 40) * pot / 80) * part), share: 0, learned: version === '5.41' ? tenth(luck(k + 90) * 30) : null, ...(own ? { also: true } : {}) })).sort((x, y) => (x.type === 'raise') - (y.type === 'raise') || x.amount - y.amount)
+    const best = choices.reduce((x, y) => (y.ev > x.ev ? y : x)), own = choices.filter((c) => !c.also).sort((x, y) => y.ev - x.ev), often = own[1] && own[0].ev - own[1].ev < 0.4 * part ? 55 + Math.floor(luck(77) * 45) : 100; own[0].share = often; if (own[1]) own[1].share = 100 - often
+    best.best = true; best.noise = 0; own[0].main = true; if (version === '5.39') for (const c of choices) c.share = null
+    if (taken) { const mine = choices.find((c) => c.type === taken.type && (c.type !== 'raise' || c.amount === taken.amount)); if (mine) mine.chosen = true }
+    return { version, build: BUILD[version], method: 'played', samples: 65536, gap: 0, learned: version === '5.41' ? luck(6) > 0.1 : version === '5.40', unknown: 0.05, evUnit: this.prize ? 'prize' : 'bb', ms: 180 + Math.round(luck(5) * 200), type: own[0].type, amount: own[0].amount, adapted: [], choices,
+      assumed: h.players.filter((p) => p.seat !== d.seat && !h.actions.slice(0, step).some((x) => x.seat === p.seat && x.type === 'fold')).map((p, i) => ({ seat: p.seat, position: p.position, percent: tenth(4 + luck(60 + i) * 60) })) }
   }
-  judge(h, step) {
-    const d = this.steps(h)[step], answer = this.think(h, step), taken = answer.choices.find((c) => c.type === d.type && c.amount === d.amount), best = answer.choices.reduce((a, b) => (b.ev > a.ev ? b : a)), loss = two(best.ev - taken.ev), noise = two(Math.hypot(best.se, taken.se)), pot = d.pot / h.bb
-    const word = taken === best || loss <= 2 * noise || taken.share >= 25 ? 'best' : loss <= Math.max(0.1, 0.01 * pot) || taken.share >= 5 ? 'fine' : loss <= Math.max(0.5, 0.04 * pot) ? 'small' : loss <= Math.max(2, 0.12 * pot) ? 'mistake' : 'big'
-    return { ...answer, step, seat: d.seat, position: d.position, street: d.street, cards: h.players.find((p) => p.seat === d.seat).cards, type: d.type, amount: d.amount, choices: answer.choices.map((c) => ({ ...c, chosen: c === taken })), word, loss, noise, sure: word === 'best' ? null : loss > 3 * noise ? 'sure' : loss > 2 * noise ? 'likely' : null, score: word === 'best' ? 100 : Math.round(100 * (1 - Math.min(1, loss / (1 + 0.25 * pot)))), best: { type: best.type, amount: best.amount } }
+  /** A decision with its judgement (design 3.5). */
+  judge(h, step, version = '5.41') {
+    const d = this.steps(h)[step], taken = { type: d.type, amount: d.type === 'raise' ? d.amount : 0 }, { choices, assumed, type, amount, ...rest } = this.think(h, step, version, d.type === 'raise' ? [d.amount] : [], taken), own = choices.find((c) => c.chosen), best = choices.find((c) => c.best), loss = two(best.ev - own.ev), chips = this.prize ? loss * 10 : loss, pot = d.pot / h.bb
+    const word = own === best || loss <= 2 * own.noise || own.share >= 25 ? 'best' : chips <= Math.max(0.1, 0.01 * pot) || own.share >= 5 ? 'fine' : chips <= Math.max(0.5, 0.04 * pot) ? 'small' : chips <= Math.max(2, 0.12 * pot) ? 'mistake' : 'big', sure = word === 'best' ? null : loss > 3 * own.noise ? 'sure' : 'likely'
+    const words = word === 'best' ? 'Good: no other choice is clearly worth more.' : { fine: 'Fine', small: 'Small mistake', mistake: 'Mistake', big: 'Big mistake' }[word] + ': another choice is worth about ' + (this.prize ? loss.toFixed(2) + ' % of the prizes' : loss.toFixed(1) + ' BB') + ' more. ' + { sure: 'The calculation is clear about this.', likely: 'This is likely, but not certain.' }[sure]
+    return { step, seat: d.seat, position: d.position, street: d.street, pot: d.pot, toCall: d.toCall, ...taken, word, sure, loss, noise: own.noise, lossBB: chips, lossPot: two(chips / pot), score: word === 'best' ? 100 : Math.round(1000 * (1 - Math.min(1, chips / (1 + 0.25 * pot)))) / 10, share: own.share, words, ev: own.ev, best: { type: best.type, amount: best.amount, ev: best.ev }, main: { type, amount }, choices, holding: assumed.map((x) => ({ ...x, likely: ['AA', 'KK', 'AKs', 'QQ', 'AQs'].slice(0, 2 + x.seat % 3) })), ...rest }
   }
   review(h, { seat = 'hero', version = '5.41', against = null } = {}) {
-    const who = (s) => (seat === 'all' ? !!h.players.find((p) => p.seat === s).cards : s === h.hero), decisions = this.steps(h).filter((d) => who(d.seat)).map((d) => ({ ...this.judge(h, d.step), version }))
-    h.review = { at: Date.now(), version, build: BUILD[version], seat, against, score: decisions.length ? Math.round(decisions.reduce((a, d) => a + d.score, 0) / decisions.length) : null, loss: two(decisions.reduce((a, d) => a + (['best', 'fine'].includes(d.word) ? 0 : d.loss), 0)), unit: 'bb', decisions }
+    const all = seat === 'all', who = seat === 'hero' ? h.hero : seat; if (!all && !h.players.find((p) => p.seat === who)?.cards) no('no-hero', 'This hand does not say which player you were. Choose a player first.')
+    const decisions = this.steps(h).filter((d) => (all ? h.players.find((p) => p.seat === d.seat).cards : d.seat === who)).map((d) => (this.unclear === d.step ? { step: d.step, seat: d.seat, position: d.position, street: d.street, type: d.type, amount: d.amount, word: null, words: 'The solver found no result for this situation.' } : this.judge(h, d.step, version)))
+    const good = decisions.filter((d) => d.word), worst = good.reduce((a, d) => (d.word !== 'best' && (!a || d.lossBB > a.lossBB) ? d : a), null), total = (list) => ({ score: Math.round(list.reduce((a, d) => a + d.score, 0) / list.length * 10) / 10, loss: two(list.reduce((a, d) => a + d.lossBB, 0)), count: Object.fromEntries(['best', 'fine', 'small', 'mistake', 'big'].map((w) => [w, list.filter((d) => d.word === w).length])) })
+    h.review = { version, build: BUILD[version], at: Date.now(), seat: all ? 'all' : who, against, unit: this.prize ? 'prize' : 'bb', ...total(good), worst: worst && { step: worst.step, word: worst.word, loss: worst.lossBB }, unclear: decisions.length - good.length, streets: Object.fromEntries(STREETS.map((s) => [s, good.filter((d) => d.street === s)]).filter(([, l]) => l.length).map(([s, l]) => [s, { decisions: l.length, ...total(l) }])), decisions }
     return h.review
   }
+  /** The versions side by side: a row for each bet that was made, that a version likes, or that an older one knows. */
+  compare(h, step) {
+    const d = this.steps(h)[step], taken = { type: d.type, amount: d.type === 'raise' ? d.amount : 0 }, bets = (a) => a.choices.filter((c) => c.type === 'raise' && (a.version !== '5.41' || c.share > 0 || c.best || c.amount === taken.amount)).map((c) => c.amount), sizes = [...new Set([...VERSIONS.flatMap((v) => bets(this.think(h, step, v))), ...(taken.amount ? [taken.amount] : [])])].sort((a, b) => a - b)
+    const columns = VERSIONS.filter((v) => v !== this.missing).map((v) => this.think(h, step, v, sizes)), rows = [...(d.legal.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x])].map(([type, amount]) => ({ type, amount, cells: Object.fromEntries(columns.map((c) => { const x = c.choices.find((y) => y.type === type && y.amount === amount); return [c.version, x ? { ev: x.ev, noise: x.noise, share: x.share, ...(x.also ? { also: true } : {}), ...(x.best ? { best: true } : {}), ...(x.main ? { main: true } : {}) } : null] })), difference: {}, ...(type === taken.type && amount === taken.amount ? { chosen: true } : {}) }))
+    const judged = columns.filter((c) => c.version !== '5.39').map((c) => { const { word, sure, loss, noise, score, words } = this.judge(h, step, c.version); return { by: c.version, word, sure, loss, noise, score, evUnit: c.evUnit, words } })
+    return { at: { words: 'Flop: BTN has to act', street: d.street, position: d.position, bb: h.bb, pot: d.pot, toCall: d.toCall, legal: d.legal }, taken, version: columns.map((c) => c.version).join(', '), versions: columns.map(({ choices, ...c }) => ({ ...c, notes: c.version === '5.39' ? ['5.39 does not know what has happened in the hand. It sees only cards, chips and the pot.'] : [] })), rows, views: [], judged,
+      words: ['5.41 and 5.40 do the same: the solver calls most often (5.41: 72 of 100 times).', 'By the numbers of 5.41, what 5.39 does is worth about 0.4 BB less than its best choice.'], failed: this.missing ? [{ version: this.missing, text: 'The solver found no result for this situation.' }] : [] }
+  }
+  /** What was calculated can be kept for a while: { id, what, title, words, at, version, build, ask, answer } */
+  result(what, title, words, ask, answer, more = {}) { const id = hex(mixed(++this.number * 31)), record = { id, what, title, words, at: Date.now(), version: answer.version, build: BUILD['5.41'], ask, answer, ...more }; this.results.set(id, record); return record }
 
   // ---- calculations that take their time: one at a time, the others wait
 
@@ -105,7 +120,7 @@ class Library {
     if (this.pace && !this.timer) this.timer = setInterval(() => (this.job ? this.work(0.1) : (clearInterval(this.timer), this.timer = null)), this.pace)
     this.owner.changed(); return { job: job.id }
   }
-  over(ok, text) { const { id, what } = this.job; this.last = { id, what, ok, text }; this.job = this.waiting.shift() || null; this.changed() }
+  over(ok, text) { const { id, what } = this.job; if (!ok) this.broken.set(id, text); this.last = { id, what, ok, text }; this.job = this.waiting.shift() || null; this.changed() }
   work(part) { this.job.progress = Math.min(1, this.job.progress + part); if (this.job.progress >= 0.999) this.finish(); else this.owner.changed() }
   finish() { const { id, run } = this.job, text = run(id); this.over(true, text) }
   fail(text = 'The solver did not answer in time. Please try again.') { this.over(false, text) }
@@ -124,12 +139,15 @@ class Library {
       case 'POST /api/library/hand/delete': { const had = this.hands.length; this.hands = this.hands.filter((h) => !b.ids.includes(h.id)); this.changed(); return { deleted: had - this.hands.length } }
       case 'POST /api/library/import': return this.read(b.text)
       case 'POST /api/library/review': { const list = b.ids.map((id) => this.find(id)); return this.add('review', 'Reviewing ' + (list.length === 1 ? this.title(list[0]) : plural(list.length, 'hand')), () => { for (const h of list) this.review(h, b); return plural(list.length, 'hand') + (list.length === 1 ? ' was' : ' were') + ' reviewed.' }) }
-      case 'POST /api/library/compare': { const h = this.find(b.id); this.think(h, b.step); return this.add('compare', 'Comparing three versions of the solver', (id) => { this.results.set(id, { id, what: 'compare', title: null, at: Date.now(), kept: false, hand: h.id, step: b.step, bb: h.bb, answers: VERSIONS.slice().reverse().map((v) => this.think(h, b.step, v)) }); return 'The versions were compared.' }) }
-      case 'POST /api/library/answer': { const h = this.hands.find((x) => x.actions.length >= b.spot.actions.length && x.dealer === b.spot.dealer && x.players.every((p) => b.spot.stacks[p.seat] === p.before) && b.spot.actions.every((a, i) => a.type === x.actions[i].type)) || no('bad-situation', 'There is no situation to look at.'), a = this.think(h, b.spot.actions.length, b.version, [].concat(b.also || [])), id = 'calc-' + hex(mixed(++this.number)); this.results.set(id, { id, what: 'answer', title: null, at: Date.now(), kept: false, hand: h.id, step: b.spot.actions.length, bb: h.bb, answers: [a] }); return { calculation: id, answer: a } }
-      case 'GET /api/library/calculations': return { calculations: this.calculations.map(({ answers, ...c }) => ({ ...c, versions: answers.map((a) => a.version) })) }
-      case 'GET /api/library/calculation': return this.calculations.find((c) => c.id === q.get('id')) || this.results.get(q.get('id')) || no('no-calculation', 'This calculation is not there any more.')
-      case 'POST /api/library/calculation/keep': { const c = this.results.get(b.id) || no('no-calculation', 'This calculation is not there any more.'); this.calculations.unshift({ ...c, title: b.title, kept: true }); this.changed(); return { id: c.id } }
-      case 'POST /api/library/calculation/delete': this.calculations = this.calculations.filter((c) => c.id !== b.id); this.changed(); return {}
+      case 'POST /api/library/compare': { const h = this.find(b.id); this.think(h, b.step); return this.add('compare', 'Comparing the versions of the solver', (id) => { this.results.set(id, this.result('compare', 'Solver versions side by side', 'Flop: BTN has to act', { spot: {}, id: h.id, step: b.step }, this.compare(h, b.step))); return 'Finished: comparing the versions of the solver.' }) }
+      case 'POST /api/library/answer': { const { spot: s, version = '5.41', effort = 3, also = [] } = b, h = this.hands.find((x) => x.actions.length >= s.actions.length && x.dealer === s.dealer && x.players.every((p) => s.stacks[p.seat] === p.before) && s.actions.every((a, i) => a.type === x.actions[i].type)) || no('bad-situation', 'There is no situation to look at.'); return this.result('answer', 'One decision', 'Flop: BTN has to act', { spot: s, version, effort, also }, this.think(h, s.actions.length, version, also), { here: {}, notes: [] }) }
+      case 'GET /api/library/calculations': return { calculations: this.calculations.map(({ answer, ask, ...c }) => ({ note: '', ...c })) }
+      case 'GET /api/library/calculation': {
+        const id = q.get('id'), waits = this.job?.id === id ? 'running' : this.waiting.some((j) => j.id === id) ? 'waiting' : null; if (waits) return { calculation: null, job: { id, state: waits, text: '', progress: 0 } }
+        if (this.broken.has(id)) no('cancelled', this.broken.get(id)); const found = this.results.get(id) || this.calculations.find((c) => c.id === id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again.'); return { calculation: { ...found, kept: this.calculations.some((c) => c.id === found.id) } }
+      }
+      case 'POST /api/library/calculation/keep': { const c = this.results.get(b.id) || this.calculations.find((x) => x.id === b.id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.'); this.calculations = [{ ...c, title: b.title || c.title, note: b.note || '' }, ...this.calculations.filter((x) => x.id !== c.id)]; this.changed(); return { id: c.id } }
+      case 'POST /api/library/calculation/delete': { const had = this.calculations.length; this.calculations = this.calculations.filter((c) => c.id !== b.id); this.changed(); return { deleted: had - this.calculations.length } }
       case 'POST /api/library/job/cancel': if (this.job?.id === b.id) this.over(false, 'The calculation was cancelled.'); else this.waiting = this.waiting.filter((j) => j.id !== b.id); return {}
     }
     return null
