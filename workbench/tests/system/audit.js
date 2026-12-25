@@ -154,7 +154,7 @@ class SessionAudit {
     this.#before = before
     this.head = null; this.times = new Times(); this.faults = []; this.found = {}; this.notes = []      // notes: what the app itself has noted, except finished tournaments
     this.counts = { hands: 0, decisions: 0, actions: 0, tournaments: 0, late: 0, refused: 0, retries: 0, held: 0, events: {}, cut: { hands: 0, decisions: 0 } }
-    this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, uncontested: 0 }
+    this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, withoutAction: 0 }
   }
 
   #fault(kind, x, text) {
@@ -448,7 +448,7 @@ class SessionAudit {
   #look(L, h, before, level) {
     const depth = [...before].sort((a, b) => b - a)[1] / h.bb, steps = [10, 20, 40, 80, 150, 300], to = steps.findIndex((x) => depth < x)
     this.#count('mode', h.mode); this.#count('players', h.players.length); this.#count('depth', to < 0 ? '300+' : to ? steps[to - 1] + '-' + steps[to] : '0-10'); this.#count('ante', h.anteType + (h.ante ? '' : ' (0)')); if (isTournament(this.config)) this.#count('level', level + 1)
-    const all = [['straddle', h.straddle], ['rake', h.rake], ['showdown', h.showdown], ['sidePot', L.pots().pots.length > 1], ['allIn', h.actions.some((a) => a.allIn) || h.players.some((p) => p.before === p.ante + p.blind)], ['uncontested', !h.actions.length]]
+    const all = [['straddle', h.straddle], ['rake', h.rake], ['showdown', h.showdown], ['sidePot', L.pots().pots.length > 1], ['allIn', h.actions.some((a) => a.allIn) || h.players.some((p) => p.before === p.ante + p.blind)], ['withoutAction', !h.actions.length]]
     for (const [k, is] of all) if (is) this.seen[k]++
   }
 

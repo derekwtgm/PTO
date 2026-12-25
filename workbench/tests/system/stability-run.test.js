@@ -33,8 +33,8 @@ test('ended by force twice and stopped once, always while something is being don
   const four = await start([work, '--continue'], work); assert.ok([0, 1].includes(four.code), four.text); assert.deepEqual(left(work), [])
   const r = get(path.join(work, 'result.json')), v = verdicts(r), text = fs.readFileSync(path.join(work, 'result.txt'), 'utf8'); for (const id of ['crash', 'freeze', 'silent', 'twice', 'table', 'illegal', 'stale', 'records', 'recovery', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text); assert.equal(v.memory, 'not tested', 'two minutes say nothing about memory')
   assert.equal(four.code, BUSY.every((id) => v[id] === 'passed') ? 0 : 1); assert.deepEqual(r.interruptions.filter((x) => /cut off|on request/.test(x.why)).map((x) => x.why), ['the test was cut off', 'the test was cut off', 'the test was stopped on request']); assert.ok(r.playedMinutes >= 2 && r.playedMinutes < 2.5)
-  // the same history files, checked once more from the beginning, say the same; and none of them is missing
-  const all = sessionsIn(path.join(work, 'files')); let hands = 0, decisions = 0; for (const s of all) { const a = await auditFiles(s.files); hands += a.counts.hands; decisions += a.counts.decisions } assert.deepEqual([r.hands, r.decisions], [hands, decisions]); assert.ok(hands > 20 && all.length >= 5)
+  // the history of the app, checked once more from the beginning, says the same, so nothing is missing; what was checked and had no fault is not kept a second time
+  assert.deepEqual(fs.readdirSync(path.join(work, 'files')), []); const all = sessionsIn(path.join(work, 'data', 'history')); let hands = 0, decisions = 0; for (const s of all) { const a = await auditFiles(s.files); hands += a.counts.hands; decisions += a.counts.decisions } assert.deepEqual([r.hands, r.decisions], [hands, decisions]); assert.ok(hands > 20 && all.length >= 5)
   const again = await start([work, '--continue'], work); assert.equal(again.code, 0, 'a finished run only shows its result'); assert.match(again.text, /Long run: /); assert.equal(get(path.join(work, 'state.json')).what, 'finished')
 })
 

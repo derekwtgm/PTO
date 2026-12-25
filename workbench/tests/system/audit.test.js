@@ -42,7 +42,7 @@ test('thousands of good hands of every kind of game have no fault', async () => 
   const { seen, counts } = all; assert.ok(counts.hands > 5000, counts.hands + ' hands'); assert.ok(counts.actions >= counts.decisions - 4 && counts.actions <= counts.decisions, 'every decision is an action that was checked, also those of unfinished hands: ' + counts.actions + ' of ' + counts.decisions)
   // what these hands hold is told: every number of players, position, street and level, antes of every kind, side pots, shared pots
   assert.deepEqual(Object.keys(seen.players), ['2', '3', '4', '5', '6', '7', '8']); assert.equal(Object.keys(seen.position).length, 9); assert.deepEqual(Object.keys(seen.street).sort(), ['flop', 'preflop', 'river', 'turn']); assert.deepEqual(Object.keys(seen.mode).sort(), ['cash', 'practice', 'tournament'])
-  assert.deepEqual(Object.keys(seen.ante).sort(), ['big', 'each', 'each (0)', 'none (0)']); assert.ok(Object.keys(seen.level).length >= 8); assert.ok(Object.keys(seen.depth).length >= 5); for (const k of ['straddle', 'rake', 'showdown', 'sidePot', 'split', 'allIn', 'uncontested']) assert.ok(seen[k] > 5, k + ' ' + seen[k])
+  assert.deepEqual(Object.keys(seen.ante).sort(), ['big', 'each', 'each (0)', 'none (0)']); assert.ok(Object.keys(seen.level).length >= 8); assert.ok(Object.keys(seen.depth).length >= 5); for (const k of ['straddle', 'rake', 'showdown', 'sidePot', 'split', 'allIn', 'withoutAction']) assert.ok(seen[k] > 5, k + ' ' + seen[k])
   assert.deepEqual(Object.keys(seen.aim).sort(), ['ICM', 'chips']); assert.ok(counts.tournaments > 30, counts.tournaments + ' tournaments')
 })
 
