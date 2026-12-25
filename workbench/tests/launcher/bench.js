@@ -39,8 +39,11 @@ function wine(exe, args = [], { env = {}, cwd = ANYWHERE, limit = 60000 } = {}) 
   })
 }
 
+/** For a very busy computer: with EMW_SLOWER=3 the tests wait three times as long for what has to happen. The limits of the program itself stay. */
+const SLOWER = Math.max(1, Number(process.env.EMW_SLOWER) || 1)
+
 async function until(what, limit, look, every = 60) {
-  const end = performance.now() + limit
+  limit *= SLOWER; const end = performance.now() + limit
   for (;;) {
     const value = await look()
     if (value) return value
@@ -260,10 +263,11 @@ class Launcher {
   }
   async close() { const v = await this.view(); await probe('close', v.process) }
   async end(limit = 8000) {
+    limit *= SLOWER
     const code = await Promise.race([this.ended, sleep(limit).then(() => 'still running')])
     if (code === 'still running') throw new Error('The launcher did not end within ' + limit + ' ms\n' + this.log())
     return code
   }
 }
 
-module.exports = { ROOT, WORK, INPUTS, PREFIX, SCREEN, WIN, WHERE, NAME, EXE, BUTTON, tools, template, sleep, until, win, wine, wineEnv, sha256, read, build, finishProgram, openScreen, closeScreen, probe, probeStart, type, registry, dialog, processesOf, memoryOf, freeze, thaw, place, takeAway, Test }
+module.exports = { ROOT, WORK, INPUTS, PREFIX, SCREEN, WIN, WHERE, SLOWER, NAME, EXE, BUTTON, tools, template, sleep, until, win, wine, wineEnv, sha256, read, build, finishProgram, openScreen, closeScreen, probe, probeStart, type, registry, dialog, processesOf, memoryOf, freeze, thaw, place, takeAway, Test }

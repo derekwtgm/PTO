@@ -2,7 +2,8 @@
 // Tests of the Windows launcher. They run the real "EightMax Workbench.exe": on Linux in Wine, on Windows (tests/windows/run.js) in Windows.
 //   node tests/launcher/run.js [group | "group:words of a title" ...] [--shots <folder>]
 // Groups run two at a time; "keys" and "looks" need the screen for themselves and come last.
-// Environment: EMW_INPUTS (pinned input files), EMW_WORK (scratch folder), EMW_WINEPREFIX, EMW_DISPLAY (default :91), EMW_KEEP=1 keeps the folders.
+// Environment: EMW_INPUTS (pinned input files), EMW_WORK (scratch folder), EMW_WINEPREFIX, EMW_DISPLAY (default :91), EMW_KEEP=1 keeps the folders,
+// EMW_SLOWER=3: a busy computer, so wait three times as long.
 'use strict'
 const fs = require('node:fs'), path = require('node:path')
 const bench = require('./bench.js')

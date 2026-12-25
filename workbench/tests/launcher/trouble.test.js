@@ -1,7 +1,7 @@
 // The launcher with a fake service that misbehaves.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, BUTTON, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf, memoryOf } = require('./bench.js')
+const { EXE, BUTTON, SLOWER, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf, memoryOf } = require('./bench.js')
 
 const gone = async (t, l) => { await sleep(100); assert.deepEqual(processesOf(t.home).map((p) => p.line), [], 'no process is left'); assert.ok(!l.log().includes(l.url.hash.slice(1)) && !l.serviceLog().includes(l.url.hash.slice(1)), 'the secret is in no log') }
 const running = async (t, options) => { const folder = await t.folder(), l = t.start(folder, ['--no-browser'], options); await l.ready(); return l }
@@ -72,7 +72,7 @@ module.exports = [
 
   ['a file that cannot stay, asked for again and again', async (t) => {
     const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); fs.rmSync(solver)
-    const scanner = await probeStart('eat', win(solver), 12000)      // longer than one round can take
+    const scanner = await probeStart('eat', win(solver), 12000 * SLOWER)      // longer than one round can take
     for (let i = 1; i <= 6; i++) {
       await l.say({ ev: 'request', what: 'repair-files' })
       await until('answer ' + i, 9000, () => l.received('files').filter((m) => m.result.state === 'done').length === i); await sleep(1050)
