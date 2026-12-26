@@ -218,8 +218,8 @@ test('notes of the app are judged by the moment: allowed while that very thing w
 test('a run that was cut off: the time between does not count, and every beginning of its journal can be read', () => {
   const x = goodRun({ minutes: 4 }), { lines, plan } = x, full = progressOf(plan, lines); assert.equal(full.playedMs, 4 * MIN)
   for (let i = 0; i <= lines.length; i++) { const p = progressOf(plan, lines.slice(0, i)); assert.ok(p.playedMs <= full.playedMs); resultOf({ ...x, lines: lines.slice(0, i) }); const again = progressOf(plan, [...lines.slice(0, i), { t: 'start', at: T0 * 2 }]); assert.equal(again.playedMs, p.playedMs); if (i > 0 && i < lines.length) assert.equal(again.cuts.length, 1); assert.ok(!again.windows.some((w) => w.to === null)) }
-  const at = lines.findIndex((l) => l.t === 'sample' && l.n === 1) + 1, p = progressOf(plan, [...lines.slice(0, at), { t: 'start', at: T0 + 9e6 }]); assert.deepEqual([...p.killed], ['game1']); assert.equal(p.sessions[1].game, 'game1'); assert.equal(p.sessions[0].finished, true); assert.equal(p.sessions[1].finished, false); assert.equal(p.sessions[1].played, 10000); assert.match(p.cuts[0].why, /cut off/)
-  const asked = progressOf(plan, [...lines.slice(0, at), { t: 'stopped', at: T0 + 8e6 }, { t: 'start', at: T0 + 9e6 }]); assert.match(asked.cuts[0].why, /on request/); assert.equal(asked.cuts[0].ms, 1e6)
+  const at = lines.findIndex((l) => l.t === 'sample' && l.n === 1) + 1, p = progressOf(plan, [...lines.slice(0, at), { t: 'start', at: T0 + 9e6 }]); assert.deepEqual([...p.killed], ['game1']); assert.equal(p.sessions[1].game, 'game1'); assert.equal(p.sessions[0].finished, true); assert.equal(p.sessions[1].finished, false); assert.equal(p.sessions[1].played, 10000); assert.match(p.cuts[0].why, /cut off/); assert.deepEqual(p.torn, [T0 + 9e6])
+  const asked = progressOf(plan, [...lines.slice(0, at), { t: 'stopped', at: T0 + 8e6 }, { t: 'start', at: T0 + 9e6 }]); assert.match(asked.cuts[0].why, /on request/); assert.equal(asked.cuts[0].ms, 1e6); assert.deepEqual(asked.torn, [])
 })
 
 test('a Windows program is found in Wine by its name, however long the command lines of other programs are', () => {
