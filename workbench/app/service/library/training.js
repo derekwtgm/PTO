@@ -13,7 +13,7 @@ const AHEAD = 3                          // so many questions are ready before t
 const SPOTS = 200, HANDS = 50000         // situations in one question to the solver, and how many hands it may play for them
 const TABLES = 40, LOOKS = 8             // so many tables are tried for one question, and so many fitting situations of each
 const CLOSE = [0.25, 0.04]               // a close decision: the best move of another kind is worth at most so many big blinds or this part of the pot less, whichever is more
-const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, title: 120, note: 5000 })      // wait, answer: ms, less than the page waits
+const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, judging: 60000, title: 120, note: 5000 })      // ms: wait, answer: how long a request waits, less than the page does; judging: how long a judgement may take at all
 const REST = 10                          // ms of work before the tables have their turn
 const isInt = Number.isSafeInteger, whole = (x, least, most) => isInt(x) && x >= least && x <= most, no = (code, message) => { throw new UserError(code, message) }
 const wrong = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
@@ -69,7 +69,7 @@ function keyOf({ position, history, bb, situation: { stacks }, actor, cards, boa
 
 // ------------------------------------------------------------------ the part
 
-/** wait: how long a request waits for a question, answer: for a judgement (ms). */
+/** wait: how long a request waits for a question, answer: for a judgement (ms). The work goes on after that, and the next request finds what has come out. */
 function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = {}) {
   const { log = () => {}, parts: { study } } = ctx, scenarios = S.create(ctx)
   const sessions = ctx.store('training', { what: 'trainings', short: ({ id, name, kind, at, ended, questions, why }) => ({ id, name, kind, at, ended, questions, why }) })
@@ -179,7 +179,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
     return { question, at, ms, here: study.here(p), styles: stylesOf(p), taken, judgement, cards: hands.map((cards, seat) => cards && { seat, position: p.positions[seat], cards, folded: !p.live.includes(seat) }).filter(Boolean), board, spot: situation, hand: hand && ctx.parts.hands.get(hand) ? hand : null }
   }
 
-  const SEARCHING = 'The solver is still looking for a situation that fits this scenario.', LAST = 'No other situation was found that fits this scenario and is new in this training.'
+  const SEARCHING = 'The solver is still looking for a situation that fits this scenario. While tables are playing it takes longer.', LAST = 'No other situation was found that fits this scenario and is new in this training.'
   const nothing = ({ difficulty }) => no('nothing-found', 'The solver has played many hands and found ' + (difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.')
   /**
    * Where a training stands. state: "question" (question is there), "searching" (it takes longer; ask again), "stopped" (text says why there is no question; asking again tries it again), "over".
@@ -197,20 +197,25 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
     return { state, text, session: lineOf(id), scenario: record.scenario, ...(record.ended ? { seed: record.seed } : {}), question: q && shown(t, q), answers: doneOf(id).map(({ id: _, session, ...a }) => a) }
   }
 
+  /** The result of some work, or after ms a refusal that says it goes on. */
+  function within(work, ms) {
+    let timer; const late = new Promise((_, refuse) => { timer = setTimeout(refuse, ms, new UserError('waiting', 'The solver is still working on this answer. Press the same button again in a moment.')) })
+    return Promise.race([work, late]).finally(() => clearTimeout(timer))
+  }
   /** Ends an open question with a move of the user, or without one (skip). Returns what the page gets to see. */
   function settle(id, question, taken) {
     if (typeof id !== 'string' || !isInt(question)) wrong()
     const key = id + '-' + question, old = () => { const a = answers.get(key); return a && (sameMove(a.taken, taken) ? { session: lineOf(id), answer: told(a) } : no('answered', a.taken ? 'You have answered this question already.' : 'You have skipped this question already.')) }
     const before = old(); if (before) return before
     const t = use(id); if (!t) no('ended', 'This training is over. Start a new one.')
-    return turn(t, async (signal) => {
+    return within(turn(t, async (signal) => {
       const again = old(); if (again) return again
       if (t.gone) no('ended', 'This training is over. Start a new one.')
       if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
-      const end = performance.now() + patience, q = await open(t, patience); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
+      const q = await open(t, LIMITS.judging); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver has not found this question again. Please try it again when fewer tables are playing.']))
       if (taken) try { spot.play({ ...q.situation, actions: [...q.situation.actions, taken] }) } catch (e) { throw e.name === 'UserError' ? new UserError(e.code, e.message.replace(/^Action \d+ is/, 'This is')) : e }
       if (taken && !q.known.answer.choices.some((x) => sameMove(x, taken))) rest(t)      // this size has to be calculated: that comes before the questions ahead
-      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: Math.max(1000, end - performance.now()) })
+      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: LIMITS.judging })
       // a question that was skipped has no judgement, only the values of all choices
       const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
         words: 'You have skipped this question. By the calculation ' + judging.doing(best, q.p.bb, !q.p.view.currentBet) + ' is worth most here.' }
@@ -219,7 +224,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       answers.put({ id: key, session: id, question, at: Date.now(), ms: begun ? Date.now() - begun : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
       t.ready.shift(); t.done++; t.held = false; if (t.done >= t.questions) finish(id); else go(t)
       return { session: lineOf(id), answer: told(answers.get(key)) }
-    })
+    }), patience)
   }
 
   // ------------------------------------------------------------------ a question as a hand of the library
@@ -258,7 +263,10 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       if (!question) return view(id)
       const a = answers.get(id + '-' + question) ?? no('no-question', 'This question was not answered yet, or its training was deleted.'); return { session: lineOf(id), answer: told(a) }
     },
-    /** { id, question, type, amount }: fold, check, call, or raise with amount as the bet of this street in chips, like at the tables. The same answer twice gives the same reply. */
+    /**
+     * { id, question, type, amount }: fold, check, call, or raise with amount as the bet of this street in chips, like at the tables. The same answer twice gives the same reply. The code "waiting" says that the solver
+     * is still at it (that happens with a size of one's own, while tables play): the same answer, sent again, gets the judgement when it is there.
+     */
     'POST /api/library/training/answer': ({ id, question, type, amount }) => {
       if (!['fold', 'check', 'call', 'raise'].includes(type) || (type === 'raise' && !isInt(amount))) wrong()
       return settle(id, question, { type, amount: type === 'raise' ? amount : 0 })

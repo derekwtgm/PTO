@@ -131,6 +131,16 @@ test('a size of one\'s own is judged before the questions ahead are made', async
   broken = true; await T.answer(id, 3, { type: 'check', amount: 0 }); const next = await T.look(id), n = order.length; await refuses(T.answer(id, 4, own(next)), 'late', /took too long/); await quiet(T, solver); assert.equal(order.length, n + 1); assert.equal(bare(await T.look(id)), bare(next)); await quiet(T, solver); assert.ok(order.length > n + 1); await T.close()
 })
 
+test('a judgement that takes longer than the page waits: the work goes on, and the same answer finds it', async () => {
+  const solver = player(), T = trainer(solver, { answer: 60 }), usual = solver.reply, { session: { id }, question: { here: { legal } } } = await T.start('ready-turn', 6, 9), move = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 3) + 1 }; let wait = 250; await quiet(T, solver)
+  solver.reply = async (q) => { if (read(q).sections.also?.[0]) await sleep(wait); return usual(q) }; const n = asking(solver, '--live541').length
+  await refuses(T.answer(id, 1, move), 'waiting', /still working on this answer/); await refuses(T.answer(id, 1, move), 'waiting', /Press the same button again/); const early = T.answer(id, 1, { type: 'check', amount: 0 }); await refuses(early, 'waiting', /./)
+  let a; for (;;) try { a = await T.answer(id, 1, move); break } catch (e) { assert.equal(e.code, 'waiting') } assert.equal(a.answer.judgement.amount, move.amount); assert.equal(asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]).length, 1, 'it was calculated once'); assert.ok(asking(solver, '--live541').length >= n + 1)
+  await refuses(T.answer(id, 1, { type: 'check', amount: 0 }), 'answered', /already/); assert.equal((await T.look(id)).question.question, 2)
+  // the emergency stop ends it also when nobody waits any more
+  wait = 60000; const { question } = await T.look(id), own = { type: 'raise', amount: question.here.legal.minRaiseTo + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 0; assert.equal((await T.answer(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
+})
+
 test('skip, end and delete', async () => {
   const T = trainer(player()), v = await T.start('ready-flop-bet', 5, 6), { id } = v.session, { answer: a, session } = await T.skip(id, 1), best = judging.bestOf(a.judgement.choices.map((x) => ({ ...x, value: x.ev })))
   assert.deepEqual([a.taken, a.judgement.word, a.judgement.score, a.judgement.type, a.judgement.lossBB], [null, null, null, null, null]); assert.ok(a.judgement.choices.length > 1 && a.judgement.choices.every((x) => Number.isFinite(x.ev) && !x.chosen)); assert.match(a.judgement.words, /^You have skipped this question\. By the calculation (folding|calling|raising to [\d.]+ BB) is worth most here\.$/); assert.ok(a.judgement.words.includes(best.type.slice(0, 4)))
