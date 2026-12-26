@@ -1,0 +1,267 @@
+'use strict'
+// The page "Study library" (docs/design-6.14.md 3 and 4): the frame with its parts and the line of a calculation, and the list of the hands
+// with its filters, with what can be done with chosen hands, and with hands from a text. One hand and its review: library-review.test.js.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), { registerHooks } = require('node:module')
+const browser = require('./browser.js'), { FAILED_REQUEST } = browser, { until, still } = require('./library-service.js')
+
+registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
+
+const STILL = { reducedMotion: 'reduce' }, plain = (s) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+/** Without movement: the strict reader measures colours, and a button that can be pressed again must not be caught in the middle of its change. */
+const ui = (name, options, run) => browser.ui(name, { media: STILL, ...options }, run)
+const rows = async (d) => (await d.page.locator('.kept .open').allInnerTexts()).map(plain), entry = (d, i) => d.page.locator('.kept li').nth(i)
+/** Opens the page and waits for the list. */
+const open = async (d) => { await d.tab('library'); await d.page.waitForFunction(() => document.querySelector('.kept .open') || document.querySelector('.library-first').checkVisibility()) }
+const part = (d, name) => d.page.click('label:has(input[name=library-view][value=' + name + '])')
+/** The questions for the list, as the service got them. */
+const asked = (d) => d.f.requests.filter((r) => r.name === 'GET /api/library/hands').map((r) => r.query), posted = (d, name) => d.f.requests.filter((r) => r.name === 'POST /api/library/' + name).map((r) => r.body)
+const counts = (d, n) => d.page.waitForFunction((x) => document.querySelector('.library-head h2').textContent === x + ' hand' + (x === '1' ? '' : 's'), String(n))
+
+// ---- the frame
+
+ui('six parts: each one is made when it is opened for the first time, and only the open one can be seen', { scene: 'library' }, async (d) => {
+  assert.equal(await d.page.locator('.library > *').count(), 0, 'nothing is made before the page is opened'); await open(d)
+  assert.deepEqual(await d.page.locator('input[name=library-view]').evaluateAll((l) => l.map((x) => [x.value, x.parentElement.textContent])), [['hands', 'Hands'], ['review', 'Review'], ['explorer', 'Charts & explorer'], ['ranges', 'Ranges'], ['training', 'Training'], ['progress', 'Progress']])
+  assert.equal(await d.page.locator('.library > *').count(), 1); let n = 1
+  for (const name of ['review', 'explorer', 'ranges', 'training', 'progress']) { await part(d, name); assert.equal(await d.page.locator('.library > *').count(), ++n, name); assert.equal(await d.page.locator('.library > :visible').count(), 1, name); await d.clean(name) }
+  await part(d, 'hands'); assert.equal(await d.page.locator('.library > *').count(), n, 'a part is made once'); assert.equal(await d.page.locator('.kept .open').first().isVisible(), true)
+  // the part that was open is open again when the page comes back
+  await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.match(await d.text('.library > :visible'), /^Your own ranges/)
+})
+
+ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library', setup: (f) => { f.library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' } } }, async (d) => {
+  const line = '.library-work', { library } = d.f, begin = (text) => { library.add('compare', text, () => {}); d.f.push() }
+  await open(d); d.f.push(); await d.drawn(); assert.equal(await d.page.locator(line).isVisible(), false, 'old news')
+  begin('First work'); await d.says(line, 'First work'); library.work(0.4); d.f.push(); await d.page.waitForFunction(() => Math.abs(document.querySelector('.library-work progress').value - 0.4) < 0.001); await d.clean('a calculation')
+  await part(d, 'training'); assert.equal(await d.page.locator(line).isVisible(), true, 'it can be seen in every part')
+  library.finish(); d.f.push(); await d.says(line, 'Finished: first work.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'good'); await d.clean('it is over'); assert.equal(await d.page.locator(line + ' progress').isVisible(), false)
+  assert.equal(await d.page.locator('.library-status [role=status]').textContent(), 'Finished: first work.'); await d.page.click('#library-ended'); assert.equal(await d.page.locator(line).isVisible(), false)
+  // it was not possible: the reason; the next work takes its place
+  begin('Second work'); await d.says(line, 'Second work'); library.fail('The solver did not answer in time. Please try again.'); d.f.push(); await d.says(line, 'The solver did not answer in time.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'bad')
+  begin('Third work'); library.add('compare', 'Fourth work', () => {}); d.f.push(); await d.says(line, 'Third work')
+  await d.page.click('#library-cancel'); await d.says(line, 'Fourth work'); assert.deepEqual(posted(d, 'job/cancel').length, 1); await d.page.click('#library-cancel'); await d.says(line, 'Cancelled: fourth work.')
+  assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'info', 'what the user wanted is no fault'); assert.equal(library.job, null)
+  // a calculation that takes its time to end: it is told, and there is nothing more to press
+  library.slow = true; begin('Fifth work'); await d.page.click('#library-cancel'); await d.says(line, 'Cancelling'); assert.equal(await d.$('library-cancel').isDisabled(), true); await d.clean('cancelling'); library.over(false, 'Cancelled: fifth work.', true); d.f.push(); await d.says(line, 'Cancelled: fifth work.'); assert.equal(await d.page.locator(line + ' .mark').getAttribute('data-mark'), 'info')
+  library.problem = 'A part of the library could not be read. It was put aside.'; d.f.push(); await d.says('.library-status .problem', 'It was put aside.'); await d.clean('a problem')
+})
+
+ui('an app without the study library, or with a damaged one: the page says so and asks for nothing, and everything else works', { scene: 'history' }, async (d) => {
+  const about = () => d.f.requests.filter((r) => r.name.includes('/api/library')).length, lost = 'The study library could not be loaded. Press "Repair files". The tables still work.'
+  for (const [library, words] of [[undefined, 'Open "Check & repair" and press "Repair files". Everything else works.'], [null, 'Open "Check & repair"'], [{ hands: 0, rev: 0, job: null, last: null, problem: lost }, lost]]) {
+    d.f.patch = (x) => ({ ...x, library }); d.f.push(); await d.tab('library'); await d.says('.library-status .problem', words); assert.equal(await d.page.locator('#p-library .toolbar, .library').filter({ visible: true }).count(), 0); await d.clean('no library')
+    await d.tab('history'); await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.click('.hands .hand >> nth=0'); await d.page.locator('.player').waitFor(); assert.equal(await d.$('replay-keep').isVisible(), false, 'a hand cannot be kept'); await d.clean('the history without a library')
+  }
+  assert.equal(about(), 0)
+  // the files were repaired: it is there without opening the page again
+  await d.tab('library'); d.f.patch = null; d.f.library.fill(3); d.f.push(); await d.page.locator('.library-list').waitFor(); await counts(d, 3); assert.equal(await d.page.locator('.library-status .problem').isVisible(), false); await d.tab('history'); assert.equal(await d.$('replay-keep').isVisible(), true)
+})
+
+ui('Esc closes what is open first, and only the next press stops', { scene: 'library-playing', tables: 2 }, async (d) => {
+  await open(d); const esc = () => d.page.keyboard.press('Escape'), stops = () => d.posts().filter((p) => /emergency/.test(p)).length
+  await d.page.click('#library-add'); assert.equal(await d.$('add-text').isVisible(), true); await esc(); assert.equal(await d.$('add-text').isVisible(), false); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'library-add'); assert.equal(stops(), 0)
+  await entry(d, 0).locator('input').check(); await d.page.click('.library-tools .btn.quiet'); await d.says('.asking:not([hidden])', 'Delete 1 hand?'); await esc(); assert.equal(await d.page.locator('.library-tools .asking').isVisible(), false); assert.equal(stops(), 0)
+  await esc(); await d.says('#s-play dd', 'Emergency stop'); assert.equal(stops(), 1)
+})
+
+ui('the same state writes nothing, in every part', { scene: 'library' }, async (d) => {
+  await open(d); d.f.library.add('review', 'Work', () => 'Done.'); d.f.push(); await d.says('.library-work', 'Work'); await still(d)
+  await d.page.evaluate(() => { window.seen = []; new MutationObserver((l) => window.seen.push(...l.map((m) => m.type + ' ' + (m.attributeName || '') + ' ' + (m.target.className || m.target.parentElement?.className || m.target.tagName)))).observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }) })
+  for (const name of ['hands', 'review', 'explorer', 'ranges', 'training', 'progress']) {
+    await part(d, name); await still(d); await d.page.evaluate(() => { window.seen = [] })
+    for (let i = 0; i < 4; i++) { d.f.rev++; d.f.push(); await d.drawn() }
+    assert.deepEqual(await d.page.evaluate(() => window.seen), [], name)
+  }
+})
+
+// ---- the list
+
+ui('a hand in the list: star, cards, position, result, cards on the table, pot, tags and the largest mistake', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const list = d.f.library.hands, shown = await rows(d), num = (x) => (x < 0 ? '−' : x > 0 ? '+' : '') + Math.abs(x).toFixed(2); assert.equal(shown.length, 50)
+  for (const [i, h] of list.slice(0, 50).entries()) {
+    const s = d.f.library.summary(h), text = shown[i]
+    if (h.title) assert.ok(text.includes(h.title), text); assert.ok(text.includes(plain(h.text)), text); assert.ok(text.includes('Pot ' + s.potBB.toFixed(1) + ' BB'), text); assert.ok(text.includes(h.kind === 'cash' ? 'Cash game' : 'Tournament'), text); assert.ok(text.includes(h.players.length + ' players'), text)
+    assert.ok(text.includes({ simulator: 'Simulator', you: 'Played by you', import: 'Added from a text' }[h.origin]), text); for (const t of h.tags) assert.ok(text.includes('#' + t), text)
+    assert.ok(text.includes('Result ' + (s.hero ? num(s.hero.resultBB) + ' BB' : '–')), text); assert.ok(text.includes('Largest mistake ' + (s.loss === null ? 'not reviewed' : s.loss < 0.005 ? 'none' : s.loss.toFixed(2) + ' BB')), text)
+    assert.equal(await entry(d, i).locator('.mine .card').count(), s.hero ? 2 : 0); assert.equal(await entry(d, i).locator('.shared .card').count(), h.board.length); if (s.hero) assert.ok(text.includes(s.hero.position), text)
+    assert.equal(await entry(d, i).locator('.star').getAttribute('aria-pressed'), String(h.star))
+  }
+  assert.ok(list.some((h) => h.review) && shown.some((x) => /mistake \d/.test(x)), 'one of them was reviewed')
+  // the star is set and taken back in the list
+  const star = entry(d, 0).locator('.star'); assert.equal(await star.getAttribute('aria-pressed'), 'false'); await star.click(); await d.page.waitForFunction(() => document.querySelector('.kept .star').getAttribute('aria-pressed') === 'true'); assert.deepEqual(posted(d, 'hand/change'), [{ id: list[0].id, star: true }]); assert.equal(list[0].star, true)
+  await star.click(); await d.page.waitForFunction(() => document.querySelector('.kept .star').getAttribute('aria-pressed') === 'false'); assert.equal(list[0].star, false)
+})
+
+ui('search and filters: the service is asked for exactly this, the chips can be taken away, "Clear the filters" clears everything', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, last = () => { const { limit, ...q } = asked(d).at(-1); assert.equal(limit, '50'); return q }, now = async (q) => { const n = library.wanted(new URLSearchParams(q)).length; await counts(d, n); const got = last(); delete got.from; assert.deepEqual(got, { sort: 'newest', ...q }); return n }
+  assert.equal(await d.$('library-clear').isVisible(), false); await d.$('library-text').pressSequentially('look at', { delay: 15 }); const before = asked(d).length; assert.ok(await now({ text: 'look at' }) > 2); assert.ok(asked(d).length <= before + 1, 'typing does not ask for every letter'); await d.says('.library-filter summary', 'Filters (1 chosen)')
+  await d.page.click('#library-clear'); await counts(d, 64); assert.equal(await d.$('library-text').inputValue(), ''); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'library-text')
+  // marks with their numbers, several at once
+  const marks = await d.page.locator('#library-mark optgroup').evaluateAll((l) => l.map((g) => [g.label, [...g.children].map((o) => o.textContent)])); assert.deepEqual(marks.map(([g]) => g).sort(), ['End of the hand', 'Kind of pot', 'Last street', 'Position'])
+  const down = library.marks.find((m) => m.id === 'showdown'); assert.ok(marks.flatMap(([, l]) => l).includes('Showdown (' + down.hands + ')')); const place = library.marks.find((m) => m.group === 'Position')
+  await d.page.selectOption('#library-mark', 'showdown'); await now({ mark: 'showdown' }); await d.page.selectOption('#library-mark', place.id); await now({ mark: 'showdown,' + place.id }); assert.deepEqual((await d.page.locator('.chip').allInnerTexts()).map(plain), ['Showdown', place.name]); assert.equal(await d.page.locator('#library-mark option[value=showdown]').count(), 0, 'a chosen mark is not offered again')
+  await d.page.selectOption('#library-tag', 'river'); await now({ mark: 'showdown,' + place.id, tag: 'river' }); await d.clean('filters'); await d.page.getByRole('button', { name: 'Take away the mark Showdown' }).click(); await now({ mark: place.id, tag: 'river' }); await d.page.click('#library-clear'); await now({})
+  for (const [id, value, q] of [['kind', 'cash', { kind: 'cash' }], ['origin', 'import', { origin: 'import' }], ['loss', '0.5', { loss: '0.5' }]]) { await d.page.selectOption('#library-' + id, value); await now(q); await d.page.selectOption('#library-' + id, ''); await now({}) }
+  assert.ok(await d.page.locator('#library-origin option', { hasText: 'Added from a text (' + library.hands.filter((h) => h.origin === 'import').length + ')' }).count() === 1)
+  await d.page.click('.switch:has(#library-star)'); await now({ star: '1' }); await d.page.click('.switch:has(#library-star)'); await now({})
+  const day = new Date().setHours(0, 0, 0, 0); await d.page.selectOption('#library-days', '1'); await until(() => Number(last().from) === day); await d.says('.library-filter summary', 'Filters (1 chosen)'); await d.page.selectOption('#library-days', '7'); await until(() => Number(last().from) === day - 6 * 864e5)
+  await d.page.click('#library-clear'); await now({}); await d.$('library-text').fill('nothing like this'); await counts(d, 0); await d.says('.library-list .empty', 'No hand fits these filters.'); assert.equal(await d.page.locator('.library-tools').isVisible(), false); await d.clean('no hand fits')
+})
+
+ui('the order of the list, and pages of fifty hands', { scene: 'library', config: { hands: 120 } }, async (d) => {
+  await open(d); await counts(d, 120); const ids = () => d.page.locator('.kept li').evaluateAll((l) => l.map((x) => x.dataset.key)), { library } = d.f, want = (sort, from = 0) => library.wanted(new URLSearchParams({ sort })).slice(from, from + 50).map((h) => h.id), here = (list) => d.page.waitForFunction((x) => [...document.querySelectorAll('.kept li')].map((n) => n.dataset.key).join() === x, list.join())
+  assert.deepEqual(await d.page.locator('#library-sort option').evaluateAll((l) => l.map((o) => o.value)), ['newest', 'oldest', 'added', 'pot', 'won', 'lost', 'loss'])
+  for (const sort of ['oldest', 'added', 'pot', 'won', 'lost', 'loss', 'newest']) { await d.page.selectOption('#library-sort', sort); await here(want(sort)) }
+  const place = (text) => d.says('.library-head .row .label', text), press = (what) => d.page.click('#library-' + what); await place('1 to 50'); assert.equal(await d.$('library-back').isDisabled(), true)
+  await press('next'); await place('51 to 100'); await here(want('newest', 50)); await press('next'); await place('101 to 120'); assert.equal((await ids()).length, 20); assert.equal(await d.$('library-next').isDisabled(), true); await d.clean('the last page')
+  // everything on the last page is deleted: the page before it is shown. What was chosen on another page is not chosen any more.
+  await d.page.check('#library-all'); await d.says('.library-tools .tick', '20 hands chosen'); await press('back'); await place('51 to 100'); await d.says('.library-tools .tick', 'Choose all on this page'); await press('next'); await place('101 to 120')
+  await d.page.check('#library-all'); await d.page.click('.library-tools .btn.quiet'); await d.says('.asking:not([hidden])', 'Delete 20 hands? This cannot be undone.'); await d.page.locator('.library-tools .asking .btn', { hasText: 'Delete' }).click(); await counts(d, 100); await place('51 to 100'); assert.equal(library.hands.length, 100)
+  await d.page.selectOption('#library-sort', 'pot'); await place('1 to 50')
+})
+
+ui('chosen hands: review, delete with a question, and the keyboard keeps its place', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, [a, b, c] = library.hands.map((h) => h.id), acts = d.page.locator('.library-tools > .row').first(); assert.equal(await acts.isVisible(), false, 'nothing is chosen')
+  await entry(d, 0).locator('input').check(); await entry(d, 2).locator('input').check(); await d.says('.library-tools .tick', '2 hands chosen'); assert.equal(await d.$('library-all').evaluate((x) => x.indeterminate), true); await d.clean('two chosen')
+  await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); assert.deepEqual(posted(d, 'review'), [{ ids: [a, c], seat: 'hero' }]); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands.'); await d.page.waitForFunction(() => !/not reviewed/.test(document.querySelector('.kept li').textContent)); assert.ok(!(await rows(d))[0].includes('not reviewed'))
+  // some of them cannot be judged: which reasons there were is told, also when the user is in another part by then
+  await still(d); library.hands[2].hero = null; await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); await part(d, 'ranges'); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands. 1 hand was left out. This hand does not say which player you were. Choose a player first.'); await d.clean('one was left out')
+  // a hand that was only watched says of nobody that it was the user: everybody whose cards are known is judged there
+  await part(d, 'hands'); library.changed(); d.f.push(); await d.page.waitForFunction(() => document.querySelectorAll('.kept li')[2].querySelector('.seat-name').textContent === ''); const before = posted(d, 'review').length; await d.page.click('#library-review'); await until(() => posted(d, 'review').length === before + 2); assert.deepEqual(posted(d, 'review').slice(before), [{ ids: [a], seat: 'hero' }, { ids: [c], seat: 'all' }]); await d.says('.library-work', 'Reviewing a hand'); while (library.job) library.finish(); d.f.push(); await d.says('.library-work', /Finished: reviewing a hand\.$/); assert.equal(library.hands[2].review.seat, 'all')
+  assert.equal(await entry(d, 0).locator('input').isChecked(), true, 'they stay chosen')
+  await d.page.locator('.library-tools .btn.quiet').focus(); await d.page.keyboard.press('Enter'); await d.says('.asking:not([hidden])', 'Delete 2 hands?'); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Keep'); await d.page.keyboard.press('Enter'); assert.equal(library.hands.length, 64)
+  await d.page.keyboard.press('Enter'); await d.page.keyboard.press('Shift+Tab'); await d.page.keyboard.press('Enter'); await counts(d, 62); assert.deepEqual(posted(d, 'hand/delete'), [{ ids: [a, c] }]); assert.equal(library.hands[0].id, b); assert.equal(await d.page.evaluate(() => document.activeElement.className), 'open', 'the focus stands on the list'); assert.equal(await acts.isVisible(), false)
+})
+
+ui('the list with the keyboard: one stop, up and down through the hands, left and right to star and box', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const at = () => d.page.evaluate(() => { const e = document.activeElement, li = e.closest('.kept li'); return li ? [[...li.parentElement.children].indexOf(li), e.className || e.type] : e.id || e.tagName }), key = (k) => d.page.keyboard.press(k)
+  assert.equal(await d.page.locator('.kept :is(input, button):not([tabindex])').count(), 1); await d.$('library-save-json').focus(); await key('Tab'); assert.deepEqual(await at(), [0, 'open']); await key('Tab'); assert.equal(await d.page.evaluate(() => !!document.activeElement.closest('.kept')), false, 'one stop'); await key('Shift+Tab')
+  for (const [k, want] of [['ArrowDown', [1, 'open']], ['ArrowLeft', [1, 'star']], ['ArrowDown', [2, 'star']], ['ArrowLeft', [2, 'checkbox']], ['ArrowLeft', [2, 'checkbox']], ['End', [49, 'checkbox']], ['Home', [0, 'checkbox']], ['ArrowRight', [0, 'star']], ['ArrowUp', [0, 'star']]]) { await key(k); assert.deepEqual(await at(), want, k) }
+  await key('ArrowLeft'); await key('Space'); await d.says('.library-tools .tick', '1 hand chosen'); await key('ArrowRight'); await key('ArrowRight'); const { id } = d.f.library.hands[0]; await key('Enter'); await d.page.waitForFunction(() => document.querySelector('input[name=library-view]:checked').value === 'review'); assert.ok(id)
+})
+
+ui('files: the chosen hands, or everything the filters show, in three forms', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, file = async (form) => { const [got] = await Promise.all([d.page.waitForEvent('download'), d.page.click('#library-save-' + form)]); return { name: got.suggestedFilename(), ids: fs.readFileSync(await got.path(), 'utf8').split('\n').filter(Boolean) } }
+  const everything = await file('json'); assert.equal(everything.name, 'EightMax-hands.json'); assert.deepEqual(everything.ids, library.hands.map((h) => h.id)); await d.says('.library-tools .fine', 'EightMax-hands.json was saved in your Downloads folder.')
+  await d.page.selectOption('#library-origin', 'import'); await counts(d, library.hands.filter((h) => h.origin === 'import').length); const csv = await file('csv'); assert.equal(csv.name, 'EightMax-hands.csv'); assert.deepEqual(csv.ids, library.hands.filter((h) => h.origin === 'import').map((h) => h.id))
+  await entry(d, 1).locator('input').check(); const text = await file('text'); assert.equal(text.name, 'EightMax-hands.txt'); assert.deepEqual(text.ids, [csv.ids[1]])
+})
+
+// ---- hands from a text, the empty library, the page History
+
+ui('hands from a text: what was added, what was there already, what could not be read and why', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await counts(d, 64); await d.page.click('#library-add'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'add-text'); assert.equal(await d.page.locator('.library-list').isVisible(), false); await d.clean('the text')
+  await d.page.click('#add-send'); await d.says('#add-problem', 'Paste the text of a finished hand first, or choose a file.'); assert.equal(posted(d, 'import').length, 0); assert.equal(await d.$('add-text').getAttribute('aria-invalid'), 'true')
+  await d.page.fill('#add-text', 'hand\nsame\nnot a hand\nhand\n\nnothing either'); await d.page.click('#add-send'); await d.says('.library-add .note', '2 hands were added, 1 hand was in the library already and 2 parts of the text could not be used.')
+  assert.deepEqual((await d.page.locator('.left-out li').allInnerTexts()).map(plain), ['Line 3 This is not the beginning of a hand.', 'Line 6 This is not the beginning of a hand.']); await d.clean('the result'); assert.notEqual(await d.$('add-text').inputValue(), '', 'what could not be read can be corrected')
+  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.says('.library-add .note', '1 hand was added.'); assert.equal(await d.page.locator('.left-out li').count(), 0); assert.equal(await d.$('add-text').inputValue(), '')
+  await d.page.fill('#add-text', '\n\n .\n'); d.f.library.read = () => ({}); await d.page.click('#add-send'); await d.says('.library-add .note', 'No hand was found in this text.'); assert.notEqual(await d.$('add-text').inputValue(), ''); assert.equal(await d.$('add-show').isVisible(), false); delete d.f.library.read
+  d.f.library.refuse['POST /api/library/import'] = 'The library is full. Delete hands that you do not need any more.'; await d.page.click('#add-send'); await d.says('#add-problem', 'The library is full.'); await d.says('.library-add .problem', 'The library is full.'); d.f.library.refuse = {}
+  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); assert.match((await rows(d))[0], /Added from a text/)
+})
+
+ui('hands from files: several at once, with other letters, and some that cannot be used', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await counts(d, 64); await d.page.click('#library-add'); const wide = Buffer.concat([Buffer.from([255, 254]), Buffer.from('hand\r\nZürich\r\n', 'utf16le')]), old = Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from('\nhand\nhand\n')])
+  await d.page.setInputFiles('#add-file', [{ name: 'wide.txt', mimeType: 'text/plain', buffer: wide }, { name: 'old.txt', mimeType: 'text/plain', buffer: old }]); await d.says('.library-add .note', '3 hands were added and 2 parts of the text could not be used.')
+  assert.deepEqual(posted(d, 'import').map((x) => x.text), ['hand\r\nZürich\r\n', 'café\nhand\nhand\n']); assert.deepEqual((await d.page.locator('.left-out b').allInnerTexts()).map(plain), ['wide.txt, line 2', 'old.txt, line 1'])
+  // what was added before the one that is too large stays, and is told
+  await d.page.setInputFiles('#add-file', [{ name: 'good.txt', mimeType: 'text/plain', buffer: Buffer.from('hand\n') }, { name: 'huge.txt', mimeType: 'text/plain', buffer: Buffer.alloc(4000001, 'a') }]); await d.says('#add-problem', '"huge.txt" is larger than 4 MB. Divide it, and add the parts one after the other.'); await d.says('.library-add .note', '1 hand was added.'); assert.equal(posted(d, 'import').length, 3)
+  // files that cannot be used do not keep the others from being read; the text field has nothing to do with it
+  await d.page.evaluate(() => { const real = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { return this.name === 'locked.txt' ? Promise.reject(new DOMException('in use', 'NotReadableError')) : real.call(this) } }); const some = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+  await d.page.setInputFiles('#add-file', [some('empty.txt', ' \r\n'), some('locked.txt', 'hand'), some('huge.txt', 'a'.repeat(4000001)), some('last.txt', 'hand\nhand\n')]); await d.says('.library-add .note', '2 hands were added.'); assert.equal(posted(d, 'import').length, 4); assert.equal(await d.$('add-text').getAttribute('aria-invalid'), null); await d.clean('files that cannot be used')
+  assert.equal(await d.text('#add-problem'), '"empty.txt" is empty. "locked.txt" could not be read. Perhaps another program is using it. Close that program and try again. "huge.txt" is larger than 4 MB. Divide it, and add the parts one after the other.')
+  // without the app it makes no sense to go on
+  await d.page.route('**/api/library/import', (r) => r.abort()); await d.page.setInputFiles('#add-file', [some('one.txt', 'hand'), some('two.txt', 'hand')]); await d.says('#add-problem', /^The app did not answer\. Please try again in a moment\.$/); assert.equal(await d.text('.library-add .note'), ''); await d.page.unroute('**/api/library/import')
+  await d.page.click('#add-back'); await counts(d, 70)
+})
+
+ui('the empty library says what to do first', { scene: 'idle' }, async (d) => {
+  await open(d); await d.says('.library-first', 'The library is empty'); await d.clean('empty'); for (const part of ['.library-filter', '.library-list']) assert.equal(await d.page.locator(part).isVisible(), false)
+  await d.page.click('#library-first-add'); assert.equal(await d.$('add-text').isVisible(), true); await d.page.click('#add-back'); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'library-first-add')
+  await d.page.click('#library-history'); assert.equal(await d.$('p-history').isVisible(), true); await d.tab('library')
+  await d.page.click('#library-first-add'); await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.says('.library-add .note', '1 hand was added.'); await d.page.click('#add-back'); await counts(d, 1); assert.equal(await d.page.locator('.library-first').isVisible(), false)
+  // the last hand is deleted: the first steps are there again
+  await entry(d, 0).locator('input').check(); await d.page.click('.library-tools .btn.quiet'); await d.page.locator('.library-tools .asking .btn', { hasText: 'Delete' }).click(); await d.says('.library-first', 'The library is empty')
+})
+
+ui('a hand of the page History is kept in the library, once, and can be opened there', { scene: 'history', allow: FAILED_REQUEST }, async (d) => {
+  await d.tab('history'); await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.waitForFunction(() => document.querySelectorAll('#replay-session option').length > 2); const session = d.f.sessions()[2].id; await d.page.selectOption('#replay-session', session); await d.page.waitForFunction(() => document.querySelectorAll('.hands .hand').length > 5); assert.equal(await d.$('replay-keep').isVisible(), false, 'no hand is on the table')
+  const shown = (s) => d.page.waitForFunction((x) => document.querySelector('.player-head h2').textContent === x, s), name = (n) => d.page.locator('.hands .hand').nth(n).evaluate((b) => 'Table ' + b.dataset.key.replace('/', ', hand '))
+  const [first, second] = [await name(2), await name(4)]; await d.page.locator('.hands .hand').nth(2).click(); await shown(first); await d.$('replay-keep').focus(); await d.page.keyboard.press('Enter'); await d.$('replay-kept').waitFor(); assert.equal(await d.page.evaluate(() => document.activeElement.id), 'replay-kept'); await d.clean('kept')
+  const [, table, hand] = /Table (\d+), hand (\d+)/.exec(first).map(Number); assert.deepEqual(posted(d, 'hand/keep'), [{ session, table, hand }]); assert.equal(d.f.library.hands.length, 1); assert.equal(d.f.library.hands[0].hand, hand)
+  // another hand is not kept yet; the first one again: the same place in the library
+  await d.page.locator('.hands .hand').nth(4).click(); await shown(second); assert.equal(await d.$('replay-keep').isVisible(), true); assert.equal(await d.$('replay-kept').isVisible(), false)
+  d.f.refuse['POST /api/library/hand/keep'] = 'The library is full. Delete hands that you do not need any more.'; await d.page.click('#replay-keep'); await d.says('#notes', 'The library is full.'); assert.equal(await d.$('replay-keep').isVisible(), true); d.f.refuse = {}
+  await d.page.locator('.hands .hand').nth(2).click(); await shown(first); await d.page.click('#replay-keep'); await d.$('replay-kept').waitFor(); assert.equal(d.f.library.hands.length, 1)
+  await d.page.click('#replay-kept'); assert.equal(await d.$('p-library').isVisible(), true); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'review'); await part(d, 'hands'); await counts(d, 1)
+})
+
+// ---- when something goes wrong
+
+ui('late answers never take the place of newer ones; without a connection the list stays, and it goes on by itself', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await counts(d, 64); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r })
+  d.f.answer = async (req, res) => { if (req.url.includes('origin=you')) await gate; return real(req, res) }      // the answer comes when the newer one has long been there
+  await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); const late = d.page.waitForResponse((r) => r.url().includes('origin=you')); free(); await (await late).finished(); await still(d); await counts(d, n)
+  // something changed in the library: the open list asks again by itself, the closed one does not
+  const before = asked(d).length; d.f.library.hands.find((h) => h.origin === 'import').title = 'Changed by another window'; d.f.library.changed(); d.f.push(); await d.says('.kept', 'Changed by another window'); assert.equal(asked(d).length, before + 1)
+  await d.tab('help'); d.f.library.changed(); d.f.push(); await d.drawn(); await d.page.waitForTimeout(400); assert.equal(asked(d).length, before + 1); await d.tab('library'); await until(() => asked(d).length > before + 1); await still(d); assert.equal(asked(d).length, before + 2)
+  await d.f.vanish(); await d.page.waitForFunction(() => document.documentElement.dataset.link === 'lost'); await d.page.selectOption('#library-origin', ''); await d.says('.library-list .problem', 'The app did not answer.'); assert.equal((await rows(d)).length, n); await d.f.comeBack(); await counts(d, 64); assert.equal(await d.page.locator('.library-list .problem').isVisible(), false)
+})
+
+ui('missing, unknown and wrong data never break the list', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); const { library } = d.f, real = library.answer.bind(library), wrongs = [undefined, null, 'text', -7, [], {}, true, '<b>x</b>'], paths = []
+  const good = { 'GET /api/library': real('GET /api/library', new URLSearchParams()), 'GET /api/library/hands': real('GET /api/library/hands', new URLSearchParams({ limit: 3 })) }
+  const walk = (name, x, at) => { if (at.length) paths.push([name, at]); if (at.length < 4 && x && typeof x === 'object') for (const k of Array.isArray(x) ? ['0'] : Object.keys(x)) walk(name, x[k], [...at, k]) }; for (const [name, x] of Object.entries(good)) walk(name, x, [])
+  let next = null; library.answer = (name, q, b) => { if (!good[name]) return real(name, q, b); const out = structuredClone(good[name]); if (next && next[0] === name) { let o = out; for (const k of next[1].slice(0, -1)) o = o[k]; if (next[2] === undefined) delete o[next[1].at(-1)]; else o[next[1].at(-1)] = next[2] } return out }
+  let n = 0; for (const [name, at] of paths) for (const wrong of wrongs) { next = [name, at, wrong]; await d.page.evaluate(() => { const box = document.querySelector('#library-sort'); box.dispatchEvent(new Event('change')) }); n++; if (n % 6 === 0) await d.page.waitForTimeout(12) }
+  next = null; await d.page.selectOption('#library-sort', 'oldest'); await d.page.waitForFunction(() => document.querySelectorAll('.kept li').length === 3); assert.ok(n > 200, String(n)); assert.equal(await d.page.locator('.kept b b').count(), 0); await d.clean('after odd data')
+})
+
+// ---- windows of every size
+
+const LOOKS = { hands: async () => {}, 'some chosen': async (d) => { await d.page.check('#library-all') }, 'the question before deleting': async (d) => { await d.page.check('#library-all'); await d.page.click('.library-tools .btn.quiet') }, 'hands from a text': async (d) => { await d.page.click('#library-add'); await d.page.fill('#add-text', 'hand\nsame\n' + 'nothing\n'.repeat(30)); await d.page.click('#add-send'); await d.page.locator('.left-out li').first().waitFor() } }
+for (const [width, height] of [[640, 360], [683, 467], [853, 480], [1024, 576], [1101, 621], [1101, 800], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]]) ui(width + ' x ' + height + ': the list and what belongs to it, from top to bottom', { scene: 'library', size: { width, height } }, async (d) => {
+  for (const [what, look] of Object.entries(LOOKS)) {
+    await d.scene('library'); await d.tab('library'); await part(d, 'hands'); if (await d.$('add-back').isVisible()) await d.page.click('#add-back'); await counts(d, 64); if (width <= 1100) await d.page.evaluate(() => { document.querySelector('.library-filter details').open = true }); await look(d); await d.drawn()
+    const where = width + ' x ' + height + ', ' + what; await d.clean(where)
+    for (let i = 1; i <= 3; i++) { await d.page.evaluate((x) => { for (const e of [document.scrollingElement, ...document.querySelectorAll('main, .scroll')]) if (e.scrollHeight > e.clientHeight + 1) e.scrollTop = (e.scrollHeight - e.clientHeight) * x / 3 }, i); await d.clean(where + ', scrolled ' + i + ' of 3') }
+    await d.page.evaluate(() => { for (const e of [document.scrollingElement, ...document.querySelectorAll('main, .scroll')]) e.scrollTop = 0 })
+  }
+})
+
+// Every hand of this text takes a little more than one MB, so three of them fit into a request.
+ui('a file that is too large for one request is read in parts, each with whole hands; the lines are those of the file', { scene: 'library' }, async (d) => {
+  await open(d); await counts(d, 64); await d.page.click('#library-add'); const room = (' '.repeat(999) + '\n').repeat(1010), big = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'hand #' + i + '\n' + room + (i === 5 ? 'nothing\n' : '') + '\n').join(''), at = big.split('\n').indexOf('nothing') + 1, sent = () => posted(d, 'import').map((x) => x.text)
+  await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', '8 hands were added and 1 part of the text could not be used.')
+  assert.deepEqual(sent().map((x) => x.match(/hand #\d/g)), [['hand #1', 'hand #2', 'hand #3'], ['hand #4', 'hand #5', 'hand #6'], ['hand #7', 'hand #8']]); assert.equal(sent().join(''), big); assert.deepEqual((await d.page.locator('.left-out li').allInnerTexts()).map(plain), ['big.txt, line ' + at.toLocaleString('en-US') + ' This is not the beginning of a hand.'])
+  // while it is read, the page says how far it is
+  let free, n = 0; const gate = new Promise((r) => { free = r }), answer = d.f.answer.bind(d.f); d.f.answer = async (req, res) => { if (req.url.endsWith('/import') && ++n === 2) await gate; return answer(req, res) }
+  await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', 'Part 2 of 3 of "big.txt" is being read.'); await d.clean('a large file'); assert.equal(await d.$('add-send').isDisabled(), true, 'one after the other'); free(); await d.says('.library-add .note', '8 hands were added'); await d.page.waitForFunction(() => !document.getElementById('add-send').disabled)
+  // another kind of file: after the first part it is clear that nothing can be used
+  d.f.library.read = () => ({ added: 0, same: 0, skipped: [{ line: 1, reason: 'No hand was found here.' }], ids: [] }); const before = sent().length; await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await d.says('.library-add .note', '1 part of the text could not be used.'); assert.equal(sent().length, before + 1)
+})
+
+test('a large text is cut only where a hand begins, and nothing gets lost', async () => {
+  const { cut } = await import('../../app/ui/library.js'), size = (x) => Buffer.byteLength(x), hand = (i) => 'Hand #' + i + ': Hold\'em\r\nSeat 1: Zoë (100 in chips)\r\n\r\nHand 7 has 15 seconds left to act\r\n\r\n\r\n', text = Array.from({ length: 50 }, (_, i) => hand(i + 1)).join('')
+  assert.deepEqual(cut(text), [{ text, line: 0, bytes: size(text) }]); const parts = cut(text, 1000); assert.ok(parts.length > 4); assert.equal(parts.map((x) => x.text).join(''), text); for (const p of parts) { assert.equal(size(p.text), p.bytes); assert.ok(p.bytes <= 1000 && p.text.startsWith('Hand #'), p.text.slice(0, 40)); assert.equal(text.split('\n')[p.line], p.text.split('\n')[0]) }
+  // other programs name the number of the hand in other words, or in the second line; what stands behind an empty line inside a hand is no beginning
+  for (const head of ['Game started at: 2023/11/15 10:00\nGame ID: 77 1/2', 'Hand history for game 123456789', '***** Hand no. 12 *****', 'Game Number: 12', 'Hand 20231115: x', 'Some Room Game #AB12-3', 'Hand history #5']) { const one = head + '\nSeat 1: a\n\ngame 12 folds\n \n\nTotal 100\n\n', all = cut(one.repeat(30), 300); assert.ok(all.length > 5, head); for (const p of all) assert.ok(p.text.startsWith(head), head + ' | ' + p.text.slice(0, 40)) }
+  // the file of the app: a hand in each line, and lines that look like the beginning of a hand mean nothing there
+  const own = '{"format":"x","hands":[\n' + Array.from({ length: 40 }, (_, i) => JSON.stringify({ id: i, note: 'é\u20ac\u{1f0a1}'.repeat(8) })).join(',\n') + '\n]}\n', some = cut(own, 300); assert.ok(some.length > 5); assert.equal(some.map((x) => x.text).join(''), own); for (const p of some) { assert.equal(size(p.text), p.bytes); assert.ok(p.bytes <= 300); assert.equal(own.split('\n')[p.line], p.text.split('\n')[0]) }
+  // no place to cut, or a hand that is too large itself: it stays in one piece, and the page refuses it
+  assert.deepEqual(cut('a'.repeat(500), 100), [{ text: 'a'.repeat(500), line: 0, bytes: 500 }]); assert.deepEqual(cut(''), [{ text: '', line: 0, bytes: 0 }]); const odd = cut(hand(1) + '\r\nHand #2: x\r\n' + 'b'.repeat(300) + '\r\n\r\n' + hand(3), 200); assert.deepEqual(odd.map((x) => /#(\d)/.exec(x.text)[1]), ['1', '2', '3']); assert.ok(size(odd[1].text) > 200)
+})
+
+test('what a file says is read in every usual way of writing letters', async () => {
+  const { decode } = await import('../../app/ui/library.js'), bytes = (s, kind) => new Uint8Array(Buffer.from(s, kind))
+  assert.equal(decode(bytes('Ä 10 €', 'utf8')), 'Ä 10 €'); assert.equal(decode(new Uint8Array([255, 254, ...bytes('Ä 1', 'utf16le')])), 'Ä 1'); assert.equal(decode(new Uint8Array([254, 255, 0, 196, 0, 49])), 'Ä1'); assert.equal(decode(new Uint8Array([0x80, 0x31, 0xe4])), '€1ä'); assert.equal(decode(new Uint8Array([])), '')
+})
+
+ui('the styles of the library change nothing on the other pages', { scene: 'history', tables: 2 }, async (d) => {
+  const looks = () => d.page.evaluate(() => { const sheet = document.querySelector('link[href="/library.css"]').sheet, of = ['display', 'position', 'width', 'height', 'margin', 'padding', 'color', 'backgroundColor', 'border', 'borderRadius', 'font', 'gap', 'gridTemplateColumns', 'gridTemplateRows', 'alignItems', 'justifyContent', 'textAlign', 'overflow', 'opacity', 'visibility'], all = [...document.querySelectorAll('body *')].filter((e) => !e.closest('#p-library, svg') && e.checkVisibility()), read = () => all.map((e) => { const s = getComputedStyle(e); return of.map((p) => s[p]).join('|') })
+    const on = read(); sheet.disabled = true; const off = read(); sheet.disabled = false; return { n: all.length, other: all.filter((_, i) => on[i] !== off[i]).map((e) => e.tagName + '.' + e.className + ' "' + e.textContent.trim().slice(0, 30) + '"').slice(0, 5) } })
+  const check = async (where) => { const { n, other } = await looks(); assert.ok(n > 40, where + ' ' + n); assert.deepEqual(other, [], where) }
+  await d.tab('library'); for (const name of ['play', 'performance', 'platform', 'study', 'repair', 'help', 'history']) { await d.tab(name); await d.drawn(); await check(name) }
+  await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.locator('.hands .hand').first().click(); await d.page.locator('.replay .player').waitFor(); await check('the replay')
+  await d.scene('idle'); await d.tab('play'); await d.page.evaluate(() => { for (const x of document.querySelectorAll('details')) x.open = true }); await check('the settings, everything open'); await d.scene('your-turn'); await check('the seat of the user')
+})

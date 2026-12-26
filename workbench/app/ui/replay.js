@@ -1,11 +1,12 @@
-// Finished hands once more, step by step: the list of the hands of a session, and a table with the buttons of a player.
+// Finished hands once more, step by step: the list of the hands of a session, and beside it the player (player.js) with one of them.
 // A hand is asked for once and then belongs to this page, so it does not matter what the tables play meanwhile.
-import { DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, get } from './kit.js'
+import { DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, get, post, press } from './kit.js'
 import { KIND } from './setup.js'
-import { DecisionView } from './decision.js'
-import { TableView, Story, fitted, stakes } from './table.js'
+import { createPlayer } from './player.js'
+import { hasLibrary } from './library.js'
+export { without } from './player.js'
 
-const PAGE = 50, MOST = 1000, STEP_MS = 1500, AGAIN_MS = 2500      // hands: more with every press on "More", and at most; how long the player shows a step; how often a list that grows is asked for again
+const PAGE = 50, MOST = 1000, AGAIN_MS = 2500      // hands: more with every press on "More", and at most; how often a list that grows is asked for again
 
 /** "Now: practice hands, 4 tables, 8 players", "yesterday, 18:20: bot platform" */
 export function sessionName(session) {
@@ -13,21 +14,13 @@ export function sessionName(session) {
   return (s.current ? 'Now' : moment(s.startedAt)) + ': ' + kind.filter(Boolean).join(', ')
 }
 
-/** What stands in the place of the values at a step without a decision: [headline, sentence] */
-export function without(frame) {
-  const f = obj(frame), acted = arr(f.actions).length
-  if (f.status === 'result') return ['The hand is over', str(obj(f.result).text, 'It has no winner') + '.']
-  if (f.status === 'dealing') return acted ? ['No more decisions', 'Nobody can bet any more, so the missing cards are dealt.'] : ['The hand begins', 'The next step shows the first action and what the solver thought about it.']
-  return ['No values for this step', 'What the solver thought here was not kept.']
-}
-
 const keyOf = (h) => h.table + '/' + h.hand, asText = (hand) => '/api/replay?session=' + encodeURIComponent(hand.session) + (num(hand.table) === null ? '' : '&table=' + hand.table) + '&hand=' + hand.hand
 
-/** The part of the page "History" that shows hands again: { choice, node, show(yes), open({ session, table, hand }), update(state) }. online(): is there a connection to the app? */
-export function createReplay({ online }) {
+/** The part of the page "History" that shows hands again: { choice, node, show(yes), open({ session, table, hand }), update(state) }. online(): is there a connection to the app? library(id): shows a hand that was kept in the study library. */
+export function createReplay({ online, tell, library }) {
   let sessions = [], picked = null, tableNo = 0, hands = [], total = 0, wanted = PAGE      // the list. picked: an earlier session that you chose; null stands for the present one
   let visible = false, asked = 0, asking = false, last = 0, was = null, due = true         // asked: only the answer to the newest question counts. due: there may be a new session
-  let wish = 0, chosen = null, shown = null, at = 0, timer = null                          // the player. chosen: the hand you asked for; shown: the same with its steps
+  let wish = 0, chosen = null                                                              // chosen: the hand you asked for. The player has the one that is there already
 
   // ---- the parts
 
@@ -37,15 +30,15 @@ export function createReplay({ online }) {
   const more = el('button', { type: 'button', class: 'btn', id: 'replay-more', 'data-busy': 'Loading', hidden: true, onclick: () => { wanted = Math.min(MOST, wanted + PAGE); attr(more, 'aria-busy', 'true'); load() } }, el('span', { class: 'say' }, 'More')), enough = el('p', { class: 'hint', hidden: true }, 'The list ends here. "Previous hand" beside the table goes further back.')
   const scroll = el('div', { class: 'scroll' }, list, more, enough)
 
-  const view = new TableView({ foot: false }), stage = el('div', { class: 'detail-stage' }, view.node), fit = fitted(stage, view), title = el('h2'), note = el('p', { class: 'note', role: 'status' }), step = el('p', { class: 'hint' })
-  const button = (id, name, drawing, run, about, after) => el('button', { type: 'button', class: 'btn' + (after ? ' after' : ''), id: 'replay-' + id, title: about || null, onclick: run }, icon(drawing), el('span', {}, name))      // after: the arrow stands behind the word
-  const earlier = button('earlier', 'Previous hand', 'back', () => other('previous')), later = button('later', 'Next hand', 'next', () => other('next'), null, true)
-  const first = button('first', 'First', 'first', () => go(0), 'To the beginning of the hand'), back = button('back', 'Back', 'back', () => go(at - 1), 'One step back. Key: arrow left'), play = button('play', 'Play', 'start', () => (timer ? stop() : begin()), 'One step after the other')
-  const next = button('next', 'Next', 'next', () => go(at + 1), 'One step on. Key: arrow right', true), end = button('last', 'Last', 'last', () => go(Infinity), 'To the end of the hand', true)
-  const player = el('section', { class: 'player', 'aria-label': 'The hand step by step', hidden: true }, el('div', { class: 'player-head' }, earlier, title, later), stage, el('div', { class: 'player-bar' }, el('div', {}, note, step), el('div', { class: 'steps', role: 'group', 'aria-label': 'Steps of the hand' }, first, back, play, next, end)))
-  const decision = new DecisionView(), bets = el('p', { class: 'tour' }), story = new Story(), side = el('div', { class: 'detail-side', hidden: true }, el('section', { 'aria-label': 'The decision of this step' }, decision.node), el('section', { 'aria-label': 'The hand so far' }, bets, el('h3', {}, 'What happened so far'), story.node))
+  const player = createPlayer({ id: 'replay', other: (way) => other(way) }), side = el('div', { class: 'detail-side', hidden: true }, player.decision, player.story)
   const refused = el('p', { class: 'problem', id: 'replay-refused', role: 'alert' }), nothing = el('p', { class: 'empty' }, 'Choose a hand from the list. It is shown here step by step, with all cards and what the solver thought.'), empty = el('div', { class: 'player-empty' }, refused, nothing)
-  const node = el('div', { class: 'replay', hidden: true }, el('section', { class: 'panel', 'aria-label': 'Choose a hand' }, count, problem, none, scroll), empty, player, side), choice = el('div', { class: 'row', hidden: true }, session.node, table.node)
+  const node = el('div', { class: 'replay', hidden: true }, el('section', { class: 'panel', 'aria-label': 'Choose a hand' }, count, problem, none, scroll), empty, player.node, side), choice = el('div', { class: 'row', hidden: true })
+
+  // the history deletes its oldest files by itself; what is kept in the study library stays
+  let kept = null, can = false      // kept: { hand, id }: the hand on the table is in the library already. can: there is a library
+  const keep = el('button', { type: 'button', class: 'btn', id: 'replay-keep', 'data-busy': 'Keeping', hidden: true, onclick: () => press(keep, async () => { const { hand } = player, { id } = obj(await post('/api/library/hand/keep', { session: hand.session, table: hand.table, hand: hand.hand })), here = document.activeElement === keep; if (!str(id)) throw new AppError('no-id', 'The hand could not be kept. Please try again.'); kept = { hand, id }; draw(); if (here && !there.hidden) there.focus() }, tell) }, icon('star'), el('span', { class: 'say' }, 'Keep in the library'))
+  const there = el('button', { type: 'button', class: 'btn', id: 'replay-kept', hidden: true, onclick: () => library(kept.id) }, icon('starred'), el('span', {}, 'Show it in the library')), told = el('p', { class: 'sr', role: 'status' })
+  choice.append(session.node, table.node, keep, there); node.append(told)
 
   // ---- the sessions and their hands
 
@@ -100,45 +93,26 @@ export function createReplay({ online }) {
 
   /** Until the new hand is there, the one before stays on the page. */
   async function open(hand) {
-    const mine = ++wish; stop(); chosen = hand; mark(); attr(node, 'aria-busy', 'true'); let found = null
+    const mine = ++wish; player.stop(); chosen = hand; mark(); attr(node, 'aria-busy', 'true'); let found = null
     try { found = obj(await get(asText(hand))); if (!arr(found.frames).length) throw new Error('This hand could not be shown. Choose another one.') } catch (e) { found = null; if (mine === wish) put(refused, e.message) }
     if (mine !== wish) return
-    attr(node, 'aria-busy', null); at = 0; shown = found && { ...hand, frames: found.frames, title: str(found.title, 'Hand ' + whole(hand.hand)), previous: num(found.previous), next: num(found.next) }; if (found) put(refused, '')
-    draw(); intoView(found ? player : empty)
+    attr(node, 'aria-busy', null); player.set(found && { ...hand, frames: found.frames, title: str(found.title, 'Hand ' + whole(hand.hand)), previous: num(found.previous), next: num(found.next) }); if (found) put(refused, '')
+    draw(); intoView(found ? player.node : empty)
   }
   /** A hand that was the newest when it was opened may have a next one by now: the list knows it. */
-  const beside = (way) => shown[way] ?? (way === 'next' ? hands.filter((h) => h.table === shown.table && h.hand > shown.hand && shown.session === about().id).reduce((a, h) => Math.min(a, h.hand), Infinity) : Infinity)
-  const other = (way) => { const hand = shown && beside(way); if (Number.isFinite(hand)) open({ session: shown.session, table: shown.table, hand }) }
-
-  const lastStep = () => shown.frames.length - 1
-  function go(to) { stop(); at = Math.max(0, Math.min(to, lastStep())); draw() }
-  function stop() { clearInterval(timer); timer = null; if (shown) draw() }
-  function begin() { if (at === lastStep()) at = 0; timer = setInterval(() => { if (++at === lastStep()) stop(); else draw() }, STEP_MS); draw() }
-
-  /** A button that cannot be used now only looks so: if it were switched off, the keyboard would lose its place. */
-  const can = (button, yes) => attr(button, 'aria-disabled', yes ? null : 'true'), reach = () => { if (shown) { can(earlier, Number.isFinite(beside('previous'))); can(later, Number.isFinite(beside('next'))) } }
-  function draw() {
-    show(player, !!shown); show(side, !!shown); show(empty, !shown); show(refused, !!refused.textContent); show(nothing, !refused.textContent)
-    if (!shown) return
-    const frame = obj(shown.frames[at])
-    put(title, shown.title); reach()
-    view.update(frame, { showCards: true }); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + shown.frames.length)
-    can(first, at > 0); can(back, at > 0); can(next, at < lastStep()); can(end, at < lastStep()); setIcon(play.firstChild, timer ? 'pause' : 'start'); put(play.lastChild, timer ? 'Pause' : 'Play')
-    decision.update(frame.decision, frame, ...without(frame)); put(bets, stakes(frame) + '.'); story.update(frame)
-  }
-  document.addEventListener('keydown', (e) => {
-    const to = { ArrowLeft: at - 1, ArrowRight: at + 1 }[e.key]
-    if (to === undefined || !visible || !shown || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target.closest('input, select, textarea, [role=tab]')) return
-    e.preventDefault(); go(to)
-  })
+  const beside = (way) => { const h = player.hand; return h[way] ?? (way === 'next' ? hands.filter((x) => x.table === h.table && x.hand > h.hand && h.session === about().id).reduce((a, x) => Math.min(a, x.hand), Infinity) : Infinity) }
+  const other = (way) => { const h = player.hand, hand = h && beside(way); if (Number.isFinite(hand)) open({ session: h.session, table: h.table, hand }) }
+  const reach = () => { if (player.hand) player.reach({ previous: Number.isFinite(beside('previous')), next: Number.isFinite(beside('next')) }) }
+  function draw() { const none = !player.hand; show(side, !none); show(empty, none); show(refused, !!refused.textContent); show(nothing, !refused.textContent); reach(); const mine = !none && kept?.hand === player.hand; show(keep, !none && !mine && can); show(there, mine); put(told, mine ? 'This hand is in the study library now.' : '') }
   draw()
 
   return {
     choice, node,
     /** open: is this part on the page? yes: can it be seen now? */
-    show(yes, open) { visible = yes; show(node, open); show(choice, open); if (yes) load(); else stop() },
+    show(yes, open) { visible = yes; player.show(yes); show(node, open); show(choice, open); if (yes) load() },
     open(hand) { picked = hand.session; if (tableNo !== hand.table) tableNo = 0; due = true; anew(); open(hand) },
     update(state) {
+      able(keep, online()); if (hasLibrary(state) !== can) { can = !can; draw() }
       const s = obj(state.session), now = s.id + '/' + s.state, plays = ['checking', 'running'].includes(s.state)
       if (now !== was) { was = now; due = true }
       if (visible && online() && !asking && Date.now() - last > AGAIN_MS && (due || (plays && about().current && scroll.scrollTop < 40))) load()

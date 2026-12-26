@@ -16,7 +16,7 @@ const open = async (d) => { await d.tab('history'); await d.page.click('label:ha
 const choose = async (d, i) => { const want = hands(d, i); await d.page.selectOption('#replay-session', session(d, i).id); await d.page.waitForFunction((n) => document.querySelectorAll('.hands .hand').length === n, want.hands.length); return want.hands }
 const at = (d) => d.page.evaluate(() => /^Step (\d+) of (\d+)$/.exec(document.querySelector('.player-bar .hint').textContent).slice(1).map(Number)), step = (d, n) => d.page.waitForFunction((x) => document.querySelector('.player-bar .hint').textContent.startsWith('Step ' + x + ' of '), n)
 /** A hand of the list is on the page, at its first step. */
-const show = async (d, i, h) => { await d.page.click('.hand[data-key="' + h.table + '/' + h.hand + '"]'); await d.says('.player-head h2', 'Table ' + h.table + ', hand ' + h.hand); await step(d, 1); return frames(d, i, h).frames }
+const show = async (d, i, h) => { await d.page.click('.hand[data-key="' + h.table + '/' + h.hand + '"]'); await d.says('.player-head h2', new RegExp('^Table ' + h.table + ', hand ' + h.hand + '$')); await step(d, 1); return frames(d, i, h).frames }
 const off = (d) => d.page.evaluate(() => ['earlier', 'later', 'first', 'back', 'next', 'last'].filter((n) => document.getElementById('replay-' + n).getAttribute('aria-disabled') === 'true').join(' '))
 /** Everything that a step shows is what the service sent for it. */
 const checkStep = async (d, all, n) => {
@@ -61,6 +61,10 @@ ui('"More" loads fifty further hands, up to the newest thousand; "Previous hand"
 ui('every step of a hand: note, cards, shared cards, bets and the decision behind it', { scene: 'history' }, async (d) => {
   await open(d); for (const i of [2, 1]) { const list = await choose(d, i), h = list.filter((x) => x.board.length === 5).sort((a, b) => frames(d, i, b).frames.length - frames(d, i, a).frames.length)[0], all = await show(d, i, h); assert.ok(all.length > 8); for (let n = 1; n <= all.length; n++) { await checkStep(d, all, n); if (n < all.length) { await d.page.click('#replay-next'); await step(d, n + 1) } } assert.equal(await off(d).then((x) => x.replace(/earlier |later /g, '')), 'next last') }
   await d.says('.replay .tour', 'Blinds 0.5 and 1.0 BB'); await d.clean('the last step')
+})
+
+for (const width of [1101, 1240]) ui('three columns in a window ' + width + ' pixels wide: the values stand completely beside the table at every step', { scene: 'history', size: { width, height: 800 } }, async (d) => {
+  await open(d); const [h] = await choose(d, 1), all = await show(d, 1, h); let n = 1, values = 0; for (;;) { if (all[n - 1].decision) values++; assert.deepEqual(await d.audit(), [], 'step ' + n); if (n === all.length) break; await d.page.click('#replay-next'); await step(d, ++n) } assert.ok(values > 3, String(values))
 })
 
 ui('first, back, play, pause, next, last: with the mouse and with the keyboard', { scene: 'history' }, async (d) => {

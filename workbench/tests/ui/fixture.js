@@ -11,9 +11,10 @@ const SC = require('../../app/engine/sim-cash.js')
 const PM = require('../../app/engine/position-map.js')
 const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, validateConfig, structureOf, stacksOf, payoutsOf } = require('../../app/service/config.js')
 const { UserError } = require('../../app/service/errors.js')
+const { Library } = require('./library-service.js')
 
 const UI = path.resolve(__dirname, '../../app/ui')
-const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'icon.svg']
+const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'player.js', 'library.js', 'library.css', 'values.js', 'review.js', 'explorer.js', 'ranges.js', 'training.js', 'icon.svg']
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' }
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP }
@@ -203,6 +204,13 @@ function framesOf(h, decisions, size) {
   frame(street, 'result', h.text, h.actions.length, { result: { text: h.text, showdown: h.showdown, winners: h.winners } })
   return frames
 }
+/** At least n finished hands with their decisions, played without a clock by a stand-in of their own: [{ hand, decisions, config }] */
+function played(options, n) {
+  if (!n) return []
+  const f = new Fixture({ seed: options.seed || 4127 }), config = { ...DEFAULTS, ...options }; delete config.seed; f.start(config)
+  for (let i = 0; i < 200000 && f.hands.length < n; i++) for (const t of f.tables) if (t.open) { if (t.status === 'your-turn') f.book(t, t.actYou(t.adviser.decide(t.t))); else f.stepTable(t) }
+  return f.hands.slice(0, n).map((hand) => ({ hand, decisions: f.decisions.filter((d) => d.table === hand.table && d.hand === hand.hand), config }))
+}
 /** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
 function shownAgain(d) {
   const unit = d.utility === 'ICM' ? 100 : d.bb
@@ -237,11 +245,12 @@ const KEY_TAKEN = { id: 'key', label: 'Emergency key', status: 'warn', text: 'An
 class Fixture {
   constructor({ seed = 4127, files = FILES } = {}) {
     this.seed = seed; this.files = files; this.token = randomBytes(32).toString('hex'); this.requests = []; this.streams = new Set(); this.rev = 0; this.failNext = null; this.patch = null; this.delay = 0; this.timers = new Map(); this.closed = false; this.number = 0
+    this.library = new Library(this, { played, frames: framesOf, shown: shownAgain })
     this.reset()
   }
 
   reset() {
-    this.halt()
+    this.halt(); this.library.clear()
     Object.assign(this, { past: [], secret: [], saved: [], gameId: null, profiles: [], refuse: {}, adviceMs: 120, adviceFails: false, state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
       solver: { status: 'ready', text: 'Ready, EightMax 5.40', version: '5.40', build: '4c1d0e7fa2b98356', busy: 0, queued: 0, slots: 10 },
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
@@ -447,6 +456,10 @@ class Fixture {
         this.past.forEach((s, i) => { s.startedAt = Date.now() - (i + 1) * 9e7; s.hands.forEach((h, k) => { h.endedAt = s.startedAt + k * 41000 }) }); play() },
       saves: () => { this.warmUp(40); this.saved = [savedGame({ ...DEFAULTS, tables: 1, mode: 'tournament', you: true }, 43, Date.now() - 36e5), savedGame({ ...DEFAULTS, tables: 4, mode: 'cash', stackBB: 100, seats: 6 }, 1204, Date.now() - 9e7), { ...savedGame({ ...DEFAULTS, tables: 10, mode: 'tournament' }, 87, Date.now() - 20e7), text: TEXT.damaged }, savedGame({ ...DEFAULTS, tables: 2, mode: 'tournament', seats: 3 }, 9, Date.now() - 30e7), savedGame({ ...DEFAULTS, tables: 1, mode: 'cash' }, 1, Date.now() - 40e7)].map((g, i) => ({ id: 'game-0' + i, ...g }))
         this.profiles = [{ name: 'My evening game', config: validateConfig({ ...DEFAULTS, tables: 1, mode: 'cash', stackBB: 100, you: true, straddle: true, rake: 5, rakeCap: 3 }) }, { name: 'Quick tournament', config: validateConfig({ ...DEFAULTS, tables: 2, mode: 'tournament', blinds: 'turbo', levelHands: 5, payouts: 'top2', stackBB: 30, speed: 'fast' }) }] },
+      // the study library with two pages of hands: every seventh has a star, some have a title, a note and tags, the newest hand of the user was reviewed
+      library: () => { this.warmUp(20); const { library } = this; library.fill(config.hands ?? 64); library.hands.forEach((h, i) => { h.star = i % 7 === 2; if (i % 5 === 1) h.tags = i % 10 === 1 ? ['river', 'big pot'] : ['river']; if (i % 9 === 4) { h.title = 'Hand to look at ' + (i + 1); h.note = 'Was the call on the turn too loose?' } })
+        const mine = library.hands.find((h) => h.origin === 'you' && h.actions.filter((a) => a.seat === 0).length > 2 && h.board.length === 5) || library.hands[0]; if (mine) library.review(mine) },
+      'library-playing': () => { play(); this.library.fill(config.hands ?? 8) },
       emergency: () => { play(); this.emergency() },
       'emergency-idle': () => { this.warmUp(20); this.emergency('the keys Ctrl+Alt+F12') },
       'solver-blocked': () => { this.warmUp(20); this.scene_solver() },
@@ -514,7 +527,7 @@ class Fixture {
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
       performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
-      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles }, saves: this.saved.length }
+      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles }, saves: this.saved.length, library: this.library.view() }
     return this.patch ? this.patch(out) || out : out
   }
 
@@ -561,6 +574,8 @@ class Fixture {
     const send = (type, file, text) => { res.setHeader('Content-Type', type); res.setHeader('Content-Disposition', 'attachment; filename="' + file + '"'); res.end(text) }
     const t = url.searchParams.get('table'), limit = Number(url.searchParams.get('limit')) || 100, platform = url.searchParams.get('source') === 'platform', kept = this.decisions.filter((x) => (x.source === 'openpoker') === platform), mine = (x) => !t || x.table === Number(t), named = (file) => platform ? file.replace('EightMax', 'EightMax-platform') : file
     try {
+      if (name === 'GET /api/library/export') { const f = this.library.file(url.searchParams); return send(f.type, f.name, f.body) }
+      if (url.pathname.startsWith('/api/library')) { const said = this.library.answer(name, url.searchParams, data); if (said) return json(200, { ok: true, ...said }) }
       switch (name) {
         case 'GET /api/state': return json(200, { ok: true, ...this.state() })
         case 'GET /api/saves': return json(200, { ok: true, saves: this.saved.map(({ id, savedAt, mode, tables, seats, hands, text }) => ({ id, savedAt, mode, tables, seats, hands, text })) })

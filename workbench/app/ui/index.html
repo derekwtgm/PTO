@@ -8,6 +8,7 @@
 <title>EightMax Workbench</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/library.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -30,6 +31,9 @@
   <symbol id="i-first" viewBox="0 0 16 16"><path d="M2.4 2.5h2.1v11H2.4zM12.1 2.2 6.3 8l5.8 5.8 1.5-1.5L9.3 8l4.3-4.3z"/></symbol>
   <symbol id="i-last" viewBox="0 0 16 16"><path d="M11.5 2.5h2.1v11h-2.1zM3.9 2.2 9.7 8l-5.8 5.8-1.5-1.5L6.7 8 2.4 3.7z"/></symbol>
   <symbol id="i-save" viewBox="0 0 16 16"><path d="M7 1.5h2v6.2h3.2L8 12 3.8 7.7H7zM2 13h12v1.8H2z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.9 9.9 5.8l4.2.6-3 3 .7 4.3L8 11.6l-3.8 2.1.7-4.3-3-3 4.2-.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+  <symbol id="i-starred" viewBox="0 0 16 16"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 16 16"><path d="M6.9 2h2.2v4.9H14v2.2H9.1V14H6.9V9.1H2V6.9h4.9z"/></symbol>
   <symbol id="i-s" viewBox="0 0 16 16"><path d="M8 .8C5.2 4.2 1.4 6.4 1.4 9.7a3.2 3.2 0 0 0 5.8 1.8c0 1.5-.6 2.7-1.7 3.7h5c-1.1-1-1.7-2.2-1.7-3.7a3.2 3.2 0 0 0 5.8-1.8C14.6 6.4 10.8 4.2 8 .8z"/></symbol>
   <symbol id="i-h" viewBox="0 0 16 16"><path d="M8 14.9C3.3 11.3 1 8.4 1 5.4a3.7 3.7 0 0 1 7-1.7 3.7 3.7 0 0 1 7 1.7c0 3-2.3 5.9-7 9.5z"/></symbol>
   <symbol id="i-d" viewBox="0 0 16 16"><path d="M8 .7 13.8 8 8 15.3 2.2 8z"/></symbol>
@@ -71,6 +75,7 @@
       <button type="button" role="tab" id="t-play" aria-controls="p-play" aria-selected="true">Play</button>
       <button type="button" role="tab" id="t-performance" aria-controls="p-performance" aria-selected="false" tabindex="-1">Performance</button>
       <button type="button" role="tab" id="t-history" aria-controls="p-history" aria-selected="false" tabindex="-1">History</button>
+      <button type="button" role="tab" id="t-library" aria-controls="p-library" aria-selected="false" tabindex="-1">Study library</button>
       <button type="button" role="tab" id="t-platform" aria-controls="p-platform" aria-selected="false" tabindex="-1">Bot platforms</button>
       <button type="button" role="tab" id="t-study" aria-controls="p-study" aria-selected="false" tabindex="-1">Solver study</button>
       <button type="button" role="tab" id="t-repair" aria-controls="p-repair" aria-selected="false" tabindex="-1">Check &amp; repair <span class="count" id="repair-count" hidden></span></button>
@@ -206,6 +211,7 @@
 
     <section id="p-performance" class="page" role="tabpanel" aria-labelledby="t-performance" hidden></section>
     <section id="p-history" class="page" role="tabpanel" aria-labelledby="t-history" hidden></section>
+    <section id="p-library" class="page" role="tabpanel" aria-labelledby="t-library" hidden></section>
 
     <section id="p-platform" class="page" role="tabpanel" aria-labelledby="t-platform" hidden>
       <div class="platform">
@@ -242,6 +248,7 @@
         <h2>Study one situation in depth</h2>
         <p>The study is the complete EightMax solver in this window. You choose the situation yourself, for example two players after the flop, and it calculates how every hand could be played. It takes longer than the quick estimates used at the tables.</p>
         <p>It also has a trainer for the decisions before the flop and a calculator for tournament prizes.</p>
+        <p>Hands that were played are looked at in the <b>Study library</b>.</p>
         <p>The study is a program of its own, EightMax 5.39. The tables are played by the newer EightMax 5.40.</p>
       </div>
       <div id="st-frame" class="study-frame" hidden></div>
@@ -292,6 +299,7 @@
           <ul>
             <li>To play yourself, switch on <b>I want to play myself</b> before you press Start. When it is your turn, large buttons appear below the table. After the hand you see what the solver thinks of your decisions.</li>
             <li>To see a hand again step by step, open <b>History</b> and choose <b>Replay hands</b>.</li>
+            <li>To learn from a hand, press <b>Keep in the library</b> beside its replay. In <b>Study library</b> the solver reviews every decision of it, and you can ask what another choice would have been worth.</li>
             <li>A tournament or a cash game that you have stopped waits on the page Play under <b>Saved games</b>. <b>Continue</b> goes on with it.</li>
           </ul>
           <h2>If something looks wrong</h2>
@@ -305,6 +313,7 @@
             <div><dt><kbd>Tab</kbd></dt><dd>Goes to the next button. Shift and Tab goes back.</dd></div>
             <div><dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>Presses the button with the golden frame.</dd></div>
             <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moves between pages, options and the points of a chart. In a replay: one step back or on.</dd></div>
+            <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>In a list of hands, decisions or calculations: one up or down.</dd></div>
           </dl>
           <h2>More to read</h2>
           <div class="row"><button type="button" class="btn" id="he-manual">Open the manual</button></div>
@@ -326,6 +335,11 @@
             <div><dt>62 of 100 times</dt><dd>How often the solver takes a choice when it is in the same place again. It mixes its play so that it cannot be read, and it also follows what it has learned. So it does not always take the choice with the best estimate.</dd></div>
             <div><dt>Others can hold</dt><dd>What the actions of the others tell about their cards. "BTN: about 21% of all hands" means: after what the dealer button has done in this hand, the solver thinks that it can still hold about 21 of 100 possible hands. Hands that it would play like this only now and then count only in part. Hands with a card that the solver sees are left out.</dd></div>
             <div><dt>Estimated loss</dt><dd>How much less a choice brings than the one with the best estimate, as far as the solver can tell.</dd></div>
+            <div><dt>Study library, Solver study</dt><dd>The library is for hands that were played, by you, by the simulator or somewhere else. The Solver study is for one situation that you make up and want to have calculated for a long time, with the older solver 5.39.</dd></div>
+            <div><dt>Review, score</dt><dd>The solver looks at every decision of a finished hand once more and compares it with the other choices. 100 points mean that nothing else was clearly better. The more a decision has cost, compared with the pot, the fewer points it gets.</dd></div>
+            <div><dt>Good, fine, mistake</dt><dd>The words of a review. Good: nothing else was clearly better, or the solver plays it often too. Fine: it has cost up to 0.1 BB, or 1% of the pot if that is more, or the solver plays it now and then. Small mistake: up to 0.5 BB or 4%. Mistake: up to 2 BB or 12%. Big mistake: more.</dd></div>
+            <div><dt>Chance error (±)</dt><dd>The solver plays out many hands with cards dealt by chance, so its numbers are never exact. ±0.10 BB means: this number is often wrong by up to 0.10 BB and seldom by more than twice that. A review speaks of a mistake only when the loss is clearly larger.</dd></div>
+            <div><dt>Mark, tag</dt><dd>What a hand in the library can be found by. The app finds the marks, for example the position or the kind of pot. A tag is a word that you give a hand yourself.</dd></div>
             <div><dt>Close decision</dt><dd>At first it was not clear which choice is best. The solver then calculated four times as many hands.</dd></div>
             <div><dt>Rare situation</dt><dd>The solver met nothing like this situation while it learned. So only its estimates counted.</dd></div>
             <div><dt>Table on hold</dt><dd>This table waits and the others go on. The table says why. <b>Try again</b> continues it, or <b>Continue</b> if you held it yourself.</dd></div>

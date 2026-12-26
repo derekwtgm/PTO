@@ -32,7 +32,7 @@ ui('connection lost and back again: nothing is offered that cannot work, and the
 
 ui('without a connection nothing that starts or changes something can be pressed, on every page', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
   const off = (list) => d.page.evaluate((x) => x.map((s) => [s, document.querySelector(s).matches(':disabled') || !document.querySelector(s).checkVisibility()]).filter((y) => !y[1]).map((y) => y[0]), list), link = (x) => d.page.waitForFunction((y) => document.documentElement.dataset.link === y, x)
-  const HOLD = '.holdrow button', AGAIN = '.detail .held button', SPEED = '#run-speed input[value=fast]', CASES = [
+  const HOLD = '.holdrow button', AGAIN = '.detail .held button', SPEED = '#run-speed input[value=fast]', MORE = '.deed-more:not([hidden])', CASES = [
     ['the set-up', ['#setup-start'], () => d.scene('idle')],
     ['the name of a setting', ['#save-yes'], () => d.page.click('#save-ask')],
     ['saved settings and games', ['#profiles .btn.quiet', '#games-list li:first-child .btn:not(.quiet)', '#games-list li:first-child .btn.quiet'], async () => { await d.scene('saves'); await d.page.selectOption('#profile', { index: 1 }) }],
@@ -43,6 +43,14 @@ ui('without a connection nothing that starts or changes something can be pressed
     ['one table on hold', [AGAIN], async () => { await d.page.click('.detail-back'); await d.page.click('#grid .table-name >> nth=2') }],
     ['a message', [], async () => { await d.page.click('.detail-back'); await d.scene('paused', { tables: 4 }); assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isEnabled(), true) }],
     ['Bot platforms', ['#pf-connect', '#pf-test'], async () => { await d.scene('idle'); await d.tab('platform') }], ['a connected platform', ['#pf-disconnect'], () => d.scene('platform-waiting')],
+    ['hands of the study library', ['#library-review', '.library-tools .btn.quiet', '#library-save-text', '#library-save-csv', '#library-save-json', '.star'], async () => { await d.scene('library'); await d.tab('library'); await d.page.check('.kept input >> nth=0') }],
+    ['hands from a text', ['#add-send', '#add-pick'], () => d.page.click('#library-add')], ['a calculation for the library', ['#library-cancel'], async () => { d.f.library.answer('POST /api/library/review', null, { ids: [d.f.library.hands[0].id] }); d.f.push(); await d.$('library-cancel').waitFor() }],
+    ['one hand of the library and "What if"', ['#review-start', '#study-star', MORE + ' > .row > .btn', MORE + ' .what-if .btn[data-busy=Calculating]', MORE + ' .what-if .btn[data-busy=Keeping]'], async () => {
+      d.f.library.finish(); d.f.push(); await d.page.click('#add-back'); await d.page.click('.kept .open >> nth=0'); await d.page.click('.deed >> nth=0'); await d.page.click(MORE + ' > .row > .btn >> nth=1'); await d.page.selectOption(MORE + ' .what-if select', { index: 0 }); await d.page.click(MORE + ' .what-if .btn[data-busy=Calculating]'); await d.page.locator(MORE + ' .what-if .btn[data-busy=Keeping]').waitFor()
+    }],
+    ['the notes about a hand', ['#note-hero', '.study-view:not([hidden]) .btn.quiet'], () => d.page.click('label:has(input[name=study-view][value=notes])')],
+    ['a kept calculation', ['.calculations .deed-more > .row .btn.quiet'], async () => { const { library } = d.f, [h] = library.hands; library.calculations = [library.comparison(h, 0)]; library.changed(); d.f.push(); await d.page.click('label:has(input[name=study-view][value=calculations])'); await d.page.click('.calculation'); await d.page.locator('.calculations .deed-more > .row .btn.quiet').waitFor() }],
+    ['a hand of the history', ['#replay-keep'], async () => { await d.scene('history'); await d.tab('history'); await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.click('.hands .hand >> nth=0'); await d.$('replay-keep').waitFor() }],
     ['the test of this PC', ['#pc-quick', '#pc-long'], async () => { await d.scene('idle'); await d.tab('repair') }], ['a running test', ['#pc-cancel'], () => d.scene('check-running')]]
   for (const [what, list, go] of CASES) {
     await go(); assert.deepEqual(await off(list), list, what + ': nothing to press here even with a connection'); const n = d.f.requests.length
@@ -89,9 +97,9 @@ test('the security rules are really in force: foreign and inline code does not r
 })
 
 test('the files: few, small, without inline code, foreign addresses, markup from data, or words the app must not use', () => {
-  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 13)
+  const on = fs.readdirSync(UI).sort(); assert.deepEqual(on, [...FILES].sort()); assert.ok(on.length <= 22)      // 13 up to milestone 6.13; the study library has nine files of its own (docs/records/6.14-page.md)
   const read = (f) => fs.readFileSync(path.join(UI, f), 'utf8'), html = read('index.html')
-  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 290000)
+  assert.ok(on.reduce((n, f) => n + fs.statSync(path.join(UI, f)).size, 0) < 500000)      // 290,000 up to 6.13
   assert.doesNotMatch(html, /\son[a-z]+\s*=|\sstyle\s*=|<style|javascript:/i); assert.equal((html.match(/<script/g) || []).length, 1); assert.match(html, /<script type="module" src="\/app\.js"><\/script>/)
   for (const f of on) {
     const text = read(f); assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org\/|127\\?\.0)/, f + ' names a foreign address'); assert.doesNotMatch(text, /\r|\t/, f)

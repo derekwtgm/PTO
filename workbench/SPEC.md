@@ -653,3 +653,24 @@ same bytes.
   parts run at the same time, without overloading the 4 processors of this container.
 - Before deleting something you did not create, look at it.
 - Comments explain why, briefly. No comment that a reader of the code would not miss.
+
+## 10. The page "Study library"
+
+`library.js` is the frame: six parts as radio buttons (`library-view`: `hands review explorer ranges training progress`). A part is
+`createX(frame)` in a file of its own and returns `{ node, show?(yes), update?(state), open?(what), close?() }`. It is made when it is
+opened for the first time. It asks for data only while it can be seen, and again when `library.rev` in the state is another one.
+`close()` answers Esc: true when something was open and is closed now. `frame` = `{ tell(words), online(), goTo(page), go(part, what), part(name) }`.
+
+| File | Content |
+|---|---|
+| `player.js` | the replay of one hand: table, steps, keys, the story. Used by History (`replay.js`, ids `replay-…`) and by the review (ids `study-…`) |
+| `library.js` | the frame, the line with the running calculation, the list of the hands, hands from a text or from files |
+| `review.js` | one hand: every decision with its judgement, the versions side by side, "What if …", notes and tags, kept calculations |
+| `values.js` | how the answers of the solver are shown: bars, judgement, what the others can hold, the comparison. It asks for nothing |
+| `explorer.js ranges.js training.js` | the other parts |
+
+What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
+asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
+A file with hands that is too large for one request (4 MB) is cut by the page where a hand begins, and sent in parts one after the other.
+Without the library (`library` missing in the state, or `rev` 0) the page says so and asks for nothing.
+A question about a decision of a hand names the hand and the step; the service makes the situation from it, so that both cannot differ.

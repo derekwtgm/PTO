@@ -172,7 +172,7 @@ ui('emergency stop: button, key Esc, Reset', { scene: 'playing', tables: 4 }, as
   await d.page.keyboard.press('Escape'); assert.equal(d.posts().length, 1)      // it is active already
   await d.page.locator('#notes button', { hasText: 'Reset' }).click(); await d.says('#s-play dd', 'Ready to start'); assert.equal(await d.$('setup').isVisible(), true); assert.equal((await buttons(d.page)).start, true)
   // Esc works from every page and also while the cursor stands in a field
-  for (const place of ['play', 'performance', 'history', 'platform', 'study', 'repair', 'help']) {
+  for (const place of ['play', 'performance', 'history', 'library', 'platform', 'study', 'repair', 'help']) {
     await d.scene('playing', { tables: 2 }); await d.tab(place); if (place === 'platform') await d.page.focus('#pf-key')
     const before = d.posts().length; await d.page.keyboard.press('Escape'); await d.says('#s-play dd', 'Emergency stop'); assert.deepEqual(d.posts().slice(before), ['/api/session/emergency'], place)
   }
@@ -284,7 +284,7 @@ ui('everything can be reached and used with the keyboard, and the focus can be s
   const path = []
   for (let i = 0; i < 40; i++) { await d.page.keyboard.press('Tab'); const x = await focus(); if (x.body) break; assert.ok(x.seen, 'no visible focus on ' + JSON.stringify(x)); path.push(x.id || x.name + x.value || x.text) }
   assert.deepEqual(path, ['do-start', 'do-emergency', 't-play', 'leave-ask', 'modepractice', 'you', 'tables4', 'tables-own', 'seats8', 'stack25', 'stack-own', 'speednormal', 'More choices', 'setup-start', 'save-ask'])
-  await d.page.focus('#t-play'); for (const p of ['performance', 'history', 'platform', 'study', 'repair', 'help', 'play']) { await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).id, 't-' + p); assert.equal(await d.$('p-' + p).isVisible(), true) }
+  await d.page.focus('#t-play'); for (const p of ['performance', 'history', 'library', 'platform', 'study', 'repair', 'help', 'play']) { await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).id, 't-' + p); assert.equal(await d.$('p-' + p).isVisible(), true) }
   await d.page.keyboard.press('End'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home'); assert.equal((await focus()).id, 't-play'); await d.page.keyboard.press('ArrowLeft'); assert.equal((await focus()).id, 't-help'); await d.page.keyboard.press('Home')
   // from the first key to a playing table without a mouse
   await d.page.focus('input[name=tables][value="4"]'); await d.page.keyboard.press('ArrowRight'); assert.equal((await focus()).value, '6'); await d.page.focus('#more summary'); await d.page.keyboard.press('Enter'); assert.equal(await d.page.locator('input[name=ante]').first().evaluate((e) => e.closest('details').open), true)
@@ -297,7 +297,7 @@ ui('everything can be reached and used with the keyboard, and the focus can be s
 ui('screen readers hear important changes, and every picture has words', { scene: 'playing', tables: 2 }, async (d) => {
   assert.equal(await d.$('notes').getAttribute('aria-live'), 'polite'); assert.equal(await d.$('spoken').getAttribute('aria-live'), 'assertive')
   await d.page.click('#do-pause'); await d.says('#spoken', 'Paused. You pressed Pause.'); await d.page.click('#do-resume'); await d.says('#spoken', '2 tables playing.')
-  assert.equal(await d.page.getByRole('button', { name: /EMERGENCY STOP/ }).count(), 1); assert.equal(await d.page.getByRole('tab').count(), 7); assert.equal(await d.page.getByRole('tab', { selected: true }).count(), 1)
+  assert.equal(await d.page.getByRole('button', { name: /EMERGENCY STOP/ }).count(), 1); assert.equal(await d.page.getByRole('tab').count(), 8); assert.equal(await d.page.getByRole('tab', { selected: true }).count(), 1)
   assert.equal(await d.page.getByRole('button', { name: 'Table 2, open in detail' }).count(), 1); assert.match(await d.page.locator('.seat .sr').first().textContent(), /stack [\d.]+.BB/)
   await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /^(Fold|Check|Call|Bet .+|Raise to .+|All-in .+): ([+−]\d+\.\d\d|0\.00) big blinds, taken \d+ of 100 times, chosen$/)
 })
@@ -320,7 +320,7 @@ ui('missing, unknown and wrong data never break the page', { scene: 'playing', t
 
 ui('ten tables at five states a second: only what changed is written, and the page stays quick', { scene: 'playing', tables: 10, size: 'large' }, async (d, t) => {
   await d.page.evaluate(() => { window.seen = 0; new MutationObserver((l) => { window.seen += l.length }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }) })
-  for (const page of ['play', 'performance', 'repair', 'help']) { await d.tab(page); await d.drawn(); await d.page.evaluate(() => { window.seen = 0 }); for (let i = 0; i < 5; i++) { d.f.rev++; d.f.push(); await d.drawn() }; assert.equal(await d.page.evaluate(() => window.seen), 0, page + ': the same state was written again') }
+  for (const page of ['play', 'performance', 'library', 'repair', 'help']) { await d.tab(page); await d.drawn(); await d.page.evaluate(() => { window.seen = 0 }); for (let i = 0; i < 5; i++) { d.f.rev++; d.f.push(); await d.drawn() }; assert.equal(await d.page.evaluate(() => window.seen), 0, page + ': the same state was written again') }
   await d.tab('play'); d.f.advance(1); d.f.push(); await d.drawn(); t.diagnostic('one step of ten tables changes ' + await d.page.evaluate(() => window.seen) + ' places')
   // top speed for four seconds
   const cdp = await d.context.newCDPSession(d.page); await cdp.send('Performance.enable'); const measure = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))

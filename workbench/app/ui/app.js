@@ -2,10 +2,11 @@
 import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, listed, takeToken, authorized, post, settle, press, NO_ANSWER } from './kit.js'
 import { createPlay } from './play.js'
 import { createPerformance, createHistory, createPlatform, createStudy, createRepair, createHelp, platformWords } from './pages.js'
+import { createLibrary } from './library.js'
 
 const SILENCE = 7000        // the app sends something every 2 s; longer silence means that the connection is dead
 const GONE = 15000          // after this time without a connection the app is regarded as closed
-const PAGES = ['play', 'performance', 'history', 'platform', 'study', 'repair', 'help']
+const PAGES = ['play', 'performance', 'history', 'library', 'platform', 'study', 'repair', 'help']
 
 let state = null, link = 'opening', lostAt = 0, page = 'play', stopping = 0, planned = false, said = '', stage = ''
 const own = new Map()       // messages of this window: text -> { tone, at }
@@ -23,7 +24,7 @@ function moveOn(s) {
 }
 
 const play = createPlay({ tell, goTo, changed: schedule, online, replay: (hand) => { goTo('history'); pages.history.replay(hand) } })
-const pages = { play, performance: createPerformance(), history: createHistory({ tell, online }), platform: createPlatform({ tell, online }), study: createStudy({ tell }), repair: createRepair({ tell, online }), help: createHelp({ tell }) }
+const pages = { play, performance: createPerformance(), history: createHistory({ tell, online, library: (id) => { goTo('library'); pages.library.go('review', id) } }), library: createLibrary({ tell, online, goTo }), platform: createPlatform({ tell, online }), study: createStudy({ tell }), repair: createRepair({ tell, online }), help: createHelp({ tell }) }
 
 // ---- the buttons
 
@@ -51,6 +52,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat || e.isComposing) return
   if (!$('leave-box').hidden) leaveBox(false)
   else if (page === 'play' && play.close()) { /* the table in detail is closed */ }
+  else if (page === 'library' && pages.library.close()) { /* a question or a part of the page is closed */ }
   else if (canStop()) emergency()
   else return
   e.preventDefault()
@@ -87,7 +89,7 @@ function goTo(name) {
   if (!PAGES.includes(name)) return
   const changed = name !== page; page = name
   for (const p of PAGES) { const yes = p === name; attr($('t-' + p), 'aria-selected', String(yes)); attr($('t-' + p), 'tabindex', yes ? null : '-1'); show($('p-' + p), yes) }
-  if (changed) { $('main').scrollTop = 0; pages.history.show(name === 'history'); render() }
+  if (changed) { $('main').scrollTop = 0; for (const p of ['history', 'library']) pages[p].show(name === p); render() }
 }
 for (const p of PAGES) $('t-' + p).addEventListener('click', () => goTo(p))
 // In low windows the page scrolls under the bar with the buttons. What gets the focus must not end up behind the bar.
