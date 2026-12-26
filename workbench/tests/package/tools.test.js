@@ -1,7 +1,7 @@
 // The build tools on their own, with small files. Runs on Linux.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto')
-const h = require('./helpers.js'), { zip } = require('../../tools/zip.js'), { SOURCE, sha256 } = h
+const h = require('./helpers.js'), { zip } = require('../../tools/zip.js'), { SOURCE, sha256 } = h, day = new Date(require('../../tools/tree.js').STAMP)      // every file of a release has this date
 const at = h.folder('tools'), file = (name) => path.join(at, name)
 const write = (rel, data) => { fs.mkdirSync(path.dirname(file(rel)), { recursive: true }); fs.writeFileSync(file(rel), data); return file(rel) }
 const LAUNCHER = 'EightMax Workbench.exe'
@@ -14,7 +14,7 @@ test('zip.js: other programs read the same names, bytes and times', () => {
   h.must('unzip', ['-tq', z])
   const seen = JSON.parse(h.must('python3', ['-I', '-c', 'import sys, json, hashlib, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nprint(json.dumps([[i.filename, hashlib.sha256(z.read(i)).hexdigest(), i.date_time, i.external_attr >> 16] for i in z.infolist()]))', z]))
   assert.deepEqual(seen.map((s) => [s[0], s[1]]).sort(), entries.map((e) => [e.name, sha256(e.data)]).sort())
-  for (const [name, , time, mode] of seen) { assert.deepEqual(time, [2026, 12, 24, 0, 0, 0]); assert.equal(mode, name.endsWith('.sh') ? 0o100755 : 0o100644) }
+  for (const [name, , time, mode] of seen) { assert.deepEqual(time, [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), 0, 0, 0]); assert.equal(mode, name.endsWith('.sh') ? 0o100755 : 0o100644) }
 })
 
 test('zip.js refuses names that would be dangerous or ambiguous on Windows', () => {

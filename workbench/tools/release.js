@@ -106,7 +106,7 @@ const portable = (program, file) => put(file, zip(folderEntries(program, LAUNCHE
 // Not in the source package: the test results and the progress report are made after it and delivered beside it; the packed strategy files are
 // inputs with their own places (docs/BUILD.md). The PowerShell scripts of the tests are in it as text, with ".txt" after their names: a virus scanner
 // may not like an archive with scripts, and nobody starts one by accident. docs/BUILD.md says how they get their names back.
-const LATER = new Set(['evidence', 'docs/report', 'strategy']), SCRIPT = /\.ps1$/i, TEXT = '.txt'
+const OUTSIDE = new Set(['evidence', 'docs/report', 'strategy']), SCRIPT = /\.ps1$/i, TEXT = '.txt'
 const MADE = { folders: new Set(['.git', '.idea', '.vscode', '__pycache__', 'build', 'dist', 'node_modules', 'obj', 'out']),
   files: /(\.(o|obj|res|exe|dll|pdb|pyc|log|tmp|swp|bak|zip)|~)$|^(\.DS_Store|Thumbs\.db)$/i }
 
@@ -116,7 +116,7 @@ function source(out) {
     const here = fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true }), twice = (name) => name.endsWith(TEXT) && SCRIPT.test(name.slice(0, -TEXT.length)) && here.some((e) => e.name === name.slice(0, -TEXT.length))      // in an unpacked source package: the script has its name again, and the text is still there
     for (const e of here) {
       const at = rel ? rel + '/' + e.name : e.name
-      if (LATER.has(at) || twice(e.name) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
+      if (OUTSIDE.has(at) || twice(e.name) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
       else if (e.isDirectory()) walk(at)
       else kept.push(at)
     }
