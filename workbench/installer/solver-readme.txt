@@ -1,4 +1,4 @@
-mwcli.exe     EightMax solver 5.41, build de035ef2115b6a7e
+mwcli.exe     EightMax solver 5.41, build ce29563cc4c07f47
               answers one question at a time while tables are playing.
               It can also decide like the older solvers 5.40 and 5.39.
               EightMax Workbench starts it by itself.

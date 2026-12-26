@@ -123,7 +123,8 @@ function facing(config, wanted, seed = 1) {
 }
 
 test('every kind of unusable answer of 5.41 is refused with the right reason', () => {
-  const { g, q, good } = facing({}, (r) => r.method === 'played' && r.adapted.length > 1 && r.choices.length > 6 && r.choices.length < 20), { minRaiseTo, maxRaiseTo } = q.view.legal, me = q.view.seat, out = q.view.rows.findIndex((r) => r[3] && r[2] > 0), rival = q.view.rows.findIndex((r, i) => !r[3] && i !== me)
+  // not "call": this choice is taken away below, and an answer without the choice that was drawn is refused for another reason
+  const { g, q, good } = facing({}, (r) => r.method === 'played' && r.type !== 'call' && r.adapted.length > 1 && r.choices.length > 6 && r.choices.length < 20), { minRaiseTo, maxRaiseTo } = q.view.legal, me = q.view.seat, out = q.view.rows.findIndex((r) => r[3] && r[2] > 0), rival = q.view.rows.findIndex((r, i) => !r[3] && i !== me)
   const change = (i, over) => ({ ...good, choices: good.choices.map((x, k) => k === i ? { ...x, ...over } : x) }), assumed = (seat, x) => ({ ...good, assumed: good.assumed.map((y, i) => i === seat ? x : y) }), free = Array.from({ length: 40 }, (_, i) => minRaiseTo + 7 + i).filter((x) => !good.choices.some((c) => c.amount === x))
   const only = (over) => ({ ...good, type: over.type, amount: over.amount, choices: [...good.choices.map((x) => ({ ...x, share: 0 })), { value: 9, share: 1000, se: 1, learned: 0, ...over }] }), extra = (...more) => ({ ...good, choices: [...good.choices, ...more] }), other = good.choices.find((x) => (x.type !== good.type || x.amount !== good.amount) && x.share > 0)
   const more = (n) => extra(...free.slice(0, n - good.choices.length).map((amount) => ({ type: 'raise', amount, value: 1, share: 0, se: 1, learned: 0 })))

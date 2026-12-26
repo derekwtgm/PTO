@@ -44,7 +44,7 @@ test('the record of a hand tells what was known in it, in a game of the user', (
   const g = game({ seats: 3, you: true }), h = game({ seats: 3 }); let before = {}
   for (let n = 0; n < 5; n++) {
     assert.equal(g.deal(), 'dealt'); while (g.playing) { const k = g.issue(++id, 0), x = think(k); if (g.yours) g.play(k, x.type, x.amount, 1); else g.commit(k, { reply: x }, 1) }
-    assert.deepEqual(g.record().seen, before); assert.equal(Object.keys(g.record()).at(-1), 'seen', 'the long part of a line comes last'); const last = g.reading(++id); g.learn(last, readBrain(last.wire)); before = Object.fromEntries([0, 1, 2].map((seat) => [seat, g.habits.seats[seat].seen])); assert.equal(before[1].length, 131)
+    assert.deepEqual(g.record().seen, before); assert.equal(Object.keys(g.record()).at(-1), 'seen', 'the long part of a line comes last'); const last = g.reading(++id); g.learn(last, readBrain(last.wire)); before = Object.fromEntries([0, 1, 2].map((seat) => [seat, g.habits.seats[seat].seen])); assert.equal(before[1].length, D.KNOWN)
   }
   hands(h, 3); assert.equal('seen' in h.record(), false, 'the long numbers are kept only for a later review')
 })
