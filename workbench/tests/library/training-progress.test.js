@@ -9,11 +9,11 @@ const refuses = (work, pattern) => assert.rejects(work, (e) => { assert.equal(e.
 /** A judged decision with these numbers for the review of a hand. */
 const judged = (step, seat, word, score, lossBB) => ({ step, seat, word, score, lossBB })
 /** Some judgement that fits together, by chance. */
-const some = (l) => { const w = l.below(5); return { word: WORDS[w], score: w ? 100 - 20 * w - l.below(100) / 10 : 100, lossBB: w ? l.below(300) / 100 : 0 } }
-/** The numbers of a list, counted slowly. */
+const some = (l) => { const w = l.below(5); return { word: WORDS[w], score: w ? 100 - 20 * w - l.below(100) / 10 : 100, lossBB: w ? l.below(300) / 100 : l.below(3) / 50 } }
+/** The numbers of a list, counted slowly. What a good decision seems to lose is chance, so it is not counted. */
 function counted(list) {
   const n = list.length, out = { decisions: n, score: null, loss: null, count: {}, share: {} }; for (const w of WORDS) { out.count[w] = list.filter((d) => d.word === w).length; out.share[w] = n ? 100 * out.count[w] / n : 0 }
-  if (n) { out.score = list.map((d) => d.score).reduce((a, b) => a + b) / n; out.loss = 100 * list.map((d) => d.lossBB).reduce((a, b) => a + b) / n } return out
+  if (n) { out.score = list.map((d) => d.score).reduce((a, b) => a + b) / n; out.loss = 100 * list.map((d) => d.word === 'best' ? 0 : d.lossBB).reduce((a, b) => a + b) / n } return out
 }
 const equal = (is, want, what) => { assert.equal(is.decisions, want.decisions, what); assert.deepEqual(is.count, want.count, what); near(is.score, want.score, what); near(is.loss, want.loss, what); for (const w of WORDS) near(is.share[w], want.share[w], what) }
 
@@ -86,7 +86,7 @@ test('for every part there is a scenario, in both kinds of game, and the solver 
   const T = trainer(player({ deal: { most: 200 } })); let n = 0
   for (const kind of ['cash', 'tournament']) for (const [part, , values] of P.PARTS) for (const [id, name] of values) {
     if (part === 'kind' && id !== kind) continue
-    const x = P.proposal({ part, id, name, here: [{ kind, stack: '20-40' }, { kind, stack: '20-40' }, { kind, stack: '0-10' }] }), { question: q } = await T.start(x, 1, 4); assert.equal(broken(x, q), null, part + ' ' + id); assert.equal(x.kind, kind); n++
+    const x = P.proposal({ part, id, name }, [{ kind, stack: '20-40' }, { kind, stack: '20-40' }, { kind, stack: '0-10' }]), { question: q } = await T.start(x, 1, 4); assert.equal(broken(x, q), null, part + ' ' + id); assert.equal(x.kind, kind); n++
     const f = S.factsOf(spot.play({ ...(await T.skip((await T.call('GET training')).sessions[0].id, 1)).answer.spot })); assert.equal(f[part], id, part + ' ' + id); if (part !== 'stack') assert.equal(['20-40', '40-80'].includes(f.stack), true, f.stack); assert.equal(f.kind, kind)
   }
   assert.ok(n > 45, String(n)); await T.close()
