@@ -14,11 +14,11 @@ const online = () => link === 'on'
 
 /** A message about something the user just did. It stays until it is closed, the next button is pressed or things move on. '' takes back all of them. */
 function tell(text, tone = 'bad') { own.delete(text); if (text) own.set(text, { tone, at: Date.now() }); else own.clear(); if (own.size > 2) own.delete(own.keys().next().value); schedule() }
-/** The simulator, the platform or the test of this PC is in another state: what was told before is out of date. What was told a moment ago belongs to the change.
+/** The simulator, the platform, the test of this PC or the comparison of card and processor is in another state: what was told before is out of date. What was told a moment ago belongs to the change.
  *  That an emergency stop was not heard stays true until nothing plays any more. */
 const playsOn = (s) => ['checking', 'running'].includes(obj(s.session).state) || ['connecting', 'signed-in', 'waiting', 'playing'].includes(obj(s.platform).status) || obj(s.check).state === 'running'
 function moveOn(s) {
-  const now = [obj(s.session).state, obj(s.platform).status, obj(s.check).state].join()
+  const now = [obj(s.session).state, obj(s.platform).status, obj(s.check).state, obj(s.graphics).status].join()
   if (now !== stage) for (const [text, m] of own) if (text === unheard ? !playsOn(s) : Date.now() - m.at > 1000) own.delete(text)
   stage = now
 }
@@ -108,12 +108,14 @@ document.querySelector('.tabs').addEventListener('keydown', (e) => {
 const SESSION = { idle: ['off', 'Ready to start'], checking: ['busy', 'Checking'], running: ['good', 'Playing'], paused: ['warn', 'Paused'], stopped: ['off', 'Stopped'], emergency: ['bad', 'Emergency stop'] }
 const SOLVER_BAD = ['missing', 'blocked', 'failed'], SOLVER = { starting: ['busy', 'Starting'], ready: ['good', 'Ready'], missing: ['bad', 'Program is missing'], blocked: ['bad', 'Blocked by Windows'], failed: ['bad', 'Not working'] }
 
+/** Nothing can play while one of these runs, so it is told where otherwise the tables are. */
+const testing = (s) => obj(s.check).state === 'running' ? 'Testing this PC' : obj(s.graphics).status === 'running' ? 'Testing the graphics card' : ''
 function strip(id, mark, words) { const box = $(id), svg = box.querySelector('.icon'); setIcon(svg, mark); attr(svg, 'data-mark', mark); put(box.querySelector('dd span'), words) }
 
 function drawStrip(s) {
   const session = obj(s.session), solver = obj(s.solver), p = obj(s.performance), l = obj(p.latency), cpu = num(obj(p.cpu).percent), gpu = obj(p.gpu), recent = arr(obj(p.series).cpu).slice(-5).filter((x) => num(x) !== null), busy = recent.length === 5 && Math.min(...recent) >= 95
   const [mark, words] = SESSION[session.state] || ['off', DASH]
-  if (obj(s.check).state === 'running') strip('s-play', 'busy', 'Testing this PC'); else strip('s-play', mark, str(session.text, words))
+  if (testing(s)) strip('s-play', 'busy', testing(s)); else strip('s-play', mark, str(session.text, words))
   const [solverMark, solverWords] = SOLVER[solver.status] || ['off', DASH]
   strip('s-solver', solverMark, solver.status === 'ready' ? (['checking', 'running'].includes(session.state) ? 'Working' : 'Ready') + (solver.version ? ', EightMax ' + str(solver.version) : '') : solverWords)
   // while a bot platform plays and the simulator does not, its decisions are the ones that count
@@ -199,7 +201,7 @@ function render() {
   part('keys', drawKeys); part('strip', () => drawStrip(s)); part('play', () => play.update(s)); part('study', () => pages.study.update(s)); part('repair', () => pages.repair.update(s))
   if (!['play', 'study', 'repair'].includes(page)) part(page, () => pages[page].update(s, obj(s.settings).showCards !== false))
   const count = pages.repair.problems(s); put($('repair-count'), count || ''); show($('repair-count'), count > 0); attr($('repair-count'), 'title', count ? count + ' to look at' : null)
-  const session = obj(s.session), title = (link !== 'on' ? 'No connection - ' : obj(s.check).state === 'running' ? 'Testing this PC - ' : session.text ? str(session.text) + ' - ' : '') + 'EightMax Workbench'
+  const session = obj(s.session), title = (link !== 'on' ? 'No connection - ' : testing(s) ? testing(s) + ' - ' : session.text ? str(session.text) + ' - ' : '') + 'EightMax Workbench'
   if (document.title !== title) document.title = title
   if (session.state !== said) { if (said) put($('spoken'), str(session.text) + '. ' + (obj(session.reason).text || '')); said = session.state }
 }

@@ -68,7 +68,7 @@ for (const size of Object.keys(SIZES)) {
     await all('library', [['library'], ['idle']])      // more about this page in library.test.js
     await all('platform', [['platform-playing'], ['platform-waiting'], ['platform-paused', { tables: 2 }], ['platform-error'], ['idle']])
     await all('study', [['idle'], ['study-starting'], ['study-running'], ['study-failed']])
-    await all('repair', [['check-problem'], ['check-done'], ['check-running'], ['check-cancelled'], ['files-damaged'], ['files-changed'], ['files-repairing'], ['files-restored'], ['no-launcher'], ['disk-full', { tables: 2 }], ['restarted'], ['key-taken'], ['idle']])
+    await all('repair', [['check-problem'], ['check-done'], ['check-running'], ['check-cancelled'], ['files-damaged'], ['files-changed'], ['files-repairing'], ['files-restored'], ['no-launcher'], ['disk-full', { tables: 2 }], ['restarted'], ['key-taken'], ['graphics-running'], ['graphics-done'], ['graphics-done', { result: { kind: 'differs' } }], ['graphics-stopped', { before: true }], ['graphics-failed'], ['idle']])
     await all('help', [['idle']])
   })
 }

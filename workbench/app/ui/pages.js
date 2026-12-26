@@ -1,5 +1,5 @@
 // The other pages: Performance, History, Bot platforms, Solver study, Check & repair, Help.
-import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, BB, signed, two, gigabytes, duration, clock, moment, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
 import { LineChart } from './charts.js'
 import { TableView, plan } from './table.js'
 import { choose } from './setup.js'
@@ -174,7 +174,7 @@ export function createPlatform({ tell, online }) {
       setIcon($('pf-icon'), mark); attr($('pf-icon'), 'data-mark', mark); put($('pf-text'), str(p.text, words))
       show($('pf-sign-in'), !on); show($('pf-disconnect'), on); show($('pf-facts'), on || num(p.hands) > 0)
       // what the app would refuse is not offered: the key would have to be pasted again
-      const session = obj(state.session).state, why = obj(state.check).state === 'running' ? 'The test of this PC is running. Wait until it is finished, or cancel it first.' : ['checking', 'running'].includes(session) ? 'Tables are playing in the simulator. Press Pause or Stop there first.' : session === 'emergency' ? 'The emergency stop is still active. Press Reset first.' : ''
+      const session = obj(state.session).state, why = obj(state.check).state === 'running' ? 'The test of this PC is running. Wait until it is finished, or cancel it first.' : obj(state.graphics).status === 'running' ? str(obj(state.session).waits) : ['checking', 'running'].includes(session) ? 'Tables are playing in the simulator. Press Pause or Stop there first.' : session === 'emergency' ? 'The emergency stop is still active. Press Reset first.' : ''
       put($('pf-why'), why); show($('pf-why'), !!why); $('pf-connect').classList.toggle('go', !why)
       able($('pf-connect'), online() && !why); able($('pf-test'), online()); able($('pf-disconnect'), online())
       show($('pf-stay'), on); put($('pf-stay'), 'If you close this window, the bot leaves the platform' + programCloses(state) + '.')
@@ -218,8 +218,9 @@ export function createRepair({ tell, online }) {
   const on = (id, run) => $(id).addEventListener('click', () => press($(id), run, tell))
   on('dg-run', () => post('/api/diagnostics/run', {}, 60000)); on('fi-check', () => post('/api/files/check')); on('fi-repair', () => post('/api/files/repair')); on('fi-security', () => open('windows-security')); on('lo-open', () => open('logs'))
   on('pc-quick', () => post('/api/check/run', { length: 'quick' })); on('pc-long', () => post('/api/check/run', { length: 'long' })); on('pc-hours', () => post('/api/check/run', { length: 'hours' })); on('pc-go-on', () => post('/api/check/run', { length: 'hours', goOn: true })); on('pc-end', () => post('/api/check/end', {}, 20000)); on('pc-cancel', () => post('/api/check/cancel')); on('pc-save', () => save('/api/check/report', 'EightMax-PC-test.json'))
+  on('gc-run', () => post('/api/graphics/run')); on('gc-stop', () => post('/api/graphics/stop'))
   const result = $('pc-result')
-  let drawn = null
+  let drawn = null, compared = null
 
   /** The result in one sentence and one line for every number of tables; below a line with a problem stands its reason. */
   const VERDICT = { passed: ['good', 'passed'], failed: ['bad', 'problem'], 'not-played': ['off', 'not played'] }
@@ -247,9 +248,19 @@ export function createRepair({ tell, online }) {
     return [el('h3', {}, 'The long part'), el('div', { class: 'scroll long-part' }, t.node)]
   }
 
+  /** Graphics card and processor: what came out, what it means, and the numbers that were measured. The words come from the app. */
+  function drawComparison(g) {
+    const r = g.result ? obj(g.result) : null, note = ['stopped', 'failed'].includes(g.status) ? str(g.text) : '', at = r && moment(r.at), text = JSON.stringify([r, note, at]); if (text === compared) return
+    compared = text; if (!r) return $('gc-result').replaceChildren(el('p', {}, note))
+    const mark = { measured: num(r.times) < 1 ? 'warn' : 'good', differs: 'bad', none: 'off', driver: 'off' }[r.kind] || 'warn', lamp = icon(mark, 'mark'), t = table('Numbers of the comparison', 'What', 'Measured'), known = (x) => num(x) !== null; attr(lamp, 'data-mark', mark)
+    for (const [is, what, says] of [[r.card, 'Graphics card', str(r.card) + (r.memoryMB ? ', ' + gigabytes(r.memoryMB) : '')], [known(r.processorSeconds), 'One round, processor alone', two(r.processorSeconds) + ' s'], [known(r.cardSeconds), 'One round, with the card', two(r.cardSeconds) + ' s'], [typeof r.agreed === 'boolean', 'Results', r.agreed ? 'the same' : 'different'],
+      [r.card, 'Threads of the processor', whole(r.threads) + ', as in Solver study'], [true, 'Compared', at + ', took ' + duration(num(r.seconds) * 1000)]]) if (is) t.body.append(el('tr', {}, el('th', { scope: 'row' }, what), el('td', {}, says)))
+    $('gc-result').replaceChildren(...(note ? [el('p', {}, note), el('h3', {}, 'The comparison before')] : []), el('div', { class: 'state-line' }, lamp, el('p', {}, str(r.text))), el('p', {}, str(r.meaning)), el('div', { class: 'scroll long-part' }, t.node))
+  }
+
   return {
     update(state) {
-      const list = arr(state.diagnostics).map(obj), f = obj(state.files), c = obj(state.check), playing = ['checking', 'running'].includes(obj(state.session).state)
+      const list = arr(state.diagnostics).map(obj), f = obj(state.files), c = obj(state.check), g = obj(state.graphics), playing = ['checking', 'running'].includes(obj(state.session).state), comparing = g.status === 'running'
       keyed($('dg-list'), list, (d) => str(d.id, d.label), () => { const mark = icon('off', 'mark'), label = el('b'), says = el('span', { class: 'sr' }), text = el('span'), fix = el('p', { class: 'fix' }), button = el('button', { type: 'button', class: 'btn' }), v = { mark, label, says, text, fix, button, act: null }; button.addEventListener('click', () => v.act?.(button)); v.node = el('li', {}, mark, el('div', {}, el('p', {}, label, says, text), fix), button); return v }, (v, d) => {
         const lamp = LAMP[d.status] || 'off'; setIcon(v.mark, lamp); attr(v.mark, 'data-mark', lamp); put(v.label, str(d.label, 'Check')); put(v.says, ' ' + (LAMP_WORDS[d.status] || '') + '. '); put(v.text, str(d.text)); put(v.fix, str(d.fix)); show(v.fix, !!d.fix)
         const act = DO[d.action]; show(v.button, !!act); if (act) { put(v.button, act[0]); v.act = act[1] }
@@ -264,13 +275,17 @@ export function createRepair({ tell, online }) {
       show($('fi-security'), problems.length > 0 || f.antivirus === true || ['missing', 'blocked'].includes(obj(state.solver).status))
       const running = c.state === 'running', kept = running ? null : c.unfinished, hours = c.length === 'hours'
       show($('pc-running'), running); show($('pc-cancel'), running); put($('pc-cancel').querySelector('.say'), hours ? 'Interrupt the test' : 'Cancel the test'); show($('pc-quick'), !running); show($('pc-long'), !running); show($('pc-hours'), !running && !kept)
-      for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'pc-go-on']) able($(id), online() && !playing)
+      for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'pc-go-on']) able($(id), online() && !playing && !comparing)
       able($('pc-cancel'), online()); able($('pc-end'), online()); show($('pc-kept'), !!kept); if (kept) { put($('pc-kept-text'), str(kept.text)); show($('pc-go-on'), kept.canGoOn === true) }
       if (running) { put($('pc-text'), str(c.text, 'The test is running') + '.'.repeat(/[.!]$/.test(str(c.text)) ? 0 : 1)); $('pc-progress').value = Math.round((num(c.progress) || 0) * 100); put($('pc-stay'), hours ? 'Keep this window open. If you close it, the test stops' + programCloses(state) + '. What was measured is kept, and the test can go on later.' : 'Keep this window open until the test is finished. If you close it, the test ends' + programCloses(state) + '.') }
       const done = c.state === 'done' && c.result
-      show(result, c.state === 'done' || c.state === 'cancelled'); show($('pc-save'), !!done); const hint = running ? '' : playing ? 'Press Stop first. The test needs the whole PC.' : c.state === 'idle' ? str(c.text) : ''
+      show(result, c.state === 'done' || c.state === 'cancelled'); show($('pc-save'), !!done); const hint = running ? '' : playing ? 'Press Stop first. The test needs the whole PC.' : comparing ? 'Graphics card and processor are being compared. The test can start after that.' : c.state === 'idle' ? str(c.text) : ''
       show($('pc-hint'), !!hint); put($('pc-hint'), hint)
       if (c.state === 'done') drawResult(obj(c.result), str(c.text, str(obj(c.result).text, 'The test is finished.'))); else if (c.state === 'cancelled') { drawn = null; result.replaceChildren(el('p', {}, str(c.text, 'The test was cancelled.'))) }
+      const waits = comparing ? '' : str(g.waits)
+      show($('gc-run'), !comparing); show($('gc-stop'), comparing); able($('gc-run'), online() && !waits); able($('gc-stop'), online()); show($('gc-hint'), !!waits); put($('gc-hint'), waits)
+      show($('gc-running'), comparing); if (comparing) { put($('gc-text'), str(g.text, 'The comparison is running.')); put($('gc-stay'), 'Leave other programs closed until it is finished, or the measured times are wrong. If you close this window, the comparison ends' + programCloses(state) + '.') }
+      show($('gc-result'), !comparing && !!(g.result || ['stopped', 'failed'].includes(g.status))); if (!comparing) drawComparison(g)
     },
     /** How many entries need attention, for the number on the tab. */
     problems: (state) => arr(state.diagnostics).filter((d) => obj(d).status === 'fail').length,
