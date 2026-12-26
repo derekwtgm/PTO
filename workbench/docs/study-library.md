@@ -17,7 +17,7 @@ Cards are numbers from 0 to 51 (rank x 4 + suit, ranks `2` to `A`, suits `c d h 
 
 ## 1. The files
 
-Folder `library\` in the data folder of the app: `hands.jsonl`, `ranges.jsonl`, `calculations.jsonl`, `training.jsonl`. A file is made when the first entry comes. Nothing here is ever deleted by itself.
+Folder `library\` in the data folder of the app: `hands.jsonl`, `ranges.jsonl`, `calculations.jsonl`, `scenarios.jsonl` (the user's own), `training.jsonl` (the trainings) and `answers.jsonl` (every answered question of them). A file is made when the first entry comes. Nothing here is ever deleted by itself.
 One line for each change, the newest at the end; the last line of an entry counts:
 
 ```
@@ -33,7 +33,7 @@ One line for each change, the newest at the end; the last line of an entry count
 - **To mend a line by hand**, put the record alone into a line, `{"record":{"id":"0a1b2c3d", … }}`, without a check sum. It is accepted, and gets one when the file is written anew. `{"gone":["…"]}` deletes an entry.
 - **A full or locked disk**: everything stays in memory, the user is told, and it is tried again every 5 s. With more than 64 MB waiting, nothing new is taken in (`library-not-saved`); deleting is always possible.
 - **A file of a newer version** is not touched, and the list is closed until the newer program is back (`library-newer`).
-- Room: 20,000 hands, 2,000 calculations, 1,000 training sessions, 500 ranges (`LIMITS` in `index.js`); then `library-full`. One entry can have 16 MB.
+- Room: 20,000 hands, 2,000 calculations, 1,000 trainings, 500 ranges (`LIMITS` in `index.js`), 500 own scenarios (`scenarios.js`) and 20,000 answers (`training.js`); then `library-full`. One entry can have 16 MB.
 
 A change of the form of `short` (or of the marks): raise `FORM` in `hands.js`. The next start reads every record once, finds everything again, and writes the file anew. A change that an older version could not read: raise `VERSION` in `store.js`.
 
