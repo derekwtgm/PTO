@@ -622,9 +622,9 @@ it could take a press of Pause or Emergency stop with it.
   "diagnostics":[ {"id","label","status":"ok|warn|fail|running","text","fix":"sentence"|null,"action":"repair-files|open-windows-security|…"|null} ],
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
-  "study": {"status":"off|starting|running|failed","url":null,"text"},
   "graphics": {"status":"off|running|done|stopped|failed","text","waits":"sentence"|null,               // 4.12; waits: why no comparison can start now
                "result":{"at":ms,"seconds","threads","kind","card","memoryMB","processorSeconds","cardSeconds","times","agreed","instead","detail","text","meaning"}|null},   // the last one that came to an end by itself; null for what is not known
+  "study": {"status":"off|starting|running|failed","url":null,"text"},
   "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: something about the settings has changed with this version (4.8)
   "library": {"hands","rev","job":{"id","what","text","progress","cancel"}|null,"last":{"id","what","ok","text"}|null,"problem":"sentence"|null}|null,      // 4.11
   "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves
