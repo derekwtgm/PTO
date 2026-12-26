@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>EightMax Workbench 0.37.0 - Beginner's manual</title>
+<title>EightMax Workbench 0.37.0, milestone 6.14, solver 5.41 - Beginner's manual</title>
 <link rel="stylesheet" href="manual.css">
 </head>
 <body>
@@ -197,7 +197,7 @@
   <table class="plain-table">
     <tr><td><b>BB</b></td><td>What the choice brings on average, compared with giving up the hand. The unit is the big blind (BB). If "Call" says +0.80 and "Raise to 2.5" says +1.10, the solver expects a little more from the raise.</td></tr>
     <tr><td><b>taken</b></td><td>How often it would take this choice now, after calculating, if it were in the same place 100 times.</td></tr>
-    <tr><td><b>learned</b></td><td>How often it would have taken it by heart, before calculating anything.</td></tr>
+    <tr><td><b>learned</b></td><td>How often it would have taken it by heart, before calculating anything. If these numbers make less than 100 together, a raise is missing: the solver left it out, because its worth could only have been guessed.</td></tr>
     <tr><td>The thin line in a bar</td><td>How far chance can easily move the number. Where the lines of two choices mostly cover each other, nobody can tell which one is better.</td></tr>
   </table>
   <p>In a tournament with several prizes the first number means something else. <a href="#prizes"></a> explains it.</p>
@@ -232,7 +232,7 @@
   <h3>What it calculates at the table</h3>
   <ol class="steps">
     <li>It works out <b>which hands the others can hold</b>, from everything they have done in this hand.</li>
-    <li>It lists its <b>choices</b>: fold, check or call, and many amounts for a bet or a raise.</li>
+    <li>It lists its <b>choices</b>: fold, check or call, and several amounts for a bet or a raise.</li>
     <li>It works out what each choice is <b>worth</b>. Mostly it deals the rest of the hand 1,024 to 16,384 times and plays every one of them to its end. (Two players on the river: see the next page.)</li>
     <li>Then it <b>decides</b>. What it has learned and what it has just calculated both count. Often it <b>mixes</b>, so that the others cannot read its play.</li>
   </ol>
@@ -241,6 +241,7 @@
     <li>It puts similar hands and similar situations together. Small differences get lost there.</li>
     <li>With three or more players after the flop, its picture of the game is coarser than with two.</li>
     <li>It has learned with a few amounts only. Another amount counts like the most similar ones.</li>
+    <li>It can only estimate how others answer a raise that it hardly ever makes itself, and such a number can be too high. So it leaves most of these raises out.</li>
     <li>It expects everybody to play like itself, until their hands show something else (<a href="#players"></a>).</li>
     <li>Most numbers come from cards dealt by chance. So each has a <b>chance error</b>, shown as a thin line or with the sign ±.</li>
   </ul>
@@ -283,7 +284,7 @@
   </table>
   <p>You can also use the keyboard: <b>F</b> folds, <b>C</b> checks or calls, <b>R</b> goes to the field for the amount, and Enter there raises. While checking is free, F does nothing. If a call takes all your chips, press Enter after C. If you press a button twice by mistake, it counts only once.</p>
   <h3>After the hand</h3>
-  <p>When a hand is over, you see how your decisions looked to the solver, and which choice had the best estimate. "Estimated loss: 0.40 BB" means that your choice brings about 0.4 big blinds less on average than that one. Two kinds of differences are told but not counted: a difference that can be chance, and a choice that the solver often takes itself, as long as it costs no more than a small mistake. The study library judges by the same rules (<a href="#review"></a>).</p>
+  <p>When a hand is over, you see how your decisions looked to the solver, and which choice had the best estimate. "Estimated loss: 0.40 BB" means that your choice brings about 0.4 big blinds less on average than that one. Two kinds of differences are told but not counted: a difference that can be chance, and a choice that the solver often takes itself, as long as it costs no more than a small mistake. What it often does by heart counts as a small mistake at most. If you have made a raise that the solver never makes itself, the page asks you to take its value with care. The study library judges by the same rules (<a href="#review"></a>).</p>
   <figure><img src="pictures/review.png" alt="Your decisions after the hand"><figcaption>After the hand: your decisions, seen by the solver.</figcaption></figure>
   <p>Click a line to see all choices. <b>Look at this hand again</b> opens the replay. From there you can keep the hand in the study library and have it reviewed more thoroughly (<a href="#review"></a>).</p>
   <p>Take this as a second opinion, not as the truth. The solver estimates, and a single hand is mostly luck.</p>
@@ -368,28 +369,28 @@
     <tr><td>Dice</td><td>Acts by chance.</td><td>What this player does says nothing about the cards.</td></tr>
     <tr><td>Gambler</td><td>Goes all-in or folds.</td><td>Which hands are good enough to call an all-in?</td></tr>
     <tr><td>Big bets</td><td>Bets twice as much.</td><td>Answer large bets.</td></tr>
-    <tr><td>Timid</td><td>Gives up far too often.</td><td>Bet often, also without a good hand.</td></tr>
+    <tr><td>Timid</td><td>Gives up a little too often. The solver hardly ever notices it.</td><td>Bet a little more often, also without a good hand.</td></tr>
     <tr><td>Pushy</td><td>Raises far too often.</td><td>Call more, and raise again with good hands.</td></tr>
   </table>
   <p>You can also put solvers of different versions at one table. To play yourself against such a table, switch on <b>I want to play myself</b> as well.</p>
   <h3>How the solver adjusts to the players</h3>
-  <p>The solver expects everybody to play as it has learned to play. After each finished hand it compares what every player did with that. If somebody gives up much more often than usual, for example, it bets against them more often. If somebody calls everything, it stops bluffing. Only solver 5.41 can do this.</p>
+  <p>The solver expects everybody to play as it has learned to play. After each finished hand it compares what every player did with that. If somebody gives up much more often than usual, for example, it bets against them more often. If somebody calls everything, it stops bluffing. Only solver 5.41 can do this, and only in the simulator.</p>
   <table class="plain-table">
     <tr><th>Setting</th><th>When it adjusts</th></tr>
     <tr><td>Off</td><td>Never. It plays against everybody in the same way.</td></tr>
-    <tr><td>Careful</td><td>After at least 30 decisions of a kind, and only when the difference is very clear.</td></tr>
-    <tr><td>Normal</td><td>After at least 12 decisions of a kind, when the difference is clear.</td></tr>
-    <tr><td>Quick</td><td>After 5 decisions of a kind. It adjusts early, and is wrong more often.</td></tr>
+    <tr><td>Careful</td><td>When it is 99% sure that a player plays differently, and has seen at least 30 decisions of a kind.</td></tr>
+    <tr><td>Normal</td><td>When it is 87% sure, and has seen at least 12 decisions of a kind.</td></tr>
+    <tr><td>Quick</td><td>When it is 55% sure, and has seen 5 decisions of a kind. It adjusts early, and is wrong more often.</td></tr>
     <tr><td>Own numbers</td><td>You enter how many decisions must have been seen, and how clear the difference must be.</td></tr>
   </table>
   <h3>Why does it wait so long?</h3>
   <p>After ten hands nearly everybody looks strange, only by chance: one has folded eight times, another has raised twice in a row. Who reacts to that plays worse, not better. So three things must come together:</p>
   <ol class="steps">
-    <li>All decisions of this player together show that they do not play like the solver.</li>
+    <li>All decisions of this player together make the solver sure enough that they play differently.</li>
     <li>Enough decisions of the kind have been seen.</li>
     <li>The difference is larger than what chance alone explains. Only the part above that counts.</li>
   </ol>
-  <p>The solver can still be wrong. If somebody really plays like the solver itself, it takes chance for a habit in at most about 1 of 80 games with "Careful", 1 of 7 with "Normal", and nearly every second one with "Quick".</p>
+  <p>The solver can still be wrong. "87% sure" means: of 100 players who play just like the solver itself, at most 13 would ever look so different, only by chance. With "Careful" it is about 1 of 100, with "Quick" up to 45.</p>
   <p>It never changes its play in the middle of a hand. What it knows is saved with the game and stays for the next tournament at this table. In a new game it begins with nothing.</p>
   <h3 class="new-page">What the solver knows about the players</h3>
   <p>Click a table and scroll down in the column on the right. There you find what the solver has noticed about every seat:</p>
@@ -397,9 +398,10 @@
   <ol class="legend" data-legend="habits">
     <li data-mark="name">Who plays this seat.</li>
     <li data-mark="sign">Two small sliders: the solver plays differently against this player.</li>
-    <li data-mark="known">How many finished hands count, to how many players the solver adjusts, and the setting.</li>
+    <li data-mark="known">How many finished hands count, to how many players the solver adjusts, and what the setting asks for.</li>
     <li data-mark="numbers">A habit: what this player does, how often, and how often is <b>usual</b>. "Usual" is what the solver has learned to do in the same places.</li>
     <li data-mark="sure">How sure this is: "clear", "probably not chance", or "can be chance".</li>
+    <li data-mark="yet">The solver does not adjust to this player. Here it says how sure it is so far, and what is missing.</li>
   </ol>
   <p>Below some seats stands "What this player does says little about the cards." Such a player does much the same with good and with bad cards. So a bet from this seat tells the solver less than a bet from others.</p>
 </section>
@@ -559,11 +561,16 @@
     <tr><td class="word mistake">Mistake</td><td>It costs at most 2 big blinds, or 12% of the pot if that is more.</td></tr>
     <tr><td class="word big">Big mistake</td><td>It costs more than that.</td></tr>
   </table>
-  <p>The solver mixes its play, so it takes some of these choices itself. What it takes often is called Good, and what it takes now and then is called Fine, as long as it costs no more than a small mistake. "Often" means at least 25 of 100 times, or more often than anything else. "Now and then" means at least 5 of 100 times. If the choice costs more, only the cost counts. The app then adds that the solver's own calculation speaks against it.</p>
-  <p>The app calls something a mistake only if the difference is clearly larger than chance. Behind the word it says how sure that is: "The calculation is clear about this", or "This is likely, but not certain". If it says that the solver has never learned such a situation, take the word with care.</p>
+  <p>The solver mixes its play, so it takes some of these choices itself. The app counts that in your favour:</p>
+  <ul>
+    <li><b>What it takes often</b> is called Good, and what it takes now and then is called Fine, as long as it costs no more than a small mistake. "Often" means at least 25 of 100 times, or more often than anything else. "Now and then" means at least 5 of 100 times.</li>
+    <li><b>What it does by heart</b> in at least 10 of 100 cases counts as a small mistake at most. The app then says how often. This does not hold when the solver knows more about the others (see below).</li>
+    <li><b>In all other cases</b> only the cost counts.</li>
+  </ul>
+  <p>The app calls something a mistake only if the difference is clearly larger than chance. Behind the word it says how sure that is: "The calculation is clear about this, as long as the others play as it assumes", or "This is likely, but not certain". If it says that the solver has never learned such a situation, or never makes such a raise itself, take the word with care.</p>
   <p>Every decision also gets a <b>score</b>. 100 means that nothing else was clearly better. 0 means that the decision has cost one big blind and a quarter of the pot, or more.</p>
   <h3>Telling the solver more about the others</h3>
-  <p>The solver supposes that everybody plays like itself. If you know better, open <b>Give the others hands or a way of playing</b> before you review:</p>
+  <p>The solver supposes that everybody plays like itself. In a hand that you have played here yourself, it also counts what it had noticed about the others by then. If you know better, open <b>Give the others hands or a way of playing</b> before you review:</p>
   <ul>
     <li><b>A way of playing:</b> for example that this player calls everything. It is one of the nine practice opponents (<a href="#players"></a>).</li>
     <li><b>A range:</b> the hands that this player can have. Take one of your own, an example of the app, or write one (<a href="#ranges"></a>). It then counts at every decision of the hand.</li>
@@ -789,7 +796,7 @@
   <p><b>Use only a key for virtual chips.</b> According to its own documentation, Open Poker is played with virtual chips. The best bots of a season can win prizes that sponsors pay. The app leaves a table that says it is for real money, but it cannot check more than the platform tells it.</p>
   <p>The key is never saved, so you paste it again for every connection. Simulator and platform never play at the same time.</p>
   <p>The bot sits down with 2,000 virtual chips. When they are used up, the app leaves and tells you. It also leaves, and says why, when the messages of the platform do not fit together, when an action is not confirmed, or when the connection breaks. It never connects again by itself.</p>
-  <p><b>Which solver decides there?</b> EightMax 5.41, as long as the platform tells the whole hand. If something is not certain, for example who had folded before the first message, an older solver decides, which needs to know less. The download for Excel (<a href="#history"></a>) says for every decision which one it was. On a platform the solver learns nothing about the other players.</p>
+  <p><b>Which solver decides there?</b> EightMax 5.41, as long as the platform tells the whole hand. If something is not certain, for example who had folded before the first message, an older solver decides, which needs to know less. The download for Excel (<a href="#history"></a>) says for every decision which one it was. On a platform the solver plays the same against everybody. It adjusts to players only in the simulator.</p>
   <p><b>Why only this way?</b> The app cannot tell whether the window of another poker program shows play money or real money, or whether bots are allowed there. So it does not read or operate such windows at all. A platform that gives you a key for a bot has decided that itself.</p>
 </section>
 
@@ -897,7 +904,7 @@
   </dl>
   <h3>The solver and the library</h3>
   <dl class="words">
-    <dt>Adjusting</dt><dd>The solver plays differently against somebody who clearly plays differently (<a href="#players"></a>).</dd>
+    <dt>Adjusting</dt><dd>In the simulator, the solver changes its play against somebody who clearly plays differently (<a href="#players"></a>).</dd>
     <dt>Chance error</dt><dd>How far a number can easily be off, only because the cards of the calculation were dealt by chance. Shown as ± or as a thin line.</dd>
     <dt>Decision time</dt><dd>From the question to the solver until the action is confirmed at the table. If an answer comes too late, it is thrown away and the solver is asked again. Then the time starts anew.</dd>
     <dt>Estimate, worth</dt><dd>What the solver expects a choice to bring on average, in big blinds and compared with folding. Many people call this "expected value" or EV. With several prizes: the expected share of all prizes, in percent. It is an estimate, not a proven number.</dd>

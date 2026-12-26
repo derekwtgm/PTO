@@ -50,14 +50,17 @@ test('release.js: only a launcher of this build and version is accepted', () => 
   assert.notEqual(status('#!', fs.readFileSync(list), wide), 0, 'not a Windows program')
 })
 
-test('release.js: texts, and a manual that is not a PDF', () => {
-  fs.mkdirSync(file('texts'))
-  assert.equal(h.node('tools/release.js', ['texts', file('texts'), '-']).status, 0)
+test('release.js: texts, and a manual that is not a PDF or belongs to another program', () => {
+  write('texts/app/build.json', JSON.stringify({ name: 'EightMax Workbench', version: '1.2.3', milestone: '9.9', solver: { version: '5.99' } }))
+  const status = (manual) => h.node('tools/release.js', ['texts', file('texts'), manual]).status, called = (title) => '%PDF-1.7 << /Title (' + title + " - Beginner's manual) >>"
+  assert.equal(status('-'), 0)
   assert.match(fs.readFileSync(file('texts/User Manual.pdf'), 'latin1'), /^%PDF[^]*PLACEHOLDER[^]*%%EOF\n$/)
-  const manual = write('manual.pdf', '%PDF-1.7 the real one')
-  assert.equal(h.node('tools/release.js', ['texts', file('texts'), manual]).status, 0)
-  assert.equal(fs.readFileSync(file('texts/User Manual.pdf'), 'utf8'), '%PDF-1.7 the real one')
-  assert.notEqual(h.node('tools/release.js', ['texts', file('texts'), write('manual.docx', 'PK')]).status, 0)
+  const right = 'EightMax Workbench 1.2.3, milestone 9.9, solver 5.99'
+  assert.equal(status(write('manual.pdf', called(right))), 0)
+  assert.equal(fs.readFileSync(file('texts/User Manual.pdf'), 'utf8'), called(right))
+  for (const other of [right.replace('1.2.3', '1.2.2'), right.replace('9.9', '9.8'), right.replace('5.99', '5.98'), 'EightMax Workbench 1.2.3', '']) assert.notEqual(status(write('other.pdf', called(other))), 0, other)
+  assert.equal(fs.readFileSync(file('texts/User Manual.pdf'), 'utf8'), called(right), 'a wrong one is not copied')
+  assert.notEqual(status(write('manual.docx', 'PK')), 0)
 })
 
 test('tree.js stops at a wrong or missing input file', () => {

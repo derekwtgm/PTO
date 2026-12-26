@@ -233,10 +233,10 @@ async function take(address) {
     async habits() {
       const CALLS = '#detail .known > li:nth-child(2) ul li:has-text("Calls more often")'
       await view(1200, 1060); await play({ tables: 1, seats: 6, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'tight', 'wild', 'folds', 'raises'] }); await openTable({ tables: 1 })
-      const clear = async () => (await api('GET', '/api/table/habits?table=1')).seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length; await until((s) => s.tables[0].stats.hands >= 60, LONG)
-      for (const end = Date.now() + LONG; await clear() < 3; await wait(2000)) if (Date.now() > end) throw new Error('The solver never found out something clear about three players')
+      const enough = async () => { const { seats } = await api('GET', '/api/table/habits?table=1'); return seats.some((x) => !x.used) && seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length >= 3 }; await until((s) => s.tables[0].stats.hands >= 60, LONG)
+      for (const end = Date.now() + LONG; !await enough(); await wait(2000)) if (Date.now() > end) throw new Error('It never came that the solver knew something clear about three players and not enough about another one')
       await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500); await page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await wait(500)
-      await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2] } })
+      await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2], yet: ['#detail .known p.hint:has-text("The solver is ")', -0.045, 0.5] } })
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running', LONG); await tab('performance'); const end = Date.now() + (only ? 45000 : 60000); await until(() => Date.now() > end, LONG); await shot('performance') },
     async history() { await tab('history'); await pick('history-view', 'lists'); await wait(1200); await shot('history') },
@@ -303,6 +303,7 @@ async function take(address) {
     async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.set('pc-test', 'pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
+  const { solver } = await until((s) => s.solver.status !== 'starting'); if (solver.status !== 'ready') throw new Error('No pictures with this program: ' + solver.text)      // otherwise one scene after the other would fail
   const missing = []; for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) {
     // a scene that did not work out does not cost the others: they begin with a fresh page, and the old picture stays
     const t = Date.now(), took = () => ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s'

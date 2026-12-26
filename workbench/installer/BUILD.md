@@ -62,7 +62,7 @@ bash tools/build.sh --inputs <folder that contains "windows"> --out <new folder>
 ```
 
 It takes about two minutes. Without `--manual` it uses `docs/User Manual.pdf`. A release is refused when there is no
-manual; `--test-build` puts a page marked PLACEHOLDER in its place and adds `TEST` to every file name. Test builds must
+manual, or when the title of the PDF names another version, milestone or solver than `build.json`; `--test-build` puts a page marked PLACEHOLDER in its place and adds `TEST` to every file name. Test builds must
 not be published.
 
 The manual is printed from `docs/manual` with a browser, and the browser writes the time into the PDF. To repeat a published
