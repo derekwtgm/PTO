@@ -352,7 +352,7 @@ ui('ten tables at five states a second: only what changed is written, and the pa
   await d.page.evaluate(() => { window.gap = 0; let last = performance.now(); const go = (now) => { window.gap = Math.max(window.gap, now - last); last = now; requestAnimationFrame(go) }; requestAnimationFrame(go) })
   const a = await measure(); await d.page.waitForTimeout(4000); const b = await measure(), busy = (b.TaskDuration - a.TaskDuration) / (b.Timestamp - a.Timestamp), gap = await d.page.evaluate(() => window.gap)
   t.diagnostic(states + ' states in 4 s; the page was busy ' + (busy * 100).toFixed(0) + '% of the time, ' + ((b.TaskDuration - a.TaskDuration) / states * 1000).toFixed(1) + ' ms for each state; longest time between two pictures ' + gap.toFixed(0) + ' ms')
-  assert.ok(states >= 14, 'only ' + states + ' states'); assert.ok(busy < 0.3, 'busy ' + busy)
+  assert.ok(states >= 14, 'only ' + states + ' states'); assert.ok(busy < 0.25, 'busy ' + busy)
 })
 
 ui('a long session does not make the page grow', { scene: 'playing', tables: 10 }, async (d, t) => {
