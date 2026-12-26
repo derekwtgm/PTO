@@ -258,7 +258,7 @@ function create(ctx) {
    * Reviews one hand: every decision of a seat, or of everybody whose cards are known. Returns what is stored in the hand as "review":
    *   { version, build, at, seat (number or 'all'), against, unit ('bb' or 'prize'), decisions: [{ step, … what weigh() gives, or word null and in words why there is no result }], judged (how many have a word), unclear (how many have none),
    *     score, loss (big blinds, all of them together), count { best, fine, small, mistake, big }, worst { step, word, loss (big blinds) } or null when no mistake was found,
-   *     streets { flop: { judged, score, loss, count }, … } and, for all players, seats { 1: the same, … } }.
+   *     streets { flop: { judged, score, loss, count }, … } and, for all players, seats { 1: the same, … }, notes (sentences about the whole review, when there are any) }.
    */
   async function reviewHand(hand, { seat = 'hero', version = '5.41', against = null, signal, progress = () => {} } = {}) {
     const known = new Map(hand.players.map((x) => [x.seat, x])), all = seat === 'all', who = seat === 'hero' ? hand.hero ?? null : seat
@@ -286,9 +286,10 @@ function create(ctx) {
     })
     const good = decisions.filter((d) => d.word); if (!good.length) no('no-result', decisions[0].words)
     const totals = (list) => { const t = judging.total(list); return { judged: t.decisions, score: cut(t.score, 1), loss: cut(t.loss), count: t.count } }
+    const notes = [...spot.untold(spot.fromHand(hand, steps[0].step)), ...(Object.values(against || {}).some((x) => !Object.hasOwn(spot.STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : [])]
     const group = (key, list) => Object.fromEntries(list.map((k) => [k, good.filter((d) => d[key] === k)]).filter(([, l]) => l.length).map(([k, l]) => [k, totals(l)])), { worst } = judging.total(good)
     return { version, build: good[0].build, at: Date.now(), seat: all ? 'all' : who, against: against && Object.keys(against).length ? against : null, unit: good[0].evUnit, ...totals(good), unclear: decisions.length - good.length, worst: worst && { step: worst.step, word: worst.word, loss: worst.lossBB },
-      streets: group('street', PARTS), ...(all ? { seats: group('seat', hand.players.map((x) => x.seat)) } : {}), decisions }
+      streets: group('street', PARTS), ...(all ? { seats: group('seat', hand.players.map((x) => x.seat)) } : {}), ...(notes.length ? { notes } : {}), decisions }
   }
 
   /** The job behind "review": hand after hand. Every finished hand is stored at once, a hand that was not finished keeps what it had. */

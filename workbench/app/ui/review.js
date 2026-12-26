@@ -21,7 +21,7 @@ export function createReview({ tell, online, go, part }) {
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
   const star = el('button', { type: 'button', class: 'star', id: 'study-star', onclick: () => press(star, async () => { const { id: of } = data.hand, yes = data.hand.star !== true; await post('/api/library/hand/change', { id: of, star: yes }); if (data?.hand.id === of) data.hand.star = yes; renew(of); draw() }, tell) }, icon('star'))
   const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), words = el('p'), choose = button('Choose a hand', () => go('hands'), { id: 'study-choose' }), none = el('section', { class: 'study-none' }, el('h2', {}, 'No hand is open'), words, choose)
-  const heading = el('h2', {}, 'Kept calculations'), scroll = el('div', { class: 'scroll' }, Object.values(views)), side = el('section', { class: 'panel study-side', 'aria-label': 'About this hand' }, el('div', { class: 'study-head' }, heading, tabs, star), problem, scroll), node = el('div', { class: 'one-hand' }, none, player.node, side)
+  const heading = el('h2', {}, 'Kept calculations'), told = el('p', { class: 'hint', id: 'study-told', hidden: true }), scroll = el('div', { class: 'scroll' }, Object.values(views)), side = el('section', { class: 'panel study-side', 'aria-label': 'About this hand' }, el('div', { class: 'study-head' }, heading, tabs, star), problem, told, scroll), node = el('div', { class: 'one-hand' }, none, player.node, side)
   tabs.addEventListener('change', (e) => { view = e.target.value; draw() })
 
   /** What stands in the part "Story" at a step without values from the game. */
@@ -46,7 +46,7 @@ export function createReview({ tell, online, go, part }) {
       const got = obj(await get('/api/library/hand?' + new URLSearchParams({ id: want }))); if (!newest()) return
       const hand = { ...obj(got.hand), id: want }, frames = arr(got.frames).map(obj).map((f) => ({ ...f, hand: num(f.hand) > 0 ? f.hand : 1 })), key = JSON.stringify([want, frames, nameOf(hand)]), fresh = obj(data?.hand).id !== want      // a hand from a text can have no number, but the table lays cards only for one that has
       if (!frames.length) throw new AppError('no-frames', 'This hand cannot be shown step by step.')
-      data = { hand, review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, '')
+      data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, '')
       decisions.set(data, fresh); notes.set(hand, fresh)
       if (key !== drawn) { const { at } = player; drawn = key; player.set({ title: nameOf(hand), frames, label: num(hand.table) && num(hand.hand) ? null : GAME[hand.kind] || 'Hand' }); if (!fresh && at) player.go(at) }
       if (wanted !== null) { toStep(wanted); wanted = null }
@@ -56,7 +56,7 @@ export function createReview({ tell, online, go, part }) {
 
   function draw() {
     const has = !!data, beside = has && part('hands')?.beside(data.hand.id) || {}
-    show(none, !has); put(words, id && !problem.textContent ? 'The hand is opened.' : 'Choose a hand in the list. Then you can go through it step by step, and the solver can review every decision.'); show(problem, !!problem.textContent); attr(node, 'data-none', !has)
+    show(none, !has); put(words, id && !problem.textContent ? 'The hand is opened.' : 'Choose a hand in the list. Then you can go through it step by step, and the solver can review every decision.'); show(problem, !!problem.textContent); attr(node, 'data-none', !has); put(told, has ? data.notes.join(' ') : ''); show(told, !!told.textContent)
     show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === (has ? view : 'calculations'))
     for (const box of tabs.querySelectorAll('input')) { const yes = box.value === view; if (box.checked !== yes) box.checked = yes }
     if (has) { player.reach({ previous: !!beside.previous, next: !!beside.next }); const yes = data.hand.star === true; setIcon(star.firstChild, yes ? 'starred' : 'star'); attr(star, 'aria-pressed', String(yes)); attr(star, 'aria-label', 'Star: ' + nameOf(data.hand)) }
@@ -88,7 +88,7 @@ function createDecisions({ tell, online, toStep, go }) {
   const worst = button('Show the largest mistake', () => toStep(data.review.worst.step), { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
   const sum = el('dl', { class: 'figures' }, fact('Score'), fact('Lost'), fact('Decisions')), about = el('p', { class: 'hint' }), first = el('div', { class: 'first-review' }, el('h3', {}, 'This hand was not reviewed yet'), el('p', {}, 'The solver looks at every decision once more, with more time than at a table, and compares what was done with the other choices.'))
   const list = el('div', { class: 'deeds', role: 'group', 'aria-label': 'The decisions of the hand' }), walk = walkable(list, '.deed', '', (b) => b.hasAttribute('aria-current')), nobody = el('p', { class: 'empty', hidden: true }, 'No cards of the players are known in this hand, so the solver cannot judge a decision.'), estimates = el('p', { class: 'hint' }, 'All values are estimates. They depend on what the solver assumes about the cards of the others.')
-  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers(), node = el('div', { class: 'study-view' }, first, sum, about, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
+  const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers('Hands that you give a player count at every decision of this hand, whatever the player did before. For a single decision use "What if".'), node = el('div', { class: 'study-view' }, first, sum, about, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
 
   const players = () => arr(data.hand.players).map(obj), known = () => players().filter((p) => arr(p.cards).length === 2), judged = () => { const r = data.review; return new Map(arr(obj(r).decisions).map(obj).map((d) => [d.step, d])) }
   const entries = () => [...list.known?.values() ?? []].flatMap((s) => [...s.rows.known?.values() ?? []])
@@ -105,7 +105,7 @@ function createDecisions({ tell, online, toStep, go }) {
       const list = arr(review.decisions).map(obj), prize = review.unit === 'prize', words = Object.entries(JUDGED).map(([w, [name]]) => [list.filter((d) => d.word === w).length, name.toLowerCase()]).filter(([n]) => n).map(([n, w]) => n + ' ' + w + (/mistake/.test(w) && n > 1 ? 's' : ''))
       put(figures.Score, num(review.score) === null ? DASH : whole(review.score) + ' of 100'); put(figures.Lost, num(review.loss) === null ? DASH : review.loss < 0.005 ? 'nothing' : two(review.loss) + BB); put(figures.Decisions, listed(words) || DASH)
       const whom = review.seat === 'all' ? 'everybody whose cards are known' : str(obj(players().find((p) => p.seat === review.seat)).position, 'one player')
-      put(about, 'Decisions of ' + whom + ', reviewed ' + moment(review.at) + ' with solver ' + str(review.version, 'of an unknown version') + '.' + (review.version && review.version !== NEWEST ? ' This is an older version. ' + NEWEST + ' is newer.' : '') + (num(review.unclear) ? ' For ' + plural(review.unclear, 'decision') + ' the solver found no result.' : '') + (prize ? ' The solver counted prizes, and here they are shown in big blinds of about the same worth.' : '') + (review.against ? ' The others were given hands or a way of playing that you chose.' : ''))
+      put(about, 'Decisions of ' + whom + ', reviewed ' + moment(review.at) + ' with solver ' + str(review.version, 'of an unknown version') + '.' + (review.version && review.version !== NEWEST ? ' This is an older version. ' + NEWEST + ' is newer.' : '') + (num(review.unclear) ? ' For ' + plural(review.unclear, 'decision') + ' the solver found no result.' : '') + (prize ? ' The solver counted prizes, and here they are shown in big blinds of about the same worth.' : '') + (review.against ? ' The others were given hands or a way of playing that you chose.' : '') + arr(review.notes).filter((x) => str(x)).map((x) => ' ' + x).join(''))
     }
     const mistake = num(obj(obj(review).worst).step); show(worst, mistake !== null && rows.some((d) => d.step === mistake))
     keyed(list, STREETS.filter((s) => rows.some((d) => d.street === s)), (s) => hand.id + s, (s) => { const cards = el('span'), total = el('span', { class: 'total' }), rows = el('ul'); return { cards, total, rows, node: el('section', {}, el('h4', {}, el('span', {}, STREET[s][0].toUpperCase() + STREET[s].slice(1)), cards, total), rows) } }, (v, s) => {
@@ -148,9 +148,9 @@ function createDecisions({ tell, online, toStep, go }) {
   }
 }
 
-/** The hands or the way of playing that the user gives the others, behind a line that opens it. The lists of ranges are asked for as soon as it is open. */
-function createOthers() {
-  let had = null, rev = null; const rivals = createOpponents({}), node = el('details', { class: 'as-table', ontoggle: () => load() }, el('summary', {}, 'Give the others hands or a way of playing'), rivals.node), load = () => { if (node.open && rev !== null && rev !== had) { had = rev; rivals.refresh(rev) } }
+/** The hands or the way of playing that the user gives the others, behind a line that opens it. The lists of ranges are asked for as soon as it is open. hint: what has to be known before something is chosen */
+function createOthers(hint = '') {
+  let had = null, rev = null; const rivals = createOpponents({}), node = el('details', { class: 'as-table', ontoggle: () => load() }, el('summary', {}, 'Give the others hands or a way of playing'), hint ? el('p', { class: 'hint' }, hint) : null, rivals.node), load = () => { if (node.open && rev !== null && rev !== had) { had = rev; rivals.refresh(rev) } }
   return { node, rivals, follow(library) { rev = num(library.rev); if (node.checkVisibility()) load() } }
 }
 

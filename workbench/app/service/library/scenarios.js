@@ -192,7 +192,7 @@ const POT = { unopened: 'nobody in the pot yet', limped: 'pot without a raise', 
 /** Situations like one decision of a hand of the library: the same table, the same point of the hand, other cards. */
 function fromHand(hand, step) {
   const s = spot.fromHand(hand, step), p = spot.ready(spot.play(s), false), f = factsOf(p), seats = Array.from({ length: SEATS }, (_, i) => (s.dealer + i) % SEATS).filter((i) => s.stacks[i]), { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others } = s
-  return check({ name: 'Like ' + p.position + ' ' + (p.street === 'preflop' ? 'before the flop' : 'on the ' + p.street) + ', ' + POT[f.pot], text: 'Situations like a decision of a hand in your library: the same table with other cards.', kind: s.kind,
+  return check({ name: 'Like ' + p.position + ' ' + (p.street === 'preflop' ? 'before the flop' : 'on the ' + p.street) + ', ' + POT[f.pot], text: ['Situations like a decision of a hand in your library: the same table with other cards.', ...spot.untold(s)].join(' '), kind: s.kind,
     situation: { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others, stacksBB: seats.map((i) => Math.round(s.stacks[i] / bb * 100) / 100) },
     position: p.position, street: p.street, filters: { pot: f.pot, facing: f.facing[0], left: f.left, ...(f.role ? { role: f.role } : {}) } })
 }
