@@ -2,7 +2,7 @@
 // Hands as text: reading the line-by-line form in which many poker programs write finished hands, and writing it; the app's own complete form
 // (JSON), and a table for a spreadsheet. The form is recognised by its lines, not by who has written it. Every hand that is read is played
 // again through the rules of the app, and what does not add up is refused with its line and the reason (docs/study-library.md).
-const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js'), { money } = require('./spot.js')
+const { complete, begin, walk, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js'), { money } = require('./spot.js')
 
 const FORMAT = 'eightmax-workbench-hands', VERSION = 1
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -377,7 +377,9 @@ function* readJson(text) {
   if (all !== null) {
     if (isObject(all) && Array.isArray(all.hands) && all.version > VERSION) { yield { line: 1, reason: newer, over: true }; return }
     const list = Array.isArray(all) ? all : Array.isArray(all.hands) ? all.hands : [all]; if (!list.length) yield { line: 1, reason: 'There is no hand in this file.' }
-    for (const [i, x] of list.entries()) yield one(x, filled === list.length + 2 ? i + 2 : 1)
+    const session = all.format === SESSION ? { config: all.session?.config, by: Map.groupBy(Array.isArray(all.decisions) ? all.decisions.filter(isObject) : [], (d) => d.table + '|' + d.hand) } : null
+    if (session && (all.session?.source ?? 'simulator') !== 'simulator') { yield { line: 1, reason: 'This file holds hands of a bot platform. The app saves too little about them to play them again.', over: true }; return }
+    for (const [i, x] of list.entries()) { if (i % 100 === 99) yield null; yield one(x, filled === list.length + 2 ? i + 2 : 1, session) }
     return
   }
   // damaged, a part of such a file, or one hand in each line: every line for itself
@@ -391,7 +393,32 @@ function* readJson(text) {
     yield one(hand, n)
   }
 }
-function one(x, line) { try { const raw = fromJson(x); return { line, made: complete(raw), about: raw, notes: raw.unsure ? [['raises', RAISES]] : [] } } catch (e) { return { ...refused(e, line), line } } }
+/** session: what stands beside the hands in a file of the page History. */
+function one(x, line, session = null) { try { const raw = session ? ofSession(x, session) : isObject(x) && x.format === RECORDED ? recorded(x) : fromJson(x); return { line, made: complete(raw), about: raw, notes: raw.unsure ? [['raises', RAISES]] : [] } } catch (e) { return { ...refused(e, line), line } } }
+
+/** The file that the page History saves, and the recorded hands of 6.4 to 6.6. */
+const SESSION = 'eightmax-workbench-session', RECORDED = 'eightmax-workbench-recorded-hand'
+/** A hand from a file of the page History: the kind of the game, its prizes, its rake and the player are found as for a hand that is kept there. hands.js needs this file first, so it is asked for only here. */
+function ofSession(x, { config, by }) {
+  fromJson(x); const { fromHistory } = require('./hands.js'); try { return fromJson(fromHistory({ hand: x, decisions: by.get(x.table + '|' + x.hand) || [], config: isObject(config) ? config : null })) } catch (e) { if (e.name !== 'UserError') throw e; return no(0, e.message) }
+}
+/**
+ * A hand that Workbench 6.4 to 6.6 had recorded for its page "Solver analysis". Everything that is needed stands in it, only in other words: cards like "As", what somebody raises to as "to", and in
+ * the winnings the chips that nobody had called. Who the user was is not said; hero is the player whose decision such a hand was made for, when there was one.
+ */
+function recorded(x) {
+  const bad = (reason) => no(0, reason), cards = (list) => (Array.isArray(list) ? list.map((c) => cardOf(c) ?? -1) : null), all = (list) => listOf(list, MOST.actions, isObject), { game: g, result: r } = x
+  if (x.version !== 1) bad('This hand was recorded in a form that this version of EightMax Workbench does not know.'); if (!isObject(g) || !all(x.players) || !all(x.actions) || !(r === null || isObject(r))) bad('This recorded hand is damaged.')
+  const cup = g.classification === 'tournament', c = isObject(x.tournamentContext) ? x.tournamentContext : {}, left = listOf(c.otherStacks, 1e5, (y) => number(y, 0, 1e12)) ? c.otherStacks.slice().sort((a, b) => b - a) : [], total = listOf(c.payouts, 1000, (y) => number(y, 0, 1e15)) ? sum(c.payouts) : 0
+  const others = [...Map.groupBy(left, new Set(left).size > 10 ? (y, i) => Math.floor(i * 10 / left.length) : (y) => y).values()].map((l) => ({ players: l.length, stackBB: Math.round(sum(l) / l.length / g.bb * 100) / 100 }))      // a situation has room for ten groups; similar stacks share one then
+  const seats = x.players.filter((p) => p.dealtIn === true), rake = isObject(g.rake) ? { rakePercent: g.rake.percent, rakeCapBB: (g.rake.capsByPlayers?.[seats.length] ?? g.rake.cap ?? 0) / g.bb } : { rakePercent: 0, rakeCapBB: 0 }
+  const raw = fromJson({ origin: 'import', kind: cup ? 'tournament' : 'cash', hero: x.actions[x.source?.scenario?.heroActionIndex]?.seat ?? null, sb: g.sb, bb: g.bb, ante: g.ante, anteType: { individual: 'each', 'big-blind': 'big' }[g.anteType] || 'none', straddle: x.straddleSeat >= 0 && isObject(g.straddle) ? g.straddle.amount : 0, dealer: x.button,
+    board: cards(x.board), rake: r?.rake ?? 0, players: seats.map((p) => ({ seat: p.seat, before: p.startStack, cards: cards(p.holeCards) })), actions: x.actions.map((a) => ({ seat: a.seat, type: a.type, amount: a.to })), ...(r ? { winners: [] } : { unfinished: true }),
+    rules: { ...rake, prizes: total > 0 ? c.payouts.filter((y) => y > 0).map((y) => Math.round(y / total * 1e5) / 1e3) : null, others: others.length ? others : null } })
+  if (!r) return raw; if (!listOf(r.awards, MOST.seats, (y) => whole(y))) bad('The result of this hand cannot be read.')
+  complete({ ...raw, unfinished: true }); const { refunds } = walk(raw).ledger.pots()      // first everything but the winners is looked at: walk() does not check stacks and blinds
+  return { ...raw, winners: r.awards.map((amount, seat) => ({ seat, amount: amount - sum(refunds.filter((b) => b.seat === seat).map((b) => b.amount)) })).filter((w) => w.amount > 0) }
+}
 
 const number = (x, least, most) => typeof x === 'number' && x >= least && x <= most, words = (x, most) => typeof x === 'string' && x.length <= most, listOf = (x, most, fine) => Array.isArray(x) && x.length <= most && x.every(fine)
 const JUDGED = ['best', 'fine', 'small', 'mistake', 'big'], DEEPEST = 40
@@ -401,6 +428,7 @@ const deeper = (x, left) => x !== null && typeof x === 'object' && (left === 0 |
 function fromJson(x) {
   const bad = (reason) => no(0, reason)
   if (deeper(x, DEEPEST)) bad('This hand is damaged: too many lists lie inside each other.')
+  if (isObject(x) && words(x.format, 80) && /^eightmax/i.test(x.format)) bad('The study library cannot read this kind of file ("' + x.format + '"). It comes from another part or another version of EightMax Workbench.')
   if (!isObject(x) || !listOf(x.players, 20, isObject) || !listOf(x.actions, Infinity, isObject) || !Array.isArray(x.board)) bad('This is not a hand of the study library.')
   if (x.actions.length > MOST.actions) bad(TOO_MANY)
   if (!x.actions.every((a) => ['fold', 'check', 'call', 'raise'].includes(a.type) && (a.type !== 'raise' || whole(a.amount, 1)))) bad('The actions of this hand cannot be read.')
