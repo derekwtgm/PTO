@@ -3,7 +3,7 @@
 // review of whole hands, and what the user keeps of all that. Every number says which version gave it, and how sure it is.
 // All questions go into the lane "study" of the solver, so tables that play never wait for them. What is finished is stored; what is cancelled leaves nothing half done.
 const { randomBytes } = require('node:crypto')
-const { UserError, Refusal } = require('../errors.js'), { PRIZE_POOL, inBlinds, illegal, noiseOf } = require('../decision.js')
+const { UserError, Refusal } = require('../errors.js'), { ADAPT } = require('../config.js'), { PRIZE_POOL, inBlinds, illegal, noiseOf } = require('../decision.js')
 const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), charts = require('./charts.js')
 
 const SEED = 20250601                    // the same question gets the same answer, today and in a year
@@ -13,6 +13,10 @@ const RECENT = 40                        // so many results can still be kept af
 const MOST = 2000                        // saved calculations
 const TITLE = Object.freeze({ answer: 'One decision', node: 'Strategy for all hands', compare: 'Solver versions side by side', chart: 'Chart before the flop' })
 const STOPS = ['missing', 'blocked', 'not-ready']      // without the solver there is no use in going on
+const UNUSUAL = 'Here a raise that the solver never makes itself looks better than its own choices. Be careful with that: it only estimates how the others would answer such a raise.'
+
+/** The name of the setting how soon the solver adjusts to the others, as the page calls it. */
+const setting = ({ z, least }) => ({ careful: 'Careful', normal: 'Normal', quick: 'Quick' })[Object.keys(ADAPT).find((k) => ADAPT[k].z === z && ADAPT[k].least === least)] || 'Own numbers'
 
 const isInt = Number.isSafeInteger, whole = (x, least, most) => isInt(x) && x >= least && x <= most, plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 const sum = (list) => list.reduce((a, b) => a + b, 0), avg = (list) => sum(list) / list.length
@@ -62,6 +66,9 @@ function joined([first, ...more]) {
   return out
 }
 
+/** Does a raise that the solver never makes itself look better than all its own choices? */
+const unusual = (answer) => { const own = Math.max(...answer.choices.filter((c) => !c.also).map((c) => c.value)); return answer.choices.some((c) => c.rare && c.value > own) }
+
 function create(ctx) {
   const { solver, jobs, log = () => {} } = ctx, kept = ctx.store('calculations', { most: MOST, what: 'calculations', short: lineOf }), recent = new Map(), running = new Set(), models = new Map()
   let count = 0
@@ -97,7 +104,7 @@ function create(ctx) {
     // 5.39 leaves out smaller bets when it is asked for a size of ours, so it is asked without one first
     const parts = [...(version === '5.39' && sizes.some((x) => x > 1) ? [[]] : []), ...chunks(version === '5.39' ? sizes.filter((x) => x > 1) : sizes, version === '5.41' ? 6 : 1)], times = judge && version === '5.40' ? AGAIN : 1
     const answers = await each(parts.flatMap((list) => Array.from({ length: times }, (_, i) => want(list, i))), slots(), signal, (q, stop) => put(q, { signal: stop, ms }))
-    return { answer: joined(parts.map((_, k) => mean(answers.slice(k * times, (k + 1) * times)))), at, notes: missing }
+    const answer = joined(parts.map((_, k) => mean(answers.slice(k * times, (k + 1) * times)))); return { answer, at, notes: unusual(answer) ? [...missing, UNUSUAL] : missing }
   }
 
   /** The strategy for all hands at a decision. runs: values are the mean of so many questions with other random cards. */
@@ -140,7 +147,7 @@ function create(ctx) {
     return { version: answer.version, build: answer.build, mode: answer.version, method: answer.method, samples: answer.samples, gap: cut(answer.gap, 5), learned: answer.learned, unknown: cut(answer.unknown), ms: cut(answer.ms, 1), bb: p.bb, evUnit: answer.unit, ...(answer.risk ? { risk: cut(answer.risk, 3) } : {}),
       type: main.type, amount: main.amount, ev: cut(main.value / unit), adapted: answer.adapted, assumed: answer.assumed.map((x) => ({ seat: x.seat, position: p.positions[x.seat], percent: x.permille / 10 })),
       choices: answer.choices.slice().sort((a, b) => rank(a) - rank(b)).map((x) => ({ type: x.type, amount: x.amount, ev: cut(x.value / unit), se: cut(x.se / unit), noise: cut(noiseOf(answer, best, x) / unit), share: x.share === null ? null : cut(x.share / 10, 1), learned: x.learned === null ? null : cut(x.learned / 10, 1),
-        ...(x.also ? { also: true } : {}), ...(x === best ? { best: true } : {}), ...(x === main ? { main: true } : {}), chosen: x === (taken || main) })) }
+        ...(x.also ? { also: true } : {}), ...(x.rare ? { rare: true } : {}), ...(x === best ? { best: true } : {}), ...(x === main ? { main: true } : {}), chosen: x === (taken || main) })) }
   }
 
   /**
@@ -267,9 +274,9 @@ function create(ctx) {
     const steps = hand.actions.map((a, step) => ({ ...a, step })).filter((a) => (all || a.seat === who) && known.get(a.seat)?.cards)
     if (!steps.length) no('no-decision', all ? 'No cards are known in this hand, so nothing can be judged.' : 'This player had nothing to decide in this hand.')
     const folded = (step, s) => hand.actions.slice(0, step).some((a) => a.seat === s && a.type === 'fold'), rivals = (a) => Object.fromEntries(Object.entries(against || {}).filter(([s]) => Number(s) !== a.seat && known.has(Number(s)) && !folded(a.step, Number(s))))
-    const adapt = version === '5.41' && hand.seen ? { adapt: { z: 1.5, least: 12 }, seen: hand.seen } : {}; let done = 0, trouble = 0
+    const trust = hand.trust ?? ADAPT.normal, adapt = version === '5.41' && hand.seen ? { adapt: { ...trust }, seen: hand.seen } : {}; let done = 0, trouble = 0, met = false
     const decisions = await each(steps, slots(), signal, async (a, stop) => {
-      const taken = { type: a.type, amount: a.type === 'raise' ? a.amount : 0 }, list = rivals(a), ask = (more) => weigh(spot.fromHand(hand, a.step, a.seat), taken, { version, signal: stop, ...adapt, ...more }), styled = Object.values(list).some((x) => Object.hasOwn(spot.STYLES, x)); let out
+      const taken = { type: a.type, amount: a.type === 'raise' ? a.amount : 0 }, list = rivals(a), ask = (more) => weigh(spot.fromHand(hand, a.step, a.seat), taken, { version, signal: stop, ...adapt, ...more }), styled = Object.values(list).some((x) => Object.hasOwn(spot.STYLES, x)); let out; if (!styled && adapt.seen && Object.keys(hand.seen).some((s) => Number(s) !== a.seat)) met = true
       try {
         // how somebody is known to play counts more than what was seen of him in this game
         try { out = await ask(Object.keys(list).length ? { against: list, ...(styled ? { adapt: null, seen: null } : {}) } : {}) } catch (e) {
@@ -286,7 +293,8 @@ function create(ctx) {
     })
     const good = decisions.filter((d) => d.word); if (!good.length) no('no-result', decisions[0].words)
     const totals = (list) => { const t = judging.total(list); return { judged: t.decisions, score: cut(t.score, 1), loss: cut(t.loss), count: t.count } }
-    const notes = [...spot.untold(spot.fromHand(hand, steps[0].step)), ...(Object.values(against || {}).some((x) => !Object.hasOwn(spot.STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : [])]
+    const notes = [...spot.untold(spot.fromHand(hand, steps[0].step)), ...(Object.values(against || {}).some((x) => !Object.hasOwn(spot.STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : []),
+      ...(met ? [`What the solver knew about the others in this game counts here too, with the setting "${setting(trust)}".`] : [])]
     const group = (key, list) => Object.fromEntries(list.map((k) => [k, good.filter((d) => d[key] === k)]).filter(([, l]) => l.length).map(([k, l]) => [k, totals(l)])), { worst } = judging.total(good)
     return { version, build: good[0].build, at: Date.now(), seat: all ? 'all' : who, against: against && Object.keys(against).length ? against : null, unit: good[0].evUnit, ...totals(good), unclear: decisions.length - good.length, worst: worst && { step: worst.step, word: worst.word, loss: worst.lossBB },
       streets: group('street', PARTS), ...(all ? { seats: group('seat', hand.players.map((x) => x.seat)) } : {}), ...(notes.length ? { notes } : {}), decisions }

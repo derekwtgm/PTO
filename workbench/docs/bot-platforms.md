@@ -56,6 +56,8 @@ p.on('change', fn)      // after every change of view()
 - `status` is one of `off`, `connecting`, `signed-in`, `waiting`, `playing`, `error`. `text` is one or two sentences for
   someone who has never programmed: what happened, and what to do next.
 - Nothing connects again by itself. A new connection is always a decision of the user.
+- The solver plays the same against everybody there. It adjusts to other players only in the simulator (SPEC.md 4.10): no
+  connector keeps statistics about the players of a platform or gives any to the solver.
 - Every action that the platform has accepted goes to `history.add()` with the same fields as a decision of the simulator,
   `source` set to the id of the connector and `table: null`. The table numbers 1 to 10 belong to the simulator.
 - The connector gets a history of its own, apart from the one of the simulator. It calls `history.begin()` after the

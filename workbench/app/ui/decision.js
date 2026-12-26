@@ -42,7 +42,7 @@ const unclear = (d) => (d.method === 'solved' ? 'the solution is not exact enoug
  * The name stands beside every bar, so the colour is never needed to tell them apart. 5.41 also tells how sure each value is:
  * a thin line over the end of its bar. A practice opponent has no values; its bars show how often it does what.
  */
-const OWN = 'Your choice is not one of those that the solver considers here. It was valued just for this comparison.'
+const OWN = 'Your choice is not one of those that the solver considers here. It was valued just for this comparison.', RARE = ' The solver never makes this raise itself and only estimates how the others would answer it, so take this value with care.'
 export class Choices {
   /** full: there is room for words: how often a choice is taken, how far away the next best one was, and why not always the best is taken */
   constructor(full = true) {
@@ -78,7 +78,8 @@ export class Choices {
     // 5.40 and 5.41: what they mostly take is not always the choice with the best number
     const usual = usually(all), own = all.find((c) => c.also === true), behind = !!usual && all.some((c) => c !== own && c.ev > usual.ev + 0.005), known = d.learned !== false      // own: a size of the user that the solver never takes
     const mixes = !plays && mixed && (all.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
-    put(this.mix, !mixes ? OWN : (own ? OWN + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
+    const said = OWN + (own?.rare === true ? RARE : '')
+    put(this.mix, !mixes ? said : (own ? said + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
   /** ["The next best choice, call, looked 0.80 BB worse.", 0.8]. With 5.41 also whether chance alone can explain it; one of the two is the best of all, and noise belongs to the difference to that one. */
   compare(d, list, size, prize) {
@@ -109,6 +110,8 @@ function habit(d) {
 }
 /** The loss that is really held against a decision, by the same rules as in the study library. 5.41 also says how sure it is: what can be chance is no mistake, and neither is what it often does itself, unless that costs more than a small mistake (dear). */
 export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || (habit(d) && d.dear !== true)) ? 0 : loss }
+/** Is it certain that something else was better? The same rule as in the study library (isClear): a solved river needs more, and a raise that the solver never makes itself is never certain. */
+const certain = (d, loss, noise) => loss > (d.method === 'solved' ? 5 : 3) * noise && !arr(d.choices).map(obj).some((c) => c.rare === true && c.type === d.type && (c.amount || 0) === (d.amount || 0))
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
@@ -117,8 +120,8 @@ export function verdict(x, bigBlind) {
   const other = wouldDo(best, bigBlind, false, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
   if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but ' + unclear(d) + '.' + (too ? ' The solver ' + too + '.' : '')
-  if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (loss <= 3 * noise ? ', but that is not certain.' : '.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
-  return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? d.method === 'solved' ? ', but that is not certain.' : ', probably not by chance.' : '.')
+  if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (certain(d, loss, noise) ? '.' : ', but that is not certain.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
+  return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (noise === null || certain(d, loss, noise) ? '.' : loss <= 3 * noise && d.method !== 'solved' ? ', probably not by chance.' : ', but that is not certain.')
 }
 
 /** How the numbers of a decision came about, in words. */

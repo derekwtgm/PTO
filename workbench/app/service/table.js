@@ -304,9 +304,9 @@ class GameTable {
     return { table: this.id, hand: this.handNo, mode: c.mode, sb, bb, ante, anteType: { individual: 'each', 'big-blind': 'big', none: 'none' }[t.anteType || (ante ? 'individual' : 'none')], straddle: this.#straddle, dealer: t.dealer, you: this.you,
       board: t.board.slice(), pot: this.pot, rake: this.#rake(),
       players: t.players.map((p, seat) => ({ seat, position: this.positions[seat] || null, cards: p.cards.slice(), before: this.#before[seat], ...forced[seat], stack: p.stack })).filter((p) => p.cards.length),
-      actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text, ...(this.you !== null && this.habits ? { seen: this.#seenNow() } : {}) }
+      actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text, ...(this.you !== null && this.habits ? { trust: { ...this.#trust }, seen: this.#seenNow() } : {}) }
   }
-  /** What was known about the players in this hand, for a later review of a game of the user: { "<seat>": numbers }. */
+  /** What was known about the players in this hand, for a later review of a game of the user: { "<seat>": numbers }. How soon the solver adjusted in this game (trust) is kept beside it. */
   #seenNow() { return Object.fromEntries(this.habits.seats.flatMap((x, seat) => x ? [[seat, x.seen]] : [])) }
 
   /** What each player had to pay before the first action: { ante, blind }. */

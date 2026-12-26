@@ -321,5 +321,10 @@ test('how unsure the difference between two choices is', () => {
   assert.equal(of('played', x, { se: 4 }), 5); assert.equal(of('played', { se: 0, noise: 0 }, y), 0.4); assert.equal(of(undefined, { se: null }, { se: 4 }), 4)
   assert.equal(of('exact', x, y), 0, 'every hand was counted'); assert.equal(of('played', x, x), 0, 'the same choice')
 })
+test('a difference is clear only beyond three times its error, on a solved river beyond five times, and never for a raise that the solver never makes itself', () => {
+  const clear = (method, lost, noise, ...choices) => D.isClear({ method }, lost, noise, ...choices), usual = { type: 'raise', amount: 300 }, odd = { ...usual, also: true, rare: true }
+  assert.deepEqual([2.9, 3, 3.1, 40].map((x) => clear('played', x, 1, usual)), [false, false, true, true]); assert.deepEqual([3.1, 5, 5.1].map((x) => clear('solved', x, 1, usual, null)), [false, false, true], 'larger errors are more frequent there'); assert.equal(clear('exact', 0.1, 0, usual), true)
+  assert.equal(clear('played', 40, 1, odd, usual), false, 'how the others answer it is only estimated'); assert.equal(clear('played', 40, 1, usual, odd), false)
+})
 
 test('all those questions described their tables', () => { assert.ok(proofs.count > 10000, 'only ' + proofs.count) })

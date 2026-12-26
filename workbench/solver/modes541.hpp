@@ -3,14 +3,14 @@
 //   --read541   a finished hand: what it says about how everybody plays (sections "seen" in, the same numbers out)
 //   --node541   the strategy for all hands at a decision, and what everybody can hold there. Section "want" may hold: 1 the values of all starting hands before the flop too (some seconds),
 //               2 the river between two players solved, not learned; 3 the learned strategy of 5.40 in place of 5.41
-//   --spot541   plays hands with the learned strategy until our seat has to decide on a certain street, for training. Section "pick": street number tries. No actions in "hand";
+//   --spot541   plays hands with the learned strategy until our seat has to decide on a certain street, for training. Section "pick": street number tries, and if wanted least and most raises before the flop. No actions in "hand";
 //               own cards may be -1 -1 (random), a board that is given stays
 // Exit: 2 bad question, 3 no result, 4 no strategy.
 #pragma once
 #include "players541.hpp"
 namespace em541 {
 
-struct Order { Question q; int style = -1, against[SEATS] = {}, street = 0, number = 0, tries = 0; bool values = false, solved = false, old = false, rivals = false; };
+struct Order { Question q; int style = -1, against[SEATS] = {}, street = 0, number = 0, tries = 0, least = 0, most = 400; bool values = false, solved = false, old = false, rivals = false; };
 /** Reads the sections of a question. why: what is wrong with it. */
 inline bool ask(std::istream& in, Order& o, std::string& why) {
   Question& q = o.q; std::string name; bool hand = false; std::vector<std::string> met; const auto no = [&](const std::string& s) { why = s; return false; };
@@ -32,7 +32,7 @@ inline bool ask(std::istream& in, Order& o, std::string& why) {
     else if (name == "effort") q.effort = next(0, 4);
     else if (name == "style") { o.style = next(S_LEARNED, S_BIG); }
     else if (name == "against") { if (v.size() % 2 || v.size() > 16) return no("bad section against"); o.rivals = true; while (at < v.size()) { const int s = next(0, 7); o.against[s] = next(S_LEARNED, S_BIG); } }
-    else if (name == "pick") { o.street = next(0, 3); o.number = next(1, 200); o.tries = next(1, 2000000); }
+    else if (name == "pick") { o.street = next(0, 3); o.number = next(1, 200); o.tries = next(1, 2000000); if (at < v.size()) { o.least = next(0, 400); o.most = next(o.least, 400); } }
     else if (name == "want") { while (at < v.size()) { const int w = next(1, 3); (w == 1 ? o.values : w == 2 ? o.solved : o.old) = true; } }
     else return no("unknown section " + name.substr(0, 12));
     if (!whole || at != v.size()) return no("bad section " + name);
@@ -56,7 +56,7 @@ inline void begin(Out& w, const char* build, const char* mode, const Question& q
 inline void print(const Question& q, const Answer& a, const char* build) {
   Out w; const Choice& c = a.choices[size_t(a.chosen)]; begin(w, build, "5.41", q); w.field("type", c.type); w.field("amount", c.act == ALLIN ? c.to : 0); w.field("roll", q.roll); w.field("method", a.method); w.field("samples", double(a.deals)); w.field("se", a.error); w.field("gap", a.gap); w.field("ms", a.ms);
   w.flag("learned", a.met); w.field("unknown", a.unknown); w.field("utility", a.money ? "ICM" : "chips"); if (a.money) w.field("risk", a.risk); w.text("\"choices\":[");
-  for (const Choice& x : a.choices) { w.text("{"); w.field("type", x.type); w.field("amount", x.act == ALLIN ? x.to : 0); w.field("value", x.value); w.field("se", x.error); w.field("noise", x.noise); w.field("share", x.share); w.field("learned", std::floor(x.leads || x.act <= CALL || x.learned > 0 ? 1000 * x.learned + .5 : 0)); if (x.also) w.flag("also", true); w.close('}'); w.text(","); }
+  for (const Choice& x : a.choices) { w.text("{"); w.field("type", x.type); w.field("amount", x.act == ALLIN ? x.to : 0); w.field("value", x.value); w.field("se", x.error); w.field("noise", x.noise); w.field("share", x.share); w.field("learned", std::floor(x.leads || x.act <= CALL || x.learned > 0 ? 1000 * x.learned + .5 : 0)); if (x.also) { w.flag("also", true); if (x.vague) w.flag("rare", true); } w.close('}'); w.text(","); }
   w.close(']'); w.text(",\"assumed\":["); for (int x : a.assumed) { w.whole(x); w.text(","); } w.close(']'); w.text(",\"adapted\":["); bool any = false; for (int i = 0; i < SEATS; i++) if (a.adapted[i]) { w.whole(i); w.text(","); any = true; } if (any) w.close(']'); else w.text("]"); w.text("}"); w.send();
 }
 
@@ -74,7 +74,7 @@ inline int live(const char* build) {
     if (x.empty()) return 3; double left = 0; for (double y : x) left += y; for (double& y : x) y /= left; a.chosen = Live::draw(a.choices, x, q.roll); a.method = "style"; for (int& y : a.assumed) y = -1; a.money = t.money.on; a.risk = 1; a.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); if (a.chosen < 0) return 3; print(q, a, build); return 0;
   }
   if (o.rivals) {      // the others really play these styles: what they can hold and how they go on is known
-    Tuning t; t.solve = false; t.calm = .002; t.small = .01; t.unmet = t.prized = t.early = 1; o.against[q.seat] = S_LEARNED;      // their play is known, so the best choice may be taken nearly alone
+    Tuning t; t.solve = false; t.calm = .002; t.small = .01; t.unmet = t.prized = t.early = 1; t.sizes = 2; o.against[q.seat] = S_LEARNED;      // their play is known, so the best choice may be taken nearly alone
     Truth game(policy, t, q, o.against); if (!game.replayReally()) return refuse(game.wrong ? game.wrong : "it is not the turn of this seat"); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
   }
   Live game(policy, Tuning{}, q); if (!game.replay()) return refuse(game.wrong); const Answer a = game.decide(); if (a.chosen < 0) { std::fprintf(stderr, "%s\n", game.wrong ? game.wrong : "no result"); return 3; } print(q, a, build); return 0;
@@ -88,7 +88,7 @@ inline std::vector<Trait> traits(const Seen& s, const Trust& trust) {
   sum("plays", { 0, 1 }, { 1, 2, 3 }); sum("raises", { 0, 1, 2, 3, 4, 5 }, { 2, 3 }); sum("allin", { 0, 1, 2, 3, 4, 5 }, { 3 }); sum("folds", { 1, 2, 4, 5 }, { 0 }); sum("calls", { 1, 2, 4, 5 }, { 1 }); const double n = s.raises[0] + s.raises[1], x = s.size[0] + s.size[1]; v.push_back({ "size", n ? 100 * exp2of(x / n) : 100, 100, n ? x / std::sqrt(n) / .6 : 0, m.size[0] != 0 || m.size[1] != 0 }); return v;
 }
 inline void tell(Out& w, int seat, const Seen& s, const Trust& t) {
-  double n = 0; for (int k = 0; k < KINDS; k++) n += s.count(k); w.text("{"); w.field("seat", seat); w.field("hands", s.hands); w.field("decisions", n); w.field("loose", Model::looseOf(s)); w.field("sure", 100 * (1 - chanceOf(s))); w.flag("used", Model::of(s, t).on); w.text("\"traits\":{"); for (const auto& x : traits(s, t)) { w.text("\""); w.text(x.name); w.text("\":{"); w.field("did", x.did); w.field("usual", x.usual); w.field("z", x.z); w.flag("counts", x.counts); w.close('}'); w.text(","); } w.close('}');
+  double n = 0; for (int k = 0; k < KINDS; k++) n += s.count(k); w.text("{"); w.field("seat", seat); w.field("hands", s.hands); w.field("decisions", n); w.field("loose", Model::looseOf(s)); w.field("sure", 100 * (1 - chanceOf(s))); w.field("needed", 100 * (1 - beyondOf(t.z))); w.flag("used", Model::of(s, t).on); w.text("\"traits\":{"); for (const auto& x : traits(s, t)) { w.text("\""); w.text(x.name); w.text("\":{"); w.field("did", x.did); w.field("usual", x.usual); w.field("z", x.z); w.flag("counts", x.counts); w.close('}'); w.text(","); } w.close('}');
   w.text(",\"seen\":["); Seen c = s; c.each([&](double& x) { w.number(std::floor(x * 1000 + .5)); w.text(","); }); w.close(']'); w.text("}");
 }
 inline int read(const char* build) {
@@ -105,7 +105,7 @@ inline int node(const char* build) {
   const Table& t = g.table; const Legal l = t.legal(); const int street = t.street, hands = street ? COMBOS : CLASSES; struct Column { const char* type; int act, to; }; std::vector<Column> column; std::vector<std::vector<float>> share, value; const char* method = "learned"; double gap = 0;
   const auto of = [&](int act, int to) { for (size_t i = 0; i < column.size(); i++) if (column[i].act == act && column[i].to == to) return i; column.push_back({ act == FOLD ? "fold" : act == CALL ? (l.canCheck ? "check" : "call") : "raise", act, to }); share.emplace_back(size_t(hands), -1.f); return column.size() - 1; };
   Live::RiverPlay x; if (o.solved && street == 3 && bits(t.live()) == 2 && !o.old) {
-    if (!g.river(x, -1)) return 3; method = "solved"; gap = x.gap; const std::vector<float> &s = x.share, &v = x.value; const auto& k = x.game.nodes[size_t(x.game.here)]; const auto& side = x.game.side[0]; const size_t n = size_t(side.n); const double factor = x.pot / x.per[0];
+    if (!g.river(x, -1)) return 3; g.led(x.game); method = "solved"; gap = x.gap; const std::vector<float> &s = x.share, &v = x.value; const auto& k = x.game.nodes[size_t(x.game.here)]; const auto& side = x.game.side[0]; const size_t n = size_t(side.n); const double factor = x.pot / x.per[0];
     for (int a = 0; a < k.n; a++) { const size_t c = of(k.act[a] <= CALL ? k.act[a] : int(ALLIN), k.act[a] <= CALL ? 0 : k.to[a]); value.resize(column.size(), std::vector<float>(size_t(hands), __builtin_nanf(""))); for (size_t i = 0; i < n; i++) { share[c][size_t(side.combo[i])] = s[size_t(a) * n + i]; value[c][size_t(side.combo[i])] = v[size_t(a) * n + i] * float(factor) + float(x.shift); } }
   } else if (o.old) {
     method = "learned 5.40"; em540::Policy past; if (!past.beside("live540.dat")) { std::fprintf(stderr, "live540.dat is missing or damaged\n"); return 4; } em540::flops(); const em540::Strategy s(past); int styles[SEATS] = {}; Truth z(policy, Tuning{}, q, styles, &past); if (!z.open(false, true)) return refuse(z.wrong); z.ready();
@@ -113,11 +113,11 @@ inline int node(const char* build) {
     for (int h = 0; h < hands; h++) { const int k = group ? group[h] : h; if (k == 255) continue; float y[em540::ACTIONS]; s.shares(spot, p, k, double(l.callAmount) / (t.pot(t.actor) + l.callAmount), y); for (auto& c : share) c[size_t(h)] = 0; for (int a = 0; a < em540::ACTIONS; a++) if (p.mask >> a & 1) share[to[size_t(a)]][size_t(h)] += y[a]; }
   } else {
     const uint8_t* group = street ? &g.group[size_t(street - 1) * COMBOS] : nullptr; const int groups = street ? GROUPS : CLASSES; std::vector<std::array<float, ACTIONS>> all(size_t(groups), std::array<float, ACTIONS>{}); std::vector<float> part(size_t(groups), 0.f); uint8_t mask = 0; int size[ACTIONS] = {};
-    situation(t, g.form, g.risky ? &g.risk : nullptr).each([&](int at, float w) { const uint8_t m = choices(at); const Options p = options(t, m); mask |= m; for (int a = R1; a <= ALLIN; a++) if (m >> a & 1) size[a] = p.to[a]; for (int k = 0; k < groups; k++) { float y[ACTIONS]; if (!policy.shares(at, k, y)) continue; part[size_t(k)] += w; for (int a = 0; a < ACTIONS; a++) all[size_t(k)][size_t(a)] += w * y[a]; } });
+    g.spot().each([&](int at, float w) { const uint8_t m = choices(at); const Options p = options(t, m); mask |= m; for (int a = R1; a <= ALLIN; a++) if (m >> a & 1) size[a] = p.to[a]; for (int k = 0; k < groups; k++) { float y[ACTIONS]; if (!g.ask(at, k, y)) continue; part[size_t(k)] += w; for (int a = 0; a < ACTIONS; a++) all[size_t(k)][size_t(a)] += w * y[a]; } });
     if (l.canCheck) mask &= uint8_t(~(1 << FOLD)); if (!l.canRaise) mask &= 3; size_t to[ACTIONS] = {}; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) to[a] = of(a <= CALL ? a : int(ALLIN), a <= CALL ? 0 : size[a]);
     for (int h = 0; h < hands; h++) { const int k = group ? group[h] : h; if (k == 255 || part[size_t(k)] <= 0) continue; for (auto& c : share) c[size_t(h)] = 0; double sum = 0; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) sum += all[size_t(k)][size_t(a)]; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) share[to[a]][size_t(h)] += sum > 0 ? float(all[size_t(k)][size_t(a)] / sum) : a == CALL; }
     if (o.values && !street) {      // the values of all starting hands, each with the same number of deals
-      value.assign(column.size(), std::vector<float>(size_t(hands), __builtin_nanf(""))); Tuning few; few.first = few.most = q.effort >= 3 ? 4096 : 1024; few.sizes = false;
+      value.assign(column.size(), std::vector<float>(size_t(hands), __builtin_nanf(""))); Tuning few; few.first = few.most = q.effort >= 3 ? 4096 : 1024; few.sizes = 0;
       for (int c = 0; c < CLASSES; c++) { int k = 0; while (T.pre[k] != c) k++; Question w = q; w.card[0] = T.first[k]; w.card[1] = T.second[k]; w.effort = 2; w.also.clear(); Live one(policy, few, w, &g); if (!one.replay()) continue; const Answer a = one.decide(); for (const auto& y : a.choices) for (size_t i = 0; i < column.size(); i++) if (column[i].act == y.act && column[i].to == (y.act == ALLIN ? y.to : 0)) value[i][size_t(c)] = float(y.value); }
     }
   }
@@ -137,10 +137,10 @@ inline int spot(const char* build) {
   const auto began = std::chrono::steady_clock::now(); o.against[q.seat] = S_LEARNED; Truth g(policy, Tuning{}, q, o.against); if (!g.open(false, true)) return refuse(g.wrong); if (!(g.table.in >> q.seat & 1)) return refuse("nobody sits on this seat"); g.ready(); if (!g.prepare()) return 3;
   Rng r(q.seed); Out w; begin(w, build, "spot541", q); w.text("\"spots\":["); auto d = std::make_unique<Deal>(); int found = 0, tried = 0; struct Step { int a, to; };
   while (found < o.number && tried < o.tries) {
-    tried++; if (!g.deal(*d, r)) return 3; Table t = g.table; int used[SEATS] = {}; std::vector<Step> steps; std::vector<size_t> here;      // here: our decisions on this street
+    tried++; if (!g.deal(*d, r)) return 3; Table t = g.table; int used[SEATS] = {}, raises = 0; std::vector<Step> steps; std::vector<size_t> here;      // here: our decisions on this street, with as many raises before the flop as are wanted
     while (!t.over && t.street <= o.street && !(t.folded >> q.seat & 1)) {
-      if (t.actor == q.seat && t.street == o.street) here.push_back(steps.size()); const Legal l = t.legal(); int a, to; g.play(t, *d, t.actor, used[t.actor]++, a, to);
-      if (a == FOLD && l.canCheck) a = CALL; if (a > CALL && !l.canRaise) a = CALL; if (a > CALL) to = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, to)); else to = 0; steps.push_back({ a <= CALL ? a : 2, to }); t.act(a <= CALL ? a : int(ALLIN), to);
+      if (t.actor == q.seat && t.street == o.street && raises >= o.least && raises <= o.most) here.push_back(steps.size()); const Legal l = t.legal(); int a, to; g.play(t, *d, t.actor, used[t.actor]++, a, to);
+      if (a == FOLD && l.canCheck) a = CALL; if (a > CALL && !l.canRaise) a = CALL; if (a > CALL) to = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, to)); else to = 0; raises += a > CALL && !t.street; steps.push_back({ a <= CALL ? a : 2, to }); t.act(a <= CALL ? a : int(ALLIN), to);
     }
     if (here.empty()) continue; found++; steps.resize(here[size_t(r.below(int(here.size())))]); Table x = g.table; for (const auto& s : steps) x.act(s.a == 2 ? int(ALLIN) : s.a, s.to);
     const int n = x.street ? x.street + 2 : 0, group = g.groupOf(*d, x.street, q.seat); const Legal l = x.legal(); struct Way { const char* type; int to; double share; }; std::vector<Way> ways; double all = 0;

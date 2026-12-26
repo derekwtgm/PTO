@@ -1,6 +1,6 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
-//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, unlearned, rivers, prizes, river, situations, positions, known, recognise, best
+//   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, ranges, folded, values, errors, unlearned, rivers, aces, sizes, prizes, river, situations, positions, known, recognise, best
 // The result file is written after each part. Started again, it goes on with what is missing (for another strategy file or another source of the solver it begins anew).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto'), { sourceOf } = require('./helpers.js')
 const [data, past, out, ...parts] = process.argv.slice(2)
@@ -37,10 +37,14 @@ try {
   // the steps of the calculation at the table against plain counts of played hands: which hands the others can hold, the cards that lie in folded hands, what each choice is worth, the errors it tells, solved rivers
   inside('ranges', [data, 12], (x) => x.off.length === 0 && x.worst < 4 && x.ranges > 60)
   inside('folded', [data, 12], (x) => x.cases.every((c) => c.deals > 50000 && c.largestDifference < 0.5 * c.withoutTheFoldedCards))
-  inside('values', [data, 2], (x) => x.cases.length === 9 && x.values > 50 && x.most < 4 && x.spread < 1.6)
-  inside('errors', [data, 200], (x) => x.ways.every((w, i) => w.oneAfterTheOther === i > 0 && w.choices > 4 && w.ratio > 0.7 && w.ratio < 1.15))
+  inside('values', [data, 2], (x) => x.cases.length === 9 && x.cases.every((c) => c.deals > 0) && x.values > 50 && x.most < 4 && x.spread < 1.6)
+  inside('errors', [data, 200], (x) => x.ways.every((w, i) => w.oneAfterTheOther === i > 0 && w.choices > 4 && w.ratio > 0.85 && w.ratio < 1.15 && w.most < 1.4))
   inside('unlearned', [data, 20000], (x) => x.wrong === 0 && x.withoutPrice > 100)
   inside('rivers', [data, 150, 2], (x) => x.strange === 0 && x.answers > 200 && x.loss < 0.5 && x.above1 < 0.15 && x.beyond2 < 0.12 && x.beyond3 < 0.06)
+  // folding aces before the flop is always a mistake when only chips count: less than one time in a hundred, on average over random raise wars, for each number of raises
+  inside('aces', [data, 400000], (x) => x.chips.every((k) => k.n > 10000 && k.fold < 0.01))
+  // raises of every size before the flop, as at the table: nothing that loses for certain, no huge all-in that was never learned, and the larger the raise, the more is folded (2 points are allowed for the learning and the grid of sizes)
+  inside('sizes', [data, 25, 50, 100, 200], (x) => x.decisions > 6000 && x.wrong === 0 && x.neverLearned === 0 && x.loses === 0 && x.rows.every((r, i) => !i || r.bb !== x.rows[i - 1].bb || r.by !== x.rows[i - 1].by || r.did[0] > x.rows[i - 1].did[0] - 2))
   inside('prizes', [], (x) => x.table < 1e-12 && x.sums < 1e-12 && x.others < 2e-6 && Math.abs(x.thousandEqual - 0.001) < 1e-7 && Math.abs(x.mixedSum - 1) < 1e-4 && Math.abs(x.fiveThousand - 0.0002) < 1e-7)
   inside('river', [], (x) => x.aces > 0.999 && Math.abs(x.queens - 0.5) < 0.01 && x.gap < 0.001 && x.wideGap400 < 0.005)
   inside('situations', [200000], (x) => x.faults === 0)

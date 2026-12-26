@@ -32,7 +32,7 @@ What the shipped file has behind it (deals, hours, number of situations, its che
   (the first prize is at most 71 % of all; when the winner takes all, prize money and chips are the same, so the first strategy is right). A situation there also says how much more a lost chip costs than a won one brings,
   for the player and for the opponent. Players at other tables were not part of the learning; at the table they count through these two numbers and through the values of the prize money.
 - **Sizes it knows.** Before the flop: three sizes to open, two for each of the next two raises, one after that, and all-in. After the flop: a third, three quarters and one and a half of the pot, two sizes for a raise, and all-in.
-  Which of them exist depends on the depth. At the table more sizes are valued, see below.
+  Which of them exist depends on the depth. After the flop more sizes are valued at the table, see below; before it only when the habits of somebody are known, when nothing was learned about the situation, or when an amount is asked for.
 - **Situations before the flop:** position and players behind, how many have called, how often it was raised, by whom (somebody with few or many players behind), the size of the raise, who acts first later, the depth, the antes.
 - **Situations after the flop:** the street, who acts when, the price of a call, who has bet on the streets before and how much, what happened before the flop, what is behind in relation to the pot, 12 kinds of boards.
   With two players left all that is told apart finely, with more players coarsely. A situation between two fixed points is mixed from both.
@@ -43,7 +43,11 @@ How one step of learning works: a deal is made for the whole table. For the play
 Before the flop the chances of an all-in come from a table with the exact numbers for all 169 starting hands against all 1,326 hands; on flop and turn from 12 ways to deal the rest. What a mistake costs counts in relation to the pot, because
 the same situation comes up with small and with huge pots.
 
-A situation gets room in the memory when it comes up again. Until then, and when there is no room left, it is played like the most similar situation that has room. When the memory is nearly full, the situations that were met least are forgotten,
+**Wild tables.** When everybody plays well, three all-ins in one hand hardly ever come up, and what stood there was nearly chance: aces were folded in up to 47 of 100 cases. So one deal of eight is played at a table where each of the others acts at random in 1, 15, 40 or 70 of 100
+decisions before the flop (after it in at most 5), also with the smallest possible raise or any other size. What is learned there counts a twentieth of a normal deal: it says what to do where nothing else is known, and changes next to nothing where the usual play leads.
+The first five of the stages of the long learning had none of them (`solver/learned541.json`).
+
+A situation gets room in the memory when it comes up again. Until then, and when there is no room left, it is played like the most similar situation that has room. When the memory is nearly full, the situations after the flop that were met least are forgotten,
 but none that would get into the shipped file. So a run can go on for as long as one likes.
 
 **To learn again** (Linux with AVX-512 or AVX2; 6 to 12 GB of memory; every run gives a slightly different strategy):
@@ -58,6 +62,9 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 ./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat .1 200 0 5 118      # shares in steps of 5/250, 118 MB of them; without the last two numbers everything that was learned
 ```
 
+Settings of `train` from the environment: `THREADS`; `GIGABYTES` for the memory (9); `CHECK` minutes between two savings (20); `BOARDS` different boards in one round (150000); `PATIENCE` how often a situation must have come up before it gets room (1);
+`START` how strongly it begins like the most similar one (0.3); `WILD` one deal of so many is a wild table (8; 0: none). `RARE` for `write`: every situation before the flop counts as if each group of hands had been there so many times a minute (3), so that raise wars are not left out.
+
 **What gets into the file.** More is learned than a Setup of a reasonable size can hold. When there is not room for everything, those situations are kept whose loss would change the play most for each byte: how often each group of hands comes there,
 times how different its shares are from those it would borrow from a similar situation. Of all situations that hang together by small steps with the same choices, the one that was met most often always stays, so no situation loses its answer.
 How much a smaller file costs is measured with the best answer (below); the table is in `docs/records/6.14.md`, and what the shipped file got stands in `solver/learned541.json`.
@@ -67,15 +74,23 @@ How much a smaller file costs is measured with the best answer (below); the tabl
 1. The hand is replayed by the rules of the table. An impossible step is refused, nothing is guessed.
 2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it. A small part is kept for "plays differently", so no hand is ever quite impossible.
    What is known about how this opponent plays changes these weights and what is expected of him from now on (next section).
+   A raise that the strategy itself makes in one of 200 cases was made with hands that chance has chosen in the learning. So a raise says only as much about the hand as the strategy makes it often enough; for the rest it says that this hand raises at all, or nothing.
    Players who have folded had cards, too, and mostly small ones: when many have folded, the cards that come and the hands of the others are drawn from a deck in which big cards are more frequent.
-3. The choices are listed: those the strategy knows and, in between, more sizes. After the flop 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them.
+3. The choices are listed: those the strategy knows and, after the flop, more sizes: 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them, for bets and for raises.
+   Three kinds of raises are left out (`Live::rare`). How the others answer them is only an estimate, and in measurements it was too friendly: before the flop a size that was never learned; before the flop, or for more than 2.7 pots, a raise that the strategy
+   practically never makes with this hand; and after a bet on flop, turn or river every raise with a hand that the strategy raises there in less than one of five cases. This does not hold when the habits of somebody at the table are known, when nothing was learned
+   about the situation, or for an amount that is asked for (`also`): that one is valued and marked.
 4. Each choice is valued, in one of three ways. *Exactly*, when only a call or a fold is left against one opponent. *Solved*, on the river between two players: the rest of the hand is calculated for all hands both can have, with the cards that
    each hand takes from the other one. Bets that were really made and amounts that are asked for have their own place in this calculation. It goes on, up to four times as long as at first, while more than a hundredth of the pot is missing or our own hand
    would still gain more than that with another choice. After so many raises that the rest would have more than 800 decisions it is played instead. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
-   When the likely hands of several opponents overlap so much that independent draws nearly always clash, one hand after the other is drawn anew, and two players at a time share out their four cards again; `check541 clashes` compares this with a full count.
+   The strategy itself has learned the answer to a raise that is hardly ever made from slips alone, much too loosely. So everybody answers such a raise like the nearest one that is really made, and the larger it is than that one, the fewer hands go on, the strongest ones:
+   as many as leave a player without any chance to win neither better nor worse off with the larger raise (`Live::Odd`).
+   When the likely hands of several opponents overlap so much that independent draws nearly always clash, one hand after the other is drawn anew, and two players at a time share out their four cards again; `check541 clashes` compares this with a full count. Such draws follow from each other, so the error of a value is then taken from
+   how far long stretches of them lie apart; `check541 errors` compares it with what other random cards really change.
    For our own later turns three ways are tried: after the learned strategy, without another chip, and without folding again. The best one counts.
 5. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville), with the players at other tables.
-6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. Every choice says how far its distance to the best one can be chance (`noise`), a solved one, too:
+6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. Before the flop a larger distance is tolerated than later, because so much is still to come that is only estimated; not so when the values are exact.
+   When somebody has given the hands of the others, the learned shares do not count, because they were learned against other hands. Every choice says how far its distance to the best one can be chance (`noise`), a solved one, too:
    there it is what still changed in the second half of the calculation, or what is missing to the solution on average, whichever is more. A number from the app (0 to 999) then picks one.
    The same question always gets the same answer: the amount of work depends on the question, never on the clock.
 
@@ -94,6 +109,9 @@ What is seen counts only when three conditions hold; how strict they are can be 
 2. Enough decisions of the kind were seen.
 3. The difference is larger than what chance alone explains. Only the part beyond that counts.
 
+How that changes what is expected of him (`Model::apply`): what he does less often than usual he does less often with every hand alike. So his rare all-in says as much about his hand as before, and somebody who calls everything is not taken for a player who goes all-in with
+anything. Instead he does what he does more often than usual, or checks and calls when nothing is known about that. What he does more often than usual he also does with hands that the strategy never does it with.
+
 So after a few hands nothing changes, and against somebody who plays like the strategy nothing changes later either. Switched off, the baseline strategy stays as it is.
 
 ## What is measured
@@ -107,6 +125,8 @@ So after a few hands nothing changes, and against somebody who plays like the st
 - **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
 - **Noticing how somebody plays** (`recognise541.cpp`): after how many hands the solver begins to adjust to a player, and how often it does so with somebody who plays exactly like itself. For that second number there is a mathematical limit.
 - **Every position before the flop** (`tests/solver/positions.js`): 2 to 8 players, 3 to 300 big blinds, the big blind against raises and calls of every other position; it looks for contradictions such as aces that are given up.
+- **Raise wars** (`check541 aces`): players who act at random raise again and again before the flop, and the learned strategy is asked with aces. When only chips count, giving them up is always a mistake.
+- **Raises of every size** (`check541 sizes`): the whole decision in the big blind with all 169 hands against raises to 2.5, 4.5, 8, 12 and 20 big blinds: the larger the raise, the more is folded, no huge all-in that was never learned, and nothing that loses for certain.
 - **Matches** (`match541.cpp`): against 5.40, 5.39 and simple styles; every deal is played twice with changed seats. A match shows who wins between these two, not how good a player is.
 - **Settings** (`tune541.cpp`): how strictly the values count in step 6 was chosen from recorded decisions and confirmed with new ones.
 

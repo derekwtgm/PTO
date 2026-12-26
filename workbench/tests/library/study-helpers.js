@@ -105,9 +105,9 @@ function read(q) {
 }
 /**
  * The answer of the real program to a question in this form, with invented numbers. value({ type, amount }, p) gives what a choice is worth in chips (or 0.01 % of the prizes), hand(h, choice, p) the share per mille of a
- * choice for a starting hand; more: other fields of the answer. The choices are fold and call or check, the smallest and the largest raise, a size between, and what was asked for.
+ * choice for a starting hand, rare({ type, amount }, p) whether a raise that was asked for is one that the solver never makes itself; more: other fields of the answer. The choices are fold and call or check, the smallest and the largest raise, a size between, and what was asked for.
  */
-function invented(q, { value = () => 0, share = null, hand = (h, i) => i === 1 ? 1000 : 0, build = 'told', se = 1, ...more } = {}) {
+function invented(q, { value = () => 0, share = null, rare = () => false, hand = (h, i) => i === 1 ? 1000 : 0, build = 'told', se = 1, ...more } = {}) {
   const old = q.args[0] === '--live539', n = old ? q.wire.split(' ').map(Number) : null, { id, roll, sections, p } = old ? { id: n[0] } : read(q); let legal, pot = p?.pot, also = sections?.also?.[0] || [], exact = false
   if (old) { const [, seat, board, bet, least] = n, rows = n.slice(7 + board), [stack, own] = rows.slice(4 * seat); exact = board === 5 && [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => !rows[4 * i + 3]).length === 2; legal = { canCheck: own === bet, canRaise: least > 0, minRaiseTo: Math.min(least, stack + own), maxRaiseTo: stack + own }; pot = Array.from({ length: 8 }, (_, i) => rows[4 * i + 2]).reduce((a, b) => a + b, 0) } else ({ legal } = p)
   const list = [...(legal.canCheck ? ['check'] : ['fold', 'call']).map((type) => ({ type, amount: 0 })), ...(legal.canRaise ? [...new Set([legal.minRaiseTo, Math.round((legal.minRaiseTo + Math.min(legal.maxRaiseTo, 4 * legal.minRaiseTo)) / 2), legal.maxRaiseTo])].map((amount) => ({ type: 'raise', amount })) : [])]
@@ -123,7 +123,7 @@ function invented(q, { value = () => 0, share = null, hand = (h, i) => i === 1 ?
   if (old) return { ...answer, continueEV: best.value, exact, extended: false, samples: exact ? 990 : 16384, choices, ...more }
   const assumed = Array.from({ length: 8 }, (_, i) => p.live.includes(i) && i !== p.actor ? 400 : -1)
   if (q.args[0] === '--live540') return { ...answer, mode: '5.40', roll, learned: true, extended: false, close: false, samples: choices.length === 1 ? 0 : 4096, choices, assumed, ...more }
-  return { ...answer, mode: '5.41', roll, method: 'played', samples: 4096, gap: 0, learned: true, unknown: 0, choices: choices.map((x) => ({ ...x, se, learned: x.share })), assumed, adapted: [], ...(prize ? { risk: 1.2 } : {}), ...more }
+  return { ...answer, mode: '5.41', roll, method: 'played', samples: 4096, gap: 0, learned: true, unknown: 0, choices: choices.map((x) => ({ ...x, se, learned: x.share, ...(x.also && x.type === 'raise' && rare(x, p) ? { rare: true } : {}) })), assumed, adapted: [], ...(prize ? { risk: 1.2 } : {}), ...more }
 }
 
 // ------------------------------------------------------------------ the other parts of the library

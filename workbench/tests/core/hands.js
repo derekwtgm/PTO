@@ -47,7 +47,7 @@ function answer(q, luck, style = 'usual') {
 function readAnswer(q, luck) {
   return { build: q.build, mode: 'read541', id: q.id, ms: 0.3, seats: q.players.map((seat) => {
     const seen = grown(q.seen[seat] || nobody(), (i, n) => luck.below(n)), trait = () => ({ did: luck.below(1000) / 10, usual: luck.below(1000) / 10, z: luck.below(600) / 100 - 3, counts: luck.below(3) === 0 })
-    return { seat, hands: seen[0] / 1000, decisions: seen[0] / 250, loose: luck.below(1001) / 1000, used: seen[0] > 5000, traits: { plays: trait(), raises: trait(), allin: trait(), folds: trait(), calls: trait(), size: trait() }, seen }
+    return { seat, hands: seen[0] / 1000, decisions: seen[0] / 250, loose: luck.below(1001) / 1000, used: seen[0] > 5000, sure: seen[0] > 5000 ? 99.5 : 12.25, needed: 86.6386, traits: { plays: trait(), raises: trait(), allin: trait(), folds: trait(), calls: trait(), size: trait() }, seen }
   }) }
 }
 

@@ -53,6 +53,7 @@ static void train(const std::string& tables, const std::string& chances, const s
   int few = 0; double low = 0, high = 0; if (const char* f = std::getenv("FEW")) std::sscanf(f, "%d %lf %lf", &few, &low, &high);      // experiments: bits of the numbers of players, depths
   const double budget = std::getenv("DEALS") ? std::atof(std::getenv("DEALS")) : 0; std::atomic<uint64_t> spent{0};      // millions of deals
   const char *e = std::getenv("BOARDS"), *c = std::getenv("CHECK"); const int many = e ? std::atoi(e) : 150000; const double check = c ? std::atof(c) : 20;
+  const int wild = std::getenv("WILD") ? std::atoi(std::getenv("WILD")) : 8;      // one of so many deals is played at a wild table; 0: none
   std::printf("%s, %d threads, goes on after %.1f minutes, %.1f million deals\n", prizes ? "prizes" : "chips", threads(), m.minutes, m.deals / 1e6); std::fflush(stdout);
   for (double left = minutes; left > 0;) {
     const double began = seconds(); Boards boards(many, strength, 1 + uint64_t(m.minutes * 60 * 1000003)); const double start = seconds(), piece = std::min(left, check), end = start + piece * 60, before = m.minutes; std::atomic<uint64_t> deals{0}, visits{0}, bare{0};
@@ -60,8 +61,10 @@ static void train(const std::string& tables, const std::string& chances, const s
       Learner l(m, &boards, &equity, 1000003 * uint64_t(id + 1) + uint64_t(before * 60 * 7919)); uint64_t n = 0; Setup s;
       for (;; n++) {
         if (n % 256 == 0) { const double now = seconds(); if (now >= end) break; if (budget > 0 && n && (spent += 256) >= uint64_t(budget * 1e6)) break; l.weight = budget > 0 ? float(.02 + double(spent) / (budget * 1e6)) : float(.02 + before + (now - start) / 60); }      // later rounds count more; in minutes, so that a run can be continued
+        const float usual = l.weight; l.tame(); if (wild > 0 && !l.r.below(wild)) { l.unleash(); l.weight *= Learner::WILD; }
         if (only.seats) { if (!n) { s = only; l.sit(s); } l.deal(s, l.r.below(s.seats)); }
         else if (!prizes) { do s = anyTable(l.r); while (few && !(few >> s.seats & 1)); if (high > 0) { const double d = low * std::pow(high / low, l.r.real()); for (int i = 0; i < s.seats; i++) s.chips[i] = int(100 * d); } l.sit(s); l.deal(s, s.dealer); } else { if (n % 16 == 0) { s = prizeTable(l.r); l.sit(s); } l.deal(s, l.r.below(s.seats)); }
+        l.weight = usual;
       }
       deals += n; visits += l.visits; bare += l.bare;
     });
@@ -123,14 +126,14 @@ static void write(const std::string& tables, const std::string& equity, const st
     for (int s = 0; s < SITUATIONS; s++) {
       if ((s < PRE ? s >= PRE_CHIPS : s >= PRE + POST_CHIPS) != (part == 1)) continue; const Block n = m.find(s); if (!n) continue;
       double total = 0; for (int i = 0; i < n.groups * n.wide; i++) total += n.used(0)[i];
-      if (total < least * m.minutes * groupsIn(s)) continue;
+      const double enough = least * m.minutes * (s < PRE ? Learner::WILD : 1); if (total < enough * groupsIn(s)) continue;      // before the flop visits from wild tables are enough, and they count less
       const uint8_t mask = choices(s); const int w = width(mask); if (!w) continue; number.push_back(s); at.push_back(body.size()); first.push_back(often.size());
       if (lean > 0) around(m, s); const double unit = lean * m.minutes / 2 / groupsIn(s);
       for (int h = 0; h < groupsIn(s); h++) {
         double used[ACTIONS] = {}, sum = 0, own = 0, other = 0; for (int k = 0; k < n.wide; k++) other += others[size_t(h * n.wide + k)]; const double much = other > 0 ? std::min(unit, other) / other : 0;
         for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const double x = n.of(n.used(h), a); own += x; sum += used[a] = x + much * others[size_t(h * n.wide + n.place(a))]; } uint8_t q[ACTIONS] = {}; int k = 0;
         often.push_back(own > 0 ? uint8_t(std::clamp(int(std::lround(7 * std::log2(own / m.minutes) + 80)), 1, 255)) : 0);
-        if (sum <= least * m.minutes * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
+        if (sum <= enough * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
         else {
           double most = 0, rest = 0; for (double x : used) most = std::max(most, x); for (double& x : used) { if (x < cut * sum && x < most) x = 0; rest += x; } sum = rest;
           int left = 250, top = 0; for (int a = 0; a < ACTIONS; a++) if (a != CALL && (mask >> a & 1)) { const int y = std::min(left, int(std::lround(used[a] / sum * 250 / grain)) * grain); q[k] = uint8_t(y); if (y > q[top]) top = k; left -= y; k++; }
@@ -157,16 +160,17 @@ static void write(const std::string& tables, const std::string& equity, const st
   };
   std::array<double, 256> weight{}; for (int i = 1; i < 256; i++) weight[size_t(i)] = std::exp2((i - 80) / 7.); double sum[2] = {}; for (size_t i = 0; i < all; i++) for (size_t k = first[i]; k < (i + 1 < all ? first[i + 1] : often.size()); k++) sum[i >= part2] += weight[often[k]];
   const auto bytes = [&](size_t i) { return (i + 1 < all ? at[i + 1] : body.size()) - at[i]; };
-  /** How much the play in situation i of the list changes when it uses the shares of j (-1: nobody's), of all play with chips or with prize money. */
-  const auto change = [&](size_t i, int j) {
-    const int s = number[i], w = width(choices(s)); const uint8_t *a = &body[at[i]], *b = j < 0 ? nullptr : &body[at[size_t(j)]], *o = &often[first[i]]; double lost = 0;
-    for (int h = 0; h < groupsIn(s); h++, a += w) { if (!o[h] || a[0] == 255) continue; const uint8_t* x = b ? b + h * w : nullptr; int d = 500; if (x && x[0] != 255) { int rest = 0; d = 0; for (int k = 0; k < w; k++) { const int y = int(a[k]) - int(x[k]); rest += y; d += y < 0 ? -y : y; } d += rest < 0 ? -rest : rest; } lost += weight[o[h]] * d; }
+  /** How much the play in situation i of the list changes when it uses the shares of j (-1: nobody's), of all play with chips or with prize money.
+   *  floor: a group of hands before the flop counts as if it came there at least so many times a minute. Raise wars hardly ever come up here, but often against somebody who raises with everything. */
+  const auto change = [&](size_t i, int j, double floor) {
+    const int s = number[i], w = width(choices(s)); const uint8_t *a = &body[at[i]], *b = j < 0 ? nullptr : &body[at[size_t(j)]], *o = &often[first[i]]; double lost = 0; const double rare = s < PRE ? floor : 0;
+    for (int h = 0; h < groupsIn(s); h++, a += w) { if (!o[h] || a[0] == 255) continue; const uint8_t* x = b ? b + h * w : nullptr; int d = 500; if (x && x[0] != 255) { int rest = 0; d = 0; for (int k = 0; k < w; k++) { const int y = int(a[k]) - int(x[k]); rest += y; d += y < 0 ? -y : y; } d += rest < 0 ? -rest : rest; } lost += std::max(weight[o[h]], rare) * d; }
     return lost / 500 / sum[i >= part2];
   };
   const size_t limit = room > 0 ? size_t(room * 1e6) : body.size(); double lost[2] = {};
   if (limit >= body.size()) spread();
   else {
-    constexpr int ROUNDS = 5; constexpr double NOTE = 17; std::fill(kept.begin(), kept.end(), 0); std::vector<double> value(all); std::vector<int> order(all); size_t full = 0; std::vector<int32_t> better(all);      // NOTE: another source than the nearest one takes about as much room in the packed file as so many bytes of shares
+    constexpr int ROUNDS = 5; constexpr double NOTE = 17; const double RARE = std::getenv("RARE") ? std::atof(std::getenv("RARE")) : 3; std::fill(kept.begin(), kept.end(), 0); std::vector<double> value(all); std::vector<int> order(all); size_t full = 0; std::vector<int32_t> better(all);      // NOTE: another source than the nearest one takes about as much room in the packed file as so many bytes of shares
     const auto each = [&](auto f) { std::atomic<size_t> next{0}; parallel([&](int) { for (size_t i; (i = next.fetch_add(4096)) < all;) for (size_t k = i; k < std::min(all, i + 4096); k++) if (!kept[k]) f(k); }); };
     // Some answer everywhere: of all situations that hang together by steps with the same choices, the one that was met most often is kept in any case. Without that, rare situations would have no answer at all.
     std::vector<double> met(all, 0.); for (size_t i = 0; i < all; i++) for (size_t k = first[i]; k < (i + 1 < all ? first[i + 1] : often.size()); k++) if (often[k]) met[i] += weight[often[k]] / sum[i >= part2];
@@ -177,17 +181,18 @@ static void write(const std::string& tables, const std::string& equity, const st
     }
     std::vector<char>().swap(reached); spread(); std::printf("%zu groups of situations hang together: %.1f MB of shares for one of each\n", islands, double(full) / 1e6); std::fflush(stdout);
     for (int round = 1; round <= ROUNDS; round++) {
-      each([&](size_t i) { value[i] = change(i, source[size_t(number[i])]) / double(bytes(i)); }); order.clear(); for (size_t i = 0; i < all; i++) if (!kept[i]) order.push_back(int(i));
+      each([&](size_t i) { value[i] = change(i, source[size_t(number[i])], RARE) / double(bytes(i)); }); order.clear(); for (size_t i = 0; i < all; i++) if (!kept[i]) order.push_back(int(i));
       std::sort(order.begin(), order.end(), [&](int x, int y) { return value[size_t(x)] != value[size_t(y)] ? value[size_t(x)] > value[size_t(y)] : x < y; });
       double worth = 0; for (int i : order) { if (full + bytes(size_t(i)) > limit / ROUNDS * size_t(round)) break; full += bytes(size_t(i)); kept[size_t(i)] = 1; worth = value[size_t(i)]; }
       spread(); const std::vector<int32_t> nearest = source;
       for (int again = 0; again < 2; again++) {      // the most similar situation is not always the one that is played most alike: look what the neighbours borrow
-        each([&](size_t i) { const int s = number[i]; const int32_t plain = nearest[size_t(s)]; int32_t best = source[size_t(s)]; const auto cost = [&](int32_t y) { return change(i, y) + (y == plain ? 0 : worth * NOTE); }; double least_ = cost(best); const uint8_t mask = choices(s); int32_t seen[4] = { best, -1, -1, -1 }; int n = 1;
+        each([&](size_t i) { const int s = number[i]; const int32_t plain = nearest[size_t(s)]; int32_t best = source[size_t(s)]; const auto cost = [&](int32_t y) { return change(i, y, RARE) + (y == plain ? 0 : worth * NOTE); }; double least_ = cost(best); const uint8_t mask = choices(s); int32_t seen[4] = { best, -1, -1, -1 }; int n = 1;
           near_(s, true, true, [&](int, int x) { if (choices(x) != mask) return; const int32_t y = source[size_t(x)]; if (y < 0) return; for (int32_t k : seen) if (k == y) return; seen[n++ & 3] = y; const double z = cost(y); if (z < least_) { least_ = z; best = y; } }); better[i] = best; });
         for (size_t i = 0; i < all; i++) if (!kept[i]) source[size_t(number[i])] = better[i];
       }
-      lost[0] = lost[1] = 0; for (size_t i = 0; i < all; i++) if (!kept[i]) lost[i >= part2] += change(i, source[size_t(number[i])]);
-      std::printf("round %d: %.1f MB of shares kept, %.2f %% of the play changes with chips, %.2f %% with prize money\n", round, double(full) / 1e6, 100 * lost[0], 100 * lost[1]); std::fflush(stdout);
+      lost[0] = lost[1] = 0; for (size_t i = 0; i < all; i++) if (!kept[i]) lost[i >= part2] += change(i, source[size_t(number[i])], 0);
+      size_t early = 0, early2 = 0, of = 0; for (size_t i = 0; i < all; i++) if (number[i] < PRE) { of++; if (kept[i]) { early++; early2 += bytes(i); } }
+      std::printf("round %d: %.1f MB of shares kept, %.2f %% of the play changes with chips, %.2f %% with prize money; before the flop %zu of %zu situations, %.1f MB\n", round, double(full) / 1e6, 100 * lost[0], 100 * lost[1], early, of, double(early2) / 1e6); std::fflush(stdout);
     }
   }
 

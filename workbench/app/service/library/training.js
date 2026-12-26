@@ -81,9 +81,9 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
 
   // ------------------------------------------------------------------ making questions
 
-  /** Situations at one table, as the solver has played them. */
-  async function situations(table, seed, signal) {
-    const at = spot.play(table.spot), id = 1 + seed % 1e9, q = questions.spots(at, { id, seed, seat: table.seat, street: STREETS.indexOf(table.street), number: SPOTS, tries: HANDS })
+  /** Situations at one table, as the solver has played them. raises: see raisesOf() of scenarios.js. */
+  async function situations(table, raises, seed, signal) {
+    const at = spot.play(table.spot), id = 1 + seed % 1e9, q = questions.spots(at, { id, seed, seat: table.seat, street: STREETS.indexOf(table.street), number: SPOTS, tries: HANDS, raises })
     try { return await study.ask({ ...q, at, read: (reply, build) => read(reply, { id, build, table: table.spot }) }, { signal }) } catch (e) { if (e.code === 'no-result') return []; throw e }
   }
   /** Everything that fits the scenario of a training and was not asked in it yet, in an order that follows from its seed. */
@@ -91,7 +91,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
     const pause = breather(), met = new Set()
     for (let j = 0; j < TABLES; j++) {
       const draw = luck(seed, n, j), table = S.tableOf(scenario, draw), strange = []; let looks = 0
-      for (const x of await situations(table, Math.floor(draw() * 2 ** 31), signal)) {
+      for (const x of await situations(table, S.raisesOf(scenario.filters), Math.floor(draw() * 2 ** 31), signal)) {
         await pause(); signal.throwIfAborted()
         let p; try { p = playedOf(table, x) } catch (e) { if (!(e instanceof Refusal) && !(e instanceof UserError)) throw e; if (!strange.length) log('Situations of the solver are left out: ' + e.message); strange.push(x); continue }
         // whoever is known to play in a special way must still be in the hand

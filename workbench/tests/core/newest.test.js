@@ -164,7 +164,9 @@ test('every kind of unusable answer of 5.41 is refused with the right reason', (
     assert.equal(code(() => g.read(q2, fine)), 'accepted'); assert.equal(last.also, listed ? undefined : true)
     assert.equal(code(() => g.read(q2, { ...fine, choices: fine.choices.filter((x) => x.type !== its.type || x.amount !== its.amount) })), 'bad-reply', 'it is missing')
     if (listed) continue
-    for (const over of [{ share: 1 }, { share: undefined }, { also: 1 }, { amount: free[1] }, { also: undefined, share: 1 }]) assert.equal(code(() => g.read(q2, on(over))), 'bad-reply', JSON.stringify(over))
+    const odd = g.read(q2, on({ rare: true })); assert.deepEqual([odd.choices, D.shown({ ...odd, bb: 100, cards: [], board: [] }).choices].map((l) => l.filter((x) => x.rare === true).map((x) => x.amount)), [[also], [also]], 'the mark reaches the page')
+    assert.equal(code(() => g.read(q2, change(1, { rare: true }))), 'bad-reply', 'only for a raise that was asked for')
+    for (const over of [{ rare: false }, { rare: 1 }, { share: 1 }, { share: undefined }, { also: 1 }, { amount: free[1] }, { also: undefined, share: 1 }]) assert.equal(code(() => g.read(q2, on(over))), 'bad-reply', JSON.stringify(over))
     assert.equal(code(() => g.read(q2, { ...fine, type: 'raise', amount: also })), 'bad-reply', 'what is only valued must not be chosen')
     assert.equal(code(() => g.read(q2, { ...fine, choices: [...fine.choices, { type: 'raise', amount: free[2], value: 1, share: 0, se: 0, learned: 0, also: true }] })), 'bad-reply'); assert.equal(code(() => g.read(q, { ...fine })), 'bad-reply', 'not asked for in this question')
   }

@@ -35,8 +35,8 @@ test('a hand of the history is kept as it was played, once, and is still there a
 })
 
 test('a stage of a larger tournament, and a hand of an old version without the chips', async () => {
-  const [{ hand: h, decisions }] = (await history(2)).sessions[2].hands, stage = { prizes: [30, 20, 10], others: [{ players: 12, stackBB: 30 }] }, seen = { 1: nobody(7) }; let answer = { hand: { ...h, seen }, decisions, config: { mode: 'practice', stage } }; const lib = open({ history: { record: async () => answer } })
-  const { id } = await lib.ask('POST /api/library/hand/keep', { hand: 1 }), kept = lib.hands.get(id); assert.equal(kept.kind, 'tournament'); assert.deepEqual([kept.rules.prizes, kept.rules.others], [[30, 20, 10], stage.others]); assert.deepEqual(kept.seen, seen)
+  const [{ hand: h, decisions }] = (await history(2)).sessions[2].hands, stage = { prizes: [30, 20, 10], others: [{ players: 12, stackBB: 30 }] }, seen = { 1: nobody(7) }, trust = { z: 0.75, least: 5 }; let answer = { hand: { ...h, trust, seen }, decisions, config: { mode: 'practice', stage } }; const lib = open({ history: { record: async () => answer } })
+  const { id } = await lib.ask('POST /api/library/hand/keep', { hand: 1 }), kept = lib.hands.get(id); assert.equal(kept.kind, 'tournament'); assert.deepEqual([kept.rules.prizes, kept.rules.others], [[30, 20, 10], stage.others]); assert.deepEqual([kept.seen, kept.trust], [seen, trust])
   answer = { hand: h, decisions, config: { mode: 'tournament', payouts: 'winner', rake: 5, rakeCap: 3, straddle: true } }; const other = open({ history: { record: async () => answer } }), { id: first } = await other.ask('POST /api/library/hand/keep', { hand: 1 }); assert.deepEqual([other.hands.get(first).kind, other.hands.get(first).rules], ['tournament', { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, straddle: 0 }], 'what is only for cash games does not count')
   answer = { hand: { ...h, players: h.players.map(({ before, ...p }) => p) }, decisions, config: null }; await assert.rejects(lib.ask('POST /api/library/hand/keep', { hand: 1 }), told('no-chips'))
 })

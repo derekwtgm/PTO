@@ -38,7 +38,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `style` | `s`: a practice opponent with this fixed style acts; nothing is calculated (`--live541`) |
 | `against` | `(seat s)*`: these players are known to play this style; the values are then those against such players (`--live541`, `--spot541`) |
 | `want` | `--node541`: 1 = also the values of all starting hands (before the flop, 1.5 to 3 s); 2 = the river between two players solved; 3 = the learned strategy of 5.40 |
-| `pick` | `--spot541`: `street number tries`: street 0..3 on which `seat` has to decide, how many situations (1..200), how many hands may be dealt for that (use 200000) |
+| `pick` | `--spot541`: `street number tries [least most]`: street 0..3 on which `seat` has to decide, how many situations (1..200), how many hands may be dealt for that (use 200000), and how many raises there must have been before the flop (2 2 = a 3-bet pot; without them: any number) |
 
 Cards 0..51 = rank x 4 + suit (2..A = 0..12, suits c d h s = 0..3). Actions: 0 fold, 1 check or call, 2 raise to `to` (the whole bet of the round), `to` is 0 for the others.
 All bets are "to". `roll` 0..999 picks among the shares.
@@ -61,6 +61,8 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 
 - `type`: `fold`, `check`, `call`, `raise` (a bet is a raise too). `amount` of a raise = the whole bet of the round, else 0.
 - `choices`: 1 to 24, every legal choice at most once, in no special order (first the learned ones, then other sizes, then those of `also`, marked `"also":true`, share 0).
+  Raises whose answers are only estimated are left out, unless the solver knows how somebody plays or has learned nothing here: before the flop all sizes that were not learned; before the flop, or above 2.7 pots, those that the strategy practically never makes with this hand; over a bet
+  after the flop all raises with a hand that the strategy raises there in less than one of five cases. As a choice of `also` such a raise is valued and carries `"rare":true`.
   `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact; on a solved river how far the value was from settled, reckoned like `noise`). `noise`: standard error of the distance to the best choice that is not from `also` (0 for the best one itself);
   in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, or `gap` in the unit of the values, whichever is most. `share` per mille, the sum is 1000; the chosen action is the one
   that `roll` picks when the shares are added up in the order of the list. `learned`: share of the learned strategy alone, per mille (0 for sizes it does not know).
@@ -76,13 +78,14 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 `--read541`: the question is the whole finished hand (all actions, the board as far as it was dealt, `card card` = -1 -1, `seat` = any player), `shown`, and `seen` for every player who is known.
 
 ```json
-{"build":"…","mode":"read541","id":1,"ms":0.34,"seats":[{"seat":0,"hands":1,"decisions":4,"loose":0.498,"used":false,
+{"build":"…","mode":"read541","id":1,"ms":0.34,"seats":[{"seat":0,"hands":1,"decisions":4,"loose":0.498,"used":false,"sure":12.4,"needed":86.6,
   "traits":{"plays":{"did":100,"usual":68,"z":0.47,"counts":false},"raises":{…},"allin":{…},"folds":{…},"calls":{…},"size":{…}},
   "seen":[141 whole numbers]}, …]}
 ```
 
 `did`, `usual`: how often in 100 decisions he did it, and how often the learned strategy would have; `z`: standard errors between them; `counts`: the calculation uses it (with the `adapt` of the question).
 `plays` = did not fold before the flop when nobody or one player had raised; `size` = his bets in percent of the usual size. `loose` 0..1: 0.5 = nothing known, 1 = his cards hardly matter for what he does.
+`sure`, `needed`: how sure it is, in percent, that he does not play like the learned strategy, and from where on that is enough for the `z` of the question. `used` needs both: `sure` >= `needed`, and at least one kind of decisions with `least` decisions and a clear difference.
 
 `--node541` (the seat that acts is found from the actions, `card card` is ignored):
 
@@ -126,8 +129,8 @@ A missing field gets its default, so saved games of 6.13 stay the same game (`ad
 - Only public information goes in: actions, and cards that were shown at the end.
 - When the reading fails (time, crash) the old numbers stay, the hand is not counted, an event is noted; the game goes on.
 - The numbers are saved with the game and come back when it is continued. A new tournament at the same table keeps them, a new game starts from nothing.
-- Hand records of games with a seat of the user keep the numbers from before the hand (`seen`: `{ "<seat>": [141 numbers] }`, after the other fields), so a later review can use them. Other records keep only what stands in the decisions (`adapted`).
-- The state for the page carries only `habits: { hands, used: [seats] }` for each table; `GET /api/table/habits?table=N` gives everything: `{ ok, z, least, seats: [{ seat, position, hands, decisions, loose, used, traits }] }`.
+- Hand records of games with a seat of the user keep the numbers from before the hand (`seen`: `{ "<seat>": [141 numbers] }`, after the other fields) and the setting how soon the solver adjusted (`trust`: `{ z, least }`), so a later review judges as in the game. Other records keep only what stands in the decisions (`adapted`).
+- The state for the page carries only `habits: { hands, used: [seats] }` for each table; `GET /api/table/habits?table=N` gives everything: `{ ok, z, least, seats: [{ seat, position, hands, decisions, loose, used, sure, needed, traits }] }`.
 
 ### 2.4 Records
 

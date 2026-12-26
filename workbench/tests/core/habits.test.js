@@ -27,7 +27,7 @@ test('after every hand the numbers of its players are read, for every later ques
   }
   // everything of it for the page, without the long list of numbers
   const { hands: all, z, least, seats } = g.known(); assert.deepEqual([all, z, least, seats.map((x) => x.seat), seats.map((x) => x.position)], [6, 0, 3, [0, 1, 2, 3], g.positions.slice(0, 4)])
-  for (const x of seats) { assert.deepEqual(Object.keys(x).sort(), ['decisions', 'hands', 'loose', 'position', 'seat', 'traits', 'used']); assert.deepEqual(Object.keys(x.traits), ['plays', 'raises', 'allin', 'folds', 'calls', 'size']); assert.deepEqual(Object.keys(x.traits.plays).sort(), ['counts', 'did', 'usual', 'z']) }
+  for (const x of seats) { assert.deepEqual(Object.keys(x).sort(), ['decisions', 'hands', 'loose', 'needed', 'position', 'seat', 'sure', 'traits', 'used']); assert.deepEqual([x.sure, x.needed], [99.5, 86.6]); assert.deepEqual(Object.keys(x.traits), ['plays', 'raises', 'allin', 'folds', 'calls', 'size']); assert.deepEqual(Object.keys(x.traits.plays).sort(), ['counts', 'did', 'usual', 'z']) }
   // in a tournament nothing is read about who is out, and a new tournament at the same table goes on with the same players
   const t = game({ mode: 'tournament', seats: 3, stackBB: 10, blinds: 'turbo', levelHands: 2 }, { seed: 3 }); let before = 0; hands(t, 60); assert.ok(t.round > 0); assert.equal(t.habits.hands, 60)
   const played = t.habits.seats.slice(0, 3).map((x) => x.hands); assert.ok(played.every((n) => n <= 60) && played.some((n) => n < 60) && Math.min(...played) > 10, played.join()); before = t.habits; t.renew(); assert.equal(t.habits, before)
@@ -41,12 +41,13 @@ test('nothing is asked where nobody adjusts: other versions, practice opponents,
 })
 
 test('the record of a hand tells what was known in it, in a game of the user', () => {
-  const g = game({ seats: 3, you: true }), h = game({ seats: 3 }); let before = {}
+  const g = game({ seats: 3, you: true }), h = game({ seats: 3 }), one = (g) => { assert.equal(g.deal(), 'dealt'); while (g.playing) { const k = g.issue(++id, 0), x = think(k); if (g.yours) g.play(k, x.type, x.amount, 1); else g.commit(k, { reply: x }, 1) } }; let before = {}
   for (let n = 0; n < 5; n++) {
-    assert.equal(g.deal(), 'dealt'); while (g.playing) { const k = g.issue(++id, 0), x = think(k); if (g.yours) g.play(k, x.type, x.amount, 1); else g.commit(k, { reply: x }, 1) }
-    assert.deepEqual(g.record().seen, before); assert.equal(Object.keys(g.record()).at(-1), 'seen', 'the long part of a line comes last'); const last = g.reading(++id); g.learn(last, readBrain(last.wire)); before = Object.fromEntries([0, 1, 2].map((seat) => [seat, g.habits.seats[seat].seen])); assert.equal(before[1].length, D.KNOWN)
+    one(g)
+    assert.deepEqual([g.record().seen, g.record().trust], [before, { z: 1.5, least: 12 }]); assert.equal(Object.keys(g.record()).at(-1), 'seen', 'the long part of a line comes last'); const last = g.reading(++id); g.learn(last, readBrain(last.wire)); before = Object.fromEntries([0, 1, 2].map((seat) => [seat, g.habits.seats[seat].seen])); assert.equal(before[1].length, D.KNOWN)
   }
-  hands(h, 3); assert.equal('seen' in h.record(), false, 'the long numbers are kept only for a later review')
+  hands(h, 3); assert.equal('seen' in h.record() || 'trust' in h.record(), false, 'the long numbers are kept only for a later review')
+  const own = game({ seats: 3, you: true, adapt: 'own', adaptZ: 0.5, adaptLeast: 3 }); one(own); assert.deepEqual(own.record().trust, { z: 0.5, least: 3 }, 'a review needs the setting of the game')
 })
 
 test('an answer about the players is checked like every other', () => {
@@ -57,7 +58,7 @@ test('an answer about the players is checked like every other', () => {
     ...[undefined, null, {}, [], good.seats.slice(1), [...good.seats, { ...first, seat: 3 }], [good.seats[1], first, good.seats[2]], [null, ...good.seats.slice(1)]].map((seats) => ['bad-reply', { ...good, seats }]),
     ...[undefined, null, first.seen.slice(1), [...first.seen, 0], first.seen.map(String), [...first.seen.slice(0, 130), 0.5], [first.seen[0] + 1000, ...first.seen.slice(1)], [first.seen[0] - 1000, ...first.seen.slice(1)]].map((seen) => ['bad-reply', one({ seen })]),
     ...[[30, -5000], [50, first.seen[26] + 90000], [80, 9500], [100, 0], [100, 50000], [123, 3 * first.seen[121] + 5000], [130, -3000], [135, 20000]].map(([i, x]) => ['bad-reply', one({ seen: first.seen.map((y, k) => k === i ? x : y) })]),
-    ...[2, 4, '3', undefined].map((hands) => ['bad-reply', one({ hands })]), ['bad-reply', one({ hands: 4, seen: [4000, ...first.seen.slice(1)] })], ...[-1, 1.5, undefined, '3'].map((decisions) => ['bad-reply', one({ decisions })]), ...[-0.1, 1.1, NaN, undefined, null].map((loose) => ['bad-reply', one({ loose })]), ...[undefined, 1, 'yes'].map((used) => ['bad-reply', one({ used })]),
+    ...[2, 4, '3', undefined].map((hands) => ['bad-reply', one({ hands })]), ['bad-reply', one({ hands: 4, seen: [4000, ...first.seen.slice(1)] })], ...[-1, 1.5, undefined, '3'].map((decisions) => ['bad-reply', one({ decisions })]), ...[-0.1, 1.1, NaN, undefined, null].map((loose) => ['bad-reply', one({ loose })]), ...[undefined, 1, 'yes'].map((used) => ['bad-reply', one({ used })]), ...['sure', 'needed'].flatMap((k) => [undefined, null, NaN, '5', -0.1, 100.1].map((x) => ['bad-reply', one({ [k]: x })])),
     ...[undefined, null, {}, 5].map((traits) => ['bad-reply', one({ traits })]), ...['did', 'usual', 'z'].flatMap((k) => [NaN, null, undefined, '1'].map((x) => ['bad-reply', trait({ [k]: x })])), ...[undefined, 1].map((counts) => ['bad-reply', trait({ counts })]),
   ]
   for (const [want, reply] of cases) { assert.equal(code(() => g.learn(q, reply)), want, JSON.stringify(reply).slice(0, 300)); assert.deepEqual(again(g.habits), was, 'nothing of a refused answer is kept') }

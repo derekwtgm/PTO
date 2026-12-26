@@ -46,6 +46,15 @@ test('one decision: all the sizes that somebody wants to know, as the page needs
   await L.close()
 })
 
+test('a raise that the solver never makes itself and that looks better than its own choices comes with a warning', async () => {
+  const WARNING = /^Here a raise that the solver never makes itself looks better than its own choices. Be careful with that/, asks = async (value, body, more = { rare: () => true }) => { const L = library(told(value, more)), r = await L.call('POST /api/library/answer', body); await L.close(); return r }
+  const s = { stacks: [10000, 10000], cards: 'AhKd', actions: [] }, odd = (c) => c.type === 'raise' ? c.amount === 330 ? 301 : 300 : 0, even = (c) => c.type === 'raise' ? 300 : 0, also = [330], flop = { ...s, board: '7c8h9s', actions: [{ type: 'call' }, { type: 'check' }] }, notes = async (...q) => (await asks(...q)).notes
+  const r = await asks(odd, { spot: s, also }); assert.equal(r.notes.length, 1); assert.match(r.notes[0], WARNING); assert.deepEqual(r.answer.choices.filter((c) => c.rare).map((c) => [c.amount, c.also]), [[330, true]], 'the mark reaches the page')
+  assert.match((await notes(odd, { spot: flop, also }))[0], WARNING, 'after the flop, too')
+  assert.deepEqual(await notes(even, { spot: s, also }), [], 'it does not look better'); assert.deepEqual(await notes(odd, { spot: s }), [], 'nobody asked for it'); assert.deepEqual(await notes(odd, { spot: s, also }, {}), [], 'it is a raise like those that the solver makes')
+  assert.ok((await notes(odd, { spot: s, also, version: '5.40' })).every((x) => !WARNING.test(x)))
+})
+
 test('a situation is checked and played without a calculation, also the one of a hand', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }), r = await L.call('POST /api/library/spot', { id: 'aaaaaaaa', step: 9 }); assert.equal(S.asked.length, 0)
   assert.equal(r.here.street, 'river'); assert.equal(r.here.position, 'BTN'); assert.deepEqual(r.taken, { type: 'call', amount: 0 }); assert.equal(r.here.legal.callAmount, 600); assert.equal(r.here.history.length, 9); assert.equal(r.spot.cards, 'AhKd'); assert.deepEqual(r.here.players.map((p) => [p.position, p.folded]), [['BTN', false], ['SB', true], ['BB', false]]); assert.ok(!JSON.stringify(r).includes('9c9d'), 'the cards of the others stay out')
@@ -107,8 +116,13 @@ test('a review with 5.40: four questions for each decision, because it does not 
 test('what is known about the others goes into the questions', async () => {
   const seen = { 1: nobody(7), 2: nobody(8) }, S = told(), L = library(S, { hands: [HAND({ seen })] }), all = (name) => by(S, '5.41').map((q) => read(q).sections[name])
   await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.deepEqual(all('adapt'), Array(4).fill([[1, 150, 12]])); assert.deepEqual(all('seen').map((x) => x.map((y) => y[0])), Array(4).fill([1, 2])); assert.ok(by(S, 'node').every((q) => read(q).sections.adapt))
+  // a review counts with the setting of the game, and says which one it was
+  const TOLD = 'What the solver knew about the others in this game counts here too, with the setting "', told_ = () => L.hand('aaaaaaaa').review.notes?.filter((x) => x.startsWith(TOLD)) ?? []; assert.deepEqual(told_(), [TOLD + 'Normal".'], 'a hand that does not say it')
+  for (const [trust, name] of [[{ z: 0.75, least: 5 }, 'Quick'], [{ z: 2.5, least: 30 }, 'Careful'], [{ z: 1.5, least: 12 }, 'Normal'], [{ z: 1, least: 3 }, 'Own numbers']]) {
+    const T = told(), K = library(T, { hands: [HAND({ seen, trust })] }); await K.finished(await K.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.deepEqual(by(T, '5.41').map((q) => read(q).sections.adapt), Array(4).fill([[1, trust.z * 100, trust.least]])); assert.ok(K.hand('aaaaaaaa').review.notes.includes(TOLD + name + '".'), name); await K.close()
+  }
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 1: 'QQ+', 2: 'AA, KQs:0.5' } })); assert.deepEqual(all('range').map((x) => x.map((y) => y[0])), [[1, 2], [2], [2], [2]], 'who has folded holds nothing'); assert.deepEqual(L.hand('aaaaaaaa').review.against, { 1: 'QQ+', 2: 'AA, KQs:0.5' }); assert.ok(by(S, 'node').every((q) => read(q).sections.range), 'the hands beside the judgement are the given ones')
-  S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: 'wild', 0: 'tight' } })); assert.deepEqual(all('against'), Array(4).fill([[2, 3]])); assert.deepEqual(all('seen'), Array(4).fill(undefined), 'a known way of playing counts more'); assert.equal(by(S, 'node').length, 0)
+  S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: 'wild', 0: 'tight' } })); assert.deepEqual(all('against'), Array(4).fill([[2, 3]])); assert.deepEqual(all('seen'), Array(4).fill(undefined), 'a known way of playing counts more'); assert.equal(by(S, 'node').length, 0); assert.deepEqual(told_(), [], 'nothing that was seen counted')
   await L.close()
 })
 

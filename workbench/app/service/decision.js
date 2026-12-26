@@ -121,6 +121,8 @@ function sameQuestion(reply, id, c, build, prizes, numbers, most = 8) {
   return chosen
 }
 
+/** also: a choice that is only valued. rare: a raise that 5.41 never makes itself, so how the others answer it is only estimated; it stands in an answer only when somebody asked for it. */
+const marks = (x) => ({ ...(x.also ? { also: true } : {}), ...(x.rare ? { rare: true } : {}) }), markedRight = (x) => x.rare === undefined || (x.rare === true && x.also === true && x.type === 'raise')
 /** The own choices of an answer of 5.41 or 5.40, after a look at the one that is only valued: it is there when it was asked for, and nothing takes it. */
 function onlyAsked(reply, also) {
   const extra = reply.choices.filter((x) => x.also !== undefined), asked = (x) => also === 1 ? x.type === 'call' : x.type === 'raise' && x.amount === also
@@ -159,6 +161,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   if (typeof reply.learned !== 'boolean' || !(reply.unknown <= 1) || !Number.isFinite(gap)) bad('a remark is missing')
   if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined) bad('the risk does not belong to this question')
   if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise)))) bad('a number of a choice is missing')
+  if (!choices.every(markedRight)) bad('a remark about a choice is wrong')
   const to = matched(also, c), own = onlyAsked(reply, to), two = c.rows.filter((r) => !r[3]).length === 2
   // nothing is claimed that cannot be so: "exact" only where a call ends the betting between two players, "solved" only on the river between two, a style only when it was asked for
   const fits = style || method === 'style' ? style && method === 'style' && reply.samples === 0
@@ -173,7 +176,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
   const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1, named = (x) => to > 1 && x.type === 'raise' && x.amount === to ? also : x.amount      // the bet that was asked about has the amount it was asked with
   return { ...decided({ ...reply, amount: named(reply) }, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
-    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.noise === undefined ? {} : { noise: cut(x.noise) }), ...(x.also ? { also: true } : {}) })), assumed,
+    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.noise === undefined ? {} : { noise: cut(x.noise) }), ...marks(x) })), assumed,
     method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
 }
 /** What the solver itself does so often (per mille), or more often than anything else, is a matter of taste as long as it costs no more than a small mistake: so many big blinds or this part of the pot, whichever is more. */
@@ -200,11 +203,11 @@ function checkRead(reply, id, { build, players, seen }) {
   if (reply.build !== build || reply.id !== id || reply.mode !== 'read541') refuse('wrong-solver', 'The answer belongs to another question')
   if (!Array.isArray(reply.seats) || reply.seats.map((x) => x?.seat).join() !== players.join()) bad('it does not name the players of the hand')
   const count = (x) => isInt(x) && x >= 0
-  return reply.seats.map(({ seat, hands, decisions, loose, used, traits, seen: now }) => {
+  return reply.seats.map(({ seat, hands, decisions, loose, used, sure, needed, traits, seen: now }) => {
     if (!possible(now) || now[0] !== hands * 1000 || hands !== (seen[seat] ? seen[seat][0] / 1000 : 0) + 1) bad('the numbers of a player are wrong')
-    if (!count(decisions) || !Number.isFinite(loose) || loose < 0 || loose > 1 || typeof used !== 'boolean') bad('a number of a player is missing')
+    if (!count(decisions) || !Number.isFinite(loose) || loose < 0 || loose > 1 || typeof used !== 'boolean' || ![sure, needed].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)) bad('a number of a player is missing')
     const told = TRAITS.map((name) => { const { did, usual, z, counts } = traits?.[name] || {}; if (![did, usual, z].every(Number.isFinite) || typeof counts !== 'boolean') bad('a number of a player is missing'); return [name, { did: cut(did, 1), usual: cut(usual, 1), z: cut(z, 2), counts }] })
-    return { seat, hands, decisions, loose: cut(loose), used, traits: Object.fromEntries(told), seen: now.slice() }
+    return { seat, hands, decisions, loose: cut(loose), used, sure: cut(sure, 1), needed: cut(needed, 1), traits: Object.fromEntries(told), seen: now.slice() }
   })
 }
 
@@ -247,7 +250,7 @@ function shown(d) {
  */
 function choicesShown(d, unit) {
   const best = d.choices.reduce((a, x) => x.value > a.value ? x : a, d.choices[0])
-  return d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se), noise: unit(noiseOf(d, best, x)) }) }))
+  return d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...marks(x), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se), noise: unit(noiseOf(d, best, x)) }) }))
 }
 /**
  * The standard error of the difference between two choices, in the unit of their values: one rule for the table and for the study library. 5.41 plays all choices with the same cards, so this error is far smaller than the
@@ -258,7 +261,12 @@ function noiseOf(d, a, b) {
   if (a === b || d.method === 'exact') return 0
   return Number.isFinite(a.noise) && Number.isFinite(b.noise) ? Math.hypot(a.noise, b.noise) : Math.hypot(a.se || 0, b.se || 0)
 }
+/**
+ * Is it clear which of two choices is worth more? lost: the difference, noise: its error (noiseOf). Chance alone passes three times its error in one of 400 cases. On a solved river larger errors are ten times as frequent as that (measured,
+ * docs/records/6.14.md), so there it takes five times the error. And how the others answer a raise that the solver never makes itself is only estimated: that is never clear.
+ */
+const isClear = (d, lost, noise, ...choices) => lost > (d.method === 'solved' ? 5 : 3) * noise && !choices.some((x) => x?.rare)
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }

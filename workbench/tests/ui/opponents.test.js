@@ -12,7 +12,7 @@ before(async () => { O = await import('../../app/ui/opponents.js') })
 const plain = (x) => x.replace(/\u00a0/g, ' '), ASK = 'GET /api/table/habits'
 /** Six numbers of a player, as the app gives them: only what is named differs from the usual. */
 const traits = (own = {}) => ({ ...Object.fromEntries([['plays', 44], ['raises', 24], ['allin', 5], ['folds', 53], ['calls', 33], ['size', 100]].map(([k, usual]) => [k, { did: usual, usual, z: 0.1, counts: false }])), ...own })
-const player = (seat, position, own = {}, more = {}) => ({ seat, position, hands: 40, decisions: 90, loose: 0.5, used: Object.values(own).some((x) => x.counts), traits: traits(own), ...more })
+const player = (seat, position, own = {}, more = {}) => ({ seat, position, hands: 40, decisions: 90, loose: 0.5, used: Object.values(own).some((x) => x.counts), sure: Object.values(own).some((x) => x.counts) ? 99.9 : 31.7, needed: 86.6, traits: traits(own), ...more })
 
 // ---- the parts without a browser
 
@@ -102,19 +102,19 @@ const rows = (d) => d.page.evaluate(() => [...document.querySelectorAll('.known 
 ui('the detail view tells what the solver knows about each player, and asks only when there is news', { scene: 'playing', tables: 4, config: { players: MIXED } }, async (d) => {
   const asked = () => d.f.requests.filter((r) => r.name === ASK), KNOWN = { hands: 40, z: 1.5, least: 12, seats: [
     player(0, 'BTN', {}), player(1, 'SB', { plays: { did: 100, usual: 44, z: 6.3, counts: true }, folds: { did: 0, usual: 53, z: -10.6, counts: true } }), player(2, 'BB', { plays: { did: 12, usual: 48, z: -3.9, counts: true } }), player(3, 'UTG', { raises: { did: 60, usual: 24, z: 7, counts: true } }, { loose: 0.92 }),
-    player(4, null, { calls: { did: 41, usual: 33, z: 2.2, counts: false } }), player(5, 'MP', {}, { used: true }), player(6, 'HJ', { size: { did: 177, usual: 100, z: 4.5, counts: true } }), player(7, 'CO', {}, { hands: 1 })] }
+    player(4, null, { calls: { did: 41, usual: 33, z: 2.2, counts: false } }), player(5, 'MP', {}, { used: true }), player(6, 'HJ', { size: { did: 177, usual: 100, z: 4.5, counts: true } }), player(7, 'CO', {}, { hands: 1, sure: 86.58 })] }
   d.f.advance(100); d.f.tables[1].known = () => KNOWN; d.f.push(); await d.drawn(); assert.equal(asked().length, 0, 'nothing is asked while no table is open in detail')
   await d.page.click('#grid .table-name >> nth=1'); await d.says('.known-box .hint', /^40 finished hands count\./); assert.deepEqual(asked().map((r) => r.query), [{ table: '2' }])
-  assert.equal(await d.text('.known-box .hint'), '40 finished hands count. Usual is what the solver has learned to do in the same places. It adjusts to 5 of 8 players. The setting is normal: it needs at least 12 decisions of a kind.')
+  assert.equal(await d.text('.known-box .hint'), '40 finished hands count. Usual is what the solver has learned to do in the same places. It adjusts to 5 of 8 players. The setting is normal: it must be 87% sure that a player plays differently, and needs at least 12 decisions of a kind.')
   const seats = d.f.state().tables[1].seats, name = (i) => 'Seat ' + (i + 1) + ' (' + seats[i].position + ')'; assert.deepEqual((await rows(d)).map((r) => ({ ...r, found: r.found.map(([a, ...b]) => [plain(a), ...b]) })), [
-    { who: name(0), kind: 'Solver 5.41', hands: '40 hands', found: [], note: 'Nothing stands out so far.' },
+    { who: name(0), kind: 'Solver 5.41', hands: '40 hands', found: [], note: 'Nothing stands out so far. The solver is 31% sure so far that this player plays differently. It adjusts from 87% on.' },
     { who: name(1), kind: 'Caller', hands: '40 hands', found: [['Gives up less often against a bet: 0 of 100 times, usual 53', 'clear', true], ['Plays more hands: 100 of 100 times, usual 44', 'clear', true]], note: '' },
     { who: name(2), kind: 'Picky', hands: '40 hands', found: [['Plays fewer hands: 12 of 100 times, usual 48', 'probably not chance', true]], note: '' },
     { who: name(3), kind: 'Wild', hands: '40 hands', found: [['Bets and raises more often: 60 of 100 times, usual 24', 'clear', true]], note: 'What this player does says little about the cards.' },
-    { who: name(4), kind: 'Dice', hands: '40 hands', found: [['Calls more often: 41 of 100 times, usual 33', 'can be chance', false]], note: '' },
+    { who: name(4), kind: 'Dice', hands: '40 hands', found: [['Calls more often: 41 of 100 times, usual 33', 'can be chance', false]], note: 'The solver is 31% sure so far that this player plays differently. It adjusts from 87% on.' },
     { who: name(5), kind: 'Gambler', hands: '40 hands', found: [], note: 'Only small differences, and the solver uses them.' },
     { who: name(6), kind: 'Big bets', hands: '40 hands', found: [['Bets larger amounts: 177% of the usual size', 'clear', true]], note: '' },
-    { who: name(7), kind: 'Solver 5.40', hands: '1 hand', found: [], note: 'Nothing stands out so far.' }])
+    { who: name(7), kind: 'Solver 5.40', hands: '1 hand', found: [], note: 'Nothing stands out so far. The solver is 86% sure so far that this player plays differently. It adjusts from 87% on.' }])
   await d.clean('the part about the players')
   // within a hand nothing new is known; after it the page asks once
   const table = d.f.tables[1]; while (table.t.status !== 'playing') table.step(); d.f.push(); await d.drawn(); const n = asked().length, hands = table.stats.hands; for (let i = 0; i < 3; i++) { table.step(); d.f.push(); await d.drawn() } if (table.stats.hands === hands) assert.equal(asked().length, n, 'nothing is asked in the middle of a hand')

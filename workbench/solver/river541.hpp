@@ -6,15 +6,12 @@
 #include "model541.hpp"
 namespace em541 {
 
-constexpr double NEAR = .11;      // two bets that are as good as the same: this difference between the powers of 2, about 8 %
 constexpr double SIZES[10] = { .2, .25, .33, .5, .66, .75, 1, 1.25, 1.5, 2 };      // bets in shares of the pot (for a raise: of the pot after the call)
-/** The bets and raises that are tried: whole bet of each, rising; the last one is all-in. wide: all ten sizes, else the three of the learned strategy. A bet that leaves less than a quarter of the chips behind is all-in. */
+/** The bets and raises that are tried: whole bet of each, rising; the last one is all-in. wide: all ten sizes (of a raise those that are large enough for the rules), else those of the learned strategy. A bet that leaves less than a quarter of the chips behind is all-in. */
 inline void amounts(const Table& t, bool wide, std::vector<int>& to) {
   to.clear(); const Legal l = t.legal(); if (!l.canRaise) return; const int p = t.actor, cap = highest(t, l), unit = std::max(1, t.bb / 20), pot = t.pot(p) + l.callAmount;
-  const auto put = [&](double f) { const int x = std::max(int((t.currentBet + pot * f) / unit + .5) * unit, l.minRaiseTo); if (x - t.bet[p] <= .75 * (cap - t.bet[p]) && (to.empty() || x > to.back())) to.push_back(x); };
-  if (t.raises == 0) { if (wide) for (double f : SIZES) put(f); else for (double f : { .33, .75, 1.5 }) put(f); }
-  else if (t.raises == 1) { if (wide) for (double f : SIZES) { if (f > .4) put(f); } else for (double f : { .65, 1.2 }) put(f); }
-  else if (wide && t.raises == 2) for (double f : { .65, 1.2 }) put(f);
+  const auto put = [&](double f) { int x = int((t.currentBet + pot * f) / unit + .5) * unit; if (x < l.minRaiseTo) { if (wide && t.raises) return; x = l.minRaiseTo; } if (x - t.bet[p] <= .75 * (cap - t.bet[p]) && (to.empty() || x > to.back())) to.push_back(x); };
+  if (wide) for (double f : SIZES) put(f); else if (t.raises == 0) for (double f : { .33, .75, 1.5 }) put(f); else if (t.raises == 1) for (double f : { .65, 1.2 }) put(f);
   to.push_back(cap);
 }
 
@@ -49,7 +46,7 @@ struct River {
     if (t.over) { End e; e.shown = t.over == 2; worth(t, e.shown, e.u); ends.push_back(e); return -int(ends.size()); }
     if (nodes.size() >= LARGEST) { large = true; return -1; }
     const Legal l = t.legal(); Node k; k.who = int8_t(t.actor == side[0].seat ? 0 : 1); const bool now = step == int(path.size()), before = step >= 0 && !now; std::vector<int> to; amounts(t, now, to); deep = std::max(deep, level);
-    if (now && l.canRaise && !also.empty()) { for (int x : also) if (x > t.currentBet) { x = std::min(x, highest(t, l)); bool near = false; for (int y : to) near |= x == y || std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, y - t.currentBet))) < NEAR; if (!near) to.push_back(x); } std::sort(to.begin(), to.end()); }
+    if (now && l.canRaise && !also.empty()) { for (int x : also) if (x > t.currentBet) { x = std::min(x, highest(t, l)); if (std::find(to.begin(), to.end(), x) == to.end()) to.push_back(x); } std::sort(to.begin(), to.end()); }
     if (before && path[size_t(step)].first == 2 && l.canRaise) {      // the bet that was really made takes the place of the one that is nearest to it, all-in stays
       const int x = std::min(path[size_t(step)].second, highest(t, l)); size_t best = 0; double far = 1e9;
       for (size_t i = 0; i < to.size(); i++) { const double d = std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, to[i] - t.currentBet))); if (d < far) { far = d; best = i; } }
@@ -146,6 +143,11 @@ struct River {
     return pairs > 0 ? sum / 2 / pairs : 0;
   }
   std::vector<double> all_; double total_ = 0;
+  /** With which weight each hand of a player comes to the decision that is asked for: what he had at the start, times how often the solution makes with it what has happened. */
+  std::vector<float> reached(int k) {
+    std::vector<float> r = side[k].reach; const size_t n = r.size();
+    for (int at = 0; at != here;) { if (at < 0) return {}; const Node& x = nodes[size_t(at)]; if (x.path < 0) return {}; if (x.who == k) { shares(x, true, pool.data()); for (size_t i = 0; i < n; i++) r[i] *= pool[size_t(x.path) * n + i]; } at = x.child[x.path]; } return r;
+  }
   int find(int k, int combo) const { for (int i = 0; i < side[k].n; i++) if (side[k].combo[size_t(i)] == combo) return i; return -1; }
   /** Shares and values of the choices at "here" for the hands of player k (the one who acts there): share[a * n + i], value[a * n + i]. Hands that meet none of the other's hands get no value (NaN). */
   bool answers(int k, std::vector<float>& share, std::vector<float>& value) {

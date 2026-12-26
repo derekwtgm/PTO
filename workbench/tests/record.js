@@ -9,7 +9,7 @@
 //                             After an interruption of any kind the same call goes on with it, so its folder in --work must be left alone
 //        long-run             are the tools of these two right? wrong records, an app that is ill on purpose, a run that is ended by force
 //        validation           the mathematical checks of solver 5.41 (tests/solver/validation.js); takes hours, a second call goes on with it
-//        matches=<seconds>    the solvers 5.41, 5.40 and 5.39 against each other and against the same reference players, 86 matches, so many seconds for
+//        matches=<seconds>    the solvers 5.41, 5.40 and 5.39 against each other and against the same reference players, 72 matches, so many seconds for
 //                             each (nothing to pass); a second call goes on with it. Also needs --old-source <folder source/native of EightMax-solver-5.39-source.zip>
 //        style=<seconds>      how the three versions play in the app, four settings, so many seconds for each (nothing to pass)
 //        matches-540=<seconds>, tuning-540=<seconds>     the measurements of release 6.13 for solver 5.40, as they were (also need --old-source)

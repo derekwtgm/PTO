@@ -37,8 +37,9 @@ struct Question {
   Trust trust; bool known[SEATS] = {}; Seen seen[SEATS]; std::vector<float> given[SEATS]; int shown[SEATS][2]; Question() { for (auto& s : shown) s[0] = s[1] = -1; }
 };
 struct Choice {
-  const char* type; int act, to; float learned = 0; bool also = false, leads = false; int kin = -1;      // kin: the learned choice it belongs to; leads: stands for this choice
+  const char* type; int act, to; float learned = 0; bool also = false, leads = false; int kin = -1;      // learned: how often the strategy makes it, 0 for a size that it does not have; kin: the learned choice it belongs to; leads: stands for this choice
   double value = 0, error = 0, gap = 0, noise = 0; int share = 0;                                          // gap: behind the best value; noise: standard error of that
+  bool fresh = false, known = false, rare = false, vague = false, asked = false; double use = 0; float mine = 0, start = 0;              // raises: fresh: the strategy does not have this size; use, mine: how often it makes it here, with all its hands and with ours, or the size next to it; known: see Live::answered; rare: see Live::rare; vague: a rare one, and how the others would answer it is only estimated; asked: somebody wants its value; start: the share with which the mixing begins, that of the learned choice it stands for
 };
 struct Answer {
   std::vector<Choice> choices; int chosen = -1; const char* method = "learned"; long deals = 0; double error = 0, ms = 0, gap = 0, unknown = 0; bool money = false, met = true; int assumed[SEATS]; bool adapted[SEATS] = {}; double risk = 0;
@@ -48,7 +49,8 @@ struct Tuning {
   double doubt = .08, calm = .02, noise = 1, small = .1, floor = .03, least = .05;      // calm: of the pot, small: big blinds
   double early = 10, prized = 2, adapted = 1, unmet = .5;                               // factors for the softness: before the flop, there with prize money, with a known opponent, without learned shares
   double habit = .85, path = .1, gap = .01;                                             // river: how much a known opponent is held to his habits; learned part of what has already happened; near enough to the solution (a part of the pot)
-  long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true, sizes = true;
+  double others = 1, seldom = .02, much = 2.7, bluff = .2;                                          // raises that the strategy hardly ever makes (Live::Odd, Live::rare): with less than this part of its hands; after the flop only those above so many times the pot, and over a bet all of them when our hand raises less often than this. seldom = 0: everything as it was learned, also the answers to raises that are never made (to check the calculation)
+  long first = 1024, most = 16384; double work = 60000; bool solve = true, play = true, exact = true; int sizes = 1;      // sizes: 0 only the learned ones; 2 everything, also what is rare: when it is known how everybody plays, and for measuring
 };
 
 constexpr int DECISIONS = 12;
@@ -86,6 +88,74 @@ struct Live {
   Live(const Policy& p, const Tuning& t, const Question& question, Live* same = nullptr) : policy(p), tuning(t), q(question), money(same ? same->money : own_), like(same) {}
   virtual ~Live() = default;
   bool fail(const char* why) { wrong = why; return false; }
+
+  // ---------------------------------------------------------------- all hands of a player together (for what is known about him, see Model::apply)
+
+  /** All hands that somebody can hold: how much of each group, and which part of them all is better than this group. */
+  struct Hands { int n = 0; double mass[CLASSES] = {}, all = 0; float place[CLASSES] = {}; };
+  static void sorted(Hands& o, int street) {
+    static const auto ORDER = [] { std::array<std::array<uint8_t, CLASSES>, 3> all; for (int s = 0; s < 3; s++) { auto& x = all[size_t(s)]; for (int i = 0; i < CLASSES; i++) x[size_t(i)] = uint8_t(i); std::stable_sort(x.begin(), x.begin() + (s ? GROUPS : CLASSES), [s](int a, int b) { return better(s == 2 ? 3 : s, a) < better(s == 2 ? 3 : s, b); }); } return all; }();
+    const auto& x = ORDER[street == 0 ? 0 : street == 3 ? 2 : 1]; double sum = 0; o.n = street ? GROUPS : CLASSES; if (!(o.all > 0)) return;
+    for (int i = 0; i < o.n;) { int j = i; double same = 0; for (const float r = better(street, x[size_t(i)]); j < o.n && better(street, x[size_t(j)]) == r; j++) same += o.mass[x[size_t(j)]]; for (; i < j; i++) o.place[x[size_t(i)]] = float((sum + same / 2) / o.all); sum += same; }
+  }
+  Hands handsOf(int p, int street) const {
+    Hands o; const uint8_t* g = street ? &group[size_t(street - 1) * COMBOS] : T.pre; for (int h = 0; h < COMBOS; h++) if (const float r = range[p][size_t(h)]; r > 0) { o.mass[g[h]] += r; o.all += r; } sorted(o, street); return o;
+  }
+  /** How often the learned strategy does each of the four things at a fixed point with all these hands. */
+  void rates(const Table& t, int at, const Options& o, uint8_t mask_, int cap, const Hands& his, float* rate) const {
+    double of[ACTS] = {}; for (int k = 0; k < his.n; k++) if (his.mass[k] > 0) { float x[ACTIONS]; if (!policy.shares(at, k, x)) rule(t, mask_, k, x); for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) of[actOf(a, o.to[a], cap)] += his.mass[k] * x[a]; }
+    for (int i = 0; i < ACTS; i++) rate[i] = his.all > 0 ? float(of[i] / his.all) : 0;
+  }
+  struct Often { int at = -1, p = -1; float rate[ACTS]; }; std::vector<Often> often; std::vector<Hands> holds;      // both only while hands are played to their end: what was already counted, and what everybody holds on the street of the table
+
+  // ---------------------------------------------------------------- raises that the strategy hardly ever makes
+
+  /** How to answer a raise that is hardly ever made, the strategy has learned from slips alone, when any hand can be behind it. So it answers far too loosely: a bet of two pots made fewer hands fold than one of one and a half, and
+   *  an all-in for fifteen pots was called with every fourth hand. Here everybody answers such a raise as he answers the nearest one that is really made (as), and the larger it is than that one, the fewer hands go on, the strongest ones:
+   *  so many that it brings a player without any chance to win neither more nor less than the other one would (pot + as) / (pot + to). For a smaller raise it is the other way round: more hands go on. */
+  struct Odd { int street = -1, raises = 0, by = -1, to = 0, as = 0, pot = 0, put = 0, last = 0; bool ready[SEATS] = {}; float stay[SEATS][CLASSES], join[SEATS][CLASSES]; };      // stay: this part of those who go on; join: this part of the others goes on too
+  Odd last; const Odd* now = &last;                       // last: the raise that really has to be answered; now: the one of the choice that is being played to its end
+  static bool fits(const Odd& o, const Table& t) { return o.as && t.street == o.street && t.raises == o.raises && t.aggressor == o.by; }
+
+  /** Is a raise of the player to act such a one? size, use: the raises that the strategy has here, and with which part of his hands he makes each of them. When it makes none of them often enough, all count. */
+  Odd odd(const Table& t, int to, const int* size, const double* use) const {
+    if (tuning.seldom <= 0) return Odd{}; const int cap = highest(t, t.legal()); Odd o; int low = 0, high = 0, least = 0, most = 0; bool all = false; to = std::min(to, cap);
+    for (int a = R1; a <= ALLIN; a++) if (size[a]) {
+      double u = 0; for (int b = R1; b <= ALLIN; b++) if (size[b] == size[a]) u += use[b]; const bool often = u >= tuning.seldom; if (size[a] >= cap) { all |= often; continue; }
+      least = least ? std::min(least, size[a]) : size[a]; most = std::max(most, size[a]); if (often) { low = low ? std::min(low, size[a]) : size[a]; high = std::max(high, size[a]); }
+    }
+    if (!high && !all) { low = least; high = most; } if (to >= cap && all) return o;
+    const int as = high ? (to > high ? high : to < low ? low : 0) : all ? cap : 0; if (!as || as == to) return o;
+    Table x = t; x.act(ALLIN, as); o.street = t.street; o.raises = t.raises + 1; o.by = t.actor; o.to = to; o.as = as; o.pot = t.pot(); o.put = t.bet[t.actor]; o.last = x.lastRaise; return o;
+  }
+  /** The table as if the other raise had been made. */
+  static Table asif(const Odd& o, const Table& t) {
+    Table u = t; const int less = u.bet[o.by] - o.as; u.stack[o.by] += less; u.total[o.by] -= less; u.bet[o.by] = u.currentBet = o.as; u.lastRaise = o.last; const uint8_t bit = uint8_t(1u << o.by); if (u.stack[o.by] > 0) u.funded |= bit; else u.funded &= uint8_t(~bit); return u;
+  }
+  /** Somebody who goes all-in more often than usual does that also where the strategy never does it: then this is one of his choices. */
+  static void more(const Model& m, int kind, const Legal& l, int cap, Options& o) {
+    if (!m.use[kind] || m.factor[kind][3] <= 1 || !l.canRaise) return; for (int a = R1; a <= ALLIN; a++) if ((o.mask >> a & 1) && o.to[a] >= cap) return; o.mask |= 1 << ALLIN; o.to[ALLIN] = cap;
+  }
+  /** What the player to act does with each group of hands against such a raise: which part goes on. */
+  void fill(Odd& o, const Table& t, const Model& m) const {
+    const int p = t.actor, street = t.street, hands = street ? GROUPS : CLASSES, kind = kindOf(t); const Legal l = t.legal(); const int cap = l.canRaise ? highest(t, l) : l.maxRaiseTo; const Table u = asif(o, t); const int chips = t.stack[p] + t.bet[p];
+    const double f = double(o.pot + std::min(o.as, chips) - o.put) / std::max(1, o.pot + std::min(o.to, chips) - o.put); double mass[CLASSES] = {}, all = 0, on = 0; float go[CLASSES] = {};
+    const Hands his = handsOf(p, street); std::copy(his.mass, his.mass + CLASSES, mass); all = his.all; const bool known_ = m.on && m.use[kind];
+    situation(u, form, risky ? &risk : nullptr).each([&](int at, float w) { const uint8_t mask_ = choices(at); Options s = options(t, mask_); float rate_[ACTS] = {}; if (known_) rates(u, at, s, mask_, cap, his, rate_); more(m, kind, l, cap, s); for (int k = 0; k < hands; k++) { float x[ACTIONS]; if (!policy.shares(at, k, x)) rule(u, mask_, k, x); if (known_) m.apply(kind, rate_, his.place[k], s.mask, s.to, cap, x); go[k] += w * (1 - x[FOLD]); } });
+    int order[CLASSES]; for (int k = 0; k < hands; k++) { order[k] = k; on += mass[k] * go[k]; o.stay[p][k] = 1; o.join[p][k] = 0; } std::stable_sort(order, order + hands, [&](int a, int b) { return better(street, a) < better(street, b); });
+    const double goal = f < 1 ? f * on : std::min(all, f * on) - on; double sum = 0; o.ready[p] = true;
+    for (int i = 0; i < hands; i++) { const int k = order[i]; const double x = mass[k] * (f < 1 ? go[k] : 1 - go[k]); (f < 1 ? o.stay : o.join)[p][k] = sum + x <= goal ? 1.f : x > 0 ? float(std::max(0., (goal - sum) / x)) : 0.f; sum += x; }
+  }
+  /** The same for everybody who still has to answer it, each one as if those before him had folded. */
+  void everybody(Odd& o, Table t) const { while (!t.over && fits(o, t)) { if (!o.ready[t.actor]) fill(o, t, model[t.actor]); t.act(FOLD, 0); } }
+  static void answer(const Odd& o, int p, int g, bool raise, float* x) {
+    if (!raise) for (int a = R1; a < ACTIONS; a++) { x[CALL] += x[a]; x[a] = 0; }
+    if (const float s = o.stay[p][g]; s < 1) { float on = 0; for (int a = CALL; a < ACTIONS; a++) { on += x[a]; x[a] *= s; } x[FOLD] += on * (1 - s); } else if (const float y = x[FOLD] * o.join[p][g]; y > 0) { x[FOLD] -= y; x[CALL] += y; }
+  }
+  /** The fixed points around the decision at the table, and what the strategy does there with a group of hands. */
+  Spot spot(const Model& m) { if (!fits(last, table)) return situation(table, form, risky ? &risk : nullptr); if (!last.ready[table.actor]) fill(last, table, m); return situation(asif(last, table), form, risky ? &risk : nullptr); }
+  Spot spot() { return spot(model[table.actor]); }
+  bool ask(int at, int g, float* x) const { if (!policy.shares(at, g, x)) return false; if (fits(last, table)) answer(last, table.actor, g, table.legal().canRaise, x); return true; }
 
   /** Checks the question and deals out the hand. */
   bool open(bool reading, bool blind = false) {
@@ -159,38 +229,42 @@ struct Live {
     const Legal l = t.legal(); const double price = double(l.callAmount) / (t.pot(t.actor) + l.callAmount), good = 1 - better(t.street, g); x[good <= .35 + price ? FOLD : CALL] = 1;
   }
 
-  /** Shares of all groups of hands for what the player to act does: base: the learned strategy, now: with what is known about him. like: how often each group does exactly this (action, to). */
-  struct Acts { double base[ACTS] = {}, now[ACTS] = {}, size = 0, sized = 0, lean[LEANS] = {}, leant[LEANS] = {}; float like[CLASSES] = {}; bool met = false; };      // size: of the raises that are not all-in; leant: see Seen::lean
+  /** Shares of all groups of hands for what the player to act does: base: the learned strategy, now: with what is known about him. like: how often each group does exactly this (action, to), for a raise in relation to all others. */
+  struct Acts { double base[ACTS] = {}, now[ACTS] = {}, size = 0, sized = 0, lean[LEANS] = {}, leant[LEANS] = {}, use[ACTIONS] = {}; int to[ACTIONS] = {}; float like[CLASSES] = {}; bool met = false; };      // size: of the raises that are not all-in; leant: see Seen::lean; use, to: how often he makes each raise, and how large it is
+  /** Are two raises as good as the same? 1 up to a twentieth more or less, 0 from a third on. */
+  double alike(int a, int b) const { return std::clamp((.42 - std::abs(log2of(double(std::max(1, a - table.currentBet)) / std::max(1, b - table.currentBet)))) / .34, 0., 1.); }
   void study(int p, int action, int to, const Model& m, Acts& out) {
     const Legal l = table.legal(); const int cap = l.canRaise ? highest(table, l) : l.maxRaiseTo, street = table.street, hands = street ? GROUPS : CLASSES, kind = kindOf(table); to = std::min(to, cap);
     const double by = m.size[street > 0]; int usual = to; if (action == 2 && by != 0 && to < cap) usual = std::max(l.minRaiseTo, int(table.currentBet + (to - table.currentBet) * exp2of(-by) + .5));
-    double mass[CLASSES] = {}, all = 0; const uint8_t* g = street ? &group[size_t(street - 1) * COMBOS] : T.pre; const auto& r = range[p]; for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) { mass[g[h]] += r[size_t(h)]; all += r[size_t(h)]; }
-    double part[CLASSES] = {}, able = 0, total = 0; std::fill(rough, rough + hands, -1.f);
-    // A size that the strategy has at one of the fixed points only: at the others it never makes this bet. Only when none has it, it stands for the nearest ones.
-    bool real = false; if (action == 2) situation(table, form, risky ? &risk : nullptr).each([&](int at, float) { const Options o = options(table, choices(at)); for (int a = R1; a <= ALLIN; a++) real |= (o.mask >> a & 1) && o.to[a] == usual; });
-    situation(table, form, risky ? &risk : nullptr).each([&](int at, float weight) {
-      const uint8_t mask = choices(at); const Options o = options(table, mask); float w[ACTIONS] = {}; bool can = true;
-      if (action != 2) w[action] = 1; else if (real) { for (int a = R1; a <= ALLIN; a++) w[a] = (o.mask >> a & 1) && o.to[a] == usual; } else { nearest(o, table, usual, w); can = false; for (int a = R1; a <= ALLIN; a++) can |= w[a] > 0; }
-      total += weight; if (can) able += weight;
+    const Hands his_ = handsOf(p, street); const double *const mass = his_.mass, all = his_.all; const bool special = m.on && m.use[kind];
+    // How often each group makes this raise. same: a raise of about this size; at a fixed point where the strategy has none it never makes it. near: the raises next to it. any: a raise at all.
+    double part[CLASSES] = {}, whole[CLASSES] = {}, same[CLASSES] = {}, any[CLASSES] = {}, able = 0, known_ = 0; float rough[CLASSES]; std::fill(rough, rough + hands, -1.f); const Spot around = spot(m); const bool odd_ = fits(last, table);
+    around.each([&](int at, float weight) {
+      const uint8_t mask = choices(at); const Options o = options(table, mask); Options his = o; more(m, kind, l, cap, his); float w[ACTIONS] = {}, like_[ACTIONS] = {}; bool can = true; for (int a = R1; a <= ALLIN; a++) if (mask >> a & 1) out.to[a] = o.to[a];
+      if (action != 2) w[action] = 1; else { nearest(his, table, usual, w); can = false; for (int a = R1; a <= ALLIN; a++) { can |= w[a] > 0; if (his.mask >> a & 1) known_ = std::max(known_, alike(his.to[a], usual)), like_[a] = float(alike(his.to[a], usual)); } }
+      if (can) able += weight; float rate_[ACTS] = {}; if (special) rates(table, at, o, mask, cap, his_, rate_);
       for (int k = 0; k < hands; k++) if (mass[k] > 0) {
-        float x[ACTIONS]; const bool seen = policy.shares(at, k, x); if (!seen) { if (l.canCheck) { for (float& y : x) y = 0; x[CALL] = 1; } else rule(table, mask, k, x); } out.met |= seen;
-        const double y = weight * mass[k] / all; for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) { out.base[actOf(a, o.to[a], cap)] += y * x[a]; if (a > CALL && o.to[a] < cap) { const double z = log2of(std::max(1, o.to[a] - table.currentBet)); out.size += y * x[a] * z; out.sized += y * x[a]; for (int i = 0; i < LEANS; i++) if (out.lean[i] != 0) out.leant[i] += y * x[a] * exp2of(out.lean[i] * z); } }
-        if (m.on) m.apply(kind, street, k, mask, o.to, cap, x);
-        for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) out.now[actOf(a, o.to[a], cap)] += y * x[a];
-        if (can && seen) { double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; out.like[k] += float(weight * s); part[k] += weight; } else if (can && !l.canCheck) { double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; rough[k] = float(s); }
+        float x[ACTIONS], b[ACTIONS]; const bool seen = policy.shares(at, k, x); if (!seen) { if (l.canCheck) { for (float& y : x) y = 0; x[CALL] = 1; } else rule(table, mask, k, x); } out.met |= seen; std::copy(x, x + ACTIONS, b); if (odd_ && seen) answer(last, p, k, l.canRaise, b);
+        const double y = weight * mass[k] / all; for (int a = 0; a < ACTIONS; a++) if (b[a] > 0) { out.use[a] += y * b[a]; out.base[actOf(a, o.to[a], cap)] += y * b[a]; if (a > CALL && o.to[a] < cap) { const double z = log2of(std::max(1, o.to[a] - table.currentBet)); out.size += y * b[a] * z; out.sized += y * b[a]; for (int i = 0; i < LEANS; i++) if (out.lean[i] != 0) out.leant[i] += y * b[a] * exp2of(out.lean[i] * z); } }
+        if (m.on) { if (special) m.apply(kind, rate_, his_.place[k], his.mask, his.to, cap, x); if (odd_ && seen) answer(last, p, k, l.canRaise, x); } else std::copy(b, b + ACTIONS, x);
+        for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) out.now[actOf(a, his.to[a], cap)] += y * x[a];
+        double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; if (can && seen) { out.like[k] += float(weight * s); part[k] += weight; } else if (can && !l.canCheck) rough[k] = float(s);
+        if (seen) { whole[k] += weight; for (int a = R1; a < ACTIONS; a++) { any[k] += weight * x[a]; same[k] += weight * like_[a] * x[a]; } }
       }
     });
-    for (int k = 0; k < hands; k++) out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : able > 0 && !out.met ? rough[k] : -1;
-    if (action == 2) {      // perhaps far more than everything learned; an all-in that the strategy knows is not
-      bool listed = false; if (to >= cap) situation(table, form, risky ? &risk : nullptr).each([&](int at, float) { listed |= choices(at) >> ALLIN & 1; });
-      if (!listed) beyond(p, to >= cap ? to : usual, hands, out.like);
-    }
+    if (action != 2 || !out.met) { for (int k = 0; k < hands; k++) out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : able > 0 && !out.met ? rough[k] : -1; return; }
+    // What a raise says about the hands is known only as well as the strategy makes this raise often enough: one that comes up in one of 200 cases is made with hands that chance has chosen. The rest says that the hand raises at all.
+    double sum = 0, one = 0, two = 0, all_ = 0; for (int k = 0; k < hands; k++) if (whole[k] > 0) { any[k] /= whole[k]; same[k] /= whole[k]; out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : float(any[k]); sum += mass[k]; one += mass[k] * same[k]; two += mass[k] * out.like[k]; all_ += mass[k] * any[k]; }
+    // For somebody who raises less often than usual it counts how often the strategy does it: his raise is rare, but the hands for it are not a matter of chance.
+    one /= sum; two /= sum; all_ /= sum; if (one < 1e-6) known_ = 0; double plain = 0; for (int a = R1; a <= ALLIN; a++) plain += out.use[a]; const float less = m.on && m.use[kind] ? std::min(1.f, m.factor[kind][to >= cap ? 3 : 2]) : 1.f;
+    const double use = known_ * one + (1 - known_) * two, often = use / less, sure = use > 0 ? often * often / (often * often + tuning.seldom * tuning.seldom) : 0, some = std::max(all_, plain) / (std::max(all_, plain) + .003);
+    for (int k = 0; k < hands; k++) out.like[k] = whole[k] <= 0 ? -1 : all_ < 1e-5 ? 0 : float(sure * ((known_ > 0 ? known_ * same[k] / one : 0) + (two > 0 ? (1 - known_) * out.like[k] / two : 0)) + (1 - sure) * (some * any[k] / all_ + 1 - some));
+    if (const Odd o = odd(table, to >= cap ? to : usual, out.to, out.use); o.as && o.to > o.as) beyond(p, o, out.to, hands, mass, out.like, m, m.on && m.use[kind] ? 1 / std::max(1.f, m.factor[kind][to >= cap ? 3 : 2]) : 1);
   }
-  float rough[CLASSES] = {};
 
   /** An action of a player: hands that act so more often become more likely. */
   void learn(int p, int action, int to) {
-    Acts x; study(p, action, to, model[p], x); note(p, x);
+    Acts x; study(p, action, to, model[p], x); note(p, x); if (action == 2) last = odd(table, to, x.to, x.use);
   }
   void note(int p, const Acts& x) {
     const uint8_t* g = table.street ? &group[size_t(table.street - 1) * COMBOS] : T.pre; auto& r = range[p]; double sum = 0, mass = 0;
@@ -202,19 +276,31 @@ struct Live {
     fresh[p] = false;
   }
 
-  /** A raise far beyond the learned sizes, for example all-in with 200 big blinds: the strategy never does that, so its shares say little. Then those hands count more that would also have
-   *  called a bet of this size: the player makes a usual raise, somebody goes that high, and it is his turn again. */
-  void beyond(int p, int to, int hands, float* like) {
-    int most = 0, small = 0; situation(table, form, risky ? &risk : nullptr).each([&](int at, float) { const uint8_t mask = choices(at); const Options o = options(table, mask); for (int a = R1; a <= ALLIN; a++) if (mask >> a & 1) { most = std::max(most, o.to[a]); small = small ? std::min(small, o.to[a]) : o.to[a]; } });
-    if (!most || to <= most) return; const double s = std::min(1., log2of(double(to - table.currentBet) / (2.2 * std::max(1, most - table.currentBet))) / 2.3); if (s <= 0) return;      // up to 2.2 times is learned; the whole effect from 11 times on
+  /** A raise far beyond those that the strategy really makes, for example all-in with 200 big blinds: its shares say little about it. Then the hands count more that would also go on against a raise of this size (the player
+   *  makes a small raise, somebody goes that high, and it is his turn again), and of all others only so many that calling with a middling hand brings neither profit nor loss: bet / (pot + bet) of them for each strong one. With more of
+   *  them the calculation would call far too often, with fewer hardly ever. part: of the raise that this holds for; the rest is the habit of a player who is known to raise like that more often. */
+  void beyond(int p, const Odd& o, const int* size_, int hands, const double* mass, float* like, const Model& m, double part) {
+    const double s = std::min(1., log2of(double(o.to - table.currentBet) / (2.2 * std::max(1, o.as - table.currentBet))) / 2.3); if (s <= 0) return;      // up to 2.2 times as much is not far; the whole effect from 11 times on
+    int small = 0; for (int a = R1; a <= ALLIN; a++) if (size_[a]) small = small ? std::min(small, size_[a]) : size_[a];
     Table t = table; t.act(R1, small); int rich = -1; for (int i = 0; i < SEATS; i++) if (i != p && (t.able() >> i & 1) && (rich < 0 || t.stack[i] + t.bet[i] > t.stack[rich] + t.bet[rich])) rich = i;
     while (!t.over && t.street == table.street && t.actor != rich) { if (t.actor == p) return; t.act(FOLD, 0); }
     if (t.over || t.street != table.street) return;
     const Legal l = t.legal(); if (!l.canRaise) return;
-    t.act(ALLIN, std::min(l.maxRaiseTo, std::max(l.minRaiseTo, to))); while (!t.over && t.street == table.street && t.actor != p) t.act(FOLD, 0);
+    int sizes[ACTIONS] = {}; double use[ACTIONS] = {}; const int high = std::min(l.maxRaiseTo, std::max(l.minRaiseTo, o.to)); uses(t, sizes, use); Odd x_ = odd(t, high, sizes, use); t.act(ALLIN, high); while (!t.over && t.street == table.street && t.actor != p) t.act(FOLD, 0);
     if (t.over || t.street != table.street) return;
-    float folds[CLASSES] = {}, part[CLASSES] = {}; situation(t, form, risky ? &risk : nullptr).each([&](int at, float w) { for (int g = 0; g < hands; g++) { float x[ACTIONS]; if (policy.shares(at, g, x)) { folds[g] += w * x[FOLD]; part[g] += w; } } });
-    for (int g = 0; g < hands; g++) if (like[g] > 0) like[g] *= float(1 - s + s * (.1 + .9 * (1 - (part[g] > 0 ? folds[g] / part[g] : .5f))));
+    if (x_.as) fill(x_, t, m); float folds[CLASSES] = {}, seen[CLASSES] = {}; situation(x_.as ? asif(x_, t) : t, form, risky ? &risk : nullptr).each([&](int at, float w) { for (int g = 0; g < hands; g++) { float x[ACTIONS]; if (policy.shares(at, g, x)) { if (x_.as) answer(x_, p, g, false, x); folds[g] += w * x[FOLD]; seen[g] += w; } } });
+    double strong = 0, others_ = 0, was = 0, is = 0; for (int g = 0; g < hands; g++) if (like[g] > 0) { folds[g] = seen[g] > 0 ? folds[g] / seen[g] : 1; strong += mass[g] * like[g] * (1 - folds[g]); others_ += mass[g] * like[g] * folds[g]; }
+    if (strong <= 1e-9) return; const double few = std::min(1., tuning.others * strong / std::max(1e-9, others_) * (o.to - o.put) / (o.pot + o.to - o.put)); float now_[CLASSES];
+    for (int g = 0; g < hands; g++) if (like[g] > 0) { now_[g] = like[g] * float(1 - s + s * (1 - folds[g] + folds[g] * few)); was += mass[g] * like[g]; is += mass[g] * now_[g]; }
+    for (int g = 0; g < hands; g++) if (like[g] > 0) like[g] = float((1 - part) * like[g] / was + part * now_[g] / is);
+  }
+  /** The raises of the strategy for the player to act (size), and with which part of all the hands that he can have he makes each of them (use). */
+  void uses(const Table& t, int* size_, double* use) const {
+    const bool same = &t == &table && fits(last, t); const uint8_t* g = t.street ? &group[size_t(t.street - 1) * COMBOS] : T.pre; const auto& r = range[t.actor]; double mass[CLASSES] = {}, all = 0; for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) { mass[g[h]] += r[size_t(h)]; all += r[size_t(h)]; }
+    if (all > 0) situation(same ? asif(last, t) : t, form, risky ? &risk : nullptr).each([&](int at, float w) {
+      const uint8_t mask_ = choices(at); const Options o = options(t, mask_); for (int a = R1; a <= ALLIN; a++) if (mask_ >> a & 1) size_[a] = o.to[a];
+      for (int k = 0; k < CLASSES; k++) if (mass[k] > 0) { float x[ACTIONS]; if (same ? ask(at, k, x) : policy.shares(at, k, x)) for (int a = 0; a < ACTIONS; a++) use[a] += w * mass[k] / all * x[a]; }
+    });
   }
 
   // ---------------------------------------------------------------- playing the hand to its end
@@ -235,10 +321,19 @@ struct Live {
   }
   /** What a player does in this deal, after the learned strategy and what is known about him. */
   virtual void play(const Table& t, Deal& d, int p, int turn, int& a, int& to) {
-    const int g = groupOf(d, t.street, p), at = situation(t, d.texture, risky ? &risk : nullptr).pick(d.draw(p, turn)); const uint8_t mask = choices(at); const Options o = options(t, mask); float x[ACTIONS]; asked++;
-    if (!policy.shares(at, g, x)) { unknown++; rule(t, mask, g, x); }
-    const Model& m = model[p]; if (m.on) { const int kind = kindOf(t); if (m.use[kind]) { const Legal l = t.legal(); m.apply(kind, t.street, g, mask, o.to, l.canRaise ? highest(t, l) : l.maxRaiseTo, x); } }
-    float u = d.u[p][turn % DECISIONS]; a = CALL; for (int k = 0; k < ACTIONS; k++) if (mask >> k & 1) { a = k; if (u < x[k]) break; u -= x[k]; }
+    const bool other = fits(*now, t) && now->ready[p]; const int g = groupOf(d, t.street, p), at = situation(other ? asif(*now, t) : t, d.texture, risky ? &risk : nullptr).pick(d.draw(p, turn)); Options o = options(t, choices(at)); float x[ACTIONS]; asked++;
+    const bool seen = policy.shares(at, g, x); if (!seen) { unknown++; rule(t, o.mask, g, x); }
+    const Model& m = model[p]; if (m.on) if (const int kind = kindOf(t); m.use[kind]) {
+      // On the street of the table his hands are known, and how often the strategy does each thing with them is counted once for each fixed point. On later streets the average over the decisions of this kind that were seen has to do.
+      const Legal l = t.legal(); const int cap = l.canRaise ? highest(t, l) : l.maxRaiseTo; const float* rate_ = m.usual[kind]; float place = better(t.street, g);
+      if (t.street == table.street) {
+        if (holds.empty()) { holds.resize(SEATS); often.resize(1024); } Hands& his = holds[size_t(p)]; if (!his.n) his = handsOf(p, t.street);
+        if (his.all > 0) { place = his.place[g]; Often& c = often[(size_t(at) * SEATS + size_t(p)) % often.size()]; if (c.at != at || c.p != p) { c.at = at; c.p = p; rates(t, at, o, o.mask, cap, his, c.rate); } rate_ = c.rate; }
+      }
+      more(m, kind, l, cap, o); m.apply(kind, rate_, place, o.mask, o.to, cap, x);
+    }
+    if (other && seen) answer(*now, p, g, t.legal().canRaise, x);
+    float u = d.u[p][turn % DECISIONS]; a = CALL; for (int k = 0; k < ACTIONS; k++) if (o.mask >> k & 1) { a = k; if (u < x[k]) break; u -= x[k]; }
     to = o.to[a]; if (a > CALL && m.on && m.size[t.street > 0] != 0 && to < highest(t, t.legal())) to = resized(t, to, m.size[t.street > 0]);      // all-in stays all-in
   }
   enum Later { LEARNED, QUIET, CALLING };      // how we play on: after the learned strategy, without one more chip, or never folding
@@ -332,17 +427,24 @@ struct Live {
 
   // ---------------------------------------------------------------- the choices
 
-  float learned[ACTIONS] = {}; uint8_t mask = 0; bool met = false; int size[ACTIONS] = {};
-  /** The learned choices with their shares, then the other sizes. Each of those belongs to the learned one that is most like it, or stands alone. */
+  /** What the rules for a decision need to know about it. */
+  struct Where { bool met = true, adapted = false, prize = false, plain = false; int street = 0; double pot = 0, bb = 0, unit = 1; bool bet = false; double raises = 1; bool sure = false, given = false; };      // plain: nothing was calculated; bet: somebody has bet; raises: how often the strategy raises with our hand; sure: the values were calculated exactly; given: somebody has said what the others can hold
+  float learned[ACTIONS] = {}; uint8_t mask = 0; bool met = false; int size[ACTIONS] = {}; double used[ACTIONS] = {};
+  /** The learned choices with their shares, then the other sizes. Each of those belongs to the learned one that is most like it, or stands alone.
+   *  Before the flop there are other sizes only when something is known about the others, or when nothing was learned here (see rare). */
   void list(Answer& out) {
     const Legal l = table.legal(); const int me = T.combo[q.card[0]][q.card[1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(me)] : T.pre[me], cap = l.canRaise ? highest(table, l) : 0; double part = 0;
-    situation(table, form, risky ? &risk : nullptr).each([&](int at, float w) { const uint8_t m = choices(at); const Options o = options(table, m); float x[ACTIONS]; mask |= m; for (int a = R1; a <= ALLIN; a++) if (m >> a & 1) size[a] = o.to[a]; if (!policy.shares(at, g, x)) return; part += w; for (int a = 0; a < ACTIONS; a++) learned[a] += w * x[a]; });
+    spot().each([&](int at, float w) { const uint8_t m = choices(at); float x[ACTIONS]; mask |= m; if (!ask(at, g, x)) return; part += w; for (int a = 0; a < ACTIONS; a++) learned[a] += w * x[a]; });
+    if (l.canRaise) uses(table, size, used); const double* use = used;
     met = part > 1e-3; for (float& x : learned) x = met ? float(x / part) : 0; if (l.canCheck) mask &= uint8_t(~(1 << FOLD)); if (!l.canRaise) mask &= 3;
     for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) {
-      if (a > CALL) { bool twin = false; for (auto& c : out.choices) if (c.act == ALLIN && c.to == size[a]) { c.learned += learned[a]; twin = true; } if (twin) continue; }      // the same bet under another name
-      out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a <= CALL ? a : int(ALLIN), a > CALL ? size[a] : 0, learned[a], false, true, int(out.choices.size()) });
+      if (a > CALL) { bool twin = false; for (auto& c : out.choices) if (c.act == ALLIN && c.to == size[a]) { c.learned += learned[a]; c.mine += learned[a]; c.use += use[a]; twin = true; } if (twin) continue; }      // the same bet under another name
+      out.choices.push_back({ a == FOLD ? "fold" : a == CALL ? (l.canCheck ? "check" : "call") : "raise", a <= CALL ? a : int(ALLIN), a > CALL ? size[a] : 0, learned[a], false, true, int(out.choices.size()) }); if (a > CALL) { out.choices.back().use = use[a]; out.choices.back().mine = learned[a]; }
     }
-    const size_t base = out.choices.size(); if (l.canRaise && tuning.sizes) {
+    const size_t base = out.choices.size(); double least = 0;
+    const auto next = [&](int x) { least = 1e9; int kin = -1; for (size_t k = 0; k < base; k++) if (out.choices[k].act == ALLIN) { const double d = std::abs(log2of(double(std::max(1, x - table.currentBet)) / std::max(1, out.choices[k].to - table.currentBet))); if (d < least) { least = d; kin = int(k); } } return kin; };
+    const auto other = [&](int x, bool also) { Choice c{ "raise", ALLIN, x, 0, also, false, -1 }; c.fresh = true; const int kin = next(x); const bool alone = kin < 0 || least > .8; if (!alone) { c.use = out.choices[size_t(kin)].use; c.mine = out.choices[size_t(kin)].mine; } if (!also) { c.leads = alone; c.kin = alone ? int(out.choices.size()) : kin; } out.choices.push_back(c); };
+    if (l.canRaise && tuning.sizes && (table.street || !met || adapted || tuning.sizes > 1)) {
       const int p = table.actor, unit = std::max(1, table.bb / 20); std::vector<int> to;
       if (table.street) { amounts(table, true, to); if (table.raises == 0) for (int& x : to) if (x < cap && x - table.bet[p] > .75 * (cap - table.bet[p])) x = cap; }
       else {
@@ -352,15 +454,35 @@ struct Live {
       }
       std::sort(to.begin(), to.end());
       for (int x : to) {
-        double least = 1e9; int kin = -1; for (size_t k = 0; k < out.choices.size(); k++) if (out.choices[k].act == ALLIN) { const double d = std::abs(log2of(double(std::max(1, x - table.currentBet)) / std::max(1, out.choices[k].to - table.currentBet))); if (k < base && d < least) { least = d; kin = int(k); } if (d < .11 || out.choices[k].to == x) { kin = -2; break; } }
-        if (kin == -2) continue; const bool alone = kin < 0 || least > .8; out.choices.push_back({ "raise", ALLIN, x, 0, false, alone, alone ? int(out.choices.size()) : kin });
+        bool listed = false; for (const auto& c : out.choices) listed |= c.act == ALLIN && (c.to == x || std::abs(log2of(double(std::max(1, x - table.currentBet)) / std::max(1, c.to - table.currentBet))) < .11);
+        if (!listed) other(x, false);
       }
     }
     for (int x : q.also) {
       if (x == 1 ? l.canCheck : (!l.canRaise || x <= table.currentBet || x > l.maxRaiseTo || (x < l.minRaiseTo && x != l.maxRaiseTo))) { wrong = "the choice to value too is impossible"; return; }
-      bool listed = false; for (auto& c : out.choices) if (x == 1 ? c.act == CALL : c.act == ALLIN && c.to == std::min(x, cap)) { listed = true; if (x > 1 && x > cap) c.to = x; }      // more than anybody can match is the same bet as all they can match
-      if (!listed) out.choices.push_back({ x == 1 ? "call" : "raise", x == 1 ? int(CALL) : int(ALLIN), x == 1 ? 0 : x, 0, true, false, -1 });
+      bool listed = false; for (auto& c : out.choices) if (x == 1 ? c.act == CALL : c.act == ALLIN && c.to == std::min(x, cap)) { listed = c.asked = true; if (x > 1 && x > cap) c.to = x; }      // more than anybody can match is the same bet as all they can match
+      if (!listed && x == 1) out.choices.push_back({ "call", CALL, 0, 0, true, false, -1 }); else if (!listed) other(x, true);
     }
+    for (auto& c : out.choices) c.known = c.act == ALLIN && answered(c.to);
+    const Where w = place(out); for (auto& c : out.choices) if ((c.rare = rare(tuning, w, c))) { const Odd o = odd(table, c.to, size, used); c.vague = (w.street && w.bet && w.raises < tuning.bluff) || (o.as && std::abs(log2of(double(o.to - table.currentBet) / std::max(1, o.as - table.currentBet))) > .3); }
+  }
+
+  /** Is it known how each of the others who can still answer a raise to so much decides then? That somebody plays few hands does not say whether he gives up those that he plays. */
+  bool answered(int to) const {
+    if (!adapted) return false; Table t = table; const int me = t.actor; t.act(ALLIN, to); const int kind = kindOf(t);
+    for (int i = 0; i < SEATS; i++) if (i != me && (t.able() >> i & 1) && !(model[i].on && model[i].use[kind])) return false; return true;
+  }
+  /** A raise that the strategy hardly ever makes here: the calculation does not take it by itself, because how the others answer it nobody has really learned (see Odd), and what looks too good by mistake would be taken again and again.
+   *  Before the flop that is every size that the strategy does not have, and one that it never makes with this hand, or with too few of all its hands. After the flop it is a raise far above the pot, and every raise over a bet when the
+   *  strategy seldom raises with our hand: against careful players such raises only lost (docs/records/6.14.md). When somebody has said what the others can hold, it does not matter what the strategy does with our hand against others. */
+  static bool rare(const Tuning& u, const Where& w, const Choice& c) {
+    if (c.act != ALLIN || !w.met || c.known || u.sizes != 1) return false; const bool far = !w.street || c.to > u.much * w.pot; if (w.given) return far && ((!w.street && c.fresh) || c.use < u.seldom);
+    return (w.street && w.bet && w.raises < u.bluff) || (far && ((!w.street && c.fresh) || c.mine < .01f || (c.use < u.seldom && c.mine < .25f)));
+  }
+  static void usual(const Tuning& u, const Where& w, std::vector<Choice>& c) {
+    std::vector<int> now(c.size(), -1); std::vector<Choice> rest; for (size_t k = 0; k < c.size(); k++) if (c[k].also || !rare(u, w, c[k])) { now[k] = int(rest.size()); rest.push_back(c[k]); } else if (c[k].asked) { rest.push_back(c[k]); rest.back().also = true; rest.back().leads = false; rest.back().kin = -1; }      // asked for: it is valued, but not taken
+    for (size_t k = 0; k < rest.size(); k++) if (!rest[k].also && (rest[k].kin = now[size_t(rest[k].kin)]) < 0) { rest[k].kin = int(k); rest[k].leads = true; }      // what it belonged to is gone: it stands alone
+    c = std::move(rest);
   }
 
   /** How many hands a player has effectively left, in thousandths of all hands that the cards we see leave possible. */
@@ -370,12 +492,16 @@ struct Live {
   }
 
   Answer decide() {
-    const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat; list(out); if (wrong) return out;
+    const auto began = std::chrono::steady_clock::now(); Answer out; const int h = q.seat;
     for (int i = 0; i < SEATS; i++) { const bool in = i != h && (table.live() >> i & 1); out.assumed[i] = in ? fresh[i] ? 1000 : width(i) : -1; if (in && model[i].on) { out.adapted[i] = true; adapted = true; } }
+    list(out); if (wrong) return out;
     out.money = money.on; out.met = met; out.unknown = 0; if (money.on) { double most = 0; for (int i = 0; i < SEATS; i++) if (i != h && (table.live() >> i & 1)) most = std::max(most, double(risk.of[h][i])); out.risk = exp2of(most); }
     unit = money.on ? (rate[h] > 0 ? 1 / rate[h] : 1e-12) : 1;
+    const bool river = tuning.solve && table.street == 3 && bits(table.live()) == 2; if (!river) usual(tuning, place(out), out.choices);
     if (out.choices.size() < 2) { out.chosen = 0; out.choices[0].share = 1000; out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(); return out; }
-    if (!(tuning.solve && table.street == 3 && bits(table.live()) == 2 && solve(out))) {
+    if (river && solve(out)) for (auto& c : out.choices) c.rare = c.vague = false;      // solved, so nothing depends on what the others have learned
+    else {
+      if (river) usual(tuning, place(out), out.choices);
       if (tuning.play && !(tuning.exact && ends(out)) && !tryOut(out)) { wrong = "no result"; return out; }
       mix(out);
     }
@@ -413,43 +539,59 @@ struct Live {
     weighed /= sum; double s = 0; for (int i = 0; i < n; i++) { const double d = w[size_t(i)] * n / sum * (x[size_t(i)] - weighed) - (x[size_t(i)] - mean); s += d * d; } error = std::sqrt(s) / n; return weighed - mean;
   }
 
+  /** How far a mean of n numbers can be off by chance: one standard error. part(i): how much number i pulls the mean away from what was found. Hands that follow from each other say less than new ones. Then it also counts how far the
+   *  sums of long stretches lie apart, a 32nd and a 16th of all: what one hand still knows of the last one is lost within such a stretch. */
+  template <class F> double off(size_t n, F part) const {
+    double most = 0; for (const size_t pieces : { n, size_t(32), size_t(16) }) {
+      if (pieces > n || pieces < 2) continue; double all = 0, sum = 0; size_t at = 0; for (size_t i = 0; i < n; i++) { const size_t k = i * pieces / n; if (k != at) { all += sum * sum; sum = 0; at = k; } sum += part(i); }
+      most = std::max(most, (all + sum * sum) * double(pieces) / double(pieces - 1)); if (!chained) break;
+    }
+    return std::sqrt(most);
+  }
+
   /** Plays the choices to the end, all with the same cards and the same luck. First all of them, then only those that still can be taken. */
   bool tryOut(Answer& out) {
     if (!prepare()) return false; const size_t m = out.choices.size(); Rng r(q.seed * 2654435761u + 0x541); Deal d; std::vector<Table> after(m, table); for (size_t k = 0; k < m; k++) after[k].act(out.choices[k].act, out.choices[k].to);
     struct Line { size_t choice; Later way; bool on = true; std::vector<double> v; }; std::vector<Line> lines; const int h = q.seat;
     for (size_t k = 0; k < m; k++) { lines.push_back({ k, LEARNED, true, {} }); if (out.choices[k].act != FOLD && !after[k].over && after[k].stack[h] > 0) { lines.push_back({ k, QUIET, true, {} }); lines.push_back({ k, CALLING, true, {} }); } }
+    std::vector<Odd> odds(m, last); for (size_t k = 0; k < m; k++) { if (out.choices[k].act == ALLIN) odds[k] = odd(table, out.choices[k].to, size, used); everybody(odds[k], after[k]); }
     // How do we play on ourselves? After the learned strategy, without one more chip (with a hand that the strategy never has here its bluffs only cost), or without folding again (against somebody
     // who bluffs too often). All ways are tried until it is clear which one is the best. So a check does not look worse than to fold at once.
-    const auto compare = [](const Line& a, const Line& b, double& noise) { const size_t n = std::min(a.v.size(), b.v.size()); double s = 0, q2 = 0; for (size_t i = 0; i < n; i++) { const double x = a.v[i] - b.v[i]; s += x; q2 += x * x; } s /= double(n); noise = std::sqrt(std::max(0., q2 / double(n) - s * s) / double(n)); return s; };
+    const auto compare = [&](const Line& a, const Line& b, double& noise) { const size_t n = std::min(a.v.size(), b.v.size()); double s = 0; for (size_t i = 0; i < n; i++) s += a.v[i] - b.v[i]; s /= double(n); noise = off(n, [&](size_t i) { return (a.v[i] - b.v[i] - s) / double(n); }); return s; };
     std::vector<size_t> top(m); const double level = tau(0) , scale = q.effort <= 0 ? .25 : q.effort == 1 ? .5 : q.effort == 2 ? 1 : q.effort == 3 ? 4 : 16; long most = long(double(tuning.most) * scale); const long first = std::min(long(double(tuning.first) * scale), most); double left = tuning.work * scale; size_t best = 0; long done = 0;
     for (long until = first;; until = std::min(most, 2 * until)) {
-      for (; done < until; done++) { if (!deal(d, r)) { if (!done) return false; until = most = done; break; } for (auto& x : lines) if (x.on) x.v.push_back(!money.on && out.choices[x.choice].act == FOLD ? table.stack[h] : finish(after[x.choice], d, x.way)); }
+      for (; done < until; done++) { if (!deal(d, r)) { if (!done) return false; until = most = done; break; } for (auto& x : lines) if (x.on) { now = &odds[x.choice]; x.v.push_back(!money.on && out.choices[x.choice].act == FOLD ? table.stack[h] : finish(after[x.choice], d, x.way)); } }
       double noise; std::vector<char> live(m, 0);
       for (size_t k = 0; k < m; k++) { size_t b = lines.size(); for (size_t i = 0; i < lines.size(); i++) if (lines[i].choice == k && lines[i].on) { live[k] = 1; if (b == lines.size() || compare(lines[i], lines[b], noise) > 0) b = i; } if (live[k]) { top[k] = b; for (size_t i = 0; i < lines.size(); i++) if (i != b && lines[i].choice == k && lines[i].on && compare(lines[b], lines[i], noise) > 3 * noise) lines[i].on = false; } }
       bool any = false; for (size_t k = 0; k < m; k++) if (live[k] && !out.choices[k].also && (!any || compare(lines[top[k]], lines[top[best]], noise) > 0)) { best = k; any = true; }
       int open = 0; size_t running = 0; bool rough = false; for (size_t k = 0; k < m; k++) if (live[k] && k != best) { const double gap = compare(lines[top[best]], lines[top[k]], noise); if (gap > 3.5 * noise + 5 * level && !out.choices[k].also) { for (auto& x : lines) if (x.choice == k) x.on = false; continue; } open++; rough |= noise > .3 * level; }
       for (const auto& x : lines) running += x.on; left -= double(running) * double(done); if (!open || !rough || done >= most || left < double(running) * double(done)) break;
     }
-    out.deals = done; out.method = "played"; const double base = money.on ? 0 : table.stack[h]; const auto& b = lines[top[best]].v; double mean = 0; for (double x : b) mean += x; mean /= double(b.size());
-    for (size_t k = 0; k < m; k++) { Choice& c = out.choices[k]; const Line& x = lines[top[k]]; c.gap = k == best ? 0 : compare(lines[top[best]], x, c.noise); if (!money.on && c.act == FOLD && k != best) c.gap = mean - base; c.value = mean - c.gap - base; double s = 0, q2 = 0; for (double y : x.v) { s += y; q2 += y * y; } s /= double(x.v.size()); c.error = std::sqrt(std::max(0., q2 / double(x.v.size()) - s * s) / double(x.v.size())); if (chained) { c.error *= 1.25; c.noise *= 1.25; } }      // hands that follow from each other say less than new ones, by up to a fifth
+    now = &last; out.deals = done; out.method = "played"; const double base = money.on ? 0 : table.stack[h]; const auto& b = lines[top[best]].v; double mean = 0; for (double x : b) mean += x; mean /= double(b.size());
+    for (size_t k = 0; k < m; k++) { Choice& c = out.choices[k]; const Line& x = lines[top[k]]; c.gap = k == best ? 0 : compare(lines[top[best]], x, c.noise); if (!money.on && c.act == FOLD && k != best) { c.gap = mean - base; c.noise = off(b.size(), [&](size_t i) { return (b[i] - mean) / double(b.size()); }); } c.value = mean - c.gap - base;
+      // The value comes from the best choice (all hands) and from the distance to it (the hands until this choice was left), so both can be off.
+      const size_t n = std::min(b.size(), x.v.size()); c.error = !money.on && c.act == FOLD ? 0 : off(b.size(), [&](size_t i) { return (b[i] - mean) / double(b.size()) - (k != best && i < n ? (b[i] - x.v[i] - c.gap) / double(n) : 0); });
+    }
     return true;
   }
 
-  /** What may be missing at the best value before a choice becomes rare: a part of the pot, a part of the big blind, or the noise of the estimate. */
-  struct Where { bool met = true, adapted = false, prize = false, plain = false; int street = 0; double pot = 0, bb = 0, unit = 1; };      // plain: nothing was calculated
+  /** What may be missing at the best value before a choice becomes rare: a part of the pot, a part of the big blind, or the noise of the estimate. Before the flop much may be missing, because so much is still to come that is only estimated;
+   *  but not when the values are exact (a call after which nobody acts any more). */
   static double tau(const Tuning& u, const Where& w, double noise) {
-    const double soft = !w.met ? u.unmet : w.adapted ? u.adapted : w.street ? 1 : w.prize ? u.prized : u.early; return std::max({ u.calm * w.pot * w.unit * soft, u.small * w.bb * w.unit * soft, u.noise * noise });
+    const double soft = !w.met || w.given ? u.unmet : w.adapted ? u.adapted : w.street || w.sure ? 1 : w.prize ? u.prized : u.early; return std::max({ u.calm * w.pot * w.unit * soft, u.small * w.bb * w.unit * soft, u.noise * noise });
   }
-  Where place(const Answer& out) const { return { met, adapted, money.on && risky, out.method[0] == 'l', table.street, double(table.pot(q.seat)), double(table.bb), unit }; }
-  double tau(double noise) const { return tau(tuning, { met, adapted, money.on && risky, false, table.street, double(table.pot(q.seat)), double(table.bb), unit }, noise); }
-  /** From values to shares. The learned shares are the start; a choice loses its share the more it stays behind the best one. */
+  Where place(const Answer& out) const { double raises = 0; for (int a = R1; a <= ALLIN; a++) raises += learned[a]; return { met, adapted, money.on && risky, out.method[0] == 'l', table.street, double(table.pot(q.seat)), double(table.bb), unit, table.street && !table.legal().canCheck, raises, out.method[0] == 'e', custom }; }
+  double tau(double noise) const { return tau(tuning, { met, adapted, money.on && risky, false, table.street, double(table.pot(q.seat)), double(table.bb), unit, false, 1, false, custom }, noise); }
+  /** From values to shares. The learned shares are the start; a choice loses its share the more it stays behind the best one. The strategy has learned against other hands than those that somebody has given: then all choices start alike. */
   static void weigh(const Tuning& u, const Where& w, std::vector<Choice>& c, std::vector<double>& x) {
-    const size_t m = c.size(); size_t best = 0; for (size_t k = 0; k < m; k++) if (!c[k].also && (c[best].also || c[k].value > c[best].value)) best = k;
+    const size_t m = c.size(); size_t best = 0; for (auto& y : c) y.start = w.given && !w.plain ? 0 : y.learned; for (size_t k = 0; k < m; k++) if (!c[k].also && (c[best].also || c[k].value > c[best].value)) best = k;
+    // What is known about the others makes the values surer, but not that of a raise when nobody has seen yet how they answer it.
+    const auto soft = [&](const Choice& y, double noise) { Where z = w; z.adapted = w.adapted && (y.act != ALLIN || y.known) && (c[best].act != ALLIN || c[best].known); return tau(u, z, noise); };
     if (!w.plain) {
       for (auto& y : c) y.gap = c[best].value - y.value;
-      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::sqrt(c[k].noise * c[k].noise + c[lead].noise * c[lead].noise) + .5 * tau(u, w, 0)) { c[k].learned = a.learned; c[lead].leads = false; c[k].leads = true; } }
+      for (size_t k = 0; k < m; k++) if (!c[k].leads && !c[k].also) { Choice& a = c[size_t(c[k].kin)]; size_t lead = size_t(c[k].kin); for (size_t j = 0; j < m; j++) if (c[j].kin == c[k].kin && c[j].leads) lead = j; if (c[k].value - c[lead].value > 1.5 * std::sqrt(c[k].noise * c[k].noise + c[lead].noise * c[lead].noise) + .5 * soft(c[k], 0)) { c[k].start = a.start; c[lead].leads = false; c[k].leads = true; } }
     }
-    x.assign(m, 0.); double all = 0; for (size_t k = 0; k < m; k++) if (c[k].leads && !c[k].also) { x[k] = std::max<double>(c[k].learned, w.met && w.plain ? 0 : u.floor) * (c[k].gap > 0 ? expOf(-c[k].gap / tau(u, w, c[k].noise)) : 1); all += x[k]; }
+    x.assign(m, 0.); double all = 0; for (size_t k = 0; k < m; k++) if (c[k].leads && !c[k].also) { x[k] = std::max<double>(c[k].start, w.met && w.plain ? 0 : u.floor) * (c[k].gap > 0 ? expOf(-c[k].gap / soft(c[k], c[k].noise)) : 1); all += x[k]; }
     if (all <= 0) { x[best] = all = 1; } trim(u, x, all);
   }
   std::vector<Choice>* keep = nullptr;      // measuring only: the choices with their values as they were before the shares were made
@@ -464,14 +606,21 @@ struct Live {
   // ---------------------------------------------------------------- the river between two players
 
   /** The shares of the learned strategy at a node of the river, for all hands of a player; with what is known about him when m is given. */
-  void habits(const Table& t, const River::Node& k, const River::Side& s, const Model* m, std::vector<float>& out) {
-    const size_t n = size_t(s.n); out.assign(n * size_t(k.n), 0.f); std::vector<float> row(size_t(GROUPS) * size_t(k.n), 0.f); const Legal l = t.legal(); const int cap = l.canRaise ? highest(t, l) : l.maxRaiseTo; const bool use = m && m->on;
+  void habits(const Table& t, const River::Node& k, const River::Side& s, const Model* m, const Hands& his, std::vector<float>& out) {
+    const size_t n = size_t(s.n); out.assign(n * size_t(k.n), 0.f); std::vector<float> row(size_t(GROUPS) * size_t(k.n), 0.f); const Legal l = t.legal(); const int cap = l.canRaise ? highest(t, l) : l.maxRaiseTo; const bool use = m && m->on && m->use[kindOf(t)];
     situation(t, form, risky ? &risk : nullptr).each([&](int at, float w) {
-      const uint8_t mask_ = choices(at); const Options o = options(t, mask_); int to[ACTIONS]; for (int a = 0; a < ACTIONS; a++) { to[a] = -1; if (!(mask_ >> a & 1)) continue; if (a <= CALL) { for (int i = 0; i < k.n; i++) if (k.act[i] == a) to[a] = i; if (to[a] < 0) to[a] = a == FOLD ? 0 : k.n > 1 && k.act[0] == FOLD ? 1 : 0; continue; }
-        const int x = use && m->size[1] != 0 && o.to[a] < cap ? resized(t, o.to[a], m->size[1]) : o.to[a]; double far = 1e9; for (int i = 0; i < k.n; i++) if (k.act[i] == ALLIN) { const double d = std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, k.to[i] - t.currentBet))); if (d < far) { far = d; to[a] = i; } } if (to[a] < 0) for (int i = 0; i < k.n; i++) if (k.act[i] == CALL) to[a] = i; }
-      for (int g = 0; g < GROUPS; g++) { float x[ACTIONS]; if (!policy.shares(at, g, x)) rule(t, mask_, g, x); if (use) m->apply(kindOf(t), 3, g, mask_, o.to, cap, x); for (int a = 0; a < ACTIONS; a++) if ((mask_ >> a & 1) && x[a] > 0) row[size_t(g * k.n + to[a])] += w * x[a]; }
+      Options o = options(t, choices(at)); float rate_[ACTS] = {}; if (use) { rates(t, at, o, o.mask, cap, his, rate_); more(*m, kindOf(t), l, cap, o); } const uint8_t mask_ = o.mask; int to[ACTIONS]; for (int a = 0; a < ACTIONS; a++) { to[a] = -1; if (!(mask_ >> a & 1)) continue; if (a <= CALL) { for (int i = 0; i < k.n; i++) if (k.act[i] == a) to[a] = i; if (to[a] < 0) to[a] = a == FOLD ? 0 : k.n > 1 && k.act[0] == FOLD ? 1 : 0; continue; }
+        const int x = m && m->on && m->size[1] != 0 && o.to[a] < cap ? resized(t, o.to[a], m->size[1]) : o.to[a]; double far = 1e9; for (int i = 0; i < k.n; i++) if (k.act[i] == ALLIN) { const double d = std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, k.to[i] - t.currentBet))); if (d < far) { far = d; to[a] = i; } } if (to[a] < 0) for (int i = 0; i < k.n; i++) if (k.act[i] == CALL) to[a] = i; }
+      for (int g = 0; g < GROUPS; g++) { float x[ACTIONS]; if (!policy.shares(at, g, x)) rule(t, mask_, g, x); if (use) m->apply(kindOf(t), rate_, his.place[g], mask_, o.to, cap, x); for (int a = 0; a < ACTIONS; a++) if ((mask_ >> a & 1) && x[a] > 0) row[size_t(g * k.n + to[a])] += w * x[a]; }
     });
     const uint8_t* g = &group[2 * COMBOS]; for (size_t i = 0; i < n; i++) for (int a = 0; a < k.n; a++) out[size_t(a) * n + i] = row[size_t(g[s.combo[i]] * k.n + a)];
+  }
+  /** On a solved river the two hold here what the solution has led to this decision, not what the learned strategy would have. What is shown must fit to the values. */
+  void led(River& game) {
+    for (int k = 0; k < 2; k++) {
+      const River::Side& s = game.side[k]; const std::vector<float> r = game.reached(k); std::vector<float> now_(COMBOS, 0.f); float top = 0; for (size_t i = 0; i < r.size(); i++) { const size_t h = size_t(s.combo[i]); now_[h] = float(r[i] / part(int(h))); top = std::max(top, now_[h]); }
+      if (top > 0) { for (float& x : now_) x /= top; range[s.seat].swap(now_); fresh[s.seat] = false; }
+    }
   }
   struct RiverPlay { River game; double base[2] = {}, per[2] = { 1, 1 }, pot = 1, shift = 0, gap = 0; std::vector<float> share, value, half; };      // per: chips for a unit of prize money; shift: from the start of the river to now; share, value: of all our hands at the decision (see River::answers); half: the values after half of the rounds
   /** Builds and solves the river between us (side 0) and the last other player (side 1). hand: ours, or -1. */
@@ -486,10 +635,12 @@ struct Live {
         else u[k][y] = float((t.stack[p] + won[p] - (q.rake ? raked(t, won, p) : 0) - start.stack[p]) / x.pot);
       }
     };
-    River& game = x.game; const auto habit = [&](const Table& t, const River::Node& k, int who, std::vector<float>& y) {
+    River& game = x.game; Hands held; const auto habit = [&](const Table& t, const River::Node& k, int who, std::vector<float>& y) {
       const bool his = who == 1; const Model& m = model[he]; double part = 0;
       if (his && m.on && m.use[kindOf(t)]) { const double n = q.seen[he].count(kindOf(t)); part = tuning.habit * n / (n + 8); }
-      if (k.path >= 0) part = std::max(part, tuning.path); if (part <= 0) return 0.f; habits(t, k, game.side[who], his ? &m : nullptr, y);
+      if (k.path >= 0) part = std::max(part, tuning.path); if (part <= 0) return 0.f;
+      if (his && !held.n) { const River::Side& s = game.side[who]; for (int i = 0; i < s.n; i++) { held.mass[group[2 * COMBOS + size_t(s.combo[size_t(i)])]] += s.reach[size_t(i)]; held.all += s.reach[size_t(i)]; } sorted(held, 3); }
+      habits(t, k, game.side[who], his ? &m : nullptr, held, y);
       // Somebody has done this, however seldom the strategy does it: a tenth of the habit does it with every hand. Without that no hand might be left for it, and nobody would learn what comes after it.
       if (k.path >= 0) { const size_t n = size_t(game.side[who].n); for (float& x : y) x *= .9f; for (size_t i = 0; i < n; i++) y[size_t(k.path) * n + i] += .1f; } return float(part);
     };
@@ -511,7 +662,7 @@ struct Live {
     for (int i = 0; i < k.n; i++) { double d = 1e8; int to = -1; for (size_t j = 0; j < out.choices.size(); j++) if (!out.choices[j].also) if (const double e = far(out.choices[j], i); e < d) { d = e; to = int(j); } if (to < 0) return false; const double y = x_.share[size_t(i) * n + size_t(h)]; x[size_t(to)] += y; all += y; }
     if (all <= 0) return false; size_t best = out.choices.size(); for (size_t j = 0; j < out.choices.size(); j++) if (!out.choices[j].also && (best == out.choices.size() || out.choices[j].value > out.choices[best].value)) best = j;
     // How sure is a value? By how much it, and its distance to the best one, has changed since half of the rounds: for this hand, and for all hands on average, whichever is more. Half as much again, then
-    // about 6 of 100 distances are more than twice this number away from what 3,000 more rounds find, and 4 more than three times: measured, a little more often than with an error of chance. Never less than what is missing on average.
+    // about 5 of 100 distances are more than twice this number away from what 3,000 more rounds find, as with an error of chance, and 3 more than three times, ten times as often as with one. So the app calls such a distance clear only from five times on. Never less than what is missing on average.
     std::vector<double> moved(m, 0.), apart(m, 0.); double mass = 0; const auto was = [&](size_t a, size_t i) { return double(x_.half[a * n + i]); }; const auto is = [&](size_t a, size_t i) { return double(x_.value[a * n + i]); };
     for (size_t i = 0; i < n; i++) { size_t b = 0; bool good = true; for (size_t a = 0; a < m; a++) { good = good && std::abs(is(a, i)) < 1e30 && std::abs(was(a, i)) < 1e30; if (is(a, i) > is(b, i)) b = a; } if (!good) continue; const double w = game.side[0].reach[i]; mass += w; for (size_t a = 0; a < m; a++) { moved[a] += w * std::abs(is(a, i) - was(a, i)); apart[a] += w * std::abs(is(b, i) - is(a, i) - was(b, i) + was(a, i)); } }
     const size_t top = size_t(at[best]); for (size_t j = 0; j < out.choices.size(); j++) {
@@ -519,7 +670,8 @@ struct Live {
       y.gap = out.choices[best].value - y.value; y.error = factor * std::max(x_.gap, 1.5 * std::max(one, mass > 0 ? moved[a] / mass : 0)); y.noise = j == best ? 0 : factor * std::max(x_.gap, 1.5 * std::max(two_, mass > 0 ? apart[a] / mass : 0));
     }
     // what the rounds have not finished: a choice that stays behind by its own value loses its share, as everywhere else
-    x[best] = std::max(x[best], tuning.floor * all); all = 0; for (size_t j = 0; j < x.size(); j++) { if (x[j] > 0 && out.choices[j].gap > 0) x[j] *= expOf(-out.choices[j].gap / tau(out.choices[j].noise)); all += x[j]; } trim(tuning, x, all); out.chosen = draw(out.choices, x, q.roll); return out.chosen >= 0;
+    x[best] = std::max(x[best], tuning.floor * all); all = 0; for (size_t j = 0; j < x.size(); j++) { if (x[j] > 0 && out.choices[j].gap > 0) x[j] *= expOf(-out.choices[j].gap / tau(out.choices[j].noise)); all += x[j]; } trim(tuning, x, all); out.chosen = draw(out.choices, x, q.roll); if (out.chosen < 0) return false;
+    led(game); const int he = game.side[1].seat; out.assumed[he] = width(he); return true;
   }
 
   // ---------------------------------------------------------------- after the hand: what it says about how everybody plays
@@ -527,23 +679,27 @@ struct Live {
   /** Reads a finished hand. next: the statistics of all players, on the way in as they were, on the way out with this hand. Everything is done twice: with what is known about him, and
    *  as if he played the learned strategy (plain), because what is usual must not depend on what is believed about him. */
   bool read(Seen* next) {
-    if (!open(true)) return false; for (int i = 0; i < SEATS; i++) if (table.in >> i & 1) next[i].hands++;
+    if (!open(true)) return false; for (int i = 0; i < SEATS; i++) if (table.in >> i & 1) next[i].hands++; Odd other;      // other: the last raise, as last, but without what is believed about the players
     const Model none = Model::of(Seen{}, Trust{}); std::vector<float> plain[SEATS]; for (int i = 0; i < SEATS; i++) plain[i] = range[i];
     for (const auto& step : q.steps) {
       if (!possible(step)) return false; const int p = table.actor, kind = kindOf(table); const Legal l = table.legal(); const bool forced = l.callAmount == 0 && !l.canRaise;
       if (!forced) {
         const int cap = l.canRaise ? highest(table, l) : l.maxRaiseTo, act = step.action < 2 ? step.action : step.to >= cap ? 3 : 2; Acts x, usual; study(p, step.action, step.to, model[p], x); Seen& s = next[p];
-        const int later = table.street > 0; if (act == 2) for (int i = 0; i < LEANS; i++) usual.lean[i] = i ? LEAN[i] : s.lean(later); range[p].swap(plain[p]); study(p, step.action, step.to, none, usual); if (step.action) note(p, usual); range[p].swap(plain[p]);
+        const int later = table.street > 0; if (act == 2) for (int i = 0; i < LEANS; i++) usual.lean[i] = i ? LEAN[i] : s.lean(later); range[p].swap(plain[p]); std::swap(last, other); study(p, step.action, step.to, none, usual); if (step.action) note(p, usual); if (step.action == 2) last = odd(table, step.to, usual.to, usual.use); std::swap(last, other); range[p].swap(plain[p]);
         const double z = log2of(double(std::max(1, step.to - table.currentBet))); const bool sized = act == 2 && usual.sized > .002;
         double of_size[LEANS] = { 1, 1, 1 }; if (sized) for (int i = 0; i < LEANS; i++) if (usual.leant[i] > 0) of_size[i] = exp2of(usual.lean[i] * z) * usual.sized / usual.leant[i];
         if (usual.met) s.note(kind, act, usual.base, x.now, of_size);      // where nothing was learned nothing is usual
         if (sized) { s.raises[later]++; s.size[later] += std::clamp(z - usual.size / usual.sized, -3., 3.); }
         if (q.shown[p][0] >= 0) {      // his cards were shown: does he do such things with good hands only, or with any?
-          const int k = T.combo[q.shown[p][0]][q.shown[p][1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(k)] : T.pre[k]; if (g == 255) return fail("shown cards"); bool some = false;
-          for (int i = 0; i < 5; i++) { Model m = model[p]; m.loose = float(i) / 4; for (int a = 0; a < ACTS; a++) some |= m.factor[kind][a] != 1; m.use[kind] = m.on = true; double like = 0, all = 0; situation(table, form, risky ? &risk : nullptr).each([&](int at, float w) { const uint8_t mask_ = choices(at); const Options o = options(table, mask_); float y[ACTIONS]; if (!policy.shares(at, g, y)) return; m.apply(kind, table.street, g, mask_, o.to, cap, y); all += w; for (int a = 0; a < ACTIONS; a++) if ((mask_ >> a & 1) && actOf(a, o.to[a], cap) == act) like += w * y[a]; }); if (all > 0) s.cards[i] += log2of(std::max(1e-4, like / all)) * .6931471805599453; }
-          s.shown += 1; (void)some;
+          const int k = T.combo[q.shown[p][0]][q.shown[p][1]], g = table.street ? group[size_t(table.street - 1) * COMBOS + size_t(k)] : T.pre[k]; if (g == 255) return fail("shown cards");
+          Model m = model[p]; m.use[kind] = m.on = true; const Hands his = handsOf(p, table.street); double like[5] = {}, all = 0;
+          spot().each([&](int at, float w) {
+            Options o = options(table, choices(at)); float y[ACTIONS], rate_[ACTS]; if (!ask(at, g, y)) return; rates(table, at, o, o.mask, cap, his, rate_); more(m, kind, l, cap, o); all += w;
+            for (int i = 0; i < 5; i++) { float x_[ACTIONS]; std::copy(y, y + ACTIONS, x_); m.loose = float(i) / 4; m.apply(kind, rate_, his.place[g], o.mask, o.to, cap, x_); for (int a = 0; a < ACTIONS; a++) if ((o.mask >> a & 1) && actOf(a, o.to[a], cap) == act) like[i] += w * x_[a]; }
+          });
+          if (all > 0) for (int i = 0; i < 5; i++) s.cards[i] += log2of(std::max(1e-4, like[i] / all)) * .6931471805599453; s.shown += 1;
         }
-        if (step.action) note(p, x);
+        if (step.action) note(p, x); if (step.action == 2) last = odd(table, step.to, x.to, x.use);
       }
       advance(step);
     }

@@ -225,7 +225,7 @@ nothing is left to chance, both say how far a value and a difference still were 
 per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
 list, exceed `roll`. `learned` of a choice: its share in the learned strategy alone. `assumed`: per seat how many of all hands without a card known to us the opponent can effectively still hold,
 per mille (1000 = nothing known yet, -1 = not in the hand or our own seat). `adapted`: the seats whose numbers (4.10) have changed something. A choice from `also` that the
-solver would not consider itself carries `"also":true` and share 0. `learned:false`: the strategy has never seen such a situation. `risk` only with prizes: how much more a lost
+solver would not consider itself carries `"also":true` and share 0; `"rare":true` beside it says that it is a raise the learned strategy practically never makes here, so how the others answer it is only estimated. `learned:false`: the strategy has never seen such a situation. `risk` only with prizes: how much more a lost
 chip counts than a won one.
 
 | `method` | what was done | `samples` | `gap` |
@@ -391,7 +391,7 @@ prizes, field   as in 4.1      adapt 3  1 z×100 least      seen 142  seat numbe
 shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
-The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
+The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","sure","needed","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
 one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
 or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
@@ -405,6 +405,7 @@ or the 141 numbers cannot come from hands (`decision.possible`, the twin of a ch
 
 `did` and `usual`: how often in 100 decisions a player did it, and how often the learned strategy would have (`size`: his bets in percent of the usual size); `z`: so many standard errors lie between them; `counts`: the calculation uses it.
 `loose` 0..1: 0.5 = nothing known, 1 = his cards hardly matter for what he does. `used`: something about this player counts.
+`sure` and `needed`, in percent: 100 minus the chance that somebody who plays like the learned strategy would ever look so different (an upper limit, however often one looks), and from where on that is enough: 98.8 (careful), 86.6 (normal), 54.7 (quick). Both must hold before anything counts: `sure` >= `needed` and, for a kind of decisions, a clear difference after `least` decisions. The page says it for every player it does not adjust to.
 
 ### 4.11 The study library in the service
 
@@ -452,7 +453,8 @@ are removed first, and only files with such names.
  "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
  "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
  "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}],
- "seen":{"<seat>":[141 numbers]}}                                       // only in a game with a seat of the user: what was known about the players before this hand (4.10)
+ "trust":{"z":1.5,"least":12},                                          // only in a game with a seat of the user: how soon the solver adjusted in it; a review counts with the same
+ "seen":{"<seat>":[141 numbers]}}                                       // and what was known about the players before this hand (4.10)
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
  "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
@@ -557,7 +559,7 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `POST /api/table/hold` `release` `{table}` | |
 | `POST /api/table/act` `{table, hand, revision, type, amount}` | the user's own action (4.6); `amount` of a raise is the whole bet |
 | `POST /api/table/hint` `{table, hand, revision}` | what the solver would do in the user's place |
-| `GET /api/table/habits?table=` | what is known about the players of a table (4.10): `{table, hands, z, least, seats:[{seat, position, hands, decisions, loose, used, traits}]}`; when nothing is known `hands` 0, `z` and `least` `null`, no seats |
+| `GET /api/table/habits?table=` | what is known about the players of a table (4.10): `{table, hands, z, least, seats:[{seat, position, hands, decisions, loose, used, sure, needed, traits}]}`; when nothing is known `hands` 0, `z` and `least` `null`, no seats |
 | `GET /api/saves`, `POST /api/save/continue` `{id}`, `POST /api/save/delete` `{id}` | saved games (4.8): `saves:[{id, savedAt, mode, tables, seats, hands, text}]`, newest first |
 | `POST /api/profile/save` `{name, config}`, `POST /api/profile/delete` `{name}` | saved settings with names |
 | `GET /api/sessions` | sessions whose hands can be replayed, newest first: `sessions:[{id, startedAt, source, mode, tables, seats, current}]` |

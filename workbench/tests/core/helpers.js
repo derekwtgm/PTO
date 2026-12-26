@@ -207,7 +207,7 @@ function readBrain(wire) {
   return { build: BUILD, mode: 'read541', id: q.id, ms: 0.34, seats: q.seats.map((seat) => {
     const h = hash([seat, q.steps, q.board, q.shown].join()), seen = grown(q.seen[seat] || nobody(), (i, n) => hash(h + ' ' + i) % n, acted(seat)), used = seen[0] >= least
     const trait = (i) => ({ did: 10 + (seen[i] & 63), usual: 40.25, z: seen[i + 1] % 5000 / 1000, counts: used && i % 2 > 0 })
-    return { seat, hands: seen[0] / 1000, decisions: seen[1] / 1000, loose: 0.5 + (seen[2] % 400) / 1000, used, traits: { plays: trait(3), raises: trait(4), allin: trait(5), folds: trait(6), calls: trait(7), size: trait(8) }, seen }
+    return { seat, hands: seen[0] / 1000, decisions: seen[1] / 1000, loose: 0.5 + (seen[2] % 400) / 1000, used, sure: used ? 99.5 : 12.25, needed: 86.6386, traits: { plays: trait(3), raises: trait(4), allin: trait(5), folds: trait(6), calls: trait(7), size: trait(8) }, seen }
   }) }
 }
 /** The answer of the stand-in to a question or a ticket. */

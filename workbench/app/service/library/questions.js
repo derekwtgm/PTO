@@ -77,10 +77,10 @@ function node(p, { id = 1, seed = 1, want = [], effort = 2, adapt = null, seen =
   return { version: wants.includes(3) ? '5.40' : '5.41', args: ARGS.node, id, wire, read: (reply, build) => readNode(reply, { id, p, wants, build: build || reply?.build }) }
 }
 
-/** New situations for training: hands are dealt from here until the seat has to act on a street (0 to 3). p: a situation without actions. */
-function spots(p, { id = 1, seed = 1, seat, street, number = 1, tries = 200000 }) {
+/** New situations for training: hands are dealt from here until the seat has to act on a street (0 to 3). p: a situation without actions. raises: [least, most] raises before the flop, null: any number. */
+function spots(p, { id = 1, seed = 1, seat, street, number = 1, tries = 200000, raises = null }) {
   const against = styled(p, seat)
-  const wire = sections(p, { id, roll: 500, seed, seat, cards: null }, [section('pick', [street, number, tries]), ...(against.length ? [section('against', against)] : [])])
+  const wire = sections(p, { id, roll: 500, seed, seat, cards: null }, [section('pick', [street, number, tries, ...(raises || [])]), ...(against.length ? [section('against', against)] : [])])
   return { version: '5.41', args: ARGS.spots, id, wire }
 }
 
@@ -108,11 +108,12 @@ function read541(reply, { id, roll, also, view: c, money, build, cap, unknown })
   const met = new Set(), choices = reply.choices.map((x) => {
     if (!x || !Number.isFinite(x.value) || !Number.isFinite(x.se) || x.se < 0) bad('a choice has no value')
     if (![x.share, x.learned].every((y) => isInt(y) && y >= 0 && y <= 1000) || (x.also !== undefined && (x.also !== true || x.share !== 0))) bad('the shares of the choices are wrong')
+    if (!D.markedRight(x)) bad('a remark about a choice is wrong')
     const why = D.illegal(x.type, x.amount, c), key = x.type + x.amount
     if (why) throw new Refusal('illegal', 'The solver listed an action that is not allowed: ' + why)
     if (met.has(key)) bad('a choice is listed twice')
     met.add(key)
-    return { type: x.type, amount: x.amount, value: D.cut(x.value), se: D.cut(x.se), share: x.share, learned: x.learned, ...(Number.isFinite(x.noise) && x.noise >= 0 ? { noise: D.cut(x.noise) } : {}), ...(x.also ? { also: true } : {}) }
+    return { type: x.type, amount: x.amount, value: D.cut(x.value), se: D.cut(x.se), share: x.share, learned: x.learned, ...(Number.isFinite(x.noise) && x.noise >= 0 ? { noise: D.cut(x.noise) } : {}), ...D.marks(x) }
   })
   if (sum(choices.map((x) => x.share)) !== 1000) bad('the shares of the choices are wrong')
   let left = roll; const drawn = choices.find((x) => (left -= x.share) < 0)
