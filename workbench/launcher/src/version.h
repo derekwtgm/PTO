@@ -2,5 +2,5 @@
 #pragma once
 #define APP_NAME "EightMax Workbench"
 #define APP_VERSION "0.37.0"
-#define APP_VERSION_FOUR "0.37.0.13"
-#define APP_VERSION_NUMBERS 0, 37, 0, 13
+#define APP_VERSION_FOUR "0.37.0.14"
+#define APP_VERSION_NUMBERS 0, 37, 0, 14

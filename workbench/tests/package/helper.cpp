@@ -49,7 +49,8 @@ static bool cutOff(HWND w, const std::wstring& text) {
   need = {0, 0, box.right - mark, 0};
   HDC dc = GetDC(w);
   HGDIOBJ old = SelectObject(dc, (HFONT)SendMessageW(w, WM_GETFONT, 0, 0));
-  DrawTextW(dc, text.c_str(), -1, &need, DT_CALCRECT | DT_WORDBREAK);
+  const bool anywhere = !isCheckBox(w) && (GetWindowLongW(w, GWL_STYLE) & SS_EDITCONTROL);      // a word that is longer than the line goes on in the next one
+  DrawTextW(dc, text.c_str(), -1, &need, DT_CALCRECT | DT_WORDBREAK | (anywhere ? DT_EDITCONTROL : 0));
   SelectObject(dc, old);
   ReleaseDC(w, dc);
   return need.bottom > box.bottom + 1 || need.right > box.right - mark + 1;
