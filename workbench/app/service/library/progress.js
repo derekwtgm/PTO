@@ -88,7 +88,7 @@ function create(ctx, { answers }) {
       return { days, kind, total: numbers(list), from: { training, hands: list.length - training }, byDay: byDay.map(([day, own]) => ({ day, ...numbers(own) })), parts, enough: ENOUGH,
         weak: weak.map((x) => ({ ...x, text: x.name + ': your score is ' + x.score.toFixed(0) + ' of 100 here, and ' + x.rest.toFixed(0) + ' in all other decisions.', scenario: proposal(x, list.filter((d) => d[x.part] === x.id)) })),
         text: missing ? (list.length ? 'There ' + (list.length === 1 ? 'is 1 judged decision' : 'are ' + list.length + ' judged decisions') : 'There are no judged decisions') + '. To see where you are weaker, at least ' + 2 * ENOUGH + ' are needed: ' + missing + (missing === 1 ? ' is' : ' are') + ' missing.'
-          : weak.length ? 'Here you were weaker than elsewhere, by more than chance usually explains.' : 'No part is clearly weaker than the others. More decisions can show smaller differences.' }
+          : weak.length ? 'What stands under "What to practise next" went worse than your other decisions, by more than chance usually explains.' : 'No part is clearly weaker than the others. More decisions can show smaller differences.' }
     },
   }
   return { routes }

@@ -71,7 +71,7 @@ ui('each choice: its estimate and how often it is taken; what is never taken is 
   await decide(d, { choices: [C('fold', 0, 0), C('call', 1.24, 100, 0, true), C('raise', 0.9, 0, 600)] }); assert.deepEqual((await notes(d)).slice(1), ['The next best choice, raise to 6.0 BB, looked 0.34 BB worse.']); assert.equal((await rows(d))[1].share, '100 of 100 times')
   await decide(d, { choices: [C('check', 1.24, 100, 0, true)], type: 'check', samples: 0 }); assert.equal((await facts(d))['Based on'], 'nothing to calculate, there was only one choice'); await decide(d, { choices: [], samples: 0 }); assert.equal((await notes(d))[0], 'No values for this decision')
   // how long it took: the whole time; the parts belong to the last try. A record of an older version does not say how many tries there were
-  for (const [change, says] of [[{ ms: 90, solverMs: 80, waitMs: 3, tries: 1 }, '90 ms, of which the solver needed 80 ms and waiting 3 ms'], [{ ms: 3340, solverMs: 250, waitMs: 0, tries: 3 }, '3,340 ms with 3 tries. In the last one the solver needed 250 ms'], [{ ms: 290, solverMs: 250, waitMs: 0, tries: 1, less: 2 }, '290 ms, of which the solver needed 250 ms. It calculated less than usual, because answers came too late'], [{ ms: 90, tries: undefined }, '90 ms, of which the solver needed 80 ms']]) { await decide(d, change); assert.equal((await facts(d))['Decision time'], says) }
+  for (const [change, says] of [[{ ms: 90, solverMs: 80, waitMs: 3, tries: 1 }, '90 ms, of which the solver needed 80 ms and waiting 3 ms'], [{ ms: 3340, solverMs: 250, waitMs: 0, tries: 3 }, '3,340 ms with 3 tries. In the last one the solver needed 250 ms'], [{ ms: 290, solverMs: 250, waitMs: 0, tries: 1, less: 2 }, '290 ms, of which the solver needed 250 ms. It calculated less than usual, because answers came too late'], [{ ms: 90, tries: undefined, less: undefined }, '90 ms, of which the solver needed 80 ms']]) { await decide(d, change); assert.equal((await facts(d))['Decision time'], says) }
 })
 
 ui('a rare situation, a close decision, and what the others can hold', { scene: 'playing', tables: 1 }, async (d) => {
@@ -89,6 +89,7 @@ ui('a rare situation, a close decision, and what the others can hold', { scene: 
 })
 
 ui('a tournament with prizes: the estimates are shares of the prizes', { scene: 'playing', tables: 1, config: { mode: 'tournament', payouts: 'top3' } }, async (d) => {
+  await decide(d, { choices: [C('fold', 0, 0), C('call', 1.24, 100, 0, true), { ...C('raise', 0.9, 0, 600), allIn: true }] }); assert.deepEqual([(await rows(d))[2].name, (await notes(d))[1]], ['All-in 6.0', 'The next best choice, all-in 6.0 BB, looked 0.34 BB worse.'], 'the list and the sentence use the same words')
   await decide(d, { evUnit: 'prize', choices: [C('fold', 12.1, 20), C('call', 12.44, 80, 0, true)] }); assert.deepEqual((await rows(d)).map((r) => [r.value, r.share]), [['12.10', '20 of 100 times'], ['12.44', '80 of 100 times']]); assert.equal((await rows(d))[1].said, 'Call: 12.44 percent, taken 80 of 100 times, chosen'); assert.deepEqual((await notes(d)).slice(0, 2), ['Expected share of the prize pool in percent, and how often it is taken', 'The next best choice, fold, looked 0.34 points worse.'])
 })
 

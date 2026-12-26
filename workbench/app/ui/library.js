@@ -39,14 +39,14 @@ export function createLibrary({ tell, online, goTo }) {
     close: () => parts[at]?.close?.() === true,
     update(next) {
       state = next; if (!open) return; const library = obj(next.library), yes = hasLibrary(next); if (yes !== there) { there = yes; turn(at) } else if (yes) parts[at].update?.(next)
-      show(bar, yes); show(home, yes); work.update(yes ? library : { ...library, problem: str(library.problem, MISSING) })
+      show(bar, yes); show(home, yes); work.update(yes ? library : { ...library, problem: str(library.problem, MISSING) }, ['checking', 'running'].includes(obj(next.session).state))
     },
   }
 }
 
 /** One line for what the library calculates. When it is over the line says how it ended, until it is closed or something else begins. */
 function createWork({ tell, online }) {
-  let job = null, seen, ended = null, more = ''      // seen: the last result that is known; what was over before this window was opened is no news. more: which hands a review has left out
+  let job = null, seen, ended = null, more = '', shared = false      // seen: the last result that is known; what was over before this window was opened is no news. more: which hands a review has left out
   const mark = icon('busy', 'mark'), text = el('p'), bar = el('progress', { max: '1', 'aria-label': 'How far the calculation is' }), spoken = el('p', { class: 'sr', role: 'status' })
   const stop = el('button', { type: 'button', class: 'btn', id: 'library-cancel', 'data-busy': 'Stopping', onclick: () => press(stop, cancel, tell) }, el('span', { class: 'say' }, 'Cancel'))
   const away = el('button', { type: 'button', class: 'btn quiet', id: 'library-ended', 'aria-label': 'Close this message', onclick: () => { ended = null; draw() } }, icon('close'))
@@ -64,14 +64,15 @@ function createWork({ tell, online }) {
   function draw() {
     show(line, !!(job || ended)); show(bar, !!job); show(stop, !!job); show(away, !job)
     if (!job && !ended) return
-    const tone = job ? 'busy' : ended.ok ? 'good' : ended.cancelled === true ? 'info' : 'bad', words = str(obj(job || ended).text, job ? 'The solver is calculating' : ended.ok ? 'The calculation is finished.' : 'The calculation could not be finished.') + (job ? '' : more)
+    const tone = job ? 'busy' : ended.ok ? 'good' : ended.cancelled === true ? 'info' : 'bad', words = str(obj(job || ended).text, job ? 'The solver is calculating' : ended.ok ? 'The calculation is finished.' : 'The calculation could not be finished.') + (job ? shared ? '. This takes longer while tables are playing.' : '' : more)
     setIcon(mark, tone); attr(mark, 'data-mark', tone); put(text, words); able(stop, online() && obj(job).cancel !== false)
     if (job) { const part = Math.max(0, Math.min(1, num(job.progress) ?? 0)); if (bar.value !== part) bar.value = part } else put(spoken, words)      // read out only once: how far it is changes all the time
   }
   return {
     node: el('div', { class: 'library-status' }, line, spoken, problem),
-    update(library) {
-      const now = obj(library.job), last = obj(library.last), id = last.id ?? null
+    /** playing: the tables use the solver too, and they come first. */
+    update(library, playing = false) {
+      shared = playing; const now = obj(library.job), last = obj(library.last), id = last.id ?? null
       job = now.id === undefined || now.id === null ? null : now
       if (seen !== undefined && id !== seen && id !== null) { ended = last; more = ''; if (last.ok === true && last.what === 'review') leftOut(id) }
       if (job) ended = null
@@ -169,8 +170,8 @@ function createHands({ tell, online, goTo, go }) {
 
   function drawFilters() {
     const marks = counted(about.marks), tags = counted(about.tags), counts = obj(about.counts), groups = [...new Set(marks.map((m) => m.group))], word = (m) => [m.id, withNumber(m.name, m.hands)], offer = (list, taken) => list.filter((m) => !taken.includes(m.id)).map(word)
-    options(mark.box, [['', marks.length ? 'Add a mark' : 'No marks yet'], ...groups.map((g) => (g ? { group: g, items: offer(marks.filter((m) => m.group === g), want.marks) } : null)).filter((g) => g && g.items.length), ...offer(marks.filter((m) => !m.group), want.marks)])
-    options(tag.box, [['', tags.length ? 'Add a tag' : 'No tags yet'], ...offer(tags, want.tags)]); able(mark.box, marks.length > 0); able(tag.box, tags.length > 0)
+    options(mark.box, [['', !marks.length ? 'No marks yet' : want.marks.length ? 'One more mark' : 'Any mark'], ...groups.map((g) => (g ? { group: g, items: offer(marks.filter((m) => m.group === g), want.marks) } : null)).filter((g) => g && g.items.length), ...offer(marks.filter((m) => !m.group), want.marks)])
+    options(tag.box, [['', !tags.length ? 'No tags yet' : want.tags.length ? 'One more tag' : 'Any tag'], ...offer(tags, want.tags)]); able(mark.box, marks.length > 0); able(tag.box, tags.length > 0)
     options(kind.box, [['', 'Every game'], ...Object.entries(GAME).map(([v, w]) => [v, withNumber(w, obj(counts.kind)[v])])]); options(origin.box, [['', 'Everywhere'], ...Object.entries(ORIGIN).map(([v, w]) => [v, withNumber(w, obj(counts.origin)[v])])])
     keyed(chips, [...want.marks.map((id) => ['marks', id, marks]), ...want.tags.map((id) => ['tags', id, tags])], ([what, id]) => what + id, ([what, id]) => { const words = el('span'); return { words, node: el('li', {}, el('button', { type: 'button', class: 'chip', onclick: () => { want[what] = want[what].filter((x) => x !== id); anew(); search.focus() } }, words, icon('close'))) } }, (v, [what, id, all]) => { const name = str(obj(all.find((m) => m.id === id)).name, id); put(v.words, name); attr(v.node.firstChild, 'aria-label', 'Take away the ' + (what === 'marks' ? 'mark ' : 'tag ') + name) })
     for (const [box, value] of [[mark.box, ''], [tag.box, ''], [kind.box, want.kind], [origin.box, want.origin], [days.box, want.days], [loss.box, want.loss], [order.box, sort]]) if (box.value !== value) box.value = value

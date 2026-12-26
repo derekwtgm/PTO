@@ -54,7 +54,7 @@ const KINDS = Object.freeze({
   'after-end': ['file', 'something was written after the end of the session'],
   'no-end': ['file', 'the end of the session is missing'],
   'wrong-time': ['file', 'a time that cannot be true'],
-  'wrong-wait': ['file', 'the time of a decision, or the number of its tries, does not fit what was noted before it'],
+  'wrong-wait': ['file', 'the time of a decision, the number of its tries, or that less was calculated for it, does not fit what was noted before it'],
   'wrong-event': ['file', 'something happened that cannot have happened at this moment'],
   'wrong-totals': ['file', 'the numbers at the end of the session do not fit its lines'],
 })
@@ -200,7 +200,7 @@ class SessionAudit {
     for (let id = 1; id <= c.tables; id++) {
       // left: chips after the last finished hand. game: its number in the tournament, null when it is not known. again: a finished game goes on here, so its last hands may come again.
       const old = this.#before?.[id - 1], fresh = { hand: 0, left: null, dealer: -1, game: 0, level: 0, over: false, told: true, log: [], open: null }
-      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null, ...NO_WAIT, since: x.startedAt, still: null })
+      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null, slow: false, ...NO_WAIT, since: x.startedAt, still: null })
     }
   }
 
@@ -262,7 +262,7 @@ class SessionAudit {
     if (e.code !== 'tournament' && this.notes.length < NOTES) this.notes.push({ time: e.time, code: e.code, ...(e.table === undefined ? {} : { table: e.table }) })
     if (group === 'late' || group === 'refused') this.counts[group]++
     if (e.table !== undefined && !t) return this.#fault('no-table', e, 'table ' + e.table)
-    if (t && (group === 'late' || group === 'refused')) { t[group]++; t.first ??= e.time - (group === 'late' ? LIMIT_MS : 0); t.last = e.time }
+    if (t && (group === 'late' || group === 'refused')) { t[group]++; t.slow = true; t.first ??= e.time - (group === 'late' ? LIMIT_MS : 0); t.last = e.time }
     // a pause needs a game that plays, Resume a pause, "Try again" a table on hold
     const odd = { paused: this.#halted, resumed: this.#halted !== 'paused', held: t?.held || this.#halted === 'stopped', released: !t?.held || this.#halted === 'stopped', stopped: this.#halted === 'stopped', emergency: this.#halted === 'stopped' }[group]
     if (odd) this.#fault('wrong-event', e, e.code + ' while the ' + (this.#halted ? 'game was ' + this.#halted : 'game played') + (t ? ', table ' + t.id + (t.held ? ' on hold' : ' not on hold') : ''))
@@ -293,6 +293,7 @@ class SessionAudit {
     if (!t) return this.#fault('no-table', d, 'table ' + d.table)
     if (d.id < t.lastId) this.#fault('wrong-table', d, 'decision ' + d.id + ' is older than ' + t.lastId + ', which this table had before')
     t.lastId = Math.max(t.lastId, d.id)
+    if (d.less) { this.seen.lighter++; if (!t.slow) this.#fault('wrong-wait', d, 'less was calculated, but no answer at this table was too late before') }
     if ((this.#halted && !this.#earlier(d.time, this.#haltedAt)) || (t.held && !this.#earlier(d.time, t.heldAt))) this.#fault('not-playing', d, 'the ' + (this.#halted ? 'game was ' + this.#halted : 'table was on hold'))
     if (d.ms !== null) this.#waited(t, d); else if (d.by !== 'you') this.#fault('bad-record', d, 'a decision without a time')
     if (!this.config.you) this.#anew(t, d.time)
@@ -351,6 +352,7 @@ class SessionAudit {
     is('confirmed', e.totals.confirmed, e.totals.decisions); is('retries', e.totals.retries, n.late + n.refused - holds)
     is('times', e.decisionTimes.count, times.count); if (e.decisionTimes.late === undefined) is('over', e.decisionTimes.over, n.late); else { is('over', e.decisionTimes.over, times.above(LIMIT_MS)); is('late answers', e.decisionTimes.late, n.late) }      // until 26 December 2026 the late answers were counted there
     is('p50', e.decisionTimes.p50, times.within(0.5)); is('p95', e.decisionTimes.p95, times.within(0.95)); is('max', e.decisionTimes.max ?? 0, times.max)
+    if (e.decisionTimes.lighter !== undefined) is('decisions with less calculation', this.config.you ? Math.min(e.decisionTimes.lighter, this.seen.lighter) : e.decisionTimes.lighter, this.seen.lighter)
     if (!this.head.from && e.audited && ![...this.#tables.values()].some((t) => t.renewed)) { is('audited hands', e.audited.hands, n.hands); is('audited showdowns', e.audited.showdowns, this.seen.showdown) }
     if (wrong.length) this.#fault('wrong-totals', null, wrong.join('; '))
     if (!this.#halted) this.#fault('wrong-totals', null, 'the session ended without having been stopped')
@@ -502,7 +504,7 @@ class SessionAudit {
     const others = L.live.filter((i) => i !== d.seat), told = (d.assumed || []).map((x) => x.seat)
     if (d.mode !== '5.39' && !style && !same(told, others)) this.#fault('wrong-opponents', d, 'seats ' + told + ' instead of ' + others)
     this.#count('solver', d.mode); this.#count('aim', d.utility); if (d.method) this.#count('method', d.method); if (style) this.#count('style', style)
-    if (d.close) this.seen.close++; if (d.learned) this.seen.learned++; if (d.adapted?.length) this.seen.adapted++; if (d.less) this.seen.lighter++
+    if (d.close) this.seen.close++; if (d.learned) this.seen.learned++; if (d.adapted?.length) this.seen.adapted++
   }
 
   #result(L, h, at) {

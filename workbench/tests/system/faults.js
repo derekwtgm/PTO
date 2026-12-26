@@ -99,7 +99,7 @@ const FAULTS = [
  ['session.js', "for (const t of this.#run.tables) if (t.sleep) this.#rouse(t)", "", 'session'],
  // the time of a decision: through all tries, but not while play stands still, and answers that were thrown away have a number of their own
  ['table.js', "ms: before.ms + lastMs, waitMs", "ms: lastMs, waitMs", 'session'],
- ['table.js', "tries: before.tries + 1, lastMs }", "tries: before.tries + 1, lastMs: before.ms + lastMs }", 'session'],
+ ['table.js', "tries: before.tries + 1, lastMs, ...(less", "tries: before.tries + 1, lastMs: before.ms + lastMs, ...(less", 'session'],
  ['session.js', "t.failures++; t.wait.tries++", "t.failures++", 'session'],
  ['session.js', "const now = this.#now(); for (const t of this.#run.tables) this.#count(t, now)\n", "\n", 'session'],
  ['session.js', "    this.#count(t, this.#now()); t.held = { code", "    t.held = { code", 'session'],
@@ -107,8 +107,14 @@ const FAULTS = [
  ['session.js', "w.ms += now - w.since - asleep; w.since = null", "w.since = null", 'session'],
  ['session.js', "t.failures = 0; t.wait = null; ", "t.failures = 0; ", 'session'],
  ['session.js', "Object.assign(t, { wait: null, kept: []", "Object.assign(t, { kept: []", 'session'],
- ['session.js', "over: timing.over, late: totals.late, limit", "over: totals.late, late: totals.late, limit", 'session'],
+ ['session.js', "over: timing.over, late: totals.late, lighter, limit", "over: totals.late, late: totals.late, lighter, limit", 'session'],
  ['session.js', "if (left > short) return this.#long[left - short - 1]", "if (left > short) return LIMIT_MS", 'session'],
+ // a table whose answers come too late calculates less for a while, and more again when that is in time
+ ['session.js', "Math.max(t.failures, t.pace.less)", "t.failures", 'session'],
+ ['session.js', "p.calm = 0; if (p.less) { p.less--; p.tried = true }", "p.calm = 0; if (false) { p.less--; p.tried = true }", 'session'],
+ ['session.js', "if (p.tried) p.after = Math.min(CALM[1], 2 * p.after); ", "", 'session'],
+ ['session.js', "if (d.less) run.lighter++; ", "", 'session'],
+ ['table.js', "...(less ? { less } : {})", "", 'session'],
  // the session: the user's seat and saved games
  ['session.js', "if (hand !== g.handNo || revision !== g.t.revision) throw", "if (false) throw", 'session your-seat your-seat-secret'],
  ['session.js', "if (!t.yours || !g.yours) throw", "if (false) throw", 'session your-seat your-seat-secret'],

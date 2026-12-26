@@ -74,7 +74,7 @@ export class Choices {
       row.bar.dataset.kind = colourOf(c, all); row.bar.style.left = at(from); row.bar.style.width = Math.abs(worth) / span * 100 + '%'; row.axis.style.left = zero * 100 + '%'; show(row.sure, !plays && reach(c) / span >= 0.01); row.sure.style.left = at(worth - reach(c)); row.sure.style.width = 2 * reach(c) / span * 100 + '%'; attr(row.track, 'title', row.sure.hidden ? null : 'The thin line: chance can easily move this estimate by ' + two(reach(c)) + (prize ? ' points' : BB) + ' up or down')
     })
     if (!this.full) return
-    const [note, ahead] = plays ? ['', 0] : this.compare(d, all, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
+    const [note, ahead] = plays ? ['', 0] : this.compare(d, all, size, prize, top); put(this.note, note); show(this.note, !!note && word === 'chosen')
     // 5.40 and 5.41: what they mostly take is not always the choice with the best number
     const usual = usually(all), own = all.find((c) => c.also === true), behind = !!usual && all.some((c) => c !== own && c.ev > usual.ev + 0.005), known = d.learned !== false      // own: a size of the user that the solver never takes
     const mixes = !plays && mixed && (all.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
@@ -82,10 +82,10 @@ export class Choices {
     put(this.mix, !mixes ? said : (own ? said + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
   /** ["The next best choice, call, looked 0.80 BB worse.", 0.8]. With 5.41 also whether chance alone can explain it; one of the two is the best of all, and noise belongs to the difference to that one. */
-  compare(d, list, size, prize) {
+  compare(d, list, size, prize, top = null) {
     const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
     if (!chosen || !next) return ['', 0]
-    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0), why = unclear(d)
+    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, next.type === 'raise' && (next.allIn === true || next.amount === top), unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0), why = unclear(d)
     return [(ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.')) + (ahead && canBeChance(by, noise) ? ' ' + why[0].toUpperCase() + why.slice(1) + '.' : ''), ahead]
   }
 }

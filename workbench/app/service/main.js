@@ -252,7 +252,7 @@ async function run(o) {
     'POST /api/check/cancel': () => { if (!test.running) throw new UserError('no-test', 'No test is running.'); test.cancel() },
     'POST /api/check/end': () => test.end(),
     'GET /api/check/report': async () => { const { file, data } = await test.report(); return download(file, 'application/json', data) },
-    'POST /api/diagnostics/run': () => { diagnostics.run() },
+    'POST /api/diagnostics/run': () => { if (o.launcher) ask('check-files'); diagnostics.run() },      // the program files are the first line of the same list
     'POST /api/files/check': () => ask('check-files'),
     'POST /api/files/repair': () => ask('repair-files'),
     'POST /api/open': ({ what }) => { if (typeof what !== 'string' || !Object.hasOwn(OPEN, what)) throw refusal(400, 'bad-request', 'The program does not know what to open. Reload the page and try again.'); ask(OPEN[what]) },

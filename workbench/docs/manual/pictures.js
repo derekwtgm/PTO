@@ -174,7 +174,7 @@ async function take(address) {
   /** From the first chart (six players, 100 BB, the button) to the flop: a raise, a call of the big blind, three cards, and the button has to act. */
   const toFlop = async (flop) => { await part('explorer'); await page.selectOption('#chart-players', '6'); await page.fill('#chart-depth', '100'); await page.keyboard.press('Enter'); await page.selectOption('#chart-position', { label: 'BTN' }); await wait(1500); await next('Raise'); await next('Fold'); await next('Call'); await deal(flop); await next('Check') }
 
-  /** The page "Check & repair" after a new look at everything. "Check again" leaves out the program files; they have a button of their own. */
+  /** The page "Check & repair" after a new look at everything. */
   const inOrder = async () => {
     await calm(); await tab('repair'); const { files } = await state(); if (files && !files.ok) { await page.click('#fi-check'); await until((s) => s.files.state === 'done' && s.files.at !== files.at, LONG) }
     await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); const bad = (await state()).diagnostics.filter((d) => d.status === 'fail'); if (bad.length) throw new Error('Not in order: ' + JSON.stringify(bad)); await wait(600)

@@ -88,7 +88,7 @@ test('results of the file check: shown, and a repaired solver is usable again', 
 
 test('what only the launcher can do is asked of it', async () => {
   const s = await start()
-  for (const [where, body, what] of [['/api/files/check', {}, 'check-files'], ['/api/files/repair', {}, 'repair-files'], ['/api/open', { what: 'logs' }, 'open-logs'], ['/api/open', { what: 'reports' }, 'open-reports'], ['/api/open', { what: 'manual' }, 'open-manual'], ['/api/open', { what: 'windows-security' }, 'open-windows-security'], ['/api/exit', {}, 'exit']]) {
+  for (const [where, body, what] of [['/api/files/check', {}, 'check-files'], ['/api/files/repair', {}, 'repair-files'], ['/api/diagnostics/run', {}, 'check-files'], ['/api/open', { what: 'logs' }, 'open-logs'], ['/api/open', { what: 'reports' }, 'open-reports'], ['/api/open', { what: 'manual' }, 'open-manual'], ['/api/open', { what: 'windows-security' }, 'open-windows-security'], ['/api/exit', {}, 'exit']]) {
     const count = s.events.length; assert.deepEqual(await s.good(where, body), { ok: true }); await until(what, () => s.events.slice(count).some((e) => e.ev === 'request' && e.what === what))
   }
   const count = s.events.filter((e) => e.ev === 'request').length
