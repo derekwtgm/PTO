@@ -10,11 +10,18 @@ const FEW = 350      // so many letters stand on every page that is as it should
 const out = process.argv[2], draft = process.argv.includes('--draft'), marksFile = path.join(__dirname, 'pictures/marks.json'), learnedFile = path.join(__dirname, '../../solver/learned541.json'), pinsFile = path.join(__dirname, '../../tools/inputs.json')
 if (!out || out.startsWith('--')) { console.error('node docs/manual/build.js <output.pdf> [--draft]'); process.exit(2) }
 
+/**
+ * The free space for the installation in whole GB: the program without what the solver has learned (210 MB), that file, and its packed copy for repairs (about 70 % of it).
+ * Setup unpacks everything into a second place first, with 20 MB to spare in both (installer/setup.nsi, CheckFolder).
+ */
+const space = (megabytes) => Math.ceil(2 * (210 + 1.7 * megabytes + 20) / 1000)
+
 /** How much the solver has learned, for the @@NAMES@@ of the text; what is not known stays out. */
 function learned(missing) {
   if (!fs.existsSync(learnedFile)) { missing.push('solver/learned541.json (written by solver/record541.js)'); return {} }
   const j = JSON.parse(fs.readFileSync(learnedFile, 'utf8')), words = {}
   for (const [name, x] of [['HOURS', j.hours], ['DEALS', j.millionDeals], ['DECISIONS', j.billionDecisions]]) if (x > 0) words[name] = x.toLocaleString('en-US', { maximumFractionDigits: x < 20 ? 1 : 0 })
+  if (j.megabytes > 0) words.SPACE = String(space(j.megabytes))
   const shipped = JSON.parse(fs.readFileSync(pinsFile, 'utf8')).windows['solver/live541.dat'].sha256; if (j.sha256 !== shipped) missing.push('the record of the strategy ' + shipped.slice(0, 8) + ' that tools/inputs.json names (solver/learned541.json tells of ' + String(j.sha256).slice(0, 8) + ')')
   for (const what of ['chips', 'prizes']) if (!(j.parts || []).some((p) => p.what === what)) missing.push('the learning for ' + what + ' in solver/learned541.json')
   return words
