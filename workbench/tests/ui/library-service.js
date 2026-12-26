@@ -2,7 +2,7 @@
 // The study library of the stand-in for the app (fixture.js): the addresses of docs/design-6.14.md 3.4. The hands were played by the stand-in
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
-const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js')
+const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
 const hex = (n) => (n >>> 0).toString(16).padStart(8, '0'), mixed = (n) => Math.imul(n ^ (n >>> 15), 0x9e3779b1) >>> 0, two = (x) => Math.round(x * 100) / 100
@@ -47,9 +47,9 @@ function marksOf(h) {
 
 class Library {
   /** played(options): hands with their decisions as a session of the stand-in has them; frames: the replay of a hand; shown: a decision in the form of the state. */
-  constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.clear() }
+  constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.training = new Training(this); this.clear() }
 
-  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false, ranges: [] }) }
+  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false, ranges: [] }); this.training.clear() }
   changed() { this.rev++; this.owner.changed() }
   get marks() { const all = new Map(); for (const h of this.hands) for (const [id, name, group] of marksOf(h)) { const m = all.get(id) || { id, name, group, hands: 0 }; m.hands++; all.set(id, m) } return [...all.values()].sort((a, b) => a.group.localeCompare(b.group) || b.hands - a.hands) }
   view() { const { job, last } = this; return { hands: this.hands.length, calculations: this.calculations.length, rev: this.rev, job: job && { id: job.id, what: job.what, text: job.text, progress: job.progress, cancel: !job.ending, waiting: this.waiting.length }, last, problem: this.problem } }
@@ -190,7 +190,7 @@ class Library {
   // ---- the addresses
 
   answer(name, q, b) {
-    if (this.refuse[name]) no('refused', this.refuse[name])
+    if (this.refuse[name]) no('refused', this.refuse[name]); if (/library\/(scenario|training|progress)/.test(name)) return this.training.answer(name, q, b) ?? null
     switch (name) {
       case 'GET /api/library': { const tags = new Map(), number = (key) => Object.fromEntries([...new Set(this.hands.map((h) => h[key]))].map((v) => [v, this.hands.filter((h) => h[key] === v).length])); for (const h of this.hands) for (const t of h.tags) tags.set(t, (tags.get(t) || 0) + 1)
         return { counts: { hands: this.hands.length, reviewed: this.hands.filter((h) => h.review).length, star: this.hands.filter((h) => h.star).length, calculations: this.calculations.length, kind: number('kind'), origin: number('origin') }, tags: [...tags].map(([id, hands]) => ({ id, hands })), marks: this.marks, limits: { hands: 20000, calculations: 2000 } } }
