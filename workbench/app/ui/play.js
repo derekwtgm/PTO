@@ -1,5 +1,5 @@
 // The page "Play": the line while playing, the tables, one table in detail. What comes before the start is in setup.js.
-import { $, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, ms, bb, BB, gain, intoView, post, settle, press } from './kit.js'
+import { $, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, ms, bb, BB, gain, intoView, letter, post, settle, press } from './kit.js'
 import { COUNTS, choose, createSetup, describe } from './setup.js'
 import { DecisionView } from './decision.js'
 import { TableView, Story, plan, fitted, stakes, isYou, againWord } from './table.js'
@@ -49,7 +49,7 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
 
   let planned = '', current = null
   function arrange(count, seats, names) {
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), w = grid.clientWidth, h = grid.clientHeight, key = [count, seats, w, h, rem, names].join()
+    const rem = letter(), w = grid.clientWidth, h = grid.clientHeight, key = [count, seats, w, h, rem, names].join()
     if (!w || !h || !count || key === planned) return
     planned = key
     const p = plan(count, seats, w, h, rem, current && current.count === count && current.seats === seats ? current : null, names); current = { ...p, count, seats }

@@ -313,7 +313,7 @@ const KEY_TAKEN = { id: 'key', label: 'Emergency key', status: 'warn', text: 'An
 
 class Fixture {
   constructor({ seed = 4127, files = FILES } = {}) {
-    this.seed = seed; this.files = files; this.token = randomBytes(32).toString('hex'); this.requests = []; this.streams = new Set(); this.rev = 0; this.failNext = null; this.patch = null; this.delay = 0; this.hold = null; this.held = new Set(); this.left = []; this.timers = new Map(); this.closed = false; this.number = 0
+    this.seed = seed; this.files = files; this.token = randomBytes(32).toString('hex'); this.requests = []; this.streams = new Set(); this.rev = 0; this.failNext = null; this.patch = null; this.delay = 0; this.mute = null; this.muted = new Set(); this.givenUp = []; this.timers = new Map(); this.closed = false; this.number = 0
     this.library = new Library(this, { played, frames: framesOf, shown: shownAgain })
     this.reset()
   }
@@ -642,8 +642,8 @@ class Fixture {
   async comeBack() { await new Promise((r) => this.server.listen(this.port, '127.0.0.1', r)) }
   async close() { this.halt(); clearTimeout(this.graphicsTimer); clearInterval(this.beat); clearTimeout(this.pushTimer); for (const s of [this.server, this.studyServer]) if (s) { s.closeAllConnections(); s.close() } }
 
-  /** Requests that fit this.hold get no answer until let(), like a question that the solver thinks about for long. held: those that wait now; left: the ones that the page has given up. */
-  let() { this.hold = null; for (const h of this.held) h.go() }
+  /** Requests that fit this.mute get no answer until speak(), like a question that the solver thinks about for long. muted: those that wait now; givenUp: the ones that the page has ended itself. */
+  speak() { this.mute = null; for (const m of this.muted) m.go() }
 
   async answer(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1'), json = (status, body) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(body)) }
@@ -659,7 +659,7 @@ class Fixture {
     let data = {}; try { data = body ? JSON.parse(body) : {} } catch { return json(400, { ok: false, code: 'bad-json', message: 'The request was not readable.' }) }
     const name = req.method + ' ' + url.pathname
     if (url.pathname !== '/api/stream') this.requests.push({ name, query: Object.fromEntries(url.searchParams), body: data })
-    if (this.hold?.test(name)) { const h = { name, body: data }; this.held.add(h); const gone = await new Promise((go) => { h.go = go; res.on('close', () => go(true)) }); this.held.delete(h); if (gone) { this.left.push(name); return } }
+    if (this.mute?.test(name)) { const m = { name, body: data }; this.muted.add(m); const gone = await new Promise((go) => { m.go = go; res.on('close', () => go(true)) }); this.muted.delete(m); if (gone) { this.givenUp.push(name); return } }
     if (this.delay) await new Promise((r) => setTimeout(r, this.delay))
     if (this.refuse[name]) return json(409, { ok: false, code: 'no', message: this.refuse[name] })
     if (this.failNext && req.method === 'POST') { const f = this.failNext; this.failNext = null; return json(409, { ok: false, code: f.code || 'no', message: f.message }) }

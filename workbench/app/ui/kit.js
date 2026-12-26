@@ -35,6 +35,8 @@ export function svg(tag, attrs, ...children) {
   return node
 }
 
+/** A button with words on it, and a field with its name. */
+export const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words)), field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
 /** A drawing from the list at the top of index.html. Always next to words, so it is hidden from screen readers. */
 export const icon = (name, extra = '') => svg('svg', { class: ('icon ' + extra).trim(), 'aria-hidden': 'true' }, svg('use', { href: '#i-' + name }))
 export function setIcon(node, name) { const use = node.firstChild; if (use.getAttribute('href') !== '#i-' + name) use.setAttribute('href', '#i-' + name) }
@@ -46,6 +48,8 @@ export function attr(node, name, value) {
 }
 export function show(node, yes) { if (node.hidden === !!yes) node.hidden = !yes }
 export function able(node, yes) { if (node.disabled === !!yes) node.disabled = !yes }
+/** The size of a letter: 1rem */
+export const letter = () => parseFloat(getComputedStyle(document.documentElement).fontSize)
 /** Only in a low or narrow window the page itself scrolls; then the bar stays at the top, and what is opened begins right below it. */
 export const intoView = (node) => { if (getComputedStyle(document.querySelector('.bar')).position === 'sticky') node.scrollIntoView({ block: 'start' }) }
 
@@ -203,12 +207,12 @@ export const authorized = () => ({ Authorization: 'Bearer ' + token })
 
 /** A problem the user should read: message says what happened and what to do. */
 export class AppError extends Error { constructor(code, message) { super(message); this.code = code } }
-export const NO_ANSWER = 'The app did not answer. Please try again in a moment.'
+export const NO_ANSWER = 'The app did not answer. Please try again in a moment.', told = (e) => { if (e instanceof AppError) return e.message; console.error(e); return 'Something went wrong in this window. Please press F5 and try again.' }
 
 // A browser opens at most six connections to one address, for all of its windows together. Every window keeps one for the state, and an answer about a hand can take half a minute.
 // So all windows share five places. Long questions never take the last one, and what stops or steers play needs none: the sixth connection is always free for it.
 export const STATE = ['d', 'e', 'c']      // a third window takes one of the places of the questions
-const LONG = ['a', 'b'], QUICK = ['c', ...LONG], AT_ONCE = /^\/api\/(session\/|exit)|\/(act|hold|release|cancel|stop|disconnect)$/
+const LONG = ['a', 'b'], QUICK = ['c', ...LONG], AT_ONCE = /^\/api\/(session\/|exit)|\/(act|hold|release|continue|cancel|stop|disconnect)$/
 /** Runs work() as soon as one of the places is free, and keeps the place until it is done. */
 export const placed = (places, work, signal) => new Promise((done, fail) => {
   const found = new AbortController(), go = () => { if (found.signal.aborted) return; found.abort(); const run = work(); done(run); return run.catch(() => {}) }, end = () => { found.abort(); fail(signal.reason) }
@@ -257,7 +261,7 @@ export async function save(path, name, wait = 60000) {
 export async function press(button, work, tell) {
   if (button.hasAttribute('aria-busy')) return undefined
   button.setAttribute('aria-busy', 'true'); tell('')
-  try { return await work() } catch (e) { if (e.code !== 'replaced') tell(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); return undefined } finally { button.removeAttribute('aria-busy') }
+  try { return await work() } catch (e) { if (e.code !== 'replaced') tell(told(e)); return undefined } finally { button.removeAttribute('aria-busy') }
 }
 
 /** A button for something that cannot be taken back. It asks once: in its place stand the question, the same word again and "Keep". run gets the pressed button. */
@@ -267,3 +271,5 @@ export function asking(word, question, run) {
   function turn(open) { const had = box.contains(document.activeElement) || document.activeElement === first; if (open) { put(text, question()); attr(box, 'aria-label', question()) } show(first, !open); show(box, open); if (had) (open ? no : first).focus() }
   return { node, able: (can) => { able(first, can); able(yes, can) }, name: (text) => attr(first, 'aria-label', text) }
 }
+/** Esc: a question goes, and nothing happens. Was there one? */
+export const dismiss = (node) => { const question = node.querySelector('.asking:not([hidden])'); question?.dispatchEvent(new Event('keep')); return !!question }

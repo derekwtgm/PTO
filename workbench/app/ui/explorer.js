@@ -1,6 +1,6 @@
 // Charts before the flop, and the walk through a hand after them: what a solver does with every hand at one place of a hand, and which hands the players can have there.
 // Everything on the screen belongs to one situation (a "spot" of app/service/library/spot.js). A chart is only the place where a walk begins: a press on an action goes on.
-import { BB, DASH, POSITION, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, bb, listed, said, signed, two, choiceName, cardWords, cardLine, Card, comma, AppError, newest, get, post, press } from './kit.js'
+import { BB, DASH, POSITION, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, bb, listed, said, signed, two, choiceName, cardWords, cardLine, Card, comma, AppError, told, button, field, newest, get, post, press } from './kit.js'
 import { times } from './decision.js'
 import { aboutOf, lay, Result } from './values.js'
 import { KINDS, COMBOS, Matrix, byKind, cardName, kindOf, mixed, shaded, valued, tones, inField, picture } from './matrix.js'
@@ -9,7 +9,7 @@ import { createKeeper } from './review.js'
 import { NEWEST, LEARNED } from './opponents.js'
 
 const SOON_MS = 300, LONG_MS = 60000, CARDS = { preflop: 0, flop: 3, turn: 4, river: 5 }, SEATS = { 2: 'BTN/SB BB', 3: 'BTN SB BB', 4: 'UTG BTN SB BB', 5: 'UTG CO BTN SB BB', 6: 'UTG HJ CO BTN SB BB', 7: 'UTG UTG+1 HJ CO BTN SB BB', 8: 'UTG UTG+1 MP HJ CO BTN SB BB' }      // a word about waiting comes only after so long; what every hand is worth can take this long on a busy computer; the versions that have a strategy for all hands; so many shared cards lie on the table; who sits there, in the order in which they act before the flop
-const sum = (list) => list.reduce((a, b) => a + b, 0), button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words)), field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
+const sum = (list) => list.reduce((a, b) => a + b, 0)
 
 // ---- groups of hands: what two cards make together with the shared ones. The names and the borders are those of app/service/library/marks.js
 
@@ -75,7 +75,7 @@ export function createExplorer({ tell, online, goTo }) {
   /** Only the newest question counts: the one before is ended, and so is a chart that is still being made for it. work(signal): { strategy, … }, a place without a decision, or { job } */
   async function ask(work, then = take, slow = 'The solver is asked …') {
     const now = asked(); say(''); clearTimeout(waiting); waiting = setTimeout(() => put(wait, slow), SOON_MS); if (job) { const { id } = job; job = null; if (online()) post('/api/library/job/cancel', { id }).catch(() => {}) }
-    try { const got = obj(await work(now)); if (now.aborted) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now.aborted) return false; say(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); clearTimeout(waiting); put(wait, ''); return false }
+    try { const got = obj(await work(now)); if (now.aborted) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now.aborted) return false; say(told(e)); clearTimeout(waiting); put(wait, ''); return false }
     clearTimeout(waiting); put(wait, ''); return true
   }
   async function follow(library) {

@@ -1,11 +1,11 @@
 // The page "Study library": the frame with its six parts, the line that says what is being calculated for it, and the first part, the list of the hands.
 // A part is made when it is opened for the first time. It asks for data only while it can be seen, and again when the state says that something has changed (library.rev).
-import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, AppError, newest, get, post, save, press, asking } from './kit.js'
+import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, AppError, newest, get, post, save, press, asking, dismiss } from './kit.js'
 import { choose } from './setup.js'
 import { ORIGIN, GAME, counted, lay } from './values.js'
 import { createReview } from './review.js'
 import { createExplorer } from './explorer.js'
-import { createRanges } from './ranges.js'
+import { createRanges, options } from './ranges.js'
 import { createTraining, createProgress } from './training.js'
 
 const PARTS = {
@@ -90,10 +90,6 @@ const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'
 const withNumber = (words, n) => words + (num(n) === null ? '' : ' (' + whole(n) + ')')
 /** The moment at which the first of so many days began, today is the last of them. Counted in days of the calendar: where the clocks change, a day has 23 or 25 hours. */
 export const since = (days, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime()
-/** The options of a box in step with a list: [value, words] or { group, items: [[value, words], …] } */
-function options(box, items) {
-  keyed(box, items, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) })
-}
 
 function createHands({ tell, online, goTo, go }) {
   const blank = () => ({ text: '', marks: [], tags: [], kind: '', origin: '', days: '', loss: '', star: false })
@@ -215,11 +211,7 @@ function createHands({ tell, online, goTo, go }) {
     /** 'add': the text with hands; anything else: only the list. */
     open(what) { if (what === 'add') turn(true) },
     show(yes) { visible = yes; if (yes && (due || !last)) load() },
-    close() {
-      const question = node.querySelector('.asking:not([hidden])'); question?.dispatchEvent(new Event('keep'))
-      if (!question && adding) turn(false); else return !!question
-      return true
-    },
+    close() { if (dismiss(node)) return true; if (adding) { turn(false); return true } return false },
     /** The hands before and after this one in the list, for the buttons of the replay. */
     beside(id) { const at = hands.findIndex((h) => h.id === id); return { previous: at < 1 ? null : hands[at - 1].id, next: at < 0 || at + 1 >= hands.length ? null : hands[at + 1].id } },
     update(state) {

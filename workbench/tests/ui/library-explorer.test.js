@@ -68,7 +68,7 @@ ui('every field of the form asks for its chart; what was chosen stays as long as
   d.f.library.chart = () => { throw new UserError('bad-chart', 'This chart is not possible.') }; await pick('ante', 'none'); await d.says('.explorer-square .problem', 'This chart is not possible.'); assert.equal(await d.page.locator('.next-move').count() > 0, true, 'what was there stays')
 })
 
-ui('only the newest question counts: the page ends the older one, and its answer does not take the place of the newer one', {}, async (d) => {
+ui('only the newest question counts: the answer to an older one does not take its place', {}, async (d) => {
   await open(d); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/chart\?.*position=CO/.test(req.url)) await gate; return real(req, res) }
   await d.page.selectOption('#chart-position', 'CO'); await d.says('.explorer-square [role=status]', 'The solver is asked'); const older = d.page.waitForEvent('requestfailed', (r) => /chart\?.*position=CO/.test(r.url())); await d.page.selectOption('#chart-position', 'SB'); await d.page.waitForFunction(() => document.querySelector('.explorer-square h2').textContent.includes('SB has to act')); assert.equal((await older).failure().errorText, 'net::ERR_ABORTED'); free(); await still(d)
   assert.equal(await heading(d), 'Before the flop: SB has to act'); assert.equal(await d.$('chart-position').inputValue(), 'SB'); assert.equal(await d.text('.explorer-square [role=status]'), '')

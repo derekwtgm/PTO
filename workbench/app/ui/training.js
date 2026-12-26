@@ -1,13 +1,12 @@
 // The parts "Training" and "Progress" of the study library. Training: questions that arise as in real hands, one at a time, each judged at once. Before the answer the app tells only
 // what a player at the table would know, after it everybody's cards. Progress: what all answers and the reviewed hands of the user say together.
-import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, bb, two, whole, plural, listed, moment, saidYou, cardLine, comma, AppError, newest, get, post, press, asking } from './kit.js'
+import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, bb, two, whole, plural, listed, moment, saidYou, cardLine, comma, told, button, field, newest, get, post, press, asking } from './kit.js'
 import { TableView, Story, fitted, stakes } from './table.js'
 import { GAME, JUDGED, Judgement, Values, Holding, aboutOf } from './values.js'
 import { chipsOf, inField } from './seat.js'
 import { options } from './ranges.js'
 
 const T = '/api/library/training', AGAIN_MS = 1500, CALM = 400, WRITES = 'input:not([type=radio], [type=checkbox]), select, textarea'      // while a question is looked for, the app is asked again after so long; a press so soon after the last one belongs to a double click
-const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words)), field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node), told = (e) => { if (e instanceof AppError) return e.message; console.error(e); return 'Something went wrong in this window. Please press F5 and try again.' }
 const named = (list) => arr(list).map(obj).filter((x) => str(x.id)), nameIn = (list, id) => str(obj(arr(list).find((x) => obj(x).id === id)).name, id), either = (list) => list.map((x, i) => (i && !/^[^a-z ]{2}/.test(x) ? x[0].toLowerCase() + x.slice(1) : x)).reduce((a, x, i) => a + (!i ? '' : i === list.length - 1 ? ' or ' : ', ') + x, ''), some = (x) => (x === 'any' || !x ? [] : [].concat(x))
 
 /** What a scenario asks for, as pairs of words: [["Game", "Cash game, 6 players, 100 BB each"], …]. choices: the lists that the app sends with the scenarios. */

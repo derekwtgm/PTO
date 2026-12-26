@@ -1,6 +1,6 @@
 // Ranges: which hands a player can have, and how much each of them counts. A range stands in the square (matrix.js) and as text beside it, and both can be changed.
 // The app reads the text and writes it tidily (app/service/library/ranges.js), so there is only one place that knows how hands are written.
-import { obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, whole, AppError, newest, get, post, press, asking } from './kit.js'
+import { obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, whole, AppError, button, newest, get, post, press, asking, dismiss } from './kit.js'
 import { KINDS, COMBOS, GROUPS, Matrix, cardName, percentOf, shaded } from './matrix.js'
 
 const TYPED_MS = 400, SOON_MS = 300, AGAIN_MS = 2500, STEPS = 50      // a text is read when no key was pressed for so long; how soon the list is asked for again after a change and after a failure; so many changes can be taken back
@@ -21,7 +21,6 @@ export async function rangeList(rev) {
 export function createRanges({ tell, online }) {
   const asked = newest(); let weights = Array(1326).fill(0), text = '', was = '', from = null, back = [], fresh = true, stale = false, writing = 0, typing = null      // was: the text of the range that was opened (from); back: what stood here before; stale: the square has changed, and the app has not written its text yet; writing: when it was asked for that (0: it is not being asked)
   let list = [], had = null, visible = false, busy = false, last = 0, pause = 0, came = false
-  const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
 
   // ---- the square and the brush
 
@@ -112,7 +111,7 @@ export function createRanges({ tell, online }) {
     /** { text, name }: hands from another part, for example what an opponent can hold. */
     open(what) { if (str(obj(what).text)) { begin({ text: what.text, ready: true }); name.value = str(what.name).slice(0, 80); drawName() } },
     show(yes) { visible = yes; if (yes && !came && !busy) load() },
-    close() { const question = node.querySelector('.asking:not([hidden])'); question?.dispatchEvent(new Event('keep')); return !!question },
+    close() { return dismiss(node) },
     update(state) {
       const rev = num(obj(state.library).rev), due = rev !== had; had = rev
       if (visible && !busy && online() && (due || !came) && (due || Date.now() - last > pause)) load()

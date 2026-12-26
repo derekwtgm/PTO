@@ -1,6 +1,6 @@
 // One hand of the study library: the replay, and beside it what the solver thinks of every decision, the hand so far, the notes of the user, and the calculations
 // that were kept. The step on the table and the decision that stands open beside it always belong together.
-import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, newest, get, post, press, asking } from './kit.js'
+import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, button, field, newest, get, post, press, asking, dismiss } from './kit.js'
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
 import { createOpponents } from './ranges.js'
@@ -10,8 +10,6 @@ import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Ju
 const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET)
 const SOON_MS = 300, AGAIN_MS = 2500, QUIET_MS = 2000, MANY = 50      // how soon a hand is asked for again after a change and after a failure; after this time without a key a note is saved; so many kept calculations are listed at first
 const elsewhere = newest(); let still = elsewhere()      // still: ends what was asked for a hand that is not looked at any more
-const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
-const field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
 /** What a hand is called: its title, or where it was played. */
 export const nameOf = (hand) => { const h = obj(hand); return str(h.title) || (num(h.table) && num(h.hand) ? 'Table ' + h.table + ', hand ' + h.hand : str(h.text, 'A hand')) }
 
@@ -71,7 +69,7 @@ export function createReview({ tell, online, go, part }) {
     node, open,
     show(yes) { visible = yes; player.show(yes); if (yes) { if (id && (due || !data)) load(); draw() } },
     /** Esc: a question, or the field for another choice */
-    close() { const question = node.querySelector('.asking:not([hidden])'); question?.dispatchEvent(new Event('keep')); return !!question || (!!data && view === 'review' && decisions.close()) },
+    close() { return dismiss(node) || (!!data && view === 'review' && decisions.close()) },
     update(state) {
       library = obj(state.library); const rev = num(library.rev); if (rev !== had) { if (had !== null) due = true; had = rev }
       if (visible && id && due && !busy && online() && Date.now() - last > pause) load()

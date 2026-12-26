@@ -37,24 +37,25 @@ const send = (name) => (button) => press(button, () => settle(button, '/api/sess
 act('do-start', (b) => play.start(b)); act('do-pause', send('pause')); act('do-resume', send('resume')); act('do-stop', send('stop'))
 
 /** Every press sends its own request: nothing may stand between the button and the stop. */
-let unheard = ''            // what was told after an emergency stop without an answer
+let unheard = '', byEsc = ''   // what was told after an emergency stop without an answer; what came of Esc in a window that is one too many
 async function emergency() {
-  stopping++; tell('')
+  stopping++; tell(''); let came = 'All play was stopped.'
   try { await post('/api/session/emergency', {}, 5000) } catch (e) {
-    tell(unheard = e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
-  } finally { stopping--; schedule() }
+    tell(came = unheard = e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
+  } finally { stopping--; if (link === 'many') byEsc = came; schedule() }
 }
 /** The app is there again. What was told while it was not is out of date; a stop that it has not carried out yet is not. */
 function backAgain() {
   const still = own.has(unheard) && playsOn(state)
-  own.clear(); if (still) own.set(unheard, { tone: 'bad', at: Date.now() })
+  byEsc = ''; own.clear(); if (still) own.set(unheard, { tone: 'bad', at: Date.now() })
 }
 $('do-emergency').addEventListener('click', emergency)
 const canStop = () => obj(obj(state && state.session).can).emergency === true && !['closed', 'refused', 'no-key', 'opening'].includes(link)
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat || e.isComposing) return
-  if (!$('leave-box').hidden) leaveBox(false)
+  if (link === 'many') emergency()      // nothing else can be seen, and play goes on
+  else if (!$('leave-box').hidden) leaveBox(false)
   else if (page === 'play' && play.close()) { /* the table in detail is closed */ }
   else if (page === 'library' && pages.library.close()) { /* a question or a part of the page is closed */ }
   else if (canStop()) emergency()
@@ -183,12 +184,12 @@ const AWAY = {
   'no-key': ['Please open this page from the app', 'Choose "Open dashboard" in the small EightMax Workbench window. If there is no such window, start EightMax Workbench again.'],
   refused: ['This window belongs to an earlier start of the app', 'Please close this window. Then choose "Open dashboard" in the small EightMax Workbench window.'],
   gone: ['The app does not answer any more', 'It was closed or has stopped, so nothing is being played. Start EightMax Workbench again, for example with its symbol on the desktop. You can close this window.'],
-  many: ['Too many windows of the dashboard are open', 'Three can work at the same time. Close one that you do not need, and this window goes on by itself.'],
+  many: ['Too many windows of the dashboard are open', 'Three can work at the same time. Close one that you do not need, and this window goes on by itself. '],
   closed: ['EightMax Workbench is closed', 'Nothing is being played any more. You can close this window.'],
 }
 function drawAway() {
   const away = AWAY[link], box = $('away')
-  if (away) { put($('away-title'), away[0]); put($('away-text'), away[1]); show($('away-again'), link === 'gone') }
+  if (away) { put($('away-title'), away[0]); put($('away-text'), away[1] + (link === 'many' ? byEsc || 'The key Esc stops all play from here as well.' : '')); show($('away-again'), link === 'gone') }
   if (box.hidden === !!away) { show(box, !!away); $('app').querySelectorAll(':scope > :not(#away)').forEach((n) => { n.inert = !!away }); (away ? $('away-title') : $('t-' + page)).focus() }
 }
 $('away-again').addEventListener('click', () => { link = 'lost'; lostAt = Date.now(); render(); wake() })

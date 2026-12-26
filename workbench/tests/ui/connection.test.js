@@ -72,7 +72,8 @@ ui('without a connection nothing that starts or changes something can be pressed
 ui('a connection that is silent for 7 seconds counts as lost', { scene: 'playing', tables: 2, link: null }, async (d) => {
   await d.context.clock.install(); await d.page.reload(); await d.drawn(); clearInterval(d.f.beat)
   await d.context.clock.runFor(5000); assert.equal(await d.page.evaluate(() => document.documentElement.dataset.link), 'on')
-  await d.context.clock.runFor(3500); await d.context.clock.runFor(100); assert.ok(d.f.streams.size >= 1); await d.context.clock.runFor(2000); await d.says('#s-play dd', '2 tables playing')      // it connected again by itself
+  const silent = [...d.f.streams]; for (const ms of [3500, 100, 2000]) await d.context.clock.runFor(ms)
+  assert.ok(await soon(() => d.f.streams.size === 1 && !silent.some((s) => d.f.streams.has(s)), 5000), 'the silent connection is closed, and there is a new one'); await d.says('#s-play dd', '2 tables playing')      // it connected again by itself
 })
 
 ui('an app that does not come back: a clear word after 15 seconds, and "Try again" works', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
@@ -103,31 +104,32 @@ ui('the window holds a lock so that the browser does not put it to sleep, and tw
 const link = (page, x) => page.waitForFunction((y) => document.documentElement.dataset.link === y, x), soon = async (check, ms = 1000) => { const end = performance.now() + ms; while (!check()) { if (performance.now() > end) return false; await new Promise((r) => setTimeout(r, 5)) } return true }
 /** The charts of the study library in a window, with one hand chosen. */
 const charts = async (page) => { await page.click('#t-library'); await page.click('label:has(input[name=library-view][value=explorer])'); await page.locator('.next-move').first().waitFor(); await page.click('.explorer-square .combo[data-h="168"]') }
-/** Six actions, pressed one after the other, and the calculation of one hand: with d.f.hold none of these questions is answered. */
+/** Six actions, pressed one after the other, and the calculation of one hand: with d.f.mute none of these questions is answered. */
 const askMuch = async (page) => { for (let i = 0; i < 6; i++) await page.locator('.next-move').nth(i % 3).click(); await page.click('#explorer-hand') }
 
 for (const [what, press, name, words] of [['the red button', (d) => d.page.click('#do-emergency'), 'emergency', 'Emergency stop'], ['Esc', (d) => d.page.keyboard.press('Escape'), 'emergency', 'Emergency stop'], ['Pause', (d) => d.page.click('#do-pause'), 'pause', 'Paused'], ['Stop', (d) => d.page.click('#do-stop'), 'stop', 'Stopped']]) ui(what + ' is heard at once, whatever waits for an answer', { scene: 'playing', tables: 2 }, async (d) => {
-  await charts(d.page); d.f.hold = /library\/(node|answer)$/; await askMuch(d.page); d.f.hold = /library/; await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.waitForTimeout(300); const n = d.posts().length
-  await press(d); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/' + name)), 'nothing was heard while ' + d.f.held.size + ' questions had no answer'); await d.says('#s-play dd', words)
+  await charts(d.page); d.f.mute = /library\/(node|answer)$/; await askMuch(d.page); d.f.mute = /library/; await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.waitForTimeout(300); const n = d.posts().length
+  await press(d); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/' + name)), 'nothing was heard while ' + d.f.muted.size + ' questions had no answer'); await d.says('#s-play dd', words)
   // the newest action, the hand, and one of the two lists: the other list waits in the window. The five questions before the newest one are ended
-  assert.deepEqual([...d.f.held].map((h) => h.name.replace(/hands\?.*|library$/, '…')).sort(), ['GET /api/…', 'POST /api/library/answer', 'POST /api/library/node']); assert.deepEqual(d.f.left, Array(5).fill('POST /api/library/node'))
+  assert.deepEqual([...d.f.muted].map((h) => h.name.replace(/hands\?.*|library$/, '…')).sort(), ['GET /api/…', 'POST /api/library/answer', 'POST /api/library/node']); assert.deepEqual(d.f.givenUp, Array(5).fill('POST /api/library/node'))
 })
 
 ui('what stops or steers play waits for nothing; everything else shares three places', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
   const post = (list) => d.page.evaluate(async (l) => { const K = await import('/kit.js'); for (const x of l) K.post('/api/' + x, {}, x === 'library/node' ? 60000 : undefined).catch(() => {}) }, list), heard = () => d.posts().map((x) => x.slice(5))
-  d.f.hold = /library\/(node|spot)|hint/; await post(['library/node', 'library/node', 'library/node', 'library/spot', 'library/spot', 'table/hint']); await d.page.waitForTimeout(300); assert.deepEqual(heard().sort(), ['library/node', 'library/node', 'library/spot'], 'long questions leave one place for the short ones')
-  const AT_ONCE = ['session/pause', 'session/resume', 'session/stop', 'session/emergency', 'session/reset', 'session/speed', 'table/act', 'table/hold', 'table/release', 'check/cancel', 'study/stop', 'graphics/stop', 'platform/disconnect', 'library/job/cancel']
-  for (const x of AT_ONCE) { await post([x]); assert.ok(await soon(() => heard().at(-1) === x), x) } assert.equal(d.f.held.size, 3)
-  d.f.let(); assert.ok(await soon(() => heard().length === 6 + AT_ONCE.length), 'the others have their turn as soon as a place is free')
-  d.f.hold = /library/; await post(Array(5).fill('library/spot')); await d.page.waitForTimeout(300); assert.equal(d.f.held.size, 3); await post(['exit']); assert.ok(await soon(() => heard().at(-1) === 'exit'), 'exit')
+  d.f.mute = /library\/(node|spot)|hint/; await post(['library/node', 'library/node', 'library/node', 'library/spot', 'library/spot', 'table/hint']); await d.page.waitForTimeout(300); assert.deepEqual(heard().sort(), ['library/node', 'library/node', 'library/spot'], 'long questions leave one place for the short ones')
+  const AT_ONCE = ['session/pause', 'session/resume', 'session/stop', 'session/emergency', 'session/reset', 'session/speed', 'table/act', 'table/hold', 'table/release', 'save/continue', 'check/cancel', 'study/stop', 'graphics/stop', 'platform/disconnect', 'library/job/cancel']
+  for (const x of AT_ONCE) { await post([x]); assert.ok(await soon(() => heard().at(-1) === x), x) } assert.equal(d.f.muted.size, 3)
+  d.f.speak(); assert.ok(await soon(() => heard().length === 6 + AT_ONCE.length), 'the others have their turn as soon as a place is free')
+  d.f.mute = /library/; await post(Array(5).fill('library/spot')); await d.page.waitForTimeout(300); assert.equal(d.f.muted.size, 3); await post(['exit']); assert.ok(await soon(() => heard().at(-1) === 'exit'), 'exit')
 })
 
 ui('three windows work at once; a fourth one says so and goes on by itself; the red button is heard in every window', { scene: 'playing', tables: 2 }, async (d) => {
   const more = async () => { const p = await d.context.newPage(); p.setDefaultTimeout(10000); await p.goto(d.f.url); return p }, all = [d.page, await more(), await more()]; for (const p of all) await link(p, 'on')
-  const four = await more(); await link(four, 'many'); assert.match(await four.locator('#away').innerText(), /^Too many windows of the dashboard are open\s+Three can work at the same time\. Close one that you do not need, and this window goes on by itself\.$/); assert.equal(await four.locator('#away-again').isVisible(), false); assert.equal(d.f.streams.size, 3); assert.deepEqual([MAX_STREAMS, await d.page.evaluate(async () => (await import('/kit.js')).STATE.length)], [3, 3], 'the page, its words and the service agree')
-  for (const p of all) await charts(p); d.f.hold = /library\/(node|answer)$/; for (const p of all) await askMuch(p)
+  const four = await more(); await link(four, 'many'); assert.match(await four.locator('#away').innerText(), /^Too many windows of the dashboard are open\s+Three can work at the same time\. Close one that you do not need, and this window goes on by itself\. The key Esc stops all play from here as well\.$/); assert.equal(await four.locator('#away-again').isVisible(), false); assert.equal(d.f.streams.size, 3); assert.deepEqual([MAX_STREAMS, await d.page.evaluate(async () => (await import('/kit.js')).STATE.length)], [3, 3], 'the page, its words and the service agree')
+  for (const p of all) await charts(p); d.f.mute = /library\/(node|answer)$/; for (const p of all) await askMuch(p)
   for (const [i, p] of all.entries()) { d.f.scene('playing', { tables: 2 }); d.f.push(); await p.waitForFunction(() => !document.getElementById('do-pause').disabled); const n = d.posts().length; await p.click('#do-emergency'); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/emergency')), 'window ' + (i + 1)) }
-  assert.ok(d.f.held.size <= 2, 'five connections at most, so the sixth is free'); d.f.let(); await all[1].close(); await link(four, 'on'); assert.equal(await four.locator('#away').isVisible(), false); await four.waitForFunction(() => document.querySelector('#s-play dd').innerText.includes('Emergency stop')); assert.equal(d.f.streams.size, 3)
+  d.f.scene('playing', { tables: 2 }); d.f.push(); const n = d.posts().length; await four.keyboard.press('Escape'); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/emergency')), 'Esc in the window that is one too many'); await four.waitForFunction(() => /goes on by itself\. All play was stopped\.$/.test(document.getElementById('away-text').innerText))
+  assert.ok(d.f.muted.size <= 2, 'five connections at most, so the sixth is free'); d.f.speak(); await all[1].close(); await link(four, 'on'); assert.equal(await four.locator('#away').isVisible(), false); await four.waitForFunction(() => document.querySelector('#s-play dd').innerText.includes('Emergency stop')); assert.equal(d.f.streams.size, 3)
 })
 
 ui('windows of another browser count as well', { scene: 'playing', tables: 2 }, async (d) => {
