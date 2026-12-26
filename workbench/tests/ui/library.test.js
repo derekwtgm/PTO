@@ -74,6 +74,11 @@ ui('the same state writes nothing, in every part', { scene: 'library' }, async (
   }
 })
 
+ui('a jump to another part begins at its top, also where the whole page scrolls', { scene: 'library' }, async (d) => {
+  await open(d); await part(d, 'explorer'); await part(d, 'hands'); await entry(d, 0).locator('.open').click(); await d.page.locator('.deed').first().click(); const top = (where) => d.page.locator(where).evaluate((x) => x.getBoundingClientRect().top)
+  for (const [width, height] of [[911, 512], [1024, 768], [1366, 768]]) { await d.page.setViewportSize({ width, height }); await part(d, 'review'); await d.page.locator('.deed-more:visible').getByRole('button', { name: 'What to do with every hand here' }).click(); await d.page.locator('.explorer-part').waitFor(); await still(d); const menu = await top('#p-library > .toolbar'), at = await top('.explorer-part'); assert.ok(menu > 0 && at > menu && at < height / 2, 'in ' + width + ' x ' + height + ': ' + [menu, at]) }
+})
+
 // ---- the list
 
 ui('a hand in the list: star, cards, position, result, cards on the table, pot, tags and the largest mistake', { scene: 'library' }, async (d) => {

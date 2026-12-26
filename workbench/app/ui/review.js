@@ -16,7 +16,7 @@ export const nameOf = (hand) => { const h = obj(hand); return str(h.title) || (n
 
 /** frame: what library.js gives to every part. open(id), open({ id, step }) or open({ calculation }) */
 export function createReview({ tell, online, go, part }) {
-  const asked = newest(); let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, last = 0, pause = 0      // id: the hand that was asked for; data: the one on the table
+  const asked = newest(); let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, last = 0, pause = 0, seen = null, tops = {}      // id: the hand that was asked for; data: the one on the table; seen: the view that is shown; tops: how far the others were read
   const player = createPlayer({ id: 'study', other: (way) => { const to = part('hands')?.beside(obj(data?.hand).id)[way]; if (to) open(to) }, stepped: (frame) => decisions.at(arr(frame.actions).length - 1), silent })
   const decisions = createDecisions({ tell, online, toStep, go }), notes = createNotes({ tell, online, renew, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
@@ -47,7 +47,7 @@ export function createReview({ tell, online, go, part }) {
       const got = obj(await get('/api/library/hand?' + new URLSearchParams({ id: want }), undefined, now))
       const hand = { ...obj(got.hand), id: want }, frames = arr(got.frames).map(obj).map((f) => ({ ...f, hand: num(f.hand) > 0 ? f.hand : 1 })), key = JSON.stringify([want, frames, nameOf(hand)]), fresh = obj(data?.hand).id !== want      // a hand from a text can have no number, but the table lays cards only for one that has
       if (!frames.length) throw new AppError('no-frames', 'This hand cannot be shown step by step.')
-      data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, ''); if (fresh) still = elsewhere()
+      data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, ''); if (fresh) { still = elsewhere(); tops = {}; scroll.scrollTop = 0 }
       decisions.set(data, fresh); notes.set(hand, fresh)
       if (key !== drawn) { const { at } = player; drawn = key; player.set({ title: nameOf(hand), frames, label: num(hand.table) && num(hand.hand) ? null : GAME[hand.kind] || 'Hand' }); if (!fresh && at) player.go(at) }
       if (wanted !== null) { toStep(wanted); wanted = null }
@@ -56,12 +56,12 @@ export function createReview({ tell, online, go, part }) {
   }
 
   function draw() {
-    const has = !!data, beside = has && part('hands')?.beside(data.hand.id) || {}
+    const has = !!data, beside = has && part('hands')?.beside(data.hand.id) || {}, now = has ? view : 'calculations'; if (now !== seen) tops[seen] = scroll.scrollTop
     show(none, !has); put(words, id && !problem.textContent ? 'The hand is opened.' : 'Choose a hand in the list. Then you can go through it step by step, and the solver can review every decision.'); show(problem, !!problem.textContent); attr(node, 'data-none', !has); put(told, has ? data.notes.join(' ') : ''); show(told, !!told.textContent)
-    show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === (has ? view : 'calculations'))
+    show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === now)
     for (const box of tabs.querySelectorAll('input')) { const yes = box.value === view; if (box.checked !== yes) box.checked = yes }
     if (has) { player.reach({ previous: !!beside.previous, next: !!beside.next }); const yes = data.hand.star === true; setIcon(star.firstChild, yes ? 'starred' : 'star'); attr(star, 'aria-pressed', String(yes)); attr(star, 'aria-label', 'Star: ' + nameOf(data.hand)) }
-    enable()
+    enable(); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0 } if (now === 'review') decisions.shown()
   }
   function enable() { able(star, online()); decisions.enable(); notes.enable(); kept.enable() }
   draw()
@@ -83,10 +83,10 @@ export function createReview({ tell, online, go, part }) {
 
 /** toStep(step): puts the table right after this decision. go(part, what): leads to another part of the library. */
 function createDecisions({ tell, online, toStep, go }) {
-  let data = null, whose = '', now = -1, job = null, closed = null, rows = []      // whose: 'all' or a seat; now: the last step that has happened on the table; closed: the step whose decision was closed by hand
+  let data = null, whose = '', now = -1, job = null, closed = null, rows = [], missed = false      // whose: 'all' or a seat; now: the last step that has happened on the table; closed: the step whose decision was closed by hand; missed: another decision was opened while nobody could see it
   const who = el('select', { id: 'review-seat', onchange: () => { whose = who.value; draw() } }), version = el('select', { id: 'review-version' }, LEARNED.map((v) => el('option', { value: v }, v)))
   const start = button('Review this hand', () => press(start, async () => { job = str(obj(await post('/api/library/review', { ids: [data.hand.id], seat: whose === 'all' ? 'all' : Number(whose) === data.hand.hero ? 'hero' : Number(whose), version: version.value, ...(given() ? { against: given() } : {}) })).job) || null; enable() }, tell), { id: 'review-start', class: 'btn go', 'data-busy': 'Starting' })
-  const worst = button('Show the largest mistake', () => toStep(data.review.worst.step), { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
+  const worst = button('Show the largest mistake', () => { closed = null; bring(data.review.worst.step); opened()?.deed.focus({ preventScroll: true }) }, { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
   const sum = el('dl', { class: 'figures' }, fact('Score'), fact('Lost'), fact('Decisions')), about = el('p', { class: 'hint' }), first = el('div', { class: 'first-review' }, el('h3', {}, 'This hand was not reviewed yet'), el('p', {}, 'The solver looks at every decision once more, with more time than at a table, and compares what was done with the other choices.'))
   const list = el('div', { class: 'deeds', role: 'group', 'aria-label': 'The decisions of the hand' }), walk = walkable(list, '.deed', '', (b) => b.hasAttribute('aria-current')), nobody = el('p', { class: 'empty', hidden: true }, 'No cards of the players are known in this hand, so the solver cannot judge a decision.'), estimates = el('p', { class: 'hint' }, 'All values are estimates. They depend on what the solver assumes about the cards of the others.'), missing = el('p', { class: 'hint' })
   const options = el('div', { class: 'review-options' }, field('Whose decisions', who), field('Solver', version), el('div', { class: 'row' }, start, worst)), others = createOthers('Hands that you give a player count at every decision of this hand, whatever the player did before. For a single decision use "What if".'), node = el('div', { class: 'study-view' }, first, sum, about, missing, options, others.node, nobody, list, estimates), given = () => { const x = others.rivals.value(); return x.ranges || x.styles }
@@ -94,7 +94,14 @@ function createDecisions({ tell, online, toStep, go }) {
   const players = () => arr(data.hand.players).map(obj), known = () => players().filter((p) => arr(p.cards).length === 2), judged = () => { const r = data.review; return new Map(arr(obj(r).decisions).map(obj).map((d) => [d.step, d])) }
   const entries = () => [...list.known?.values() ?? []].flatMap((s) => [...s.rows.known?.values() ?? []])
   /** The decision that belongs to the step on the table: the last one that has happened. */
-  const current = () => rows.filter((d) => d.step <= now).at(-1)?.step ?? null
+  const current = () => rows.filter((d) => d.step <= now).at(-1)?.step ?? null, opened = () => entries().find((x) => x.d.step === current())
+  /** The decision that is open comes into view. asked: the user wants to see it, so where nothing but the page scrolls (in a low or narrow window) the page may do that. A step on the table leaves the table where it is. */
+  function look(asked) {
+    const row = opened(), home = list.closest('.scroll'); missed = !list.checkVisibility(); if (!row || missed) return
+    if (home.scrollHeight <= home.clientHeight + 1) { if (asked) row.node.scrollIntoView({ block: 'start' }); return }
+    const box = home.getBoundingClientRect(), { top } = row.node.getBoundingClientRect(); if (top < box.top + 40 || top > box.bottom - 200) home.scrollTop += top - box.top - 40
+  }
+  function bring(step) { toStep(step); draw(); if (closed === null) look(true) }
 
   function draw() {
     if (!data) return
@@ -119,7 +126,7 @@ function createDecisions({ tell, online, toStep, go }) {
 
   function create() {
     const mark = icon('off', 'mark'), did = el('span', { class: 'did' }), says = el('span', { class: 'deed-word' }), points = el('span', { class: 'points' }), more = createMore({ tell, online, go, hand: () => data.hand, name: () => nameOf(data.hand) + ': ' + did.textContent })
-    const row = { mark, did, says, points, more, deed: el('button', { type: 'button', class: 'deed', onclick: () => { closed = row.d.step === current() && closed !== row.d.step ? row.d.step : null; toStep(row.d.step); draw() } }, mark, did, says, points) }
+    const row = { mark, did, says, points, more, deed: el('button', { type: 'button', class: 'deed', onclick: () => { closed = row.d.step === current() && closed !== row.d.step ? row.d.step : null; bring(row.d.step) } }, mark, did, says, points) }
     return Object.assign(row, { node: el('li', {}, row.deed, more.node) })
   }
   function fill(row, d, j, size) {
@@ -141,10 +148,11 @@ function createDecisions({ tell, online, toStep, go }) {
     },
     /** Another step is on the table. The keyboard goes along when it stood in the decision before. */
     at(step) {
-      if (step === now) return; const had = list.contains(document.activeElement); now = step; closed = null; draw(); const row = entries().find((x) => x.d.step === current()), home = list.closest('.scroll')
+      if (step === now) return; const had = list.contains(document.activeElement); now = step; closed = null; draw(); const row = opened()
       if (had && row && !row.node.contains(document.activeElement)) row.deed.focus({ preventScroll: true })
-      if (row && home?.checkVisibility() && home.scrollHeight > home.clientHeight + 1) { const box = home.getBoundingClientRect(), r = row.node.getBoundingClientRect(); if (r.top < box.top + 40 || r.top > box.bottom - 200) home.scrollTop += r.top - box.top - 40 }      // only the panel scrolls, so the table stays where it is
+      look()
     },
+    shown() { if (missed) look() },
     follow(library) { others.follow(library); const { last } = library; if (job && obj(library.job).id !== job && (obj(last).id === job || !library.job)) { job = null; enable() } for (const row of entries()) row.more.follow(library) },
     close: () => entries().some((row) => row.more.close()),
   }
@@ -163,14 +171,14 @@ function createMore({ tell, online, go, hand, name }) {
 
   function make() {
     const judgement = new Judgement(), values = new Values(), others = new Holding(), compare = button('Compare the solvers', () => press(compare, async () => { job = str(obj(await post('/api/library/compare', { id: hand().id, step: d.step })).job) || null; looked = null; draw() }, tell), { 'data-busy': 'Starting' })
-    const wait = el('p', { class: 'hint', role: 'status' }), side = new Result(), sideKeep = createKeeper({ tell, online }), sideBox = el('div', { class: 'outcome-box', hidden: true }, el('h4', {}, 'The versions of the solver side by side'), side.node, sideKeep.node)
-    const act = el('select', { onchange: () => draw() }), size = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), sizeName = el('span'), sizeField = el('label', { class: 'one' }, sizeName, size), hint = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), other = new Result(), otherKeep = createKeeper({ tell, online }), otherSays = el('p', { class: 'hint' }), otherBox = el('div', { class: 'outcome-box', hidden: true }, otherSays, other.node, otherKeep.node), others2 = createOthers('', () => say(''))
+    const wait = el('p', { class: 'hint', role: 'status' }), side = new Result(), sideKeep = createKeeper({ tell, online }), sideBox = el('div', { class: 'outcome-box', hidden: true }, el('h4', { tabindex: '-1' }, 'The versions of the solver side by side'), side.node, sideKeep.node)
+    const act = el('select', { onchange: () => draw() }), size = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), sizeName = el('span'), sizeField = el('label', { class: 'one' }, sizeName, size), hint = el('p', { class: 'hint' }), wrong = el('p', { class: 'problem', role: 'alert', hidden: true }), other = new Result(), otherKeep = createKeeper({ tell, online }), otherName = el('h4', { tabindex: '-1' }), otherSays = el('p', { class: 'hint' }), otherBox = el('div', { class: 'outcome-box', hidden: true }, otherName, otherSays, other.node, otherKeep.node), others2 = createOthers('', () => say(''))
     const calculate = button('Calculate', () => press(calculate, () => ask(), say), { 'data-busy': 'Calculating' }), form = el('div', { class: 'what-if', hidden: true }, el('form', { class: 'review-options', onsubmit: (e) => { e.preventDefault(); if (!calculate.disabled) calculate.click() } }, field('Another choice', act), sizeField, calculate), hint, others2.node, wrong, otherBox)
     const what = button('What if …', () => { show(form, form.hidden); attr(what, 'aria-expanded', String(!form.hidden)); if (!form.hidden) act.focus() }, { 'aria-expanded': 'false' }); comma(size); size.addEventListener('input', () => say(''))
     const say = (words, amount) => { put(wrong, words); show(wrong, !!words); attr(size, 'aria-invalid', amount ? 'true' : null) }      // amount: it is the reason
     const here = () => ({ id: hand().id, step: d.step }), explore = button('What to do with every hand here', () => go('explorer', here())), practise = button('Practise this', () => go('training', { from: here() }))
     const notes = el('p', { class: 'hint' }); node.append(judgement.node, values.node, others.node, notes, el('div', { class: 'row' }, compare, what, explore, practise), wait, sideBox, form)
-    made = { explore, practise, others2, otherSays, judgement, values, others, notes, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
+    made = { explore, practise, others2, otherName, otherSays, judgement, values, others, notes, compare, wait, side, sideKeep, sideBox, act, size, sizeName, sizeField, hint, other, otherKeep, otherBox, calculate, form, what, say }
     const { legal, currentBet, pot, toCall } = d, chips = about.size, least = num(obj(legal).minRaiseTo) ?? 0, most = num(obj(legal).maxRaiseTo) ?? 0, like = Math.round((num(currentBet) ?? 0) + (num(pot) ?? 0) + (num(toCall) ?? 0)), start = Math.max(least, Math.min(most, like === d.amount ? Math.round(like * 0.6) : like))      // at first a bet as large as the pot
     act.append(...[...(obj(legal).canCheck ? [['check', 'Check']] : [['fold', 'Fold'], ['call', 'Call ' + bb(obj(legal).callAmount, chips) + BB]]), ...(obj(legal).canRaise ? [['raise', about.bet ? 'Bet' : 'Raise'], ...(least < most ? [['all-in', 'All-in, ' + bb(most, chips) + BB]] : [])] : [])].map(([v, w]) => el('option', { value: v }, w)))
     if (obj(legal).canRaise) { act.value = 'raise'; size.value = plain(start / chips) }
@@ -188,15 +196,20 @@ function createMore({ tell, online, go, hand, name }) {
     const idea = chosen(); if (typeof idea === 'string') { made.say(idea, true); made.size.focus(); return }
     // what was played is valued too, so that both can be compared. 1 stands for a call
     const { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), { rivals } = made.others2, given = rivals.value(), as = rivals.words(), got = obj(await post('/api/library/answer', { id: hand().id, step: d.step, version: NEWEST, effort: 3, also: [...new Set(also)], ...(as ? { spot: given } : {}) }, 60000, still))
-    const on = { ...about, idea }; made.other.update(got, on); put(made.otherSays, as && 'Calculated with these others: ' + as + '.'); show(made.otherSays, !!as); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + toDo(idea, on).slice(3) + '. ' + (as && 'The others: ' + as + '. ') + compared(arr(got.answers)[0], on)); show(made.otherBox, true)
+    const on = { ...about, idea }, asked = toDo(idea, on).slice(3); made.other.update(got, on); put(made.otherName, 'What if: ' + asked); put(made.otherSays, as && 'Calculated with these others: ' + as + '.'); show(made.otherSays, !!as); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + asked + '. ' + (as && 'The others: ' + as + '. ') + compared(arr(got.answers)[0], on)); show(made.otherBox, true); bring(made.otherBox, true)
+  }
+  /** What was asked for is there: as much of it as possible comes into view, and the keyboard goes to its heading. Who is writing keeps the field, and then only something they wait for at this moment (waits) moves the panel. */
+  function bring(box, waits) {
+    const at = document.activeElement, free = at === document.body || (node.contains(at) && !at.matches('input, select, textarea')); if (!box.checkVisibility() || !(free || waits)) return
+    box.scrollIntoView({ block: 'nearest' }); if (free) box.firstChild.focus({ preventScroll: true })
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
   async function fetchIt(key) {
-    const want = job; fetching = true; looked = key
+    const want = job; let there = false; fetching = true; looked = key
     try {
       const got = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: want }))); if (job !== want) return
-      if (!got.job) { job = null; made.side.update(got, about); made.sideKeep.set(got, name()); show(made.sideBox, true) }
-    } catch (e) { if (job === want) { if (e.code === 'no-answer') looked = null; else job = null } if (!(e instanceof AppError)) console.error(e) } finally { fetching = false; draw() }
+      if (!got.job) { job = null; made.side.update(got, about); made.sideKeep.set(got, name()); show(made.sideBox, true); there = true }
+    } catch (e) { if (job === want) { if (e.code === 'no-answer') looked = null; else job = null } if (!(e instanceof AppError)) console.error(e) } finally { fetching = false; draw(); if (there) bring(made.sideBox) }
   }
   function draw() {
     if (!made) return; const { act } = made, raise = act.value === 'raise', [least, most] = range()

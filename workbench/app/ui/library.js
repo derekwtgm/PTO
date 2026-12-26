@@ -31,7 +31,7 @@ export function createLibrary({ tell, online, goTo }) {
     for (const [name, part] of Object.entries(parts)) { show(part.node, name === to); part.show?.(open && there && name === to) }
     if (open && there) parts[to].update?.(state)
   }
-  function go(name, what) { turn(name); parts[name]?.open?.(what) }
+  function go(name, what) { turn(name); bar.scrollIntoView({ block: 'start' }); parts[name]?.open?.(what) }      // where the page scrolls it still is where the part before was read
   return {
     go,
     show(yes) { open = yes; turn(at) },
