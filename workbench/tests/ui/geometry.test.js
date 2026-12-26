@@ -9,20 +9,20 @@ registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ?
 let T, K
 before(async () => { T = await import('../../app/ui/table.js'); K = await import('../../app/ui/kit.js') })
 
-const PLATE = { w: 8.9, h: 3.75 }, MIDDLE = { w: 10.6, h: 4.3 }      // em, as in app.css
+const PLATE = { w: 8.9, h: 3.75, named: 4.85 }, MIDDLE = { w: 10.6, h: 4.3 }      // em, as in app.css; named: with a line for the name of the player
 /** Free width and height of the grid at the three window sizes, without and with a message line, and the letter size there. */
 const ROOM = { '1366x768': [1330, 590, 14.07], '1366x768 with a message': [1330, 546, 14.07], '1920x1080': [1880, 836, 16], '1920x1080 with a message': [1880, 786, 16], '3072x1728': [3022, 1428, 20], '3072x1728 with a message': [3022, 1378, 20] }
 
 /** The boxes of a table: every seat and the middle, for a free area of w x h px. */
-function boxes(shape, seats, w, h, em) {
-  const o = T.oval(shape, seats, w, h, em), at = T.places(shape, seats, o.w, o.h, em)
+function boxes(shape, seats, w, h, em, named) {
+  const o = T.oval(shape, seats, w, h, em, named), at = T.places(shape, seats, o.w, o.h, em, named), high = named ? PLATE.named : PLATE.h
   assert.equal(at.length, seats)
-  return { o, seats: at.map(([x, y]) => ({ l: x - PLATE.w * em / 2, r: x + PLATE.w * em / 2, t: y - PLATE.h * em / 2, b: y + PLATE.h * em / 2, x, y })), middle: { l: (o.w - MIDDLE.w * em) / 2, r: (o.w + MIDDLE.w * em) / 2, t: (o.h - MIDDLE.h * em) / 2, b: (o.h + MIDDLE.h * em) / 2 } }
+  return { o, seats: at.map(([x, y]) => ({ l: x - PLATE.w * em / 2, r: x + PLATE.w * em / 2, t: y - high * em / 2, b: y + high * em / 2, x, y })), middle: { l: (o.w - MIDDLE.w * em) / 2, r: (o.w + MIDDLE.w * em) / 2, t: (o.h - MIDDLE.h * em) / 2, b: (o.h + MIDDLE.h * em) / 2 } }
 }
 const touch = (a, b) => a.l < b.r - 0.01 && b.l < a.r - 0.01 && a.t < b.b - 0.01 && b.t < a.b - 0.01
 
-function checkTable(shape, seats, w, h, em, where) {
-  const b = boxes(shape, seats, w, h, em)
+function checkTable(shape, seats, w, h, em, where, named = false) {
+  const b = boxes(shape, seats, w, h, em, named)
   b.seats.forEach((s, i) => {
     assert.ok(s.l > -0.6 && s.t > -0.6 && s.r < b.o.w + 0.6 && s.b < b.o.h + 0.6, where + ': seat ' + i + ' stands outside')
     for (let k = i + 1; k < b.seats.length; k++) assert.ok(!touch(s, b.seats[k]), where + ': seats ' + i + ' and ' + k + ' overlap')
@@ -35,14 +35,14 @@ function checkTable(shape, seats, w, h, em, where) {
 
 test('no seat covers another seat or the shared cards, for 1 to 10 players in both shapes and many sizes', () => {
   let n = 0
-  for (const shape of ['wide', 'tall']) for (let seats = 1; seats <= (shape === 'tall' ? 8 : 10); seats++) {
-    const need = T.needs(shape, seats)
+  for (const named of [false, true]) for (const shape of ['wide', 'tall']) for (let seats = 1; seats <= (shape === 'tall' ? 8 : 10); seats++) {
+    const need = T.needs(shape, seats, true, named)
     for (const em of [10.4, 14, 20, 33]) for (const [fx, fy] of [[1, 1], [1.3, 1], [1, 1.4], [2.5, 1], [1, 2.5], [1.7, 1.7]]) {
       const w = (need.w - 1.3) * em * fx, h = (need.h - 2.1 - 2.1 - 0.3) * em * fy
-      checkTable(shape, seats, w, h, em, shape + ', ' + seats + ' seats, ' + w.toFixed(0) + 'x' + h.toFixed(0) + ' px, em ' + em); n++
+      checkTable(shape, seats, w, h, em, shape + ', ' + seats + ' seats, ' + w.toFixed(0) + 'x' + h.toFixed(0) + ' px, em ' + em + (named ? ', named' : ''), named); n++
     }
   }
-  assert.ok(n > 300)
+  assert.ok(n > 600)
 })
 
 test('1 to 10 tables fill the window without scrolling at the three window sizes, with readable letters', () => {
@@ -56,16 +56,29 @@ test('1 to 10 tables fill the window without scrolling at the three window sizes
   }
 })
 
+test('the names of the players get a line where the letters stay readable and the values of the choices keep their place', () => {
+  const with_ = {}
+  for (const [name, [w, h, rem]] of Object.entries(ROOM)) for (const seats of [2, 3, 6, 8]) for (let n = 1; n <= 10; n++) {
+    const p = T.plan(n, seats, w, h, rem, null, true), bare = T.plan(n, seats, w, h, rem), where = name + ', ' + n + ' tables, ' + seats + ' seats', gap = 0.8 * rem
+    assert.equal(bare.named, false); if (!p.named) { assert.deepEqual(p, bare, where); continue }
+    if (seats === 8) (with_[name] ||= []).push(n)
+    assert.equal(p.height, null, where + ' has to scroll'); assert.ok(p.em >= 10.4, where + ': letters of ' + p.em.toFixed(1) + ' px'); if (bare.why !== 'none') assert.notEqual(p.why, 'none', where + ': the values are gone')
+    const cw = (w - gap * (p.cols - 1)) / p.cols - (p.why === 'side' ? 20 * rem : 0), ch = (h - gap * (p.rows - 1)) / p.rows - (p.why === 'below' ? 15.4 * rem : 0), need = T.needs(p.shape, seats, true, true)
+    assert.ok(need.w * p.em <= cw + 0.01 && need.h * p.em <= ch + 0.01, where + ' does not fit'); checkTable(p.shape, seats, cw - 1.3 * p.em, ch - 4.2 * p.em, p.em, where, true)
+  }
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; assert.deepEqual([with_['1366x768'], with_['1920x1080'], with_['3072x1728']], [[1, 2, 3, 5, 6], all, all], 'the other tables show signs instead')
+})
+
 test('one to four tables also show the values of the choices, at least on a large window', () => {
   const [w, h, rem] = ROOM['3072x1728']
   for (const n of [1, 2, 4]) assert.notEqual(T.plan(n, 8, w, h, rem).why, 'none', n + ' tables')
 })
 
 test('a message line that comes and goes does not turn the tables around', () => {
-  const form = (p) => [p.cols, p.shape, p.why]
-  for (const base of ['1366x768', '1920x1080', '3072x1728']) for (let n = 1; n <= 10; n++) for (const seats of [6, 8]) {
-    const [w, h, rem] = ROOM[base], [w2, h2] = ROOM[base + ' with a message'], where = base + ', ' + n + ' tables, ' + seats + ' seats'
-    const calm = T.plan(n, seats, w, h, rem), told = T.plan(n, seats, w2, h2, rem, calm), again = T.plan(n, seats, w, h, rem, told)
+  const form = (p) => [p.cols, p.shape, p.why, p.named]
+  for (const names of [false, true]) for (const base of ['1366x768', '1920x1080', '3072x1728']) for (let n = 1; n <= 10; n++) for (const seats of [6, 8]) {
+    const [w, h, rem] = ROOM[base], [w2, h2] = ROOM[base + ' with a message'], where = base + ', ' + n + ' tables, ' + seats + ' seats' + (names ? ' with names' : '')
+    const calm = T.plan(n, seats, w, h, rem, null, names), told = T.plan(n, seats, w2, h2, rem, calm, names), again = T.plan(n, seats, w, h, rem, told, names)
     // one exception: nine tables on the smallest window, where the letters would become too small to read
     if (!(n === 9 && base === '1366x768')) assert.deepEqual(form(told), form(calm), where + ' turn when the message comes')
     assert.deepEqual(form(again), form(told), where + ' turn when the message goes')
@@ -75,7 +88,7 @@ test('a message line that comes and goes does not turn the tables around', () =>
 test('a window that is too small gives a page to scroll, not tiny letters', () => {
   for (const [w, h] of [[900, 500], [1330, 400], [700, 900], [500, 1200]]) { const p = T.plan(10, 8, w, h, 14); assert.ok(p.height > 0 && p.em >= 10.4 && p.cols * p.rows >= 10, w + 'x' + h); assert.ok(p.height * p.rows + 0.8 * 14 * (p.rows - 1) > h, w + 'x' + h + ' would not need to scroll') }
   // sizes that make no sense (a window that is being closed) must not end in an error
-  for (const [w, h] of [[1, 1], [0, 0], [50, 2000]]) assert.ok(T.plan(10, 8, w, h, 14).cols >= 1)
+  for (const [w, h] of [[1, 1], [0, 0], [50, 2000]]) for (const names of [false, true]) assert.ok(T.plan(10, 8, w, h, 14, null, names).cols >= 1)
 })
 
 test('numbers are written the same way everywhere', () => {

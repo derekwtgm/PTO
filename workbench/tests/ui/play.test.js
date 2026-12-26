@@ -114,25 +114,29 @@ ui('speed can be changed while playing', { scene: 'playing', tables: 4 }, async 
   for (const s of ['relaxed', 'fast', 'max', 'normal']) { await d.page.click('#run-speed label:has(input[value=' + s + '])'); await d.page.waitForFunction((x) => document.querySelector('#run-speed input:checked').value === x, s); await d.drawn(); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/session/speed', query: {}, body: { speed: s } }) }
 })
 
+/** Folding, checking or calling, then the bets by their size: the page shows them in this order, however the solver lists them. */
+const bySize = (choices) => [...choices].sort((a, b) => (a.type === 'raise') - (b.type === 'raise') || (b.type === 'fold') - (a.type === 'fold') || a.amount - b.amount)
+
 ui('a table in detail: the values of all choices, the facts, the actions of the hand', { scene: 'playing', tables: 4 }, async (d) => {
   await d.page.click('#grid .table >> nth=2'); assert.equal(await d.$('detail').isVisible(), true)
   assert.equal(await d.page.evaluate(() => document.activeElement.id), 'detail')
   for (let round = 0; round < 8; round++) {
-    d.f.advance(2); d.f.push(); await d.drawn()
-    const t = d.f.state().tables[2], x = t.decision, rows = await d.page.evaluate(() => [...document.querySelectorAll('.detail-side .choices li')].map((r) => ({ name: r.querySelector('.name').textContent, value: r.querySelector('.value').textContent, chosen: r.hasAttribute('data-chosen'), tick: getComputedStyle(r.querySelector('.icon')).visibility, bar: r.querySelector('.track i').getBoundingClientRect().width, left: r.querySelector('.track i').getBoundingClientRect().left, axis: r.querySelector('.track u').getBoundingClientRect().left, track: r.querySelector('.track').getBoundingClientRect().width })))
-    assert.equal(rows.length, x.choices.length)
-    const low = Math.min(0, ...x.choices.map((c) => c.ev)), span = Math.max(0, ...x.choices.map((c) => c.ev)) - low || 1
-    x.choices.forEach((c, i) => {
+    d.f.advance(2); d.f.push(); await d.drawn(); const more = d.page.locator('.detail .decision .rest[aria-expanded=false]'); if (await more.isVisible()) await more.click()      // more than eight: asked for once, all of them stay
+    const t = d.f.state().tables[2], x = t.decision, choices = bySize(x.choices), rows = await d.page.evaluate(() => [...document.querySelectorAll('.detail-side .choices li')].map((r) => ({ name: r.querySelector('.name').textContent, value: r.querySelector('.value').textContent, chosen: r.hasAttribute('data-chosen'), tick: getComputedStyle(r.querySelector('.icon')).visibility, bar: r.querySelector('.track i').getBoundingClientRect().width, left: r.querySelector('.track i').getBoundingClientRect().left, axis: r.querySelector('.track u').getBoundingClientRect().left, track: r.querySelector('.track').getBoundingClientRect().width })))
+    assert.equal(rows.length, choices.length)
+    // there is room for the bars and for the thin lines that tell how sure each estimate is
+    const low = Math.min(0, ...choices.map((c) => c.ev - c.se)), span = Math.max(0, ...choices.map((c) => c.ev + c.se)) - low || 1
+    choices.forEach((c, i) => {
       const r = rows[i], text = Math.abs(c.ev).toFixed(2)
       assert.equal(r.value, text === '0.00' ? text : (c.ev > 0 ? '+' : '−') + text); assert.equal(r.chosen, c.chosen); assert.equal(r.tick, c.chosen ? 'visible' : 'hidden')
       assert.match(r.name, { fold: /^Fold$/, check: /^Check$/, call: /^Call$/, raise: first(x) ? /^(Bet|All-in) / : /^(Raise to|All-in) / }[c.type]); if (c.type === 'raise') assert.ok(r.name.endsWith(' ' + size(c.amount, x.bb)))
       assert.ok(Math.abs(r.bar - Math.abs(c.ev) / span * r.track) < 1.5, 'length of the bar'); assert.ok(Math.abs((c.ev >= 0 ? r.left : r.left + r.bar) - r.axis) < 1.5, 'the bar starts at the line for zero')
     })
     assert.equal(await d.page.locator('.detail .tag', { hasText: 'Close decision' }).isVisible(), x.close); assert.equal(await d.page.locator('.detail .tag', { hasText: 'Rare situation' }).isVisible(), !x.learned)
-    const facts = await d.text('.detail .facts'); assert.ok(facts.includes(x.ms + ' ms, of which the solver needed ' + x.solverMs + ' ms')); assert.ok(facts.includes(x.samples.toLocaleString('en-US')))
+    const facts = await d.text('.detail .facts'); assert.ok(facts.includes(x.ms + ' ms, of which the solver needed ' + x.solverMs + ' ms')); if (x.samples) assert.ok(facts.includes(x.samples.toLocaleString('en-US')))
+    await d.says('.detail-side .unit', 'Expected gain in big blinds, compared with folding' + (x.learned ? '. Taken: how often it chooses this now. Learned: how often it would by heart, before calculating.' : ', and how often it is taken'))
     assert.equal(await d.page.locator('.detail .story li').count(), t.actions.length); if (t.result) assert.equal(await d.text('.detail .outcome'), t.result.text)
   }
-  await d.says('.detail-side .unit', 'Expected gain in big blinds, compared with folding, and how often it is taken')
   await d.page.click('.others button >> nth=0'); await d.says('.detail .table-name', 'Table 1'); assert.equal(await d.page.locator('.pick[aria-pressed=true]').innerText(), '1')
   await d.page.click('.detail-back'); assert.equal(await d.$('detail').isVisible(), false); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Table 1')
   await d.scene('playing', { tables: 1, mode: 'tournament', payouts: 'top3' }); await d.says('.detail-side .unit', 'Expected share of the prize pool in percent'); await d.says('.detail .tour', /Tournament 1, level \d+\. Blinds [\d,]+\/[\d,]+, ante [\d,]+ from everybody\. \d of 8 players left\./); assert.equal(await d.page.locator('.detail-back').isVisible(), false)
@@ -299,7 +303,7 @@ ui('screen readers hear important changes, and every picture has words', { scene
   await d.page.click('#do-pause'); await d.says('#spoken', 'Paused. You pressed Pause.'); await d.page.click('#do-resume'); await d.says('#spoken', '2 tables playing.')
   assert.equal(await d.page.getByRole('button', { name: /EMERGENCY STOP/ }).count(), 1); assert.equal(await d.page.getByRole('tab').count(), 8); assert.equal(await d.page.getByRole('tab', { selected: true }).count(), 1)
   assert.equal(await d.page.getByRole('button', { name: 'Table 2, open in detail' }).count(), 1); assert.match(await d.page.locator('.seat .sr').first().textContent(), /stack [\d.]+.BB/)
-  await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /^(Fold|Check|Call|Bet .+|Raise to .+|All-in .+): ([+−]\d+\.\d\d|0\.00) big blinds, taken \d+ of 100 times, chosen$/)
+  await d.page.click('#grid .table >> nth=0'); assert.match(await d.page.locator('.detail .choices li[data-chosen]').getAttribute('aria-label'), /^(Fold|Check|Call|Bet .+|Raise to .+|All-in .+): ([+−]\d+\.\d\d|0\.00) big blinds, (give or take \d+\.\d\d, )?taken \d+ of 100 times, learned \d+, chosen$/)
 })
 
 ui('missing, unknown and wrong data never break the page', { scene: 'playing', tables: 4, allow: /^warning: Could not show / }, async (d) => {

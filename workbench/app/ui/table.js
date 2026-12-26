@@ -4,23 +4,26 @@ import { Choices, sentence, earlier } from './decision.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
 
-const PLATE = { w: 8.9, h: 3.75 }, MIDDLE = { w: 10.6, h: 4.3 }, HEAD = 2.1, FOOT = 2.1, EDGE = 1.3, SLACK = 0.3, GAP = 0.4, SPACE = 0.8
+// named: the height of a seat with a line for the name of its player.
+const PLATE = { w: 8.9, h: 3.75, named: 4.85 }, MIDDLE = { w: 10.6, h: 4.3 }, HEAD = 2.1, FOOT = 2.1, EDGE = 1.3, SLACK = 0.3, GAP = 0.4, SPACE = 0.8
 /** Seats above, beside and below the board. Wide: one seat on each side of the board. Tall: the board has a row for itself. */
 const WIDE = { 1: [1, 0, 0], 2: [0, 2, 0], 3: [0, 2, 1], 4: [1, 2, 1], 5: [1, 2, 2], 6: [2, 2, 2], 7: [2, 2, 3], 8: [3, 2, 3], 9: [3, 2, 4], 10: [4, 2, 4] }
 const TALL = { 1: [[], [1]], 2: [[1], [1]], 3: [[1], [2]], 4: [[2], [2]], 5: [[1, 2], [2]], 6: [[1, 2], [2, 1]], 7: [[2, 2], [2, 1]], 8: [[2, 2], [2, 2]] }
 
+const high = (named) => (named ? PLATE.named : PLATE.h)
+
 /** The smallest free area for the seats, in em. */
-function area(shape, seats) {
-  if (shape === 'tall') { const [up, down] = TALL[seats] || TALL[8], rows = Math.max(up.length, down.length); return { w: 2 * PLATE.w + GAP, h: 2 * rows * (PLATE.h + GAP) + MIDDLE.h } }
+function area(shape, seats, named) {
+  if (shape === 'tall') { const [up, down] = TALL[seats] || TALL[8], rows = Math.max(up.length, down.length); return { w: 2 * PLATE.w + GAP, h: 2 * rows * (high(named) + GAP) + MIDDLE.h } }
   const [top, sides, bottom] = WIDE[Math.min(10, Math.max(1, seats))], most = Math.max(top, bottom)
-  return { w: Math.max(most * PLATE.w + (most - 1) * GAP, (sides ? 2 * PLATE.w + 2 * SPACE : 0) + MIDDLE.w), h: (most ? 2 * (PLATE.h + GAP) : 0) + Math.max(PLATE.h, MIDDLE.h) }      // the board is always in the middle, also when only one side has seats
+  return { w: Math.max(most * PLATE.w + (most - 1) * GAP, (sides ? 2 * PLATE.w + 2 * SPACE : 0) + MIDDLE.w), h: (most ? 2 * (high(named) + GAP) : 0) + Math.max(high(named), MIDDLE.h) }      // the board is always in the middle, also when only one side has seats
 }
 /** The smallest whole table with its two lines of text, in em. */
-export function needs(shape, seats, foot = true) { const a = area(shape, seats); return { w: a.w + EDGE, h: a.h + HEAD + (foot ? FOOT : EDGE / 2) + SLACK } }
+export function needs(shape, seats, foot = true, named = false) { const a = area(shape, seats, named); return { w: a.w + EDGE, h: a.h + HEAD + (foot ? FOOT : EDGE / 2) + SLACK } }
 
 /** The part of w x h px that the oval uses: a table is neither a long corridor nor a tower. More room stays free around it. */
-export function oval(shape, seats, w, h, em) {
-  const least = area(shape, seats), [flat, high] = shape === 'tall' ? [1.05, 1.5] : [2.15, 0.66]
+export function oval(shape, seats, w, h, em, named = false) {
+  const least = area(shape, seats, named), [flat, high] = shape === 'tall' ? [1.05, 1.5] : [2.15, 0.66]
   return { w: Math.min(w, Math.max(h * flat, least.w * em)), h: Math.min(h, Math.max(w * high, least.h * em)) }
 }
 
@@ -28,8 +31,8 @@ export function oval(shape, seats, w, h, em) {
  * Centre of every seat in px, clockwise from the bottom, for a free area of w x h px and a letter size of em px.
  * The seats follow the edge of the table; when there is more room than needed they spread out.
  */
-export function places(shape, seats, w, h, em) {
-  const pw = PLATE.w * em, ph = PLATE.h * em, gap = GAP * em, mid = MIDDLE.h * em, out = [], reach = Math.max(0, (w - pw) / 2), x = (dx) => w / 2 + dx
+export function places(shape, seats, w, h, em, named = false) {
+  const pw = PLATE.w * em, ph = high(named) * em, gap = GAP * em, mid = MIDDLE.h * em, out = [], reach = Math.max(0, (w - pw) / 2), x = (dx) => w / 2 + dx
   if (shape === 'tall') {
     const [up, down] = TALL[seats] || TALL[8], band = (h - mid) / 2 - gap      // band: free height above and below the board
     const row = (k, rows) => ph / 2 + (rows > 1 ? k * Math.max(ph + gap, (band - ph) / (rows - 1)) : 0)
@@ -60,13 +63,14 @@ export function turned(at, w, you) {
   return at.map((_, i) => at[(i + low - you + at.length) % at.length])
 }
 
+const LEAST = 10.4, ROOM = 1.06      // px: smaller letters cannot be read. The names of the players come when the letters stay a bit larger than that, and go only below it, so that a line of text more or less changes nothing
 /** One table, drawn as large as its box allows, now and whenever the box changes. Returns the function that fits it again after its seats have changed. */
 export function fitted(box, view) {
   const fit = () => {
     const w = box.clientWidth, h = box.clientHeight, seats = Math.max(2, view.seats.length); if (!w || !h) return
     // the user and one other player: one sits at the bottom, the other one opposite
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), size = (shape) => { const n = needs(shape, seats, false); return Math.min(1.7 * rem, w / n.w, h / n.h) }, shape = seats > 8 || (size('wide') >= size('tall') && !(view.turned && seats === 2)) ? 'wide' : 'tall'
-    view.layout({ em: Math.max(10.4, size(shape)), shape })
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), size = (shape, named = false) => { const n = needs(shape, seats, false, named); return Math.min(1.7 * rem, w / n.w, h / n.h) }, shape = seats > 8 || (size('wide') >= size('tall') && !(view.turned && seats === 2)) ? 'wide' : 'tall'
+    const named = view.names && size(shape, true) >= LEAST * (view.named ? 1 : ROOM); view.layout({ em: Math.max(LEAST, size(shape, named)), shape, named })
   }
   new ResizeObserver(fit).observe(box); return fit
 }
@@ -76,28 +80,32 @@ const SIDE = 20, BELOW = 15.4       // room for the values of eight choices, in 
  * How n tables fill w x h px best: columns, rows, letter size, shape of the tables and whether the values of the choices
  * fit beside or below each table. rem is the letter size of the page. When the tables would get too small to read,
  * they keep a readable size and the page scrolls. now: the plan in use, kept when it is nearly as good, so that a message
- * line that appears or goes away does not turn all tables around.
+ * line that appears or goes away does not turn all tables around. names: the seats have names to show; they get a line for them where the letters stay large enough and the values of the choices keep their place.
  */
-export function plan(n, seats, w, h, rem, now) {
-  const gap = 0.8 * rem, most = (n >= 5 ? 1.32 : n >= 3 ? 1.4 : 1.65) * rem, least = Math.max(10.4, 0.72 * rem)      // smaller letters cannot be read
+export function plan(n, seats, w, h, rem, now, names = false) {
+  const least = Math.max(LEAST, 0.72 * rem), plain = planned(n, seats, w, h, rem, now, false), p = names && planned(n, seats, w, h, rem, now, true)
+  return p && !p.height && (p.why !== 'none' || plain.why === 'none') && p.em >= least * (now && now.named ? 1 : ROOM) ? p : plain
+}
+function planned(n, seats, w, h, rem, now, named) {
+  const gap = 0.8 * rem, most = (n >= 5 ? 1.32 : n >= 3 ? 1.4 : 1.65) * rem, least = Math.max(LEAST, 0.72 * rem)
   let best = null
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols), cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows, empty = cols * rows - n
     for (const shape of seats > 8 ? ['wide'] : ['wide', 'tall']) {
-      const need = needs(shape, seats)
+      const need = needs(shape, seats, true, named)
       for (const why of n <= 4 ? ['none', 'side', 'below'] : ['none']) {
         const em = Math.min(most, (cw - (why === 'side' ? SIDE * rem : 0)) / need.w, (ch - (why === 'below' ? BELOW * rem : 0)) / need.h)
-        const tw = cw - (why === 'side' ? SIDE * rem : 0) - EDGE * em, th = ch - (why === 'below' ? BELOW * rem : 0) - (HEAD + FOOT) * em, o = oval(shape, seats, tw, th, em), full = o.w * o.h / (tw * th)
+        const tw = cw - (why === 'side' ? SIDE * rem : 0) - EDGE * em, th = ch - (why === 'below' ? BELOW * rem : 0) - (HEAD + FOOT) * em, o = oval(shape, seats, tw, th, em, named), full = o.w * o.h / (tw * th)
         const values = why === 'none' ? 0 : em >= 0.9 * rem ? (why === 'side' ? 0.54 : 0.4) : -9
         const score = em / rem + values - empty * 0.08 + full * 0.15 + (shape === 'wide' ? 0.05 : 0) - (em < least ? 9 : 0) + (now && now.cols === cols && now.shape === shape && now.why === why ? 0.15 : 0)
-        if (!best || score > best.score) best = { score, cols, rows, em, shape, why, height: null }
+        if (!best || score > best.score) best = { score, cols, rows, em, shape, why, named, height: null }
       }
     }
   }
   if (best.em < least) {
-    const fits = ['wide', 'tall'].map((shape) => { const need = needs(shape, seats), rows = Math.ceil(n / Math.max(1, Math.floor((w + gap) / (need.w * least + gap)))); return { cols: Math.ceil(n / rows), rows, shape, high: need.h * least } })
+    const fits = ['wide', 'tall'].map((shape) => { const need = needs(shape, seats, true, named), rows = Math.ceil(n / Math.max(1, Math.floor((w + gap) / (need.w * least + gap)))); return { cols: Math.ceil(n / rows), rows, shape, high: need.h * least } })
     const f = fits.reduce((a, b) => b.rows * b.high < a.rows * a.high ? b : a)
-    best = { cols: f.cols, rows: f.rows, em: least, shape: f.shape, why: 'none', height: f.high }
+    best = { cols: f.cols, rows: f.rows, em: least, shape: f.shape, why: 'none', named, height: f.high }
   }
   return best
 }
@@ -148,20 +156,24 @@ class Seat {
   constructor() {
     this.pos = el('b', { class: 'pos' }); this.button = el('i', { class: 'dealer', title: 'Dealer button' }, 'D'); this.stack = el('span', { class: 'stack' })
     this.cards = [new Card(), new Card()]; this.word = el('span', { class: 'word' }); this.amount = el('b', { class: 'amount' }); this.words = el('span', { class: 'sr' }); this.you = el('span', { class: 'you', 'aria-hidden': 'true', hidden: true }, 'You')
-    this.node = el('li', { class: 'seat' }, el('span', { class: 'line', 'aria-hidden': 'true' }, this.pos, this.button, this.stack), el('span', { class: 'line', 'aria-hidden': 'true' }, el('span', { class: 'hole' }, this.cards.map((c) => c.node)), el('span', { class: 'does' }, this.word, this.amount)), this.words, this.you)
+    // Who sits there, and whether the solver has adjusted to this player: in words in a line of their own where the table has room for it, else as small signs that slip out of sight where they do not fit.
+    this.who = el('span'); this.signs = [icon('adjust', 'adjusted'), icon('pawn')]; this.sign = icon('adjust', 'adjusted'); this.small = el('span', { class: 'signs' }, this.signs); this.third = el('span', { class: 'line who', 'aria-hidden': 'true' }, this.who, this.sign)
+    this.node = el('li', { class: 'seat' }, el('span', { class: 'line', 'aria-hidden': 'true' }, this.pos, this.button, this.small, this.stack), el('span', { class: 'line', 'aria-hidden': 'true' }, el('span', { class: 'hole' }, this.cards.map((c) => c.node)), el('span', { class: 'does' }, this.word, this.amount)), this.third, this.words, this.you)
   }
-  update(seat, table, showCards) {
+  /** player: { name, words, practice } or null; used: the solver uses what it knows about this player */
+  update(seat, table, showCards, player = null, used = false) {
     const s = obj(seat), t = obj(table), turn = s.seat === t.actor && !t.result, you = isYou(s.seat, t), held = arr(s.cards), open = showCards || turn || you || (obj(t.result).showdown && !s.folded)
-    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.you, t.straddle, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0].join()
+    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.you, t.straddle, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0, player && player.name, used].join()
     if (key === this.key) return
     this.key = key
+    put(this.who, player ? player.name : ''); show(this.small, used || (player && player.practice)); [used, player && player.practice].forEach((yes, i) => attr(this.signs[i], 'data-off', !yes)); attr(this.sign, 'data-off', !used)
     const name = str(s.position, 'Seat ' + ((num(s.seat) ?? 0) + 1)), [word, amount, tone] = doing(s, t), dealer = s.seat === t.dealer
-    put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', POSITION[name] ? name + ': ' + POSITION[name] : null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
+    put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', [POSITION[name] && name + ': ' + POSITION[name], player && player.words[0].toUpperCase() + player.words.slice(1), used && 'The solver has adjusted to this player'].filter(Boolean).join('. ') || null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
     show(this.you, you); const face = turn || you || tone === 'won' ? 'light' : 'dark', unknown = s.out || !num(t.hand) ? 'slot' : 'back'      // at a platform's table only our own cards are known
     this.cards.forEach((c, i) => c.set(held[i], held.length ? (open ? face : 'back') : unknown))
     put(this.word, word); put(this.amount, amount)
     attr(this.node, 'data-tone', tone || null)
-    put(this.words, name + (you ? ', your seat' : '') + (dealer ? ', dealer' : '') + (s.out ? ', out' : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
+    put(this.words, name + (you ? ', your seat' : '') + (player ? ', ' + player.words : '') + (used ? ', the solver has adjusted to this player' : '') + (dealer ? ', dealer' : '') + (s.out ? ', out' : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
   }
 }
 
@@ -214,8 +226,9 @@ export class TableView {
     this.watch = new ResizeObserver(() => { this.arrange(); this.toEnd() }); this.watch.observe(this.stage); this.watch.observe(list)
   }
 
-  /** Size and shape from plan(); why: 'none' | 'side' | 'below' */
-  layout({ em, shape, why = 'none' }) {
+  /** Size and shape from plan(); why: 'none' | 'side' | 'below'; named: every seat has a line for the name of its player */
+  layout({ em, shape, why = 'none', named = false }) {
+    if (named !== !!this.named) { this.named = named; attr(this.node, 'data-named', named) }
     if (em !== this.em) { this.em = em; this.node.style.setProperty('--em', em.toFixed(2) + 'px') }
     if (shape !== this.shape) { this.shape = shape; this.node.dataset.shape = shape }
     if (why !== this.whyAt) {
@@ -236,17 +249,17 @@ export class TableView {
 
   /** Puts the seats around the table; the user sits at the bottom, in the middle. Runs only when the size or the number of seats changed. */
   arrange() {
-    const w = this.stage.clientWidth, full = this.stage.clientHeight, n = this.seats.length, key = [w, full, n, this.em, this.shape, this.turned && this.table.you].join()
+    const w = this.stage.clientWidth, full = this.stage.clientHeight, n = this.seats.length, key = [w, full, n, this.em, this.shape, this.named, this.turned && this.table.you].join()
     if (!w || !n || !this.em || key === this.arranged) return
     this.arranged = key
-    const o = oval(this.shape, n, w, full, this.em)
+    const o = oval(this.shape, n, w, full, this.em, this.named)
     this.play.style.inset = ((full - o.h) / 2).toFixed(1) + 'px ' + ((w - o.w) / 2).toFixed(1) + 'px'
-    turned(places(this.shape, n, o.w, o.h, this.em), o.w, this.turned ? this.table.you : null).forEach(([x, y], i) => { if (this.seats[i]) this.seats[i].node.style.transform = 'translate(' + (x - PLATE.w * this.em / 2).toFixed(1) + 'px,' + (y - PLATE.h * this.em / 2).toFixed(1) + 'px)' })
+    turned(places(this.shape, n, o.w, o.h, this.em, this.named), o.w, this.turned ? this.table.you : null).forEach(([x, y], i) => { if (this.seats[i]) this.seats[i].node.style.transform = 'translate(' + (x - PLATE.w * this.em / 2).toFixed(1) + 'px,' + (y - high(this.named) * this.em / 2).toFixed(1) + 'px)' })
   }
 
-  /** free: a table on hold can go on now */
-  update(table, { showCards = true, label, free = true } = {}) {
-    const t = obj(table), d = t.decision ? obj(t.decision) : null, held = t.held ? obj(t.held) : null, waiting = t.status === 'waiting' || !num(t.hand), used = document.activeElement === this.again
+  /** free: a table on hold can go on now; who: seat => the player there (opponents.js), or null where everybody is the same */
+  update(table, { showCards = true, label, free = true, who = null } = {}) {
+    this.names = !!who; const t = obj(table), adjusted = arr(obj(t.habits).used), d = t.decision ? obj(t.decision) : null, held = t.held ? obj(t.held) : null, waiting = t.status === 'waiting' || !num(t.hand), used = document.activeElement === this.again
     this.id = t.id; this.table = t
     const title = label || 'Table ' + whole(t.id), [mark, words] = stateOf(t)
     put(this.name, title); if (this.o.onOpen) attr(this.name, 'aria-label', title + ', open in detail')
@@ -258,7 +271,7 @@ export class TableView {
 
     const seats = arr(t.seats)
     if (seats.length !== this.seats.length) { this.seats = seats.map((_, i) => this.seats[i] || new Seat()); this.seatList.replaceChildren(...this.seats.map((s) => s.node)); this.arranged = null }
-    this.turned = seats.length > t.you && isYou(t.you, t); seats.forEach((s, i) => this.seats[i].update(s, t, showCards))
+    this.turned = seats.length > t.you && isYou(t.you, t); seats.forEach((s, i) => this.seats[i].update(s, t, showCards, who && who(obj(s).seat), adjusted.includes(obj(s).seat)))
     const board = arr(t.board), result = t.result ? obj(t.result) : null, winners = arr(result && result.winners)
     this.board.forEach((c, i) => c.set(board[i], 'light')); put(this.boardWords, board.length ? 'Shared cards: ' + handWords(board) : 'No shared cards yet')
     if (winners.length === 1) { put(this.potWord, isYou(winners[0].seat, t) ? 'You win' : str(winners[0].position, 'A player') + ' wins'); put(this.potSize, bb(winners[0].amount, t.bb) + BB) } else if (winners.length) { put(this.potWord, winners.length + ' players win'); put(this.potSize, bb(winners.reduce((sum, x) => sum + (num(x.amount) || 0), 0), t.bb) + BB) } else { const gone = result && num(t.pot) === 0; put(this.potWord, gone ? str(result.text, 'The hand is over') : 'Pot'); put(this.potSize, gone ? '' : bb(t.pot, t.bb) + BB) }
