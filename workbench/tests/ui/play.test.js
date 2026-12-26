@@ -2,7 +2,7 @@
 // The page "Play" and the five buttons, in a real browser: set-up, start, pause, resume, stop, emergency stop, tables,
 // one table in detail, hold and try again, messages, keyboard, odd data, smoothness with ten tables.
 //   node --test tests/ui/play.test.js
-const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js'), { DEFAULTS } = require('./fixture.js')
+const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js'), { DEFAULTS, MIXED } = require('./fixture.js')
 const SCENES = ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-all-held', 'held', 'stopped', 'emergency', 'emergency-idle', 'solver-blocked', 'files-damaged', 'check-running', 'platform-playing']
 const buttons = (page) => page.evaluate(() => Object.fromEntries(['start', 'pause', 'resume', 'stop', 'emergency'].map((k) => [k, !document.getElementById('do-' + k).disabled])))
 const plain = (x) => x.replace(/\u00a0/g, ' '), size = (chips, bb) => (Math.round(chips * 10 / bb) / 10).toFixed(1)
@@ -320,6 +320,23 @@ ui('missing, unknown and wrong data never break the page', { scene: 'playing', t
   await d.says('#s-play dd', '4 tables playing'); assert.equal(await d.page.locator('#grid .table').count(), 4); assert.equal(await d.page.locator('#grid .seat').count(), 32); assert.deepEqual(await buttons(d.page), { start: false, pause: true, resume: false, stop: true, emergency: true }); await d.clean('after odd data')
   // text from the app stays text
   d.f.patch = (x) => { const s = structuredClone(x); s.session.reason = { code: 'x', text: '<img src=x onerror=alert(1)><b>bold</b>' }; s.session.state = 'paused'; s.tables[0].decision.position = '<i>me</i>'; return s }; d.f.push(); await d.says('#notes', '<img src=x onerror=alert(1)><b>bold</b>'); assert.equal(await d.page.locator('#notes b, #notes img, .sentence i').count(), 0)
+})
+
+ui('wrong data in the seat of the user, the help, the look back, a table in detail and the settings: no part even stumbles', { scene: 'your-turn', tables: 1 }, async (d) => {
+  let n = 0; const at = (state, path) => path.reduce((x, k) => (x === null || x === undefined ? x : x[k]), state)
+  /** Every value below a place of the state gets every wrong value once. The words at the top tell when such a state has been drawn. */
+  const hurt = async (root, fits = /./) => {
+    const paths = [], walk = (x, path) => { if (path.length > root.length && fits.test(path.join('.'))) paths.push(path); if (x && typeof x === 'object') for (const k of Array.isArray(x) ? Object.keys(x).slice(0, 1) : Object.keys(x)) walk(x[k], [...path, k]) }
+    walk(at(d.f.state(), root), root); assert.ok(paths.length >= 20, root.join('.') + ': only ' + paths.length + ' places')
+    for (const path of paths) for (const wrong of [undefined, null, 'text', -7, 1e12, [], {}]) {
+      const mark = 'state ' + ++n; d.f.patch = (x) => { const s = structuredClone(x), o = at(s, path.slice(0, -1)), k = path.at(-1); if (wrong === undefined) delete o[k]; else o[k] = wrong; s.session.text = mark; return s }; d.f.push()
+      await d.page.waitForFunction((m) => document.querySelector('#s-play dd span').textContent === m, mark); assert.deepEqual(d.faults, [], path.join('.') + ' = ' + JSON.stringify(wrong))
+    }
+    d.f.patch = null; d.f.push(); await d.drawn(); await d.clean('after wrong data in ' + root.join('.'))
+  }
+  await d.page.click('.move-head button'); await d.says('section[aria-label="What the solver would do"]', 'Based on'); await hurt(['tables', '0', 'turn'])
+  await d.scene('your-hand-over'); await d.page.locator('section[aria-label="Your decisions"] summary').first().click(); await hurt(['tables', '0', 'review', '0'])
+  await d.scene('playing', { tables: 1, players: MIXED }); d.f.advance(20); d.f.push(); await d.drawn(); await hurt(['tables', '0'], /decision|habits/); await hurt(['session', 'config'])
 })
 
 ui('ten tables at five states a second: only what changed is written, and the page stays quick', { scene: 'playing', tables: 10, size: 'large' }, async (d, t) => {

@@ -32,7 +32,7 @@ export function stageIn(config) {
 }
 /** "10 tables, practice hands, 8 players each, stacks of 25 BB" */
 export function describe(config) {
-  const c = { ...FALLBACK, ...obj(config) }, one = c.you || c.tables === 1, own = arr(c.stacks).filter((x) => num(x) !== null), from = Math.min(...own), to = Math.max(...own), others = besides(c), used = c.you || !c.players || c.players.includes('solver')
+  const c = { ...FALLBACK, ...obj(config) }, one = c.you || c.tables === 1, own = arr(c.stacks).filter((x) => num(x) !== null), from = Math.min(...own), to = Math.max(...own), others = besides(c), used = c.you || !c.players || arr(c.players).includes('solver')
   const parts = [c.you ? '1 table with you in seat 1' : plural(c.tables, 'table'), KIND[c.mode] || DASH, whole(c.seats) + ' players' + (one ? '' : ' each') + (others.length ? ' (' + listed(others) + ')' : '')]
   parts.push((c.mode === 'cash' ? 'buy-in of ' : 'stacks of ') + (own.length ? large(from) + (to > from ? ' to ' + large(to) : '') : num(c.stackBB) === null ? DASH : large(c.stackBB)) + ' BB')
   if (c.mode === 'tournament') {
