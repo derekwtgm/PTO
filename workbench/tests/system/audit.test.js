@@ -238,6 +238,12 @@ test('the own ranking of hands agrees with the game, and names them right', () =
   assert.ok(strength(cards('7c 7d 3h 3s 2c 2d Kh')) > strength(cards('7c 7d 3h 3s 2c 2d Qh'))); assert.ok(strength(cards('6h 5c 4h 3h 2h Kc Kd')) > strength(cards('5h 4c 3h 2h Ah Kc Kd')), 'the ace counts low in the smallest straight'); assert.ok(kinds.size >= 8)
 })
 
+test('a game in which the smaller pair wins is found out, although the function that both the game and the separate rules use says so', async () => {
+  const { evaluate } = EM, dir = folder(), K = 15 ** 5; let found
+  try { EM.evaluate = (cards) => { const v = evaluate(cards); return Math.floor(v / K) === 1 ? 3 * K - 1 - v : v }; await played(dir, { mode: 'practice', tables: 2, seats: 6, stackBB: 12, ante: 'each', seed: 21 }, 60); [found] = await auditFolder(dir) } finally { EM.evaluate = evaluate }
+  assert.ok(found.faults.some((f) => f.kind === 'wrong-ranking' && /^the best hand is in seat \d/.test(f.text)), JSON.stringify(found.found)); assert.deepEqual(Object.keys(found.found), ['wrong-ranking'])
+})
+
 test('times: counted in whole milliseconds, joined from several sessions, exact at the edges', () => {
   const a = new Times(), b = new Times(); for (let i = 1; i <= 99; i++) a.add(i); b.add(1500.4); const all = new Times(JSON.parse(JSON.stringify(a))).join(new Times(JSON.parse(JSON.stringify(b))))
   assert.deepEqual(all.view(), { count: 100, average: 64.5, median: 50, p95: 95, p99: 99, max: 1500.4, over: 0 }); all.add(1501); assert.equal(all.view().over, 1); assert.equal(all.within(1), 1501); assert.deepEqual(new Times().view(), { count: 0, average: null, median: null, p95: null, p99: null, max: null, over: 0 })
