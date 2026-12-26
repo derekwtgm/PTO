@@ -32,7 +32,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `adapt` | `on z least`: adjust to the opponents? `z` x 100: how strong the evidence must be that somebody plays differently at all, and half of so many standard errors of a difference are not believed even then; `least`: so many decisions of a kind must have been seen before it counts at all |
 | `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known. Numbers that no hands can lead to are refused (exit code 2) |
 | `also` | `amounts*` (at most 6): choices that are valued too but never taken: 1 = to call or check, else a raise to this bet |
-| `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever he did before. Not for the seat that acts |
+| `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever they did before. Not for the seat that acts |
 | `shown` | `(seat card card)*`: cards that everybody saw at the end; only for `--read541` |
 | `effort` | 0..4, how much is calculated. 2 = at the table (the default), 3 = help and review, 4 = study |
 | `style` | `s`: a practice opponent with this fixed style acts; nothing is calculated (`--live541`) |
@@ -83,9 +83,9 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
   "seen":[141 whole numbers]}, …]}
 ```
 
-`did`, `usual`: how often in 100 decisions he did it, and how often the learned strategy would have; `z`: standard errors between them; `counts`: the calculation uses it (with the `adapt` of the question).
-`plays` = did not fold before the flop when nobody or one player had raised; `size` = his bets in percent of the usual size. `loose` 0..1: 0.5 = nothing known, 1 = his cards hardly matter for what he does.
-`sure`, `needed`: how sure it is, in percent, that he does not play like the learned strategy, and from where on that is enough for the `z` of the question. `used` needs both: `sure` >= `needed`, and at least one kind of decisions with `least` decisions and a clear difference.
+`did`, `usual`: how often in 100 decisions they did it, and how often the learned strategy would have; `z`: standard errors between them; `counts`: the calculation uses it (with the `adapt` of the question).
+`plays` = did not fold before the flop when nobody or one player had raised; `size` = their bets in percent of the usual size. `loose` 0..1: 0.5 = nothing known, 1 = their cards hardly matter for what they do.
+`sure`, `needed`: how sure it is, in percent, that they do not play like the learned strategy, and from where on that is enough for the `z` of the question. `used` needs both: `sure` >= `needed`, and at least one kind of decisions with `least` decisions and a clear difference.
 
 `--node541` (the seat that acts is found from the actions, `card card` is ignored):
 
@@ -96,10 +96,10 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 ```
 
 `shares[c][h]` per mille for choice `c` and hand `h` (169 starting hands before the flop, 1,326 combinations later; -1 = impossible or never learned). `values` only with `want 1` (before the flop) or a solved river; `null` = not known.
-`ranges[seat][h]`: 0..1000, how likely the player still holds the hand compared with his most likely one (before the flop by starting hands). An answer can have 300 KB.
+`ranges[seat][h]`: 0..1000, how likely the player still holds the hand compared with their most likely one (before the flop by starting hands). An answer can have 300 KB.
 
 `--spot541`: `{"…":"…","spots":[{"steps":[[0,0],[2,250],…],"street":2,"cards":[5,26],"board":[5 cards],"known":4,"hands":[[c,d]|null, 8 of them],"learned":[{"type","amount","share"}…]}],"tried":66,"ms":0.4}`.
-`board` holds all five cards, of which `known` are on the table; `hands` are the cards of all players. The app must show the user only what he may know before he has answered.
+`board` holds all five cards, of which `known` are on the table; `hands` are the cards of all players. The app must show the user only what they may know before they have answered.
 
 ## 2. The service
 

@@ -212,7 +212,7 @@ also 1  amount    effort 1  3    style 1  0..8
   so the page can write another number for each: of a pot of 5.5 BB, "¾ pot" sends 4.1 and the solver bets 4.15, written 4.2.
   Then one line stands for both, with the solver's value and share under the amount that was asked about (`decision.asMade`). Going all-in is never such a size. The review of the own decisions, the review of hands and the training use this one rule.
 - `effort` is 2 at the tables (then the section is missing). After an answer that came too late, or none at all, the next try is asked with one less, down to 0, and so are all tables for a while (4.2); after one that was too poor to be used (`unsupported`), the next try is asked with one more. It is 3 for help and review (4.6).
-- `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the
+- `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so they are told nothing about the
   others and there is no `also` and no `effort`.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
   `app/engine` and refuses (exit 2) when a step is impossible or another seat would have to act.
@@ -437,15 +437,15 @@ one entry for each player who was dealt in. `decisions`: only those count for wh
 or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
 - Only when a seat is played by 5.41 (or 5.41 helps the user) and `adapt` is not `off`. All seats are learned, also that of the user and those of the practice opponents.
-- Nothing changes during a hand. The question of a player holds the numbers of the others who are still in the hand and were known before it, never his own.
+- Nothing changes during a hand. The question of a player holds the numbers of the others who are still in the hand and were known before it, never their own.
 - The same seed gives the same game, alone or among ten tables, and also after a break: a hand that was finished but not yet read when play stopped is kept with the game (`unread`) and read before the next deal.
 - When the reading fails, the hand does not count, the event `unread:<code>` says so, and play goes on. When the solver is gone, the session pauses as for a decision.
 - A new tournament at the same table and a new start of a cash game keep the numbers; a new game begins with nothing.
 - A game with `adapt:"off"` is the same as one in which nothing is known.
 - Nothing is known about the players on a bot platform; nobody is learned there.
 
-`did` and `usual`: how often in 100 decisions a player did it, and how often the learned strategy would have (`size`: his bets in percent of the usual size); `z`: so many standard errors lie between them; `counts`: the calculation uses it.
-`loose` 0..1: 0.5 = nothing known, 1 = his cards hardly matter for what he does. `used`: something about this player counts.
+`did` and `usual`: how often in 100 decisions a player did it, and how often the learned strategy would have (`size`: their bets in percent of the usual size); `z`: so many standard errors lie between them; `counts`: the calculation uses it.
+`loose` 0..1: 0.5 = nothing known, 1 = their cards hardly matter for what they do. `used`: something about this player counts.
 `sure` and `needed`, in percent: 100 minus the chance that somebody who plays like the learned strategy would ever look so different (an upper limit, however often one looks), and from where on that is enough: 98.8 (careful), 86.6 (normal), 54.7 (quick). Both must hold before anything counts: `sure` >= `needed` and, for a kind of decisions, a clear difference after `least` decisions. The page says it for every player to whom somebody at another seat can adjust.
 `GET /api/table/habits` adds to every trait, counted from the 141 numbers (`decision.behind`): `decisions`, from how many decisions its number comes (`size`: from how many raises), and `most`, how many of them are of the same kind at most. The kinds: nobody has raised, one raise, more raises before the flop;
 no bet, a bet, a raise after it (`size`: before the flop, after it). The solver asks for `least` decisions of one kind (`size`: half as many raises, at least 3), so a trait that adds up several kinds can have more decisions than that and still not count.
@@ -701,7 +701,7 @@ it could take a press of Pause or Emergency stop with it.
   "graphics": {"status":"off|running|done|stopped|failed","text","waits":"sentence"|null,               // 4.12; waits: why no comparison can start now
                "result":{"at":ms,"seconds","threads","kind","card","memoryMB","processorSeconds","cardSeconds","times","agreed","instead","detail","text","meaning"}|null},   // the last one that came to an end by itself; null for what is not known
   "study": {"status":"off|starting|running|failed","url":null,"text"},
-  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: what the user has to know about his settings until the next game is started (4.8)
+  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: what the user has to know about their settings until the next game is started (4.8)
   "library": {"hands","rev","job":{"id","what","text","progress","cancel"}|null,"last":{"id","what","ok","text"}|null,"problem":"sentence"|null}|null,      // 4.11
   "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves
 ```

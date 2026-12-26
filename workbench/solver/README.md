@@ -26,7 +26,7 @@ What the shipped file has behind it (deals, hours, number of situations, its che
 
 - **Tables:** 2 to 8 players, 1 to 300 big blinds, equal and different stacks, individual ante, big blind ante or none.
 - **Depth:** 19 fixed depths from 1 to 300 big blinds, each learned by itself. This matters more than anything else: learned for all depths together, the strategy was the average of several right ones and fitted none (the trials stand in `docs/records/6.14.md`).
-  A depth between two of them is mixed from both: for every decision one of the two is drawn anew, so that what somebody did before says nothing about how he will read his next one. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table: before the flop and on the flop.
+  A depth between two of them is mixed from both: for every decision one of the two is drawn anew, so that what somebody did before says nothing about how they will read their next one. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table: before the flop and on the flop.
   On turn and river the number of a situation no longer says who raised before the flop once somebody has bet on the flop; there about 5 % of what is learned for tables of two comes from the blinds of fuller tables.
 - **Two strategies in one file:** one for chips, and one for prize money. The second was learned at one table with random stacks, where two to all places are paid, from equal prizes to steep ones
   (the first prize is at most 71 % of all; when the winner takes all, prize money and chips are the same, so the first strategy is right). A situation there also says how much more a lost chip costs than a won one brings,
@@ -73,7 +73,7 @@ How much a smaller file costs is measured with the best answer (below); the tabl
 
 1. The hand is replayed by the rules of the table. An impossible step is refused, nothing is guessed.
 2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it. A small part is kept for "plays differently", so no hand is ever quite impossible.
-   What is known about how this opponent plays changes these weights and what is expected of him from now on (next section).
+   What is known about how this opponent plays changes these weights and what is expected of them from now on (next section).
    A raise that the strategy itself makes in one of 200 cases was made with hands that chance has chosen in the learning. So a raise says only as much about the hand as the strategy makes it often enough; for the rest it says that this hand raises at all, or nothing.
    Players who have folded had cards, too, and mostly small ones: when many have folded, the cards that come and the hands of the others are drawn from a deck in which big cards are more frequent.
 3. The choices are listed: those the strategy knows and, after the flop, more sizes: 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them, for bets and for raises.
@@ -99,11 +99,11 @@ How much a smaller file costs is measured with the best answer (below); the tabl
 ## Opponents who play differently
 
 Everybody is expected to play the learned strategy until the hands show something else. After each hand `--read541` compares every decision with what the learned strategy does there with the hands this player can hold. Six kinds of decisions are
-kept apart (before the flop: nobody has raised, one raise, more; after it: no bet, a bet, a raise), and for each: folds, calls, raises and all-ins, the size of the bets, and what the cards shown at the end say about whether he does it with any hand.
+kept apart (before the flop: nobody has raised, one raise, more; after it: no bet, a bet, a raise), and for each: folds, calls, raises and all-ins, the size of the bets, and what the cards shown at the end say about whether they do it with any hand.
 
 What is seen counts only when three conditions hold; how strict they are can be set in the app:
 
-1. All decisions of the player together must prove that he does not play like the learned strategy. The proof is a bet at fair odds: before each decision something is laid on what is expected of him by now, and what he does pays as if he played the
+1. All decisions of the player together must prove that they do not play like the learned strategy. The proof is a bet at fair odds: before each decision something is laid on what is expected of them by now, and what they do pays as if they played the
    learned strategy. Somebody who really plays like it, also with slips in up to 3 of 100 decisions, lets such a bet grow to the n-fold in at most one of n sessions, no matter how often one looks (Ville's inequality). So the setting is also a
    guaranteed limit for false alarms: 1.2 % of the sessions (careful), 13.4 % (normal) or 45.3 % (quick). `recognise541.cpp` measures how many there really are; there were always fewer. `--read541` says how sure the solver is (`sure`).
    The stake is shared out from the start: half of it on what has been learned about this player so far, the rest on nine common habits (gives up too often or hardly ever, raises too often or hardly ever, all-in too often, plays too few or too many
@@ -123,7 +123,7 @@ So after a few hands nothing changes, and against somebody who plays like the st
 
 - **A game with a known solution** (`known541.cpp`): fold or all-in between two players. The exact solution is calculated separately with exact chances; what the learner finds is compared with it.
 - **Rules, prize money, river** (`tests/solver/check541.cpp`): random hands against the rules, prize money against the plain definition, the river against a small game with a known solution.
-- **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What he wins is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
+- **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What they win is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
 - **What somebody can hold** (`check541 ranges`, `folded`): the hands after given actions against a count over played hands, and the cards that are missing because players with other cards folded.
 - **The values in another way** (`check541 values`): every choice in nine situations, valued with any cards for everybody, each deal weighed by the chance that all would have acted as they did.
 - **How sure a difference is** (`check541 doubts`): ordinary decisions, each with many other random cards. When an answer says that a choice is clearly behind the best one, is it?
