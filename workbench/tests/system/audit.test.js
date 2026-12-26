@@ -96,6 +96,23 @@ test('a game that is ended by force again and again, each time goes on from an o
   }
 })
 
+test('hands that never reached the disk because the whole computer ended are counted; in any other case they are a fault', async () => {
+  const dir = folder(), config = { mode: 'tournament', tables: 3, seats: 5, stackBB: 20, blinds: 'rising', levelHands: 4, seed: 41 }, all = (s, n) => until('hands at every table', () => s.view().tables.every((t) => t.stats.hands >= n))
+  const one = await played(dir, config, 10, { during: (s) => all(s, 8) }), file = path.join(dir, one.name + '.jsonl'), two = await played(dir, config, 6, { saved: one.saved, during: (s) => all(s, 1) }), next = path.join(dir, two.name + '.jsonl')
+  const list = fs.readFileSync(file, 'utf8').split('\n'), ends = list.flatMap((l, i) => l.startsWith('{"kind":"hand"') ? i : []); fs.writeFileSync(file, list.slice(0, ends.at(-8) + 1).join('\n') + '\n')      // the last seven hands are gone, but the save has them
+  const { tables, found } = await auditFiles([file]); assert.deepEqual(found, {}); assert.ok((await auditFiles([next], { before: tables })).found['hand-missing'] > 0)
+  const torn = await auditFiles([next], { before: tables, torn: true, killed: false }); assert.deepEqual(torn.faults, []); assert.equal(torn.counts.lost, 7)
+  // the long run knows from its journal which it was
+  const { Run } = require('./stability.js'), { makePlan } = require('./stability-plan.js'), plan = makePlan({ minutes: 4, app: require('../../app/service/config.js') }), [a, b] = [file, next].map((f) => JSON.parse(fs.readFileSync(f, 'utf8').split('\n', 1)[0]).startedAt)
+  for (const [end, lost, faults] of [[[], 7, []], [[{ t: 'stopped', at: a + 2 }], 0, ['hand-missing']]]) {
+    const work = folder(), lines = [{ t: 'start', at: a - 5 }, { t: 'game', at: a + 1, n: 0, name: one.name, saves: true }, ...end, { t: 'start', at: b - 1 }, { t: 'game', at: b + 1, n: 0, name: two.name, saves: true }]
+    fs.mkdirSync(path.join(work, 'program/service'), { recursive: true }); fs.writeFileSync(path.join(work, 'program/service/main.js'), ''); fs.writeFileSync(path.join(work, 'program/build.json'), '{"solver":{"file":"solver/mwcli"}}')
+    fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify(plan)); fs.writeFileSync(path.join(work, 'journal.jsonl'), lines.map((l) => JSON.stringify(l) + '\n').join('')); fs.mkdirSync(path.join(work, 'files')); for (const f of [file, next]) fs.copyFileSync(f, path.join(work, 'files', path.basename(f)))
+    const run = new Run(work, {}), checked = (await run.check(), run.checked()); assert.deepEqual(checked.map((r) => r.name), [one.name, two.name]); assert.deepEqual(Object.keys(checked[1].found), faults); assert.equal(checked[1].counts.lost, lost)
+    assert.equal(/7 hands of these moments never reached the disk/.test(fs.readFileSync(path.join(work, 'result.txt'), 'utf8')), lost > 0)
+  }
+})
+
 test('a table of a cash game that has too many chips for the solver begins again, and only then', async () => {
   const dir = folder(), config = { mode: 'cash', tables: 1, seats: 4, stackBB: 60, ante: 'none' }, read = async (seed) => { const { name } = await played(dir, { ...config, seed }, 30); return fs.readFileSync(path.join(dir, name + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) }
   // the same table with other cards from its first hand on, as if the app had begun it again after hand 30
@@ -244,6 +261,15 @@ test('whatever is changed in a record that says what happened, the check notices
   for (const f of [H, E('paused:user'), E('held:user'), E('tournament')]) { const i = find(from.cup, f, 0); sweep(from.cup.slice(0, i + 60), [i], { killed: true }) }
   sweep(from.cup, [from.cup.length - 1], { killed: false }); assert.ok(tried > 600, tried + ' values')
   assert.deepEqual(missed, {})
+})
+
+test('a hand of the user is written down when it is over: a pause that was pressed at its end is no fault, an action after the pause is one', async () => {
+  const dir = folder(), { name } = await played(dir, { mode: 'cash', tables: 1, seats: 4, stackBB: 30, you: true, seed: 6 }, 12), list = fs.readFileSync(path.join(dir, name + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const h = list.findIndex((x, i) => i > 20 && H(x)), first = list.findIndex((x) => D(x) && x.hand === list[h].hand), { endedAt } = list[h]; assert.deepEqual(check(list).faults, [])
+  const with_ = (time, code, back) => check([...list.slice(0, first), { kind: 'event', time, code, text: 'x', ...(back === 'released' ? { table: 1 } : {}) }, ...list.slice(first, h + 1), { kind: 'event', time: endedAt, code: back, text: 'x', ...(back === 'released' ? { table: 1 } : {}) }, ...list.slice(h + 1)]).found
+  for (const [code, back] of [['paused:user', 'resumed'], ['held:user', 'released']]) { assert.deepEqual(with_(endedAt, code, back), {}, code); assert.ok(with_(list[first].time - 1, code, back)['not-playing'] > 0, code + ' before the hand') }
+  const stop = list.findIndex(E('stopped')), last = list.findLastIndex(H), early = (time) => { const l = structuredClone(list), [x] = l.splice(stop, 1); l.splice(last, 0, { ...x, time }); return check(l).found }
+  assert.deepEqual(early(list[last].endedAt), {}); assert.ok(early(list[last].endedAt - 1)['not-playing'] > 0)
 })
 
 test('a computer whose clock is set in the middle of the run makes no false alarm', async () => {

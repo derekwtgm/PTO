@@ -10,14 +10,14 @@ const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? 
 
 /** Puts the lines of the journal in order: how far each session of the plan has come, what was done to the app and when, and what went wrong. */
 function progressOf(plan, lines) {
-  const p = { startedAt: null, endedAt: null, gaveUp: null, sessions: plan.sessions.map(() => ({ played: 0, done: new Map(), game: null, finished: false })), windows: [], lives: [], problems: [], crashes: [], freezes: [], cuts: [], names: new Map(), killed: new Set(), longest: {}, ranOn: null }
+  const p = { startedAt: null, endedAt: null, gaveUp: null, sessions: plan.sessions.map(() => ({ played: 0, done: new Map(), game: null, finished: false })), windows: [], lives: [], problems: [], crashes: [], freezes: [], cuts: [], names: new Map(), killed: new Set(), torn: [], longest: {}, ranOn: null }
   let open = null, last = null, life = null
   const end = (t) => { if (open) { open.to = t; open = null } }
   for (const x of lines) {
     const s = p.sessions[x.n]
     if (x.t === 'start') {
       p.startedAt ??= x.at; p.ranOn = x.ranOn; end(x.at)
-      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : p.gaveUp ? 'the test had given up' : 'the test was cut off' }); if (p.newest) p.killed.add(p.newest) }
+      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : p.gaveUp ? 'the test had given up' : 'the test was cut off' }); if (last.t !== 'stopped' && !p.gaveUp) p.torn.push(x.at); if (p.newest) p.killed.add(p.newest) }
       life = null; p.gaveUp = null
     }
     if (x.t === 'life') p.lives.push(life = { life: p.lives.length + 1, at: x.at, how: x.how, samples: [] })
@@ -94,7 +94,7 @@ function resultOf({ plan, lines, checked, program, unchecked = 0 }) {
     shareInTime: { withoutFaults: percent(share(late)), withAll: percent(share(lateAll)) }, faults: { crashes: p.crashes.length, standstills: stood, silent, byClass: classes, byKind: all.found, examples: all.faults }, notes,
     processor: { averagePercent: cpu.length ? one(mean(cpu)) : null, mostPercent: most(cpu), serviceShareOfOneCore: rate('cpuS'), solverShareOfOneCore: rate('childrenS') }, memory: { service: memory, launcherMostMB: most(samples.map((x) => x.launcher?.memoryMB).filter(Number.isFinite)), solversMostMB: most(solvers.map((x) => x.memoryMB)), computerUsedMB: used.length ? { first: used[0], last: used.at(-1), most: most(used) } : null },
     graphicsCard: cards.length ? { name: cards[0].name, averagePercent: one(mean(cards.map((x) => x.percent).filter(Number.isFinite)) ?? 0), mostPercent: most(cards.map((x) => x.percent).filter(Number.isFinite)), mostMemoryMB: most(cards.map((x) => x.memoryUsedMB)), mostC: most(cards.map((x) => x.temperatureC).filter(Number.isFinite)) } : 'none was seen on this computer', longestWithoutDecisionMs: p.longest,
-    steps, restarts: p.lives.length ? p.lives.length - 1 : 0, interruptions: p.cuts, problems: p.problems.map(({ at, n, text, kind }) => ({ at: new Date(at).toISOString(), session: n, kind, text })), stoodStill: p.freezes.map(({ at, n, text, kinds }) => ({ at: new Date(at).toISOString(), session: n, kinds, text })), crashes: p.crashes.map(({ at, n, text, log }) => ({ at: new Date(at).toISOString(), session: n, text, log })),
+    steps, restarts: p.lives.length ? p.lives.length - 1 : 0, interruptions: p.cuts, lostHands: counts.lost || 0, problems: p.problems.map(({ at, n, text, kind }) => ({ at: new Date(at).toISOString(), session: n, kind, text })), stoodStill: p.freezes.map(({ at, n, text, kinds }) => ({ at: new Date(at).toISOString(), session: n, kinds, text })), crashes: p.crashes.map(({ at, n, text, log }) => ({ at: new Date(at).toISOString(), session: n, text, log })),
     played: seen, games: plan.sessions.map((s, i) => { const mine = checked.filter((r) => r.n === i), sum = joined(mine); return { name: s.name, minutes: one(Math.min(p.sessions[i].played, s.ms) / 60000), of: one(s.ms / 60000), hands: sum.counts.hands || 0, decisions: sum.counts.decisions || 0, tournaments: sum.counts.tournaments || 0, median: sum.times.median ?? null, p95: sum.times.p95 ?? null, p99: sum.times.p99 ?? null, max: sum.times.max ?? null, late: sum.counts.late || 0, config: s.config } }),
   }
 }
@@ -108,7 +108,7 @@ function told(r) {
     'time of a decision: median ' + n(t.median) + ' ms, average ' + n(t.average) + ', 95 % within ' + n(t.p95) + ', 99 % within ' + n(t.p99) + ', longest ' + n(t.max) + '; later than 1,500 ms: ' + n(t.over) + ' played, ' + n(r.late.unasked) + ' answers not used',
     'processor of the computer: ' + n(r.processor.averagePercent) + ' % on average, at most ' + n(r.processor.mostPercent) + ' %; graphics card: ' + (typeof r.graphicsCard === 'string' ? r.graphicsCard : r.graphicsCard.averagePercent + ' % on average'),
     'done on purpose: ' + r.steps.filter((s) => s.done).map((s) => s.text + ' (' + s.ok + ' of ' + s.done + (s.backMs ? ', all tables played again after ' + n(s.backMs.most) + ' ms at most' : '') + ')').join('; '),
-    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') : 'no interruptions', ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
+    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands ? '; ' + plural(r.lostHands, 'hand') + ' of these moments never reached the disk' : '') : 'no interruptions', ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
 }
 
 module.exports = { progressOf, notesOf, memoryOf, resultOf, told }

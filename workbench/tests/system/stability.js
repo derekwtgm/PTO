@@ -103,7 +103,7 @@ class Run {
     this.link(); const now = progressOf(this.plan, this.journal.lines), results = this.checked()
     for (const { name, files, head } of sessionsIn(this.files)) {
       if (results.some((r) => r.name === name)) continue
-      const before = results.filter((r) => r.name === head?.from || (r.from && r.from === head?.from)).sort((a, b) => a.startedAt - b.startedAt).at(-1), began = performance.now(), r = { name, n: now.names.get(name) ?? null, ...await auditFiles(files, { before: before?.tables || null, killed: now.names.has(name) && !now.killed.has(name) ? false : null }), files: files.map((f) => ({ name: path.basename(f), size: fs.statSync(f).size })) }
+      const before = results.filter((r) => r.name === head?.from || (r.from && r.from === head?.from)).sort((a, b) => a.startedAt - b.startedAt).at(-1), torn = now.torn.some((at) => at > before?.startedAt && at <= head.startedAt), began = performance.now(), r = { name, n: now.names.get(name) ?? null, ...await auditFiles(files, { before: before?.tables || null, torn, killed: now.names.has(name) && !now.killed.has(name) ? false : null }), files: files.map((f) => ({ name: path.basename(f), size: fs.statSync(f).size })) }
       put(path.join(this.checkedAt, name + '.json'), JSON.stringify(r)); results.push(r); const wrong = Object.keys(r.found).length; this.say('checked ' + name + ': ' + r.counts.hands + ' hands, ' + r.counts.decisions + ' decisions in ' + Math.round((performance.now() - began) / 100) / 10 + ' s, ' + (wrong ? 'FAULTS: ' + JSON.stringify(r.found) : 'no fault'))
       if (!wrong) for (const f of files) fs.rmSync(f)                // files with faults are kept for whoever looks into them
     }
