@@ -122,6 +122,8 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   const build = (source, more = []) => { const out = path.join(dir, path.basename(source, '.cpp')), c = spawnSync('g++', ['-std=c++20', '-O2', '-march=x86-64-v2', '-ffp-contract=off', ...more, path.join(__dirname, source), '-o', out, '-lpthread'], { encoding: 'utf8' }); assert.equal(c.status, 0, c.stderr); return out }
   let check; before(() => { check = build('check541.cpp') }); const of = (...a) => { const r = spawnSync(check, a, { encoding: 'utf8', timeout: 600000 }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout) }
   test('every choice of a situation is possible at every table that falls into it', { timeout: 600000 }, () => { const x = of('situations', '400000'); assert.equal(x.faults, 0, x.first); assert.ok(x.decisions > 1e6) })
+  test('the memory of the learning: saved and loaded, also from the older form; the rarest are forgotten first; a situation without room plays like the most similar one', { timeout: 300000 }, () => {
+    const x = of('memory', path.join(os.tmpdir(), 'memory-' + process.pid)); assert.equal(x.wrong, 0, x.first); assert.ok(x.situations > 1000 && x.borrowed > 1000 && x.forgotten > 100) });
   test('prize money is what the plain definition says, also with players at other tables and in large tournaments', { timeout: 300000 }, () => {
     const x = of('prizes'); assert.ok(x.table < 1e-12, 'one table: ' + x.table); assert.ok(x.sums < 1e-9); assert.ok(x.others < 1e-4, 'other tables: ' + x.others); assert.ok(Math.abs(x.thousandEqual - .001) < 1e-7); assert.ok(Math.abs(x.mixedSum - 1) < 1e-5); assert.ok(Math.abs(x.bubble - 1 / 101) < 1e-6); assert.ok(Math.abs(x.fiveThousand - .0002) < 1e-8)
   })

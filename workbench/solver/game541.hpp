@@ -121,7 +121,7 @@ inline Points linear(double x, const double* p, int n) { if (x <= p[0]) return {
 
 inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk = nullptr) {      // texture[street - 1]
   const int p = t.actor; const unsigned me = 1u << p, l = t.live(), others = l & ~me; Spot s; const Legal g = t.legal();
-  const bool pair = bits(t.in) == 2;      // Only two were dealt in: another game than the two blinds at a full table, who fight for a pot that all the others have left. The two are never mixed.
+  const bool pair = bits(t.in) == 2;      // Only two were dealt in: another game than the two blinds at a full table, who fight for a pot that all the others have left. The two are not mixed before the flop and on the flop (later the number does not say who raised before the flop).
   const int waiting = bits(t.pending & ~me), role = t.raised & me ? 2 : t.called & me ? 1 : 0; Points own, rival;
   const auto after = [&](int i) { return t.next(t.dealer, me | 1u << i) == i; };                 // seat i acts before us from the flop on
   if (risk) {      // against the one who has bet; when nobody has, the mean over all who are still in

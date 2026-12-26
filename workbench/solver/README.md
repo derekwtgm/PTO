@@ -26,9 +26,11 @@ What the shipped file has behind it (deals, hours, number of situations, its che
 
 - **Tables:** 2 to 8 players, 1 to 300 big blinds, equal and different stacks, individual ante, big blind ante or none.
 - **Depth:** 19 fixed depths from 1 to 300 big blinds, each learned by itself. This matters more than anything else: learned for all depths together, the strategy was the average of several right ones and fitted none (the trials stand in `docs/records/6.14.md`).
-  A depth between two of them is mixed from both. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table.
-- **Two strategies in one file:** one for chips, and one for prize money. The second was learned at tables with random numbers of places and prizes (from "the winner takes all" to a satellite), random stacks and
-  random players elsewhere. A situation there also says how much more a lost chip costs than a won one brings, for the player and for the opponent.
+  A depth between two of them is mixed from both. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table: before the flop and on the flop.
+  On turn and river the number of a situation no longer says who raised before the flop once somebody has bet on the flop; there about 5 % of what is learned for tables of two comes from the blinds of fuller tables.
+- **Two strategies in one file:** one for chips, and one for prize money. The second was learned at one table with random stacks, where two to all places are paid, from equal prizes to steep ones
+  (the first prize is at most 71 % of all; when the winner takes all, prize money and chips are the same, so the first strategy is right). A situation there also says how much more a lost chip costs than a won one brings,
+  for the player and for the opponent. Players at other tables were not part of the learning; at the table they count through these two numbers and through the values of the prize money.
 - **Sizes it knows.** Before the flop: three sizes to open, two for each of the next two raises, one after that, and all-in. After the flop: a third, three quarters and one and a half of the pot, two sizes for a raise, and all-in.
   Which of them exist depends on the depth. At the table more sizes are valued, see below.
 - **Situations before the flop:** position and players behind, how many have called, how often it was raised, by whom (somebody with few or many players behind), the size of the raise, who acts first later, the depth, the antes.
@@ -40,6 +42,9 @@ What the shipped file has behind it (deals, hours, number of situations, its che
 How one step of learning works: a deal is made for the whole table. For the player who learns, 64 hands are followed at once, and for each opponent 64 hands are weighed by how likely they are after what this opponent has done.
 Before the flop the chances of an all-in come from a table with the exact numbers for all 169 starting hands against all 1,326 hands; on flop and turn from 12 ways to deal the rest. What a mistake costs counts in relation to the pot, because
 the same situation comes up with small and with huge pots.
+
+A situation gets room in the memory when it comes up again. Until then, and when there is no room left, it is played like the most similar situation that has room. When the memory is nearly full, the situations that were met least are forgotten,
+but none that would get into the shipped file. So a run can go on for as long as one likes.
 
 **To learn again** (Linux with AVX-512 or AVX2; 6 to 12 GB of memory; every run gives a slightly different strategy):
 

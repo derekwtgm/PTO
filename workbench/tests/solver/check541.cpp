@@ -6,7 +6,9 @@
 //   check541 chances <live541.dat> <pairs>  who wins before the flop, counted again over all 1,712,304 boards with a second, plain way to compare hands
 //   check541 calls <live541.dat> <calls>    calls that end the betting: the value from hands played to their end against the exact one
 //   check541 clashes <live541.dat> <deals>  hands of others who can hold only a few cards: how often each comes up, against a count over all combinations
+//   check541 memory <file>                 the memory of the learning: saved and loaded again, tidied, what a situation without room borrows (writes and removes the file)
 #include <cstdio>
+#include <map>
 #include "../../solver/learn541.hpp"
 #include "../../solver/live541.hpp"
 using namespace em541;
@@ -31,6 +33,45 @@ static int situations(int hands) {
   }
   long pre = 0, post = 0; for (int i = 0; i < SITUATIONS; i++) (i < PRE ? pre : post) += seen[size_t(i)];
   std::printf("{\"decisions\":%ld,\"faults\":%ld,\"first\":\"%s\",\"before\":%ld,\"after\":%ld}\n", n, bad, first.c_str(), pre, post); return 0;
+}
+
+/** The memory of the learning. What is saved comes back, also from the older form; forgetting takes the rarest, keeps the rest as it was and leaves zeros; what is borrowed comes from one step away and has the same choices. */
+static int memory(const std::string& file) {
+  // the properties of a situation, written down a second time
+  const auto properties = [](int s) {
+    std::vector<int> v; const auto cut = [&](int x, std::initializer_list<int> radix) { for (int n : radix) { v.push_back(x % n); x /= n; } v.push_back(x); };
+    if (s < PRE) { const int risk = s / PRE_CHIPS; v = { 0, risk ? 1 : 0, risk ? (risk - 1) / 2 : 0, risk ? (risk - 1) % 2 : 0 }; cut(s % PRE_CHIPS, { ANTES, DEPTHS }); return v; }
+    const int y = (s - PRE) % POST_CHIPS; v = { y < POST_TWO ? 1 : 2, (s - PRE) / POST_CHIPS }; if (y < POST_TWO) cut(y, { ROOMS, TEXTURES, TWO_POTS, TWO_LEADS, FACING, TWO_PLACES, TWO_PARTS }); else cut(y - POST_TWO, { ROOMS, TEXTURES, MORE_POTS, MORE_LEADS, FACING, MORE_PLACES, MORE_PARTS }); return v; };
+  const auto river = [](const std::vector<int>& v) { return v[0] == 1 ? v[8] >= RIVER_TWO : v[0] == 2 && v[8] >= RIVER_MORE; };
+  long wrong = 0, borrowed = 0, forgotten = 0; uint64_t bare = 0; std::string first; const auto fault = [&](const char* what, double a = 0, double b = 0) { if (!wrong++) { char t[160]; std::snprintf(t, sizeof t, "%s %g %g", what, a, b); first = t; } };
+  Rng r(77); Memory m(.02); m.minutes = 10; m.deals = 123; m.visits = 456; m.start = 0; std::vector<int> all; std::unique_ptr<float[]> nothing(new float[Memory::LARGEST]);
+  const auto rest = [&](const Memory& x) { for (int64_t i = x.count * Memory::UNIT; i < std::min(x.most, m.count + 300000) * Memory::UNIT; i++) if (x.cell[i] != 0) { fault("not zero", double(i)); break; } };
+  while (double(m.count) < .85 * double(m.most)) {      // random situations with random numbers, some of them hardly ever met
+    const int s = r.real() < .1 ? r.below(PRE) : PRE + r.below(POST); if (m.find(s)) continue; const Block b = m.block(s); const float often = float(m.minutes) * float(std::exp2(-10 * r.real())); all.push_back(s);
+    for (int i = 0; i < b.groups * b.wide; i++) { b.regret(0)[i] = float(r.real() - .5); b.used(0)[i] = often / float(b.wide) * float(.5 + r.real()); }
+  }
+  const auto same = [&](const Memory& a, const Memory& b, const char* what) { for (int s : all) { const Block x = a.find(s), y = b.find(s); if (!x != !y || (x && std::memcmp(x.x, y.x, size_t(2 * x.groups * x.wide) * sizeof(float)))) return fault(what, s); } if (a.minutes != b.minutes || a.deals != b.deals || a.visits != b.visits) fault(what); };
+  if (!m.save(file)) fault("cannot save"); Memory n(.02); if (!n.load(file)) fault("cannot load"); same(m, n, "saved and loaded"); rest(n);
+  {      // the older form: six numbers for every group, whatever choices there are
+    FILE* f = std::fopen(file.c_str(), "wb"); std::vector<int32_t> at(SITUATIONS, -1), order(all.begin(), all.end()); std::sort(order.begin(), order.end(), [&](int a, int b) { return m.at[size_t(a)] < m.at[size_t(b)]; }); int32_t groups = 0; for (int s : order) { at[size_t(s)] = groups; groups += groupsIn(s); }
+    const double head[5] = { m.minutes, m.deals, m.visits, double(groups), double(SITUATIONS) }; bool ok = f && std::fwrite("EM541M3\n", 1, 8, f) == 8 && std::fwrite(head, 8, 5, f) == 5 && std::fwrite(at.data(), 4, at.size(), f) == at.size();
+    for (int s : order) { const Block b = m.find(s); for (int g = 0; g < 2 * b.groups; g++) { float row[ACTIONS]; for (int a = 0; a < ACTIONS; a++) row[a] = b.of(b.x + g * b.wide, a); ok = ok && std::fwrite(row, 4, ACTIONS, f) == ACTIONS; } }
+    if (!f || std::fclose(f) || !ok) fault("cannot write the older form"); Memory o(.02); if (!o.load(file)) fault("cannot load the older form"); same(m, o, "older form"); rest(o); std::remove(file.c_str());
+  }
+  std::map<std::vector<int>, int> known; for (int s : all) known[properties(s)] = s;
+  for (int i = 0; i < 200000; i++) {      // borrowing: near situations that are there, or it would hardly ever find one
+    int s = -1; for (int k = 0; k < 40 && s < 0; k++) { const int x = r.real() < .1 ? r.below(PRE) : PRE + r.below(POST); if (!m.find(x)) s = x; }
+    if (i % 4) { const int base = all[size_t(r.below(int(all.size())))]; static const int step[] = { 1, ROOMS, FORMS, POST_CHIPS, ANTES, DEPTHS * ANTES, PRE_CHIPS, 2 * PRE_CHIPS, TWO_KIND, MORE_KIND, FORMS * TWO_POTS, FORMS * MORE_POTS }; const int x = base + (r.below(2) ? 1 : -1) * step[r.below(12)]; if (x < 0 || x >= SITUATIONS || (x < PRE) != (base < PRE) || m.find(x)) continue; s = x; }
+    if (s < 0) continue; const uint8_t mask = choices(s); const Block y = m.similar(s, mask); if (!y) continue; borrowed++;
+    const std::vector<int> a = properties(s), b = properties(y.number); int differ = 0; for (size_t k = 0; k < a.size(); k++) differ += a[k] != b[k]; if (a.size() != b.size() || differ != 1) fault("more than one step", s, y.number); if (choices(y.number) != mask) fault("other choices", s, y.number); if (river(a) != river(b)) fault("groups of another street", s, y.number);
+    m.patience = 1 << 20; const uint64_t was = bare; const Block z = m.block(s, nothing.get(), 1, bare); m.patience = 0; if (bare != was + 1) fault("not counted", s); if (z.x != nothing.get() || std::memcmp(z.x, y.x, size_t(y.groups * y.wide) * sizeof(float))) fault("not what the similar one has learned", s); for (int k = 0; k < z.groups * z.wide; k++) if (z.used(0)[k] != 0) { fault("sums are borrowed", s); break; }
+  }
+  // tidied: the rarest go first, and only those that would not be shipped
+  std::vector<std::pair<double, int>> often; std::map<int, std::vector<float>> before; for (int s : all) { const Block b = m.find(s); double sum = 0; for (int i = 0; i < b.groups * b.wide; i++) sum += b.used(0)[i]; often.push_back({ sum / b.groups / m.minutes, s }); before[s] = std::vector<float>(b.x, b.x + 2 * b.groups * b.wide); }
+  std::sort(often.begin(), often.end()); forgotten = long(m.tidy(.6, .1)); long gone = 0; bool stays = false; for (const auto& x : often) { const Block b = m.find(x.second); if (!b) { gone++; if (stays) fault("a more frequent one is gone", x.second, x.first); if (x.first >= .1) fault("one is gone that would be shipped", x.second, x.first); } else { stays = true; if (std::memcmp(b.x, before[x.second].data(), before[x.second].size() * sizeof(float))) fault("changed by tidying", x.second); } }
+  if (gone != forgotten || !gone) fault("number forgotten", double(gone), double(forgotten)); if (double(m.count) > .61 * double(m.most)) fault("still too full", double(m.count) / double(m.most)); int64_t pieces = 0; for (const auto& x : often) if (m.find(x.second)) pieces += Memory::size(x.second); if (pieces != m.count) fault("holes", double(pieces), double(m.count)); rest(m);
+  { const int s = often[0].second; m.start = .5; const Block b = m.block(s, nothing.get(), 2, bare); const Block y = m.find(s); if (!y || b.x != y.x) fault("no room after tidying"); for (int g = 0; g < b.groups; g++) { float sum = 0; for (int k = 0; k < b.wide; k++) { sum += std::max(0.f, b.regret(g)[k]); if (b.used(g)[k] != 0) fault("sums at the start", s); } if (sum > 0 && std::abs(sum - 1) > 1e-4) fault("size of the start", s, sum); } }
+  std::printf("{\"situations\":%zu,\"borrowed\":%ld,\"forgotten\":%ld,\"wrong\":%ld,\"first\":\"%s\"}\n", all.size(), borrowed, forgotten, wrong, first.c_str()); return 0;
 }
 
 /** The plain definition of the chances of all places: everybody can be first, with his share of the chips, then the same for the others. All orders (memory: one number for each set). */
@@ -161,6 +202,7 @@ int main(int n, char** a) {
   if (what == "calls" && n == 4) return calls(a[2], std::atoi(a[3]));
   if (what == "clashes" && n == 4) return clashes(a[2], std::atoi(a[3]));
   if (what == "situations" && n == 3) return situations(std::atoi(a[2]));
+  if (what == "memory" && n == 3) return memory(a[2]);
   if (what == "prizes") return prizes();
   if (what == "river") return river();
   if (what == "play" && n == 4) return play(a[2], std::atoi(a[3]));
