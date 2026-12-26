@@ -42,7 +42,7 @@ export function createPlayer({ id, other = () => {}, stepped = () => {}, silent 
     for (const part of [node, decision, story]) show(part, !!hand)
     if (!hand) return
     const frame = obj(hand.frames[at])
-    put(title, hand.title); view.update(frame, { showCards: true, label: hand.label }); attr(node, 'data-named', !!hand.label); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + hand.frames.length)
+    put(title, hand.title); view.update(frame, { showCards: true, label: hand.label }); attr(node, 'data-titled', !!hand.label); fit(); put(note, str(frame.note, DASH)); put(step, 'Step ' + (at + 1) + ' of ' + hand.frames.length)
     can(first, at > 0); can(back, at > 0); can(next, at < lastStep()); can(end, at < lastStep()); setIcon(play.firstChild, timer ? 'pause' : 'start'); put(play.lastChild, timer ? 'Pause' : 'Play')
     thought.update(frame.decision, frame, ...silent(frame)); put(bets, stakes(frame) + '.'); acts.update(frame)
     if (told !== frame) { told = frame; stepped(frame, at) }

@@ -1,7 +1,7 @@
 'use strict'
 // The page "Study library" (docs/design-6.14.md 3 and 4): the frame with its parts and the line of a calculation, and the list of the hands
 // with its filters, with what can be done with chosen hands, and with hands from a text. One hand and its review: library-review.test.js.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), { registerHooks } = require('node:module')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { registerHooks } = require('node:module')
 const browser = require('./browser.js'), { FAILED_REQUEST } = browser, { until, still } = require('./library-service.js')
 
 registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
@@ -9,9 +9,9 @@ registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ?
 const STILL = { reducedMotion: 'reduce' }, plain = (s) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
 /** Without movement: the strict reader measures colours, and a button that can be pressed again must not be caught in the middle of its change. */
 const ui = (name, options, run) => browser.ui(name, { media: STILL, ...options }, run)
-const rows = async (d) => (await d.page.locator('.kept .open').allInnerTexts()).map(plain), entry = (d, i) => d.page.locator('.kept li').nth(i)
+const rows = async (d) => (await d.page.locator('.hand-list .open').allInnerTexts()).map(plain), entry = (d, i) => d.page.locator('.hand-list li').nth(i)
 /** Opens the page and waits for the list. */
-const open = async (d) => { await d.tab('library'); await d.page.waitForFunction(() => document.querySelector('.kept .open') || document.querySelector('.library-first').checkVisibility()) }
+const open = async (d) => { await d.tab('library'); await d.page.waitForFunction(() => document.querySelector('.hand-list .open') || document.querySelector('.library-first').checkVisibility()) }
 const part = (d, name) => d.page.click('label:has(input[name=library-view][value=' + name + '])')
 /** The questions for the list, as the service got them. */
 const asked = (d) => d.f.requests.filter((r) => r.name === 'GET /api/library/hands').map((r) => r.query), posted = (d, name) => d.f.requests.filter((r) => r.name === 'POST /api/library/' + name).map((r) => r.body)
@@ -24,7 +24,7 @@ ui('six parts: each one is made when it is opened for the first time, and only t
   assert.deepEqual(await d.page.locator('input[name=library-view]').evaluateAll((l) => l.map((x) => [x.value, x.parentElement.textContent])), [['hands', 'Hands'], ['review', 'Review'], ['explorer', 'Charts & explorer'], ['ranges', 'Ranges'], ['training', 'Training'], ['progress', 'Progress']])
   assert.equal(await d.page.locator('.library > *').count(), 1); let n = 1
   for (const name of ['review', 'explorer', 'ranges', 'training', 'progress']) { await part(d, name); assert.equal(await d.page.locator('.library > *').count(), ++n, name); assert.equal(await d.page.locator('.library > :visible').count(), 1, name); await d.clean(name) }
-  await part(d, 'hands'); assert.equal(await d.page.locator('.library > *').count(), n, 'a part is made once'); assert.equal(await d.page.locator('.kept .open').first().isVisible(), true)
+  await part(d, 'hands'); assert.equal(await d.page.locator('.library > *').count(), n, 'a part is made once'); assert.equal(await d.page.locator('.hand-list .open').first().isVisible(), true)
   // the part that was open is open again when the page comes back
   await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.equal(await d.page.locator('.library > .range-part').isVisible(), true)
 })
@@ -88,8 +88,8 @@ ui('a hand in the list: star, cards, position, result, cards on the table, pot, 
   }
   assert.ok(list.some((h) => h.review) && shown.some((x) => /mistake \d/.test(x)), 'one of them was reviewed')
   // the star is set and taken back in the list
-  const star = entry(d, 0).locator('.star'); assert.equal(await star.getAttribute('aria-pressed'), 'false'); await star.click(); await d.page.waitForFunction(() => document.querySelector('.kept .star').getAttribute('aria-pressed') === 'true'); assert.deepEqual(posted(d, 'hand/change'), [{ id: list[0].id, star: true }]); assert.equal(list[0].star, true)
-  await star.click(); await d.page.waitForFunction(() => document.querySelector('.kept .star').getAttribute('aria-pressed') === 'false'); assert.equal(list[0].star, false)
+  const star = entry(d, 0).locator('.star'); assert.equal(await star.getAttribute('aria-pressed'), 'false'); await star.click(); await d.page.waitForFunction(() => document.querySelector('.hand-list .star').getAttribute('aria-pressed') === 'true'); assert.deepEqual(posted(d, 'hand/change'), [{ id: list[0].id, star: true }]); assert.equal(list[0].star, true)
+  await star.click(); await d.page.waitForFunction(() => document.querySelector('.hand-list .star').getAttribute('aria-pressed') === 'false'); assert.equal(list[0].star, false)
 })
 
 ui('search and filters: the service is asked for exactly this, the chips can be taken away, "Clear the filters" clears everything', { scene: 'library' }, async (d) => {
@@ -109,7 +109,7 @@ ui('search and filters: the service is asked for exactly this, the chips can be 
 })
 
 ui('the order of the list, and pages of fifty hands', { scene: 'library', config: { hands: 120 } }, async (d) => {
-  await open(d); await counts(d, 120); const ids = () => d.page.locator('.kept li').evaluateAll((l) => l.map((x) => x.dataset.key)), { library } = d.f, want = (sort, from = 0) => library.wanted(new URLSearchParams({ sort })).slice(from, from + 50).map((h) => h.id), here = (list) => d.page.waitForFunction((x) => [...document.querySelectorAll('.kept li')].map((n) => n.dataset.key).join() === x, list.join())
+  await open(d); await counts(d, 120); const ids = () => d.page.locator('.hand-list li').evaluateAll((l) => l.map((x) => x.dataset.key)), { library } = d.f, want = (sort, from = 0) => library.wanted(new URLSearchParams({ sort })).slice(from, from + 50).map((h) => h.id), here = (list) => d.page.waitForFunction((x) => [...document.querySelectorAll('.hand-list li')].map((n) => n.dataset.key).join() === x, list.join())
   assert.deepEqual(await d.page.locator('#library-sort option').evaluateAll((l) => l.map((o) => o.value)), ['newest', 'oldest', 'added', 'pot', 'won', 'lost', 'loss'])
   for (const sort of ['oldest', 'added', 'pot', 'won', 'lost', 'loss', 'newest']) { await d.page.selectOption('#library-sort', sort); await here(want(sort)) }
   const place = (text) => d.says('.library-head .row .label', text), press = (what) => d.page.click('#library-' + what); await place('1 to 50'); assert.equal(await d.$('library-back').isDisabled(), true)
@@ -123,19 +123,19 @@ ui('the order of the list, and pages of fifty hands', { scene: 'library', config
 ui('chosen hands: review, delete with a question, and the keyboard keeps its place', { scene: 'library' }, async (d) => {
   await open(d); await counts(d, 64); const { library } = d.f, [a, b, c] = library.hands.map((h) => h.id), acts = d.page.locator('.library-tools > .row').first(); assert.equal(await acts.isVisible(), false, 'nothing is chosen')
   await entry(d, 0).locator('input').check(); await entry(d, 2).locator('input').check(); await d.says('.library-tools .tick', '2 hands chosen'); assert.equal(await d.$('library-all').evaluate((x) => x.indeterminate), true); await d.clean('two chosen')
-  await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); assert.deepEqual(posted(d, 'review'), [{ ids: [a, c], seat: 'hero' }]); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands.'); await d.page.waitForFunction(() => !/not reviewed/.test(document.querySelector('.kept li').textContent)); assert.ok(!(await rows(d))[0].includes('not reviewed'))
+  await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); assert.deepEqual(posted(d, 'review'), [{ ids: [a, c], seat: 'hero' }]); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands.'); await d.page.waitForFunction(() => !/not reviewed/.test(document.querySelector('.hand-list li').textContent)); assert.ok(!(await rows(d))[0].includes('not reviewed'))
   // some of them cannot be judged: which reasons there were is told, also when the user is in another part by then
   await still(d); library.hands[2].hero = null; await d.page.click('#library-review'); await d.says('.library-work', 'Reviewing 2 hands'); await part(d, 'ranges'); library.finish(); d.f.push(); await d.says('.library-work', 'Finished: reviewing 2 hands. 1 hand was left out. This hand does not say which player you were. Choose a player first.'); await d.clean('one was left out')
   // a hand that was only watched says of nobody that it was the user: everybody whose cards are known is judged there
-  await part(d, 'hands'); library.changed(); d.f.push(); await d.page.waitForFunction(() => document.querySelectorAll('.kept li')[2].querySelector('.seat-name').textContent === ''); const before = posted(d, 'review').length; await d.page.click('#library-review'); await until(() => posted(d, 'review').length === before + 2); assert.deepEqual(posted(d, 'review').slice(before), [{ ids: [a], seat: 'hero' }, { ids: [c], seat: 'all' }]); await d.says('.library-work', 'Reviewing a hand'); while (library.job) library.finish(); d.f.push(); await d.says('.library-work', /Finished: reviewing a hand\.$/); assert.equal(library.hands[2].review.seat, 'all')
+  await part(d, 'hands'); library.changed(); d.f.push(); await d.page.waitForFunction(() => document.querySelectorAll('.hand-list li')[2].querySelector('.seat-name').textContent === ''); const before = posted(d, 'review').length; await d.page.click('#library-review'); await until(() => posted(d, 'review').length === before + 2); assert.deepEqual(posted(d, 'review').slice(before), [{ ids: [a], seat: 'hero' }, { ids: [c], seat: 'all' }]); await d.says('.library-work', 'Reviewing a hand'); while (library.job) library.finish(); d.f.push(); await d.says('.library-work', /Finished: reviewing a hand\.$/); assert.equal(library.hands[2].review.seat, 'all')
   assert.equal(await entry(d, 0).locator('input').isChecked(), true, 'they stay chosen')
   await d.page.locator('.library-tools .btn.quiet').focus(); await d.page.keyboard.press('Enter'); await d.says('.asking:not([hidden])', 'Delete 2 hands?'); assert.equal(await d.page.evaluate(() => document.activeElement.textContent), 'Keep'); await d.page.keyboard.press('Enter'); assert.equal(library.hands.length, 64)
   await d.page.keyboard.press('Enter'); await d.page.keyboard.press('Shift+Tab'); await d.page.keyboard.press('Enter'); await counts(d, 62); assert.deepEqual(posted(d, 'hand/delete'), [{ ids: [a, c] }]); assert.equal(library.hands[0].id, b); assert.equal(await d.page.evaluate(() => document.activeElement.className), 'open', 'the focus stands on the list'); assert.equal(await acts.isVisible(), false)
 })
 
 ui('the list with the keyboard: one stop, up and down through the hands, left and right to star and box', { scene: 'library' }, async (d) => {
-  await open(d); await counts(d, 64); const at = () => d.page.evaluate(() => { const e = document.activeElement, li = e.closest('.kept li'); return li ? [[...li.parentElement.children].indexOf(li), e.className || e.type] : e.id || e.tagName }), key = (k) => d.page.keyboard.press(k)
-  assert.equal(await d.page.locator('.kept :is(input, button):not([tabindex])').count(), 1); await d.$('library-save-json').focus(); await key('Tab'); assert.deepEqual(await at(), [0, 'open']); await key('Tab'); assert.equal(await d.page.evaluate(() => !!document.activeElement.closest('.kept')), false, 'one stop'); await key('Shift+Tab')
+  await open(d); await counts(d, 64); const at = () => d.page.evaluate(() => { const e = document.activeElement, li = e.closest('.hand-list li'); return li ? [[...li.parentElement.children].indexOf(li), e.className || e.type] : e.id || e.tagName }), key = (k) => d.page.keyboard.press(k)
+  assert.equal(await d.page.locator('.hand-list :is(input, button):not([tabindex])').count(), 1); await d.$('library-save-json').focus(); await key('Tab'); assert.deepEqual(await at(), [0, 'open']); await key('Tab'); assert.equal(await d.page.evaluate(() => !!document.activeElement.closest('.hand-list')), false, 'one stop'); await key('Shift+Tab')
   for (const [k, want] of [['ArrowDown', [1, 'open']], ['ArrowLeft', [1, 'star']], ['ArrowDown', [2, 'star']], ['ArrowLeft', [2, 'checkbox']], ['ArrowLeft', [2, 'checkbox']], ['End', [49, 'checkbox']], ['Home', [0, 'checkbox']], ['ArrowRight', [0, 'star']], ['ArrowUp', [0, 'star']]]) { await key(k); assert.deepEqual(await at(), want, k) }
   await key('ArrowLeft'); await key('Space'); await d.says('.library-tools .tick', '1 hand chosen'); await key('ArrowRight'); await key('ArrowRight'); const { id } = d.f.library.hands[0]; await key('Enter'); await d.page.waitForFunction(() => document.querySelector('input[name=library-view]:checked').value === 'review'); assert.ok(id)
 })
@@ -203,7 +203,7 @@ ui('late answers never take the place of newer ones; without a connection the li
   d.f.answer = async (req, res) => { if (req.url.includes('origin=you')) await gate; return real(req, res) }      // the answer comes when the newer one has long been there
   await d.page.selectOption('#library-origin', 'you'); await d.page.selectOption('#library-origin', 'import'); const n = d.f.library.hands.filter((h) => h.origin === 'import').length; await counts(d, n); const late = d.page.waitForResponse((r) => r.url().includes('origin=you')); free(); await (await late).finished(); await still(d); await counts(d, n)
   // something changed in the library: the open list asks again by itself, the closed one does not
-  const before = asked(d).length; d.f.library.hands.find((h) => h.origin === 'import').title = 'Changed by another window'; d.f.library.changed(); d.f.push(); await d.says('.kept', 'Changed by another window'); assert.equal(asked(d).length, before + 1)
+  const before = asked(d).length; d.f.library.hands.find((h) => h.origin === 'import').title = 'Changed by another window'; d.f.library.changed(); d.f.push(); await d.says('.hand-list', 'Changed by another window'); assert.equal(asked(d).length, before + 1)
   await d.tab('help'); d.f.library.changed(); d.f.push(); await d.drawn(); await d.page.waitForTimeout(400); assert.equal(asked(d).length, before + 1); await d.tab('library'); await until(() => asked(d).length > before + 1); await still(d); assert.equal(asked(d).length, before + 2)
   await d.f.vanish(); await d.page.waitForFunction(() => document.documentElement.dataset.link === 'lost'); await d.page.selectOption('#library-origin', ''); await d.says('.library-list .problem', 'The app did not answer.'); assert.equal((await rows(d)).length, n); await d.f.comeBack(); await counts(d, 64); assert.equal(await d.page.locator('.library-list .problem').isVisible(), false)
 })
@@ -214,7 +214,7 @@ ui('missing, unknown and wrong data never break the list', { scene: 'library' },
   const walk = (name, x, at) => { if (at.length) paths.push([name, at]); if (at.length < 4 && x && typeof x === 'object') for (const k of Array.isArray(x) ? ['0'] : Object.keys(x)) walk(name, x[k], [...at, k]) }; for (const [name, x] of Object.entries(good)) walk(name, x, [])
   let next = null; library.answer = (name, q, b) => { if (!good[name]) return real(name, q, b); const out = structuredClone(good[name]); if (next && next[0] === name) { let o = out; for (const k of next[1].slice(0, -1)) o = o[k]; if (next[2] === undefined) delete o[next[1].at(-1)]; else o[next[1].at(-1)] = next[2] } return out }
   let n = 0; for (const [name, at] of paths) for (const wrong of wrongs) { next = [name, at, wrong]; await d.page.evaluate(() => { const box = document.querySelector('#library-sort'); box.dispatchEvent(new Event('change')) }); n++; if (n % 6 === 0) await d.page.waitForTimeout(12) }
-  next = null; await d.page.selectOption('#library-sort', 'oldest'); await d.page.waitForFunction(() => document.querySelectorAll('.kept li').length === 3); assert.ok(n > 200, String(n)); assert.equal(await d.page.locator('.kept b b').count(), 0); await d.clean('after odd data')
+  next = null; await d.page.selectOption('#library-sort', 'oldest'); await d.page.waitForFunction(() => document.querySelectorAll('.hand-list li').length === 3); assert.ok(n > 200, String(n)); assert.equal(await d.page.locator('.hand-list b b').count(), 0); await d.clean('after odd data')
 })
 
 // ---- windows of every size
@@ -255,6 +255,13 @@ test('a large text is cut only where a hand begins, and nothing gets lost', asyn
 test('what a file says is read in every usual way of writing letters', async () => {
   const { decode } = await import('../../app/ui/library.js'), bytes = (s, kind) => new Uint8Array(Buffer.from(s, kind))
   assert.equal(decode(bytes('Ä 10 €', 'utf8')), 'Ä 10 €'); assert.equal(decode(new Uint8Array([255, 254, ...bytes('Ä 1', 'utf16le')])), 'Ä 1'); assert.equal(decode(new Uint8Array([254, 255, 0, 196, 0, 49])), 'Ä1'); assert.equal(decode(new Uint8Array([0x80, 0x31, 0xe4])), '€1ä'); assert.equal(decode(new Uint8Array([])), '')
+})
+
+test('a class that the library styles belongs to the library alone, or names the same thing on every page', () => {
+  // two parts of the page once gave two different things the same name, and each got the frame of the other one
+  const css = (name) => fs.readFileSync(path.join(__dirname, '../../app/ui', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), rules = (text) => [...text.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((x) => !x.startsWith('@')).flatMap((x) => x.split(/,(?![^(]*\))/)).map((x) => x.trim())
+  const named = (x) => [...x.matchAll(/\.([a-z][\w-]*)/g)].map((m) => m[1]), own = new Set(rules(css('library.css')).flatMap((x) => named(/^(\.[a-z][\w-]*|:is\([^)]*\))?/.exec(x)[0]))), everywhere = new Set(named(rules(css('app.css')).join(' '))); assert.ok(own.size > 100, String(own.size))
+  assert.deepEqual([...own].filter((x) => everywhere.has(x)).sort(), ['choices', 'player', 'swatch'], 'the values of the choices, the replay, and the small sign of a colour')
 })
 
 ui('the styles of the library change nothing on the other pages', { scene: 'history', tables: 2 }, async (d) => {
