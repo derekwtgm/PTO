@@ -208,7 +208,8 @@ also 1  amount    effort 1  3    style 1  0..8
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 1 = to call, else a raise
   (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched. The solver would value the two differently, so the
   question names the lower one, and in the decision the choice has the amount the user has bet.
-  A raise that is only rounded in another way than one of the solver's own sizes is that size: both show as the same number of big blinds and differ by no more than a thirtieth of the bet, or a twentieth of a big blind.
+  A raise that is only rounded in another way than one of the solver's own sizes is that size: they differ by no more than a thirtieth of the bet, or 0.075 big blinds. The buttons of the page round to a tenth of a big blind and the solver to a twentieth,
+  so the page can write another number for each: of a pot of 5.5 BB, "¾ pot" sends 4.1 and the solver bets 4.15, written 4.2.
   Then one line stands for both, with the solver's value and share under the amount that was asked about (`decision.asMade`). Going all-in is never such a size. The review of the own decisions, the review of hands and the training use this one rule.
 - `effort` is 2 at the tables (then the section is missing), 1 for the second and 0 for the third try when an answer to the same decision could not be used (it came too late, for example), 1 or 0 from the first try on at a table where answers came too late (4.2), and 3 for help and review (4.6).
 - `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the

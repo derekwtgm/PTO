@@ -60,10 +60,10 @@ const matched = (amount, c) => {
   const { minRaiseTo, maxRaiseTo } = c.legal, richest = Math.max(0, ...c.rows.map(([stack, bet, , out], seat) => out || !stack || seat === c.seat ? 0 : stack + bet))
   return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount
 }
-/** Two raises that are only rounded in another way: they differ by no more than a thirtieth, or by what the buttons of the page round (a twentieth of a big blind). To go all-in is never a rounded size. */
-const nearly = (a, b, c) => a === b || (Math.abs(a - b) <= Math.max((Math.max(a, b) - c.currentBet) / 30, c.bb / 20) && Math.max(a, b) < matched(c.legal.maxRaiseTo, c))
-/** The one rule for "this is the same bet": nobody can match more than the smaller one, or both are the same number of big blinds on the page and differ by next to nothing. a, b: raises, in chips; c: the view of the player to act. */
-const sameBet = (a, b, c) => matched(a, c) === matched(b, c) || (nearly(a, b, c) && inBlinds(a, c.bb) === inBlinds(b, c.bb))
+/** Two raises that are only rounded in another way: they differ by no more than a thirtieth, or by what the buttons of the page (a twentieth of a big blind) and the solver (a fortieth) round together. To go all-in is never a rounded size. */
+const nearly = (a, b, c) => a === b || (Math.abs(a - b) <= Math.max((Math.max(a, b) - c.currentBet) / 30, c.bb * 0.075) && Math.max(a, b) < matched(c.legal.maxRaiseTo, c))
+/** The one rule for "this is the same bet": nobody can match more than the smaller one, or both are only rounded in another way. That the page writes the same number for both is not needed: of a pot of 5.5 BB the solver bets three quarters as 4.15, written 4.2, and the button sends 4.1. a, b: raises, in chips; c: the view of the player to act. */
+const sameBet = (a, b, c) => matched(a, c) === matched(b, c) || nearly(a, b, c)
 /**
  * An answer in which a raise that somebody has made, or asked about, stands only once. When it is the same bet as one of the solver's own sizes, that choice counts, with its value and with how often the solver takes it, under the
  * amount of this raise, and the line that was only valued goes. Else the page would say of one bet that it is the best choice and that it is never made.

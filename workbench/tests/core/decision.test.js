@@ -335,18 +335,20 @@ test('what the learned strategy does itself in one of ten cases or more costs a 
   const held = (own, lost, o) => D.held({ learned: true, choices: [own] }, own, lost, { bb: 100, pot: 1000, ...o }); assert.deepEqual([held(call, 900), held(call, 49), held(seldom, 900), held(call, 900, { pot: 3000 }), held(call, 900, { rate: 0.5 }), held(call, 900, { given: true })], [50, 49, 900, 120, 25, 900])
 })
 
-test('the same bet: it shows as the same number and differs by next to nothing, or nobody can match the difference', () => {
+test('the same bet: it is only rounded in another way, or nobody can match the difference', () => {
   // on the flop with 100 chips to the big blind; the richest of the others can match 4,000 chips, the player has 5,000
   const view = (currentBet = 0) => ({ seat: 0, bb: 100, currentBet, rows: [[5000, 0, 0, 0], [4000, 0, 0, 0], [9000, 0, 0, 1]], legal: { minRaiseTo: 100, maxRaiseTo: 5000 } })
   const same = (a, b, bet) => { const both = [D.sameBet(a, b, view(bet)), D.sameBet(b, a, view(bet))]; assert.equal(both[0], both[1]); return both[0] }
-  // the button for half the pot sends 290 chips where the solver bets 285: both are 2.9 BB on the page. 294 is still a thirtieth, 284 is 2.8 BB, and with a bet of 200 to raise the distance counts from there
-  assert.deepEqual([[285, 290], [285, 294], [285, 284], [285, 295], [115, 120], [115, 124], [2995, 3004]].map(([a, b]) => same(a, b)), [true, true, false, false, true, false, true]); assert.deepEqual([same(285, 290, 200), same(285, 294, 200)], [true, false])
+  // the button for half the pot sends 290 chips where the solver bets 285. 294 is still a thirtieth, and with a bet of 200 to raise the distance counts from there
+  assert.deepEqual([[285, 290], [285, 294], [285, 295], [115, 120], [115, 124], [2995, 3004]].map(([a, b]) => same(a, b)), [true, true, false, true, false, true]); assert.deepEqual([same(285, 290, 200), same(285, 294, 200)], [true, false])
+  // three quarters of a pot of 5.5 BB: 410 by the button, 415 by the solver, which the page writes as 4.1 and 4.2. A third of 61.9 BB: 2060 and 2045. The number on the page says nothing about whether two bets are the same
+  assert.deepEqual([[410, 415], [2060, 2045], [285, 284], [249, 250]].map(([a, b]) => same(a, b)), [true, true, true, true])
   // nobody can match more than 4,000 chips; to go all-in is a decision of its own, no size that was rounded
   assert.deepEqual([[4000, 5000], [4200, 4999], [3996, 4000], [3996, 5000]].map(([a, b]) => same(a, b)), [true, true, false, false])
   // an answer in which such a raise stands twice: the choice of the solver counts, under the amount of the raise, and what the solver chose follows it
   const own = { type: 'raise', amount: 285, value: 16, share: 840 }, rest = [{ type: 'check', amount: 0, value: 0, share: 160 }, { type: 'raise', amount: 255, value: 9, share: 0 }], answer = { type: 'raise', amount: 285, ms: 1, choices: [...rest, own, { type: 'raise', amount: 290, value: 15, share: 0, also: true }] }, before = JSON.stringify(answer)
   assert.deepEqual(D.asMade(answer, 290, view()), { type: 'raise', amount: 290, ms: 1, choices: [...rest, { ...own, amount: 290 }] }); assert.equal(JSON.stringify(answer), before, 'what is known already is not changed')
-  assert.equal(D.asMade(answer, 285, view()), answer); assert.equal(D.asMade(answer, 300, view()), answer, 'a bet that differs more keeps its own line'); assert.equal(D.asMade({ ...answer, choices: rest }, 290, view()).choices, rest)
+  assert.equal(D.asMade(answer, 285, view()), answer); assert.deepEqual(D.asMade(answer, 280, view()).choices.map((x) => [x.amount, x.share]), [[0, 160], [255, 0], [280, 840], [290, 0]], 'also when the page writes another number for it'); assert.equal(D.asMade(answer, 300, view()), answer, 'a bet that differs more keeps its own line'); assert.equal(D.asMade({ ...answer, choices: rest }, 290, view()).choices, rest)
   // of two sizes the nearer one, and a size that was only asked for is none of the solver's own
   const two = { type: 'check', amount: 0, choices: [{ ...own, amount: 1010 }, { ...own, amount: 1012 }, { ...own, amount: 1013, also: true }] }; assert.deepEqual(D.asMade(two, 1014, view()).choices.map((x) => x.amount), [1010, 1014, 1013]); assert.equal(D.asMade(two, 1014, view()).amount, 0)
   // all-in for more than anybody can match: the solver names what can be matched

@@ -170,12 +170,13 @@ test('what the solver often does itself counts as a loss only when the loss is c
   assert.equal(dear(400, 10, 300), true); assert.equal(dear(400, 60, 300), false, 'it can be chance'); assert.equal(dear(460, 5, 300), false, 'less than half a big blind'); assert.equal(dear(400, 10, 300, 3000), false, 'less than 4 % of the pot'); assert.equal(dear(400, 10, 200), false, 'not often: a loss like any other')
 })
 
-test('the review: a bet that shows as the same number as a size of the solver is that size, and an all-in is told as one', () => {
+test('the review: a bet that is only rounded in another way than a size of the solver is that size, and an all-in is told as one', () => {
   const { reviewed } = require('../../app/service/session.js'), view = { seat: 0, bb: 100, currentBet: 0, rows: [[5000, 0, 0, 0], [4000, 0, 0, 0]], legal: { minRaiseTo: 100, maxRaiseTo: 5000 } }, x = { se: 9, noise: 9, share: 0, learned: 0 }
   const of = (d, more) => reviewed({ method: 'played', gap: 0, adapted: [], samples: 1000, exact: false, close: false, learned: true, mode: '5.41', assumed: [], choices: [{ ...x, type: 'check', amount: 0, value: 0 }, { ...x, type: 'raise', amount: 285, value: 1596, noise: 0, share: 840, learned: 840 }, { ...x, type: 'raise', amount: 4000, value: 900, share: 160, learned: 160 }, ...more] }, { amount: 0, street: 'flop', bb: 100, pot: 570, utility: 'chips', ...d }, { view })
   const lines = ({ told }) => told.choices.map((c) => [c.type, c.amount, c.ev, c.share, ...['also', 'yours', 'allIn'].filter((k) => c[k])])
   // half the pot by the button is 290 chips, the solver bets 285: one line with its value and its share, and nothing is lost
   const half = of({ type: 'raise', amount: 290 }, [{ ...x, type: 'raise', amount: 290, value: 1595, also: true }]); assert.deepEqual(lines(half), [['check', 0, 0, 0], ['raise', 290, 15.96, 84, 'yours'], ['raise', 4000, 9, 16]]); assert.deepEqual([half.told.best, half.told.loss, half.kept.loss, half.kept.choices.length, half.told.allIn], [{ type: 'raise', amount: 290 }, 0, 0, 3, undefined])
+  assert.deepEqual(lines(of({ type: 'raise', amount: 280 }, [{ ...x, type: 'raise', amount: 280, value: 1595, also: true }])), [['check', 0, 0, 0], ['raise', 280, 15.96, 84, 'yours'], ['raise', 4000, 9, 16]], 'also when the page writes 2.8 for the one and 2.9 for the other')
   assert.deepEqual(lines(of({ type: 'raise', amount: 300 }, [{ ...x, type: 'raise', amount: 300, value: 1595, also: true }])).map((c) => c[1]), [0, 285, 4000, 300], 'a bet that differs more keeps its own line')
   // nobody can match more than 4,000 chips, which is how the solver names an all-in; the user has put in 5,000
   const all = of({ type: 'raise', amount: 5000 }, []); assert.deepEqual(lines(all).at(-1), ['raise', 5000, 9, 16, 'yours', 'allIn']); assert.equal(all.told.allIn, true); assert.deepEqual(all.kept.best, { type: 'raise', amount: 285 })
@@ -191,7 +192,7 @@ test('the review: every decision of the user with its values, the best choice an
     for (let hand = at(s).hand; reviews.size < 12;) {
       const did = []
       for (let t; (t = await myTurn(s)).hand === hand;) {      // plays on in this hand; the first raise has an amount the solver would not think of
-        const { turn } = t, odd = hand % 5 === 0 ? turn.maxRaiseTo - 1 : Math.min(turn.maxRaiseTo - 1, turn.minRaiseTo + 7), type = turn.canRaise && odd > turn.minRaiseTo && !did.some((d) => d.type === 'raise') && hand % 4 ? 'raise' : turn.canCheck ? 'check' : 'call', amount = type === 'raise' ? odd : 0
+        const { turn } = t, odd = hand % 5 === 0 ? turn.maxRaiseTo - 1 : Math.min(turn.maxRaiseTo - 1, turn.minRaiseTo + Math.max(9, Math.ceil(turn.minRaiseTo / 25))), type = turn.canRaise && odd > turn.minRaiseTo && !did.some((d) => d.type === 'raise') && hand % 4 ? 'raise' : turn.canCheck ? 'check' : 'call', amount = type === 'raise' ? odd : 0
         // what nobody at the table can match any more is no bigger bet: 5.41 is asked about the bet that somebody can still match, the user is told the own amount
         const most = newest ? Math.max(turn.minRaiseTo, ...t.seats.slice(1).filter((x) => !x.folded && !x.out && x.stack).map((x) => x.stack + x.bet)) : Infinity, also = type === 'raise' ? Math.min(odd, most) : type === 'call' ? 1 : 0; if (also > 1 && also < odd) rich++
         const n = solver.log.length; move(s, type, amount); const { wire, version } = solver.log[n]; did.push({ type, amount, also, street: t.street, wire, version, bb: t.bb, all: turn.maxRaiseTo }); assert.equal(replay(wire).also, also)
