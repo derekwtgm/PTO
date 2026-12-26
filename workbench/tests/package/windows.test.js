@@ -154,6 +154,17 @@ test('the uninstaller does not ask about data that is not there, and says which 
   assert.ok(fs.existsSync(at('My notes.txt')))
 })
 
+test('the path of a folder is shown completely, also when it has no space where the line could end', async () => {
+  const far = path.join(WORK, 'a-folder-with-a-very-long-name-and-without-any-space-where-a-line-could-end', APP)
+  h.setup(now.setup, h.windowsPath(far)); write(path.join(far, 'My notes.txt'), 'mine')
+  const s = h.start([path.join(far, 'Uninstall.exe'), '_?=' + h.windowsPath(far)])
+  see(REMOVE, 'Click Uninstall to remove the program', 'remove-6'); press(REMOVE, 'Uninstall')
+  see(REMOVE, h.windowsPath(far), 'remove-7'); press(REMOVE, 'Close')
+  assert.equal(await s.ended, DONE)
+  assert.deepEqual(h.list(far).filter((f) => f !== 'Uninstall.exe'), ['My notes.txt'])
+  fs.rmSync(path.dirname(far), { recursive: true, force: true })
+})
+
 test('a PC that cannot take the program gets a sentence, not a code', { skip: h.WIN && 'only Wine can pretend to be Windows 8.1' }, async () => {
   const old = 'HKCU\\Software\\Wine\\AppDefaults\\' + path.basename(now.setup)
   h.wine(['reg', 'add', old, '/v', 'Version', '/d', 'win81', '/f'])

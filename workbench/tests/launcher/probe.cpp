@@ -275,7 +275,8 @@ int main(int count, char** list) {
     for (const Found& f : windowsLike(L"#32770")) {
       if (textOf(f.window) != kAppName) continue;
       if (what == "answer") {
-        if (f.process == process) SendMessageW(f.window, WM_COMMAND, static_cast<WPARAM>(number), 0);
+        // The only button of a message is called OK, but Windows gives it the number of "Cancel", so that the Escape key works too. In Wine it has the number of "OK".
+        if (f.process == process) SendMessageW(f.window, WM_COMMAND, static_cast<WPARAM>(number == IDOK && !GetDlgItem(f.window, IDOK) ? IDCANCEL : number), 0);
         continue;
       }
       std::wstring text;

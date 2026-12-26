@@ -8,7 +8,7 @@ const { APP, EXE, WORK } = h, UNINSTALLER = 'Uninstall.exe'
 const DONE = 0, STOPPED = 2, NOT_HERE = 3, STILL_OPEN = 4
 const before = h.small('before'), now = h.small('now')
 const home = h.user().program, at = (rel) => path.join(home, rel)
-const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
+const write = (file, text) => { const folder = path.dirname(file); if (!fs.existsSync(folder)) fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(file, text) }      // Windows refuses to make C:\ even when it is there
 
 /** The folder holds exactly the files of this version and the named others. */
 function installed(version, others = [], folder = home) {

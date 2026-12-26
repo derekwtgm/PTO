@@ -306,12 +306,15 @@ Function WindowReady
   File "/oname=$PLUGINSDIR\app.ico" "${LISTS}/app.ico"
 FunctionEnd
 
+; The texts can hold the path of a folder. A path with a long user name has no space where Windows could begin a new line: with this style it breaks the line anywhere, like in a text box.
 Function WelcomeShow
+  ${NSD_AddStyle} $mui.WelcomePage.Text ${SS_EDITCONTROL}
   StrCpy $PanelPicture $mui.WelcomePage.Image
   Call Panel
 FunctionEnd
 
 Function FinishShow
+  ${NSD_AddStyle} $mui.FinishPage.Text ${SS_EDITCONTROL}
   StrCpy $PanelPicture $mui.FinishPage.Image
   Call Panel
   Call OneButton
@@ -558,6 +561,7 @@ Function un.WindowReady
 FunctionEnd
 
 Function un.WelcomeShow
+  ${NSD_AddStyle} $mui.WelcomePage.Text ${SS_EDITCONTROL}
   StrCpy $PanelPicture $mui.WelcomePage.Image
   Call un.Panel
   StrCpy $DeleteDataBox ""
@@ -587,6 +591,7 @@ Function un.WelcomeLeave
 FunctionEnd
 
 Function un.FinishShow
+  ${NSD_AddStyle} $mui.FinishPage.Text ${SS_EDITCONTROL}
   StrCpy $PanelPicture $mui.FinishPage.Image
   Call un.Panel
   Call un.OneButton

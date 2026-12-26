@@ -137,7 +137,8 @@ module.exports = [
       execFileSync('mount', ['--bind', folder, folder]); t.after.push(() => execFileSync('umount', [folder]))
       execFileSync('mount', ['-o', 'remount,ro,bind', folder])
     }
-    assert.throws(() => fs.writeFileSync(path.join(folder, 'x'), ''), WIN ? /EPERM|EACCES/ : /EROFS/)
+    if (WIN) assert.throws(() => execFileSync('cmd.exe', ['/d', '/c', 'type nul > "' + path.join(folder, 'x') + '"'], { stdio: 'pipe', windowsVerbatimArguments: true }), 'the folder cannot be written')      // not with Node: as an administrator it has a right to go around these rules, and uses it
+    else assert.throws(() => fs.writeFileSync(path.join(folder, 'x'), ''), /EROFS/)
     assert.equal((await t.headless(folder, ['--check'])).code, 1)
     const r = await t.headless(folder, ['--repair'])
     assert.equal(r.code, 1); wellFormed(r); assert.deepEqual(problems(r), [['app/ui/app.js', 'repair-failed']])
