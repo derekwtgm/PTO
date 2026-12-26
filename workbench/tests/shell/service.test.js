@@ -133,14 +133,15 @@ test('playing through the interface of the dashboard', async () => {
 })
 
 test('what is known about the players of a table', async () => {
-  const s = await start(), ask = (x) => s.get('/api/table/habits' + x), none = await ask('?table=1'); assert.deepEqual([none.status, none.json.code], [409, 'no-table']); assert.match(none.json.message, SENTENCE)
-  const config = { ...FAST, seats: 4, adapt: 'own', adaptZ: 0.5, adaptLeast: 2, players: ['solver', 'calls', 'shoves', 'solver'] }; await s.good('/api/session/start', { config }); await until('some hands', async () => (await s.state()).tables.every((t) => t.habits.hands > 2), 30000); await s.good('/api/session/pause')
+  const s = await start(), ask = (x) => s.get('/api/table/habits' + x), none = await ask('?table=1'); await s.stream()      // without a page the tables stop after a few seconds
+  assert.deepEqual([none.status, none.json.code], [409, 'no-table']); assert.match(none.json.message, SENTENCE)
+  const config = { ...FAST, seats: 4, adapt: 'own', adaptZ: 0.5, adaptLeast: 2, players: ['solver', 'calls', 'shoves', 'solver'] }; await s.good('/api/session/start', { config }); await until('some hands', async () => { const v = await s.state(); await s.goOn(v); return v.tables.every((t) => t.habits.hands > 2) }, 120000, 100); await s.good('/api/session/pause')
   const { tables } = await s.state(); for (const { id, habits } of tables) {
     const { json } = await ask('?table=' + id); assert.deepEqual([json.ok, json.table, json.hands, json.z, json.least], [true, id, habits.hands, 0.5, 2]); assert.deepEqual(json.seats.filter((x) => x.used).map((x) => x.seat), habits.used)
     assert.deepEqual(json.seats.map((x) => [x.seat, Object.keys(x).sort().join(), Object.keys(x.traits).join()]), [0, 1, 2, 3].map((seat) => [seat, 'decisions,hands,loose,position,seat,traits,used', 'plays,raises,allin,folds,calls,size']))
   }
   for (const bad of ['', '?table=0', '?table=11', '?table=x', '?table=1.5']) assert.equal((await ask(bad)).status, 400, bad); assert.equal((await ask('?table=3')).status, 409)
-  await s.good('/api/session/stop'); assert.equal((await ask('?table=1')).json.ok, true, 'also after the end'); await s.good('/api/session/start', { config: { ...config, adapt: 'off' } }); await until('plays', async () => (await s.state()).session.totals.hands > 0, 20000); assert.deepEqual((await ask('?table=1')).json, { ok: true, table: 1, hands: 0, z: null, least: null, seats: [] }); assert.equal((await s.state()).tables[0].habits, null)
+  await s.good('/api/session/stop'); assert.equal((await ask('?table=1')).json.ok, true, 'also after the end'); await s.good('/api/session/start', { config: { ...config, adapt: 'off' } }); await until('plays', async () => { const v = await s.state(); await s.goOn(v); return v.session.totals.hands > 0 }, 60000, 100); assert.deepEqual((await ask('?table=1')).json, { ok: true, table: 1, hands: 0, z: null, least: null, seats: [] }); assert.equal((await s.state()).tables[0].habits, null)
 })
 
 test('"Test this PC" and the diagnostics through the dashboard', async () => {
