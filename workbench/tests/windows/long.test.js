@@ -31,7 +31,7 @@ test('a good run: the first step does not wait, the others tell how far it is, t
   const two = step('watch 12', 'good'); assert.equal(two.code, 0); assert.equal(two.out.running, 'false'); assert.match(two.orders[0], /2 of 2 minutes played.*the run is over/); assert.ok(!two.text.includes('| ::error::'), 'only what is new')
   const three = step('watch 3', 'good'); assert.deepEqual([three.code, three.orders, three.out.now], [0, [], 'the run is over'])
   const end = step('finish', 'good', '--out', folder('good out')), r = read(folder('good out/result.json')); assert.equal(end.code, 0); assert.equal(end.out.left, 'false'); assert.deepEqual({ ...r, where: 0, minutes: 0 }, { format: 'm614-result', version: 1, part: 'long', class: 'PASS', build: 'b'.repeat(16), where: 0, minutes: 0, passed: 2, failed: 0, skipped: 1, reasons: ['not tested: Memory: 5 minutes'] })
-  assert.deepEqual(fs.readdirSync(folder('good out')).sort(), ['journal.jsonl', 'long.json', 'long.txt', 'output.txt', 'plan.json', 'result.json', 'state.json']); assert.deepEqual(read(folder('good/run/plan.json')).args.slice(2), ['--minutes', '2', '--tables', '7'])
+  assert.deepEqual(fs.readdirSync(folder('good out')).sort(), ['journal.jsonl', 'long.json', 'long.txt', 'output.txt', 'plan.json', 'result.json', 'state.json']); assert.deepEqual(read(folder('good/run/plan.json')).args.slice(2), ['--minutes', '2', '--tables', '7', '--window'])
 })
 
 test('something goes wrong: the step that sees it first fails, the next one does not, and the result says what it was', () => {
