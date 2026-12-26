@@ -18,7 +18,7 @@ const mine = (d, h) => d.f.library.steps(h).filter((s) => s.seat === h.hero), vi
 const rich = (d, least = 3) => d.f.library.hands.slice(0, 50).filter((h) => h.origin === 'you' && mine(d, h).length >= least && new Set(mine(d, h).map((s) => s.street)).size > 1)
 const shown = (d, h) => d.page.waitForFunction((x) => document.querySelector('.one-hand .player-head h2').textContent === x, R.nameOf(h))
 /** Opens a hand from the list. */
-const open = async (d, h) => { await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.kept li[data-key="' + h.id + '"] .open'); await shown(d, h) }
+const open = async (d, h) => { await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + h.id + '"] .open'); await shown(d, h) }
 const deeds = (d) => d.page.locator('.deed').evaluateAll((l) => l.map((b) => ({ did: b.children[1].textContent, says: b.children[2].textContent, points: b.children[3].textContent, sign: b.children[0].dataset.mark, open: b.getAttribute('aria-expanded'), current: b.getAttribute('aria-current'), name: b.getAttribute('aria-label') }))).then((l) => l.map((x) => ({ ...x, did: plain(x.did), says: plain(x.says), name: plain(x.name) })))
 const step = (d) => d.page.locator('.one-hand .player-bar .hint').textContent().then((s) => Number(/^Step (\d+)/.exec(s)[1])), at = (d, n) => d.page.waitForFunction((x) => document.querySelector('.one-hand .player-bar .hint').textContent.startsWith('Step ' + x + ' of '), n)
 /** What the solver says, without waiting: the calculation ends at once. */
@@ -53,7 +53,7 @@ ui('the versions side by side: a version that takes a slightly other size says s
 // ---- a hand on the table
 
 ui('a hand from the list: the replay, and beside it the decisions of the user, street by street', { scene: 'library' }, async (d) => {
-  await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=review])'); await d.says('.study-none', 'No hand is open'); assert.equal(await d.page.locator('.one-hand .player').isVisible(), false); await d.clean('no hand'); await d.page.click('#study-choose'); await d.page.locator('.kept .open').first().waitFor()
+  await d.tab('library'); await d.page.click('label:has(input[name=library-view][value=review])'); await d.says('.study-none', 'No hand is open'); assert.equal(await d.page.locator('.one-hand .player').isVisible(), false); await d.clean('no hand'); await d.page.click('#study-choose'); await d.page.locator('.hand-list .open').first().waitFor()
   const h = rich(d)[0], steps = mine(d, h); await open(d, h); await d.says('.first-review', 'This hand was not reviewed yet'); assert.equal(await step(d), 1); await d.clean('a hand')
   assert.deepEqual(await d.page.locator('#review-seat option').allInnerTexts(), [...h.players.map((p) => p.position + (p.seat === h.hero ? ' (you)' : '')), 'Everybody whose cards are known']); assert.equal(await d.$('review-seat').inputValue(), String(h.hero))
   const words = steps.map((s) => { const a = h.actions[s.step], bet = s.street !== 'preflop' && s.legal.canCheck; return plain('You ' + K.saidYou(a, h.bb, bet)) }); assert.deepEqual((await deeds(d)).map((x) => [x.did, x.says, x.points, x.sign, x.open]), words.map((w) => [w, 'not reviewed', '', 'off', 'false']))
@@ -73,7 +73,7 @@ ui('a hand from the list: the replay, and beside it the decisions of the user, s
 ui('from hand to hand in the order of the list; the newest wish counts', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
   const list = d.f.library.hands, [a, b, c] = list; await open(d, a); assert.equal(await d.$('study-earlier').getAttribute('aria-disabled'), 'true'); await d.page.click('#study-later'); await shown(d, b); await d.page.click('#study-earlier'); await shown(d, a)
   const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (req.url.includes('hand?id=' + b.id)) await gate; return real(req, res) }      // the answer comes when the newer hand has long been there
-  await d.page.click('#study-later'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.kept li[data-key="' + c.id + '"] .open'); await shown(d, c); const late = d.page.waitForResponse((r) => r.url().includes('hand?id=' + b.id)); free(); await (await late).finished(); await still(d); await shown(d, c)
+  await d.page.click('#study-later'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + c.id + '"] .open'); await shown(d, c); const late = d.page.waitForResponse((r) => r.url().includes('hand?id=' + b.id)); free(); await (await late).finished(); await still(d); await shown(d, c)
   // the hand is deleted in another window: it is gone here too, and the page says so
   d.f.library.hands = list.filter((h) => h !== c); d.f.library.changed(); d.f.push(); await d.says('.one-hand .problem', 'This hand is not in the library any more.'); await d.says('.study-none', 'No hand is open'); await d.clean('the hand is gone')
 })
@@ -252,7 +252,7 @@ ui('what was asked for before a change does not bring back what was there: the s
     const question = d.page.waitForRequest((r) => r.url().includes(what)); library.changed(); d.f.push(); const asked = await question; await until(() => held); const told = d.page.waitForResponse((r) => r.url().endsWith('/hand/change')); await change(); await until(saved)
     const steps = [async () => { old.open(); await (await asked.response()).finished() }, async () => { word.open(); await (await told).finished() }]; for (const step of first ? steps : steps.reverse()) { await step(); await still(d) } d.f.answer = real
   }
-  await open(d, h); await view(d, 'notes'); await still(d); const pressed = (sel) => d.page.locator(sel).getAttribute('aria-pressed'), star = '.kept li[data-key="' + h.id + '"] .star', seats = h.players.map((p) => p.seat)
+  await open(d, h); await view(d, 'notes'); await still(d); const pressed = (sel) => d.page.locator(sel).getAttribute('aria-pressed'), star = '.hand-list li[data-key="' + h.id + '"] .star', seats = h.players.map((p) => p.seat)
   for (const first of [false, true]) {
     const yes = h.star !== true; await round('/library/hand?', first, () => d.page.click('#study-star'), () => h.star === yes); assert.equal(await pressed('#study-star'), String(yes), 'star ' + first)
     const seat = seats.find((s) => s !== h.hero); await round('/library/hand?', first, () => d.page.selectOption('#note-hero', String(seat)), () => h.hero === seat); assert.equal(await d.$('note-hero').inputValue(), String(seat), 'player ' + first)
