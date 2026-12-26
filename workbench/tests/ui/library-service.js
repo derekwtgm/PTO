@@ -3,11 +3,11 @@
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
 const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
-const { untold, STYLES } = require('../../app/service/library/spot.js'), { RAISES } = require('../../app/service/library/text.js')      // what the app says about a hand from a text
+const { untold, STYLES } = require('../../app/service/library/spot.js'), { RAISES } = require('../../app/service/library/text.js'), { filledIn } = require('../../app/service/library/hands.js')      // what the app says about a hand from a text
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
 const hex = (n) => (n >>> 0).toString(16).padStart(8, '0'), mixed = (n) => Math.imul(n ^ (n >>> 15), 0x9e3779b1) >>> 0, two = (x) => Math.round(x * 100) / 100
-const unknown = (h) => untold({ unknown: h.origin !== 'import' ? [] : [h.kind === 'cash' ? 'rake' : 'prizes'] }), small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
+const unknown = (h) => untold({ unknown: h.origin !== 'import' ? [] : h.kind === 'cash' ? h.rules.rakePercent === null ? ['rake'] : [] : h.rules.prizes ? [] : ['prizes'] }), small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
 
 // ---- hands and ranges: a small reader and writer of its own, for the usual texts (the real one is app/service/library/ranges.js)
 
@@ -147,8 +147,8 @@ class Library {
   /** What was calculated, with everything that stands beside it: { id, what, title, words, at, versions, build, ask, … }. For a while it can be kept. */
   result(what, ask, more) { const id = hex(mixed(++this.number * 31)), record = { id, what, title: { answer: 'One decision', compare: 'Solver versions side by side', node: 'Strategy for all hands', chart: 'Chart before the flop' }[what], words: more.here?.words ?? '', at: Date.now(), versions: ['5.41'], build: BUILD['5.41'], ask, ...more }; this.results.set(id, record); return record }
   /** One decision of a hand, and the versions side by side, as they are kept. */
-  decision(h, step, version = '5.41', also = [], given = null) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also, null, given)], notes: unknown(h) }) }
-  comparison(h, step) { const from = { hand: h.id, step }; return this.result('compare', from, { ...from, bb: h.bb, ...this.compare(h, step) }) }
+  decision(h, step, version = '5.41', also = [], given = null) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, counted: h.rules, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also, null, given)], notes: unknown(h) }) }
+  comparison(h, step) { const from = { hand: h.id, step }; return this.result('compare', from, { ...from, counted: h.rules, bb: h.bb, ...this.compare(h, step) }) }
 
   // ---- places in a hand: charts and the strategy for all hands (library-spots.js)
 
@@ -199,7 +199,7 @@ class Library {
       case 'GET /api/library/hands': { const list = this.wanted(q), offset = Number(q.get('offset')) || 0; return { total: list.length, hands: list.slice(offset, offset + (Number(q.get('limit')) || 50)).map((h) => this.summary(h)) } }
       case 'GET /api/library/hand': { const h = this.find(q.get('id')), { review, decisions, ...hand } = h; return { hand: { ...hand, title: h.title, marks: marksOf(h).map(([id]) => id) }, frames: this.frames(h), decisions: this.steps(h), review, ...(h.unsure ? { notes: [RAISES] } : {}) } }
       case 'POST /api/library/hand/keep': { const s = this.owner.find(b.session), hand = s.hands.find((h) => h.table === b.table && h.hand === b.hand) || no('no-hand', 'This hand is not there any more. Choose another one.'), had = this.hands.length, id = this.keep({ hand: { ...hand, session: s.id }, decisions: s.decisions.filter((d) => d.table === b.table && d.hand === b.hand), config: s.config }); const same = this.hands.length === had; if (!same) this.changed(); return { id, same } }
-      case 'POST /api/library/hand/change': { const h = this.find(b.id); for (const k of ['title', 'note', 'tags', 'star', 'hero']) if (b[k] !== undefined) h[k] = b[k]; this.changed(); return {} }
+      case 'POST /api/library/hand/change': { const h = this.find(b.id), rules = b.rules ? filledIn(b.rules, h) : h.rules, had = h.review; for (const k of ['title', 'note', 'tags', 'star', 'hero']) if (b[k] !== undefined) h[k] = b[k]; if (JSON.stringify(rules) !== JSON.stringify(h.rules)) Object.assign(h, { rules, review: null }); this.changed(); return { ...(b.rules && { rules: h.rules }), ...(had && !h.review && { dropped: true }) } }
       case 'POST /api/library/hand/delete': { const had = this.hands.length; this.hands = this.hands.filter((h) => !b.ids.includes(h.id)); this.changed(); return { deleted: had - this.hands.length } }
       case 'POST /api/library/import': return this.read(b.text)
       case 'POST /api/library/review': {
@@ -215,7 +215,7 @@ class Library {
       case 'GET /api/library/calculations': return { calculations: this.calculations.map(({ id, what, title, note = '', words, at, versions, build, hand, step, bb }) => ({ id, what, title, note, words, at, versions, build, hand, step, bb })) }
       case 'GET /api/library/calculation': {
         const id = q.get('id'), waits = this.job?.id === id ? 'running' : this.waiting.some((j) => j.id === id) ? 'waiting' : null; if (waits) return { id, job: { state: waits, text: '', progress: 0 } }
-        if (this.broken.has(id)) no(...this.broken.get(id)); const found = this.results.get(id) || this.calculations.find((c) => c.id === id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again.'); return { ...found, kept: this.calculations.some((c) => c.id === found.id) }
+        if (this.broken.has(id)) no(...this.broken.get(id)); const found = this.results.get(id) || this.calculations.find((c) => c.id === id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again.'), { counted, ...rest } = found, h = counted && this.hands.find((x) => x.id === found.hand); return { ...rest, ...(h && JSON.stringify(h.rules) !== JSON.stringify(counted) && { changed: 'This calculation counted ' + (h.kind === 'tournament' ? 'other prizes' : 'another rake') + ' than the hand has now. Calculate it again to see the difference.' }), kept: this.calculations.some((c) => c.id === found.id) }
       }
       case 'POST /api/library/calculation/keep': { const c = this.results.get(b.id) || this.calculations.find((x) => x.id === b.id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.'); this.calculations = [{ ...c, title: b.title || c.title, note: b.note || '' }, ...this.calculations.filter((x) => x.id !== c.id)]; this.changed(); return { id: c.id } }
       case 'POST /api/library/calculation/delete': { const had = this.calculations.length; this.calculations = this.calculations.filter((c) => c.id !== b.id); this.changed(); return { deleted: had - this.calculations.length } }

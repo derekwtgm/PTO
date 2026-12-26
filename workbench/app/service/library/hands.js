@@ -232,7 +232,7 @@ function create(ctx) {
       const found = await ctx.history.record({ session, table, hand }); if (!found) no('no-hand', 'This hand is not in the history any more. Choose another one.', 404)
       const { id, fresh } = take(fromHistory(found)); return { id, same: !fresh }
     },
-    'POST /api/library/hand/change': ({ id, ...fields }) => { const had = need(id).review; only(fields, CHANGES); const h = change(id, fields); return { hand: summary(h), ...(had && !h.review && { dropped: true }) } },
+    'POST /api/library/hand/change': ({ id, ...fields }) => { const had = need(id).review; only(fields, CHANGES); const h = change(id, fields); return { hand: summary(h), ...(fields.rules !== undefined && { rules: h.rules }), ...(had && !h.review && { dropped: true }) } },
     'POST /api/library/import': ({ text }) => read(text),
     'GET /api/library/export': write,
     'POST /api/library/hand/delete': ({ ids }) => { if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) badRequest(); return { deleted: remove(ids) } },
@@ -245,4 +245,4 @@ function create(ctx) {
   }
 }
 
-module.exports = { create, keyOf, idsOf, numberOf, refOf, worstOf, rulesOf, fromHistory, MOST, LONG, ORIGINS, SEATS }
+module.exports = { create, keyOf, idsOf, numberOf, refOf, worstOf, rulesOf, filledIn, fromHistory, MOST, LONG, ORIGINS, SEATS }
