@@ -2,7 +2,7 @@
 import { $, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, ms, bb, BB, gain, intoView, letter, post, settle, press } from './kit.js'
 import { COUNTS, choose, createSetup, describe } from './setup.js'
 import { DecisionView } from './decision.js'
-import { TableView, Story, plan, fitted, stakes, isYou, againWord, champion, mine, outcome, lastTold } from './table.js'
+import { TableView, Story, plan, fitted, stakes, isYou, againWord, champion, results } from './table.js'
 import { createSeat } from './seat.js'
 import { Known, seating } from './opponents.js'
 
@@ -92,8 +92,7 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
   function drawSetup(s, ended) {
     show($('last-session'), ended); show($('what-next'), !ended)
     if (!ended) return
-    const t = obj(s.totals), seed = num(obj(s.config).seed), over = num(t.tournaments), all = arr(state.tables), [one] = all, x = !champion(one) && mine(one)      // x: the place of the user in a tournament that was not over yet
-    const result = all.length === 1 ? ((x ? outcome(x) + '. ' : '') + lastTold(one)).trim() : over ? plural(over, 'tournament') + (over === 1 ? ' was' : ' were') + ' played to the end.' : ''
+    const t = obj(s.totals), seed = num(obj(s.config).seed), over = num(t.tournaments), all = arr(state.tables), result = all.length === 1 ? results(all[0]) : over ? plural(over, 'tournament') + (over === 1 ? ' was' : ' were') + ' played to the end.' : ''
     put($('last-result'), result); show($('last-result'), !!result)
     put($('last-text'), describe(s.config) + '. ' + whole(t.hands) + (t.hands === 1 ? ' hand' : ' hands') + ' and ' + whole(t.decisions) + ' decisions were played' + (num(s.p50) !== null ? ', a typical decision took ' + ms(s.p50) : '') + '.' + (seed === null ? '' : ' To play the same cards again, keep the same choices and enter ' + seed + ' under "Same cards again" in "More choices".'))
     put($('last-tables'), lastShown ? 'Hide its tables' : 'Show its tables'); attr($('last-tables'), 'aria-expanded', String(lastShown))
@@ -145,7 +144,7 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
       if ((had === hold || had === again) && !had.offsetParent) { const next = had === hold ? again : hold; (next.offsetParent && !next.disabled ? next : box).focus() }
       show(judged, !playing); if (!playing) decision.update(table.decision, table)
       put(about.value, whole(stats.hands) + (stats.hands === 1 ? ' hand, ' : ' hands, ') + whole(stats.decisions) + ' decisions' + (num(stats.p50) !== null ? ', typical ' + ms(stats.p50) : '') + ((n) => n ? ', ' + whole(n) + (n === 1 ? ' answer' : ' answers') + ' thrown away' : '')((num(stats.late) || 0) + (num(stats.refused) || 0)))
-      put(bets, ((t ? 'Tournament ' + whole(t.number) + ', level ' + whole(t.level) + '. ' : '') + stakes(table) + '.' + (t ? ' ' + whole(t.left) + ' of ' + whole(t.players) + ' players left.' + (num(t.handsToNextLevel) === null || champion(table) ? '' : t.handsToNextLevel === 0 ? ' The blinds go up with the next hand.' : ' The blinds go up in ' + t.handsToNextLevel + (t.handsToNextLevel === 1 ? ' hand.' : ' hands.')) + ' ' + lastTold(table) : '')).trim())
+      put(bets, ((t ? 'Tournament ' + whole(t.number) + ', level ' + whole(t.level) + '. ' : '') + stakes(table) + '.' + (t ? ' ' + whole(t.left) + ' of ' + whole(t.players) + ' players left.' + (num(t.handsToNextLevel) === null || champion(table) ? '' : t.handsToNextLevel === 0 ? ' The blinds go up with the next hand.' : ' The blinds go up in ' + t.handsToNextLevel + (t.handsToNextLevel === 1 ? ' hand.' : ' hands.')) + ' ' + results(table) : '')).trim())
       money.update(table); story.update(table); show(players, !!table.habits); if (table.habits) known.update(table, session.config, who)
     },
   }

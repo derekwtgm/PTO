@@ -2,7 +2,7 @@
 // decisions when the hand is over.
 import { $, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, bb, BB, two, unbet, comma, post, press } from './kit.js'
 import { Choices, Facts, verdict, wouldDo, lossOf } from './decision.js'
-import { stateOf, champion, mine, happened, outcome } from './table.js'
+import { stateOf, champion, myPlace, happened, outcome } from './table.js'
 
 // ---- amounts: whole chips inside, big blinds with one decimal in the field
 
@@ -116,7 +116,7 @@ export function createSeat({ online, replay }) {
     if (table.held) return ['This table is on hold', '']
     if (session.state === 'paused') return ['Paused', 'Press Resume to go on.']
     if (turn) return ['Your turn', (turn.canCheck ? 'Checking is free.' : bb(turn.callAmount, size) + BB + ' to call.') + ' The pot is ' + bb(turn.pot, size) + BB + '.']
-    const hand = str(obj(table.result).text) && obj(table.result).text + '.', x = mine(table), won = champion(table)      // x: the user is out of the tournament, or has won it
+    const hand = str(obj(table.result).text) && obj(table.result).text + '.', x = myPlace(table), won = champion(table)      // x: the user is out of the tournament, or has won it
     if (x) return [outcome(x), [!me.out && hand, won ? (won.you ? '' : happened(won) + '. ') + 'A new tournament starts.' : me.out && 'The others play on until one player has all the chips. Then a new tournament starts.'].filter(Boolean).join(' ')]
     if (table.result) return ['The hand is over', hand]
     return [me.folded ? 'You folded' : me.allIn ? 'You are all-in' : 'Please wait', stateOf(table)[1] + '.']

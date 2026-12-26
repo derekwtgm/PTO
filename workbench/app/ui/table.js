@@ -129,7 +129,7 @@ const placed = (x) => arr(obj(x).places).map(obj)
 /** Who has won the tournament at this table; nobody while it goes on. */
 export const champion = (table) => placed(obj(table).tournament).find((x) => x.place === 1)
 /** What the user got in this tournament, as soon as that is certain. */
-export const mine = (table) => placed(obj(table).tournament).find((x) => x.you)
+export const myPlace = (table) => placed(obj(table).tournament).find((x) => x.you)
 const prizeWords = (x) => (x.prize === 100 ? 'all prizes' : x.prize ? x.prize + '% of the prizes' : 'no prize')
 /** "3rd place, 20% of the prizes" */
 const placeWords = (x) => (x.shared ? 'shared ' : '') + nth(x.place) + ' place, ' + prizeWords(x)
@@ -139,8 +139,11 @@ export const happened = (x) => (x.place === 1 ? (x.you ? 'You win' : 'Seat ' + (
 export const outcome = (x) => happened(x) + ': ' + (x.place === 1 ? prizeWords(x) : placeWords(x))
 /** A finished hand in a list: who won what, and who went out in it or won the tournament */
 export const handText = (h) => [str(h.text, DASH), ...placed(h).sort((a, b) => b.place - a.place).map(outcome)].join('. ')
-/** How the last tournament ended that is over: "Last winner: Seat 4. Your last result: 3rd place, 20% of the prizes." */
-export const lastTold = (table) => { const { lastWinner, last } = obj(obj(table).tournament), x = champion(table) ? mine(table) : last; return [lastWinner && 'Last winner: ' + lastWinner + '.', x && 'Your last result: ' + placeWords(x) + '.'].filter(Boolean).join(' ') }
+/** The place of a user who is out while the others play on, and how the last tournament ended: "Last winner: Seat 4. Your last result: 3rd place, 20% of the prizes." */
+export function results(table) {
+  const { lastWinner, last } = obj(obj(table).tournament), now = myPlace(table), over = champion(table), x = over ? now : last
+  return [now && !over && outcome(now) + '.', lastWinner && 'Last winner: ' + lastWinner + '.', x && 'Your last result: ' + placeWords(x) + '.'].filter(Boolean).join(' ')
+}
 
 /** A table you put on hold yourself goes on; one that had a problem tries again. */
 export const againWord = (held) => (obj(held).code === 'user' ? 'Continue' : 'Try again')
