@@ -24,10 +24,11 @@ function environment(extra, forWine) {
 /** A folder that is always there, for programs that must not depend on where they are started. */
 const ANYWHERE = WIN ? 'C:\\' : '/'
 
-/** A PowerShell script of the tests: gives back its path, or throws a sentence that says what to do. PowerShell itself would only leave a number when it is missing. */
-function script(file) {
+/** A PowerShell script of the tests: gives back its path, or throws a sentence that says what to do. PowerShell itself would only leave a number when it is missing.
+    On Linux some tests need the script as well, with a stand-in for PowerShell. */
+function script(file, windows = WIN) {
   const text = file + '.txt', name = path.basename(file); if (fs.existsSync(file)) return file      // tools/release.js puts these scripts into the source package as text
-  throw new Error('The PowerShell script ' + file + ' is needed here, and it is not there. ' + (fs.existsSync(text) ? 'The source package holds it as text, with ".txt" after its name. Give it its name with this command, then start again:\n  ren "' + text + '" ' + name : 'It is a part of the source of EightMax Workbench: take ' + name + ' from there, then start again.'))
+  throw new Error('The PowerShell script ' + file + ' is needed here, and it is not there. ' + (fs.existsSync(text) ? 'The source package holds it as text, with ".txt" after its name. Give it its name with this command, then start again:\n  ' + (windows ? 'ren "' + text + '" ' + name : 'mv "' + text + '" "' + file + '"') : 'It is a part of the source of EightMax Workbench: take ' + name + ' from there, then start again.'))
 }
 
 /** tests/launcher/probe.cpp, made on Linux. Only needed on Windows. */

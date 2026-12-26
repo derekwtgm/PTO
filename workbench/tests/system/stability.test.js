@@ -45,9 +45,10 @@ test('a wrong folder is refused in plain words before anything is copied or clea
 test('without the script that looks for processes in Windows the run does not begin, and says how to get it', () => {
   // as in the source package, which holds this script as text (tools/release.js)
   const its = (rel) => place('source/tests/' + rel), script = its('system/processes.ps1'), program = tree('Windows program 2', { exe: true }), work = place('source run'); for (const rel of ['system/stability-host.js', 'system/stability-files.js', 'system/service.js', 'windows/native.js']) { fs.mkdirSync(path.dirname(its(rel)), { recursive: true }); fs.copyFileSync(path.join(__dirname, '..', rel), its(rel)) }
-  const host = require(its('system/stability-host.js')); for (const ask of [() => host.suitable(program, 'win32'), () => new host.WindowsHost({ program, work })]) {
+  const host = require(its('system/stability-host.js')), native = require(its('windows/native.js')), own = process.platform === 'win32', commands = [[true, 'ren "' + script + '.txt" processes.ps1'], [false, 'mv "' + script + '.txt" "' + script + '"']]; for (const ask of [() => host.suitable(program, 'win32'), () => new host.WindowsHost({ program, work })]) {
     assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here, and it is not there. It is a part of the source')); fs.writeFileSync(script + '.txt', 'x')
-    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here') && e.message.endsWith('\n  ren "' + script + '.txt" processes.ps1')); fs.renameSync(script + '.txt', script); ask(); fs.rmSync(script)
+    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here') && e.message.endsWith('\n  ' + commands[own ? 0 : 1][1]))
+    for (const [windows, command] of commands) assert.throws(() => native.script(script, windows), (e) => e.message.endsWith('\n  ' + command)); fs.renameSync(script + '.txt', script); ask(); fs.rmSync(script)
   }
   host.suitable(program, 'linux')      // the Windows program in Wine: there Linux itself is asked
 })
