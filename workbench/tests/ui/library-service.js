@@ -8,6 +8,36 @@ const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40'
 const hex = (n) => (n >>> 0).toString(16).padStart(8, '0'), mixed = (n) => Math.imul(n ^ (n >>> 15), 0x9e3779b1) >>> 0, two = (x) => Math.round(x * 100) / 100
 const small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
 
+// ---- hands and ranges: a small reader and writer of its own, for the usual texts (the real one is app/service/library/ranges.js)
+
+const RANKS = '23456789TJQKA', PAIRS = [], KINDS = Array.from({ length: 169 }, () => []); for (let x = 1; x < 52; x++) for (let y = 0; y < x; y++) { const a = Math.max(x >> 2, y >> 2), b = Math.min(x >> 2, y >> 2); KINDS[a === b || (x & 3) === (y & 3) ? a * 13 + b : b * 13 + a].push(PAIRS.length); PAIRS.push([x, y]) }
+const kindName = (h) => { const a = Math.floor(h / 13), b = h % 13; return RANKS[Math.max(a, b)] + RANKS[Math.min(a, b)] + (a === b ? '' : a > b ? 's' : 'o') }, cardOf = (t) => RANKS.indexOf(t[0].toUpperCase()) * 4 + 'cdhs'.indexOf(t[1].toLowerCase()), numberOf = (h, l, s) => (h === l || s === 's' ? h * 13 + l : l * 13 + h), cut = (x) => Math.round(x * 1000) / 1000
+/** Text -> { weights, classes, text, hands, percent } */
+function readRange(text) {
+  const weights = Array(1326).fill(0), bad = (piece, why) => no('bad-range', '"' + piece + '" ' + why), of = (c) => RANKS.indexOf(c.toUpperCase())
+  for (const [i, piece] of text.split(/[\s,;]+/).filter(Boolean).entries()) {
+    const [what, given] = piece.split(':'), weight = given === undefined ? 1 : parseFloat(given) / (given.endsWith('%') ? 100 : 1), at = '(piece ' + (i + 1) + ') '; let combos
+    if (!(weight >= 0 && weight <= 1)) bad(piece, at + 'has a wrong weight. Write a number from 0 to 1 behind the colon, like AKs:0.5, or a percentage, like AKs:50%.')
+    const two = /^([2-9tjqka][cdhs])([2-9tjqka][cdhs])$/i.exec(what), part = /^(\d+)%$/.exec(what), one = /^([2-9tjqka])([2-9tjqka])([so]?)(\+|-([2-9tjqka])([2-9tjqka])[so]?)?$/i.exec(what)
+    if (what === 'random') combos = PAIRS.map((_, c) => c)
+    else if (part) combos = Array.from({ length: 169 }, (_, h) => h).sort((a, b) => Math.floor(b / 13) + b % 13 + (b % 14 ? 0 : 9) - Math.floor(a / 13) - a % 13 - (a % 14 ? 0 : 9)).flatMap((h) => KINDS[h]).slice(0, Math.round(part[1] * 13.26))
+    else if (two) { const [x, y] = [cardOf(two[1]), cardOf(two[2])].sort((a, b) => b - a); combos = [x * (x - 1) / 2 + y] } else if (one) {
+      const high = Math.max(of(one[1]), of(one[2])), low = Math.min(of(one[1]), of(one[2])), end = one[5] ? Math.min(of(one[5]), of(one[6])) : low, list = []; if (high === low) for (let r = one[4] === '+' ? 12 : high; r >= end; r--) list.push([r, r]); else for (let l = one[4] === '+' ? high - 1 : low; l >= end; l--) list.push([high, l])
+      combos = list.flatMap(([h, l]) => (h === l ? [''] : one[3] ? [one[3].toLowerCase()] : ['s', 'o']).flatMap((s) => KINDS[numberOf(h, l, s || 's')]))
+    } else bad(piece, at + 'is no hand. Write hands like QQ+, AKs, AJo+, A5s-A2s, 76s-54s, AhKd or 30%, with commas between them.')
+    for (const c of combos) weights[c] = cut(weight)
+  }
+  const hands = weights.reduce((a, b) => a + b, 0); return { weights, classes: KINDS.map((list) => cut(list.reduce((n, c) => n + weights[c], 0) / list.length)), text: writeRange(weights), hands: cut(hands), percent: Math.round(hands / 13.26 * 10) / 10 }
+}
+function writeRange(weights) {
+  const out = [], single = [], add = (what, w) => { if (w) out.push(what + (w === 1 ? '' : ':' + w)) }, of = KINDS.map((list) => { if (list.every((c) => weights[c] === weights[list[0]])) return weights[list[0]]; for (const c of list) if (weights[c]) single.push([PAIRS[c].map((x) => RANKS[x >> 2] + 'cdhs'[x & 3]).join(''), weights[c]]); return 0 })
+  if (of.every((w) => w === 1)) return 'random'
+  const runs = (line) => { for (let i = 0, j; i < line.length; i = j) { for (j = i + 1; j < line.length && of[line[j]] === of[line[i]];) j++; const [a, b] = [kindName(line[i]), kindName(line[j - 1])]; add(j === i + 1 ? a : i ? a + '-' + b : b + '+', of[line[i]]) } }
+  runs(Array.from({ length: 13 }, (_, i) => (12 - i) * 14)); for (const s of ['s', 'o']) for (let h = 12; h > 0; h--) runs(Array.from({ length: h }, (_, i) => numberOf(h, h - 1 - i, s)))
+  for (const [what, w] of single) add(what, w); return out.join(', ')
+}
+const EXAMPLES = [['All pairs', '22+'], ['A careful first raise', '88+, ATs+, KQs, AJo+, KQo'], ['Strong hands and some bluffs', 'JJ+, AQs+, AKo, A5s-A2s:0.5, 76s:0.25']].map(([name, text], i) => { const r = readRange(text); return { id: 'ready-' + (i + 1), name, text: r.text, percent: r.percent, ready: true } })
+
 /** What a hand is found by. Only the simple marks: [id, name, group] */
 function marksOf(h) {
   const hero = h.players.find((p) => p.seat === h.hero), raises = h.actions.filter((a) => a.street === 'preflop' && a.type === 'raise').length, last = STREETS[Math.max(0, h.board.length - 2)], won = hero && hero.stack > hero.before
@@ -19,7 +49,7 @@ class Library {
   /** played(options): hands with their decisions as a session of the stand-in has them; frames: the replay of a hand; shown: a decision in the form of the state. */
   constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.clear() }
 
-  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false }) }
+  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false, ranges: [] }) }
   changed() { this.rev++; this.owner.changed() }
   get marks() { const all = new Map(); for (const h of this.hands) for (const [id, name, group] of marksOf(h)) { const m = all.get(id) || { id, name, group, hands: 0 }; m.hands++; all.set(id, m) } return [...all.values()].sort((a, b) => a.group.localeCompare(b.group) || b.hands - a.hands) }
   view() { const { job, last } = this; return { hands: this.hands.length, calculations: this.calculations.length, rev: this.rev, job: job && { id: job.id, what: job.what, text: job.text, progress: job.progress, cancel: !job.ending, waiting: this.waiting.length }, last, problem: this.problem } }
@@ -157,6 +187,13 @@ class Library {
       }
       case 'POST /api/library/calculation/keep': { const c = this.results.get(b.id) || this.calculations.find((x) => x.id === b.id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.'); this.calculations = [{ ...c, title: b.title || c.title, note: b.note || '' }, ...this.calculations.filter((x) => x.id !== c.id)]; this.changed(); return { id: c.id } }
       case 'POST /api/library/calculation/delete': { const had = this.calculations.length; this.calculations = this.calculations.filter((c) => c.id !== b.id); this.changed(); return { deleted: had - this.calculations.length } }
+      case 'GET /api/library/ranges': return { ranges: [...this.ranges.slice().sort((a, b) => a.name.localeCompare(b.name)), ...EXAMPLES] }
+      case 'POST /api/library/range/read': return readRange(b.text)
+      case 'POST /api/library/range/save': {
+        const title = b.name.replace(/\s+/g, ' ').trim(), same = (r) => r.name.toLowerCase() === title.toLowerCase(); if (!title) no('no-name', 'Give this range a name.'); if (EXAMPLES.some(same)) no('ready-name', 'An example of the app has this name. Choose another one.')
+        const r = readRange(b.text), old = this.ranges.find(same), range = { id: old ? old.id : hex(mixed(++this.number * 53)), name: title, text: r.text, percent: r.percent, at: Date.now() }; if (!r.hands) no('bad-range', 'This range has no hands. Write hands like QQ+, AKs, AJo+, A5s-A2s, 76s-54s, AhKd or 30%, with commas between them.'); this.ranges = [...this.ranges.filter((x) => x !== old), range]; this.changed(); return { ...range, replaced: !!old }
+      }
+      case 'POST /api/library/range/delete': { const had = this.ranges.length; this.ranges = this.ranges.filter((r) => r.id !== b.id); this.changed(); return { deleted: had - this.ranges.length } }
       case 'POST /api/library/job/cancel': { const there = this.job?.id === b.id || this.waiting.some((j) => j.id === b.id); if (this.job?.id === b.id) { if (this.slow) Object.assign(this.job, { text: 'Cancelling', ending: true }), this.owner.changed(); else this.over(false, 'Cancelled: ' + small(this.job.title) + '.', true) } else this.waiting = this.waiting.filter((j) => j.id !== b.id); return { cancelled: there } }
     }
     return null
@@ -178,4 +215,4 @@ const until = async (f) => { for (const end = Date.now() + 15000; !f(); await ne
 /** Waits until the page "Study library" has written nothing for a moment, so that everything it has asked for has arrived, also on a slow machine. */
 const still = (d) => d.page.evaluate(() => new Promise((r) => { let timer; const done = () => { watch.disconnect(); r() }, again = () => { clearTimeout(timer); timer = setTimeout(done, 400) }, watch = new MutationObserver(again); watch.observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }); again() }))
 
-module.exports = { Library, marksOf, until, still }
+module.exports = { Library, marksOf, readRange, until, still }
