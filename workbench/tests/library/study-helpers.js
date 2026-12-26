@@ -167,10 +167,11 @@ class Row {
   halt() { for (const id of this.#jobs.keys()) this.cancel(id); return this.idle() }
   idle() { return this.#work }
 }
-/** Text to weights: "QQ+, AKs:0.5, KhQh" (only what these tests need). */
+/** Text to weights: "QQ+, AKs:0.5, KhQh", or "random" for all hands (only what these tests need). */
 function readRange(text) {
   const R = '23456789TJQKA', S = 'cdhs', weights = new Float64Array(1326), put = (a, b, w) => { const [x, y] = a > b ? [a, b] : [b, a]; weights[x * (x - 1) / 2 + y] = w }
   for (const item of text.split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (item === 'random') { weights.fill(1); continue }
     const [, hand, plus, w = '1'] = /^([2-9TJQKA][cdhs]?[2-9TJQKA][cdhs]?[so]?)(\+)?(?::([\d.]+))?$/.exec(item) || (() => { throw new UserError('bad-range', '"' + item + '" is not a hand.') })()
     if (/[cdhs]/.test(hand[1])) { put(R.indexOf(hand[0]) * 4 + S.indexOf(hand[1]), R.indexOf(hand[2]) * 4 + S.indexOf(hand[3]), Number(w)); continue }
     const a = R.indexOf(hand[0]), b = R.indexOf(hand[1]), kind = hand[2]

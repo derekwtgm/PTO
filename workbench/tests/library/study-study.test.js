@@ -148,6 +148,7 @@ test('what is known about the others goes into the questions', async () => {
   }
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 1: 'QQ+', 2: 'AA, KQs:0.5' } })); assert.deepEqual(all('range').map((x) => x.map((y) => y[0])), [[1, 2], [2], [2], [2]], 'who has folded holds nothing'); assert.deepEqual(L.hand('aaaaaaaa').review.against, { 1: 'QQ+', 2: 'AA, KQs:0.5' }); assert.ok(by(S, 'node').every((q) => read(q).sections.range), 'the hands beside the judgement are the given ones')
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: 'wild', 0: 'tight' } })); assert.deepEqual(all('against'), Array(4).fill([[2, 3]])); assert.deepEqual(all('seen'), Array(4).fill(undefined), 'a known way of playing counts more'); assert.equal(by(S, 'node').length, 0); assert.deepEqual(told_(), [], 'nothing that was seen counted')
+  S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: ' random' } })); assert.deepEqual(all('against'), Array(4).fill(undefined)); assert.ok(all('range').every((x) => x.length === 1 && x[0][0] === 2 && x[0].slice(1).every((y) => y === 1000)), '"random" with a space before it: all hands, and nobody who acts by chance')
   await L.close()
 })
 

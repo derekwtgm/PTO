@@ -146,7 +146,7 @@ export function createOpponents({ styles = true, changed = () => {} }) {
   const place = (seat) => str(obj(players.find((p) => String(p.seat) === String(seat))).position, 'the other player'), gone = (w) => w.kind === 'range' && !ranges.some((r) => r.id === w.value)
   /** What stands in the way: ranges that were chosen for these seats, and are not there any more. */
   const missing = (fits = () => true) => Object.entries(want).filter(([seat, w]) => fits(Number(seat)) && gone(w)).map(([seat, w]) => 'The range "' + w.name + '", which you gave ' + place(seat) + ', was deleted. Choose other hands for ' + place(seat) + ', or "As the solver sees it".').join(' ')
-  const textOf = (w) => (w.kind === 'text' ? w.value.trim() : str(obj(ranges.find((r) => r.id === w.value)).text))
+  const textOf = (w) => { const text = w.kind === 'text' ? w.value.trim() : str(obj(ranges.find((r) => r.id === w.value)).text); return STYLES.some(([word]) => word === text) ? ' ' + text : text }      // hands are never taken for the name of a way of playing: "random" as hands means all of them, and the app does not read the space
   function choose(p, value) {
     const [kind, rest] = [value.split(':')[0], value.slice(value.indexOf(':') + 1)], { field } = list.known.get(p.seat); put(told, '')
     if (!value) delete want[p.seat]; else {

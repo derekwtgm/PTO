@@ -167,7 +167,7 @@ function createOthers(hint = '', changed) {
 
 /** What stands below a decision when it is open: the judgement, the values, what the others can hold, the versions side by side, and another choice. */
 function createMore({ tell, online, go, hand, name }) {
-  let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false, late = null      // made: the elements, made when the decision is opened for the first time; late: a result that came while nobody could see it
+  let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false, late = null      // made: the elements, made when the decision is opened for the first time; late: a result that came while nobody could see it, until its decision is opened again
   const node = el('div', { class: 'deed-more', hidden: true })
 
   function make() {
@@ -221,7 +221,7 @@ function createMore({ tell, online, go, hand, name }) {
   return {
     node, enable,
     update(decision, j, size, open) {
-      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; if (arr(hand().posts).length) open = false; show(node, open); if (!open && !made) return      // posts: nothing can be calculated for such a hand, and the line above it says why
+      d = decision; judged = j; about = aboutOf(d, size, { played: { type: d.type, amount: d.type === 'raise' ? d.amount : 0 } }); const own = arr(obj(j).choices).map(obj).find((c) => c.chosen === true && c.type === d.type); if (own) about.played = { type: own.type, amount: own.amount }; if (arr(hand().posts).length) open = false; show(node, open); if (late?.checkVisibility()) late = null; if (!open && !made) return      // posts: nothing can be calculated for such a hand, and the line above it says why
       if (!made) make(); const rules = JSON.stringify(hand().rules); if (made.rules && made.rules !== rules) { job = null; show(made.sideBox, false); show(made.otherBox, false) } made.rules = rules      // these results counted other prizes or another rake
       const { actions, players } = hand(), gone = arr(actions).slice(0, d.step).filter((a) => obj(a).type === 'fold').map((a) => a.seat); made.others2.rivals.set(arr(players).map(obj).filter((p) => p.seat !== d.seat && !gone.includes(p.seat)))
       const has = !!judged; show(made.judgement.node, has); show(made.values.node, has && arr(judged.choices).length > 0); show(made.others.node, has)
