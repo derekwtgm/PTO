@@ -1,5 +1,5 @@
 // The page "Play" before the start: all choices, what is wrong with them, saved settings and saved games.
-import { $, DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, listed, moment, asking, comma, get, post, settle, press } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, nth, listed, moment, asking, comma, get, post, settle, press } from './kit.js'
 import { SOLVERS, OPPONENTS, NEWEST, adjusts, besides } from './opponents.js'
 
 export const COUNTS = [1, 2, 4, 6, 8, 10]
@@ -151,7 +151,6 @@ export function higher({ sb, bb, ante, hands }) {
 const radios = (name) => [...document.querySelectorAll('input[name="' + name + '"]')]
 const chosen = (name) => { const r = radios(name).find((x) => x.checked); return r ? r.value : null }
 export const choose = (name, value) => { for (const r of radios(name)) r.checked = r.value === String(value) }
-const place = (i) => ['1st', '2nd', '3rd'][i] || i + 1 + 'th'
 /** What stands in a number field. For "1-3" the browser gives the same as for an empty field, but nobody meant to leave it empty. */
 const typed = (field) => (field.validity.badInput ? 'no number' : field.value.trim())
 /** The number in a field; instead: what an empty field means. */
@@ -159,8 +158,7 @@ const value = (field, instead = NaN) => { const t = typed(field); return t === '
 /** Where a wrong entry is explained: the id of the field begins like this. */
 const EXPLAINED = [['tables', 'tables-problem'], ['stack-own', 'stack-problem'], ['stack-', 'stacks-problem'], ['level-hands', 'hands-problem'], ['level', 'levels-problem'], ['prize', 'prizes-problem'], ['rake', 'rake-problem'], ['stage', 'stage-problem'], ['adapt', 'adapt-problem'], ['seed', 'seed-problem']]
 const RULE = {
-  ante: { each: 'Everybody pays 0.1 BB before the cards are dealt. When the blinds go up, the ante goes up too.', big: 'The big blind pays 1 BB for the whole table.', none: 'Only the two blinds are paid.' },
-  cash: { each: 'Everybody pays 0.1 BB before the cards are dealt.', none: 'Only the two blinds are paid.' },
+  ante: { each: 'Everybody pays 0.1 BB before the cards are dealt.', big: 'The big blind pays 1 BB for the whole table.', none: 'Only the two blinds are paid.' },
   blinds: { fixed: 'Small and big blind are 50/100 chips all the time.', rising: 'In chips: 50/100, 75/150, 100/200, 150/300 and so on.', turbo: 'In chips: 50/100, 100/200, 150/300, 250/500 and so on.', own: '' },
   refill: { broke: 'Everybody keeps the chips that are left until they are gone.', always: 'Who has less than the starting stack is filled up.' },
   solver: {
@@ -190,7 +188,7 @@ export function createSetup({ tell, goTo, online, began }) {
 
   const cell = (id, name, more) => { const field = el('input', { type: 'number', id, step: 'any', inputmode: 'decimal', ...more }); return { field, node: el('label', { class: 'cell' }, el('span', {}, name), field) } }
   const seats = Array.from({ length: SEATS }, (_, i) => cell('stack-' + (i + 1), 'Seat ' + (i + 1), { 'aria-describedby': 'stacks-problem' })); $('stacks').append(...seats.map((s) => s.node))
-  const prizes = Array.from({ length: SEATS }, (_, i) => cell('prize-' + (i + 1), place(i), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'prizes-sum prizes-problem' })); $('prizes').append(...prizes.map((p) => p.node))
+  const prizes = Array.from({ length: SEATS }, (_, i) => cell('prize-' + (i + 1), nth(i + 1), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'prizes-sum prizes-problem' })); $('prizes').append(...prizes.map((p) => p.node))
   for (const f of [$('stack-own'), ...seats.map((x) => x.field)]) comma(f, () => true)
   for (const f of [$('rake'), $('rake-cap'), $('adapt-z'), ...prizes.map((x) => x.field)]) comma(f)
   let places = 3
@@ -214,7 +212,7 @@ export function createSetup({ tell, goTo, online, began }) {
   $('players-same').addEventListener('click', () => { const [first, ...others] = free(); for (const p of others) p.field.value = first.field.value; changed() })
 
   // the own numbers of a stage: prizes, and groups of players at other tables
-  const stagePrizes = Array.from({ length: MOST_PLACES }, (_, i) => cell('stage-prize-' + (i + 1), place(i), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'stage-sum stage-problem' })); $('stage-prizes').append(...stagePrizes.map((p) => { comma(p.field); return p.node }))
+  const stagePrizes = Array.from({ length: MOST_PLACES }, (_, i) => cell('stage-prize-' + (i + 1), nth(i + 1), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'stage-sum stage-problem' })); $('stage-prizes').append(...stagePrizes.map((p) => { comma(p.field); return p.node }))
   let stagePlaces = 3, stageWas = 'none'
   const groups = []
   function addGroup({ players, stackBB }) {
@@ -271,7 +269,7 @@ export function createSetup({ tell, goTo, online, began }) {
     put($('stack-name'), c.mode === 'cash' ? 'Buy-in' : 'Starting stack'); put($('you-hint'), c.you ? 'One table. You have seat 1 and see only your own cards until a hand is over.' : mixed ? 'Otherwise you watch.' : 'Otherwise the solver plays every seat, and you watch.')
     put($('next-first'), 'One table opens. ' + (mixed ? 'The players that you chose sit there' : 'The solver plays every player') + ', each one knowing only their own two cards.'); put($('next-yours'), 'One table opens. You sit at the bottom, in seat 1. ' + (mixed ? 'The players that you chose sit around you' : 'The solver plays the others') + ', each one knowing only their own two cards.')
     put($('players-hint'), c.players ? 'Practice opponents play in a fixed way, most of them with typical mistakes. "The solver" is the one you choose below.' + (c.you ? ' Seat 1 is yours.' : '') : 'Otherwise the solver plays every ' + (c.you ? 'other seat.' : 'seat.'))
-    put($('ante-hint'), own.levels && c.ante !== 'none' ? 'How much is paid stands in your plan below.' : RULE.ante[c.ante]); put($('ante-cash-hint'), RULE.cash[c.ante]); put($('blinds-hint'), RULE.blinds[c.blinds]); show($('blinds-hint'), !own.levels); put($('refill-hint'), RULE.refill[c.refill]); put($('solver-hint'), c.players && !c.you && !c.players.includes('solver') ? 'No seat uses this now, because you chose every player above.' : RULE.solver[c.solver]); put($('adapt-hint'), RULE.adapt[c.adapt])
+    put($('ante-hint'), own.levels && c.ante !== 'none' ? 'How much is paid stands in your plan below.' : RULE.ante[c.ante] + (many && c.ante !== 'none' ? ' When the blinds go up, the ante goes up too.' : '')); put($('ante-cash-hint'), RULE.ante[c.ante]); put($('blinds-hint'), RULE.blinds[c.blinds]); show($('blinds-hint'), !own.levels); put($('refill-hint'), RULE.refill[c.refill]); put($('solver-hint'), c.players && !c.you && !c.players.includes('solver') ? 'No seat uses this now, because you chose every player above.' : RULE.solver[c.solver]); put($('adapt-hint'), RULE.adapt[c.adapt])
     put($('stage-hint'), stageWords(kind, c.seats) + (kind === 'short' ? ' The stacks are very different, see "Different stacks".' : '') + (kind === 'none' ? '' : ' The solver then plays for prizes, not for chips. These are points, no money.'))
     if (kind === 'own') { const { sum } = sumOf(typedStage().prizes); put($('stage-sum'), 'Together ' + large(sum) + '%'); put($('groups-hint'), groups.length ? '' : 'Nobody: this is the last table.'); show($('groups-hint'), !groups.length) }
     const first = own.levels && levels.length ? value(levels[0].fields.bb) : NaN; if (own.levels) put($('levels-hint'), (first > 0 && !c.stacks && c.stackBB > 0 ? 'Everything is in chips. ' + large(c.stackBB) + ' BB of level 1 are ' + large(Math.round(c.stackBB * first)) + ' chips. ' : 'Everything is in chips. ') + 'The last level stays until the end.')

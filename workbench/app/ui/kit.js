@@ -111,6 +111,8 @@ export const two = (x) => or(x, (n) => TWO.format(Number(n.toFixed(2))))
 /** What somebody has won or lost, in chips: "+3.5 BB", "−1.0 BB", "0.0 BB" */
 export const gain = (chips, bigBlind) => or(chips, (n) => { const size = bb(Math.abs(n), bigBlind); return (size === '0.0' ? '' : n > 0 ? '+' : '−') + size + BB })
 export const plural = (n, word) => whole(n) + ' ' + word + (n === 1 ? '' : 's')
+/** "1st", "2nd", "3rd", "4th" */
+export const nth = (n) => ['1st', '2nd', '3rd'][n - 1] || n + 'th'
 export function gigabytes(mb) { const n = num(mb); return n === null ? DASH : n >= 1024 ? ONE.format(n / 1024) + NBSP + 'GB' : WHOLE.format(n) + NBSP + 'MB' }
 export function duration(x) {
   const n = num(x); if (n === null) return DASH

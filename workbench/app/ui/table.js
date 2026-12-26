@@ -1,5 +1,5 @@
 // One poker table: where the seats go, how big everything can be, and the drawing itself.
-import { STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, said, saidYou, colourOf, handWords, cardLine, POSITION, Card, letter } from './kit.js'
+import { DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, nth, ms, bb, BB, said, saidYou, colourOf, handWords, cardLine, POSITION, Card, letter } from './kit.js'
 import { Choices, sentence, earlier } from './decision.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
@@ -120,9 +120,27 @@ export function stateOf(table) {
   const t = obj(table), who = str(obj(arr(t.seats)[t.actor]).position, 'A player')
   if (t.status === 'thinking') return ['busy', who + ' is thinking']
   if (t.status === 'acting') { const last = obj(arr(t.actions).slice(-1)[0]); return ['good', isYou(last.seat, t) ? 'You have acted' : str(obj(t.decision).position || last.position, 'A player') + ' has acted'] }
-  const [mark, words] = STATE[t.status] || ['off', str(t.text, 'State unknown')]
-  return [mark, words]
+  const [mark, words] = STATE[t.status] || ['off', str(t.text, 'State unknown')], won = t.status === 'result' && champion(t)
+  return [mark, won ? happened(won) : words]
 }
+
+// Places of a tournament: { seat, you, place, shared, prize } for everybody who is out, and for the winner.
+const placed = (x) => arr(obj(x).places).map(obj)
+/** Who has won the tournament at this table; nobody while it goes on. */
+export const champion = (table) => placed(obj(table).tournament).find((x) => x.place === 1)
+/** What the user got in this tournament, as soon as that is certain. */
+export const mine = (table) => placed(obj(table).tournament).find((x) => x.you)
+const prizeWords = (x) => (x.prize === 100 ? 'all prizes' : x.prize ? x.prize + '% of the prizes' : 'no prize')
+/** "3rd place, 20% of the prizes" */
+const placeWords = (x) => (x.shared ? 'shared ' : '') + nth(x.place) + ' place, ' + prizeWords(x)
+/** "Seat 2 is out", "You win the tournament" */
+export const happened = (x) => (x.place === 1 ? (x.you ? 'You win' : 'Seat ' + (x.seat + 1) + ' wins') + ' the tournament' : x.you ? 'You are out' : 'Seat ' + (x.seat + 1) + ' is out')
+/** "Seat 2 is out: 4th place, no prize", "You win the tournament: 50% of the prizes" */
+export const outcome = (x) => happened(x) + ': ' + (x.place === 1 ? prizeWords(x) : placeWords(x))
+/** A finished hand in a list: who won what, and who went out in it or won the tournament */
+export const handText = (h) => [str(h.text, DASH), ...placed(h).sort((a, b) => b.place - a.place).map(outcome)].join('. ')
+/** How the last tournament ended that is over: "Last winner: Seat 4. Your last result: 3rd place, 20% of the prizes." */
+export const lastTold = (table) => { const { lastWinner, last } = obj(obj(table).tournament), x = champion(table) ? mine(table) : last; return [lastWinner && 'Last winner: ' + lastWinner + '.', x && 'Your last result: ' + placeWords(x) + '.'].filter(Boolean).join(' ') }
 
 /** A table you put on hold yourself goes on; one that had a problem tries again. */
 export const againWord = (held) => (obj(held).code === 'user' ? 'Continue' : 'Try again')
@@ -130,10 +148,10 @@ export const againWord = (held) => (obj(held).code === 'user' ? 'Continue' : 'Tr
 /** Is this action the bet that opens a round after the flop? The others that put in more are raises. */
 const opens = (actions, a) => a.type === 'raise' && a.street !== 'preflop' && arr(actions).find((x) => obj(x).type === 'raise' && x.street === a.street) === a
 
-/** What the small text on a seat says: [word, amount, tone] */
-function doing(seat, table) {
+/** What the small text on a seat says: [word, amount, tone]. x: the place of a player who is out */
+function doing(seat, table, x) {
   const s = obj(seat), t = obj(table), size = (x) => bb(x, t.bb), won = arr(obj(t.result).winners).find((w) => obj(w).seat === s.seat)
-  if (s.out) return ['out', '', 'quiet']
+  if (s.out) return ['out', x ? nth(x.place) : '', 'quiet']
   if (won) return ['wins', size(won.amount), 'won']
   if (s.folded) return ['folded', '', 'quiet']
   if (s.seat === t.actor && !t.result) return ['to act', num(s.bet) > 0 ? size(s.bet) : '', 'turn']
@@ -162,18 +180,18 @@ class Seat {
   }
   /** player: { name, words, practice } or null; used: the solver uses what it knows about this player */
   update(seat, table, showCards, player = null, used = false) {
-    const s = obj(seat), t = obj(table), turn = s.seat === t.actor && !t.result, you = isYou(s.seat, t), held = arr(s.cards), open = showCards || turn || you || (obj(t.result).showdown && !s.folded)
-    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.you, t.straddle, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0, player && player.name, used].join()
+    const s = obj(seat), t = obj(table), turn = s.seat === t.actor && !t.result, you = isYou(s.seat, t), held = arr(s.cards), open = showCards || turn || you || (obj(t.result).showdown && !s.folded), x = s.out && placed(t.tournament).find((p) => p.seat === s.seat)      // x: place and prize of a player who is out
+    const key = [s.seat, s.position, s.stack, s.bet, s.folded, s.allIn, s.out, held, open, turn, t.dealer, t.bb, t.you, t.straddle, t.status, t.street, t.result ? t.result.text : 0, t.actions ? t.actions.length : 0, player && player.name, used, x && x.place].join()
     if (key === this.key) return
     this.key = key
     put(this.who, player ? player.name : ''); show(this.small, used || (player && player.practice)); [used, player && player.practice].forEach((yes, i) => attr(this.signs[i], 'data-off', !yes)); attr(this.sign, 'data-off', !used)
-    const name = str(s.position, 'Seat ' + ((num(s.seat) ?? 0) + 1)), [word, amount, tone] = doing(s, t), dealer = s.seat === t.dealer
-    put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', [POSITION[name] && name + ': ' + POSITION[name], player && player.words[0].toUpperCase() + player.words.slice(1), used && 'The solver has adjusted to this player'].filter(Boolean).join('. ') || null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
+    const name = str(s.position, 'Seat ' + ((num(s.seat) ?? 0) + 1)), [word, amount, tone] = doing(s, t, x), dealer = s.seat === t.dealer
+    put(this.pos, name); this.node.classList.toggle('full', dealer && name.length > 5); attr(this.node, 'title', [POSITION[name] && name + ': ' + POSITION[name], player && player.words[0].toUpperCase() + player.words.slice(1), used && 'The solver has adjusted to this player', x && 'Out: ' + placeWords(x)].filter(Boolean).join('. ') || null); show(this.button, dealer); put(this.stack, s.out ? '' : bb(s.stack, t.bb))
     show(this.you, you); const face = turn || you || tone === 'won' ? 'light' : 'dark', unknown = s.out || !num(t.hand) ? 'slot' : 'back'      // at a platform's table only our own cards are known
     this.cards.forEach((c, i) => c.set(held[i], held.length ? (open ? face : 'back') : unknown))
     put(this.word, word); put(this.amount, amount)
     attr(this.node, 'data-tone', tone || null)
-    put(this.words, name + (you ? ', your seat' : '') + (player ? ', ' + player.words : '') + (used ? ', the solver has adjusted to this player' : '') + (dealer ? ', dealer' : '') + (s.out ? ', out' : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
+    put(this.words, name + (you ? ', your seat' : '') + (player ? ', ' + player.words : '') + (used ? ', the solver has adjusted to this player' : '') + (dealer ? ', dealer' : '') + (s.out ? ', out' + (x ? ', ' + placeWords(x) : '') : ', stack ' + bb(s.stack, t.bb) + BB + (open && held.length ? ', ' + handWords(held) : '') + (word ? ', ' + word + (amount ? ' ' + amount + BB : '') : '')))
   }
 }
 
@@ -263,7 +281,7 @@ export class TableView {
     this.id = t.id; this.table = t
     const title = label || 'Table ' + whole(t.id), [mark, words] = stateOf(t)
     put(this.name, title); if (this.o.onOpen) attr(this.name, 'aria-label', title + ', open in detail')
-    setIcon(this.mark, mark); attr(this.mark, 'data-mark', mark); put(this.state, words); attr(this.state, 'title', str(t.text) || null)
+    setIcon(this.mark, mark); attr(this.mark, 'data-mark', mark); put(this.state, words); attr(this.state, 'data-long', words.length > 20); attr(this.state, 'title', str(t.text) || null)
     put(this.count, waiting ? '' : 'Hand ' + whole(t.hand)); attr(this.node, 'data-status', str(t.status, 'unknown'))
     show(this.notice, !!held || waiting); show(this.play, !held && !waiting); show(this.again, !!held && held.canRetry !== false && !!this.o.onRelease); put(this.againWord, againWord(held)); able(this.again, free)
     if (used && !this.again.offsetParent) this.name.focus()      // the pressed button is gone: the keyboard goes on at the same table

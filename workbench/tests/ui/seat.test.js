@@ -15,6 +15,8 @@ const word = (d, name) => d.text('.move.' + name + ' .say'), can = (d) => d.page
 const ready = (d) => d.page.waitForFunction(() => !document.querySelector('.move.call').disabled), shut = (d) => d.page.waitForFunction(() => document.querySelector('.move.call').disabled)
 /** The others play on until the user has to act again, and the page shows it. */
 const next = async (d, wanted) => { d.f.untilTurn(wanted); d.f.push(); await d.drawn(); await ready(d); return turnOf(d) }
+/** The game goes on, and the user goes all-in at every turn, until the table looks as wanted. */
+const allIn = (d, wanted) => { const table = d.f.tables[0]; for (let i = 0; i < 20000; i++) { const t = d.f.state().tables[0]; if (wanted(t)) return t; const l = table.status === 'your-turn' && table.t.legal(); if (l) d.f.book(table, table.actYou(l.canRaise ? { type: 'raise', amount: l.maxRaiseTo } : { type: l.canCheck ? 'check' : 'call' })); else d.f.stepTable(table) } assert.fail('this never happened') }
 /** The words on the button of a size, and the size that stands in the field at first: a third of the pot where that is possible. */
 const onButton = (x) => x.percent ? x.percent + '%' : x.label, usual = (t) => t.sizes.find((x) => x.percent === 33) || t.sizes[0]
 /** The user may act now, or the hand moves on until it is so. */
@@ -80,6 +82,26 @@ ui('a refused action shows its sentence, and the buttons come back', { scene: 'y
   const old = turnOf(d), t = d.f.tables[0]; clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; d.f.book(t, t.actYou({ type: 'call' })); d.f.untilTurn(); const now = turnOf(d); assert.notEqual(now.revision, old.revision)
   await d.page.click('.move.call'); await d.says('#move-problem', 'The table has moved on. Look at it again, then choose.'); assert.deepEqual(asked(d).at(-1), { ...HAND(old), type: 'call', amount: 0 }); d.f.pushTimer = null; d.f.push(); await d.drawn(); assert.equal(await d.$('move-problem').isVisible(), true, 'time to read it'); await ready(d)
   await d.page.click('.move.call'); await shut(d); await d.drawn(); assert.deepEqual(asked(d).at(-1), { ...HAND(now), type: now.canCheck ? 'check' : 'call', amount: 0 }); assert.equal(await d.$('move-problem').isVisible(), false)
+})
+
+// Two windows show the same table. The other one has acted, and this one does not know it yet; news: now it does, and it is the user's turn again.
+const TURN = /^Your turn (Checking is free\.|[\d.]+ BB to call\.) The pot is [\d.]+ BB\.$/, seen = (d) => d.text('.move-head [role=status]'), red = (d) => d.$('move-problem').isVisible()
+const other = (d) => { clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; const t = d.f.tables[0]; d.f.book(t, t.actYou({ type: turnOf(d).canCheck ? 'check' : 'call' })) }, news = async (d) => { d.f.untilTurn(); d.f.pushTimer = null; d.f.push(); await d.drawn(); await ready(d) }
+
+ui('two windows press in the same moment: "It is not your turn" never stands beside the next turn', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  other(d); await d.page.click('.move.call'); await d.says('#move-problem', 'It is not your turn.'); await news(d); assert.equal(await red(d), false, 'the refusal belongs to the turn before'); assert.match(await seen(d), TURN)
+  // the refusal is slow: when it comes, the next turn is there already
+  let send = null; await d.page.route('**' + ACT.slice(5), async (r) => { const response = await r.fetch(); await new Promise((ok) => { send = ok }); await r.fulfill({ response }) })
+  other(d); await d.page.click('.move.call'); while (!send) await d.page.waitForTimeout(20); d.f.untilTurn(); d.f.pushTimer = null; d.f.push(); await d.drawn(); send(); await ready(d); assert.equal(await red(d), false, 'the refusal comes too late'); assert.match(await seen(d), TURN)
+  await d.page.unroute('**' + ACT.slice(5)); await d.page.click('.move.call'); await shut(d); assert.equal(asked(d).length, 3)
+})
+
+ui('a sentence about the turn before does not hide the pot and the amount to call of the next one', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+  // the limits of an amount belong to one turn
+  await d.page.fill('#move-amount', '0.1'); await d.page.press('#move-amount', 'Enter'); await d.says('#move-problem', /^Please enter an amount from /); other(d); await news(d); assert.equal(await red(d), false, 'the old limits'); assert.match(await seen(d), TURN); assert.equal(await d.$('move-amount').getAttribute('aria-invalid'), null)
+  // why a press did not count: time to read it, then the usual words come back by themselves
+  other(d); d.f.untilTurn(); await d.page.click('.move.call'); await d.says('#move-problem', 'The table has moved on. Look at it again, then choose.'); d.f.pushTimer = null; d.f.push(); await d.drawn(); assert.equal(await red(d), true, 'time to read it'); const from = Date.now()
+  await d.page.waitForFunction(() => document.querySelector('#move-problem').hidden); assert.ok(Date.now() - from > 1500, 'it was gone after ' + (Date.now() - from) + ' ms'); assert.match(await seen(d), TURN); assert.match(await can(d), /call/)
 })
 
 ui('an answer that does not come: the page says so, and nothing is sent twice', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
@@ -307,9 +329,33 @@ ui('the user sees only the own cards until the hand is over, and all cards when 
   // shown at the showdown
   d.f.untilOver((x) => x.result.showdown && x.t.players.filter((p) => !p.folded).length > 1); d.f.push(); await d.says('.move-head', /^The hand is over /); all = await cards(); const seats = d.f.state().tables[0].seats; seats.forEach((s, i) => assert.equal(all[i].faces.startsWith('back'), !s.you && i !== 0 && s.folded, 'seat ' + i))
   // out of the tournament: the others play on, open
-  await d.scene('your-turn', { mode: 'tournament', stackBB: 10, blinds: 'turbo', levelHands: 1 }); const table = d.f.tables[0]; for (let i = 0; i < 4000 && !d.f.state().tables[0].seats[0].out; i++) { if (table.status === 'your-turn') d.f.book(table, table.actYou(table.t.legal().canRaise ? { type: 'raise', amount: table.t.legal().maxRaiseTo } : { type: table.t.legal().canCheck ? 'check' : 'call' })); else d.f.stepTable(table) }
-  for (let i = 0; i < 200 && !(table.status === 'thinking' && d.f.state().tables[0].seats[0].out); i++) d.f.stepTable(table)
-  if (d.f.state().tables[0].seats[0].out) { d.f.push(); await d.says('.move-head', 'You are out The others play on until one player has all the chips. Then a new tournament starts.'); all = await cards(); all.forEach((s, i) => { if (!s.you && !d.f.state().tables[0].seats[i].out) assert.match(s.faces, /^(light|dark),(light|dark)$/) }); assert.equal(await can(d), ''); await d.clean('out of the tournament') } else assert.fail('the user never lost')
+  await d.scene('your-turn', { mode: 'tournament', stackBB: 10, blinds: 'turbo', levelHands: 1 }); allIn(d, (t) => t.status === 'thinking' && t.seats[0].out); d.f.push(); await d.says('.move-head', /^You are out: .* The others play on until one player has all the chips\. Then a new tournament starts\./)
+  all = await cards(); all.forEach((s, i) => { if (!s.you && !d.f.state().tables[0].seats[i].out) assert.match(s.faces, /^(light|dark),(light|dark)$/) }); assert.equal(await can(d), ''); await d.clean('out of the tournament')
+})
+
+ui('a tournament ends: place and prize of the user at once, while the others play on, at the end, in the next one and after Stop', { scene: 'your-first-turn' }, async (d) => {
+  const CUP = { mode: 'tournament', seats: 4, stackBB: 10, blinds: 'turbo', levelHands: 1, payouts: 'top3' }, got = (t) => t.tournament.places.find((x) => x.you), show = async () => { d.f.push(); await d.drawn() }, bar = () => d.text('.move-head [role=status]'), tour = () => d.text('.detail .tour'), head = () => d.text('.detail .table-state')
+  /** A tournament in which the user gets what is wanted: the table in the moment when that is decided */
+  const cup = async (wanted, more = {}) => { for (let seed = 1; seed < 300; seed++) { d.f.scene('your-first-turn', { ...CUP, ...more, seed }); const t = allIn(d, got); if (wanted(got(t))) { await show(); return t } } assert.fail('no such tournament') }
+  const seat = (i) => d.page.evaluate((i) => { const s = document.querySelectorAll('.detail .seat')[i]; return [...s.querySelectorAll('.word, .amount, .sr')].map((x) => x.textContent) }, i), WAIT = ' The others play on until one player has all the chips. Then a new tournament starts.'
+  // out in third place: the bar says it already in this hand, then the seats too
+  let t = await cup((x) => x.place === 3 && !x.shared); const OUT = 'You are out: 3rd place, 20% of the prizes', MINE = 'Your last result: 3rd place, 20% of the prizes.'
+  assert.equal(await bar(), OUT + ' ' + t.result.text + '.'); assert.equal(await head(), 'Hand finished'); assert.match(await tour(), / 2 of 4 players left\. /); assert.doesNotMatch(await tour(), /last (winner|result)/i, 'this tournament goes on'); await d.clean('the user goes out')
+  t = allIn(d, (x) => x.seats[0].out && x.status === 'thinking'); await show(); assert.equal(await bar(), OUT + WAIT); assert.deepEqual(await seat(0), ['out', '3rd', 'Seat 1, your seat, out, 3rd place, 20% of the prizes']); const fourth = t.tournament.places.find((x) => x.place === 4).seat; assert.deepEqual(await seat(fourth), ['out', '4th', 'Seat ' + (fourth + 1) + ', out, 4th place, no prize']); await d.clean('the others play on')
+  // the end: who has won, at the table and in the bar, and no word about blinds that go up
+  t = allIn(d, (x) => x.tournament.left === 1); await show(); const winner = 'Seat ' + (t.seats.findIndex((s) => s.stack > 0) + 1); assert.equal(await head(), winner + ' wins the tournament'); assert.equal(await bar(), OUT + ' ' + winner + ' wins the tournament. A new tournament starts.'); assert.ok((await tour()).endsWith(' 1 of 4 players left. Last winner: ' + winner + '. ' + MINE), await tour()); await d.clean('the end of the tournament')
+  // the next tournament and the page after Stop still know it
+  allIn(d, (x) => x.tournament.number === 2 && x.status === 'your-turn'); await show(); assert.match(await bar(), /^Your turn /); assert.ok((await tour()).endsWith(' Last winner: ' + winner + '. ' + MINE), await tour())
+  d.f.stop(); await show(); assert.equal(await d.text('#last-result'), 'Last winner: ' + winner + '. ' + MINE); await d.clean('after Stop')
+  // stopped while the others play on: the place in this tournament, and both results of the one before
+  await cup((x) => x.place === 3 && !x.shared); t = allIn(d, (x) => x.tournament.number > 1 && got(x) && x.tournament.left > 1); const words = (x) => (x.shared ? 'shared ' : '') + ['', '1st', '2nd', '3rd', '4th'][x.place] + ' place, ' + (x.prize ? x.prize + '% of the prizes.' : 'no prize.'), before = 'Last winner: ' + t.tournament.lastWinner + '. Your last result: ' + words(t.tournament.last)
+  await show(); assert.ok((await tour()).endsWith(' ' + before), await tour()); d.f.stop(); await show(); assert.equal(await d.text('#last-result'), 'You are out: ' + words(got(t)) + ' ' + before)
+  // the user wins; the winner takes everything; two go out in the same hand with the same stacks
+  t = await cup((x) => x.place === 1, { seats: 3, payouts: 'top2' }); assert.equal(await bar(), 'You win the tournament: 65% of the prizes ' + t.result.text + '. A new tournament starts.'); assert.equal(await head(), 'You win the tournament'); assert.ok((await tour()).endsWith('Last winner: You. Your last result: 1st place, 65% of the prizes.'), await tour()); await d.clean('the user wins')
+  t = await cup((x) => x.place === 1, { seats: 2, payouts: 'winner' }); assert.match(await bar(), /^You win the tournament: all prizes /); t = await cup((x) => x.place === 2, { seats: 2, payouts: 'winner' }); assert.equal(await bar(), 'You are out: 2nd place, no prize ' + t.result.text + '. Seat 2 wins the tournament. A new tournament starts.')
+  await cup((x) => x.place === 3 && x.shared); assert.match(await bar(), /^You are out: shared 3rd place, 10% of the prizes /)
+  // a table without a tournament says nothing of this kind
+  await d.scene('your-hand-over'); assert.match(await bar(), /^The hand is over /); assert.equal(await head(), 'Hand finished'); assert.doesNotMatch(await tour(), /last/i); d.f.stop(); await show(); assert.equal(await d.$('last-result').isVisible(), false)
 })
 
 ui('two quick presses on different buttons, and a hint while acting: one action', { scene: 'your-turn', setup: (f) => { f.delay = 0 }, allow: FAILED_REQUEST }, async (d) => {      // the hint may come after the action, and is then refused

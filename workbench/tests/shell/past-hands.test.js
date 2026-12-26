@@ -2,7 +2,7 @@
 // Finished hands found again: in memory, in the files of the present session and in those of earlier ones. The two files in
 // fixtures/ were written by the released 6.12, one by its simulator and one by its connection to a bot platform (shortened). (Linux)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { monitorEventLoopDelay } = require('node:perf_hooks')
-const { SERVICE, folder } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require(path.join(SERVICE, 'history.js')), { frames } = require(path.join(SERVICE, 'replay.js')), { inBlinds } = require(path.join(SERVICE, 'decision.js'))
+const { SERVICE, folder } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require(path.join(SERVICE, 'history.js')), { frames } = require(path.join(SERVICE, 'replay.js')), { inBlinds } = require(path.join(SERVICE, 'decision.js')), { validateConfig } = require(path.join(SERVICE, 'config.js'))
 
 const plain = (x) => JSON.parse(JSON.stringify(x))
 const ID = (n) => String(n).padStart(8, '0') + '-aaaa-4000-8000-000000000000', START = Date.parse('2026-12-24T10:00:00Z')
@@ -47,7 +47,7 @@ test('the hands of an earlier session: newest first, by table, page by page', as
   const h = new History({ dir }), whole = await h.pastHands({ session: ID(1), limit: 500 }); assert.equal(whole.total, 36); assert.deepEqual(numbers(whole), newest(all))
   whole.hands.forEach((s, i) => {
     const { hand } = all.at(-1 - i), me = hand.players.find((p) => p.seat === 0)
-    assert.deepEqual(s, { table: hand.table, hand: hand.hand, endedAt: hand.endedAt, players: 8, pot: played(hand), bb: 100, board: hand.board, text: hand.text, allIn: hand.actions.some((a) => a.allIn), you: me.stack - me.before })
+    assert.deepEqual(s, { table: hand.table, hand: hand.hand, endedAt: hand.endedAt, players: 8, pot: played(hand), bb: 100, board: hand.board, text: hand.text, allIn: hand.actions.some((a) => a.allIn), you: me.stack - me.before, places: [] })
   })
   assert.ok(whole.hands.some((s) => s.you < 0) && whole.hands.some((s) => s.you > 0) && whole.hands.some((s) => s.allIn) && whole.hands.some((s) => !s.allIn))
   const pages = []; for (let offset = 0; ; offset += 7) { const p = await h.pastHands({ session: ID(1), limit: 7, offset }); assert.equal(p.total, 36); if (!p.hands.length) break; pages.push(...p.hands) } assert.deepEqual(pages, whole.hands)
@@ -66,6 +66,23 @@ test('the pot in the list is what was played for: chips that nobody called went 
   // who won is not known, or a record is damaged: the pot as it stands there
   const m = new History(), one = { table: 1, bb: 100, pot: 700, players: [{ seat: 0 }, { seat: 1 }], actions: [], text: 'x' }; begin(m); [undefined, [], [null], 'x', [{ seat: 1 }], [{ seat: 1, amount: '7' }], [{ seat: 1, amount: 200 }, { seat: 0, amount: 100 }]].forEach((winners, i) => m.hand({ ...one, hand: i + 1, winners })); m.hand({ table: 1, hand: 9, players: [], actions: [] })
   assert.deepEqual((await m.pastHands()).hands.map((x) => x.pot), [null, 300, 700, 700, 700, 700, 700, 700])
+})
+
+test('a tournament: each hand of the list says who went out in it with which place and prize, and who has won, as the table did; files of 6.13 too', async () => {
+  let many = 0, shared = 0
+  for (const config of [{ mode: 'tournament', seats: 8, stackBB: 10, blinds: 'turbo', levelHands: 1, payouts: 'top3', you: true }, { mode: 'tournament', seats: 5, stacks: [10, 10, 20, 20, 40], payouts: 'own', prizes: [55.5, 24.5, 20] }, { mode: 'tournament', seats: 3, stackBB: 10 }]) {
+    const dir = folder('h'), w = new History({ dir }), wanted = [], whole = validateConfig(config); begin(w, 1, whole); let last = []
+    play({ seed: 3, hands: 120, config, style: 'maniac' }, (hand, decisions, g) => { w.hand(hand); const all = g.view().tournament.places, fresh = all.filter((x) => !last.some((y) => y.seat === x.seat)); last = all[0]?.place === 1 ? [] : all; wanted.unshift(fresh); many += fresh.length > 1; shared += fresh.some((x) => x.shared) }); await w.flush()
+    for (const h of [w, new History({ dir })]) assert.deepEqual((await h.pastHands({ session: ID(1), limit: 200 })).hands.map((x) => x.places), wanted)
+    const now = w.hands({ limit: 200 }); assert.deepEqual(now.map((x) => x.places), wanted, 'the same in the overview of the page'); assert.ok(!('places' in w.finished.items[0]), 'and nothing of it in the record'); assert.ok(wanted.filter((x) => x[0]?.place === 1).length > 3)
+  }
+  assert.ok(many > 10 && shared > 0, many + ' and ' + shared)
+  // the two tournaments of 6.13 for four players, of which the first two get something: one player went out, then the next one
+  const old = new History({ dir: path.join(__dirname, '../core/fixtures/6.13/history') }), told = []; for (const s of (await old.sessions()).filter((x) => x.mode === 'tournament').reverse()) told.push(...(await old.pastHands({ session: s.id, limit: 100 })).hands.reverse().flatMap((h) => h.places.map((x) => [h.hand, x.seat, x.place, x.shared, x.prize])))
+  assert.deepEqual(told, [[4, 2, 4, false, 0], [10, 1, 3, false, 0]])
+  // a cash game: who has no chips buys in again. And settings that nobody knows: no place, and the list is still there
+  const m = new History(), one = { mode: 'tournament', table: 1, bb: 100, dealer: 0, pot: 200, players: [{ seat: 0, before: 100, stack: 200 }, { seat: 1, before: 100, stack: 0 }], actions: [], winners: [{ seat: 0, amount: 200 }], text: 'x' }, lines = async (config, h) => { begin(m, 1, config); m.hand({ ...one, hand: 1, ...h }); return (await m.pastHands()).hands[0].places.map((x) => [x.seat, x.place, x.prize]) }
+  assert.deepEqual([await lines({ payouts: 'top2' }), await lines({ payouts: 'winner' }), await lines({ payouts: 'top2' }, { mode: 'cash' }), await lines({ payouts: 'all' }), await lines(undefined)], [[[0, 1, 65], [1, 2, 35]], [[0, 1, 100], [1, 2, 0]], [], [], []])
 })
 
 test('one hand with everything that belongs to it, also when that stands in two files', async () => {
@@ -151,9 +168,9 @@ test('a line says all-in also when the blinds alone took the last chips of someb
 
 test('files of 6.12, of the simulator and of a bot platform, are listed with what they have', async () => {
   const h = new History({ dir: oldFiles(folder('h')) }), [{ id }, ...lines] = fixture('53e37f56'), p = await h.pastHands({ session: id, table: 1 }), last = lines.filter((x) => x.kind === 'hand' && x.table === 1).at(-1)
-  assert.equal(p.total, 3); assert.deepEqual(p.hands[0], { table: 1, hand: 3, endedAt: last.endedAt, players: last.players.length, pot: played(last), bb: last.bb, board: last.board, text: last.text, allIn: last.actions.some((a) => a.allIn), you: null })
+  assert.equal(p.total, 3); assert.deepEqual(p.hands[0], { table: 1, hand: 3, endedAt: last.endedAt, players: last.players.length, pot: played(last), bb: last.bb, board: last.board, text: last.text, allIn: last.actions.some((a) => a.allIn), you: null, places: [] })
   const r = await h.record({ session: id, table: 1, hand: 3 }); assert.equal(r.decisions.length, r.hand.actions.length); assert.equal(r.hand.players[0].before, undefined); assert.equal(r.config.mode, 'tournament')
-  const [bot, ...said] = fixture('41afb196'), q = await h.pastHands({ session: bot.id }), hands = said.filter((x) => x.kind === 'hand'); assert.equal(q.total, hands.length); assert.deepEqual(q.hands[0], { table: null, hand: 3, endedAt: hands.at(-1).endedAt, players: hands.at(-1).players.length, pot: played(hands.at(-1)), bb: 100, board: hands.at(-1).board, text: hands.at(-1).text, allIn: false, you: null })
+  const [bot, ...said] = fixture('41afb196'), q = await h.pastHands({ session: bot.id }), hands = said.filter((x) => x.kind === 'hand'); assert.equal(q.total, hands.length); assert.deepEqual(q.hands[0], { table: null, hand: 3, endedAt: hands.at(-1).endedAt, players: hands.at(-1).players.length, pot: played(hands.at(-1)), bb: 100, board: hands.at(-1).board, text: hands.at(-1).text, allIn: false, you: null, places: [] })
   const one = await h.record({ session: bot.id, table: null, hand: 1 }); assert.equal(one.hand.source, 'openpoker'); assert.equal(one.decisions.length, 1); assert.deepEqual([one.previous, one.next], [null, 2])
 })
 

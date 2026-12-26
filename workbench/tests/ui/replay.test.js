@@ -51,6 +51,14 @@ ui('the list: sessions, tables, hands from the newest to the oldest with result,
   await choose(d, 1); assert.equal(await d.page.inputValue('#replay-table'), '0')
 })
 
+const cup = (f) => { while (!f.totals.tournaments) f.advance(20) }
+ui('a tournament: both lists of hands say who went out, with which place and prize, and who has won', { scene: 'playing', tables: 1, config: { mode: 'tournament', seats: 4, stackBB: 10, blinds: 'turbo', levelHands: 1, payouts: 'top3' }, setup: cup }, async (d) => {
+  const played = d.f.hands.slice().reverse(), nth = ['', '1st', '2nd', '3rd', '4th'], out = (x) => 'Seat ' + (x.seat + 1) + (x.place === 1 ? ' wins the tournament: 50% of the prizes' : ' is out: ' + (x.shared ? 'shared ' : '') + nth[x.place] + ' place, ' + (x.prize ? x.prize + '% of the prizes' : 'no prize')), said = played.map((h) => [h.text, ...h.places.slice().sort((a, b) => b.place - a.place).map(out)].join('. '))
+  const last = played.findIndex((h) => h.places[0]?.place === 1); assert.match(said[last], /\. Seat \d is out: 2nd place, 30% of the prizes\. Seat \d wins the tournament: 50% of the prizes$/, 'the last hand of the tournament'); assert.ok(said.some((x) => / is out: (shared 3rd place, 10|3rd place, 20)% of the prizes/.test(x)), 'the third place')
+  await d.tab('history'); await d.page.waitForFunction((n) => document.querySelectorAll('[data-kind=hands] tbody tr').length === n, played.length); assert.deepEqual((await d.page.locator('[data-kind=hands] tbody td:nth-child(4)').allTextContents()).map(plain), said); await d.clean('the overview')
+  await open(d); await d.page.waitForFunction((n) => document.querySelectorAll('.hands .hand').length === n, played.length); (await d.page.locator('.hands .hand').allInnerTexts()).forEach((text, i) => assert.ok(plain(text).includes(said[i]), text)); await d.clean('the list of hands')
+})
+
 const many = (f) => { const s = f.past[0], [h] = s.hands, dealt = s.decisions.filter((x) => x.table === h.table && x.hand === h.hand); s.config = { ...s.config, tables: 1 }; s.hands = Array.from({ length: 1130 }, (_, i) => ({ ...h, table: 1, hand: i + 1, endedAt: s.startedAt + i * 1000 })); s.decisions = dealt.map((x) => ({ ...x, table: 1, hand: 1130 })) }
 ui('"More" loads fifty further hands, up to the newest thousand; "Previous hand" goes further back', { scene: 'history', setup: many }, async (d) => {
   await open(d); await choose(d, 1); const keys = () => d.page.locator('.hands .hand').evaluateAll((l) => l.map((b) => Number(b.dataset.key.split('/')[1]))); assert.deepEqual([(await keys()).length, (await keys())[0], (await keys()).at(-1)], [50, 1130, 1081]); assert.equal(await d.page.locator('.replay label:has(#replay-table)').isVisible(), false, 'one table: nothing to choose')

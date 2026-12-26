@@ -3,7 +3,8 @@
 // under history/ (one JSON object per line; a long session has several files). A full or read-only disk never stops the game.
 // Finished hands are found again in these files, also those of earlier sessions.
 const fs = require('node:fs'), path = require('node:path')
-const { unbet } = require('./decision.js'), { PreflopStats } = require('./stats.js')
+const TS = require('../engine/tournament-structure.js')
+const { SEATS, unbet } = require('./decision.js'), { placesOf } = require('./config.js'), { PreflopStats } = require('./stats.js')
 
 const KEEP = { decisions: 20000, hands: 2000, events: 1000 }
 const LIMITS = { file: 100 * 1024 * 1024, folder: 300 * 1024 * 1024, waiting: 5 * 1024 * 1024 }
@@ -167,11 +168,19 @@ function playedFor({ winners, rake, pot }) {
   return Number.isSafeInteger(won) && won > 0 ? won : pot ?? null
 }
 
-/** A finished hand as one line of a list. */
-function short(h) {
+/** Who went out of a tournament in this hand, and who won it, as the table says it (placesOf). It follows from the chips before and after the hand, so files of 6.13 tell it too; older ones do not know the chips before. */
+function placesIn(h, config) {
+  if (h.mode !== 'tournament' || !h.players.every((p) => p.before > 0 && p.stack >= 0)) return []
+  const left = h.players.filter((p) => p.stack > 0), gone = h.players.filter((p) => !p.stack).map((p) => ({ seat: p.seat, startStack: p.before })), list = TS.placesForHand(h.players.length, gone, h.dealer, SEATS)
+  if (left.length === 1) list.push({ seat: left[0].seat, place: 1, tiedWith: [] })
+  try { return placesOf(list.map((x) => ({ ...x, button: h.dealer, seats: SEATS })), config) } catch { return [] }      // prizes that this version does not know
+}
+
+/** A finished hand as one line of a list. config: the settings of its session */
+function short(h, config) {
   const me = Number.isInteger(h.you) ? h.players.find((p) => p.seat === h.you) : null
   return { table: h.table ?? null, hand: h.hand, endedAt: h.endedAt ?? null, players: h.players.length, pot: playedFor(h), bb: h.bb ?? null, board: Array.isArray(h.board) ? h.board : [], text: h.text || '',
-    allIn: h.actions.some((a) => a.allIn === true) || h.players.some((p) => p.before === p.ante + p.blind), you: me ? me.stack - me.before : null }
+    allIn: h.actions.some((a) => a.allIn === true) || h.players.some((p) => p.before === p.ante + p.blind), you: me ? me.stack - me.before : null, places: placesIn(h, config) }
 }
 
 class History {
@@ -211,7 +220,7 @@ class History {
   // ---- reading
 
   recent({ table = null, limit = 100 } = {}) { return this.decisions.newest(limit, table === null ? undefined : (d) => d.table === table) }
-  hands({ table = null, limit = 50 } = {}) { return this.finished.newest(limit, table === null ? undefined : (h) => h.table === table) }
+  hands({ table = null, limit = 50 } = {}) { return this.finished.newest(limit, table === null ? undefined : (h) => h.table === table).map((h) => ({ ...h, places: placesIn(h, this.session.config) })) }
   seatStats() { return this.stats.view() }
 
   /** The sessions whose hands can be looked at again, newest first: the present one and those in the files. */
@@ -240,7 +249,7 @@ class History {
     if (!about && session !== 'current') return null
     const wanted = table === null ? all : all.filter((h) => h.table === table), page = wanted.slice(Math.max(0, wanted.length - offset - limit), Math.max(0, wanted.length - offset)).reverse()
     const older = page.filter((h) => !h.record), read = older.length ? await places.read(older.flatMap((h) => h.lines.slice(-3))) : []
-    return { total: wanted.length, hands: [...page.flatMap((h) => h.record || []), ...read.filter(isHand)].map(short) }
+    return { total: wanted.length, hands: [...page.flatMap((h) => h.record || []), ...read.filter(isHand)].map((h) => short(h, about.config)) }
   }
 
   /** One finished hand with its decisions, the numbers of the hands before and after it at the same table, and the settings of its session; or null. */
