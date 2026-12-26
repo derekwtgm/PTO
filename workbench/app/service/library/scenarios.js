@@ -89,17 +89,18 @@ const fits = (filters, facts) => Object.entries(filters).every(([name, values]) 
 /** One word or a list of words from these; "any", nothing and everything are the same. */
 function chosen(x, all, what) {
   const list = [...new Set(x === undefined || x === null || x === 'any' ? [] : [].concat(x))], strange = list.find((y) => !all.includes(y))
-  if (strange !== undefined) no('"' + String(strange).slice(0, 20) + '" cannot be chosen for ' + what + '. Possible is: ' + all.join(', ') + '.')
+  if (strange !== undefined) no((typeof strange === 'object' ? 'This' : '"' + String(strange).slice(0, 20) + '"') + ' cannot be chosen for ' + what + '. Possible is: ' + all.join(', ') + '.')
   return list.length && list.length < all.length ? all.filter((y) => list.includes(y)) : 'any'
 }
 
 /** Checks a scenario. Returns a tidy copy in which nothing is missing, or throws a UserError that says what has to be changed. */
 function check(x) {
   if (!plain(x) || !plain(x.situation ?? {}) || !plain(x.filters ?? {}) || !plain(x.styles ?? {})) no('There is no scenario to use.')
-  const { kind = 'cash', difficulty = 'all', situation: g = {} } = x, { sb = 50, bb = 100, ante = 0, straddle = 0, rakePercent = 0, rakeCapBB = 0, prizes = null, others = null, stacksBB = null, mixed = false } = g, anteType = g.anteType ?? (ante ? 'each' : 'none')
+  const { kind = 'cash', difficulty = 'all' } = x, g = x.situation ?? {}, { sb = 50, bb = 100, ante = 0, straddle = 0, rakePercent = 0, rakeCapBB = 0, prizes = null, others = null, stacksBB = null, mixed = false } = g, anteType = g.anteType ?? (ante ? 'each' : 'none')
   if (stacksBB !== null && (!Array.isArray(stacksBB) || !whole(stacksBB.length, 2, SEATS) || !stacksBB.every((y) => number(y, 0.01, 1e6)))) no('Give 2 to 8 players their chips in big blinds: first the dealer, then clockwise.')
   const players = stacksBB ? stacksBB.length : g.players ?? 6, depth = [].concat(g.depthBB ?? 100), [from, to = from] = depth
   if (!whole(players, 2, SEATS)) no('Choose 2 to 8 players.')
+  spot.blinds(sb, bb)      // the chips below are counted in big blinds
   if (depth.length > 2 || !number(from, ...DEPTH) || !number(to, ...DEPTH) || from > to) no('The stacks must be between ' + DEPTH[0] + ' and ' + DEPTH[1].toLocaleString('en-US') + ' big blinds, the smaller number first.')
   if (typeof mixed !== 'boolean' || !DIFFICULTIES.some(([id]) => id === difficulty)) wrong()
   const situation = { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others, players, depthBB: [from, to], mixed, stacksBB: stacksBB && stacksBB.slice() }, names = LABELS[players], filters = {}
@@ -110,7 +111,7 @@ function check(x) {
   let styles = null
   for (const [who, style] of Object.entries(x.styles ?? {})) {
     if (!style || style === 'learned') continue
-    if (typeof style !== 'string' || !nameOf.has(style)) no('There is no way of playing called "' + String(style).slice(0, 20) + '".')
+    if (typeof style === 'object') wrong(); if (!nameOf.has(style)) no('There is no way of playing called "' + String(style).slice(0, 20) + '".')
     if (!['one', 'all', ...names].includes(who)) no('With ' + players + ' players nobody sits at "' + who.slice(0, 20) + '".')
     styles = { ...styles, [who]: style }
   }

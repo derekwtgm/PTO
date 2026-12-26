@@ -81,6 +81,7 @@ test('foreign and strange files: nothing is thrown away, and nothing breaks', as
   let x = await at('This is\r\nno library.'); assert.match(x.before, /2 lines could not be read/); assert.equal(read(file(x.dir, '.damaged')).toString(), 'This is\r\nno library.\n')
   x = await at(Buffer.alloc(3e6)); assert.match(x.before, /cut off/); assert.equal(read(file(x.dir, '.damaged')).length, 3e6 + 1); x = await at(Buffer.concat([Buffer.alloc(40e6, 'y'), Buffer.from('\n{"crc":"00000000","gone":["a"]}\n')])); assert.match(x.before, /2 lines/); assert.equal(read(file(x.dir, '.damaged')).length, 40e6 + 1 + 32); assert.equal(x.t.count, 1)
   x = await at('\n\n[1]\n{"record":{"id":"../../x"}}\nnull\n'); assert.match(x.before, /3 lines/); x = await at(''); assert.equal(x.before, null)
+  x = await at('{"record":{"id":{"toString":1}}}\n{"record":{"id":"a","n":5}}\n'); assert.match(x.before, /One line could not be read/, 'an id that cannot be turned into a text'); assert.equal(x.t.count, 2)
   // mended by hand: without the check sum a line is taken as it is, and gets a new one
   const { dir } = await filled(3), [head, one, two, three] = lines(file(dir)), mended = '{ "record": ' + JSON.stringify({ ...JSON.parse(two).record, n: 77 }) + ' }'; fs.writeFileSync(file(dir), [head, one, mended, three, ''].join('\n')); const s = open(dir)
   assert.deepEqual(all(s).map((e) => e.n), [2, 77, 0]); assert.equal(s.problem, null); await s.idle(); assert.ok(lines(file(dir)).slice(1).every((l) => /^\{"crc":"[0-9a-f]{8}",/.test(l))); assert.deepEqual(all(open(dir)).map((e) => e.n), [2, 77, 0])
@@ -88,7 +89,7 @@ test('foreign and strange files: nothing is thrown away, and nothing breaks', as
 
 test('a file of a newer version is left alone', async () => {
   const { dir } = await filled(3), text = lines(file(dir)).slice(1).join('\n') + '\n', sealed = (head) => '{"crc":"' + crc32(head).toString(16).padStart(8, '0') + '",' + head + '\n' + text, head = '"format":"eightmax-workbench-library","version":2,"store":"hands"}', other = '"format":"something-else","version":1,"store":"hands"}'
-  for (const newer of ['{' + head + '\n' + text, sealed(head), sealed(other)]) {
+  for (const newer of ['{' + head + '\n' + text, sealed(head), sealed(other), '{' + head.replace(':2', ':{"toString":1}') + '\n' + text]) {
     fs.writeFileSync(file(dir), newer); const s = open(dir)
     assert.equal(s.count, 0); assert.match(s.problem, SENTENCE); assert.match(s.problem, /newer version/); for (const work of [() => s.put({ n: 1 }), () => s.remove(['a'])]) assert.throws(work, { name: 'UserError', code: 'library-newer' }); await s.close(); assert.equal(read(file(dir)).toString(), newer)
   }

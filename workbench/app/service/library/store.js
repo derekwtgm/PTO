@@ -249,13 +249,13 @@ class Store {
   }
 
   /** The first line of the file, or entries that were removed. */
-  #other(x) { if (x.gone) this.#gone(x.gone); else this.#newer ||= x.format !== FORMAT || !(x.version <= VERSION) }
+  #other(x) { if (x.gone) this.#gone(x.gone); else this.#newer ||= x.format !== FORMAT || typeof x.version !== 'number' || x.version > VERSION }
 
   /** A line that somebody has mended: {"record":{...}}, without a check sum. It gets a new one. */
   #byHand(x) {
     const names = isObject(x) ? Object.keys(x).join() : ''
     if (names === 'format,version,store' || (names === 'gone' && Array.isArray(x.gone))) this.#other(x)
-    else if (names === 'record' && isObject(x.record) && ID.test(x.record.id)) {
+    else if (names === 'record' && isObject(x.record) && typeof x.record.id === 'string' && ID.test(x.record.id)) {
       try { this.#set(x.record.id, { ...this.#pack(x.record.id, x.record), stale: true }) } catch { return false }      // it is no entry of this list
     } else return false
     return this.#stale = true

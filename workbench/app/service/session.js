@@ -203,7 +203,7 @@ class Session extends EventEmitter {
   habits(id) { return { table: id, ...this.#table(id).game.known() } }
 
   setSpeed(speed) {
-    if (!Object.hasOwn(PAUSES, speed)) throw new UserError('bad-setting', 'Choose one of the four speeds.')
+    if (typeof speed !== 'string' || !Object.hasOwn(PAUSES, speed)) throw new UserError('bad-setting', 'Choose one of the four speeds.')
     if (!this.#run || this.#run.over) throw new UserError('not-playing', 'Nothing is being played right now.')
     this.#run.config = { ...this.#run.config, speed }
     for (const t of this.#run.tables) if (t.sleep) this.#rouse(t)
@@ -250,8 +250,8 @@ class Session extends EventEmitter {
   #again() { return 'Press ' + (this.#state === 'emergency' ? 'Reset, then Start,' : 'Start') + ' to play again.' }
 
   #table(id) {
-    const t = this.#run && this.#run.tables[id - 1]
-    if (!Number.isInteger(id) || !t) throw new UserError('no-table', 'This table is not open.')
+    const t = Number.isInteger(id) && this.#run && this.#run.tables[id - 1]
+    if (!t) throw new UserError('no-table', 'This table is not open.')
     return t
   }
 

@@ -4,6 +4,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const { seen } = require('./training-helpers.js'), { games, story, Luck, library, Told } = require('./study-helpers.js'), S = require('../../app/service/library/scenarios.js'), spot = require('../../app/service/library/spot.js'), { LABELS } = require('../../app/engine/position-map.js')
 
 const refuses = (run, code, pattern) => assert.throws(run, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z"].*\.$/); return true })
+const ODD = { toString: 1 }      // from a request: it cannot be turned into a number or a text, so whatever tries that makes an error
 const luck = (seed) => { const l = new Luck(seed); return () => l.next() }
 /** What study.here() gives, as far as seen() looks at it. */
 const hereOf = (p) => ({ street: p.street, actor: p.actor, position: p.position, bb: p.bb, pot: p.pot, toCall: p.toCall, board: p.board, cards: p.cards, history: p.history, players: p.ledger.p.map((x, seat) => ({ seat, position: p.positions[seat] ?? null, stack: x.stack, bet: x.bet, folded: p.ledger.displayFolded(seat) })).filter((x) => x.position) })
@@ -15,7 +16,7 @@ test('what is missing in a scenario gets the usual value, and one word is as goo
   assert.deepEqual([x.situation.anteType, x.situation.prizes, x.situation.others, x.situation.depthBB], ['each', [50, 30, 20], [{ players: 3, stackBB: 12 }], [20, 20]])
   assert.deepEqual(S.check(x), x, 'a tidy scenario stays as it is')
   assert.deepEqual([S.check({ position: LABELS[6], street: ['preflop', 'flop', 'turn', 'river'], filters: { left: ['2', '3', '4', '5+'] }, styles: { all: 'learned' } })].map((y) => [y.position, y.street, y.filters, y.styles]), [['any', 'any', {}, null]], 'everything is the same as any')
-  assert.equal(S.check({ situation: { stacksBB: [10, 20.5, 30] } }).situation.players, 3)
+  assert.equal(S.check({ situation: { stacksBB: [10, 20.5, 30] } }).situation.players, 3); assert.deepEqual(S.check({ situation: null, filters: null, styles: null, position: null }), S.check({}), 'nothing is as good as not there')
 })
 
 test('what cannot be is refused with a sentence that says what to change', () => {
@@ -25,6 +26,8 @@ test('what cannot be is refused with a sentence that says what to change', () =>
     [{ situation: { bb: 0 } }, 'bad-situation', /blinds/], [{ situation: { ante: -1 } }, 'bad-situation', /ante/], [{ situation: { prizes: [50, 50] } }, 'bad-situation', /no prizes/], [{ kind: 'tournament', situation: { prizes: [10, 90] } }, 'bad-situation', /prizes/], [{ situation: { rakePercent: 80 } }, 'bad-situation', /rake/],
     [{ situation: { players: 3 }, position: 'UTG' }, 'bad-scenario', /"UTG" cannot be chosen for the position\. Possible is: BTN, SB, BB\./], [{ street: 'fifth' }, 'bad-scenario', /"fifth"/], [{ filters: { pot: ['raised', 'x'] } }, 'bad-scenario', /"x" cannot be chosen for kind of pot/], [{ filters: { colour: 'red' } }, 'bad-request', /did not understand/],
     [{ styles: { one: 'nice' } }, 'bad-scenario', /"nice"/], [{ styles: { one: 5 } }, 'bad-scenario', /"5"/], [{ styles: { MP: 'wild' } }, 'bad-scenario', /With 6 players nobody sits at "MP"/], [{ styles: { one: 'wild', BB: 'calls' } }, 'bad-scenario', /Choose one of these/], [{ difficulty: 'hard' }, 'bad-request', /understand/], [{ difficulty: 'constructor' }, 'bad-request', /understand/], [{ situation: { mixed: 1 } }, 'bad-request', /understand/],
+    // what cannot be turned into a number or a word
+    [{ situation: { bb: ODD } }, 'bad-situation', /^The blinds must be whole numbers of chips/], [{ situation: { bb: [ODD] } }, 'bad-situation', /^The blinds/], [{ situation: { sb: ODD } }, 'bad-situation', /^The blinds/], [{ position: ODD }, 'bad-scenario', /^This cannot be chosen for the position/], [{ street: [ODD] }, 'bad-scenario', /^This cannot be chosen for the street/], [{ filters: { pot: ODD } }, 'bad-scenario', /^This cannot be chosen for kind of pot/], [{ styles: { one: ODD } }, 'bad-request', /understand/],
     [{ name: 'x'.repeat(81) }, 'bad-scenario', /80 letters/], [{ street: 'preflop', filters: { suits: 'one' } }, 'bad-scenario', /never come together/], [{ street: 'flop', filters: { pot: 'unopened' } }, 'bad-scenario', /never come together/], [{ street: 'river', filters: { draw: 'flush' } }, 'bad-scenario', /never come together/],
     [{ street: 'preflop', filters: { role: 'raiser' } }, 'bad-scenario', /never come together/], [{ position: 'BB', filters: { pot: 'unopened' } }, 'bad-scenario', /never the first one/], [{ position: ['CO', 'BTN'], filters: { before: 'defence' } }, 'bad-scenario', /only the blinds/],
     [{ position: 'BB', styles: { BB: 'calls' } }, 'bad-scenario', /not for your own position/], [{ situation: { players: 4 }, filters: { left: '5+' } }, 'bad-scenario', /With 4 players there are never so many/], [{ situation: { stacksBB: [10, 20] }, filters: { left: ['3', '4'] } }, 'bad-scenario', /With 2 players/],

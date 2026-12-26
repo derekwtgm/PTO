@@ -80,12 +80,16 @@ class Settings {
     if (this.take(text)) this.update({})      // written anew at once, so that whoever chooses 5.40 again keeps it
   }
 
-  /** Takes over what stands in the file. Returns whether it comes from an earlier version and is whole. */
+  /** Takes over what stands in the file. Returns whether it comes from an earlier version and is whole. Nothing that stands there may stop the start: whatever goes wrong with it, the file counts as damaged. */
   take(text) {
-    let saved = null
-    try { saved = JSON.parse(text.replace(/^\uFEFF/, '')) } catch { /* told below */ }
-    if (!isObject(saved)) { this.setAside(); return false }
-    const older = !(saved.v >= VERSION), newer = saved.v > VERSION; if (older && isObject(saved.last)) this.renew(saved.last)
+    try {
+      const saved = JSON.parse(text.replace(/^\uFEFF/, '')); if (isObject(saved)) return this.takeOver(saved)
+    } catch (e) { if (!(e instanceof SyntaxError)) this.log('settings.json could not be taken over: ' + (e?.stack || e)) }
+    this.values = this.standard(); this.news = {}; this.aside = null; this.setAside(); return false
+  }
+
+  takeOver(saved) {
+    const v = typeof saved.v === 'number' ? saved.v : 0, older = v < VERSION, newer = v > VERSION; if (older && isObject(saved.last)) this.renew(saved.last)      // {"toString":1} cannot be compared with a number
     const wrong = [], lost = this.takeProfiles(saved.profiles)
     if (typeof saved.showCards === 'boolean') this.values.showCards = saved.showCards
     else if (saved.showCards !== undefined) wrong.push('showCards')

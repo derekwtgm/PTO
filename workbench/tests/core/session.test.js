@@ -152,7 +152,7 @@ test('buttons are offered exactly when they work', async () => {
 test('holding a table by hand, speed changes, playing time', async () => {
   const { s } = session(() => ({ delay: 1 })); s.start({ ...MAX, tables: 2, speed: 'relaxed' }); assert.equal(code(() => s.hold(1)), 'not-running'); await until(() => state(s) === 'running', 8000)
   s.setSpeed('max'); assert.equal(s.view().session.config.speed, 'max'); s.hold(1); const n = table(s, 1).stats.decisions; await sleep(60); assert.equal(table(s, 1).stats.decisions, n); assert.deepEqual(table(s, 1).held, { code: 'user', text: 'You put this table on hold.', canRetry: true }); assert.equal(code(() => s.hold(1)), 'already-held'); assert.equal(code(() => s.release(2)), 'not-held'); s.release(1); await until(() => table(s, 1).stats.decisions > n)
-  for (const id of [0, 3, 1.5, '1', null]) assert.equal(code(() => s.hold(id)), 'no-table'); assert.equal(code(() => s.setSpeed('warp')), 'bad-setting'); assert.equal(code(() => s.setSpeed('toString')), 'bad-setting')
+  for (const id of [0, 3, 1.5, '1', null, { toString: 1 }]) for (const f of ['hold', 'release', 'habits']) assert.equal(code(() => s[f](id)), 'no-table'); assert.equal(code(() => s.setSpeed('warp')), 'bad-setting'); for (const x of ['toString', { toString: 1 }, null]) assert.equal(code(() => s.setSpeed(x)), 'bad-setting')
   s.pause(); const played = s.view().session.playedMs; await sleep(50); assert.equal(s.view().session.playedMs, played); s.resume(); await sleep(50); assert.ok(s.view().session.playedMs >= played + 45); s.stop()
 })
 

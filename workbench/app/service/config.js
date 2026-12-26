@@ -71,7 +71,7 @@ function validateConfig(input = {}) {
   c.adaptZ = Math.round(c.adaptZ * 20) / 20
   if (!whole(c.adaptLeast, 1, 1000)) no('Choose from 1 to 1,000 how many decisions of a player the solver must have seen before it adjusts to them.')
   if (c.players !== null) {
-    if (!Array.isArray(c.players) || c.players.length !== c.seats || !c.players.every((x) => x === 'solver' || SOLVERS.includes(x) || Object.hasOwn(STYLES, x))) no('Choose for each of the ' + c.seats + ' seats who plays there.')
+    if (!Array.isArray(c.players) || c.players.length !== c.seats || !c.players.every((x) => typeof x === 'string' && (x === 'solver' || SOLVERS.includes(x) || Object.hasOwn(STYLES, x)))) no('Choose for each of the ' + c.seats + ' seats who plays there.')
     c.players = c.players.slice()
   }
   if (c.stage !== null) c.stage = stageIn(c.stage, no)
