@@ -3,7 +3,11 @@
 The results here were written by the test programs, not by hand. Only this file and `regression/README.md` were written
 separately. `results.json` lists every part with its result, its duration and the build that was tested. When a part runs
 again, its new result takes the place of the old one: failed runs are not kept here. The progress report tells of them, and
-`docs/records/6.14.md` in the source package describes every fault that was found on the way.
+`development-record.md` describes every fault that was found on the way. (The copy of it in the source package,
+`docs/records/6.14.md`, ends with the build of the release.)
+
+**Two sets of files.** The first Setup and portable ZIP of this milestone, build `69eb0fed69a380c3`, had a fault in the solver
+and were replaced. Everything here belongs to the second set, except the folder `first-files` and `small-raises-before.json`.
 
 **Three kinds of computers.** Every result belongs to one of them, and the reports never mix them:
 
@@ -20,8 +24,11 @@ again, its new result takes the place of the old one: failed runs are not kept h
 | `native/system` | The whole app from Setup to uninstall at 125 % scaling, with a real browser | Windows itself |
 | `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
 | `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
+| `first-files/long-1`, `first-files/long-2` | The long run with the first set of files. The app is the same in both sets, only the solver was corrected | Windows itself |
 | `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
 | `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
+| `values-more-hands.json` | Three situations of the part "values" once more, with more hands. Made by hand, not a part of the validation | Linux |
+| `small-raises-before.json` | What small raises brought an opponent before the solver was corrected | Linux |
 | `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux |
 | `style.json` | How the three solvers play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
 | `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, habits of the players, connection to the solver | Linux. Some tests with the real solver, the others with a stand-in or none |
@@ -37,7 +44,8 @@ again, its new result takes the place of the old one: failed runs are not kept h
 | `launcher.txt` | The start program. The tests marked `real` use the real service and solver, most others a stand-in for the service or the browser | Wine |
 | `package.txt` | Build tools, content of all packages, a second build with the same bytes, Setup, update, uninstall | Linux and Wine |
 | `windows.txt`, `windows.json` | The finished package from Setup to uninstall, ten tables, "Test this PC" | Wine |
-| `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux |
+| `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux and Wine |
+| `development-record.md` | What was built, measured, found and corrected in this milestone, in the order of the work | |
 | `build.txt` | What the build program wrote while it made these files | Linux |
 | `report-values.json` | The numbers printed in the four reports, collected from the results above | |
 
