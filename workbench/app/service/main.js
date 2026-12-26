@@ -70,7 +70,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
 /** o: { token, port, data, files (result of the launcher or null), restarted, launcher: boolean } */
 async function run(o) {
   const { UserError } = require('./errors.js'), { Dashboard, refusal } = require('./http.js'), { Settings } = require('./settings.js'), { Monitor } = require('./monitor.js')
-  const { Diagnostics, PcTest, SolverCheck, stamp } = require('./checks.js'), { Study } = require('./study.js')
+  const { Diagnostics, PcTest, SolverCheck, stamp } = require('./checks.js'), { Study } = require('./study.js'), { Comparison } = require('./graphics.js')
   const { Solver } = require('./solver.js'), { History, nameOf } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js'), { Saves, isId } = require('./saves.js'), { frames } = require('./replay.js')
 
   const info = JSON.parse(fs.readFileSync(path.join(APP, 'build.json'), 'utf8'))
@@ -88,9 +88,11 @@ async function run(o) {
   const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
-  const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
+  // Measured as Solver study calculates: with its program and as many threads as it gets.
+  const graphics = new Comparison({ exe: study.exe, sha256: study.sha256, threads: study.threads, cwd: o.data, dir: folder('reports'), nvidia: () => monitor.card?.name, log })
+  const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, graphics, dir: folder('reports'), app, log })
   let files = o.files, hotkey = null      // hotkey: does Ctrl+Alt+F12 belong to us? The launcher tells.
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return [history.problem || platformHistory.problem, saves.problem].filter(Boolean).join(' ') || null } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, graphics, settings, history: { get problem() { return [history.problem || platformHistory.problem, saves.problem].filter(Boolean).join(' ') || null } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
   const platform = loadPlatform({ solver, history: platformHistory, UserError }), library = loadLibrary({ dir: folder('library'), solver, history, session, UserError })
 
   // ---- simulator, platform and test never play at the same time
@@ -105,19 +107,30 @@ async function run(o) {
   const platformOn = () => connecting || platform.playing
   const playing = () => session.playing || test.running || platformOn()
   const TESTING = 'The test of this PC is running. Wait until it is finished, or cancel it first.'
+  const COMPARING = 'Graphics card and processor are being compared. Wait until that is finished, or press "Stop the comparison" on the page "Check & repair" first.'
   const CONNECTED = 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.'
 
   function onlyOne(who) {
     if (closing) throw new UserError('closing', 'The program is closing. Start "EightMax Workbench.exe" again to go on.')
     if (test.running) throw new UserError('test-running', TESTING)
+    if (graphics.running) throw new UserError('comparing', COMPARING)
     if (who !== 'platform' && platformOn()) throw new UserError('platform-connected', CONNECTED)
     if (who !== 'session' && session.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
     if (session.state === 'emergency') throw new UserError('emergency', 'The emergency stop is still active. Press Reset first.')
   }
 
+  /** Graphics card and processor are only compared while nothing else calculates: that would make the measured times wrong, and Solver study uses the same card. */
+  function mayCompare() {
+    onlyOne('graphics')
+    if (['starting', 'running'].includes(study.view().status)) throw new UserError('study-running', 'Solver study is open, and it uses the graphics card and the processor too. Press "Close the study" on the page "Solver study" first.')
+    if (libraryView()?.job) throw new UserError('library-busy', 'The study library is calculating. Wait until it is finished, or cancel the calculation there first.')
+  }
+  /** What stands in the way, as the sentence of the refusal, or null. */
+  const refused = (may) => { try { may(); return null } catch (e) { if (e instanceof UserError) return e.message; throw e } }
+
   /** Emergency stop of everything that plays. Never refuses. */
   function halt(source) {
-    const parts = [() => session.emergency(source), () => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => { ended(library.halt()) }, () => solver.killAll()]
+    const parts = [() => session.emergency(source), () => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => { ended(graphics.stop('The emergency stop ended the comparison, so it has no result.')) }, () => { ended(library.halt()) }, () => solver.killAll()]
     for (const stop of parts) try { stop() } catch (e) { log('A part did not stop cleanly: ' + (e && e.stack || e)) }
   }
 
@@ -129,10 +142,10 @@ async function run(o) {
   const libraryView = () => { try { return library.view() } catch (e) { log('The view of the study library failed: ' + (e && e.stack || e)); return NO_LIBRARY } }
   let rev = Date.now()                 // goes on rising after a restart of the service, so an open page never takes a new state for an old one
   function state() {
-    const view = session.view(), waits = test.running ? TESTING : platformOn() ? CONNECTED : null      // why the simulator cannot start or go on now
+    const view = session.view(), waits = test.running ? TESTING : graphics.running ? COMPARING : platformOn() ? CONNECTED : null      // why the simulator cannot start or go on now
     if (waits) Object.assign(view.session.can, { start: false, resume: false })
     return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher, hotkey }, session: { ...view.session, waits }, solver: solver.status(), performance: monitor.view(), tables: view.tables,
-      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), library: libraryView(), settings: settings.view(), saves: saves.count }
+      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), graphics: { ...graphics.view(), waits: refused(mayCompare) }, library: libraryView(), settings: settings.view(), saves: saves.count }
   }
 
   /** What only the launcher can do: open folders, check files, end the app. */
@@ -243,8 +256,10 @@ async function run(o) {
     'POST /api/files/check': () => ask('check-files'),
     'POST /api/files/repair': () => ask('repair-files'),
     'POST /api/open': ({ what }) => { if (typeof what !== 'string' || !Object.hasOwn(OPEN, what)) throw refusal(400, 'bad-request', 'The program does not know what to open. Reload the page and try again.'); ask(OPEN[what]) },
-    'POST /api/study/start': () => { if (test.running) onlyOne('study'); study.start() },
+    'POST /api/study/start': () => { if (test.running || graphics.running) onlyOne('study'); study.start() },
     'POST /api/study/stop': () => { study.stop() },
+    'POST /api/graphics/run': () => { mayCompare(); graphics.start() },
+    'POST /api/graphics/stop': () => { graphics.stop() },
     'POST /api/platform/test': ({ key }) => withKey(key, (k) => platform.test(k)),
     'POST /api/platform/connect': ({ key }) => withKey(key, async (k) => {
       onlyOne('platform')
@@ -256,8 +271,10 @@ async function run(o) {
     'POST /api/settings': ({ showCards }) => { if (typeof showCards !== 'boolean') throw refusal(400, 'bad-request', 'The program did not understand this setting. Reload the page and try again.'); settings.update({ showCards }); changed() },
     'POST /api/exit': () => ask('exit'),
   }
-  const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'platform/test', 'platform/connect',
+  const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'graphics/run', 'platform/test', 'platform/connect',
     ...['answer', 'node', 'compare', 'review', 'chart', 'import', 'training/start', 'training/answer', 'training/skip'].map((x) => 'library/' + x)].map((x) => '/api/' + x)
+  // The study library may calculate beside everything else, but not beside a measurement of time.
+  for (const [address, run] of Object.entries(library.routes)) if (begins.includes(address.split(' ')[1])) routes[address] = (asked) => { if (graphics.running) onlyOne('library'); return run(asked) }
   // A situation with ranges for eight players needs more room than a click; a text of 4 MB with hands is longer in a request, because every line break takes two signs there.
   const larger = (where) => where === '/api/library/import' ? 8 * 1024 * 1024 : where.startsWith('/api/library/') ? 64 * 1024 : undefined
   const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, larger, log })
@@ -270,13 +287,13 @@ async function run(o) {
     telling = setTimeout(() => {
       telling = null
       const { state: now, text } = session.view().session
-      const line = JSON.stringify({ ev: 'status', state: now, text: test.running ? test.view().text : platformOn() ? platformView().text : text, dashboards: dashboard.dashboards, playing: playing() })
+      const line = JSON.stringify({ ev: 'status', state: now, text: test.running ? test.view().text : graphics.running ? 'Testing the graphics card' : platformOn() ? platformView().text : text, dashboards: dashboard.dashboards, playing: playing() || graphics.running })      // playing: the launcher keeps the PC awake
       if (line === told) return
       told = line; toldAt = performance.now(); process.stdout.write(line + '\n')
     }, Math.max(0, STATUS_GAP_MS - (performance.now() - toldAt)))
   }
   function changed() { dashboard.push(); tell() }
-  for (const part of [session, settings, saves, study, test, diagnostics, platform, library]) if (part.on) part.on('change', changed)
+  for (const part of [session, settings, saves, study, graphics, test, diagnostics, platform, library]) if (part.on) part.on('change', changed)
   // A game is saved now and then while its tables play, and at once when they stop doing so for any reason. The last hand can be told after that.
   session.on('hand', () => { saves.touch(); if (!session.playing) saves.flush() })
   session.on('change', () => { if (!session.playing) saves.flush() })
@@ -300,7 +317,7 @@ async function run(o) {
   const watch = setInterval(() => {
     if (keyUses || platformOn()) keyUsedAt = performance.now()
     else if (secrets.size > 1 && performance.now() - keyUsedAt > KEY_MS) for (const s of secrets) if (s !== o.token) secrets.delete(s)
-    if (dashboard.dashboards || !playing()) { aloneSince = null; return }
+    if (dashboard.dashboards || !(playing() || graphics.running)) { aloneSince = null; return }
     aloneSince ??= performance.now()
     if (performance.now() - aloneSince < ALONE_MS) return      // looked at 4 times a second, so play stops before the small window says after 5 s that it is paused
     aloneSince = null
@@ -308,6 +325,7 @@ async function run(o) {
     if (session.playing) session.pause('dashboard-closed', 'The dashboard was closed, so play was paused. Press Resume to go on.')
     if (platformOn()) platform.disconnect('The dashboard was closed, so the program left the platform.')
     test.cancel('The dashboard was closed, so the test was ended. No report was saved.')
+    graphics.stop('The dashboard was closed, so the comparison was ended. It has no result.')
   }, 250)
 
   /** Stops play, ends the child programs, saves, and leaves within 2 seconds. */
@@ -317,7 +335,7 @@ async function run(o) {
     log('Closing: ' + why)
     const late = setTimeout(() => leave(code), CLOSE_MS), work = []
     clearInterval(watch); clearTimeout(telling)
-    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => work.push(test.cancel('The program was closed. No report was saved.')), () => work.push(ended(library.close())), () => solver.killAll(),
+    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => work.push(test.cancel('The program was closed. No report was saved.')), () => work.push(graphics.stop('The program was closed, so the comparison has no result.')), () => work.push(ended(library.close())), () => solver.killAll(),
       () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(saves.flush()), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
     for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
     await Promise.allSettled(work)

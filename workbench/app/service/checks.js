@@ -36,7 +36,7 @@ const ALLOW = 'Open Windows Security, look under "Protection history" and allow 
 const WAIT = { status: 'running', text: 'Checking…' }
 
 class Diagnostics extends EventEmitter {
-  /** o: { solver, solverCheck, monitor, settings, history, data (folder), files() -> files result|null, hotkey() -> does Ctrl+Alt+F12 belong to us? true|false|null (not known), launcher: boolean, restarted: number, log, limitMs } */
+  /** o: { solver, solverCheck, monitor, graphics (the comparison of card and processor), settings, history, data (folder), files() -> files result|null, hotkey() -> does Ctrl+Alt+F12 belong to us? true|false|null (not known), launcher: boolean, restarted: number, log, limitMs } */
   constructor(o) {
     super()
     this.o = { limitMs: 60000, hotkey: () => null, ...o }; this.running = null
@@ -105,8 +105,9 @@ class Diagnostics extends EventEmitter {
   broken(blocked, text) { return { status: 'fail', text, ...(blocked ? { fix: ALLOW, action: 'open-windows-security' } : { fix: REPAIR, action: 'repair-files' }) } }
 
   graphicsNow() {
-    const { gpu } = this.o.monitor
-    return { status: 'ok', text: gpu.available ? gpu.name + ', ' + (gpu.memoryTotalMB / 1024).toFixed(1) + ' GB. ' + gpu.text : gpu.text }
+    const { gpu } = this.o.monitor, last = this.o.graphics?.view().result
+    const text = (gpu.available ? gpu.name + ', ' + (gpu.memoryTotalMB / 1024).toFixed(1) + ' GB. ' + gpu.text : gpu.text) + ' ' + (last ? last.text : 'Graphics card and processor were not compared yet.')
+    return last?.kind === 'differs' ? { status: 'warn', text, fix: last.meaning } : { status: 'ok', text }
   }
 
   async checkSolver() {
@@ -203,7 +204,7 @@ class PcTest extends EventEmitter {
   #kept = null                         // the test of four hours that was interrupted and can go on
   #saving = Promise.resolve()
 
-  /** o: { Session, History, defaults, solver, solverCheck, monitor, study, dir (reports folder), app (name, version, milestone, build), log, plan } */
+  /** o: { Session, History, defaults, solver, solverCheck, monitor, study, graphics (the comparison of card and processor), dir (reports folder), app (name, version, milestone, build), log, plan } */
   constructor(o) {
     super()
     this.o = { plan: PLAN, ...o }
@@ -421,7 +422,7 @@ class PcTest extends EventEmitter {
     const { processor, card } = this.o.monitor, { name, build } = systemVersion(), { version, build: solverBuild } = this.o.solver.status()
     const facts = { ok: rows.every((r) => r.ok) && (!hours || hours.played >= hours.wanted), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
       pc: { processor: processor.name, logicalProcessors: processor.threads, memoryMB: Math.round(os.totalmem() / MIB), graphicsCard: card ? card.name : null, graphicsMemoryMB: card ? card.memoryTotalMB : null, system: name, systemBuild: build },
-      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', rows, ...(hours ? { hours: hours.result() } : {}) }
+      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', graphicsComparison: comparison(this.o.graphics?.view().result), rows, ...(hours ? { hours: hours.result() } : {}) }
     return { readable: readable(facts, startedAt), ...facts }
   }
 
@@ -434,12 +435,16 @@ class PcTest extends EventEmitter {
   }
 }
 
+/** The last comparison of graphics card and processor as the report has it: null when there was none yet. */
+function comparison(last) { if (!last) return null; const { at, meaning, ...facts } = last; return { at: new Date(at).toISOString(), ...facts } }
+
 /** The report for people, as lines, so that it can be read when the file is opened in any editor. */
 function readable(f, startedAt) {
-  const cell = (x, width) => String(x ?? '-').padStart(width), ms = (x) => (x === null ? '-' : x + ' ms'), busy = (r, k) => (r[k] === null ? 'not measured' : r[k] + ' % (highest ' + r[k + 'Max'] + ' %)'), played = f.rows.filter((r) => r.status !== 'not-played')
+  const cell = (x, width) => String(x ?? '-').padStart(width), ms = (x) => (x === null ? '-' : x + ' ms'), busy = (r, k) => (r[k] === null ? 'not measured' : r[k] + ' % (highest ' + r[k + 'Max'] + ' %)'), played = f.rows.filter((r) => r.status !== 'not-played'), c = f.graphicsComparison
   const lines = [f.app.name + ' ' + f.app.version + ', milestone ' + f.app.milestone + ', build ' + f.app.build, 'Test of this PC (' + f.test + '), ' + stamp(startedAt), '', 'RESULT: ' + f.text, '',
     'Processor:      ' + f.pc.processor + ', ' + plural(f.pc.logicalProcessors, 'logical processor'), 'Memory:         ' + (f.pc.memoryMB / 1024).toFixed(1) + ' GB',
     'Graphics card:  ' + (f.pc.graphicsCard ? f.pc.graphicsCard + ', ' + (f.pc.graphicsMemoryMB / 1024).toFixed(1) + ' GB' : 'no NVIDIA card found') + ' (the live solver does not use it)',
+    'Comparison:     graphics card and processor ' + (c ? 'compared ' + stamp(Date.parse(c.at)) + (c.card ? ', ' + c.card : '') + '. ' + c.text + (c.detail ? ' (' + c.detail + ')' : '') : 'not compared yet'),
     'System:         ' + f.pc.system + ', build ' + f.pc.systemBuild, 'Solver:         EightMax ' + f.solver.version + ', build ' + f.solver.build + '. ' + f.solver.text, '',
     'Tables  Result  Seconds  Hands  Decisions  Confirmed  Late  Refused  Retries  Held  Half within  95 % within  Longest']
   for (const r of f.rows) {
