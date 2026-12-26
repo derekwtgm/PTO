@@ -26,7 +26,7 @@ async function main() {
 }
 
 async function take(address) {
-  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
+  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], late = [], token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
   page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { const from = (m.location().url || '').split('#')[0]; if (m.type() === 'error' && !(/ERR_CONNECTION_REFUSED/.test(m.text()) && from && !from.startsWith(origin))) complaints.push(m.text() + ' ' + from) })      // the page inside Solver study asks its own server once more while it is being closed
   await page.goto(address)
   // The app asks for digits of equal width. Segoe UI on Windows changes only the digits, the Inter of this computer also the hyphen in "all-in".
@@ -42,6 +42,23 @@ async function take(address) {
     const x = Math.max(0, Math.floor(Math.min(...all.map((b) => b.x)) - room)), y = Math.max(0, Math.floor(Math.min(...all.map((b) => b.y)) - room)), right = Math.min(size.width, Math.ceil(Math.max(...all.map((b) => b.x + b.width)) + room)), low = Math.min(size.height, Math.ceil(Math.max(...all.map((b) => b.y + b.height)) + room))
     return { x, y, width: right - x, height: low - y }
   }
+  /**
+   * A list that scrolls, and a part cut out of the page, can begin or end in the middle of a line. In the picture such a line is left out: something small as a whole, of a longer text the lines that do not fit.
+   * part: the clip of the picture; null: everything is there again.
+   */
+  const leaveOutHalfLines = (part) => page.evaluate((part) => {
+    for (const x of document.querySelectorAll('[data-half]')) { x.style.visibility = x.style.clipPath = ''; x.removeAttribute('data-half') } if (!part) return
+    const known = new Map([[document.body, [part.y, part.y + part.height]]]), edges = (p) => {
+      if (!known.has(p)) { const [high, low] = edges(p.parentElement), top = p.getBoundingClientRect().top + p.clientTop, scrolls = p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY); known.set(p, scrolls ? [Math.max(high, top), Math.min(low, top + p.clientHeight)] : [high, low]) }
+      return known.get(p)
+    }
+    for (const x of document.body.querySelectorAll('*')) {
+      const box = x.getBoundingClientRect(), [high, low] = edges(x.parentElement), under = (b) => b.top < low && b.bottom > low + 1, above = (b) => b.bottom > high && b.top < high - 1; if ((!under(box) && !above(box)) || !x.checkVisibility({ checkVisibilityCSS: true })) continue
+      if (box.height <= 64) { x.style.visibility = 'hidden'; x.setAttribute('data-half', ''); continue }
+      const lines = [...x.childNodes].filter((c) => c.nodeType === 3 && c.data.trim()).flatMap((c) => { const r = document.createRange(); r.selectNodeContents(c); return [...r.getClientRects()] }), off = [Math.max(0, ...lines.filter(above).map((b) => b.bottom - box.top)), Math.max(0, ...lines.filter(under).map((b) => box.bottom - b.top))]
+      if (off[0] || off[1]) { x.style.clipPath = 'inset(' + off[0] + 'px 0 ' + off[1] + 'px 0)'; x.setAttribute('data-half', '') }
+    }
+  }, part)
   /** One picture: the whole window or the part `clip`. places: where the numbered circles go, { key: [selector, across, down] }, measured in the thing itself; they are kept in percent of the picture. */
   const shot = async (name, { clip = null, places = null } = {}) => {
     await page.mouse.move(size.width - 3, size.height - 3); await page.evaluate(() => document.activeElement?.blur()); const c = clip || { x: 0, y: 0, ...size }
@@ -50,7 +67,8 @@ async function take(address) {
       const out = Object.entries(at).find(([, p]) => p.x < 0 || p.x > 100 || p.y < 0 || p.y > 100); if (out) throw new Error('This circle of ' + name + ' is outside the picture: ' + out[0] + ' ' + JSON.stringify(out[1]))
       fs.writeFileSync(marksFile, JSON.stringify({ ...marks(), [name]: at }, null, 1) + '\n')
     }
-    await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) })
+    await leaveOutHalfLines(c); await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) }); await leaveOutHalfLines(null)
+    const { count, over } = (await state()).performance.latency; if (c.y === 0 && over > count / 100) late.push(name + ' (' + over + ' of ' + count + ')')
   }
 
   // ---- playing
@@ -155,7 +173,7 @@ async function take(address) {
       await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
     },
     async review() {
-      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"] h2'], 4) })
+      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 4) })
     },
     async 'saved-games'() {
       for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 12), LONG) }
@@ -242,15 +260,17 @@ async function take(address) {
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
     async check() { await inOrder(); await shot('check') },
-    async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); await shot('emergency', { clip: { x: 0, y: 0, width: SIZE.width, height: 420 } }); await calm() },
+    async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); const row = await page.locator('#p-play .seats .seat').evaluateAll((all) => Math.min(...all.map((x) => x.getBoundingClientRect().bottom))); await shot('emergency', { clip: { x: 0, y: 0, width: SIZE.width, height: Math.ceil(row) + 8 } }); await calm() },
     async 'missing-solver'() {
       await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); fs.renameSync(solverFile, solverFile + '.away')
-      try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
+      try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600)
+        const low = await page.locator('#dg-list li').evaluateAll((all, end) => Math.min(end, ...all.map((x) => x.getBoundingClientRect()).filter((b) => b.bottom > end).map((b) => Math.floor(b.top))), size.height); await shot('missing-solver', { clip: { x: 0, y: 0, width: size.width, height: low } }) } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
-    async 'pc-test'() { await inOrder(); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await wait(600); await page.locator('#pc-result').scrollIntoViewIfNeeded(); await shot('pc-test') },
+    async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.push('pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
   for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run().catch((e) => { e.message = name + ': ' + e.message; throw e }); await view(SIZE.width, SIZE.height); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
+  if (late.length) console.log('The computer was too busy. Late answers can be seen in: ' + late.join(', ') + '. Take these scenes once more when it is quiet.')
   await browser.close(); if (complaints.length) { console.log('The page complained: ' + complaints.join(' | ')); process.exitCode = 1 }
 }
 
