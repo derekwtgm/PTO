@@ -240,6 +240,7 @@ export function createExplorer({ tell, online, goTo }) {
     /** { calculation }: a chart or a strategy that was kept. { id, step }: a decision of a hand in the library. { spot }: any place of a hand. */
     open(what) {
       const { calculation, id, step, spot } = obj(what); started = true; view = 'do'
+      if (!before.options.length && !str(calculation)) get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' })).then((lists) => { if (!before.options.length) fill(obj(lists)) }).catch(() => {})      // a hand was opened before any chart: the form for the charts gets its lists too
       const mark = (got) => { walked(got); const own = arr(obj(got.here).cards); if (own.length === 2) { mine = kindOf(...own); pick = { h: mine, c: null } } draw() }
       if (str(calculation)) ask(() => get('/api/library/calculation?' + new URLSearchParams({ id: calculation })), (got) => { const { ask: from } = got; if (got.what === 'chart' && from) { Object.assign(want, Object.fromEntries(Object.keys(want).filter((k) => from[k] !== undefined).map((k) => [k, from[k]]))); reset(); ask(async () => { fill(obj(await get('/api/library/chart/options?' + new URLSearchParams({ ...want, facing: 'nothing' })))); return got }, (x) => { take(x); draw() }) } else walked(got) })
       else if (str(id)) ask(() => post('/api/library/node', { id, step, version: version() }, LONG_MS), mark); else if (spot) walk(spot, mark)

@@ -64,7 +64,7 @@ export function compared(answer, about) {
 export class Judgement {
   constructor() {
     this.mark = icon('good', 'mark'); this.word = el('b'); this.words = el('p'); this.facts = {}
-    const fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); this.facts[name] = { node, text }; return node }
+    const fact = (name) => { const text = el('dd'), title = el('dt', {}, name), node = el('div', {}, title, text); this.facts[name] = { node, title, text }; return node }
     this.node = el('div', { class: 'judged' }, el('p', { class: 'judged-word' }, this.mark, this.word), this.words, el('dl', { class: 'figures' }, fact('Lost'), fact('Chance error'), fact('Score')))
   }
   update(decision) {
@@ -72,7 +72,8 @@ export class Judgement {
     setIcon(this.mark, sign); attr(this.mark, 'data-mark', sign); put(this.word, word)
     const said = str(d.words), rest = said.startsWith(word + ': ') ? said.slice(word.length + 2) : said      // the word stands above the sentence already
     put(this.words, rest ? rest[0].toUpperCase() + rest.slice(1) : !known ? 'The solver found no result for this decision.' : d.word === 'best' ? 'The calculation sees nothing that is clearly better.' : SURE[d.sure] || 'How sure this is was not told.')
-    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
+    const free = d.word === 'best' && lost >= 0.005; put(this.facts.Lost.title, free ? 'Difference' : 'Lost')      // what a good decision differs by is chance or taste, and the sums leave it out as well
+    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
   }
 }
 
