@@ -73,17 +73,23 @@ struct Strengths {
 
 // ---------------------------------------------------------------- situations: many similar ones share one strategy
 
-constexpr int DEPTHS = 18, OPENS = 5, ROOMS = 10;
-constexpr double DEPTH[DEPTHS] = { 1, 1.6, 2.4, 3.4, 4.7, 6.3, 8.2, 10.4, 13, 16, 20, 26, 35, 48, 68, 100, 160, 300 };       // chips of the smaller stack, in big blinds; the first one: too few to raise
+// How deep the stacks are decides nearly everything, and a strategy that is the average of several depths fits none of them: learned for 1 to 320 big blinds together, the best answer to it won 41 big blinds
+// per 100 hands with two players and 25 big blinds; learned near that depth only, 10. So each depth of this list is learned by itself, and a depth between two of them is mixed from both.
+constexpr int DEPTHS = 19, OPENS = 5, ROOMS = 12, ANTES = 3;
+constexpr double DEPTH[DEPTHS] = { 1, 1.6, 2.4, 3.4, 4.7, 6.3, 8, 10, 12.5, 16, 20, 25, 32, 40, 50, 70, 100, 160, 300 };      // chips of the smaller stack when the hand began, in big blinds; the first one: too few to raise
+constexpr int DEEPS = 14, MORE_DEEPS = 4;                                                                                       // after the flop: the same depths, the smallest ones together; more coarsely with several players
+constexpr int8_t DEEP[DEPTHS] = { 0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 }, MORE_DEEP[DEPTHS] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3 };
+constexpr double ANTE[ANTES] = { 0, .2, .9 };                                                                                    // all antes together, in big blinds
 constexpr double OPEN[OPENS] = { 2.1, 3, 4.5, 7, 12 };                                                                          // size of the first raise, in big blinds
 constexpr double PRICE2[4] = { .25, .315, .375, .44 }, PRICE3[3] = { .25, .31, .40 };                                          // price of a call after the second and third raise: call / (pot + call)
-constexpr double ROOM[ROOMS] = { 0, .25, .6, 1.1, 1.8, 3, 5, 9, 18, 40 };                                                       // chips behind in relation to the pot
+constexpr double ROOM[ROOMS] = { 0, .25, .6, 1.1, 1.8, 3, 5, 9, 13, 18, 26, 40 };                                               // chips behind in relation to the pot
 constexpr double BET[4] = { .2, .3, .375, .44 }, RAISE[2] = { .28, .36 };                                                       // after the flop: price of a bet (a third, three quarters, one and a half, more than three pots) and of a raise
-constexpr int LIMP = 48, ONCE = 6 * 3 * 5 * 3 * 2 * (OPENS + 2), TWICE = 3 * 2 * 2 * 3 * 3 * 6, THRICE = 3 * 2 * 2 * 2 * 2 * 5, LATER = 3 * 2 * 2 * 2 * 3 * 2;
-constexpr int PRE_SPOTS = LIMP + ONCE + TWICE + THRICE + LATER, PRE_CHIPS = PRE_SPOTS * DEPTHS * 2, PRE_RISKS = 7, PRE = PRE_CHIPS * PRE_RISKS;
+constexpr int LIMP = 48, ONCE = 6 * 3 * 5 * 3 * 2 * (OPENS + 2), TWICE = 3 * 2 * 2 * 3 * 5 * 6, THRICE = 3 * 2 * 2 * 2 * 4 * 5, LATER = 3 * 2 * 2 * 2 * 3 * 4;
+constexpr int PRE_SPOTS = LIMP + ONCE + TWICE + THRICE + LATER, PRE_CHIPS = PRE_SPOTS * DEPTHS * ANTES, PRE_RISKS = 7, PRE = PRE_CHIPS * PRE_RISKS;
 // After the flop: two players left (most of the hands, described finely) and several (coarsely).
-constexpr int FACING = 8, TWO_PARTS = 12, TWO_PLACES = 2, TWO_LEADS = 5, TWO_POTS = 11, MORE_PARTS = 6, MORE_PLACES = 12, MORE_LEADS = 3, MORE_POTS = 4, FORMS = TEXTURES * ROOMS, RIVER_TWO = 5, RIVER_MORE = 3;      // from these parts on it is the river
-constexpr int POST_TWO = TWO_PARTS * TWO_PLACES * FACING * TWO_LEADS * TWO_POTS * FORMS, POST_MORE = MORE_PARTS * MORE_PLACES * FACING * MORE_LEADS * MORE_POTS * FORMS, POST_CHIPS = POST_TWO + POST_MORE, POST_RISKS = 3, POST = POST_CHIPS * POST_RISKS;
+constexpr int FACING = 8, TWO_PARTS = 12, TWO_PLACES = 2, TWO_LEADS = 5, TWO_POTS = 15, MORE_PARTS = 6, MORE_PLACES = 12, MORE_LEADS = 3, MORE_POTS = 4, FORMS = TEXTURES * ROOMS, RIVER_TWO = 5, RIVER_MORE = 3;      // from these parts on it is the river
+constexpr int TWO_KIND = TWO_PARTS * TWO_PLACES * FACING * TWO_LEADS * TWO_POTS * FORMS, POST_TWO = TWO_KIND * DEEPS, MORE_KIND = MORE_PARTS * MORE_PLACES * FACING * MORE_LEADS * MORE_POTS * FORMS, POST_MORE = MORE_KIND * MORE_DEEPS;
+constexpr int POST_CHIPS = POST_TWO + POST_MORE, POST_RISKS = 3, POST = POST_CHIPS * POST_RISKS;
 constexpr int SITUATIONS = PRE + POST;
 constexpr int groupsIn(int s) { return s < PRE ? CLASSES : GROUPS; }
 
@@ -92,10 +98,13 @@ constexpr int groupsIn(int s) { return s < PRE ? CLASSES : GROUPS; }
 struct Risk { float of[SEATS][SEATS] = {}; };
 constexpr double OWN[3] = { .1375, .678, 1.585 }, RIVAL[2] = { .1375, 1 }, OWN_POST[2] = { .263, 1.1375 };                    // factors 1.1, 1.6, 3; 1.1, 2; 1.2, 2.2
 
-/** A situation lies between fixed points in up to five directions (size, chips, antes, own risk, risk of the other): base is the lower end, each direction has a step and the share of its upper end. */
+/** A situation lies between fixed points in up to five directions (size, chips behind or antes, depth, own risk, risk of the other): base is the lower end, each direction has a step and the share of its upper end. */
 struct Spot {
-  int base = 0, n = 0; struct { int step; float part; } way[5];
+  int base = 0, n = 0, deep = -1; struct { int step; float part; } way[5];      // deep: the direction of the depth
   void add(int step, double part) { if (part > 0) way[n++] = { step, float(part) }; }
+  void depth(int step, double part) { if (part > 0) { deep = n; add(step, part); } }
+  /** Only the nearer one of the two depths. After the flop it is learned like this and played as a mixture; before the flop both are a mixture (the trials stand in docs/records/6.14.md). */
+  void nearer() { if (deep >= 0) way[deep].part = way[deep].part > .5f; }
   int pick(uint64_t z) const { int s = base; for (int i = 0; i < n; i++, z >>= 12) if (float(z & 4095) < way[i].part * 4096.f) s += way[i].step; return s; }
   template <class F> void each(F f) const { for (int m = 0; m < 1 << n; m++) { float x = 1; int s = base; for (int i = 0; i < n; i++) if (m >> i & 1) { x *= way[i].part; s += way[i].step; } else x *= 1 - way[i].part; f(s, x); } }
 };
@@ -106,10 +115,13 @@ inline Points points(double x, const double* p, int n) {      // on a logarithmi
   int low = 0; while (x >= p[low + 1]) low++;
   return { low, p[low] <= 0 ? x / p[low + 1] : std::min(1., std::max(0., (log2of(x) - log2of(p[low])) / (log2of(p[low + 1]) - log2of(p[low])))) };
 }
+/** The two nearest depths. Close to one of them (after an ante, for example) only that one counts. */
+inline Points depthOf(double bb) { Points d = points(bb, DEPTH, DEPTHS); if (d.part > .96) d = { d.low + 1, 0 }; else if (d.part < .04) d.part = 0; return d; }
 inline Points linear(double x, const double* p, int n) { if (x <= p[0]) return { 0, 0 }; if (x >= p[n - 1]) return { n - 1, 0 }; int low = 0; while (x >= p[low + 1]) low++; return { low, (x - p[low]) / (p[low + 1] - p[low]) }; }
 
 inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk = nullptr) {      // texture[street - 1]
   const int p = t.actor; const unsigned me = 1u << p, l = t.live(), others = l & ~me; Spot s; const Legal g = t.legal();
+  const bool pair = bits(t.in) == 2;      // Only two were dealt in: another game than the two blinds at a full table, who fight for a pot that all the others have left. The two are never mixed.
   const int waiting = bits(t.pending & ~me), role = t.raised & me ? 2 : t.called & me ? 1 : 0; Points own, rival;
   const auto after = [&](int i) { return t.next(t.dealer, me | 1u << i) == i; };                 // seat i acts before us from the flop on
   if (risk) {      // against the one who has bet; when nobody has, the mean over all who are still in
@@ -118,27 +130,27 @@ inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk =
     if (n) { a /= n; b /= n; } own = t.street ? linear(a, OWN_POST, 2) : linear(a, OWN, 3); rival = linear(b, RIVAL, 2);
   }
   if (t.street == 0) {
-    int richest = 0; for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.bet[i]);
-    const int mine = t.stack[p] + t.bet[p], rich = t.raises ? t.stack[t.aggressor] + t.bet[t.aggressor] : richest, eff = std::min(mine, rich);
+    int richest = 0; for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.total[i]);
+    const int eff = std::min(t.stack[p] + t.total[p], t.raises ? t.stack[t.aggressor] + t.total[t.aggressor] : richest);
     const int closed = !t.raises ? 0 : !g.canRaise ? 2 : t.stack[t.aggressor] == 0 ? 1 : 0;      // 1: the raiser is all-in, 2: only call or fold is left
     const double price = double(g.callAmount) / (t.pot(p) + g.callAmount); int spot; Points size;
     if (t.raises == 0) {
       bool last = true; for (int i = 0; i < SEATS; i++) if (others >> i & 1) last &= after(i);
-      spot = ((g.canCheck ? 0 : std::clamp(waiting, 1, 7)) * 3 + std::min<int>(t.callers, 2)) * 2 + last;      // 0: the big blind may check. With two players the small blind acts last after the flop, with more it acts first
+      spot = ((g.canCheck ? 0 : std::clamp(waiting, 1, 7)) * 3 + (g.canCheck && pair ? 0 : std::min<int>(t.callers, 2))) * 2 + last;      // 0: the big blind may check. With two players the small blind acts last after the flop, with more it acts first
     } else if (t.raises == 1) {
       const int open = t.opened <= 3 ? t.opened : t.opened <= 5 ? 4 : 5, wait = waiting <= 2 ? waiting : waiting <= 4 ? 3 : 4, put = t.bet[p];
-      const int seat = open <= 1 ? (after(t.aggressor) ? 2 : 1) : role ? 0 : put >= t.unit ? 2 : put > 0 ? 1 : 0;      // nothing paid, a small blind, a big blind; against a raise of a blind: whether we act after it
+      const int seat = open <= 1 ? (pair ? 0 : after(t.aggressor) ? 2 : 1) : role ? 0 : put >= t.unit ? 2 : put > 0 ? 1 : 0;      // nothing paid, a small blind, a big blind; against a raise of a blind: whether we act after it
       if (closed) size = { OPENS + closed - 1, 0 }; else size = points(double(t.currentBet) / t.unit, OPEN, OPENS);
       spot = LIMP + (((((open * 3 + std::min<int>(t.callers, 2)) * 5 + wait) * 3 + seat) * 2 + (role != 0)) * (OPENS + 2)) + size.low;
     } else if (t.raises == 2) {
       if (closed) size = { 4 + closed - 1, 0 }; else size = points(price, PRICE2, 4);
-      spot = LIMP + ONCE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 3 + std::min(waiting, 2)) * 3 + (t.opened <= 2 ? 0 : t.opened <= 4 ? 1 : 2)) * 6 + size.low;
+      spot = LIMP + ONCE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 3 + std::min(waiting, 2)) * 5 + (t.opened <= 2 ? t.opened : t.opened <= 4 ? 3 : 4)) * 6 + size.low;
     } else if (t.raises == 3) {
       if (closed) size = { 3 + closed - 1, 0 }; else size = points(price, PRICE3, 3);
-      spot = LIMP + ONCE + TWICE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 2 + (t.opened > 3)) * 5 + size.low;
-    } else spot = LIMP + ONCE + TWICE + THRICE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 3 + closed) * 2 + (t.raises > 4);
-    Points d = points(double(eff) / t.unit, DEPTH, DEPTHS); if (!t.raises && !g.canRaise) d = { 0, 0 }; else if (g.canRaise && d.low == 0) d = { 1, 0 };
-    s.base = (spot * DEPTHS + d.low) * 2; s.add(DEPTHS * 2, size.part); s.add(2, d.part); s.add(1, std::min(1., double(t.extra) / t.unit / .9));
+      spot = LIMP + ONCE + TWICE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 4 + (t.opened <= 1 ? t.opened : t.opened <= 3 ? 2 : 3)) * 5 + size.low;
+    } else spot = LIMP + ONCE + TWICE + THRICE + ((((role * 2 + after(t.aggressor)) * 2 + (t.callers > 0)) * 2 + (waiting > 0)) * 3 + closed) * 4 + (t.opened <= 1) * 2 + (t.raises > 4);
+    Points d = depthOf(double(eff) / t.unit); const Points ante = linear(double(t.extra) / t.unit, ANTE, ANTES); if (!t.raises && !g.canRaise) d = { 0, 0 }; else if (g.canRaise && d.low == 0) d = { 1, 0 };
+    s.base = (spot * DEPTHS + d.low) * ANTES + ante.low; s.add(DEPTHS * ANTES, size.part); s.depth(ANTES, d.part); s.add(1, ante.part);
     if (risk) { s.base += (1 + own.low * 2 + rival.low) * PRE_CHIPS; s.add(2 * PRE_CHIPS, own.part); s.add(PRE_CHIPS, rival.part); }
     return s;
   }
@@ -153,15 +165,17 @@ inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk =
   const int lead = L == p ? 0 : in(L) ? 1 : L >= 0 || t.street == 1 ? 4 : O == p ? 2 : in(O) ? 3 : 4;      // who bet last in the round before: we, somebody who is still in; nobody, but before that we, or somebody; nobody
   // What happened before the flop says most about the hands that are still in: how often it was raised, and how many players were behind the first raiser (few: he raises with many hands).
   const int small = bits(t.in) == 2 ? t.dealer : t.next(t.dealer, t.in); const bool blinds = l == (1u << small | 1u << t.next(small, t.in));
-  const int made = t.preRaises == 0 ? (blinds ? 0 : 1) : t.preRaises == 1 ? (t.opened <= 1 ? 2 : t.opened == 2 ? 3 : t.opened <= 4 ? 4 : 5) : t.preRaises == 2 ? (t.opened <= 1 ? 6 : t.opened <= 3 ? 7 : 8) : t.opened <= 2 ? 9 : 10;
+  const int made = t.preRaises == 0 ? (pair ? 0 : blinds ? 1 : 2) : t.preRaises == 1 ? (t.opened <= 2 ? 3 + t.opened : t.opened <= 4 ? 6 : 7) : t.preRaises == 2 ? (t.opened <= 1 ? 8 + t.opened : t.opened <= 3 ? 10 : 11) : t.opened <= 1 ? 12 : t.opened <= 3 ? 13 : 14;
+  int richest = 0; for (int i = 0; i < SEATS; i++) if (others >> i & 1) richest = std::max(richest, t.stack[i] + t.total[i]);
+  const Points d = depthOf(double(std::min(t.stack[p] + t.total[p], richest)) / t.unit); const int next = std::min(DEPTHS - 1, d.low + 1); int deeper;      // deeper: the step to the next class of depth
   // The street, and how much was bet on the streets before: a call of small bets keeps other hands in than a call of big ones.
   const double g_ = t.grown(); const int part = t.street == 1 ? 0 : t.street == 2 ? (t.betRounds < 1 ? 1 : g_ < 2.05 ? 2 : g_ < 3.2 ? 3 : 4) : t.betRounds < 1 ? 5 : t.betRounds < 2 ? (g_ < 2.05 ? 6 : g_ < 3.2 ? 7 : 8) : g_ < 3.3 ? 9 : g_ < 7 ? 10 : 11;
-  static constexpr int8_t FEW_PARTS[TWO_PARTS] = { 0, 1, 2, 2, 2, 3, 4, 4, 4, 5, 5, 5 }, FEW_LEADS[TWO_LEADS] = { 0, 1, 2, 1, 2 }, FEW_POTS[TWO_POTS] = { 0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 3 };
+  static constexpr int8_t FEW_PARTS[TWO_PARTS] = { 0, 1, 2, 2, 2, 3, 4, 4, 4, 5, 5, 5 }, FEW_LEADS[TWO_LEADS] = { 0, 1, 2, 1, 2 }, FEW_POTS[TWO_POTS] = { 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3 };
   Points r = points(room, ROOM, ROOMS); if (room < .05 || !g.canRaise) r = { 0, 0 }; else if (r.low == 0) r = { 1, 0 };      // "nothing behind", or no raise is allowed: a situation of its own
   const int form = texture[t.street - 1] * ROOMS + r.low; int step;
-  if (rivals == 0) { step = TWO_LEADS * TWO_POTS * FORMS; s.base = PRE + ((((part * TWO_PLACES + place) * FACING + face.low) * TWO_LEADS + lead) * TWO_POTS + made) * FORMS + form; }
-  else { step = MORE_LEADS * MORE_POTS * FORMS; s.base = PRE + POST_TWO + ((((FEW_PARTS[part] * MORE_PLACES + place) * FACING + face.low) * MORE_LEADS + FEW_LEADS[lead]) * MORE_POTS + FEW_POTS[made]) * FORMS + form; }
-  s.add(step, face.part); s.add(1, r.part);
+  if (rivals == 0) { step = TWO_LEADS * TWO_POTS * FORMS; s.base = PRE + DEEP[d.low] * TWO_KIND + ((((part * TWO_PLACES + place) * FACING + face.low) * TWO_LEADS + lead) * TWO_POTS + made) * FORMS + form; deeper = (DEEP[next] - DEEP[d.low]) * TWO_KIND; }
+  else { step = MORE_LEADS * MORE_POTS * FORMS; s.base = PRE + POST_TWO + MORE_DEEP[d.low] * MORE_KIND + ((((FEW_PARTS[part] * MORE_PLACES + place) * FACING + face.low) * MORE_LEADS + FEW_LEADS[lead]) * MORE_POTS + FEW_POTS[made]) * FORMS + form; deeper = (MORE_DEEP[next] - MORE_DEEP[d.low]) * MORE_KIND; }
+  s.add(step, face.part); s.add(1, r.part); if (deeper) s.depth(deeper, d.part);
   if (risk) { s.base += (1 + own.low) * POST_CHIPS; s.add(POST_CHIPS, own.part); }
   return s;
 }
@@ -172,16 +186,16 @@ inline Spot situation(const Table& t, const uint8_t* texture, const Risk* risk =
 inline uint8_t choices(int s) {
   constexpr int F = 1 << FOLD, C = 1 << CALL, X = 1 << R1, Y = 1 << R2, Z = 1 << R3, A = 1 << ALLIN;
   if (s < PRE) {
-    s %= PRE_CHIPS; int spot = s / 2 / DEPTHS; const int depth = s / 2 % DEPTHS; const double d = DEPTH[depth];
+    s %= PRE_CHIPS; int spot = s / ANTES / DEPTHS; const int depth = s / ANTES % DEPTHS; const double d = DEPTH[depth];
     if (spot < LIMP) { const int first = spot / 6 == 0 ? 0 : F; if (depth == 0) return uint8_t(first | C);
-      return uint8_t(first | C | (d >= 4.7 ? X : 0) | (d >= 10.4 ? Y : 0) | (d >= 26 ? Z : 0) | (d <= 48 ? A : 0)); }
+      return uint8_t(first | C | (d >= 4.7 ? X : 0) | (d >= 10 ? Y : 0) | (d >= 25 ? Z : 0) | (d <= 50 ? A : 0)); }
     spot -= LIMP; if (spot < ONCE) { const int size = spot % (OPENS + 2); if (size == OPENS + 1) return F | C; if (size == OPENS) return F | C | A;
-      return uint8_t(F | C | (d >= 13 && size < 4 ? X : 0) | (d >= 35 && size < 4 ? Y : 0) | (d <= 100 || size >= 3 ? A : 0)); }
-    spot -= ONCE; if (spot < TWICE) { const int size = spot % 6; if (size == 5) return F | C; if (size == 4) return F | C | A; return uint8_t(F | C | (d >= 35 ? X : 0) | (d >= 68 ? Y : 0) | A); }
+      return uint8_t(F | C | (d >= 12.5 && size < 4 ? X : 0) | (d >= 32 && size < 4 ? Y : 0) | (d <= 100 || size >= 3 ? A : 0)); }
+    spot -= ONCE; if (spot < TWICE) { const int size = spot % 6; if (size == 5) return F | C; if (size == 4) return F | C | A; return uint8_t(F | C | (d >= 32 ? X : 0) | (d >= 70 ? Y : 0) | A); }
     spot -= TWICE; if (spot < THRICE) { const int size = spot % 5; if (size == 4) return F | C; if (size == 3) return F | C | A; return uint8_t(F | C | (d >= 100 ? X : 0) | A); }
-    spot -= THRICE; return spot / 2 % 3 == 2 ? F | C : F | C | A;
+    spot -= THRICE; return spot / 4 % 3 == 2 ? F | C : F | C | A;
   }
-  const int y = (s - PRE) % POST_CHIPS, k = y % ROOMS; const bool two = y < POST_TWO; const int x = two ? y : y - POST_TWO, step = two ? TWO_LEADS * TWO_POTS * FORMS : MORE_LEADS * MORE_POTS * FORMS;
+  const int y = (s - PRE) % POST_CHIPS, k = y % ROOMS; const bool two = y < POST_TWO; const int x = two ? y % TWO_KIND : (y - POST_TWO) % MORE_KIND, step = two ? TWO_LEADS * TWO_POTS * FORMS : MORE_LEADS * MORE_POTS * FORMS;
   const int face = x / step % FACING, part = x / step / FACING / (two ? TWO_PLACES : MORE_PLACES); const bool river = part >= (two ? RIVER_TWO : RIVER_MORE);
   if (face == 0) return uint8_t(C | (k == 0 ? 0 : (k >= 2 ? X : 0) | (k >= 4 ? Y : 0) | (k >= 5 ? Z : 0) | (k <= 6 || (river && k == 7) ? A : 0)));
   if (k == 0) return F | C;

@@ -75,7 +75,7 @@ struct Live {
   std::vector<uint8_t> group;                             // 3 x 1,326: groups on the known streets
   std::vector<float> range[SEATS]; bool fresh[SEATS];     // what each player can hold, seen from outside (without our own cards)
   Model model[SEATS]; Money money; Risk risk; double rate[SEATS] = {}; bool risky = false; uint64_t asked = 0, unknown = 0;
-  Table before; std::vector<float> early[SEATS]; std::vector<std::pair<int, int>> path;      // the start of the river, and what happened since
+  Table before; std::vector<float> early[SEATS]; std::vector<std::pair<int, int>> path;      // the start of the river (or of its last part, see advance), and what happened since
   std::vector<std::unique_ptr<Ranker>> cache; std::vector<int16_t> where; Ranker own; long drawn = -1, number = 0;
 
   Live(const Policy& p, const Tuning& t, const Question& question) : policy(p), tuning(t), q(question) {}
@@ -116,8 +116,9 @@ struct Live {
     return true;
   }
   void advance(const Question::Step& step) {
-    const int s = table.street; table.act(step.action == 2 ? int(ALLIN) : step.action, step.to);
-    if (table.street == 3 && s < 3) { before = table; path.clear(); for (int i = 0; i < SEATS; i++) if (table.live() >> i & 1) early[i] = range[i]; } else if (s == 3) path.push_back({ step.action, step.to });
+    const int s = table.street, left = bits(table.live()); table.act(step.action == 2 ? int(ALLIN) : step.action, step.to);
+    // a game of two begins with the river, or when the last of the others folds there: what the two did before that is already in what they can hold
+    if (table.street == 3 && (s < 3 || bits(table.live()) < left)) { before = table; path.clear(); for (int i = 0; i < SEATS; i++) if (table.live() >> i & 1) early[i] = range[i]; } else if (s == 3) path.push_back({ step.action, step.to });
   }
 
   /** Replays the hand. Then table is the state before the decision, and range[] says what the players can hold. */

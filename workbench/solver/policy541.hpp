@@ -1,5 +1,6 @@
 // EightMax 5.41, live solver: the file with the learned strategy (live541.dat) and how it is asked.
-//   "EM541S1\n"  number of situations, bytes of shares | position of each situation (-1: not learned; below -1: borrowed from the most similar one) |
+//   "EM541S3\n"  number of situations, bytes of shares, number of pages, number of rows | which page holds situations 0 to 143, 144 to 287 ... (-1: none of them was learned) | the pages: which rows hold its 12 dozens (-1 again) |
+//   the rows: position of the shares of each of 12 situations (-1: not learned; one that was hardly ever met has the position of the most similar one) |
 //   the four tables with the strength of all hands on flops and turns | shares: for each group one byte (0..250) for each choice but check/call, which has the rest |
 //   who wins before the flop (169 x 1,326 numbers of 16 bits: wins; the same: shares the pot), see equity.cpp
 #pragma once
@@ -27,13 +28,14 @@
 #endif
 namespace em541 {
 
-constexpr char MAGIC[8] = { 'E', 'M', '5', '4', '1', 'S', '1', '\n' };
+constexpr char MAGIC[8] = { 'E', 'M', '5', '4', '1', 'S', '3', '\n' };
 constexpr size_t EQUITY_BYTES = size_t(CLASSES) * COMBOS * 4;
 constexpr size_t TABLE_BYTES = size_t(FLOP_SETS) * 2 + size_t(TURN_SETS) * 2 + size_t(FLOPS) * LINE + size_t(TURNS) * LINE;
+constexpr int ROW = 12, PAGE = 144, PAGES = (SITUATIONS + PAGE - 1) / PAGE;      // many situations are never met, and many borrow alike: equal pages and equal rows are stored once
 inline int width(uint8_t mask) { return bits(mask) - 1; }      // bytes for one group
 
 struct Policy {
-  const uint8_t* data = nullptr; size_t size = 0; const int32_t* index = nullptr; const uint8_t* body = nullptr; uint32_t bytes = 0; Strengths strength; const uint16_t* wins = nullptr;
+  const uint8_t* data = nullptr; size_t size = 0; const int32_t *page = nullptr, *paper = nullptr, *row = nullptr; const uint8_t* body = nullptr; uint32_t bytes = 0; Strengths strength; const uint16_t* wins = nullptr;
 
   /** Opens the file that lies beside the program, whatever the working folder is and however long or foreign its path. */
   bool beside(const char* name) {
@@ -64,12 +66,12 @@ struct Policy {
     void* p = mmap(nullptr, size_t(st.st_size), PROT_READ, MAP_PRIVATE, f, 0); ::close(f); if (p == MAP_FAILED) return false;
     data = static_cast<const uint8_t*>(p); size = size_t(st.st_size);
 #endif
-    uint32_t head[2]; if (size < 16 || std::memcmp(data, MAGIC, 8)) return false;
-    std::memcpy(head, data + 8, 8); const size_t tables = 16 + size_t(head[0]) * 4, at = tables + TABLE_BYTES;
+    uint32_t head[4]; if (size < 24 || std::memcmp(data, MAGIC, 8)) return false;
+    std::memcpy(head, data + 8, 16); const size_t first = 24 + size_t(PAGES) * 4, rows = first + size_t(head[2]) * (PAGE / ROW) * 4, tables = rows + size_t(head[3]) * ROW * 4, at = tables + TABLE_BYTES;
     const size_t end = at + size_t(head[1]), last = (end + 1) & ~size_t(1);
     if (head[0] != uint32_t(SITUATIONS) || (size != end && size != last + EQUITY_BYTES)) return false;
     wins = size == end ? nullptr : reinterpret_cast<const uint16_t*>(data + last);
-    index = reinterpret_cast<const int32_t*>(data + 16); bytes = head[1]; body = data + at; const uint8_t* x = data + tables;
+    page = reinterpret_cast<const int32_t*>(data + 24); paper = reinterpret_cast<const int32_t*>(data + first); row = reinterpret_cast<const int32_t*>(data + rows); bytes = head[1]; body = data + at; const uint8_t* x = data + tables;
     strength.flopRow = reinterpret_cast<const uint16_t*>(x); x += size_t(FLOP_SETS) * 2; strength.turnRow = reinterpret_cast<const uint16_t*>(x); x += size_t(TURN_SETS) * 2; strength.flop = x; x += size_t(FLOPS) * LINE; strength.turn = x;
     return true;
   }
@@ -87,7 +89,7 @@ struct Policy {
 
   /** The learned shares of one group in one situation (the choices are those of choices(situation)). False when it was never learned. */
   bool shares(int situation, int group, float* p) const {
-    int32_t at = index[situation]; if (at == -1 || group == 255) return false; if (at < 0) at = -2 - at;
+    const int32_t k = page[situation / PAGE], l = k < 0 ? -1 : paper[size_t(k) * (PAGE / ROW) + size_t(situation % PAGE / ROW)], at = l < 0 ? -1 : row[size_t(l) * ROW + size_t(situation % ROW)]; if (at < 0 || group == 255) return false;
     const uint8_t mask = choices(situation), *q = body + size_t(at) + size_t(group) * size_t(width(mask)); if (q[0] == 255) return false;
     int left = 250; for (int a = 0; a < ACTIONS; a++) if (a != CALL) { p[a] = 0; if (mask >> a & 1) { p[a] = float(*q) * .004f; left -= *q++; } }
     p[CALL] = float(left) * .004f; return true;

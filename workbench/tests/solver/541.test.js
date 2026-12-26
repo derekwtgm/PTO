@@ -35,6 +35,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     assert.equal(decide({ ...bet, hero: 'AsAd' }).of('fold').share, 0); assert.equal(decide({ ...bet, hero: '5h3d' }).of('fold').share, 0, 'the straight five to ace'); assert.ok(decide({ ...bet, hero: '5d3h' }).of('fold').share === 0)
     const low = decide({ ...bet, hero: '6s5s' }); assert.ok(low.of('call').share <= 20, 'six high does not call: ' + low.of('call').share); assert.ok(decide({ ...at, hero: 'AsAd' }).choices.length > 5, 'many sizes are valued')
   })
+  test('a river that begins with several players: the game of two begins when the last of the others folds', () => {
+    // Found on real Windows: folded players were taken for the opponent, the answer was wrong and took up to 17 s. Here only "fold" and "call" are left, so nothing is left to learn.
+    const at = { chips: [500, 300, 500, 500], seat: 1, board: '5dKc3c7d4d', actions: 'c c c c  c c c c  c c c c  c r498 f f' }, a = decide({ ...at, hero: '9s8c' }), b = decide({ ...at, hero: '6d2d' })
+    for (const x of [a, b]) { assert.equal(x.method, 'solved'); assert.ok(x.gap < 1e-4, 'nothing is missing: ' + x.gap); assert.ok(x.ms < 5000, x.ms + ' ms') }
+    assert.ok(a.of('fold').share >= 990 && b.of('fold').share === 0, 'nine high folds, the flush calls'); assert.ok(b.of('call').value > 25000, 'nearly always the best hand: ' + b.of('call').value)
+    const bet = decide({ ...at, actions: 'c c c c  c c c c  c c c c  c r3 f f', hero: '6d2d' }); assert.equal(bet.method, 'solved'); assert.ok(bet.gap < .02, 'nearly solved: ' + bet.gap); assert.ok(bet.choices.length > 8, 'all sizes'); assert.equal(bet.of('fold').share, 0)
+  })
   test('all sizes that are asked for exist after the flop where the rules allow them', () => {
     const a = decide({ chips: [200, 200], seat: 1, hero: 'QsJh', board: 'Tc7d2h', actions: 'r2.5 c' }), pot = 5.2, has = (f) => a.choices.some((c) => c.type === 'raise' && Math.abs(c.amount / 100 - f * pot) < .06)
     for (const f of [.2, .25, .33, .5, .66, .75, 1, 1.25, 1.5, 2]) assert.ok(has(f) || f * pot < 1, 'a bet of ' + f + ' pots: ' + a.choices.map((c) => c.amount))
@@ -89,6 +96,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
   })
   test('each choice says how far its distance to the best one can be chance', () => {
     const a = decide({ chips: [50, 50], seat: 1, hero: 'KhQh', board: 'Jh7h2c', actions: 'r2.5 c' }); for (const c of a.choices) assert.ok(c.noise >= 0 && Number.isFinite(c.noise), JSON.stringify(c)); assert.ok(a.choices.filter((c) => c.noise > 0).length >= a.choices.length - 1)
+  })
+  test('a known way of playing changes what the choices are worth, in the right direction', () => {
+    // An all-in of 25 big blinds before the flop: from somebody who does that with nearly every second hand, and from somebody who only does it with the best ones. And a bluff on the river: against somebody who calls everything, and against somebody who gives up too often.
+    const other = (q, style) => decide({ ...q, more: style === undefined ? {} : { against: [1 - q.seat, style] } }), shove = { chips: [25, 25], seat: 1, hero: 'Ah8c', actions: 'r24.9' }, bluff = { chips: [50, 50], seat: 1, hero: '6h5h', board: 'AsKd9c3s2d', actions: 'r2.5 c c c c c' }
+    const call = (style) => other(shove, style).of('call').value, usual = call(); assert.ok(call(5) > usual + 100, 'all-in with every second hand: ' + call(5) + ', usual ' + usual); assert.ok(call(2) < call(5) - 200, 'only good hands: ' + call(2))
+    const bet = (style) => { const a = other(bluff, style), of = a.choices.filter((c) => c.type === 'raise' && c.amount > 300 && c.amount < 900); assert.ok(of.length, 'a bet of about the pot'); return Math.max(...of.map((c) => c.value)) }
+    assert.ok(bet(1) < 0, 'nobody bluffs somebody who calls everything: ' + bet(1)); assert.ok(bet(6) > bet(1) + 100, 'but somebody who gives up too often: ' + bet(6))
   })
   test('against a known way of playing every size gets an answer, also one that this player never makes', () => {
     for (const style of [1, 2, 3, 4, 5, 6, 7, 8]) for (const q of [{ chips: [50, 50], seat: 1, hero: 'AhQd', actions: 'r2.7' }, { chips: [50, 50], seat: 0, hero: 'AhQd', board: 'Qc7h2s', actions: 'r2.5 c r3.3' }]) { const a = decide({ ...q, more: { against: [1 - q.seat, style] } }); assert.ok(a.samples > 0 && a.choices.length >= 2 && a.of('fold').share <= 20, 'style ' + style + ': ' + JSON.stringify(a.choices.map((c) => [c.type, c.amount, c.share]))) }
