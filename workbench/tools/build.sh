@@ -80,7 +80,7 @@ node "$root/tools/release.js" lists "$program" "$work"
 makensis -NOCONFIG -NOCD -V2 -WX -INPUTCHARSET UTF8 "-DPROGRAM=$program" "-DLISTS=$work" \
   "-DOUT=$release/$name-Setup.exe" "$root/installer/setup.nsi" >"$work/setup.log" 2>&1 &
 setup=$!
-node "$root/tools/zip.js" "$release/$name-portable.zip" "$program" "EightMax Workbench" &
+node "$root/tools/release.js" portable "$program" "$release/$name-portable.zip" &
 zip=$!
 wait $zip || fail "the portable ZIP could not be written"
 wait $setup || { cat "$work/setup.log" >&2; fail "the Setup program could not be built"; }

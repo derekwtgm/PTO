@@ -5,7 +5,7 @@
 //   node tests/windows/run.js system|package|launcher|defender --release <folder> --tools <folder> --out <folder> --minutes <n> [--tables <n>]
 // release: the files that tools/build.sh made; tools: the test programs that tests/windows/tools.sh made on Linux. For trials: --only <group,group>.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
-const native = require('./native.js')
+const native = require('./native.js'), { complete } = require('../../tools/pack.js')
 
 // These tests install the app, remove it and delete its settings and history. Never on the PC of a person.
 if (!native.WIN || process.env.GITHUB_ACTIONS !== 'true') { console.error('Only for a Windows computer of GitHub, which is thrown away afterwards.'); process.exit(2) }
@@ -69,7 +69,7 @@ const parts = {
   /** Setup and uninstaller in every situation: the groups setup, upgrade and windows of tests/package. */
   async package() {
     const work = fresh(BIG, 'package'), build = fresh(BIG, 'package build'); native.copy(path.join(TOOLS, 'package'), work); native.copy(RELEASE, path.join(build, 'release'))
-    fs.renameSync(portable(fresh(BIG, 'unpacked')), path.join(build, 'program')); let all = none
+    fs.renameSync(portable(fresh(BIG, 'unpacked')), path.join(build, 'program')); complete(path.join(build, 'program')); let all = none      // the whole program, as after the first start
     for (const group of ONLY.length ? ONLY : ['setup', 'upgrade', 'windows']) all = add(all, tap(group, await run('package-' + group, process.execPath, ['--test', '--test-reporter=tap', path.join(ROOT, 'tests/package', group + '.test.js')], { minutes: MINUTES / 3, env: { PACKAGE_WORK: work, PACKAGE_BUILD: build, PACKAGE_SMALLS: path.join(work, 'smalls') } })))
     for (const at of fs.readdirSync(work).filter((n) => /^pictures/.test(n))) native.copy(path.join(work, at), path.join(OUT, at))
     return all

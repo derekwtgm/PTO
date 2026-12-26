@@ -90,13 +90,13 @@ const parts = {
   async 'Setup installs without questions: files, shortcuts, entry in Windows'() {
     const setup = file(/-Setup\.exe$/), from = Date.now(), r = wine([toWindows(setup), '/S'], 600000), took = Date.now() - from; assert.equal(r.status, 0); LOCAL = WIN ? process.env.LOCALAPPDATA : toLinux(wine(['cmd', '/c', 'echo %LOCALAPPDATA%']).stdout.trim()); LOCAL_DATA = path.join(LOCAL, NAME); PROGRAM = path.join(LOCAL, 'Programs', NAME); folders.add(PROGRAM)
     DATA = [].concat(JSON.parse(fs.readFileSync(path.join(PROGRAM, 'app/build.json'), 'utf8')).solver.data).map((d) => 'app/' + d.file); assert.ok(DATA.length)
-    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', ...DATA, 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing')
+    for (const f of [EXE, 'repair.dat', 'User Manual.pdf', 'READ ME FIRST.txt', 'app/runtime/node.exe', 'app/solver/mwcli.exe', 'app/solver/EightMax.exe', 'app/service/main.js', 'app/ui/index.html']) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing'); for (const f of DATA) assert.ok(!fs.existsSync(path.join(PROGRAM, f)), f + ' is only in repair.dat until the first start')
     const found = shortcuts(); assert.equal(found.length, 2, 'shortcuts: ' + found); assert.equal(ours().length, 0, 'nothing runs after a silent installation')
     const all = fs.readdirSync(PROGRAM, { recursive: true }).map((f) => fs.statSync(path.join(PROGRAM, String(f)))).filter((s) => s.isFile()); return { tookMs: took, files: all.length, megabytes: Math.round(all.reduce((n, s) => n + s.size, 0) / 1e6), learned: DATA }
   },
-  async 'the program starts: files checked, service ready, solver tested, all checks in order'() {
+  async 'the program starts for the first time: what the solver has learned is unpacked, files checked, service ready, solver tested, all checks in order'() {
     p = await Program.start(PROGRAM); await picture('launcher'); const page = await p.open(), v = await p.until((x) => x.solver.status === 'ready' && x.diagnostics.length && x.diagnostics.every((d) => d.status !== 'running'), 60000)
-    assert.equal(v.files.ok, true, JSON.stringify(v.files)); assert.deepEqual(v.diagnostics.filter((d) => d.status === 'fail'), []); assert.equal(v.session.state, 'idle'); await page.waitForFunction(() => !document.querySelector('#do-start').disabled, null, { timeout: 5000 })
+    assert.equal(v.files.ok, true, JSON.stringify(v.files)); assert.deepEqual(v.files.restored, [], 'nothing was repaired'); for (const f of DATA) assert.ok(fs.existsSync(path.join(PROGRAM, f)), f + ' is missing'); assert.deepEqual(v.diagnostics.filter((d) => d.status === 'fail'), []); assert.equal(v.session.state, 'idle'); await page.waitForFunction(() => !document.querySelector('#do-start').disabled, null, { timeout: 5000 })
     return { readyMs: p.readyMs, files: v.files.count, solver: v.solver.version, notes: v.diagnostics.filter((d) => d.status !== 'ok').map((d) => d.label + ': ' + d.text), running: ours().map((x) => x.name) }
   },
   async [TABLES + ' tables play with the Windows solver, started with the mouse']() {

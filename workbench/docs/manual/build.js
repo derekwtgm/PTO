@@ -26,10 +26,10 @@ function strange({ title, cover, text }, { solver }) {
 }
 
 /**
- * The free space for the installation in whole GB: the program without what the solver has learned (210 MB), that file, and its packed copy for repairs (about 70 % of it).
+ * The free space for the installation in whole GB: the program with its copy for repairs, but without what 5.41 has learned (240 MB), and that file twice, because its copy for repairs is not packed.
  * Setup unpacks everything into a second place first, with 20 MB to spare in both (installer/setup.nsi, CheckFolder).
  */
-const space = (megabytes) => Math.ceil(2 * (210 + 1.7 * megabytes + 20) / 1000)
+const space = (megabytes) => Math.ceil(2 * (240 + 2 * megabytes + 20) / 1000)
 
 /** How much the solver has learned, for the @@NAMES@@ of the text; what is not known stays out. */
 function learned(missing, pins) {

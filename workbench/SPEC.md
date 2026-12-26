@@ -53,7 +53,7 @@ EightMax Workbench\
   EightMax Workbench.exe      the only thing to start
   READ ME FIRST.txt
   User Manual.pdf
-  repair.dat                  packed copy of every file under app\ plus the manual
+  repair.dat                  copy of every file under app\ plus the manual
   app\
     build.json
     runtime\node.exe  LICENSE  PROVENANCE.json
@@ -62,6 +62,10 @@ EightMax Workbench\
 ```
 
 No `.cmd`, `.bat`, `.ps1` or `.vbs` file is shipped.
+
+In Setup and in the portable ZIP `live541.dat` and `live540.dat` are only in `repair.dat`: a second copy would nearly double both.
+The launcher finds them missing at the first start and puts them into the folder, as it does with every missing file. It calls this
+"unpacking", not "restored" (`unpackedLater` in `launcher/src/files.cpp`, `LATER` in `tools/pack.js`).
 
 Data folder: `%LOCALAPPDATA%\EightMax Workbench\` with `settings.json`, `logs\`, `history\`, `saves\`, `library\`, `reports\`, `browser\`.
 Program folder when installed: `%LOCALAPPDATA%\Programs\EightMax Workbench\`. The app never writes into the program
@@ -79,7 +83,7 @@ folder except to repair a file.
 
 `build` = first 16 hex digits of the SHA-256 over the lines `<sha256> <path>\n`, sorted by path, of every file under
 `app/` except `build.json`. A development tree for Linux has the same shape with `solver/mwcli` and its own hash. `solver.data` are the
-files with what the versions have learned, the newest first. `live541.dat` can have 250 MB: it is never read into memory whole, neither
+files with what the versions have learned, the newest first. `live541.dat` has more than 300 MB: it is never read into memory whole, neither
 here nor when it is checked.
 
 ## 2. Launcher: `EightMax Workbench.exe`
@@ -97,7 +101,7 @@ Start sequence, shown as a short checklist in its own small window:
 3. Single instance (named mutex, per user). A second start brings the first to the front, reopens the dashboard if it
    is closed, and exits with code 0.
 4. Verify every file of the manifest (section 7) by size and SHA-256. Missing or changed files are restored at once
-   from `repair.dat`, then checked again about 1.5 s later: if a restored program file has vanished or cannot be opened
+   from `repair.dat` (at the first start these are the learned strategies, section 1), then checked again about 1.5 s later: if a restored program file has vanished or cannot be opened
    again, say that Windows Security probably removed it and how to allow it (Windows Security > Virus & threat
    protection > Protection history), with a button that opens Windows Security (`windowsdefender://threat/`). The
    launcher never changes security settings itself. Remove the `Zone.Identifier` stream from the program's own files.
@@ -711,6 +715,8 @@ EMWREP1\n
 <index: lines "<sha256> <size> <offset> <packed size> <path>\n", same order>
 <blobs: zlib streams, offset counted from the end of the index>
 ```
+
+The learned strategies are in zlib streams of level 0, which do not pack: Setup (LZMA) and the ZIP pack them, and Setup does it far better.
 
 Every restored file is unpacked to a temporary name in the same folder, checked against the embedded manifest (not the
 index), then renamed over the old one. A damaged `repair.dat` can therefore never install a wrong file.

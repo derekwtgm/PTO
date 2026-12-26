@@ -23,7 +23,7 @@ in `tools/inputs.json` and stops when one is different.
 | `node.exe`, `LICENSE` | <https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip>, unchanged. SHA-256 of the ZIP: `4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3` |
 | `PROVENANCE.json` | `app/runtime/PROVENANCE.json` of any released portable ZIP. It only records where `node.exe` was taken from |
 | `mwcli.exe` | the live solver 5.41, which can also decide like 5.40 and 5.39: from the released portable ZIP (`app/solver`), or compiled as below |
-| `live541.dat`, `live540.dat` | the strategies that 5.41 and 5.40 have learned: from the released portable ZIP (`app/solver`). In the Git repository they lie packed in the folder `strategy` (chapter 6) |
+| `live541.dat`, `live540.dat` | the strategies that 5.41 and 5.40 have learned: from the released portable ZIP. There they are only in `repair.dat`: `node tools/pack.js complete <unpacked folder>` puts them into `app/solver`, like the first start of the program. In the Git repository they lie packed in the folder `strategy` (chapter 6) |
 | `EightMax.exe` | the complete solver 5.39 for the page "Solver study", unchanged since milestone 6.12: from the portable ZIP, or compiled as below |
 
 ### Making the live solver 5.41
@@ -74,9 +74,9 @@ build, use the `User Manual.pdf` of that release.
 | Texts | `tools/release.js texts` | `READ ME FIRST.txt` and `User Manual.pdf` |
 | File list | `tools/pack.js manifest` | `work/manifest.txt`: SHA-256, size and path of every file |
 | Launcher | `launcher/build.sh` | `EightMax Workbench.exe`, which carries the file list and checks the files at every start |
-| Packed copy | `tools/pack.js repair` | `repair.dat`, from which the launcher puts back missing or changed files |
+| Copy for repairs | `tools/pack.js repair` | `repair.dat`, from which the launcher puts back missing or changed files. The learned strategies are in it without packing, because the next two steps pack them |
 | Setup | `installer/setup.nsi` | `...-Setup.exe` with a solid LZMA archive. Installs for one user, without administrator rights |
-| Portable ZIP | `tools/zip.js` | `...-portable.zip` with one folder, `EightMax Workbench` |
+| Portable ZIP | `tools/release.js portable`, `tools/zip.js` | `...-portable.zip` with one folder, `EightMax Workbench`. Setup and ZIP hold the learned strategies only in `repair.dat`; the launcher unpacks them at the first start |
 | Texts to read first | `tools/build.sh` | the manual and `READ ME FIRST.txt` once more beside the packages, because they explain how to install |
 | Source ZIP | `tools/release.js source` | `...-source.zip`: this folder without anything a build made, and without the test results, which have a ZIP of their own. The PowerShell scripts of the tests are in it as text, with `.txt` added to their names (chapter 6) |
 | Build record | `tools/release.js identity` | `BUILD-IDENTITY.json`: versions, tools, and size and SHA-256 of every program, input and release file |
@@ -119,7 +119,7 @@ bash tests/windows/build.sh <new folder> <m614-windows-request.json>
 
 makes a release from nothing but the Git repository of the project and nodejs.org: it takes `node.exe` from there, compiles both
 solver programs, and puts the learned strategy files together. In the repository they lie packed below `strategy`, in parts of less
-than 50 MB with a list of check sums. This source package does not have that folder; its strategy files are in the portable ZIP. The two directions:
+than 50 MB with a list of check sums. This source package does not have that folder; its strategy files are in the portable ZIP (chapter 1 says how to get them out). The two directions:
 
 ```
 node tools/strategy.js pack <inputs>/windows/live540.dat strategy/live540

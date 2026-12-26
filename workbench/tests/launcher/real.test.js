@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http')
 const { ROOT, WORK, INPUTS, NAME, EXE, takeAway, sleep, until, win, sha256, read, finishProgram, processesOf } = require('./bench.js')
 
+const { LATER } = require('../../tools/pack.js')
 const real = process.env.EMW_PROGRAM || path.join(WORK, 'real', NAME)
 /** The real program folder, made again when one of its sources has changed. */
 async function program() {
@@ -14,7 +15,7 @@ async function program() {
   if (read(path.join(WORK, 'real.stamp')) === stamp) return
   fs.rmSync(path.join(WORK, 'real'), { recursive: true, force: true }); fs.mkdirSync(real, { recursive: true })
   build('windows', real, INPUTS); fs.writeFileSync(path.join(real, 'User Manual.pdf'), '%PDF-1.4 stand-in\n'); fs.writeFileSync(path.join(real, 'READ ME FIRST.txt'), 'stand-in\r\n')
-  await finishProgram(real); fs.writeFileSync(path.join(WORK, 'real.stamp'), stamp)
+  await finishProgram(real); for (const rel of list(real).filter(LATER)) fs.rmSync(path.join(real, rel)); fs.writeFileSync(path.join(WORK, 'real.stamp'), stamp)      // as in the portable ZIP
 }
 
 /** Calls the service like the dashboard does. */

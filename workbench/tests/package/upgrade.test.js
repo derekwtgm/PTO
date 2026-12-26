@@ -2,7 +2,7 @@
 // The program folder is a tiny one with a stand-in for the launcher; installer/setup.nsi is the real one.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const h = require('./helpers.js'), { SIZES, sizeName } = require('./smalls.js'), native = require('../windows/native.js')
+const h = require('./helpers.js'), { SIZES, STEP, sizeName } = require('./smalls.js'), native = require('../windows/native.js')
 const { APP, EXE, WORK } = h, UNINSTALLER = 'Uninstall.exe'
 
 const DONE = 0, STOPPED = 2, NOT_HERE = 3, STILL_OPEN = 4
@@ -177,16 +177,17 @@ test('a PC or folder that cannot take the program is refused before anything cha
 // NSIS unpacks the whole program into a file in the temporary folder before it copies it. These Setups are tiny and only believe that they are big, so no drive is filled.
 test('there must be room for the program and for the temporary copy that Setup makes', async (t) => {
   const free = (folder) => { const s = fs.statfsSync(folder); return Math.floor(s.bavail * s.bsize / 1048576) }, room = free(h.linuxPath('C:\\'))
-  if (room < 1000 || room > 1.5e6) return t.diagnostic('NOT TESTED: free space. This needs a drive with 1,000 to 1,500,000 MB, and here are ' + room)
+  if (room < 3000 || room > 1.5e6) return t.diagnostic('NOT TESTED: free space. This needs a drive with 3,000 to 1,500,000 MB, and here are ' + room)
   /** A Setup of about this size. On Windows one of those that were made before: the largest that is not above `most`. */
   const sized = (name, version, mb, most) => { if (!h.WIN) return { mb: Math.round(mb), ...h.small(name, { version, mb }) }; const size = SIZES.findLast((s) => s <= most); assert.ok(size >= mb * 0.7, 'smalls.js has no Setup of about ' + mb + ' MB'); return { mb: size, ...h.small(sizeName(size, version)) } }, nothing = (folder) => { assert.ok(!fs.existsSync(folder)); assert.equal(h.entry(), null) }
 
-  // Everything on one drive: there is room for the program and for the copy, but not for both.
-  const large = sized('large', '0.37.0', room * 0.7, room * 0.95), fits = sized('fits', '0.36.0', room * 0.3, room * 0.4)
+  // Everything on one drive. The old version fits twice, the new one once and a half times: there is room for the program and for the copy, but not for both.
+  const begin = room * 0.44, first = h.WIN ? SIZES.findLastIndex((s) => s <= begin) : 0, size = (steps) => (h.WIN ? SIZES[first + steps] : Math.round(begin * STEP ** steps)), of = (name, version, steps) => sized(name, version, size(steps), size(steps))
+  const fits = of('fits', '0.36.0', 0), large = of('large', '0.37.0', 2), huge = of('huge', '0.37.0', 3); assert.ok(2 * fits.mb < room && 2 * large.mb > room, [room, fits.mb, large.mb].join())
   assert.equal(h.setup(large.setup).status, NOT_HERE); nothing(home)
   assert.equal(h.setup(fits.setup).status, DONE); installed(fits)
-  // An update replaces the files one by one and needs no room for them. Its copy is as big as the first one.
-  assert.equal(h.setup(sized('huge', '0.37.0', room * 1.2, room * 1.7).setup).status, NOT_HERE); installed(fits)
+  // An update replaces the files one by one. It needs room for its copy, and for what it has more than the old version.
+  assert.equal(h.setup(huge.setup).status, NOT_HERE); installed(fits)
   assert.equal(h.setup(large.setup).status, DONE); installed(large); h.clean()
 
   // Two drives, and only the one with the temporary folder is too small. On Linux the second drive is the memory drive of this computer.

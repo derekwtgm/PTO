@@ -372,10 +372,19 @@ Function CheckFolder
       ; Setup is one packed block, and NSIS unpacks all of it into a file in $TEMP first, also for an update: $8 MB.
       IntOp $8 ${APP_KB} / 1024
       IntOp $8 $8 + 20
-      ; An older version is replaced file by file, so its folder needs little extra room.
+      ; An older version is replaced file by file: its folder needs room for what this version has more, and 60 MB for the work.
       StrCpy $4 $8
       ${If} ${FileExists} "$INSTDIR\repair.dat"
-        StrCpy $4 60
+        ReadRegStr $5 HKCU "${KEY}" "InstallLocation"
+        ${If} $5 == $INSTDIR
+          ReadRegDWORD $5 HKCU "${KEY}" "EstimatedSize"
+          IntOp $5 $5 / 1024
+          IntOp $4 $8 - $5
+          IntOp $4 $4 + 40
+        ${EndIf}
+        ${If} $4 < 60
+          StrCpy $4 60
+        ${EndIf}
       ${EndIf}
       StrCpy $0 "$TEMP"
       System::Call 'kernel32::GetVolumePathNameW(t r0, t .r9, i ${NSIS_MAX_STRLEN})'

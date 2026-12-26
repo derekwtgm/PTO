@@ -256,6 +256,10 @@ std::wstring sentence(std::wstring text) {
   return text;
 }
 
+/** What the solver versions have learned. Setup and the portable ZIP hold these files only in repair.dat, or both would be twice as large, so they are missing
+    at the first start. LATER in tools/pack.js is the same rule. */
+bool unpackedLater(std::string_view path) { return path.starts_with("app/solver/live") && path.ends_with(".dat"); }
+
 std::wstring counted(size_t n, const wchar_t* one, const wchar_t* many) { return std::to_wstring(n) + L" " + (n == 1 ? one : many); }
 
 std::wstring describe(std::string_view path, Trouble trouble, Cause cause, DWORD error) {
@@ -339,6 +343,7 @@ std::wstring niceName(std::string_view path) {
   if (path == "app/solver/EightMax.exe") return L"the study program (EightMax.exe)";
   if (path == "app/runtime/node.exe") return L"the program runtime (node.exe)";
   if (path == "User Manual.pdf") return L"the manual (User Manual.pdf)";
+  if (unpackedLater(path)) return L"the learned strategy (" + wide(path.substr(path.find_last_of('/') + 1)) + L")";
   return L"the file " + wide(path.substr(path.find_last_of('/') + 1));  // npos + 1 is 0: the whole path
 }
 
@@ -412,6 +417,8 @@ FilesResult FileKeeper::run(bool repair, const std::atomic<bool>& stop, const Pr
       report(*b.entry, trouble, b.look == Look::Blocked ? Cause::Antivirus : Cause::None, b.error);
     }
   } else {
+    // Nothing is wrong when only these are missing: it is the first start.
+    const bool first = std::all_of(bad.begin(), bad.end(), [](const Bad& b) { return b.look == Look::Missing && unpackedLater(b.entry->path); });
     const std::wstring archive = join(root_, L"repair.dat");
     removeDownloadMark(exe_);
     removeDownloadMark(archive);
@@ -421,8 +428,8 @@ FilesResult FileKeeper::run(bool repair, const std::atomic<bool>& stop, const Pr
       std::vector<const FileEntry*> restored;
       for (size_t i = 0; i < bad.size(); i++) {
         const FileEntry& entry = *bad[i].entry;
-        note(L"Restoring " + wide(entry.path));
-        tell(FilesResult::State::Repairing, true, L"Restoring program files: " + std::to_wstring(i + 1) + L" of " + std::to_wstring(bad.size()) + L".");
+        note((first ? L"Unpacking for the first start: " : L"Restoring ") + wide(entry.path));
+        tell(FilesResult::State::Repairing, true, (first ? L"Unpacking what the solver has learned: " : L"Restoring program files: ") + std::to_wstring(i + 1) + L" of " + std::to_wstring(bad.size()) + L".");
         DWORD error = 0;
         const Cause cause = noSource != Cause::None ? noSource : restore(join(root_, wide(entry.path)), entry, source, stop, error);
         if (stop) return stopped();
@@ -430,7 +437,7 @@ FilesResult FileKeeper::run(bool repair, const std::atomic<bool>& stop, const Pr
         else report(entry, cause == Cause::Antivirus ? Trouble::RemovedAgain : Trouble::RepairFailed, cause, error);
       }
       if (!restored.empty()) {
-        tell(FilesResult::State::Repairing, true, L"Making sure the restored files stay in place.");
+        tell(FilesResult::State::Repairing, true, first ? L"Making sure that these files stay in place." : L"Making sure the restored files stay in place.");
         for (DWORD waited = 0; waited < kSecondLook; waited += 50) {
           if (stop) return stopped();
           Sleep(50);
@@ -440,8 +447,9 @@ FilesResult FileKeeper::run(bool repair, const std::atomic<bool>& stop, const Pr
         DWORD error = 0;
         const Look look = lookAt(join(root_, wide(entry->path)), *entry, stop, error);
         if (look == Look::Stopped) return stopped();
-        if (look == Look::Good) r.restored.push_back(entry->path);
-        else report(*entry, Trouble::RemovedAgain, Cause::Antivirus, error);
+        if (look == Look::Good) {
+          if (!first) r.restored.push_back(entry->path);  // nothing was repaired
+        } else report(*entry, Trouble::RemovedAgain, Cause::Antivirus, error);
       }
     }
   }

@@ -37,7 +37,7 @@ struct FilesResult {
   bool ok = false;
   size_t count = 0;
   int64_t at = 0;
-  std::vector<std::string> restored;
+  std::vector<std::string> restored;  // not the files that are unpacked at the first start
   std::vector<Problem> problems;
   bool antivirus = false;
   std::wstring text;  // only facts and what no button can do: window and dashboard add which of their buttons helps

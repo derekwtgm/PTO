@@ -34,9 +34,11 @@ WAY 2: WITHOUT INSTALLING. The file whose name ends with "portable.zip".
 WHAT YOU SEE THEN
 =================
 
-A small window checks the program files. Then the dashboard opens. Choose how
-many tables you want, or switch on "I want to play myself", and click Start.
-The study library is a page of its own. The page Help explains the rest.
+A small window checks the program files. At the first start it also unpacks
+what the solver has learned; that takes a few seconds more. Then the dashboard
+opens. Choose how many tables you want, or switch on "I want to play myself",
+and click Start. The study library is a page of its own. The page Help
+explains the rest.
 
 To stop all play at once, press Ctrl + Alt + F12 or the red button.
 

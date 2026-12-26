@@ -3,13 +3,14 @@
 //   texts    <program folder> <manual.pdf | ->       READ ME FIRST.txt and User Manual.pdf ("-": a placeholder, test builds only)
 //   launcher <EightMax Workbench.exe> <manifest.txt> stops when the launcher does not carry this file list and version
 //   lists    <program folder> <out folder>           files.nsh, app.ico and panel.bmp for installer/setup.nsi
+//   portable <program folder> <new.zip>              the portable ZIP
 //   source   <new.zip>                               the source of this app without anything a build made
 //   identity <program folder> <release folder> <release|test>   BUILD-IDENTITY.json
 //   sums     <folder>                                SHA256SUMS.txt over every other file in the folder
 'use strict'
 const fs = require('node:fs'), path = require('node:path'), { execFileSync } = require('node:child_process')
 const { list, sha256, IDENTITY, STAMP } = require('./tree.js')
-const { parse } = require('./pack.js'), { zip } = require('./zip.js')
+const { parse, LATER } = require('./pack.js'), { zip, folderEntries } = require('./zip.js')
 
 const ROOT = path.resolve(__dirname, '..')
 const LAUNCHER = 'EightMax Workbench.exe', README = 'READ ME FIRST.txt', MANUAL = 'User Manual.pdf', REPAIR = 'repair.dat'
@@ -74,7 +75,7 @@ function lists(program, out) {
   const info = JSON.parse(fs.readFileSync(path.join(program, 'app/build.json'), 'utf8'))
   const macro = (name, lines) => '!macro ' + name + '\n' + lines.map((l) => '  ' + l + '\n').join('') + '!macroend\n\n'
   let folder = null
-  const copy = files.flatMap((f) => {
+  const copy = files.filter((f) => !LATER(f)).flatMap((f) => {      // the others are in repair.dat, and the launcher unpacks them at the first start
     const lines = folderOf(f) === folder ? [] : ['SetOutPath "$INSTDIR' + (folderOf(f) && '\\' + windows(folderOf(f))) + '"']
     folder = folderOf(f)
     return [...lines, 'File "${PROGRAM}/' + f + '"']
@@ -95,6 +96,10 @@ function lists(program, out) {
   // NSIS stores the time of every file it packs, so the icon needs the fixed one too.
   put(path.join(out, 'app.ico'), fs.readFileSync(path.join(ROOT, 'launcher/icon.ico')))
 }
+
+// ---- portable ZIP ----
+
+const portable = (program, file) => put(file, zip(folderEntries(program, LAUNCHER.replace(/\.exe$/, ''), list(program).filter((rel) => !LATER(rel)))))
 
 // ---- source ----
 
@@ -170,7 +175,7 @@ function sums(folder) {
 module.exports = { LAUNCHER, README, MANUAL, REPAIR, parse, titled }
 
 if (require.main === module) {
-  const steps = { texts: [texts, 2], launcher: [launcher, 2], lists: [lists, 2], source: [source, 1], identity: [identity, 3], sums: [sums, 1] }
+  const steps = { texts: [texts, 2], launcher: [launcher, 2], lists: [lists, 2], portable: [portable, 2], source: [source, 1], identity: [identity, 3], sums: [sums, 1] }
   const [name, ...args] = process.argv.slice(2), step = steps[name]
   if (!step || args.length !== step[1]) fail('usage: node tools/release.js ' + Object.keys(steps).join(' | ') + ' ... (see the first lines of the file)')
   step[0](...args)

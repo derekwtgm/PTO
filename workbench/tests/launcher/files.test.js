@@ -66,6 +66,21 @@ module.exports = [
     assert.equal((await t.headless(folder, ['--check'])).code, 0)
   }],
 
+  ['the first start: what the solver has learned is only in repair.dat, and nothing is called repaired', async (t) => {
+    const folder = await t.folder(), at = (f) => path.join(folder, f), LEARNED = 'app/solver/live540.dat'; fs.rmSync(at(LEARNED))
+    const check = await t.headless(folder, ['--check'])
+    assert.equal(check.code, 1); wellFormed(check); assert.deepEqual(problems(check), [[LEARNED, 'missing']]); assert.equal(check.result.problems[0].text, 'The learned strategy (live540.dat) is missing.')
+    const first = await t.headless(folder, ['--repair'])
+    assert.equal(first.code, 0); wellFormed(first); assert.deepEqual(first.result.restored, []); assert.equal(first.result.text, 'All 13 program files are complete.'); complete(folder)
+    // Together with another file, or when it was changed, it is a repair like any other.
+    fs.rmSync(at(LEARNED)); fs.rmSync(at('app/ui/app.js')); const both = await t.headless(folder, ['--repair']); assert.deepEqual(both.result.restored, [LEARNED, 'app/ui/app.js']); complete(folder)
+    t.replace(at(LEARNED), 'changed'); const changed = await t.headless(folder, ['--repair']); assert.deepEqual(changed.result.restored, [LEARNED]); complete(folder)
+    // Without repair.dat it is a missing file.
+    fs.rmSync(at(LEARNED)); fs.rmSync(at('repair.dat')); const none = await t.headless(folder, ['--repair']); assert.equal(none.code, 1); assert.match(none.result.text, /^1 of 13 program files is missing or changed, and the repair file \(repair\.dat\) is not there\./)
+    assert.equal(none.result.problems[0].text, 'The learned strategy (live540.dat) could not be restored: the repair file (repair.dat) is not in the program folder.')
+    return 'unpacked in ' + first.ms + ' ms'
+  }],
+
   ['the app folder is missing completely', async (t) => {
     const folder = await t.folder(); fs.rmSync(path.join(folder, 'app'), { recursive: true }); fs.rmSync(path.join(folder, 'User Manual.pdf'))
     const check = await t.headless(folder, ['--check'])

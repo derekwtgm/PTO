@@ -4,25 +4,25 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const h = require('./helpers.js'), privacy = require('./private.js'), { page } = require('../windows/native.js')
 const { APP, EXE, BUILD } = h
 
-const SETUP = h.released('-Setup.exe'), shipped = h.sums(path.join(BUILD, 'program')), work = h.folder('setup')
+// What the solver has learned is only in repair.dat, and the launcher unpacks it at the first start.
+const SETUP = h.released('-Setup.exe'), all = h.sums(path.join(BUILD, 'program')), learned = Object.keys(all).filter(h.pack.LATER).sort(), shipped = Object.fromEntries(Object.entries(all).filter(([rel]) => !learned.includes(rel))), work = h.folder('setup')
 const real = !fs.readFileSync(path.join(BUILD, 'program', EXE)).includes(Buffer.from('Stand-in for tests', 'utf16le'))
 const onlyReal = { skip: !real && 'this build has the stand-in instead of the launcher' }
 const home = h.user().program, data = h.user().data
 const UNUSUAL = "C:\\Meine Programme (neu) & [test] 100%\\Grüße 日本語 d'été\\" + APP
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))
 
-function complete(folder) {
+function complete(folder, want = shipped) {
   const have = h.sums(folder)
   assert.ok(have['Uninstall.exe'])
   delete have['Uninstall.exe']
-  assert.deepEqual(have, shipped)
+  assert.deepEqual(have, want)
 }
-/** What the installed launcher itself says about its files. */
+/** What the installed launcher itself says about its files: before the first start only the learned strategies are missing, and it unpacks them. */
 function check(folder) {
-  const out = path.join(work, 'check.json')
-  fs.rmSync(out, { force: true })
-  assert.equal(h.wine([path.join(folder, EXE), '--check', '--out', h.windowsPath(out)]).status, 0)
-  const result = JSON.parse(fs.readFileSync(out, 'utf8'))
+  const out = path.join(work, 'check.json'), ask = (option, status) => { fs.rmSync(out, { force: true }); assert.equal(h.wine([path.join(folder, EXE), option, '--out', h.windowsPath(out)]).status, status); return JSON.parse(fs.readFileSync(out, 'utf8')) }
+  assert.deepEqual(ask('--check', 1).problems.map((p) => [p.path, p.problem]).sort(), learned.map((rel) => [rel, 'missing']))
+  const first = ask('--repair', 0); assert.deepEqual(first.restored, []); complete(folder, all); const result = ask('--check', 0)
   assert.ok(result.ok, result.text)
   return result
 }
@@ -46,7 +46,7 @@ test('silent installation into the normal folder', (t) => {
   assert.equal(r.status, 0)
   t.diagnostic('Setup took ' + (r.ms / 1000).toFixed(1) + ' s (' + h.WHERE + ')')
   complete(home)
-  const e = h.entry(), where = h.windowsPath(home), size = Object.keys(shipped).reduce((sum, rel) => sum + fs.statSync(path.join(home, rel)).size, 0) / 1024
+  const e = h.entry(), where = h.windowsPath(home), size = Object.keys(all).reduce((sum, rel) => sum + fs.statSync(path.join(BUILD, 'program', rel)).size, 0) / 1024
   assert.ok(Math.abs(e.EstimatedSize - size) < 2)
   delete e.EstimatedSize
   assert.deepEqual(e, { DisplayName: APP, DisplayVersion: h.IDENTITY.version, Publisher: 'EightMax', DisplayIcon: where + '\\' + EXE, InstallLocation: where,
@@ -62,7 +62,7 @@ test('the installed uninstaller holds nothing private', { skip: h.WIN && 'the sa
   assert.deepEqual(parts.flatMap((p) => privacy.find(fs.readFileSync(p), all)), [])
 })
 
-test('the installed launcher finds all its files', onlyReal, () => { assert.equal(check(home).count, Object.keys(shipped).length - 2) })
+test('the installed launcher finds all its files', onlyReal, () => { assert.ok(learned.length >= 2); assert.equal(check(home).count, Object.keys(all).length - 2) })
 
 test('installing again while the app runs: it is ended first, and saved data stays', onlyReal, async () => {
   const app = await startApp(home)
@@ -70,7 +70,7 @@ test('installing again while the app runs: it is ended first, and saved data sta
   assert.equal(h.setup(SETUP).status, 0)
   assert.equal(await app.ended, 0, 'the app ended by itself')
   assert.ok(!await app.answers())
-  complete(home)
+  complete(home, all)
   assert.equal(fs.readFileSync(path.join(data, 'settings.json'), 'utf8'), '{"v":1,"showCards":false}')
   assert.ok(fs.existsSync(path.join(data, 'logs/launcher.log')))
 })

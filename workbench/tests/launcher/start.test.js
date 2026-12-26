@@ -57,6 +57,13 @@ module.exports = [
     await l.close(); assert.equal(await l.end(), 0)
   }],
 
+  ['the first start: what the solver has learned is unpacked, and nothing is called repaired', async (t) => {
+    const folder = await t.folder(); fs.rmSync(path.join(folder, 'app/solver/live540.dat'))
+    const l = t.start(folder); await l.until('unpacking', (w) => /Unpacking what the solver has learned: 1 of 1\.|Making sure that these files stay in place\./.test(w.all))
+    await l.ready(); await l.until('done', (w) => w.all.includes('All 13 program files are complete.')); assert.ok(!(await l.view()).all.includes('Repaired')); assert.deepEqual(l.services()[0].hello.files.restored, [])
+    await l.close(); assert.equal(await l.end(), 0); const again = t.start(folder); await again.ready(); assert.equal(l.log().match(/Unpacking for the first start: app\\?\/?solver/g).length, 1, 'only once'); await again.close(); assert.equal(await again.end(), 0)
+  }],
+
   ['nothing to repair from, until the user brings it back', async (t) => {
     const folder = await t.folder(), kept = path.join(t.home, 'kept.dat'); fs.renameSync(path.join(folder, 'repair.dat'), kept); fs.rmSync(path.join(folder, 'app/runtime/node.exe'))
     const l = t.start(folder), v = await l.until('the problem', (w) => w.headline === 'A program file is missing or damaged')

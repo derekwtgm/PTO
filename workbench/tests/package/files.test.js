@@ -9,6 +9,7 @@ const read = (...parts) => fs.readFileSync(path.join(...parts))
 const identity = JSON.parse(read(release, 'BUILD-IDENTITY.json')), trial = identity.kind !== 'release'
 const NAME = 'EightMax-Workbench-' + IDENTITY.version + '-M' + IDENTITY.milestone + (trial ? '-TEST' : '')
 const PINS = Object.fromEntries(Object.entries(require('../../tools/inputs.json').windows).map(([rel, pin]) => ['app/' + rel, pin]))
+const LEARNED = Object.keys(PINS).filter((rel) => PINS[rel].strategy).sort(), without = (sums) => Object.fromEntries(Object.entries(sums).filter(([rel]) => !LEARNED.includes(rel)))
 const SCRIPT = /\.(cmd|bat|ps1|psm1|vbs|vbe|js[e]|wsf|hta|lnk|reg|msi|scr|pif)$/i
 const inProgram = h.sums(program), unpacked = { portable: path.join(work, 'portable'), source: path.join(work, 'source') }
 
@@ -30,14 +31,16 @@ test('both ZIP files open everywhere and hold what they should', () => {
     h.must('unzip', ['-tq', file]); h.must('unzip', ['-q', file, '-d', unpacked[kind]])
     const other = h.must('python3', ['-I', '-c', 'import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nfor i in z.infolist(): print(i.filename, i.date_time, i.compress_type, i.flag_bits, i.extract_version, sep="|")', file]).trim().split('\n').map((l) => l.split('|'))
     for (const [name, date, method, flags, version] of other) {
-      assert.equal(date, '(2026, 12, 24, 0, 0, 0)', name)
+      assert.equal(date, '(' + [h.tree.STAMP.getUTCFullYear(), h.tree.STAMP.getUTCMonth() + 1, h.tree.STAMP.getUTCDate(), 0, 0, 0].join(', ') + ')', name)
       assert.ok((method === '8' || method === '0') && flags === '0' && version === '20', name + ' uses only what Windows can open')
       assert.ok(!SCRIPT.test(name), name + ' is a script or shortcut')
     }
     if (h.run('sh', ['-c', 'command -v 7z']).status === 0) h.must('7z', ['t', file])
   }
   assert.deepEqual(fs.readdirSync(unpacked.portable), [APP], 'one top folder')
-  assert.deepEqual(h.sums(path.join(unpacked.portable, APP)), inProgram)
+  // What the solver has learned is only in repair.dat, or the ZIP would be nearly twice as large.
+  assert.deepEqual(h.sums(path.join(unpacked.portable, APP)), without(inProgram)); assert.deepEqual(h.pack.complete(path.join(unpacked.portable, APP)).sort(), LEARNED); assert.deepEqual(h.sums(path.join(unpacked.portable, APP)), inProgram)
+  assert.ok(fs.statSync(h.released('-portable.zip')).size < 1.35 * fs.statSync(h.released('-Setup.exe')).size + 6e7, 'nothing large is in the ZIP twice')
   assert.deepEqual(fs.readdirSync(unpacked.source), ['workbench'])
 })
 
@@ -85,7 +88,7 @@ test('Setup is a 64-bit program without administrator rights, with our version, 
   const known = path.join(work, 'known.txt'), rest = path.join(work, 'setup')
   fs.writeFileSync(known, Object.values(inProgram).join('\n'))
   const blocks = h.must('python3', ['-I', path.join(__dirname, 'unpack.py'), file, rest, known]).trim().split('\n').map((l) => l.split(' ')[1])
-  for (const [rel, sum] of Object.entries(inProgram)) assert.ok(blocks.includes(sum), rel + ' is in Setup')
+  for (const [rel, sum] of Object.entries(inProgram)) assert.equal(blocks.includes(sum), !LEARNED.includes(rel), rel + ' is in Setup, or only in its repair.dat')
   // First block: the installer script. Last two: the uninstaller. Between them only our two pictures and the helpers of NSIS.
   const nsis = '/usr/share/nsis/Plugins/amd64-unicode', fine = new Set([...fs.readdirSync(nsis).map((n) => sha256(read(nsis, n))), sha256(read(SOURCE, 'launcher/icon.ico')), sha256(read(BUILD, 'work/panel.bmp'))])
   for (const name of fs.readdirSync(rest).slice(1, -2)) assert.ok(fine.has(sha256(read(rest, name))), 'block ' + name + ' of Setup is unknown')
