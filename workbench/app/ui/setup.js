@@ -32,7 +32,7 @@ export function stageIn(config) {
 }
 /** "10 tables, practice hands, 8 players each, stacks of 25 BB" */
 export function describe(config) {
-  const c = { ...FALLBACK, ...obj(config) }, one = c.you || c.tables === 1, own = arr(c.stacks).filter((x) => num(x) !== null), from = Math.min(...own), to = Math.max(...own), others = besides(c), chosen = c.you || !c.players || c.players.includes('solver')
+  const c = { ...FALLBACK, ...obj(config) }, one = c.you || c.tables === 1, own = arr(c.stacks).filter((x) => num(x) !== null), from = Math.min(...own), to = Math.max(...own), others = besides(c), used = c.you || !c.players || c.players.includes('solver')
   const parts = [c.you ? '1 table with you in seat 1' : plural(c.tables, 'table'), KIND[c.mode] || DASH, whole(c.seats) + ' players' + (one ? '' : ' each') + (others.length ? ' (' + listed(others) + ')' : '')]
   parts.push((c.mode === 'cash' ? 'buy-in of ' : 'stacks of ') + (own.length ? large(from) + (to > from ? ' to ' + large(to) : '') : num(c.stackBB) === null ? DASH : large(c.stackBB)) + ' BB')
   if (c.mode === 'tournament') {
@@ -41,7 +41,7 @@ export function describe(config) {
   }
   if (c.mode === 'cash') parts.push(c.straddle && c.seats > 3 && 'with a straddle', c.rake > 0 && c.rake + '% rake' + (c.rakeCap > 0 ? ' up to ' + c.rakeCap + ' BB' : ''), c.refill === 'always' && 'filled up before every hand')
   if (c.mode === 'practice') parts.push(STAGES[stageIn(c)])
-  parts.push(c.ante === 'none' ? 'no ante' : c.ante === 'big' && c.mode !== 'cash' && 'the big blind pays the ante', chosen && { '5.40': 'solver 5.40', '5.39': 'the old way of deciding' }[c.solver])
+  parts.push(c.ante === 'none' ? 'no ante' : c.ante === 'big' && c.mode !== 'cash' && 'the big blind pays the ante', used && { '5.40': 'solver 5.40', '5.39': 'the old way of deciding' }[c.solver])
   if (c.adapt === 'off' ? adjusts({ ...c, adapt: 'normal' }) : adjusts(c)) parts.push({ off: 'without adjusting to the players', careful: 'adjusting carefully', quick: 'adjusting quickly', own: 'adjusting with your own numbers' }[c.adapt])
   return parts.filter(Boolean).join(', ')
 }
@@ -193,7 +193,7 @@ export function createSetup({ tell, goTo, online, began }) {
   $('players-same').addEventListener('click', () => { const [first, ...others] = free(); for (const p of others) p.field.value = first.field.value; changed() })
 
   // the own numbers of a stage: prizes, and groups of players at other tables
-  const stagePrizes = Array.from({ length: MOST_PLACES }, (_, i) => cell('stage-prize-' + (i + 1), place(i), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'stage-sum stage-problem' })); $('stage-prizes').append(...stagePrizes.map((p) => p.node))
+  const stagePrizes = Array.from({ length: MOST_PLACES }, (_, i) => cell('stage-prize-' + (i + 1), place(i), { min: 0, max: 100, placeholder: '%', 'aria-describedby': 'stage-sum stage-problem' })); $('stage-prizes').append(...stagePrizes.map((p) => { comma(p.field); return p.node }))
   let stagePlaces = 3, stageWas = 'none'
   const groups = []
   function addGroup({ players, stackBB }) {
@@ -241,7 +241,7 @@ export function createSetup({ tell, goTo, online, began }) {
     const kind = $('stage').value, mixed = besides(c).length > 0, own = { stacks: !!c.stacks, levels: c.mode === 'tournament' && c.blinds === 'own', prizes: c.mode === 'tournament' && c.payouts === 'own' }, many = c.mode === 'tournament' && ['rising', 'turbo'].includes(c.blinds)
     for (const node of document.querySelectorAll('#setup [data-only]')) show(node, node.dataset.only.split(' ').includes(c.mode))
     for (const node of document.querySelectorAll('#setup [data-you]')) show(node, node.dataset.you === (c.you ? 'yes' : 'no'))
-    show($('players-hint'), !c.players || !c.you || c.seats > 1); show($('players'), !!c.players); show($('players-tools'), !!c.players); picks.forEach((p, i) => show(p.node, i < c.seats && !(c.you && i === 0))); show($('adapt-line'), adjusts({ ...c, adapt: 'normal' })); show($('adapt-own'), c.adapt === 'own'); show($('stage-own'), kind === 'own')
+    show($('players'), !!c.players); show($('players-tools'), !!c.players); picks.forEach((p, i) => show(p.node, i < c.seats && !(c.you && i === 0))); show($('adapt-line'), adjusts({ ...c, adapt: 'normal' })); show($('adapt-own'), c.adapt === 'own'); show($('stage-own'), kind === 'own')
     stagePrizes.forEach((p, i) => show(p.node, i < stagePlaces)); able($('stage-add'), stagePlaces < MOST_PLACES); able($('stage-less'), stagePlaces > 1); able($('group-add'), groups.length < MOST_GROUPS)
     groups.forEach((g, i) => { g.count.id = 'stage-players-' + (i + 1); g.stack.id = 'stage-stack-' + (i + 1); attr(g.count, 'aria-label', 'Group ' + (i + 1) + ', players'); attr(g.stack, 'aria-label', 'Group ' + (i + 1) + ', big blinds of each'); attr(g.away, 'aria-label', 'Remove group ' + (i + 1)) })
     show($('tables-line'), !c.you); show($('next-open'), !c.you && c.tables !== 1); show($('stack-same'), !own.stacks); show($('stack-each'), own.stacks); show($('stacks'), own.stacks); show($('hands-line'), many); show($('levels'), own.levels); show($('prizes'), own.prizes); show($('prizes-tools'), own.prizes); show($('straddle-hint'), c.seats < 4)
@@ -264,7 +264,7 @@ export function createSetup({ tell, goTo, online, began }) {
     for (const w of loud ? wrong : []) { const id = EXPLAINED.find(([begins]) => w.at.startsWith(begins))[1]; if (!said.has(id)) said.set(id, w.text) }
     for (const [, id] of EXPLAINED) { put($(id), said.get(id)); show($(id), said.has(id)) }
     for (const field of $('setup').querySelectorAll('input[type=number]')) attr(field, 'aria-invalid', loud && wrong.some((w) => w.at === field.id) ? 'true' : null)
-    put($('setup-what'), waits || (wrong.length ? 'Please correct the number marked above.' : describe(config) + ', ' + SPEED[config.speed] + (config.seed === null ? '.' : ', the cards of number ' + config.seed + '.')))
+    put($('setup-what'), waits || (wrong.length ? wrong[0].at === 'stage' ? 'Please change what is explained above.' : 'Please correct the number marked above.' : describe(config) + ', ' + SPEED[config.speed] + (config.seed === null ? '.' : ', the cards of number ' + config.seed + '.')))
     return { config, wrong }
   }
   /** Something was chosen or typed. */
