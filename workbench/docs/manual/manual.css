@@ -6,24 +6,25 @@
 * { box-sizing: border-box; }
 html { font: 10.2pt/1.48 "Liberation Sans", Arial, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; counter-reset: chapter; }
-section { break-before: page; }
-section:first-of-type { break-before: auto; }
+section, .new-page { break-before: page; } section:first-of-type, section.goes-on { break-before: auto; } h3.new-page { margin-top: 0; }
 h1, h2, h3, p, ul, ol, dl, figure, table { margin: 0; }
 h2 { counter-increment: chapter; font: 700 21pt/1.2 "Liberation Sans", Arial, sans-serif; margin-bottom: 5mm; padding-bottom: 2.5mm; border-bottom: .6mm solid var(--gold-light); }
 h2::before { content: counter(chapter) "  "; color: var(--gold); }
-h2.plain { counter-increment: none; } h2.plain::before { content: none; }
+h2.plain { counter-increment: none; } h2.plain::before { content: none; } h2:not(:first-child) { margin-top: 11mm; break-after: avoid; }      /* a short chapter goes on below the one before it */
+.want { font-size: 11.6pt; color: #3d4860; margin-bottom: 3.6mm; break-after: avoid; }      /* what the reader wants to do, at the beginning of every chapter */
 h3 { font: 700 13pt/1.3 "Liberation Sans", Arial, sans-serif; margin: 6.5mm 0 2mm; break-after: avoid; }
 p { margin-bottom: 2.8mm; orphans: 3; widows: 3; }
 ul { margin: 0 0 3mm; padding-left: 5.5mm; } ul li { margin-bottom: 1.2mm; }
-b { font-weight: 700; }
+b { font-weight: 700; } a { color: inherit; text-decoration: none; }
 kbd { font: 600 8.8pt/1 "Liberation Sans", Arial, sans-serif; border: .25mm solid #aab3c4; border-bottom-width: .6mm; border-radius: 1mm; padding: .4mm 1.4mm .3mm; background: #fff; white-space: nowrap; }
 code, pre { font: 9pt/1.4 "JetBrains Mono", monospace; } pre { background: var(--panel); border: .25mm solid var(--line); border-radius: 1.5mm; padding: 2.5mm 3mm; margin: 0 0 3mm; }
 figure { margin: 4mm 0 4.5mm; break-inside: avoid; position: relative; }
 figure img { display: block; width: 100%; border-radius: 1.8mm; border: .3mm solid var(--line); }
-figure.half { width: 62%; margin-left: auto; margin-right: auto; } figure.small { width: 43%; margin-left: auto; margin-right: auto; } figure.smaller { width: 88%; margin-left: auto; margin-right: auto; }
+figure.half { width: 62%; margin-left: auto; margin-right: auto; } figure.small { width: 33%; margin-left: auto; margin-right: auto; } figure.nearly { width: 90%; margin-left: auto; margin-right: auto; } figure.most { width: 80%; margin-left: auto; margin-right: auto; }
 figure:has([data-marks=start-page]) { padding-top: 3.6mm; }      /* room for the circles at the upper edge, or a page break cuts them */
-figcaption { font-size: 8.8pt; color: var(--muted); margin-top: 1.6mm; }
-.picture { position: relative; }
+figcaption { font-size: 8.8pt; color: var(--muted); margin-top: 1.6mm; } .no-picture { background: #dde2ea; height: 60mm; display: grid; place-items: center; border-radius: 1.8mm; }
+.beside { display: grid; grid-template-columns: 78mm 1fr; gap: 6mm; align-items: start; margin: 4mm 0 4.5mm; break-inside: avoid; } .beside.wide { grid-template-columns: 102mm 1fr; } .beside > figure { margin: 0; } .beside > :last-child > :last-child { margin-bottom: 0; }      /* a tall or narrow picture with its words beside it */
+.picture { position: relative; } .beside .mark { width: 5.4mm; height: 5.4mm; margin: -2.7mm 0 0 -2.7mm; font-size: 8pt; line-height: 4.4mm; }
 .mark { position: absolute; width: 6.2mm; height: 6.2mm; margin: -3.1mm 0 0 -3.1mm; border-radius: 50%; background: var(--gold-light); color: #1d1505; border: .5mm solid #fff; box-shadow: 0 0 0 .3mm #1d1505; font: 700 9pt/5.2mm "Liberation Sans", Arial, sans-serif; text-align: center; }
 ol.steps, ol.legend { list-style: none; counter-reset: step; padding: 0; margin: 0 0 4mm; }
 ol.steps > li, ol.legend > li { counter-increment: step; position: relative; padding: .5mm 0 0 9.5mm; margin-bottom: 2.4mm; min-height: 6.4mm; break-inside: avoid; }
@@ -33,12 +34,18 @@ ol.legend > li { margin-bottom: 1.5mm; } ol.legend > li::before { background: va
 .note.warn { background: #fdf0ef; border-color: var(--red); }
 .plain-table { width: 100%; border-collapse: collapse; margin: 3mm 0 4.5mm; font-size: 9.8pt; }
 .plain-table th { text-align: left; font-weight: 700; background: var(--dark); color: #fff; }
-.plain-table th, .plain-table td { padding: 2mm 2.8mm; vertical-align: top; border-bottom: .25mm solid var(--line); } .plain-table tr { break-inside: avoid; }
-.plain-table td:first-child { width: 31%; } .plain-table .alarm td { background: #fdf0ef; } .trouble td:first-child { width: 32%; }
+.plain-table th, .plain-table td { padding: 2mm 2.8mm; vertical-align: top; border-bottom: .25mm solid var(--line); } .plain-table tr { break-inside: avoid; } .plain-table tr:has(th) { break-after: avoid; }
+.plain-table td:first-child { width: 31%; } .plain-table .alarm td { background: #fdf0ef; } .trouble { font-size: 9.4pt; line-height: 1.38; } .trouble td:first-child { width: 32%; }
 dl { margin-bottom: 3mm; } dt { font-weight: 700; margin-top: 1.7mm; break-after: avoid; } dd { margin: 0; }
+dl.words { columns: 2; column-gap: 8mm; font-size: 9.6pt; line-height: 1.42; } dl.words dt { margin-top: 0; } dl.words dd { margin-bottom: 1.9mm; break-inside: avoid; }
+.four td:nth-child(odd) { width: 17%; } .four td:nth-child(even) { width: 33%; } .beside .plain-table { margin: 0; } .beside .plain-table td:first-child { width: 38%; }
+.narrow td:first-child { width: 14%; font-weight: 700; } .narrow td:nth-child(2) { width: 40%; }
+.word { font-weight: 700; } .word::before { content: ""; display: inline-block; width: 2.8mm; height: 2.8mm; border-radius: 50%; margin-right: 2mm; } .word.best::before { background: #2f9e63; } .word.fine::before { background: #8fbf5a; } .word.small::before { background: #e3b23c; } .word.mistake::before { background: #e07b39; } .word.big::before { background: #c0303c; }
+.fold { color: #3b63c4; } .call { color: #1f8a52; } .raise { color: #c25a16; }
 .colophon { margin: 5mm 0 0; color: var(--muted); font-size: 9pt; }
 .cover { height: 257mm; display: flex; flex-direction: column; align-items: center; text-align: center; background: var(--dark); color: #e8ecf4; border-radius: 3mm; padding: 26mm 12mm 12mm; }
 .cover .logo { width: 27mm; } .cover .title { font: 700 33pt/1.1 "Liberation Sans", Arial, sans-serif; margin: 7mm 0 2mm; } .cover .subtitle { font-size: 16pt; color: var(--gold-light); margin: 0; }
 .cover-picture { width: 100%; margin: 14mm 0 auto; } .cover-picture img { border-color: #233049; } .cover .version { color: #a9b4c8; margin: 0; }
-#toc { list-style: none; padding: 0; margin: 0 0 8mm; } #toc li { display: flex; align-items: baseline; gap: 2mm; padding: 2mm 0; border-bottom: .25mm solid var(--line); font-size: 11.4pt; }
-#toc a { color: inherit; text-decoration: none; display: contents; } #toc .n { width: 9mm; color: var(--gold); font-weight: 700; } #toc .p { margin-left: auto; color: var(--muted); }
+#toc { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 7mm 10mm; padding: 0; margin: 0 0 9mm; } #toc ol { list-style: none; padding: 0; margin: 1.5mm 0 0; } #toc b { font-size: 12.4pt; }
+#toc ol li { display: flex; align-items: baseline; gap: 1.5mm; padding: 1.7mm 0; border-bottom: .25mm solid var(--line); font-size: 10.6pt; }
+#toc a { display: contents; } #toc .n { width: 7mm; color: var(--gold); font-weight: 700; } #toc .p { margin-left: auto; color: var(--muted); }
