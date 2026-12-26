@@ -142,8 +142,8 @@ class SimTable {
     return { hands, ...trust, seats: this.t.players.slice(0, this.config.seats).map((p, seat) => {
       const { version, style } = this.sits(seat), manner = this.config.you && seat === 0 ? { plays: 58, folds: 41 } : MANNER[style || version] || {}, decisions = Math.round(hands * 1.7) + seat, strange = Object.keys(manner).length > 0, met = this.watching.some((i) => i !== seat)      // met: somebody adjusts to this player, and nobody does to themselves
       const traits = Object.fromEntries(Object.entries(USUAL).map(([name, usual], k) => {
-        const n = Math.round(decisions * { plays: 0.6, folds: 0.4, calls: 0.4, size: 0.25 }[name] || decisions), unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
-        return [name, { did, usual, z, counts: met && strange && Math.abs(z) > trust.z && n >= trust.least, decisions: n }]
+        const n = Math.round(decisions * { plays: 0.6, folds: 0.4, calls: 0.4, size: 0.25 }[name] || decisions), most = Math.ceil(n * 0.8), unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
+        return [name, { did, usual, z, counts: met && strange && Math.abs(z) > trust.z && most >= trust.least, decisions: n, most }]
       }))
       const used = Object.values(traits).some((x) => x.counts), needed = { 2.5: 98.8, 1.5: 86.6, 0.75: 54.7 }[trust.z] ?? 86.6
       return { seat, position: this.positions[seat] || null, hands, decisions, loose: { wild: 0.92, random: 0.95 }[style] ?? 0.48, used, sure: used ? 99.9 : one(needed * (strange ? decisions / (decisions + 20) : 0.1)), needed, traits }

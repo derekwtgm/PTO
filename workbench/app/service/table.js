@@ -188,8 +188,8 @@ class GameTable {
   known() {
     const { hands = 0, seats = [] } = this.habits || {}, { z, least } = (this.habits && this.#trust) || { z: null, least: null }
     return { hands, z, least, seats: seats.flatMap((x, seat) => {
-      if (!x) return []; const { seen, traits, ...told } = x, used = this.#used(seat), decisions = behind(seen)
-      return [{ seat, position: this.positions[seat] || null, ...told, used, traits: Object.fromEntries(Object.entries(traits).map(([name, t]) => [name, { ...t, counts: used && t.counts, decisions: decisions[name] }])) }]
+      if (!x) return []; const { seen, traits, ...told } = x, used = this.#used(seat), from = behind(seen)
+      return [{ seat, position: this.positions[seat] || null, ...told, used, traits: Object.fromEntries(Object.entries(traits).map(([name, t]) => [name, { ...t, counts: used && t.counts, ...from[name] }])) }]
     }) }
   }
 

@@ -234,8 +234,14 @@ function checkRead(reply, id, { build, players, seen }) {
   })
 }
 
-/** How many decisions stand behind each of the six numbers. seen: what is known about a player. "Calls 100 of 100 times" can come from a single one, so whoever shows these numbers must show this as well. */
-const behind = (seen) => Object.fromEntries(TRAITS.map((name) => [name, Math.round((KINDS[name] ? KINDS[name].flatMap((k) => seen.slice(1 + 4 * k, 5 + 4 * k)) : seen.slice(121, 123)).reduce((n, x) => n + x, 0) / 1000)]))
+/**
+ * How many decisions stand behind each of the six numbers, and how many of them are of the same kind at most: { decisions, most }. seen: what is known about a player. "Calls 100 of 100 times" can come from a single one,
+ * and the solver uses a number only when it has seen enough decisions of one kind (Trust::least). So whoever shows these numbers must show this as well.
+ */
+const behind = (seen) => Object.fromEntries(TRAITS.map((name) => {
+  const all = (list) => list.reduce((n, x) => n + x, 0), kinds = KINDS[name] ? KINDS[name].map((k) => all(seen.slice(1 + 4 * k, 5 + 4 * k))) : seen.slice(121, 123)
+  return [name, { decisions: Math.round(all(kinds) / 1000), most: Math.round(Math.max(...kinds) / 1000) }]
+}))
 
 /** The same as check541() for an answer of solver 5.40. */
 function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {

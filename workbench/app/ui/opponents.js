@@ -74,12 +74,12 @@ const TRAIT = {
 const VISIBLE = 2, LIKELY = 2.5, CLEAR = 4, ANY_CARDS = 0.75
 /** How sure a difference is, in words. z: so many standard errors, which one single decision can make large. So two more have a say: whether it was seen often enough, and how sure the solver is that this player plays differently at all, in percent. */
 export const sureness = (z, sure, enough = true) => { const x = Math.abs(num(z) ?? 0), all = num(sure) ?? 0; return !enough ? 'seen too seldom' : x >= CLEAR && all >= 95 ? 'clear' : x >= LIKELY && all >= 80 ? 'probably not chance' : 'can be chance' }
-/** What a player does more or less than usual, the clearest first: [{ key, text, numbers, sure, used }]. A small difference is told only when the solver uses it. player: { traits, sure }; least: so many decisions the setting asks for, for the size half as many raises. */
+/** What a player does more or less than usual, the clearest first: [{ key, text, numbers, sure, used }]. A small difference is told only when the solver uses it. player: { traits, sure }; least: so many decisions of the same kind the setting asks for, for the size half as many raises. */
 export function differences(player, least = 0) {
   return Object.entries(TRAIT).flatMap(([key, [more, less]]) => {
-    const { did, usual, z, counts, decisions } = obj(obj(obj(player).traits)[key]), sure = num(z), n = num(decisions), size = key === 'size'
+    const { did, usual, z, counts, decisions, most } = obj(obj(obj(player).traits)[key]), sure = num(z), n = num(decisions), size = key === 'size', asked = size ? Math.max(3, Math.floor(least / 2)) : least, alike = num(most) ?? n, enough = n === null || alike >= asked
     if (sure === null || num(did) === null || num(usual) === null || Math.abs(sure) < (counts === true ? VISIBLE / 2 : VISIBLE)) return []
-    return [{ key, z: sure, text: sure > 0 ? more : less, numbers: (size ? whole(did) + '% of the usual size' : whole(did) + ' of 100 times, usual ' + (usual < 1 ? 'less than 1' : whole(usual))) + (n === null ? '' : ', from ' + plural(n, size ? 'bet' : 'decision')), sure: sureness(sure, obj(player).sure, n === null || n >= (size ? Math.max(3, Math.floor(least / 2)) : least)), used: counts === true }]
+    return [{ key, z: sure, text: sure > 0 ? more : less, numbers: (size ? whole(did) + '% of the usual size' : whole(did) + ' of 100 times, usual ' + (usual < 1 ? 'less than 1' : whole(usual))) + (n === null ? '' : ', from ' + plural(n, size ? 'bet' : 'decision') + (enough || n < asked ? '' : ', at most ' + whole(alike) + ' of one kind')), sure: sureness(sure, obj(player).sure, enough), used: counts === true }]
   }).sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
 }
 
@@ -88,7 +88,7 @@ const needed = (x) => num(x.needed) === null ? null : Math.ceil(x.needed)
 /** How sure the solver is that a player plays differently, and from when on it adjusts. */
 const certainty = (x) => {
   const from = needed(x), yes = x.used === true; if (num(x.sure) === null || from === null) return ''
-  return !yes && x.sure >= x.needed ? 'The solver is sure enough that this player plays differently, but it has not seen any habit often enough to use it.'
+  return !yes && x.sure >= x.needed ? 'The solver is sure enough that this player plays differently, but it does not use any habit yet: each was seen too seldom, or the difference is too small.'
     : 'The solver is ' + (yes ? x.sure >= 99.5 ? 'more than 99' : Math.max(Math.floor(x.sure), from) : Math.min(Math.floor(x.sure), from - 1)) + '% sure ' + (yes ? '' : 'so far ') + 'that this player plays differently. It adjusts from ' + from + '% on.'
 }
 
@@ -119,7 +119,7 @@ export class Known {
     const who = adjusting(this.config), rival = (x) => who.some((i) => i !== x.seat), rivals = seats.filter(rival), used = rivals.filter((x) => x.used === true).length, helps = who.length === 1 && who[0] === this.you      // rival: somebody adjusts to this player, and nobody does to themselves; helps: only the help for the user adjusts
     show(this.problem, this.failed === true); put(this.problem, this.failed ? 'This could not be read. The app tries again after the next hand.' : '')
     put(this.about, !this.data ? '' : !hands ? 'Nothing yet. The solver looks at every finished hand.' : plural(hands, 'finished hand') + (hands === 1 ? ' counts' : ' count') + '. Usual is what the solver has learned to do in the same places. ' + (helps ? 'No solver that adjusts plays here. Only the help for you and the look back on your decisions use this: they adjust to ' : 'It adjusts to ') + (used ? used + ' of ' + plural(rivals.length, who.length > 1 ? 'player' : 'opponent') : 'nobody yet')
-      + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it ' + (from === null ? '' : 'must be ' + from + '% sure that a player plays differently, and ') + 'needs at least ' + plural(least, 'decision') + ' of a kind') + '.')
+      + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it ' + (from === null ? '' : 'must be ' + from + '% sure that a player plays differently, and ') + 'needs at least ' + plural(least, 'decision') + ' of one kind, for example against a raise before the flop') + '.')
     keyed(this.list, seats, (x) => x.seat, () => {
       const name = el('b'), kind = el('span'), count = el('span', { class: 'many' }), note = el('p', { class: 'hint' }), list = el('ul')
       return { node: el('li', {}, el('div', { class: 'who' }, name, kind, count), list, note), name, kind, count, note, list }
