@@ -36,7 +36,7 @@ async function both({ wire, reply }, review = reviewed) {
  * 'capped' (the strategy that it has learned does it itself now and then, so it costs a small mistake at most), 'likely' or 'sure' (a loss, also of what the solver often does, when it is too large). */
 const CAPPED = /But the strategy that the solver has learned .*, so no more than a small mistake is counted\./
 const claimOfPage = (words) => /nothing better/.test(words) ? 'best' : /looked just as good/.test(words) ? 'equal' : /such a difference can be chance|the solution is not exact enough to tell/.test(words) ? 'chance' : CAPPED.test(words) ? 'capped' : /^By the estimate alone/.test(words) ? 'often' : /probably not by chance|but that is not certain/.test(words) ? 'likely' : /Estimated loss: [\d.,]+(\sBB|% of the prizes)\.($| The solver (takes your choice most often|often takes your choice too), but here its own calculation speaks against it\.$)/.test(words) ? 'sure' : words
-const claimOfLibrary = ({ words, sure }) => /no other choice is worth more/.test(words) ? 'best' : /no clear difference/.test(words) ? 'chance' : CAPPED.test(words) ? 'capped' : /plays it both ways/.test(words) ? 'often' : sure
+const claimOfLibrary = ({ words, sure }) => /no other choice is worth more/.test(words) ? 'best' : /no clear difference/.test(words) ? 'chance' : CAPPED.test(words) ? 'capped' : /^Good: .* seems to be worth/.test(words) ? 'often' : sure
 
 /** Compares the two for a list of answers. Returns how often each claim was made with each way of calculating, and for how many choices the older rule said something else. */
 async function compare(answers) {

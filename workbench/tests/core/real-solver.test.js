@@ -68,7 +68,7 @@ for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats:
     const most = Math.max(...hint.choices.map((c) => c.share)); assert.equal(hint.choices.find((c) => c.type === hint.type && c.amount === hint.amount).share, most)
     for (const c of hint.choices) assert.ok(c.type === 'raise' ? turn.canRaise && c.amount >= turn.minRaiseTo && c.amount <= turn.maxRaiseTo : c.amount === 0 && (c.type === 'call') === (turn.callAmount > 0 && c.type !== 'fold'), JSON.stringify([c, turn]))
     // in turn: what the solver would do, an odd raise, to call or check, all-in, to give up
-    const odd = turn.minRaiseTo + 7, easy = { type: turn.canCheck ? 'check' : 'call', amount: 0 }, way = [{ type: hint.type, amount: hint.amount }, turn.canRaise && odd < turn.maxRaiseTo ? { type: 'raise', amount: odd } : easy, easy, easy, mine.length % 10 === 4 && turn.canRaise ? { type: 'raise', amount: turn.maxRaiseTo } : easy, turn.canCheck ? easy : { type: 'fold', amount: 0 }][mine.length % 6]
+    const odd = turn.minRaiseTo + Math.max(9, Math.ceil(turn.minRaiseTo / 25)), easy = { type: turn.canCheck ? 'check' : 'call', amount: 0 }, way = [{ type: hint.type, amount: hint.amount }, turn.canRaise && odd < turn.maxRaiseTo ? { type: 'raise', amount: odd } : easy, easy, easy, mine.length % 10 === 4 && turn.canRaise ? { type: 'raise', amount: turn.maxRaiseTo } : easy, turn.canCheck ? easy : { type: 'fold', amount: 0 }][mine.length % 6]
     s.act({ ...at, ...way }); mine.push({ hand, way, hint, most: turn.canRaise ? turn.maxRaiseTo : null }); await new Promise(setImmediate)
   }
   s.stop(); clean(game)

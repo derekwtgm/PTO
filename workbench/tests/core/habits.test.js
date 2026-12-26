@@ -37,6 +37,15 @@ test('only a player to whom somebody else adjusts is told as used: never the onl
   const told = (config) => { const g = game({ seats: 4, adapt: 'own', adaptZ: 0, adaptLeast: 1, ...config }); hands(g, 3); assert.ok(g.habits.seats.slice(0, 4).every((x) => x.used), 'everybody is watched'); const { seats } = g.known(), used = seats.filter((x) => x.used).map((x) => x.seat); assert.deepEqual(g.view().habits.used, used); assert.deepEqual(seats.filter((x) => Object.values(x.traits).some((t) => t.counts)).map((x) => x.seat), used, 'and no number of the others counts'); return used }
   assert.deepEqual(told({ players: ['solver', 'calls', 'wild', '5.40'] }), [1, 2, 3], 'one solver and three others'); assert.deepEqual(told({ solver: '5.40', players: ['wild', 'solver', '5.41', 'calls'] }), [0, 1, 3])
   assert.deepEqual(told({ you: true, players: ['solver', 'calls', 'wild', '5.40'] }), [1, 2, 3], 'only the help for the user adjusts'); assert.deepEqual(told({ you: true, players: ['solver', 'solver', 'wild', 'calls'] }), [0, 1, 2, 3], 'the solver adjusts to the user'); assert.deepEqual(told({}), [0, 1, 2, 3], 'four solvers')
+  // whoever is out of a tournament adjusts to nobody until the next one begins: the only solver that is left has no sign then. When all of them are out, everything stays as it was
+  for (const you of [false, true]) {
+    const met = { both: 0, one: 0, none: 0 }
+    for (let seed = 1; seed < 9; seed++) {
+      const g = game({ mode: 'tournament', seats: 4, stackBB: 10, blinds: 'turbo', levelHands: 2, adapt: 'own', adaptZ: 0, adaptLeast: 1, you, players: ['solver', 'calls', 'solver', 'wild'] }, { seed })
+      for (let n = 0; n < 30; n++) { hands(g, 1); const { seats, habits: { used } } = g.view(), left = [0, 2].filter((i) => !seats[i].out); met[['none', 'one', 'both'][left.length]]++; assert.deepEqual(used, left.length === 1 ? [0, 1, 2, 3].filter((i) => i !== left[0]) : [0, 1, 2, 3], JSON.stringify([you, seed, g.handNo, left])); assert.deepEqual(g.known().seats.filter((x) => x.used).map((x) => x.seat), used) }
+    }
+    assert.ok(met.both > 10 && met.one > 10 && met.none > 0, JSON.stringify(met))
+  }
 })
 
 test('with every number stands how many decisions it comes from, and how many of them are of the same kind', () => {

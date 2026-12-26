@@ -31,6 +31,18 @@ test('the usual raises are those of the tables of the app: possible, rising, in 
   assert.deepEqual(sizes('flop', [0, 0], 600, 0, 250, 500), ['½ pot=300', '¾ pot=450'], 'below the least and almost all-in are left out'); assert.deepEqual(sizes('flop', [0, 0], 10, 0, 100, 5000), []); assert.deepEqual(sizes('flop', [0, 0], 7, 0, 2, 200, 2), ['⅓ pot=2', '½ pot=4', '¾ pot=5', 'Pot=7', '1½ pot=11'], 'with small blinds in whole chips')
 })
 
+test('a button for a part of the pot sends what the solver bets for this part, in every pot and with all blinds, although the two round in another way', () => {
+  // the solver has a twentieth of a big blind as its smallest step (amounts() in solver/river541.hpp), the page a tenth. So the one can be 4.15 BB, which the page writes as 4.2, and the other one 4.1
+  const { sameBet, inBlinds } = require('../../app/service/decision.js'), PARTS = { '½ pot': 0.5, '¾ pot': 0.75, Pot: 1, '1½ pot': 1.5 }; let count = 0, written = 0
+  for (const bb of [2, 10, 30, 50, 100, 150, 250, 400, 1000]) for (let pot = 2 * bb; pot < 60 * bb; pot += Math.max(1, Math.trunc(bb / 40))) for (const currentBet of [0, 2 * bb]) {
+    const unit = Math.max(1, Math.trunc(bb / 20)), legal = { minRaiseTo: bb + currentBet, maxRaiseTo: 1000 * bb }, view = { seat: 0, bb, currentBet, rows: [[1000 * bb, 0, 0, 0], [1000 * bb, 0, 0, 0]], legal }
+    for (const [words, chips] of T.sizesOf({ street: 'flop', pot, toCall: currentBet, bb, players: [{ bet: 0 }, { bet: currentBet }], legal })) if (plain(words) in PARTS) {
+      const own = Math.trunc((currentBet + PARTS[plain(words)] * (pot + currentBet)) / unit + 0.5) * unit; count++; if (inBlinds(chips, bb) !== inBlinds(own, bb)) written++; assert.ok(sameBet(chips, own, view), [bb, pot, currentBet, words, chips, own].join(' '))
+    }
+  }
+  assert.ok(count > 10000 && written > count / 10, count + ' ' + written)
+})
+
 test('the columns of the progress: when there are too many days, weeks, months or years take their place, and nothing is left out', () => {
   const day = (n) => new Date(Date.UTC(2024, 0, 1) + n * 864e5).toISOString().slice(0, 10), some = (...list) => list.map(([n, decisions, score, loss]) => ({ day: day(n), decisions, score, loss })), of = (l) => { const c = T.columnsOf(l); return [c.name, c.list.length, c.list.reduce((a, x) => a + x.decisions, 0)] }
   assert.deepEqual([[], some([5, 3, 90, 10]), some([0, 1, 50, 0], [91, 1, 50, 0]), some([0, 1, 50, 0], [92, 1, 50, 0]), some([0, 1, 50, 0], [643, 1, 50, 0]), some([0, 1, 50, 0], [644, 1, 50, 0]), some([0, 1, 50, 0], [2799, 1, 50, 0]), some([0, 1, 50, 0], [2800, 1, 50, 0]), some([0, 1, 50, 0], [40000, 1, 50, 0])].map(of), [['day', 0, 0], ['day', 1, 3], ['day', 92, 2], ['week', 14, 2], ['week', 92, 2], ['month', 22, 2], ['month', 92, 2], ['year', 8, 2], ['year', 92, 1]])

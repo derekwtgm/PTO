@@ -153,11 +153,12 @@ class GameTable {
     if (Object.hasOwn(STYLES, who)) return { version: NEWEST, style: who }
     return { version: ableWith(who === 'solver' ? solver : who, this.t.bankroll) }
   }
-  /** The seats for which 5.41 adjusts to the others: where it plays, and that of the user, whom it helps. Older versions cannot, and practice opponents never do. */
+  /** The seats for which 5.41 adjusts to the others: where it plays, and that of the user, whom it helps. Older versions cannot, and practice opponents never do. Whoever is out of the tournament adjusts to nobody, as long as somebody is left who does. */
   #adjusting() {
-    const { seats, solver, players } = this.config
-    return Array.from({ length: seats }, (_, i) => i).filter((i) => (i === this.you || !players || players[i] === 'solver' ? solver : players[i]) === NEWEST)
+    const { seats, solver, players } = this.config, all = Array.from({ length: seats }, (_, i) => i).filter((i) => (i === this.you || !players || players[i] === 'solver' ? solver : players[i]) === NEWEST), left = all.filter((i) => !this.#out(i))
+    return left.length ? left : all
   }
+  #out(seat) { return this.handNo > 0 && this.t.players[seat].cards.length === 0 && this.t.players[seat].stack === 0 }
   #adjusts() { return this.#adjusting().length > 0 }
   /** Does somebody adjust to this player? Everybody is watched, but nobody adjusts to themselves: what is known about the only 5.41 at a table is used by nobody. */
   #used(seat) { return this.habits.seats[seat]?.used === true && this.#adjusting().some((i) => i !== seat) }
@@ -394,7 +395,7 @@ class GameTable {
     const v = { hand: this.handNo, revision: t.revision, street: playing || this.result ? (t.street === 'ready' ? 'preflop' : t.street) : 'preflop', board: t.board.slice(),
       pot: this.pot, sb: t.blinds.sb, bb: t.blinds.bb, ante: t.blinds.ante, anteType: this.config.ante, straddle: this.#straddle, dealer: t.dealer, actor: playing ? t.actor : -1, you: this.you,
       seats: t.players.slice(0, n).map((p, i) => ({ seat: i, position: positions[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0,
-        out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: p.cards.length && hidden(p, i) ? null : p.cards.slice(), last: this.#last[i] })),
+        out: this.#out(i), cards: p.cards.length && hidden(p, i) ? null : p.cards.slice(), last: this.#last[i] })),
       decision: this.decision && this.you === null ? shown(this.decision) : null, actions: this.actions.map((a) => this.you !== null && playing ? { ...a, ms: null } : a),      // the time tells whether a decision was close
       result: this.result, tournament: null, cash: null, habits: this.habits && { hands: this.habits.hands, used: this.habits.seats.flatMap((x, seat) => this.#used(seat) ? [seat] : []) } }
     if (this.#session) {

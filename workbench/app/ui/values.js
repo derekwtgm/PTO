@@ -18,10 +18,10 @@ export function lay(node, cards, face = 'dark') { const key = arr(cards).join();
 export const aboutOf = (x, size, more = {}) => ({ size: num(size) ?? 100, bet: str(obj(x).street) !== 'preflop' && obj(obj(x).legal).canCheck === true, raise: obj(obj(x).legal).canRaise === true, most: num(obj(obj(x).legal).maxRaiseTo), ...more })
 
 const isIt = (c, a) => c.type === a.type && (c.type !== 'raise' || c.amount === a.amount)
-/** The choice of an answer that an action means. A raise that is only rounded in another way, or that nobody can pay in full, is the same bet as one of the solver's own, and then the answer names it only once. */
+/** The choice of an answer that an action means. A raise that is only rounded in another way, or that nobody can pay in full, is the same bet as one of the solver's own, and then the answer names it only once. When two such raises were asked about, one of them gives it its name, so the other one can be twice as far away as that rule allows (nearly() in app/service/decision.js). */
 function meant(list, a, size) {
   const exact = a && list.find((c) => isIt(c, a)); if (exact || a?.type !== 'raise') return exact || null
-  const far = (c) => Math.abs(c.amount - a.amount), nearest = (l) => l.reduce((x, c) => (!x || far(c) < far(x) ? c : x), null), raises = list.filter((c) => c.type === 'raise'); return nearest(raises.filter((c) => bb(c.amount, size) === bb(a.amount, size))) || nearest(raises.filter((c) => c.amount < a.amount))
+  const far = (c) => Math.abs(c.amount - a.amount), nearest = (l) => l.reduce((x, c) => (!x || far(c) < far(x) ? c : x), null), raises = list.filter((c) => c.type === 'raise'); return nearest(raises.filter((c) => far(c) <= Math.max(a.amount / 15, size * 0.15))) || nearest(raises.filter((c) => c.amount < a.amount))
 }
 const value = (x, prize) => (prize ? two(x) : signed(x)), unitOf = (prize) => (prize ? ' % of the prizes' : BB)
 /** The choice in the middle of a sentence: "to call", "to bet 3.0 BB" */
