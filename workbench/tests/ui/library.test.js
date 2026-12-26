@@ -190,7 +190,7 @@ ui('hands from a text: what was added, what was there already, what could not be
   await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.says('.library-add .note', '1 hand was added.'); assert.equal(await d.page.locator('.left-out li').count(), 0); assert.equal(await d.$('add-text').inputValue(), '')
   await d.page.fill('#add-text', '\n\n .\n'); d.f.library.read = () => ({}); await d.page.click('#add-send'); await d.says('.library-add .note', 'No hand was found in this text.'); assert.notEqual(await d.$('add-text').inputValue(), ''); assert.equal(await d.$('add-show').isVisible(), false); delete d.f.library.read
   d.f.library.refuse['POST /api/library/import'] = 'The library is full. Delete hands that you do not need any more.'; await d.page.click('#add-send'); await d.says('#add-problem', 'The library is full.'); await d.says('.library-add .problem', 'The library is full.'); d.f.library.refuse = {}
-  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); assert.match((await rows(d))[0], /Added from a text/)
+  await d.page.fill('#add-text', 'hand'); await d.page.click('#add-send'); await d.page.click('#add-show'); await counts(d, 68); assert.equal(await d.$('library-sort').inputValue(), 'added'); await d.says('.hand-list li:first-child', 'Added from a text')
 })
 
 ui('what the user should know about hands from a text stands under the result, once for each kind, also for several files', { scene: 'library' }, async (d) => {

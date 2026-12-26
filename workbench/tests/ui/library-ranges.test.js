@@ -14,7 +14,8 @@ const open = async (d) => { await d.tab('library'); await d.page.click('label:ha
 /** The square as the page shows it: name -> [filled how high in percent, number in the field] for every hand that is in the range */
 const filled = (d) => d.page.locator('.range-square .combo').evaluateAll((l) => Object.fromEntries(l.filter((c) => c.getAttribute('aria-selected') === 'true').map((c) => [c.querySelector('b').textContent, [parseFloat(c.querySelector('i').style.height), c.querySelector('small').textContent]])))
 const names = async (d) => Object.keys(await filled(d)).sort(), text = (d) => d.$('range-text').inputValue(), expand = (t) => { const r = readRange(t); return M.KINDS.filter((k) => r.classes[k.h] > 0).map((k) => k.name).sort() }
-const written = (d, t) => d.page.waitForFunction((x) => document.querySelector('#range-text').value === x, t), posted = (d, name) => d.f.requests.filter((r) => r.name === 'POST /api/library/range/' + name).map((r) => r.body)
+/** The field says this, and the square shows it too: a text that was typed stands in the field before the app has read it. */
+const written = (d, t) => d.page.waitForFunction(([x, l]) => document.querySelector('#range-text').value === x && [...document.querySelectorAll('.range-square .combo[aria-selected=true] b')].map((b) => b.textContent).sort().join() === l, [t, expand(t).join()]), posted = (d, name) => d.f.requests.filter((r) => r.name === 'POST /api/library/range/' + name).map((r) => r.body)
 const type = async (d, t) => { await d.page.fill('#range-text', t); await d.page.locator('#range-text').blur() }
 /** The answers of an address wait until the test lets them go, as on a very busy computer. */
 const hold = (d, what) => { const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (req.url.includes(what)) await gate; return real(req, res) }; return () => { d.f.answer = real; free() } }

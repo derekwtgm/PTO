@@ -243,7 +243,7 @@ class Library {
 }
 
 /** Waits until something is true in the stand-in. */
-const until = async (f) => { for (const end = Date.now() + 15000; !f(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error('Not reached: ' + f) }
+const until = async (f) => { for (const end = Date.now() + 15000; !(await f()); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error('Not reached: ' + f) }
 /** Waits until the page "Study library" has written nothing for a moment, so that everything it has asked for has arrived, also on a slow machine. */
 const still = (d) => d.page.evaluate(() => new Promise((r) => { let timer; const done = () => { watch.disconnect(); r() }, again = () => { clearTimeout(timer); timer = setTimeout(done, 400) }, watch = new MutationObserver(again); watch.observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }); again() }))
 
