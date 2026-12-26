@@ -5,7 +5,7 @@
 const { LABELS } = require('../../engine/position-map.js'), { GROUPS } = require('./marks.js'), judging = require('./judge.js'), S = require('./scenarios.js'), { UserError } = require('../errors.js')
 
 const ENOUGH = 30                        // decisions in a part, and outside of it, before anything is said about it
-const CLEAR = 2.5                        // so many standard errors a part must be worse than the rest. About 25 parts are looked at, and one that is only unlucky should hardly ever be among the weak ones
+const CLEAR = 3                          // so many standard errors a part must be worse than the rest. About 25 parts are looked at, and one that was only unlucky should hardly ever be among the weak ones: measured, that is so in 1 to 3 of 100 looks
 const WEAKEST = 3, REST = 10             // parts in the reply; ms of work before the tables have their turn
 const OWN = ['you', 'import']            // where hands come from whose hero is the user
 const cut = (x, digits = 1) => x === null ? null : Math.round(x * 10 ** digits) / 10 ** digits
@@ -23,8 +23,10 @@ function numbers(list) {
 /** The judged decisions of the user in a reviewed hand of the library. */
 function ofHand(hand) {
   const own = hand.players.find((p) => p.seat === hand.hero), blind = own && S.isBlind(own.position); if (!own || !Array.isArray(hand.review?.decisions)) return []
-  return hand.review.decisions.filter((d) => d.seat === hand.hero && d.word && Number.isFinite(d.score) && Number.isFinite(d.lossBB)).map((d) => ({ at: hand.playedAt, kind: hand.kind, position: own.position, street: d.street, stack: S.depthOf(own.before, hand.bb),
-    pot: S.beforeFlop(hand.actions.slice(0, d.step).filter((a) => a.street === 'preflop'), hand.hero, { blind, early: d.street === 'preflop' }).pot, word: d.word, score: d.score, lossBB: d.lossBB, source: 'hands' }))
+  return hand.review.decisions.filter((d) => d.seat === hand.hero && hand.actions[d.step] && d.word && Number.isFinite(d.score) && Number.isFinite(d.lossBB)).map(({ step, word, score, lossBB }) => {
+    const { street } = hand.actions[step], { pot } = S.beforeFlop(hand.actions.slice(0, step).filter((a) => a.street === 'preflop'), hand.hero, { blind, early: street === 'preflop' })
+    return { at: hand.playedAt, kind: hand.kind, position: own.position, street, stack: S.depthOf(own.before, hand.bb), pot, word, score, lossBB, source: 'hands' }
+  })
 }
 
 /** The parts in which the user is clearly weaker than in all others, the weakest first. By the score, because it counts what was lost against the size of the pot: on the river pots are larger, and so is what can be lost. */
