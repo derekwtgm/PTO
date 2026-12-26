@@ -129,4 +129,5 @@ test('a release build has the real manual', { skip: trial && 'this is a test bui
   const manual = privacy.openPdf(read(program, 'User Manual.pdf')).toString('latin1')
   assert.ok(!manual.includes('PLACEHOLDER'))
   assert.ok(manual.length > 100000)
+  assert.ok(manual.includes('/Title (' + require('../../tools/release.js').titled(JSON.parse(read(program, 'app/build.json')))), 'the manual of this milestone and solver')
 })

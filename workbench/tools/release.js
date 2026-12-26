@@ -32,12 +32,19 @@ function placeholder() {
   return out + 'xref\n0 6\n0000000000 65535 f \n' + at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + table + '\n%%EOF\n'
 }
 
+/** How the title of the manual for a program begins. info: its build.json. docs/manual/build.js compares the text of the manual with the same names and gives the PDF this title. */
+const titled = ({ name, version, milestone, solver }) => name + ' ' + version + ', milestone ' + milestone + ', solver ' + solver.version + ' - '
+
 function texts(program, manual) {
   const text = fs.readFileSync(path.join(ROOT, 'installer/readme-first.txt'), 'utf8')
   if (/[^\r\n\x20-\x7e]/.test(text)) fail('installer/readme-first.txt must be plain ASCII, so that every editor shows it correctly')
   put(path.join(program, README), text.replace(/\r?\n/g, '\r\n'))
   const pdf = manual === '-' ? placeholder() : fs.readFileSync(manual)
   if (!pdf.toString('latin1', 0, 5).startsWith('%PDF-')) fail('The manual is not a PDF file: ' + manual)
+  if (manual !== '-') {
+    const title = titled(JSON.parse(fs.readFileSync(path.join(program, 'app/build.json'), 'utf8')))
+    if (!pdf.includes('/Title (' + title)) fail('The manual belongs to another program. The title of the PDF must begin with "' + title + '": ' + manual)
+  }
   put(path.join(program, MANUAL), pdf)
 }
 
@@ -158,7 +165,7 @@ function sums(folder) {
   put(path.join(folder, 'SHA256SUMS.txt'), names.map((n) => sha256(fs.readFileSync(path.join(folder, n))) + '  ' + n + '\n').join(''))
 }
 
-module.exports = { LAUNCHER, README, MANUAL, REPAIR, parse }
+module.exports = { LAUNCHER, README, MANUAL, REPAIR, parse, titled }
 
 if (require.main === module) {
   const steps = { texts: [texts, 2], launcher: [launcher, 2], lists: [lists, 2], source: [source, 1], identity: [identity, 3], sums: [sums, 1] }
