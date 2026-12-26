@@ -206,8 +206,10 @@ ui('a button answers at once, cannot be pressed twice, and a refusal is told in 
 })
 
 ui('a double click on what begins, continues or ends play is sent once, and it presses nothing that comes into the place of the button', { size: { width: 1280, height: 720 } }, async (d) => {
-  // as Windows reports it: the second press at the same place has the count 2. The new state follows 200 ms after the answer of the app.
-  const twice = async (where, gap) => { const b = await d.page.locator(where).first().boundingBox(), n = d.posts().length; await d.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); for (const clickCount of [1, 2]) { await d.page.mouse.down({ clickCount }); await d.page.mouse.up({ clickCount }); if (clickCount === 1) await d.page.waitForTimeout(gap) } await d.page.waitForTimeout(400); return d.posts().slice(n) }
+  // as Windows reports it: the second press at the same place has the count 2, and both have the time at which the button was pressed, however busy the computer is. The new state follows 200 ms after the answer of the app.
+  const cdp = await d.context.newCDPSession(d.page), press = async (x, y, clickCount, timestamp) => { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount, timestamp }) }
+  const twice = async (where, gap) => { const b = await d.page.locator(where).first().boundingBox(), n = d.posts().length, at = [b.x + b.width / 2, b.y + b.height / 2]; await d.page.mouse.move(...at); const from = Date.now() / 1000; await press(...at, 1, from); await d.page.waitForTimeout(gap); await press(...at, 2, from + gap / 1000); await d.page.waitForTimeout(400); return d.posts().slice(n) }
+  await d.page.evaluate(() => { window.presses = []; addEventListener('click', (e) => window.presses.push([e.detail, e.timeStamp]), true) })
   const calm = async (where, message = 0) => { assert.equal(await d.$('leave-box').isVisible(), false, where + ' asks whether the app should be closed'); assert.equal(await d.page.locator('#notes .message').count(), message, where); assert.equal(await d.page.locator('#notes [data-tone=bad]').count(), 0, where) }
   for (const gap of [30, 90, 150, 280, 420]) {
     await d.scene('idle'); assert.deepEqual(await twice('#setup-start', gap), ['/api/session/start'], 'Start, ' + gap); await calm('Start, ' + gap); assert.equal(await d.$('detail').isVisible(), false, 'Start, ' + gap + ': no table is opened')
@@ -218,6 +220,7 @@ ui('a double click on what begins, continues or ends play is sent once, and it p
     await d.scene('playing', { tables: 2 }); await d.page.click('#grid .table-name >> nth=0'); assert.deepEqual(await twice('.holdrow .btn', gap), ['/api/table/hold'], 'Hold, ' + gap); await calm('Hold, ' + gap)
     assert.deepEqual(await twice('.detail .held .btn', gap), ['/api/table/release'], 'Continue of a table, ' + gap); await calm('Continue of a table, ' + gap); await d.page.click('.detail-back')
   }
+  const presses = await d.page.evaluate(() => window.presses), apart = presses.flatMap(([count, at], i) => (count === 2 ? [Math.round(at - presses[i - 1][1])] : [])); assert.deepEqual([...new Set(apart)], [30, 90, 150, 280, 420], 'the page saw double clicks of these lengths')
   // presses that follow each other more slowly are two presses, also at the same place
   await d.scene('emergency'); const b = await d.page.locator('#notes .message .btn').first().boundingBox(); await d.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await d.page.waitForTimeout(600); await d.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); assert.equal(await d.$('leave-box').isVisible(), true)
 })
@@ -343,13 +346,13 @@ ui('ten tables at five states a second: only what changed is written, and the pa
   await d.page.evaluate(() => { window.seen = 0; new MutationObserver((l) => { window.seen += l.length }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }) })
   for (const page of ['play', 'performance', 'library', 'repair', 'help']) { await d.tab(page); await d.drawn(); await d.page.evaluate(() => { window.seen = 0 }); for (let i = 0; i < 5; i++) { d.f.rev++; d.f.push(); await d.drawn() }; assert.equal(await d.page.evaluate(() => window.seen), 0, page + ': the same state was written again') }
   await d.tab('play'); d.f.advance(1); d.f.push(); await d.drawn(); t.diagnostic('one step of ten tables changes ' + await d.page.evaluate(() => window.seen) + ' places')
-  // top speed for four seconds
-  const cdp = await d.context.newCDPSession(d.page); await cdp.send('Performance.enable'); const measure = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
+  // top speed for four seconds. What counts is the time of the processor, not that of the clock: other programs on a busy computer are not the fault of the page.
+  const cdp = await d.context.newCDPSession(d.page); await cdp.send('Performance.enable', { timeDomain: 'threadTicks' }); const measure = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
   d.f.setSpeed('max'); let states = 0; const push = d.f.push; d.f.push = function () { states++; return push.call(this) }; d.f.run()
   await d.page.evaluate(() => { window.gap = 0; let last = performance.now(); const go = (now) => { window.gap = Math.max(window.gap, now - last); last = now; requestAnimationFrame(go) }; requestAnimationFrame(go) })
   const a = await measure(); await d.page.waitForTimeout(4000); const b = await measure(), busy = (b.TaskDuration - a.TaskDuration) / (b.Timestamp - a.Timestamp), gap = await d.page.evaluate(() => window.gap)
   t.diagnostic(states + ' states in 4 s; the page was busy ' + (busy * 100).toFixed(0) + '% of the time, ' + ((b.TaskDuration - a.TaskDuration) / states * 1000).toFixed(1) + ' ms for each state; longest time between two pictures ' + gap.toFixed(0) + ' ms')
-  assert.ok(states >= 14, 'only ' + states + ' states'); assert.ok(busy < 0.5, 'busy ' + busy)
+  assert.ok(states >= 14, 'only ' + states + ' states'); assert.ok(busy < 0.3, 'busy ' + busy)
 })
 
 ui('a long session does not make the page grow', { scene: 'playing', tables: 10 }, async (d, t) => {

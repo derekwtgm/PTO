@@ -136,7 +136,7 @@ export function createSeat({ online, replay }) {
   function drawHelp(now, size) {
     const ready = now.state === 'ready', choices = arr(now.choices).map(obj).map((c) => ({ ...c, chosen: c.type === now.type && (c.amount || 0) === (now.amount || 0) }))
     put(helpTitle, ready ? 'The solver would ' + wouldDo(now, size, now.type === 'raise' && now.amount >= turn.maxRaiseTo, isBet()) : 'What would the solver do?')
-    put(helpText, ready ? 'It takes this most often here. It sees only what you see, and its numbers are estimates.' : now.state === 'asking' ? 'The solver is thinking. It plays this hand to its end some thousand times.' : str(now.text, 'The solver could not answer. Please try again.'))
+    put(helpText, ready ? 'It takes this most often here. It sees only what you see, and its numbers are estimates.' : now.state === 'asking' ? 'The solver is thinking. It estimates what each choice is worth.' : str(now.text, 'The solver could not answer. Please try again.'))
     show(helpChoices.node, ready); show(helpFacts.node, ready); if (!ready) return
     helpFacts.origin(now, namer(positions())); helpChoices.update({ id: key, street: table.street, choices, evUnit: now.evUnit, learned: now.learned }, table, { allInAt: turn.maxRaiseTo, word: 'taken most often' })
   }
