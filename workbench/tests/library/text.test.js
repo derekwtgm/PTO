@@ -3,7 +3,7 @@
 // with its line and the reason. Hands as texts, as the app's own file and as a table, and all of that read again.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
 const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { FORMS, money } = require('./forms.js'), { play } = require('../core/hands.js'), { nobody } = require('../core/numbers.js')
-const T = require(path.join(LIBRARY, 'text.js')), H = require(path.join(LIBRARY, 'hands.js')), { Store } = require(path.join(LIBRARY, 'store.js')), { complete } = require(path.join(LIBRARY, 'walk.js')), { createLibrary } = require(path.join(LIBRARY, 'index.js'))
+const T = require(path.join(LIBRARY, 'text.js')), H = require(path.join(LIBRARY, 'hands.js')), { Store } = require(path.join(LIBRARY, 'store.js')), { complete, begin, strength } = require(path.join(LIBRARY, 'walk.js')), { createLibrary } = require(path.join(LIBRARY, 'index.js'))
 
 const read = (text) => [...T.read(text)], one = (text) => { const list = read(text); assert.equal(list.length, 1, JSON.stringify(list.map((x) => x.reason))); assert.ok(list[0].made, 'line ' + list[0].line + ': ' + list[0].reason); return { ...list[0].made.hand, ...list[0].about, line: list[0].line } }
 const open = (o = {}) => { const log = [], lib = createLibrary({ dir: folder('library'), log: (t) => log.push(t), ...o }); return Object.assign(lib, { log, hands: lib.parts.hands, ask: (address, x) => lib.routes[address](typeof x === 'string' ? new URLSearchParams(x) : x) }) }
@@ -235,7 +235,7 @@ test('what cannot be used is refused: the line and the reason', () => {
   for (const [base, line, other, at, words] of [
     [CASH, 1, head('Omaha Pot Limit'), 1, /not Texas hold'em/], [CASH, 1, head("5 Card Omaha Hold'em No Limit"), 1, /not Texas hold'em/], [CASH, 1, head('Razz Limit'), 1, /not Texas hold'em/], [CASH, 1, head("6+ Hold'em No Limit"), 1, /not Texas hold'em/], [CASH, 1, head('No Limit'), 1, /not Texas hold'em/], [CASH, 1, head("Hold'em Pot Limit"), 1, /not no-limit/], [CASH, 1, head("Hold'em Limit"), 1, /not no-limit/], [CASH, 1, head("Hold'em FL"), 1, /not no-limit/],
     [CASH, 3, 'Seat 1: alice', 3, /chips of this player cannot be read/], [CASH, 4, 'Seat 1: bob ($98.20 in chips)', 4, /two players at this seat/], [CASH, 4, 'Seat 2: bob ($0 in chips)', 4, /has no chips/],
-    [CASH, 7, null, 1, /Nobody pays the small blind/], [CASH, 8, null, 1, /Nobody pays the big blind/], [CASH, 7, 'alice: posts small & big blinds $1.50', 7, /missed blind/], [CASH, 8, ['bob: posts big blind $1', 'carol: posts big blind $1'], 9, /More than one player pays this blind/], [CASH, 8, ['bob: posts big blind $1', 'carol: posts dead blind $1'], 9, /missed blind/], [CASH, 7, 'alice: posts $0.50', 7, /not clear what this player pays/],
+    [CASH, 7, null, 1, /Nobody pays the small blind/], [CASH, 8, null, 1, /Nobody pays the big blind/], [CASH, 7, 'alice: posts small & big blinds $1.50', 7, /missed blind/], [CASH, 8, ['bob: posts big blind $1', 'carol: posts dead blind $1'], 9, /missed blind/], [CASH, 7, 'alice: posts $0.50', 7, /not clear what this player pays/],
     [CASH, 2, "Table 'x' 6-max Seat #2 is the button", 7, /first player after the dealer button/], [CASH, 8, ['bob: posts big blind $1', 'carol: posts straddle $2'], 9, /straddle is not possible/], [CASH, 8, ['bob: posts big blind $1', 'bob: posts the ante $0.10', 'alice: posts the ante $0.10'], 1, /carol pays nothing as an ante here, but \$0\.10 would be right/],
     [CASH, 11, 'carol: raises $0.50 to $1.50', 11, /carol cannot raise to \$1\.50 here: possible is from \$2 to \$103\./], [CASH, 11, 'carol: raises $200 to $300', 11, /carol cannot raise to \$300/], [CASH, 11, 'carol: checks', 11, /carol cannot check here: \$1 must be called/], [CASH, 11, 'bob: folds', 11, /turn of carol here, not of bob/], [CASH, 11, null, 11, /turn of carol here, not of alice/], [CASH, 11, 'carol: raises $2 to $3 and is all-in', 11, /all-in in the text, but would have \$100 left/],
     [CASH, 12, 'alice: calls $3.50', 12, /alice calls \$3\.50, but \$2\.50 would be right/], [CASH, 13, null, 13, /flop comes too early: it is the turn of bob/], [CASH, 14, null, 14, /cards of the flop are missing|flop/], [CASH, 14, '*** FLOP *** [7c 8h Kx]', 14, /cards of the flop cannot be read/], [CASH, 14, '*** FLOP *** [7c 7c Ks]', 14, /cards of the flop cannot be read/], [CASH, 14, ['*** FLOP *** [7c 8h Ks]', '*** FLOP *** [7c 8h Ks]'], 15, /comes too early/], [CASH, 14, '*** FLOP *** [7c 8h Ah]', 14, /same card is in this hand twice/], [CASH, 26, 'carol: shows [Ah Qs] (high card)', 26, /same card is in this hand twice/], [CASH, 10, 'Dealt to alice [Ah Ah]', 10, /same card is in this hand twice/],
@@ -272,6 +272,92 @@ test('hands of the engine in six wordings: the same hand is read from all of the
     })
     assert.ok(unknown < list.length / 12, form + ': ' + unknown + ' of ' + list.length)
   }
+})
+
+/** A cash game in which somebody pays a blind out of turn, as many programs write it. more: the lines with these blinds; then the play. */
+const LATE = (more, play, carl = 100) => `Hand #55: Hold'em No Limit ($0.50/$1.00 USD) - 2024/01/15 20:15:30 ET
+Table 'x' 6-max Seat #1 is the button
+Seat 1: ann ($100 in chips)
+Seat 2: bob ($100 in chips)
+Seat 3: eve ($100 in chips)
+Seat 4: dan ($100 in chips)
+Seat 5: carl ($${carl} in chips)
+bob: posts small blind $0.50
+eve: posts big blind $1
+${more}
+*** HOLE CARDS ***
+${play}`
+
+test('a blind that is paid out of turn: the big one counts as a bet, a missed small one only lies in the pot, and nothing else about the hand changes', () => {
+  const BOTH = 'carl: posts small & big blinds $1.50', free = (pot) => `dan: folds\ncarl: checks\nann: folds\nbob: folds\neve: checks\n*** FLOP *** [2c 7d 9h]\neve: checks\ncarl: bets $2\neve: folds\nUncalled bet ($2) returned to carl\ncarl collected $${pot} from pot\n*** SUMMARY ***\nTotal pot $${pot} | Rake $0`
+  const parts = (text) => { const [x] = read(text); assert.ok(x.made, x.reason); return { ...x.made.hand, notes: x.notes, about: x.about } }, posts = (h) => h.posts.map((p) => [p.seat, p.live, p.dead])
+  // a newcomer pays a big blind: whoever has paid it can check; the words differ, the sum says what it is
+  for (const [more, pot, live, dead] of [['carl: posts big blind $1', '2.50', 100, 0], ['carl: posts $1', '2.50', 100, 0], ['carl: posts big blind $1 out of position', '2.50', 100, 0], ['carl: posts missed blind $1', '2.50', 100, 0], [BOTH, '3', 100, 50], ['carl: posts big blind + dead [$1.50 USD].', '3', 100, 50], ['carl: posts dead blind [$0.50 + $1]', '3', 100, 50], ['carl: posts a dead small blind of $0.50\ncarl: posts a big blind of $1', '3', 100, 50], ['carl: posts small blind $0.50 and big blind $1', '3', 100, 50]]) {
+    const h = parts(LATE(more, free(pot))); assert.deepEqual(posts(h), [[4, live, dead]], more); assert.equal(story(h), 'UTG f, CO x, BTN f, SB f, BB x | 2c7d9h: BB x, CO r200, BB f'); assert.equal(won(h), 'CO ' + Math.round(pot * 100)); assert.deepEqual([h.pot, h.players[4].blind, h.players[4].ante, h.players[4].stack], [150 + live + dead + 200, live, dead, 10000 - live - dead + Math.round(pot * 100)]); assert.deepEqual(h.notes.map((x) => x[0]), ['late']); assert.match(h.notes[0][1], SENTENCE)
+  }
+  // only the small one was missed: the player must still call the whole big blind. The first of two who pay a small blind is not always the one whose turn it is
+  const called = `dan: folds\ncarl: calls $1\nann: folds\nbob: folds\neve: checks\n*** FLOP *** [2c 7d 9h]\neve: checks\ncarl: bets $2\neve: folds\nUncalled bet ($2) returned to carl\ncarl collected $3 from pot`
+  for (const text of [LATE('carl: posts small blind $0.50', called), LATE('carl: posts the dead blind $0.50', called), LATE('', called).replace('bob: posts small', 'carl: posts small blind $0.50\nbob: posts small').replace('\n\n', '\n')]) { const h = parts(text); assert.deepEqual(posts(h), [[4, 0, 50]]); assert.equal(story(h), 'UTG f, CO c, BTN f, SB f, BB x | 2c7d9h: BB x, CO r200, BB f'); assert.equal(won(h), 'CO 300'); assert.deepEqual([h.players[1].blind, h.players[4].blind], [50, 0]) }
+  // the same with the big one, also when the button lies at an empty seat
+  for (const seat of [1, 6]) { const h = parts(LATE('', free('2.50')).replace('eve: posts big', 'carl: posts big blind $1\neve: posts big').replace('\n\n', '\n').replace('Seat #1', 'Seat #' + seat)); assert.deepEqual([posts(h), h.dealer, won(h)], [[[4, 100, 0]], 0, 'CO 250']) }
+  // everybody folds: what was not called is counted from the bet, without the dead chips
+  const all = parts(LATE(BOTH, 'dan: folds\ncarl: raises $3 to $4\nann: folds\nbob: folds\neve: folds\nUncalled bet ($3) returned to carl\ncarl collected $3 from pot')); assert.equal(won(all), 'CO 300'); assert.equal(all.players[4].stack, 10150)
+  // all-in for less, with a side pot: the dead chips lie in the main pot, which the one who has paid them wins
+  const short = parts(LATE(BOTH, `dan: raises $2 to $3\ncarl: raises $1.50 to $4.50 and is all-in\nann: calls $4.50\nbob: folds\neve: folds\ndan: calls $1.50\n*** FLOP *** [2c 7d 9h]\ndan: bets $10\nann: calls $10\n*** TURN *** [2c 7d 9h] [Jc]\ndan: checks\nann: checks\n*** RIVER *** [2c 7d 9h Jc] [4s]\ndan: checks\nann: checks\n*** SHOW DOWN ***\ndan: shows [Kd Kh] (a pair of Kings)\nann: shows [Qd Qh] (a pair of Queens)\ndan collected $20 from side pot\ncarl: shows [As Ad] (a pair of Aces)\ncarl collected $15.50 from main pot\n*** SUMMARY ***\nTotal pot $35.50 Main pot $15.50. Side pot $20. | Rake $0`, 5))
+  assert.equal(won(short), 'UTG 2000, CO 1550'); assert.deepEqual(short.players.map((p) => p.stack), [8550, 9950, 9900, 10550, 1550]); assert.equal(short.actions.at(1).allIn, true)
+  // not enough chips for it: the big blind comes first
+  for (const [chips, more, live, dead] of [[1.2, 'carl: posts small & big blinds $1.20 and is all-in', 100, 20], [0.8, 'carl: posts big blind $0.80 and is all-in', 80, 0], [0.3, 'carl: posts dead small blind $0.30 and is all-in', 0, 30]]) assert.deepEqual(posts(parts(LATE(more, 'dan: folds\nann: folds\nbob: folds\n*** NOT FINISHED ***', chips))), [[4, live, dead]], more)
+  // what cannot be right is refused as before
+  const wrong = (text, line, words) => { const [x] = read(text); assert.ok(!x.made, words.source); assert.match(x.reason, words); assert.match(x.reason, REASON); assert.equal(x.line, line, x.reason) }
+  wrong(LATE('carl: posts missed blind $0.70', free('2.20')), 10, /^carl pays \$0\.70 as a missed blind here, but \$1, \$0\.50 or both would be right\.$/); wrong(LATE('carl: posts dead blind $1', free('2.50')), 10, /^carl pays \$1 as a missed blind here, but \$0\.50 would be right\.$/); wrong(LATE('carl: posts big blind $0.50', free('2')), 10, /^carl pays \$0\.50 as a missed blind here, but/); wrong(LATE('carl: posts $3', free('4.50')), 10, /not clear what this player pays/)
+  wrong(LATE('carl: posts big blind $1', called), 13, /carl cannot call here: there is no bet/); wrong(LATE('carl: posts small blind $0.50', free('2')), 13, /carl cannot check here: \$1 must be called/); wrong(LATE(BOTH, free('2.50')), 22, /\$2\.50|does not add up/); wrong(LATE(BOTH, 'dan: folds\ncarl: raises $3 to $4\nann: folds\nbob: folds\neve: folds\nUncalled bet ($3.50) returned to carl\ncarl collected $2.50 from pot'), 17, /\$3 was not called here, not \$3\.50/)
+  wrong(LATE(BOTH, free('3')).replace('bob: posts small blind $0.50\n', ''), 9, /pays a missed blind here, but nobody pays the small blind/); wrong(LATE('bob: posts big blind $1', free('2.50')), 8, /^bob pays \$1\.50 as a blind here, but \$0\.50 would be right\.$/); wrong(LATE('carl: posts the ante and missed blind $1', free('2.50')), 10, /not clear/); wrong(LATE('dan: posts straddle $2\ncarl: posts straddle $2', free('2')), 11, /More than one player pays this blind/)
+  for (const more of ['a: posts big blind 800', 'a: posts small & big blinds 1200']) wrong(TOURNAMENT.replace('*** HOLE CARDS ***', more + '\n*** HOLE CARDS ***'), 17, /More than one player pays this blind/)
+})
+
+/**
+ * Cash hands with such blinds, played by chance: every kind of them, also with antes, a straddle, short stacks and a rake. What everybody has at the end is worked out here once more: a dead chip belongs
+ * to the main pot, whoever has paid it, and is nobody's bet.
+ */
+const lateHands = (count, seed) => Array.from({ length: count }, (_, i) => {
+  const luck = new Luck(seed + i * 7919), shuffled = (list) => list.map((x) => [luck.next(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), seats = shuffled([0, 1, 2, 3, 4, 5, 6, 7]).slice(0, 4 + luck.below(5)).sort((a, b) => a - b), dealer = luck.of(seats), order = [...seats.filter((s) => s > dealer), ...seats.filter((s) => s <= dealer)], deck = shuffled(Array.from({ length: 52 }, (_, c) => c))
+  const ante = luck.below(3) ? 0 : 10, straddle = luck.below(4) ? 0 : 200, before = new Map(seats.map((s) => [s, luck.below(4) ? 1000 + luck.below(9000) : 11 + luck.below(400)])); if (straddle) before.set(order[2], 5000)
+  const free = shuffled(order.slice(straddle ? 3 : 2)).slice(0, 1 + luck.below(3)), posts = free.map((seat) => { const kind = luck.below(3), left = before.get(seat) - ante, live = kind === 1 ? 0 : Math.min(100, left); return { seat, live, dead: kind ? Math.min(50, left - live) : 0 } }).filter((x) => x.live + x.dead)
+  const raw = { sb: 50, bb: 100, ante, anteType: ante ? 'each' : 'none', straddle, dealer, posts, board: [], actions: [], kind: 'cash', players: seats.map((seat) => ({ seat, before: before.get(seat), cards: deck.splice(0, 2) })) }, L = begin(raw), bets = new Map(L.p.map((p, s) => [s, p.bet]))
+  const paid = new Map(seats.map((s) => [s, Math.min(ante, before.get(s))])), add = (s, x) => paid.set(s, paid.get(s) + Math.min(x, before.get(s) - paid.get(s))); add(order[0], 50); add(order[1], 100); if (straddle) add(order[2], 200); let dead = 0; const lost = new Map(); for (const x of posts) { add(x.seat, x.live); dead += x.dead; lost.set(x.seat, x.dead) }
+  while (L.status === 'betting' || L.status === 'awaiting-board') {
+    if (L.status === 'awaiting-board') { const cards = deck.splice(0, raw.board.length ? 1 : 3); L.dealBoard(cards); raw.board.push(...cards); for (const s of seats) bets.set(s, 0); continue }
+    const seat = L.actor, legal = L.legal(), dice = luck.below(10), type = legal.canRaise && dice < 3 ? 'raise' : legal.canCheck ? 'check' : dice < 8 ? 'call' : 'fold', amount = type !== 'raise' ? 0 : luck.below(5) ? Math.min(legal.maxRaiseTo, legal.minRaiseTo + luck.below(300)) : legal.maxRaiseTo; if (seat === posts[0]?.seat) assert.equal(legal.canCheck, L.p[seat].bet === L.currentBet)
+    const x = type === 'raise' ? amount - bets.get(seat) : type === 'call' ? legal.callAmount : 0; bets.set(seat, bets.get(seat) + x); paid.set(seat, paid.get(seat) + x); L.apply({ seat, type, amount }); raw.actions.push({ seat, type, amount })
+  }
+  // side pots by hand
+  const folded = new Set(raw.actions.filter((a) => a.type === 'fold').map((a) => a.seat)), live = seats.filter((s) => !folded.has(s)), end = new Map(seats.map((s) => [s, before.get(s) - paid.get(s) - (lost.get(s) || 0)])), win = new Map(), give = (map, s, x) => map.set(s, (map.get(s) || 0) + x), value = (s) => strength(raw.players.find((p) => p.seat === s).cards, raw.board), pots = []; let last = 0
+  for (const top of [...new Set(paid.values())].sort((a, b) => a - b)) { const all = seats.filter((s) => paid.get(s) >= top), can = all.filter((s) => !folded.has(s)), x = (top - last) * all.length; last = top; if (!x) continue; if (all.length === 1 && can.length) give(end, can[0], x); else if (can.length) pots.push([x, can]); else pots.at(-1)[0] += x }
+  pots[0][0] += dead; const rake = luck.below(2) ? Math.min(300, Math.floor(pots[0][0] / 20)) : 0; pots[0][0] -= rake
+  for (const [x, can] of pots) { const best = live.length > 1 ? Math.max(...can.map(value)) : 0, who = order.filter((s) => can.includes(s) && (live.length === 1 || value(s) === best)); who.forEach((s, k) => give(win, s, Math.floor(x / who.length) + (k < x % who.length))) }
+  for (const [s, x] of win) give(end, s, x); return { raw: { ...raw, rake, winners: [...win].filter(([, x]) => x).map(([seat, amount]) => ({ seat, amount })).sort((a, b) => a.seat - b.seat) }, end }
+})
+
+test('hands with blinds that were paid out of turn, played by chance: the sums, every wording, the text and the file of the app, the replay; no other hand changes', async () => {
+  const list = lateHands(160, 5), lib = open(), hands = []; let both = 0, short = 0, side = 0
+  for (const { raw, end } of list) {
+    const { hand: h } = complete(raw); hands.push(h); assert.deepEqual(h.players.map((p) => p.stack), h.players.map((p) => end.get(p.seat)), JSON.stringify(raw)); assert.equal(h.players.reduce((s, p) => s + p.stack - p.before, 0) + h.rake, 0); both += (h.posts || []).some((x) => x.live && x.dead); short += (h.posts || []).some((x) => h.players.find((p) => p.seat === x.seat).before - x.live - x.dead - raw.ante <= 0); side += h.winners.length > 1
+    assert.equal(h.pot, h.players.reduce((s, p) => s + p.ante + p.blind, 0) + h.actions.reduce((s, a) => s + a.paid, 0)); for (const x of h.posts || []) { const p = h.players.find((y) => y.seat === x.seat); assert.deepEqual([p.blind, p.ante], [x.live, Math.min(p.before, raw.ante) + x.dead]) }
+    // the text and the file of the app: the same hand, with the same id; and it can be shown step by step
+    const about = { kind: 'cash', origin: 'import', hero: h.players[0].seat, playedAt: 1766440000000, unit: { factor: 100, sign: '$' } }, [text] = read(T.writeText({ ...h, ...about }, 7)), [file] = read(JSON.stringify({ ...about, ...h, id: 'x' })); assert.ok(text.made, text.reason); assert.ok(file.made, file.reason)
+    const { id } = lib.hands.take({ ...raw, ...about }), kept = lib.hands.get(id), bare = (x) => ({ ...x, players: x.players.map(({ name, cards, ...p }) => p), winners: x.winners.map(({ hand: y, ...w }) => w), actions: x.actions.map(({ ms, ...a }) => a), text: '' }); assert.deepEqual(plain(bare(text.made.hand)), plain(bare(h))); assert.deepEqual(plain(file.made.hand), plain(h)); assert.deepEqual(kept.posts, h.posts); assert.equal(lib.hands.take(file.about, file.made).id, id)
+    const [first] = lib.hands.frames(kept); assert.equal(first.pot, h.players.reduce((s, p) => s + p.ante + p.blind, 0)); for (const x of h.posts || []) assert.equal(first.seats[x.seat].bet, x.live); lib.hands.summary(kept); lib.hands.steps(kept)
+    if (h.posts) { const { posts, ...without } = raw; let other; try { other = lib.hands.take({ ...without, ...about, winners: null, rake: 0, unfinished: true, actions: [], board: [] }).id } catch (e) { assert.equal(e.code, 'impossible') } const same = lib.hands.take({ ...raw, ...about, winners: null, rake: 0, unfinished: true, actions: [], board: [] }).id; assert.notEqual(other, same, 'the blinds tell two hands apart') }
+  }
+  assert.ok(both > 25 && short > 8 && side > 8, [both, short, side].join())
+  // in the words of several programs, one hand after the other
+  for (const form of ['colon', 'plain', 'places']) {
+    const texts = hands.map((h, i) => FORMS[form]({ ...h, kind: 'cash' }, { names: new Map(h.players.map((p) => [p.seat, 'p' + p.seat])), number: 1000 + i, at: '2024/01/15 20:15:30', money: money({ before: '$', per: 100 }), noise: () => [], hero: null, show: true }).join('\n')), got = read(texts.join('\n\n\n')); let fine = 0; assert.equal(got.length, hands.length)
+    got.forEach(({ made, reason, notes }, i) => { const h = hands[i]; if (!made && /not known how large/.test(reason)) return; assert.ok(made, form + ' ' + reason + '\n' + texts[i]); fine++; assert.deepEqual([made.hand.posts, made.hand.pot, made.hand.rake, made.hand.players.map((p) => [p.seat, p.ante, p.blind, p.stack]), made.hand.actions.map((a) => [a.seat, a.type, a.amount, a.paid])], [h.posts, h.pot, h.rake, h.players.map((p) => [p.seat, p.ante, p.blind, p.stack]), h.actions.map((a) => [a.seat, a.type, a.amount, a.paid])], texts[i]); assert.equal(notes.some((x) => x[0] === 'late'), !!h.posts) }); assert.ok(fine > hands.length * 0.8, form + ' ' + fine)
+  }
+  // a file can say anything about them
+  const h = plain(hands.find((x) => x.posts?.length === 1 && x.posts[0].live && x.posts[0].dead)), [x] = h.posts, blind = h.players.find((p) => p.position === 'BB').seat, reason = (posts) => read(JSON.stringify({ ...h, posts }))[0].reason
+  for (const posts of [[{ ...x, seat: blind }], [{ ...x, seat: 9 }], [{ ...x, live: 70 }], [{ ...x, dead: 100 }], [{ ...x, live: 0, dead: 0 }], [{ ...x, live: -100 }], [{ ...x, live: '100' }], [x, x], [{}]]) assert.equal(reason(posts), 'Somebody pays a missed blind here that cannot be right.', JSON.stringify(posts)); for (const posts of ['x', [null], [1], { a: 1 }, 5]) assert.equal(reason(posts), 'The blinds of this hand cannot be read.'); for (const posts of [undefined, null, []]) assert.match(reason(posts), /cannot|turn|winners got/)
 })
 
 test('the text of the app says the same as another program would write', () => {
@@ -400,7 +486,7 @@ test('a table for a spreadsheet: every cell stays what it is', async () => {
 })
 
 test('a text that was changed by chance: a hand that can have happened, or a reason; never anything else', () => {
-  const luck = new Luck(11), bases = [CASH, TOURNAMENT, ...engine(1).slice(0, 12).map(({ hand: h }, i) => T.writeText({ ...h, playedAt: 1766440000000, hero: h.players[0].seat }, i + 5))]; let hands = 0, refused = 0
+  const luck = new Luck(11), bases = [CASH, TOURNAMENT, LATE('carl: posts small & big blinds $1.50', 'dan: folds\ncarl: raises $3 to $4\nann: calls $4\nbob: folds\neve: folds\n*** FLOP *** [2c 7d 9h]\ncarl: bets $5\nann: folds\nUncalled bet ($5) returned to carl\ncarl collected $10 from pot'), ...engine(1).slice(0, 12).map(({ hand: h }, i) => T.writeText({ ...h, playedAt: 1766440000000, hero: h.players[0].seat }, i + 5))]; let hands = 0, refused = 0
   for (let i = 0; i < 2500; i++) {
     const lines = luck.of(bases).split(/\r?\n/)
     for (let n = 1 + luck.below(3); n > 0; n--) { const at = luck.below(lines.length), to = luck.below(lines.length); switch (luck.below(7)) { case 0: lines.splice(at, 1); break; case 1: lines.splice(to, 0, lines[at]); break; case 2: [lines[at], lines[to]] = [lines[to], lines[at]]; break; case 3: lines[at] = lines[at]?.replace(/\d/, () => String(luck.below(10))); break; case 4: lines[at] = lines[at]?.slice(0, luck.below(lines[at].length + 1)); break; case 5: lines.length = Math.max(1, at); break; default: lines[at] = lines[at]?.replace(/[A-Za-z:$[\]().]/, () => luck.of(['', ' ', ':', '[', ')', '9', 'x'])) } }

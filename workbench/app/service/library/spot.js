@@ -10,6 +10,8 @@ const RANKS = '23456789TJQKA', SUITS = 'cdhs'
 const ANTES = Object.freeze(['none', 'each', 'big'])
 /** What a text does not say about its game, or what somebody who has built a situation has not given, so that nothing can count it. The words stand in "unknown" of a situation, and every answer to it tells the sentence. */
 const UNKNOWN = Object.freeze({ rake: 'The rake of this game is not known and was not counted.', prizes: 'Counted in chips, because the prizes are not known.', chips: 'Counted in chips, because no prizes are given.' })
+/** A hand in which a blind was paid out of turn (walk.js, "posts"). A question to the solver has no place for that, and without it the pot and the hands of this player would be wrong. */
+const LATE = 'In this hand somebody paid an extra blind, because they were new at the table or had missed one. The solver cannot be asked about that, so the hand can be looked at, but not judged.'
 const LIMITS = Object.freeze({ bb: 10000000, chips: 1e9, steps: 400, prizes: 300, others: 10, players: 100000 })
 
 const isInt = Number.isSafeInteger
@@ -166,7 +168,7 @@ function weightsOf(text, who) {
  */
 function fromHand(hand, step, seat) {
   const { players = [], actions = [], rules = {} } = hand, stacks = new Array(SEATS).fill(0)
-  if (!players.every((p) => whole(p.seat, 0, SEATS - 1) && isInt(p.before))) no('The chips of the players are missing in this hand, so it cannot be calculated.', 'no-chips')
+  if (!players.every((p) => whole(p.seat, 0, SEATS - 1) && isInt(p.before))) no('The chips of the players are missing in this hand, so it cannot be calculated.', 'no-chips'); if (hand.posts?.length) no(LATE, 'missed-blind')
   if (!whole(step, 0, actions.length)) no('This hand has no such step.', 'no-step')
   for (const p of players) stacks[p.seat] = p.before
   const hero = seat ?? actions[step]?.seat ?? null, own = players.find((p) => p.seat === hero)?.cards, prizes = rules?.prizes ?? null
@@ -226,4 +228,4 @@ function question(situation, { version = '5.41', seat, against = null, want = nu
   return { ...questions.live(p, { ...o, version }), at: p, missing }
 }
 
-module.exports = { check, money, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES }
+module.exports = { check, money, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES, LATE }

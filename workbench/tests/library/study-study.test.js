@@ -124,6 +124,15 @@ test('the prizes or the rake of a hand are filled in later: a review that began 
   const { id } = await L.call('POST /api/library/answer', { spot: s, taken: { type: 'fold' } }); assert.equal(await changed(id), undefined); rules('aaaaaaaa', none); L.ctx.parts.hands.get = () => null; assert.equal(await changed(cash), undefined); await L.close()
 })
 
+test('a hand in which somebody paid a blind out of turn cannot be judged: every part says why, and the solver is not asked', async () => {
+  const { complete } = require('../../app/service/library/walk.js'), act = (seat, type, amount = 0) => ({ seat, type, amount }), raw = { sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 0, posts: [{ seat: 3, live: 100, dead: 50 }], dealer: 0, unfinished: true, board: [], players: [0, 1, 2, 3].map((seat) => ({ seat, before: 10000, cards: [seat, 20 + seat] })), actions: [act(3, 'check'), act(0, 'raise', 300), act(1, 'fold'), act(2, 'fold'), act(3, 'call')] }
+  const late = { ...HAND({ id: 'dddddddd' }), ...complete(raw).hand, hero: 3 }, S = told(), L = library(S, { hands: [late, HAND()] }), why = /^In this hand somebody paid an extra blind, because they were new at the table or had missed one\. The solver cannot be asked about that, so the hand can be looked at, but not judged\.$/
+  for (const [address, more] of [['spot', {}], ['answer', {}], ['node', {}], ['compare', {}], ['answer', { spot: { rakePercent: 5 } }]]) for (const step of [0, 4]) await assert.rejects(async () => { const x = await L.call('POST /api/library/' + address, { id: 'dddddddd', step, ...more }); if (x.job) await L.finished(x) }, says('missed-blind', why), address)
+  for (const seat of ['hero', 1, 'all']) await assert.rejects(async () => L.finished(await L.call('POST /api/library/review', { ids: ['dddddddd'], seat })), says('no-review', why)); assert.equal(S.asked.length, 0); assert.equal(L.hand('dddddddd').review ?? null, null)
+  // it does not keep other hands from being reviewed
+  const r = await L.finished(await L.call('POST /api/library/review', { ids: ['dddddddd', 'aaaaaaaa'] })); assert.deepEqual(r.hands.map((h) => h.id), ['aaaaaaaa']); assert.equal(r.skipped.length, 1); assert.match(r.skipped[0].reason, why); await L.close()
+})
+
 test('a review with 5.40: four questions for each decision, because it does not tell its error', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }); await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], version: '5.40' })); const { review } = L.hand('aaaaaaaa')
   assert.equal(by(S, '5.40').length, 16); for (const [, list] of Map.groupBy(by(S, '5.40'), (q) => read(q).p.street)) assert.equal(new Set(list.map((q) => read(q).seed)).size, 4); assert.equal(review.version, '5.40'); assert.equal(review.decisions[3].version, '5.40'); assert.equal(review.decisions[3].choices.find((c) => c.chosen).learned, null); assert.match(review.decisions[3].notes.join(), /can hold here comes from solver 5.41/); assert.equal(review.decisions[3].assumed[0].percent, 100, 'of the same solver as the hands beside it'); await L.close()

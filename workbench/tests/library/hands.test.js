@@ -34,6 +34,17 @@ test('a hand of the history is kept as it was played, once, and is still there a
   await assert.rejects(lib.ask('POST /api/library/hand/keep', { session: sessions[0].id, table: 1, hand: 999 }), told('no-hand')); for (const wrong of [{}, { hand: 'x' }, { session: 5, hand: 1 }, { hand: 1, table: 'x' }]) await assert.rejects(lib.ask('POST /api/library/hand/keep', wrong), told('bad-request'))
 })
 
+test('a hand in which somebody paid a blind out of turn: the page gets who has paid how much, and why it cannot be judged', async () => {
+  const lib = open(), raw = (posts, more = {}) => ({ sb: 50, bb: 100, ante: 0, anteType: 'none', straddle: 0, posts, dealer: 0, unfinished: true, board: [], kind: 'cash', origin: 'import', hero: 3, players: [0, 1, 2, 3, 4].map((seat) => ({ seat, before: 10000, cards: seat === 3 ? cards('AhKd') : null })), actions: [], ...more })
+  const said = 'In this hand somebody paid an extra blind, because they were new at the table or had missed one. The solver cannot be asked about that, so the hand can be looked at, but not judged. '
+  for (const [posts, words] of [[[{ seat: 4, live: 100, dead: 0 }], 'CO paid 1.0 BB.'], [[{ seat: 4, live: 0, dead: 50 }, { seat: 3, live: 100, dead: 50 }], 'UTG paid 1.5 BB, of which 0.5 BB only lies in the pot. CO paid 0.5 BB, which only lies in the pot.']]) {
+    const { id } = lib.hands.take(raw(posts)), got = await lib.ask('GET /api/library/hand', 'id=' + id); assert.deepEqual(got.notes, [said + words]); assert.deepEqual(got.hand.posts.map((p) => p.seat), posts.map((p) => p.seat).sort()); assert.equal(got.frames[0].pot, 150 + posts.reduce((s, p) => s + p.live + p.dead, 0))
+    const { id: played } = lib.hands.take(raw(posts, { actions: [{ seat: 3, type: posts.length > 1 ? 'check' : 'call', amount: 0 }] })); await assert.rejects(async () => lib.ask('POST /api/library/scenario/from', { id: played, step: 0 }), (e) => told('missed-blind')(e) && said.trim() === e.message)
+  }
+  // nothing about it stands beside other hands, and their ids are what they always were
+  const { id } = lib.hands.take(raw(undefined)), got = await lib.ask('GET /api/library/hand', 'id=' + id); assert.equal(got.notes, undefined); assert.equal('posts' in got.hand, false); assert.equal(id, keyOf(complete(raw([])).hand).slice(0, 8)); assert.equal(id, '700f0c69')
+})
+
 test('the file that the page History saves can be added too: every hand with its game, its prizes, its rake and the user, as if it was kept there', async () => {
   const STAGE = { mode: 'practice', seats: 5, stackBB: 30, stage: { prizes: [40, 30, 20, 10], others: [{ players: 3, stackBB: 25 }] } }, text = (h) => JSON.stringify(h.exportJson({ app: 'x' }))
   for (const [i, config] of [CASH, TOURNAMENT, MINE, STAGE].entries()) {
