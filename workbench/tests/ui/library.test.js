@@ -154,6 +154,10 @@ ui('files: the chosen hands, or everything the filters show, in three forms', { 
   await d.page.selectOption('#library-origin', 'import'); await counts(d, library.hands.filter((h) => h.origin === 'import').length); const csv = await file('csv'); assert.equal(csv.name, 'EightMax-hands.csv'); assert.deepEqual(csv.ids, library.hands.filter((h) => h.origin === 'import').map((h) => h.id))
   await entry(d, 1).locator('input').check(); const text = await file('text'); assert.equal(text.name, 'EightMax-hands.txt'); assert.deepEqual(text.ids, [csv.ids[1]])
 })
+ui('a file that breaks off in the middle is not saved, and the page says so', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
+  await open(d); await counts(d, 64); let files = 0; d.page.on('download', () => files++); const answer = d.f.answer.bind(d.f), half = (whole) => async (req, res) => { if (!req.url.includes('/library/export')) return answer(req, res); res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="EightMax-hands.json"' }); res.write('{"hands":[\n' + 'x'.repeat(1e5)); setTimeout(() => (whole ? res.end() : res.destroy()), 100) }
+  d.f.answer = half(false); await d.page.click('#library-save-json'); await d.says('#notes', 'The app did not answer. Please try again in a moment.'); await still(d); assert.equal(files, 0); assert.equal(await d.text('.library-tools .fine'), ''); d.f.answer = half(true); await d.page.click('#library-save-json'); await d.says('.library-tools .fine', 'EightMax-hands.json was saved'); await until(() => files === 1); d.f.answer = answer
+})
 
 // ---- hands from a text, the empty library, the page History
 
@@ -257,12 +261,14 @@ ui('a large file is read in parts, each with whole hands; the lines are those of
   // the library changes with every part. The list is not seen now, so it is not asked for again and again: once at the end, and it is right when the user goes back
   const lists = () => d.f.requests.filter((r) => r.name === 'GET /api/library/hands').length, seen = lists(), parts = sent().length; d.f.answer = async (req, res) => { const got = await answer(req, res); if (req.url.endsWith('/import')) { d.f.library.changed(); d.f.push(); await d.page.waitForTimeout(400); d.f.push() } return got }
   await d.page.setInputFiles('#add-file', [{ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from(big) }]); await until(() => sent().length === parts + 3); await d.page.waitForFunction(() => !document.getElementById('add-send').disabled); d.f.answer = answer; await still(d); assert.equal(lists(), seen + 1)
-  d.f.library.changed(); d.f.push(); await d.page.waitForTimeout(400); d.f.push(); await still(d); assert.equal(lists(), seen + 1); await d.page.click('#add-back'); await until(() => lists() === seen + 2); await still(d); await d.page.click('#library-add')
+  d.f.library.changed(); d.f.push(); await d.page.waitForTimeout(400); d.f.push(); await still(d); assert.equal(lists(), seen + 1)
+  clearInterval(d.f.beat); await d.page.click('#add-back'); for (let i = 0; i < 160 && lists() === seen + 1; i++) await d.page.waitForTimeout(25); assert.equal(lists(), seen + 2, 'at once, not only with the next message of the app'); d.f.beat = setInterval(() => d.f.push(), 2000); await still(d); await d.page.click('#library-add')
   // the app says that more of this file is of no use: the library is full, or it is another kind of file
   const real = d.f.library.read, put = (name, times = 1) => d.page.setInputFiles('#add-file', [{ name, mimeType: 'text/plain', buffer: Buffer.from(big.repeat(times)) }]), none = (more) => () => ({ added: 0, same: 0, skipped: [{ line: 1, reason: 'Nothing here.' }], ids: [], ...more })
   d.f.library.read = none({ over: true }); let before = sent().length; await put('full.txt'); await d.says('.library-add .note', '1 part of the text could not be used.'); assert.equal(sent().length, before + 1)
   // a part without any hand is no reason to stop: there can be hands behind it
   before = sent().length; d.f.library.read = (text) => (sent().length === before + 1 ? none()() : real.call(d.f.library, text)); await put('later.txt'); await d.says('.library-add .note', '5 hands were added and 2 parts of the text could not be used.'); assert.equal(sent().length, before + 3); assert.equal(await d.page.locator('#add-problem').isVisible(), false)
+  before = sent().length; d.f.library.read = real; await put('long.txt', 2); await d.says('.library-add .note', '16 hands were added and 2 parts of the text could not be used.'); assert.equal(sent().length, before + 6)
   // but not one hand in 10 MB: the rest is not read, and the page says so
   before = sent().length; d.f.library.read = none(); await put('other.txt', 4); await d.says('#add-problem', 'No hand was found in the first 10 MB of "other.txt", so the rest was not read.'); await d.says('.library-add .note', '5 parts of the text could not be used.'); assert.equal(sent().length, before + 5)
 })
@@ -277,8 +283,9 @@ test('the file of a full library is read without ever holding more than a small 
   // 20,000 hands of 16,000 letters, made when they are read: a file of 320 MB that never stands anywhere
   const N = 20000, SIZE = 16000, HEAD = Buffer.from('{"format":"eightmax-workbench-hands","version":1,"hands":[\n'), END = Buffer.from('\n]}\n'), hand = (i) => ('{"hand":' + String(i).padStart(6, '0') + ',"note":"').padEnd(SIZE - 4, 'x') + '"},\n', size = HEAD.length + N * SIZE - 2 + END.length
   const slice = (from, to) => ({ arrayBuffer: async () => { const out = Buffer.alloc(Math.max(0, Math.min(to, size) - from)); if (from < HEAD.length) HEAD.copy(out, 0, from); for (let i = Math.max(0, Math.floor((from - HEAD.length) / SIZE)); i < N && HEAD.length + i * SIZE < to; i++) { const at = HEAD.length + i * SIZE - from; Buffer.from(hand(i)).copy(out, Math.max(0, at), Math.max(0, -at)) } const end = size - END.length - from; if (end < out.length) END.copy(out, Math.max(0, end), Math.max(0, -end)); return out.buffer.slice(out.byteOffset, out.byteOffset + out.length) } })
-  const seen = []; let next = 0, bytes = 0, n = 0; for await (const part of partsOf({ name: 'full.json', size, slice })) { for (const x of part.text.matchAll(/^\{"hand":(\d{6})/gm)) assert.equal(Number(x[1]), next++); assert.ok(part.bytes <= 2e6); bytes += part.bytes; if (++n % 40 === 0) seen.push(held()) }
-  assert.deepEqual([next, bytes], [N, size]); assert.ok(seen.length >= 4 && Math.max(...seen) - seen[0] < 20e6, 'MB in memory after every 80 MB: ' + seen.map((x) => Math.round(x / 1e6)))
+  const seen = [], all = async () => { let next = 0, bytes = 0, n = 0; for await (const part of partsOf({ name: 'full.json', size, slice })) { for (const x of part.text.matchAll(/^\{"hand":(\d{6})/gm)) assert.equal(Number(x[1]), next++); assert.ok(part.bytes <= 2e6); bytes += part.bytes; if (++n % 40 === 0) seen.push(held()) } return [next, bytes] }
+  assert.deepEqual(await all(), [N, size]); /x/.exec('x'); await new Promise(setImmediate); seen.push(held())      // the last text that was searched stays in memory, so that is a small one now
+  const [, ...later] = seen; assert.ok(later.length >= 4 && Math.max(...later) - later.at(-1) < 60e6, 'MB in memory after every 80 MB, and at the end: ' + seen.map((x) => Math.round(x / 1e6)))      // the first number still has what the tests before this one have left
 })
 
 /** All the parts of a text or of the bytes of a file, without the numbers of the progress, which are checked here. */
@@ -298,6 +305,8 @@ test('more than 4 MB without a new hand: what stands before it is read, then the
   const { partsOf } = await import('../../app/ui/library.js'), ends = async (text, name) => { const seen = []; let e = null; try { for await (const x of partsOf(name ? new File([text], name) : new Blob([text]))) seen.push(x.text.length) } catch (x) { e = x } return [seen, e && [e.code, e.message]] }, hand = 'Hand #1: x\nSeat 1: a\n\n', told = (what, line) => ['too-large', what + ' has more than 4 MB without a line where a new hand begins, from line ' + line + ' on. Divide it there, and add the parts one after the other.']
   assert.deepEqual(await ends('a'.repeat(4000001)), [[], told('This text', 1)]); assert.deepEqual(await ends('a\n'.repeat(3e6), 'x.txt'), [[], told('"x.txt"', 1)]); assert.deepEqual(await ends('a'.repeat(4000000)), [[4000000], null]); assert.deepEqual(await ends('ä'.repeat(2000001)), [[], told('This text', 1)], 'counted in the bytes of a request')
   for (const long of ['a'.repeat(9e6), 'a\n'.repeat(4.5e6)]) assert.deepEqual(await ends(hand.repeat(1500) + 'Hand #2: x\n' + long + '\n\n' + hand, 'x.txt'), [[1500 * hand.length], told('"x.txt"', '4,501')])
+  // a file can have 2 GB, so it is not read to its end before that is told
+  let steps = 0; const huge = { name: 'huge.txt', size: 60e6, slice: (from, to) => ({ arrayBuffer: async () => { steps++; return new Uint8Array(Math.min(to, 60e6) - from).fill(97).buffer } }) }; await assert.rejects(async () => { for await (const x of partsOf(huge)) assert.fail(x.text.length + ' letters') }, { code: 'too-large' }); assert.ok(steps > 60 && steps < 70, steps + ' steps, 61 of them to see how it is written')
   // a file of the app has one hand in each line
   assert.deepEqual(await ends('[\n{"id":"1"},\n{"id":"' + 'b'.repeat(5e6) + '"}\n]', 'x.json'), [[14], told('"x.json"', 3)])
 })
