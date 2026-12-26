@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { SERVICE, folder, until, wait, processes } = require('./helpers.js')
 const { Monitor, parseSmi, smiPlaces, GPU_TEXT } = require(path.join(SERVICE, 'monitor.js'))
 
-const latency = { count: 0, last: null, p50: null, p95: null, max: null, over: 0, late: 0, limit: 1500 }, all = []
+const latency = { count: 0, last: null, p50: null, p95: null, max: null, over: 0, late: 0, lighter: 0, limit: 1500 }, all = []
 function make(script, times = {}) {
   const log = [], file = path.join(folder('smi'), 'nvidia-smi')
   if (script) fs.writeFileSync(file, '#!/bin/sh\n' + script, { mode: 0o755 })

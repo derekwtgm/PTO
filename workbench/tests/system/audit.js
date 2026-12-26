@@ -142,7 +142,7 @@ function add(to, from) {
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), sum = (list) => list.reduce((a, b) => a + b, 0)
 const isCount = (x) => Number.isSafeInteger(x) && x >= 0, isCard = (c) => isCount(c) && c < 52, isList = Array.isArray
 const wellFormed = {
-  decision: (d) => [d.id, d.table, d.hand, d.seat, d.pot, d.bb, d.amount, d.paid].every(isCount) && [d.cards, d.board, d.choices].every(isList) && STREETS.includes(d.street) && typeof d.type === 'string' && (d.ms === null || Number.isFinite(d.ms)) && (d.ms === null || d.tries === undefined || (isCount(d.tries) && Number.isFinite(d.lastMs))) && Number.isFinite(d.time),
+  decision: (d) => [d.id, d.table, d.hand, d.seat, d.pot, d.bb, d.amount, d.paid].every(isCount) && [d.cards, d.board, d.choices].every(isList) && STREETS.includes(d.street) && typeof d.type === 'string' && (d.ms === null || Number.isFinite(d.ms)) && (d.ms === null || d.tries === undefined || (isCount(d.tries) && Number.isFinite(d.lastMs))) && (d.less === undefined || [1, 2].includes(d.less)) && Number.isFinite(d.time),
   hand: (h) => [h.table, h.hand, h.sb, h.bb, h.ante, h.straddle, h.dealer, h.pot, h.rake].every(isCount) && [h.board, h.players, h.actions, h.winners].every(isList) && h.players.length > 1 && h.players.every((p) => [p.seat, p.before, p.ante, p.blind, p.stack].every(isCount) && p.seat < SEATS && isList(p.cards)) &&
     h.actions.every((a) => [a.seat, a.amount, a.paid].every(isCount) && STREETS.includes(a.street)) && h.winners.every((w) => [w.seat, w.amount].every(isCount)) && [h.startedAt, h.endedAt].every(Number.isFinite) && typeof h.text === 'string',
   event: (e) => typeof e.code === 'string' && Number.isFinite(e.time),
@@ -166,7 +166,7 @@ class SessionAudit {
     this.head = null; this.times = new Times(); this.faults = []; this.found = {}; this.notes = []      // notes: what the app itself has noted, except finished tournaments
     this.counts = { hands: 0, decisions: 0, actions: 0, tournaments: 0, late: 0, refused: 0, retries: 0, held: 0, lost: 0, never: 0, events: {}, cut: { hands: 0, decisions: 0 } }      // never: decisions that did not come any more after answers that were too late
     this.waits = { slow: [], never: [] }                             // which decisions took longer than the limit or never came, and from when to when their tables waited: the first ones. times and counts have them all
-    this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, withoutAction: 0 }
+    this.seen = { mode: {}, players: {}, depth: {}, level: {}, ante: {}, street: {}, position: {}, action: {}, solver: {}, method: {}, style: {}, aim: {}, close: 0, learned: 0, adapted: 0, lighter: 0, straddle: 0, rake: 0, showdown: 0, sidePot: 0, split: 0, allIn: 0, withoutAction: 0 }
   }
 
   #fault(kind, x, text) {
@@ -502,7 +502,7 @@ class SessionAudit {
     const others = L.live.filter((i) => i !== d.seat), told = (d.assumed || []).map((x) => x.seat)
     if (d.mode !== '5.39' && !style && !same(told, others)) this.#fault('wrong-opponents', d, 'seats ' + told + ' instead of ' + others)
     this.#count('solver', d.mode); this.#count('aim', d.utility); if (d.method) this.#count('method', d.method); if (style) this.#count('style', style)
-    if (d.close) this.seen.close++; if (d.learned) this.seen.learned++; if (d.adapted?.length) this.seen.adapted++
+    if (d.close) this.seen.close++; if (d.learned) this.seen.learned++; if (d.adapted?.length) this.seen.adapted++; if (d.less) this.seen.lighter++
   }
 
   #result(L, h, at) {

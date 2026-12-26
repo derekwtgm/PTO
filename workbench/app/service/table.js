@@ -189,10 +189,10 @@ class GameTable {
 
   /**
    * One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit.
-   * tries: how many answers to this decision could not be used, most often because the computer was busy: each time 5.41 is asked to calculate less.
+   * less: so many steps less than usual 5.41 is asked to calculate, because answers could not be used, most often because the computer was too slow for them.
    */
-  issue(id, turnStarted, tries = 0) {
-    const q = this.question(id, { effort: Math.max(0, USUAL - tries) }), mine = this.yours
+  issue(id, turnStarted, less = 0) {
+    const q = this.question(id, { effort: Math.max(0, USUAL - less) }), mine = this.yours
     const ticket = Object.freeze({ id, table: this.id, hand: this.handNo, revision: this.t.revision, seat: q.view.seat, wire: q.wire, version: q.version, by: mine ? 'you' : 'solver', turnStarted, expires: mine ? Infinity : turnStarted + LIMIT_MS })
     this.#issued.set(ticket, q); this.#open = ticket
     return ticket
@@ -222,8 +222,8 @@ class GameTable {
    * before: how long the table had waited for this decision already when this ticket was issued, and how many answers could not be used.
    */
   commit(ticket, answer, now, before = { ms: 0, tries: 0 }) {
-    const q = this.#usable(ticket, 'solver', now), lastMs = now - ticket.turnStarted
-    return this.#carryOut(ticket, q.view, this.read(q, answer.reply), now, { ms: before.ms + lastMs, waitMs: answer.waitMs ?? null, tries: before.tries + 1, lastMs })
+    const q = this.#usable(ticket, 'solver', now), lastMs = now - ticket.turnStarted, less = q.version === NEWEST && !q.style ? USUAL - q.effort : 0
+    return this.#carryOut(ticket, q.view, this.read(q, answer.reply), now, { ms: before.ms + lastMs, waitMs: answer.waitMs ?? null, tries: before.tries + 1, lastMs, ...(less ? { less } : {}) })
   }
 
   /** Carries out what the user has chosen, in the same way. */
@@ -233,7 +233,7 @@ class GameTable {
     return this.#carryOut(ticket, view, { type, amount, paid, allIn: paid > 0 && paid === view.rows[view.seat][0], samples: 0, exact: false, close: false, value: null, solverMs: null, utility: this.prizes[0] > 0 ? 'ICM' : 'chips', mode: version, learned: true, choices: [], assumed: [] }, now, { ms: null, waitMs: null, tries: null, lastMs: null })
   }
 
-  /** ms: how long the table has waited for this decision, through all tries. waitMs (for a free place at the solver) and lastMs belong to the last try, like the time of the solver. */
+  /** ms: how long the table has waited for this decision, through all tries. waitMs (for a free place at the solver) and lastMs belong to the last try, like the time of the solver. less: so many steps less than usual 5.41 has calculated. */
   #carryOut(ticket, view, d, now, { ms, ...last }) {
     const t = this.t, { seat } = ticket, before = { pot: t.pot(), actions: t.actions, revision: t.revision, note: t.noteSequence, totals: t.players.map((p) => p.total) }
     const position = this.position(seat)

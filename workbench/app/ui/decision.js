@@ -171,6 +171,6 @@ export class DecisionView {
     show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, d.mode === NEWEST ? 'The solver often takes more than one choice here, each at least 25 of 100 times.' : 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
     show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver met nothing like it while it learned, so only the estimates counted.')
     facts.tell('Player', style && (styleName(style) ? styleName(style) + ', a practice opponent: ' + OPPONENTS[style][1] : 'a practice opponent')); facts.origin(d, nameOf); facts.tell('Others can hold', holding(d.assumed, nameOf).join('\n'))
-    facts.tell('Decision time', num(d.ms) !== null && ms(d.ms) + (num(d.solverMs) !== null ? (d.tries > 1 ? ' with ' + d.tries + ' tries. In the last one' : ', of which') + ' the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
+    facts.tell('Decision time', num(d.ms) !== null && ms(d.ms) + (num(d.solverMs) !== null ? (d.tries > 1 ? ' with ' + d.tries + ' tries. In the last one' : ', of which') + ' the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : '') + (num(d.less) ? '. It calculated less than usual, because answers came too late' : ''))
   }
 }

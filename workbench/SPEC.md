@@ -204,7 +204,7 @@ also 1  amount    effort 1  3    style 1  0..8
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 1 = to call, else a raise
   (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched. The solver would value the two differently, so the
   question names the lower one, and in the decision the choice has the amount the user has bet.
-- `effort` is 2 at the tables (then the section is missing), 1 for the second and 0 for the third try when an answer to the same decision could not be used (it came too late, for example), and 3 for help and review (4.6).
+- `effort` is 2 at the tables (then the section is missing), 1 for the second and 0 for the third try when an answer to the same decision could not be used (it came too late, for example), 1 or 0 from the first try on at a table where answers came too late (4.2), and 3 for help and review (4.6).
 - `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the
   others and there is no `also` and no `effort`.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
@@ -271,6 +271,11 @@ A late or failed solver answer is retried with a new ticket at most twice, then 
 reason and a `Try again` button. Other tables go on. If the solver program is missing or blocked, the whole
 session pauses, and each time this happens, also right after the start, the launcher is asked once to check the files
 (`check-files`), so that the page can say what happened to them. Files can be repaired as often as it takes. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
+
+**A computer that is too slow.** After an answer that came too late, 5.41 calculates one step less at this table (at most two), and the next decisions begin with that too: otherwise each of them would wait for the
+same late answer again, and `Try again` would begin with the calculation that was too slow three times. After 20 decisions in time it calculates one step more again. If that is too much again, it waits twice as long
+before it tries the next time (40, 80 … at most 640 decisions). A decision that was calculated with less has `less` (1 or 2 steps), and `lighter` counts them. Nothing changes at the other tables, for help and review,
+for practice opponents and for the older solvers. Such a session plays differently from one on a faster computer, also with the same `seed`.
 
 **The time of a decision** (`ms`) is how long its table had to wait for it: from the first question to the solver until the action was checked and carried out, through all tries (answers that came
 too late or were refused, solver processes that ended), waiting for a free place at the solver included. So it can be longer than 1,500 ms, although no answer older than that is ever played.
@@ -475,7 +480,7 @@ are removed first, and only files with such names.
  "trust":{"z":1.5,"least":12},                                          // only in a game with a seat of the user: how soon the solver adjusted in it; a review counts with the same
  "seen":{"<seat>":[141 numbers]}}                                       // and what was known about the players before this hand (4.10)
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
- "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","tries","lastMs","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
+ "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","tries","lastMs","less":1|2 when 5.41 calculated less than usual (4.2),"solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
  "method","gap","adapted":[seat],"risk":only with prizes,"style":"wild",      // only with 5.41 (4.1); style: only for a practice opponent
  "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake. "counts": what of the loss counts, where that is less (4.6)
@@ -484,7 +489,7 @@ are removed first, and only files with such names.
 `value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the times and `tries` are `null` (4.2 says what they are); the solver's
 numbers come from the review (4.6), and when that failed `samples` is 0, `value`, `best` and `loss` are `null` and `choices` is empty.
 The decisions of a hand come before its `hand` line. (On a bot platform the last one can come after it.) Records of 6.12 and 6.13 lack the newer fields and stay readable; one without `tries` has in `ms` only the time of the last try.
-In the last line `decisionTimes` is `{count, p50, p95, max, last, over, late, limit}` as in `s.latency`; one without `late` was written by an older version, and there `over` counts the late answers.
+In the last line `decisionTimes` is `{count, p50, p95, max, last, over, late, lighter, limit}` as in `s.latency`; one without `late` was written by an older version, and there `over` counts the late answers.
 
 Events of the core (`code`): `checked`, `stopped`, `emergency`, `paused:<reason>`, `resumed`, `held:<reason>`, `released`, `tournament`, `chips` (4.7), `late:<code>` and `refused:<code>` (a question that
 brought no action), `asleep` (4.2), `unread:<code>` (4.10); on a bot platform also `old-way:<code>`: one version could not help, so an older one was asked.
@@ -544,7 +549,7 @@ s.on('hand', fn)                                     // a hand is finished and i
 s.view()                                             // {session, tables} as in section 6
 s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file; audited: with a game that goes on also its earlier hands
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
-s.latency                                            // {count, last, p50, p95, max, over, late, limit:1500, recent:[…]}   over: decisions above the limit with all their tries; late: answers after the limit, never played (4.2)
+s.latency                                            // {count, last, p50, p95, max, over, late, lighter, limit:1500, recent:[…]}   over: decisions above the limit with all their tries; late: answers after the limit, never played; lighter: decisions calculated with less than usual (4.2)
 s.playing                                            // true in checking/running
 ```
 
@@ -626,7 +631,7 @@ it could take a press of Pause or Emergency stop with it.
   "performance": {
     "cpu":{"percent","name","threads"}, "memory":{"percent","usedMB","totalMB","appMB"},
     "gpu":{"available":true,"name","percent","memoryUsedMB","memoryTotalMB","temperatureC"} | {"available":false,"text"},
-    "latency":{"count","last","p50","p95","max","over","late","limit":1500},      // over: decisions that took longer, late: answers thrown away (4.2)
+    "latency":{"count","last","p50","p95","max","over","late","lighter","limit":1500},      // over: decisions that took longer, late: answers thrown away, lighter: decisions calculated with less (4.2)
     "series":{"everyMs":2000,"cpu":[…≤150],"memory":[…],"gpu":[…|null],"p50":[…|null],"p95":[…|null]} },
   "tables":[ {
     "id":1, "status":"waiting|dealing|thinking|your-turn|acting|result|held|paused|stopped", "text":"BTN is thinking",

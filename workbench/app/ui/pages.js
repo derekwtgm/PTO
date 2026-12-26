@@ -26,13 +26,13 @@ export function createPerformance() {
   const testing = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, 'The test of this PC is running. '), 'These four numbers belong to the test.')), before = el('p', { class: 'hint', hidden: true }, 'These numbers belong to the last session, not to the test.')
   const awaySay = el('span'), away = el('p', { class: 'tag', hidden: true }, icon('info'), awaySay)      // the numbers of a bot platform; everything below belongs to the simulator
   $('p-performance').append(testing, away, el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
-    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
+    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again. After a late answer solver 5.41 calculates less at this table for a while, so its estimates are less certain then.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
   return {
     update(state) {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu), test = obj(state.check).state === 'running'
       show(testing, test); put(slowest.note, test ? 'in this test' : 'in this session')
       put(typical.value, ms(l.p50)); put(slow.value, ms(l.p95)); put(slowest.value, ms(l.max))
-      put(over.value, l.count ? whole(l.over) : DASH); put(over.note, (l.count ? 'of ' + plural(l.count, 'decision') : 'the limit for a decision') + (l.late ? '; ' + plural(l.late, 'late answer') + ' thrown away' : ''))
+      put(over.value, l.count ? whole(l.over) : DASH); put(over.note, (l.count ? 'of ' + plural(l.count, 'decision') : 'the limit for a decision') + (l.late ? '; ' + plural(l.late, 'late answer') + ' thrown away' : '') + (l.lighter ? '; ' + whole(l.lighter) + ' decided with less calculation' : ''))
       const bot = obj(state.platform), its = obj(obj(bot.table).stats), plays = ['playing', 'waiting'].includes(bot.status) && (num(its.decisions) || num(its.late)) > 0
       show(away, plays); if (plays) put(awaySay, 'Your bot at ' + str(bot.name, 'the platform') + ': ' + plural(its.decisions, 'decision') + (num(its.p50) !== null ? ', typical ' + ms(its.p50) + ', 95 of 100 under ' + ms(its.p95) : '') + ', ' + plural(its.late, 'late answer') + '. The numbers below belong to the simulator.')
       const config = obj(state.session).config, players = test ? '' : deciders(config)

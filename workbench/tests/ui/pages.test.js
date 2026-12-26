@@ -349,6 +349,7 @@ ui('answers that came too late are told also when no decision has been played ye
   d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, late: 3, p50: null, p95: null, max: null } } }; d.f.push()
   await d.says('#s-time', '3 late'); assert.doesNotMatch(await d.text('#s-time'), /no decisions yet/); assert.equal(await d.page.locator('#s-time .mark').getAttribute('data-mark'), 'warn')
   await d.tab('performance'); assert.equal(await d.text('.tile >> nth=3'), 'Over 1,500 ms – the limit for a decision; 3 late answers thrown away')
+  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 41, over: 1, late: 1, lighter: 20, p50: 90, p95: 200, max: 1700 } } }; d.f.push(); await d.page.waitForFunction(() => document.querySelector('.tile:nth-child(4) .hint').textContent === 'of 41 decisions; 1 late answer thrown away; 20 decided with less calculation')
   d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, late: 0, p50: null, p95: null, max: null } } }; d.f.push(); await d.says('#s-time', 'no decisions yet'); await d.page.waitForFunction(() => document.querySelector('.tile:nth-child(4) .hint').textContent === 'the limit for a decision')
 })
 
