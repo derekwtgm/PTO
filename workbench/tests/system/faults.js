@@ -128,7 +128,8 @@ const FAULTS = [
  ['decision.js', " && (x.noise === undefined || isError(x.noise))", "", 'newest'],
  // how unsure a difference is: the table must say the same as the study library
  ['decision.js', "return Number.isFinite(a.noise) && Number.isFinite(b.noise) ? Math.hypot(a.noise, b.noise) : ", "return ", 'your-seat'],
- ['decision.js', "if (a === b || d.method === 'exact') return 0", "if (a === b) return 0", 'your-seat'],
+ ['decision.js', "if (a === b || d.method === 'exact') return 0", "if (a === b) return 0", 'decision'],
+ ['decision.js', "if (a === b || d.method === 'exact') return 0", "if (d.method === 'exact') return 0", 'decision'],
  ['session.js', "SMALL[1] * d.pot) * chipOf(question, d)", "SMALL[1] * d.pot)", 'your-seat'],
  ['session.js', "const dear = r.method && often && ", "const dear = r.method && ", 'your-seat'],
  ['session.js', "loss > 2 * noise && loss > Math.max(", "loss > Math.max(", 'your-seat'],
@@ -191,9 +192,9 @@ function copyTo(name) {
   for (const rel of PARTS) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.cpSync(path.join(SRC, rel), path.join(dir, rel), { recursive: true }) }
   return dir
 }
-/** Runs these tests in a copy. noticed: null when they all pass, or the name of the first test that does not. */
-async function run(dir, tests, limit = 120000) {
-  const p = spawn(process.execPath, ['--test', '--test-timeout=60000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
+/** Runs these tests in a copy. noticed: null when they all pass, or the name of the first test that does not. The limits only end what would go on for ever; on a busy computer one file can need a minute and a half. */
+async function run(dir, tests, limit = 400000) {
+  const p = spawn(process.execPath, ['--test', '--test-timeout=240000', '--test-concurrency=1', ...tests.split(' ').map((t) => path.join(dir, 'tests/core', t + '.test.js'))], { env: { ...process.env, EMW_INPUTS: '' }, stdio: ['ignore', 'pipe', 'ignore'] })
   let said = ''; p.stdout.on('data', (d) => { said += d })
   const end = setTimeout(() => p.kill('SIGKILL'), limit), code = await new Promise((r) => p.on('close', (c, signal) => r(signal || c)))
   clearTimeout(end); fs.rmSync(dir, { recursive: true, force: true })
@@ -207,9 +208,9 @@ async function one([file, a, b, tests], i) {
 }
 ;(async () => {
   // Without a fault every test has to pass in such a copy. Otherwise "noticed" would mean nothing.
-  const wrong = await run(copyTo('control'), [...new Set(FAULTS.flatMap((f) => f[3].split(' ')))].join(' '), 900000)   // all test files, one after the other
-  if (wrong) { console.log('Even without a fault a test does not pass: ' + wrong); fs.rmSync(work, { recursive: true, force: true }); process.exitCode = 2; return }
   const list = FAULTS.map((f, i) => [f, i]).filter(([, i]) => !only || only.split(',').map(Number).includes(i)), results = []
+  const wrong = await run(copyTo('control'), [...new Set(list.flatMap(([f]) => f[3].split(' ')))].join(' '), 1800000)   // all test files that are used, one after the other
+  if (wrong) { console.log('Even without a fault a test does not pass: ' + wrong); fs.rmSync(work, { recursive: true, force: true }); process.exitCode = 2; return }
   await Promise.all(Array.from({ length: parallel }, async () => { while (list.length) { const [f, i] = list.shift(), r = await one(f, i); results.push(r); console.log(r.outcome.padEnd(12), String(i).padStart(3), r.file.padEnd(12), r.rule.slice(0, 80).replace(/\n/g, ' '), '|', r.by || '') } }))
   fs.rmSync(work, { recursive: true, force: true }); results.sort((x, y) => x.number - y.number)
   const noticed = results.filter((r) => r.outcome === 'noticed').length; console.log(noticed + ' of ' + results.length + ' deliberate faults were noticed')

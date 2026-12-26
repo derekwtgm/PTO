@@ -375,13 +375,13 @@ static int unlearned(const char* file, int hands) {
   std::printf("{\"unlearned\":%ld,\"withoutPrice\":%ld,\"wrong\":%ld,\"withPrice\":%ld}\n", unmet, frees, wrong, priced); return 0;
 }
 
-/** Five players, three questions: ordinary hands; four opponents of whom each holds aces, kings or queens; four with any two high cards. In the last two the hands are drawn one after the other. */
+/** Five players, three questions: ordinary hands; four opponents of whom each holds two aces or two kings; four who hold two of these eight cards. In the last two the hands hardly fit together (1 and .4 of 100 draws), so they are drawn one after the other. */
 static int errors(const char* file, int seeds) {
   Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } std::printf("{\"seeds\":%d,\"ways\":[", seeds);
   for (int way = 0; way < 3; way++) {
     const Question base = asked({ 60, 60, 60, 60, 60 }, 0, way ? "JhJd" : "QhQd", "", way ? "c c" : "r2.5 c"); std::vector<std::vector<Answer>> all(static_cast<size_t>(seeds)); std::atomic<int> next{0}; std::atomic<bool> failed{false}, chained{false};
     parallel([&](int) { for (int k; (k = next++) < seeds;) {
-      Question q = base; q.seed = uint64_t(1000 + 77 * k); if (way) for (int s = 0; s < 5; s++) if (s != q.seat) { q.given[s].assign(COMBOS, 0.f); for (int h = 0; h < COMBOS; h++) { const int a = T.first[h] >> 2, b = T.second[h] >> 2; q.given[s][size_t(h)] = way == 1 ? (a == b && a >= 10 ? 1000.f : 0.f) : a >= 10 && b >= 10 ? 1000.f : 0.f; } }
+      Question q = base; q.seed = uint64_t(1000 + 77 * k); if (way) for (int s = 0; s < 5; s++) if (s != q.seat) { q.given[s].assign(COMBOS, 0.f); for (int h = 0; h < COMBOS; h++) { const int a = T.first[h] >> 2, b = T.second[h] >> 2; q.given[s][size_t(h)] = a >= 11 && b >= 11 && (way == 2 || a == b) ? 1000.f : 0.f; } }
       Live live(policy, Tuning{}, q); if (!live.replay()) { failed = true; return; } all[size_t(k)].push_back(live.decide()); if (live.chained) chained = true; } });
     if (failed) { std::fprintf(stderr, "refused\n"); return 1; } const size_t m = all[0][0].choices.size(); double sum = 0, most = 0; int n = 0; for (size_t c = 0; c < m; c++) { double a = 0, b = 0, e = 0; for (const auto& x : all) { const Choice& y = x[0].choices[c]; a += y.value; b += y.value * y.value; e += y.error * y.error; } if (e <= 0) continue; a /= seeds; const double ratio = std::sqrt(std::max(0., b / seeds - a * a) * seeds / (seeds - 1) / (e / seeds)); sum += ratio; most = std::max(most, ratio); n++; }
     std::printf("%s{\"oneAfterTheOther\":%s,\"choices\":%d,\"ratio\":%.3f,\"most\":%.3f}", way ? "," : "", chained ? "true" : "false", n, n ? sum / n : 0, most);
