@@ -82,6 +82,18 @@ test('setup.nsi: the same Setup from a copy of the source with other file times'
   assert.equal(sha256(fs.readFileSync(one.setup)), sha256(fs.readFileSync(two.setup)))
 })
 
+// The box in the uninstaller says that everything saved goes. A new folder or file of the app needs its line in un.DeleteData, and its name in SPEC.md.
+test('setup.nsi: the uninstaller knows everything that the app writes into its data folder, and nothing else', () => {
+  const read = (rel) => fs.readFileSync(path.join(SOURCE, rel), 'utf8'), all = (text, what) => [...new Set([...text.matchAll(what)].map((m) => m[1]))].sort(), part = /\nFunction un\.DeleteData\r?\n([^]*?)\nFunctionEnd/.exec(read('installer/setup.nsi'))[1]
+  const folders = all(part, /DELETE_DATA_FOLDER "([^"]+)"/g), files = all(part, /Delete "\$LOCALAPPDATA\\\$\{APP\}\\([^"]+)"/g).map((p) => new RegExp('^' + p.replaceAll('.', '\\.').replaceAll('*', '.*') + '$')), goes = (name) => files.some((p) => p.test(name))
+  const main = read('app/service/main.js'), launcher = fs.readdirSync(path.join(SOURCE, 'launcher/src')).filter((f) => f.endsWith('.cpp')).map((f) => read('launcher/src/' + f)).join('\n')
+  assert.deepEqual(folders, [...new Set([...all(main, /\bfolder\('([\w-]+)'\)/g), ...all(launcher, /\.data, (?:[^)"]*\? )?L"([\w-]+)/g)])].sort(), 'the folders of the service and of the launcher')
+  assert.deepEqual(folders, all(/\nData folder: .*/.exec(read('SPEC.md'))[0], /`([\w-]+)\\`/g), 'the folders in SPEC.md')
+  for (const name of ['settings.json', 'settings.json.new', 'settings.damaged.json', 'settings.newer-2026-12-26.json', 'settings.not-opened-2026-12-26-2.json', 'write-test.tmp']) assert.ok(goes(name), name)
+  for (const name of ['settings.txt', 'my settings.json', 'settings of a friend.json', 'notes.txt', 'hands.jsonl']) assert.ok(!goes(name), name)
+  const settings = read('app/service/settings.js'), names = all(settings, /'(settings\.[\w.-]*)'/g); assert.deepEqual(names, ['settings.', 'settings.damaged.json', 'settings.json'], 'a new name in settings.js: does the uninstaller know it?'); assert.match(settings, /const KEPT = \/\^settings\\\.\(not-opened\|newer\)-/)
+})
+
 test('release.js source: no strategy files, no test results, no scripts for Windows, nothing a build made', () => {
   const copy = file('whole'), extra = ['strategy/live541/parts.json', 'strategy/live541/live541.dat.br.00', 'evidence/one.json', 'docs/report/report.html', 'tests/windows/machine.ps1', 'tests/system/processes.ps1', 'solver/mwcli.exe', 'tools/one.log', 'app/node_modules/x.js'], stay = ['tests/windows/native.js', 'tests/windows/build.sh', 'solver/strategy.txt', 'docs/BUILD.md']
   for (const rel of ['tools', 'app/engine/HASHES.txt']) fs.cpSync(path.join(SOURCE, rel), path.join(copy, rel), { recursive: true })

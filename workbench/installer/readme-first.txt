@@ -118,10 +118,16 @@ Windows 10: Apps & features). Find EightMax Workbench and click Uninstall.
 
 Without Setup: close the program and delete its folder.
 
-Your settings, history and logs are in another folder. To see it, press the
+What you have saved is in another folder: your settings, saved games, study
+library (hands with notes and reviews, ranges, training), history, reports and
+logs. It stays there, unless you tick the box in the window that removes the
+program. What is deleted cannot be brought back. To see the folder, press the
 Windows key and R together, type this line and press Enter:
 
   %LOCALAPPDATA%\EightMax Workbench
+
+Studies that you saved in "Solver study" always stay. They are in the folder
+EightMax in your Documents.
 
 
 HELP

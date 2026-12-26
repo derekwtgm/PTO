@@ -574,11 +574,11 @@ Function un.WelcomeShow
     System::Free $1
     IntOp $3 $3 / 5
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r2, i r3, i 0x16)'
-    ${NSD_CreateCheckbox} 120u 80u 195u 10u "&Also delete my settings, history and logs"
+    ${NSD_CreateCheckbox} 120u 78u 195u 18u "&Also delete my settings, saved games, study library, history, reports and logs"
     Pop $DeleteDataBox
     SetCtlColors $DeleteDataBox "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
     ${NSD_SetState} $DeleteDataBox $DeleteData
-    ${NSD_CreateLabel} 131u 93u 184u 30u "Leave this empty if you may install the program again. What it has saved is then still there."
+    ${NSD_CreateLabel} 131u 99u 184u 92u "The study library holds your hands with their notes and reviews, your ranges and your training. What is deleted cannot be brought back.${NL}${NL}Leave this empty if you may install the program again. What it has saved is then still there.${NL}${NL}Studies saved in Solver study stay in Documents\EightMax."
     Pop $0
     SetCtlColors $0 "505050" "${MUI_BGCOLOR}"
   ${EndIf}
@@ -617,16 +617,20 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-; Only what the app writes into its data folder; anything else there stays. $0 is 1 when something could not be deleted.
+; Only what the app writes into its data folder; anything else there stays. $0 is 1 when something could not be deleted. tests/package/tools.test.js compares these names with the source of the app.
 Function un.DeleteData
   ${For} $1 1 20                          ; the closed dashboard window may still be writing its last files
     ClearErrors
     !insertmacro DELETE_DATA_FOLDER "browser"
     !insertmacro DELETE_DATA_FOLDER "logs"
     !insertmacro DELETE_DATA_FOLDER "history"
+    !insertmacro DELETE_DATA_FOLDER "saves"
+    !insertmacro DELETE_DATA_FOLDER "library"
     !insertmacro DELETE_DATA_FOLDER "reports"
     Delete "$LOCALAPPDATA\${APP}\settings.json*"
     Delete "$LOCALAPPDATA\${APP}\settings.damaged.json"
+    Delete "$LOCALAPPDATA\${APP}\settings.newer-*.json"
+    Delete "$LOCALAPPDATA\${APP}\settings.not-opened-*.json"
     Delete "$LOCALAPPDATA\${APP}\write-test.tmp"
     StrCpy $0 0
     ${IfNot} ${Errors}
@@ -669,12 +673,22 @@ Section Uninstall
     Call un.DeleteData
     ${If} $0 = 1
       StrCpy $FinishText "Some of your saved data is still in use and could not be deleted. Restart the PC, then delete this folder:${NL}${NL}$LOCALAPPDATA\${APP}"
+    ${Else}
+      ${DirState} "$LOCALAPPDATA\${APP}" $0
+      ${If} $0 = 1
+        StrCpy $FinishText "What the program had saved was deleted. This folder is still there, because it also contains files that the program does not know. If you do not need them, delete it yourself:${NL}${NL}$LOCALAPPDATA\${APP}"
+      ${EndIf}
     ${EndIf}
   ${ElseIf} ${FileExists} "$LOCALAPPDATA\${APP}\*.*"
-    StrCpy $FinishText "Your settings and history were kept in this folder:${NL}${NL}$LOCALAPPDATA\${APP}"
+    StrCpy $FinishText "Your settings, saved games, study library and history were kept in this folder:${NL}${NL}$LOCALAPPDATA\${APP}"
   ${EndIf}
   ${If} $R0 = 1
-    StrCpy $FinishText "Some files are still in use and could not be removed. Restart the PC, then delete this folder:${NL}${NL}$INSTDIR"
+    StrCpy $R0 "Some files of the program are still in use and could not be removed. Restart the PC, then delete this folder:${NL}${NL}$INSTDIR"
+    ${If} $FinishText == "Thank you for trying it."
+      StrCpy $FinishText $R0
+    ${Else}                               ; what is said about the saved data names another folder, so it stays
+      StrCpy $FinishText "$FinishText${NL}${NL}$R0"
+    ${EndIf}
   ${ElseIf} ${FileExists} "$INSTDIR\*.*"
     StrCpy $FinishText "$FinishText${NL}${NL}This folder was not deleted, because it contains files that do not belong to the program:${NL}${NL}$INSTDIR"
   ${EndIf}
