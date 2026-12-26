@@ -130,7 +130,7 @@ A missing field gets its default, so saved games of 6.13 stay the same game (`ad
 - When the reading fails (time, crash) the old numbers stay, the hand is not counted, an event is noted; the game goes on.
 - The numbers are saved with the game and come back when it is continued. A new tournament at the same table keeps them, a new game starts from nothing.
 - Hand records of games with a seat of the user keep the numbers from before the hand (`seen`: `{ "<seat>": [141 numbers] }`, after the other fields) and the setting how soon the solver adjusted (`trust`: `{ z, least }`), so a later review judges as in the game. Other records keep only what stands in the decisions (`adapted`).
-- The state for the page carries only `habits: { hands, used: [seats] }` for each table; `GET /api/table/habits?table=N` gives everything: `{ ok, z, least, seats: [{ seat, position, hands, decisions, loose, used, sure, needed, traits }] }`.
+- The state for the page carries only `habits: { hands, used: [seats] }` for each table; `GET /api/table/habits?table=N` gives everything: `{ ok, z, least, seats: [{ seat, position, hands, decisions, loose, used, sure, needed, traits }] }`. Every trait has its own `decisions`, and `most` of them of one kind; `used` is only about players to whom the solver at another seat adjusts (SPEC 4.10).
 
 ### 2.4 Records
 
@@ -201,11 +201,11 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 | GET `/api/library/ranges`, POST `/api/library/range/save` `{ name, text }`, POST `…/delete` `{ id }`, POST `/api/library/range/read` `{ text }` | | `range/read` turns text into 169 and 1,326 weights and back into tidy text |
 | GET `/api/library/scenarios`, POST `/api/library/scenario/save`, POST `…/delete`, POST `…/from` `{ id, step }` (made from a decision of a hand, not saved) | | section 3.6 |
 | POST `/api/library/training/start` `{ scenario or its id, questions }`, POST `…/answer` `{ id, question, type, amount }`, POST `…/skip`, POST `…/end`, POST `…/delete` `{ id }`, POST `…/keep` `{ id, question, title?, note? }` (the hand of a question goes to the library), GET `/api/library/training?id=` | | one question at a time, without what the user may not know; the reply to an answer holds the judgement |
-| GET `/api/library/progress` | `days= kind=` | numbers for each day and for each part (street, position, pot type, stack depth) |
+| GET `/api/library/progress` | `days= kind=` | numbers for each day and for each part (street, position, pot type, stack depth), and `older`: how many answers and reviewed hands lie before these days. A hand counts on the day it was played, not on that of its review |
 
 ### 3.5 Judging a decision
 
-For each decision of the seat the solver values all choices and the one that was taken (`also`), with effort 3. `loss` = value of the best choice minus value of the taken one, in big blinds (or percent of the prizes), never below 0.
+For each decision of the seat the solver values all choices and the one that was taken (`also`), with effort 3. A bet that is only rounded in another way than one of the solver's sizes is that size and stands there once (SPEC 4.1, `also`). `loss` = value of the best choice minus value of the taken one, in big blinds (or percent of the prizes), never below 0.
 `noise` = the standard error of that difference. Judgement:
 
 | Word | When |
@@ -219,6 +219,7 @@ For each decision of the seat the solver values all choices and the one that was
 \* Only up to the limit of `small`. What costs more than that and more than chance is a `mistake` or `big`, however often the solver takes it at the end of its calculation.
 
 Two witnesses are heard before the words `mistake` and `big`: the calculation and the learned strategy. What the learned strategy does itself in at least 10 of 100 cases (for a raise: raising at all, with sizes that it really makes) counts as a loss of no more than the limit of `small`, and the words say so. `loss` stays as calculated, `lossBB`, `lossPot` and the score use what counts, `capped` marks it. This rule came from the second review: 20 of 26 undisputed plays before the flop had been called wrong, 15 of them a big mistake, because the calculation compares sizes that it has never learned and thinks that others give up too often or too seldom. The strategy is no witness when it never learned the situation, when the solver has adjusted to somebody, or when hands or ways of playing were given. `tests/library/textbook.js` keeps a fixed list of such plays.
+When the best choice is one that the solver itself does not take here (share below 1 %), the words say so, because the page shows both.
 
 Score of a decision: `100 * (1 - min(1, loss / (1 BB + 25 % of the pot)))`, 100 for `best`. Score of a hand or a training session: the mean of its decisions. With prizes the same limits count in chips, converted with the value of a chip there.
 A word about certainty always stands beside it: `sure` (loss > 3 x noise), `likely` (> 2), else no mistake is claimed. A hand whose opponent cards are not known is judged by what the opponents can hold, never by what they turned out to have.
@@ -226,7 +227,7 @@ A word about certainty always stands beside it: `sure` (loss > 3 x noise), `like
 ### 3.6 Scenarios and training
 
 A scenario: `{ id, name, kind, situation (stakes, stacks or a range of stack depths, players, prizes, others), seat or position ('any', 'BTN', …), street ('any', 'preflop' … ), filters (pot type, facing: nothing, a bet, a raise, an all-in; number of players left; board texture; own hand class), styles of the opponents, difficulty ('all', 'close decisions') }`.
-Situations come from `--spot541`, so they arise as in real hands; the app keeps those that fit the filters. Ready-made scenarios for both kinds of games come with the app (at least 12: opening, blind defence, 3-bets, 4-bets, squeeze, isolation, short stack all-in or fold, bubble, final table, continuation bet, facing a bet on the river, overbets, multiway pots, wild opponents).
+Situations come from `--spot541`, so they arise as in real hands; the app keeps those that fit the filters. With at most 10 BB before the flop the all-in is always valued (`also`), whatever the answer is: going all-in is the question there. Ready-made scenarios for both kinds of games come with the app (at least 12: opening, blind defence, 3-bets, 4-bets, squeeze, isolation, short stack all-in or fold, bubble, final table, continuation bet, facing a bet on the river, overbets, multiway pots, wild opponents).
 A training session keeps every question with the answer, the judgement and the time, so it can be looked at again and any question can be kept as a hand in the library. Progress is made from these sessions and from the reviewed hands of the user.
 
 ## 4. The page
