@@ -27,25 +27,27 @@ async function both({ wire, reply }, review = reviewed) {
   return table.choices.map(({ type, amount, se }, i) => {
     const d = { by: 'you', street: at.street, type, amount, bb: q.bb, pot: at.pot, utility: table.utility }, { kept, told } = review(table, d, asked), own = read.choices[i], best = table.choices.find((x) => x.type === told.best.type && x.amount === told.best.amount)
     const j = judging.judge({ answer: read, taken: { type, amount }, bb: q.bb, pot: at.pot, rate, most: at.cap || Infinity, open: !view.currentBet }), old = Math.hypot(se, best.se), lost = top.value - own.value
-    return { where: at.words + ' / ' + type + ' ' + amount, method: table.method + (prize ? ' for prizes' : ''), told, again: shown({ ...d, ...kept }), page: verdict(told, q.bb), replay: verdict(shown({ ...d, ...kept }), q.bb), held: lossOf(told), j, own, unit,
+    return { where: at.words + ' / ' + type + ' ' + amount, method: table.method + (prize ? ' for prizes' : ''), told, again: shown({ ...d, ...kept }), page: verdict(told, q.bb), replay: verdict(shown({ ...d, ...kept }), q.bb), held: lossOf(told), counts: j.lossBB * q.bb * rate / unit, j, own, unit,
       noises: told.choices.map((x, k) => [x.noise, noiseOf(read, top, read.choices[k]) / unit]), before: lost <= 2 * old, now: own !== top && lost <= 2 * noiseOf(read, top, own) }
   })
 }
 
-/** What the words of each side claim: 'best', 'equal' (no difference that could be shown), 'chance', 'often' (the solver itself does it often, so it costs nothing), 'likely' or 'sure' (a loss, also of what the solver often does, when it is too large). */
-const claimOfPage = (words) => /nothing better/.test(words) ? 'best' : /looked just as good/.test(words) ? 'equal' : /such a difference can be chance|the solution is not exact enough to tell/.test(words) ? 'chance' : /^By the estimate alone/.test(words) ? 'often' : /probably not by chance|but that is not certain/.test(words) ? 'likely' : /Estimated loss: [\d.,]+(\sBB|% of the prizes)\.($| The solver (takes your choice most often|often takes your choice too), but here its own calculation speaks against it\.$)/.test(words) ? 'sure' : words
-const claimOfLibrary = ({ words, sure }) => /no other choice is worth more/.test(words) ? 'best' : /no clear difference/.test(words) ? 'chance' : /plays it both ways/.test(words) ? 'often' : sure
+/** What the words of each side claim: 'best', 'equal' (no difference that could be shown), 'chance', 'often' (the solver itself does it often, so it costs nothing),
+ * 'capped' (the strategy that it has learned does it itself now and then, so it costs a small mistake at most), 'likely' or 'sure' (a loss, also of what the solver often does, when it is too large). */
+const CAPPED = /But the strategy that the solver has learned .*, so no more than a small mistake is counted\./
+const claimOfPage = (words) => /nothing better/.test(words) ? 'best' : /looked just as good/.test(words) ? 'equal' : /such a difference can be chance|the solution is not exact enough to tell/.test(words) ? 'chance' : CAPPED.test(words) ? 'capped' : /^By the estimate alone/.test(words) ? 'often' : /probably not by chance|but that is not certain/.test(words) ? 'likely' : /Estimated loss: [\d.,]+(\sBB|% of the prizes)\.($| The solver (takes your choice most often|often takes your choice too), but here its own calculation speaks against it\.$)/.test(words) ? 'sure' : words
+const claimOfLibrary = ({ words, sure }) => /no other choice is worth more/.test(words) ? 'best' : /no clear difference/.test(words) ? 'chance' : CAPPED.test(words) ? 'capped' : /plays it both ways/.test(words) ? 'often' : sure
 
 /** Compares the two for a list of answers. Returns how often each claim was made with each way of calculating, and for how many choices the older rule said something else. */
 async function compare(answers) {
   const { met, other } = { met: {}, other: { n: 0 } }
-  for (const x of answers) for (const { where, method, told, again, page, replay: later, held, j, noises, before, now } of await both(x)) {
+  for (const x of answers) for (const { where, method, told, again, page, replay: later, held, counts, j, noises, before, now } of await both(x)) {
     const claim = claimOfPage(page), theirs = claimOfLibrary(j), what = where + '\n  table: ' + page + '\n  library: ' + j.words
     assert.ok(Math.abs(told.loss - j.loss) < 2e-5 && Math.abs(told.noise - j.noise) < 2e-4, 'the same loss and the same error: ' + JSON.stringify([told.loss, j.loss, told.noise, j.noise]) + '\n' + what)
     for (const [ours, one] of noises) assert.ok(Math.abs(ours - one) < 2e-4, 'the error of every choice: ' + JSON.stringify(noises) + '\n' + what)
     if (claim === 'equal') assert.ok(j.loss < 0.005, what)                                    // the page shows two digits
     else {
-      assert.equal(claim, theirs, what); assert.equal(held === 0, j.word === 'best', 'the table counts a loss exactly where the library does\n' + what)
+      assert.equal(claim, theirs, what); assert.equal(held === 0, j.word === 'best', 'the table counts a loss exactly where the library does\n' + what); if (claim === 'capped') assert.ok(Math.abs(held - counts) < 2e-5 && held < told.loss, 'both count the same part of it: ' + held + ', ' + counts + '\n' + what)
     }
     assert.equal(later, page, 'the replay of the hand says the same as the review'); assert.deepEqual([again.loss, again.noise], [told.loss, told.noise])
     ;(met[method] ||= {})[claim] = (met[method][claim] || 0) + 1; other.n += claim !== 'best' && claim !== 'equal' && !method.startsWith('exact') && before !== now
@@ -58,6 +60,7 @@ test('the table and the library call the same answer the same way: chance, likel
   assert.deepEqual(Object.keys(met).sort(), ['exact', 'played', 'played for prizes', 'solved', 'solved for prizes'], JSON.stringify(met))
   for (const prizes of ['', ' for prizes']) for (const claim of ['best', 'chance', 'likely', 'sure']) assert.ok(['played', 'solved'].some((how) => met[how + prizes][claim] > 0), claim + prizes + ': ' + JSON.stringify(met))
   assert.ok(other >= 5, 'the examples show the difference to the older rule: ' + other)
+  const capped = (prizes) => Object.entries(met).reduce((n, [how, x]) => n + (how.endsWith(' for prizes') === prizes ? x.capped || 0 : 0), 0); assert.ok(capped(false) > 0 && capped(true) > 0, 'what the learned strategy does itself is met with chips and with prizes: ' + JSON.stringify(met))
 })
 
 test('what the solver often does itself costs nothing, unless it costs more than a small mistake: on both sides, in chips and with prizes', async () => {

@@ -238,7 +238,7 @@ struct Live {
     const double by = m.size[street > 0]; int usual = to; if (action == 2 && by != 0 && to < cap) usual = std::max(l.minRaiseTo, int(table.currentBet + (to - table.currentBet) * exp2of(-by) + .5));
     const Hands his_ = handsOf(p, street); const double *const mass = his_.mass, all = his_.all; const bool special = m.on && m.use[kind];
     // How often each group makes this raise. same: a raise of about this size; at a fixed point where the strategy has none it never makes it. near: the raises next to it. any: a raise at all.
-    double part[CLASSES] = {}, whole[CLASSES] = {}, same[CLASSES] = {}, any[CLASSES] = {}, able = 0, known_ = 0; float rough[CLASSES]; std::fill(rough, rough + hands, -1.f); const Spot around = spot(m); const bool odd_ = fits(last, table);
+    double part[CLASSES] = {}, whole[CLASSES] = {}, same[CLASSES] = {}, any[CLASSES] = {}, able = 0, known_ = 0, plainOne[CLASSES] = {}, plainTwo[CLASSES] = {}; float rough[CLASSES]; std::fill(rough, rough + hands, -1.f); const Spot around = spot(m); const bool odd_ = fits(last, table);
     around.each([&](int at, float weight) {
       const uint8_t mask = choices(at); const Options o = options(table, mask); Options his = o; more(m, kind, l, cap, his); float w[ACTIONS] = {}, like_[ACTIONS] = {}; bool can = true; for (int a = R1; a <= ALLIN; a++) if (mask >> a & 1) out.to[a] = o.to[a];
       if (action != 2) w[action] = 1; else { nearest(his, table, usual, w); can = false; for (int a = R1; a <= ALLIN; a++) { can |= w[a] > 0; if (his.mask >> a & 1) known_ = std::max(known_, alike(his.to[a], usual)), like_[a] = float(alike(his.to[a], usual)); } }
@@ -248,16 +248,16 @@ struct Live {
         const double y = weight * mass[k] / all; for (int a = 0; a < ACTIONS; a++) if (b[a] > 0) { out.use[a] += y * b[a]; out.base[actOf(a, o.to[a], cap)] += y * b[a]; if (a > CALL && o.to[a] < cap) { const double z = log2of(std::max(1, o.to[a] - table.currentBet)); out.size += y * b[a] * z; out.sized += y * b[a]; for (int i = 0; i < LEANS; i++) if (out.lean[i] != 0) out.leant[i] += y * b[a] * exp2of(out.lean[i] * z); } }
         if (m.on) { if (special) m.apply(kind, rate_, his_.place[k], his.mask, his.to, cap, x); if (odd_ && seen) answer(last, p, k, l.canRaise, x); } else std::copy(b, b + ACTIONS, x);
         for (int a = 0; a < ACTIONS; a++) if (x[a] > 0) out.now[actOf(a, his.to[a], cap)] += y * x[a];
-        double s = 0; for (int a = 0; a < ACTIONS; a++) s += w[a] * x[a]; if (can && seen) { out.like[k] += float(weight * s); part[k] += weight; } else if (can && !l.canCheck) rough[k] = float(s);
-        if (seen) { whole[k] += weight; for (int a = R1; a < ACTIONS; a++) { any[k] += weight * x[a]; same[k] += weight * like_[a] * x[a]; } }
+        double s = 0, z = 0; for (int a = 0; a < ACTIONS; a++) { s += w[a] * x[a]; z += w[a] * b[a]; } if (can && seen) { out.like[k] += float(weight * s); plainTwo[k] += weight * z; part[k] += weight; } else if (can && !l.canCheck) rough[k] = float(s);
+        if (seen) { whole[k] += weight; for (int a = R1; a < ACTIONS; a++) { any[k] += weight * x[a]; same[k] += weight * like_[a] * x[a]; plainOne[k] += weight * like_[a] * b[a]; } }
       }
     });
     if (action != 2 || !out.met) { for (int k = 0; k < hands; k++) out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : able > 0 && !out.met ? rough[k] : -1; return; }
     // What a raise says about the hands is known only as well as the strategy makes this raise often enough: one that comes up in one of 200 cases is made with hands that chance has chosen. The rest says that the hand raises at all.
-    double sum = 0, one = 0, two = 0, all_ = 0; for (int k = 0; k < hands; k++) if (whole[k] > 0) { any[k] /= whole[k]; same[k] /= whole[k]; out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : float(any[k]); sum += mass[k]; one += mass[k] * same[k]; two += mass[k] * out.like[k]; all_ += mass[k] * any[k]; }
-    // For somebody who raises less often than usual it counts how often the strategy does it: his raise is rare, but the hands for it are not a matter of chance.
-    one /= sum; two /= sum; all_ /= sum; if (one < 1e-6) known_ = 0; double plain = 0; for (int a = R1; a <= ALLIN; a++) plain += out.use[a]; const float less = m.on && m.use[kind] ? std::min(1.f, m.factor[kind][to >= cap ? 3 : 2]) : 1.f;
-    const double use = known_ * one + (1 - known_) * two, often = use / less, sure = use > 0 ? often * often / (often * often + tuning.seldom * tuning.seldom) : 0, some = std::max(all_, plain) / (std::max(all_, plain) + .003);
+    double sum = 0, one = 0, two = 0, all_ = 0, usualOne = 0, usualTwo = 0; for (int k = 0; k < hands; k++) if (whole[k] > 0) { usualOne += mass[k] * plainOne[k] / whole[k]; if (part[k] > 0) usualTwo += mass[k] * plainTwo[k] / part[k]; any[k] /= whole[k]; same[k] /= whole[k]; out.like[k] = part[k] > 0 ? float(out.like[k] / part[k]) : float(any[k]); sum += mass[k]; one += mass[k] * same[k]; two += mass[k] * out.like[k]; all_ += mass[k] * any[k]; }
+    // It counts how often the strategy does it, also for somebody who does it less often: his raise is rare, but the hands for it are not a matter of chance. (Else the first all-in of somebody who had only ever called would say nothing about his cards.)
+    one /= sum; two /= sum; all_ /= sum; if (one < 1e-6) known_ = 0; double plain = 0; for (int a = R1; a <= ALLIN; a++) plain += out.use[a];
+    const double use = known_ * one + (1 - known_) * two, often = std::max(use, (known_ * usualOne + (1 - known_) * usualTwo) / sum), sure = use > 0 ? often * often / (often * often + tuning.seldom * tuning.seldom) : 0, some = std::max(all_, plain) / (std::max(all_, plain) + .003);
     for (int k = 0; k < hands; k++) out.like[k] = whole[k] <= 0 ? -1 : all_ < 1e-5 ? 0 : float(sure * ((known_ > 0 ? known_ * same[k] / one : 0) + (two > 0 ? (1 - known_) * out.like[k] / two : 0)) + (1 - sure) * (some * any[k] / all_ + 1 - some));
     if (const Odd o = odd(table, to >= cap ? to : usual, out.to, out.use); o.as && o.to > o.as) beyond(p, o, out.to, hands, mass, out.like, m, m.on && m.use[kind] ? 1 / std::max(1.f, m.factor[kind][to >= cap ? 3 : 2]) : 1);
   }
