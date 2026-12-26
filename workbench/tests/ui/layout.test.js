@@ -85,7 +85,7 @@ ui('one table in a window up to 1100 px wide: it has the full width, and the tex
 })
 
 ui('the line on top keeps its height, whatever its numbers are', { size: 'laptop', media: STILL, scene: 'playing', tables: 10 }, async (d) => {
-  const N = '\u00a0', TEXTS = { 's-play': ['Paused', '1 table playing, 9 on hold', '9 tables playing, 1 on hold'], 's-solver': ['Ready', 'Working, EightMax 5.40', 'Blocked by Windows'], 's-platform': ['Problem', 'Waiting to play', 'Not connected'],
+  const N = '\u00a0', TEXTS = { 's-play': ['Paused', '1 table playing, 9 on hold', '9 tables playing, 1 on hold'], 's-solver': ['Ready', 'Working, EightMax 5.41', 'Blocked by Windows'], 's-platform': ['Problem', 'Waiting to play', 'Not connected'],
     's-time': ['no decisions yet', 'typical 84' + N + 'ms, slowest 391' + N + 'ms', 'typical 1,234' + N + 'ms, slowest 1,499' + N + 'ms, 123 too late', 'typical 1,234' + N + 'ms at Open Poker, 12 too late'], 's-pc': ['measuring', 'processor 5%, memory 9%, graphics 3%', 'processor 100%, memory 100%, graphics 100%', 'processor 100%, memory 100%, graphics not measured'] }
   const faults = []
   for (let width = 480; width <= 2000; width += 8) {

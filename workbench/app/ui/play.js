@@ -122,7 +122,8 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
   const hold = el('button', { type: 'button', class: 'btn', 'data-busy': 'Holding', onclick: () => press(hold, () => settle(hold, '/api/table/hold', { table: id }), tell) }, icon('pause'), el('span', { class: 'say' }, 'Hold this table')), holdRow = el('div', { class: 'row holdrow' }, hold, el('p', { class: 'hint' }, 'Hold stops only this table, so that you can read in peace.'))
   const story = new Story(), bets = el('p', { class: 'tour' }), money = new Accounts(), judged = section('The last decision', decision.node)
   const KNOWN = 'What the solver knows about the players', known = new Known(), players = section(KNOWN, el('h3', {}, KNOWN), known.node)
-  const side = el('div', { class: 'detail-side' }, held, judged, ...seat.sides, section('This hand', holdRow, bets, money.node, el('h3', {}, 'What happened in this hand'), story.node), players)
+  // Hold stands above everything that changes its length, so it is always at the same place and never has to be looked for
+  const side = el('div', { class: 'detail-side' }, held, holdRow, judged, ...seat.sides, section('This hand', bets, money.node, el('h3', {}, 'What happened in this hand'), story.node), players)
   box.append(top, el('div', { class: 'detail-left' }, stage, seat.bar), side)
   const fit = fitted(stage, view); let id = null
 

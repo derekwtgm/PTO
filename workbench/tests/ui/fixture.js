@@ -511,7 +511,7 @@ class Fixture {
       'your-call-all-in': () => mine((turn, t) => !turn.canRaise && turn.callAmount === t.t.players[0].stack),
       'your-short-stack': () => mine((turn) => turn.canRaise && turn.sizes.length === 1),
       'your-wait': () => { mine((turn) => !turn.canCheck); const t = this.tables[0]; for (let i = 0; i < 400 && !(t.status === 'thinking' && t.t.players[0].cards.length && !t.t.players[0].folded && t.actions.length > 3); i++) { if (t.status === 'your-turn') this.book(t, t.actYou({ type: t.t.legal().canCheck ? 'check' : 'call' })); else this.stepTable(t) } },
-      'your-hand-over': () => { this.start({ ...DEFAULTS, ...config, you: true }); this.untilOver((t) => t.review.length > 1 && t.review.some((x) => x.loss > 0) && t.review.some((x) => x.loss === 0)); this.warmUp(30) },
+      'your-hand-over': () => { this.start({ ...DEFAULTS, ...config, you: true }); const clear = (x) => x.loss > 3 * (x.noise || 0) && !(x.choices.find((c) => c.yours).share >= 25); this.untilOver((t) => t.review.length > 1 && t.review.some(clear) && t.review.some((x) => x.loss === 0)); this.warmUp(30) },      // clear: a loss that counts
       // three earlier sessions, one of them of the version before, and what was saved from them
       history: () => { for (const more of [{ mode: 'tournament', payouts: 'top3', seats: 6 }, { mode: 'cash', straddle: true, rake: 5, rakeCap: 3, stackBB: 100 }, {}]) { this.start({ ...DEFAULTS, tables: 2, ...more }); this.passChecks(); this.advance(400); this.stop() }
         for (const h of this.past[1].hands) for (const p of h.players) { delete p.before; delete p.ante; delete p.blind }      // the first session: as 6.12 wrote it

@@ -308,7 +308,7 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .facts > div { display: grid; grid-template-columns: 8.2rem minmax(0, 1fr); gap: .8rem; }
 .facts dt { color: var(--muted); } .facts dd { white-space: pre-line; }
 .held { grid-column: 1 / -1; display: grid; justify-items: start; gap: .6rem; padding: .9rem 1rem; border: 1px solid var(--warn); border-radius: .6rem; }
-.holdrow .hint { flex: 1 1 12rem; }
+.holdrow { grid-column: 1 / -1; } .holdrow .hint { flex: 1 1 12rem; }
 .story { display: grid; gap: .8rem; align-content: start; }
 .street { display: grid; gap: .2rem; }
 .street h4 { display: flex; align-items: center; gap: .6rem; min-height: 1.9rem; }
@@ -330,9 +330,11 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .move.fold { --kind: var(--fold); } .move.call { --kind: var(--call); } .move.raise { --kind: var(--small); }
 /* All-in stands alone: nobody hits it while reaching for another button */
 .move.all-in { margin-left: 2.4rem; box-shadow: none; } .move.all-in:not(:disabled) { background: none; border-color: var(--raise); color: #ff9aa0; } .move.all-in:hover:not(:disabled) { background: #3a1820; border-color: var(--raise); color: var(--text); }
-.amounts { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .4rem 1rem; } .amounts[data-empty] { visibility: hidden; }
-.sizes { display: flex; gap: .4rem; min-width: 0; } .sizes .btn { min-height: 2.2rem; padding: .2rem .7rem; font-size: .9rem; white-space: nowrap; } .sizes .btn[aria-pressed='true']:not(:disabled) { background: #2c3c5e; border-color: #4a6092; }
-.amounts .own { flex-wrap: nowrap; } .amounts .own input { width: 6rem; height: 2.2rem; } .amounts > input { grid-column: 1 / -1; width: 100%; height: 1.4rem; margin: 0; accent-color: var(--gold); cursor: pointer; }
+/* the sizes have a line of their own: after the flop there are up to ten of them, all equally wide */
+.amounts { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem 1rem; } .amounts[data-empty] { visibility: hidden; }
+.sizes { grid-column: 1 / -1; display: flex; align-items: center; gap: .8rem; min-width: 0; } .size-list { flex: 1; display: flex; gap: .35rem; min-width: 0; min-height: 2.2rem; } .of { color: var(--muted); font-size: .85rem; white-space: nowrap; } .sizes:not([data-parts]) .of { display: none; }
+.sizes .btn { min-height: 2.2rem; padding: .2rem .7rem; font-size: .9rem; white-space: nowrap; } [data-parts] .btn { flex: 1 1 0; min-width: 0; max-width: 5rem; padding-inline: .1rem; } .sizes .btn[aria-pressed='true']:not(:disabled) { background: #2c3c5e; border-color: #4a6092; }
+.amounts .own { flex-wrap: nowrap; } .amounts .own input { width: 6rem; height: 2.2rem; } .amounts > input { width: 100%; height: 1.4rem; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .seen { display: grid; gap: .2rem; } .seen summary { width: auto; padding-left: 1.1rem; text-indent: -1.1rem; font-weight: 400; line-height: 1.45; } .seen b { font-weight: 600; } .seen .why { padding: .4rem 0 .6rem 1rem; }
 
 /* ---- charts, tables with numbers */
@@ -385,6 +387,7 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 }
 @media (min-width: 1101px) and (min-height: 621px) and (max-height: 900px) { .history-side { grid-template-rows: minmax(9rem, 1fr) fit-content(62%); } }
 @media (max-width: 1100px), (max-height: 620px) { .history .scroll { max-height: 30rem; } }
+@media (max-width: 1500px) { .history .data :is(th, td):not(:first-child) { padding-left: .5rem; } .history .data :is(th, td):not(:last-child) { padding-right: .5rem; } }
 .link { min-width: 2.2em; padding: 0; border: 0; background: none; text-align: inherit; color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: #4a5b7e; text-underline-offset: .2em; } .link:hover { text-decoration-color: currentColor; }
 
 /* ---- a hand once more: its list, the table with the buttons of a player, what the solver thought */
@@ -410,6 +413,7 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 @media (max-width: 760px) { .replay { grid-template-columns: minmax(0, 1fr); } .replay > .detail-side, .player-empty { grid-column: 1; } .replay > .panel { position: static; grid-row: auto; max-height: 20rem; } .player-head { gap: .5rem; } }
 [data-kind='decisions'] :is(td, th):nth-child(n + 4):nth-child(-n + 7), [data-kind='hands'] :is(td, th):nth-child(n + 4) { text-align: left; }
 .data .swatch { display: inline-block; margin-right: .5rem; }
+.by { font-size: .875rem; color: #b4bed0; white-space: nowrap; } .by .icon { width: .95em; height: .95em; margin-right: .2em; vertical-align: -.12em; }
 
 /* ---- Bot platforms, Solver study */
 .platform { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: 2rem 3rem; min-height: min(70vh, 48rem); }
@@ -480,7 +484,9 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
 }
 /* a very low window (a small screen with large letters): the table and all buttons of a player still fit into it */
 @media (max-height: 420px) {
-  .bar { padding-block: .35rem; } .detail[data-you] .detail-left { gap: .45rem; min-height: calc(100dvh - var(--sticky, 0px) - .6rem); } .seat-bar { gap: .3rem; padding: .3rem .8rem; } .move-head { min-height: 2.2rem; } .move { min-height: 2.6rem; line-height: 1.15; } .moves .btn, .move-head .btn { padding-block: .1rem; } .sizes .btn, .amounts .own input { height: 1.9rem; min-height: 0; } .amounts { row-gap: .1rem; } .amounts > input { height: 1.2rem; }
+  .bar { padding-block: .35rem; } .detail[data-you] .detail-left { gap: .45rem; min-height: calc(100dvh - var(--sticky, 0px) - .6rem); } .seat-bar { gap: .3rem; padding: .3rem .8rem; } .move-head { min-height: 2.2rem; } .move { min-height: 2.6rem; line-height: 1.15; } .moves .btn, .move-head .btn { padding-block: .1rem; } .sizes .btn, .amounts .own input { height: 1.9rem; min-height: 0; } .amounts > input { height: 1.2rem; }
+  /* sizes and field share one line here, the slider gets the other one */
+  .amounts { grid-template-columns: minmax(0, 1fr) auto; row-gap: .1rem; } .sizes { grid-column: 1; } .size-list { min-height: 1.9rem; gap: .25rem; } .sizes[data-parts] .of { display: none; } .amounts > input { grid-column: 1 / -1; } .amounts .own { gap: .4rem; } .amounts .own input { width: 5rem; }
 }
 /* low windows (small laptops): the frame gives its spare room to the tables */
 @media (max-height: 820px) and (min-height: 621px) and (min-width: 761px) {
