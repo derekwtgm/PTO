@@ -202,6 +202,7 @@ const CASES = [
   ['wrong-event', 'cup', 'a table went on that was not on hold', (l) => { l.splice(find(l, E('held:user'), 0), 1) }],
   ['wrong-totals', 'cup', 'a decision too many in the numbers at the end', (l) => { l.at(-1).totals.decisions++ }],
   ['wrong-totals', 'cup', 'a late answer that is not in the numbers', (l) => { const i = find(l, D); l.splice(i, 0, { kind: 'event', time: l[i].time, code: 'late:late', table: l[i].table, text: 'The solver was too slow' }) }],
+  ['wrong-totals', 'cup', 'a game that ended, but nobody has stopped it', (l) => { l.splice(find(l, E('stopped')), 1) }],
   ['wrong-totals', 'cup', 'other times than those of the decisions', (l) => { l.at(-1).decisionTimes.p95++ }],
 ]
 
