@@ -1,35 +1,45 @@
-# Test results of EightMax Workbench 0.37.0, milestone 6.13
+# Test results of EightMax Workbench 0.37.0, milestone 6.14, with solver 5.41
 
 The results here were written by the test programs, not by hand. Only this file and `regression/README.md` were written
-separately. `results.json` lists every part with its result, its
-duration and the build that was tested. When a part runs again, its new result takes the place of the old one: failed runs
-are not kept here. Section 4 of the progress report tells of them.
+separately. `results.json` lists every part with its result, its duration and the build that was tested. When a part runs
+again, its new result takes the place of the old one: failed runs are not kept here. The progress report tells of them, and
+`docs/records/6.14.md` in the source package describes every fault that was found on the way.
 
-**No real Windows PC was available.** Windows programs ran in Wine 9, a replacement for Windows on Linux. What only a
-real PC can show is in section 5 of the progress report.
+**Three kinds of computers.** Every result belongs to one of them, and the reports never mix them:
+
+- **Windows itself:** the folder `native`. These tests ran on rented computers of GitHub with Windows Server 2025, a real
+  screen session and real browsers, but without a graphics card. It was not the user's PC and not Windows 11.
+- **Wine:** a replacement for Windows on Linux. A test there says that the Windows program works in Wine, no more.
+- **Linux:** the same source code, but another build of the solver and no start program.
 
 | File | What was tested | Where |
 |---|---|---|
-| `solver.txt` | The new solver 5.40: rules, a small game with a known solution, what it believes about the others, example hands, the old way of 5.39 inside it | Linux, real solver |
-| `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, connection to the solver | Linux. A few tests with the real solver, the others with a stand-in or none |
+| `native/build` | The package, built a second time from the public source. The build id must be the same | Linux computer of GitHub |
+| `native/package` | Setup, update from an older version, repair, uninstall, portable ZIP | Windows itself |
+| `native/launcher` | The start program `EightMax Workbench.exe`: start, emergency stop, repairs, long and unusual folder names | Windows itself |
+| `native/system` | The whole app from Setup to uninstall at 125 % scaling, with a real browser | Windows itself |
+| `native/defender` | Microsoft Defender looks through Setup, ZIP and the unpacked program | Windows itself |
+| `native/long-1`, `native/long-2` ... | The long run with ten tables. When one computer was not enough, the next one went on; the last folder has the whole run | Windows itself |
+| `solver.txt` | Solver 5.41: rules, prize money, small games with known solutions, clear situations, how it notices the habits of others; solver 5.40 and 5.39 unchanged | Linux, real solver |
+| `validation.json`, `validation.txt` | The mathematical checks. The validation report explains each of them | Linux |
+| `matches.json`, `matches.txt` | Solver 5.41 against 5.40, 5.39 and simple ways to play, with and without prize money, with and without adjusting to the others. A measurement, nothing to pass. The comparison report explains it | Linux |
+| `style.json` | How the three solvers play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
+| `core.txt` | Tournaments, cash games, your own seat, saved games, session, history, habits of the players, connection to the solver | Linux. Some tests with the real solver, the others with a stand-in or none |
 | `service.txt` | Local web server, saved games and choices, replay, self-checks, settings, "Test this PC", Solver study | Linux |
+| `library.txt` | The study library: hands, import and export, reviews, charts, ranges, training | Linux. Some tests with the real solver |
 | `dashboard.txt` | Every page of the dashboard, most of them with a stand-in for the service | Linux, Chromium |
 | `browser.txt` | The dashboard used with mouse and keyboard, with the real service and solver | Linux, Chromium |
 | `platform.txt` | The bot interface with a stand-in for the platform. **Never with the real service** | Linux |
-| `faults.txt`, `faults.json` | Rules of the core, broken on purpose one at a time: does a test notice? | Linux |
-| `launcher.txt` | The start program `EightMax Workbench.exe`. The tests marked `real` use the real service and solver, most others a stand-in for the service or the browser | Wine |
-| `package.txt` | Build tools, content of all packages, second build with the same bytes, Setup, update (with a small stand-in for the app), uninstall | Linux and Wine |
+| `long-run.txt` | The tools of the long run themselves: do they notice wrong records and an app that is ill? | Linux |
+| `faults.txt`, `faults.json` | Rules of the app, broken on purpose one at a time: does a test notice? | Linux |
+| `endurance.txt`, `endurance.json`, `endurance.journal.jsonl` | The long run with ten tables. The journal has every sample and every disturbance | Linux |
+| `windows-endurance.*` | The same with the Windows programs | Wine |
+| `launcher.txt` | The start program. The tests marked `real` use the real service and solver, most others a stand-in for the service or the browser | Wine |
+| `package.txt` | Build tools, content of all packages, a second build with the same bytes, Setup, update, uninstall | Linux and Wine |
 | `windows.txt`, `windows.json` | The finished package from Setup to uninstall, ten tables, "Test this PC" | Wine |
-| `windows-long.txt`, `windows-long.json` | The same with a long time of play | Wine |
-| `stability.txt`, `stability.json` | Long run with ten tables: one session over a third of the time, then many short ones. All rules are checked in every state, and the history files after every session | Linux |
-| `style.json` | How solver 5.40 and the old 5.39 play in the app: how often somebody plays, raises and goes all-in. A measurement, nothing to pass | Linux, real solver |
-| `matches.json`, `matches.txt` | Solver 5.40 against 5.39, against simple ways to play, and against its own learned strategy without playing hands to the end. A measurement, nothing to pass | Linux |
-| `tuning.json`, `tuning.txt` | What the calculation at the table adds: 5.40 and its learned strategy alone play the same deals against the same players. A measurement, nothing to pass | Linux |
-| `bigger-stack.txt` | How often 5.40 calls when a player with more chips goes all-in after the flop. Three builds of it: the one of the first files of this milestone, one from between that was never sent, and the present one. A measurement, nothing to pass | Linux, real solvers |
 | `regression/` | The complete tests of milestone 6.6, those of 6.10 and of the solver 5.39 | Linux |
-| `regression-windows/` | A shorter run of the same tests with the Windows programs | Wine |
 | `build.txt` | What the build program wrote while it made these files | Linux |
-| `report-values.json` | The numbers printed in the progress report, collected from the results above | |
+| `report-values.json` | The numbers printed in the four reports, collected from the results above | |
 
 In the logs the folder names of the computer are replaced by words in angle brackets, such as `<work>`.
 
