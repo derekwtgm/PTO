@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { SERVICE, INPUTS, ROOT, folder, until, wait, processes } = require('./helpers.js')
 const { Diagnostics, PcTest, SolverCheck, PLAN, systemVersion } = require(path.join(SERVICE, 'checks.js')), { Solver } = require(path.join(SERVICE, 'solver.js')), { Session, defaults } = require(path.join(SERVICE, 'session.js'))
-const { History } = require(path.join(SERVICE, 'history.js')), { GPU_TEXT } = require(path.join(SERVICE, 'monitor.js'))
+const { History } = require(path.join(SERVICE, 'history.js')), { GPU_TEXT } = require(path.join(SERVICE, 'monitor.js')), { told, NOTHING } = require(path.join(SERVICE, 'graphics.js'))
 
 const PINS = require(path.join(ROOT, 'tools/inputs.json')), { version, build } = PINS.solver, PIN = PINS.linux['solver/mwcli'].sha256, SENTENCE = /^[A-Z0-9"].*[.…]$/
 /** The files of the solver in a folder of their own: the program and what it has learned, for 5.41 and for 5.40. */
@@ -14,12 +14,12 @@ const beside = (exe, name) => path.join(path.dirname(exe), name)
 const script = (text) => { const exe = path.join(folder('script'), 'mwcli'); fs.writeFileSync(exe, '#!/bin/sh\n' + text, { mode: 0o755 }); for (const f of LEARNED) fs.copyFileSync(path.join(INPUTS, 'linux', f), beside(exe, f)); return { exe, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(exe)).digest('hex') } }
 const { EventEmitter } = require('node:events')
 
-function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, hotkey, launcher = true, restarted = 0, plan, slots } = {}) {
+function parts({ exe = copy(), sha256 = PIN, data = folder('data'), files = () => null, hotkey, launcher = true, restarted = 0, plan, slots, graphics } = {}) {
   const solver = new Solver({ exe, sha256, data: LEARNED.map((f) => ({ version: PINS.linux['solver/' + f].strategy, file: beside(exe, f), sha256: PINS.linux['solver/' + f].sha256 })), version, build, slots }), solverCheck = new SolverCheck(solver), log = [], monitor = Object.assign(new EventEmitter(), { processor: { name: 'Test processor', threads: 8 }, gpu: { available: false, text: GPU_TEXT.none }, card: null })
   const settings = { problem: null }, history = new History({ dir: path.join(data, 'history') }), study = { view: () => ({ status: 'off' }) }
   const app = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.14', build: '0123456789abcdef' }
-  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history, data, files, ...(hotkey ? { hotkey } : {}), launcher, restarted, log: (t) => log.push(t) })
-  const pc = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: path.join(data, 'reports'), app, log: (t) => log.push(t), plan })
+  const diagnostics = new Diagnostics({ solver, solverCheck, monitor, graphics, settings, history, data, files, ...(hotkey ? { hotkey } : {}), launcher, restarted, log: (t) => log.push(t) })
+  const pc = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, graphics, dir: path.join(data, 'reports'), app, log: (t) => log.push(t), plan })
   const beat = setInterval(() => monitor.emit('sample', { cpu: 40, memory: 30, gpu: null, p50: 1, p95: 1, appMB: 80 }), 200); test.after(() => clearInterval(beat))
   return { solver, solverCheck, monitor, settings, history, study, diagnostics, pc, data, log, exe, row: (id) => diagnostics.view().find((d) => d.id === id) }
 }
@@ -140,6 +140,19 @@ test('a short test with real tables: progress, result, report', async () => {
   assert.equal(p.history.counts.decisions, 0, 'the history of the user is not touched'); assert.equal(fs.existsSync(path.join(p.data, 'history')), false)
   // after a restart of the program the newest report is found in the folder
   assert.equal((await new PcTest({ ...p.pc.o }).report()).file, result.file); await until('no solver is left', () => !processes(p.exe).length, 1000)
+})
+
+test('the comparison of graphics card and processor: in the list of checks and in the report, also when there was none yet', async () => {
+  let result = null; const at = Date.UTC(2026, 11, 26, 9, 30), last = (o) => { result = o && told({ at, seconds: 65, threads: 8, ...NOTHING, ...o }) }, graphics = { view: () => ({ status: result ? 'done' : 'off', text: 'not used here', result }) }
+  const p = parts({ graphics, plan: { quick: [{ tables: 1, ms: 200 }], long: [] } }), report = async () => { await p.pc.start('quick'); const { data } = await p.pc.report(), x = JSON.parse(data); assert.ok(!/undefined|null|NaN|\[object/.test(x.readable.join('\n'))); return { ...x, line: x.readable.filter((l) => l.startsWith('Comparison:')) } }
+  const row = () => { const r = p.row('graphics'); readable([r]); return r }, card = { card: 'NVIDIA GeForce RTX 4060 Ti', memoryMB: 8188 }; await p.diagnostics.run(); assert.ok(row().text.endsWith(' Graphics card and processor were not compared yet.'))
+  const none = await report(); assert.equal(none.graphicsComparison, null); assert.deepEqual(none.line, ['Comparison:     graphics card and processor not compared yet'])
+  assert.deepEqual(Object.keys(none), ['readable', 'ok', 'text', 'recommended', 'test', 'startedAt', 'finishedAt', 'app', 'pc', 'solver', 'solverStudyOpen', 'graphicsComparison', 'rows', 'line'], 'everything that older reports have is in its place')
+  last({ kind: 'measured', ...card, processorSeconds: 5.21, cardSeconds: 0.84, times: 6.2, agreed: true }); assert.deepEqual([row().status, row().fix], ['ok', null]); assert.match(row().text, /6\.2 times as fast as with the processor alone\. Both came to the same result\.$/)
+  const good = await report(); assert.deepEqual(good.graphicsComparison, { at: '2026-12-26T09:30:00.000Z', seconds: 65, threads: 8, kind: 'measured', ...card, processorSeconds: 5.21, cardSeconds: 0.84, times: 6.2, agreed: true, instead: null, detail: null, text: result.text })
+  assert.match(good.line[0], /^Comparison:     graphics card and processor compared 2026-12-\d\d \d\d:\d\d:\d\d, NVIDIA GeForce RTX 4060 Ti\. The graphics card helps: .* the same result\.$/)
+  last({ kind: 'differs', ...card, agreed: false }); assert.equal(row().status, 'warn'); assert.equal(row().fix, result.meaning); assert.match(row().fix, /^In Solver study choose "CPU only"/); assert.match((await report()).line[0], /did not come to the same result as the processor, so its results cannot be trusted\.$/)
+  last({ kind: 'driver', detail: 'no OpenCL driver found' }); assert.equal(row().status, 'ok', 'a PC without a card for this has no fault'); assert.match((await report()).line[0], /^Comparison:     graphics card and processor compared [\d-]+ [\d:]+\. No graphics card can be used, .* nothing to compare\. \(no OpenCL driver found\)$/)
 })
 
 test('cancel: nothing plays any more when it returns, and a new test can start at once', async () => {
