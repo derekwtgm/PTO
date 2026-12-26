@@ -126,9 +126,13 @@ async function take(address) {
   // ---- the study library
   const OPEN = '.deed-more:not([hidden])'      // the decision of a review that is opened
   const free = () => until((s) => !s.library.job, 3 * LONG), said = () => page.evaluate(() => { for (const b of document.querySelectorAll('.library-status button')) if (b.offsetParent) b.click() })
-  const part = async (value) => { await tab('library'); await pick('library-view', value); await wait(700); await said() }
-  /** Hands for the library: those of hands.json (hands.js says who has played them), spread over the last weeks. The solver of the running program reviews them. */
+  const part = async (value) => { await calm(); await tab('library'); await pick('library-view', value); await wait(700); await said() }
+  /**
+   * Hands for the library: those of hands.json (hands.js says who has played them), spread over the last weeks. The solver of the running program reviews them.
+   * The tables of the scene before have to stop first: decisions there come before a review, and with ten tables it would take an hour.
+   */
   const library = async () => {
+    await calm()
     if ((await state()).library.hands < 60) {
       const all = JSON.parse(fs.readFileSync(path.join(__dirname, 'hands.json'), 'utf8')), { hands } = all; hands.forEach((h, i) => { h.playedAt = Date.now() - Math.floor((hands.length - 1 - i) / hands.length * 24) * 86400000 - (hands.length - i) * 60000 })
       const { ids, skipped } = await api('POST', '/api/library/import', { text: JSON.stringify(all) }); if (skipped.length || ids.length < 60) throw new Error('Too few hands for the library: ' + ids.length + ' ' + JSON.stringify(skipped[0]))
@@ -198,7 +202,8 @@ async function take(address) {
       await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
     },
     async review() {
-      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 10) })
+      let last; const soon = Date.now() + 90000, whole = (t) => t.review.length === t.actions.filter((a) => a.seat === t.you).length      // on a busy computer the solver may miss a decision; such a hand is taken only when no better one came
+      await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3 && (whole(t) || Date.now() > soon)) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 10) })
     },
     async 'saved-games'() {
       for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 6), LONG) }
