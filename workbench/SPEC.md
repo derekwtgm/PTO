@@ -356,8 +356,13 @@ hand all players start again with their buy-in and with new accounts, and the ev
   they were begun with; from the next writing on they have version 2, which 6.13 refuses with a sentence.
 - Saved settings: up to 30 names (1 to 40 characters, without spaces around them) with a configuration in `settings.json`. The same name,
   also in other letters (A = a), replaces the old entry.
-- `settings.json` has `"v":2`. When a file without it is read, `last.solver` becomes `5.41` once if it was `5.40` or missing, and `notice` says so until the next game is started. A choice of
-  5.39 and settings with a name stay as they are.
+- `settings.json` has `"v":2`. When a file without it is read, `last.solver` becomes `5.41` once if it was `5.40` or missing, and `notice` says so until the next game is started, also after a
+  restart (`news` in the file, which is there only as long as there is something to tell). A choice of 5.39 and settings with a name stay as they are.
+- The file is read with the same repeated tries as it is written, because another program can hold it for a moment. If it is there but cannot be opened, the standard settings are used and the user
+  is told. It is never replaced blindly then: before the first writing it is read again, what stands in it counts, and what the user has changed since the start comes on top. If it still cannot be
+  opened, it is kept as `settings.not-opened-<date>.json`; if it cannot be moved either, nothing is written, the user is told, and the next change tries again.
+- A file with a higher `v` was written by a newer version, and the user is told exactly that. What this version does not know gets its standard value or is left out, and before the first writing
+  the file is kept as `settings.newer-<date>.json`. `notice` says where a kept file is.
 
 ### 4.9 Replay
 
@@ -595,7 +600,7 @@ it could take a press of Pause or Emergency stop with it.
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
   "study": {"status":"off|starting|running|failed","url":null,"text"},
-  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: something about the settings has changed with this version (4.8)
+  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: what the user has to know about his settings until the next game is started (4.8)
   "library": {"hands","rev","job":{"id","what","text","progress","cancel"}|null,"last":{"id","what","ok","text"}|null,"problem":"sentence"|null}|null,      // 4.11
   "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves
 ```

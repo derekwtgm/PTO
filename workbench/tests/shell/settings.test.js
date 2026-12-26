@@ -9,7 +9,7 @@ const make = (content) => {
   if (content !== undefined) fs.writeFileSync(file, content)
   return { dir, file, log, open: () => new Settings({ dir, defaults, validateConfig, log: (t) => log.push(t) }) }
 }
-const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
+const { readFileSync } = fs, read = (f) => JSON.parse(readFileSync(f, 'utf8'))      // the real one, also while a test holds the file
 const view = (last, more = {}) => ({ last: { ...defaults, ...last }, showCards: true, profiles: [], notice: null, ...more })
 const OWN = { tables: 3, mode: 'tournament', seats: 4, stackBB: 20, stacks: [20, 30.5, 40, 50], ante: 'each', blinds: 'own', levels: [{ sb: 50, bb: 100, ante: 10, hands: 9 }, { sb: 100, bb: 200, ante: 0, hands: 20 }], payouts: 'own', prizes: [60, 30, 10], seed: 9 }      // fields that need each other
 
@@ -56,8 +56,92 @@ test('the settings of 6.12 are taken over without a problem, and the user is tol
   // every kind of file that 6.12 has written: the fields it had, with the limits it had
   for (const last of [{ tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null }, { tables: 10, mode: 'tournament', seats: 6, stackBB: 1000, speed: 'max', blinds: 'rising', payouts: 'top3', seed: 4294967295 }, { tables: 1, mode: 'practice', seats: 6, stackBB: 10000, speed: 'relaxed', blinds: 'rising', payouts: 'top3', seed: 1 }]) {
     const m = make(JSON.stringify({ v: 1, last, showCards: false }, null, 2)), s = m.open(); assert.match(s.notice, /new solver 5\.41/); assert.deepEqual(s.view(), view(last, { showCards: false, notice: s.notice })); assert.equal(s.problem, null); assert.deepEqual(m.log, [])
-    await s.flush(); assert.equal(read(m.file).v, 2); assert.deepEqual(m.open().view(), view(last, { showCards: false }), 'and they stay when they are saved in the new form')
+    await s.flush(); assert.equal(read(m.file).v, 2); assert.deepEqual(m.open().view(), s.view(), 'and they stay when they are saved in the new form')
   }
+})
+
+test('what is told about the settings is told again after a restart, until a game was started', async () => {
+  const m = make(JSON.stringify({ last: { tables: 4, seats: 6, solver: '5.40' } })), first = m.open(), { notice } = first; await first.flush(); assert.match(notice, /^The table settings now use the new solver 5\.41\./)
+  // nothing of this is a start of a game
+  for (const change of [(s) => s.update({ showCards: false }), (s) => s.saveProfile('Evening', {}), (s) => s.update({ speed: 'max' }), (s) => s.deleteProfile('evening')]) { const s = m.open(); assert.equal(s.notice, notice); assert.equal(s.problem, null); await change(s); assert.equal(s.notice, notice) }
+  const s = m.open(); assert.deepEqual([s.notice, s.view().last.speed, s.view().last.tables], [notice, 'max', 4]); await s.update({ last: s.view().last }); assert.equal(s.notice, null)
+  assert.equal(m.open().notice, null, 'and then never again'); assert.deepEqual(Object.keys(read(m.file)), ['v', 'last', 'showCards', 'profiles'])
+  // what stands in the file is told only when it is true
+  for (const [news, more = {}] of [[{ solver: '5.41' }, { solver: '5.40' }], [{ solver: '5.99' }], [{ solver: true }], [{ kept: 'settings.newer-2026-01-01.json' }], [{ kept: '../settings.json' }], [{ kept: 'settings.json' }], [{ kept: 7 }], [7], ['solver'], [null]]) { const x = make(JSON.stringify({ v: 2, last: { ...defaults, ...more }, news })).open(); assert.deepEqual([x.notice, x.problem], [null, null], JSON.stringify(news)) }
+})
+
+// ------------------------------------------------------------------ a file that another program holds
+
+/** Another program holds the file. open: so many times it cannot be opened. move: so many times it cannot be renamed. swap: so many times the new file cannot take its place. */
+function held(t, file, { open = 0, move = 0, swap = 0 }) {
+  const left = { open, move, swap }, { readFile, rename } = fs.promises, no = (what, code) => { if (left[what] > 0) { left[what]--; throw Object.assign(new Error('in use'), { code }) } }
+  t.mock.method(fs, 'readFileSync', (f, ...o) => { if (f === file) no('open', 'EBUSY'); return readFileSync(f, ...o) }); t.mock.method(fs.promises, 'readFile', async (f, ...o) => { if (f === file) no('open', 'EBUSY'); return readFile(f, ...o) })
+  t.mock.method(fs.promises, 'rename', async (from, to) => { if (from === file) no('move', 'EPERM'); else if (to === file && from.endsWith('.new')) no('swap', 'EACCES'); return rename(from, to) })
+  return left
+}
+const NAMES = [{ name: 'Sunday cup', config: validateConfig({ tables: 4, mode: 'tournament' }) }, { name: 'Cash 100', config: validateConfig({ mode: 'cash', tables: 2 }) }]
+const SAVED = { v: 2, last: validateConfig({ tables: 4, seats: 6 }), showCards: false, profiles: NAMES }, TEXT = JSON.stringify(SAVED), now = new Date(), TODAY = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+const listed = (s) => s.view().profiles.map((p) => p.name)
+
+test('a file that is held for a moment at the start is read a little later, and nothing is told', (t) => {
+  const m = make(TEXT), left = held(t, m.file, { open: 5 }), began = performance.now(), s = m.open(); assert.deepEqual(s.view(), view(SAVED.last, { showCards: false, profiles: NAMES })); assert.deepEqual([left.open, s.problem, m.log], [0, null, []]); assert.ok(performance.now() - began >= 890, 'with the same pauses as for writing')
+})
+
+test('a file that could not be opened at the start is read again before it would be replaced, and the changes of the user come on top', async (t) => {
+  const start = validateConfig({ mode: 'cash', tables: 1 }), more = { name: 'New', config: validateConfig({ seats: 3 }) }, whole = { last: SAVED.last, showCards: false, profiles: NAMES }
+  for (const [what, change, wanted] of [['a game is started', (s) => s.update({ last: start }), { ...whole, last: start }], ['another speed', (s) => s.update({ speed: 'relaxed' }), { ...whole, last: { ...SAVED.last, speed: 'relaxed' } }], ['the switch for the cards', (s) => s.update({ showCards: true }), { ...whole, showCards: true }],
+    ['a name', (s) => s.saveProfile('New', { seats: 3 }), { ...whole, profiles: [...NAMES, more] }], ['a name that is there', (s) => s.saveProfile('sunday CUP', { seats: 3 }), { ...whole, profiles: [NAMES[1], { ...more, name: 'sunday CUP' }] }],
+    ['a name that is deleted again, and several things at once', async (s) => { const both = [s.saveProfile('New', { seats: 3 }), s.deleteProfile('new'), s.update({ last: start }), s.update({ speed: 'max' })]; assert.deepEqual([s.view().last.speed, listed(s)], ['max', []], 'seen at once'); await Promise.all(both) }, { ...whole, last: { ...start, speed: 'max' } }]]) {
+    const m = make(TEXT), left = held(t, m.file, { open: 6 }), s = m.open(); assert.deepEqual(s.view(), view(), what); assert.equal(left.open, 0)
+    assert.equal(s.problem.text, 'The saved settings could not be opened, so the standard settings are used.'); assert.match(s.problem.fix, /^The file was not changed, and it is read again before anything is saved\./); assert.equal(readFileSync(m.file, 'utf8'), TEXT)
+    left.open = 2; await change(s); assert.equal(left.open, 0); assert.deepEqual(s.view(), { ...wanted, notice: null }, what); assert.equal(s.problem, null); assert.deepEqual(read(m.file), { v: 2, ...wanted }, what); assert.deepEqual(fs.readdirSync(m.dir), ['settings.json']); assert.deepEqual(m.open().view(), s.view())
+    assert.deepEqual(m.log, ['The settings could not be opened: EBUSY', 'The settings could be opened now'])
+  }
+})
+
+test('a file that cannot be opened at all is kept under another name, and the user is told where', async (t) => {
+  const m = make(TEXT), left = held(t, m.file, { open: Infinity, move: 2 }), name = 'settings.not-opened-' + TODAY; let s = m.open(); fs.writeFileSync(path.join(m.dir, name + '.json'), 'of this morning')
+  await s.update({ last: { ...defaults, tables: 9 } }); assert.deepEqual(fs.readdirSync(m.dir).sort(), ['settings.json', name + '-2.json', name + '.json'].sort()); assert.equal(readFileSync(path.join(m.dir, name + '-2.json'), 'utf8'), TEXT); assert.equal(readFileSync(path.join(m.dir, name + '.json'), 'utf8'), 'of this morning')
+  assert.equal(s.problem, null); assert.deepEqual([read(m.file).last.tables, read(m.file).profiles], [9, []])
+  const told = 'The file with your earlier settings could not be opened, so a new one was begun. The old file was kept as ' + path.join(m.dir, name + '-2.json') + '. To use it again, close this program, delete settings.json in the same folder and give the old file this name.'
+  assert.equal(s.notice, told, 'although this very game was started'); left.open = 0; s = m.open(); assert.deepEqual([s.notice, s.problem], [told, null], 'also after a restart'); await s.update({ showCards: false }); assert.equal(s.notice, told)
+  // the advice works
+  fs.rmSync(m.file); fs.renameSync(path.join(m.dir, name + '-2.json'), m.file); assert.deepEqual(listed(m.open()), ['Sunday cup', 'Cash 100'])
+  s = make(TEXT); left.open = 0; const other = s.open(); other.news = { kept: name + '.json' }; await other.update({ last: SAVED.last }); assert.equal(other.notice, null); assert.equal(read(s.file).news, undefined, 'until the next game')
+})
+
+test('a file that can neither be opened nor moved is never written over; what the user has changed is saved as soon as it is possible', async (t) => {
+  const m = make(TEXT), left = held(t, m.file, { open: Infinity, move: Infinity }), s = m.open(), start = validateConfig({ tables: 7 }), untouched = () => { assert.equal(readFileSync(m.file, 'utf8'), TEXT); assert.deepEqual(fs.readdirSync(m.dir), ['settings.json']) }
+  await s.update({ last: start }); untouched(); assert.equal(s.problem.text, 'Your settings could not be saved, because the file settings.json is protected or used by another program.'); assert.match(s.problem.fix, /tries to save again at your next change\. Until then the file stays as it is\.$/); assert.equal(s.notice, null)
+  await assert.rejects(s.saveProfile('New', {}), { code: 'not-saved', message: /is protected or used by another program\. Close other programs/ }); untouched(); assert.deepEqual([listed(s), s.view().last.tables], [['New'], 7], 'they can be used until the program ends')
+  Object.assign(left, { open: 1, move: 0 }); await s.update({ showCards: true }); assert.deepEqual(s.view(), view(start, { profiles: [...NAMES, { name: 'New', config: { ...defaults } }] })); assert.equal(s.problem, null); assert.deepEqual(m.open().view(), s.view()); assert.deepEqual(fs.readdirSync(m.dir), ['settings.json'])
+})
+
+test('what is found when the file is read again is told too', async (t) => {
+  const again = async (text, change = (s) => s.update({ showCards: true })) => { const m = make(TEXT), left = held(t, m.file, { open: 6 }), s = m.open(); assert.equal(left.open, 0); if (text === null) fs.rmSync(m.file); else fs.writeFileSync(m.file, typeof text === 'string' ? text : JSON.stringify(text)); const e = await change(s).then(() => null, (x) => x); return { m, s, e } }
+  const gone = await again(null); assert.deepEqual([gone.s.problem, gone.s.notice, read(gone.m.file).profiles], [null, null, []])
+  const damaged = await again('{"v":2,"la'); assert.match(damaged.s.problem.text, /damaged.*settings\.damaged\.json/); assert.equal(readFileSync(path.join(damaged.m.dir, 'settings.damaged.json'), 'utf8'), '{"v":2,"la'); assert.equal(read(damaged.m.file).showCards, true); await damaged.s.update({}); assert.equal(damaged.s.problem, null)
+  const partly = await again({ ...SAVED, profiles: [null, NAMES[0]] }); assert.match(partly.s.problem.text, /^Some of the settings that you saved with a name were damaged/); assert.deepEqual(listed(partly.s), ['Sunday cup'])
+  const newer = await again({ ...SAVED, v: 3, later: 1 }); assert.match(newer.s.problem.text, /newer version of the program/); assert.match(newer.s.notice, /settings\.newer-/); assert.deepEqual(read(path.join(newer.m.dir, 'settings.newer-' + TODAY + '.json')), { ...SAVED, v: 3, later: 1 }); assert.deepEqual(listed(newer.s), ['Sunday cup', 'Cash 100'])
+  const older = await again({ last: { tables: 3, solver: '5.40' } }); assert.deepEqual([older.s.view().last.solver, older.s.view().last.tables, read(older.m.file).v], ['5.41', 3, 2]); assert.match(older.s.notice, /new solver 5\.41/)
+  // there is no room for one more name: this could not be seen before
+  const full = { ...SAVED, profiles: Array.from({ length: 30 }, (_, i) => ({ name: 'N' + i, config: SAVED.last })) }, { s, e, m } = await again(full, (x) => x.saveProfile('One more', {})); assert.deepEqual([e.code, listed(s).length, listed(s).at(-1), read(m.file).profiles.length], ['too-many', 30, 'N29', 30])
+})
+
+test('when the new file cannot take the place of the old one, the old one comes back', async (t) => {
+  const m = make(TEXT), left = held(t, m.file, { open: Infinity, swap: 6 }), s = m.open(); await s.update({ showCards: true }); assert.equal(left.swap, 0); assert.match(s.problem.text, /could not be saved/); assert.equal(readFileSync(m.file, 'utf8'), TEXT); assert.deepEqual([fs.readdirSync(m.dir), s.notice], [['settings.json'], null])
+  await s.update({}); assert.deepEqual(fs.readdirSync(m.dir).sort(), ['settings.json', 'settings.not-opened-' + TODAY + '.json']); assert.match(s.notice, /not-opened/); assert.equal(s.problem, null)
+})
+
+test('settings that a newer version has saved are not called damaged, and their file is kept before the first writing', async (t) => {
+  const later = { ...SAVED, v: 3, last: { ...SAVED.last, solver: '5.42', colour: 'blue' }, theme: 'dark', profiles: [{ name: 'Late', config: { ...SAVED.last, solver: '5.42' } }, ...NAMES], news: { solver: '5.41' } }, text = JSON.stringify(later), m = make(text), name = 'settings.newer-' + TODAY + '.json'; let s = m.open()
+  for (let i = 0; i < 2; i++) { s = m.open(); assert.equal(s.problem.text, 'Your settings were saved by a newer version of the program. What this version does not know got its standard value or was left out.'); assert.match(s.problem.fix, /before you press Start\. The file is kept under another name before this version saves anything/); assert.deepEqual(s.view(), view(SAVED.last, { showCards: false, profiles: NAMES })); await s.flush(); assert.equal(readFileSync(m.file, 'utf8'), text); assert.deepEqual(fs.readdirSync(m.dir), ['settings.json'], 'looking at it changes nothing') }
+  const left = held(t, m.file, { move: 6 }); await s.update({ last: SAVED.last }); assert.equal(left.move, 0); assert.match(s.problem.text, /could not be saved/); assert.equal(readFileSync(m.file, 'utf8'), text, 'not written over before the other file is there')
+  await s.update({ last: SAVED.last }); assert.equal(s.problem, null); assert.equal(readFileSync(path.join(m.dir, name), 'utf8'), text); assert.deepEqual(read(m.file), { ...SAVED, news: { kept: name } })
+  assert.equal(s.notice, 'Your earlier settings were saved by a newer version of the program, and this version does not use what it does not know. The old file was kept as ' + path.join(m.dir, name) + '. To use it again with the newer version, close this program, delete settings.json in the same folder and give the old file this name.')
+  s = m.open(); assert.match(s.notice, /newer version/); assert.equal(s.problem, null); await s.update({ last: SAVED.last }); assert.equal(s.notice, null); assert.deepEqual(fs.readdirSync(m.dir).sort(), ['settings.json', name], 'one copy is enough')
+  // it is told also when this version understands everything in it, and an own file is never called newer
+  assert.match(make(JSON.stringify({ ...SAVED, v: 3 })).open().problem.text, /newer version/); for (const v of [2, 1, undefined, null, 'x', '1', true, {}]) assert.equal(make(JSON.stringify({ ...SAVED, v })).open().problem, null, String(v))
 })
 
 test('fields that need each other come back together, and a wrong one takes only what depends on it with it', async () => {
@@ -135,9 +219,9 @@ test('the new file is on the disk before it takes the place of the old one', asy
 test('the file is always whole, also when the process dies while saving', async () => {
   const { spawn } = require('node:child_process'), m = make(JSON.stringify({ v: 1, showCards: true, last: { ...defaults } }))
   const code = `const {Settings}=require(${JSON.stringify(path.join(SERVICE, 'settings.js'))}),{defaults,validateConfig}=require(${JSON.stringify(path.join(SERVICE, 'session.js'))});
-    const s=new Settings({dir:${JSON.stringify(m.dir)},defaults,validateConfig,log(){}});let i=0;(function go(){s.update({last:{...defaults,seed:++i}}).then(go)})()`
+    const s=new Settings({dir:${JSON.stringify(m.dir)},defaults,validateConfig,log(){}});let i=0;(function go(){s.update({last:{...defaults,seed:++i}}).then(()=>{if(i===2)process.stdout.write('saving');go()})})()`
   for (let i = 0; i < 12; i++) {
-    const child = spawn(process.execPath, ['-e', code]); await new Promise((r) => setTimeout(r, 90 + i * 13)); child.kill('SIGKILL'); await new Promise((r) => child.on('close', r))
+    const child = spawn(process.execPath, ['-e', code]), done = new Promise((r) => child.on('close', r)); await Promise.race([done, new Promise((r) => child.stdout.once('data', r))]); await new Promise((r) => setTimeout(r, i * 7)); child.kill('SIGKILL'); await done      // how long it needs to start depends on the PC
     const s = m.open(); assert.equal(s.problem, null); assert.ok(read(m.file).last)
   }
   assert.ok(read(m.file).last.seed > 1, 'the child did save')
