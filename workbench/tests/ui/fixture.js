@@ -133,16 +133,17 @@ class SimTable {
     const { solver, players, you } = this.config, who = you && seat === 0 ? solver === '5.39' ? '5.40' : solver : players && players[seat] !== 'solver' ? players[seat] : solver
     return who in STYLES ? { version: '5.41', style: who } : { version: who, style: null }
   }
-  /** Only 5.41 watches the players, and only when it is asked to and plays somewhere. */
-  get watches() { const { seats, solver, players, you } = this.config; return !!trustOf(this.config) && Array.from({ length: seats }, (_, i) => (you && i === 0) || !players || players[i] === 'solver' ? solver : players[i]).includes('5.41') }
+  /** The seats for which 5.41 watches the players: only when it is asked to, and where it plays or helps. */
+  get watching() { const { seats, solver, players, you } = this.config; return !trustOf(this.config) ? [] : Array.from({ length: seats }, (_, i) => i).filter((i) => ((you && i === 0) || !players || players[i] === 'solver' ? solver : players[i]) === '5.41') }
+  get watches() { return this.watching.length > 0 }
   /** What is known about the players, as the solver tells it: the typical numbers of their style, less sure after few hands. */
   known() {
     const hands = this.stats.hands, trust = this.watches ? trustOf(this.config) : null; if (!trust || !hands) return { hands: 0, z: trust && trust.z, least: trust && trust.least, seats: [] }
     return { hands, ...trust, seats: this.t.players.slice(0, this.config.seats).map((p, seat) => {
-      const { version, style } = this.sits(seat), manner = this.config.you && seat === 0 ? { plays: 58, folds: 41 } : MANNER[style || version] || {}, decisions = Math.round(hands * 1.7) + seat, strange = Object.keys(manner).length > 0
+      const { version, style } = this.sits(seat), manner = this.config.you && seat === 0 ? { plays: 58, folds: 41 } : MANNER[style || version] || {}, decisions = Math.round(hands * 1.7) + seat, strange = Object.keys(manner).length > 0, met = this.watching.some((i) => i !== seat)      // met: somebody adjusts to this player, and nobody does to themselves
       const traits = Object.fromEntries(Object.entries(USUAL).map(([name, usual], k) => {
-        const unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
-        return [name, { did, usual, z, counts: strange && Math.abs(z) > trust.z && decisions >= trust.least }]
+        const n = Math.round(decisions * { plays: 0.6, folds: 0.4, calls: 0.4, size: 0.25 }[name] || decisions), unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
+        return [name, { did, usual, z, counts: met && strange && Math.abs(z) > trust.z && n >= trust.least, decisions: n }]
       }))
       const used = Object.values(traits).some((x) => x.counts), needed = { 2.5: 98.8, 1.5: 86.6, 0.75: 54.7 }[trust.z] ?? 86.6
       return { seat, position: this.positions[seat] || null, hands, decisions, loose: { wild: 0.92, random: 0.95 }[style] ?? 0.48, used, sure: used ? 99.9 : one(needed * (strange ? decisions / (decisions + 20) : 0.1)), needed, traits }

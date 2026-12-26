@@ -13,6 +13,8 @@ const STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'])
 const STEP = Object.freeze({ fold: 0, check: 1, call: 1, raise: 2 })
 const KNOWN = 141                        // so many whole numbers of --read541 say what is known about a player
 const TRAITS = Object.freeze(['plays', 'raises', 'allin', 'folds', 'calls', 'size'])
+// Of which kinds of decisions they speak, as in solver/modes541.hpp: 0 to 2 before the flop (nobody has raised, one raise, more than that), 3 to 5 after it (no bet, a bet, a raise). The size speaks of the raises.
+const KINDS = Object.freeze({ plays: [0, 1], raises: [0, 1, 2, 3, 4, 5], allin: [0, 1, 2, 3, 4, 5], folds: [1, 2, 4, 5], calls: [1, 2, 4, 5] })
 const MOST_SAMPLES = Object.freeze([4096, 8192, 16384, 65536, 262144])      // 5.41: the most hands that are played out for one decision, by effort
 
 const isInt = Number.isSafeInteger
@@ -232,6 +234,9 @@ function checkRead(reply, id, { build, players, seen }) {
   })
 }
 
+/** How many decisions stand behind each of the six numbers. seen: what is known about a player. "Calls 100 of 100 times" can come from a single one, so whoever shows these numbers must show this as well. */
+const behind = (seen) => Object.fromEntries(TRAITS.map((name) => [name, Math.round((KINDS[name] ? KINDS[name].flatMap((k) => seen.slice(1 + 4 * k, 5 + 4 * k)) : seen.slice(121, 123)).reduce((n, x) => n + x, 0) / 1000)]))
+
 /** The same as check541() for an answer of solver 5.40. */
 function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   const chosen = sameQuestion(reply, id, c, build, prizes, ['se', 'ms', 'samples'])
@@ -290,4 +295,4 @@ const isClear = (d, lost, noise, ...choices) => lost > (d.method === 'solved' ? 
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, ASLEEP_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, nearly, sameBet, asMade, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, ASLEEP_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, nearly, sameBet, asMade, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, behind, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }

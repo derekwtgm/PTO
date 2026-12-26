@@ -34,11 +34,12 @@ export function playerAt(config, seat) {
   const { solver, players, you } = obj(config), own = arr(players)[seat]
   return you === true && seat === 0 ? null : own === undefined || own === 'solver' ? str(solver) || null : own
 }
-/** Does somebody at these tables watch the others and adjust? Only 5.41 can; also when it only helps the user. */
-export function adjusts(config) {
+/** The seats for which somebody watches the others and adjusts: where 5.41 plays, and the seat of the user when it helps there. */
+export function adjusting(config) {
   const c = obj(config)
-  return c.adapt !== 'off' && Array.from({ length: Math.min(num(c.seats) ?? 0, 10) }, (_, i) => playerAt(c, i) ?? c.solver).includes(NEWEST)
+  return c.adapt === 'off' ? [] : Array.from({ length: Math.min(num(c.seats) ?? 0, 10) }, (_, i) => i).filter((i) => (playerAt(c, i) ?? c.solver) === NEWEST)
 }
+export const adjusts = (config) => adjusting(config).length > 0
 const called = (who) => (has(OPPONENTS, who) ? { name: OPPONENTS[who][0], words: 'practice opponent ' + OPPONENTS[who][0] + ', ' + OPPONENTS[who][1], practice: true } : { name: 'Solver ' + who, words: 'solver ' + who, practice: false })
 /** Who sits where, for the plates of a table: seat => { name, words, practice }, or null where everybody is the same. */
 export function seating(config) {
@@ -71,22 +72,24 @@ const TRAIT = {
 }
 // Six numbers of eight players are looked at after every hand. Among so many, a difference of 2 standard errors comes up by chance all the time, one of 4 hardly ever.
 const VISIBLE = 2, LIKELY = 2.5, CLEAR = 4, ANY_CARDS = 0.75
-export const sureness = (z) => { const x = Math.abs(num(z) ?? 0); return x >= CLEAR ? 'clear' : x >= LIKELY ? 'probably not chance' : 'can be chance' }
-/** What a player does more or less than usual, the clearest first: [{ key, text, numbers, sure, used }]. A small difference is told only when the solver uses it. */
-export function differences(traits) {
+/** How sure a difference is, in words. z: so many standard errors, which one single decision can make large. So two more have a say: whether it was seen often enough, and how sure the solver is that this player plays differently at all, in percent. */
+export const sureness = (z, sure, enough = true) => { const x = Math.abs(num(z) ?? 0), all = num(sure) ?? 0; return !enough ? 'seen too seldom' : x >= CLEAR && all >= 95 ? 'clear' : x >= LIKELY && all >= 80 ? 'probably not chance' : 'can be chance' }
+/** What a player does more or less than usual, the clearest first: [{ key, text, numbers, sure, used }]. A small difference is told only when the solver uses it. player: { traits, sure }; least: so many decisions the setting asks for, for the size half as many raises. */
+export function differences(player, least = 0) {
   return Object.entries(TRAIT).flatMap(([key, [more, less]]) => {
-    const { did, usual, z, counts } = obj(obj(traits)[key]), sure = num(z)
+    const { did, usual, z, counts, decisions } = obj(obj(obj(player).traits)[key]), sure = num(z), n = num(decisions), size = key === 'size'
     if (sure === null || num(did) === null || num(usual) === null || Math.abs(sure) < (counts === true ? VISIBLE / 2 : VISIBLE)) return []
-    return [{ key, z: sure, text: sure > 0 ? more : less, numbers: key === 'size' ? whole(did) + '% of the usual size' : whole(did) + ' of 100 times, usual ' + (usual < 1 ? 'less than 1' : whole(usual)), sure: sureness(sure), used: counts === true }]
+    return [{ key, z: sure, text: sure > 0 ? more : less, numbers: (size ? whole(did) + '% of the usual size' : whole(did) + ' of 100 times, usual ' + (usual < 1 ? 'less than 1' : whole(usual))) + (n === null ? '' : ', from ' + plural(n, size ? 'bet' : 'decision')), sure: sureness(sure, obj(player).sure, n === null || n >= (size ? Math.max(3, Math.floor(least / 2)) : least)), used: counts === true }]
   }).sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
 }
 
 /** From how many percent on the solver is sure enough of a player to adjust to them. */
 const needed = (x) => num(x.needed) === null ? null : Math.ceil(x.needed)
-/** Why the solver does not adjust to a player, although something may stand out; '' when it does. */
-const notYet = (x) => {
-  if (x.used === true || num(x.sure) === null || needed(x) === null) return ''
-  return x.sure < x.needed ? 'The solver is ' + Math.min(Math.floor(x.sure), needed(x) - 1) + '% sure so far that this player plays differently. It adjusts from ' + needed(x) + '% on.' : 'The solver is sure enough that this player plays differently, but it has not seen any habit often enough to use it.'
+/** How sure the solver is that a player plays differently, and from when on it adjusts. */
+const certainty = (x) => {
+  const from = needed(x), yes = x.used === true; if (num(x.sure) === null || from === null) return ''
+  return !yes && x.sure >= x.needed ? 'The solver is sure enough that this player plays differently, but it has not seen any habit often enough to use it.'
+    : 'The solver is ' + (yes ? x.sure >= 99.5 ? 'more than 99' : Math.max(Math.floor(x.sure), from) : Math.min(Math.floor(x.sure), from - 1)) + '% sure ' + (yes ? '' : 'so far ') + 'that this player plays differently. It adjusts from ' + from + '% on.'
 }
 
 const HOW = { careful: 'careful', normal: 'normal', quick: 'quick', own: 'your own numbers' }
@@ -112,20 +115,22 @@ export class Known {
     this.draw()
   }
   draw() {
-    const d = obj(this.data), hands = num(d.hands) ?? 0, seats = arr(d.seats).map(obj).filter((x) => num(x.seat) !== null), used = seats.filter((x) => x.used === true).length, least = num(d.least), from = seats.map(needed).find((x) => x !== null) ?? null
+    const d = obj(this.data), hands = num(d.hands) ?? 0, seats = arr(d.seats).map(obj).filter((x) => num(x.seat) !== null), least = num(d.least), from = seats.map(needed).find((x) => x !== null) ?? null
+    const who = adjusting(this.config), rival = (x) => who.some((i) => i !== x.seat), rivals = seats.filter(rival), used = rivals.filter((x) => x.used === true).length, helps = who.length === 1 && who[0] === this.you      // rival: somebody adjusts to this player, and nobody does to themselves; helps: only the help for the user adjusts
     show(this.problem, this.failed === true); put(this.problem, this.failed ? 'This could not be read. The app tries again after the next hand.' : '')
-    put(this.about, !this.data ? '' : !hands ? 'Nothing yet. The solver looks at every finished hand.' : plural(hands, 'finished hand') + (hands === 1 ? ' counts' : ' count') + '. Usual is what the solver has learned to do in the same places. It adjusts to ' + (used ? used === seats.length ? 'all of them' : used + ' of ' + seats.length + ' players' : 'nobody yet')
+    put(this.about, !this.data ? '' : !hands ? 'Nothing yet. The solver looks at every finished hand.' : plural(hands, 'finished hand') + (hands === 1 ? ' counts' : ' count') + '. Usual is what the solver has learned to do in the same places. ' + (helps ? 'No solver that adjusts plays here. Only the help for you and the look back on your decisions use this: they adjust to ' : 'It adjusts to ') + (used ? used + ' of ' + plural(rivals.length, who.length > 1 ? 'player' : 'opponent') : 'nobody yet')
       + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it ' + (from === null ? '' : 'must be ' + from + '% sure that a player plays differently, and ') + 'needs at least ' + plural(least, 'decision') + ' of a kind') + '.')
     keyed(this.list, seats, (x) => x.seat, () => {
       const name = el('b'), kind = el('span'), count = el('span', { class: 'many' }), note = el('p', { class: 'hint' }), list = el('ul')
       return { node: el('li', {}, el('div', { class: 'who' }, name, kind, count), list, note), name, kind, count, note, list }
     }, (v, x) => {
-      const position = str(obj(this.seats[x.seat]).position) || str(x.position), all = differences(x.traits), who = this.names ? this.names(x.seat) : null
-      put(v.name, (this.you === x.seat ? 'You' : 'Seat ' + (x.seat + 1)) + (position ? ' (' + position + ')' : '')); put(v.kind, who ? who.name : ''); put(v.count, plural(num(x.hands) ?? 0, 'hand')); attr(v.node, 'data-used', x.used === true)
+      const position = str(obj(this.seats[x.seat]).position) || str(x.position), all = differences(x, least ?? 0), plays = this.names ? this.names(x.seat) : null, met = rival(x)
+      put(v.name, (this.you === x.seat ? 'You' : 'Seat ' + (x.seat + 1)) + (position ? ' (' + position + ')' : '')); put(v.kind, plays ? plays.name : ''); put(v.count, plural(num(x.hands) ?? 0, 'hand') + (num(x.decisions) === null ? '' : ', ' + plural(x.decisions, 'decision'))); attr(v.node, 'data-used', x.used === true)
       keyed(v.list, all, (f) => f.key, () => { const sign = icon('adjust', 'adjusted'), text = el('b'), numbers = el('span'), sure = el('span', { class: 'sure' }), sr = el('span', { class: 'sr' }); return { node: el('li', {}, sign, el('span', {}, text, ' ', numbers), sure, sr), text, numbers, sure, sr } },
         (f, { text, numbers, sure, used }) => { put(f.text, text + ':'); put(f.numbers, numbers); put(f.sure, sure); attr(f.node, 'data-used', used); put(f.sr, used ? ', the solver uses this' : '') })
       show(v.list, all.length > 0)
-      const words = [!all.length && (x.used === true ? 'Only small differences, and the solver uses them.' : 'Nothing stands out so far.'), num(x.loose) >= ANY_CARDS && 'What this player does says little about the cards.', notYet(x)].filter(Boolean); put(v.note, words.join(' ')); show(v.note, words.length > 0)
+      const words = [!all.length && (x.used === true ? 'Only small differences, and the solver uses them.' : 'Nothing stands out so far.'), all.some((f) => f.used && f.sure === 'can be chance') && 'What can be chance counts only in part.', x.used === true && all.some((f) => !f.used) && 'What has no sign is not used: it was seen too seldom, or the difference is too small.',
+        num(x.loose) >= ANY_CARDS && 'What this player does says little about the cards.', met ? certainty(x) : this.you === x.seat ? 'No solver plays here that could adjust to you.' : who.length > 0 && 'This is the solver itself, and nobody else here adjusts.'].filter(Boolean); put(v.note, words.join(' ')); show(v.note, words.length > 0)
     })
   }
 }
