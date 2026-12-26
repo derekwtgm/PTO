@@ -213,5 +213,6 @@ export function createProgress({ online, go }) {
     options(which, groups.map((g) => [g.id, str(g.name, g.id)])); if (!groups.some((g) => g.id === part)) part = groups[0]?.id ?? null; which.value = part; const values = arr(obj(groups.find((g) => g.id === part)).values).map(obj), k2 = part + JSON.stringify(values); if (parts.key === k2) return; parts.key = k2
     parts.replaceChildren(head(['', ...COLUMNS]), el('tbody', {}, values.map((v) => { const bar = el('i'), few = num(v.missing) > 0; bar.style.width = (num(v.score) ?? 0) + '%'; return el('tr', { 'data-few': few }, el('th', { scope: 'row' }, str(v.name), few ? el('small', {}, plural(v.missing, 'decision') + ' missing for a clear picture') : null, el('span', { class: 'track' }, bar)), cells(v)) })))
   }
+  draw()      // nothing to draw yet: the charts stay away until the app has answered
   return { node, show(yes) { visible = yes }, update(state) { const rev = num(obj(state.library).rev); if (visible && rev !== had && online()) { had = rev; load() } for (const v of weak.known?.values() ?? []) able(v.press, online()); able(days, online()); able(kind, online()) } }
 }

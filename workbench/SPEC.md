@@ -424,7 +424,7 @@ shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
 The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","sure","needed","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
-one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
+one entry for each player who was dealt in. `decisions`: only those count for which the strategy has learned what is usual, so there can be fewer of them than hands. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
 or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
 - Only when a seat is played by 5.41 (or 5.41 helps the user) and `adapt` is not `off`. All seats are learned, also that of the user and those of the practice opponents.

@@ -125,7 +125,7 @@ export class Known {
       return { node: el('li', {}, el('div', { class: 'who' }, name, kind, count), list, note), name, kind, count, note, list }
     }, (v, x) => {
       const position = str(obj(this.seats[x.seat]).position) || str(x.position), all = differences(x, least ?? 0), plays = this.names ? this.names(x.seat) : null, met = rival(x)
-      put(v.name, (this.you === x.seat ? 'You' : 'Seat ' + (x.seat + 1)) + (position ? ' (' + position + ')' : '')); put(v.kind, plays ? plays.name : ''); put(v.count, plural(num(x.hands) ?? 0, 'hand') + (num(x.decisions) === null ? '' : ', ' + plural(x.decisions, 'decision'))); attr(v.node, 'data-used', x.used === true)
+      put(v.name, (this.you === x.seat ? 'You' : 'Seat ' + (x.seat + 1)) + (position ? ' (' + position + ')' : '')); put(v.kind, plays ? plays.name : ''); put(v.count, plural(num(x.hands) ?? 0, 'hand') + (num(x.decisions) === null ? '' : ', ' + plural(x.decisions, 'decision') + ' counted')); attr(v.node, 'data-used', x.used === true)
       keyed(v.list, all, (f) => f.key, () => { const sign = icon('adjust', 'adjusted'), text = el('b'), numbers = el('span'), sure = el('span', { class: 'sure' }), sr = el('span', { class: 'sr' }); return { node: el('li', {}, sign, el('span', {}, text, ' ', numbers), sure, sr), text, numbers, sure, sr } },
         (f, { text, numbers, sure, used }) => { put(f.text, text + ':'); put(f.numbers, numbers); put(f.sure, sure); attr(f.node, 'data-used', used); put(f.sr, used ? ', the solver uses this' : '') })
       show(v.list, all.length > 0)
