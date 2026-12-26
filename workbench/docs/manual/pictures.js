@@ -17,7 +17,7 @@ const PRIZES_15 = [28, 17, 12, 9, 7, 5.5, 4.5, 3.5, 2.5, 2.5, 2, 2, 1.5, 1.5, 1.
 async function startProgram() {
   const { Service } = require('../../tests/system/service.js'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-pictures-')), s = new Service(path.resolve(program, 'app'), { data }); await s.start()
   const end = async () => { if (!s.over) await s.quit().catch(() => {}); fs.rmSync(data, { recursive: true, force: true }) }
-  process.on('SIGTERM', () => { s.child.kill('SIGKILL'); process.exit(1) }); return { address: 'http://127.0.0.1:' + s.port + '/#' + s.token, end }
+  process.on('SIGTERM', () => { s.child.kill('SIGKILL'); try { fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }) } catch { /* only a folder in the temporary place */ } process.exit(1) }); return { address: 'http://127.0.0.1:' + s.port + '/#' + s.token, end }
 }
 
 async function main() {
@@ -127,31 +127,28 @@ async function take(address) {
   const OPEN = '.deed-more:not([hidden])'      // the decision of a review that is opened
   const free = () => until((s) => !s.library.job, 3 * LONG), said = () => page.evaluate(() => { for (const b of document.querySelectorAll('.library-status button')) if (b.offsetParent) b.click() })
   const part = async (value) => { await tab('library'); await pick('library-view', value); await wait(700); await said() }
-  /** Hands for the library. A practice opponent plays in the place of the reader: first one who calls everything, then a timid one, and at last one who knows by heart what the solver has learned. They are spread over the last weeks. */
+  /** Hands for the library: those of hands.json (hands.js says who has played them), spread over the last weeks. The solver of the running program reviews them. */
   const library = async () => {
     if ((await state()).library.hands < 60) {
-      for (const [n, who] of ['calls', 'folds', 'learned'].entries()) {
-        // two tables only: on a busy computer more of them would make each other late, again and again
-        await play({ mode: 'cash', tables: 2, seats: 6, stackBB: 100, ante: 'none', speed: 'max', refill: 'always', players: [who, 'solver', 'solver', 'solver', 'solver', 'solver'], seed: 6141 + n }); const { session } = await until((s) => s.session.totals.hands >= 42, 3 * LONG); await calm()
-        for (const h of (await api('GET', '/api/hands?session=' + session.id + '&limit=100')).hands) await api('POST', '/api/library/hand/keep', { session: session.id, table: h.table, hand: h.hand })
-      }
-      const hands = (await (await ask('GET', '/api/library/export?form=json')).json()).hands.sort((a, b) => a.startedAt - b.startedAt); await api('POST', '/api/library/hand/delete', { ids: hands.map((h) => h.id) })
-      hands.forEach((h, i) => { Object.assign(h, { origin: 'you', hero: 0, table: 1, hand: i + 1, playedAt: Date.now() - Math.floor((hands.length - 1 - i) / hands.length * 24) * 86400000 - (hands.length - i) * 60000, decisions: h.decisions.filter((d) => d.seat !== 0) }) })
-      const { ids, skipped } = await api('POST', '/api/library/import', { text: JSON.stringify({ format: 'eightmax-workbench-hands', version: 1, hands }) }); if (skipped.length || ids.length < 60) throw new Error('Too few hands for the library: ' + ids.length + ' ' + JSON.stringify(skipped[0]))
+      const all = JSON.parse(fs.readFileSync(path.join(__dirname, 'hands.json'), 'utf8')), { hands } = all; hands.forEach((h, i) => { h.playedAt = Date.now() - Math.floor((hands.length - 1 - i) / hands.length * 24) * 86400000 - (hands.length - i) * 60000 })
+      const { ids, skipped } = await api('POST', '/api/library/import', { text: JSON.stringify(all) }); if (skipped.length || ids.length < 60) throw new Error('Too few hands for the library: ' + ids.length + ' ' + JSON.stringify(skipped[0]))
       for (const [at, what] of [[-2, { star: true }], [-5, { star: true, tags: ['ask a friend'] }]]) await api('POST', '/api/library/hand/change', { id: ids.at(at), ...what })
       await api('POST', '/api/library/review', { ids })
     }
     await free(); await tab('library'); await wait(500); await said()
   }
-  /** The reviewed hand that shows most: many decisions, good ones and a mistake of a size that happens, if possible not one that the solver often makes itself. */
+  /**
+   * The reviewed hand that shows most: four or five judged decisions, so that the picture has room for all of them, good ones among them, and a mistake of a size that happens.
+   * That one, which "Show the largest mistake" opens, should have several choices, and the solver should not often make it itself.
+   */
   const goodHand = async () => {
     const found = [], { hands } = await api('GET', '/api/library/hands?limit=200')
     for (const x of hands) {
-      const { hand, review } = await api('GET', '/api/library/hand?id=' + x.id), all = review?.decisions || [], words = all.map((d) => d.word), worst = Math.max(0, ...all.map((d) => d.lossBB || 0))
-      const gravest = all.filter((d) => d.word === (words.includes('big') ? 'big' : 'mistake')).sort((a, b) => b.lossBB - a.lossBB)[0]      // the one that "Show the largest mistake" opens
-      if (all.length >= 4 && words.includes('best') && words.some((w) => w === 'mistake' || w === 'big') && worst < 15) found.push({ id: x.id, worth: new Set(words).size * 3 + Math.min(all.length, 6) + (hand.board.length === 5 ? 1 : 0) - worst / 5 - (gravest.share > 15 ? 8 : 0) })
+      const { hand, review } = await api('GET', '/api/library/hand?id=' + x.id), all = review?.decisions || [], words = all.map((d) => d.word), gravest = all.filter((d) => d.word === (words.includes('big') ? 'big' : 'mistake')).sort((a, b) => b.lossBB - a.lossBB)[0]
+      if (all.length < 4 || !words.includes('best') || !gravest || gravest.lossBB > 15) continue
+      found.push({ id: x.id, worth: new Set(words).size * 3 + (hand.board.length === 5 ? 1 : 0) - 2 * Math.max(0, all.length - 5) - Math.max(0, gravest.lossBB - 3) - (gravest.choices.length < 4 ? 6 : 0) - (gravest.share > 15 ? 8 : 0) })
     }
-    if (!found.length) throw new Error('No hand of the library has four judged decisions with good ones and a mistake below 15 BB among them. Other seeds in library() help.')
+    if (!found.length) throw new Error('No hand of the library has four judged decisions with good ones and a mistake below 15 BB among them. Other seeds in hands.js help.')
     return found.sort((a, b) => b.worth - a.worth)[0].id
   }
   /** Opens a hand of the library the way the user does it, in the list. */
@@ -248,7 +245,8 @@ async function take(address) {
       await shot('add-hands', { clip: await around('.library-add') }); await page.click('#add-back')
     },
     async 'hand-review'() {
-      await library(); await view(1200, 1000); await openHand(await goodHand()); await worst(); await page.evaluate(() => { for (let x = document.querySelector('#review-worst'); x; x = x.parentElement) x.scrollTop = 0 }); await wait(300)
+      await library(); await view(1200, 1000); await openHand(await goodHand()); await worst(); const words = OPEN + ' .judged-word + p', up = () => page.evaluate(() => { for (let x = document.querySelector('#review-worst'); x; x = x.parentElement) x.scrollTop = 0 })
+      await up(); const { y, height } = await box(words); if (y + height > 985) await view(1200, Math.min(1060, Math.ceil(y + height + 15))); await up(); await wait(300)      // the words about the largest mistake belong to the picture
       await shot('hand-review', { clip: await around('#p-library', 0), places: { steps: ['#study-first', -0.2], sum: ['.study-side .figures div:nth-child(2)', 1.5], whose: ['#review-seat', 0.6], worst: ['#review-worst', 1.1], deeds: ['.deeds li:nth-child(1) .deed', 0.42], more: ['.study-head .seg', 0.5, -0.35], star: ['#study-star', 0.5, -0.5] } })
     },
     async decision() {
