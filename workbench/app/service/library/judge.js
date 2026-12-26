@@ -43,8 +43,9 @@ const doing = (x, { bb, open, allIn }) => x.type === 'raise' ? x.amount >= allIn
 /** The judgement in a sentence or two, for somebody who has just begun. never: the best choice is one that the solver itself does not take. The page shows both, so it has to be said. */
 function words({ word, sure, lost, noise, share, best, own, bb, prize, learned, rare, never, self, act }) {
   const often = share >= 10 ? ' The solver does the same in ' + Math.round(share / 10) + ' of 100 cases' + (['mistake', 'big'].includes(word) ? ', but its own calculation speaks against it here.' : '.') : '', doubt = learned === false ? ' The solver has never learned such a situation, so take this with care.' : rare ? RARE : ''
-  if (word === 'best') return (own ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' : 'Good: ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver ' + (never ? 'itself does not do that here.' : 'plays it both ways.')) + often + doubt
-  if (self) return TITLE[word] + ': ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more. But the strategy that the solver has learned ' + act + ' here in ' + Math.round(self / 10) + ' of 100 cases itself, so no more than a small mistake is counted.' + doubt
+  const seems = best + ' seems to be worth ' + amount(lost, bb, prize) + ' more', but = ', but the solver ' + (never ? 'itself does not do that here.' : 'plays it both ways.')      // behind "does not do that here", "the same" would mean the wrong choice: then it stands in front
+  if (word === 'best') return (own ? 'Good: no other choice is worth more.' + often : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' + often : never && often ? 'Good: t' + often.slice(2) + ' ' + seems[0].toUpperCase() + seems.slice(1) + but : 'Good: ' + seems + but + often) + doubt
+  if (self) return TITLE[word] + ': ' + seems + '. But the strategy that the solver has learned ' + act + ' here in ' + Math.round(self / 10) + ' of 100 cases itself, so no more than a small mistake is counted.' + doubt
   return TITLE[word] + ': ' + best + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + (doubt || (never && !often ? NEVER : ''))
 }
 
