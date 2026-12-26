@@ -62,10 +62,10 @@ struct Way { double part; int kinds; double times[ACTS]; double lean; };
 constexpr int WAYS = 10, FACED = 1 << 1 | 1 << 2 | 1 << 4 | 1 << 5, BEFORE = 1 | 1 << 1 | 1 << 2, EVERY = 63;
 constexpr Way WAY[WAYS] = {
   { .5, EVERY, { 1, 1, 1, 1 }, 0 },
-  { .07, FACED, { 3, 1, 1, 1 }, 0 }, { .07, FACED, { 1. / 3, 1, 1, 1 }, 0 },          // gives up too often against bets; hardly ever gives up
-  { .07, EVERY, { 1, 1, 3, 3 }, 0 }, { .07, EVERY, { 1, 1, 1. / 3, 1. / 3 }, 0 },      // raises too often; hardly ever raises
+  { .08, FACED, { 2, 1, 1, 1 }, 0 }, { .07, FACED, { 1. / 3, 1, 1, 1 }, 0 },          // gives up too often against bets; hardly ever gives up
+  { .07, EVERY, { 1, 1, 3, 3 }, 0 }, { .06, EVERY, { 1, 1, .5, .5 }, 0 },              // raises too often; hardly ever raises
   { .06, EVERY, { 1, 1, 1, 5 }, 0 },                                                  // all-in too often
-  { .05, BEFORE, { 3, 1, 1, 1 }, 0 }, { .05, BEFORE, { 1. / 3, 1, 1, 1 }, 0 },         // plays too few hands; too many
+  { .05, BEFORE, { 2, 1, 1, 1 }, 0 }, { .05, BEFORE, { .5, 1, 1, 1 }, 0 },             // plays too few hands; too many
   { .03, 0, { 1, 1, 1, 1 }, 2 }, { .03, 0, { 1, 1, 1, 1 }, -2 } };                     // bets too much; too little
 constexpr int LEANS = 3; constexpr double LEAN[LEANS] = { 0, 2, -2 };      // 0: Seen::lean
 
@@ -95,14 +95,19 @@ struct Seen {
    * who plays the learned strategy, also with slips in up to 3 of 100 decisions, such a bet wins nothing on average, whatever the forecast is. So the chance that it ever grows to the
    * n-fold is at most 1 / n (Ville's inequality), however often one looks. Half of the money is laid from the first decision on, the rest little by little later, for somebody who changes.
    * The money is shared out between several forecasts, each of them a fair bet of its own (WAY): so clear habits show after few hands, without having to be discovered first.
+   * Nothing is laid on a decision when the forecast itself does not expect to win there (it says the same as the strategy, or nearly): that is fair, too, and keeps what has been won.
    * size: the same bet on the size of a raise, for each lean (1 when there was none).
    */
   void note(int kind, int act, const double* base, const double* now, const double* size_ = nullptr) {
-    const double n = count() + 1, start = n < 1.5 ? .5 : .5 / (n * (n - 1)), pays = std::max(base[act], (1 - SLIPS) * base[act] + SLIPS / ACTS);
+    const double n = count() + 1, start = n < 1.5 ? .5 : .5 / (n * (n - 1));
     for (int i = 0; i < WAYS; i++) {
-      const Way& w = WAY[i]; double all = 0, his = now[act]; if (i) { for (int a = 0; a < ACTS; a++) all += base[a] * w.times[a]; his = (w.kinds >> kind & 1) && all > 0 ? base[act] * w.times[act] / all : base[act]; }
-      const double sized = !size_ ? 1 : i == 0 ? size_[0] : w.lean > 0 ? size_[1] : w.lean < 0 ? size_[2] : 1;
-      proof[i] = std::clamp(logOf((expOf(proof[i]) + start) * ((1 - SLIPS) * his + SLIPS / ACTS) / pays * std::min(sized, 8.)) * .6931471805599453, -LEAST, PROVEN);
+      const Way& w = WAY[i]; double all = 0, hope = 0, wins = 1; const bool says = !i || (w.kinds >> kind & 1); if (i && says) for (int a = 0; a < ACTS; a++) all += base[a] * w.times[a];
+      if (!i || all > 0) for (int a = 0; a < ACTS; a++) {
+        const double his = i ? base[a] * w.times[a] / all : now[a], win = ((1 - SLIPS) * his + SLIPS / ACTS) / std::max(base[a], (1 - SLIPS) * base[a] + SLIPS / ACTS);
+        if (his > 0) hope += his * logOf(win); if (a == act) wins = win;
+      }
+      if (!(hope > 0)) wins = 1; const double sized = !size_ ? 1 : i == 0 ? size_[0] : w.lean > 0 ? size_[1] : w.lean < 0 ? size_[2] : 1;
+      proof[i] = std::clamp(logOf((expOf(proof[i]) + start) * wins * std::min(sized, 8.)) * .6931471805599453, -LEAST, PROVEN);
     }
     for (int a = 0; a < ACTS; a++) {
       did[kind][a] += a == act; usual[kind][a] += base[a]; spread[kind][a] += base[a] * (1 - base[a]); if (now[a] <= 0 && a != act) continue;

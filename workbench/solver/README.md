@@ -59,6 +59,7 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 3. The choices are listed: those the strategy knows and, in between, more sizes. After the flop 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them.
 4. Each choice is valued, in one of three ways. *Exactly*, when only a call or a fold is left against one opponent. *Solved*, on the river between two players: the rest of the hand is calculated for all hands both can have, with the cards that
    each hand takes from the other one. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
+   When the likely hands of several opponents overlap so much that independent draws nearly always clash, one hand after the other is drawn anew, and two players at a time share out their four cards again; `check541 clashes` compares this with a full count.
    For our own later turns three ways are tried: after the learned strategy, without another chip, and without folding again. The best one counts.
 5. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville), with the players at other tables.
 6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. A number from the app (0 to 999) then picks one.
@@ -74,6 +75,8 @@ What is seen counts only when three conditions hold; how strict they are can be 
 1. All decisions of the player together must prove that he does not play like the learned strategy. The proof is a bet at fair odds: before each decision something is laid on what is expected of him by now, and what he does pays as if he played the
    learned strategy. Somebody who really plays like it, also with slips in up to 3 of 100 decisions, lets such a bet grow to the n-fold in at most one of n sessions, no matter how often one looks (Ville's inequality). So the setting is also a
    guaranteed limit for false alarms: 1.2 % of the sessions (careful), 13.4 % (normal) or 45.3 % (quick). `recognise541.cpp` measures how many there really are; there were always fewer. `--read541` says how sure the solver is (`sure`).
+   The stake is shared out from the start: half of it on what has been learned about this player so far, the rest on nine common habits (gives up too often or hardly ever, raises too often or hardly ever, all-in too often, plays too few or too many
+   hands, bets too much or too little). Each part is a fair bet of its own, so the limit stays the same, and a common habit is noticed earlier. Where a forecast says the same as the strategy, nothing is staked.
 2. Enough decisions of the kind were seen.
 3. The difference is larger than what chance alone explains. Only the part beyond that counts.
 
@@ -86,6 +89,7 @@ So after a few hands nothing changes, and against somebody who plays like the st
 - **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What he wins is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
 - **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
 - **Noticing how somebody plays** (`recognise541.cpp`): after how many hands the solver begins to adjust to a player, and how often it does so with somebody who plays exactly like itself. For that second number there is a mathematical limit.
+- **Every position before the flop** (`tests/solver/positions.js`): 2 to 8 players, 3 to 300 big blinds, the big blind against raises and calls of every other position; it looks for contradictions such as aces that are given up.
 - **Matches** (`match541.cpp`): against 5.40, 5.39 and simple styles; every deal is played twice with changed seats. A match shows who wins between these two, not how good a player is.
 - **Settings** (`tune541.cpp`): how strictly the values count in step 6 was chosen from recorded decisions and confirmed with new ones.
 

@@ -65,5 +65,6 @@ int main(int n, char** a) {
     std::fprintf(o, "{\"bigBlinds\":%s,\"ante\":%g,\"prizes\":%s,\"unit\":\"%s\",\"exact\":{\"allInPercent\":%.3f,\"callPercent\":%.3f,\"value\":%.5f,\"stillToWinPer100\":%.5f},\"learned\":{\"allInPercent\":%.3f,\"callPercent\":%.3f,\"value\":%.5f,\"stillToWinPer100\":%.5f},\"millionDeals\":%.2f}\n",
       list(full, 1).c_str(), ante, money ? list(prize, 100).c_str() : "null", unit, share(x), share(y), exact, rest, share(p), share(c), got, lost, double(spent) / 1e6); if (std::fclose(o)) return 2;
   }
-  return lost < (money ? .2 : .5) && std::abs(got - exact) < (money ? .003 : .005) ? 0 : 1;
+  double total = 0; for (double x : chips) total += x; const double near = money ? .005 * 100 / total : .005;      // the value of the game: five thousandths of a big blind, with prizes the same part of all chips
+  return lost < (money ? .2 : .5) && std::abs(got - exact) < near ? 0 : 1;
 }
