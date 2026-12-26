@@ -57,7 +57,7 @@ int main(int n, char** a) {
     Learner l(m, &boards, &equity, 77 + uint64_t(id)); l.onlyAllIn = true; l.sit(s);
     for (uint64_t d = 0;; d++) { if (d % 256 == 0) { if (d && (spent += 256) >= uint64_t(budget * 1e6)) break; l.weight = float(.02 + double(spent) / budget / 1e6); } l.cards(s); Table t; begin(t); for (int i = 0; i < s.seats; i++) l.hands(i); l.learn(t, 0); l.learn(t, 1); }
   });
-  const auto learned = [&](bool facing) { Table t; begin(t); if (facing) t.act(ALLIN, t.legal().maxRaiseTo); V z(N); situation(t, nullptr, money ? &risk : nullptr).each([&](int at, float w) { const Block k = m.find(at); for (size_t h = 0; h < N; h++) { double sum = 0; if (k) for (int i = 0; i < ACTIONS; i++) sum += k.used(int(h))[i]; z[h] += w * (sum > 0 ? 1 - k.used(int(h))[FOLD] / sum : 0); } }); return z; };
+  const auto learned = [&](bool facing) { Table t; begin(t); if (facing) t.act(ALLIN, t.legal().maxRaiseTo); V z(N); situation(t, nullptr, money ? &risk : nullptr).each([&](int at, float w) { const Block k = m.find(at); for (size_t h = 0; h < N; h++) { double sum = 0; if (k) for (int i = 0; i < k.wide; i++) sum += k.used(int(h))[i]; z[h] += w * (sum > 0 ? 1 - k.of(k.used(int(h)), FOLD) / sum : 0); } }); return z; };
   const V p = learned(false), c = learned(true); const double lost = open(p, c), got = value(0, p, c) - start0;
   std::printf("  learned: small blind all-in with %.2f %%, big blind calls with %.2f %%, value %+.4f %s, can still be beaten by %.4f %s per 100 hands (%.1f million deals, %.0f s)\n", share(p), share(c), got, unit, lost, unit, double(spent) / 1e6, seconds() - start);
   if (const char* name = std::getenv("JSON")) {

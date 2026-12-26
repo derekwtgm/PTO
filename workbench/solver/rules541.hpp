@@ -11,7 +11,7 @@ struct NewRule : Rule {
   NewRule(const Boards& b, const std::string& name) : boards(b) { if (name.size() > 4 && name.substr(name.size() - 4) == ".mem") { memory = std::make_unique<Memory>(12); if (!memory->load(name)) fail("cannot read " + name); } else if (!policy.open(name.c_str())) fail("cannot read " + name); }
   void one(int at, uint8_t mask, int g, float* x) const {
     bool seen = false; asked.fetch_add(1, std::memory_order_relaxed);
-    if (memory) { if (const Block n = memory->find(at)) { const float* u = n.used(g); float sum = 0; for (int a = 0; a < ACTIONS; a++) sum += u[a]; if (sum > 0) { seen = true; for (int a = 0; a < ACTIONS; a++) x[a] = u[a] / sum; } } } else seen = policy.shares(at, g, x);
+    if (memory) { if (const Block n = memory->find(at)) { const float* u = n.used(g); float sum = 0; for (int k = 0; k < n.wide; k++) sum += u[k]; if (sum > 0) { seen = true; for (int a = 0; a < ACTIONS; a++) x[a] = n.of(u, a) / sum; } } } else seen = policy.shares(at, g, x);
     if (!seen) { unknown.fetch_add(1, std::memory_order_relaxed); for (int a = 0; a < ACTIONS; a++) x[a] = 0; x[mask >> FOLD & 1 ? FOLD : CALL] = 1; }
   }
   void choose(const Table& t, int board, const uint8_t (*hole)[2], uint64_t luck, int& action, int& to) override {

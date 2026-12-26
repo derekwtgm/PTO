@@ -28,48 +28,98 @@ struct Tables {
   bool save(const std::string& name) const { FILE* f = std::fopen(name.c_str(), "wb"); if (!f) return false; const bool ok = std::fwrite(flopRow.data(), 2, FLOP_SETS, f) == FLOP_SETS && std::fwrite(turnRow.data(), 2, TURN_SETS, f) == TURN_SETS && std::fwrite(flop.data(), 1, flop.size(), f) == flop.size() && std::fwrite(turn.data(), 1, turn.size(), f) == turn.size(); return std::fclose(f) == 0 && ok; }
 };
 
-/** What is learned about one situation: for each group of hands the regrets of the choices, behind them (apart, because they are needed at other times) the sums of the shares. */
-constexpr int CELL = 2 * ACTIONS;      // numbers for each group
+/** What is learned about one situation: for each group of hands the regrets of the choices, behind them (apart, because they are needed at other times) the sums of the shares.
+ *  Only the choices that exist there take room: mask has a bit for each of them, wide is how many they are. */
 struct Block {
-  float* x = nullptr; int groups = 0, number = -1;
+  float* x = nullptr; int groups = 0, number = -1, wide = 0; uint8_t mask = 0;
+  Block() = default;
+  Block(float* at, int s) : x(at), groups(groupsIn(s)), number(s), wide(0), mask(choices(s)) { wide = bits(mask); }
   explicit operator bool() const { return x != nullptr; }
-  float* regret(int g) const { return x + g * ACTIONS; }
-  float* used(int g) const { return x + (groups + g) * ACTIONS; }
+  float* regret(int g) const { return x + g * wide; }
+  float* used(int g) const { return x + (groups + g) * wide; }
+  int place(int a) const { return bits(mask & ((1u << a) - 1)); }                                                     // where a choice stands in a row
+  float of(const float* row, int a) const { return mask >> a & 1 ? row[place(a)] : 0; }
 };
-/** Room is taken only for situations that come up, when they have come up more often than "patience" says: until then nothing is learned about them.
- *  The fuller the memory, the more often that must be, and at the very end nothing new gets in: a long run never stops because of it. The file can be continued. */
+/** Room is taken only for situations that come up, when they have come up more often than "patience" says. The fuller the memory, the more often that must be; what was hardly ever met is forgotten again (tidy).
+ *  Until a situation has room, what was learned about the most similar one is played there. A long run never stops because of a full memory. The file can be continued. */
 struct Memory {
-  std::unique_ptr<std::atomic<int32_t>[]> at; float* cell; std::atomic<int64_t> count{0}; int64_t most; std::mutex lock[64]; double minutes = 0, deals = 0, visits = 0; int patience = 0;      // at, count: in groups; at: below 0 = no room yet, -1 - times it came up
+  static constexpr int UNIT = 8, LARGEST = 2 * CLASSES * ACTIONS;                                                     // room is given in pieces of 8 numbers
+  std::unique_ptr<std::atomic<int32_t>[]> at; float* cell; std::atomic<int64_t> count{0}; int64_t most; std::mutex lock[64]; double minutes = 0, deals = 0, visits = 0, start = .3; int patience = 0;      // at, count: in pieces; at: below 0 = no room yet, -1 - times it came up
   explicit Memory(double gigabytes = 0) : at(new std::atomic<int32_t>[SITUATIONS]) {
     for (int s = 0; s < SITUATIONS; s++) at[size_t(s)].store(-1, std::memory_order_relaxed);
-    const char* e = std::getenv("GIGABYTES"); most = std::min<int64_t>(2000000000, int64_t((gigabytes > 0 ? gigabytes : e ? std::atof(e) : 9) * 1e9 / (CELL * sizeof(float))));
-    void* p = mmap(nullptr, size_t(most) * CELL * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) fail("no memory"); madvise(p, size_t(most) * CELL * sizeof(float), MADV_HUGEPAGE); cell = static_cast<float*>(p);
+    const char* e = std::getenv("GIGABYTES"); most = std::min<int64_t>(2000000000, int64_t((gigabytes > 0 ? gigabytes : e ? std::atof(e) : 9) * 1e9 / (UNIT * sizeof(float))));
+    void* p = mmap(nullptr, bytes(most), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) fail("no memory"); madvise(p, bytes(most), MADV_HUGEPAGE); cell = static_cast<float*>(p);
   }
   Memory(const Memory&) = delete;
-  ~Memory() { munmap(cell, size_t(most) * CELL * sizeof(float)); }
-  Block block(int s) { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return { cell + int64_t(v >= 0 ? v : add(s)) * CELL, groupsIn(s), s }; }
-  /** The same with patience. nothing: a place for one situation, with zeros as if nothing had ever been learned. What is written there does not count. */
-  Block block(int s, float* nothing) {
-    const int32_t v = at[size_t(s)].load(std::memory_order_acquire); if (v >= 0) return { cell + int64_t(v) * CELL, groupsIn(s), s };
+  ~Memory() { munmap(cell, bytes(most)); }
+  static size_t bytes(int64_t pieces) { return size_t(pieces) * UNIT * sizeof(float); }
+  static int size(int s) { return (2 * groupsIn(s) * bits(choices(s)) + UNIT - 1) / UNIT; }
+  float* where(int64_t piece) const { return cell + piece * UNIT; }
+  Block block(int s) { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return { where(v >= 0 ? v : add(s, 0)), s }; }
+  /** The same with patience. nothing: a place for one situation, with a copy of what is played there until it has room. What is written there does not count. weight: of this visit. */
+  Block block(int s, float* nothing, float weight, uint64_t& bare) {
+    const int32_t v = at[size_t(s)].load(std::memory_order_acquire); if (v >= 0) return { where(v), s };
     const int64_t left = most - count.load(std::memory_order_relaxed); const int need = left > most / 2 ? patience : left > most / 4 ? patience * 4 : left > most / 10 ? patience * 16 : patience * 64;
-    if (-1 - v >= need && left > 64 * CLASSES) return { cell + int64_t(add(s)) * CELL, groupsIn(s), s };
-    int32_t was = v; at[size_t(s)].compare_exchange_strong(was, v - 1); std::memset(nothing, 0, size_t(groupsIn(s)) * CELL * sizeof(float)); return { nothing, groupsIn(s), s };
+    if (-1 - v >= need && left > 64 * LARGEST / UNIT) return { where(add(s, weight)), s };
+    int32_t was = v; at[size_t(s)].compare_exchange_strong(was, v - 1); bare++; const Block b(nothing, s); std::memset(nothing, 0, size_t(2 * b.groups * b.wide) * sizeof(float));
+    if (const Block y = similar(s, b.mask)) std::memcpy(nothing, y.x, size_t(b.groups * b.wide) * sizeof(float)); return b;
   }
-  Block find(int s) const { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return v >= 0 ? Block{ cell + int64_t(v) * CELL, groupsIn(s), s } : Block{}; }
-  int32_t add(int s) {
+  Block find(int s) const { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return v >= 0 ? Block{ where(v), s } : Block{}; }
+  int32_t add(int s, float weight) {
     std::lock_guard<std::mutex> g(lock[s & 63]); int32_t v = at[size_t(s)].load(std::memory_order_acquire); if (v >= 0) return v;
-    const int size = groupsIn(s); const int64_t x = count.fetch_add(size); if (x + size + 1 > most) fail("the memory is full: raise GIGABYTES"); at[size_t(s)].store(int32_t(x), std::memory_order_release); return int32_t(x);
+    const int n = size(s); const int64_t x = count.fetch_add(n); if (x + n + 1 > most) fail("the memory is full: raise GIGABYTES");
+    // It begins like the most similar situation, but with so small numbers that a few visits of its own count more.
+    if (const Block b(where(x), s); weight > 0 && start > 0) if (const Block y = similar(s, b.mask)) for (int i = 0; i < b.groups; i++) {
+      const float* r = y.regret(i); float sum = 0; for (int k = 0; k < b.wide; k++) sum += std::max(0.f, r[k]); if (!(sum > 0)) continue;
+      const float f = float(start) * weight / sum; for (int k = 0; k < b.wide; k++) b.regret(i)[k] = std::max(r[k] * f, -2 * float(start) * weight);
+    }
+    at[size_t(s)].store(int32_t(x), std::memory_order_release); return int32_t(x);
   }
-  double gigabytes() const { return double(count) * CELL * sizeof(float) / 1e9; }
+  /** The most similar situation that has room and the same choices: one step in one property, the cheapest steps first (the same order as in the file that is shipped, see train541.cpp). */
+  Block similar(int s, uint8_t mask) const {
+    Block b; const auto look = [&](int x) { const int32_t v = at[size_t(x)].load(std::memory_order_acquire); if (v < 0 || choices(x) != mask) return false; b = Block(where(v), x); return true; };
+    const auto step = [&](int unit, int n, int far = 1) { const int d = s / unit % n; for (int k = 1; k <= far; k++) { if (d >= k && look(s - k * unit)) return true; if (d + k < n && look(s + k * unit)) return true; } return false; };
+    if (s < PRE) {
+      const int risk = s / PRE_CHIPS; if (step(ANTES, DEPTHS) || step(1, ANTES) || step(ANTES, DEPTHS, 3)) return b;
+      if (risk) { const int own = (risk - 1) / 2; if (look(s + ((risk - 1) % 2 ? -1 : 1) * PRE_CHIPS) || (own > 0 && look(s - 2 * PRE_CHIPS)) || (own < 2 && look(s + 2 * PRE_CHIPS))) return b; }
+      return b;
+    }
+    const int risk = (s - PRE) / POST_CHIPS, y = (s - PRE) % POST_CHIPS; const bool two = y < POST_TWO; const int first = PRE + risk * POST_CHIPS + (two ? 0 : POST_TWO), in = s - first;
+    const auto turn = [&](int unit, int n, int last = 0) { const int d = in / unit % n; if (d > 0 && d != last && look(s - unit)) return true; return d + 1 < n && d + 1 != last && look(s + unit); };      // last: no step across this value
+    const int pots = two ? TWO_POTS : MORE_POTS, leads = two ? TWO_LEADS : MORE_LEADS, kind = two ? TWO_KIND : MORE_KIND, parts = FORMS * pots * leads * FACING * (two ? TWO_PLACES : MORE_PLACES);
+    if (turn(kind, two ? DEEPS : MORE_DEEPS) || turn(1, ROOMS) || turn(FORMS, pots)) return b;
+    if ((risk && look(s - POST_CHIPS)) || (risk + 1 < POST_RISKS && look(s + POST_CHIPS))) return b;
+    const int form = in / ROOMS % TEXTURES; for (int far = 1; far < 4; far++) for (int k = 0; k < TEXTURES; k++) if ((k / 4 != form / 4) + 2 * (k % 4 != form % 4) == far && look(s + (k - form) * ROOMS)) return b;
+    if (turn(FORMS * pots, leads) || turn(parts, two ? TWO_PARTS : MORE_PARTS, two ? RIVER_TWO : RIVER_MORE) || turn(parts / (two ? TWO_PLACES : MORE_PLACES), two ? TWO_PLACES : MORE_PLACES)) return b;
+    return b;
+  }
+  /** Forgets the situations that were met least, until the memory is no fuller than this, but none that would be shipped (least: see "write" in train541.cpp). Only while nobody learns. */
+  int64_t tidy(double full = .6, double least = .1) {
+    struct One { int32_t from, s; float often; }; std::vector<One> v; for (int s = 0; s < SITUATIONS; s++) if (const int32_t x = at[size_t(s)]; x >= 0) { const Block b(where(x), s); double sum = 0; const float* u = b.used(0); for (int i = 0; i < b.groups * b.wide; i++) sum += u[i]; v.push_back({ x, s, float(sum / b.groups / std::max(minutes, 1e-9)) }); }
+    std::vector<std::pair<float, int>> rare; for (const One& x : v) if (x.often < least) rare.push_back({ x.often, size(x.s) }); std::sort(rare.begin(), rare.end()); int64_t keep = count; float cut = 0; for (const auto& x : rare) { if (double(keep) <= full * double(most)) break; keep -= x.second; cut = x.first; } if (cut <= 0 && double(keep) >= double(count)) return 0;
+    std::sort(v.begin(), v.end(), [](const One& a, const One& b) { return a.from < b.from; }); int64_t to = 0, gone = 0;
+    for (const One& x : v) { if (x.often <= cut) { at[size_t(x.s)] = -1; gone++; continue; } const int n = size(x.s); if (to != x.from) std::memmove(where(to), where(x.from), bytes(n)); at[size_t(x.s)] = int32_t(to); to += n; }
+    const int64_t old = count, page = int64_t(2) << 20, a = int64_t(bytes(to)), z = int64_t(bytes(old + 1)), up = std::min(z, (a + page - 1) / page * page), down = std::max(up, z / page * page); char* base = reinterpret_cast<char*>(cell);
+    std::memset(base + a, 0, size_t(up - a)); if (down > up) madvise(base + up, size_t(down - up), MADV_DONTNEED); std::memset(base + down, 0, size_t(z - down)); count = to; return gone;      // what is free again must be zero
+  }
+  double gigabytes() const { return double(bytes(count)) / 1e9; }
   bool save(const std::string& name) const {
     const std::string next = name + ".new"; FILE* f = std::fopen(next.c_str(), "wb"); if (!f) return false; const int64_t n = count; const double head[5] = { minutes, deals, visits, double(n), double(SITUATIONS) };
-    bool ok = std::fwrite("EM541M3\n", 1, 8, f) == 8 && std::fwrite(head, 8, 5, f) == 5 && std::fwrite(at.get(), 4, SITUATIONS, f) == SITUATIONS && std::fwrite(cell, CELL * sizeof(float), size_t(n), f) == size_t(n);
-    ok = std::fclose(f) == 0 && ok; return ok && std::rename(next.c_str(), name.c_str()) == 0;
+    bool ok = std::fwrite("EM541M4\n", 1, 8, f) == 8 && std::fwrite(head, 8, 5, f) == 5 && std::fwrite(at.get(), 4, SITUATIONS, f) == SITUATIONS && std::fwrite(cell, bytes(1), size_t(n), f) == size_t(n);
+    ok = std::fclose(f) == 0 && ok; if (ok && std::rename(next.c_str(), name.c_str()) == 0) return true; std::remove(next.c_str()); return false;      // the old file stays, and no half of a new one
   }
   bool load(const std::string& name) {
     FILE* f = std::fopen(name.c_str(), "rb"); if (!f) return false; char m[8]; double head[5];
-    bool ok = std::fread(m, 1, 8, f) == 8 && !std::memcmp(m, "EM541M3\n", 8) && std::fread(head, 8, 5, f) == 5 && int(head[4]) == SITUATIONS && std::fread(at.get(), 4, SITUATIONS, f) == SITUATIONS && int64_t(head[3]) <= most && std::fread(cell, CELL * sizeof(float), size_t(head[3]), f) == size_t(head[3]);
-    std::fclose(f); if (ok) { minutes = head[0]; deals = head[1]; visits = head[2]; count = int64_t(head[3]); } return ok;
+    bool ok = std::fread(m, 1, 8, f) == 8 && std::fread(head, 8, 5, f) == 5 && int(head[4]) == SITUATIONS && std::fread(at.get(), 4, SITUATIONS, f) == SITUATIONS; int64_t n = int64_t(head[3]);
+    if (ok && !std::memcmp(m, "EM541M3\n", 8)) {      // the older form, in which each group had room for all choices: it can be continued, too
+      std::vector<std::pair<int32_t, int32_t>> v; for (int s = 0; s < SITUATIONS; s++) if (at[size_t(s)] >= 0) v.push_back({ at[size_t(s)], s }); std::sort(v.begin(), v.end()); int64_t seen = 0; std::vector<float> row; n = 0;
+      for (const auto& x : v) {
+        const Block b(where(n), x.second); if (x.first != seen || n + size(x.second) + 1 > most) { ok = false; break; } row.resize(size_t(2 * b.groups) * ACTIONS); if (!(ok = std::fread(row.data(), 4, row.size(), f) == row.size())) break;
+        for (int g = 0; g < 2 * b.groups; g++) for (int a = 0, k = 0; a < ACTIONS; a++) if (b.mask >> a & 1) b.x[g * b.wide + k++] = row[size_t(g) * ACTIONS + size_t(a)];
+        at[size_t(x.second)] = int32_t(n); n += size(x.second); seen += b.groups;
+      }
+    } else ok = ok && !std::memcmp(m, "EM541M4\n", 8) && n + 1 <= most && std::fread(cell, bytes(1), size_t(n), f) == size_t(n);
+    std::fclose(f); if (ok) { minutes = head[0]; deals = head[1]; visits = head[2]; count = n; } return ok;
   }
 };
 
@@ -117,7 +167,8 @@ inline Setup prizeTable(Rng& r) {
   Setup s; static const int kinds[] = { 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 8, 8, 8, 8 }; s.seats = kinds[r.below(20)]; s.dealer = r.below(s.seats);
   const double base = r.real() < .8 ? 5 * std::pow(9, r.real()) : 2 * std::pow(60, r.real()), wide = .6 + 1.4 * r.real();
   for (int i = 0; i < s.seats; i++) s.chips[i] = std::max(50, int(100 * base * std::exp(wide * (r.real() + r.real() - 1))));
-  s.places = 2 + r.below(s.seats - 1); const double step = r.real() < .2 ? 1 : .4 + .5 * r.real(); double x = 1, sum = 0; for (int i = 0; i < s.places; i++) { s.prize[i] = x; sum += x; x *= step; } for (double& p : s.prize) p /= sum;
+  s.places = 2 + r.below(s.seats - 1); const double step = r.real() < .2 ? 1 : .4 + .5 * r.real(); if (step == 1 && s.places == s.seats) s.places--;      // the same prize for everybody: nothing to play for
+  double x = 1, sum = 0; for (int i = 0; i < s.places; i++) { s.prize[i] = x; sum += x; x *= step; } for (double& p : s.prize) p /= sum;
   antes(r, s); return s;
 }
 
@@ -169,7 +220,7 @@ struct Learner {
   uint8_t group[4][SEATS], hole[SEATS][2]; uint32_t score[SEATS]; uint64_t dealt = 0; const uint8_t *form, *card; uint64_t blur[SEATS][4]; int board = 0;
   uint64_t luck = 0;      // the others: one number for each player, round and number of raises, so that all choices that are compared meet the same luck
   const Setup* setup = nullptr; Risk risk; double rate[SEATS], before[SEATS]; bool money = false;
-  std::unique_ptr<float[]> nothing{ new float[size_t(CLASSES) * CELL + 8] };                                      // see Memory::block
+  std::unique_ptr<float[]> nothing{ new float[Memory::LARGEST + 8] }; uint64_t bare = 0;                           // see Memory::block; bare: visits to situations without room
   std::vector<Hands> set{ size_t(SEATS) }; alignas(64) float likely[SEATS][HANDS];                                  // hands of each player, and how likely each is after what he has done so far (sum 1)
   Learner(Memory& m_, const Boards* b, const Equity* e, uint64_t seed) : m(m_), boards(b), equity(e), r(seed) {}
 
@@ -183,17 +234,20 @@ struct Learner {
 
   /** The shares follow the regrets; when none is good, the least bad choice is played. hope: how many hands may still want a choice. */
   static void shares(const Block& block, const uint8_t* mine, uint8_t mask, float (*sig)[HANDS], Lanes* hope, float hopeless) {
-    const Lanes none = {}, low = none - 1e30f, limit = none + hopeless;
+    const Lanes none = {}, low = none - 1e30f, limit = none + hopeless; int at[ACTIONS]; for (int a = 0; a < ACTIONS; a++) at[a] = block.place(a);
     for (int i = 0; i < HANDS; i += 8) {
       Lanes x[8], sum = none, top = low; for (int j = 0; j < 8; j++) x[j] = lanes(block.regret(mine[i + j])); turn(x);
-      for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { sum += x[a] > none ? x[a] : none; top = x[a] > top ? x[a] : top; }
-      const Whole good = sum > none; const Lanes part = 1.f / (good ? sum : none + 1.f); Lanes same = none; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) same += x[a] == top ? none + 1.f : none; same = 1.f / same;
-      for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const Lanes y = good ? (x[a] > none ? x[a] * part : none) : x[a] == top ? same : none; std::memcpy(&sig[a][i], &y, 32); if (hope) hope[a] += (y > none) | (x[a] >= limit) ? none + 1.f : none; }
+      const auto of = [&](int a) { return x[at[a]]; };
+      for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { sum += of(a) > none ? of(a) : none; top = of(a) > top ? of(a) : top; }
+      const Whole good = sum > none; const Lanes part = 1.f / (good ? sum : none + 1.f); Lanes same = none; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) same += of(a) == top ? none + 1.f : none; same = 1.f / same;
+      for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const Lanes y = good ? (of(a) > none ? of(a) * part : none) : of(a) == top ? same : none; std::memcpy(&sig[a][i], &y, 32); if (hope) hope[a] += (y > none) | (of(a) >= limit) ? none + 1.f : none; }
     }
   }
-  /** Adds one row for each choice to the numbers of the groups. */
-  template <class Row> static void add(const uint8_t* mine, float* at, Row row) {
-    for (int i = 0; i < HANDS; i += 8) { Lanes x[8]; for (int a = 0; a < 8; a++) x[a] = row(a, i); turn(x); for (int j = 0; j < 8; j++) { float* g = at + mine[i + j] * ACTIONS; const Lanes y = lanes(g) + x[j]; std::memcpy(g, &y, ACTIONS * sizeof(float)); } }
+  /** Adds one row for each choice to the numbers of the groups. at: the first of them. */
+  template <class Row> static void add(const Block& block, float* at, const uint8_t* mine, Row row) {
+    int act[ACTIONS], n = 0; for (int a = 0; a < ACTIONS; a++) if (block.mask >> a & 1) act[n++] = a;
+    const auto go = [&](auto wide) { constexpr int W = decltype(wide)::value; for (int i = 0; i < HANDS; i += 8) { Lanes x[8] = {}; for (int k = 0; k < W; k++) x[k] = row(act[k], i); turn(x); for (int j = 0; j < 8; j++) { float* g = at + mine[i + j] * W; const Lanes y = lanes(g) + x[j]; std::memcpy(g, &y, W * sizeof(float)); } } };
+    switch (n) { case 1: go(std::integral_constant<int, 1>()); break; case 2: go(std::integral_constant<int, 2>()); break; case 3: go(std::integral_constant<int, 3>()); break; case 4: go(std::integral_constant<int, 4>()); break; case 5: go(std::integral_constant<int, 5>()); break; case 6: go(std::integral_constant<int, 6>()); break; default: break; }
   }
 
   /** What each of our hands wins from here on. reach: how likely each of them plays so far down this path. odd: somebody has done what this strategy never does (another size). */
@@ -207,8 +261,8 @@ struct Learner {
         rule->shares(t, board, set[size_t(p)], z, o, sig); float y = float(z >> 40) * 0x1p-24f; for (int k = 0; k < ACTIONS; k++) if ((o.mask >> k & 1) && sig[k][0] > 0) { a = k; if (y < sig[k][0]) break; y -= sig[k][0]; }
         to = o.to[a];
       } else {
-        const Block block = m.block(here(t).pick(blur[p][q]), nothing.get()); o = onlyAllIn ? allIn(t) : options(t, choices(block.number)); const uint8_t* g = set[size_t(p)].group[q]; visits += HANDS;
-        shares(block, g, o.mask, sig, nullptr, 0); const Lanes w = none + weight; add(g, block.used(0), [&](int k, int i) { return o.mask >> k & 1 ? lanes(&sig[k][i]) * lanes(mine + i) * w : none; });
+        const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare); o = onlyAllIn ? allIn(t) : options(t, block.mask); if (o.mask & ~block.mask) fail("this small game needs a choice that the situation does not have"); const uint8_t* g = set[size_t(p)].group[q]; visits += HANDS;
+        shares(block, g, o.mask, sig, nullptr, 0); const Lanes w = none + weight; add(block, block.used(0), g, [&](int k, int i) { return o.mask >> k & 1 ? lanes(&sig[k][i]) * lanes(mine + i) * w : none; });
         float y = float(z >> 40) * 0x1p-24f; for (int k = 0; k < ACTIONS; k++) if ((o.mask >> k & 1) && sig[k][0] > 0) { a = k; if (y < sig[k][0]) break; y -= sig[k][0]; }
         slips = onlyAllIn ? 0.f : .01f; if (!onlyAllIn && int((z & 0xfffff) * 200 >> 20) < 2) do a = r.below(ACTIONS); while (!(o.mask >> a & 1));                       // rare slips, so that the answers to unusual play are learned too
         if (a > CALL) to = a == ALLIN ? o.to[a] : otherSize(t, o.to[a], float(z >> 20 & 0xfffff) * 0x1p-20f);
@@ -218,10 +272,10 @@ struct Learner {
       if (sum > 0) { sum = 1 / sum; for (int i = 0; i < HANDS; i++) mine[i] *= sum; } else { std::memset(mine, 0, sizeof saved); mine[0] = 1; }
       walk(u, me, reach, out, strange, q); std::memcpy(mine, saved, sizeof saved); return;
     }
-    const Block block = m.block(here(t).pick(blur[p][q]), nothing.get()); const uint8_t* const mine = set[size_t(me)].group[q];
-    const Options o = onlyAllIn ? allIn(t) : options(t, choices(block.number)); visits += HANDS; alignas(64) float v[8][HANDS]; Lanes hope[ACTIONS] = {}; shares(block, mine, o.mask, sig, hope, -60 * weight);
+    const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare); const uint8_t* const mine = set[size_t(me)].group[q];
+    const Options o = onlyAllIn ? allIn(t) : options(t, block.mask); visits += HANDS; alignas(64) float v[8][HANDS]; Lanes hope[ACTIONS] = {}; shares(block, mine, o.mask, sig, hope, -60 * weight);
     // What the shares are averages of is noted when somebody else learns. But with two players left the answer to something odd is only met by the one who learns.
-    if (odd && !rule) { const Lanes w = none + weight / HANDS; add(mine, block.used(0), [&](int a, int i) { return o.mask >> a & 1 ? lanes(&sig[a][i]) * lanes(reach + i) * w : none; }); }
+    if (odd && !rule) { const Lanes w = none + weight / HANDS; add(block, block.used(0), mine, [&](int a, int i) { return o.mask >> a & 1 ? lanes(&sig[a][i]) * lanes(reach + i) * w : none; }); }
     int tried = 0; alignas(64) float along[HANDS], ev[HANDS] = {};
     for (int a = 0; a < ACTIONS; a++) if (o.mask >> a & 1) {
       float any = 0; for (int i = 0; i < 8; i++) any += hope[a][i]; if (any == 0 && r.below(20)) continue;                // a choice that is hopeless for all hands is tried once in 20 times
@@ -231,7 +285,7 @@ struct Learner {
       for (int i = 0; i < HANDS; i++) ev[i] += sig[a][i] * v[a][i]; tried |= 1 << a;
     }
     const Lanes scale = none + weight / float(t.pot(me));      // in relation to the pot: else the few huge pots would decide what is learned for the many small ones of the same situation
-    add(mine, block.regret(0), [&](int a, int i) { return tried >> a & 1 ? (lanes(&v[a][i]) - lanes(&ev[i])) * scale : none; });
+    add(block, block.regret(0), mine, [&](int a, int i) { return tried >> a & 1 ? (lanes(&v[a][i]) - lanes(&ev[i])) * scale : none; });
     std::memcpy(out, ev, sizeof ev);
   }
 
