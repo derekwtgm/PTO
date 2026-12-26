@@ -142,7 +142,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
 
   // ------------------------------------------------------------------ trainings
 
-  const begin = (record) => ({ ...record, done: 0, ready: [], keys: new Set(), shown: new Map(), work: null, stop: null, waiting: 0, over: false, gone: false, turn: Promise.resolve() })
+  const begin = (record) => ({ ...record, done: 0, ready: [], keys: new Set(), shown: new Map(), work: null, stop: null, waiting: 0, held: false, over: false, gone: false, turn: Promise.resolve() })
   /** The questions of a training that were answered or skipped, as they stand in memory, the first one first. */
   const doneOf = (id) => answers.list().filter((a) => a.session === id).sort((a, b) => a.question - b.question)
   /** A training that goes on, or null when it is over. */
@@ -188,7 +188,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   async function view(id, ms = wait) {
     const t = use(id); let q = null, state = 'over', text = null
     if (t) {
-      try { q = await open(t, ms); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
+      try { q = await open(t, ms); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING; if (!t.held) go(t) } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
       if (state === 'searching' && t.over && !t.done) { forget(id); sessions.remove([id]); nothing(t.scenario) }
       if (state === 'searching' && (t.over || t.done >= t.questions) && !t.gone) finish(id, t.over ? LAST : null)
     }
@@ -209,6 +209,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
       const end = performance.now() + patience, q = await open(t, patience); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver is still looking for this question. Please try it again in a moment.']))
       if (taken) try { spot.play({ ...q.situation, actions: [...q.situation.actions, taken] }) } catch (e) { throw e.name === 'UserError' ? new UserError(e.code, e.message.replace(/^Action \d+ is/, 'This is')) : e }
+      if (taken && !q.known.answer.choices.some((x) => sameMove(x, taken))) rest(t)      // this size has to be calculated: that comes before the questions ahead
       const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: Math.max(1000, end - performance.now()) })
       // a question that was skipped has no judgement, only the values of all choices
       const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
@@ -216,7 +217,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       if (t.gone) no('no-training', 'This training is not there any more.')
       const { kind, position, street, pot, stack } = q.facts, begun = t.shown.get(question)
       answers.put({ id: key, session: id, question, at: Date.now(), ms: begun ? Date.now() - begun : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
-      t.ready.shift(); t.done++; if (t.done >= t.questions) finish(id); else go(t)
+      t.ready.shift(); t.done++; t.held = false; if (t.done >= t.questions) finish(id); else go(t)
       return { session: lineOf(id), answer: told(answers.get(key)) }
     })
   }
@@ -279,7 +280,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
     },
   }
 
-  const stop = () => { for (const t of [...live.values(), ...starting]) rest(t); for (const x of running) x.abort() }
+  const stop = () => { for (const t of [...live.values(), ...starting]) { rest(t); t.held = true } for (const x of running) x.abort() }      // held: looking at the open question again starts nothing
   /** Waits until no question is being made any more. */
   const idle = async () => { while (making.size) await Promise.allSettled(making) }
   return { routes, scenarios, progress, idle,

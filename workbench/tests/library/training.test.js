@@ -122,6 +122,15 @@ test('an answer counts once: twice the same, another one, the wrong question, a 
   assert.equal((await T.look(id)).question.question, 2); await T.close()
 })
 
+test('a size of one\'s own is judged before the questions ahead are made', async () => {
+  const solver = player(), T = trainer(solver), usual = solver.reply, { session: { id } } = await T.start('ready-turn', 6, 9), own = ({ question: { here: { legal } } }) => ({ type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 3) + 1 }), order = []; let broken = false; await quiet(T, solver)
+  solver.reply = async (q) => { const size = q.args[0] === '--live541' && read(q).sections.also?.[0]?.[0]; if (!size) await sleep(300); order.push(size || 'ahead'); if (size && broken) throw refused('late', 'The solver did not answer in time'); return usual(q) }
+  await T.answer(id, 1, { type: 'check', amount: 0 }); const move = own(await T.look(id)), begun = performance.now(), a = await T.answer(id, 2, move)
+  assert.ok(performance.now() - begun < 250, 'nobody waits for the work on the questions ahead'); assert.deepEqual([order[0], a.answer.judgement.amount], [move.amount, move.amount]); await quiet(T, solver); assert.ok(order.slice(1).length >= 4 && order.slice(1).every((x) => x === 'ahead'), 'and then they are made all the same')
+  // when it takes too long the question stays open, and whoever looks at it gets the questions ahead going again
+  broken = true; await T.answer(id, 3, { type: 'check', amount: 0 }); const next = await T.look(id), n = order.length; await refuses(T.answer(id, 4, own(next)), 'late', /took too long/); await quiet(T, solver); assert.equal(order.length, n + 1); assert.equal(bare(await T.look(id)), bare(next)); await quiet(T, solver); assert.ok(order.length > n + 1); await T.close()
+})
+
 test('skip, end and delete', async () => {
   const T = trainer(player()), v = await T.start('ready-flop-bet', 5, 6), { id } = v.session, { answer: a, session } = await T.skip(id, 1), best = judging.bestOf(a.judgement.choices.map((x) => ({ ...x, value: x.ev })))
   assert.deepEqual([a.taken, a.judgement.word, a.judgement.score, a.judgement.type, a.judgement.lossBB], [null, null, null, null, null]); assert.ok(a.judgement.choices.length > 1 && a.judgement.choices.every((x) => Number.isFinite(x.ev) && !x.chosen)); assert.match(a.judgement.words, /^You have skipped this question\. By the calculation (folding|calling|raising to [\d.]+ BB) is worth most here\.$/); assert.ok(a.judgement.words.includes(best.type.slice(0, 4)))
@@ -150,7 +159,7 @@ test('the emergency stop: nothing is asked any more until somebody goes on, and 
   slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
   T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(3).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)
   await T.training.idle(); const had = solver.asked.length; await sleep(80); assert.equal(solver.asked.length, had, 'silence'); assert.equal(solver.open, 0); assert.equal((await T.call('GET training')).sessions.length, 1, 'the training that had not begun is not kept')
-  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault'); await T.close()
+  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); await sleep(50); assert.equal(solver.asked.length, had, 'to look at the open question starts nothing'); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault'); await T.close()
 })
 
 test('faults of the solver: a sentence, nothing lost, and the same question when it works again', async () => {
