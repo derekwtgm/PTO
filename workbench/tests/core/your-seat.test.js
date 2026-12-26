@@ -161,6 +161,15 @@ test('help that fails or comes too late does no harm', async () => {
 
 // ---- the review
 
+test('what the solver often does itself counts as a loss only when the loss is clear and more than a small mistake', () => {
+  const { reviewed } = require('../../app/service/session.js')
+  const dear = (value, noise, share, pot = 1000) => {
+    const r = { method: 'played', gap: 0, adapted: [], samples: 1000, exact: false, close: false, learned: true, mode: '5.41', assumed: [], choices: [{ type: 'call', amount: 0, value: 500, se: 9, noise: 0, share: 1000 - share }, { type: 'fold', amount: 0, value, se: 0, noise, share }] }
+    const { kept, told } = reviewed(r, { type: 'fold', amount: 0, street: 'flop', bb: 100, pot, utility: 'chips' }, { view: {} }); assert.equal(kept.dear, told.dear); assert.deepEqual([kept.loss, told.loss, told.noise], [500 - value, (500 - value) / 100, noise / 100]); return told.dear === true
+  }
+  assert.equal(dear(400, 10, 300), true); assert.equal(dear(400, 60, 300), false, 'it can be chance'); assert.equal(dear(460, 5, 300), false, 'less than half a big blind'); assert.equal(dear(400, 10, 300, 3000), false, 'less than 4 % of the pot'); assert.equal(dear(400, 10, 200), false, 'not often: a loss like any other')
+})
+
 test('the review: every decision of the user with its values, the best choice and the loss', async () => {
   const extra = new Set(), met = {}, taste = { often: 0, dear: 0, 'dear for prizes': 0 }        // extra: choices the solver would not have considered, but has valued for the review; met: how the answers were calculated; taste: how many choices that the solver often makes itself cost little, and too much
   let rich = 0

@@ -134,8 +134,8 @@ test('the app and the solver agree which numbers about a player cannot be', need
   const real = [1, 2].map((seat) => g.habits.seats[seat].seen), met = [0, 0]; assert.ok(real.every(D.possible))
   for (let n = 0; n < 160; n++) {
     const x = real[n % 2].slice(); for (let k = n < 4 ? 0 : 1 + luck.below(2); k--;) { const i = luck.below(141), by = 10 ** (1 + luck.below(5)); x[i] = luck.below(3) ? x[i] + luck.below(2 * by + 1) - by : [-1, 0, 1, 999, 40002, -20002, 16002, 9002][luck.below(8)] }
-    const wire = 'hand 27 1 500 7 50 100 10 0 0 0 0 0 1 5000 5000 0 0 0 0 0 0 50 46 0 1 2 250 adapt 3 1 150 12 seen 142 0 ' + x.join(' '), fine = D.possible(x); met[Number(fine)]++
-    const said = await solver.ask({ args: ['--live541'], wire, lane: 'play', deadline: until_() }).then(() => true, (e) => { assert.equal(e.code, 'refused-input', e.stack); return false }); assert.equal(said, fine, JSON.stringify(x))
+    const wire = 'hand 26 1 500 7 50 100 10 0 0 0 0 0 1 5000 5000 0 0 0 0 0 0 50 46 0 1 2 250 adapt 3 1 150 12 seen 142 0 ' + x.join(' '), fine = D.possible(x); met[Number(fine)]++
+    const said = await solver.ask({ args: ['--live541'], wire, lane: 'play', deadline: until_() }).then(() => true, (e) => { assert.equal(e.code, 'refused-input', e.stack); assert.match(e.message + ' ' + (e.detail || ''), /impossible numbers/); return false }); assert.equal(said, fine, JSON.stringify(x))
   }
   assert.ok(met.every((n) => n > 30), String(met)); solver.killAll()
 })

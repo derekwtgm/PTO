@@ -315,4 +315,11 @@ test('what the page shows of a decision', () => {
   const o = game({ solver: '5.39' }); o.deal(); const x = o.issue(1, 0), old = D.shown(o.commit(x, { reply: think(x) }, 1)); assert.deepEqual([old.mode, old.assumed, old.choices.every((c) => c.share === null)], ['5.39', [], true])
 })
 
+test('how unsure the difference between two choices is', () => {
+  const of = (method, a, b) => D.noiseOf({ method }, a, b), x = { se: 3, noise: 0.3 }, y = { se: 4, noise: 0.4 }
+  assert.equal(of('played', x, y), 0.5); assert.equal(of('solved', x, y), 0.5); assert.equal(of('played', { se: 3 }, { se: 4 }), 5, 'without its own number: from the errors of the two values')
+  assert.equal(of('played', x, { se: 4 }), 5); assert.equal(of('played', { se: 0, noise: 0 }, y), 0.4); assert.equal(of(undefined, { se: null }, { se: 4 }), 4)
+  assert.equal(of('exact', x, y), 0, 'every hand was counted'); assert.equal(of('played', x, x), 0, 'the same choice')
+})
+
 test('all those questions described their tables', () => { assert.ok(proofs.count > 10000, 'only ' + proofs.count) })
