@@ -92,7 +92,7 @@ export function createExplorer({ tell, online, goTo }) {
     fill(lists); if (slow()) return { form: true }
     const got = obj(await get('/api/library/chart?' + new URLSearchParams(want), LONG_MS)), given = got.here && Object.keys(opponents.value(free(got.here))).length; return given ? node(got.spot, got.here) : got
   })
-  function take(got) { if (got.form) { draw(); return } if (!got.here) return; const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; show(result.node, false); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
+  function take(got) { if (got.form) { draw(); return } if (!got.here) return; if (!arr(got.here.players).length) throw new AppError('damaged', 'This place in a hand cannot be shown. Choose another one.'); const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; show(result.node, false); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
 
   // ---- the form for a chart
 

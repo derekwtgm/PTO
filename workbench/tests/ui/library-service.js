@@ -104,7 +104,7 @@ class Library {
   // ---- what the solver says, invented but always the same for the same question. The forms are those of app/service/library/study.js.
 
   /** An answer: values in big blinds or percent of the prizes, shares in percent, the choices from fold to all-in. noise: how far the difference to the best choice can be wrong by chance. */
-  think(h, step, version = '5.41', also = [], taken = null) {
+  think(h, step, version = '5.41', also = [], taken = null, given = null) {
     const d = this.steps(h)[step] || no('no-step', 'This hand has no such step.'), { legal } = d, luck = (k) => mixed(parseInt(h.id, 16) + step * 131 + VERSIONS.indexOf(version) * 17 + k) % 1000 / 1000, player = h.players.find((p) => p.seat === d.seat), tenth = (x) => Math.round(x * 10) / 10
     if (!player.cards) no('needs-cards', 'The cards of ' + d.position + ' are missing. Choose two cards.')
     for (const x of also) if (x > 1 && !(legal.canRaise && x >= legal.minRaiseTo && x <= legal.maxRaiseTo)) no('bad-size', d.position + ' cannot raise to ' + x / h.bb + ' BB here. Possible is ' + legal.minRaiseTo / h.bb + ' to ' + legal.maxRaiseTo / h.bb + ' BB.')
@@ -116,7 +116,7 @@ class Library {
     if (taken) { const mine = choices.find((c) => c.type === taken.type && (c.type !== 'raise' || c.amount === taken.amount)); if (mine) mine.chosen = true }
     for (const c of choices) c.chosen = taken ? c.chosen === true : c.main === true      // without a hand it is what the solver does
     return { version, build: BUILD[version], mode: version, method: 'played', samples: 65536, gap: 0, learned: version === '5.41' ? luck(6) > 0.1 : version === '5.40', unknown: 0.05, evUnit: this.prize ? 'prize' : 'bb', ms: 180 + Math.round(luck(5) * 200), bb: h.bb, type: own[0].type, amount: own[0].amount, ev: own[0].ev, adapted: [], choices,
-      assumed: h.players.filter((p) => p.seat !== d.seat && !h.actions.slice(0, step).some((x) => x.seat === p.seat && x.type === 'fold')).map((p, i) => ({ seat: p.seat, position: p.position, percent: tenth(4 + luck(60 + i) * 60) })) }
+      assumed: h.players.filter((p) => p.seat !== d.seat && !h.actions.slice(0, step).some((x) => x.seat === p.seat && x.type === 'fold')).map((p, i) => ({ seat: p.seat, position: p.position, percent: given?.ranges?.[p.seat] ? readRange(given.ranges[p.seat]).percent : tenth(4 + luck(60 + i) * 60) })) }
   }
   /** A decision with its judgement (design 3.5). */
   judge(h, step, version = '5.41') {
@@ -145,7 +145,7 @@ class Library {
   /** What was calculated, with everything that stands beside it: { id, what, title, words, at, versions, build, ask, … }. For a while it can be kept. */
   result(what, ask, more) { const id = hex(mixed(++this.number * 31)), record = { id, what, title: { answer: 'One decision', compare: 'Solver versions side by side', node: 'Strategy for all hands', chart: 'Chart before the flop' }[what], words: more.here?.words ?? '', at: Date.now(), versions: ['5.41'], build: BUILD['5.41'], ask, ...more }; this.results.set(id, record); return record }
   /** One decision of a hand, and the versions side by side, as they are kept. */
-  decision(h, step, version = '5.41', also = []) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also)], notes: [] }) }
+  decision(h, step, version = '5.41', also = [], given = null) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also, null, given)], notes: [] }) }
   comparison(h, step) { const from = { hand: h.id, step }; return this.result('compare', from, { ...from, bb: h.bb, ...this.compare(h, step) }) }
 
   // ---- places in a hand: charts and the strategy for all hands (library-spots.js)
@@ -209,7 +209,7 @@ class Library {
       case 'POST /api/library/node': { const c = this.node(b); return { calculation: c.id, ...c, kept: false } }
       case 'GET /api/library/chart/options': return chartOptions(Object.fromEntries(q))
       case 'GET /api/library/chart': { const o = Object.fromEntries(q), run = () => { const c = this.chart(o); return { calculation: c.id, ...c, kept: false } }; if (o.version !== '5.39' && !/push/.test(o.facing)) return run(); chartSpot(o); return this.add('chart', 'Making the chart for ' + o.position, (id) => this.results.set(id, { ...run(), id })) }
-      case 'POST /api/library/answer': if (!b.id) { const c = this.single(b); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } } else { const c = this.decision(this.find(b.id), b.step, b.version, b.also); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } }
+      case 'POST /api/library/answer': if (!b.id) { const c = this.single(b); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } } else { const c = this.decision(this.find(b.id), b.step, b.version, b.also, b.spot); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } }
       case 'GET /api/library/calculations': return { calculations: this.calculations.map(({ id, what, title, note = '', words, at, versions, build, hand, step, bb }) => ({ id, what, title, note, words, at, versions, build, hand, step, bb })) }
       case 'GET /api/library/calculation': {
         const id = q.get('id'), waits = this.job?.id === id ? 'running' : this.waiting.some((j) => j.id === id) ? 'waiting' : null; if (waits) return { id, job: { state: waits, text: '', progress: 0 } }
