@@ -70,7 +70,8 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   assert.deepEqual(await next(() => {}), {}); assert.ok((await next((t) => { const { left } = t.find((x) => !x.over), [a, b] = [0, 1, 2, 3, 4, 5].filter((i) => left[i]); left[a] -= 10; left[b] += 10 }))['wrong-start']); assert.ok((await next((t) => { t[1].hand++ }))['wrong-blinds'] === undefined)
   assert.ok((await next((t) => { for (const x of t) { const seats = x.left.flatMap((n, i) => n > 0 ? i : []); x.dealer = seats.find((i) => i > x.dealer) ?? seats[0] } }))['wrong-button'], 'the button has moved by two seats')
   assert.ok((await next((t) => { for (const x of t) x.game += 3 }))['wrong-blinds']); const open = results[0].tables.findIndex((t) => t.open?.cards.length); assert.ok(open >= 0); assert.ok((await next((t) => { t[open].open.cards[0][1] = (t[open].open.cards[0][1] + 1) % 52 }))['wrong-start'])
-  const down = await auditFiles([path.join(dir, one.name + '.jsonl')], { before: structuredClone(results[0].tables).map((t) => ({ ...t, game: null, level: 1 })) }); assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
+  const down = await auditFiles([path.join(dir, one.name + '.jsonl')], { before: structuredClone(results[0].tables).map((t) => ({ ...t, hand: 0, over: false, game: null, level: 1 })) });      // from the first hand on: only so many faults are kept as examples
+   assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
 })
 
 test('a save from the moment in which a tournament was won: its end is told again when the game goes on, and the hands after it are dealt again', async () => {

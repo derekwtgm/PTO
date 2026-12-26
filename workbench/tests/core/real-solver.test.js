@@ -87,16 +87,17 @@ for (const kind of [{ mode: 'practice', seats: 4 }, { mode: 'tournament', seats:
 
 test('a user with more chips goes all-in: that is the all-in the solver considers, not a size of the user', needs, async () => {
   const solver = await real(), game = session(null, { solver, ...CALM }), { s, history } = game, reviews = new Map(), mine = []; s.on('change', () => { const [v] = s.view().tables; if (v?.review) reviews.set(v.hand, v.review) })
-  s.start({ ...MAX, mode: 'practice', seats: 2, stacks: [100, 20], you: true }); const enough = () => mine.length >= 8 && history.hands.some((h) => h.hand >= mine.at(-1).hand)
+  s.start({ ...MAX, mode: 'practice', seats: 2, stacks: [100, 5], you: true });      // so few chips that the solver itself thinks of an all-in, also in a small pot
+  const enough = () => mine.length >= 8 && history.hands.some((h) => h.hand >= mine.at(-1).hand)
   for (;;) {
     await until(() => enough() || s.view().tables[0].status === 'your-turn', LONG); if (enough()) break
-    const [{ turn, hand, street }] = s.view().tables, at = { table: 1, hand, revision: turn.revision }, all = turn.canRaise && street !== 'preflop' && turn.maxRaiseTo > 3000
-    if (all) { await s.hint(at); mine.push({ hand, amount: turn.maxRaiseTo, hint: s.view().tables[0].turn.hint }) }
+    const [{ turn, hand, street, seats }] = s.view().tables, at = { table: 1, hand, revision: turn.revision }, all = turn.canRaise && street !== 'preflop' && turn.maxRaiseTo > 3000
+    if (all) { await s.hint(at); mine.push({ hand, amount: turn.maxRaiseTo, most: seats[1].stack + seats[1].bet, hint: s.view().tables[0].turn.hint }) }
     s.act({ ...at, ...(all ? { type: 'raise', amount: turn.maxRaiseTo } : { type: turn.canCheck ? 'check' : 'call', amount: 0 }) }); await new Promise(setImmediate)
   }
   s.stop(); clean(game); let met = 0
-  for (const { hand, amount, hint } of mine) {
-    const review = reviews.get(hand).find((n) => n.amount === amount), yours = review.choices.find((c) => c.yours), listed = hint.choices.some((c) => c.type === 'raise' && c.amount > 1000)
+  for (const { hand, amount, most, hint } of mine) {
+    const review = reviews.get(hand).find((n) => n.amount === amount), yours = review.choices.find((c) => c.yours), listed = hint.choices.some((c) => c.type === 'raise' && c.amount === most)
     if (listed) { met++; sameAllIn(yours, hint, review); assert.equal(history.decisions.find((d) => d.hand === hand && d.amount === amount).choices.some((c) => c.also), false) } else assert.equal(yours.also, true)
   }
   assert.ok(met >= 3, 'only ' + met + ' of ' + mine.length)

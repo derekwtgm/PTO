@@ -174,6 +174,12 @@ async function sweep(L, base, seen) {
   })
 }
 
+test('a tournament chart with the real program: with prizes more hands are given up than when only chips count, near the prizes even more', { ...needs, timeout: 900000 }, async () => {
+  const L = library(new Real()), base = { kind: 'tournament', players: 6, depthBB: 15, ante: 'each', position: 'BTN' }
+  const folds = async (more) => { const { strategy: s, notes } = await made(L, { ...base, ...more }); assert.equal(s.evUnit, more.prizes ? 'prize' : 'bb'); assert.equal(notes.some((x) => x.startsWith('Counted in chips')), !more.prizes); assert.equal(s.choices[0].type, 'fold'); return s.choices[0].percent }
+  const all = [await folds({}), await folds({ prizes: '50,30,20' }), await folds({ prizes: '28,17,12,9,7,5.5,4.5,3.5,2.5,2.5,2,2,1.5,1.5,1.5', others: '10x15' })]; assert.ok(all[0] + 5 < all[1] && all[1] < all[2], all.join()); await L.close()
+})
+
 test('there is a chart for every line of every menu', { ...needs, timeout: 3600000 }, async () => {
   const L = library(new Real()), seen = { charts: 0, played: 0 }
   for (const players of ALL ? [2, 3, 4, 5, 6, 7, 8] : [2, 6, 8]) for (const depthBB of ALL ? [1, 2, 4, 7, 12, 20, 35, 60, 100, 200, 300] : [1, 10, 100]) for (const [kind, ante] of ALL ? [['cash', 'none'], ['tournament', 'each'], ['tournament', 'big']] : [[depthBB > 50 ? 'cash' : 'tournament', depthBB > 50 ? 'none' : 'big']]) for (const position of LABELS[players]) await sweep(L, { kind, players, depthBB, ante, position }, seen)

@@ -50,12 +50,12 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 const emptyTotals = () => ({ hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 })
 
 class Session extends EventEmitter {
-  #solver; #history; #now; #clock; #stepLimit
+  #solver; #history; #now; #clock; #stepLimit; #reviewLimit
   #state = 'idle'; #reason = null; #run = null; #lastId = 0
 
-  constructor({ solver, history, now = () => performance.now(), clock = Date.now, stepLimit = STEP_LIMIT_MS }) {
+  constructor({ solver, history, now = () => performance.now(), clock = Date.now, stepLimit = STEP_LIMIT_MS, reviewLimit = REVIEW_MS }) {
     super()
-    this.#solver = solver; this.#history = history; this.#now = now; this.#clock = clock; this.#stepLimit = stepLimit
+    this.#solver = solver; this.#history = history; this.#now = now; this.#clock = clock; this.#stepLimit = stepLimit; this.#reviewLimit = reviewLimit
   }
 
   get state() { return this.#state }
@@ -432,7 +432,7 @@ class Session extends EventEmitter {
     this.#show(t, 'result', g.result.text)
     t.finish = () => { t.finish = null; for (const [entry, d] of t.kept) this.#tell(run, t, entry, d); this.#history.hand(record); this.emit('hand') }
     if (t.reviews.length) {
-      let timer; await Promise.race([Promise.all(t.reviews), new Promise((resolve) => { timer = setTimeout(resolve, REVIEW_MS) })]); clearTimeout(timer)
+      let timer; await Promise.race([Promise.all(t.reviews), new Promise((resolve) => { timer = setTimeout(resolve, this.#reviewLimit) })]); clearTimeout(timer)
       t.review = t.notes.filter(Boolean); this.emit('change')
     }
     t.finish?.()                         // the end of the session may have done it already

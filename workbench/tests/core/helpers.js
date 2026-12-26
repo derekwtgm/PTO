@@ -283,7 +283,7 @@ async function realSolver(o = {}) {
  * For tests of what is asked and answered, not of how fast: other programs can need this computer at the same time. CALM goes to the session, whose
  * clock then goes slower, and a patient solver gives every question more time.
  */
-const CALM = { now: () => performance.now() / 30 }, PATIENT_MS = 45000
+const PATIENT_MS = 45000, CALM = { now: () => performance.now() / 30, reviewLimit: 4 * PATIENT_MS }
 function patient(solver) { for (const name of ['decide', 'ask']) { const real = solver[name]; solver[name] = (q) => real.call(solver, { ...q, deadline: performance.now() + PATIENT_MS }) } return solver }
 /** Do other programs use this computer so much that its speed says nothing about the app? Windows gives no such number; there the speed always counts. */
 const busy = () => os.loadavg()[0] > 2 * os.availableParallelism()

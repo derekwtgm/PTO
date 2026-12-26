@@ -59,7 +59,7 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 ./train541 tables tables.bin                                          # strength of all hands on all kinds of flops and turns, once
 ./train541 train tables.bin equity.bin chips.mem <minutes> chips      # goes on where chips.mem ends; saves it every 20 minutes and at the end
 ./train541 train tables.bin equity.bin prizes.mem <minutes> prizes
-./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat .1 200 0 5 118      # shares in steps of 5/250, 118 MB of them; without the last two numbers everything that was learned
+./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat .1 200 0 5 155      # shares in steps of 5/250, 155 MB of them; without the last two numbers everything that was learned
 ```
 
 Settings of `train` from the environment: `THREADS`; `GIGABYTES` for the memory (9); `CHECK` minutes between two savings (20); `BOARDS` different boards in one round (150000); `PATIENCE` how often a situation must have come up before it gets room (1);
@@ -82,7 +82,7 @@ How much a smaller file costs is measured with the best answer (below); the tabl
    about the situation, or for an amount that is asked for (`also`): that one is valued and marked.
 4. Each choice is valued, in one of three ways. *Exactly*, when only a call or a fold is left against one opponent. *Solved*, on the river between two players: the rest of the hand is calculated for all hands both can have, with the cards that
    each hand takes from the other one. Bets that were really made and amounts that are asked for have their own place in this calculation. It goes on, up to four times as long as at first, while more than a hundredth of the pot is missing or our own hand
-   would still gain more than that with another choice. After so many raises that the rest would have more than 800 decisions it is played instead. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
+   would still gain more than that with another choice; not when less was asked for because an answer had come too late. After so many raises that the rest would have more than 800 decisions it is played instead. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
    The strategy itself has learned the answer to a raise that is hardly ever made from slips alone, much too loosely. So everybody answers such a raise like the nearest one that is really made, and the larger it is than that one, the fewer hands go on, the strongest ones:
    as many as leave a player without any chance to win neither better nor worse off with the larger raise (`Live::Odd`).
    When the likely hands of several opponents overlap so much that independent draws nearly always clash, one hand after the other is drawn anew, and two players at a time share out their four cards again; `check541 clashes` compares this with a full count. Such draws follow from each other, so the error of a value is then taken from
