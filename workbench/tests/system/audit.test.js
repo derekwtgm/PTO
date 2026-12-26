@@ -96,6 +96,12 @@ test('a game that is ended by force again and again, each time goes on from an o
   }
 })
 
+test('a hand that was not finished, in a tournament nobody knows the beginning of: the blinds may have gone up for it', async () => {
+  const { cup } = await lines(), after = (h) => cup.find((x) => H(x) && x.table === h.table && x.hand === h.hand + 1), h = cup.find((x) => H(x) && after(x)?.bb > x.bb && after(x).actions.length), of = (n) => cup.filter((x) => x.table === h.table && x.hand === n)
+  const list = [{ ...cup[0], from: 'a game that is not here' }, ...of(h.hand), ...of(h.hand + 1).filter(D)], found = (l) => check(l, { killed: true }).found; assert.deepEqual(found(list), {})
+  assert.deepEqual(found(list.map((x) => x.hand === h.hand + 1 ? { ...x, bb: 7 } : x)), { 'wrong-blinds': 1 }); assert.ok(found(list.map((x) => x.hand === h.hand + 1 ? { ...x, bb: h.bb } : x))['old-view'] > 0, 'the blinds of the level before')
+})
+
 test('hands that never reached the disk because the whole computer ended are counted; in any other case they are a fault', async () => {
   const dir = folder(), config = { mode: 'tournament', tables: 3, seats: 5, stackBB: 20, blinds: 'rising', levelHands: 4, seed: 41 }, all = (s, n) => until('hands at every table', () => s.view().tables.every((t) => t.stats.hands >= n))
   const one = await played(dir, config, 10, { during: (s) => all(s, 8) }), file = path.join(dir, one.name + '.jsonl'), two = await played(dir, config, 6, { saved: one.saved, during: (s) => all(s, 1) }), next = path.join(dir, two.name + '.jsonl')
@@ -273,9 +279,9 @@ test('a hand of the user is written down when it is over: a pause that was press
 })
 
 test('a computer whose clock is set in the middle of the run makes no false alarm', async () => {
-  const { cup } = await lines(), i = 300, l = structuredClone(cup), first = l[i].time ?? l[i].endedAt; assert.ok(first)
-  for (const x of l.slice(i)) for (const k of ['time', 'startedAt', 'endedAt']) if (x[k]) x[k] -= 3600000
-  const r = check(l); assert.deepEqual(r.faults, []); assert.equal(r.clockSet, 1)
+  const { cup } = await lines(), i = 300; assert.ok(cup[i].time ?? cup[i].endedAt)
+  const set = (ms) => { const l = structuredClone(cup); for (const x of l.slice(i)) for (const k of ['time', 'startedAt', 'endedAt']) if (x[k]) x[k] -= ms; const r = check(l); assert.deepEqual(r.faults, []); return r.clockSet }
+  assert.equal(set(3600000), 1); assert.equal(set(600), 0, 'half a second is what a computer corrects by itself')
 })
 
 test('the own ranking of hands agrees with the game, and names them right', () => {

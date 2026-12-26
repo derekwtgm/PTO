@@ -477,7 +477,10 @@ class SessionAudit {
     const want = this.#expected(t), at = new Map([...cards].map(([seat, two]) => [seat, { cards: two }])), stop = (kind, text) => { throw Object.assign(new Error(text), { kind }) }
     Object.assign(t, { open, again: false })
     if (!want.chips) return
-    const { sb, bb, ante } = this.levels[want.game === null ? want.level : levelAt(this.levels, want.game)]
+    // How far a tournament is may be unknown when it goes on. Then the big blind shows the level, unless several levels have the same one.
+    const levels = want.game === null ? this.levels.filter((l, i) => i >= want.level && l.bb === list.all[0].bb) : [this.levels[levelAt(this.levels, want.game)]]
+    if (!levels.length) return this.#fault('wrong-blinds', list.all[0], 'no level with the big blind ' + list.all[0].bb)
+    const [{ sb, bb, ante }] = levels; if (levels.some((l) => l.sb !== sb || l.ante !== ante)) return
     try {
       const h = { table: t.id, hand: list.hand, dealer: want.dealer, sb, bb, ante }
       this.#play(this.#ledger(h, want.chips, stop), h, list.all, list, at, (n) => boards.slice(0, n), stop)
