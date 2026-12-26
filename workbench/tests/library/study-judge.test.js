@@ -11,7 +11,7 @@ const word = (loss, o = {}, at = small) => judge({ answer: answer(loss, o), ...a
 
 test('the borders in big blinds and in parts of the pot', () => {
   // a small pot: the limits in big blinds are the larger ones; a large pot: the parts of the pot are
-  assert.deepEqual([[0.01, 'fine'], [10, 'fine'], [10.01, 'small'], [50, 'small'], [50.01, 'mistake'], [200, 'mistake'], [200.01, 'big'], [5000, 'big']].map(([x]) => word(x)), ['fine', 'fine', 'small', 'small', 'mistake', 'mistake', 'big', 'big'])
+  assert.deepEqual([[0.51, 'fine'], [10, 'fine'], [10.01, 'small'], [50, 'small'], [50.01, 'mistake'], [200, 'mistake'], [200.01, 'big'], [5000, 'big']].map(([x]) => word(x)), ['fine', 'fine', 'small', 'small', 'mistake', 'mistake', 'big', 'big'])
   assert.deepEqual([99, 100, 100.1, 400, 400.1, 1200, 1200.1].map((x) => word(x, {}, large)), ['fine', 'fine', 'small', 'small', 'mistake', 'mistake', 'big'])
   assert.equal(word(0), 'best'); assert.equal(word(-20), 'best')                       // the taken one is worth as much, or more than all others
   const better = judge({ answer: answer(-20), ...small }); assert.equal(better.loss, 0); assert.equal(better.best, better.taken); assert.equal(better.score, 100)
@@ -77,6 +77,14 @@ test('what is not claimed as a mistake costs nothing, and the worst decision is 
   const at = (loss, o, place = small) => judge({ answer: answer(loss, o), ...place }), good = at(45, { share: 250 }), unclear = at(90, { noise: 45 }), fine = at(8), little = at(40), wrong = at(900, {}, large), bad = at(850)
   assert.deepEqual([good, unclear, fine, little, wrong, bad].map((x) => x.word), ['best', 'best', 'fine', 'small', 'mistake', 'big']); assert.equal(good.lossBB, 0.45); assert.deepEqual(total([good, unclear]), { decisions: 2, score: 100, loss: 0, count: { best: 2, fine: 0, small: 0, mistake: 0, big: 0 }, worst: null })
   const t = total([good, fine, little, wrong, bad]); assert.ok(Math.abs(t.loss - 17.98) < 1e-9, 'all but the good one'); assert.equal(t.worst, bad, 'although the mistake in the large pot costs more'); assert.equal(total([good, fine]).worst, null); assert.equal(total([little, at(45), fine]).worst.lossBB, 0.45)
+})
+
+test('a very small loss that is clear: the words never say "0.0 BB more", and what the page shows as "nothing" is no loss', () => {
+  // seen in a solved pot: 0.03 BB with an error of 0.01, and an all-in worth 0.003 BB more than a bet of one chip less
+  const at = (loss, o) => { const j = judge({ answer: answer(loss, o), ...small }); return [j.word, j.score, j.words] }
+  assert.deepEqual(at(3), ['fine', 98.5, 'Fine: calling is worth about 0.03 BB more. ' + SURE]); assert.match(at(4.9)[2], / 0\.05 BB more/); assert.match(at(5)[2], / 0\.1 BB more/); assert.match(at(2, { share: 300 })[2], /seems to be worth 0\.02 BB more, but the solver plays it both ways/)
+  assert.deepEqual(at(0.33), ['best', 100, 'Good: the calculation sees no clear difference to calling.']); assert.equal(at(0.6)[0], 'fine')
+  const prize = (loss) => judge({ answer: answer(loss, { unit: 'prize' }), ...small, rate: 1e-6 }), { PRIZE_POOL } = require('../../app/service/config.js'); assert.equal(prize(PRIZE_POOL * 0.00004).word, 'best'); assert.notEqual(prize(PRIZE_POOL * 0.00006).word, 'best')
 })
 
 test('a bet is called a bet, and a raise a raise', () => {

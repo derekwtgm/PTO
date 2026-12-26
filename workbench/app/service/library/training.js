@@ -240,7 +240,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   function handOf({ question, at, situation: s, taken, hands, session }, { title, note }) {
     const p = spot.play({ ...s, actions: [...s.actions, ...(taken ? [taken] : [])] }), { sb, bb, ante, anteType, straddle, dealer, kind, rakePercent, rakeCapBB, prizes, others } = p.situation
     return { sb, bb, ante, anteType, straddle: p.ledger.straddleSeat < 0 ? 0 : straddle, dealer, you: null, players: s.stacks.flatMap((stack, seat) => stack ? [{ seat, before: stack, cards: hands[seat] }] : []), board: p.board, actions: p.history.map(({ seat, type, amount }) => ({ seat, type, amount })),
-      ...(p.status === 'over' ? {} : { unfinished: true }), origin: 'training', hero: 0, kind, playedAt: at, rules: { rakePercent, rakeCapBB, prizes, others, straddle },
+      ...(p.status === 'over' ? {} : { unfinished: true }), origin: 'training', ...(Object.keys(p.styles).length ? { styled: true } : {}), hero: 0, kind, playedAt: at, rules: { rakePercent, rakeCapBB, prizes, others, straddle },
       title: title || 'Training: ' + sessions.brief(session).name + ', question ' + question, note: note ?? stylesOf(p).map((x) => x.position + ': ' + x.name + '.').join(' '), tags: [] }
   }
 
