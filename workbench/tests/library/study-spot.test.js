@@ -1,7 +1,7 @@
 'use strict'
 // Situations of the study library: the question that is built from a stored hand must be the one the table has asked, and what cannot be must be refused in words.
 const test = require('node:test'), assert = require('node:assert/strict')
-const { SOLVERS = [] } = require('../../app/service/config.js'), spot = require('../../app/service/library/spot.js'), { hands, games, GAMES, read, readRange } = require('./study-helpers.js')
+const { SOLVERS = [] } = require('../../app/service/config.js'), spot = require('../../app/service/library/spot.js'), { hands, games, story, GAMES, read, readRange } = require('./study-helpers.js'), { nobody } = require('../core/numbers.js')
 spot.useRanges(readRange)
 
 for (const [version, each] of [['5.40', 60], ['5.39', 60]]) test('questions from stored hands are those of the table, character by character: ' + version, () => {
@@ -83,10 +83,10 @@ test('a hand gives only what the player could know, and names what is missing', 
 })
 
 test('prizes, other tables and what is known about the others stand in the question as each version wants them', () => {
-  const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: new Array(141).fill(4), 1: new Array(141).fill(5), 2: new Array(141).fill(6) }
+  const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: nobody(4), 1: nobody(5), 2: nobody(6) }
   const ask = (s, o) => { const q = spot.question(s, o); return { ...q, sections: o?.version === '5.39' ? null : read(q).sections, numbers: q.wire.split(' ').map(Number) } }, plain = ask(BASE).sections
   assert.deepEqual(Object.keys(plain), ['hand', 'effort']); assert.deepEqual(plain.effort, [[3]]); const s = ask(stage, { effort: 4, also: [300, 100, 700], adapt: { z: 1.96, least: 30 }, seen, against: { 0: 'shoves' } }).sections
-  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 142, 4], [2, 142, 6]], 'never of the one who acts')
+  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 142, 4000], [2, 142, 6000]], 'never of the one who acts')
   const range = ask(BASE, { against: { 0: 'AA, KK:0.25' } }).sections.range; assert.equal(range.length, 1); assert.equal(range[0].length, 1327); assert.equal(range[0].slice(1).reduce((a, b) => a + b), 6 * 1000 + 6 * 250)
   // when the winner takes everything, a chip is always worth the same: chips are counted, and big blinds shown
   for (const prizes of [[100], [100, 0, 0]]) { assert.equal(ask({ ...stage, prizes }).sections.prizes, undefined); assert.equal(ask({ ...stage, prizes }).sections.field, undefined); assert.equal(spot.play({ ...stage, prizes }).prizes, null) }
@@ -95,4 +95,16 @@ test('prizes, other tables and what is known about the others stand in the quest
   assert.deepEqual(['AA', 'wild'].map((x) => ask(BASE, { version: '5.40', against: { 0: x } }).missing), [['5.40 does not use the hands you gave the others.'], ['5.40 does not know how the others play.']]); assert.deepEqual(ask(BASE).missing, [])
   // a size of ours is asked from 5.39 as the smallest raise, and is not one of its own choices
   const old = ask(BASE, { version: '5.39', also: [300] }); assert.equal(old.numbers[4], 300); assert.equal(ask(BASE, { version: '5.39' }).numbers[4], 100); assert.equal(ask(BASE, { version: '5.39', also: [1] }).numbers[4], 100)
+})
+
+test('what a text does not say about its game goes along with the situation, and every version tells it', () => {
+  const RAKE = 'The rake of this game is not known and was not counted.', PRIZES = 'Counted in chips, because the prizes are not known.', o = { play: 'r250 f c k r300 c k k r600 c' }, none = { rakePercent: null, rakeCapBB: null }, of = (h, step = 4) => spot.fromHand(story(h), step), told = (s, version) => spot.question(s, { version }).missing
+  const cash = of({ ...o, rules: none }), chips = of({ ...o, kind: 'tournament' }); assert.deepEqual([cash.unknown, chips.unknown], [['rake'], ['prizes']]); assert.equal(cash.rakePercent, 0)
+  for (const version of ['5.41', '5.40', '5.39']) { assert.equal(told(cash, version)[0], RAKE); assert.equal(told(chips, version)[0], PRIZES) } assert.deepEqual([told(cash), told(chips)], [[RAKE], [PRIZES]]); assert.deepEqual(spot.question(cash, { want: 'node' }).missing, [RAKE])
+  // it changes nothing about the question, and it stays when somebody goes on from here
+  const { unknown, ...bare } = cash; assert.equal(spot.question(cash).wire, spot.question(bare).wire); assert.deepEqual(told(bare), []); assert.deepEqual(spot.check(cash), cash); assert.deepEqual(told({ ...cash, actions: [...cash.actions, { type: 'raise', amount: 300 }], hero: 2, cards: '9c9d' }), [RAKE]); assert.deepEqual(told(spot.play({ ...cash, ranges: { 2: 'QQ+' } }).situation), [RAKE])
+  // it is gone as soon as somebody fills it in, and nothing else can stand there
+  for (const s of [{ ...cash, rakePercent: 5 }, { ...cash, kind: 'tournament' }, { ...chips, prizes: [60, 40] }, { ...chips, kind: 'cash' }, { ...cash, unknown: ['toString', 'prizes', 7] }, { ...cash, unknown: 'rake' }, { ...cash, unknown: { 0: 'rake' } }]) { assert.deepEqual(told(s), []); assert.equal('unknown' in spot.check(s), false) }
+  // who knows the game says so: the simulator, and a hand that was saved with its rules. There no prizes means that the first place gets everything
+  for (const h of [{ ...o, rules: { rakePercent: 0 } }, { ...o, rules: { rakePercent: 5, rakeCapBB: 3 } }, { ...o, kind: 'tournament', origin: 'simulator' }, { ...o, kind: 'tournament', origin: 'you' }, { ...o, kind: 'tournament', rules: { ...none, prizes: [60, 40] } }]) assert.equal(of(h).unknown, undefined, JSON.stringify(h))
 })

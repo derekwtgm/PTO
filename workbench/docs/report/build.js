@@ -1,6 +1,6 @@
 'use strict'
 // Makes a report of this folder as a PDF file.   node docs/report/build.js <report|validation|comparison|stability> <output.pdf> <values.json> [--draft]
-// Every number comes from values.json, which values.js makes from the recorded results; a missing one stops the build. [[name]]: a text. Names that begin with "table." or "chart." are pieces of HTML.
+// Every number comes from values.json, which values.js makes from the recorded results (common: for all reports; the others under the name of the report); a missing one stops the build. [[name]]: a text. Names that begin with "table." or "chart." are pieces of HTML.
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url')
 const { chromium } = require('playwright')
 
@@ -8,7 +8,7 @@ const [name, out, valuesFile] = process.argv.slice(2).filter((x) => !x.startsWit
 if (!name || !/^[a-z]+$/.test(name) || !fs.existsSync(source) || !out || !valuesFile) { console.error('node docs/report/build.js <report|validation|comparison|stability> <output.pdf> <values.json> [--draft]'); process.exit(2) }
 
 ;(async () => {
-  const values = JSON.parse(fs.readFileSync(valuesFile, 'utf8')), missing = new Set()
+  const all = JSON.parse(fs.readFileSync(valuesFile, 'utf8')), values = all.common ? { ...all.common, ...all[name] } : all, missing = new Set()
   const html = fs.readFileSync(source, 'utf8').replace(/\[\[([\w.-]+)\]\]/g, (all, key) => {
     if (values[key] === undefined) { missing.add(key); return '<mark>' + key + '</mark>' }
     return /^(table|chart)\./.test(key) ? values[key] : String(values[key]).replaceAll('&', '&amp;').replaceAll('<', '&lt;')

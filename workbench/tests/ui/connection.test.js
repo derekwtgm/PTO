@@ -60,7 +60,7 @@ ui('without a connection nothing that starts or changes something can be pressed
     ['the summary of a training', ['#train-repeat', '.train-over .deed', '.train-over .btn.quiet'], async () => { await d.page.click('#train-end'); await d.page.locator('.train-over').waitFor() }],
     ['the progress', ['#progress-days', '#progress-kind', '.weak .btn'], async () => { await d.page.click('label:has(input[name=library-view][value=progress])'); await d.page.locator('.weak .btn').first().waitFor() }],
     ['a hand of the history', ['#replay-keep'], async () => { await d.scene('history'); await d.tab('history'); await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.click('.hands .hand >> nth=0'); await d.$('replay-keep').waitFor() }],
-    ['the test of this PC', ['#pc-quick', '#pc-long'], async () => { await d.scene('idle'); await d.tab('repair') }], ['a running test', ['#pc-cancel'], () => d.scene('check-running')]]
+    ['the test of this PC and the comparison of card and processor', ['#pc-quick', '#pc-long', '#gc-run'], async () => { await d.scene('idle'); await d.tab('repair') }], ['a running test', ['#pc-cancel'], () => d.scene('check-running')], ['a running comparison', ['#gc-stop'], () => d.scene('graphics-running')]]
   for (const [what, list, go] of CASES) {
     await go(); assert.deepEqual(await off(list), list, what + ': nothing to press here even with a connection'); const n = d.f.requests.length
     await d.f.vanish(); await link('lost'); await d.says('#s-play dd', 'No connection'); assert.deepEqual(await off(list), [], what); assert.equal(await d.page.locator('#notes button:visible', { hasText: /Resume|Try again|Reset/ }).count(), 0, what)

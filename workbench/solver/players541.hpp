@@ -68,7 +68,8 @@ struct Truth : Live {
     const auto part = [&](int n) { double x = 0; for (int i = 0; i < n; i++) if (action == 2 ? m[i].act == ALLIN && m[i].to == size_ : m[i].act == action) x += m[i].p; return float(x); };
     if (s == S_LEARNED || s == S_FOLDS || s == S_RAISES || s == S_BIG) {
       const int hands = t.street ? GROUPS : CLASSES; std::fill(like, like + CLASSES, 0.f);
-      situation(t, form, risky ? &risk : nullptr).each([&](int at, float w) { far = 1e300; if (action == 2) for (int k = 0; k < hands; k++) look(learnedMoves(p, t, at, k, m)); for (int k = 0; k < hands; k++) like[k] += w * part(learnedMoves(p, t, at, k, m)); });
+      const auto s_ = situation(t, form, risky ? &risk : nullptr); if (action == 2) s_.each([&](int at, float) { for (int k = 0; k < hands; k++) look(learnedMoves(p, t, at, k, m)); });      // the nearest one of all fixed points: where it does not exist, he never does it
+      s_.each([&](int at, float w) { for (int k = 0; k < hands; k++) like[k] += w * part(learnedMoves(p, t, at, k, m)); });
       for (int h = 0; h < COMBOS; h++) if (r[size_t(h)] > 0) r[size_t(h)] *= like[g[h]];
     } else {
       const uint8_t* const o = s != S_OLD ? nullptr : t.street ? &pastGroup[size_t(t.street - 1) * COMBOS] : T.pre; bool done[CLASSES] = {};
@@ -80,8 +81,8 @@ struct Truth : Live {
   }
   bool replayReally() {
     if (!open(false)) return false; ready();
-    for (const auto& step : q.steps) { if (!possible(step)) return false; if (step.action && table.actor != q.seat) really(table.actor, step.action, step.to); advance(step); }
-    return !table.over && table.actor == q.seat;
+    for (const auto& step : q.steps) { if (!possible(step)) return false; if (table.actor != q.seat) really(table.actor, step.action, step.to); advance(step); }
+    if (table.over || table.actor != q.seat) return false; thin(); return true;
   }
 
   double goodIn(Deal& d, int street, int p) {
@@ -91,7 +92,7 @@ struct Truth : Live {
   static void take(const Move* m, int n, double u, int& a, int& to) { a = m[0].act; to = m[0].to; for (int i = 0; i < n; i++) { a = m[i].act; to = m[i].to; if (u < m[i].p) break; u -= m[i].p; } }
   void play(const Table& t, Deal& d, int p, int turn, int& a, int& to) override {
     const int s = p == q.seat ? int(S_LEARNED) : style[p]; const double u = d.u[p][turn % DECISIONS]; Move m[16]; int n;
-    if (s == S_LEARNED || s == S_FOLDS || s == S_RAISES || s == S_BIG) { const int g = groupOf(d, t.street, p); n = learnedMoves(p, t, situation(t, d.texture, risky ? &risk : nullptr).pick(d.blur[p][t.street]), g, m); }
+    if (s == S_LEARNED || s == S_FOLDS || s == S_RAISES || s == S_BIG) { const int g = groupOf(d, t.street, p); n = learnedMoves(p, t, situation(t, d.texture, risky ? &risk : nullptr).pick(d.draw(p, turn)), g, m); }
     else if (s == S_OLD) {
       int g = T.pre[T.combo[d.card[p][0]][d.card[p][1]]]; uint8_t f[3] = { pastForm[0], pastForm[1], pastForm[2] };
       if (t.street) { const int k = t.street - 1; if (q.n >= t.street + 2) g = pastGroup[size_t(k) * COMBOS + size_t(T.combo[d.card[p][0]][d.card[p][1]])]; else { groupOf(d, t.street, p); const Board& b = d.at[k]; f[k] = uint8_t(b.texture()); if (k) { if (ranked[k] != d.number) { ranked[k] = d.number; rank[k].set(b); } g = rank[k].group(b, d.card[p][0], d.card[p][1]); } else { const int x = d.card[p][0], y = d.card[p][1], me = em540::Flops::index(b.card[0], b.card[1], b.card[2]); const auto* w = em540::Flops::suits()[em540::flops().turn[me]]; const int c = T.combo[em540::Flops::moved(x, w)][em540::Flops::moved(y, w)], v = past->flop[size_t(em540::flops().row[me]) * 663 + size_t(c >> 1)] >> (c & 1 ? 4 : 0) & 15; g = v * 4 + b.draw(x, y, b.of(x, y)); } } }

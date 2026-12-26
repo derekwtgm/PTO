@@ -116,7 +116,7 @@ async function endurance(name, minutes, program, where) {
   if (begun && fingerprint(fs.existsSync(app) ? app : its) !== fingerprint(path.join(ROOT, 'app'))) throw new Error('The run in ' + dir + ' was begun with another state of the app. Empty this folder to begin a new one.')
   const { code, text } = await run(process.execPath, ['tests/system/stability.js', ...(begun ? [dir, '--continue'] : [program(), dir, '--minutes', String(minutes)])]); keep(name + '.log.txt', text)
   const r = fs.existsSync(path.join(dir, 'result.json')) ? json(path.join(dir, 'result.json')) : null; if (!r || !(r.complete || r.gaveUp)) throw new Error('The long run is not finished' + (r ? ', ' + r.playedMinutes + ' of ' + r.plannedMinutes + ' minutes are played' : ': ' + text.trim().split('\n').at(-1)) + '. The same call goes on with it.')
-  keep(name + '.json', fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); keep(name + '.txt', fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'))
+  keep(name + '.json', fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); keep(name + '.txt', fs.readFileSync(path.join(dir, 'result.txt'), 'utf8')); keep(name + '.journal.jsonl', fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8'))
   return { about: 'Long run, ' + r.tables + (r.tables === 1 ? ' table: ' : ' tables: ') + r.verdict, where, code, minutes: r.playedMinutes, tables: r.tables, hands: r.hands, decisions: r.decisions, late: r.late.unasked, verdict: r.verdict, limits: Object.fromEntries(r.limits.map((l) => [l.id, l.verdict])), decisionTimeMs: r.decisionTimes, memory: r.memory.service, interruptions: r.interruptions.length }
 }
 async function windows(name, more, about) {

@@ -2,8 +2,8 @@
 // Solver 5.39, 5.40 and 5.41 compared by matches: a measurement, there is nothing to pass. Every deal is played twice with the same cards, the second time with the seats exchanged (solver/match541.cpp).
 // Each version meets the same reference players with the same cards, and the versions meet each other.
 //   node tests/solver/matches541.js <live541.dat> <live540.dat> <folder source/native of 5.39> <seconds for each match> <result.json> [part ...]      parts: versions, reference, prizes, adapting, alone
-// The result file is written after each match. Started again, it goes on with the matches that are missing (for other strategy files it begins anew).
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
+// The result file is written after each match. Started again, it goes on with the matches that are missing (for other strategy files or another source of the solver it begins anew).
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto'), { sourceOf } = require('./helpers.js')
 const [data, past, native, seconds, out, ...parts] = process.argv.slice(2)
 if (!data || !past || !native || !(Number(seconds) > 0) || !out) { console.error('node tests/solver/matches541.js <live541.dat> <live540.dat> <folder source/native of 5.39> <seconds for each match> <result.json> [part ...]'); process.exit(2) }
 
@@ -16,7 +16,7 @@ for (const b of STYLES) for (const a of VERSIONS) add('prizes', 6, 15, a, b, { p
 for (const [players, bb, b] of [[6, 50, 'wild'], [6, 50, 'calls'], [2, 25, 'wild'], [2, 25, 'calls'], [2, 25, 'tight'], [2, 25, 'shoves'], [6, 50, 'live540']]) for (const a of ['live', 'learned']) add('adapting', players, bb, a, b)      // the same without adjusting, and the learned strategy alone
 for (const [players, bb] of [[2, 25], [8, 25], [6, 50]]) add('alone', players, bb, 'adapt', 'learned')
 
-const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex'), files = { 'live541.dat': hash(data), 'live540.dat': hash(past) }, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-matches-')), program = path.join(dir, 'match541'), lines = path.join(dir, 'lines.jsonl')
+const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex'), files = { 'live541.dat': hash(data), 'live540.dat': hash(past), source: sourceOf() }, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-matches-')), program = path.join(dir, 'match541'), lines = path.join(dir, 'lines.jsonl')
 const cards = (m) => 20261226 + [2, 3, 6, 8].indexOf(m.players) * 1000 + m.bb + (m.prizes ? 500 : 0)      // the first number of the cards: the same for all matches at the same table, so the versions are compared with the same hands
 const name = (m) => [m.players, m.stackBB ?? m.bb, m.ante, m.a, m.b, m.unit ? m.unit !== 'BB' : !!m.prizes].join(' ')
 try {

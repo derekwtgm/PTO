@@ -229,9 +229,9 @@ export function comma(field, thousands = () => false) {
   field.addEventListener('input', () => { if (typed && thousands() && /^\d+\.\d{3}$/.test(field.value)) { typed = false; field.value = field.value.replace('.', '') } })
 }
 
-/** Saves a file of the app. The address needs the key, so a plain link would not do. */
-export async function save(path, name) {
-  const { res, data } = await ask('GET', path, null, 60000)
+/** Saves a file of the app. The address needs the key, so a plain link would not do. wait: how long the whole file may take. */
+export async function save(path, name, wait = 60000) {
+  const { res, data } = await ask('GET', path, null, wait)
   const named = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') || '')
   const file = data instanceof Blob ? data : new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(file)
   const link = el('a', { href: url, download: named ? named[1] : name }); document.body.append(link); link.click(); link.remove()

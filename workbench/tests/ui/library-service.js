@@ -3,10 +3,11 @@
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
 const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
+const { untold, STYLES } = require('../../app/service/library/spot.js'), { RAISES } = require('../../app/service/library/text.js')      // what the app says about a hand from a text
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
 const hex = (n) => (n >>> 0).toString(16).padStart(8, '0'), mixed = (n) => Math.imul(n ^ (n >>> 15), 0x9e3779b1) >>> 0, two = (x) => Math.round(x * 100) / 100
-const small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
+const unknown = (h) => untold({ unknown: h.origin !== 'import' ? [] : [h.kind === 'cash' ? 'rake' : 'prizes'] }), small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
 
 // ---- hands and ranges: a small reader and writer of its own, for the usual texts (the real one is app/service/library/ranges.js)
 
@@ -70,7 +71,7 @@ class Library {
       const from = i % 2 ? others[i >> 1] : mine[i >> 1], foreign = i % 6 === 3, playedAt = now - (i + 1) * 47 * 60000, one = { ...from, hand: { ...from.hand, endedAt: playedAt, session: (i % 2 ? 'cash' : 'mine') + (foreign ? '-text' : '') } }
       if (!foreign) { this.keep(one, { playedAt }); continue }
       const h = one.hand, hero = h.players[1].seat, open = (p) => p.seat === hero || (h.showdown && !h.actions.some((a) => a.seat === p.seat && a.type === 'fold'))
-      this.keep({ ...one, decisions: [] }, { playedAt, origin: 'import', hero, table: null, players: h.players.map((p, k) => ({ ...p, cards: open(p) ? p.cards : null, name: 'player' + (k + 1) })) })
+      this.keep({ ...one, decisions: [] }, { playedAt, origin: 'import', hero, table: null, rules: { rakePercent: null, rakeCapBB: null, prizes: null, others: null }, players: h.players.map((p, k) => ({ ...p, cards: open(p) ? p.cards : null, name: 'player' + (k + 1) })) })
     }
     this.rev++
   }
@@ -121,15 +122,16 @@ class Library {
   /** A decision with its judgement (design 3.5). */
   judge(h, step, version = '5.41') {
     const d = this.steps(h)[step], taken = { type: d.type, amount: d.type === 'raise' ? d.amount : 0 }, { choices, assumed, type, amount, ...rest } = this.think(h, step, version, d.type === 'raise' ? [d.amount] : [], taken), own = choices.find((c) => c.chosen), best = choices.find((c) => c.best), loss = two(best.ev - own.ev), chips = this.prize ? loss * 10 : loss, pot = d.pot / h.bb
-    const word = own === best || loss <= 2 * own.noise || own.share >= 25 ? 'best' : chips <= Math.max(0.1, 0.01 * pot) || own.share >= 5 ? 'fine' : chips <= Math.max(0.5, 0.04 * pot) ? 'small' : chips <= Math.max(2, 0.12 * pot) ? 'mistake' : 'big', sure = word === 'best' ? null : loss > 3 * own.noise ? 'sure' : 'likely'
+    const near = chips <= Math.max(0.5, 0.04 * pot), word = own === best || loss <= 2 * own.noise || (near && own.share >= 25) ? 'best' : chips <= Math.max(0.1, 0.01 * pot) || (near && own.share >= 5) ? 'fine' : near ? 'small' : chips <= Math.max(2, 0.12 * pot) ? 'mistake' : 'big', sure = word === 'best' ? null : loss > 3 * own.noise ? 'sure' : 'likely'
     const words = word === 'best' ? 'Good: no other choice is clearly worth more.' : { fine: 'Fine', small: 'Small mistake', mistake: 'Mistake', big: 'Big mistake' }[word] + ': another choice is worth about ' + (this.prize ? loss.toFixed(2) + ' % of the prizes' : loss.toFixed(1) + ' BB') + ' more. ' + { sure: 'The calculation is clear about this.', likely: 'This is likely, but not certain.' }[sure]
-    return { step, seat: d.seat, position: d.position, street: d.street, pot: d.pot, toCall: d.toCall, ...taken, word, sure, loss, noise: own.noise, lossBB: chips, lossPot: two(chips / pot), score: word === 'best' ? 100 : Math.round(1000 * (1 - Math.min(1, chips / (1 + 0.25 * pot)))) / 10, share: own.share, words, ev: own.ev, best: { type: best.type, amount: best.amount, ev: best.ev }, main: { type, amount }, choices, assumed: assumed.map((x) => ({ ...x, likely: x.percent > 50 ? [] : ['AA', 'KK', 'AKs', 'QQ', 'AQs'].slice(0, 2 + x.seat % 3), cells: Array.from({ length: 169 }, (_, c) => (c % 14 === 0 || c % 13 + Math.floor(c / 13) > 24 - x.percent / 4 ? 100 - c % 7 * 10 : 0)) })), ...rest, ...(version === '5.41' ? {} : { notes: ['What the others can hold here comes from solver 5.41.'] }) }
+    return { step, seat: d.seat, position: d.position, street: d.street, pot: d.pot, toCall: d.toCall, ...taken, word, sure, loss, noise: own.noise, lossBB: chips, lossPot: two(chips / pot), score: word === 'best' ? 100 : Math.round(1000 * (1 - Math.min(1, chips / (1 + 0.25 * pot)))) / 10, share: own.share, words, ev: own.ev, best: { type: best.type, amount: best.amount, ev: best.ev }, main: { type, amount }, choices, assumed: assumed.map((x) => ({ ...x, likely: x.percent > 50 ? [] : ['AA', 'KK', 'AKs', 'QQ', 'AQs'].slice(0, 2 + x.seat % 3), cells: Array.from({ length: 169 }, (_, c) => (c % 14 === 0 || c % 13 + Math.floor(c / 13) > 24 - x.percent / 4 ? 100 - c % 7 * 10 : 0)) })), ...rest, ...(version === '5.41' && !unknown(h).length ? {} : { notes: [...unknown(h), ...(version === '5.41' ? [] : ['What the others can hold here comes from solver 5.41.'])] }) }
   }
   review(h, { seat = 'hero', version = '5.41', against = null } = {}) {
     const all = seat === 'all', who = seat === 'hero' ? h.hero : seat; if (!all && !h.players.find((p) => p.seat === who)?.cards) no('no-hero', 'This hand does not say which player you were. Choose a player first.')
     const decisions = this.steps(h).filter((d) => (all ? h.players.find((p) => p.seat === d.seat).cards : d.seat === who)).map((d) => (this.unclear === d.step ? { step: d.step, seat: d.seat, position: d.position, street: d.street, type: d.type, amount: d.amount, word: null, words: 'The solver found no result for this situation.' } : this.judge(h, d.step, version)))
     const good = decisions.filter((d) => d.word), worst = good.reduce((a, d) => (d.word !== 'best' && (!a || d.lossBB > a.lossBB) ? d : a), null), total = (list) => ({ score: Math.round(list.reduce((a, d) => a + d.score, 0) / list.length * 10) / 10, loss: two(list.reduce((a, d) => a + d.lossBB, 0)), count: Object.fromEntries(['best', 'fine', 'small', 'mistake', 'big'].map((w) => [w, list.filter((d) => d.word === w).length])) })
     h.review = { version, build: BUILD[version], at: Date.now(), seat: all ? 'all' : who, against, unit: this.prize ? 'prize' : 'bb', judged: good.length, ...total(good), worst: worst && { step: worst.step, word: worst.word, loss: worst.lossBB }, unclear: decisions.length - good.length, streets: Object.fromEntries(STREETS.map((s) => [s, good.filter((d) => d.street === s)]).filter(([, l]) => l.length).map(([s, l]) => [s, { judged: l.length, ...total(l) }])), decisions }
+    const notes = [...unknown(h), ...(Object.values(against || {}).some((x) => !Object.hasOwn(STYLES, x)) ? ['The hands you gave were counted at every decision, whatever the player did before.'] : [])]; if (notes.length) h.review.notes = notes
     return h.review
   }
   /** Where a decision is, as the service describes it with every calculation. */
@@ -145,7 +147,7 @@ class Library {
   /** What was calculated, with everything that stands beside it: { id, what, title, words, at, versions, build, ask, … }. For a while it can be kept. */
   result(what, ask, more) { const id = hex(mixed(++this.number * 31)), record = { id, what, title: { answer: 'One decision', compare: 'Solver versions side by side', node: 'Strategy for all hands', chart: 'Chart before the flop' }[what], words: more.here?.words ?? '', at: Date.now(), versions: ['5.41'], build: BUILD['5.41'], ask, ...more }; this.results.set(id, record); return record }
   /** One decision of a hand, and the versions side by side, as they are kept. */
-  decision(h, step, version = '5.41', also = [], given = null) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also, null, given)], notes: [] }) }
+  decision(h, step, version = '5.41', also = [], given = null) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also, null, given)], notes: unknown(h) }) }
   comparison(h, step) { const from = { hand: h.id, step }; return this.result('compare', from, { ...from, bb: h.bb, ...this.compare(h, step) }) }
 
   // ---- places in a hand: charts and the strategy for all hands (library-spots.js)
@@ -195,7 +197,7 @@ class Library {
       case 'GET /api/library': { const tags = new Map(), number = (key) => Object.fromEntries([...new Set(this.hands.map((h) => h[key]))].map((v) => [v, this.hands.filter((h) => h[key] === v).length])); for (const h of this.hands) for (const t of h.tags) tags.set(t, (tags.get(t) || 0) + 1)
         return { counts: { hands: this.hands.length, reviewed: this.hands.filter((h) => h.review).length, star: this.hands.filter((h) => h.star).length, calculations: this.calculations.length, kind: number('kind'), origin: number('origin') }, tags: [...tags].map(([id, hands]) => ({ id, hands })), marks: this.marks, limits: { hands: 20000, calculations: 2000 } } }
       case 'GET /api/library/hands': { const list = this.wanted(q), offset = Number(q.get('offset')) || 0; return { total: list.length, hands: list.slice(offset, offset + (Number(q.get('limit')) || 50)).map((h) => this.summary(h)) } }
-      case 'GET /api/library/hand': { const h = this.find(q.get('id')), { review, decisions, ...hand } = h; return { hand: { ...hand, title: h.title, marks: marksOf(h).map(([id]) => id) }, frames: this.frames(h), decisions: this.steps(h), review } }
+      case 'GET /api/library/hand': { const h = this.find(q.get('id')), { review, decisions, ...hand } = h; return { hand: { ...hand, title: h.title, marks: marksOf(h).map(([id]) => id) }, frames: this.frames(h), decisions: this.steps(h), review, ...(h.unsure ? { notes: [RAISES] } : {}) } }
       case 'POST /api/library/hand/keep': { const s = this.owner.find(b.session), hand = s.hands.find((h) => h.table === b.table && h.hand === b.hand) || no('no-hand', 'This hand is not there any more. Choose another one.'), had = this.hands.length, id = this.keep({ hand: { ...hand, session: s.id }, decisions: s.decisions.filter((d) => d.table === b.table && d.hand === b.hand), config: s.config }); const same = this.hands.length === had; if (!same) this.changed(); return { id, same } }
       case 'POST /api/library/hand/change': { const h = this.find(b.id); for (const k of ['title', 'note', 'tags', 'star', 'hero']) if (b[k] !== undefined) h[k] = b[k]; this.changed(); return {} }
       case 'POST /api/library/hand/delete': { const had = this.hands.length; this.hands = this.hands.filter((h) => !b.ids.includes(h.id)); this.changed(); return { deleted: had - this.hands.length } }
@@ -228,13 +230,13 @@ class Library {
     }
     return null
   }
-  /** Text in: every line "hand" or "hand #7" is one, "same" is one that is there already, everything else cannot be read. */
+  /** Text in: every line "hand" or "hand #7" is one, "hand?" one whose raises can be meant in more than one way, "same" is one that is there already, everything else cannot be read. */
   read(text) {
-    const ids = [], skipped = [], one = /^hand( #\d+)?$/; let same = 0
+    const ids = [], skipped = [], one = /^hand( #\d+)?\??$/, unsure = []; let same = 0
     const fresh = this.played({ mode: 'cash', seats: 6, tables: 1, seed: 900 + this.number }, text.split('\n').filter((x) => one.test(x.trim())).length)
-    text.split('\n').forEach((line, i) => { const word = line.trim(); if (one.test(word)) { const next = fresh.shift(), hero = next.hand.players[0].seat; ids.push(this.keep(next, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000 })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
+    text.split('\n').forEach((line, i) => { const word = line.trim(); if (one.test(word)) { const next = fresh.shift(), hero = next.hand.players[0].seat; if (word.endsWith('?')) unsure.push(i + 1); ids.push(this.keep(next, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000, ...(word.endsWith('?') && { unsure: true }) })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
     if (ids.length) this.changed()
-    return { added: ids.length, same, skipped, ids }
+    return { added: ids.length, same, skipped, ids, ...(unsure.length && { notes: [{ about: 'raises', text: RAISES, hands: unsure.length, line: unsure[0] }] }) }
   }
   /** The file: what is in it does not matter to the page, only which hands were asked for. */
   file(q) { const ids = (q.get('ids') || '').split(',').filter(Boolean), list = ids.length ? this.hands.filter((h) => ids.includes(h.id)) : this.wanted(q), form = q.get('form'); return { name: 'EightMax-hands.' + (form === 'text' ? 'txt' : form), type: { json: 'application/json', csv: 'text/csv; charset=utf-8', text: 'text/plain; charset=utf-8' }[form], body: list.map((h) => h.id).join('\n') } }

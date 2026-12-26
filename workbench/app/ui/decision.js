@@ -34,6 +34,8 @@ function foremost(list) {
 }
 /** Chance alone easily makes a difference of twice its standard error, seldom one of three times. The study library judges by the same rule. */
 const canBeChance = (by, noise) => noise > 0 && Math.abs(by) <= 2 * noise
+/** Why a small difference says nothing. On a solved river nothing is left to chance, but the solution is not followed to its very end. */
+const unclear = (d) => (d.method === 'solved' ? 'the solution is not exact enough to tell' : 'such a difference can be chance')
 
 /**
  * Bars from the line that stands for zero. In big blinds zero is folding; with prizes the values are shares of the prize pool.
@@ -51,7 +53,7 @@ export class Choices {
   }
   /** allInAt: the whole bet that is all-in, when the caller knows it. word: what the tick stands for. */
   update(decision, table, { allInAt = null, word = 'chosen' } = {}) {
-    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, plays = !!d.style, all = inOrder(d.choices).filter((c) => num(plays ? c.share : c.ev) !== null), key = [d.id, d.hand, d.style, d.mode, this.open].join('|') + '|' + all.map((c) => [c.type, c.amount, c.ev, c.share, c.learned, c.se, c.chosen]).join(); this.last = [decision, table, { allInAt, word }]
+    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, plays = !!d.style, all = inOrder(d.choices).filter((c) => num(plays ? c.share : c.ev) !== null), key = [d.id, d.hand, d.style, d.mode, d.method, this.open].join('|') + '|' + all.map((c) => [c.type, c.amount, c.ev, c.share, c.learned, c.se, c.noise, c.chosen]).join(); this.last = [decision, table, { allInAt, word }]
     if (key === this.key) return
     this.key = key
     const many = all.length > FEW, list = many && !(this.full && this.open) ? foremost(all) : all, prize = d.evUnit === 'prize', reach = (c) => num(c.se) ?? 0, low = plays ? 0 : Math.min(0, ...list.map((c) => c.ev - reach(c))), high = plays ? 100 : Math.max(0, ...list.map((c) => c.ev + reach(c))), span = high - low || 1, zero = -low / span, at = (x) => (x - low) / span * 100 + '%'
@@ -78,12 +80,12 @@ export class Choices {
     const mixes = !plays && mixed && (all.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
     put(this.mix, !mixes ? OWN : (own ? OWN + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
-  /** ["The next best choice, call, looked 0.80 BB worse.", 0.8]. With 5.41 also whether chance alone can explain it. */
+  /** ["The next best choice, call, looked 0.80 BB worse.", 0.8]. With 5.41 also whether chance alone can explain it; one of the two is the best of all, and noise belongs to the difference to that one. */
   compare(d, list, size, prize) {
     const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
     if (!chosen || !next) return ['', 0]
-    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0)
-    return [(ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.')) + (ahead && canBeChance(by, noise) ? ' Such a difference can be chance.' : ''), ahead]
+    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0), why = unclear(d)
+    return [(ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.')) + (ahead && canBeChance(by, noise) ? ' ' + why[0].toUpperCase() + why.slice(1) + '.' : ''), ahead]
   }
 }
 
@@ -105,8 +107,8 @@ function habit(d) {
   const own = arr(d.choices).map(obj).find((c) => c.type === d.type && (c.amount || 0) === (d.amount || 0))
   return !own ? null : own === usually(d.choices) ? 'takes your choice most often' : own.share >= 25 ? 'often takes your choice too' : null
 }
-/** The loss that is really held against a decision. 5.41 also says how sure it is: what can be chance and what it often does itself is no mistake, as in the study library. */
-export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || habit(d)) ? 0 : loss }
+/** The loss that is really held against a decision, by the same rules as in the study library. 5.41 also says how sure it is: what can be chance is no mistake, and neither is what it often does itself, unless that costs more than a small mistake (dear). */
+export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || (habit(d) && d.dear !== true)) ? 0 : loss }
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
@@ -114,9 +116,9 @@ export function verdict(x, bigBlind) {
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
   const other = wouldDo(best, bigBlind, false, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
-  if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but such a difference can be chance.' + (too ? ' The solver ' + too + '.' : '')
-  if (noise !== null && too) return 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
-  return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? ', probably not by chance.' : '.')
+  if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but ' + unclear(d) + '.' + (too ? ' The solver ' + too + '.' : '')
+  if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (loss <= 3 * noise ? ', but that is not certain.' : '.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
+  return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? d.method === 'solved' ? ', but that is not certain.' : ', probably not by chance.' : '.')
 }
 
 /** How the numbers of a decision came about, in words. */

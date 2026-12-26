@@ -129,7 +129,7 @@ function onlyAsked(reply, also) {
   return reply.choices.filter((x) => x.also === undefined)
 }
 
-const permille = (x) => isInt(x) && x >= 0 && x <= 1000
+const permille = (x) => isInt(x) && x >= 0 && x <= 1000, isError = (x) => Number.isFinite(x) && x >= 0      // isError: a standard error
 /** The shares of the choices make a whole, and the chosen one is the one that the number of the question picks among them. */
 function drawn(own, chosen, luck) {
   if (!own.every((x) => permille(x.share)) || own.reduce((a, x) => a + x.share, 0) !== 1000) bad('the shares of the choices are wrong')
@@ -158,7 +158,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   if (reply.mode !== '5.41' || reply.roll !== luck.roll) refuse('wrong-solver', 'The answer belongs to another question')
   if (typeof reply.learned !== 'boolean' || !(reply.unknown <= 1) || !Number.isFinite(gap)) bad('a remark is missing')
   if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined) bad('the risk does not belong to this question')
-  if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0)) bad('a number of a choice is missing')
+  if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise)))) bad('a number of a choice is missing')
   const to = matched(also, c), own = onlyAsked(reply, to), two = c.rows.filter((r) => !r[3]).length === 2
   // nothing is claimed that cannot be so: "exact" only where a call ends the betting between two players, "solved" only on the river between two, a style only when it was asked for
   const fits = style || method === 'style' ? style && method === 'style' && reply.samples === 0
@@ -173,11 +173,26 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
   const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1, named = (x) => to > 1 && x.type === 'raise' && x.amount === to ? also : x.amount      // the bet that was asked about has the amount it was asked with
   return { ...decided({ ...reply, amount: named(reply) }, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
-    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.also ? { also: true } : {}) })), assumed,
+    choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.noise === undefined ? {} : { noise: cut(x.noise) }), ...(x.also ? { also: true } : {}) })), assumed,
     method, gap: Math.max(0, cut(gap, 5)), adapted: adapted.slice(), ...(won ? { risk: cut(reply.risk) } : {}), ...(style ? { style } : {}) }
 }
-/** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. */
+/** What the solver itself does so often (per mille), or more often than anything else, is a matter of taste as long as it costs no more than a small mistake: so many big blinds or this part of the pot, whichever is more. */
+const OFTEN = 250, SMALL = Object.freeze([0.5, 0.04])
+/** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. The study library rounds the same way, else the two could disagree at a limit. */
 const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits + 0
+
+/**
+ * Can these numbers, thousandths as --read541 tells them, come from hands that were read? The twin of Seen::sound() in solver/model541.hpp: the solver refuses others, so numbers from a damaged file would stop
+ * the table at its next question. In this order: hands; for each of 6 kinds of decisions and 4 actions how often he did it, how often it was usual, the variance of that, how much more likely it is and how sure that is;
+ * raises before and after the flop, and their sizes; what shown cards say (5), how many were shown; and the evidence (10).
+ */
+function possible(x) {
+  if (!Array.isArray(x) || x.length !== KNOWN || !x.every(isInt)) return false
+  const some = 2 + x[0] / 500, within = (i, low, high) => x[i] >= low - 1 && x[i] <= high + 1, all = (from, count, low, high) => { for (let i = from; i < from + count; i++) if (!within(i, low, high)) return false; return true }
+  if (!within(0, 0, 1e10) || !all(1, 48, 0, 1e12) || !all(73, 24, -9000, 9000) || !all(97, 24, 1000, 40000) || !all(121, 2, 0, 1e12) || !all(125, 5, -1e9, 1e9) || !within(130, 0, 1e10) || !all(131, 10, -20000, 16000)) return false
+  for (let i = 49; i < 73; i++) if (!within(i, 0, x[i - 24] + some)) return false
+  return [0, 1].every((i) => within(123 + i, -3 * x[121 + i] - some, 3 * x[121 + i] + some))
+}
 
 /** What the answer of --read541 says about each player, or a Refusal. players: the seats that were in the hand; seen: what was known before it. */
 function checkRead(reply, id, { build, players, seen }) {
@@ -186,7 +201,7 @@ function checkRead(reply, id, { build, players, seen }) {
   if (!Array.isArray(reply.seats) || reply.seats.map((x) => x?.seat).join() !== players.join()) bad('it does not name the players of the hand')
   const count = (x) => isInt(x) && x >= 0
   return reply.seats.map(({ seat, hands, decisions, loose, used, traits, seen: now }) => {
-    if (!Array.isArray(now) || now.length !== KNOWN || !now.every(isInt) || now[0] !== hands * 1000 || hands !== (seen[seat] ? seen[seat][0] / 1000 : 0) + 1) bad('the numbers of a player are wrong')
+    if (!possible(now) || now[0] !== hands * 1000 || hands !== (seen[seat] ? seen[seat][0] / 1000 : 0) + 1) bad('the numbers of a player are wrong')
     if (!count(decisions) || !Number.isFinite(loose) || loose < 0 || loose > 1 || typeof used !== 'boolean') bad('a number of a player is missing')
     const told = TRAITS.map((name) => { const { did, usual, z, counts } = traits?.[name] || {}; if (![did, usual, z].every(Number.isFinite) || typeof counts !== 'boolean') bad('a number of a player is missing'); return [name, { did: cut(did, 1), usual: cut(usual, 1), z: cut(z, 2), counts }] })
     return { seat, hands, decisions, loose: cut(loose), used, traits: Object.fromEntries(told), seen: now.slice() }
@@ -223,12 +238,27 @@ function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
     ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
-    choices: d.choices.map((x) => ({ ...choiceShown(x, unit), chosen: x.type === d.type && x.amount === d.amount })),
-    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss) } : {}) }
+    choices: choicesShown(d, unit).map((x) => ({ ...x, chosen: x.type === d.type && x.amount === d.amount })),
+    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }), ...(d.dear ? { dear: true } : {}) } : {}) }
 }
-/** One choice in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned) and how sure a value is (se). */
-const choiceShown = (x, unit) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se) }) })
+/**
+ * The choices of a decision in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned), how sure a value is (se), and how sure
+ * its difference to the best one of the list is (noise, see noiseOf).
+ */
+function choicesShown(d, unit) {
+  const best = d.choices.reduce((a, x) => x.value > a.value ? x : a, d.choices[0])
+  return d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: unit(x.value), share: x.share === null || x.share === undefined ? null : x.share / 10, ...(x.also ? { also: true } : {}), ...(x.learned === undefined ? {} : { learned: x.learned / 10, se: unit(x.se), noise: unit(noiseOf(d, best, x)) }) }))
+}
+/**
+ * The standard error of the difference between two choices, in the unit of their values: one rule for the table and for the study library. 5.41 plays all choices with the same cards, so this error is far smaller than the
+ * errors of the two values (se) suggest, and it tells it for each choice against its own best one (noise). On a solved river, where nothing is left to chance, it tells in the same way how far the calculation was from
+ * settled. The errors of the values are used only where that was not told. Where every hand was counted there is no error.
+ */
+function noiseOf(d, a, b) {
+  if (a === b || d.method === 'exact') return 0
+  return Number.isFinite(a.noise) && Number.isFinite(b.noise) ? Math.hypot(a.noise, b.noise) : Math.hypot(a.se || 0, b.se || 0)
+}
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, shown, choiceShown, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, OFTEN, SMALL, cut, calculated, inBlinds, unbet }

@@ -16,9 +16,15 @@ test('the borders in big blinds and in parts of the pot', () => {
   const better = judge({ answer: answer(-20), ...small }); assert.equal(better.loss, 0); assert.equal(better.best, better.taken); assert.equal(better.score, 100)
 })
 
-test('what the solver does itself is not a mistake', () => {
-  assert.equal(word(5000, { share: 250 }), 'best'); assert.equal(word(5000, { share: 249 }), 'fine'); assert.equal(word(5000, { share: 50 }), 'fine'); assert.equal(word(5000, { share: 49 }), 'big'); assert.equal(word(30, { share: 49 }), 'small')
-  const j = judge({ answer: answer(300, { share: 250 }), ...small }); assert.equal(j.score, 100); assert.equal(j.sure, null); assert.equal(j.loss, 3); assert.match(j.words, /^Good: calling seems to be worth 3\.0 BB more, but the solver plays it both ways\. The solver does the same in 25 of 100 cases\.$/)
+test('what the solver does itself is a matter of taste, as long as it costs less than a mistake', () => {
+  // up to 0.5 BB or 4 % of the pot the solver counts, above that the loss
+  assert.deepEqual([[50, 250], [50, 249], [50, 50], [50, 49], [50.01, 1000], [50.01, 250], [200.01, 250], [200.01, 50], [200.01, 49]].map(([loss, share]) => word(loss, { share })), ['best', 'fine', 'fine', 'small', 'mistake', 'mistake', 'big', 'big', 'big'])
+  assert.deepEqual([[400, 250], [400, 50], [400.1, 250], [1200.1, 50]].map(([loss, share]) => word(loss, { share }, large)), ['best', 'fine', 'mistake', 'big']); assert.equal(word(300, { share: 50, noise: 150 }), 'best', 'what can be chance is never a mistake')
+  // what it does more often than anything else counts as often, too, even below 25 of 100 times
+  const many = (loss, share, others) => { const a = answer(loss, { share }); a.choices.find((x) => x.type === 'fold').share = others[0]; a.choices.find((x) => x.type === 'call').share = others[1]; return judge({ answer: a, ...small }).word }; assert.deepEqual([many(40, 200, [190, 180]), many(40, 200, [210, 180]), many(51, 200, [190, 180])], ['best', 'fine', 'mistake'])
+  const j = judge({ answer: answer(40, { share: 250 }), ...small }); assert.equal(j.score, 100); assert.equal(j.sure, null); assert.equal(j.loss, 0.4); assert.match(j.words, /^Good: calling seems to be worth 0\.4 BB more, but the solver plays it both ways\. The solver does the same in 25 of 100 cases\.$/)
+  const at = (loss, share) => judge({ answer: answer(loss, { share }), ...small }).words; assert.equal(at(450, 72), 'Big mistake: calling is worth about 4.5 BB more. The solver does the same in 7 of 100 cases, but its own calculation speaks against it here. The calculation is clear about this.')
+  assert.equal(at(450, 49), 'Big mistake: calling is worth about 4.5 BB more. The solver does the same in 5 of 100 cases, but its own calculation speaks against it here. The calculation is clear about this.'); assert.equal(at(450, 9), 'Big mistake: calling is worth about 4.5 BB more. The calculation is clear about this.'); assert.equal(at(40, 72), 'Fine: calling is worth about 0.4 BB more. The solver does the same in 7 of 100 cases. The calculation is clear about this.')
   // a version that tells no shares is judged by its values alone
   const quiet = answer(300); for (const x of quiet.choices) x.share = null; const q = judge({ answer: quiet, ...small }); assert.equal(q.word, 'big'); assert.equal(q.share, null)
 })
@@ -32,9 +38,9 @@ test('no mistake is claimed within the chance error of the calculation', () => {
   assert.deepEqual([old(30), old(30.1), old(45), old(45.1)], [['best', null, 0.15], ['small', 'likely', 0.15], ['small', 'likely', 0.15], ['small', 'sure', 0.15]])
   // the best one can be a size that was only asked for: its own error against the best choice of the solver counts too
   const asked = answer(30, { noise: 9 }); asked.choices.push({ type: 'raise', amount: 900, value: 1010, se: 20, noise: 12, share: 0, learned: 0, also: true }); assert.equal(judge({ answer: asked, ...small }).noise, 0.15)
-  // exact and solved: nothing by chance, but a solution can be some way from its end
+  // exact: nothing by chance. On a solved river the solver tells how far each difference is from settled
   assert.equal(judge({ answer: answer(30, { method: 'exact', noise: 99 }), ...small }).noise, 0)
-  const solved = (loss) => { const j = judge({ answer: answer(loss, { method: 'solved', gap: 0.01 }), ...large }); return [j.word, j.sure, j.noise] }
+  const solved = (loss) => { const j = judge({ answer: answer(loss, { method: 'solved', gap: 0.004, noise: 100 }), ...large }); return [j.word, j.sure, j.noise] }
   assert.deepEqual([solved(200), solved(201), solved(301)], [['best', null, 1], ['small', 'likely', 1], ['small', 'sure', 1]])
 })
 
@@ -47,8 +53,8 @@ test('the score falls with the loss, and only that of a good decision is 100', (
 })
 
 test('what is not claimed as a mistake costs nothing, and the worst decision is the one with the gravest word', () => {
-  const at = (loss, o, place = small) => judge({ answer: answer(loss, o), ...place }), good = at(300, { share: 250 }), unclear = at(90, { noise: 45 }), fine = at(8), little = at(40), wrong = at(900, {}, large), bad = at(850)
-  assert.deepEqual([good, unclear, fine, little, wrong, bad].map((x) => x.word), ['best', 'best', 'fine', 'small', 'mistake', 'big']); assert.equal(good.lossBB, 3); assert.deepEqual(total([good, unclear]), { decisions: 2, score: 100, loss: 0, count: { best: 2, fine: 0, small: 0, mistake: 0, big: 0 }, worst: null })
+  const at = (loss, o, place = small) => judge({ answer: answer(loss, o), ...place }), good = at(45, { share: 250 }), unclear = at(90, { noise: 45 }), fine = at(8), little = at(40), wrong = at(900, {}, large), bad = at(850)
+  assert.deepEqual([good, unclear, fine, little, wrong, bad].map((x) => x.word), ['best', 'best', 'fine', 'small', 'mistake', 'big']); assert.equal(good.lossBB, 0.45); assert.deepEqual(total([good, unclear]), { decisions: 2, score: 100, loss: 0, count: { best: 2, fine: 0, small: 0, mistake: 0, big: 0 }, worst: null })
   const t = total([good, fine, little, wrong, bad]); assert.ok(Math.abs(t.loss - 17.98) < 1e-9, 'all but the good one'); assert.equal(t.worst, bad, 'although the mistake in the large pot costs more'); assert.equal(total([good, fine]).worst, null); assert.equal(total([little, at(45), fine]).worst.lossBB, 0.45)
 })
 
@@ -65,8 +71,7 @@ test('with prizes the limits count in chips, and the loss is told in percent of 
   const j = at(100); assert.equal(j.loss, 1); assert.equal(j.lossBB, 2); assert.equal(j.lossPot, 0.5); assert.equal(j.score, 0); assert.equal(at(50).score, 50); assert.match(j.words, /^Mistake: calling is worth about 1\.00 % of the prizes more\./)
   assert.equal(at(100, 50).word, 'best'); assert.equal(at(100, 40).sure, 'likely'); assert.equal(at(100, 40).noise, 0.4)
   assert.throws(() => judge({ answer: answer(5, { unit: 'prize' }), ...small, rate: 0 }), /value of a chip/)
-  // a solved river: the gap is a part of the pot, so it is worth what the chips are worth
-  assert.equal(judge({ answer: answer(5, { unit: 'prize', method: 'solved', gap: 0.01 }), ...small, rate: 0.5 }).noise, 0.02)
+  assert.equal(judge({ answer: answer(5, { unit: 'prize', method: 'solved', gap: 0.01, noise: 2 }), ...small, rate: 0.5 }).noise, 0.02, 'a solved river: in prize money, too')
 })
 
 test('the action is found, also when it is written as another size of the same bet', () => {

@@ -11,6 +11,7 @@ const SC = require('../../app/engine/sim-cash.js')
 const PM = require('../../app/engine/position-map.js')
 const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, STYLES, validateConfig, structureOf, stacksOf, payoutsOf, trustOf } = require('../../app/service/config.js')
 const { UserError } = require('../../app/service/errors.js')
+const { TEXT: COMPARISON, told, NOTHING } = require('../../app/service/graphics.js')
 const { Library } = require('./library-service.js')
 
 const UI = path.resolve(__dirname, '../../app/ui')
@@ -178,7 +179,10 @@ class SimTable {
     if (style) list.splice(0, list.length, ...known)      // a practice opponent tells only what it can do
     list.sort((a, b) => (a.also ? 1 : 0) - (b.also ? 1 : 0) || known.includes(b) - known.includes(a) || (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount)
     const used = style ? [] : this.known().seats.filter((x) => x.used && x.seat !== seat && !t.players[x.seat].folded).map((x) => x.seat)
-    return { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }
+    const how = { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }, best = list.reduce((a, c) => (c.ev > a.ev ? c : a))
+    // How unsure the difference to the best choice is: far less than the errors of the two values say. On a solved river it is a part of the pot, and what that is worth in prizes is told only for the user's own decisions
+    for (const c of list) c.noise = c === best ? 0 : method === 'solved' ? (prize ? null : how.gap * t.pot() / t.blinds.bb) : 0.4 * Math.hypot(c.se, best.se)
+    return how
   }
   /** What a practice opponent does instead of the test policy. x: a number from 0 to 1. */
   manner(style, wish, l, x) {
@@ -207,9 +211,9 @@ class SimTable {
   /** The user's own action. The solver values it, and the answer waits for the end of the hand. */
   actYou({ type, amount = 0 }) {
     const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0
-    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
-    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, ...(d.method ? { noise: Math.hypot(best.se, did.se) } : {}), evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
-    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev }, 'you')
+    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.noise === null ? { noise: 5 * d.gap } : {}), ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0], lost = { loss: best.ev - did.ev, ...(d.method ? { noise: did.noise } : {}) }
+    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, ...lost, evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
+    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, ...lost }, 'you')
   }
 
   finished(totals) {
@@ -276,8 +280,8 @@ function played(options, n) {
 }
 /** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
 function shownAgain(d) {
-  const unit = d.utility === 'ICM' ? 100 : d.bb
-  return { ...d, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
+  const prize = d.utility === 'ICM', unit = prize ? 100 : d.bb, best = d.choices.reduce((a, c) => (c.value > a.value ? c : a), d.choices[0]), noise = (c) => (c === best ? 0 : d.method !== 'solved' ? c.noise / unit : prize ? null : d.gap * d.pot / unit)
+  return { ...d, ...(d.by === 'you' ? { loss: d.loss / unit, ...(d.noise === undefined ? {} : { noise: d.noise / unit }) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit, noise: noise(c) }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
 }
 
 const TEXT = {
@@ -293,6 +297,7 @@ const TEXT = {
   noReplay: 'This hand cannot be shown step by step. It was played with an earlier version, which did not save the chips of the players. Please choose a newer hand.',
 }
 const TESTING = ['test-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.'], CONNECTED = ['platform-connected', 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.']
+const COMPARING = ['comparing', 'Graphics card and processor are being compared. Wait until that is finished, or press "Stop the comparison" on the page "Check & repair" first.']
 const READY_AGAIN = { code: 'ready-again', text: 'The solver is ready again. Press Resume to go on.' }
 const REPAIR = 'Press "Repair files". If the same file disappears again, open Windows Security, look under "Protection history" and allow it.'
 const FILES_OK = { state: 'done', ok: true, count: 41, at: 0, restored: [], problems: [], antivirus: false, text: 'All 41 program files are complete.' }
@@ -314,12 +319,13 @@ class Fixture {
 
   reset() {
     this.halt(); this.library.clear()
-    Object.assign(this, { past: [], secret: [], saved: [], gameId: null, profiles: [], refuse: {}, adviceMs: 120, adviceFails: false, state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
+    Object.assign(this, { past: [], secret: [], saved: [], gameId: null, profiles: [], refuse: {}, adviceMs: 120, adviceFails: false, compareMs: 1500, state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
       solver: { status: 'ready', text: 'Ready, EightMax 5.41', version: '5.41', build: '4c1d0e7fa2b98356', busy: 0, queued: 0, slots: 10, study: 0 }, notice: null,
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
       series: { everyMs: 2000, cpu: [], memory: [], gpu: [], p50: [], p95: [] }, load: 6,
       platform: { id: 'openpoker', name: 'Open Poker', verified: false, status: 'off', text: 'Not connected', hands: 0, decisions: 0, confirmed: 0, table: null },
-      check: { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes, the longest one a little more than 4 hours.', result: null, unfinished: null }, diagnostics: DIAGNOSTICS.map((d) => ({ ...d })), fileState: { ...FILES_OK, at: Date.now() - 60000 }, platformTable: null, ours: null, study: { status: 'off', url: null, text: 'Solver study is not running.' } })
+      check: { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes, the longest one a little more than 4 hours.', result: null, unfinished: null }, diagnostics: DIAGNOSTICS.map((d) => ({ ...d })), fileState: { ...FILES_OK, at: Date.now() - 60000 }, platformTable: null, ours: null, study: { status: 'off', url: null, text: 'Solver study is not running.' }, graphics: { status: 'off', text: COMPARISON.off, result: null } })
+    clearTimeout(this.graphicsTimer)
     this.noise = new EM.RNG(this.seed)
     this.changed()
   }
@@ -330,8 +336,18 @@ class Fixture {
   get playing() { return this.state_ === 'checking' || this.state_ === 'running' }
   steps() { return [...STEPS.filter((n) => n < this.config.tables), this.config.tables] }
   /** Why the simulator cannot start or go on although it does not play: [code, sentence]. */
-  get waits() { return this.check.state === 'running' ? TESTING : ['off', 'error'].includes(this.platform.status) ? null : CONNECTED }
+  get waits() { return this.check.state === 'running' ? TESTING : this.graphics.status === 'running' ? COMPARING : ['off', 'error'].includes(this.platform.status) ? null : CONNECTED }
   onlyOne() { if (this.waits) throw new UserError(...this.waits) }
+  /** Why graphics card and processor cannot be compared now: [code, sentence]. */
+  get busy() {
+    return this.waits || (this.playing ? ['session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.'] : this.state_ === 'emergency' ? ['emergency', 'The emergency stop is still active. Press Reset first.'] : ['starting', 'running'].includes(this.study.status) ? ['study-running', 'Solver study is open, and it uses the graphics card and the processor too. Press "Close the study" on the page "Solver study" first.']
+      : this.library.view().job ? ['library-busy', 'The study library is calculating. Wait until it is finished, or cancel the calculation there first.'] : null)
+  }
+  compare() {
+    if (this.busy) throw new UserError(...this.busy)
+    const since = Date.now(), look = () => { const now = Date.now() - since, done = now >= this.compareMs; this.graphics = done ? compared() : { status: 'running', text: comparing(Math.floor(now / 1000)), result: this.graphics.result }; if (!done) this.graphicsTimer = setTimeout(look, 200); this.changed() }; look()
+  }
+  endComparison(text) { if (this.graphics.status !== 'running') return; clearTimeout(this.graphicsTimer); this.graphics = { ...this.graphics, status: 'stopped', text }; this.changed() }
 
   /** from: a saved game that goes on. */
   start(config, from = null) {
@@ -351,7 +367,7 @@ class Fixture {
   pause(code = 'user', text = 'You pressed Pause.') { if (!this.playing) throw new UserError('not-playing', 'Nothing is being played right now.'); this.halt(); this.before = this.state_; this.state_ = 'paused'; this.reason = { code, text }; this.load = 5; this.changed() }
   resume() { this.onlyOne(); if (this.state_ !== 'paused') throw new UserError('not-paused', 'There is no paused session to continue.'); this.state_ = this.before; this.reason = null; if (this.state_ === 'checking' || this.tables.every((t) => t.held)) for (const t of this.tables) t.held = null; this.load = 12 + this.tables.length * 5; if (this.live) this.run(); this.changed() }
   stop() { if (!this.playing && this.state_ !== 'paused') throw new UserError('not-playing', 'Nothing is being played right now.'); this.halt(); this.state_ = 'stopped'; this.reason = { code: 'user', text: 'You pressed Stop.' }; this.load = 4; this.changed() }
-  emergency(source = 'the dashboard') { this.halt(); this.state_ = 'emergency'; this.reason = { code: 'emergency', text: 'Emergency stop from ' + source + '. Nothing plays until you press Reset.' }; this.load = 4; this.changed() }
+  emergency(source = 'the dashboard') { this.halt(); this.endComparison('The emergency stop ended the comparison, so it has no result.'); this.state_ = 'emergency'; this.reason = { code: 'emergency', text: 'Emergency stop from ' + source + '. Nothing plays until you press Reset.' }; this.load = 4; this.changed() }
   clear() { if (this.state_ !== 'emergency') throw new UserError('no-emergency', 'There is no emergency stop to reset.'); this.state_ = 'idle'; this.reason = null; this.tables = []; this.config = null; this.changed() }
   hold(id) { const t = this.tables[id - 1]; if (!t) throw new UserError('no-table', 'This table is not open.'); if (this.state_ !== 'running') throw new UserError('not-running', 'A table can be held only while the tables are playing.'); t.held = { code: 'user', text: TEXT.hold, canRetry: true }; this.changed() }
   release(id) { const t = this.tables[id - 1]; if (!t || !t.held) throw new UserError('not-held', 'Table ' + id + ' is not on hold.'); t.held = null; if (this.live && this.playing) this.runTable(t); this.changed() }
@@ -360,7 +376,7 @@ class Fixture {
   /** Writes the decision into the history, in chips and per mille like the app. While the user plays, it waits there until the hand is over. */
   remember(t, where) {
     const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb, list = this.config && this.config.you && where.source === 'simulator' ? this.secret : this.decisions
-    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev === null ? null : d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev === null ? null : c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10), ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: Math.round(c.learned * 10), se: c.se * unit }) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit, canCheck: d.canCheck } : {}), ev: undefined, evUnit: undefined })
+    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev === null ? null : d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev === null ? null : c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10), ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: Math.round(c.learned * 10), se: c.se * unit, noise: d.method === 'played' ? c.noise * unit : 0 }) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit, ...(d.noise === undefined ? {} : { noise: d.noise * unit }), canCheck: d.canCheck } : {}), ev: undefined, evUnit: undefined })
     if (this.decisions.length > 3000) this.decisions.shift()
   }
   /** What was played before stays in the files. */
@@ -546,7 +562,14 @@ class Fixture {
       'check-hours-done': () => { this.warmUp(60); this.check = { state: 'done', length: 'hours', progress: 1, unfinished: null, ...checkResult(false, true) } },
       'check-unfinished': () => { this.warmUp(30); this.check = { ...this.check, unfinished: UNFINISHED } },
       'check-unfinished-old': () => { this.warmUp(30); this.check = { ...this.check, unfinished: { ...UNFINISHED, canGoOn: false, text: 'The test of 4 hours is not finished. Measured so far: 74 minutes. The program was closed. It was begun with another version of the program, so it cannot go on.' } } },
+      'check-unfinished-shut': () => { this.warmUp(30); this.check = { ...this.check, unfinished: { minutes: null, of: null, canGoOn: false, canEnd: false, text: 'A four-hour test was interrupted, but its file cannot be opened at the moment. Perhaps a virus scanner or a backup program is using it. The file was not changed, and the program tries again every few seconds. As soon as it can be opened, you can go on with the test here or end it. If this stays so, restart the PC.' } } },
+      'check-hours-unsaved': () => { this.warmUp(60); const { text, result } = checkResult(false, true); this.check = { state: 'done', length: 'hours', progress: 1, text: text + ' The report could not be saved on the disk, but you can download it now. What was measured is kept, so you can try again.', result, unfinished: { minutes: 240, of: 240, canGoOn: false, text: 'The test of 4 hours is finished, but its report is not on the disk yet. Check that the disk is not full and that no protection program blocks EightMax Workbench, then press "End it and save the report". Do this before you close the program, because the newest numbers are not on the disk either.' } } },
       'check-cancelled': () => { this.warmUp(30); this.check = { state: 'cancelled', length: 'long', progress: 0, text: 'You cancelled the test. No report was saved.', result: null } },
+      // graphics card and processor side by side. result: what the result has else than usual; before: there is an earlier result; why: the reason why it could not start.
+      'graphics-running': () => { this.warmUp(20); this.graphics = { status: 'running', text: comparing(105), result: config.before ? compared().result : null } },
+      'graphics-done': () => { this.warmUp(20); this.graphics = compared(config.result) },
+      'graphics-stopped': () => { this.warmUp(20); this.graphics = { status: 'stopped', text: COMPARISON.stopped, result: config.before ? compared().result : null } },
+      'graphics-failed': () => { this.warmUp(20); this.graphics = { status: 'failed', text: COMPARISON[config.why || 'missing'], result: config.before ? compared().result : null } },
       'study-starting': () => { this.warmUp(20); this.study = { status: 'starting', url: null, text: 'Solver study is starting…' } },
       'study-running': () => { this.warmUp(20); this.study = { status: 'running', url: this.studyUrl, text: 'Solver study is running. Large calculations use up to half of the processor and can slow down tables that are playing.' } },
       'study-failed': () => { this.warmUp(20); this.study = { status: 'failed', url: null, text: 'Solver study did not start in time. Close other programs, then start it again.' } },
@@ -594,7 +617,7 @@ class Fixture {
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
       performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
-      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles, notice: this.notice }, saves: this.saved.length, library: this.library.view() }
+      check: this.check, diagnostics: (this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics).map((x) => (x.id === 'graphics' && x.status === 'ok' ? { ...x, ...besideCard(x.text, this.graphics.result) } : x)), files: this.fileState, study: this.study, graphics: { ...this.graphics, waits: this.busy && this.busy[1] }, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles, notice: this.notice }, saves: this.saved.length, library: this.library.view() }
     return this.patch ? this.patch(out) || out : out
   }
 
@@ -616,7 +639,7 @@ class Fixture {
   async vanish() { for (const s of this.streams) s.destroy(); this.streams.clear(); this.server.closeAllConnections(); await new Promise((r) => this.server.close(r)) }
   /** The service is back on the same port with the same key. */
   async comeBack() { await new Promise((r) => this.server.listen(this.port, '127.0.0.1', r)) }
-  async close() { this.halt(); clearInterval(this.beat); clearTimeout(this.pushTimer); for (const s of [this.server, this.studyServer]) if (s) { s.closeAllConnections(); s.close() } }
+  async close() { this.halt(); clearTimeout(this.graphicsTimer); clearInterval(this.beat); clearTimeout(this.pushTimer); for (const s of [this.server, this.studyServer]) if (s) { s.closeAllConnections(); s.close() } }
 
   async answer(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1'), json = (status, body) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(body)) }
@@ -676,7 +699,9 @@ class Fixture {
         case 'POST /api/diagnostics/run': this.diagnostics = this.diagnostics.map((d) => ({ ...d, status: 'running', text: 'Checking' })); this.changed(); setTimeout(() => { this.diagnostics = DIAGNOSTICS.map((d) => ({ ...d })); this.changed() }, 500); break
         case 'POST /api/files/check': case 'POST /api/files/repair': this.fileState = { ...this.fileState, state: name.endsWith('repair') ? 'repairing' : 'checking', text: 'Checking the program files' }; this.changed(); setTimeout(() => { this.fileState = { ...FILES_OK, at: Date.now() }; this.changed() }, 500); break
         case 'POST /api/open': break
-        case 'POST /api/study/start': this.study = { status: 'starting', url: null, text: 'Solver study is starting…' }; this.changed(); setTimeout(() => { this.study = { status: 'running', url: this.studyUrl, text: 'Solver study is running.' }; this.changed() }, 400); break
+        case 'POST /api/graphics/run': this.compare(); break
+        case 'POST /api/graphics/stop': this.endComparison(COMPARISON.stopped); break
+        case 'POST /api/study/start': if (this.waits && this.waits !== CONNECTED) this.onlyOne(); this.study = { status: 'starting', url: null, text: 'Solver study is starting…' }; this.changed(); setTimeout(() => { this.study = { status: 'running', url: this.studyUrl, text: 'Solver study is running.' }; this.changed() }, 400); break
         case 'POST /api/study/stop': this.study = { status: 'off', url: null, text: 'Solver study is not running.' }; this.changed(); break
         case 'POST /api/platform/test': case 'POST /api/platform/connect': if (!data.key) throw new UserError('no-key', 'Enter the key that Open Poker gave you.'); this.onlyOne(); if (name.endsWith('connect')) { this.platform = { ...this.platform, status: 'signed-in', text: 'Signed in as a bot' }; this.changed() } else return json(200, { ok: true, text: 'The key works. Open Poker knows this bot.' }); break
         case 'POST /api/platform/disconnect': this.platform = { ...this.platform, status: 'off', text: 'Not connected', table: null }; this.changed(); break
@@ -709,6 +734,15 @@ class Fixture {
 
 /** A saved game as the list shows it. */
 function savedGame(c, hands, savedAt) { return { savedAt, mode: c.mode, tables: c.tables, seats: c.seats, hands, text: (c.mode === 'tournament' ? 'Tournament' : 'Cash game') + ', ' + plural(c.tables, 'table') + ', ' + c.seats + ' players' + (c.tables > 1 ? ' each' : '') + ', ' + hands.toLocaleString('en-US') + (hands === 1 ? ' hand' : ' hands') + ' played', config: c } }
+
+/** Graphics card and processor were compared: the words are those of the app, the numbers are invented. o: what the result has else than usual. */
+function compared(o = {}) {
+  const kind = o.kind || 'measured', card = ['none', 'driver', 'crashed', 'slow', 'unclear'].includes(kind) ? {} : { card: 'NVIDIA GeForce RTX 5080', memoryMB: 16303 }, more = { measured: { processorSeconds: 5.21, cardSeconds: 0.84, times: 6.2, agreed: true }, differs: { agreed: false }, unused: { agreed: true } }[kind]
+  const result = told({ at: Date.now() - 1000, seconds: kind === 'slow' ? 1200 : 105, threads: 16, ...NOTHING, ...card, ...more, ...o, kind }); return { status: 'done', text: result.text, result }
+}
+const comparing = (seconds) => 'The comparison has been running for ' + (seconds < 60 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute') + ' ' + plural(seconds % 60, 'second')) + '. How long it takes is different on every PC. After 20 minutes it ends by itself.'
+/** The line about the graphics card in the list of checks tells the last result as well. */
+const besideCard = (text, last) => ({ text: text + ' ' + (last ? last.text : COMPARISON.off), ...(last?.kind === 'differs' && { status: 'warn', fix: last.meaning }) })
 
 /** The test of four hours that was interrupted, as the app tells it. */
 const UNFINISHED = { minutes: 74, of: 240, canGoOn: true, text: 'The test of 4 hours is not finished. Measured so far: 74 minutes. The program or the PC ended without warning. It can go on where it stopped.' }

@@ -4,7 +4,7 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, PRIZE_POOL, choiceShown, calculated, inBlinds, unbet } = require('./decision.js')
+const { LIMIT_MS, PRIZE_POOL, choicesShown, noiseOf, OFTEN, SMALL, calculated, inBlinds, unbet } = require('./decision.js'), { chipValue } = require('./worth.js')
 const { READ } = require('./versions.js')
 const { PAUSES, defaults, validateConfig } = require('./config.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
@@ -123,7 +123,7 @@ class Session extends EventEmitter {
     this.emit('change')
     try {
       const d = t.game.read(q, (await this.#background(q)).reply), best = [...d.choices].sort((a, b) => b.share - a.share)[0]
-      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices: d.choices.map((x) => choiceShown(x, (v) => worth(v, d, q.view.bb))) })
+      Object.assign(hint, { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices: choicesShown(d, (v) => worth(v, d, q.view.bb)) })
     } catch { Object.assign(hint, { state: 'failed', text: 'The solver could not answer. Please try again.' }) }
     if (t.hint === hint) this.emit('change')
   }
@@ -140,12 +140,7 @@ class Session extends EventEmitter {
   /** What the solver thinks of the user's decision. Nobody waits for it, and nothing depends on it. */
   #review(t, question, d) {
     const { notes } = t, at = notes.push(null) - 1        // its place in the review of this hand, whenever the answer comes
-    const work = this.#background(question).then(({ reply }) => {
-      const r = t.game.read(question, reply), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value), unit = (x) => worth(x, d, d.bb)
-      Object.assign(d, { samples: r.samples, exact: r.exact, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: { type: best.type, amount: best.amount }, loss })
-      // noise: how unsure the difference is. A loss that is not clearly larger can be chance.
-      notes[at] = { street: d.street, type: d.type, amount: d.amount, best: d.best, loss: unit(loss), ...(r.method ? { noise: unit(Math.hypot(best.se, yours.se)) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, mode: r.mode, samples: r.samples, ...calculated(r), choices: r.choices.map((x) => ({ ...choiceShown(x, unit), ...(x === yours ? { yours: true } : {}) })) }
-    }).catch(() => {})      // left out: the user has lost nothing
+    const work = this.#background(question).then(({ reply }) => { const { kept, told } = reviewed(t.game.read(question, reply), d, question); Object.assign(d, kept); notes[at] = told }).catch(() => {})      // left out: the user has lost nothing
     t.reviews.push(work)
   }
 
@@ -509,8 +504,25 @@ function fits({ config, seed, hands, tables }, wanted) {
     whole(hands) && hands >= 0 && Array.isArray(tables) && tables.length === wanted.tables && tables.every((t) => typeof t === 'object')
 }
 
-/** Chips as the page shows them: big blinds, or percent of the prizes. */
-const worth = (x, d, bb) => d.utility === 'ICM' ? x / (PRIZE_POOL / 100) : x / bb
+/**
+ * What the solver thinks of the decision d of the user. r: the checked answer to the question about the same place in which this action is valued too. Returns what the history keeps of it (kept) and what the
+ * review shows (told). noise: how unsure the difference to the best choice is. A loss that is not clearly larger can be chance, and the replay of the hand has to say so too. dear: the solver often does the same,
+ * but it costs more than a small mistake, so its own calculation counts more. The study library judges by the same rules (library/judge.js).
+ */
+function reviewed(r, d, question) {
+  const best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value), unit = (x) => worth(x, d, d.bb)
+  const noise = noiseOf(r, best, yours), first = { type: best.type, amount: best.amount }, often = yours.share >= OFTEN || r.choices.every((x) => x.share <= yours.share)
+  const dear = r.method && often && loss > 2 * noise && loss > Math.max(SMALL[0] * d.bb, SMALL[1] * d.pot) * chipOf(question, d) ? { dear: true } : {}
+  return {
+    kept: { samples: r.samples, exact: r.exact, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: first, loss, ...(r.method ? { noise } : {}), ...dear },
+    told: { street: d.street, type: d.type, amount: d.amount, best: first, loss: unit(loss), ...(r.method ? { noise: unit(noise) } : {}), ...dear, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, mode: r.mode, samples: r.samples, ...calculated(r), choices: choicesShown(r, unit).map((x, i) => r.choices[i] === yours ? { ...x, yours: true } : x) },
+  }
+}
+
+/** Chips as the page shows them: big blinds, or percent of the prizes. What is not known stays so. */
+const worth = (x, d, bb) => x === null ? null : d.utility === 'ICM' ? x / (PRIZE_POOL / 100) : x / bb
+/** What one chip of the user is worth in the unit of the values: 1, or with prizes his part of them. */
+const chipOf = ({ prizes, field, view: { rows, seat } }, { utility }) => utility !== 'ICM' ? 1 : chipValue({ prizes: prizes.filter((x) => x > 0), others: field.map(([chips, players]) => ({ chips, players })), chips: rows.map(([stack, , total]) => stack + total), seat }).value
 
 /** The same as said(), for the user: "You raise to 2.5 BB". */
 const saidYou = (d) => 'You ' + said(d).replace(/^(is|goes|raises|bets|calls|folds|checks)/, (word) => ({ is: 'are', goes: 'go' })[word] || word.slice(0, -1))
@@ -524,4 +536,4 @@ function said(d) {
   return d.type === 'call' ? 'calls ' + bb(d.paid) : (unbet(d) ? 'bets ' : 'raises to ') + bb(d.amount)
 }
 
-module.exports = { Session, Timing, defaults, validateConfig, said, saidYou, STEPS, PAUSES, UserError }
+module.exports = { Session, Timing, defaults, validateConfig, reviewed, said, saidYou, STEPS, PAUSES, UserError }

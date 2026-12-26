@@ -112,7 +112,7 @@ function read541(reply, { id, roll, also, view: c, money, build, cap, unknown })
     if (why) throw new Refusal('illegal', 'The solver listed an action that is not allowed: ' + why)
     if (met.has(key)) bad('a choice is listed twice')
     met.add(key)
-    return { type: x.type, amount: x.amount, value: x.value, se: x.se, share: x.share, learned: x.learned, ...(Number.isFinite(x.noise) && x.noise >= 0 ? { noise: x.noise } : {}), ...(x.also ? { also: true } : {}) }
+    return { type: x.type, amount: x.amount, value: D.cut(x.value), se: D.cut(x.se), share: x.share, learned: x.learned, ...(Number.isFinite(x.noise) && x.noise >= 0 ? { noise: D.cut(x.noise) } : {}), ...(x.also ? { also: true } : {}) }
   })
   if (sum(choices.map((x) => x.share)) !== 1000) bad('the shares of the choices are wrong')
   let left = roll; const drawn = choices.find((x) => (left -= x.share) < 0)

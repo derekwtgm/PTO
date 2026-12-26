@@ -1,8 +1,8 @@
 'use strict'
 // The mathematical checks of solver 5.41, for the report. Some have a result that is known or can be counted a second way (they must pass), others measure (how much can still be won against the learned strategy).
 //   node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]      parts: chances, calls, clashes, prizes, river, situations, positions, known, recognise, best
-// The result file is written after each part. Started again, it goes on with what is missing (for another strategy file it begins anew).
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto')
+// The result file is written after each part. Started again, it goes on with what is missing (for another strategy file or another source of the solver it begins anew).
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync } = require('node:child_process'), { createHash } = require('node:crypto'), { sourceOf } = require('./helpers.js')
 const [data, past, out, ...parts] = process.argv.slice(2)
 if (!data || !past || !out) { console.error('node tests/solver/validation.js <live541.dat> <live540.dat> <result.json> [part ...]'); process.exit(2) }
 
@@ -17,7 +17,7 @@ const HABITS = ['calls', 'wild', 'shoves', 'raises', 'tight', 'folds', 'random',
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emw-validation-')), source = (f) => path.join(__dirname, '../../solver', f), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex')
 const run = (program, args, env = {}) => { const r = spawnSync(path.join(dir, program), args.map(String), { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1 << 26 }); return { ok: r.status === 0, text: (r.stdout || '') + (r.stderr || '') } }
 const build = (name, file) => { if (fs.existsSync(path.join(dir, name))) return; const r = spawnSync('g++', ['-std=c++20', '-O3', '-march=native', file, '-o', path.join(dir, name), '-pthread'], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr) }
-const files = { 'live541.dat': hash(data), 'live540.dat': hash(past) }, lines = path.join(dir, 'lines.jsonl'), table = path.join(dir, 'tables.bin'), equity = path.join(dir, 'equity.bin')
+const files = { 'live541.dat': hash(data), 'live540.dat': hash(past), source: sourceOf() }, lines = path.join(dir, 'lines.jsonl'), table = path.join(dir, 'tables.bin'), equity = path.join(dir, 'equity.bin')
 let result = { files, parts: {} }
 if (fs.existsSync(out)) { const before = JSON.parse(fs.readFileSync(out, 'utf8')); if (JSON.stringify(before.files) === JSON.stringify(files)) result = before; else fs.renameSync(out, out + '.before') }
 const save = () => { fs.writeFileSync(out + '.new', JSON.stringify(result, null, 1) + '\n'); fs.renameSync(out + '.new', out) }, wanted = (p) => (!parts.length || parts.includes(p)) && !(result.parts[p] && result.parts[p].ok)

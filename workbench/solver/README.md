@@ -26,7 +26,7 @@ What the shipped file has behind it (deals, hours, number of situations, its che
 
 - **Tables:** 2 to 8 players, 1 to 300 big blinds, equal and different stacks, individual ante, big blind ante or none.
 - **Depth:** 19 fixed depths from 1 to 300 big blinds, each learned by itself. This matters more than anything else: learned for all depths together, the strategy was the average of several right ones and fitted none (the trials stand in `docs/records/6.14.md`).
-  A depth between two of them is mixed from both. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table: before the flop and on the flop.
+  A depth between two of them is mixed from both: for every decision one of the two is drawn anew, so that what somebody did before says nothing about how he will read his next one. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table: before the flop and on the flop.
   On turn and river the number of a situation no longer says who raised before the flop once somebody has bet on the flop; there about 5 % of what is learned for tables of two comes from the blinds of fuller tables.
 - **Two strategies in one file:** one for chips, and one for prize money. The second was learned at one table with random stacks, where two to all places are paid, from equal prizes to steep ones
   (the first prize is at most 71 % of all; when the winner takes all, prize money and chips are the same, so the first strategy is right). A situation there also says how much more a lost chip costs than a won one brings,
@@ -55,21 +55,28 @@ g++ -std=c++20 -O3 -march=native -I../native equity541.cpp -o equity541 -pthread
 ./train541 tables tables.bin                                          # strength of all hands on all kinds of flops and turns, once
 ./train541 train tables.bin equity.bin chips.mem <minutes> chips      # goes on where chips.mem ends; saves it every 20 minutes and at the end
 ./train541 train tables.bin equity.bin prizes.mem <minutes> prizes
-./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat
+./train541 write tables.bin equity.bin chips.mem prizes.mem live541.dat .1 200 0 5 118      # shares in steps of 5/250, 118 MB of them; without the last two numbers everything that was learned
 ```
+
+**What gets into the file.** More is learned than a Setup of a reasonable size can hold. When there is not room for everything, those situations are kept whose loss would change the play most for each byte: how often each group of hands comes there,
+times how different its shares are from those it would borrow from a similar situation. Of all situations that hang together by small steps with the same choices, the one that was met most often always stays, so no situation loses its answer.
+How much a smaller file costs is measured with the best answer (below); the table is in `docs/records/6.14.md`, and what the shipped file got stands in `solver/learned541.json`.
 
 ## What happens at a decision
 
 1. The hand is replayed by the rules of the table. An impossible step is refused, nothing is guessed.
 2. For each opponent every possible hand gets a weight: how often the learned strategy would have acted like that with it. A small part is kept for "plays differently", so no hand is ever quite impossible.
    What is known about how this opponent plays changes these weights and what is expected of him from now on (next section).
+   Players who have folded had cards, too, and mostly small ones: when many have folded, the cards that come and the hands of the others are drawn from a deck in which big cards are more frequent.
 3. The choices are listed: those the strategy knows and, in between, more sizes. After the flop 20, 25, 33, 50, 66, 75, 100, 125, 150 and 200 % of the pot and all-in, where the rules allow them.
 4. Each choice is valued, in one of three ways. *Exactly*, when only a call or a fold is left against one opponent. *Solved*, on the river between two players: the rest of the hand is calculated for all hands both can have, with the cards that
-   each hand takes from the other one. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
+   each hand takes from the other one. Bets that were really made and amounts that are asked for have their own place in this calculation. It goes on, up to four times as long as at first, while more than a hundredth of the pot is missing or our own hand
+   would still gain more than that with another choice. After so many raises that the rest would have more than 800 decisions it is played instead. *Played*, everywhere else: the rest of the hand is dealt 1,024 to 16,384 times and played to the end with the same cards for every choice; everybody follows the learned strategy, corrected by what is known.
    When the likely hands of several opponents overlap so much that independent draws nearly always clash, one hand after the other is drawn anew, and two players at a time share out their four cards again; `check541 clashes` compares this with a full count.
    For our own later turns three ways are tried: after the learned strategy, without another chip, and without folding again. The best one counts.
 5. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville), with the players at other tables.
-6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. A number from the app (0 to 999) then picks one.
+6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. Every choice says how far its distance to the best one can be chance (`noise`), a solved one, too:
+   there it is what still changed in the second half of the calculation, or what is missing to the solution on average, whichever is more. A number from the app (0 to 999) then picks one.
    The same question always gets the same answer: the amount of work depends on the question, never on the clock.
 
 ## Opponents who play differently
@@ -94,6 +101,9 @@ So after a few hands nothing changes, and against somebody who plays like the st
 - **A game with a known solution** (`known541.cpp`): fold or all-in between two players. The exact solution is calculated separately with exact chances; what the learner finds is compared with it.
 - **Rules, prize money, river** (`tests/solver/check541.cpp`): random hands against the rules, prize money against the plain definition, the river against a small game with a known solution.
 - **The best answer** (`exploit541.cpp`): somebody who knows the learned strategy learns to play against it. What he wins is a lower bound for what the strategy can lose; a stronger search finds more, so numbers of different searches must not be compared.
+- **What somebody can hold** (`check541 ranges`, `folded`): the hands after given actions against a count over played hands, and the cards that are missing because players with other cards folded.
+- **The values in another way** (`check541 values`): every choice in nine situations, valued with any cards for everybody, each deal weighed by the chance that all would have acted as they did.
+- **Solved rivers** (`check541 rivers`): whether the shares fit the values, and whether what is said about their certainty holds after 3,000 more rounds.
 - **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
 - **Noticing how somebody plays** (`recognise541.cpp`): after how many hands the solver begins to adjust to a player, and how often it does so with somebody who plays exactly like itself. For that second number there is a mathematical limit.
 - **Every position before the flop** (`tests/solver/positions.js`): 2 to 8 players, 3 to 300 big blinds, the big blind against raises and calls of every other position; it looks for contradictions such as aces that are given up.
@@ -104,5 +114,6 @@ The results for the shipped file are in the records of the release.
 
 ## What is left out
 
-Exact cards inside a group of hands count only on the river between two players and in all-in calls. With three or more players the strategy is coarser, and no method guarantees that self-play ends at a balance there. Agreements between players, time,
+Exact cards inside a group of hands count only on the river between two players and in all-in calls. What the cards of players who have folded change is taken card by card, as if they were independent of each other, and it changes the cards that come,
+not the list of hands that the app shows for an opponent. With three or more players the strategy is coarser, and no method guarantees that self-play ends at a balance there. Agreements between players, time,
 and what somebody shows on purpose do not exist for it. The model for prize money gives equal skill to everybody and does not know about blinds that will rise.

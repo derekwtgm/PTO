@@ -42,7 +42,7 @@ async function show(f, { scene = 'idle', tables = 4, config = {}, size = 'desk',
     /** The newest state of the stand-in is on the screen: the number of tables and the words at the top agree, and two frames have passed. */
     drawn: async () => {
       const s = f.state()
-      await page.waitForFunction((words) => document.querySelector('#s-play dd span').textContent === words, s.check.state === 'running' ? 'Testing this PC' : s.session.text)
+      await page.waitForFunction((words) => document.querySelector('#s-play dd span').textContent === words, s.check.state === 'running' ? 'Testing this PC' : s.graphics.status === 'running' ? 'Testing the graphics card' : s.session.text)
       await page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 60)))
     },
     posts: () => f.requests.filter((r) => r.name.startsWith('POST')).map((r) => r.name.slice(5)),

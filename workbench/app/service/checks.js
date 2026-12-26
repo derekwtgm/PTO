@@ -2,7 +2,7 @@
 'use strict'
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { EventEmitter } = require('node:events'), { setTimeout: delay } = require('node:timers/promises')
-const { UserError } = require('./errors.js'), { refusal } = require('./http.js'), { Endurance, endure } = require('./endurance.js')
+const { UserError } = require('./errors.js'), { refusal } = require('./http.js'), { patiently } = require('./settings.js'), { Endurance, endure } = require('./endurance.js')
 
 const GIB = 1024 ** 3, MIB = 1024 ** 2
 const ASLEEP_MS = 10000                  // longer than any busy PC lets a timer wait
@@ -36,7 +36,7 @@ const ALLOW = 'Open Windows Security, look under "Protection history" and allow 
 const WAIT = { status: 'running', text: 'Checking…' }
 
 class Diagnostics extends EventEmitter {
-  /** o: { solver, solverCheck, monitor, settings, history, data (folder), files() -> files result|null, hotkey() -> does Ctrl+Alt+F12 belong to us? true|false|null (not known), launcher: boolean, restarted: number, log, limitMs } */
+  /** o: { solver, solverCheck, monitor, graphics (the comparison of card and processor), settings, history, data (folder), files() -> files result|null, hotkey() -> does Ctrl+Alt+F12 belong to us? true|false|null (not known), launcher: boolean, restarted: number, log, limitMs } */
   constructor(o) {
     super()
     this.o = { limitMs: 60000, hotkey: () => null, ...o }; this.running = null
@@ -105,8 +105,9 @@ class Diagnostics extends EventEmitter {
   broken(blocked, text) { return { status: 'fail', text, ...(blocked ? { fix: ALLOW, action: 'open-windows-security' } : { fix: REPAIR, action: 'repair-files' }) } }
 
   graphicsNow() {
-    const { gpu } = this.o.monitor
-    return { status: 'ok', text: gpu.available ? gpu.name + ', ' + (gpu.memoryTotalMB / 1024).toFixed(1) + ' GB. ' + gpu.text : gpu.text }
+    const { gpu } = this.o.monitor, last = this.o.graphics?.view().result
+    const text = (gpu.available ? gpu.name + ', ' + (gpu.memoryTotalMB / 1024).toFixed(1) + ' GB. ' + gpu.text : gpu.text) + ' ' + (last ? last.text : 'Graphics card and processor were not compared yet.')
+    return last?.kind === 'differs' ? { status: 'warn', text, fix: last.meaning } : { status: 'ok', text }
   }
 
   async checkSolver() {
@@ -173,7 +174,9 @@ const STEPS = [1, 2, 4, 6, 8, 10].map((tables) => ({ tables, ms: 12000 }))
 // The test of four hours can be interrupted and goes on later (`keeps`); the other times are explained in endurance.js.
 const HOURS = { tables: 10, ms: 240 * 60000, endurance: true, keeps: true, gameMs: 10 * 60000, saveMs: 60000, stillMs: 10000 }
 const PLAN = { quick: STEPS, long: [...STEPS, { tables: 10, ms: 30 * 60000, endurance: true }], hours: [...STEPS, HOURS] }
-const KEPT = 'pc-test-not-finished.json', NOTHING_SAVED = / No report was saved\..*$/
+const KEPT = 'pc-test-not-finished.json', EARLIER = 'pc-test-not-finished.earlier.json', NOTHING_SAVED = / No report was saved\..*$/
+const LOOK_MS = 2000                   // how often a file is tried that cannot be opened
+const SHUT = 'A four-hour test was interrupted, but its file cannot be opened at the moment. Perhaps a virus scanner or a backup program is using it. The file was not changed, and the program tries again every few seconds. As soon as it can be opened, you can go on with the test here or end it. If this stays so, restart the PC.'
 const SEED = 612                       // the same cards on every PC, so that two reports can be compared
 const LIMIT_MS = 1500, LATE_SHARE = 0.05, OPENING_MS = 6000, STUCK_MS = 120000
 const HELD = {
@@ -196,19 +199,24 @@ const wentWell = (rows) => { const short = rows.filter((r) => !r.endurance), bad
 const two = (n) => String(n).padStart(2, '0')
 /** Local date and time: 2026-12-22 18:05:09 */
 const stamp = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) }
+const reportName = (startedAt, length) => 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json'
 
 class PcTest extends EventEmitter {
   #job = null                          // the test that is running: { length, plan, stop: AbortController, index, since, playing, session, long: numbers of the test of four hours }
   #last = null                         // { file, data } of the newest report of this run of the program
-  #kept = null                         // the test of four hours that was interrupted and can go on
+  #shut = 0                            // the file of an interrupted test is there but cannot be opened: when it was tried last
+  #fresh = false                       // a new test of four hours has saved nothing yet: a file that is there but was not offered is kept under another name
+  #unsaved = false                     // the newest numbers of the test of four hours could not be saved
+  #ending = false                      // its report is being written
+  #kept = null                         // the test of four hours that was interrupted and can go on, or that has no report on the disk yet
   #saving = Promise.resolve()
 
-  /** o: { Session, History, defaults, solver, solverCheck, monitor, study, dir (reports folder), app (name, version, milestone, build), log, plan } */
+  /** o: { Session, History, defaults, solver, solverCheck, monitor, study, graphics (the comparison of card and processor), dir (reports folder), app (name, version, milestone, build), log, plan } */
   constructor(o) {
     super()
     this.o = { plan: PLAN, ...o }
     this.done = { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes, the longest one a little more than 4 hours.', result: null }
-    this.file = path.join(o.dir, KEPT); this.#kept = Endurance.read(this.file)
+    this.file = path.join(o.dir, KEPT); this.#look(true)
   }
 
   get running() { return this.#job !== null }
@@ -219,20 +227,34 @@ class PcTest extends EventEmitter {
   /** unfinished: the test of four hours that was interrupted, or null. The user decides whether it goes on. */
   view() { return { ...(this.#job ? { state: 'running', length: this.#job.length, progress: this.#progress(), text: this.#text(), result: null } : this.done), unfinished: this.#unfinished() } }
 
+  /** Looks for an interrupted test. Only when there is no file there is none. One that cannot be opened is told, not written over, and looked for again (view). */
+  #look(patient) {
+    let m
+    try { m = Endurance.read(this.file, patient) } catch (e) { if (!this.#shut) this.o.log('The file of the interrupted test could not be opened: ' + e.code); this.#shut = performance.now(); return }
+    this.#shut = 0
+    if (!m && fs.existsSync(this.file)) this.o.log('The file of the interrupted test could not be used. When a new one begins, it is kept as ' + EARLIER + '.')
+    if (m && fs.existsSync(path.join(this.o.dir, reportName(m.startedAt, 'hours')))) this.#drop(); else this.#kept = m      // with a report it is over, and only this file could not be deleted any more
+  }
+
   /** What a test must have been made with to go on: numbers of two programs do not belong into one report. */
   #made() { const { version, build } = this.o.solver.status(); return { build: this.o.app.build, solver: version, solverBuild: build } }
 
   #unfinished() {
+    if (this.#shut && performance.now() - this.#shut > LOOK_MS) this.#look(false)
+    if (this.#shut) return { minutes: null, of: null, canGoOn: false, canEnd: false, text: SHUT }
     const m = this.#kept; if (!m) return null
-    const canGoOn = JSON.stringify(m.made) === JSON.stringify(this.#made())
-    return { minutes: Math.floor(m.played / 60000), of: Math.round(m.wanted / 60000), canGoOn, text: 'The test of ' + duration(m.wanted) + ' is not finished. Measured so far: ' + duration(m.played) + '. ' + m.stopped.why + (canGoOn ? ' It can go on where it stopped.' : ' It was begun with another version of the program, so it cannot go on.') }
+    const over = m.played >= m.wanted, canGoOn = !over && JSON.stringify(m.made) === JSON.stringify(this.#made()), check = ' Check that the disk is not full and that no protection program blocks EightMax Workbench'
+    const text = over ? 'The test of ' + duration(m.wanted) + ' is finished, but its report is not on the disk yet.' + check + ', then press "End it and save the report".' + (this.#unsaved ? ' Do this before you close the program, because the newest numbers are not on the disk either.' : '')
+      : 'The test of ' + duration(m.wanted) + ' is not finished. Measured so far: ' + duration(m.played) + '. ' + m.stopped.why + (canGoOn ? ' It can go on where it stopped.' : ' It was begun with another version of the program, so it cannot go on.') + (this.#unsaved ? ' The newest numbers are not on the disk yet.' + check + ' before you close the program.' : '')
+    return { minutes: Math.floor(m.played / 60000), of: Math.round(m.wanted / 60000), canGoOn, text }
   }
 
   /** goOn: the interrupted test of four hours goes on. */
   start(length, goOn = false) {
     if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose one of the three tests.')
-    if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
+    this.#free()
     const keeps = this.o.plan[length].some((s) => s.keeps), kept = keeps ? this.#kept : null
+    if (keeps && this.#shut) throw new UserError('test-unfinished', SHUT)
     if (goOn && !(kept && this.#unfinished().canGoOn)) throw new UserError('no-test', 'There is no test that can go on. Start a new one.')
     if (kept && !goOn) throw new UserError('test-unfinished', 'A test of this length is not finished yet. Go on with it, or end it first.')
     if (kept) this.#kept = null
@@ -247,13 +269,21 @@ class PcTest extends EventEmitter {
       clearInterval(ticker)
       if (this.#job !== job) return
       this.#job = null; this.done = done; this.emit('change')
+      return this.#saving
     })
+  }
+
+  /** Nothing begins or ends while a test is running or its report is being written. Looks once more for a file that could not be opened. */
+  #free() {
+    if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
+    if (this.#ending) throw new UserError('test-running', 'The report of the last test is being written. Please try again in a moment.')
+    if (this.#shut) this.#look(false)
   }
 
   /** Ends the test at once: when this returns, no table plays any more. What the test of four hours has measured is kept; the promise says when it is saved. */
   cancel(text = 'You cancelled the test. No report was saved.') {
     const job = this.#job, { long } = job || {}
-    if (!job) return this.#saving
+    if (!job) return this.#unsaved && this.#kept ? this.#save(this.#kept) : this.#saving      // the program is closed: what could not be saved before is tried once more
     this.#job = null
     if (long) {
       text = text.replace(NOTHING_SAVED, ''); this.#kept = long
@@ -267,19 +297,29 @@ class PcTest extends EventEmitter {
     return this.#saving
   }
 
-  /** Ends the interrupted test of four hours for good. Its report tells what was measured until then. */
+  /** Ends the interrupted test of four hours for good. Its report tells what was measured until then. When it cannot be written, nothing has changed, and the user can try again. */
   async end() {
-    const m = this.#kept
-    if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
+    this.#free(); const m = this.#kept
+    if (this.#shut) throw new UserError('test-unfinished', SHUT)
     if (!m) throw new UserError('no-test', 'There is no test that could be ended.')
-    this.#kept = null
-    this.done = await this.#finish('hours', m.startedAt, m.answer, [...m.rows, this.#rowOf(m)], m)
-    this.emit('change')
+    this.#ending = true
+    try { this.done = await this.#finish('hours', m.startedAt, m.answer, [...m.rows, this.#rowOf(m)], m) } finally { this.#ending = false }
+    this.emit('change'); await this.#saving
   }
 
   #save(m) {
-    const work = async () => { try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await m.save(this.file) } catch (e) { this.o.log('The numbers of the test could not be saved: ' + (e.code || e.message)) } }
+    const work = async () => {
+      const before = this.#unsaved
+      try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await m.save(this.file, this.#fresh ? path.join(this.o.dir, EARLIER) : null); this.#fresh = this.#unsaved = false } catch (e) { this.#unsaved = true; this.o.log('The numbers of the test could not be saved: ' + (e.code || e.message)) }
+      if (this.#unsaved !== before) this.emit('change')
+    }
     return this.#saving = this.#saving.then(work)
+  }
+
+  /** The report is on the disk, so the numbers are not needed any more. As long as nothing of this test could be saved, the file that stands there is an older one and stays. */
+  #drop() {
+    this.#kept = null
+    this.#saving = this.#saving.then(() => this.#fresh ? null : patiently(() => fs.promises.unlink(this.file))).catch((e) => { if (e.code !== 'ENOENT') this.o.log('The file of the finished test could not be deleted: ' + e.code) }).then(() => { this.#unsaved = false })
   }
 
   #stopTables(job) {
@@ -319,7 +359,7 @@ class PcTest extends EventEmitter {
       Object.assign(job, { index, tables, since: performance.now(), playing: false })
       this.emit('change')
       if (step.keeps) {
-        const m = job.long ||= new Endurance({ startedAt, tables, wanted: ms, rows: rows.slice(), answer, made: this.#made() }), { Session, solver, monitor, defaults } = this.o
+        if (!job.long) this.#fresh = true; const m = job.long ||= new Endurance({ startedAt, tables, wanted: ms, rows: rows.slice(), answer, made: this.#made() }), { Session, solver, monitor, defaults } = this.o
         m.goOn(); this.#save(m)
         const gone = await endure(m, step, { Session, solver, monitor, defaults, signal, seed: SEED, why: (table, code) => this.#why(table, code), save: () => this.#save(m),
           again: async () => (await this.o.solverCheck.run().answer).ok, show: (session, game) => { Object.assign(job, { session, game: game.name, playing: true }); this.emit('change') } })
@@ -337,17 +377,18 @@ class PcTest extends EventEmitter {
     return signal.aborted ? null : done
   }
 
-  /** Writes the report and gives what the page shows of it. */
+  /** Writes the report and gives what the page shows of it. long: the numbers of the test of four hours; they are given up only when the report is safely on the disk. */
   async #finish(length, startedAt, answer, rows, long, signal = null) {
     const report = this.#report(length, startedAt, answer, rows, long), data = JSON.stringify(report, null, 2) + '\n'
-    const file = 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json', target = path.join(this.o.dir, file)
+    const file = reportName(startedAt, length), target = path.join(this.o.dir, file), part = target + '.new'      // it gets its name when all of it is on the disk
     let note = ''
-    try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await fs.promises.writeFile(target, data) } catch (e) {
-      this.o.log('The test report could not be saved: ' + (e.code || e.message))
-      note = ' The report could not be saved on the disk, but you can download it now.'
+    try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await patiently(() => fs.promises.writeFile(part, data, { flush: true })); await patiently(() => fs.promises.rename(part, target)) } catch (e) {
+      this.o.log('The test report could not be saved: ' + (e.code || e.message)); await fs.promises.unlink(part).catch(() => {})
+      note = ' The report could not be saved on the disk, but you can download it now.' + (long ? ' What was measured is kept, so you can try again.' : '')
     }
     if (signal?.aborted) { await fs.promises.unlink(target).catch(() => {}); return null }      // cancelled in this very moment: "No report was saved" must be true
-    if (long) { await this.#saving; await fs.promises.unlink(this.file).catch(() => {}) }
+    if (long && !note) this.#drop()
+    else if (long) { this.#kept = long; if (!long.stopped) { long.stop('Its report could not be saved.'); this.#save(long) } }      // played to its end: without this it would count as an end without warning
     this.#last = { file, data }
     const { readable, ...result } = report
     return { state: 'done', length, progress: 1, text: report.text + note, result: { ...result, file } }
@@ -421,7 +462,7 @@ class PcTest extends EventEmitter {
     const { processor, card } = this.o.monitor, { name, build } = systemVersion(), { version, build: solverBuild } = this.o.solver.status()
     const facts = { ok: rows.every((r) => r.ok) && (!hours || hours.played >= hours.wanted), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
       pc: { processor: processor.name, logicalProcessors: processor.threads, memoryMB: Math.round(os.totalmem() / MIB), graphicsCard: card ? card.name : null, graphicsMemoryMB: card ? card.memoryTotalMB : null, system: name, systemBuild: build },
-      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', rows, ...(hours ? { hours: hours.result() } : {}) }
+      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', graphicsComparison: comparison(this.o.graphics?.view().result), rows, ...(hours ? { hours: hours.result() } : {}) }
     return { readable: readable(facts, startedAt), ...facts }
   }
 
@@ -434,12 +475,16 @@ class PcTest extends EventEmitter {
   }
 }
 
+/** The last comparison of graphics card and processor as the report has it: null when there was none yet. */
+function comparison(last) { if (!last) return null; const { at, meaning, ...facts } = last; return { at: new Date(at).toISOString(), ...facts } }
+
 /** The report for people, as lines, so that it can be read when the file is opened in any editor. */
 function readable(f, startedAt) {
-  const cell = (x, width) => String(x ?? '-').padStart(width), ms = (x) => (x === null ? '-' : x + ' ms'), busy = (r, k) => (r[k] === null ? 'not measured' : r[k] + ' % (highest ' + r[k + 'Max'] + ' %)'), played = f.rows.filter((r) => r.status !== 'not-played')
+  const cell = (x, width) => String(x ?? '-').padStart(width), ms = (x) => (x === null ? '-' : x + ' ms'), busy = (r, k) => (r[k] === null ? 'not measured' : r[k] + ' % (highest ' + r[k + 'Max'] + ' %)'), played = f.rows.filter((r) => r.status !== 'not-played'), c = f.graphicsComparison
   const lines = [f.app.name + ' ' + f.app.version + ', milestone ' + f.app.milestone + ', build ' + f.app.build, 'Test of this PC (' + f.test + '), ' + stamp(startedAt), '', 'RESULT: ' + f.text, '',
     'Processor:      ' + f.pc.processor + ', ' + plural(f.pc.logicalProcessors, 'logical processor'), 'Memory:         ' + (f.pc.memoryMB / 1024).toFixed(1) + ' GB',
     'Graphics card:  ' + (f.pc.graphicsCard ? f.pc.graphicsCard + ', ' + (f.pc.graphicsMemoryMB / 1024).toFixed(1) + ' GB' : 'no NVIDIA card found') + ' (the live solver does not use it)',
+    'Comparison:     graphics card and processor ' + (c ? 'compared ' + stamp(Date.parse(c.at)) + (c.card ? ', ' + c.card : '') + '. ' + c.text + (c.detail ? ' (' + c.detail + ')' : '') : 'not compared yet'),
     'System:         ' + f.pc.system + ', build ' + f.pc.systemBuild, 'Solver:         EightMax ' + f.solver.version + ', build ' + f.solver.build + '. ' + f.solver.text, '',
     'Tables  Result  Seconds  Hands  Decisions  Confirmed  Late  Refused  Retries  Held  Half within  95 % within  Longest']
   for (const r of f.rows) {

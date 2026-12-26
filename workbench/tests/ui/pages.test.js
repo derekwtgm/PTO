@@ -1,7 +1,7 @@
 'use strict'
 // The pages beside "Play", in a real browser: Performance, History, Bot platforms, Solver study, Check & repair, Help.
 //   node --test tests/ui/pages.test.js
-const assert = require('node:assert/strict'), fs = require('node:fs'), { ui, FAILED_REQUEST } = require('./browser.js'), { MIXED } = require('./fixture.js')
+const assert = require('node:assert/strict'), fs = require('node:fs'), { ui, FAILED_REQUEST } = require('./browser.js'), { MIXED } = require('./fixture.js'), { TEXT: COMPARISON } = require('../../app/service/graphics.js')
 const plain = (x) => x.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(), whole = (x) => Math.round(x).toLocaleString('en-US')
 const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((list) => list.map((r) => [...r.children].map((c) => c.textContent.replace(/\u00a0/g, ' ').trim())))
 
@@ -221,6 +221,7 @@ ui('closing the window ends a test and leaves a platform: the page says so befor
   for (const status of ['off', 'error']) { d.f.scene('idle'); d.f.platform = { ...d.f.platform, status, text: 'Not connected' }; d.f.push(); await d.drawn(); assert.equal(await d.$('pf-stay').isVisible(), false, status) }
   // a paused session keeps the program open, so the sentence must not promise the opposite
   await d.scene('platform-paused'); assert.equal(await d.text('#pf-stay'), 'If you close this window, the bot leaves the platform.'); await d.tab('repair'); await d.scene('check-paused'); assert.equal(await d.text('#pc-stay'), 'Keep this window open until the test is finished. If you close it, the test ends.')
+  const { graphics } = (await d.scene('graphics-running'), d.f), stay = 'Leave other programs closed until it is finished, or the measured times are wrong. If you close this window, the comparison ends'; assert.equal(await d.text('#gc-stay'), stay + ' and the program closes.'); await d.scene('paused', { tables: 2 }); d.f.graphics = graphics; d.f.push(); await d.drawn(); assert.equal(await d.text('#gc-stay'), stay + '.')
 })
 
 ui('Test this PC: quick and long, progress, cancel, result table, file with the results', { scene: 'idle' }, async (d) => {
@@ -247,8 +248,80 @@ ui('Test this PC for four hours: it can be interrupted, goes on when the user sa
     ['4 h with 10 tables', whole(h.hands) + ' and ' + whole(h.decisions), 'half within 117 ms, average 131 ms', '236 ms and 341 ms', whole(h.max) + ' ms', '12, none of them was used; 99.998% came in time', '3% on average, highest 9%', '142 MB at the beginning, 152 MB at the end', '0 times', '96 times, 0 times with a problem', '1 time']); await d.clean('the numbers of four hours')
   // of another version: it can only be ended. And while tables play it cannot go on.
   await d.scene('check-unfinished-old'); assert.equal(await sees(), 'quick long kept end'); await d.page.click('#pc-end'); await d.says('#pc-result', 'also went well for 4 hours'); assert.deepEqual(sent(), ['POST /api/check/end', {}]); assert.equal(await sees(), 'quick long hours save')
+  // a file that another program holds: nothing can be done with it at the moment. And a finished test whose report could not be written can only be saved once more
+  await d.scene('check-unfinished-shut'); await d.says('#pc-kept-text', 'its file cannot be opened at the moment.'); assert.equal(await sees(), 'quick long kept'); await d.clean('a file that is held')
+  await d.scene('check-hours-unsaved'); await d.says('#pc-result', 'What was measured is kept, so you can try again.'); await d.says('#pc-kept-text', 'its report is not on the disk yet.'); assert.equal(await sees(), 'quick long kept end save'); await d.clean('a report that could not be saved')
+  await d.page.click('#pc-end'); await d.page.waitForSelector('#pc-kept', { state: 'hidden' }); assert.deepEqual(sent(), ['POST /api/check/end', {}]); assert.equal(await sees(), 'quick long hours save'); assert.doesNotMatch(await d.text('#pc-result'), /could not be saved/)
   await d.scene('check-hours'); await d.says('#pc-text', '2 hours 46 minutes left.'); await d.clean('the four-hour test plays')
   await d.scene('playing', { tables: 2 }); d.f.check = { ...d.f.check, unfinished: { minutes: 1, of: 240, canGoOn: true, text: 'The test of 4 hours is not finished.' } }; d.f.push(); await d.says('#pc-kept-text', 'not finished'); assert.deepEqual([await d.$('pc-go-on').isDisabled(), await d.$('pc-end').isDisabled()], [true, false])
+})
+
+// ---- "Compare graphics card and processor"
+
+const STILL = { reducedMotion: 'reduce' }, HELPS = 'The graphics card helps: with it a large calculation on the flop was 6.2 times as fast as with the processor alone. Both came to the same result.', RUNS = /^The comparison has been running for \d+ seconds?\. How long it takes is different on every PC\. After 20 minutes it ends by itself\.$/
+/** Which parts of the comparison are on the screen. */
+const parts = async (d) => { await d.drawn(); const out = []; for (const id of ['run', 'stop', 'hint', 'running', 'result']) if (await d.$('gc-' + id).isVisible()) out.push(id); return out.join(' ') }
+
+ui('Does the graphics card help? The button, what is told while it runs, Stop, the result, and once more', { scene: 'idle', media: STILL }, async (d) => {
+  const sent = () => { const { name, query, body } = d.f.requests.at(-1); return [name, query, body] }, start = async () => { await d.page.click('#gc-run'); await d.says('#gc-text', RUNS); assert.equal(await parts(d), 'stop running'); assert.deepEqual(sent(), ['POST /api/graphics/run', {}, {}]) }
+  await d.tab('repair'); assert.equal(await parts(d), 'run'); assert.equal(await d.text('#gc-run'), 'Compare graphics card and processor'); await d.says('#dg-list > li:last-child', 'Graphics card and processor were not compared yet.')
+  d.f.compareMs = 1e9; await start(); await d.says('#gc-text', 'running for 1 second.'); await d.says('#s-play dd', 'Testing the graphics card'); assert.equal(await d.page.title(), 'Testing the graphics card - EightMax Workbench'); await d.clean('the comparison runs')
+  await d.page.click('#gc-stop'); await d.says('#gc-result', 'You stopped the comparison'); assert.deepEqual(sent(), ['POST /api/graphics/stop', {}, {}]); assert.equal(await d.text('#gc-result'), COMPARISON.stopped); assert.equal(await parts(d), 'run result'); await d.says('#s-play dd', 'Ready to start')
+  d.f.compareMs = 600; await start(); await d.says('#gc-result', HELPS); assert.equal(await parts(d), 'run result'); assert.equal(await d.page.locator('#gc-result h3').count(), 0); await d.says('#dg-list > li:last-child', HELPS)
+  assert.equal(await d.text('#gc-result > p'), 'You do not have to change anything. This was one calculation, measured on this PC. Others can gain more or less. Solver study can use a graphics card for calculations on the flop and the turn between two players. The live solver and the tables never use one.')
+  const list = await rows(d.page, '#gc-result'), when = list.pop(); assert.deepEqual(list, [['Graphics card', 'NVIDIA GeForce RTX 5080, 15.9 GB'], ['One round, processor alone', '5.21 s'], ['One round, with the card', '0.84 s'], ['Results', 'the same'], ['Threads of the processor', '16, as in Solver study']]); assert.equal(when[0], 'Compared'); assert.match(when[1], /^today, \d\d:\d\d, took 1 min 45 s$/); await d.clean('the result')
+  // a comparison that was stopped does not take away the one before; and the emergency stop ends one as well
+  d.f.compareMs = 1e9; await start(); await d.page.click('#gc-stop'); await d.says('#gc-result', 'You stopped the comparison'); assert.ok((await d.text('#gc-result')).startsWith(COMPARISON.stopped + ' The comparison before ' + HELPS)); assert.equal((await rows(d.page, '#gc-result')).length, 6); await d.clean('stopped, with an earlier result')
+  await start(); await d.page.keyboard.press('Escape'); await d.says('#gc-result', 'The emergency stop ended the comparison, so it has no result.'); assert.equal(await parts(d), 'run hint result'); assert.equal(await d.text('#gc-hint'), 'The emergency stop is still active. Press Reset first.'); assert.equal(await d.$('gc-run').isDisabled(), true)
+})
+
+ui('Does the graphics card help? Every end of a comparison in its own words, and numbers only where something was measured', { scene: 'idle', size: 'laptop', media: STILL }, async (d) => {
+  await d.tab('repair'); const THREADS = 'Threads of the processor', ALL = ['Graphics card', 'One round, processor alone', 'One round, with the card', 'Results', THREADS, 'Compared'], OTHER = { card: 'Intel(R) UHD Graphics 770', memoryMB: 12999, instead: 'NVIDIA GeForce RTX 4060 Ti', processorSeconds: 2, cardSeconds: 5, times: 0.4 }
+  for (const [result, mark, names, words] of [
+    [{}, 'good', ALL, HELPS], [{ processorSeconds: 1.1, cardSeconds: 1, times: 1.1 }, 'good', ALL, 'helps a little: with it a large calculation on the flop was 1.1 times as fast'], [{ processorSeconds: 1, cardSeconds: 1, times: 1 }, 'good', ALL, 'makes no difference'],
+    [{ processorSeconds: 2, cardSeconds: 5, times: 0.4 }, 'warn', ALL, 'does not help, it is slower: with it a large calculation on the flop took 2.5 times as long'], [OTHER, 'warn', ALL, 'This was the Intel(R) UHD Graphics 770, not your NVIDIA GeForce RTX 4060 Ti.'],
+    [{ kind: 'differs' }, 'bad', ['Graphics card', 'Results', THREADS, 'Compared'], 'its results cannot be trusted'], [{ kind: 'unused' }, 'warn', ['Graphics card', 'Results', THREADS, 'Compared'], 'It is not known whether the graphics card is faster'],
+    ...[['broke', 'stopped in the middle'], ['unfit', 'the solver cannot calculate on it'], ['memory', 'not enough free memory']].map(([kind, words]) => [{ kind }, 'warn', ['Graphics card', THREADS, 'Compared'], words]),
+    [{ kind: 'none' }, 'off', ['Compared'], 'No graphics card was found'], [{ kind: 'driver' }, 'off', ['Compared'], 'this PC has no driver'], ...[['crashed', 'ended unexpectedly'], ['slow', 'not finished after 20 minutes'], ['unclear', 'could not be understood']].map(([kind, words]) => [{ kind }, 'warn', ['Compared'], words]),
+  ]) {
+    await d.scene('graphics-done', { result }); const r = d.f.graphics.result, where = JSON.stringify(result), list = await rows(d.page, '#gc-result'), is = Object.fromEntries(list)
+    assert.equal(await d.text('#gc-result .state-line'), r.text, where); assert.ok(r.text.includes(words), r.text); assert.equal(await d.text('#gc-result > p'), r.meaning, where); assert.equal(await d.page.locator('#gc-result .mark').getAttribute('data-mark'), mark, where); assert.deepEqual(list.map((x) => x[0]), names, where)
+    assert.doesNotMatch(await d.text('#gc-result'), /null|undefined|NaN|–/, where); if (names === ALL) assert.deepEqual([is[ALL[1]], is[ALL[2]]], [r.processorSeconds.toFixed(2) + ' s', r.cardSeconds.toFixed(2) + ' s']); if (names.includes('Results')) assert.equal(is.Results, r.kind === 'differs' ? 'different' : 'the same')
+    const line = d.page.locator('#dg-list > li:last-child'); assert.ok(plain(await line.innerText()).includes(r.text), where); assert.equal(await line.locator('.mark').getAttribute('data-mark'), r.kind === 'differs' ? 'warn' : 'good', where); assert.equal(await parts(d), 'run result'); await d.clean(where)
+  }
+  for (const why of ['missing', 'changed', 'blocked', 'ended']) { await d.scene('graphics-failed', { why }); assert.equal(await d.text('#gc-result'), COMPARISON[why]); await d.clean('not started, ' + why) }
+  await d.scene('graphics-failed', { before: true }); assert.ok((await d.text('#gc-result')).startsWith(COMPARISON.missing + ' The comparison before ' + HELPS))
+})
+
+ui('Does the graphics card help? The name of a card is only text, however long it is and whatever stands in it', { scene: 'idle', media: STILL }, async (d) => {
+  await d.tab('repair'); const LONG = 'NVIDIA GeForce RTX 4060 Ti SUPER OC Founders Edition 16 GB with a name of eighty', names = [LONG.slice(0, 80), 'X'.repeat(80), '<img src=x onerror="document.title=1"> & <b>"bold"</b>', '<script>document.title=2</script>&lt;i&gt;', "{{7*7}} ${1} 'quoted' \\ %s"]
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1093, 614], [760, 700], [480, 700]]) {
+    await d.page.setViewportSize({ width, height })
+    for (const card of names) for (const result of [{ card }, { card, instead: card, processorSeconds: 2, cardSeconds: 5, times: 0.4 }]) {
+      await d.scene('graphics-done', { result }); const where = width + 'x' + height + ', ' + card; assert.equal((await rows(d.page, '#gc-result'))[0][1], card + ', 15.9 GB', where); if (result.instead) assert.ok((await d.text('#gc-result .state-line')).includes(' This was the ' + card + ', not your ' + card + '. '), where)
+      assert.equal(await d.page.evaluate(() => document.querySelectorAll('#gc-result :is(img, b, i, script), #dg-list :is(img, i, script)').length), 0, where); await d.clean(where)
+    }
+  }
+  assert.match(await d.page.title(), /^Ready to start - EightMax Workbench$/)
+})
+
+ui('Does the graphics card help? The button is off with the reason beside it when the app would refuse, and while it runs nothing else can start', { scene: 'playing', tables: 2, allow: FAILED_REQUEST, media: STILL }, async (d) => {
+  const RUNNING = 'Graphics card and processor are being compared. Wait until that is finished, or press "Stop the comparison" on the page "Check & repair" first.', STUDY = 'Solver study is open, and it uses the graphics card and the processor too. Press "Close the study" on the page "Solver study" first.'
+  const is = async (words, where) => { assert.equal(await parts(d), words ? 'run hint' : 'run', where); assert.equal(await d.$('gc-run').isDisabled(), !!words, where); if (words) assert.equal(await d.text('#gc-hint'), words, where); await d.clean('the button, ' + where) }
+  await d.tab('repair'); await is('Tables are playing in the simulator. Press Pause or Stop there first.', 'tables play')
+  for (const [scene, words] of [['checking', 'Tables are playing in the simulator. Press Pause or Stop there first.'], ['check-running', 'The test of this PC is running. Wait until it is finished, or cancel it first.'], ['platform-waiting', 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.'], ['emergency', 'The emergency stop is still active. Press Reset first.'], ['study-starting', STUDY], ['study-running', STUDY], ['study-failed', ''], ['paused', ''], ['stopped', ''], ['idle', '']]) { await d.scene(scene, { tables: 2 }); await is(words, scene) }
+  await d.scene('library'); d.f.library.answer('POST /api/library/review', null, { ids: [d.f.library.hands[0].id] }); d.f.push(); await d.says('#gc-hint', 'The study library is calculating.'); await is('The study library is calculating. Wait until it is finished, or cancel the calculation there first.', 'the library calculates'); d.f.library.finish(); d.f.push(); await d.$('gc-hint').waitFor({ state: 'hidden' }); await is('', 'the library is finished')
+  // the page did not know yet that something else has started: the app refuses, and its words are shown
+  const n = d.posts().length; d.f.refuse['POST /api/graphics/run'] = STUDY; await d.page.click('#gc-run'); await d.says('#notes', STUDY); assert.equal(d.posts().length, n + 1); assert.equal(await d.$('gc-run').isEnabled(), true); await d.clean('refused by the app')
+  // the other way round
+  await d.scene('graphics-running'); for (const id of ['pc-quick', 'pc-long', 'pc-hours']) assert.equal(await d.$(id).isDisabled(), true, id); assert.equal(await d.text('#pc-hint'), 'Graphics card and processor are being compared. The test can start after that.')
+  const { graphics } = d.f; await d.scene('check-unfinished'); d.f.graphics = graphics; d.f.push(); await d.drawn(); assert.deepEqual([await d.$('pc-go-on').isDisabled(), await d.$('pc-end').isDisabled()], [true, false]); await d.clean('a test that is not finished, while the comparison runs')
+  await d.tab('platform'); await d.page.fill('#pf-key', 'op-0123456789-abcdefgh'); assert.equal(await d.$('pf-connect').isDisabled(), true); assert.equal(await d.text('#pf-why'), RUNNING); await d.clean('Bot platforms while the comparison runs')
+  await d.tab('play'); assert.equal(await d.text('#setup-what'), RUNNING); assert.deepEqual([await d.$('do-start').isDisabled(), await d.$('setup-start').isDisabled()], [true, true]); await d.clean('Play while the comparison runs')
+  await d.tab('study'); await d.page.click('#st-start'); await d.says('#notes', RUNNING); assert.equal(d.f.study.status, 'off'); await d.clean('Solver study while the comparison runs')
+  await d.page.waitForTimeout(1100); d.f.endComparison(COMPARISON.stopped); d.f.push(); await d.page.waitForFunction(() => !document.querySelector('#notes .message'))      // the refusal is out of date now
+  await d.scene('paused', { tables: 2 }); assert.equal(await d.$('do-resume').isDisabled(), false); d.f.graphics = graphics; d.f.push(); await d.drawn(); assert.equal(await d.$('do-resume').isDisabled(), true); await d.says('#notes', RUNNING); assert.equal(await d.page.locator('#notes button', { hasText: 'Resume' }).isDisabled(), true); await d.clean('paused tables while the comparison runs')
+  await d.scene('idle'); await d.tab('repair'); for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'gc-run']) assert.equal(await d.$(id).isDisabled(), false, id)
 })
 
 ui('Help: the manual opens, the version is shown, the words are explained', { scene: 'idle' }, async (d) => {
@@ -260,10 +333,10 @@ ui('Help: the manual opens, the version is shown, the words are explained', { sc
     'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with several prizes it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
     'The solver, EightMax 5.41, follows a strategy that it has learned by playing against itself. From the actions of the others it works out which hands they can hold. Then it estimates what each choice is worth. Mostly it plays the hand to its end some thousand times for this. Where there is time for it, it calculates the rest of the hand directly instead.',
     'When a player clearly differs from this strategy, the solver adjusts to them. You can switch this off before the start.', 'The older solvers 5.40 and 5.39 can still be chosen. Where one of them has calculated something, the app says so.',
-    'Learned: how often it would do this by heart, before it has calculated anything. Taken: how often it does this now, after calculating.', 'With solver 5.41, a difference that can be chance is not counted, and neither is a choice that it often takes itself.', 'Most have one strong habit, and none of them calculates.',
+    'Learned: how often it would do this by heart, before it has calculated anything. Taken: how often it does this now, after calculating.', 'With solver 5.41, a difference that can be chance is not counted, and neither is a choice that it often takes itself, as long as it costs no more than a small mistake.', 'Most have one strong habit, and none of them calculates.',
     'Solver 5.41: it often takes more than one choice here, each at least 25 of 100 times. The older solvers: at first it was not clear which choice is best, so they calculated more hands.', 'Its numbers are estimates. Very deep stacks and unusual bets are covered only roughly, and so is the rake.',
     'It mixes its play so that it cannot be read, and it also follows what it has learned. So it does not always take the choice with the best estimate.', 'F folds, C checks or calls. A call that takes all your chips also needs Enter.', 'goes to the field for your bet. Enter in this field raises.',
-    'Good: nothing else was clearly better, or the solver plays it often too. Fine: it has cost up to 0.1 BB, or 1% of the pot if that is more, or the solver plays it now and then. Small mistake: up to 0.5 BB or 4%. Mistake: up to 2 BB or 12%. Big mistake: more.', 'A review speaks of a mistake only when the loss is clearly larger.',
+    'Good: nothing else was clearly better. Fine: it has cost up to 0.1 BB, or 1% of the pot if that is more. Small mistake: up to 0.5 BB or 4%. Mistake: up to 2 BB or 12%. Big mistake: more. What the solver plays now and then itself is called fine, and what it plays often is called good, as long as it costs no more than a small mistake.', 'A review speaks of a mistake only when the loss is clearly larger.',
     'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
   assert.doesNotMatch(text, /one round of betting|too often|as a model for your own/, 'this is true only of the old way of deciding')
 })

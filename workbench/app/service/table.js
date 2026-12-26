@@ -5,7 +5,7 @@ const ST = require('../engine/sim-tournament.js')
 const CS = require('../engine/sim-cash.js')
 const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
-const { LIMIT_MS, NO_PRIZES, SEATS, KNOWN, capture, wireRead, checkRead, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
+const { LIMIT_MS, NO_PRIZES, SEATS, capture, wireRead, checkRead, possible, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
 const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
 const { BLINDS, PRIZE_POOL, ANTES, STYLES, structureOf, stacksOf, payoutsOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
@@ -343,7 +343,7 @@ class GameTable {
   /** Takes over what was known about the players when the game was saved. */
   #remember({ hands, seats, unread }) {
     const no = () => { throw new Error('What the saved table knows about its players is not complete') }, count = (x) => isInt(x) && x >= 0
-    if (!count(hands) || !Array.isArray(seats) || seats.length !== SEATS || !seats.every((x) => x === null || (Array.isArray(x.seen) && x.seen.length === KNOWN && x.seen.every(isInt) && count(x.hands) && x.seen[0] === x.hands * 1000 && typeof x.used === 'boolean' && x.traits && typeof x.traits === 'object'))) no()
+    if (!count(hands) || !Array.isArray(seats) || seats.length !== SEATS || !seats.every((x) => x === null || (possible(x.seen) && count(x.hands) && x.seen[0] === x.hands * 1000 && typeof x.used === 'boolean' && x.traits && typeof x.traits === 'object'))) no()
     Object.assign(this.habits, { hands, seats: seats.slice(), unread })
     if (unread !== null && !/^hand( -?\d+)+( (prizes|field|adapt|seen|shown)( -?\d+)+)*$/.test(this.reading(1).wire)) no()
   }

@@ -56,6 +56,7 @@ test('an answer about the players is checked like every other', () => {
     ['bad-reply', null], ['bad-reply', []], ['bad-reply', 'x'], ['wrong-solver', { ...good, build: 'x' }], ['wrong-solver', { ...good, id: 8 }], ['wrong-solver', { ...good, id: '7' }], ['wrong-solver', { ...good, mode: '5.41' }], ['wrong-solver', { ...good, mode: undefined }],
     ...[undefined, null, {}, [], good.seats.slice(1), [...good.seats, { ...first, seat: 3 }], [good.seats[1], first, good.seats[2]], [null, ...good.seats.slice(1)]].map((seats) => ['bad-reply', { ...good, seats }]),
     ...[undefined, null, first.seen.slice(1), [...first.seen, 0], first.seen.map(String), [...first.seen.slice(0, 130), 0.5], [first.seen[0] + 1000, ...first.seen.slice(1)], [first.seen[0] - 1000, ...first.seen.slice(1)]].map((seen) => ['bad-reply', one({ seen })]),
+    ...[[30, -5000], [50, first.seen[26] + 90000], [80, 9500], [100, 0], [100, 50000], [123, 3 * first.seen[121] + 5000], [130, -3000], [135, 20000]].map(([i, x]) => ['bad-reply', one({ seen: first.seen.map((y, k) => k === i ? x : y) })]),
     ...[2, 4, '3', undefined].map((hands) => ['bad-reply', one({ hands })]), ['bad-reply', one({ hands: 4, seen: [4000, ...first.seen.slice(1)] })], ...[-1, 1.5, undefined, '3'].map((decisions) => ['bad-reply', one({ decisions })]), ...[-0.1, 1.1, NaN, undefined, null].map((loose) => ['bad-reply', one({ loose })]), ...[undefined, 1, 'yes'].map((used) => ['bad-reply', one({ used })]),
     ...[undefined, null, {}, 5].map((traits) => ['bad-reply', one({ traits })]), ...['did', 'usual', 'z'].flatMap((k) => [NaN, null, undefined, '1'].map((x) => ['bad-reply', trait({ [k]: x })])), ...[undefined, 1].map((counts) => ['bad-reply', trait({ counts })]),
   ]
@@ -82,13 +83,13 @@ test('in a session: what a hand has told is in the saved game at once, and also 
 })
 
 test('in a session: a pause or a hold while a hand is read costs nothing, and the game stays the same', async () => {
-  const wanted = { ...MAX, mode: 'cash', seats: 5, tables: 2, adapt: 'own', adaptZ: 0, adaptLeast: 1 }, never = session(); never.s.start(wanted); await until(() => never.history.hands.length > 60); never.s.stop(); const whole = new Map(never.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)]))
+  const wanted = { ...MAX, mode: 'cash', seats: 5, tables: 2, adapt: 'own', adaptZ: 0, adaptLeast: 1 }, never = session(); never.s.start(wanted); await until(() => never.history.hands.length > 60, 60000); never.s.stop(); const whole = new Map(never.history.hands.map((h) => [h.table + ' ' + h.hand, plain(h)]))
   let reading = null; const { s, history, solver } = session((q) => { if (!q.reading) return {}; reading = q; return { delay: 3 } }); s.start(wanted); await until(() => state(s) === 'running')
   for (let i = 0; i < 24; i++) {
     reading = null; await until(() => reading !== null && [...solver.open].some((q) => q.reading)); const open = [...solver.open].filter((q) => q.reading).length; assert.ok(open > 0)
     if (i % 3 === 0) { s.pause(); assert.equal(solver.open.size, 0); await sleep(5); s.resume() } else if (i % 3 === 1) { s.hold(1); await sleep(4); s.release(1) } else { s.pause(); s.resume(); s.pause(); s.resume() }
   }
-  await until(() => history.hands.length > 45); s.stop(); let same = 0
+  await until(() => history.hands.length > 45, 60000); s.stop(); let same = 0
   for (const h of history.hands) { const was = whole.get(h.table + ' ' + h.hand); if (was) { assert.equal(plain(h), was, h.table + ' ' + h.hand); same++ } }
   assert.ok(same > 30, 'only ' + same); assert.deepEqual(history.events.filter((e) => e.code.startsWith('unread')), []); assert.equal(table(s, 1).habits.hands + table(s, 2).habits.hands >= history.hands.length - 2, true)
 })
@@ -124,6 +125,19 @@ test('the real solver sees how somebody plays, and then adjusts to him', needs, 
   // calls: stays in and never raises; shoves: all-in; folds: gives up; raises: raises more than usual
   assert.ok(of(1).traits.raises.did < of(1).traits.raises.usual && of(2).traits.allin.did > of(2).traits.allin.usual && of(3).traits.plays.did < of(3).traits.plays.usual && of(4).traits.raises.did > of(4).traits.raises.usual, told)
   assert.ok(seats.filter((x) => x.used).length >= 3, told); assert.ok(adapted > 10, 'adjusted in ' + adapted + ' decisions'); assert.ok(g.view().habits.used.length >= 3); solver.killAll()
+})
+
+test('the app and the solver agree which numbers about a player cannot be', needs, async () => {
+  // real numbers after 30 hands, and the same with one or two of them changed: what the app takes the solver takes, what the app refuses it refuses. A game must not stop at a question that the app itself has asked.
+  const solver = await realSolver(), g = game({ mode: 'practice', seats: 3, stackBB: 40, adapt: 'normal', players: ['solver', 'wild', 'calls'] }, { seed: 4 }), luck = new Luck(12), until_ = () => performance.now() + 60000; g.build = solver.build
+  while (g.handNo < 30) { g.deal(); while (g.playing) { const k = g.issue(++id, 0), { reply } = await solver.decide({ wire: k.wire, version: k.version, deadline: until_() }); g.commit(k, { reply }, 1) } const last = g.reading(++id); g.learn(last, await solver.ask({ args: ['--read541'], wire: last.wire, lane: 'play', deadline: until_() })) }
+  const real = [1, 2].map((seat) => g.habits.seats[seat].seen), met = [0, 0]; assert.ok(real.every(D.possible))
+  for (let n = 0; n < 160; n++) {
+    const x = real[n % 2].slice(); for (let k = n < 4 ? 0 : 1 + luck.below(2); k--;) { const i = luck.below(141), by = 10 ** (1 + luck.below(5)); x[i] = luck.below(3) ? x[i] + luck.below(2 * by + 1) - by : [-1, 0, 1, 999, 40002, -20002, 16002, 9002][luck.below(8)] }
+    const wire = 'hand 27 1 500 7 50 100 10 0 0 0 0 0 1 5000 5000 0 0 0 0 0 0 50 46 0 1 2 250 adapt 3 1 150 12 seen 142 0 ' + x.join(' '), fine = D.possible(x); met[Number(fine)]++
+    const said = await solver.ask({ args: ['--live541'], wire, lane: 'play', deadline: until_() }).then(() => true, (e) => { assert.equal(e.code, 'refused-input', e.stack); return false }); assert.equal(said, fine, JSON.stringify(x))
+  }
+  assert.ok(met.every((n) => n > 30), String(met)); solver.killAll()
 })
 
 test('what is told to the solver about the players is what it said about them, seat by seat', () => {

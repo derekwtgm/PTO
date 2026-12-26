@@ -2,7 +2,7 @@
 // The calculations of the study library: one decision, all hands, the versions side by side, reviews, what is kept, and what happens when the solver fails or somebody has seen enough.
 const test = require('node:test'), assert = require('node:assert/strict')
 const { mean, joined, each } = require('../../app/service/library/study.js'), spot = require('../../app/service/library/spot.js'), { prizeModel, chipValue } = require('../../app/service/library/judge.js')
-const { needs, games, story, Real, Told, read, invented, library, refused, UserError } = require('./study-helpers.js')
+const { needs, games, story, Real, Told, read, invented, library, refused, UserError } = require('./study-helpers.js'), { nobody } = require('../core/numbers.js')
 
 const says = (code, words) => (e) => { assert.ok(e instanceof UserError, String(e.stack)); assert.equal(e.code, code, e.message); assert.match(e.message, words); return true }
 const soon = async (done, ms = 5000) => { for (const end = Date.now() + ms; !done();) { assert.ok(Date.now() < end, 'it did not happen'); await new Promise((go) => setTimeout(go, 2)) } }
@@ -85,13 +85,27 @@ test('what cannot be reviewed is said, and the other hands go on', async () => {
   await L.close()
 })
 
+test('what is not known about the game of a text, and hands that count at every decision, are told wherever something was calculated', async () => {
+  const RAKE = 'The rake of this game is not known and was not counted.', PRIZES = 'Counted in chips, because the prizes are not known.', GIVEN = 'The hands you gave were counted at every decision, whatever the player did before.', none = { rules: { rakePercent: null, rakeCapBB: null } }
+  const L = library(told(), { hands: [HAND(none), HAND({ id: 'bbbbbbbb', kind: 'tournament' }), HAND({ id: 'cccccccc' }), HAND({ id: 'dddddddd', kind: 'tournament', origin: 'simulator' })] }), review = async (id, more) => { await L.finished(await L.call('POST /api/library/review', { ids: [id], ...more })); return L.hand(id).review }
+  for (const [id, words] of [['aaaaaaaa', RAKE], ['bbbbbbbb', PRIZES]]) {
+    for (const version of ['5.41', '5.40']) { const r = await review(id, { version }); assert.deepEqual(r.notes, [words]); assert.equal(r.decisions.length, 4); assert.ok(r.decisions.every((d) => d.word && d.notes[0] === words)) }
+    const at = { id, step: 9 }, one = await L.call('POST /api/library/answer', at), all = await L.call('POST /api/library/node', at), side = await L.finished(await L.call('POST /api/library/compare', at)); assert.deepEqual([one.notes, all.notes], [[words], [words]]); assert.equal(side.answers.length, 3); assert.ok(side.answers.every((a) => a.notes[0] === words))
+    // the page goes on from a situation with what it got here
+    assert.deepEqual((await L.call('POST /api/library/answer', { spot: one.spot })).notes, [words]); const { spot: s } = await L.call('POST /api/library/spot', { spot: all.spot }); assert.deepEqual((await L.call('POST /api/library/node', { spot: { ...s, ranges: {}, styles: {} } })).notes, [words])
+    assert.deepEqual((await review(id, { against: { 2: 'QQ+' } })).notes, [words, GIVEN]); assert.deepEqual((await review(id, { against: { 2: 'wild' } })).notes, [words], 'a way of playing follows what the player does')
+  }
+  for (const id of ['cccccccc', 'dddddddd']) { const r = await review(id); assert.equal(r.notes, undefined); assert.ok(r.decisions.every((d) => !d.notes)); assert.deepEqual((await L.call('POST /api/library/answer', { id, step: 9 })).notes, []) }
+  assert.deepEqual((await review('cccccccc', { against: { 2: 'QQ+' } })).notes, [GIVEN]); await L.close()
+})
+
 test('a review with 5.40: four questions for each decision, because it does not tell its error', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }); await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], version: '5.40' })); const { review } = L.hand('aaaaaaaa')
   assert.equal(by(S, '5.40').length, 16); for (const [, list] of Map.groupBy(by(S, '5.40'), (q) => read(q).p.street)) assert.equal(new Set(list.map((q) => read(q).seed)).size, 4); assert.equal(review.version, '5.40'); assert.equal(review.decisions[3].version, '5.40'); assert.equal(review.decisions[3].choices.find((c) => c.chosen).learned, null); assert.match(review.decisions[3].notes.join(), /can hold here comes from solver 5.41/); assert.equal(review.decisions[3].assumed[0].percent, 100, 'of the same solver as the hands beside it'); await L.close()
 })
 
 test('what is known about the others goes into the questions', async () => {
-  const seen = { 1: new Array(141).fill(7), 2: new Array(141).fill(8) }, S = told(), L = library(S, { hands: [HAND({ seen })] }), all = (name) => by(S, '5.41').map((q) => read(q).sections[name])
+  const seen = { 1: nobody(7), 2: nobody(8) }, S = told(), L = library(S, { hands: [HAND({ seen })] }), all = (name) => by(S, '5.41').map((q) => read(q).sections[name])
   await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.deepEqual(all('adapt'), Array(4).fill([[1, 150, 12]])); assert.deepEqual(all('seen').map((x) => x.map((y) => y[0])), Array(4).fill([1, 2])); assert.ok(by(S, 'node').every((q) => read(q).sections.adapt))
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 1: 'QQ+', 2: 'AA, KQs:0.5' } })); assert.deepEqual(all('range').map((x) => x.map((y) => y[0])), [[1, 2], [2], [2], [2]], 'who has folded holds nothing'); assert.deepEqual(L.hand('aaaaaaaa').review.against, { 1: 'QQ+', 2: 'AA, KQs:0.5' }); assert.ok(by(S, 'node').every((q) => read(q).sections.range), 'the hands beside the judgement are the given ones')
   S.asked.length = 0; await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], against: { 2: 'wild', 0: 'tight' } })); assert.deepEqual(all('against'), Array(4).fill([[2, 3]])); assert.deepEqual(all('seen'), Array(4).fill(undefined), 'a known way of playing counts more'); assert.equal(by(S, 'node').length, 0)

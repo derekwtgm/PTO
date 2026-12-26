@@ -30,7 +30,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `prizes` | what the places still to be won pay, the first one first; may have decimals; any number of places. Without it chips count |
 | `field` | `(chips players)*`: the players at the other tables of the tournament, in groups (at most 300 groups) |
 | `adapt` | `on z least`: adjust to the opponents? `z` x 100: so many standard errors of a difference are not believed; `least`: so many decisions of a kind must have been seen before it counts at all |
-| `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known |
+| `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known. Numbers that no hands can lead to are refused (exit code 2) |
 | `also` | `amounts*` (at most 6): choices that are valued too but never taken: 1 = to call or check, else a raise to this bet |
 | `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever he did before. Not for the seat that acts |
 | `shown` | `(seat card card)*`: cards that everybody saw at the end; only for `--read541` |
@@ -51,20 +51,21 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 ### 1.2 The answer of `--live541`
 
 ```json
-{"build":"af3d…","mode":"5.41","id":1,"type":"raise","amount":460,"roll":500,"method":"solved","samples":118,"se":0,"gap":0.0026,"ms":140.1,
+{"build":"b163…","mode":"5.41","id":7,"type":"check","amount":0,"roll":849,"method":"solved","samples":360,"se":5.2,"gap":0.0026,"ms":1195.8,
  "learned":true,"unknown":0,"utility":"chips",
- "choices":[{"type":"check","amount":0,"value":639.9,"se":0,"share":142,"learned":367},
-            {"type":"raise","amount":305,"value":633.9,"se":0,"share":177,"learned":136},
-            {"type":"raise","amount":185,"value":626.8,"se":0,"share":0,"learned":0}, …],
- "assumed":[506,-1,-1,-1,-1,-1,-1,-1],"adapted":[0]}
+ "choices":[{"type":"check","amount":0,"value":285.1,"se":5.2,"noise":0,"share":913,"learned":151},
+            {"type":"raise","amount":100,"value":282.5,"se":5.7,"noise":10.9,"share":87,"learned":316},
+            {"type":"raise","amount":165,"value":278.8,"se":2.5,"noise":6.3,"share":0,"learned":242}, …],
+ "assumed":[454,-1,-1,-1,-1,-1,-1,-1],"adapted":[]}
 ```
 
 - `type`: `fold`, `check`, `call`, `raise` (a bet is a raise too). `amount` of a raise = the whole bet of the round, else 0.
 - `choices`: 1 to 24, every legal choice at most once, in no special order (first the learned ones, then other sizes, then those of `also`, marked `"also":true`, share 0).
-  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `share` per mille, the sum is 1000; the chosen action is the one
+  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact; on a solved river how far the value was from settled, reckoned like `noise`). `noise`: standard error of the distance to the best choice that is not from `also` (0 for the best one itself);
+  in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, or `gap` in the unit of the values, whichever is most. `share` per mille, the sum is 1000; the chosen action is the one
   that `roll` picks when the shares are added up in the order of the list. `learned`: share of the learned strategy alone, per mille (0 for sizes it does not know).
 - `method`: `learned` only one choice was possible, nothing was calculated; `exact` the value is exact for the assumed hands (a call that ends the betting);
-  `played` the hand was played to its end `samples` times; `solved` the river between two players was solved for the assumed hands, `samples` = rounds, `gap` = how far from the solution, as part of the pot;
+  `played` the hand was played to its end `samples` times; `solved` the river between two players was solved for the assumed hands, `samples` = rounds, `gap` = how far from the solution, as part of the pot (the average over all hands: for the certainty of one hand's values see `noise`);
   `style` a practice opponent.
 - `learned:false`: the strategy never met such a situation. `unknown`: share of the later decisions for which that was so.
 - `utility`: `ICM` with prizes, else `chips`. With prizes also `risk`: how much more a lost chip counts than a won one here (1 = the same).
@@ -130,7 +131,7 @@ A missing field gets its default, so saved games of 6.13 stay the same game (`ad
 
 ### 2.4 Records
 
-A decision record gets `mode` (`5.41`), `method`, `gap`, `adapted`, `risk` (only with prizes), and for a practice opponent `style`. The choices keep their form and get `learned` and `se`. Old fields stay; old records stay readable.
+A decision record gets `mode` (`5.41`), `method`, `gap`, `adapted`, `risk` (only with prizes), and for a practice opponent `style`. The choices keep their form and get `learned`, `se` and `noise`; a decision of the user also gets `noise`, how unsure its `loss` is. Old fields stay; old records stay readable.
 
 ### 2.5 Two lanes for the solver
 
@@ -167,6 +168,7 @@ Everything that asks a solver outside a running game starts from one form, a *si
 ```
 
 `spot.js` checks it, plays it through `HandLedger` (so only legal steps are possible), knows what is legal at every step, names it in words, and writes the question for each version and mode. The rules of the game stand in the app's engine only once.
+A situation of a hand from a text can have one more field, `"unknown": ["rake"]` or `["prizes"]`: the text does not say how the rake was found, or what was played for. Nothing is counted for it then, and every answer (`notes`), a review, and a scenario made from such a hand say so. The field goes away by itself as soon as the rake or the prizes are filled in.
 
 ### 3.3 Marks (hand classification)
 
@@ -179,13 +181,13 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 |---|---|---|
 | GET `/api/library` | | `{ counts, tags, marks (for the filters, with numbers), limits }` |
 | GET `/api/library/hands` | `text= mark= tag= origin= kind= star= from= to= loss= sort= limit= offset=` (marks and tags several, separated by commas) | `{ total, hands: [{ id, title, playedAt, origin, kind, hero: {seat, position, cards, resultBB} , players, potBB, board, marks, tags, star, loss, text }] }` |
-| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review }` |
+| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review, notes? }`; `notes`: sentences about the hand, when its text can be meant in more than one way |
 | POST `/api/library/hand/keep` | `{ session, table, hand }` from the history | `{ id }` (the same hand twice: the same id) |
 | POST `/api/library/hand/change` | `{ id, title?, note?, tags?, star?, hero? }` | |
 | POST `/api/library/hand/delete` | `{ ids }` | `{ deleted }` |
-| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids }` |
-| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file |
-| POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand |
+| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `over`: the rest was not read, and more of the same file is of no use (the library is full, or it is another kind of file); `notes`: `[{ about, text, hands, line }]`, what the user must know about hands that were read, once for each kind (`raises`, `zone`: the time zone, `order`: of a date) |
+| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file, made while it is sent |
+| POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand: one entry for each decision (section 3.5), sums, and `notes` about the whole review when there are any. A range in `against` counts at every decision of the hand, whatever the player did before; the page says so |
 | POST `/api/library/compare` | `{ spot }` or `{ id, step }` | `{ job }`, calculation with one column per version 5.39, 5.40, 5.41 |
 | POST `/api/library/answer` | `{ spot, version?, effort?, also? }` | the values and shares of one decision (up to 5 s) |
 | POST `/api/library/spot` | `{ spot }` or `{ id, step }` | the situation put in order, who is to act and what is allowed: `{ spot, here, taken, … }`; nothing is calculated |
@@ -205,11 +207,13 @@ For each decision of the seat the solver values all choices and the one that was
 
 | Word | When |
 |---|---|
-| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases |
-| `fine` | `loss` up to 0.1 BB or 1 % of the pot (whichever is larger), or the solver takes it in at least 5 % |
+| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases or more often than anything else* |
+| `fine` | `loss` up to 0.1 BB or 1 % of the pot (whichever is larger), or the solver takes it in at least 5 %* |
 | `small` | up to 0.5 BB or 4 % of the pot |
 | `mistake` | up to 2 BB or 12 % of the pot |
 | `big` | more |
+
+\* Only up to the limit of `small`. What costs more than that and more than chance is a `mistake` or `big`, however often the solver takes it: its shares come partly from what it has learned long before, the loss from the calculation of this very hand.
 
 Score of a decision: `100 * (1 - min(1, loss / (1 BB + 25 % of the pot)))`, 100 for `best`. Score of a hand or a training session: the mean of its decisions. With prizes the same limits count in chips, converted with the value of a chip there.
 A word about certainty always stands beside it: `sure` (loss > 3 x noise), `likely` (> 2), else no mistake is claimed. A hand whose opponent cards are not known is judged by what the opponents can hold, never by what they turned out to have.

@@ -9,9 +9,10 @@ namespace em541 {
 struct Money {
   // Moments of time: three for each doubling, so that e^(-chips x time) at one moment is the square of what it was three moments earlier. Between them the prizes can jump (the bubble), so they
   // are summed up on a finer grid, and what belongs to each moment is found by interpolation with six points.
-  static constexpr int STEPS = 3, MOMENTS = 114;
+  static constexpr int STEPS = 3, MOMENTS = 114, LAST = MOMENTS - 4;      // summed up until LAST; the moments after it are there for the interpolation
   bool on = false; std::vector<double> prize; int places = 0, others = 0; const int* before = nullptr;      // others: players at other tables
   double first = 0, scale = 1; std::vector<double> table; std::unordered_map<uint64_t, double> known;       // table[j][moment]: expected prize of somebody who finishes then, when j players of his table have finished
+  double late[SEATS] = {};                                                                                  // the same for somebody who has not finished at the moment LAST: a tiny stack
 
   /** prizes: of the places still to be won, the first one first; field: players at other tables (chips, how many of them). */
   void set(const std::vector<double>& prizes, const std::vector<std::pair<double, int>>& field, const int* chips) {
@@ -19,10 +20,9 @@ struct Money {
     for (const auto& f : field) if (f.first > 0 && f.second > 0) others += f.second;
     if (!others) return;
     double all = 0; int n = others; for (int i = 0; i < SEATS; i++) if (chips[i] > 0) { all += chips[i]; n++; } for (const auto& f : field) if (f.first > 0 && f.second > 0) all += f.first * f.second;
-    scale = double(n) / all; first = -23; table.assign(size_t(SEATS) * MOMENTS, 0.);      // chips in units of the mean stack; time from 2^-23 to 2^14.7
+    scale = double(n) / all; first = -23; table.assign(size_t(SEATS) * MOMENTS, 0.);      // chips in units of the mean stack; time from 2^-23 to 2^13.7
     const int fine = std::clamp(int(1.2 * std::sqrt(double(places))) + 1, 3, 40); std::vector<double> many(size_t(places), 0.), next(size_t(places), 0.), chance, at(SEATS, 0.);
-    for (int q = 0; q < (MOMENTS - 1) * fine; q++) {
-      const double y = (q + .5) / fine, t = exp2of(first + y / STEPS), width = t * .6931471805599453 / STEPS / fine;
+    const auto finished = [&](double t) {
       std::fill(many.begin(), many.end(), 0.); many[0] = 1;      // how many players of the other tables have finished: chances for 0, 1 ... places - 1
       for (const auto& f : field) if (f.first > 0 && f.second > 0) {
         const double rate = f.first * scale * t, stay = expOf(-rate), go = rate < 1e-5 ? rate * (1 - rate / 2) : 1 - stay; if (go * f.second < 1e-17) continue;
@@ -32,7 +32,12 @@ struct Money {
         std::fill(next.begin(), next.end(), 0.); for (int k = 0; k <= most; k++) if (chance[size_t(k)] > 0) for (int i = 0; i + k < places; i++) next[size_t(i + k)] += many[size_t(i)] * chance[size_t(k)];
         many.swap(next);
       }
-      double some = 0; for (int j = 0; j < SEATS; j++) { double v = 0; for (int i = 0; i + j < places; i++) v += many[size_t(i)] * prize[size_t(i + j)]; at[size_t(j)] = v * width; some += v; } if (some < 1e-16 * prize[0]) continue;
+    };
+    const auto prize_ = [&](int j) { double v = 0; for (int i = 0; i + j < places; i++) v += many[size_t(i)] * prize[size_t(i + j)]; return v; };
+    finished(exp2of(first + double(LAST) / STEPS)); for (int j = 0; j < SEATS; j++) late[j] = prize_(j);
+    for (int q = 0; q < LAST * fine; q++) {
+      const double y = (q + .5) / fine, t = exp2of(first + y / STEPS), width = t * .6931471805599453 / STEPS / fine; finished(t);
+      double some = 0; for (int j = 0; j < SEATS; j++) { const double v = prize_(j); at[size_t(j)] = v * width; some += v; } if (some < 1e-16 * prize[0]) continue;
       const int low = std::clamp(int(y) - 2, 0, MOMENTS - 6);
       for (int a = 0; a < 6; a++) { double l = 1; for (int b = 0; b < 6; b++) if (b != a) l *= (y - low - b) / (a - b); for (int j = 0; j < SEATS; j++) table[size_t(j * MOMENTS + low + a)] += l * at[size_t(j)]; }
     }
@@ -54,7 +59,8 @@ struct Money {
       for (int m = 0; m < MOMENTS; m++) p[0][m] *= e[m]; n++;
     }
     for (double& x : sum) x = 0; for (int j = 0; j <= n; j++) { const double *x = p[j], *y = &table[size_t(j) * MOMENTS]; for (int m = 0; m < MOMENTS; m++) sum[m] += x[m] * y[m]; }
-    const double mine = chips[seat] * scale; stays(mine, e); double v = 0; for (int m = 0; m < MOMENTS; m++) v += e[m] * sum[m]; return (v + prize[0] * exp2of(first)) * mine;      // the second part: before the first moment
+    const double mine = chips[seat] * scale; stays(mine, e); double v = 0; for (int m = 0; m < MOMENTS; m++) v += e[m] * sum[m]; double rest = 0; if (e[LAST] > 1e-12) for (int j = 0; j <= n; j++) rest += p[j][LAST] * late[j];
+    return (v + prize[0] * exp2of(first)) * mine + e[LAST] * rest;      // before the first moment; the time in between; after the last one
   }
   /** The same for whole chips, remembered: most results of a hand come up again and again. */
   double value(const int* chips, int seat) {

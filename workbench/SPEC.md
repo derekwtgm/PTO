@@ -35,8 +35,8 @@ Source (this folder, `workbench/`), with one owner per part:
 | Path | Content | Owner |
 |---|---|---|
 | `app/engine/` | eight table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
-| `app/service/decision.js versions.js solver.js table.js session.js config.js errors.js` | the core | core |
-| `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
+| `app/service/decision.js versions.js solver.js table.js session.js config.js errors.js worth.js` | the core | core |
+| `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js graphics.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
 | `app/service/platforms/` | bot-platform connectors | platform |
 | `app/service/library/` | the study library (docs/design-6.14.md 3) | library |
 | `app/ui/` | dashboard (`index.html app.css app.js` and further files), except `icon.svg` | ui |
@@ -114,11 +114,11 @@ While running:
 - `Ctrl+Alt+F12` anywhere in Windows is the emergency stop (`RegisterHotKey`). If another program owns that key, say so
   here and tell the service, so that the dashboard does not promise it. Try to get it again when the window is activated
   and at the start of every session.
-- Keep the PC awake while tables are playing (`SetThreadExecutionState`), and only then.
+- Keep the PC awake while tables are playing or graphics card and processor are compared (`playing` in the status of the service, `SetThreadExecutionState`), and only then.
 - If the service ends unexpectedly: restart it with the same port and token, at most 3 times in 10 minutes, tell the
   user, then stop trying and offer `Try again`, `Check & repair` and `Open log folder`.
 - Dashboard closed (no dashboard connected for 5 s after one had been connected): if no session is running or paused,
-  exit completely; this also ends a test of this PC and leaves a bot platform, and the dashboard says so beforehand.
+  exit completely; this also ends a test of this PC or a comparison of graphics card and processor and leaves a bot platform, and the dashboard says so beforehand.
   Otherwise show the window: play was paused, `Open dashboard` or `Exit`.
 - `Exit` or closing the window: send `quit`, wait up to 4 s, end the job, close the dashboard window it opened, exit 0.
 - Logs: `logs\launcher.log`, `logs\service.log` (the service's stderr), each rotated once at 2 MB.
@@ -215,11 +215,13 @@ The answer is one JSON object:
 
 ```json
 {"build":"<16 hex>","mode":"5.41","id":7,"type":"raise","amount":250,"roll":412,"method":"played","samples":4096,"se":3.1,"gap":0,"ms":61.2,
- "learned":true,"unknown":0.004,"utility":"chips","choices":[{"type":"fold","amount":0,"value":0,"se":0,"share":0,"learned":120},
- {"type":"raise","amount":250,"value":31.4,"se":3.1,"share":1000,"learned":610}],"assumed":[-1,1000,212,-1,-1,-1,-1,-1],"adapted":[2]}
+ "learned":true,"unknown":0.004,"utility":"chips","choices":[{"type":"fold","amount":0,"value":0,"se":0,"noise":3.1,"share":0,"learned":120},
+ {"type":"raise","amount":250,"value":31.4,"se":3.1,"noise":0,"share":1000,"learned":610}],"assumed":[-1,1000,212,-1,-1,-1,-1,-1],"adapted":[2]}
 ```
 
-`value`: estimated result in chips compared with folding now, or the expected prize; `se` its standard error. `share`: how often this choice is taken,
+`value`: estimated result in chips compared with folding now, or the expected prize; `se` its standard error. `noise`: the standard error of its difference to the best
+choice of the solver, 0 for that one. All choices are played with the same cards, so `noise` is far smaller than the `se` of the two suggest (4.6). On a solved river, where
+nothing is left to chance, both say how far a value and a difference still were from settled. `share`: how often this choice is taken,
 per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
 list, exceed `roll`. `learned` of a choice: its share in the learned strategy alone. `assumed`: per seat how many of all hands without a card known to us the opponent can effectively still hold,
 per mille (1000 = nothing known yet, -1 = not in the hand or our own seat). `adapted`: the seats whose numbers (4.10) have changed something. A choice from `also` that the
@@ -234,7 +236,7 @@ chip counts than a won one.
 | `solved` | the river between two players was solved for the assumed hands | rounds | distance from the solution, part of the pot |
 | `style` | a practice opponent | 0 | 0 |
 
-`decision.check541(reply, …)` refuses the answer unless build, id, mode and roll match, every number is finite, there are 1 to 24 choices, each legal and only once, the shares
+`decision.check541(reply, …)` refuses the answer unless build, id, mode and roll match, every number is finite and no error below 0 (`noise` alone may be missing), there are 1 to 24 choices, each legal and only once, the shares
 are whole numbers with the sum 1000, the action is the one that `roll` picks, the method fits the situation and the number of samples, `assumed` names exactly the opponents in the hand, `adapted` only
 players of whom something is known, `risk` is there with prizes and only then, and the choice from `also` is marked and never taken. A decision is `close` when two own choices are each taken at least a quarter of the time.
 
@@ -244,7 +246,7 @@ players of whom something is known, `risk` is there with prizes and only then, a
 id roll seed  sb bb ante kind straddle  rake cap  dealer seat  chips×8  card card  n board×n  prizes×8  also  m (action to)×m
 ```
 
-The answer is that of 5.41 without `method`, `gap`, `unknown`, `adapted`, `risk` and without `se` and `learned` of the choices, with `mode` `5.40` and `extended`: four times as many deals, because the best two
+The answer is that of 5.41 without `method`, `gap`, `unknown`, `adapted`, `risk` and without `se`, `noise` and `learned` of the choices, with `mode` `5.40` and `extended`: four times as many deals, because the best two
 estimates were close (`close`) or because the strategy takes the best one less than half of the time. `check` accepts 4,096 or 16,384 samples, and 0 when there is a single choice.
 
 **5.39** (`mwcli --live539`), unchanged since 6.12: `wire539`, `check539`: the chosen action is the best of the list,
@@ -334,10 +336,15 @@ takes is in no statistics.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
-  `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. With 5.41 also `noise`: the
-  standard error of that loss, so that nobody calls a mistake what can be chance. `yours` marks what
+  `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. With 5.41 also `noise`: how
+  unsure that loss is, so that nobody calls a mistake what can be chance. `yours` marks what
   the user did, `also` a size that the solver itself does not consider. A review that fails, or is not there 3 s after the end of the hand,
   is left out.
+- How unsure a difference is follows the same rule everywhere (`decision.noiseOf`): in the help, the review, the replay and beside a decision (`noise` of a choice there: against the best one of the list), and in the
+  study library (`library/judge.js` uses the same function); a test compares what the two say about recorded answers. `exact`: 0. Otherwise `hypot` of what the solver tells for the two choices as `noise`; of their `se`
+  only where it does not tell that. Up to twice this error a difference can be chance (`solved`: the solution is not exact enough to tell) and is not counted as a loss; up to three times, the page says that it is not certain.
+- What the solver itself does at least 25 of 100 times, or more often than anything else, is not counted as a loss either, as long as it costs no more than a small mistake (0.5 BB or 4 % of the pot, whichever is more;
+  with prizes a chip counts what it is worth to the player, `service/worth.js`). Above that the review says `dear`: its own calculation counts more. The library judges by the same limits.
 
 ### 4.7 Cash games
 
@@ -356,8 +363,13 @@ hand all players start again with their buy-in and with new accounts, and the ev
   they were begun with; from the next writing on they have version 2, which 6.13 refuses with a sentence.
 - Saved settings: up to 30 names (1 to 40 characters, without spaces around them) with a configuration in `settings.json`. The same name,
   also in other letters (A = a), replaces the old entry.
-- `settings.json` has `"v":2`. When a file without it is read, `last.solver` becomes `5.41` once if it was `5.40` or missing, and `notice` says so until the next game is started. A choice of
-  5.39 and settings with a name stay as they are.
+- `settings.json` has `"v":2`. When a file without it is read, `last.solver` becomes `5.41` once if it was `5.40` or missing, and `notice` says so until the next game is started, also after a
+  restart (`news` in the file, which is there only as long as there is something to tell). A choice of 5.39 and settings with a name stay as they are.
+- The file is read with the same repeated tries as it is written, because another program can hold it for a moment. If it is there but cannot be opened, the standard settings are used and the user
+  is told. It is never replaced blindly then: before the first writing it is read again, what stands in it counts, and what the user has changed since the start comes on top. If it still cannot be
+  opened, it is kept as `settings.not-opened-<date>.json`; if it cannot be moved either, nothing is written, the user is told, and the next change tries again.
+- A file with a higher `v` was written by a newer version, and the user is told exactly that. What this version does not know gets its standard value or is left out, and before the first writing
+  the file is kept as `settings.newer-<date>.json`. `notice` says where a kept file is.
 
 ### 4.9 Replay
 
@@ -379,8 +391,9 @@ prizes, field   as in 4.1      adapt 3  1 z×100 least      seen 142  seat numbe
 shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
-The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…131]}]}`,
-one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing or the hands do not count one more than before.
+The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
+one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
+or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
 - Only when a seat is played by 5.41 (or 5.41 helps the user) and `adapt` is not `off`. All seats are learned, also that of the user and those of the practice opponents.
 - Nothing changes during a hand. The question of a player holds the numbers of the others who are still in the hand and were known before it, never his own.
@@ -399,6 +412,33 @@ one entry for each player who was dealt in. `checkRead` refuses it when it does 
 `routes` (merged into its own; an address of `main.js` cannot be replaced), `view()` (`state.library`), `on('change')`, `halt()` at every emergency stop, `close()` at the end, for which the service waits as for the saved games.
 Without that folder the app works, `library` is `null` and its addresses do not exist. When it cannot be loaded, or its view fails, `library.problem` holds a sentence, the log the reason, and the tables still work.
 
+### 4.12 The comparison of graphics card and processor
+
+`graphics.js` runs the self test of the full solver (`EightMax.exe --gpu-test`, 5.39), the program behind "Solver study". It solves the same situations with the
+processor alone and with the help of the card, looks at a turn whether both come to the same result, and measures the time of a large flop. The live solver and the
+tables never use a card, so the result changes nothing for them. The part "Multiway" of Solver study has another way to an NVIDIA card (CUDA). This test does not look at that one.
+
+- The file is compared with the SHA-256 in `build.json` before every start. No window, no shell, no input; as many threads as Solver study gets; variables that are meant for trying
+  out the solver are left out. At most 64 KB of its output are read. It says nothing before its end, so the page only tells how long it has been running. After 20 minutes it is
+  ended. When the PC was asleep meanwhile, the times would be wrong, and there is no result.
+- It starts only while nothing else plays or calculates: no tables, no bot platform, no test of this PC, no Solver study (`study-running`), no calculation of the study library (`library-busy`), no
+  emergency stop. The reason stands in `graphics.waits` before anybody presses the button. While it runs, everything that would begin something else is refused with `comparing`, also calculations of
+  the library, which are allowed beside everything else: the measured times would be wrong. The emergency stop, the end of the program and a closed dashboard (as in 4.3) end it.
+- All lines of the output must fit together, or there is no result. `kind` says what came out. Only `measured` has numbers, and only when both came to the same result:
+
+| `kind` | Meaning |
+|---|---|
+| `measured` | `times` = time of the processor alone / time with the card, for one round of the large calculation. Below 1 the card is slower |
+| `differs` | the card came to another result than the processor: a warning in the list of checks |
+| `unused` | small calculations agreed, but the large one did not run on the card, so there is no time |
+| `broke` | the card gave up in the middle, and the processor went on alone (it would have been compared with itself) |
+| `none` `driver` `unfit` | no card; no driver for calculations; a card on which the solver cannot calculate |
+| `memory` `crashed` `slow` `unclear` | not enough memory; ended unexpectedly; not finished after 20 minutes; an answer that cannot be understood |
+
+- The solver takes the card that reports the most memory. When this is not the NVIDIA card of the PC, `instead` has the name of the one that was not used, and the sentence says so.
+- The last comparison that came to an end by itself is kept in `reports\graphics-comparison.json`: only the facts, the sentences are made anew. It counts for this program file only. A comparison that was
+  stopped or could not start does not replace it. It is told in the state, in the line "Graphics card" of the checks and in the report of "Test this PC" (`graphicsComparison`, `null` = not compared yet).
+
 ### 4.4 History files
 
 `history\<date>_<time>_<8 hex>.jsonl`, one JSON object per line: `kind` = `session` (first line: settings, seed, `part`),
@@ -415,12 +455,12 @@ are removed first, and only files with such names.
  "seen":{"<seat>":[141 numbers]}}                                       // only in a game with a seat of the user: what was known about the players before this hand (4.10)
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
  "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
- "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se"}],"assumed":[{"seat","permille"}],      // learned, se: only with 5.41
+ "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
  "method","gap","adapted":[seat],"risk":only with prizes,"style":"wild",      // only with 5.41 (4.1); style: only for a practice opponent
- "best":{"type","amount"}|null,"loss":0}                              // best, loss: only with "by":"you"
+ "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake
 ```
 
-`value` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
+`value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
 numbers come from the review (4.6), and when that failed `samples` is 0, `value`, `best` and `loss` are `null` and `choices` is empty.
 The decisions of a hand come before its `hand` line. (On a bot platform the last one can come after it.) Records of 6.12 and 6.13 lack the newer fields and stay readable.
 
@@ -494,7 +534,8 @@ Loopback only (127.0.0.1), random port. `Host` must be `127.0.0.1:<port>` (or `l
 our own, every `/api/` request needs `Authorization: Bearer <token>` (constant-time compare). Bodies are JSON, at most
 16 KiB, under `/api/library/` 64 KiB, and for `/api/library/import` 8 MiB (a text of 4 MB can be twice as long as JSON).
 What is longer is answered with 413 `too-big`; under `/api/library/` the page may first send it to its end (up to eight times the limit), because a browser
-that is cut off while it is sending does not show the answer. Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
+that is cut off while it is sending does not show the answer. A large file for the user (`download.data` as an async generator) is made while it is sent,
+no faster than the page takes it; a fault after the first piece cuts the connection. Static files come from a fixed list. Headers on every answer: `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`,
 `X-Frame-Options: DENY` and
 
@@ -525,11 +566,12 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"\|"hours", goOn}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
-| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides |
+| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides. The file is deleted only when the report is safely on the disk. Until then the test stays unfinished, also one that was played to its end, and the user can try again. Only a missing file means that there is no such test: one that cannot be opened is told (`canEnd`), tried again every few seconds and never written over, and what a new test finds there but cannot use it keeps as `pc-test-not-finished.earlier.json` |
 | `POST /api/diagnostics/run` | run the checks again |
 | `POST /api/files/check` `repair` | through the launcher |
 | `POST /api/open` `{what:"logs"\|"reports"\|"manual"\|"windows-security"}` | through the launcher |
 | `POST /api/study/start` `stop` | the full solver app |
+| `POST /api/graphics/run` `stop` | "Compare graphics card and processor" (4.12) |
 | `POST /api/platform/test` `connect` `{key}`, `POST /api/platform/disconnect` | official bot interface; the key is used once and never stored or logged |
 | `POST /api/settings` `{showCards}` | remember whether all cards are shown; the last choices are remembered at each start by themselves |
 | `… /api/library…` | the study library (4.11), its routes are in docs/design-6.14.md 3.4 |
@@ -539,7 +581,7 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 
 The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
-`resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
+`resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `graphics/run`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
 `chart`, `import`, `training/start`, `training/answer`, `training/skip`): nothing starts behind the user's back.
 What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
 it could take a press of Pause or Emergency stop with it.
@@ -553,7 +595,7 @@ it could take a press of Pause or Emergency stop with it.
     "state":"idle|checking|running|paused|stopped|emergency", "text":"10 tables playing",
     "reason":{"code","text"}|null,
     "can":{"start","pause","resume","stop","emergency","reset"},          // booleans for the buttons
-    "waits":"sentence"|null,                                              // why nothing can start now although no table plays here: a bot platform is connected, or this PC is being tested
+    "waits":"sentence"|null,                                              // why nothing can start now although no table plays here: a bot platform is connected, this PC is being tested, or graphics card and processor are being compared
     "id":"…"|null, "config":{…section 4.3, seed = the one really used…}|null, "step":{"open":2,"next":4,"target":10,"text":"Checking 2 tables before opening more"}|null,
     "startedAt":ms|null, "playedMs":0, "p50":ms|null,                     // typical decision time of this session
     "totals":{"hands","decisions","confirmed","late","refused","retries","tournaments"},
@@ -571,18 +613,18 @@ it could take a press of Pause or Emergency stop with it.
     "you":0|null,                                                         // the user's seat
     "turn":{"hand","revision","seat","canCheck","callAmount","canRaise","minRaiseTo","maxRaiseTo","currentBet","bet","pot",      // only when the user has to act
             "sizes":[{"label":"half the pot","to":650,"percent":50}],     // useful raises, rising, legal, without doubles; the last one is all-in. percent: after the flop, 20 25 33 50 66 75 100 125 150 200 % of the pot
-            "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
+            "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se","noise"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
     "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
-                "choices":[{"type","amount","ev","share","learned","se","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: standard error of loss
+                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly (4.6)
     "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
     "habits":{"hands":12,"used":[seat]}|null,                             // hands that count in what is known about the players (4.10), and about whom something counts; null: nothing is learned here
     "dealer":3, "actor":4|-1,
     "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25]|null,"last":{"type","amount"}|null} ],   // cards null: the user may not see them
     "decision": {"id","seat","position","street","cards":[…],"board":[…],"type":"fold|check|call|raise","amount","paid","allIn",
                  "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev":null for a practice opponent,"mode":"5.41"|"5.40"|"5.39","learned":true,
-                 "choices":[{"type","amount","ev","share":0..100|null,"chosen","also":true,"learned":0..100,"se"}],          // share: how often this choice is taken, percent; null with 5.39. also: only valued, because the user did it
+                 "choices":[{"type","amount","ev","share":0..100|null,"chosen","also":true,"learned":0..100,"se","noise"}],  // share: how often this choice is taken, percent; null with 5.39. also: only valued, because the user did it
                  "assumed":[{"seat","percent":21.2}],                       // how many of all hands the opponents can still hold; empty with 5.39 and for a practice opponent
-                 "method","gap","adapted":[seat],"risk","style"} | null,    // as in the record (4.4): only with 5.41. So are learned and se of a choice; se in the unit of ev
+                 "method","gap","adapted":[seat],"risk","style"} | null,    // as in the record (4.4): only with 5.41. So are learned, se and noise of a choice; se and noise in the unit of ev (4.6)
     "actions":[ {"street","seat","position","type","amount","paid","allIn","ms"} ],       // this hand
     "result":{"text":"BTN wins 12.4 BB","showdown":true,"winners":[{"seat","position","amount","hand":"a flush"}]}|null,   // hand only at a showdown
     "stats":{"hands","decisions","late","refused","retries","p50","p95"},
@@ -590,12 +632,15 @@ it could take a press of Pause or Emergency stop with it.
   "platform": {"id":"openpoker","name":"Open Poker","verified":false,"status":"off|connecting|signed-in|waiting|playing|error",
                "text","hands","decisions","confirmed","table":<table as above>|null},
   "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null,
-            "unfinished":{"minutes","of","canGoOn":true,"text"}|null},           // a test of four hours that was interrupted; canGoOn: false when it was begun with another build
+            "unfinished":{"minutes","of","canGoOn":true,"text"}|null},           // a test of four hours that was interrupted, or whose report is not on the disk yet; canGoOn: false when it was begun with another build or is played to its end
+                                // with "canEnd":false, and null for the two numbers: its file is there but cannot be opened at the moment
   "diagnostics":[ {"id","label","status":"ok|warn|fail|running","text","fix":"sentence"|null,"action":"repair-files|open-windows-security|…"|null} ],
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
+  "graphics": {"status":"off|running|done|stopped|failed","text","waits":"sentence"|null,               // 4.12; waits: why no comparison can start now
+               "result":{"at":ms,"seconds","threads","kind","card","memoryMB","processorSeconds","cardSeconds","times","agreed","instead","detail","text","meaning"}|null},   // the last one that came to an end by itself; null for what is not known
   "study": {"status":"off|starting|running|failed","url":null,"text"},
-  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: something about the settings has changed with this version (4.8)
+  "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: what the user has to know about his settings until the next game is started (4.8)
   "library": {"hands","rev","job":{"id","what","text","progress","cancel"}|null,"last":{"id","what","ok","text"}|null,"problem":"sentence"|null}|null,      // 4.11
   "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves
 ```
@@ -679,6 +724,7 @@ Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('r
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
-A file with hands that is too large for one request (4 MB) is cut by the page where a hand begins, and sent in parts one after the other.
+A file with hands is read piece by piece, cut where a hand begins, and sent in parts one after the other; a full library is a file of some 350 MB, and 2 GB are possible.
+The number of the newest solver stands in one place of the page, `NEWEST` in `opponents.js`; sentences in `index.html` take it from there (`<span data-newest>`).
 Without the library (`library` missing in the state, or `rev` 0) the page says so and asks for nothing.
 A question about a decision of a hand names the hand and the step; the service makes the situation from it, so that both cannot differ.

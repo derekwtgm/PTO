@@ -21,6 +21,13 @@ const TEXT = {
 /** Windows and Linux name "you may not start this" and "it is not there" differently. */
 const startProblem = (code) => (code === 'ENOENT' ? 'missing' : ['EACCES', 'EPERM', 'UNKNOWN', 'EBUSY'].includes(code) ? 'blocked' : 'ended')
 
+/** Ends a program that was started, if it still runs. Resolves when it is gone. */
+const endOf = (child) => !child || child.exitCode !== null || child.signalCode !== null || !child.pid ? Promise.resolve() : new Promise((resolve) => {
+  const force = setTimeout(() => child.kill('SIGKILL'), 1000)
+  child.once('close', () => { clearTimeout(force); resolve() })
+  child.kill()
+})
+
 const freePort = () => new Promise((resolve, reject) => {
   const probe = net.createServer()
   probe.once('error', reject)
@@ -114,13 +121,8 @@ class Study extends EventEmitter {
     this.run++; clearTimeout(this.timer)
     const child = this.child
     this.child = null
-    if (!child || child.exitCode !== null || child.signalCode !== null || !child.pid) return Promise.resolve()
-    return new Promise((resolve) => {
-      const force = setTimeout(() => child.kill('SIGKILL'), 1000)
-      child.once('close', () => { clearTimeout(force); resolve() })
-      child.kill()
-    })
+    return endOf(child)
   }
 }
 
-module.exports = { Study, TEXT }
+module.exports = { Study, TEXT, startProblem, endOf }

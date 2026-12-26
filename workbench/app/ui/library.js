@@ -82,11 +82,14 @@ function createWork({ tell, online }) {
 
 // ---- the part "Hands"
 
-const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, PART = 2e6, LARGEST = 4e6, FILE = 1e8      // hands on a page; how soon the list is asked for again after a change and after a failure; a large file goes in parts of this size, so that the answer to one never takes long; how large a single hand and a whole file may be
+const PAGE = 50, SOON_MS = 300, AGAIN_MS = 2500, SAVE_MS = 6e5      // hands on a page; how soon the list is asked for again after a change and after a failure; how long a file with a full library may take
+const STEP = 1e6, PART = 2e6, LARGEST = 4e6, FILE = 2e9, VAIN = 5, SHOWN = 200      // a file is read in steps of this many bytes and goes to the app in parts of this size, so that nothing takes long; how large a single hand and a whole file may be; after so many parts without any hand the rest is not read; so many reasons are listed
 const SORTS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['added', 'Added last'], ['pot', 'Largest pot'], ['won', 'Largest win'], ['lost', 'Largest loss'], ['loss', 'Largest mistake']]
 const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'], ['30', 'In the last 30 days'], ['365', 'In the last 12 months']], MISTAKES = [['', 'Any'], ['0.5', '0.5 BB or more'], ['2', '2 BB or more'], ['5', '5 BB or more'], ['10', '10 BB or more']]
 
 const withNumber = (words, n) => words + (num(n) === null ? '' : ' (' + whole(n) + ')')
+/** The moment at which the first of so many days began, today is the last of them. Counted in days of the calendar: where the clocks change, a day has 23 or 25 hours. */
+export const since = (days, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime()
 /** The options of a box in step with a list: [value, words] or { group, items: [[value, words], …] } */
 function options(box, items) {
   keyed(box, items, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) })
@@ -117,7 +120,7 @@ function createHands({ tell, online, goTo, go }) {
   const enable = () => { const yes = online(); able(review, yes); drop.able(yes); for (const b of files.querySelectorAll('button')) able(b, yes); for (const v of list.known?.values() ?? []) able(v.star, yes) }      // without a connection nothing can be changed
   const review = button('library-review', 'Review', () => press(review, judge, tell), { 'data-busy': 'Starting' })
   const drop = asking('Delete', () => 'Delete ' + plural(chosen.size, 'hand') + '? This cannot be undone.', (b) => press(b, async () => { await post('/api/library/hand/delete', { ids: [...chosen] }); chosen.clear(); await load(); (list.querySelector('.open:not([tabindex])') || add).focus() }, tell))
-  const file = (form, words) => { const b = button('library-save-' + form, words, () => press(b, async () => { const name = await save('/api/library/export?' + asFile(form), 'EightMax-hands.' + (form === 'text' ? 'txt' : form)); put(saved, name + ' was saved in your Downloads folder.') }, tell), { 'data-busy': 'Saving' }); return b }
+  const file = (form, words) => { const b = button('library-save-' + form, words, () => press(b, async () => { const name = await save('/api/library/export?' + asFile(form), 'EightMax-hands.' + (form === 'text' ? 'txt' : form), SAVE_MS); put(saved, name + ' was saved in your Downloads folder.') }, tell), { 'data-busy': 'Saving' }); return b }
   const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), file('text', 'Text'), file('csv', 'Excel (CSV)'), file('json', 'Everything (JSON)')), saved = el('p', { class: 'fine', role: 'status' })
   const acts = el('div', { class: 'row' }, review, drop.node), tools = el('div', { class: 'library-tools' }, el('label', { class: 'tick' }, all, many), acts, files, saved)
   const names = el('div', { class: 'names', 'aria-hidden': 'true' }, ['', 'Cards', 'Hand', 'Shared cards', 'Pot', 'Result', 'Largest mistake'].map((x) => el('span', {}, x)))
@@ -134,7 +137,7 @@ function createHands({ tell, online, goTo, go }) {
   function query() {
     const q = new URLSearchParams(), set = (name, value) => { if (value) q.set(name, value) }
     set('text', want.text.trim()); set('mark', want.marks.join()); set('tag', want.tags.join()); set('kind', want.kind); set('origin', want.origin); set('star', want.star ? '1' : ''); set('loss', want.loss); set('sort', sort)
-    if (want.days) q.set('from', new Date().setHours(0, 0, 0, 0) - (want.days - 1) * 864e5)
+    if (want.days) q.set('from', since(Number(want.days)))
     return q
   }
   const asFile = (form) => { const q = chosen.size ? new URLSearchParams({ ids: [...chosen].join() }) : query(); q.set('form', form); return q }
@@ -148,7 +151,7 @@ function createHands({ tell, online, goTo, go }) {
   /** Other hands are wanted: from the first page on, and nothing is chosen any more, so that nothing is deleted that nobody sees. */
   function anew() { page = 0; chosen.clear(); scroll.scrollTop = 0; put(saved, ''); drawFilters(); load() }
   function leaf(by) { page = Math.max(0, page + by); chosen.clear(); scroll.scrollTop = 0; load() }
-  function turn(yes) { adding = yes; draw(); if (yes) adder.begin(); else (listing.hidden ? begin : add).focus() }
+  function turn(yes) { adding = yes; draw(); if (yes) adder.begin(); else { (listing.hidden ? begin : add).focus(); if (due && online()) load() } }
 
   async function load() {
     const mine = ++asked, newest = () => mine === asked, q = query(); q.set('limit', PAGE); if (page) q.set('offset', page * PAGE)
@@ -222,78 +225,92 @@ function createHands({ tell, online, goTo, go }) {
     update(state) {
       const library = obj(state.library), rev = num(library.rev), was = stored; stored = num(library.hands)
       if (rev !== had) { had = rev; due = true }
-      if (visible && due && !busy && online() && Date.now() - last > pause) load()
+      if (visible && !adding && due && !busy && online() && Date.now() - last > pause) load()      // while hands are being added nobody sees the list, and every part of a large file changes it
       if (stored !== was) draw()
       adder.update(); enable()
     },
   }
 }
 
-/** What a file says, also when it is not written the usual way (some programs write two bytes for a letter, some the letters of older Windows versions). */
-export function decode(bytes) {
-  const [a, b] = bytes, kind = a === 255 && b === 254 ? 'utf-16le' : a === 254 && b === 255 ? 'utf-16be' : null
-  if (kind) return new TextDecoder(kind).decode(bytes)
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return new TextDecoder('windows-1252').decode(bytes) }
+async function bytesAt(file, at, size) {
+  try { return new Uint8Array(await file.slice(at, at + size).arrayBuffer()) } catch { throw new AppError('unreadable', '"' + file.name + '" could not be read. Perhaps another program is using it. Close that program and try again.') }
+}
+/** The letters a file is written in: the usual ones, two bytes for each (some programs do that), or those of older Windows versions. Only a look at all of it can tell. */
+async function lettersOf(file, step) {
+  const [a, b] = await bytesAt(file, 0, 2), usual = new TextDecoder('utf-8', { fatal: true }); if (a === 255 && b === 254) return 'utf-16le'; if (a === 254 && b === 255) return 'utf-16be'
+  for (let at = 0, last = false; !last; at += step) { last = at + step >= file.size; const bytes = await bytesAt(file, at, step); try { usual.decode(bytes, { stream: !last }) } catch { return 'windows-1252' } }
+  return 'utf-8'
 }
 
-/** How many bytes a text (or a part of it) has in a request. Counted without making anything, because a file can have a hundred million letters and the page must not stand still. */
-function bytesOf(text, from = 0, to = text.length) { let n = 0; for (let i = from; i < to; i++) { const c = text.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3 } return n }
+/** How many bytes a part of a text has in a request. Counted without making anything, because the page must not stand still. */
+function bytesOf(text, from, to) { let n = 0; for (let i = from; i < to; i++) { const c = text.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3 } return n }
 /** The line with the number of a hand in the texts of other programs: "Hand #123", "Game ID: 123", "Hand no. 12", "Hand history for game 123456". The app looks for the same (service/library/text.js). */
 const HEAD = /\b(?:hand|game)(?:\b[^#"]{0,12}#|\s?-?id\b\W{0,4}| (?:no|nr|number)\b\W{0,4}|\s(?=\d{4}))\s*[A-Z]{0,4}\d/i
 /**
- * A large text, cut where a hand begins: [{ text, line, bytes }], line = so many lines stand before this part. A file that the app has written has one hand
- * in each line. In other texts an empty line stands before a hand, and its number in one of the first lines. So everything that was saved here can be read again, also a whole library.
+ * What a file says (or a text as a Blob), in parts that begin where a hand begins: { text, line, bytes, before }, line = so many lines stand before this part, bytes = its length in a request, before = how much
+ * of the file stands before it, from 0 to 1. The file is read piece by piece and only the part that grows is in memory, so everything that was saved here can be read again, also a full library. A file
+ * that the app has written has one hand in each line. In other texts an empty line stands before a hand, and its number in one of the first lines.
  */
-export function cut(text, most = PART) {
-  const own = /^[\s\ufeff]*[[{]/.test(text), out = []; let bytes = 0, empty = true, from = { here: 0, line: 0, bytes: 0 }, start = from, block = from      // where this part, its last hand and the last lines without an empty one begin
-  for (let here = 0, end, line = 0; here < text.length; here = end, line++) {
-    end = text.indexOf('\n', here) + 1 || text.length; const blank = text.charCodeAt(here) <= 32 && !text.slice(here, end).trim()
-    if (own || (empty && !blank)) block = { here, line, bytes }
-    if (own || (!blank && line - block.line < 3 && HEAD.test(text.slice(here, end)))) start = block
-    bytes += bytesOf(text, here, end); empty = blank
-    if (bytes - from.bytes > most && start.here > from.here) { out.push({ text: text.slice(from.here, start.here), line: from.line, bytes: start.bytes - from.bytes }); from = start }
+export async function* partsOf(file, most = PART, step = STEP) {
+  const kind = await lettersOf(file, step), letters = new TextDecoder(kind)
+  let text = '', own = null, empty = true, here = 0, line = 0, bytes = 0, read = 0, from = { here, line, bytes }, start = from, block = from      // from, start, block: where this part, its last hand and the last lines without an empty one begin
+  const tooLarge = (at) => new AppError('too-large', (file.name ? '"' + file.name + '"' : 'This text') + ' has more than 4 MB without a line where a new hand begins, from line ' + whole(at.line + 1) + ' on. Divide it there, and add the parts one after the other.')
+  const part = (to) => { const x = { text: text.slice(from.here, to.here), line: from.line, bytes: to.bytes - from.bytes, before: read / (file.size || 1) }; if (x.bytes > LARGEST) throw tooLarge(from); read += kind === 'utf-8' ? x.bytes : x.text.length * (kind === 'windows-1252' ? 1 : 2); return x }
+  for (let at = 0, last = false; !last; at += step) {
+    last = at + step >= file.size; text += letters.decode(await bytesAt(file, at, step), { stream: !last }); const first = own === null && /[^\s\ufeff]/.exec(text); if (first) own = '[{'.includes(first[0])
+    for (let end; here < text.length; here = end, line++) {
+      end = text.indexOf('\n', here) + 1 || (last ? text.length : 0); if (!end) break      // the rest of this line comes with the next piece
+      const blank = text.charCodeAt(here) <= 32 && !text.slice(here, end).trim()
+      if (own || (empty && !blank)) block = { here, line, bytes }
+      if (own || (!blank && line - block.line < 3 && HEAD.test(text.slice(here, end)))) start = block
+      bytes += bytesOf(text, here, end); empty = blank
+      if (bytes - from.bytes > most && start.here > from.here) { yield part(start); from = start }
+    }
+    const lately = own ? { here, line, bytes } : start; if (text.length - lately.here > LARGEST) { if (lately.here > from.here) yield part(lately); throw tooLarge(lately) }
+    const gone = from.here; text = text.slice(gone); here -= gone; for (const x of new Set([from, start, block])) x.here -= gone      // what went out is let go
   }
-  return [...out, { text: text.slice(from.here), line: from.line, bytes: bytes - from.bytes }]
+  yield part({ here: text.length, bytes })
 }
 
 /** Hands from a text or from files. The page reads the files itself, and the app gets only what stands in them. done(): something may have been added. leave(fresh): back to the list; fresh: show what was added first. */
 function createAdder({ tell, online, done, leave }) {
   const text = el('textarea', { id: 'add-text', rows: '9', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'add-hint add-problem' }), problem = el('p', { class: 'problem', id: 'add-problem', role: 'alert', hidden: true })
   const file = el('input', { type: 'file', id: 'add-file', accept: '.txt,.json,.log,text/plain,application/json', multiple: true, class: 'sr', tabindex: '-1', 'aria-label': 'Files with hands' }), pick = el('button', { type: 'button', class: 'btn', id: 'add-pick', 'data-busy': 'Reading', onclick: () => file.click() }, el('span', { class: 'say' }, 'Choose files'))
-  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.', true); text.focus(); return undefined } return start(send, [{ name: '', read: async () => text.value }]) } }, el('span', { class: 'say' }, 'Add these hands'))
+  const send = el('button', { type: 'button', class: 'btn go', id: 'add-send', 'data-busy': 'Adding', onclick: () => { if (!text.value.trim()) { wrong('Paste the text of a finished hand first, or choose a file.', true); text.focus(); return undefined } return start(send, [new Blob([text.value])]) } }, el('span', { class: 'say' }, 'Add these hands'))
   const back = el('button', { type: 'button', class: 'btn', id: 'add-back', onclick: () => leave(false) }, icon('back'), el('span', {}, 'Back to the list')), seeThem = el('button', { type: 'button', class: 'btn', id: 'add-show', hidden: true, onclick: () => leave(true) }, 'Show the added hands')
-  const result = el('p', { class: 'note', role: 'status' }), left = el('ul', { class: 'left-out', 'aria-label': 'What was left out' }), rest = el('p', { class: 'hint', hidden: true })
+  const result = el('p', { class: 'note', role: 'status' }), remarks = el('ul', { class: 'left-out', id: 'add-remarks', 'aria-label': 'What you should know about these hands', hidden: true }), left = el('ul', { class: 'left-out', id: 'add-left', 'aria-label': 'What was left out', hidden: true }), rest = el('p', { class: 'hint', hidden: true })
   const node = el('section', { class: 'panel library-add', hidden: true, 'aria-label': 'Add hands' }, el('div', { class: 'library-head' }, el('h2', {}, 'Add hands'), back), el('p', { id: 'add-hint' }, 'Paste the text of finished hands, as many poker programs save them, or choose the files. Files that were saved here can be read again too. Only no-limit hold\'em with 2 to 8 players can be added.'),
-    el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Large files take a while.')), file, el('div', { class: 'row' }, result, seeThem), left, rest)
+    el('label', { for: 'add-text', class: 'label' }, 'Text of the hands'), text, problem, el('div', { class: 'row' }, send, pick, el('span', { class: 'hint' }, 'Large files take a while.')), file, el('div', { class: 'row' }, result, seeThem), remarks, left, rest)
   const wrong = (words, typed = false) => { put(problem, words); show(problem, !!words); attr(text, 'aria-invalid', words && typed ? 'true' : null) }      // typed: the fault is in the field, not in a file
 
-  const tooLarge = (name, most) => new AppError('too-large', (name ? '"' + name + '"' : 'This text') + ' is larger than ' + most + ' MB. Divide it, and add the parts one after the other.')
-
   async function read(source, sum) {
-    const { name, size = 0 } = source; if (size > FILE) throw tooLarge(name, 100)
-    const all = cut(await source.read()); if (all.some((x) => x.bytes > LARGEST)) throw tooLarge(name, 4); if (name && !all[0].text.trim()) throw new AppError('empty', '"' + name + '" is empty.')
-    for (const [i, { text: words, line }] of all.entries()) {
-      if (all.length > 1) put(result, 'Part ' + (i + 1) + ' of ' + all.length + (name ? ' of "' + name + '"' : '') + ' is being read.')
-      const got = obj(await post('/api/library/import', { text: words }, 120000)), odd = arr(got.skipped).map((x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name })), added = num(got.added) ?? 0, same = num(got.same) ?? 0
-      sum.added += added; sum.same += same; sum.skipped.push(...odd); if (!added && !same && odd.length < 2) break      // not one hand in so much text: it is another kind of file, or the library is full
+    const { name, size } = source, how = (done) => { if (size > PART) put(result, 'Reading ' + (name ? '"' + name + '"' : 'the text') + ': ' + Math.floor(100 * done) + ' % done.') }; let empty = true, vain = 0
+    if (size > FILE) throw new AppError('too-large', '"' + name + '" is larger than 2 GB. Divide it, and add the parts one after the other.'); how(0)
+    for await (const { text: words, line, before } of partsOf(source)) {
+      if (!words.trim()) continue; empty = false; how(before); if (vain === VAIN) throw new AppError('no-hands', 'No hand was found in the first ' + VAIN * PART / 1e6 + ' MB of ' + (name ? '"' + name + '"' : 'this text') + ', so the rest was not read.')
+      const got = obj(await post('/api/library/import', { text: words }, 120000)), place = (x) => ({ ...obj(x), line: (num(obj(x).line) ?? 1) + line, name }), odd = arr(got.skipped), added = num(got.added) ?? 0, same = num(got.same) ?? 0
+      for (const x of arr(got.notes).map(place)) { const known = sum.notes.get(x.about); if (known) known.hands += num(x.hands) ?? 1; else if (str(x.text)) sum.notes.set(x.about, { ...x, hands: num(x.hands) ?? 1 }) }      // one kind of remark once, with the first place
+      sum.added += added; sum.same += same; sum.left += odd.length; sum.skipped.push(...odd.slice(0, SHOWN - sum.skipped.length).map(place)); vain = added || same ? NaN : vain + 1; if (got.over === true) break      // the library is full, or the app cannot use this kind of file. The reason is among the others
     }
+    if (empty) throw new AppError('empty', '"' + name + '" is empty.')
   }
-  /** Texts one after the other. A file that cannot be used does not keep the others from being read; only without the app it goes no further. What was added stays, and is told. */
+  /** Texts one after the other: files, or a Blob without a name with the text of the field. A file that cannot be used does not keep the others from being read; only without the app it goes no further. What was added stays, and is told. */
   async function run(sources) {
-    const sum = { added: 0, same: 0, skipped: [] }, faults = []; wrong(''); put(result, ''); keyed(left, [], null, null)
+    const sum = { added: 0, same: 0, left: 0, skipped: [], notes: new Map() }, faults = [], typed = !sources[0].name; wrong(''); put(result, ''); for (const list of [remarks, left, rest]) show(list, false)
+    const line = (x, words) => el('li', {}, el('b', {}, (x.name ? x.name + ', line ' : 'Line ') + whole(x.line)), ' ' + words)
     try {
       for (const source of sources) try { await read(source, sum) } catch (e) { if (!(e instanceof AppError)) throw e; faults.push(e.message); if (e.code === 'no-answer') break }
-      if (sources[0].name === '' && !faults.length && !sum.skipped.length && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
+      if (typed && !faults.length && !sum.left && sum.added + sum.same) text.value = ''      // what could not be used can be looked at and corrected
     } finally {
-      wrong(faults.join(' '), sources[0].name === '')
-      const told = [sum.added && plural(sum.added, 'hand') + (sum.added === 1 ? ' was added' : ' were added'), sum.same && plural(sum.same, 'hand') + (sum.same === 1 ? ' was' : ' were') + ' in the library already', sum.skipped.length && plural(sum.skipped.length, 'part') + ' of the text could not be used'].filter(Boolean)
+      wrong(faults.join(' '), typed)
+      const told = [sum.added && plural(sum.added, 'hand') + (sum.added === 1 ? ' was added' : ' were added'), sum.same && plural(sum.same, 'hand') + (sum.same === 1 ? ' was' : ' were') + ' in the library already', sum.left && plural(sum.left, 'part') + ' of the text could not be used'].filter(Boolean)
       put(result, told.length ? listed(told) + '.' : problem.textContent ? '' : 'No hand was found in this text.'); show(seeThem, sum.added > 0)
-      keyed(left, sum.skipped.slice(0, 200).map((x, i) => ({ ...x, i })), (x) => x.i, (x) => ({ node: el('li', {}, el('b', {}, (x.name ? x.name + ', line ' : 'Line ') + whole(x.line)), ' ' + str(x.reason, 'This could not be read.')) }))
-      put(rest, sum.skipped.length > 200 ? 'And ' + whole(sum.skipped.length - 200) + ' more.' : ''); show(rest, !!rest.textContent)
+      for (const [list, lines] of [[remarks, [...sum.notes.values()].map((x) => line(x, x.text + (x.hands > 1 ? ' This concerns ' + plural(x.hands, 'hand') + '.' : '')))], [left, sum.skipped.map((x) => line(x, str(x.reason, 'This could not be read.')))]]) { list.replaceChildren(...lines); show(list, lines.length > 0) }
+      put(rest, sum.left > sum.skipped.length ? 'And ' + whole(sum.left - sum.skipped.length) + ' more.' : ''); show(rest, !!rest.textContent)
       if (sum.added) done()
     }
   }
-  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) start(pick, all.map((f) => ({ name: f.name, size: f.size, read: () => f.arrayBuffer().then((x) => decode(new Uint8Array(x)), () => { throw new AppError('unreadable', '"' + f.name + '" could not be read. Perhaps another program is using it. Close that program and try again.') }) }))) })
+  file.addEventListener('change', () => { const all = [...file.files]; file.value = ''; if (all.length) start(pick, all) })
   /** One after the other: while one of the two buttons is at work, the other one rests. */
   const update = () => { for (const [button, other] of [[send, pick], [pick, send]]) able(button, online() && !other.hasAttribute('aria-busy')) }
   async function start(button, sources) { const over = press(button, () => run(sources), tell); update(); await over; update() }

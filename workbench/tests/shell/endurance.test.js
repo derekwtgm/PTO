@@ -61,7 +61,7 @@ test('memory: only half an hour without a break says something, and the longest 
 
 test('the file: everything comes back, also after an end without warning, and nothing that is damaged is believed', async () => {
   const dir = folder('endurance'), file = path.join(dir, 'x.json'), m = fresh({ rows: [{ tables: 1, ok: true }] }), r = m.recorder(3, 2); m.goOn(); for (let i = 0; i < 500; i++) r.add(turn(i, 1, i, 0, { ms: i * 3 })); r.event({ code: 'late:late', table: 1 }); m.note('A note.'); m.minute([{ cpu: 10, memory: 30, gpu: 3, appMB: 80 }]); m.played = 1234567
-  assert.equal(Endurance.read(file), null); await m.save(file); assert.deepEqual(fs.readdirSync(dir), ['x.json'])
+  assert.equal(Endurance.read(file), null); assert.throws(() => Endurance.read(dir), 'what is there but cannot be opened is not missing'); await m.save(file); assert.deepEqual(fs.readdirSync(dir), ['x.json'])
   const cut = Endurance.read(file), { stopped } = cut; assert.deepEqual([cut.ended, stopped.at, stopped.why], [1, cut.savedAt, 'The program or the PC ended without warning.']); cut.ended = 0; assert.deepEqual(cut.result(), m.result()); assert.equal(Endurance.read(file).ended, 1, 'reading it twice counts once')
   cut.goOn(); assert.deepEqual([cut.life, cut.stopped, cut.breaks.length, cut.breaks[0].why], [2, null, 1, stopped.why]); assert.ok(cut.breaks[0].ms >= 0)
   m.stop('You cancelled the test.'); await m.save(file); const kept = Endurance.read(file); assert.deepEqual([kept.ended, kept.stopped.why], [0, 'You cancelled the test.']); kept.goOn(); assert.equal(kept.breaks[0].why, 'You cancelled the test.')
