@@ -227,8 +227,11 @@ class SessionAudit {
     if (group === 'held') { this.counts.held++; t.held = true; if (e.code === 'held:sync' || e.code === 'held:internal') t.renewed = true } else if (e.code === 'released') t.held = false
     if (e.code === 'tournament') {
       this.counts.tournaments++
-      const left = (t.left || []).map((x, i) => x > 0 ? i : -1).filter((i) => i >= 0), [, seat] = /^Seat (\d) /.exec(e.text) || []
-      if (t.left && (left.length !== 1 || (seat !== undefined && Number(seat) - 1 !== left[0]))) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, e.text + '; players with chips: ' + (left.map((i) => i + 1).join(', ') || 'none'))
+      const [, seat] = /^Seat (\d) /.exec(e.text) || [], having = (chips) => chips.flatMap((x, i) => x > 0 ? i : []), won = (chips) => { const left = having(chips); return left.length === 1 && (seat === undefined || Number(seat) - 1 === left[0]) }
+      // A save can be from the moment between the last hand of a tournament and the news of its end, and a little older than the history: then the table goes back to that moment.
+      const old = t.again && t.left && !won(t.left) ? t.log.findLast((x) => won(x.stacks)) : null
+      if (old) Object.assign(t, { hand: old.hand, left: old.stacks, dealer: old.dealer, game: old.game, level: old.level, over: true })
+      if (t.left && !won(t.left)) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, e.text + '; players with chips: ' + (having(t.left).map((i) => i + 1).join(', ') || 'none'))
       t.told = true
     }
     return undefined
@@ -475,7 +478,8 @@ class SessionAudit {
 
   /** killed: true when the program was ended in the middle on purpose, false when it was not, null when nobody knows. */
   finish({ killed = null, half = false } = {}) {
-    if (!this.head) this.#fault('bad-record', null, 'the file does not begin with its session')
+    // A program that is ended in the first moment of a game leaves an empty file: nothing was recorded, so nothing is wrong.
+    if (!this.head && (this.#line || killed === false)) this.#fault('bad-record', null, 'the file does not begin with its session')
     if (!this.#end && killed === false) this.#fault('no-end', null, 'the last line is number ' + this.#line)
     if (half && (this.#end || killed === false)) this.#fault('broken-line', null, 'the last line is not complete')
     for (const t of this.#tables.values()) this.#cut(t)

@@ -64,11 +64,23 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   assert.deepEqual(results[0].notes.filter((x) => x.table).map((x) => [x.code, x.table]).slice(0, 4), [['held:user', 2], ['held:user', 4], ['released', 4], ['released', 2]])
   // the caller can say what must be there: a session that was not ended on purpose needs its last line
   assert.deepEqual((await auditFiles([file], { killed: true })).found, {}); const strict = await auditFiles([file], { killed: false }); assert.deepEqual(Object.keys(strict.found).sort(), ['broken-line', 'no-end'])
+  const empty = path.join(dir, 'empty.jsonl'); fs.writeFileSync(empty, ''); assert.deepEqual((await auditFiles([empty])).found, {}); assert.deepEqual((await auditFiles([empty], { killed: false })).found, { 'bad-record': 1, 'no-end': 1 })
   // what the game before has left counts: other chips, another number of hands or another card are noticed in the next session
   const next = async (change) => { const before = structuredClone(results[0].tables); change(before); return (await auditFiles([path.join(dir, two.name + '.jsonl')], { before })).found }
   assert.deepEqual(await next(() => {}), {}); assert.ok((await next((t) => { const { left } = t[0], [a, b] = [0, 1, 2, 3, 4, 5].filter((i) => left[i]); left[a] -= 10; left[b] += 10 }))['wrong-start']); assert.ok((await next((t) => { t[1].hand++ }))['wrong-blinds'] === undefined)
   assert.ok((await next((t) => { for (const x of t) x.game += 3 }))['wrong-blinds']); const open = results[0].tables.findIndex((t) => t.open?.cards.length); assert.ok(open >= 0); assert.ok((await next((t) => { t[open].open.cards[0][1] = (t[open].open.cards[0][1] + 1) % 52 }))['wrong-start'])
   const down = await auditFiles([path.join(dir, one.name + '.jsonl')], { before: structuredClone(results[0].tables).map((t) => ({ ...t, game: null, level: 1 })) }); assert.ok(down.faults.some((f) => f.kind === 'wrong-blinds' && /^no level with 50\/100/.test(f.text)), 'blinds never go down, also when the number of the hand is not known: ' + JSON.stringify(down.faults.slice(0, 3)))
+})
+
+test('a save from the moment in which a tournament was won: its end is told again when the game goes on, and the hands after it are dealt again', async () => {
+  const { cup } = await lines(), won = cup.findIndex((x, i) => i > 200 && E('tournament')(x)), { table } = cup[won], mine = (x) => x.table === table, after = cup.findIndex((x, i) => i > won && H(x) && mine(x) && x.hand >= cup.findLast((y, j) => j < won && H(y) && mine(y)).hand + 3)
+  const first = new SessionAudit(); for (const x of cup.slice(0, after + 1)) first.line(JSON.stringify(x)); const { tables, faults } = first.finish({ killed: true }); assert.deepEqual(faults, []); assert.ok(won > 0 && after > won)
+  // the second session: this table only, from its news on; the others were not played any more
+  const second = (change = () => {}) => { const l = structuredClone([{ ...cup[0], from: 'the first one' }, ...cup.slice(won).filter((x) => mine(x) && (D(x) || H(x) || E('tournament')(x)))]); change(l); const a = new SessionAudit({ before: tables }); for (const x of l) a.line(JSON.stringify(x)); return a.finish({ killed: true }).found }
+  assert.deepEqual(second(), {})
+  assert.deepEqual(second((l) => { l[1].text = l[1].text.replace(/^Seat (\d)/, (_, n) => 'Seat ' + (n % 5 + 1)) }), { 'wrong-tournament': 1 }, 'another winner')
+  assert.ok(second((l) => { l.splice(2, l.findIndex(H) - 1) })['hand-missing'], 'the first hand of the next tournament is missing')
+  assert.ok(second((l) => { const h = l.find(H); h.players[0].cards.reverse() })['wrong-start'], 'other cards than the first time')
 })
 
 test('a table of a cash game that has too many chips for the solver begins again, and only then', async () => {
