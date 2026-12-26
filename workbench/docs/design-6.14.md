@@ -170,7 +170,7 @@ Everything that asks a solver outside a running game starts from one form, a *si
   "ranges": { "0": "QQ+,AKs:0.5" }, "styles": { "0": "wild" } }
 ```
 
-`spot.js` checks it, plays it through `HandLedger` (so only legal steps are possible), knows what is legal at every step, names it in words, and writes the question for each version and mode. The rules of the game stand in the app's engine only once.
+`spot.js` checks it, plays it through `HandLedger` (so only legal steps are possible), knows what is legal at every step, names it in words (with the shared cards), and writes the question for each version and mode. The rules of the game stand in the app's engine only once.
 A situation of a hand from a text can have one more field, `"unknown": ["rake"]` or `["prizes"]`: the text does not say how the rake was found, or what was played for. Nothing is counted for it then, and every answer (`notes`), a review, and a scenario made from such a hand say so. The field goes away by itself as soon as the rake or the prizes are filled in. `["chips"]` is the same for a chart or a scenario of a tournament without prizes: "Counted in chips, because no prizes are given."
 
 ### 3.3 Marks (hand classification)

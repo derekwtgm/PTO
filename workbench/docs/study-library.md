@@ -173,7 +173,7 @@ What stands beside a hand in a file is not taken over as it is there. A review a
 
 ## 6. Ranges
 
-Pieces with commas or spaces between them: `QQ+`, `AKs`, `AJo+`, `KQ` (both kinds), `99-66`, `A5s-A2s`, `76s-54s`, `AhKd`, `30%`, `random`; a weight behind a colon, `AKs:0.5` or `AKs:50%`. A later piece counts more than an earlier one.
+Pieces with commas or spaces between them: `QQ+`, `AKs`, `AJo+`, `KQ` (both kinds), `99-66`, `A5s-A2s`, `76s-54s`, `AhKd`, `30%`, `100%` (every hand; `random`, `any` and `all` are read too, and the app writes `100%`); a weight behind a colon, `AKs:0.5` or `AKs:50%`. A later piece counts more than an earlier one.
 `76s+` means 76s, 87s, 98s and so on, because the lower card cannot go up alone. `30%` takes the kinds of hands that win most often against any other hand (`ORDER`, exact, from `solver/equity541.cpp`). It says nothing about how to play them.
 
 `readRange(text)` gives `{ weights, classes, text, hands, percent }`: 1,326 weights with three digits (number of two cards x > y: `x*(x-1)/2 + y`), their means for the 169 kinds (`high*13 + low` for pairs and one suit, `low*13 + high` for two suits), and the tidy text, which `readRange` turns into the same weights again. What is wrong is told with the piece and its number (`bad-range`).
