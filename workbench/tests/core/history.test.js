@@ -52,7 +52,7 @@ test('the table download opens correctly in a spreadsheet', () => {
   // the first raise of a round after the flop is a bet, also in the list of choices
   const open = (d) => d.street !== 'preflop' && d.choices.some((c) => c.type === 'check'), words = all.map((d) => d.type === 'raise' && open(d) ? 'bet' : d.type)
   assert.deepEqual(rows.slice(1, -1).map((r) => r[10]), words); assert.ok(words.includes('bet') && words.includes('raise'), String(new Set(words)))
-  all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type === 'raise' && open(d) ? 'bet' : c.type)) })
+  all.forEach((d, i) => { const said = rows[i + 1][18].split('; ').map((x) => x.split(/[ :]/)[0]); assert.deepEqual(said, d.choices.map((c) => c.type !== 'raise' ? c.type : d.allIn && d.type === 'raise' && c.amount === d.amount ? 'all-in' : open(d) ? 'bet' : 'raise')) })
   // the columns of 6.12 and 6.13 stay where they were, the new ones stand behind them
   assert.deepEqual(rows[0], ['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss',
     'Calculation', 'Standard error', 'Distance from the solution (% of pot)', 'In the learned strategy (%)', 'Adjusted to seats', 'Risk with prizes', 'Practice opponent', 'Tries'])
@@ -71,9 +71,21 @@ test('the table download tells the user\'s own decisions from those of the solve
     if (d.by !== 'you') return assert.deepEqual([at('Best choice'), at('Estimated loss')], ['', ''])
     assert.deepEqual([at('Decision time (ms)'), at('Tries')], ['', ''], 'the time the user takes is nowhere')
     if (d.value === null) assert.deepEqual(['Calculated hands', 'Close decision', 'Estimated value', 'All choices', 'How often (%)', 'Best choice', 'Estimated loss'].map(at), ['', '', '', '', '', '', ''], 'a review that failed')
-    else { assert.equal(at('Best choice'), (d.best.type === 'raise' && open ? 'bet' : d.best.type) + (d.best.amount ? ' ' + d.best.amount / 100 + ' BB' : '')); assert.equal(at('Estimated loss'), bb(d.loss, d)); assert.equal(at('Calculated hands'), String(d.samples)); assert.equal(at('How often (%)'), String(d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10)) }
+    else { assert.equal(at('Best choice'), (d.best.type !== 'raise' ? d.best.type : d.best.allIn || (d.allIn && d.type === 'raise' && d.best.amount === d.amount) ? 'all-in' : open ? 'bet' : 'raise') + (d.best.amount ? ' ' + d.best.amount / 100 + ' BB' : '')); assert.equal(at('Estimated loss'), bb(d.loss, d)); assert.equal(at('Calculated hands'), String(d.samples)); assert.equal(at('How often (%)'), String(d.choices.find((c) => c.type === d.type && c.amount === d.amount).share / 10)) }
   })
   assert.ok(bets > 0, 'also a bet whose review failed is called a bet')
+})
+
+test('the table download calls an all-in so: the own one of the user, that of the solver, and the best choice of a review', () => {
+  const h = new History(); begin(h); const one = record(h, 1)[0], shape = (c) => ({ ev: 1, share: 0, ...c }), base = { ...one, by: 'you', street: 'preflop', canCheck: false, value: 100, loss: 20, bb: 100, utility: 'chips', evUnit: 'bb', choices: [{ type: 'fold', amount: 0, value: 0, share: 500 }, { type: 'raise', amount: 300, value: 50, share: 0 }, { type: 'raise', amount: 2500, value: 120, share: 500 }].map(shape) }
+  const said = (d) => { h.add({ ...base, ...d }); const rows = csv(h.exportCsv().slice(1)), at = (name) => rows.at(-1)[rows[0].indexOf(name)]; return [at('Action'), at('All-in'), at('Best choice'), at('All choices')] }
+  const names = (last) => 'fold: 0.00 BB (50 %); raise 3 BB: 0.50 BB (0 %); ' + last + ' 25 BB: 1.20 BB (50 %)'
+  assert.deepEqual(said({ type: 'fold', amount: 0, allIn: false, best: { type: 'raise', amount: 2500, allIn: true } }), ['fold', 'no', 'all-in 25 BB', names('all-in')], 'the user folded, and all-in was the best')
+  assert.deepEqual(said({ type: 'raise', amount: 2500, allIn: true, best: { type: 'raise', amount: 2500, allIn: true } }), ['raise', 'yes', 'all-in 25 BB', names('all-in')])
+  assert.deepEqual(said({ by: 'solver', best: undefined, loss: undefined, type: 'raise', amount: 2500, allIn: true }), ['raise', 'yes', '', names('all-in')], 'the solver itself')
+  // where nothing tells which bet was all-in, as in the files of older versions, it is a raise as before; a call that is all-in is no raise
+  assert.deepEqual(said({ type: 'fold', amount: 0, allIn: false, best: { type: 'raise', amount: 2500 } }), ['fold', 'no', 'raise 25 BB', names('raise')])
+  assert.deepEqual(said({ by: 'solver', best: undefined, loss: undefined, type: 'call', amount: 0, allIn: true }).slice(0, 3), ['call', 'yes', '']); assert.equal(said({ by: 'solver', best: undefined, loss: undefined, type: 'call', amount: 0, allIn: true })[3], names('raise'))
 })
 
 test('the table download: the time of a decision is that of all its tries, and beside it stands how many there were', () => {
@@ -97,7 +109,7 @@ test('the table download tells how solver 5.41 has calculated, to whom it has ad
     if (d.mode !== '5.41') return assert.deepEqual(rows[i + 1].slice(24), [...new Array(7).fill(''), String(d.tries)])
     assert.deepEqual([at('Calculation'), at('In the learned strategy (%)'), at('Adjusted to seats'), at('Risk with prizes'), at('Practice opponent')], [HOW[d.method], String(mine.learned / 10), d.adapted.map((seat) => seat + 1).join(' '), d.utility === 'ICM' ? String(d.risk) : '', d.style || ''])
     assert.equal(at('Standard error'), d.style ? '' : unit(mine.se)); assert.equal(at('Distance from the solution (% of pot)'), d.method === 'solved' ? String(Math.round(d.gap * 1e4) / 100) : '')
-    if (d.style) { assert.deepEqual([at('Calculated hands'), at('Close decision'), at('Estimated value')], ['', '', ''], 'nothing was calculated'); assert.match(at('All choices'), /^\w+( [\d.]+ BB)? \([\d.]+ %\)(; \w+( [\d.]+ BB)? \([\d.]+ %\))*$/) }
+    if (d.style) { assert.deepEqual([at('Calculated hands'), at('Close decision'), at('Estimated value')], ['', '', ''], 'nothing was calculated'); assert.match(at('All choices'), /^[\w-]+( [\d.]+ BB)? \([\d.]+ %\)(; [\w-]+( [\d.]+ BB)? \([\d.]+ %\))*$/) }
   })
   for (const k of ['played', 'solved', 'exact', 'style', 'undefined', 'adapted']) assert.ok(met[k] >= 3, k + ': ' + JSON.stringify(met))
   const j = JSON.parse(JSON.stringify(h.exportJson())); assert.deepEqual(j.decisions, JSON.parse(JSON.stringify(h.decisions.all())), 'the other download has all of it'); assert.ok(j.decisions.some((d) => d.style === 'wild') && j.decisions.some((d) => d.adapted?.length) && j.decisions.some((d) => d.risk > 1))

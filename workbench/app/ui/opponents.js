@@ -16,7 +16,7 @@ export const OPPONENTS = {
   random: ['Dice', 'acts by chance'],
   shoves: ['Gambler', 'goes all-in or folds'],
   big: ['Big bets', 'bets twice as much'],
-  folds: ['Timid', 'gives up a little too often, the solver hardly ever notices it'],
+  folds: ['Timid', 'gives up a little too often, the solver often does not notice it'],
   raises: ['Pushy', 'raises far too often'],
 }
 const has = Object.hasOwn

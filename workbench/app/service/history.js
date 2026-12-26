@@ -282,7 +282,8 @@ class History {
       'Calculation', 'Standard error', 'Distance from the solution (% of pot)', 'In the learned strategy (%)', 'Adjusted to seats', 'Risk with prizes', 'Practice opponent', 'Tries']]
     const HOW = { played: 'hands played to their end', solved: 'river solved', exact: 'exact', learned: 'only one choice', style: 'none' }      // only solver 5.41 says it
     const word = (type, d) => type === 'raise' && unbet(d) ? 'bet' : type      // as on the page; the other download and the files keep the word of the table, "raise"
-    const named = (c, d) => word(c.type, d) + (c.amount ? ' ' + bb(c.amount, d) + ' BB' : ''), often = (c) => !c || none(c.share) ? '' : c.share / 10
+    const most = (d) => d.best?.allIn ? d.best.amount : d.allIn && d.type === 'raise' ? d.amount : Infinity      // the bet that is all-in, where a record tells it: of the action itself, and of the best choice in a review
+    const named = (c, d) => (c.type === 'raise' && c.amount >= most(d) ? 'all-in' : word(c.type, d)) + (c.amount ? ' ' + bb(c.amount, d) + ' BB' : ''), often = (c) => !c || none(c.share) ? '' : c.share / 10
     for (const d of this.decisions.all()) {
       const known = !none(d.value), chosen = d.choices.find((c) => c.type === d.type && c.amount === d.amount)      // not known: the solver could not look at this decision of the user
       rows.push([new Date(d.time).toISOString(), d.source, d.table, d.hand, d.street, d.seat + 1, d.position, cards(d.cards), cards(d.board), bb(d.pot, d), word(d.type, d), d.amount ? bb(d.amount, d) : '', bb(d.paid, d), d.allIn ? 'yes' : 'no', none(d.ms) ? '' : Math.round(d.ms), known ? d.samples : '', known ? (d.close ? 'yes' : 'no') : '',
