@@ -188,7 +188,7 @@ class SessionAudit {
     for (let id = 1; id <= c.tables; id++) {
       // left: chips after the last finished hand. game: its number in the tournament, null when it is not known. again: a finished game goes on here, so its last hands may come again.
       const old = this.#before?.[id - 1], fresh = { hand: 0, left: null, dealer: -1, game: 0, level: 0, over: false, told: true, log: [], open: null }
-      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null })
+      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null })
     }
   }
 
@@ -227,11 +227,8 @@ class SessionAudit {
     if (group === 'held') { this.counts.held++; t.held = true; if (e.code === 'held:sync' || e.code === 'held:internal') t.renewed = true } else if (e.code === 'released') t.held = false
     if (e.code === 'tournament') {
       this.counts.tournaments++
-      const [, seat] = /^Seat (\d) /.exec(e.text) || [], having = (chips) => chips.flatMap((x, i) => x > 0 ? i : []), won = (chips) => { const left = having(chips); return left.length === 1 && (seat === undefined || Number(seat) - 1 === left[0]) }
-      // A save can be from the moment between the last hand of a tournament and the news of its end, and a little older than the history: then the table goes back to that moment.
-      const old = t.again && t.left && !won(t.left) ? t.log.findLast((x) => won(x.stacks)) : null
-      if (old) Object.assign(t, { hand: old.hand, left: old.stacks, dealer: old.dealer, game: old.game, level: old.level, over: true, log: t.log.filter((x) => x.hand <= old.hand) })
-      if (t.left && !won(t.left)) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, e.text + '; players with chips: ' + (having(t.left).map((i) => i + 1).join(', ') || 'none'))
+      // A game that goes on from a save may be a little older than its history. Then only the next hand says which tournament has ended here.
+      if (t.again) t.news = e.text; else this.#won(t, e.text)
       t.told = true
     }
     return undefined
@@ -303,6 +300,11 @@ class SessionAudit {
 
   #by(h, f) { const out = new Array(SEATS).fill(0); for (const p of h.players) out[p.seat] = f(p); return out }
 
+  #won(t, text) {
+    const left = (t.left || []).flatMap((x, i) => x > 0 ? i : []), [, seat] = /^Seat (\d) /.exec(text) || []
+    if (t.left && (left.length !== 1 || (seat !== undefined && Number(seat) - 1 !== left[0]))) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, text + '; players with chips: ' + (left.map((i) => i + 1).join(', ') || 'none'))
+  }
+
   /** Is this the hand that had to come now? When a saved game goes on, the table is first put back to what it was before this hand. */
   #follows(t, h, cards) {
     const old = t.again ? t.open?.hand === h.hand ? t.open : t.log.find((x) => x.hand === h.hand) : null
@@ -313,6 +315,7 @@ class SessionAudit {
         Object.assign(t, { left: stacks, dealer, game, level, known: Boolean(before || first), told: true, log: t.log.filter((x) => x.hand < h.hand) }); t.over = isTournament(this.config) && stacks !== null && stacks.filter((x) => x > 0).length < 2      // what was played after the save never happened for the games that follow
       }
     }
+    if (t.news) { this.#won(t, t.news); t.news = null }
     // A hand that a stop has cut off, or that was played after the last save, is dealt again with the same cards.
     if (old && cards.some(([seat, ...two]) => { const was = old.cards.find((x) => x[0] === seat); return was && !same(was.slice(1), two) })) this.#fault('wrong-start', h, 'other cards than before the game was continued')
     if (t.over && !t.told && h.players) this.#fault('wrong-tournament', h, 'nothing was said about the end of the last tournament')

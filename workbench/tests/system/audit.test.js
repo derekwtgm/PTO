@@ -80,7 +80,7 @@ test('a save from the moment in which a tournament was won: its end is told agai
   const second = (change = () => {}) => { const l = structuredClone([{ ...cup[0], from: 'the first one' }, ...cup.slice(won).filter((x) => mine(x) && (D(x) || H(x) || E('tournament')(x)))]); change(l); const a = new SessionAudit({ before: tables }); for (const x of l) a.line(JSON.stringify(x)); return a.finish({ killed: true }).found }
   assert.deepEqual(second(), {})
   assert.deepEqual(second((l) => { l[1].text = l[1].text.replace(/^Seat (\d)/, (_, n) => 'Seat ' + (n % 5 + 1)) }), { 'wrong-tournament': 1 }, 'another winner')
-  assert.ok(second((l) => { l.splice(2, l.findIndex(H) - 1) })['hand-missing'], 'the first hand of the next tournament is missing')
+  assert.ok(second((l) => { l.splice(2, l.findIndex(H) - 1) })['wrong-tournament'], 'the first hand of the next tournament is missing')
   assert.ok(second((l) => { const h = l.find(H); h.players[0].cards.reverse() })['wrong-start'], 'other cards than the first time')
 })
 
