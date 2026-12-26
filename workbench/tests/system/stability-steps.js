@@ -8,6 +8,8 @@ const { sooner, wait } = require('./stability-host.js')
 const must = (right, text) => { if (!right) throw new Error(text) }
 /** This cannot be tried here. It is told as "not tested", never as passed. */
 class NotTested extends Error {}
+/** Why no solver process could be ended or stopped. When nobody can look for one (Windows, see there), that is the reason, and not that none was there. */
+const uncaught = (host) => new NotTested(host.unseen || 'no solver process could be caught while it was calculating')
 const at = (v, id) => v.tables.find((g) => g.id === id), there = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 const steps = {
@@ -47,7 +49,7 @@ const steps = {
     const began = performance.now(); await r.post('/api/session/emergency'); const v = await r.state(), ms = Math.round(performance.now() - began); must(v.session.state === 'emergency', 'after the emergency stop the state is ' + v.session.state)
     let unseen = false; must(await sooner(async () => { const { solvers } = await r.host.processes(); unseen = !solvers; return unseen || !solvers.count }, 2000 * r.slower, 50), 'solver processes went on after the emergency stop')      // Windows: the helper that looks at processes may not answer
     must((await r.host.request('POST', '/api/session/start', { config: s.config })).status === 409, 'a game could begin although the emergency stop was active'); must((await r.state()).session.totals.decisions === v.session.totals.decisions, 'something went on after the emergency stop')
-    await r.post('/api/session/reset'); await r.kept(s, v); await r.begin(s); return { ms, ...(unseen ? { solverProcesses: 'could not be seen here' } : {}) }
+    await r.post('/api/session/reset'); await r.kept(s, v); await r.begin(s); return { ms, ...(unseen ? { solverProcesses: 'could not be seen here' + (r.host.unseen ? ': ' + r.host.unseen : '') } : {}) }
   },
 
   async dashboard(r) {
@@ -58,14 +60,14 @@ const steps = {
   async 'kill-solver'(r) {
     // One that only read what a finished hand says about the players (5.41) leaves no refused answer, so there is more than one try.
     for (let tries = 1; ; tries++) {
-      const before = (await r.state()).session.totals.refused, pid = await r.host.solverProcess('SIGKILL'); if (!pid) throw new NotTested('no solver process could be caught while it was calculating')
+      const before = (await r.state()).session.totals.refused, pid = await r.host.solverProcess('SIGKILL'); if (!pid) throw uncaught(r.host)
       const began = performance.now(); try { await r.until((v) => v.session.totals.refused > before, 5000 * r.slower, 'the app notices that a solver process has gone'); return { noticedMs: Math.round(performance.now() - began), tries } } catch (e) { if (tries === 3 || !/not within/.test(e.message)) throw e }
     }
   },
 
   async 'freeze-solver'(r) {
     const can = () => { if (!r.host.canFreeze) throw new NotTested('here a process cannot be made to stand still from outside') }; can()
-    const before = (await r.state()).session.totals.late, pid = await r.host.solverProcess('SIGSTOP'); if (!pid) { can(); throw new NotTested('no solver process could be caught while it was calculating') }
+    const before = (await r.state()).session.totals.late, pid = await r.host.solverProcess('SIGSTOP'); if (!pid) { can(); throw uncaught(r.host) }
     const began = performance.now(); try { await r.until((v) => v.session.totals.late > before, 6000 * r.slower, 'the app notices that a solver process stands still') } catch (e) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } throw e }
     const noticedMs = Math.round(performance.now() - began); if (!await sooner(() => !there(pid), 3000 * r.slower)) { process.kill(pid, 'SIGKILL'); throw new Error('the solver process that stood still was not ended') }
     return { noticedMs }
@@ -109,7 +111,8 @@ const steps = {
   },
 
   async 'kill-service'(r, s) {
-    const v = await r.state(); r.expected = true; r.close(); must(await r.host.killService(), 'the service could not be ended'); r.cut(s); const began = performance.now()
+    const v = await r.state(); r.expected = true; r.close(); if (!await r.host.killService()) { r.expected = false; await r.open(); throw r.host.unseen ? new NotTested(r.host.unseen) : new Error('the service could not be ended') }
+    r.cut(s); const began = performance.now()
     await r.host.again(); await r.lives('the service was ended by force'); const ms = Math.round(performance.now() - began), w = await r.state(); must(w.session.state === 'idle', 'after a restart of the service the state is ' + w.session.state)
     await r.kept(s, v, true); await r.begin(s); return { readyMs: ms }
   },

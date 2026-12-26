@@ -2,13 +2,55 @@
 // The parts of the long run (stability.js): its files survive every kind of interruption, its plan contains what it must, its watcher notices
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, WindowsHost } = require('./stability-host.js')
-const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, hostFor, suitable, LinuxHost, WineHost, WindowsHost, EXE } = require('./stability-host.js')
+const { Run, prepare } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js'), REPORT = path.join(__dirname, '../../docs/report/of-stability.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
 const plain = (x) => JSON.parse(JSON.stringify(x))
+
+// ---- the program folder
+
+/** A small program folder: with the app in its folder "app", as in the finished program, or directly in it. without: this file is missing. */
+function tree(name, { inside = 'app', exe = false, without = '' } = {}) {
+  const at = place(name), info = { name: 'EightMax Workbench', version: '1.2.3', milestone: 'x', build: 'b', solver: { file: 'solver/mwcli', version: '5.41', build: 's' } }
+  for (const [rel, text] of [['service/main.js', ''], ['service/config.js', 'module.exports = require(' + JSON.stringify(require.resolve('../../app/service/config.js')) + ')'], ['build.json', JSON.stringify(info)], ['solver/mwcli', 'x']]) if (rel !== without) { const f = path.join(at, inside, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
+  if (exe) fs.writeFileSync(path.join(at, EXE), ''); return at
+}
+const PLAY = { minutes: 1, tables: 1, steps: [] }, everything = (at) => fs.readdirSync(at, { recursive: true }).sort()
+
+test('every form of the program folder is accepted from the beginning to the end', { skip: process.platform !== 'linux' && 'two of these folders are for Linux' }, () => {
+  // what tools/tree.js makes, the folder "app" in it, and the Windows program
+  for (const [name, form, kind] of [['tree', {}, LinuxHost], ['app itself', { inside: '.' }, LinuxHost], ['Windows program', { exe: true }, WineHost]]) {
+    const from = tree(name, form), work = place(name + ' run'); assert.equal(prepare(from, work, PLAY).program.version, '1.2.3'); assert.deepEqual(everything(path.join(work, 'program')), everything(from))
+    const host = hostFor({ program: path.join(work, 'program'), work }); assert.equal(host.constructor, kind, name); assert.equal(host.app, path.join(work, 'program', form.inside || 'app')); assert.ok(fs.existsSync(host.solver))
+  }
+})
+
+test('a wrong folder is refused in plain words before anything is copied or cleared away', () => {
+  const good = tree('good'), none = place('nothing here'), says = (folder, rel) => (e) => e.message.startsWith('This is no program folder: ' + folder + '. There is no ' + path.normalize(rel) + ' in it.')
+  for (const [from, rel] of [[tree('a', { without: 'service/main.js' }), 'app/service/main.js'], [tree('b', { without: 'build.json' }), 'app/build.json'], [tree('c', { inside: '.', without: 'build.json' }), 'build.json'], [none, 'service/main.js']]) {
+    const work = place('run of ' + path.basename(from)), half = path.join(work, 'program', 'half'); assert.throws(() => prepare(from, work, PLAY), says(from, rel)); assert.ok(!fs.existsSync(work)); assert.throws(() => hostFor({ program: from, work }), says(from, rel))
+    // what an earlier start has begun to copy stays, too, until there is something better
+    fs.mkdirSync(path.dirname(half), { recursive: true }); fs.writeFileSync(half, ''); assert.throws(() => prepare(from, work, PLAY), says(from, rel)); assert.ok(fs.existsSync(half))
+  }
+  assert.throws(() => suitable(good, 'win32'), (e) => e.message === 'On Windows the folder with "' + EXE + '" is needed. There is none in ' + good)
+  // The run copies the program into its work folder and empties the place first. One folder inside the other would mean a copy without an end, or no program any more.
+  const outer = place('outer'), inner = tree('outer/program'), before = everything(outer); for (const [program, work] of [[inner, outer], [inner, path.join(inner, 'run')], [good, path.join(good, 'app', 'run')]]) assert.throws(() => prepare(program, work, PLAY), /neither of them can lie in the other one/)
+  assert.deepEqual(everything(outer), before); assert.ok(!fs.existsSync(path.join(good, 'app', 'run')))
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'stability.js'), none, place('never')], { encoding: 'utf8' }); assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /^This is no program folder: .*nothing here\. /); assert.ok(!fs.existsSync(place('never')))
+})
+
+test('without the script that looks for processes in Windows the run does not begin, and says how to get it', () => {
+  // as in the source package, which holds this script as text (tools/release.js)
+  const its = (rel) => place('source/tests/' + rel), script = its('system/processes.ps1'), program = tree('Windows program 2', { exe: true }), work = place('source run'); for (const rel of ['system/stability-host.js', 'system/stability-files.js', 'system/service.js', 'windows/native.js']) { fs.mkdirSync(path.dirname(its(rel)), { recursive: true }); fs.copyFileSync(path.join(__dirname, '..', rel), its(rel)) }
+  const host = require(its('system/stability-host.js')); for (const ask of [() => host.suitable(program, 'win32'), () => new host.WindowsHost({ program, work })]) {
+    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here, and it is not there. It is a part of the source')); fs.writeFileSync(script + '.txt', 'x')
+    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here') && e.message.endsWith('\n  ren "' + script + '.txt" processes.ps1')); fs.renameSync(script + '.txt', script); ask(); fs.rmSync(script)
+  }
+  host.suitable(program, 'linux')      // the Windows program in Wine: there Linux itself is asked
+})
 
 // ---- files
 
@@ -215,8 +257,53 @@ test('whatever goes wrong makes exactly its limit fail, and never the word "pass
 })
 
 test('answers that are late while the solver was held up on purpose are told, but not held against the app', () => {
+  assert.deepEqual(resultOf(checkedRun()).limits, resultOf(goodRun()).limits)
   const x = goodRun(), { at } = x.lines.find((l) => l.t === 'step' && l.kind === 'freeze-solver'); for (let i = 0; i < 500; i++) x.checked[1].notes.push({ code: 'late:late', time: at + 1, table: 1 })
   const r = resultOf(x); assert.deepEqual(failed(r), []); assert.deepEqual(r.late, { unasked: 0, onPurpose: 500 }); assert.equal(r.shareInTime.withoutFaults, '100 %'); assert.notEqual(r.shareInTime.withAll, '100 %'); assert.match(r.limits.find((l) => l.id === 'time').value, /^100 %; 0 late answers, and 500 more while something was done to the app on purpose$/)
+})
+
+/** The same run, checked by the present version of audit.js: it also says which decisions a table had to wait for longer than the limit, and which never came. */
+function checkedRun() { const x = goodRun(); for (const r of x.checked) { r.counts.never = 0; r.waits = { slow: [], never: [] } } return x }
+/** One more decision of a session that took so long, or one that never came. to: when it was over. */
+const waited = (x, n, to, ms, never = false) => {
+  const r = x.checked[n], item = { table: 2, hand: 7, from: to - ms, to, ms, tries: 1 + Math.ceil(ms / 1500) }; r.counts.late += Math.floor(ms / 1500); if (never) { r.counts.never++; r.waits.never.push({ ...item, atLeast: true }); return }
+  const times = new Times(r.times); times.add(ms); r.times = times.toJSON(); r.counts.decisions++; r.waits.slow.push(item)
+}
+
+test('decisions that took longer than the limit, those that never came and answers that were thrown away: each has its own number', () => {
+  const x = checkedRun(), end = x.lines.at(-1).at, all = x.checked.length * 10000, time = (r) => r.limits.find((l) => l.id === 'time'), late = (n) => { for (let i = 0; i < n; i++) x.checked[1].notes.push({ code: 'late:late', time: end + 5000, table: 2 }) }
+  // a hundred answers came too late, but all for one decision: that is one decision which was not in time, and its whole time is the longest one
+  late(100); waited(x, 1, end, 154900); let r = resultOf(x); assert.deepEqual(failed(r), []); assert.deepEqual([r.over, r.never, r.late, r.decisionTimes.max, r.decisionTimes.over, 'lastTryOnly' in r.decisionTimes], [{ unasked: 1, onPurpose: 0 }, { unasked: 0, onPurpose: 0 }, { unasked: 100, onPurpose: 0 }, 154900, 1, false])
+  assert.equal(time(r).value, Math.floor(all / (all + 1) * 1e5) / 1e3 + ' %; 1 decision took longer; 100 late answers, and 0 more while something was done to the app on purpose'); assert.deepEqual([r.games[1].over, r.games[1].never, r.games[0].over], [1, 0, 0])
+  assert.match(told(r), /longest 154,900; longer than 1,500 ms: 1, never came: 0; answers that came too late and were not used: 100\nwaited long: game1 \| table 2 \| hand 7 \| 154,900 ms \| 105 tries\n/)
+  // one single answer came too late and the decision never came: exactly as long as the limit, and still nothing that was done on purpose
+  { const y = checkedRun(); waited(y, 0, end, 1500, true); assert.deepEqual([resultOf(y).never, resultOf(y).longestWaits[0].onPurpose], [{ unasked: 1, onPurpose: 0 }, false]) }
+  // at most one of a thousand may be longer or never come
+  waited(x, 0, end, 4500, true); r = resultOf(x); assert.deepEqual([r.never.unasked, r.decisions], [1, all + 1]); assert.match(time(r).value, /; 1 decision took longer; 1 decision never came; 100 late/); assert.match(told(r), /game0 \| table 2 \| hand 7 \| at least 4,500 ms \| never came/)
+  for (const never of [false, true]) { const y = checkedRun(), most = all / 1000; for (let i = 0; i < most; i++) waited(y, 2, end, 1600, never); assert.equal(time(resultOf(y)).verdict, 'passed'); for (let i = 0; i < 2; i++) waited(y, 2, end, 1600, never); assert.deepEqual(failed(resultOf(y)), ['time']) }
+  // what an older version has checked: there nobody knows for how many decisions the late answers came, and the times are those of the last tries
+  const old = resultOf(goodRun()); assert.equal(old.decisionTimes.lastTryOnly, all); assert.ok(told(old).includes('\nof ' + all.toLocaleString('en-US') + ' decisions an older version has recorded only how long the last try took'))
+})
+
+test('the stability report tells the same numbers, and says what is not known about an older run', { skip: !fs.existsSync(REPORT) && 'the source package has no docs/report' }, () => {
+  const { stability: report } = require(REPORT), x = checkedRun(), end = x.lines.at(-1).at, old = resultOf(goodRun()); let r; for (let i = 0; i < 100; i++) x.checked[1].notes.push({ code: 'late:late', time: end + 5000, table: 2 }); waited(x, 1, end, 154900); waited(x, 0, end, 4500, true)
+  x.checked[0].seen = { street: { flop: 1 }, action: { call: 1 }, solver: { 5.41: 1 }, aim: { chips: 1 }, adapted: 1 }; r = resultOf(x); const tables = report([{ name: 'New', result: r, samples: [] }, { name: 'Old', result: old, samples: [] }]), rows = Object.fromEntries([...tables['table.stability.numbers'].matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row]) => [...row.matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/gs)].map((c) => c[1])).filter((c) => c.length === 3).map(([k, ...v]) => [k, v]))
+  assert.deepEqual([rows['What was measured'], rows.Longest, rows['Decisions longer than 1,500 ms'], rows['Decisions that never came after a late answer'], rows['Late answers, thrown away and asked again']], [['the whole decision', 'only the last try of each decision'], ['154,900 ms', '1,199 ms'], ['1', 'not known'], ['1', '0'], ['100', '0']])
+})
+
+test('a decision that took long because of what was done on purpose: only when the solver was disturbed at that time, and nearly all of the wait lies in it', () => {
+  const step = (x, kind) => { const from = x.lines.find((l) => l.t === 'step' && l.kind === kind).at; return { from, to: x.lines.find((l) => l.t === 'stepped' && l.at > from).at } }
+  for (const [kind, before, after, own] of [['freeze-solver', 100, 1000, true], ['freeze-solver', 1400, 1000, true], ['freeze-solver', 6000, 1000, false], ['lie', 100, 1900, true], ['kill-solver', 100, 1900, true], ['pause', 100, 1900, false], ['burst', 100, 1900, false], ['stop', 100, 1900, false]]) for (const never of [false, true]) {
+    const x = checkedRun(), { from } = step(x, kind); waited(x, 1, from + after, before + after + 700, never); Object.assign(x.checked[1].waits[never ? 'never' : 'slow'][0], { from: from - before }); const r = resultOf(x), name = never ? 'never' : 'over', other = never ? 'over' : 'never', where = kind + ' ' + before
+    assert.deepEqual([r[name], r[other]], [{ unasked: own ? 0 : 1, onPurpose: own ? 1 : 0 }, { unasked: 0, onPurpose: 0 }], where); assert.equal(r.shareInTime.withoutFaults === '100 %', own, where); assert.notEqual(r.shareInTime.withAll, '100 %'); assert.equal(r.longestWaits[0].onPurpose, own)
+  }
+  // more slow decisions than the check has written down one by one: the rest counts as not on purpose
+  const x = checkedRun(); for (let i = 0; i < 5; i++) waited(x, 1, step(x, 'freeze-solver').from + 1000, 1600); x.checked[1].waits.slow.length = 2; assert.deepEqual(resultOf(x).over, { unasked: 3, onPurpose: 2 })
+})
+
+test('the app says that the PC was asleep: that is no fault when the whole computer stood still, and one when only the app did', () => {
+  const x = checkedRun(), at = x.lines.find((l) => l.t === 'sample' && l.n === 1).at, note = { code: 'asleep', time: at + 300, table: 1 }; x.checked[1].notes.push(note); assert.deepEqual(failed(resultOf(x)), ['unasked'])
+  x.lines.splice(x.lines.findIndex((l) => l.at > at), 0, { t: 'gap', at, ms: 60000 }); assert.deepEqual(failed(resultOf(x)), []); note.time = at - 61000; assert.deepEqual(failed(resultOf(x)), ['unasked'])
 })
 
 test('what could not be tried says "not tested", and an unfinished run is not a passed one', () => {
@@ -291,6 +378,21 @@ test('in Windows one PowerShell program answers the questions about processes; o
     const seen = await host.processes(); assert.deepEqual([seen.service.pid, seen.service.memoryMB, seen.service.ownMB, seen.launcher.pid, seen.solvers], [1, 100, 1.5, 2, { count: 2, memoryMB: 42 }])
     fs.writeFileSync(heard + '.end', ''); assert.deepEqual(await host.processes(), { service: null, launcher: null, solvers: null }, 'nothing is made up'); assert.equal((await host.processes()).service.pid, 1); await host.leave(); for (let i = 0; i < 100 && said().at(-1) !== 'ends'; i++) await new Promise((r) => setTimeout(r, 50))
     const start = 'starts processes.ps1 for ' + program; assert.deepEqual(said(), [start, '1 end-solver', '2 freeze-solver', '3 freeze-solver', '4 freeze-solver', '5 list', '6 list', start, '7 list', 'ends'])
+  } finally { if (before === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = before }
+})
+
+test('in Windows: when nobody can look for processes, that is the reason that is told, and not that there was no solver process', { skip: process.platform !== 'linux' && 'its stand-in is a script for Linux' }, async () => {
+  const root = place('pc 2'), shell = path.join(root, 'System32/WindowsPowerShell/v1.0/powershell.exe'), work = place('pc 2 work'), program = tree('Windows program 3', { exe: true }), log = []; fs.mkdirSync(path.dirname(shell), { recursive: true }); fs.mkdirSync(work)
+  const before = process.env.SystemRoot, is = (text) => { fs.rmSync(shell, { force: true }); if (text) fs.writeFileSync(shell, text, { mode: 0o755 }) }; process.env.SystemRoot = root
+  try {
+    const host = new WindowsHost({ program, work }), r = { host, slower: 1, state: async () => ({ session: { totals: { late: 0, refused: 0 } } }), close: () => log.push('close'), open: async () => { log.push('open') }, cut: () => log.push('cut') }
+    const reason = async (...kinds) => { for (const kind of kinds) await assert.rejects(steps[kind](r, {}), (e) => { assert.ok(e instanceof NotTested, kind + ': ' + e.message); r.why = e.message; return true }); return r.why }, all = ['kill-solver', 'freeze-solver', 'kill-service']
+    for (const kind of all) assert.equal(await reason(kind), 'PowerShell, which looks for the processes, did not start (ENOENT)', kind); assert.deepEqual([log, r.expected], [['close', 'open'], false], 'the dashboard is open again, and what ends now has ended by itself')
+    is('#!/bin/sh\nexit 1\n'); for (const kind of all) assert.equal(await reason(kind), 'the script that looks for the processes ended by itself (code 1)', kind)
+    is('#!/bin/sh\nexec sleep 20\n'); host.patience = 200; assert.equal(await reason('kill-solver'), 'the script that looks for the processes gave no answer in 0.2 seconds'); await host.leave()
+    // one that answers: then it is true that there was none, and a service that cannot be ended is a fault
+    const eyes = new WindowsHost({ program, work }); r.host = eyes; is('#!' + process.execPath + "\nrequire('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const [id, what] = l.split(' '); console.log(JSON.stringify({ id: Number(id), ...(what === 'list' ? { processes: [] } : { ended: 0, frozen: 0 }) })) })\n")
+    assert.equal(await reason('kill-solver', 'freeze-solver'), 'no solver process could be caught while it was calculating'); await assert.rejects(steps['kill-service'](r, {}), (e) => !(e instanceof NotTested) && /the service could not be ended/.test(e.message)); await eyes.leave()
   } finally { if (before === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = before }
 })
 

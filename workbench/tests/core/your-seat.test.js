@@ -118,7 +118,7 @@ test('the time the user takes is in no statistics', async () => {
   const { s, history } = await sit(() => ({ delay: 2 }), { speed: 'max' })
   for (let i = 0; i < 6; i++) { await myTurn(s); await sleep(120); move(s, 'fold'); await until(() => at(s).status !== 'your-turn') }
   await myTurn(s); const { count, max } = s.latency, others = at(s).actions.filter((a) => a.seat).length; s.stop()
-  const mine = history.decisions.filter((d) => d.by === 'you'), theirs = history.decisions.filter((d) => d.by === 'solver'); assert.ok(mine.length >= 6 && mine.every((d) => d.ms === null && d.solverMs === null && d.waitMs === null && d.mode === '5.41')); assert.ok(theirs.every((d) => d.ms > 0))
+  const mine = history.decisions.filter((d) => d.by === 'you'), theirs = history.decisions.filter((d) => d.by === 'solver'); assert.ok(mine.length >= 6 && mine.every((d) => d.ms === null && d.tries === null && d.lastMs === null && d.solverMs === null && d.waitMs === null && d.mode === '5.41')); assert.ok(theirs.every((d) => d.ms > 0))
   assert.ok(others > 0); assert.equal(count, theirs.length, 'the times of the others are counted when the hand is over'); assert.ok(max < 110, 'the slowest took ' + max); assert.ok(history.hands.every((h) => h.actions.every((a) => (a.ms === null) === (a.seat === 0))))
   assert.equal(s.view().session.totals.confirmed, s.view().session.totals.decisions)
 })

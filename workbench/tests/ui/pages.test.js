@@ -7,8 +7,8 @@ const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((lis
 
 ui('Performance: the numbers, the limit, the charts and the same numbers as a table', { scene: 'playing', tables: 4 }, async (d) => {
   await d.tab('performance'); const p = d.f.state().performance
-  await d.says('.chart', 'From the question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and counted under Too late. Then the solver is asked again, and the time starts anew.')
-  assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /of \d+ answers, limit 1,500 ms/)
+  await d.says('.chart', 'From the first question to the solver until the action is confirmed. An answer later than 1,500 ms is thrown away and the solver is asked again. The time goes on through all tries. It stands still only while play does.')
+  assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()).map(plain), [whole(p.latency.p50) + ' ms', whole(p.latency.p95) + ' ms', whole(p.latency.max) + ' ms', '0']); assert.match(await d.text('.tile >> nth=3'), /^Over 1,500 ms 0 of \d+ decisions?$/)
   assert.equal(await d.page.locator('.chart').count(), 4); assert.equal(await d.page.locator('.limit').count(), 1); assert.equal(await d.page.locator('.plot text', { hasText: 'Limit 1,500 ms' }).count(), 1)
   assert.deepEqual((await d.page.locator('.legend li').allInnerTexts()).map(plain), ['Typical ' + whole(p.series.p50.at(-1)) + ' ms', '95 of 100 are faster ' + whole(p.series.p95.at(-1)) + ' ms'])
   // the line really shows the numbers: its last point stands at the right height between the lines for 0 and 1,500
@@ -25,14 +25,16 @@ ui('Performance: the numbers, the limit, the charts and the same numbers as a ta
 })
 
 ui('Performance: answers that came too late are counted, here and in the line on top', { scene: 'held', tables: 4 }, async (d) => {
-  const { count, over } = d.f.state().performance.latency; assert.equal(over, 3); await d.says('#s-time', /, 3 too late$/); await d.tab('performance')
-  assert.equal(await d.text('.tile >> nth=3 >> b'), '3'); assert.match(plain(await d.text('.tile >> nth=3')), new RegExp('of ' + whole(count + 3) + ' answers, limit 1,500 ms')); assert.equal((await rows(d.page, '.perf-main .panel')).map((r) => r[5]).join(), '0,0,3,0')
+  // three answers to one question that no answer came to in time: no decision took longer than the limit, and what was thrown away has its own number
+  const { count, over, late } = d.f.state().performance.latency; assert.deepEqual([over, late], [0, 3]); await d.says('#s-time', /, 3 late$/); await d.tab('performance')
+  assert.equal(await d.text('.tile >> nth=3 >> b'), '0'); assert.equal(await d.text('.tile >> nth=3'), 'Over 1,500 ms 0 of ' + whole(count) + (count === 1 ? ' decision' : ' decisions') + '; 3 late answers thrown away'); assert.equal((await rows(d.page, '.perf-main .panel')).map((r) => r[5]).join(), '0,0,3,0')
 })
 
 ui('Performance: nothing measured yet, no graphics card, values above the limit', { scene: 'idle' }, async (d) => {
   await d.tab('performance'); assert.deepEqual((await d.page.locator('.tile b').allInnerTexts()), ['–', '–', '–', '–']); await d.says('.chart .chart-empty', 'Nothing measured yet.'); await d.says('.perf-main', 'The numbers of each table appear here while tables are open.')
   await d.scene('no-gpu', { tables: 2 }); await d.says('.perf-side .chart:nth-child(3)', 'That needs an NVIDIA card and its driver'); assert.equal(await d.page.locator('.perf-side .chart:nth-child(3) .plot-box').isVisible(), false); await d.says('#s-pc', 'graphics not measured')
-  d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.totals.late++; d.f.push(); await d.says('#s-time', '1 too late'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
+  // a decision after two late answers: its whole time is the slowest one
+  d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.totals.late += 2; d.f.timing.add(5230); d.f.push(); await d.says('#s-time', 'slowest 5,230 ms, 2 late'); assert.equal(await d.text('.tile >> nth=2 >> b'), '5,230 ms'); assert.equal(await d.text('.tile >> nth=3'), 'Over 1,500 ms 1 of ' + whole(d.f.timing.count) + ' decisions; 2 late answers thrown away'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
   assert.equal(await d.page.evaluate(() => { const c = document.querySelector('.chart .plot'), box = c.getBoundingClientRect(); return [...c.querySelectorAll('.line')].every((l) => { const r = l.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom }) }), true); assert.equal(await d.page.locator('.limit').count(), 1)
 })
 
@@ -46,7 +48,7 @@ ui('Performance: whose times these are, as soon as it is not the newest solver a
 ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
   const session = d.f.timing.view().p50, tiles = async () => (await d.page.locator('.tile b').allInnerTexts()).map(plain), TEST = 'The test of this PC is running. These four numbers belong to the test.', LIST = 'These numbers belong to the last session, not to the test.'
   await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. The number of its cards is \\d+\\.$'))
-  await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '1,488 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
+  await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '3,120 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
   // the test is over: every number belongs to the session again, and nobody says anything else
   d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('.tile:nth-child(3)', 'in this session'); assert.equal((await tiles())[0], whole(session) + ' ms'); assert.equal(await d.page.locator('#p-performance', { hasText: /test/ }).locator('text=/belong to/').locator('visible=true').count(), 0)
   // a test without a session before it
@@ -229,7 +231,7 @@ ui('Test this PC: quick and long, progress, cancel, result table, file with the 
   await d.page.click('#pc-long'); await d.says('#pc-text', 'Step 1 of 7: checking the solver.'); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/check/run', query: {}, body: { length: 'long' } }); assert.equal(await d.$('pc-quick').isVisible(), false); await d.says('#s-play', 'Testing this PC'); await d.page.waitForFunction(() => document.getElementById('pc-progress').value >= 25)
   await d.page.click('#pc-cancel'); await d.says('#pc-result', 'You cancelled the test. No report was saved.'); assert.equal(await d.$('pc-save').isVisible(), false)
   await d.page.click('#pc-quick'); await d.says('#pc-result', 'Passed. This PC plays 10 tables at full speed without problems.')
-  const r = d.f.check.result.rows, list = await rows(d.page, '#pc-result'); assert.deepEqual(list, r.map((x) => [String(x.tables), whole(x.decisions), whole(x.p50) + ' ms', whole(x.p95) + ' ms', whole(x.max) + ' ms', '0', x.cpu + '%', 'passed']))
+  const r = d.f.check.result.rows, list = await rows(d.page, '#pc-result'); assert.deepEqual(list, r.map((x) => [String(x.tables), whole(x.decisions), whole(x.p50) + ' ms', whole(x.p95) + ' ms', whole(x.max) + ' ms', '0', '0', x.cpu + '%', 'passed']))
   const wait = d.page.waitForEvent('download'); await d.page.click('#pc-save'); const file = await wait; assert.equal(file.suggestedFilename(), 'EightMax-PC-test.json'); assert.equal(JSON.parse(fs.readFileSync(await file.path(), 'utf8')).recommended, 10)
   await d.scene('check-problem'); await d.says('#pc-result', 'This PC plays up to 4 tables well at full speed.'); const bad = await rows(d.page, '#pc-result'); assert.deepEqual(bad.map((x) => x[0] + ' ' + x.at(-1)), ['1 passed', '2 passed', '4 passed', '6 problem', 'Too many decisions took longer than 1.5 seconds. Too many decisions took longer than 1.5 seconds.', '8 problem', 'Table 3 was stopped because the solver was too slow three times in a row. Table 3 was stopped because the solver was too slow three times in a row.', '10 not played', 'Not played, because 8 tables could not be opened. Not played, because 8 tables could not be opened.', '4 for 30 min passed'])
   await d.scene('playing', { tables: 2 }); assert.deepEqual([await d.$('pc-quick').isDisabled(), await d.$('pc-long').isDisabled()], [true, true]); await d.says('#pc-hint', 'Press Stop first. The test needs the whole PC.')
@@ -244,10 +246,12 @@ ui('Test this PC for four hours: it can be interrupted, goes on when the user sa
   await d.page.click('#pc-quick'); await d.says('#pc-result', 'Passed. This PC plays 10 tables at full speed without problems.'); assert.equal(await sees(), 'quick long kept go-on end save'); assert.equal(await d.page.locator('#pc-result .long-part').count(), 0)
   await d.page.click('#pc-go-on'); await d.says('#pc-text', 'Step'); assert.deepEqual(sent(), ['POST /api/check/run', { length: 'hours', goOn: true }]); assert.equal(await d.$('pc-kept').isVisible(), false); await d.says('#pc-result', '10 tables also went well for 4 hours.'); assert.equal(await sees(), 'quick long hours save')
   const h = d.f.check.result.hours, list = Object.fromEntries(await d.page.evaluate(() => [...document.querySelectorAll('#pc-result .long-part tbody tr')].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim())))), table = await rows(d.page, '#pc-result .scroll:not(.long-part)'); assert.match(table.at(-1)[0], /^10 for 4 h$/)
-  assert.deepEqual([list.Played, list['Hands and decisions'], list['Time of a decision'], list['95 and 99 of 100 within'], list.Slowest, list['Too late'], list['Graphics card'], list['Memory of the program'], list['Carried out twice'], list['Tried on purpose'], list.Interrupted],
-    ['4 h with 10 tables', whole(h.hands) + ' and ' + whole(h.decisions), 'half within 117 ms, average 131 ms', '236 ms and 341 ms', whole(h.max) + ' ms', '12, none of them was used; 99.998% came in time', '3% on average, highest 9%', '142 MB at the beginning, 152 MB at the end', '0 times', '96 times, 0 times with a problem', '1 time']); await d.clean('the numbers of four hours')
+  assert.deepEqual([list.Played, list['Hands and decisions'], list['Time of a decision'], list['95 and 99 of 100 within'], list.Slowest, list['Over 1,500 ms'], list['Late answers'], list['Graphics card'], list['Memory of the program'], list['Carried out twice'], list['Tried on purpose'], list.Interrupted],
+    ['4 h with 10 tables', whole(h.hands) + ' and ' + whole(h.decisions), 'half within 117 ms, average 131 ms', '236 ms and 341 ms', whole(h.max) + ' ms', '11 decisions, and 1 never came; 99.998% were in time', '12, none of them was used', '3% on average, highest 9%', '142 MB at the beginning, 152 MB at the end', '0 times', '96 times, 0 times with a problem', '1 time']); await d.clean('the numbers of four hours')
   // of another version: it can only be ended. And while tables play it cannot go on.
   await d.scene('check-unfinished-old'); assert.equal(await sees(), 'quick long kept end'); await d.page.click('#pc-end'); await d.says('#pc-result', 'also went well for 4 hours'); assert.deepEqual(sent(), ['POST /api/check/end', {}]); assert.equal(await sees(), 'quick long hours save')
+  // a version that wrote down only the last try of a decision began the test: nobody can say how many decisions took longer than the limit
+  d.f.patch = (s) => { const c = s.check; return { ...s, check: { ...c, result: { ...c.result, hours: { ...c.result.hours, over: null, lastTryOnly: 900 } } } } }; d.f.push(); await d.says('#pc-result .long-part', /Over 1,500 ms not known, an older version began this test Late answers 12, none of them was used/); d.f.patch = null; d.f.push()
   // a file that another program holds: nothing can be done with it at the moment. And a finished test whose report could not be written can only be saved once more
   await d.scene('check-unfinished-shut'); await d.says('#pc-kept-text', 'its file cannot be opened at the moment.'); assert.equal(await sees(), 'quick long kept'); await d.clean('a file that is held')
   await d.scene('check-hours-unsaved'); await d.says('#pc-result', 'What was measured is kept, so you can try again.'); await d.says('#pc-kept-text', 'its report is not on the disk yet.'); assert.equal(await sees(), 'quick long kept end save'); await d.clean('a report that could not be saved')
@@ -342,15 +346,15 @@ ui('Help: the manual opens, the version is shown, the words are explained', { sc
 })
 
 ui('answers that came too late are told also when no decision has been played yet', { scene: 'playing', tables: 1 }, async (d) => {
-  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 3, p50: null, p95: null, max: null } } }; d.f.push()
-  await d.says('#s-time', '3 too late'); assert.doesNotMatch(await d.text('#s-time'), /no decisions yet/); assert.equal(await d.page.locator('#s-time .mark').getAttribute('data-mark'), 'warn')
-  await d.tab('performance'); assert.equal(await d.text('.tile >> nth=3 >> b'), '3'); assert.match(await d.text('.tile >> nth=3'), /of 3 answers, limit 1,500 ms/)
-  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, p50: null, p95: null, max: null } } }; d.f.push(); await d.says('#s-time', 'no decisions yet'); await d.says('.tile:nth-child(4)', 'the limit is 1,500 ms')
+  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, late: 3, p50: null, p95: null, max: null } } }; d.f.push()
+  await d.says('#s-time', '3 late'); assert.doesNotMatch(await d.text('#s-time'), /no decisions yet/); assert.equal(await d.page.locator('#s-time .mark').getAttribute('data-mark'), 'warn')
+  await d.tab('performance'); assert.equal(await d.text('.tile >> nth=3'), 'Over 1,500 ms – the limit for a decision; 3 late answers thrown away')
+  d.f.patch = (s) => { s.performance = { ...s.performance, latency: { count: 0, over: 0, late: 0, p50: null, p95: null, max: null } } }; d.f.push(); await d.says('#s-time', 'no decisions yet'); await d.page.waitForFunction(() => document.querySelector('.tile:nth-child(4) .hint').textContent === 'the limit for a decision')
 })
 
 ui('Performance: the numbers of the bot are told apart from those of the simulator', { scene: 'platform-playing' }, async (d) => {
   await d.tab('performance'); const s = d.f.state().platform.table.stats; assert.ok(s.decisions > 1)
-  await d.says('#p-performance', `Your bot at Open Poker: ${s.decisions} decisions, typical ${s.p50} ms, 95 of 100 under ${s.p95} ms, ${s.late} too late. The numbers below belong to the simulator.`); await d.clean('with a line about the bot')
+  await d.says('#p-performance', `Your bot at Open Poker: ${s.decisions} decisions, typical ${s.p50} ms, 95 of 100 under ${s.p95} ms, ${s.late} late answer${s.late === 1 ? '' : 's'}. The numbers below belong to the simulator.`); await d.clean('with a line about the bot')
   await d.scene('playing', { tables: 2 }); assert.doesNotMatch(await d.text('#p-performance'), /Your bot at/)
 })
 

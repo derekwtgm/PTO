@@ -73,7 +73,7 @@ async function watch(p, seconds, chips) {
     const v = await p.state(); seen.states++; const t = v.session.totals; assert.equal(t.confirmed, t.decisions); assert.equal(t.refused, 0); assert.equal(v.session.state, 'running')
     for (const g of v.tables) {
       seen.tables++; assert.equal(g.held, null, 'table ' + g.id + ': ' + JSON.stringify(g.held)); assert.equal(g.seats.reduce((n, s) => n + s.stack + (g.actor >= 0 ? s.total : 0), 0), chips * g.seats.length, 'chips at table ' + g.id)
-      const cards = [...g.board, ...g.seats.flatMap((s) => s.cards)]; assert.equal(new Set(cards).size, cards.length); if (g.decision) assert.ok(g.decision.ms <= 1500); if (last.has(g.id)) assert.ok(g.stats.decisions >= last.get(g.id)); last.set(g.id, g.stats.decisions)
+      const cards = [...g.board, ...g.seats.flatMap((s) => s.cards)]; assert.equal(new Set(cards).size, cards.length); if (g.decision) assert.ok(g.decision.lastMs <= 1500 && g.decision.ms >= g.decision.lastMs); if (last.has(g.id)) assert.ok(g.stats.decisions >= last.get(g.id)); last.set(g.id, g.stats.decisions)
     }
     await wait(150)
   }

@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { SERVICE, folder, until, wait, processes } = require('./helpers.js')
 const { Monitor, parseSmi, smiPlaces, GPU_TEXT } = require(path.join(SERVICE, 'monitor.js'))
 
-const latency = { count: 0, last: null, p50: null, p95: null, max: null, over: 0, limit: 1500 }, all = []
+const latency = { count: 0, last: null, p50: null, p95: null, max: null, over: 0, late: 0, limit: 1500 }, all = []
 function make(script, times = {}) {
   const log = [], file = path.join(folder('smi'), 'nvidia-smi')
   if (script) fs.writeFileSync(file, '#!/bin/sh\n' + script, { mode: 0o755 })
@@ -35,12 +35,12 @@ test('processor and memory look plausible, the series keep 150 points', async ()
 
 test('decision times appear only for samples with new decisions', () => {
   const m = make(null), one = {}, other = {}; let now = { of: one, ...latency, recent: [] }; m.latency = () => now
-  m.sample(); now = { ...now, count: 3, last: 100.4, p50: 90.2, p95: 200, max: 200, recent: [90, 200, 100.4] }; m.sample(); m.sample(); now = { ...now, count: 4, recent: [90, 200, 100, 300] }; m.sample()
+  m.sample(); now = { ...now, count: 3, last: 100.4, p50: 90.2, p95: 200, max: 200, over: 2, late: 5, recent: [90, 200, 100.4] }; m.sample(); m.sample(); now = { ...now, count: 4, recent: [90, 200, 100, 300] }; m.sample()
   now = { ...now, count: 1, recent: [50] }; m.sample()                                      // the same session started again
   now = { ...now, of: other, count: 900, recent: new Array(900).fill(700) }; m.sample()     // another session: its old decisions are not new
   now = { ...now, count: 901, recent: [...new Array(900).fill(700), 20] }; m.sample()
   assert.deepEqual(m.series.p50, [null, 100, null, 300, 50, null, 20]); assert.deepEqual(m.series.p95, [null, 200, null, 300, 50, null, 20])
-  assert.deepEqual(m.view().latency, { ...latency, count: 901, last: 100, p50: 90, p95: 200, max: 200 })
+  assert.deepEqual(m.view().latency, { ...latency, count: 901, last: 100, p50: 90, p95: 200, max: 200, over: 2, late: 5 })
 })
 
 test('a graphics card that reports', async () => {

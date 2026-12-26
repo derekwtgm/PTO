@@ -268,10 +268,25 @@ Refusal codes: `used stale expired wrong-table wrong-seat not-playing bad-reply 
 from its error output stands in the log and in the text of the event.
 
 A late or failed solver answer is retried with a new ticket at most twice, then only that table is held, with a
-reason and a `Try again` button. Other tables go on. The time of a decision (`ms`) runs from the last question to the
-confirmed action; late answers before it are counted, not added. If the solver program is missing or blocked, the whole
+reason and a `Try again` button. Other tables go on. If the solver program is missing or blocked, the whole
 session pauses, and each time this happens, also right after the start, the launcher is asked once to check the files
 (`check-files`), so that the page can say what happened to them. Files can be repaired as often as it takes. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
+
+**The time of a decision** (`ms`) is how long its table had to wait for it: from the first question to the solver until the action was checked and carried out, through all tries (answers that came
+too late or were refused, solver processes that ended), waiting for a free place at the solver included. So it can be longer than 1,500 ms, although no answer older than that is ever played.
+The clock stands still while play stands still for another reason. What the table had waited before still counts, and when play goes on the clock goes on:
+
+- from Pause until Resume, whoever pressed it: the user, the closed dashboard, the solver program that is missing or blocked, a failed or too slow step of the opening check, the last table that is put on hold;
+- while the table is on hold, after `Hold` or after three answers in a row that could not be used, until it plays again;
+- while the PC sleeps. An answer that is overdue by more than 10 seconds shows it. This try counts with its 1,500 ms, the rest is left out, and the event `asleep` says how much that was.
+
+Stop, emergency stop and a hand that is dealt anew end a decision without an action; then it has no time and is in no statistics. The turns of the user have no time, and what a finished hand says about the players (4.10) is no decision.
+
+`tries` is 1 plus the number of answers that could not be used. A question that a pause or a hold took back is no try. `lastMs` is the time of the last question alone, the one that brought the action, and
+never above 1,500: that is what the ticket looks at. `solverMs` and `waitMs` belong to this last question too.
+
+Two numbers with different meanings: `over` counts the decisions with `ms` above 1,500, `late` the answers that came too late and were thrown away. One decision can have many late answers.
+Before 6.14 was finished `ms` was the time of the last question only. Such a record has no `tries`. How long its table really waited is not known, and every evaluation says so instead of counting it as fast.
 
 ### 4.3 Session states
 
@@ -460,20 +475,21 @@ are removed first, and only files with such names.
  "trust":{"z":1.5,"least":12},                                          // only in a game with a seat of the user: how soon the solver adjusted in it; a review counts with the same
  "seen":{"<seat>":[141 numbers]}}                                       // and what was known about the players before this hand (4.10)
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
- "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
+ "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","tries","lastMs","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
  "method","gap","adapted":[seat],"risk":only with prizes,"style":"wild",      // only with 5.41 (4.1); style: only for a practice opponent
  "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake. "counts": what of the loss counts, where that is less (4.6)
 ```
 
-`value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
+`value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the times and `tries` are `null` (4.2 says what they are); the solver's
 numbers come from the review (4.6), and when that failed `samples` is 0, `value`, `best` and `loss` are `null` and `choices` is empty.
-The decisions of a hand come before its `hand` line. (On a bot platform the last one can come after it.) Records of 6.12 and 6.13 lack the newer fields and stay readable.
+The decisions of a hand come before its `hand` line. (On a bot platform the last one can come after it.) Records of 6.12 and 6.13 lack the newer fields and stay readable; one without `tries` has in `ms` only the time of the last try.
+In the last line `decisionTimes` is `{count, p50, p95, max, last, over, late, limit}` as in `s.latency`; one without `late` was written by an older version, and there `over` counts the late answers.
 
 Events of the core (`code`): `checked`, `stopped`, `emergency`, `paused:<reason>`, `resumed`, `held:<reason>`, `released`, `tournament`, `chips` (4.7), `late:<code>` and `refused:<code>` (a question that
-brought no action), `unread:<code>` (4.10); on a bot platform also `old-way:<code>`: one version could not help, so an older one was asked.
+brought no action), `asleep` (4.2), `unread:<code>` (4.10); on a bot platform also `old-way:<code>`: one version could not help, so an older one was asked.
 
-The table of all decisions (CSV) ends with seven columns that only 5.41 fills: `Calculation` (`hands played to their end`, `river solved`, `exact`, `only one choice`, `none` for a practice opponent), `Standard error`, `Distance from the solution (% of pot)`,
+The table of all decisions (CSV) ends with seven columns that only 5.41 fills, and with `Tries` (empty when only the time of the last try was written down): `Calculation` (`hands played to their end`, `river solved`, `exact`, `only one choice`, `none` for a practice opponent), `Standard error`, `Distance from the solution (% of pot)`,
 `In the learned strategy (%)`, `Adjusted to seats` (numbers from 1), `Risk with prizes`, `Practice opponent`.
 
 A line is written whole or not at all. What cannot be written waits in
@@ -528,7 +544,7 @@ s.on('hand', fn)                                     // a hand is finished and i
 s.view()                                             // {session, tables} as in section 6
 s.summary()                                          // {totals, playedMs, decisionTimes, audited} of the whole session: "summary" of the download, last line of the file; audited: with a game that goes on also its earlier hands
 s.on('change', fn)                                   // something visible changed (may fire often; the shell coalesces)
-s.latency                                            // {count, last, p50, p95, max, over, limit:1500, recent:[…]}   over: answers after the limit, never played
+s.latency                                            // {count, last, p50, p95, max, over, late, limit:1500, recent:[…]}   over: decisions above the limit with all their tries; late: answers after the limit, never played (4.2)
 s.playing                                            // true in checking/running
 ```
 
@@ -572,7 +588,7 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"\|"hours", goOn}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
-| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides. The file is deleted only when the report is safely on the disk. Until then the test stays unfinished, also one that was played to its end, and the user can try again. Only a missing file means that there is no such test: one that cannot be opened is told (`canEnd`), tried again every few seconds and never written over, and what a new test finds there but cannot use it keeps as `pc-test-not-finished.earlier.json` |
+| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides. The file is deleted only when the report is safely on the disk. Until then the test stays unfinished, also one that was played to its end, and the user can try again. Only a missing file means that there is no such test: one that cannot be opened is told (`canEnd`), tried again every few seconds and never written over, and what a new test finds there but cannot use it keeps as `pc-test-not-finished.earlier.json`. Its times are those of whole decisions (4.2), `never` counts decisions that had late answers when their game was ended. A test that an older version began goes on, but of its first part only the last tries are known: then `over` is `null`, and `lastTryOnly` says how many decisions that are |
 | `POST /api/diagnostics/run` | run the checks again |
 | `POST /api/files/check` `repair` | through the launcher |
 | `POST /api/open` `{what:"logs"\|"reports"\|"manual"\|"windows-security"}` | through the launcher |
@@ -610,7 +626,7 @@ it could take a press of Pause or Emergency stop with it.
   "performance": {
     "cpu":{"percent","name","threads"}, "memory":{"percent","usedMB","totalMB","appMB"},
     "gpu":{"available":true,"name","percent","memoryUsedMB","memoryTotalMB","temperatureC"} | {"available":false,"text"},
-    "latency":{"count","last","p50","p95","max","over","limit":1500},
+    "latency":{"count","last","p50","p95","max","over","late","limit":1500},      // over: decisions that took longer, late: answers thrown away (4.2)
     "series":{"everyMs":2000,"cpu":[…≤150],"memory":[…],"gpu":[…|null],"p50":[…|null],"p95":[…|null]} },
   "tables":[ {
     "id":1, "status":"waiting|dealing|thinking|your-turn|acting|result|held|paused|stopped", "text":"BTN is thinking",
@@ -627,7 +643,7 @@ it could take a press of Pause or Emergency stop with it.
     "dealer":3, "actor":4|-1,
     "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25]|null,"last":{"type","amount"}|null} ],   // cards null: the user may not see them
     "decision": {"id","seat","position","street","cards":[…],"board":[…],"type":"fold|check|call|raise","amount","paid","allIn",
-                 "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev":null for a practice opponent,"mode":"5.41"|"5.40"|"5.39","learned":true,
+                 "ms","tries","lastMs","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev":null for a practice opponent,"mode":"5.41"|"5.40"|"5.39","learned":true,
                  "choices":[{"type","amount","ev","share":0..100|null,"chosen","also":true,"learned":0..100,"se","noise"}],  // share: how often this choice is taken, percent; null with 5.39. also: only valued, because the user did it
                  "assumed":[{"seat","percent":21.2}],                       // how many of all hands the opponents can still hold; empty with 5.39 and for a practice opponent
                  "method","gap","adapted":[seat],"risk","style"} | null,    // as in the record (4.4): only with 5.41. So are learned, se and noise of a choice; se and noise in the unit of ev (4.6)

@@ -4,7 +4,8 @@
 const { Refusal } = require('./errors.js')
 const { PRIZE_POOL, STYLES } = require('./config.js')
 
-const LIMIT_MS = 1500                    // from the start of a player's turn to the confirmed action
+const LIMIT_MS = 1500                    // from a question to the solver to the confirmed action: a later answer is never used, and the solver is asked again. A whole decision, with all its tries, should not take longer either
+const ASLEEP_MS = 10000                  // longer than any busy PC lets a timer wait: it was asleep or did not react
 const SEATS = 8                          // the solver always takes eight seats; missing ones are empty
 const WEIGHTS = [100, 85, 65, 40]        // 5.39: how often opponents hold strong pairs / other pairs / suited / other hands
 const NO_PRIZES = Object.freeze(new Array(SEATS).fill(0))
@@ -248,7 +249,7 @@ function check539(reply, id, c, { build, prizes = NO_PRIZES }) {
 function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
-    ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
+    ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, ...(d.tries ? { tries: d.tries, lastMs: d.lastMs } : {}), samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
     choices: choicesShown(d, unit).map((x) => ({ ...x, chosen: x.type === d.type && x.amount === d.amount })),
     assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }), ...(d.counts === undefined ? {} : { counts: unit(d.counts) }), ...(d.dear ? { dear: true } : {}) } : {}) }
 }
@@ -277,4 +278,4 @@ const isClear = (d, lost, noise, ...choices) => lost > (d.method === 'solved' ? 
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, ASLEEP_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }

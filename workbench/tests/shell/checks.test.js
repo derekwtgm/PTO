@@ -129,7 +129,7 @@ test('a short test with real tables: progress, result, report', async () => {
   const texts = seen.map((s) => s.text).join(' '); for (const x of ['Step 1 of 3: checking the solver.', 'Step 2 of 3: opening 1 table.', 'Step 3 of 3: opening 3 tables.', 'playing 3 tables at full speed']) assert.ok(texts.includes(x), x)
   const { state, progress, text, result } = p.pc.view()
   assert.equal(state, 'done'); assert.equal(progress, 1); assert.equal(text, 'Passed. This PC plays 3 tables at full speed without problems.'); assert.equal(result.ok, true); assert.equal(result.recommended, 3)
-  for (const r of result.rows) { assert.equal(r.status, 'passed'); assert.ok(r.decisions > 5 && r.confirmed === r.decisions && r.held === 0 && r.refused === 0 && r.hands >= 1); assert.ok(r.p50 > 0 && r.p50 <= r.p95 && r.p95 <= r.max && r.max < 1500); assert.equal(r.cpu, 40); assert.equal(r.gpu, null); assert.ok(r.rulesCheck.actions > 0) }
+  for (const r of result.rows) { assert.equal(r.status, 'passed'); assert.ok(r.decisions > 5 && r.confirmed === r.decisions && r.held === 0 && r.refused === 0 && r.hands >= 1); assert.ok(r.p50 > 0 && r.p50 <= r.p95 && r.p95 <= r.max && (r.max > 1500) === (r.over > 0)); assert.equal(r.cpu, 40); assert.equal(r.gpu, null); assert.ok(r.rulesCheck.actions > 0) }
   assert.deepEqual(result.rows.map((r) => r.tables), [1, 3])
   const files = fs.readdirSync(path.join(p.data, 'reports')); assert.deepEqual(files, [result.file]); assert.match(result.file, /^pc-test-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-quick\.json$/)
   const { file, data } = await p.pc.report(), report = JSON.parse(data); assert.equal(file, result.file); assert.equal(data, fs.readFileSync(path.join(p.data, 'reports', file), 'utf8'))
@@ -201,17 +201,18 @@ test('a solver that does not work: told at once, nothing is played', async () =>
 })
 
 test('when a step fails: late answers, slow answers, one held table', async () => {
-  const p = parts(); let late = 0, p95 = 900, held = null
+  const p = parts(); let late = 0, p95 = 900, held = null, over = 0
   const fake = class extends EventEmitter {
     start(c) { this.c = c; this.playing = true } stop() { this.playing = false; this.stopped = true }
     view() { return { session: { state: this.stopped ? 'stopped' : 'running', reason: null, can: { stop: !this.stopped }, totals: { hands: 9, decisions: 100 - late, confirmed: 100 - late, late, refused: 0, retries: late, tournaments: 0 }, playedMs: 1000 }, tables: [{ id: 1, held: null }, { id: 2, held }] } }
-    get latency() { return { count: 100, p50: 100, p95, max: 1500, recent: [] } }
+    get latency() { return { count: 100, p50: 100, p95, max: 1500, over, late, recent: [] } }
   }
   const step = async () => { const t = new PcTest({ ...p.pc.o, Session: fake, plan: { quick: [{ tables: 2, ms: 150 }], long: [] } }); await t.start('quick'); return t.view() }
   for (const [n, ok] of [[0, true], [4, true], [5, false], [50, false]]) { late = n; const v = await step(); assert.equal(v.result.ok, ok, n + ' late'); if (!ok) assert.match(v.text, /took longer than 1\.5 seconds/) }
   late = 0
   for (const [ms, ok] of [[1499, true], [1500, false]]) { p95 = ms; const v = await step(); assert.equal(v.result.ok, ok, 'p95 ' + ms) }
-  p95 = 900; held = { code: 'sync', text: 'x', canRetry: true }; const v = await step(); assert.equal(v.result.ok, false); assert.equal(v.result.rows[0].held, 1); assert.match(v.text, /^Not passed\. Table 2 was stopped because an action could not be confirmed at the table\./)
+  p95 = 900; for (const [n, says] of [[0, 'Every action was correct and in time.'], [1, 'Every action was correct, but 1 decision took longer than 1.5 seconds.'], [3, 'Every action was correct, but 3 decisions took longer than 1.5 seconds.']]) { over = n; const [row] = (await step()).result.rows; assert.deepEqual([row.ok, row.over, row.text], [true, n, says]) }
+  held = { code: 'sync', text: 'x', canRetry: true }; const v = await step(); assert.equal(v.result.ok, false); assert.equal(v.result.rows[0].held, 1); assert.match(v.text, /^Not passed\. Table 2 was stopped because an action could not be confirmed at the table\./)
 })
 
 test('an unexpected error in a test ends the test, not the program; a full disk keeps the report in memory', async () => {
@@ -233,11 +234,11 @@ test('the test of four hours: the plan, and a short one with real tables', async
   assert.equal(p.pc.view().unfinished, null); await p.pc.start('hours')
   const { state, text, result, unfinished } = p.pc.view(); assert.equal(state, 'done'); assert.equal(unfinished, null); assert.ok(saved.test.decisions === undefined && saved.test.played > 0, 'saved while it played'); assert.ok(seen.every((v) => v.state !== 'running' || v.unfinished === null))
   const { hours } = result, row = result.rows[1]; assert.ok(!hours.wrong.twice && !hours.wrong.old && !hours.wrong.table && !hours.wrong.rules, JSON.stringify(hours.wrong)); assert.ok(hours.decisions > 30 && hours.hands > 3 && hours.stoodStill === 0 && hours.unexpectedEnds === 0); assert.equal(hours.complete, true)
-  assert.ok(hours.median > 0 && hours.median <= hours.p95 && hours.p95 <= hours.p99 && hours.p99 <= Math.round(hours.max) && hours.max <= 1500 && hours.average > 0); assert.deepEqual(hours.games.map((g) => g.name.split(',')[0]), ['Practice hands', 'Tournament', 'Cash game']); assert.ok(hours.tried.every((x) => (x.well === 3 || (CROWDED && x.well > 0)) && x.not === 0), JSON.stringify([hours.tried, hours.notes]))
-  assert.deepEqual([row.decisions, row.late, row.p50, row.endurance, row.tables], [hours.decisions, hours.late, hours.median, true, 1]); assert.equal(result.ok, hours.ok && result.rows[0].ok)
+  assert.ok(hours.median > 0 && hours.median <= hours.p95 && hours.p95 <= hours.p99 && hours.p99 <= Math.round(hours.max) && (Math.round(hours.max) > 1500) === (hours.over > 0) && hours.average > 0); assert.deepEqual(hours.games.map((g) => g.name.split(',')[0]), ['Practice hands', 'Tournament', 'Cash game']); assert.ok(hours.tried.every((x) => (x.well === 3 || (CROWDED && x.well > 0)) && x.not === 0), JSON.stringify([hours.tried, hours.notes]))
+  assert.deepEqual([row.decisions, row.over, row.late, row.p50, row.endurance, row.tables], [hours.decisions, hours.over, hours.late, hours.median, true, 1]); assert.equal(result.ok, hours.ok && result.rows[0].ok)
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].progress >= seen[i - 1].progress && seen[i].progress <= 1, 'progress only grows'); assert.ok(seen.some((v) => /^Step 3 of 3: playing 1 table at full speed \(Cash game, 6 players, 100 BB, with a rake\), \d+ seconds? left\.$/.test(v.text)))
   const files = fs.readdirSync(path.join(p.data, 'reports')); assert.deepEqual(files, [result.file], 'only the report is left'); assert.match(result.file, /-hours\.json$/); const { readable: lines } = JSON.parse((await p.pc.report()).data), all = lines.join('\n')
-  for (const x of ['RESULT: ' + text, 'THE LONG PART: ' + SHORT + ' seconds of ' + SHORT + ' seconds with 1 table', 'Hands: ', 'half within ' + hours.median + ' ms', '99 % within', 'Processor: 40 % on average', 'Memory of the program: 80 MB at the beginning, 80 MB at the end', 'Actions carried out twice: 0. For an older hand or too late: 0. At a wrong table: 0. Not confirmed by the check of the rules: 0.', 'emergency stop, reset and go on ' + hours.tried[2].well + ' time', 'Interruptions: none.']) assert.ok(all.includes(x), x + '\n' + all)
+  for (const x of ['RESULT: ' + text, 'THE LONG PART: ' + SHORT + ' seconds of ' + SHORT + ' seconds with 1 table', 'Hands: ', 'Time of a decision, with all its tries: half within ' + hours.median + ' ms', '99 % within', 'Decisions that took longer than 1.5 seconds: ' + hours.over, 'Answers after 1.5 seconds: ' + hours.late + ', none of them was used.', 'Processor: 40 % on average', 'Memory of the program: 80 MB at the beginning, 80 MB at the end', 'Actions carried out twice: 0. For an older hand or too late: 0. At a wrong table: 0. Not confirmed by the check of the rules: 0.', 'emergency stop, reset and go on ' + hours.tried[2].well + ' time', 'Interruptions: none.']) assert.ok(all.includes(x), x + '\n' + all)
   assert.ok(!/undefined|null|NaN|\[object/.test(all), all); assert.equal(p.history.counts.decisions, 0); await wait(300); assert.deepEqual(processes(p.exe), [])
 })
 

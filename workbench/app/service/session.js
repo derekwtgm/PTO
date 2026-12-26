@@ -4,7 +4,7 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, PRIZE_POOL, choicesShown, noiseOf, held, OFTEN, SMALL, calculated, inBlinds, unbet } = require('./decision.js'), { chipValue } = require('./worth.js')
+const { LIMIT_MS, ASLEEP_MS, PRIZE_POOL, choicesShown, noiseOf, held, OFTEN, SMALL, calculated, inBlinds, unbet } = require('./decision.js'), { chipValue } = require('./worth.js')
 const { READ } = require('./versions.js')
 const { PAUSES, defaults, validateConfig } = require('./config.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
@@ -16,18 +16,27 @@ const THINK_MS = 5000                    // for the solver when nobody waits for
 const EFFORT = 3                         // so much is calculated for help and review; 2 is the usual at a table
 const REVIEW_MS = 3000                   // so long a finished hand waits for its last review
 
-/** Times of the decisions that were played, over the whole session. An answer after the limit is never played, so it never gets here. */
+/**
+ * Times of the decisions that were played, over the whole session: how long each table had to wait for its decision, through all tries. An answer after the limit is never played, but the decision that
+ * comes after it has waited for it all the same, so there are times above the limit.
+ */
 class Timing {
   #steps = new Uint32Array(LIMIT_MS + 1)            // how many decisions took 0, 1, 2 ... milliseconds: exact enough, and as small after a million decisions
+  #long = []                                        // the times above the limit in whole milliseconds, the shortest first
   constructor(newest = 0) { this.newest = newest; this.count = 0; this.last = null; this.max = null; this.recent = [] }
+  /** How many decisions took longer than the limit. */
+  get over() { return this.#long.length }
   add(ms) {
-    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms); this.#steps[Math.min(LIMIT_MS, Math.max(0, Math.round(ms)))]++
+    const whole = Math.max(0, Math.round(ms))
+    this.count++; this.last = ms; this.max = Math.max(this.max ?? 0, ms)
+    if (whole <= LIMIT_MS) this.#steps[whole]++; else { let i = this.#long.length; while (i && this.#long[i - 1] > whole) i--; this.#long.splice(i, 0, whole) }
     this.recent.push(ms); if (this.recent.length > this.newest) this.recent.shift()
   }
   /** The time in which this share of all decisions was made, in whole milliseconds. */
   within(share) {
     if (!this.count) return null
     let left = Math.max(1, Math.ceil(this.count * share)), ms = -1
+    const short = this.count - this.over; if (left > short) return this.#long[left - short - 1]
     while (left > 0) left -= this.#steps[++ms]
     return ms
   }
@@ -50,13 +59,13 @@ class Session extends EventEmitter {
 
   get state() { return this.#state }
   get playing() { return this.#state === 'checking' || this.#state === 'running' }
-  /** over: answers that came after the limit. recent: the newest times, for the chart. */
-  get latency() { const { timing, totals } = this.#run || { timing: new Timing(), totals: emptyTotals() }; return { ...timing.view(), over: totals.late, limit: LIMIT_MS, recent: timing.recent.slice() } }
+  /** over: decisions that took longer than the limit, with all their tries. late: answers that came after the limit and were thrown away. recent: the newest times, for the chart. */
+  get latency() { const { timing, totals } = this.#run || { timing: new Timing(), totals: emptyTotals() }; return { ...timing.view(), over: timing.over, late: totals.late, limit: LIMIT_MS, recent: timing.recent.slice() } }
 
   /** The numbers of this session for its files and downloads, or null without one. */
   summary() {
     const run = this.#run
-    return run && { totals: { ...run.totals }, playedMs: this.#played(run), decisionTimes: { ...run.timing.view(), over: run.totals.late, limit: LIMIT_MS }, audited: this.#audited(run) }
+    return run && { totals: { ...run.totals }, playedMs: this.#played(run), decisionTimes: { ...run.timing.view(), over: run.timing.over, late: run.totals.late, limit: LIMIT_MS }, audited: this.#audited(run) }
   }
 
   // ---- buttons
@@ -84,7 +93,7 @@ class Session extends EventEmitter {
     this.#needSolver()
     const config = chosen.you ? { ...chosen, tables: 1 } : chosen, { build } = this.#solver.status(), seed = saved ? saved.seed : config.seed ?? randomInt(1, 2 ** 32 - 1)
     if (saved && !fits(saved, config)) throw new Error('The saved game is not complete, or it was played with other settings')
-    const table = (id, state) => ({ id, game: new GameTable({ id, config, seed, build, saved: state }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, abort: null, sleep: null, wakers: [],
+    const table = (id, state) => ({ id, game: new GameTable({ id, config, seed, build, saved: state }), step: null, status: 'waiting', text: '', held: null, renew: false, failures: 0, wait: null, abort: null, sleep: null, wakers: [],
       stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0 }, timing: new Timing(), handStarted: null, saved: state, yours: null, hint: null, review: null, kept: [], reviews: [], notes: [], finish: null })
     return { id: randomUUID(), config, seed, over: false, step: -1, steps: [...STEPS.filter((n) => n < config.tables), config.tables], stepTimer: null, startedAt: this.#clock(), playedMs: 0, since: null, totals: emptyTotals(), timing: new Timing(2000), handsBefore: saved ? saved.hands : 0, quiet: new AbortController(),
       tables: Array.from({ length: config.tables }, (_, i) => table(i + 1, saved ? saved.tables[i] : null)) }
@@ -224,7 +233,7 @@ class Session extends EventEmitter {
 
   /** From this moment no ticket is worth anything and no solver process of ours is left running. */
   #freeze() {
-    clearTimeout(this.#run.stepTimer)
+    clearTimeout(this.#run.stepTimer); const now = this.#now(); for (const t of this.#run.tables) this.#count(t, now)
     for (const t of this.#run.tables) { t.game.discard(); t.abort?.abort(); t.abort = null; t.yours = null; t.hint = null }
     this.#run.quiet.abort(); this.#run.quiet = new AbortController()
   }
@@ -321,7 +330,7 @@ class Session extends EventEmitter {
       this.#history.event({ code: 'tournament', table: t.id, text: t.text }); this.emit('hand')
       return this.#rest(t, 3)
     }
-    t.handStarted = this.#clock(); Object.assign(t, { kept: [], reviews: [], notes: [], review: null })
+    t.handStarted = this.#clock(); Object.assign(t, { wait: null, kept: [], reviews: [], notes: [], review: null })      // a hand that was broken off takes the decision it waited for with it
     if (!t.game.playing) return this.#handDone(run, t)
     this.#show(t, 'dealing', 'Dealing hand ' + t.game.handNo)
     return this.#rest(t, 0.5)
@@ -345,9 +354,13 @@ class Session extends EventEmitter {
     if (!abort.signal.aborted) t.saved = g.save()
   }
 
+  /**
+   * One try of a decision: a question to the solver, and its answer. t.wait is the clock of the whole decision, through all its tries: { ms: what the tries before took, tries: how many answers could not be used,
+   * since: when the table began to wait for the answer to this one, expires: when that is too late }.
+   */
   async #turn(run, t) {
-    const g = t.game, began = this.#now(), id = this.#nextId()
-    const ticket = g.issue(id, began, t.failures), abort = t.abort = new AbortController()
+    const g = t.game, began = this.#now(), id = this.#nextId(); this.#count(t, began)
+    const ticket = g.issue(id, began, t.failures), abort = t.abort = new AbortController(), wait = t.wait ??= { ms: 0, tries: 0 }; Object.assign(wait, { since: began, expires: ticket.expires })
     this.#show(t, 'thinking', g.position(ticket.seat) + ' is thinking')
     let answer
     try { answer = await this.#solver.decide({ id, wire: ticket.wire, version: ticket.version, signal: abort.signal, deadline: ticket.expires }) } catch (e) {
@@ -359,12 +372,23 @@ class Session extends EventEmitter {
     // From here to the end of commit nothing else can run: a pause, a stop or a hold comes either before or after it.
     if (abort.signal.aborted || run.over || !this.playing || t.held) return
     let d
-    try { d = g.commit(ticket, answer, this.#now()) } catch (e) {
+    try { d = g.commit(ticket, answer, this.#now(), wait) } catch (e) {
       if (!(e instanceof Refusal)) throw e
       g.discard()
       return this.#trouble(run, t, e.code, e.message)
     }
     return this.#acted(run, t, d)
+  }
+
+  /**
+   * Adds to the clock of a decision how long the table has waited since its last question. This is done before every new try, and when play stops, everywhere or at this table: until it goes on, the clock stands
+   * still too. An answer that is overdue by more than ASLEEP_MS says that the PC was asleep. That is no time of a decision either, and the history says that it was left out.
+   */
+  #count(t, now) {
+    const w = t.wait; if (!w || w.since === null) return
+    const over = now - w.expires, asleep = over > ASLEEP_MS ? over : 0
+    w.ms += now - w.since - asleep; w.since = null
+    if (asleep) this.#history.event({ code: 'asleep', table: t.id, text: 'The PC was asleep or did not react for ' + plural(Math.round(asleep / 1000), 'second') + '. This is not counted as time of a decision.' })
   }
 
   /** Waits for the user and for what follows from the action. Pause, stop and hold end the wait too; then the same turn comes again later. */
@@ -377,7 +401,7 @@ class Session extends EventEmitter {
   /** After a confirmed action. What a hidden player decided, and how long it took, is told only after the hand. */
   async #acted(run, t, d) {
     const g = t.game, entry = { time: this.#clock(), source: 'simulator', session: run.id, table: t.id, hand: g.handNo }
-    t.failures = 0; t.stats.decisions++; run.totals.decisions++; run.totals.confirmed++
+    t.failures = 0; t.wait = null; t.stats.decisions++; run.totals.decisions++; run.totals.confirmed++
     if (run.config.you) t.kept.push([entry, d]); else this.#tell(run, t, entry, d)
     this.#show(t, 'acting', d.by === 'you' ? saidYou(d) : d.position + ' ' + said(d))
     if (!g.playing) return this.#handDone(run, t)
@@ -410,7 +434,7 @@ class Session extends EventEmitter {
   #trouble(run, t, code, message) {
     if (GONE.includes(code)) return this.pause('solver-' + code, message)
     const late = code === 'late' || code === 'expired', kind = late ? 'late' : 'refused'
-    t.stats[kind]++; run.totals[kind]++; t.failures++
+    t.stats[kind]++; run.totals[kind]++; t.failures++; t.wait.tries++
     this.#history.event({ code: kind + ':' + code, table: t.id, text: message })
     if (t.failures <= RETRIES) { t.stats.retries++; run.totals.retries++; return this.emit('change') }
     this.#hold(run, t, late ? 'too-slow' : 'solver', late ? 'The solver was too slow three times in a row. Close other programs or play fewer tables, then choose "Try again".'
@@ -418,7 +442,7 @@ class Session extends EventEmitter {
   }
 
   #hold(run, t, code, text, renew = false) {
-    t.held = { code, text, canRetry: true }; t.renew ||= renew; t.failures = 0
+    this.#count(t, this.#now()); t.held = { code, text, canRetry: true }; t.renew ||= renew; t.failures = 0
     t.game.discard(); t.abort?.abort(); t.abort = null; t.yours = null; t.hint = null
     this.#history.event({ code: 'held:' + code, table: t.id, text })
     if (this.#state === 'checking') return this.pause('check-failed', 'Table ' + t.id + ' did not pass its check, so no more tables were opened. ' + text)

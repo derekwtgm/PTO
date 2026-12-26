@@ -41,6 +41,8 @@ test('settings of 6.13 that are damaged in part: the rest is taken over, and the
 // ------------------------------------------------------------------ saved games
 
 const saves = (at) => new Saves({ dir: at, log() {}, take: () => null, busy: () => false })
+/** A decision as 6.13 wrote it down. Since then it also says how many tries it took and how long the last one was. Here each one took one try; the user's own have neither. */
+const asThen = ({ tries, lastMs, ...d }) => { assert.deepEqual([tries, lastMs], d.by === 'you' ? [null, null] : [1, d.ms]); return JSON.stringify(d) }
 
 test('the saved games of 6.13 go on exactly as they did in 6.13, to the last chip of 60 more hands', async () => {
   const s = saves(copy('saves')), list = await s.list(), { games } = require(path.join(OLD, 'continued.json')); assert.deepEqual(list.map((g) => [g.id, g.text]), [[CASH, 'Cash game, 1 table, 6 players, 4 hands played'], [TOURNAMENT, 'Tournament, 1 table, 4 players, 12 hands played']]); assert.equal(games.length, 2)
@@ -51,7 +53,7 @@ test('the saved games of 6.13 go on exactly as they did in 6.13, to the last chi
       if (t.deal() === 'won') continue
       while (t.playing) {
         const ticket = t.issue(++n, 1000)
-        if (t.yours) { const { type, amount } = anything(t.t, luck, 2); lines.push(JSON.stringify(t.play(ticket, type, amount, 1100))) } else lines.push(JSON.stringify(t.commit(ticket, { reply: think(ticket), waitMs: 1 }, 1050)))
+        if (t.yours) { const { type, amount } = anything(t.t, luck, 2); lines.push(asThen(t.play(ticket, type, amount, 1100))) } else lines.push(asThen(t.commit(ticket, { reply: think(ticket), waitMs: 1 }, 1050)))
       }
       lines.push(JSON.stringify(t.record()))
     }

@@ -26,7 +26,7 @@ class Story {
   constructor() { this.known = new Map(); this.twice = new Set() }
   add({ decisions }) {
     const count = new Map()
-    for (const { id, time, session, ms, solverMs, waitMs, ...d } of decisions) {
+    for (const { id, time, session, ms, tries, lastMs, solverMs, waitMs, ...d } of decisions) {
       const hand = d.table + ' ' + d.hand, n = (count.get(hand) || 0) + 1, key = hand + ' ' + n, text = JSON.stringify(d); count.set(hand, n)
       if (this.known.has(key)) { assert.equal(text, this.known.get(key), 'table, hand, action: ' + key); this.twice.add(key) } else this.known.set(key, text)
     }

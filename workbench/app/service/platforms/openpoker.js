@@ -466,7 +466,7 @@ class OpenPoker extends EventEmitter {
    */
   async #decide(link, turn, c) {
     const { table, stats } = this.#play
-    let began = this.#now(), story = table.story(c), version = story ? NEWEST : OLDEST
+    const first = this.#now(); let began = first, story = table.story(c), version = story ? NEWEST : OLDEST      // the time limit is that of one try; the time of the decision goes through all of them
     for (let failures = 0; ;) {
       const number = this.#lastId = this.#lastId % 2000000000 + 1, more = { luck: { roll: randomInt(1000), seed: randomInt(2 ** 47) }, build: this.#solver.status().build }
       const chips = wire539(number, c), asked = ask(version, number, c, story, more).wire
@@ -481,7 +481,7 @@ class OpenPoker extends EventEmitter {
       if (!trouble && now > began + LIMIT_MS) trouble = { code: 'late' }
       if (!trouble && version !== OLDEST && !(story && ask(version, number, c, story, more).wire === asked)) trouble = { code: 'unclear' }
       if (!trouble) try { d = this.#understood(a.reply, ask(version, number, c, story, more), story) } catch (e) { if (!(e instanceof Refusal)) throw e; trouble = e }
-      if (d) return this.#send(link, turn, c, { ...d, id: number, waitMs: a.waitMs, ms: now - began })
+      if (d) return this.#send(link, turn, c, { ...d, id: number, waitMs: a.waitMs, ms: now - first, tries: failures + 1, lastMs: now - began })
       if (['missing', 'blocked', 'not-ready', 'aborted'].includes(trouble.code)) throw new Refusal('solver-' + trouble.code, trouble.code === 'aborted' ? 'The calculation was stopped.' : trouble.message)
       if (version !== OLDEST && Object.hasOwn(OLD_WAY, trouble.code)) {      // still the same attempt with the same time limit, and no newer version until this turn is over
         const why = OLD_WAY[trouble.code](version)
@@ -516,7 +516,7 @@ class OpenPoker extends EventEmitter {
     if (link.socket.readyState > 1) throw new Refusal('not-playing', 'The connection to ' + NAME + ' ended before the action could be sent.')
     const p = this.#play, { position } = p.table.acted(c, d, d.ms), hand = p.table.hand.number
     const decision = { id: d.id, street: c.street, seat: c.seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms: d.ms, by: 'solver', cards: c.hero, board: c.board, pot: c.pot, bb: c.bb,
-      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, choices: d.choices, assumed: d.assumed, ...calculated(d) }
+      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, tries: d.tries, lastMs: d.lastMs, choices: d.choices, assumed: d.assumed, ...calculated(d) }
     const { raise } = turn.offers, name = d.type === 'raise' && !(raise && raise.min <= d.amount && d.amount <= raise.max) ? 'allIn' : d.type
     link.turn = null
     link.pending = { id: randomUUID(), hand: turn.hand, number: hand, decision, timer: setTimeout(() => this.#stop('error', NAME + ' did not answer the action within ' + CONFIRM_MS / 1000 + ' seconds, so the connection was closed.', 'unconfirmed'), CONFIRM_MS) }

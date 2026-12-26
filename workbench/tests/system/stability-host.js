@@ -3,19 +3,32 @@
 // - the app folder built for Linux: there is no launcher, so this file does what the launcher would do;
 // - the Windows program with its own launcher, in Windows itself or in Wine on Linux.
 // What only one system can do stands in the classes for that system at the end, never in the rest of the long run.
+// Is a folder the program, and can it be played with here? Only suitable() decides that, and it is asked before anything is copied.
 const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
-const { Service } = require('./service.js'), { patiently, put, get } = require('./stability-files.js')
+const { Service } = require('./service.js'), { patiently, put, get } = require('./stability-files.js'), { script } = require('../windows/native.js')
 
 const NAME = 'EightMax Workbench', EXE = NAME + '.exe', MIB = 2 ** 20
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 /** The first value that is not empty, asked again and again; null when the time is over. */
 async function sooner(ask, ms, every = 20) { const end = performance.now() + ms; for (;;) { const x = await ask(); if (x) return x; if (performance.now() > end) return null; await wait(every) } }
 
+/** Looks for processes in Windows. */
+const LOOKS = path.join(__dirname, 'processes.ps1')
+/** Where the app lies in a program folder: in its folder "app", as in the finished program and in what tools/tree.js makes, or directly in it. */
+const appOf = (program) => path.join(program, fs.existsSync(path.join(program, 'app')) ? 'app' : '.')
+/** Says where the app lies in this program folder and whether it is the Windows program. When the long run cannot play with it here, it throws what is wrong, in plain words. */
+function suitable(program, system = process.platform) {
+  const app = appOf(program), windows = fs.existsSync(path.join(program, EXE)), missing = [path.join(app, 'service', 'main.js'), path.join(app, 'build.json')].find((f) => !fs.existsSync(f))
+  if (missing) throw new Error('This is no program folder: ' + program + '. There is no ' + path.relative(program, missing) + ' in it. The unpacked portable ZIP is needed, or for Linux what tools/tree.js has made from the source')
+  if (system === 'win32') { if (!windows) throw new Error('On Windows the folder with "' + EXE + '" is needed. There is none in ' + program); script(LOOKS) }
+  return { app, windows }
+}
+
 /** What the runs on every system have in common. program: the folder that is played with (a copy), work: the folder of the long run. */
 class Host {
   constructor({ program, work }) {
     this.program = program; this.work = work; this.data = path.join(work, 'data'); this.aside = path.join(work, 'aside'); this.port = 0; this.token = ''
-    this.app = path.join(program, fs.existsSync(path.join(program, 'app')) ? 'app' : '.'); this.info = JSON.parse(fs.readFileSync(path.join(this.app, 'build.json'), 'utf8'))
+    this.app = appOf(program); this.info = JSON.parse(fs.readFileSync(path.join(this.app, 'build.json'), 'utf8'))
     this.solver = path.join(this.app, this.info.solver.file); fs.mkdirSync(this.data, { recursive: true }); fs.mkdirSync(this.aside, { recursive: true })
   }
 
@@ -202,18 +215,19 @@ const inWine = (root = process.env.SystemRoot || 'C:\\Windows') => fs.existsSync
 
 /** The Windows program in Windows itself. One PowerShell program (processes.ps1) stays open and answers questions about processes. */
 class WindowsHost extends LauncherHost {
-  how = inWine() ? 'the Windows program and this test in Wine (not in Windows itself)' : 'the Windows program in Windows'; canFreeze = !inWine(); #waiting = new Map(); #last = 0; #helper = null
+  how = inWine() ? 'the Windows program and this test in Wine (not in Windows itself)' : 'the Windows program in Windows'; canFreeze = !inWine(); #waiting = new Map(); #last = 0; #helper = null; #script = script(LOOKS)
+  unseen = null; patience = 30000      // unseen: why nobody can look at the processes just now. That is another reason than that no solver process was there
   there(file) { return file }
   run(exe, args) { return spawn(exe, args, { stdio: 'ignore' }) }
-  #ask(what, ms = 30000) {
+  #ask(what, ms = this.patience) {
     if (!this.#helper) {
-      const h = this.#helper = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'processes.ps1')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, EMW_FOLDER: this.program } })
-      let rest = ''; const over = () => { if (this.#helper === h) this.#helper = null; for (const w of this.#waiting.values()) w(null); this.#waiting.clear() }
-      h.on('error', over); h.on('exit', over); h.stdin.on('error', () => {})
+      const h = this.#helper = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.#script], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, EMW_FOLDER: this.program } })
+      let rest = ''; const over = (why) => { if (this.#helper === h) this.#helper = null; this.unseen = why; for (const w of this.#waiting.values()) w(null); this.#waiting.clear() }
+      h.on('error', (e) => over('PowerShell, which looks for the processes, did not start (' + (e.code || e.message) + ')')); h.on('exit', (code, signal) => over('the script that looks for the processes ended by itself (' + (signal || 'code ' + code) + ')')); h.stdin.on('error', () => {})
       h.stdout.setEncoding('utf8').on('data', (t) => { rest += t; const lines = rest.split('\n'); rest = lines.pop(); for (const l of lines) { let x; try { x = JSON.parse(l) } catch { continue } this.#waiting.get(x.id)?.(x); this.#waiting.delete(x.id) } })
     }
     const id = ++this.#last
-    return new Promise((resolve) => { const t = setTimeout(() => { this.#waiting.delete(id); resolve(null) }, ms); this.#waiting.set(id, (x) => { clearTimeout(t); resolve(x) }); this.#helper.stdin.write(id + ' ' + what + '\n') })
+    return new Promise((resolve) => { const t = setTimeout(() => { this.#waiting.delete(id); this.unseen = 'the script that looks for the processes gave no answer in ' + ms / 1000 + ' seconds'; resolve(null) }, ms); this.#waiting.set(id, (x) => { clearTimeout(t); if (x) this.unseen = null; resolve(x) }); this.#helper.stdin.write(id + ' ' + what + '\n') })
   }
   async #all() { const x = await this.#ask('list'); return x && [x.processes].flat().filter(Boolean) }
   async solverProcess(signal) { const x = await this.#ask(signal === 'SIGKILL' ? 'end-solver' : 'freeze-solver'); if (x?.refused) this.canFreeze = false; return x && (x.ended || x.frozen) || null }
@@ -228,9 +242,7 @@ class WindowsHost extends LauncherHost {
 
 /** The way that fits the given program folder and this computer. */
 function hostFor(o) {
-  const windows = fs.existsSync(path.join(o.program, EXE)); if (!windows && !fs.existsSync(path.join(o.program, 'service', 'main.js'))) throw new Error('This is no program folder: ' + o.program)
-  if (process.platform === 'win32') { if (!windows) throw new Error('On Windows the folder with "' + EXE + '" is needed'); return new WindowsHost(o) }
-  return windows ? new WineHost(o) : new LinuxHost(o)
+  const { windows } = suitable(o.program); return process.platform === 'win32' ? new WindowsHost(o) : windows ? new WineHost(o) : new LinuxHost(o)
 }
 
-module.exports = { hostFor, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, inWine, claim, EXE }
+module.exports = { hostFor, suitable, Host, LinuxHost, WineHost, WindowsHost, proc, sooner, wait, windowsName, inWine, claim, EXE }

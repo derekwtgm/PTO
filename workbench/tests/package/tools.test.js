@@ -85,12 +85,15 @@ test('setup.nsi: the same Setup from a copy of the source with other file times'
   assert.equal(sha256(fs.readFileSync(one.setup)), sha256(fs.readFileSync(two.setup)))
 })
 
-test('release.js source: no strategy files, no test results, no scripts for Windows, nothing a build made', () => {
+test('release.js source: no strategy files, no test results, nothing a build made, and the scripts for Windows as text', () => {
   const copy = file('whole'), extra = ['strategy/live541/parts.json', 'strategy/live541/live541.dat.br.00', 'evidence/one.json', 'docs/report/report.html', 'tests/windows/machine.ps1', 'tests/system/processes.ps1', 'solver/mwcli.exe', 'tools/one.log', 'app/node_modules/x.js'], stay = ['tests/windows/native.js', 'tests/windows/build.sh', 'solver/strategy.txt', 'docs/BUILD.md']
   for (const rel of ['tools', 'app/engine/HASHES.txt']) fs.cpSync(path.join(SOURCE, rel), path.join(copy, rel), { recursive: true })
-  for (const rel of [...extra, ...stay]) write('whole/' + rel, 'x')
-  h.must(process.execPath, [path.join(copy, 'tools/release.js'), 'source', file('source.zip')]); const have = h.must('unzip', ['-Z1', file('source.zip')]).trim().split('\n').map((n) => n.replace(/^workbench\//, ''))
+  for (const rel of [...extra, ...stay]) write('whole/' + rel, 'x of ' + rel)
+  const pack = (from, to) => { h.must(process.execPath, [path.join(from, 'tools/release.js'), 'source', file(to)]); return fs.readFileSync(file(to)) }, zip = pack(copy, 'source.zip'), have = h.must('unzip', ['-Z1', file('source.zip')]).trim().split('\n').map((n) => n.replace(/^workbench\//, ''))
   for (const rel of extra) assert.ok(!have.includes(rel), rel); for (const rel of stay) assert.ok(have.includes(rel), rel)
+  // Whoever has the source package has everything: the scripts are in it as text. Packed again it gives the same bytes, also when the scripts have their names again and the texts are still there.
+  const scripts = extra.filter((rel) => rel.endsWith('.ps1')), again = file('unpacked'); assert.equal(scripts.length, 2); h.must('unzip', ['-q', file('source.zip'), '-d', again]); for (const rel of scripts) assert.equal(fs.readFileSync(path.join(again, 'workbench', rel + '.txt'), 'utf8'), 'x of ' + rel)
+  assert.deepEqual(pack(path.join(again, 'workbench'), 'source 2.zip'), zip); for (const rel of scripts) fs.copyFileSync(path.join(again, 'workbench', rel + '.txt'), path.join(again, 'workbench', rel)); assert.deepEqual(pack(path.join(again, 'workbench'), 'source 3.zip'), zip)
 })
 
 test('build.sh says what is wrong before it does anything', () => {

@@ -1,5 +1,5 @@
-<# Does Microsoft Defender object to anything in a release? Setup, the portable ZIP and the unpacked program are looked at in three ways on a
-   Windows computer of GitHub. It only reports, nothing in the files is changed. The virus scanner of the PC at home may know other things.
+<# Does Microsoft Defender object to anything in a release? Setup, the portable ZIP, the unpacked program and the source ZIP are looked at in three
+   ways on a Windows computer of GitHub. It only reports, nothing in the files is changed. The virus scanner of the PC at home may know other things.
      pass A  a scan that is asked for, with what this computer knows itself (no question to Microsoft);
      pass B  the same with the question to Microsoft that every PC asks; files are NEVER sent;
      pass C  the way of a download: protection on, a copy of each file written and then saved through the Windows Attachment Services
@@ -11,6 +11,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Setup,
     [Parameter(Mandatory = $true)][string]$Zip,
+    [Parameter(Mandatory = $true)][string]$Source,
     [Parameter(Mandatory = $true)][string]$Out
 )
 $ErrorActionPreference = 'Continue'
@@ -46,7 +47,7 @@ $result = [ordered]@{
     programs = New-Object System.Collections.ArrayList
 }
 
-foreach ($z in @($Setup, $Zip)) {
+foreach ($z in @($Setup, $Zip, $Source)) {
     $h = (Get-FileHash -LiteralPath $z -Algorithm SHA256).Hash.ToLowerInvariant()
     [void]$result.files.Add([ordered]@{ file = (Split-Path -Leaf $z); bytes = (Get-Item -LiteralPath $z).Length; sha256 = $h })
     Say ((Split-Path -Leaf $z) + ': sha256 ' + $h)
@@ -140,9 +141,10 @@ State 'after the signature update'
 $root = 'C:\avscan'
 $src = Join-Path $root 'src'
 New-Item -ItemType Directory -Force -Path $src | Out-Null
-$cSetup = Join-Path $src 'setup.exe'; $cZip = Join-Path $src 'portable.zip'; $program = Join-Path $root 'program'
+$cSetup = Join-Path $src 'setup.exe'; $cZip = Join-Path $src 'portable.zip'; $cSource = Join-Path $src 'source.zip'; $program = Join-Path $root 'program'
 Copy-Item -LiteralPath $Setup -Destination $cSetup -Force
 Copy-Item -LiteralPath $Zip -Destination $cZip -Force
+Copy-Item -LiteralPath $Source -Destination $cSource -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 try { [System.IO.Compression.ZipFile]::ExtractToDirectory($cZip, $program); Say ('unpacked to ' + $program) } catch { Say ('unpacking failed: ' + $_.Exception.Message) }
 
@@ -163,7 +165,7 @@ foreach ($tr in @($src, $program)) {
     }
 }
 
-$targets = @(@('Setup', $cSetup), @('ZIP', $cZip), @('unpacked program', $program))
+$targets = @(@('Setup', $cSetup), @('ZIP', $cZip), @('source ZIP', $cSource), @('unpacked program', $program))
 
 # the computers of GitHub leave out C:\ and D:\: every exception is removed before pass A
 try {
@@ -235,7 +237,7 @@ $attOk = $true
 try { Add-Type -TypeDefinition $cs -Language CSharp -ErrorAction Stop } catch { $attOk = $false; Say ('Attachment Services probe not compiled: ' + $_.Exception.Message) }
 $dl = Join-Path $root 'downloads'
 New-Item -ItemType Directory -Force -Path $dl | Out-Null
-foreach ($z in @(@((Split-Path -Leaf $Setup), $cSetup), @((Split-Path -Leaf $Zip), $cZip))) {
+foreach ($z in @(@((Split-Path -Leaf $Setup), $cSetup), @((Split-Path -Leaf $Zip), $cZip), @((Split-Path -Leaf $Source), $cSource))) {
     $dst = Join-Path $dl $z[0]
     $o = [ordered]@{ file = $z[0] }
     try { Copy-Item -LiteralPath $z[1] -Destination $dst -Force -ErrorAction Stop; $o.written = $true } catch { $o.written = $false; $o.writeError = $_.Exception.Message }

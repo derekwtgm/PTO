@@ -259,7 +259,7 @@ class History {
     const none = (x) => x === null || x === undefined, bb = (x, d) => Math.round(x / d.bb * 100) / 100, value = (x, d) => none(x) ? '' : d.utility === 'ICM' ? (x / 100).toFixed(2) + ' % of prizes' : (x / d.bb).toFixed(2) + ' BB'
     const rows = [['Time (UTC)', 'Source', 'Table', 'Hand', 'Street', 'Seat', 'Position', 'Own cards', 'Board', 'Pot (BB)', 'Action', 'Bet total (BB)', 'Paid (BB)', 'All-in', 'Decision time (ms)', 'Calculated hands', 'Close decision', 'Estimated value', 'All choices',
       'Decided by', 'Way of deciding', 'How often (%)', 'Best choice', 'Estimated loss',
-      'Calculation', 'Standard error', 'Distance from the solution (% of pot)', 'In the learned strategy (%)', 'Adjusted to seats', 'Risk with prizes', 'Practice opponent']]
+      'Calculation', 'Standard error', 'Distance from the solution (% of pot)', 'In the learned strategy (%)', 'Adjusted to seats', 'Risk with prizes', 'Practice opponent', 'Tries']]
     const HOW = { played: 'hands played to their end', solved: 'river solved', exact: 'exact', learned: 'only one choice', style: 'none' }      // only solver 5.41 says it
     const word = (type, d) => type === 'raise' && unbet(d) ? 'bet' : type      // as on the page; the other download and the files keep the word of the table, "raise"
     const named = (c, d) => word(c.type, d) + (c.amount ? ' ' + bb(c.amount, d) + ' BB' : ''), often = (c) => !c || none(c.share) ? '' : c.share / 10
@@ -268,7 +268,7 @@ class History {
       rows.push([new Date(d.time).toISOString(), d.source, d.table, d.hand, d.street, d.seat + 1, d.position, cards(d.cards), cards(d.board), bb(d.pot, d), word(d.type, d), d.amount ? bb(d.amount, d) : '', bb(d.paid, d), d.allIn ? 'yes' : 'no', none(d.ms) ? '' : Math.round(d.ms), known ? d.samples : '', known ? (d.close ? 'yes' : 'no') : '',
         value(d.value, d), d.choices.map((c) => named(c, d) + (none(c.value) ? '' : ': ' + value(c.value, d)) + (often(c) === '' ? '' : ' (' + often(c) + ' %)')).join('; '),
         d.by === 'you' ? 'you' : 'solver', d.mode ? 'EightMax ' + d.mode : '', often(chosen), d.best ? named(d.best, d) : '', value(d.loss, d),
-        HOW[d.method] || '', known && chosen ? value(chosen.se, d) : '', d.method === 'solved' ? Math.round(d.gap * 1e4) / 100 : '', none(chosen?.learned) ? '' : chosen.learned / 10, (d.adapted || []).map((seat) => seat + 1).join(' '), d.risk, d.style])
+        HOW[d.method] || '', known && chosen ? value(chosen.se, d) : '', d.method === 'solved' ? Math.round(d.gap * 1e4) / 100 : '', none(chosen?.learned) ? '' : chosen.learned / 10, (d.adapted || []).map((seat) => seat + 1).join(' '), d.risk, d.style, d.tries])      // a record without the number of tries has only the time of the last one
     }
     return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
   }
