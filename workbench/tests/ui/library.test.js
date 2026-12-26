@@ -26,7 +26,7 @@ ui('six parts: each one is made when it is opened for the first time, and only t
   for (const name of ['review', 'explorer', 'ranges', 'training', 'progress']) { await part(d, name); assert.equal(await d.page.locator('.library > *').count(), ++n, name); assert.equal(await d.page.locator('.library > :visible').count(), 1, name); await d.clean(name) }
   await part(d, 'hands'); assert.equal(await d.page.locator('.library > *').count(), n, 'a part is made once'); assert.equal(await d.page.locator('.kept .open').first().isVisible(), true)
   // the part that was open is open again when the page comes back
-  await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.match(await d.text('.library > :visible'), /^Your own ranges/)
+  await part(d, 'ranges'); await d.tab('help'); await d.tab('library'); assert.equal(await d.page.locator('input[name=library-view]:checked').inputValue(), 'ranges'); assert.equal(await d.page.locator('.library > .range-part').isVisible(), true)
 })
 
 ui('what is calculated: its words, how far it is, Cancel; how it ended is told once', { scene: 'library', setup: (f) => { f.library.last = { id: 'job-old', what: 'review', ok: true, text: 'This ended before the window was opened.' } } }, async (d) => {

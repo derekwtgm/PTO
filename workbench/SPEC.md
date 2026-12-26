@@ -560,7 +560,13 @@ opened for the first time. It asks for data only while it can be seen, and again
 | `library.js` | the frame, the line with the running calculation, the list of the hands, hands from a text or from files |
 | `review.js` | one hand: every decision with its judgement, the versions side by side, "What if …", notes and tags, kept calculations |
 | `values.js` | how the answers of the solver are shown: bars, judgement, what the others can hold, the comparison. It asks for nothing |
-| `explorer.js ranges.js training.js` | the other parts |
+| `matrix.js` | the square of the 169 kinds of hands: how often each action is taken, weights, values; painting with the mouse and the keys; the same as a small picture. It asks for nothing |
+| `ranges.js` | the kept ranges, their text beside the square, and `createOpponents`: hands or ways of playing that the user gives the other players (explorer, review, "What if …") |
+| `explorer.js` | charts before the flop, the walk through a hand, groups of hands, what every player can have, one hand with its values, solved rivers |
+| `training.js` | scenarios, a training with one question at a time, its summary; the part Progress |
+
+Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('review', { calculation })`, `go('explorer', { id, step })`, `go('explorer', { spot })`, `go('explorer', { calculation })`,
+`go('training', { scenario })` (it need not be a kept one), `go('training', { from: { id, step } })` (one like this decision), `go('training', { id })` (a training that was begun or is over).
 
 What is calculated stands in one line above all parts (`library.job`, `library.last` in the state) and can be cancelled there. The result is
 asked for by the number of the job (`GET /api/library/calculation?id=`) as soon as the state no longer shows that job as running.
