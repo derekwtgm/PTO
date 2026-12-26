@@ -327,4 +327,12 @@ test('a difference is clear only beyond three times its error, on a solved river
   assert.equal(clear('played', 40, 1, odd, usual), false, 'how the others answer it is only estimated'); assert.equal(clear('played', 40, 1, usual, odd), false)
 })
 
+test('what the learned strategy does itself in one of ten cases or more costs a small mistake at most, unless the calculation knows more about the others', () => {
+  const raise = (learned, more) => ({ type: 'raise', learned, ...more }), call = { type: 'call', learned: 100 }, seldom = { type: 'fold', learned: 99 }, at = (own, others = [], more = {}, given) => D.itself({ learned: true, adapted: [], ...more, choices: [own, ...others] }, own, given)
+  assert.deepEqual([at(call), at(seldom), at(raise(60), [raise(40), call]), at(raise(0, { also: true }), [raise(70), raise(30, { rare: true })]), at(raise(500, { rare: true }), [raise(500)])], [100, 99, 100, 70, 0])
+  assert.deepEqual([at(call, [], { learned: false }), at(call, [], { adapted: [3] }), at(call, [], {}, true), at(call, [], { adapted: undefined })], [0, 0, 0, 100])
+  // half a big blind or 4 % of the pot, whichever is more, and with prizes what these chips are worth
+  const held = (own, lost, o) => D.held({ learned: true, choices: [own] }, own, lost, { bb: 100, pot: 1000, ...o }); assert.deepEqual([held(call, 900), held(call, 49), held(seldom, 900), held(call, 900, { pot: 3000 }), held(call, 900, { rate: 0.5 }), held(call, 900, { given: true })], [50, 49, 900, 120, 25, 900])
+})
+
 test('all those questions described their tables', () => { assert.ok(proofs.count > 10000, 'only ' + proofs.count) })

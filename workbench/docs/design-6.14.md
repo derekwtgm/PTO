@@ -29,7 +29,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `hand` | `id roll seed` `sb bb ante kind straddle` `rake cap` `dealer seat` `chips*8` `card card` `n board*n` `m (action to)*m`: the same numbers as in the question of 5.40, without prizes and without `also`. Needed. `card card` may be `-1 -1` (unknown) for `--read541`, `--node541`, `--spot541` |
 | `prizes` | what the places still to be won pay, the first one first; may have decimals; any number of places. Without it chips count |
 | `field` | `(chips players)*`: the players at the other tables of the tournament, in groups (at most 300 groups) |
-| `adapt` | `on z least`: adjust to the opponents? `z` x 100: so many standard errors of a difference are not believed; `least`: so many decisions of a kind must have been seen before it counts at all |
+| `adapt` | `on z least`: adjust to the opponents? `z` x 100: how strong the evidence must be that somebody plays differently at all, and half of so many standard errors of a difference are not believed even then; `least`: so many decisions of a kind must have been seen before it counts at all |
 | `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known. Numbers that no hands can lead to are refused (exit code 2) |
 | `also` | `amounts*` (at most 6): choices that are valued too but never taken: 1 = to call or check, else a raise to this bet |
 | `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever he did before. Not for the seat that acts |
@@ -216,7 +216,9 @@ For each decision of the seat the solver values all choices and the one that was
 | `mistake` | up to 2 BB or 12 % of the pot |
 | `big` | more |
 
-\* Only up to the limit of `small`. What costs more than that and more than chance is a `mistake` or `big`, however often the solver takes it: its shares come partly from what it has learned long before, the loss from the calculation of this very hand.
+\* Only up to the limit of `small`. What costs more than that and more than chance is a `mistake` or `big`, however often the solver takes it at the end of its calculation.
+
+Two witnesses are heard before the words `mistake` and `big`: the calculation and the learned strategy. What the learned strategy does itself in at least 10 of 100 cases (for a raise: raising at all, with sizes that it really makes) counts as a loss of no more than the limit of `small`, and the words say so. `loss` stays as calculated, `lossBB`, `lossPot` and the score use what counts, `capped` marks it. This rule came from the second review: 20 of 26 undisputed plays before the flop had been called wrong, 15 of them a big mistake, because the calculation compares sizes that it has never learned and thinks that others give up too often or too seldom. The strategy is no witness when it never learned the situation, when the solver has adjusted to somebody, or when hands or ways of playing were given. `tests/library/textbook.js` keeps a fixed list of such plays.
 
 Score of a decision: `100 * (1 - min(1, loss / (1 BB + 25 % of the pot)))`, 100 for `best`. Score of a hand or a training session: the mean of its decisions. With prizes the same limits count in chips, converted with the value of a chip there.
 A word about certainty always stands beside it: `sure` (loss > 3 x noise), `likely` (> 2), else no mistake is claimed. A hand whose opponent cards are not known is judged by what the opponents can hold, never by what they turned out to have.

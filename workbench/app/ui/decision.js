@@ -108,8 +108,8 @@ function habit(d) {
   const own = arr(d.choices).map(obj).find((c) => c.type === d.type && (c.amount || 0) === (d.amount || 0))
   return !own ? null : own === usually(d.choices) ? 'takes your choice most often' : own.share >= 25 ? 'often takes your choice too' : null
 }
-/** The loss that is really held against a decision, by the same rules as in the study library. 5.41 also says how sure it is: what can be chance is no mistake, and neither is what it often does itself, unless that costs more than a small mistake (dear). */
-export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || (habit(d) && d.dear !== true)) ? 0 : loss }
+/** The loss that is really held against a decision, by the same rules as in the study library. 5.41 also says how sure it is: what can be chance is no mistake, and neither is what it often does itself, unless that costs more than a small mistake (dear). What the learned strategy does itself counts as a small mistake at most (counts). */
+export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || (habit(d) && d.dear !== true)) ? 0 : num(d.counts) ?? loss }
 /** Is it certain that something else was better? The same rule as in the study library (isClear): a solved river needs more, and a raise that the solver never makes itself is never certain. */
 const certain = (d, loss, noise) => loss > (d.method === 'solved' ? 5 : 3) * noise && !arr(d.choices).map(obj).some((c) => c.rare === true && c.type === d.type && (c.amount || 0) === (d.amount || 0))
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
@@ -121,6 +121,7 @@ export function verdict(x, bigBlind) {
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
   if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but ' + unclear(d) + '.' + (too ? ' The solver ' + too + '.' : '')
   if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (certain(d, loss, noise) ? '.' : ', but that is not certain.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
+  if (num(d.counts) !== null) return 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the strategy that the solver has learned often plays like you here, so no more than a small mistake is counted.'
   return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (noise === null || certain(d, loss, noise) ? '.' : loss <= 3 * noise && d.method !== 'solved' ? ', probably not by chance.' : ', but that is not certain.')
 }
 

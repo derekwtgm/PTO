@@ -105,7 +105,7 @@ function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {})
       if (L.status === 'awaiting-board') { L.dealBoard(L.board.length ? [board[L.board.length]] : board.slice(0, 3)); continue }
       const legal = L.legal(), who = L.actor, x = l.next(), bold = { 1: 0, 3: 0.5 }[style[who]] ?? 0.22; if (who === seat && L.street === street && raises >= least && raises <= most_) ours.push(steps.length)
       const raise = x < bold && legal.canRaise, fold = !raise && !legal.canCheck && x > (style[who] === 1 ? 2 : 0.75), size = Math.round(legal.minRaiseTo + l.next() ** 3 * L.pot * 2), to = raise ? l.below(9) ? Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, size)) : legal.maxRaiseTo : 0
-      steps.push([raise ? 2 : fold ? 0 : 1, to]); if (raise && L.street === 'preflop') raises++; L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
+      steps.push([raise ? 2 : fold ? 0 : 1, to]); if (raise && L.street === 0) raises++; L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
     }
     if (ours.length) spots.push(trick({ steps: steps.slice(0, ours[l.below(ours.length)]), street, cards: hands[seat].slice(), board, known: [0, 3, 4, 5][street], hands, learned: [{ type: 'fold', amount: 0, share: l.below(1001) }] }, spots.length))
   }

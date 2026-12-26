@@ -105,8 +105,8 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   /** Is another kind of move worth almost as much as the best one? unsure: also when it only could be, by the chance error of the calculation. */
   async function isClose({ situation, p }, known, unsure = false) {
     const { choices } = known.answer, best = judging.bestOf(choices), others = choices.filter((x) => x.type !== best.type); if (!others.length) return false
-    const { loss, lossBB, noise } = await study.weigh(situation, judging.bestOf(others), { known, hands: false })
-    return lossBB <= Math.max(CLOSE[0], CLOSE[1] * p.pot / p.bb) + (unsure && loss > 0 ? 2 * noise * lossBB / loss : 0)
+    const { lossBB, noise } = await study.weigh(situation, judging.bestOf(others), { known, hands: false })
+    return lossBB <= Math.max(CLOSE[0], CLOSE[1] * p.pot / p.bb) + (unsure ? 2 * study.inBlinds(noise, known) : 0)
   }
   /** What every choice of a question is worth. null: this cannot be asked, because there is no result, nothing to choose, or because it is not close and only close decisions are wanted. */
   async function solve(q, close, signal) {

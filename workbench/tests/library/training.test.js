@@ -88,12 +88,13 @@ test('no question comes twice, and a training ends with a sentence when nothing 
   assert.equal(all.end.state, 'over'); assert.match(all.end.text, /^No other situation was found .*new in this training\.$/); assert.equal(all.end.session.why, all.end.text); assert.ok(all.end.session.ended); assert.equal(all.end.session.skipped, 5)
   // the same when the app is started again after every question
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-training-')), parts = []; let id
-  for (let n = 1; n <= 5; n++) { const U = trainer(player(), { dir, keep: n < 5 }), v = id ? await U.look(id) : await U.start(few, 50, 1); id ??= v.session.id; parts.push(sameness(v.question)); await U.call('POST training/skip', { id, question: n }); await U.close() }
+  for (let n = 1; n <= 5; n++) { const U = trainer(player({ deal: { most: 200 } }), { dir, keep: n < 5 }), v = id ? await U.look(id) : await U.start(few, 50, 1); id ??= v.session.id; parts.push(sameness(v.question)); await U.call('POST training/skip', { id, question: n }); await U.close() }
   assert.deepEqual(parts, all.views.map((v) => sameness(v.question)))
   // with two big blinds nobody can raise twice. Of a training without a question nothing stays, also when it takes longer than the page waits
   await T.close(); const never = { ...few, filters: { ...few.filters, pot: '3bet' } }, says = /no situation that fits this scenario\. Take out some of the filters\.$/
   for (const wait of [undefined, 20]) {
-    const U = trainer(player({ deal: { most: 10 } }), { wait }); if (!wait) await refuses(U.start(never, 5, 1), 'nothing-found', says); else { const v = await U.start(never, 5, 1); assert.deepEqual([v.state, v.question, v.session.answered], ['searching', null, 0]); assert.match(v.text, /still looking/); await U.training.idle(); await refuses(U.look(v.session.id), 'nothing-found', says) }
+    const solver = player({ deal: { most: 10 } }), { reply } = solver, U = trainer(solver, { wait }); if (wait) solver.reply = async (q) => { await new Promise((go) => setTimeout(go, 3 * wait)); return reply(q) }      // the real one is a program of its own and takes its time
+    if (!wait) await refuses(U.start(never, 5, 1), 'nothing-found', says); else { const v = await U.start(never, 5, 1); assert.deepEqual([v.state, v.question, v.session.answered], ['searching', null, 0]); assert.match(v.text, /still looking/); await U.training.idle(); await refuses(U.look(v.session.id), 'nothing-found', says) }
     assert.deepEqual(await U.call('GET training'), { sessions: [] }); await U.close()
   }
 })

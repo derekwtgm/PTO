@@ -125,8 +125,8 @@ struct Seen {
   }
 };
 
-/** How careful to be: z = how many standard errors of a difference are not believed, least = decisions of a kind that must have been seen before it counts at all. The same z says how
- *  strong the evidence must be: 1.5 allows a false alarm in at most 13.4 %, 2.5 in at most 1.2 % of all sessions with somebody who plays like the learned strategy. */
+/** How careful to be: z = how strong the evidence must be that somebody plays differently at all: 1.5 allows a false alarm in at most 13.4 %, 2.5 in at most 1.2 % of all sessions with somebody who plays like the learned
+ *  strategy. When that is proven, DOUBTED * z standard errors of each difference are still not believed. least = decisions of a kind that must have been seen before it counts at all. */
 struct Trust { bool on = false; double z = 1.5; int least = 12; };
 /** How often somebody who plays like the learned strategy would ever look so different, at most (1: nothing is proven). */
 inline double chanceOf(const Seen& s) { const double n = s.count(); if (n <= 0) return 1; double all = .5 / n; for (int i = 0; i < WAYS; i++) all += WAY[i].part * expOf(s.proof[i]); return std::min(1., 1 / all); }
