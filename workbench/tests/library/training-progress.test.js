@@ -30,7 +30,7 @@ test('the decisions of a reviewed hand have the names that the training gives th
 
 test('score, loss and shares: all, by day and by part, from trainings and reviewed hands of the user only', async () => {
   const T = trainer(player()), l = new Luck(9), all = [], get = (o = {}) => T.call('GET progress', o), today = new Date(); today.setHours(12, 0, 0, 0)
-  const nothing = await get(); assert.deepEqual([nothing.total.decisions, nothing.total.score, nothing.total.loss, nothing.byDay, nothing.weak, nothing.from], [0, null, null, [], [], { training: 0, hands: 0 }]); assert.match(nothing.text, /^There are no judged decisions\. .* at least 60 are needed: 60 are missing\.$/); assert.ok(nothing.parts.every((p) => !p.values.length && p.name))
+  const nothing = await get(); assert.deepEqual([nothing.total.decisions, nothing.total.score, nothing.total.loss, nothing.byDay, nothing.weak, nothing.from, nothing.older], [0, null, null, [], [], { training: 0, hands: 0 }, { training: 0, hands: 0 }]); assert.match(nothing.text, /^There are no judged decisions\. .* at least 60 are needed: 60 are missing\.$/); assert.ok(nothing.parts.every((p) => !p.values.length && p.name))
   // answers of trainings, moved to earlier days; skipped questions do not count
   for (const [k, id] of ['ready-turn', 'ready-final-table', 'ready-blind-defence'].entries()) {
     const { replies, id: training } = await through(T, await T.start(id, 12, k + 1), (q, n) => n % 4 ? moveOf(q, l.next()) : null), store = T.stores.find((s) => s.has(training + '-1'))
@@ -40,16 +40,26 @@ test('score, loss and shares: all, by day and by part, from trainings and review
   for (const [i, { hand }] of games('5.40', 15, 3).entries()) {
     const origin = ['you', 'import', 'simulator', 'platform', 'training'][i % 5], hero = i % 7 ? hand.players[i % hand.players.length].seat : null, reviewed = i % 3 > 0, playedAt = today.getTime() - DAY * (i % 9)
     const review = reviewed ? { seat: 'all', decisions: hand.actions.map((a, step) => ({ step, seat: a.seat, ...some(l) })) } : null, h = { ...hand, id: undefined, kind: hand.kind, origin, hero, playedAt, review }, { hands } = T.ctx.parts, id = hands.put({ ...h, rules: { ...h.rules, rakePercent: 0 } }); hands.change(id, { review })
-    if (['you', 'import'].includes(origin) && hero !== null && reviewed) for (const d of review.decisions) if (d.seat === hero) { const f = S.factsOf(spot.play(spot.fromHand(hand, d.step))); all.push({ at: playedAt, source: 'hands', word: d.word, score: d.score, lossBB: d.lossBB, ...f }) }
+    if (['you', 'import'].includes(origin) && hero !== null && reviewed) for (const d of review.decisions) if (d.seat === hero) { const f = S.factsOf(spot.play(spot.fromHand(hand, d.step))); all.push({ at: playedAt, source: 'hands', nr: i, word: d.word, score: d.score, lossBB: d.lossBB, ...f }) }
   }
   const dayName = (at) => { const d = new Date(at); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') }
   const compare = (r, list, what) => {
     equal(r.total, counted(list), what); assert.deepEqual(r.from, { training: list.filter((d) => d.source === 'training').length, hands: list.filter((d) => d.source === 'hands').length }); const days = [...new Set(list.map((d) => dayName(d.at)))].sort(); assert.deepEqual(r.byDay.map((d) => d.day), days); for (const d of r.byDay) equal(d, counted(list.filter((x) => dayName(x.at) === d.day)), what + ' ' + d.day)
     assert.deepEqual(r.parts.map((p) => p.id), ['street', 'position', 'pot', 'stack', 'kind']); for (const p of r.parts) { assert.deepEqual(p.values.map((v) => v.id).sort(), [...new Set(list.map((d) => d[p.id]))].sort(), p.id); for (const v of p.values) { const own = list.filter((d) => d[p.id] === v.id); equal(v, counted(own), what + ' ' + v.name); assert.equal(v.missing, Math.max(0, 30 - own.length)) } }
   }
+  // what is older than the chosen time: answers one by one, hands as hands, of the chosen kind of game
+  const older = async (o) => { const r = await get(o), list = all.filter((d) => (!o.kind || d.kind === o.kind) && d.at <= today.getTime() - DAY * (o.days - 0.5)); assert.deepEqual(r.older, { training: list.filter((d) => d.source === 'training').length, hands: new Set(list.filter((d) => d.source === 'hands').map((d) => d.nr)).size }, JSON.stringify(o)); return r.older.training * r.older.hands }
+  assert.ok(await older({ days: 1 }) > 0 && await older({ days: 3 }) > 0); for (const o of [{ days: 2, kind: 'cash' }, { days: 2, kind: 'tournament' }, { days: 30 }]) await older(o)
   assert.ok(all.filter((d) => d.source === 'hands').length > 40 && all.filter((d) => d.source === 'training').length === 27); compare(await get(), all, 'all'); compare(await get({ kind: 'cash' }), all.filter((d) => d.kind === 'cash'), 'cash'); compare(await get({ kind: 'tournament' }), all.filter((d) => d.kind === 'tournament'), 'tournament')
   for (const days of [1, 2, 7]) compare(await get({ days }), all.filter((d) => d.at > today.getTime() - DAY * (days - 0.5)), days + ' days')
   for (const x of [{ days: 0 }, { days: -1 }, { days: 'x' }, { days: 1.5 }, { kind: 'x' }]) await refuses(get(x), /did not understand/); await T.close()
+})
+
+test('an old hand that was reviewed today counts on the day it was played, and the reply says that there is something older', async () => {
+  const T = trainer(player()), { hands } = T.ctx.parts, { hand } = games('5.40', 1, 4)[3], step = hand.actions.findIndex((a) => a.seat === 1), get = (o = {}) => T.call('GET progress', o); let reads = 0; T.ctx.parts.hands = { ...hands, get: (x) => { reads++; return hands.get(x) } }
+  const id = hands.put({ ...hand, id: undefined, origin: 'import', hero: 1, playedAt: new Date(2024, 2, 5, 20).getTime(), rules: { ...hand.rules, rakePercent: 0 } }); assert.deepEqual((await get({ days: 30 })).older, { training: 0, hands: 0 }, 'without a review it is not missing')
+  hands.change(id, { review: { decisions: [judged(step, 1, 'mistake', 40, 2)] } }); const month = await get({ days: 30 }), all = await get(); assert.deepEqual([month.total.decisions, month.older, month.byDay], [0, { training: 0, hands: 1 }, []]); assert.match(month.text, /^There are no judged decisions in this time\. To see where you are weaker, /)
+  assert.deepEqual([all.total.decisions, all.older, all.byDay.map((d) => d.day)], [1, { training: 0, hands: 0 }, ['2024-03-05']]); assert.match(all.text, /^There is 1 judged decision\. /); assert.equal(reads, 1, 'what is only counted is not read'); await T.close()
 })
 
 test('a hand is read once, and again after it was reviewed again', async () => {

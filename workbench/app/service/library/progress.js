@@ -56,28 +56,29 @@ function create(ctx, { answers }) {
 
   /** Lets the tables have their turn now and then. */
   const breather = () => { let since = performance.now(); return async () => { if (performance.now() - since > REST) { await new Promise(setImmediate); since = performance.now() } } }
-  /** All judged decisions from a moment on, the oldest first, and how many of them come from trainings. */
+  /** All judged decisions from a moment on, the oldest first, how many of them come from trainings, and what is older: so many answers, and so many reviewed hands, which are only counted and not read. */
   async function decisions(from, kind, pause) {
-    const list = answers.list().filter((a) => a.word && a.at >= from && (!kind || a.kind === kind)), training = list.length, { hands } = ctx.parts; await pause()
+    const every = answers.list().filter((a) => a.word && (!kind || a.kind === kind)), list = every.filter((a) => a.at >= from), training = list.length, older = { training: every.length - training, hands: 0 }, { hands } = ctx.parts; await pause()
     for (const short of hands?.list() ?? []) {
-      if (!OWN.includes(short.origin) || !short.hero || short.loss === null || short.playedAt < from || (kind && short.kind !== kind)) continue
+      if (!OWN.includes(short.origin) || !short.hero || short.loss === null || (kind && short.kind !== kind)) continue
+      if (short.playedAt < from) { older.hands++; continue }
       if (!known.has(short)) { const hand = hands.get(short.id); known.set(short, hand ? ofHand(hand) : []) }
       list.push(...known.get(short)); await pause()
     }
-    return { list: list.sort((a, b) => a.at - b.at), training }
+    return { list: list.sort((a, b) => a.at - b.at), training, older }
   }
 
   const routes = {
     /**
-     * days: only the last so many days, today included; without it everything. kind: cash or tournament. Returns
-     *   { days, kind, total, from { training, hands } (how many decisions come from where), byDay [{ day, … }], parts [{ id, name, values [{ id, name, …, missing (so many decisions are needed before something can be said about it) }] }],
+     * days: only the last so many days, today included; without it everything. A hand counts on the day it was played, not on that of its review. kind: cash or tournament. Returns
+     *   { days, kind, total, from { training, hands } (how many decisions come from where), older { training, hands } (answers and reviewed hands before these days), byDay [{ day, … }], parts [{ id, name, values [{ id, name, …, missing (so many decisions are needed before something can be said about it) }] }],
      *     enough (decisions a part needs), weak [{ part, id, name, decisions, score, rest (score of all other decisions), text, scenario (to practise it: for training/start or scenario/save) }], text (one sentence) }.
      * total, days and values have the same numbers: decisions, score, loss, count, share.
      */
     'GET /api/library/progress': async (query) => {
       const days = query.get('days') ? Number(query.get('days')) : null, kind = query.get('kind') || null, today = new Date(); today.setHours(0, 0, 0, 0)
       if ((days !== null && !(Number.isSafeInteger(days) && days >= 1 && days <= 36500)) || (kind && !['cash', 'tournament'].includes(kind))) throw new UserError('bad-request', 'The program did not understand this request. Reload the page and try again.')
-      const from = days === null ? 0 : new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1).getTime(), pause = breather(), { list, training } = await decisions(from, kind, pause); await pause()
+      const from = days === null ? 0 : new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1).getTime(), pause = breather(), { list, training, older } = await decisions(from, kind, pause); await pause()
       const byDay = [], parts = []; let end = -Infinity
       for (const d of list) { if (d.at >= end) { byDay.push([dayOf(d.at), []]); end = new Date(d.at).setHours(24, 0, 0, 0) } byDay.at(-1)[1].push(d) } await pause()
       for (const [id, name, values] of PARTS) {
@@ -85,9 +86,9 @@ function create(ctx, { answers }) {
         parts.push({ id, name, values: values.filter(([value]) => by.has(value)).map(([value, title]) => { const own = by.get(value); return { id: value, name: title, ...numbers(own), missing: Math.max(0, ENOUGH - own.length) } }) }); await pause()
       }
       const missing = Math.max(0, 2 * ENOUGH - list.length), weak = missing ? [] : weakest(list)
-      return { days, kind, total: numbers(list), from: { training, hands: list.length - training }, byDay: byDay.map(([day, own]) => ({ day, ...numbers(own) })), parts, enough: ENOUGH,
+      return { days, kind, total: numbers(list), from: { training, hands: list.length - training }, older, byDay: byDay.map(([day, own]) => ({ day, ...numbers(own) })), parts, enough: ENOUGH,
         weak: weak.map((x) => ({ ...x, text: x.name + ': your score is ' + x.score.toFixed(0) + ' of 100 here, and ' + x.rest.toFixed(0) + ' in all other decisions.', scenario: proposal(x, list.filter((d) => d[x.part] === x.id)) })),
-        text: missing ? (list.length ? 'There ' + (list.length === 1 ? 'is 1 judged decision' : 'are ' + list.length + ' judged decisions') : 'There are no judged decisions') + '. To see where you are weaker, at least ' + 2 * ENOUGH + ' are needed: ' + missing + (missing === 1 ? ' is' : ' are') + ' missing.'
+        text: missing ? (list.length ? 'There ' + (list.length === 1 ? 'is 1 judged decision' : 'are ' + list.length + ' judged decisions') : 'There are no judged decisions') + (days === null ? '' : ' in this time') + '. To see where you are weaker, at least ' + 2 * ENOUGH + ' are needed: ' + missing + (missing === 1 ? ' is' : ' are') + ' missing.'
           : weak.length ? 'What stands under "What to practise next" went worse than your other decisions, by more than chance usually explains.' : 'No part is clearly weaker than the others. More decisions can show smaller differences.' }
     },
   }
