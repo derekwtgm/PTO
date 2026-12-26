@@ -155,7 +155,10 @@ ui('a practice opponent: how often it does what, and no values', { scene: 'playi
 })
 
 ui('beside the tables: the same in short', { scene: 'playing', tables: 2, size: 'desk' }, async (d) => {
-  await decide(d, { choices: [C('fold', 0, 0), C('call', 1.24, 61.8, 0, true), C('raise', 1.31, 38, 600)] }); const box = '#grid .table:first-child .why'; await d.says(box, 'Expected gain in BB, and how often taken'); assert.equal(plain(await d.page.locator(box + ' .choices').innerText()), 'Fold 0.00 never Call +1.24 62% Raise to 6.0 +1.31 38%'); assert.equal(await d.page.locator(box + ' li').nth(1).getAttribute('aria-label'), 'Call: +1.24 big blinds, taken 62 of 100 times, chosen'); await d.clean('beside the tables')
+  await decide(d, { choices: [C('fold', 0, 0), C('call', 1.24, 61.8, 0, true), C('raise', 1.31, 38, 600)] }); const box = '#grid .table:first-child .why', unit = () => d.text(box + ' .unit'); assert.equal(await unit(), 'Solver 5.40: gain in BB, how often taken'); assert.equal(plain(await d.page.locator(box + ' .choices').innerText()), 'Fold 0.00 never Call +1.24 62% Raise to 6.0 +1.31 38%'); assert.equal(await d.page.locator(box + ' li').nth(1).getAttribute('aria-label'), 'Call: +1.24 big blinds, taken 62 of 100 times, chosen'); await d.clean('beside the tables')
+  // an older solver is named here too, the newest one stands in the line at the top
+  await decide(d, { mode: '5.39', choices: [C('fold', 0, null), C('call', 1.24, null, 0, true)] }); assert.equal(await unit(), 'Solver 5.39: gain in BB'); await decide(d, { evUnit: 'prize', choices: [C('fold', 0, 0), C('call', 1.24, 100, 0, true)] }); assert.equal(await unit(), 'Solver 5.40: share of the prizes, how often taken')
+  await newest(d, { choices: [N('fold', 0, 0, 0, 20), N('call', 0.4, 0.1, 100, 80, 0, true)] }); assert.equal(await unit(), 'Expected gain in BB, and how often taken'); await newest(d, { evUnit: 'prize', choices: [N('fold', 0, 0, 0, 20), N('call', 0.4, 0.1, 100, 80, 0, true)] }); assert.equal(await unit(), 'Share of the prizes, and how often taken')
 })
 
 // ---- the games

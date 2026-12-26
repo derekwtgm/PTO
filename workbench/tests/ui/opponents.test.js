@@ -25,6 +25,15 @@ test('who has a seat: the solver of the game, another version, a practice oppone
   for (const odd of [null, undefined, 'x', 5, {}, { players: 5 }, { players: [null, {}] }]) { assert.equal(O.playerAt(odd, 0) === undefined, false); assert.equal(typeof O.adjusts(odd), 'boolean'); assert.ok(Array.isArray(O.besides(odd))); O.seating(odd)?.(0) }
 })
 
+test('whoever has decided is named, unless it was the user or the newest solver', () => {
+  const by = (d) => { const x = O.decidedBy(d); return x && [x.name, x.practice] }
+  assert.deepEqual([{ mode: '5.41' }, { mode: '5.40' }, { mode: '5.39' }, { mode: '5.41', style: 'calls' }, { mode: '5.41', style: 'new one' }, { mode: '5.40', by: 'you' }].map(by), [null, ['Solver 5.40', false], ['Solver 5.39', false], ['Caller', true], ['Practice', true], null]); assert.equal(O.decidedBy({ style: 'big' }).words, 'practice opponent Big bets, bets twice as much')
+  assert.deepEqual(['5.41', '5.40', '5.39', 'solver', 'calls', 'toString', undefined, null].map(O.older), [false, true, true, false, false, false, false, false]); for (const odd of [null, undefined, 'x', 5, {}, []]) { assert.equal(O.decidedBy(odd), null); assert.equal(O.deciders(odd), '') }
+  const c = { ...DEFAULTS, seats: 4, solver: '5.41' }, says = (own, words) => assert.equal(O.deciders({ ...c, ...own }), words)
+  says({}, ''); says({ you: true }, ''); says({ solver: '5.40' }, 'EightMax 5.40'); says({ players: ['solver', 'calls', 'wild', '5.40'] }, 'EightMax 5.41, 2 practice opponents and once EightMax 5.40'); says({ players: ['calls', 'calls', '5.39', '5.39'] }, '2 practice opponents and twice The old way, 5.39')
+  says({ you: true, players: ['calls', 'calls', 'calls', 'calls'] }, 'EightMax 5.41 and 3 practice opponents')      // the solver helps the user
+})
+
 test('the page knows exactly when the app watches the players', () => {
   let seed = 5; const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647, of = (l) => l[Math.floor(r() * l.length)], WHO = ['solver', 'solver', ...app.SOLVERS, ...Object.keys(app.STYLES)], count = [0, 0]
   for (let i = 0; i < 400; i++) {

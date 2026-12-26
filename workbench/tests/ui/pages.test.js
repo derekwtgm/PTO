@@ -1,7 +1,7 @@
 'use strict'
 // The pages beside "Play", in a real browser: Performance, History, Bot platforms, Solver study, Check & repair, Help.
 //   node --test tests/ui/pages.test.js
-const assert = require('node:assert/strict'), fs = require('node:fs'), { ui, FAILED_REQUEST } = require('./browser.js')
+const assert = require('node:assert/strict'), fs = require('node:fs'), { ui, FAILED_REQUEST } = require('./browser.js'), { MIXED } = require('./fixture.js')
 const plain = (x) => x.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(), whole = (x) => Math.round(x).toLocaleString('en-US')
 const rows = (page, where) => page.locator(where + ' tbody tr').evaluateAll((list) => list.map((r) => [...r.children].map((c) => c.textContent.replace(/\u00a0/g, ' ').trim())))
 
@@ -34,6 +34,13 @@ ui('Performance: nothing measured yet, no graphics card, values above the limit'
   await d.scene('no-gpu', { tables: 2 }); await d.says('.perf-side .chart:nth-child(3)', 'That needs an NVIDIA card and its driver'); assert.equal(await d.page.locator('.perf-side .chart:nth-child(3) .plot-box').isVisible(), false); await d.says('#s-pc', 'graphics not measured')
   d.f.series.p95 = d.f.series.p95.map((x, k) => k === 140 ? 5230 : x); d.f.totals.late++; d.f.push(); await d.says('#s-time', '1 too late'); await d.page.waitForFunction(() => [...document.querySelectorAll('.chart:first-child .plot text')].some((t) => t.textContent === '6,000'))
   assert.equal(await d.page.evaluate(() => { const c = document.querySelector('.chart .plot'), box = c.getBoundingClientRect(); return [...c.querySelectorAll('.line')].every((l) => { const r = l.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom }) }), true); assert.equal(await d.page.locator('.limit').count(), 1)
+})
+
+ui('Performance: whose times these are, as soon as it is not the newest solver alone', { scene: 'playing', tables: 2 }, async (d) => {
+  await d.tab('performance'); const shown = () => d.page.locator('.chart >> nth=0 >> .hint').locator('visible=true').allInnerTexts(); assert.equal((await shown()).length, 1, 'the newest solver stands in the line on top')
+  await d.scene('playing', { tables: 2, solver: '5.40' }); assert.deepEqual((await shown()).slice(1), ['These times belong to EightMax 5.40.'])
+  await d.scene('playing', { tables: 2, players: MIXED }); assert.deepEqual((await shown()).slice(1), ['These times belong to EightMax 5.41, 6 practice opponents and once EightMax 5.40. Practice opponents do not calculate. Their quick answers count too, so the typical time is shorter than without them.']); await d.clean('times of a mixed table')
+  d.f.patch = (s) => ({ ...s, check: { ...s.check, state: 'running', text: 'Playing 4 tables', progress: 0.4 } }); d.f.push(); await d.says('.tile:nth-child(3)', 'in this test'); assert.equal((await shown()).length, 1, 'now the numbers belong to the test')
 })
 
 ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
@@ -85,6 +92,25 @@ ui('History: decisions, finished hands and habits, for all tables or one', { sce
   await d.page.click('#history-filter label >> nth=2'); await d.says('.history-side .panel:nth-child(2) h2', 'How the players play at table 2'); assert.deepEqual(d.f.requests.at(-1).query, { limit: '100', table: '2' })
   assert.ok((await rows(d.page, '[data-kind=decisions]')).every((r) => r[1] === '2')); assert.deepEqual((await rows(d.page, '.history-side .panel:nth-child(2)')).map((r) => r[0]), ['Seat 1', 'Seat 2', 'Seat 3', 'Seat 4', 'Seat 5', 'Seat 6', 'Seat 7', 'Seat 8'])
   await d.page.click('#history-filter label >> nth=0'); await d.says('.history-side .panel:nth-child(2) h2', 'by position')
+})
+
+ui('History: who decided stands beside the position, a practice opponent as well as an older solver', { scene: 'playing', tables: 2, config: { players: MIXED }, setup: (f) => f.advance(160) }, async (d) => {
+  const NAMES = { calls: 'Caller', tight: 'Picky', wild: 'Wild', random: 'Dice', shoves: 'Gambler', big: 'Big bets' }, habits = '.history-side .panel:nth-child(2)', ALL = 'The practice opponents count here too. Choose a table to see every seat for itself.', full = () => d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length === 100)
+  await d.tab('history'); await full(); const all = d.f.decisions.slice(-100).reverse(), list = await rows(d.page, '[data-kind=decisions]')
+  all.forEach((x, i) => { assert.equal(list[i][3], x.position + (x.style ? ' ' + NAMES[x.style] : x.mode === '5.40' ? ' Solver 5.40' : '')); assert.equal(list[i][7] === '–', !!x.style, 'only a practice opponent has no value') })
+  assert.ok(['5.41', '5.40'].every((v) => all.some((x) => x.mode === v && !x.style)) && Object.keys(NAMES).every((s) => all.some((x) => x.style === s)), 'everybody is in the list')
+  assert.equal(await d.page.locator('[data-kind=decisions] .by .icon').count(), all.filter((x) => x.style).length); assert.equal(await d.page.locator('[data-kind=decisions] .by', { hasText: 'Wild' }).first().getAttribute('title'), 'Practice opponent Wild, raises half of the time, any cards')
+  await d.says(habits, ALL); await d.clean('history with eight different players'); await d.page.click('#history-filter label >> nth=2'); await d.says(habits + ' h2', 'How the players play at table 2'); assert.equal(await d.page.locator('text=' + ALL).isVisible(), false)
+  assert.deepEqual((await rows(d.page, habits)).map((r) => r[0]), ['Solver 5.41', 'Caller', 'Picky', 'Wild', 'Dice', 'Gambler', 'Big bets', 'Solver 5.40'].map((name, i) => 'Seat ' + (i + 1) + ' ' + name)); await d.clean('the seats of a table with their names')
+  // the next session is played by one older solver alone: every decision says so, and no seat needs a name
+  await d.scene('playing', { tables: 2, solver: '5.40' }); d.f.advance(160); d.f.push(); await d.page.waitForFunction(() => { const l = [...document.querySelectorAll('[data-kind=decisions] tbody tr')]; return l.length > 50 && l.every((r) => / Solver 5\.40$/.test(r.children[3].textContent)) }); assert.match((await rows(d.page, habits)).map((r) => r[0]).join(), /^Seat 1,Seat 2,Seat 3/)
+  await d.page.click('#history-filter label >> nth=0'); await d.says(habits + ' h2', 'by position'); assert.equal(await d.page.locator('text=' + ALL).isVisible(), false, 'nobody practises here')
+})
+
+ui('History: what the user did is valued by the solver that helps; an older one is named', { scene: 'your-hand-over', config: { solver: '5.39' } }, async (d) => {
+  await d.tab('history'); await d.page.waitForFunction(() => /You, /.test(document.querySelector('[data-kind=decisions] tbody').textContent)); const list = await rows(d.page, '[data-kind=decisions]'), all = d.f.decisions.slice(-100).reverse(), mine = list.filter((r) => /^You, /.test(r[3]))
+  assert.ok(mine.length > 0 && mine.length === all.filter((x) => x.by === 'you').length); for (const r of mine) { assert.match(r[7], /BB( close)? by 5\.40$/); assert.doesNotMatch(r[3], /Solver/) }
+  assert.ok(list.filter((r) => !mine.includes(r)).every((r) => / Solver 5\.39$/.test(r[3]) && !/ by /.test(r[7])))
 })
 
 ui('History: values of a tournament with prizes are shares of the prize pool', { scene: 'playing', tables: 2, config: { mode: 'tournament', payouts: 'top3' } }, async (d) => {
@@ -157,7 +183,8 @@ ui('Bot platforms: its table shows only the cards the platform sent, and the sta
 
 ui('Solver study: opens in its own frame and closes again; other addresses are never loaded', { scene: 'idle' }, async (d) => {
   await d.tab('study'); await d.says('#st-text', 'The solver study is closed.'); await d.says('#st-load', 'decisions can take longer'); assert.equal(await d.page.locator('iframe').count(), 0)
-  await d.page.click('#st-start'); await d.says('#st-text', 'The solver study is starting.'); assert.equal(await d.$('st-stop').isVisible(), true); await d.says('#st-text', 'The solver study is open.')
+  await d.says('#st-intro', 'The study is a program of its own and calculates with the older EightMax 5.39. The tables are played by the newer EightMax 5.41, if you do not choose another solver there. So the two can come to different answers.')
+  await d.page.click('#st-start'); await d.says('#st-text', 'The solver study is starting.'); assert.equal(await d.$('st-stop').isVisible(), true); await d.says('#st-text', 'The solver study is open. It calculates with the older EightMax 5.39.')
   const frame = d.page.frameLocator('iframe'); await frame.locator('h1', { hasText: 'Study app (stand-in)' }).waitFor(); assert.equal(await d.page.locator('iframe').getAttribute('sandbox'), 'allow-scripts allow-same-origin allow-downloads allow-modals allow-forms'); assert.ok((await d.page.locator('iframe').boundingBox()).height > 500)
   // other pages and new states do not load it again
   await frame.locator('input').fill('kept'); await d.tab('play'); d.f.push(); await d.drawn(); await d.tab('study'); assert.equal(await frame.locator('input').inputValue(), 'kept')
@@ -208,13 +235,16 @@ ui('Test this PC: quick and long, progress, cancel, result table, file with the 
 })
 
 ui('Help: the manual opens, the version is shown, the words are explained', { scene: 'idle' }, async (d) => {
-  await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.13, build 0123456789abcdef. Solver: EightMax 5.40, build 4c1d0e7fa2b98356.')
+  await d.tab('help'); await d.says('#he-version', 'EightMax Workbench 0.37.0, milestone 6.14, build 0123456789abcdef. Solver: EightMax 5.41, build 4c1d0e7fa2b98356.')
   await d.page.click('#he-manual'); await d.page.waitForTimeout(100); assert.deepEqual(d.f.requests.at(-1), { name: 'POST /api/open', query: {}, body: { what: 'manual' } })
-  const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money', 'Straddle, rake, buy-in', '62 of 100 times', 'Others can hold', 'Estimated loss', 'Close decision', 'Rare situation', 'I want to play myself', 'Replay hands', 'Saved games']) assert.ok(text.includes(word), word)
+  const text = await d.text('#p-help'); for (const word of ['BB, big blind', 'Ante', 'All-in', 'Estimate, value', 'EV', 'Table on hold', 'Esc', 'Ctrl Alt F12', 'UTG', 'BTN', 'It does not look at the screen', 'It does not move the mouse or press keys', 'It does not play for real money', 'Straddle, rake, buy-in', '62 of 100 times', 'Others can hold', 'Estimated loss', 'Close decision', 'Rare situation', 'I want to play myself', 'Replay hands', 'Saved games', 'Taken, learned', 'Thin line in a bar', 'Adjusted to a player', 'Practice opponents', 'Stage of a tournament', 'Risk with prizes']) assert.ok(text.includes(word), word)
   // sentences that say exactly what the app does, no more and no less
   for (const words of ['All play stops at once and stays stopped until you press Reset. Solver study stays open, because it plays no tables. Then open Check & repair.', 'This table waits and the others go on. The table says why. Try again continues it, or Continue if you held it yourself.',
     'What the solver expects a choice to bring on average, in big blinds and compared with folding. In a tournament with several prizes it is the expected share of all prizes, in percent. It is called EV in poker books. It is an estimate and can be wrong.',
-    'The solver, EightMax 5.40, follows a strategy that it has learned by playing against itself. From the actions of the others it works out which hands they can hold. Then it plays the hand to its end some thousand times and estimates what each choice is worth.', 'Its numbers are estimates. Very deep stacks and unusual bets are covered only roughly, and so is the rake.',
+    'The solver, EightMax 5.41, follows a strategy that it has learned by playing against itself. From the actions of the others it works out which hands they can hold. Then it estimates what each choice is worth. Mostly it plays the hand to its end some thousand times for this. Where there is time for it, it calculates the rest of the hand directly instead.',
+    'When a player clearly differs from this strategy, the solver adjusts to them. You can switch this off before the start.', 'The older solvers 5.40 and 5.39 can still be chosen. Where one of them has calculated something, the app says so.',
+    'Learned: how often it would do this by heart, before it has calculated anything. Taken: how often it does this now, after calculating.', 'With solver 5.41, a difference that can be chance is not counted, and neither is a choice that it often takes itself.', 'Most have one strong habit, and none of them calculates.',
+    'Solver 5.41: it often takes more than one choice here, each at least 25 of 100 times. The older solvers: at first it was not clear which choice is best, so they calculated more hands.', 'Its numbers are estimates. Very deep stacks and unusual bets are covered only roughly, and so is the rake.',
     'It mixes its play so that it cannot be read, and it also follows what it has learned. So it does not always take the choice with the best estimate.', 'F folds, C checks or calls. A call that takes all your chips also needs Enter.', 'goes to the field for your bet. Enter in this field raises.',
     'It can connect to one platform that offers an official interface for bots: Open Poker. So far this was tested only with a stand-in, not with the live service.', 'It does not play for real money. If a platform says that a table is for real money, the program leaves it at once.']) assert.ok(text.includes(words), words)
   assert.doesNotMatch(text, /one round of betting|too often|as a model for your own/, 'this is true only of the old way of deciding')

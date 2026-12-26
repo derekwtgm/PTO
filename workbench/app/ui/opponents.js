@@ -1,5 +1,5 @@
 // Who can sit at a table, and what the solver has found out about each player, both in plain words.
-import { obj, arr, num, str, el, icon, put, attr, show, keyed, whole, plural, get } from './kit.js'
+import { obj, arr, num, str, el, icon, put, attr, show, keyed, whole, plural, listed, get } from './kit.js'
 
 /** Everybody who can be chosen for a seat: name and what this player does. The keys are those of the settings (service/config.js); a test compares them. */
 export const SOLVERS = {
@@ -25,6 +25,8 @@ export const NEWEST = '5.41'
 export const styleName = (style) => has(OPPONENTS, style) ? OPPONENTS[style][0] : null
 /** A version of the solver by its name: "EightMax 5.41", "The old way, 5.39". */
 export const solverName = (version) => version !== 'solver' && has(SOLVERS, version) ? SOLVERS[version][0] : 'EightMax ' + str(version, '')
+/** Wherever an older solver has calculated something, the page says so. */
+export const older = (version) => version !== NEWEST && version !== 'solver' && has(SOLVERS, version)
 
 /** Which player of the settings has this seat: a key of SOLVERS or OPPONENTS. "solver" is replaced by the version that plays. The seat of the user has none. */
 export function playerAt(config, seat) {
@@ -36,19 +38,27 @@ export function adjusts(config) {
   const c = obj(config)
   return c.adapt !== 'off' && Array.from({ length: num(c.seats) ?? 0 }, (_, i) => playerAt(c, i) ?? c.solver).includes(NEWEST)
 }
+const called = (who) => (has(OPPONENTS, who) ? { name: OPPONENTS[who][0], words: 'practice opponent ' + OPPONENTS[who][0] + ', ' + OPPONENTS[who][1], practice: true } : { name: 'Solver ' + who, words: 'solver ' + who, practice: false })
 /** Who sits where, for the plates of a table: seat => { name, words, practice }, or null where everybody is the same. */
 export function seating(config) {
   if (!arr(obj(config).players).some((x) => x !== 'solver')) return null
-  return (seat) => {
-    const who = playerAt(config, seat); if (who === null) return null
-    return has(OPPONENTS, who) ? { name: OPPONENTS[who][0], words: 'practice opponent ' + OPPONENTS[who][0] + ', ' + OPPONENTS[who][1], practice: true } : { name: 'Solver ' + who, words: 'solver ' + who, practice: false }
-  }
+  return (seat) => { const who = playerAt(config, seat); return who === null ? null : called(who) }
+}
+/** Who made a decision, in the same form; null for the user and for the newest solver, which stands in the line at the top. */
+export function decidedBy(decision) {
+  const { by, style, mode } = obj(decision)
+  return by === 'you' ? null : style ? (has(OPPONENTS, style) ? called(style) : { name: 'Practice', words: 'a practice opponent', practice: true }) : older(mode) ? called(mode) : null
 }
 /** Who plays besides the chosen solver, for one line about a game: "3 practice opponents", "twice EightMax 5.40". */
 export function besides(config) {
   const c = obj(config), all = arr(c.players).slice(c.you === true ? 1 : 0).filter((x) => x !== 'solver'), practice = all.filter((x) => has(OPPONENTS, x)).length
   const same = Object.keys(SOLVERS).map((v) => [v, all.filter((x) => x === v).length]).filter(([, n]) => n)
   return [practice && plural(practice, 'practice opponent'), ...same.map(([v, n]) => (n === 1 ? 'once ' : n === 2 ? 'twice ' : n + ' times ') + solverName(v))].filter(Boolean)
+}
+/** Whose decisions these are, when it is not the newest solver alone: "EightMax 5.41, 3 practice opponents and twice EightMax 5.40", else ''. */
+export function deciders(config) {
+  const c = obj(config), all = arr(c.players), others = besides(c)
+  return !c.solver || (c.solver === NEWEST && !others.length) ? '' : listed([...(c.you === true || !all.length || all.includes('solver') ? [solverName(c.solver)] : []), ...others])
 }
 
 // ---- what is known about the players

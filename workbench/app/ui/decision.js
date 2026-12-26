@@ -1,7 +1,7 @@
 // What the solver thought about one decision: the value of every choice as a bar, how often it takes each of them, which
 // hands the others can still hold, and what all this is based on. Used at the tables, for the user's own seat and in the replay.
 import { DASH, STREET, obj, arr, num, str, el, icon, put, attr, show, keyed, whole, ms, bb, BB, signed, two, listed, said, saidYou, choiceName, colourOf, cardLine, unbet } from './kit.js'
-import { OPPONENTS, NEWEST, solverName, styleName } from './opponents.js'
+import { OPPONENTS, NEWEST, solverName, styleName, older } from './opponents.js'
 
 /** The last decision as a sentence without its time: "BTN raises to 2.5 BB" */
 export const sentence = (decision, table) => { const d = obj(decision), size = num(d.bb) ?? obj(table).bb; return d.by === 'you' ? 'You ' + saidYou(d, size) : str(d.position, 'A player') + ' ' + said(d, size) }
@@ -51,14 +51,14 @@ export class Choices {
   }
   /** allInAt: the whole bet that is all-in, when the caller knows it. word: what the tick stands for. */
   update(decision, table, { allInAt = null, word = 'chosen' } = {}) {
-    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, plays = !!d.style, all = inOrder(d.choices).filter((c) => num(plays ? c.share : c.ev) !== null), key = [d.id, d.hand, d.style, this.open].join('|') + '|' + all.map((c) => [c.type, c.amount, c.ev, c.share, c.learned, c.se, c.chosen]).join(); this.last = [decision, table, { allInAt, word }]
+    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, plays = !!d.style, all = inOrder(d.choices).filter((c) => num(plays ? c.share : c.ev) !== null), key = [d.id, d.hand, d.style, d.mode, this.open].join('|') + '|' + all.map((c) => [c.type, c.amount, c.ev, c.share, c.learned, c.se, c.chosen]).join(); this.last = [decision, table, { allInAt, word }]
     if (key === this.key) return
     this.key = key
     const many = all.length > FEW, list = many && !(this.full && this.open) ? foremost(all) : all, prize = d.evUnit === 'prize', reach = (c) => num(c.se) ?? 0, low = plays ? 0 : Math.min(0, ...list.map((c) => c.ev - reach(c))), high = plays ? 100 : Math.max(0, ...list.map((c) => c.ev + reach(c))), span = high - low || 1, zero = -low / span, at = (x) => (x - low) / span * 100 + '%'
-    const mixed = plays || all.some((c) => num(c.share) !== null), learned = this.full && !plays && d.learned !== false && all.some((c) => num(c.learned) !== null)
+    const lead = (older(d.mode) ? 'Solver ' + d.mode + ': ' : '') + (many ? FEW + ' of ' + all.length + ' choices: ' : ''), mixed = plays || all.some((c) => num(c.share) !== null), learned = this.full && !plays && d.learned !== false && all.some((c) => num(c.learned) !== null)
     put(this.unit, !list.length ? 'No values for this decision' : plays ? this.full ? 'This player does not calculate. How often it does each of these in such a place:' : 'Practice opponent: how often it does what'
       : this.full ? (prize ? 'Expected share of the prize pool in percent' : 'Expected gain in big blinds, compared with folding') + (learned ? '. Taken: how often it chooses this now. Learned: how often it would by heart, before calculating.' : mixed ? ', and how often it is taken' : '')
-        : (many ? FEW + ' of ' + all.length + ' choices: ' + (prize ? 'share of the prizes' : 'gain in BB') : prize ? 'Share of the prizes' : 'Expected gain in BB') + (mixed ? many ? ', how often taken' : ', and how often taken' : ''))
+        : lead ? lead + (prize ? 'share of the prizes' : 'gain in BB') + (mixed ? ', how often taken' : '') : (prize ? 'Share of the prizes' : 'Expected gain in BB') + (mixed ? ', and how often taken' : ''))
     attr(this.rows, 'data-shares', mixed); attr(this.rows, 'data-learned', learned); attr(this.rows, 'data-plays', plays); show(this.heads, learned); put(this.gain, prize ? '%' : 'BB'); show(this.more, many); attr(this.more, 'aria-expanded', String(this.open)); put(this.more, this.open ? 'Show only the most important ' + FEW : 'Show all ' + all.length + ' choices by size')
     const top = num(allInAt) ?? allInOf(d, obj(table)), bet = unbet(d)
     keyed(this.rows, list, (c) => c.type + c.amount, () => {
@@ -137,7 +137,7 @@ export class Facts {
   tell(name, words) { const { node, value } = this.lines[name]; show(node, !!words); put(value, words || '') }
   /** How the numbers of a decision came about. The solver is named when it was an older one: the newest one stands in the line at the top. nameOf(seat) */
   origin(d, nameOf) {
-    this.tell('Calculated by', !d.style && ['5.39', '5.40'].includes(d.mode) && solverName(d.mode)); this.tell('Based on', !d.style && basisOf(d))
+    this.tell('Calculated by', !d.style && older(d.mode) && solverName(d.mode)); this.tell('Based on', !d.style && basisOf(d))
     this.tell('Risk', num(d.risk) !== null && riskOf(d.risk)); this.tell('Adjusted to', listed(arr(d.adapted).filter((seat) => num(seat) !== null).map(nameOf)))
   }
 }
