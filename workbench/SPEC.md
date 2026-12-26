@@ -363,6 +363,8 @@ hand all players start again with their buy-in and with new accounts, and the ev
   they were begun with; from the next writing on they have version 2, which 6.13 refuses with a sentence.
 - Saved settings: up to 30 names (1 to 40 characters, without spaces around them) with a configuration in `settings.json`. The same name,
   also in other letters (A = a), replaces the old entry.
+- Nothing that stands in `settings.json` can stop the start: every field is judged alone, a version that is no number counts as none, and when something goes wrong all the same, the file is kept as
+  `settings.damaged.json`, the app starts with its usual settings, and the user is told.
 - `settings.json` has `"v":2`. When a file without it is read, `last.solver` becomes `5.41` once if it was `5.40` or missing, and `notice` says so until the next game is started, also after a
   restart (`news` in the file, which is there only as long as there is something to tell). A choice of 5.39 and settings with a name stay as they are.
 - The file is read with the same repeated tries as it is written, because another program can hold it for a moment. If it is there but cannot be opened, the standard settings are used and the user
@@ -410,7 +412,7 @@ or the 141 numbers cannot come from hands (`decision.possible`, the twin of a ch
 ### 4.11 The study library in the service
 
 `service/library/index.js` belongs to another part (docs/design-6.14.md 3). `main.js` creates it with `createLibrary({ dir, solver, history, session, log, UserError })`, `dir` = `library\` in the data folder, and uses:
-`routes` (merged into its own; an address of `main.js` cannot be replaced), `view()` (`state.library`), `on('change')`, `halt()` at every emergency stop, `close()` at the end, for which the service waits as for the saved games.
+`routes` (merged into its own; an address of `main.js` cannot be replaced; each is called with what was asked and a signal that the page has closed the connection, 5), `view()` (`state.library`), `on('change')`, `halt()` at every emergency stop, `close()` at the end, for which the service waits as for the saved games.
 Without that folder the app works, `library` is `null` and its addresses do not exist. When it cannot be loaded, or its view fails, `library.problem` holds a sentence, the log the reason, and the tables still work.
 
 ### 4.12 The comparison of graphics card and processor
@@ -548,11 +550,20 @@ so the page has no inline script, style attribute or event attribute (set styles
 The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the token from the fragment, keeps it in
 `sessionStorage`, and removes it from the address bar at once.
 
+**Nobody without the key keeps a connection.** Every answer to a request without it, also a file of the page, ends its connection; of many requests at once on such a connection only the
+first is answered. At most 32 of the 64 connections belong to somebody who has not shown the key; one more ends the oldest of them. So no other program and no web page can use them all up.
+
+**The page always has a connection left for what stops play.** A browser opens at most six to one address, for all of its windows together. Every window keeps one for `/api/stream`, and at most
+three windows work at the same time; one more says so, sends the emergency stop with Esc, and goes on by itself when another is closed. All windows share five places (locks of the browser, `eightmax-workbench-a` to `-e`): the streams
+`d`, `e`, `c`; ordinary requests `c`, `a`, `b`; requests that may take longer than 15 s only `a`, `b`. `session/…`, `exit` and whatever ends in `act`, `hold`, `release`, `continue`, `cancel`, `stop`
+or `disconnect` waits for no place. When a newer question takes the place of an older one, the page closes the connection of the older one (`newest()` in `kit.js`). The service then ends the calculation
+and frees the solver, if nobody else needs the result. The answers and skips of a training, imports and calculations with a number (`library.job`) go on.
+
 | Request | Meaning |
 |---|---|
 | `GET /` and static files | the page (no token needed; contains no data) |
 | `GET /api/state` | the whole state (section 6) |
-| `GET /api/stream` | the same as JSON lines: at once, then on change (at most 5 per second), and every 2 s. An open stream = a connected dashboard |
+| `GET /api/stream` | the same as JSON lines: at once, then on change (at most 5 per second), and every 2 s. An open stream = a connected dashboard; at most three (429 `too-many`) |
 | `POST /api/session/start` `{config}` | |
 | `POST /api/session/pause` `resume` `stop` `emergency` `reset` | |
 | `POST /api/session/speed` `{speed}` | |
@@ -581,11 +592,11 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 
 Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message":"sentence for the user"}`.
 
-The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
+The page waits up to 15 s for an answer (up to a minute for a calculation of the study library, two for an import), then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
 `resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `graphics/run`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
 `chart`, `import`, `training/start`, `training/answer`, `training/skip`): nothing starts behind the user's back.
-What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
+What ends or holds something is carried out also then. For this an idle connection that has shown the key stays open for 10 minutes: closed earlier,
 it could take a press of Pause or Emergency stop with it.
 
 ## 6. State
@@ -683,8 +694,10 @@ index), then renamed over the old one. A damaged `repair.dat` can therefore neve
 
 NSIS, per user, no administrator rights, no questions beyond one Install button and a ticked "Start now". Asks a running
 instance to exit first (`--quit`). Replaces an older version cleanly, keeps settings and history. Start menu and desktop
-shortcut to the launcher. Uninstaller removes only files it installed plus shortcuts and its registry key; asks whether
-to remove the data folder too (default: keep). Silent (`/S`) works for tests.
+shortcut to the launcher. Uninstaller removes only files it installed plus shortcuts and its registry key. A box (empty unless
+the user ticks it) deletes what the app has saved as well, and names it: settings (also files that were set aside), saved games,
+study library, history, reports, logs, and the profile of the dashboard window. Anything else in the data folder stays. The last page names every folder that is still
+there and says why. A new file or folder of the app in its data folder needs a line in `un.DeleteData`; a test compares them. Silent (`/S`) works for tests.
 
 Release files: `EightMax-Workbench-0.37.0-M6.14-Setup.exe`, `EightMax-Workbench-0.37.0-M6.14-portable.zip`,
 `…-source.zip`, `…-evidence.zip`, `BUILD-IDENTITY.json`, `SHA256SUMS.txt`, manual and report. The file version of the programs is `0.37.0.14`. Building twice gives the
