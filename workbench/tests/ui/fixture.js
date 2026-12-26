@@ -570,7 +570,7 @@ class Fixture {
   /** Only our own cards are known, and only our own decisions, with their time. The last seat is empty. */
   platformView() {
     const t = this.platformTable, v = t.view(null), next = t.position(t.t.actor), foreign = v.status === 'acting' && t.decision !== this.ours
-    return { ...v, held: null, ...(foreign ? { status: 'thinking', text: next + ' is thinking' } : {}), decision: this.ours || null, seats: [...v.seats.map((s) => s.seat === 2 ? s : { ...s, cards: [] }), { seat: v.seats.length, position: null, stack: 0, bet: 0, total: 0, folded: false, allIn: false, out: true, cards: [], last: null }],
+    return { ...v, held: null, habits: null, ...(foreign ? { status: 'thinking', text: next + ' is thinking' } : {}), decision: this.ours || null, seats: [...v.seats.map((s) => s.seat === 2 ? s : { ...s, cards: [] }), { seat: v.seats.length, position: null, stack: 0, bet: 0, total: 0, folded: false, allIn: false, out: true, cards: [], last: null }],
       actions: v.actions.map((a) => a.seat === 2 ? a : { ...a, ms: null }), stats: { hands: 213, decisions: 611, late: 0, refused: 0, retries: 0, p50: this.ours ? this.ours.ms : null, p95: this.ours ? this.ours.ms : null } }
   }
 

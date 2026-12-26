@@ -85,6 +85,15 @@ test('a message line that comes and goes does not turn the tables around', () =>
   }
 })
 
+test('names that had to go come back only when there is some more room, so they do not flicker at the edge', () => {
+  for (const [w, n] of [[1880, 6], [1880, 4], [1330, 4], [1330, 3], [1330, 2]]) {
+    let p = null, gone = 0, back = 0
+    for (let h = 900; h >= 200; h -= 2) { const was = p; p = T.plan(n, 8, w, h, 14, p, true); if (was && was.named && !p.named) gone = h }
+    for (let h = 200; h <= 900 && !back; h += 2) { p = T.plan(n, 8, w, h, 14, p, true); if (p.named) back = h }
+    assert.ok(gone > 0 && back >= gone + 10, n + ' tables, ' + w + ' px wide: gone below ' + gone + ' px, back at ' + back + ' px')
+  }
+})
+
 test('a window that is too small gives a page to scroll, not tiny letters', () => {
   for (const [w, h] of [[900, 500], [1330, 400], [700, 900], [500, 1200]]) { const p = T.plan(10, 8, w, h, 14); assert.ok(p.height > 0 && p.em >= 10.4 && p.cols * p.rows >= 10, w + 'x' + h); assert.ok(p.height * p.rows + 0.8 * 14 * (p.rows - 1) > h, w + 'x' + h + ' would not need to scroll') }
   // sizes that make no sense (a window that is being closed) must not end in an error

@@ -18,11 +18,14 @@ const at = (d) => d.page.evaluate(() => /^Step (\d+) of (\d+)$/.exec(document.qu
 /** A hand of the list is on the page, at its first step. */
 const show = async (d, i, h) => { await d.page.click('.hand[data-key="' + h.table + '/' + h.hand + '"]'); await d.says('.player-head h2', new RegExp('^Table ' + h.table + ', hand ' + h.hand + '$')); await step(d, 1); return frames(d, i, h).frames }
 const off = (d) => d.page.evaluate(() => ['earlier', 'later', 'first', 'back', 'next', 'last'].filter((n) => document.getElementById('replay-' + n).getAttribute('aria-disabled') === 'true').join(' '))
-/** Everything that a step shows is what the service sent for it. */
+/** The choices as the page lists them: folding, checking or calling, then the bets by their size. The solver sends them in another order. */
+const bySize = (choices) => choices.slice().sort((a, b) => (a.type === 'raise') - (b.type === 'raise') || (b.type === 'fold') - (a.type === 'fold') || a.amount - b.amount)
+/** Everything that a step shows is what the service sent for it. Of many choices the page shows the most important ones first, so all of them are asked for. */
 const checkStep = async (d, all, n) => {
+  await d.page.evaluate(() => { const more = document.querySelector('.replay .decision .rest'); if (more.checkVisibility() && more.getAttribute('aria-expanded') === 'false') more.click() })
   const f = all[n - 1], shown = await d.page.evaluate(() => ({ note: document.querySelector('.player .note').textContent, step: document.querySelector('.player-bar .hint').textContent, board: [...document.querySelectorAll('.player .board .card')].filter((c) => c.dataset.face !== 'slot').length, seats: [...document.querySelectorAll('.player .seat')].map((s) => [s.querySelectorAll('.card').length, s.querySelector('.sr').textContent]), title: document.querySelector('.replay .decision h2').textContent, rows: [...document.querySelectorAll('.replay .decision .choices li')].map((l) => l.querySelector('.value').textContent) })), where = 'step ' + n + ', ' + f.note
   assert.equal(plain(shown.note), f.note, where); assert.equal(shown.step, 'Step ' + n + ' of ' + all.length); assert.equal(shown.board, f.board.length, where); f.seats.forEach((s, i) => { if (!s.out) assert.ok(plain(shown.seats[i][1]).includes(K.handWords(s.cards)), where + ', seat ' + i) })
-  if (f.decision) assert.deepEqual(shown.rows, f.decision.choices.map((c) => f.decision.evUnit === 'prize' ? c.ev.toFixed(2) : K.signed(c.ev)), where); else assert.equal(shown.title, R.without(f)[0], where)
+  if (f.decision) assert.deepEqual(shown.rows, bySize(f.decision.choices).map((c) => f.decision.evUnit === 'prize' ? c.ev.toFixed(2) : K.signed(c.ev)), where); else assert.equal(shown.title, R.without(f)[0], where)
 }
 
 // ---- words, without a browser

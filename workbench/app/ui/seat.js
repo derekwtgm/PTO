@@ -134,7 +134,7 @@ export function createSeat({ online, replay }) {
   /** Who sits where in this hand. After the next deal the players have other positions, so the names of a finished hand are kept with it. */
   const positions = () => arr(table.seats).map((s) => str(obj(s).position)), namer = (names) => (seat) => arr(names)[seat] || 'Seat ' + (seat + 1)
   function drawHelp(now, size) {
-    const ready = now.state === 'ready', choices = arr(now.choices).map((c) => ({ ...c, chosen: c.type === now.type && (c.amount || 0) === (now.amount || 0) }))
+    const ready = now.state === 'ready', choices = arr(now.choices).map(obj).map((c) => ({ ...c, chosen: c.type === now.type && (c.amount || 0) === (now.amount || 0) }))
     put(helpTitle, ready ? 'The solver would ' + wouldDo(now, size, now.type === 'raise' && now.amount >= turn.maxRaiseTo, isBet()) : 'What would the solver do?')
     put(helpText, ready ? 'It takes this most often here. It sees only what you see, and its numbers are estimates.' : now.state === 'asking' ? 'The solver is thinking. It plays this hand to its end some thousand times.' : str(now.text, 'The solver could not answer. Please try again.'))
     show(helpChoices.node, ready); show(helpFacts.node, ready); if (!ready) return
@@ -151,7 +151,7 @@ export function createSeat({ online, replay }) {
       const what = el('b'), think = el('span'), choices = new Choices(), facts = new Facts(...ORIGIN); return { node: el('li', {}, el('details', {}, el('summary', {}, what, ' ', think), choices.node, facts.node)), what, think, choices, facts }
     }, (v, x) => {
       put(v.what, upper(STREET[x.street] || 'in this hand') + ': you ' + wouldDo(x, size, false, unbet(x)) + '.'); put(v.think, verdict(x, size)); v.facts.origin(x, namer(last.names))
-      v.choices.update({ ...x, bb: size, choices: arr(x.choices).map((c) => ({ ...c, chosen: c.yours === true })) }, table, { word: 'your choice' })
+      v.choices.update({ ...x, bb: size, choices: arr(x.choices).map((c) => ({ ...obj(c), chosen: obj(c).yours === true })) }, table, { word: 'your choice' })
     })
   }
 

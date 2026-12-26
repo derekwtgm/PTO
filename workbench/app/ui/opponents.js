@@ -36,7 +36,7 @@ export function playerAt(config, seat) {
 /** Does somebody at these tables watch the others and adjust? Only 5.41 can; also when it only helps the user. */
 export function adjusts(config) {
   const c = obj(config)
-  return c.adapt !== 'off' && Array.from({ length: num(c.seats) ?? 0 }, (_, i) => playerAt(c, i) ?? c.solver).includes(NEWEST)
+  return c.adapt !== 'off' && Array.from({ length: Math.min(num(c.seats) ?? 0, 10) }, (_, i) => playerAt(c, i) ?? c.solver).includes(NEWEST)
 }
 const called = (who) => (has(OPPONENTS, who) ? { name: OPPONENTS[who][0], words: 'practice opponent ' + OPPONENTS[who][0] + ', ' + OPPONENTS[who][1], practice: true } : { name: 'Solver ' + who, words: 'solver ' + who, practice: false })
 /** Who sits where, for the plates of a table: seat => { name, words, practice }, or null where everybody is the same. */

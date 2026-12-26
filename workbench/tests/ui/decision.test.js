@@ -137,6 +137,8 @@ ui('up to 24 choices: the most important ones first, the others on request', { s
   // who wants to see all of them wants it at the next decision too, until he says otherwise
   await next(); assert.equal((await names()).length, many.length); await button.click(); assert.deepEqual(await names(), few); await next(); assert.deepEqual(await names(), few)
   await next({ choices: many.slice(0, 8) }); assert.equal(await button.isVisible(), false); assert.deepEqual((await names()).slice(0, 2), ['Fold', 'Call']); assert.equal((await names()).length, 8); await next({ choices: many.slice(0, 9) }); assert.equal(await button.isVisible(), true)
+  // it mixes, so what it did is not always what it mostly does: it stands first all the same
+  await next({ amount: 700, choices: many.map((c) => ({ ...c, chosen: c.amount === 700 })) }); assert.deepEqual(await names(), ['Raise to 7.0', 'Raise to 9.0', 'Raise to 5.0', ...few.slice(3)])
   // taken now and then are nine of them: the best estimate is still there, although it is never taken
   await next({ choices: many.map((c) => (c.type === 'raise' && c.amount < 900 ? { ...c, share: 7 } : c)) }); assert.equal((await names()).at(-1), 'Raise to 20.0'); assert.equal((await names()).length, 8)
   // beside a table there is only room for the most important ones

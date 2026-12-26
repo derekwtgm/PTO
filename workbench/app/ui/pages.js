@@ -119,7 +119,7 @@ export function createHistory({ tell, online, library }) {
       const all = picked === '' || picked === 'platform', mine = all ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
       put(playersTitle, all ? 'How the players play, by position' : 'How the players play at table ' + picked)
       show(noPlayers, !mine.length); show(players.node, !!mine.length)
-      const seat = (x) => num(x.seat), who = (x) => (all || seat(x) === null || !seats ? null : seats(x.seat))
+      const seat = (x) => num(x.seat), who = (x) => (seat(x) === null || !seats ? null : seats(x.seat))
       show(mixed, all && picked === '' && practice)
       keyed(players.body, mine, (x) => [str(x.position), seat(x) ?? '', who(x)?.name].join('/'), (x) => { const r = cellRow(5), name = el('span'), by = sign(who(x)); r.cells[0].append(name, ...(by ? [' ', by] : [])); r.cells[0] = name; return r },
         (r, x) => [seat(x) !== null ? 'Seat ' + (x.seat + 1) : str(x.position, DASH), whole(x.hands), rate(x.vpip, x.hands), rate(x.pfr, x.hands), rate(x.three, x.threeOpp)].forEach((v, i) => put(r.cells[i], v)))

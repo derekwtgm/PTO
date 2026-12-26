@@ -4,7 +4,7 @@
 //   EMW_APP=<app folder made by tools/tree.js linux <folder>> node --test tests/ui/service.test.js
 //   EMW_INPUTS=<folder with the pinned programs> node --test tests/ui/service.test.js     builds the app folder itself
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, execFileSync } = require('node:child_process')
-const { open, SIZES, FAILED_REQUEST } = require('./browser.js'), { Fixture } = require('./fixture.js')
+const { open, SIZES, FAILED_REQUEST } = require('./browser.js'), { Fixture, MIXED } = require('./fixture.js')
 const ROOT = path.resolve(__dirname, '../..'), skip = process.env.EMW_APP || process.env.EMW_INPUTS ? false : 'EMW_APP and EMW_INPUTS are not set'
 const TESTING = 'The test of this PC is running. Wait until it is finished, or cancel it first.', CONNECTED = 'A bot platform is connected. Press Disconnect on the page "Bot platforms" first: simulator and platform never play at the same time.'
 const KEY = 'op-test-0123456789-secret', sleep = (n) => new Promise((r) => setTimeout(r, n))
@@ -68,6 +68,31 @@ on('tournaments with prizes and rising blinds, and the emergency stop', { size: 
   await d.page.click('#do-resume'); await d.says('#s-play', '2 tables playing'); await d.page.keyboard.press('Escape'); await d.says('#s-play', 'Emergency stop'); await d.clean('emergency stop'); await d.page.locator('#notes button', { hasText: 'Reset' }).click(); await d.says('#s-play', 'Ready to start')
 })
 
+on('eight different players at the stage of a tournament: their names, what the solver finds out about them, their decisions in the history', { size: 'laptop' }, async (d, { get, until }) => {
+  const WHO = ['Solver 5.41', 'Caller', 'Picky', 'Wild', 'Dice', 'Gambler', 'Big bets', 'Timid'], STYLE = { calls: 'Caller', tight: 'Picky', wild: 'Wild', random: 'Dice', shoves: 'Gambler', big: 'Big bets', folds: 'Timid' }, plain = (x) => x.replace(/\u00a0/g, ' ')
+  await d.page.click('.count-box >> nth=1'); await d.page.click('#more summary'); await d.page.selectOption('#stage', 'bubble'); await d.page.click('label:has(#players-on)'); await d.page.click('#players-mixed'); for (const x of ['input[name=adapt][value=quick]', 'input[name=speed][value=max]']) await d.page.click('label:has(' + x + ')')
+  await d.clean('the choices for a mixed table'); await d.page.click('#setup-start'); await d.says('#s-play', '2 tables playing'); await until((s) => s.tables[0].habits.used.length > 2, 100000); await d.page.click('#do-pause'); const s = await until((x) => x.session.state === 'paused'), { hands, used } = s.tables[0].habits
+  await d.clean('real tables with eight different players'); await d.page.click('#grid .table-name >> nth=0'); await d.says('.detail .known-box', hands + ' finished hands count.'); await d.says('.detail .known-box', 'It adjusts to ' + used.length + ' of 8 players'); await d.clean('what the real solver knows')
+  assert.deepEqual(await d.page.locator('.detail .known > li').evaluateAll((l) => l.map((x) => [x.querySelector('.who').children[1].textContent, x.hasAttribute('data-used')])), WHO.map((name, i) => [name, used.includes(i)])); await d.page.click('.detail-back')
+  await d.tab('performance'); await d.says('.chart >> nth=0', 'These times belong to EightMax 5.41 and 7 practice opponents.')
+  await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length === 100); const { decisions } = await get('/api/history?limit=100'); assert.deepEqual((await d.page.locator('[data-kind=decisions] tbody tr td:nth-child(4)').allTextContents()).map(plain), decisions.map((x) => x.position + (x.style ? ' ' + STYLE[x.style] : ''))); await d.clean('their decisions in the history')
+})
+
+on('the user against older solvers and practice opponents: parts of the pot, help of the solver, and the look-back', { size: 'laptop' }, async (d, { until }) => {
+  await d.page.click('label:has(#you)'); await d.page.click('#more summary'); for (const x of ['input[name=seats][value="5"]', 'input[name=speed][value=fast]']) await d.page.click('label:has(' + x + ')')
+  await d.page.click('label:has(#players-on)'); for (const [seat, who] of [[2, '5.40'], [3, '5.39'], [4, 'learned'], [5, 'raises']]) await d.page.selectOption('#player-' + seat, who); await d.page.click('#setup-start')
+  const HELP = 'section[aria-label="What the solver would do"]', LOOK = 'section[aria-label="Your decisions"]', look = d.page.locator(LOOK); let helped = false, last = ''
+  for (const end = Date.now() + 150000; !helped || !await look.isVisible();) {
+    assert.ok(Date.now() < end, 'help and a look-back within 150 s'); const { turn, street, hand } = (await until((x) => x.tables[0] && (x.tables[0].turn || x.tables[0].review))).tables[0]; if (!turn || hand + '/' + turn.revision === last) { await sleep(60); continue }
+    await d.page.waitForFunction(() => !document.querySelector('.move.call').disabled); last = hand + '/' + turn.revision
+    if (street !== 'preflop' && turn.sizes.length > 5 && !helped) {
+      assert.deepEqual(await d.page.locator('.sizes button').allInnerTexts(), turn.sizes.slice(0, -1).map((x) => x.percent + '%')); await d.clean('ten parts of a real pot'); await d.page.click('.move-head button'); await until((x) => x.tables[0].turn && x.tables[0].turn.hint && x.tables[0].turn.hint.state === 'ready'); await d.says(HELP, 'Based on'); await d.clean('real help'); helped = true
+    }
+    await d.page.click('.move.call')
+  }
+  await d.says(LOOK, /The solver saw nothing|Estimated loss in this hand/); await d.page.locator(LOOK + ' .seen summary').first().click(); await d.says(LOOK, 'Based on'); await d.clean('a real look-back')
+})
+
 on('Solver study: the real solver app opens inside the page, keeps its keys to itself, and closes', { size: 'desk' }, async (d, { until }) => {
   await d.tab('study'); await d.page.click('#st-start'); await d.page.locator('iframe').waitFor({ timeout: 60000 }); const frame = d.page.frameLocator('iframe'); await frame.locator('text=Push/fold').first().waitFor(); await frame.locator('text=Postflop').first().click(); await d.clean('the solver study')
   await frame.locator('body').press('Escape'); await sleep(300); assert.equal((await until(() => true)).session.state, 'idle', 'Esc inside the study must not stop anything')
@@ -98,10 +123,14 @@ test('the stand-in for the app in the other tests has the same fields and words 
   const f = new Fixture(), made = { state: form({}), history: form({}) }
   const url = await f.listen()
   try {
-    for (const scene of ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-ready-again', 'paused-all-held', 'held', 'stopped', 'emergency', 'solver-blocked', 'files-damaged', 'no-launcher', 'key-taken', 'no-gpu', 'check-running', 'check-after-play', 'check-paused', 'check-done', 'check-problem', 'check-cancelled', 'study-starting', 'study-running', 'study-failed', 'platform-error', 'platform-waiting', 'platform-paused', 'platform-playing']) for (const config of [{}, { mode: 'tournament', blinds: 'rising', payouts: 'top3', seats: 6, stackBB: 10 }]) { f.scene(scene, { tables: 2, ...config }); for (let i = 0; i < 120; i++) { if (i % 4 === 0 || i < 8) form(JSON.parse(JSON.stringify(f.state())), made.state); if (f.platformTable) f.stepPlatform(); f.advance(1) } }
+    for (const scene of ['idle', 'checking', 'playing', 'paused', 'paused-dashboard', 'paused-check', 'paused-slow', 'paused-solver', 'paused-ready-again', 'paused-all-held', 'held', 'stopped', 'emergency', 'solver-blocked', 'files-damaged', 'no-launcher', 'key-taken', 'no-gpu', 'check-running', 'check-after-play', 'check-paused', 'check-done', 'check-problem', 'check-cancelled', 'study-starting', 'study-running', 'study-failed', 'platform-error', 'platform-waiting', 'platform-paused', 'platform-playing']) for (const config of [{}, { mode: 'tournament', blinds: 'rising', payouts: 'top3', seats: 6, stackBB: 10 }, { players: MIXED, stage: { prizes: [50, 30, 20], others: [{ players: 3, stackBB: 20 }] } }]) { f.scene(scene, { tables: 2, ...config }); for (let i = 0; i < 120; i++) { if (i % 4 === 0 || i < 8) form(JSON.parse(JSON.stringify(f.state())), made.state); if (f.platformTable) f.stepPlatform(); f.advance(1) } }
     for (const change of [(s) => { s.platform = { ...s.platform, status: 'connecting', text: 'Connecting to Open Poker' } }, (s) => { s.platform = { ...s.platform, status: 'signed-in', text: 'Signed in.' } }, (s) => { s.diagnostics = s.diagnostics.map((x) => ({ ...x, status: 'running', text: 'Checking' })) }, (s) => { s.platformTable.show('waiting', 'Waiting for the first hand') }, (s) => { s.platformTable.show('stopped', 'Disconnected') }, (s) => { s.ours = null }]) { f.scene('platform-playing', { tables: 1 }); change(f); form(JSON.parse(JSON.stringify(f.state())), made.state) }
+    for (const [scene, config] of [['your-turn', {}], ['your-first-turn', {}], ['your-hand-over', {}], ['your-hand-over', { solver: '5.40' }], ['your-turn', { players: ['solver', '5.40', '5.39', 'learned', 'raises'], seats: 5 }]]) {      // the user's seat, with help in every state
+      f.scene(scene, { tables: 1, ...config }); const t = f.tables[0], look = () => form(JSON.parse(JSON.stringify(f.state())), made.state); look(); if (t.status !== 'your-turn') f.untilTurn()
+      const wish = { table: 1, hand: t.handNo, revision: t.t.revision }; f.adviceMs = 20; const answer = f.advise(wish); look(); await answer; look(); f.adviceFails = true; await f.advise(wish); look(); f.adviceFails = false; for (let i = 0; i < 40; i++) { f.untilTurn(); look(); f.untilOver(); look() }
+    }
     for (const speed of ['relaxed', 'normal', 'fast', 'max']) { f.scene('playing', { tables: 1, speed }); form(JSON.parse(JSON.stringify(f.state())), made.state) }
-    for (const [scene, config] of [['playing', { tables: 2 }], ['playing', { tables: 2, mode: 'tournament', payouts: 'top3' }], ['platform-playing', {}]]) { f.scene(scene, config); f.advance(200); form(await (await fetch(new URL('/api/history?limit=1000', url), { headers: { Authorization: 'Bearer ' + f.token } })).json(), made.history) }
+    for (const [scene, config] of [['playing', { tables: 2 }], ['playing', { tables: 2, mode: 'tournament', payouts: 'top3' }], ['platform-playing', {}], ['playing', { tables: 2, players: MIXED }], ['your-hand-over', {}]]) { f.scene(scene, config); if (f.config && f.config.you) for (let i = 0; i < 30; i++) f.untilOver(); else f.advance(200); form(await (await fetch(new URL('/api/history?limit=1000', url), { headers: { Authorization: 'Bearer ' + f.token } })).json(), made.history) }
   } finally { await f.close() }
   // What this run cannot see, or not every time, in the real app: the launcher, an NVIDIA card, a finished test of the PC,
   // reasons for a hold or a pause, the short moment in which the winner stands on the table of the platform.
