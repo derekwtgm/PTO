@@ -184,8 +184,8 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 | POST `/api/library/hand/keep` | `{ session, table, hand }` from the history | `{ id }` (the same hand twice: the same id) |
 | POST `/api/library/hand/change` | `{ id, title?, note?, tags?, star?, hero? }` | |
 | POST `/api/library/hand/delete` | `{ ids }` | `{ deleted }` |
-| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes? }`; `notes`: `[{ text, hands, line }]`, what the user must know about hands that were read (raises, time zone, order of a date) |
-| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file |
+| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `over`: the rest was not read, and more of the same file is of no use (the library is full, or it is another kind of file); `notes`: `[{ about, text, hands, line }]`, what the user must know about hands that were read, once for each kind (`raises`, `zone`: the time zone, `order`: of a date) |
+| GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file, made while it is sent |
 | POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand: one entry for each decision (section 3.5), sums, and `notes` about the whole review when there are any. A range in `against` counts at every decision of the hand, whatever the player did before; the page says so |
 | POST `/api/library/compare` | `{ spot }` or `{ id, step }` | `{ job }`, calculation with one column per version 5.39, 5.40, 5.41 |
 | POST `/api/library/answer` | `{ spot, version?, effort?, also? }` | the values and shares of one decision (up to 5 s) |

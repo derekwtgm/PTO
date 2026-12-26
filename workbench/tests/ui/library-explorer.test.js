@@ -129,6 +129,11 @@ ui('the hands of the players: in the list, in the square, and given by the user'
   await d.page.click('.holder:has-text("BTN")'); assert.equal(await d.$('explorer-view').inputValue(), 'do'); await d.page.click('summary:has-text("Give the others hands of your choice")'); const box = d.page.locator('.opponents select'); assert.equal(await box.count(), 1, 'BB has to act, so only BTN can be given hands'); await box.selectOption({ label: 'Tight caller, 1.7%' }); await still(d); assert.deepEqual(nodes(d).at(-1).spot.ranges, { 0: 'QQ+, AKs' }); await d.page.click('.holder:has-text("BTN")'); assert.equal(await says(d, 'JJ'), 'JJ, pair of jacks: not possible here'); assert.equal(await says(d, 'KK'), 'KK, pair of kings: as likely as any other hand here')
   // it stays while the hand goes on: BB checks, and now BTN himself has to act, so it waits; after his check it counts again
   await go(d, 'Check'); assert.deepEqual(nodes(d).at(-1).spot.ranges, {}); await go(d, 'Check'); await deal(d, '2d'); assert.deepEqual(nodes(d).at(-1).spot.ranges, { 0: 'QQ+, AKs' })
+  // the range is deleted in another window: nothing is calculated without it, and the page says why. With another choice it goes on
+  const { library } = d.f, words = 'The range "Tight caller", which you gave BTN, was deleted. Choose other hands for BTN, or "As the solver sees it".', n = nodes(d).length
+  library.answer('POST /api/library/range/delete', null, { id: library.ranges.find((r) => r.name === 'Tight caller').id }); d.f.push(); await d.says('.opponent-box .problem', words); assert.equal(await box.evaluate((b) => b.selectedOptions[0].textContent), 'Tight caller (deleted)')
+  await d.page.selectOption('#explorer-view', 'other'); await d.says('.explorer-square .problem', words); assert.equal(nodes(d).length, n); await d.clean('a range that was deleted')
+  await box.selectOption(''); await still(d); assert.equal(nodes(d).length, n + 1); assert.deepEqual(nodes(d).at(-1).spot.ranges, {}); for (const at of ['.opponent-box', '.explorer-square']) assert.equal(await d.page.locator(at + ' .problem').isVisible(), false, at)
 })
 
 ui('what another version does differently, and what every hand is worth', {}, async (d) => {

@@ -2,7 +2,7 @@
 // Who sits at the tables, and what the solver has found out about each player: the names, the signs on the seats, and the part
 // "What the solver knows about the players" beside a table.
 //   node --test tests/ui/opponents.test.js
-const { test, before } = require('node:test'), assert = require('node:assert/strict'), { registerHooks } = require('node:module')
+const { test, before } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { registerHooks } = require('node:module')
 const { ui, SIZES, FAILED_REQUEST } = require('./browser.js'), { DEFAULTS, MIXED } = require('./fixture.js'), app = require('../../app/service/config.js'), { GameTable } = require('../../app/service/table.js')
 
 registerHooks({ load: (url, about, next) => next(url, url.includes('/app/ui/') ? { ...about, format: 'module' } : about) })
@@ -23,6 +23,16 @@ test('who has a seat: the solver of the game, another version, a practice oppone
   for (const same of [null, undefined, 'x', [], ['solver', 'solver']]) assert.equal(O.seating({ ...c, players: same }), null, 'nobody needs a name where everybody is the same')
   assert.deepEqual([O.solverName('5.41'), O.solverName('5.39'), O.solverName('5.55'), O.styleName('calls'), O.styleName('toString'), O.styleName(null)], ['EightMax 5.41', 'The old way, 5.39', 'EightMax 5.55', 'Caller', null, null])
   for (const odd of [null, undefined, 'x', 5, {}, { players: 5 }, { players: [null, {}] }]) { assert.equal(O.playerAt(odd, 0) === undefined, false); assert.equal(typeof O.adjusts(odd), 'boolean'); assert.ok(Array.isArray(O.besides(odd))); O.seating(odd)?.(0) }
+})
+
+test('the page has the number of the newest solver in one place, so no sentence can keep an old one', () => {
+  const { NEWEST, VERSIONS: versions } = require('../../app/service/versions.js'), dir = path.join(__dirname, '../../app/ui'), html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+  assert.equal(O.NEWEST, NEWEST); assert.equal(O.LEARNED[0], NEWEST); assert.deepEqual(O.LEARNED, Object.keys(versions).filter((v) => versions[v].data), 'those with a file of what they have learned'); assert.deepEqual(Object.keys(O.SOLVERS).filter((x) => x !== 'solver'), Object.keys(versions)); assert.equal(O.SOLVERS[NEWEST][1], 'the newest solver')
+  // in the page itself only the choice of a solver names it; every sentence has a place that is filled when the page opens
+  const choice = '<input type="radio" name="solver" value="' + NEWEST + '"><span>EightMax ' + NEWEST + '</span>'; assert.equal(html.split(choice).length, 2); assert.equal(html.replace(choice, '').includes(NEWEST), false); assert.ok(html.split('<span data-newest></span>').length >= 7)
+  // in the programs: its name, the number, and what is said about this version where it can be chosen
+  const found = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '').trim()).filter((l) => l.includes(NEWEST)).map((l) => f + ' ' + l.split(NEWEST)[0]))
+  assert.deepEqual(found, ["opponents.js '", "opponents.js export const NEWEST = '", "setup.js '"])
 })
 
 test('whoever has decided is named, unless it was the user or the newest solver', () => {

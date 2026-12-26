@@ -230,13 +230,13 @@ class Library {
     }
     return null
   }
-  /** Text in: every line "hand" or "hand #7" is one, "same" is one that is there already, everything else cannot be read. */
+  /** Text in: every line "hand" or "hand #7" is one, "hand?" one whose raises can be meant in more than one way, "same" is one that is there already, everything else cannot be read. */
   read(text) {
-    const ids = [], skipped = [], one = /^hand( #\d+)?$/; let same = 0
+    const ids = [], skipped = [], one = /^hand( #\d+)?\??$/, unsure = []; let same = 0
     const fresh = this.played({ mode: 'cash', seats: 6, tables: 1, seed: 900 + this.number }, text.split('\n').filter((x) => one.test(x.trim())).length)
-    text.split('\n').forEach((line, i) => { const word = line.trim(); if (one.test(word)) { const next = fresh.shift(), hero = next.hand.players[0].seat; ids.push(this.keep(next, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000 })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
+    text.split('\n').forEach((line, i) => { const word = line.trim(); if (one.test(word)) { const next = fresh.shift(), hero = next.hand.players[0].seat; if (word.endsWith('?')) unsure.push(i + 1); ids.push(this.keep(next, { origin: 'import', hero, playedAt: Date.now() - 4e8 - i * 1000, ...(word.endsWith('?') && { unsure: true }) })) } else if (word === 'same') same++; else if (word) skipped.push({ line: i + 1, reason: 'This is not the beginning of a hand.' }) })
     if (ids.length) this.changed()
-    return { added: ids.length, same, skipped, ids }
+    return { added: ids.length, same, skipped, ids, ...(unsure.length && { notes: [{ about: 'raises', text: RAISES, hands: unsure.length, line: unsure[0] }] }) }
   }
   /** The file: what is in it does not matter to the page, only which hands were asked for. */
   file(q) { const ids = (q.get('ids') || '').split(',').filter(Boolean), list = ids.length ? this.hands.filter((h) => ids.includes(h.id)) : this.wanted(q), form = q.get('form'); return { name: 'EightMax-hands.' + (form === 'text' ? 'txt' : form), type: { json: 'application/json', csv: 'text/csv; charset=utf-8', text: 'text/plain; charset=utf-8' }[form], body: list.map((h) => h.id).join('\n') } }

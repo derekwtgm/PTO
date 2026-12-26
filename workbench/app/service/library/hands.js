@@ -160,8 +160,9 @@ function create(ctx) {
   function breather() { let since = performance.now(); return async () => { if (performance.now() - since > SLICE) { await new Promise(setImmediate); since = performance.now() } } }
 
   /**
-   * Adds the hands of a text (text.js): { added, same (were there already), skipped: [{ line, reason }], ids (of the added ones), notes: [{ text, hands (so many it is about), line (of the first one) }]
-   * (what the user must know about hands that were read; missing when there is nothing) }. When there is no room for more, the first ones that fitted stay.
+   * Adds the hands of a text (text.js): { added, same (were there already), skipped: [{ line, reason }], ids (of the added ones), notes: [{ about, text, hands (so many it is about), line (of the first one) }]
+   * (what the user must know about hands that were read; missing when there is nothing), over (true: the rest was not read, and more of the same file would be of no use) }. When there is no room for more,
+   * the first ones that fitted stay.
    */
   async function read(text) {
     if (typeof text !== 'string') badRequest()
@@ -171,16 +172,16 @@ function create(ctx) {
     const fault = (line, e) => { if (++faults <= LOGGED) log('A hand of a text could not be read (line ' + line + '): ' + String(e?.stack || e).slice(0, 2000)) }
     for (const x of T.pieces(text)) {
       if (!x) { await rest(); continue }
-      let { reason } = x, over = false; if (x.error) fault(x.line, x.error)
+      let { reason, over = false } = x; if (x.error) fault(x.line, x.error)
       if (x.made) try {
         const { id, fresh } = take(x.about, x.made); if (fresh) { out.added++; out.ids.push(id) } else out.same++
-        for (const [about, words] of x.notes) if (notes.has(about)) notes.get(about).hands++; else notes.set(about, { text: words, hands: 1, line: x.line })
+        for (const [about, words] of x.notes) if (notes.has(about)) notes.get(about).hands++; else notes.set(about, { about, text: words, hands: 1, line: x.line })
       } catch (e) {
         over = e.name === 'UserError' && e.code.startsWith('library-')      // the library is full, or nothing more can be saved
         if (e.name === 'UserError') reason = e.message + (over ? ' The hands of this text from here on were not added.' : ''); else { fault(x.line, e); reason = 'This hand could not be added. The details are in the log.' }
       }
       if (reason) { last = x.line; if (out.skipped.length < LEFT_OUT) out.skipped.push({ line: x.line, reason }); else more++ }
-      if (over) break; await rest()
+      if (over) { out.over = true; break } await rest()
     }
     if (more) out.skipped.push({ line: last, reason: 'There were ' + more.toLocaleString('en-US') + ' more parts that could not be used. This is the last one.' })
     if (faults > LOGGED) log('There were ' + (faults - LOGGED) + ' more hands like this in the same text')
@@ -188,18 +189,20 @@ function create(ctx) {
     return out
   }
 
-  /** The hands of these ids, or those that fit the filters, as one file. names: with the names of the players? */
+  /** The hands of these ids, or those that fit the filters, as one file. It is made while it is sent, piece by piece: a full library has some 350 MB. names: with the names of the players? */
   async function write(q) {
     const form = q.get('form') || 'json', ids = words(q, 'ids'); if (!Object.hasOwn(FORMS, form)) badRequest()
     const list = ids.length ? ids.map((id) => store.brief(id)).filter(Boolean) : find(q), names = q.get('names') ? /^(1|true|yes)$/.test(q.get('names')) : form === 'json'; if (!list.length) no('no-hands', 'There is no hand to save.', 404)
-    const table = T.csv({ origins: ORIGIN, kinds: KIND }), pieces = [], rest = breather(); let open = form === 'csv' ? table.head() : form === 'json' ? T.JSON_HEAD : '', first = true
-    for (const { id } of list) {
-      await rest(); const h = get(id); if (!h) continue      // deleted a moment ago
-      open += form === 'csv' ? table.line(summary(h), h.note) : form === 'json' ? (first ? '' : ',\n') + T.writeJson(h, { names }) : (first ? '' : '\r\n') + T.writeText(h, numberOf(h), { names }); first = false
-      if (open.length > 1e6) { pieces.push(Buffer.from(open)); open = '' }
+    async function* pieces() {
+      const table = T.csv({ origins: ORIGIN, kinds: KIND }), rest = breather(); let open = form === 'csv' ? table.head() : form === 'json' ? T.JSON_HEAD : '', first = true
+      for (const { id } of list) {
+        await rest(); const h = get(id); if (!h) continue      // deleted a moment ago
+        open += form === 'csv' ? table.line(summary(h), h.note) : form === 'json' ? (first ? '' : ',\n') + T.writeJson(h, { names }) : (first ? '' : '\r\n') + T.writeText(h, numberOf(h), { names }); first = false
+        if (open.length > 1e6) { yield open; open = '' }
+      }
+      yield form === 'json' ? open + T.JSON_END : open
     }
-    if (form === 'json') open += T.JSON_END
-    return { download: { name: 'EightMax-hands.' + FORMS[form][0], type: FORMS[form][1], data: Buffer.concat([...pieces, Buffer.from(open)]) } }
+    return { download: { name: 'EightMax-hands.' + FORMS[form][0], type: FORMS[form][1], data: pieces() } }
   }
 
   const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }

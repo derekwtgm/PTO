@@ -3,10 +3,13 @@ import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, 
 import { createPlay } from './play.js'
 import { createPerformance, createHistory, createPlatform, createStudy, createRepair, createHelp, platformWords } from './pages.js'
 import { createLibrary } from './library.js'
+import { NEWEST } from './opponents.js'
 
 const SILENCE = 7000        // the app sends something every 2 s; longer silence means that the connection is dead
 const GONE = 15000          // after this time without a connection the app is regarded as closed
 const PAGES = ['play', 'performance', 'history', 'library', 'platform', 'study', 'repair', 'help']
+
+for (const x of document.querySelectorAll('[data-newest]')) put(x, NEWEST)
 
 let state = null, link = 'opening', lostAt = 0, page = 'play', stopping = 0, planned = false, said = '', stage = ''
 const own = new Map()       // messages of this window: text -> { tone, at }

@@ -20,7 +20,8 @@ export const OPPONENTS = {
   raises: ['Pushy', 'raises far too often'],
 }
 const has = Object.hasOwn
-export const NEWEST = '5.41'
+/** The solver of this version of the app, and all versions that have learned a strategy. The only place with this number: every sentence of the page takes it from here, those of index.html too (data-newest). */
+export const NEWEST = '5.41', LEARNED = [NEWEST, '5.40']
 /** The name of a practice opponent, or null. */
 export const styleName = (style) => has(OPPONENTS, style) ? OPPONENTS[style][0] : null
 /** A version of the solver by its name: "EightMax 5.41", "The old way, 5.39". */

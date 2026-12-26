@@ -82,7 +82,7 @@ async function gaveUp(socket) {
 
 /**
  * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, larger, log, times }
- * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }.
+ * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }; data: all of it, or an async generator that makes a large file piece by piece.
  * begins: the addresses of requests that begin something. They are not carried out for a page that has given up waiting.
  * larger(address): how many bytes a request there may have when it can need more than the 16 KiB of all others, else undefined.
  * Emits 'dashboards' with the number of open streams.
@@ -152,8 +152,8 @@ class Dashboard extends EventEmitter {
       if (this.begins.has(where) && await gaveUp(req.socket)) { this.log('Not done, because the page has given up waiting for an answer: ' + where); return res.destroy() }
       const answer = await route.run(asked)
       if (answer && answer.download) {
-        const { name, type, data } = answer.download
-        return this.send(req, res, 200, { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + name + '"' }, data)
+        const { name, type, data } = answer.download, headers = { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + name + '"' }
+        return data[Symbol.asyncIterator] ? await this.sendPieces(res, headers, data, where) : this.send(req, res, 200, headers, data)
       }
       this.sendJson(req, res, 200, { ok: true, ...answer })
     } catch (e) {
@@ -206,6 +206,16 @@ class Dashboard extends EventEmitter {
     res.writeHead(status, { ...HEADERS, ...headers, 'Content-Length': bytes.length, ...(unread ? { Connection: 'close' } : {}) })
     res.end(bytes)
     if (unread) { req.resume(); setTimeout(() => req.socket.destroy(), 300).unref() }
+  }
+
+  /** Sends a file while it is made, and no faster than the page takes it. What goes wrong before the first piece is told like any other refusal; after that the connection is cut, so that nobody takes half a file for a whole one. */
+  async sendPieces(res, headers, pieces, where) {
+    const gone = new Promise((go) => res.once('close', go)); let next = await pieces.next()
+    res.writeHead(200, { ...HEADERS, ...headers })
+    try {
+      for (; !next.done && !res.destroyed; next = await pieces.next()) if (!res.write(next.value)) await Promise.race([new Promise((go) => res.once('drain', go)), gone])
+      if (next.done) res.end(); else await pieces.return()
+    } catch (e) { this.log('The file of ' + where + ' could not be made to its end: ' + (e && e.stack || e)); res.destroy() }
   }
 
   /** Requests that are not HTTP, too slow or too long never reach handle(); they get the same headers. */

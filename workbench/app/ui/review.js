@@ -4,9 +4,10 @@ import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, sho
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
 import { createOpponents } from './ranges.js'
+import { NEWEST, LEARNED } from './opponents.js'
 import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Judgement, Holding, Result } from './values.js'
 
-const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET), NEWEST = '5.41'
+const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET)
 const SOON_MS = 300, AGAIN_MS = 2500, QUIET_MS = 2000, MANY = 50      // how soon a hand is asked for again after a change and after a failure; after this time without a key a note is saved; so many kept calculations are listed at first
 const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
 const field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
@@ -83,7 +84,7 @@ export function createReview({ tell, online, go, part }) {
 /** toStep(step): puts the table right after this decision. go(part, what): leads to another part of the library. */
 function createDecisions({ tell, online, toStep, go }) {
   let data = null, whose = '', now = -1, job = null, closed = null, rows = []      // whose: 'all' or a seat; now: the last step that has happened on the table; closed: the step whose decision was closed by hand
-  const who = el('select', { id: 'review-seat', onchange: () => { whose = who.value; draw() } }), version = el('select', { id: 'review-version' }, ['5.41', '5.40'].map((v) => el('option', { value: v }, v)))
+  const who = el('select', { id: 'review-seat', onchange: () => { whose = who.value; draw() } }), version = el('select', { id: 'review-version' }, LEARNED.map((v) => el('option', { value: v }, v)))
   const start = button('Review this hand', () => press(start, async () => { job = str(obj(await post('/api/library/review', { ids: [data.hand.id], seat: whose === 'all' ? 'all' : Number(whose) === data.hand.hero ? 'hero' : Number(whose), version: version.value, ...(given() ? { against: given() } : {}) })).job) || null; enable() }, tell), { id: 'review-start', class: 'btn go', 'data-busy': 'Starting' })
   const worst = button('Show the largest mistake', () => toStep(data.review.worst.step), { id: 'review-worst' }), figures = {}, fact = (name) => { const text = el('dd'), node = el('div', {}, el('dt', {}, name), text); figures[name] = text; return node }
   const sum = el('dl', { class: 'figures' }, fact('Score'), fact('Lost'), fact('Decisions')), about = el('p', { class: 'hint' }), first = el('div', { class: 'first-review' }, el('h3', {}, 'This hand was not reviewed yet'), el('p', {}, 'The solver looks at every decision once more, with more time than at a table, and compares what was done with the other choices.'))

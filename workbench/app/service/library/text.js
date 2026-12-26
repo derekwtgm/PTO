@@ -330,8 +330,9 @@ function* linesOf(text) { const lines = text.split(/\r\n|\n|\r/); for (let n = 0
 const SPACED = /^seat\s*#?\s*\d+\s*:.*[([]\s*\p{Sc}?\s?\d{1,3}(?: \d{3})+(?:[.,]\d+)?\s*(?:\p{Sc}\s*)?(?:in chips\s*)?[)\]]/iu
 
 /**
- * Reads a text, hand after hand: { line, made, about, notes } or { line, reason, error }. line counts from 1; made is what complete() of walk.js gives, about is what else is known (for take() of
+ * Reads a text, hand after hand: { line, made, about, notes } or { line, reason, error, over }. line counts from 1; made is what complete() of walk.js gives, about is what else is known (for take() of
  * hands.js), notes what the user must know about it, see readLines(). error: only when something went wrong that nobody has expected, for the log.
+ * over: what comes after this is of no use either, also in the next parts of the same file, because it is a file of another kind or of a newer version.
  * In between it gives null: a moment at which the caller can rest, because everything else waits while a text is read.
  */
 function* pieces(text) {
@@ -367,7 +368,7 @@ function* readJson(text) {
   const lines = text.split('\n'), newer = 'This file was written by a newer version of EightMax Workbench.', filled = lines.filter((x) => x.trim()).length
   let all; try { all = JSON.parse(text) } catch { all = null }
   if (all !== null) {
-    if (isObject(all) && Array.isArray(all.hands) && all.version > VERSION) { yield { line: 1, reason: newer }; return }
+    if (isObject(all) && Array.isArray(all.hands) && all.version > VERSION) { yield { line: 1, reason: newer, over: true }; return }
     const list = Array.isArray(all) ? all : Array.isArray(all.hands) ? all.hands : [all]; if (!list.length) yield { line: 1, reason: 'There is no hand in this file.' }
     for (const [i, x] of list.entries()) yield one(x, filled === list.length + 2 ? i + 2 : 1)
     return
@@ -377,9 +378,9 @@ function* readJson(text) {
   for (const x of lines) {
     n++; if (n % 1000 === 0) yield null
     const t = x.trim().replace(/,$/, ''), head = /^\{"format":"eightmax-workbench-hands","version":(\d+),"hands":\[$/.exec(t); if (!t || t === ']}' || t === ']' || t === '[') continue
-    if (head) { if (head[1] > VERSION) { yield { line: n, reason: newer }; return } continue }
+    if (head) { if (head[1] > VERSION) { yield { line: n, reason: newer, over: true }; return } continue }
     let hand; try { hand = JSON.parse(t) } catch { yield { line: n, reason: 'This line is damaged.' }; continue }
-    if (hand?.kind === 'session' && hand.source) { yield { line: n, reason: 'This is a file of the history. Hands of the history are kept on the page History.' }; return }
+    if (hand?.kind === 'session' && hand.source) { yield { line: n, reason: 'This is a file of the history. Hands of the history are kept on the page History.', over: true }; return }
     yield one(hand, n)
   }
 }

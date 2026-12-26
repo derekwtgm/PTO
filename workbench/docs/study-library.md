@@ -92,9 +92,9 @@ In the filter `mark=` any of the chosen marks of one group is enough when a hand
 
 ## 4. Hands as text
 
-`POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids, notes? }`; `ids` are those of the added hands. At most 5,000 reasons are given.
+`POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `ids` are those of the added hands, `over: true` says that the rest was not read and that more of the same file is of no use (the library is full, the file is from a newer version, or it is one of the history). At most 5,000 reasons are given.
 **What cannot be used costs only the hand it is in**, also a fault of the program that nobody has expected: this hand gets the reason "This hand cannot be read. The details are in the log.", the log gets the line and the error, and the hands behind it are read.
-`notes` are there only when the user must know something about hands that were read: `[{ text, hands, line }]`, one entry for each kind, with the number of hands it is about and the line of the first one. The kinds: raises that can be meant in more than one way (this sentence is also in `notes` of `GET /api/library/hand`), a time zone that is not known, a date that can be two days.
+`notes` are there only when the user must know something about hands that were read: `[{ about, text, hands, line }]`, one entry for each kind, with the number of hands it is about and the line of the first one. The kinds in `about`: `raises` that can be meant in more than one way (this sentence is also in `notes` of `GET /api/library/hand`), a time `zone` that is not known, `order` for a date that can be two days.
 The form is recognised by its lines, never by who has written it. What the app writes itself:
 
 ```
@@ -142,7 +142,7 @@ Refused, with the line and the reason: 9 or more players, missed blinds, shared 
 
 ## 5. The app's own file, and the table
 
-`GET /api/library/export` with `ids=` or the filters of the list, `form=json`, `text` or `csv`. It writes all hands that fit, not one page of them.
+`GET /api/library/export` with `ids=` or the filters of the list, `form=json`, `text` or `csv`. It writes all hands that fit, not one page of them. The answer is a `download` whose `data` is a generator of texts of about 1 MB: `http.js` sends each of them when the one before has gone out, so a full library, a file of some 350 MB, never stands in memory as a whole. A fault after the first piece cuts the connection, so half a file is never taken for a whole one.
 
 - **JSON** has everything, also names, notes and reviews (`names=0` leaves the names out). One hand in each line, so that a damaged line costs one hand:
 
@@ -153,7 +153,7 @@ Refused, with the line and the reason: 9 or more players, missed blinds, shared 
   ]}
   ```
 
-  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so some 300 of them can already be larger than the 4 MB of one import. The page cuts a larger file by itself where a hand begins (`cut()` in `app/ui/library.js`), and sends the parts one after the other.
+  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so 20,000 of them make a file of 160 to 320 MB, far more than the 4 MB of one import. So the page reads every file piece by piece (`partsOf()` in `app/ui/library.js`): 1 MB at a time, cut where a hand begins, and each part of up to 2 MB is sent and forgotten before the next one is made. One hand can have 4 MB; a file with a larger piece without the beginning of a hand is read up to there, and the line is told. After five parts without any hand the page stops and says so. It refuses only files above 2 GB. The letters can be UTF-8, UTF-16, or those of older Windows versions; `lettersOf()` looks at the whole file once before.
 - **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
 
 ## 6. Ranges
