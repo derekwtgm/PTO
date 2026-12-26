@@ -34,7 +34,7 @@ function cardsIn(x, what) {
  * The prizes and the players at other tables can also be text, as a user writes them and as the address of a chart has them: "50, 30, 20" (percent, the first place first) and "12 x 25, 3 x 8.5"
  * (so many players with so many big blinds each). Between semicolons a comma can only be a decimal point ("28; 17; 5,5"). Empty text stands for none; what is no number becomes NaN, and the check says what is possible.
  */
-const entries = (text) => (text.length > 5000 ? '?' : text.includes(';') ? text.replace(/(\d),(?=\d)/g, '$1.') : text).replace(/\s*[x*\u00d7]\s*/gi, 'x').replace(/\s+%/g, '%').split(/[;,\s]+/).filter(Boolean), numberIn = (x) => /^\d*\.?\d+%?$/.test(x) ? parseFloat(x) : NaN
+const entries = (text) => (text.length > 10000 ? '?' : text.includes(';') ? text.replace(/(\d),(?=\d)/g, '$1.') : text).replace(/\s+/g, ' ').replace(/ ?[x*\u00d7] ?/gi, 'x').replaceAll(' %', '%').split(/[;, ]+/).filter(Boolean), numberIn = (x) => /^\d*\.?\d+%?$/.test(x) ? parseFloat(x) : NaN
 const prizesIn = (x) => typeof x !== 'string' ? x ?? null : x.trim() ? entries(x).map(numberIn) : null
 const othersIn = (x) => typeof x !== 'string' ? x ?? null : x.trim() ? entries(x).map((y) => { const [players, stackBB, ...rest] = y.split('x').map(numberIn); return { players, stackBB: rest.length ? NaN : stackBB } }) : null
 

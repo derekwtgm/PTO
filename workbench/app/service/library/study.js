@@ -309,7 +309,8 @@ function create(ctx) {
       progress(i / ids.length, 'Reviewing ' + name)
       try {
         const r = await reviewHand(hand, { ...o, signal, progress: (part, k, n) => progress((i + part) / ids.length, 'Reviewing ' + name + ': decision ' + k + ' of ' + n) })
-        signal.throwIfAborted(); hands.change(id, { review: r }); done.push({ id, score: r.score, loss: r.loss, worst: r.worst })
+        signal.throwIfAborted(); const now = hands.get(id); if (now && JSON.stringify(now.rules) !== JSON.stringify(hand.rules)) no('changed', 'The prizes or the rake of this hand were changed while it was reviewed. Review it again.')
+        hands.change(id, { review: r }); done.push({ id, score: r.score, loss: r.loss, worst: r.worst })
       } catch (e) {
         if (e?.code === 'aborted') throw stopped(e, finished())
         if (!(e instanceof UserError)) throw e
@@ -325,6 +326,13 @@ function create(ctx) {
 
   const wrong = () => no('bad-request', 'The program did not understand this request. Reload the page and try again.')
   const text = (x, most) => typeof x === 'string' && x.trim() ? x.trim().slice(0, most) : null
+  /** A hand from a text can get prizes or a rake later. What was calculated before is kept, but it says that it counts something else: { changed: a sentence }, or nothing. */
+  const dated = ({ hand, spot: s }) => {
+    const h = hand && s ? ctx.parts.hands.get(hand) : null; if (!h) return {}
+    const { prizes, others, rakePercent, rakeCapBB } = h.rules || {}, same = (...pairs) => pairs.every(([a, b]) => JSON.stringify(a) === JSON.stringify(b)), paid = h.kind === 'tournament'
+    if (paid ? same([s.prizes, prizes ?? null], [s.others, prizes ? others ?? null : null]) : same([s.rakePercent, rakePercent || 0], [s.rakeCapBB, rakeCapBB || 0])) return {}
+    return { changed: 'This calculation counted ' + (paid ? 'other prizes' : 'another rake') + ' than the hand has now. Calculate it again to see the difference.' }
+  }
   const versionOf = (x = '5.41', list = questions.VERSIONS) => list.includes(x) ? x : no('no-version', 'Choose one of these versions of the solver: ' + list.join(', ') + '.')
   /** Ways of playing or ranges for the other players: { seat: word or text }. */
   const againstOf = (x) => {
@@ -387,7 +395,7 @@ function create(ctx) {
       if (state && ['waiting', 'running'].includes(state.state)) return { id, job: state }
       if (state?.state === 'cancelled') no('cancelled', 'This calculation was cancelled.')
       const found = find(id) ?? no('no-calculation', 'This calculation is not there any more. Please calculate it again.')
-      return { ...found, kept: !!found.id && kept.list().some((x) => x.id === found.id) }
+      return { ...found, ...dated(found), kept: !!found.id && kept.list().some((x) => x.id === found.id) }
     },
     'POST /api/library/calculation/keep': ({ id, title, note }) => {
       const found = find(id) ?? no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.')

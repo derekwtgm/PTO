@@ -108,6 +108,22 @@ test('what is not known about the game of a text, and hands that count at every 
   assert.deepEqual((await review('cccccccc', { against: { 2: 'QQ+' } })).notes, [GIVEN]); await L.close()
 })
 
+test('the prizes or the rake of a hand are filled in later: a review that began before is not stored, and what was kept says that it counted others', async () => {
+  const none = { rakePercent: null, rakeCapBB: null }, zero = { rakePercent: 0, rakeCapBB: 0 }, S = told(), L = library(S, { hands: [HAND({ rules: none }), HAND({ id: 'bbbbbbbb', kind: 'tournament', rules: zero }), HAND({ id: 'cccccccc', kind: 'tournament', rules: { ...zero, prizes: [60, 40] } })] }), rules = (id, x) => L.ctx.parts.hands.change(id, { rules: x, review: null })
+  const start = (ids) => L.call('POST /api/library/review', { ids }), busy = async (n) => soon(() => S.asked.length > n), other = /prizes or the rake of this hand were changed while it was reviewed. Review it again/
+  // the review runs on with the old numbers; the other hands keep theirs
+  let n = S.asked.length, job = await start(['aaaaaaaa', 'cccccccc']); await busy(n); rules('aaaaaaaa', { rakePercent: 5, rakeCapBB: 3 }); const r = await L.finished(job); assert.deepEqual(r.hands.map((h) => h.id), ['cccccccc']); assert.deepEqual(r.skipped.map((x) => x.id), ['aaaaaaaa']); assert.match(r.skipped[0].reason, other); assert.equal(L.hand('aaaaaaaa').review, null); assert.ok(L.hand('cccccccc').review)
+  n = S.asked.length; job = await start(['bbbbbbbb']); await busy(n); rules('bbbbbbbb', { ...zero, prizes: [60, 40] }); await assert.rejects(L.finished(job), says('no-review', other)); assert.equal(L.hand('bbbbbbbb').review, null); await L.finished(await start(['bbbbbbbb'])); assert.equal(L.hand('bbbbbbbb').review.unit, 'prize')
+  // the kept answers of a hand are opened with a word about it, as long as the hand has other rules than they counted
+  const answer = async (id) => { const a = await L.call('POST /api/library/answer', { id, step: 9 }); await L.call('POST /api/library/calculation/keep', { id: a.id, title: 'River' }); return a.id }, changed = async (id) => (await L.call('GET /api/library/calculation', { id })).changed
+  const cash = await answer('aaaaaaaa'), cup = await answer('cccccccc'); assert.deepEqual([await changed(cash), await changed(cup)], [undefined, undefined])
+  for (const [id, of, x, words] of [[cash, 'aaaaaaaa', { rakePercent: 5, rakeCapBB: 1 }, /counted another rake than the hand has now/], [cash, 'aaaaaaaa', none, /another rake/], [cash, 'aaaaaaaa', { rakePercent: 5, rakeCapBB: 3 }, null], [cup, 'cccccccc', { ...zero, prizes: [60, 40], others: [{ players: 5, stackBB: 20 }] }, /counted other prizes than the hand has now/], [cup, 'cccccccc', { ...zero, prizes: null }, /other prizes/], [cup, 'cccccccc', { ...zero, prizes: [60, 40], others: null }, null]]) {
+    rules(of, x); const said = await changed(id); if (words) assert.match(said, words); else assert.equal(said, undefined, JSON.stringify(x))
+  }
+  // a calculation of no hand, and one whose hand is gone, have nothing to compare with
+  const { id } = await L.call('POST /api/library/answer', { spot: s, taken: { type: 'fold' } }); assert.equal(await changed(id), undefined); rules('aaaaaaaa', none); L.ctx.parts.hands.get = () => null; assert.equal(await changed(cash), undefined); await L.close()
+})
+
 test('a review with 5.40: four questions for each decision, because it does not tell its error', async () => {
   const S = told(), L = library(S, { hands: [HAND()] }); await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'], version: '5.40' })); const { review } = L.hand('aaaaaaaa')
   assert.equal(by(S, '5.40').length, 16); for (const [, list] of Map.groupBy(by(S, '5.40'), (q) => read(q).p.street)) assert.equal(new Set(list.map((q) => read(q).seed)).size, 4); assert.equal(review.version, '5.40'); assert.equal(review.decisions[3].version, '5.40'); assert.equal(review.decisions[3].choices.find((c) => c.chosen).learned, null); assert.match(review.decisions[3].notes.join(), /can hold here comes from solver 5.41/); assert.equal(review.decisions[3].assumed[0].percent, 100, 'of the same solver as the hands beside it'); await L.close()
