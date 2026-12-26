@@ -140,7 +140,7 @@ test('the value of chips in prize money is that of all orders of finishing', () 
   // the same with unequal groups: what every single player can expect, asked for one of each kind, makes up all prizes
   const prizes = Array.from({ length: 45 }, (_, i) => 5000 / (i + 2)), groups = [[900, 240], [2600, 130], [9000, 31]], worth = (chips, k) => prizeModel(prizes, [...groups.map(([x, n], i) => ({ chips: x, players: n - (i === k ? 1 : 0) })), { chips: 5000, players: 1 }])([chips, 700, 0, 0, 0, 0, 0, 0], 0)
   const own = prizeModel(prizes, groups.map(([x, n]) => ({ chips: x, players: n }))), sum = own([5000, 700, 0, 0, 0, 0, 0, 0], 0) + own([5000, 700, 0, 0, 0, 0, 0, 0], 1) + groups.reduce((a, [x, n], k) => a + n * worth(x, k), 0), whole = prizes.reduce((a, b) => a + b, 0); assert.ok(Math.abs(sum / whole - 1) < 1e-3, sum + ' of ' + whole)
-  // who has lost everything is placed by the chips he had before the hand
+  // who has lost everything is placed by the chips they had before the hand
   assert.equal(here([0, 900, 3300, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 2000); assert.equal(here([0, 0, 6700, 0, 0, 0, 0, 0], 0, [2500, 900, 3300, 0, 0, 0, 0, 0]), 3000); assert.equal(here([0, 0, 5000, 0, 0, 0, 0, 0], 0, [900, 900, 3200, 0, 0, 0, 0, 0]), 2500)
 })
 

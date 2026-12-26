@@ -165,7 +165,7 @@ function weightsOf(text, who) {
 
 /**
  * The situation of a hand of the library (design 3.1) before its action number step (0 is the first one). seat: whose decision is looked at; without it, that of the player who
- * acted there. Only what this player could know goes in: his own cards, and of the board what was on the table. What the others turned out to have never does.
+ * acted there. Only what this player could know goes in: their own cards, and of the board what was on the table. What the others turned out to have never does.
  * A hand of the simulator without prizes was played for the first place, one from a text without them does not say what it was played for, and to a question of a training nobody has given any.
  */
 function fromHand(hand, step, seat) {
@@ -184,7 +184,7 @@ function fromHand(hand, step, seat) {
 /** What is not known about the game of a situation, in sentences. */
 const untold = (situation) => (situation.unknown || []).map((x) => UNKNOWN[x])
 
-/** The player to act must be the one who is asked about, and everything he needs to know must be there. */
+/** The player to act must be the one who is asked about, and everything they need to know must be there. */
 function ready(p, cards) {
   if (p.status !== 'betting') no(p.words, p.missing ? 'needs-board' : 'hand-over')
   if (cards && p.hero !== p.actor) no('It is the turn of ' + p.position + ' here, not of ' + p.positions[p.hero] + '.', 'not-your-turn')

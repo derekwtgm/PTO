@@ -37,7 +37,7 @@ test('what a chip is worth is calculated as in the solver: the same price of a l
   }
 })
 
-/** What a bet of so many chips on the river is worth in big blinds (0: a check) when the only other player can hold any two cards, calls everything and never raises: counted over all his hands. */
+/** What a bet of so many chips on the river is worth in big blinds (0: a check) when the only other player can hold any two cards, calls everything and never raises: counted over all their hands. */
 function counted(p, bet) {
   const gone = new Set([...p.cards, ...p.board]), mine = strength(p.cards, p.board); let sum = 0, n = 0
   for (let a = 1; a < 52; a++) for (let b = 0; b < a; b++) if (!gone.has(a) && !gone.has(b)) { const his = strength([a, b], p.board); sum += mine > his ? p.pot + bet : mine < his ? -bet : p.pot / 2; n++ }

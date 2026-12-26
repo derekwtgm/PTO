@@ -372,7 +372,7 @@ test('an ante is found for every player, also for one who is all-in with a part 
   x.turn.offers.raise.max = 1995
   const b = new BotTable('Test'); b.begin(x.start); b.observe(x.s)
   assert.deepEqual(b.question(x.s, x.turn).rows.slice(0, 6).map((r) => r[2]), [5, 15, 25, 5, 5, 3])
-  // he may have had anything from one chip to the whole ante, but not nothing and not more
+  // they may have had anything from one chip to the whole ante, but not nothing and not more
   const part = (paid) => ask((x) => { x.start.ante = 5; x.s.pot = x.turn.pot = 30 + 5 * 5 + paid; x.s.players.forEach((p, i) => { p.stack = i === 5 ? 0 : p.stack - 5 }); x.turn.offers.raise.max = 1995 })
   for (const paid of [1, 5]) assert.equal(part(paid).rows[5][2], paid)
   for (const paid of [0, 6]) assert.match(part(paid).text, new RegExp('antes do not add up: the pot has ' + (25 + paid) + ' chips that nobody put in, with 6 players and an ante of 5'))
@@ -594,7 +594,7 @@ test('every action counts: when one picture is missing there is no story until t
   assert.deepEqual(run([]), ['fold fold call fold', 'fold fold call fold call check'])
   // what was missed once stays unknown
   for (const left of [[0], [0, 1], [1], [2], [3], [1, 2], [0, 1, 2, 3]]) assert.deepEqual(run(left), [null, null], 'without the pictures ' + left)
-  // of a player who has folded only the chips in the pot count: he may leave, or buy new chips
+  // of a player who has folded only the chips in the pot count: they may leave, or buy new chips
   assert.deepEqual(run([], (x) => { x.at(x.list[3], 6).stack = 5000; for (const p of [x.list[4], x.flop]) p.players = p.players.filter((q) => q.seat !== 6 && q.seat !== 1) }), ['fold fold call fold', 'fold fold call fold call check'])
 })
 
@@ -604,7 +604,7 @@ test('the picture has to be what the rules make of the story: another street or 
     b.acted(b.question(x.list.at(-1), { hand: 'h1', table: 't1', pot: 50, board: [], offers: x.offers }), x.call, 20); pictures.forEach((p) => b.observe(p))
     return b.story(b.question(s, { hand: 'h1', table: 't1', pot: s.pot, board: s.board, offers: x.free }))
   }
-  // Without the turn of the big blind in between it is not known that he has checked. By the rules he would have to act now.
+  // Without the turn of the big blind in between it is not known that they have checked. By the rules they would have to act now.
   assert.equal(after([x.flop], x.flop), null)
   // everybody checks the flop, and only our turns are shown
   const turn = x.then(4, { street: 2, board: [0, 5, 10, 20] }), late = { ...clone(x.list.at(-1)), actor: 5, pot: 60, players: x.list.at(-1).players.map((p) => p.seat === 4 ? { ...p, stack: 1980, bet: 20 } : p) }
@@ -612,7 +612,7 @@ test('the picture has to be what the rules make of the story: another street or 
 })
 
 test('the picture has to show the same chips in front of everybody who is still in the hand', () => {
-  // Seat 2 has 50 chips: 20 before the flop, and all-in with 30 after it. Shown with 50 in front of him he would have put in something else.
+  // Seat 2 has 50 chips: 20 before the flop, and all-in with 30 after it. Shown with 50 in front of them they would have put in something else.
   for (const [bet, there] of [[30, true], [50, false], [20, false]]) {
     const x = steps(), b = new BotTable('Test'), poor = (p) => ({ ...clone(p), players: p.players.map((q) => q.seat === 2 ? { ...q, stack: q.stack - 1950 } : q) }), flop = poor(x.flop), on = (p, ...changes) => ({ ...clone(p), players: p.players.map((q) => Object.assign({ ...q }, ...changes.filter((c) => c.seat === q.seat))) })
     b.begin(x.start); x.list.forEach((p) => b.observe(poor(p))); const s = poor(x.list.at(-1)), turn = (p, more) => ({ hand: 'h1', table: 't1', pot: p.pot, board: p.board, ...more })
@@ -638,7 +638,7 @@ test('two players: a raise before the first picture is no wrong order, and a dea
 
 test('who has folded and is shown without chips: what he bet goes to the middle, and nobody after him loses a check', () => {
   const x = steps(), b = new BotTable('Test'), hide = (p, seats) => ({ ...clone(p), players: p.players.map((q) => seats.includes(q.seat) ? nobody(q.seat) : q) }); b.begin(x.start); x.list.forEach((p) => b.observe(p))
-  // we call, the big blind raises to 80, seat 2 folds with his 20 chips in front of him, and we call again
+  // we call, the big blind raises to 80, seat 2 folds with their 20 chips in front of them, and we call again
   const s = x.list.at(-1), raise = hide({ ...s, actor: 2, pot: 120, players: s.players.map((p) => p.seat === 4 ? { ...p, stack: 1980, bet: 20 } : p.seat === 5 ? { ...p, stack: 1920, bet: 80 } : p) }, [6, 1, 3])
   b.acted(b.question(s, { hand: 'h1', table: 't1', pot: 50, board: [], offers: x.offers }), x.call, 20)
   b.observe({ ...raise, actor: 5, pot: 60, players: raise.players.map((p) => p.seat === 5 ? { ...p, stack: 1980, bet: 20 } : p) }); b.observe(raise)

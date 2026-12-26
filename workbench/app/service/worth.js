@@ -5,7 +5,7 @@ const sum = (list) => list.reduce((a, b) => a + b, 0)
 
 /**
  * The expected prizes at a table when chips decide who finishes first, second and so on (Malmuth-Harville, "ICM"). The order of finishing is the same as if everybody finished after a random
- * time, the sooner the more chips he has; so the prize is an integral over time, and at any moment the players are independent. others: groups { chips, players } at other tables.
+ * time, the sooner the more chips they have; so the prize is an integral over time, and at any moment the players are independent. others: groups { chips, players } at other tables.
  * Returns f(chips by seat, seat, chips before the hand) -> the prize that this seat can expect.
  */
 function prizeModel(prizes, others = []) {
@@ -25,7 +25,7 @@ function prizeModel(prizes, others = []) {
         if (first > last) { from = 0; to = -1 } else { from += first; to = Math.min(places - 1, to + last) }
         gone = next
       }
-      const worth = Array.from({ length: SEATS }, (_, j) => { let v = 0; for (let i = from; i <= to && i + j < places; i++) v += gone[i] * prizes[i + j]; return v })      // for who finishes now, when j players of his own table have finished
+      const worth = Array.from({ length: SEATS }, (_, j) => { let v = 0; for (let i = from; i <= to && i + j < places; i++) v += gone[i] * prizes[i + j]; return v })      // for who finishes now, when j players of their own table have finished
       if (worth[0] > 0) moments.push({ t, width: t * Math.LN2 / FINE, worth })
     }
   }
@@ -47,7 +47,7 @@ function prizeModel(prizes, others = []) {
 }
 
 /**
- * What one chip is worth to a seat, in the unit of the prizes: the mean between winning and losing all that he and another player can play for, over all others at the table; the same as
+ * What one chip is worth to a seat, in the unit of the prizes: the mean between winning and losing all that they and another player can play for, over all others at the table; the same as
  * in the solver. risk: how much more a lost chip counts than a won one, against the worst of the players in live. model: what prizeModel() gives, for who has it already.
  */
 function chipValue({ prizes, others, model = prizeModel(prizes, others), chips, seat, live = chips.map((_, i) => i) }) {

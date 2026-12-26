@@ -136,7 +136,7 @@ function create(ctx) {
     if (!chip.has(key)) { if (chip.size >= RECENT) chip.clear(); chip.set(key, judging.chipValue({ model: worth, chips: p.hand.chips, seat: p.actor }).value) }
     return chip.get(key)
   }
-  /** The prizes that a player can expect when he gives up a hand in which he could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
+  /** The prizes that a player can expect when they give up a hand in which they could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
   const givenUp = (p) => { const { worth } = modelOf(p), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => worth(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
   const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, allIn: p.legal.maxRaiseTo, open: !p.view.currentBet, given: [p.ranges, p.styles].some((x) => Object.keys(x || {}).length) })
   /** A value or an error in the unit of an answer, in big blinds. */
@@ -280,7 +280,7 @@ function create(ctx) {
     const decisions = await each(steps, slots(), signal, async (a, stop) => {
       const taken = { type: a.type, amount: a.type === 'raise' ? a.amount : 0 }, list = rivals(a), ask = (more) => weigh(spot.fromHand(hand, a.step, a.seat), taken, { version, signal: stop, ...adapt, ...more }), styled = Object.values(list).some((x) => Object.hasOwn(spot.STYLES, x)); let out; if (!styled && adapt.seen && Object.keys(hand.seen).some((s) => Number(s) !== a.seat)) met = true
       try {
-        // how somebody is known to play counts more than what was seen of him in this game
+        // how somebody is known to play counts more than what was seen of them in this game
         try { out = await ask(Object.keys(list).length ? { against: list, ...(styled ? { adapt: null, seen: null } : {}) } : {}) } catch (e) {
           if (e.code !== 'no-result' || !styled) throw e
           out = await ask({}); out.notes = [...(out.notes || []), 'A player with the way of playing you chose would hardly have acted like this. So here the others play as the solver usually expects it.']
@@ -402,7 +402,7 @@ function create(ctx) {
     'POST /api/library/calculation/keep': ({ id, title, note }) => {
       const found = find(id) ?? no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.')
       if (found.what === 'review') no('kept-already', 'A review is kept with its hand.')
-      return { id: kept.put({ ...found, title: text(title, 120) || found.title, note: text(note, 2000) || found.note || '' }) }
+      return { id: kept.put({ ...found, title: text(title, 120) || found.title, note: text(note, 40000) || found.note || '' }) }      // the note names the hands that the others were given, and for each of them the page takes 4,000 letters
     },
     'POST /api/library/calculation/delete': ({ id }) => { if (typeof id !== 'string') wrong(); return { deleted: kept.remove([id]) } },
   }

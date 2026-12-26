@@ -132,6 +132,7 @@ function create(ctx) {
 
   /** Replaces fields: what the user can change, and "review". Returns the new hand, or null when there is none with this id. With other prizes or another rake the review is gone, because it did not count them. */
   function change(id, fields) {
+    const { title, tags } = fields, long = (x, most) => typeof x === 'string' && line(x, Infinity).length > most; if (long(title, LONG.title)) no('too-long', 'This title is too long: ' + LONG.title + ' letters are possible.'); if (Array.isArray(tags) && tags.some((t) => long(t, LONG.tag))) no('too-long', 'One of the tags is too long: ' + LONG.tag + ' letters are possible. Commas stand between the tags.')      // what the user has just written is never cut without a word
     const h = get(id); if (!h) return null
     const rules = fields.rules === undefined ? h.rules : filledIn(fields.rules, h), other = JSON.stringify(rules) !== JSON.stringify(h.rules)
     const next = { ...h, ...fieldsOf(fields, h), ...(other && { rules, review: null }), ...(fields.review !== undefined && { review: isObject(fields.review) ? fields.review : null }) }
