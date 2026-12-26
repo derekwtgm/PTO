@@ -105,7 +105,7 @@ function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {})
       if (L.status === 'awaiting-board') { L.dealBoard(L.board.length ? [board[L.board.length]] : board.slice(0, 3)); continue }
       const legal = L.legal(), who = L.actor, x = l.next(), bold = { 1: 0, 3: 0.5 }[style[who]] ?? 0.22; if (who === seat && L.street === street && raises >= least && raises <= most_) ours.push(steps.length)
       const raise = x < bold && legal.canRaise, fold = !raise && !legal.canCheck && x > (style[who] === 1 ? 2 : 0.75), size = Math.round(legal.minRaiseTo + l.next() ** 3 * L.pot * 2), to = raise ? l.below(9) ? Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, size)) : legal.maxRaiseTo : 0
-      steps.push([raise ? 2 : fold ? 0 : 1, to]); if (raise && L.street === 'preflop') raises++; L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
+      steps.push([raise ? 2 : fold ? 0 : 1, to]); if (raise && L.streetName === 'preflop') raises++; L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
     }
     if (ours.length) spots.push(trick({ steps: steps.slice(0, ours[l.below(ours.length)]), street, cards: hands[seat].slice(), board, known: [0, 3, 4, 5][street], hands, learned: [{ type: 'fold', amount: 0, share: l.below(1001) }] }, spots.length))
   }
@@ -115,7 +115,7 @@ function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {})
 /** What a move is worth to this stand-in, in chips: chance, but always the same for the same place, cards and move. */
 function worth(c, p) { if (c.type === 'fold') return 0; const l = new Luck([...JSON.stringify([p.pot, p.history.length, p.cards, p.board, c.type, c.amount])].reduce((a, x) => (a * 31 + x.charCodeAt(0)) % 2147483647, 7)); l.next(); return Math.round((l.next() - 0.5) * 6 * Math.max(100, p.pot / 4)) }
 /** A solver for whole trainings. deal, value: other ways to make situations and values. real: a solver that makes the situations instead. */
-const player = ({ deal = {}, value = worth, real = null, slots, ...more } = {}) => new Told(async (q) => q.args[0] === '--spot541' ? real ? { ...await real.ask({ ...q, deadline: Infinity }), build: 'told' } : dealt(q, deal) : invented(q, { value, ...more }), { slots })
+const player = ({ deal = {}, value = worth, real = null, slots, ...more } = {}) => new Told(async (q) => { await new Promise(setImmediate); return q.args[0] === '--spot541' ? real ? { ...await real.ask({ ...q, deadline: Infinity }), build: 'told' } : dealt(q, deal) : invented(q, { value, ...more }) }, { slots })      // like another program, it leaves the app time for its clocks
 
 // ------------------------------------------------------------------ the training with everything around it
 

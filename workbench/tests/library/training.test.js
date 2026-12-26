@@ -93,7 +93,7 @@ test('no question comes twice, and a training ends with a sentence when nothing 
   // with two big blinds nobody can raise twice. Of a training without a question nothing stays, also when it takes longer than the page waits
   await T.close(); const never = { ...few, filters: { ...few.filters, pot: '3bet' } }, says = /no situation that fits this scenario\. Take out some of the filters\.$/
   for (const wait of [undefined, 20]) {
-    const U = trainer(player({ deal: { most: 10 } }), { wait }); if (!wait) await refuses(U.start(never, 5, 1), 'nothing-found', says); else { const v = await U.start(never, 5, 1); assert.deepEqual([v.state, v.question, v.session.answered], ['searching', null, 0]); assert.match(v.text, /still looking/); await U.training.idle(); await refuses(U.look(v.session.id), 'nothing-found', says) }
+    const U = trainer(player({ deal: { most: 10 } }), { wait: wait ?? 60000 }); if (!wait) await refuses(U.start(never, 5, 1), 'nothing-found', says); else { const v = await U.start(never, 5, 1); assert.deepEqual([v.state, v.question, v.session.answered], ['searching', null, 0]); assert.match(v.text, /still looking/); await U.training.idle(); await refuses(U.look(v.session.id), 'nothing-found', says) }
     assert.deepEqual(await U.call('GET training'), { sessions: [] }); await U.close()
   }
 })
