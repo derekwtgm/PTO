@@ -96,11 +96,13 @@ ui('two windows press in the same moment: "It is not your turn" never stands bes
   await d.page.unroute('**' + ACT.slice(5)); await d.page.click('.move.call'); await shut(d); assert.equal(asked(d).length, 3)
 })
 
-ui('another window pauses in the same moment: "The game is paused" does not stand beside "Your turn" when it goes on', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
+ui('another window pauses in the same moment: the bar says "Paused", and nothing of it stands beside "Your turn" when it goes on', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
   for (const button of ['.move.call', '.move-head button']) {
-    await ready(d); clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; d.f.pause(); await d.page.click(button); await d.says('#move-problem', 'The game is paused. Press Resume first.'); d.f.pushTimer = null; d.f.push(); await d.says('.move-head [role=status]', /^Paused/)
-    await d.page.click('#do-resume'); await ready(d); assert.equal(await red(d), false, button); assert.match(await seen(d), TURN)
+    await ready(d); clearTimeout(d.f.pushTimer); d.f.pushTimer = 1; d.f.pause(); const refused = d.page.waitForResponse((r) => r.status() === 409); await d.page.click(button); await refused; await d.page.waitForFunction((b) => !document.querySelector(b).hasAttribute('aria-busy'), button); assert.equal(await red(d), false, button)
+    d.f.pushTimer = null; d.f.push(); await d.says('.move-head [role=status]', /^Paused\s+Press Resume to go on\.$/); await d.page.click('#do-resume'); await ready(d); assert.equal(await red(d), false, button); assert.match(await seen(d), TURN)
   }
+  // but what is said about the amount is still true after a pause
+  await d.page.fill('#move-amount', await d.$('move-amount').getAttribute('max')); await d.says('#move-problem', /^That would be all your chips\./); await d.page.click('#do-pause'); await d.says('.move-head [role=status]', /^Paused/); await d.page.click('#do-resume'); await ready(d); assert.equal(await red(d), true, 'why "Raise" is grey')
 })
 
 ui('a sentence about the turn before does not hide the pot and the amount to call of the next one', { scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {

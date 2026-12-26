@@ -359,7 +359,7 @@ takes is in no statistics.
 - `decision` stays `null` in the table view for the whole session: the user's own play is shown in `review`, that of the others in the replay.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
   The page tells place and prize as soon as the hand is over in which that is decided (`tournament.places`, section 6), and still in the next tournament and after Stop (`tournament.last`).
-- What the page says about a refused action or a wrong amount belongs to that turn. Only the reason why a press did not count (`stale`, no connection) stays 4 s when the next turn is there already; "not your turn" never does. What was refused because of a pause is no longer told when the game goes on.
+- What the page says about a refused action or a wrong amount belongs to that turn. Only the reason why a press did not count (`stale`, no connection) stays 4 s when the next turn is there already; "not your turn" never does. When another window has paused the game in the same moment, the bar says "Paused" and nothing about the press, so nothing is left there when the game goes on.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
   `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. With 5.41 also `noise`: how

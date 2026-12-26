@@ -61,12 +61,19 @@ export function createSeat({ online, replay }) {
   /** The same beside another turn than the one it is about: there it goes by itself, because it hides the pot and the amount to call. */
   function brief(text, at) { say(text, at); if (text) setTimeout(() => { if (told === at) say('') }, READ) }
 
+  /** Asks the app for something in this turn. A refusal because another window has just paused the game needs no words: the bar says so itself, and words would still stand there when it goes on. tell(text, code) */
+  function request(button, path, body, tell) {
+    let code = ''
+    return press(button, async () => { try { await post(path, body); return true } catch (e) { code = e.code; throw e } }, (text) => { if (code !== 'not-playing') tell(text, code) })
+  }
   async function move(type, chips, pressed) {
     if (!live()) return
     const mine = sent = key, body = { table: table.id, hand: turn.hand, revision: turn.revision, type, amount: chips }
     calm = performance.now() + CALM; setTimeout(draw, CALM + 10)
-    let late = false      // another window was faster: this turn is over, and the next one is no place for such a refusal
-    const work = press(pressed, async () => { try { await post('/api/table/act', body); return true } catch (e) { late = e.code === 'not-your-turn'; throw e } }, (text) => { const now = performance.now(); if (key === mine) say(text, late ? 0 : now); else if (!late) brief(text, now) }); draw()
+    const work = request(pressed, '/api/table/act', body, (text, code) => {
+      const now = performance.now(), late = code === 'not-your-turn'      // another window was faster: this turn is over, and the next one is no place for such a refusal
+      if (key === mine) say(text, late ? 0 : now); else if (!late) brief(text, now)
+    }); draw()
     if (!await work && sent === mine) sent = null      // refused: the turn is still there
     draw()
   }
@@ -74,7 +81,7 @@ export function createSeat({ online, replay }) {
   function raiseNow(pressed) { if (!live() || !room()) return; if (amount === null) wrong(); else if (amount < turn.maxRaiseTo) move('raise', amount, pressed); else allIn.node.focus() }
   function wrong() { say('Please enter an amount from ' + inField(turn.minRaiseTo, table.bb) + ' to ' + inField(turn.maxRaiseTo, table.bb) + ' BB.'); attr(field, 'aria-invalid', 'true') }
   /** In a narrow window the answer stands below the buttons, so the page goes there. */
-  async function askSolver() { const mine = key; await press(ask, () => post('/api/table/hint', { table: table.id, hand: turn.hand, revision: turn.revision }), (text) => { if (key === mine) say(text) }); wanted = mine; reveal() }
+  async function askSolver() { const mine = key; await request(ask, '/api/table/hint', { table: table.id, hand: turn.hand, revision: turn.revision }, (text) => { if (key === mine) say(text) }); wanted = mine; reveal() }
   function reveal() { if (wanted === key && !help.hidden && obj(turn && turn.hint).state === 'ready') { wanted = null; help.scrollIntoView({ block: 'nearest' }) } }
 
   // ---- the amount: size buttons, field and slider always show the same
@@ -175,7 +182,6 @@ export function createSeat({ online, replay }) {
     /** Esc while an amount is being chosen only leaves the field. */
     close() { const had = document.activeElement; if (had !== field && had !== slide) return false; had.blur(); return true },
     update(t, s) {
-      if (session.state === 'paused' && s.state !== 'paused') say('')      // "The game is paused" was the answer to a press in the moment in which another window paused it. Now it goes on
       table = t; session = s; turn = t.turn && !t.held ? obj(t.turn) : null
       const now = turn ? [s.id, t.id, turn.hand, turn.revision].join() : ''
       if (now !== key) {
