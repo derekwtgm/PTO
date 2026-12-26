@@ -104,6 +104,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     const bet = (style) => { const a = other(bluff, style), of = a.choices.filter((c) => c.type === 'raise' && c.amount > 300 && c.amount < 900); assert.ok(of.length, 'a bet of about the pot'); return Math.max(...of.map((c) => c.value)) }
     assert.ok(bet(1) < 0, 'nobody bluffs somebody who calls everything: ' + bet(1)); assert.ok(bet(6) > bet(1) + 100, 'but somebody who gives up too often: ' + bet(6))
   })
+  test('somebody who calls everything: a small bet and an all-in say the same about the chance to win', () => {
+    // He has the same hands whatever we bet. So each bet that he calls gives the chance to win: value = chance x (pot + 2 bets) - bet
+    for (const [hero, low, high] of [['3h2c', 0, 10], ['KcKh', 88, 100], ['9h4d', 40, 85]]) {
+      const a = decide({ chips: [100, 100], seat: 1, hero, board: 'KsQd9s8h5c', actions: 'r2.5 c c c c c', more: { against: [0, 1] } }), pot = 520, chance = a.choices.filter((c) => c.type === 'raise').map((c) => (c.value + c.amount) / (pot + 2 * c.amount) * 100)
+      assert.ok(chance.length >= 4, hero); assert.ok(Math.max(...chance) - Math.min(...chance) < 1, hero + ': ' + chance.map((x) => x.toFixed(2)).join(' ')); assert.ok(chance[0] >= low && chance[0] <= high, hero + ': ' + chance[0])
+    }
+  })
   test('against a known way of playing every size gets an answer, also one that this player never makes', () => {
     for (const style of [1, 2, 3, 4, 5, 6, 7, 8]) for (const q of [{ chips: [50, 50], seat: 1, hero: 'AhQd', actions: 'r2.7' }, { chips: [50, 50], seat: 0, hero: 'AhQd', board: 'Qc7h2s', actions: 'r2.5 c r3.3' }]) { const a = decide({ ...q, more: { against: [1 - q.seat, style] } }); assert.ok(a.samples > 0 && a.choices.length >= 2 && a.of('fold').share <= 20, 'style ' + style + ': ' + JSON.stringify(a.choices.map((c) => [c.type, c.amount, c.share]))) }
   })

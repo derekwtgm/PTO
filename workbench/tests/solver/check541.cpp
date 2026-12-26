@@ -173,7 +173,8 @@ static int calls(const char* file, int count) {
     if (t.over || !t.legal().canRaise) continue; const int to = highest(t, t.legal()); t.act(ALLIN, to); q.steps.push_back({ 2, to }); if (t.over) continue; Table u = t; u.act(CALL, 0); if (u.over != 2) continue;
     q.id = 1; q.seat = t.actor; q.card[0] = deck[2 * t.actor]; q.card[1] = deck[2 * t.actor + 1]; q.n = t.street ? t.street + 2 : 0; for (int i = 0; i < q.n; i++) q.board[i] = deck[16 + i]; q.seed = r.next() >> 12; double v[2], e = 0; bool usable = true;
     for (int k = 0; k < 2 && usable; k++) { Tuning g; g.solve = false; g.exact = !k; Live live(policy, g, q); if (!live.replay()) { std::fprintf(stderr, "refused: %s\n", live.wrong); return 1; } const Answer x = live.decide(); usable = !std::strcmp(x.method, k ? "played" : "exact"); for (const auto& c : x.choices) if (c.act == CALL) { v[k] = c.value / live.unit; if (k) e = c.error / live.unit; } }
-    if (!usable || !(e > 0)) continue; const double z = (v[1] - v[0]) / e; done++; street[int(t.street)]++; prized += money; within += std::abs(z) <= 1.96; two += std::abs(z) <= 3.5; sum += z; square += z * z; most = std::max(most, std::abs(z));
+    if (!usable || !(e > 1e-6 * std::abs(v[1]))) continue;      // 0 (with prize money: 0 but for rounding): every hand that was played ended in the same way, so there is no error to compare with
+    const double z = (v[1] - v[0]) / e; done++; street[int(t.street)]++; prized += money; within += std::abs(z) <= 1.96; two += std::abs(z) <= 3.5; sum += z; square += z * z; most = std::max(most, std::abs(z));
   }
   std::printf("{\"calls\":%ld,\"withPrizes\":%ld,\"street\":[%ld,%ld,%ld,%ld],\"within196\":%.4f,\"within350\":%.4f,\"mean\":%.4f,\"spread\":%.4f,\"most\":%.2f}\n", done, prized, street[0], street[1], street[2], street[3], double(within) / double(done), double(two) / double(done), sum / double(done), std::sqrt(square / double(done)), most); return 0;
 }
