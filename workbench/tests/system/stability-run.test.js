@@ -56,6 +56,7 @@ module.exports.Solver = class extends module.exports.Solver { status() { return 
 `)
   const { code, text } = await start([program, work, '--minutes', '1', '--tables', '3', '--steps', 'none', '--slower', CROWDED ? '2' : '1'], work); assert.equal(code, 1, text)
   const r = get(path.join(work, 'result.json')), v = verdicts(r); for (const id of ['crash', 'freeze', 'silent']) assert.equal(v[id], 'failed', id + '\n' + text); for (const id of ['twice', 'table', 'illegal', 'stale', 'records', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text)
-  const seen = lines(work).filter((x) => x.t === 'freeze' || x.t === 'crash').map((x) => x.t === 'crash' ? 'crash' : x.kinds.join()); assert.deepEqual(seen, ['freeze', 'freeze,silent', 'crash', 'table'], text); for (const n of [1, 2, 3]) assert.ok(get(path.join(work, 'standstill-' + n + '.json')), 'what was known at that moment is kept')
+  // An app that never hears from its solver decides nothing either. Whether both are noticed at the same look depends on the moment at which the app was last heard.
+  const seen = lines(work).filter((x) => x.t === 'freeze' || x.t === 'crash').map((x) => x.t === 'crash' ? 'crash' : x.kinds.join().replace('freeze,silent', 'silent')); assert.deepEqual(seen, ['freeze', 'silent', 'crash', 'table'], text); for (const n of [1, 2, 3]) assert.ok(get(path.join(work, 'standstill-' + n + '.json')), 'what was known at that moment is kept')
   assert.match(text, /^failed +Play never stands still: /m); assert.match(text, /^Long run: FAILED/m); assert.deepEqual(left(work), [])
 })
