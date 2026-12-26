@@ -6,6 +6,7 @@ const { UserError } = require('./errors.js')
 const PAUSES = Object.freeze({ relaxed: 1500, normal: 700, fast: 150, max: 0 })   // ms between two actions at a table
 const BLINDS = Object.freeze({ sb: 50, bb: 100, ante: 10 })                       // practice hands, cash games and the first level of every ready-made blind plan
 const PRIZE_POOL = 10000                                                          // so one prize unit is 0.01 % of the pool
+const YOU = 0                                                                     // the seat of the user
 const LIMITS = Object.freeze({ practice: [2.1, 10000], tournament: [10, 1000], cash: [5, 1000] })
 const ANTES = Object.freeze({ each: 'individual', big: 'big-blind', none: 'none' })
 const PRIZES = Object.freeze({ winner: [100], top2: [65, 35], top3: [50, 30, 20], top4: [40, 30, 20, 10] })
@@ -137,4 +138,14 @@ function payoutsOf(c) {
   return list.length > 1 ? TS.payoutsFromPercent(list, PRIZE_POOL) : null
 }
 
-module.exports = { PAUSES, BLINDS, PRIZE_POOL, LIMITS, ANTES, PRIZES, SOLVERS, STYLES, ADAPT, defaults, validateConfig, structureOf, stacksOf, payoutsOf, trustOf, stageOf }
+/**
+ * Who is out of a tournament with which place, and who has won it, the best place first: [{ seat, you, place, shared, prize: percent of all prizes }]. list: as the engine writes it down. The larger stack before
+ * the hand has the better place when two go out together; with equal stacks they share their places and the prizes for them.
+ */
+function placesOf(list, c) {
+  if (!list.length) return []
+  const payouts = payoutsOf(c), prizes = payouts && TS.prizesForFinishers(payouts, list), prize = (x) => prizes ? prizes.get(x.seat) * 100 / PRIZE_POOL : x.place === 1 ? 100 : 0
+  return list.map((x) => ({ seat: x.seat, you: c.you === true && x.seat === YOU, place: x.place, shared: x.tiedWith.length > 0, prize: prize(x) })).sort((a, b) => a.place - b.place || a.seat - b.seat)
+}
+
+module.exports = { PAUSES, BLINDS, PRIZE_POOL, YOU, LIMITS, ANTES, PRIZES, SOLVERS, STYLES, ADAPT, defaults, validateConfig, structureOf, stacksOf, payoutsOf, placesOf, trustOf, stageOf }

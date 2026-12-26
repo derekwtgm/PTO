@@ -7,12 +7,11 @@ const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
 const { LIMIT_MS, NO_PRIZES, SEATS, capture, wireRead, checkRead, possible, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
 const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
-const { BLINDS, PRIZE_POOL, ANTES, STYLES, structureOf, stacksOf, payoutsOf, trustOf, stageOf } = require('./config.js')
+const { BLINDS, PRIZE_POOL, YOU, ANTES, STYLES, structureOf, stacksOf, payoutsOf, placesOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
 const { USUAL } = require('./pace.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
-const YOU = 0                          // the seat of the user
 /** The bets and raises that are offered to him after the flop, as parts of the pot (after a call): the sizes that 5.41 looks at too. */
 const POT_SIZES = Object.freeze([[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'],
   [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']])
@@ -36,6 +35,7 @@ class GameTable {
     this.handNo = 0                     // counts through tournaments; the engine starts again at 1
     this.audited = { hands: 0, actions: 0, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 }
     this.lastWinner = null; this.you = config.you ? YOU : null
+    this.last = null                    // what the user got in the tournament before this one (an entry of placesOf), or null
     // What 5.41 knows about the players: for each seat what --read541 said last, or null. It stays when a new tournament begins at this table. unread: the last hand, until it was read.
     this.#trust = trustOf(config); this.habits = this.#trust && this.#adjusts() ? { hands: 0, seats: new Array(SEATS).fill(null), unread: null } : null
     if (saved) this.#restore(saved); else this.#setUp()
@@ -78,7 +78,14 @@ class GameTable {
   }
 
   /** After a problem that makes the current hand unusable: fresh cards and stacks. */
-  renew() { this.round++; this.#setUp() }
+  renew() {
+    const all = this.#places(), mine = all.find((x) => x.you)
+    if (mine) { this.last = mine; if (all[0].place > 1) this.lastWinner = null }      // a tournament that was broken off has no winner, and the one before had another
+    this.round++; this.#setUp()
+  }
+
+  /** Who is out of the tournament, and who has won it. A place is certain as soon as the hand is over. */
+  #places() { return this.#session ? placesOf(this.#session.finishers, this.config) : [] }
 
   get playing() { return this.t.status === 'playing' }
   /** Is it the user who has to act? */
@@ -328,19 +335,20 @@ class GameTable {
   /** Everything needed to go on after the last finished hand, as plain data. Practice hands need none. */
   save() {
     if (this.playing) throw new SyncError('A table is saved only between two hands')
-    const t = this.t, base = { round: this.round, handNo: this.handNo, lastWinner: this.lastWinner, audited: { ...this.audited } }, habits = this.habits ? { habits: { ...this.habits, seats: this.habits.seats.slice() } } : {}
+    const t = this.t, base = { round: this.round, handNo: this.handNo, lastWinner: this.lastWinner, ...(this.last ? { last: { ...this.last } } : {}), audited: { ...this.audited } }, habits = this.habits ? { habits: { ...this.habits, seats: this.habits.seats.slice() } } : {}
     if (this.#session) { this.#firstAnte(1); const tournament = this.#session.save(); this.#firstAnte(0); return { ...base, tournament, ...habits } }
     if (!this.#cash) return null
     return { ...base, ...habits, cash: { hand: t.hand, dealer: t.dealer, stacks: t.players.map((p) => p.stack), rng: t.rng.state, completed: t.completed, actions: t.actions, rakeTotal: t.rakeTotal, accounts: this.#cash.accounts.map((a) => ({ ...a })), handsPlayed: this.#cash.handsPlayed } }
   }
 
   #restore(saved) {
-    const fits = saved && isInt(saved.round) && saved.round >= 0 && isInt(saved.handNo) && saved.handNo >= 0 && (saved.lastWinner === null || (isInt(saved.lastWinner) && saved.lastWinner >= 0 && saved.lastWinner < this.config.seats)) &&
+    const last = saved?.last ?? null, fits = saved && isInt(saved.round) && saved.round >= 0 && isInt(saved.handNo) && saved.handNo >= 0 && (saved.lastWinner === null || (isInt(saved.lastWinner) && saved.lastWinner >= 0 && saved.lastWinner < this.config.seats)) &&
+      (last === null || (last.seat === this.you && last.you === true && isInt(last.place) && last.place > 0 && last.place <= this.config.seats && typeof last.shared === 'boolean' && Number.isFinite(last.prize) && last.prize >= 0 && last.prize <= 100)) &&
       saved.audited && Object.keys(this.audited).every((k) => isInt(saved.audited[k]) && saved.audited[k] >= 0) && (this.config.mode === 'tournament' ? saved.tournament && typeof saved.tournament === 'string' : this.config.mode === 'cash' && saved.cash)
     if (!fits) throw new Error('The saved table is not complete')
     this.round = saved.round; this.#setUp(this.config.mode === 'tournament' ? saved.tournament : saved.cash)
     if (saved.handNo < this.t.hand) throw new Error('The saved table has more hands than it counts')
-    this.handNo = saved.handNo; this.lastWinner = saved.lastWinner; this.audited = Object.fromEntries(Object.keys(this.audited).map((k) => [k, saved.audited[k]]))
+    this.handNo = saved.handNo; this.lastWinner = saved.lastWinner; this.last = last; this.audited = Object.fromEntries(Object.keys(this.audited).map((k) => [k, saved.audited[k]]))
     if (this.t.audit) { const { showdowns, sidePotHands, splitPots, allInHands } = this.#audit.stats; this.#counted = { showdowns, sidePotHands, splitPots, allInHands } }
     if (this.habits && saved.habits !== undefined) this.#remember(saved.habits)      // a game of 6.13 has none: then the solver gets to know its players from now on
   }
@@ -385,7 +393,7 @@ class GameTable {
       result: this.result, tournament: null, cash: null, habits: this.habits && { hands: this.habits.hands, used: this.habits.seats.flatMap((x, seat) => x?.used ? [seat] : []) } }
     if (this.#session) {
       const i = this.#session.info()
-      v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : this.lastWinner === this.you ? 'You' : 'Seat ' + (this.lastWinner + 1) }
+      v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : this.lastWinner === this.you ? 'You' : 'Seat ' + (this.lastWinner + 1), places: this.#places(), last: this.last }
     }
     if (this.#cash) { const r = this.#cash.report(); v.cash = { rake: r.rakeTotal, seats: r.seats.slice(0, n).map((s) => ({ seat: s.seat, boughtIn: s.boughtIn, result: s.profit })) } }
     return v

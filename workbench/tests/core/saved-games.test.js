@@ -62,6 +62,19 @@ test('tables that had not finished a hand begin again, the others go on', async 
   }
 })
 
+test('a saved tournament keeps what the user got in it and in the one before; a save of 6.13 knows only who won, and goes on too', async () => {
+  const wanted = { ...RISING, you: true, seats: 4, stackBB: 10 }, g = game(wanted, { id: 2 }); let id = 0, own = 0, before = 0
+  /** All-in in every hand: soon somebody is out. */
+  const hand = () => { const last = g.reading(++id); if (last) g.learn(last, readBrain(last.wire)); if (g.deal() === 'won') return; while (g.playing) { const k = g.issue(++id, 0), l = g.t.legal(); if (!g.yours) g.commit(k, { reply: think(k) }, 1); else if (l.canRaise) g.play(k, 'raise', l.maxRaiseTo, 1); else g.play(k, l.canCheck ? 'check' : 'call', 0, 1) } }
+  for (let n = 0; n < 150; n++) {
+    hand(); const { tournament } = g.view(), save = again(g.save()), copy = game(wanted, { id: 2, saved: save }); assert.deepEqual(copy.view().tournament, tournament); assert.deepEqual(copy.save(), g.save()); own += tournament.places.some((x) => x.you); before += tournament.last !== null
+    assert.equal('last' in save, tournament.last !== null); delete save.last; assert.deepEqual(game(wanted, { id: 2, saved: save }).view().tournament, { ...tournament, last: null }, 'a save without it')
+  }
+  assert.ok(own > 20 && before > 20, own + ' and ' + before); let save; for (let seed = 1; !save?.tables[0].last; seed++) save = await good({ ...wanted, seed }, 12)
+  const { last } = save.tables[0], wrong = [0, '', 5, 'x', true, [], {}, ...[{ seat: 1 }, { you: false }, { place: 0 }, { place: 5 }, { place: 1.5 }, { place: '1' }, { shared: 1 }, { prize: -1 }, { prize: 101 }, { prize: '20' }, { prize: null }].map((x) => ({ ...last, ...x }))]
+  await refused(spoil(save, wrong.map((x) => ['the last result: ' + JSON.stringify(x), (y) => { y.tables[0].last = x }])))
+})
+
 test('a game with cards by chance keeps them: the same save goes on in the same way every time', async () => {
   const a = session(); a.s.start({ ...MAX, ...RISING, seed: null, tables: 2 }); await on(a.s, () => least(a.history, 2) >= 3, 'three hands'); a.s.stop(); const saved = a.s.saved(); assert.equal(saved.config.seed, null); assert.equal(saved.seed, a.s.view().session.config.seed); const told = []
   for (let i = 0; i < 2; i++) { const { s, history } = session(); s.start(saved.config, again(saved)); assert.equal(s.view().session.config.seed, saved.seed); await on(s, () => least(history, 2) >= 6, 'six more'); s.stop(); told.push([1, 2].map((id) => history.hands.filter((h) => h.table === id).slice(0, 6).map(plain))) }

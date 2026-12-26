@@ -2,7 +2,7 @@
 // decisions when the hand is over.
 import { $, STREET, obj, arr, num, str, el, put, attr, show, able, keyed, bb, BB, two, unbet, comma, post, press } from './kit.js'
 import { Choices, Facts, verdict, wouldDo, lossOf } from './decision.js'
-import { stateOf } from './table.js'
+import { stateOf, champion, myPlace, happened, outcome } from './table.js'
 
 // ---- amounts: whole chips inside, big blinds with one decimal in the field
 
@@ -22,6 +22,7 @@ export function chipsOf(text, turn, bigBlind) {
 const ORIGIN = ['Calculated by', 'Based on', 'Risk', 'Adjusted to']
 const CALM = 400      // ms. A press so soon after the last one belongs to a double click, not to the next turn
 const SEEN = 300      // ms. Nobody can have seen a turn that is younger: the press was meant for what was there before
+const READ = 4000      // ms. Time to read why the last press did not count, when the next turn is there already
 const upper = (text) => text[0].toUpperCase() + text.slice(1)
 
 /** online(): is there a connection to the app? replay(hand): shows a finished hand step by step */
@@ -55,14 +56,24 @@ export function createSeat({ online, replay }) {
     return { node: el('button', { type: 'button', class: 'btn', title: name, 'aria-label': name, onclick: () => set(x.to) }, name ? x.percent + '%' : word) }
   }
   const callsAll = () => !!turn && !turn.canCheck && turn.callAmount >= obj(arr(table.seats)[table.you]).stack
-  /** A sentence about the last press takes the place of the usual words until something else is pressed. */
-  function say(text, at = performance.now()) { told = text ? at : 0; put(problem, text); show(problem, !!text); show(facts, !text); if (!text) attr(field, 'aria-invalid', null) }
+  /** A sentence about the last press takes the place of the usual words until something else is pressed or the turn is over. at: when it was told, if it is news for the next turn, too */
+  function say(text, at = 0) { told = text ? at : 0; put(problem, text); show(problem, !!text); show(facts, !text); if (!text) attr(field, 'aria-invalid', null) }
+  /** The same beside another turn than the one it is about: there it goes by itself, because it hides the pot and the amount to call. */
+  function brief(text, at) { say(text, at); if (text) setTimeout(() => { if (told === at) say('') }, READ) }
 
+  /** Asks the app for something in this turn. A refusal because another window has just paused the game needs no words: the bar says so itself, and words would still stand there when it goes on. tell(text, code) */
+  function request(button, path, body, tell) {
+    let code = ''
+    return press(button, async () => { try { await post(path, body); return true } catch (e) { code = e.code; throw e } }, (text) => { if (code !== 'not-playing') tell(text, code) })
+  }
   async function move(type, chips, pressed) {
     if (!live()) return
     const mine = sent = key, body = { table: table.id, hand: turn.hand, revision: turn.revision, type, amount: chips }
     calm = performance.now() + CALM; setTimeout(draw, CALM + 10)
-    const work = press(pressed, async () => { await post('/api/table/act', body); return true }, say); draw()
+    const work = request(pressed, '/api/table/act', body, (text, code) => {
+      const now = performance.now(), late = code === 'not-your-turn'      // another window was faster: this turn is over, and the next one is no place for such a refusal
+      if (key === mine) say(text, late ? 0 : now); else if (!late) brief(text, now)
+    }); draw()
     if (!await work && sent === mine) sent = null      // refused: the turn is still there
     draw()
   }
@@ -70,7 +81,7 @@ export function createSeat({ online, replay }) {
   function raiseNow(pressed) { if (!live() || !room()) return; if (amount === null) wrong(); else if (amount < turn.maxRaiseTo) move('raise', amount, pressed); else allIn.node.focus() }
   function wrong() { say('Please enter an amount from ' + inField(turn.minRaiseTo, table.bb) + ' to ' + inField(turn.maxRaiseTo, table.bb) + ' BB.'); attr(field, 'aria-invalid', 'true') }
   /** In a narrow window the answer stands below the buttons, so the page goes there. */
-  async function askSolver() { const mine = key; await press(ask, () => post('/api/table/hint', { table: table.id, hand: turn.hand, revision: turn.revision }), (text) => { if (key === mine) say(text) }); wanted = mine; reveal() }
+  async function askSolver() { const mine = key; await request(ask, '/api/table/hint', { table: table.id, hand: turn.hand, revision: turn.revision }, (text) => { if (key === mine) say(text) }); wanted = mine; reveal() }
   function reveal() { if (wanted === key && !help.hidden && obj(turn && turn.hint).state === 'ready') { wanted = null; help.scrollIntoView({ block: 'nearest' }) } }
 
   // ---- the amount: size buttons, field and slider always show the same
@@ -114,8 +125,9 @@ export function createSeat({ online, replay }) {
     if (table.held) return ['This table is on hold', '']
     if (session.state === 'paused') return ['Paused', 'Press Resume to go on.']
     if (turn) return ['Your turn', (turn.canCheck ? 'Checking is free.' : bb(turn.callAmount, size) + BB + ' to call.') + ' The pot is ' + bb(turn.pot, size) + BB + '.']
-    if (me.out) return ['You are out', 'The others play on until one player has all the chips. Then a new tournament starts.']
-    if (table.result) return ['The hand is over', str(obj(table.result).text) && obj(table.result).text + '.']
+    const hand = str(obj(table.result).text) && obj(table.result).text + '.', x = myPlace(table), won = champion(table)      // x: the user is out of the tournament, or has won it
+    if (x) return [outcome(x), [!me.out && hand, won ? (won.you ? '' : happened(won) + '. ') + 'A new tournament starts.' : me.out && 'The others play on until one player has all the chips. Then a new tournament starts.'].filter(Boolean).join(' ')]
+    if (table.result) return ['The hand is over', hand]
     return [me.folded ? 'You folded' : me.allIn ? 'You are all-in' : 'Please wait', stateOf(table)[1] + '.']
   }
   function draw() {
@@ -174,13 +186,13 @@ export function createSeat({ online, replay }) {
       const now = turn ? [s.id, t.id, turn.hand, turn.revision].join() : ''
       if (now !== key) {
         key = now; if (turn) { calm = Math.max(calm, performance.now() + SEEN); setTimeout(draw, SEEN + 10) }
-        const at = told, text = performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
+        const at = told, text = at && performance.now() - at < 1000 ? problem.textContent : ''      // what was told a moment ago stays for the next turn
         if (room()) {
           const word = isBet() ? 'Bet' : 'Raise to'; put(fieldName, word + ', in big blinds'); attr(slide, 'aria-label', word); attr(sizeRow, 'aria-label', word)
           attr(field, 'min', inField(turn.minRaiseTo, t.bb)); attr(field, 'max', inField(turn.maxRaiseTo, t.bb)); attr(slide, 'min', turn.minRaiseTo); attr(slide, 'max', turn.maxRaiseTo)
           const list = offered(); set((list.find((x) => x.percent === 33) ?? list[0])?.to ?? turn.minRaiseTo)      // a third of the pot, as before there were smaller ones
         }
-        say(text, at)
+        brief(text, at)
       }
       keep(); show(bar, num(t.you) !== null && s.state !== 'stopped'); draw(); reveal()
     },

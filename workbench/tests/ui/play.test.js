@@ -437,6 +437,16 @@ ui('two players left with large stacks: the dealer button keeps its shape and it
   }
 })
 
+ui('the winner of a tournament stands above the table as a whole sentence, in every window', { scene: 'idle', media: { reducedMotion: 'reduce' } }, async (d) => {
+  for (const tables of [1, 2, 4, 10]) {
+    d.f.patch = null; d.f.scene('playing', { tables, mode: 'tournament', payouts: 'top3' }); d.f.patch = (s) => { s.tables = s.tables.map((t) => ({ ...t, status: 'result', actor: null, hand: 1234, result: { text: 'BB wins 9.4 BB with a straight', winners: [{ seat: 7, position: 'BB', amount: 940 }], showdown: true }, seats: t.seats.map((x) => x.seat === 7 ? x : { ...x, out: true, position: null, stack: 0, bet: 0, cards: [] }), tournament: { ...t.tournament, left: 1, lastWinner: 'Seat 8', places: [{ seat: 7, you: false, place: 1, shared: false, prize: 50 }, { seat: 0, you: false, place: 2, shared: false, prize: 30 }] } })) }
+    for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1100, 800], [683, 467]]) {
+      await d.page.setViewportSize({ width, height }); d.f.push(); await d.drawn(); const where = tables + ' tables, ' + width + 'x' + height
+      const lost = await d.page.evaluate(() => [...document.querySelectorAll('.table')].filter((t) => t.checkVisibility()).filter((t) => { const s = t.querySelector('.table-state').getBoundingClientRect(), h = t.querySelector('header').getBoundingClientRect(); return s.top > h.top + 3 || s.right > h.right + 1 }).length); assert.equal(lost, 0, where); assert.equal(await d.text((tables > 1 ? '#grid' : '.detail') + ' .table-state'), 'Seat 8 wins the tournament'); await d.clean(where)
+    }
+  }
+})
+
 ui('the line under a table never makes the table wider: the sentence first, then the time if it has room', { scene: 'playing', tables: 10, media: { reducedMotion: 'reduce' } }, async (d) => {
   let seen = 0, left = 0
   d.f.patch = (s) => { s.tables = s.tables.map((t) => t.decision ? { ...t, decision: { ...t.decision, position: 'UTG+1', street: 'preflop', type: 'raise', amount: 12490, allIn: true, bb: 100, ms: 1422 } } : t) }

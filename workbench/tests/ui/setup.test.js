@@ -99,6 +99,15 @@ ui('a tournament: blinds, hands for each level, prizes', { scene: 'idle', allow:
   await pick(d, 'payouts', 'top3'); assert.equal(await d.text('#setup-what'), '4 tables, tournament, 8 players each, stacks of 25 BB, rising blinds every 12 hands, prizes for the top three, normal speed.')
 })
 
+ui('the ante goes up only where the blinds go up, and the hint says so', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
+  const UP = ' When the blinds go up, the ante goes up too.', WORDS = { each: 'Everybody pays 0.1 BB before the cards are dealt.', big: 'The big blind pays 1 BB for the whole table.', none: 'Only the two blinds are paid.' }; await more(d)
+  for (const [mode, blinds] of [['practice'], ['tournament', 'fixed'], ['tournament', 'rising'], ['tournament', 'turbo'], ['practice']]) for (const ante of ['each', 'big', 'none']) {
+    await pick(d, 'mode', mode); if (blinds) await pick(d, 'blinds', blinds); await pick(d, 'ante', ante); const config = await sent(d), levels = mode === 'tournament' ? app.structureOf(config).levels : [{ ante: 0 }], up = levels.at(-1).ante > levels[0].ante
+    assert.equal(up, ante !== 'none' && ['rising', 'turbo'].includes(blinds)); assert.equal(await d.text('#ante-hint'), WORDS[ante] + (up ? UP : ''), [mode, blinds, ante].join())
+  }
+  await pick(d, 'mode', 'cash'); for (const ante of ['each', 'none']) { await pick(d, 'ante-cash', ante); assert.equal(await d.text('#ante-cash-hint'), WORDS[ante]) }
+})
+
 ui('a cash game: buy-in, straddle, rake, buying in again', { scene: 'idle', allow: FAILED_REQUEST }, async (d) => {
   await pick(d, 'mode', 'cash'); assert.equal(await d.text('#stack-name'), 'Buy-in'); await more(d)
   for (const a of ['none', 'each']) { await pick(d, 'ante-cash', a); assert.equal((await sent(d)).ante, a) }

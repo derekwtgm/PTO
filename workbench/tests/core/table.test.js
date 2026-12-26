@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
 const { GameTable, tableSeed } = require('../../app/service/table.js'), { defaults } = require('../../app/service/config.js'), { ScriptedPolicy } = require('../../app/engine/sim-tournament.js')
-const { BUILD, parse, replay, think, choose, unproved } = require('./helpers.js')
+const { BUILD, parse, replay, think, choose, unproved, Luck } = require('./helpers.js')
 
 const PRACTICE = { mode: 'practice', seats: 8, stackBB: 25, blinds: 'fixed', payouts: 'winner' }, WAYS = ['5.41', '5.40', '5.39']
 /** Without validateConfig, because some of these stacks cannot be chosen in the app. */
@@ -181,6 +181,27 @@ test('the independent rule check has the last word also about the result of a to
   const T = require('../../app/engine/sim-tournament.js'), Session = Object.values(T).find((x) => typeof x === 'function' && x.prototype && x.prototype.report && x.prototype.nextHand), real = Session.prototype.report, end = () => { const g = make({ mode: 'tournament', stackBB: 10 }, 1, 5); for (let i = 0; i < 3000; i++) { if (g.deal() === 'won') return 'won'; while (g.playing) play(g) } return 'no end' }
   assert.equal(end(), 'won'); Session.prototype.report = function () { const r = real.call(this); return { ...r, audit: { ...r.audit, ok: false, firstProblems: [{ message: 'the prize does not fit' }] } } }
   try { assert.throws(end, (e) => e.name === 'SyncError' && /does not match the independent rule check: the prize does not fit/.test(e.message)) } finally { Session.prototype.report = real }
+})
+
+test('who goes out gets a place and its prize, and the last player the first one: counted again from the chips alone', () => {
+  // All-in most of the time, so that two or more go out in one hand. The larger stack before that hand has the better place; with equal chips they share their places and prizes.
+  let together = 0, shared = 0, broken = 0; const luck = new Luck(7), none = { mode: 'tournament', stackBB: 10 }
+  for (const [over, prizes] of [[{ payouts: 'top3' }, [50, 30, 20]], [{ payouts: 'winner', seats: 5 }, [100]], [{ payouts: 'top2', seats: 3, you: true }, [65, 35]], [{ payouts: 'own', prizes: [45.5, 24.5, 15, 10, 5], you: true }, [45.5, 24.5, 15, 10, 5]], [{ payouts: 'top4', seats: 6, stacks: [10, 10, 20, 20, 30, 30], you: true }, [40, 30, 20, 10]]]) {
+    const g = make({ ...none, ...over }, 1, 5), sum = (list) => list.reduce((a, b) => a + b, 0), result = (all) => (over.you && all.find((x) => x.seat === 0)) || null; let all = [], last = null, won = 0
+    const check = () => { const { places, last: before } = g.view().tournament; assert.deepEqual(places.map(({ prize, ...x }) => x), all.map(({ prize, ...x }) => x)); places.forEach((x, i) => assert.ok(Math.abs(x.prize - all[i].prize) < 0.011, x.prize + ' instead of ' + all[i].prize)); all = places; assert.deepEqual(before, last) }
+    while (g.handNo < 250) {
+      if (g.deal() === 'won') { won++; check(); assert.equal(all.length, g.config.seats); assert.equal(all[0].seat, g.lastWinner); assert.ok(Math.abs(sum(all.map((x) => x.prize)) - 100) < 1e-9, 'all prizes together'); continue }
+      if (all[0]?.place === 1) { last = result(all); all = [] } if (g.playing) check()      // the blinds alone can decide a hand
+      while (g.playing) { const l = g.t.legal(), k = g.issue(nextId++, 0), [type, amount] = l.canRaise && luck.below(3) ? ['raise', l.maxRaiseTo] : l.canCheck ? ['check', 0] : luck.below(4) ? ['call', 0] : ['fold', 0]; if (g.yours) g.play(k, type, amount, 1); else g.commit(k, answer(k, { type, amount }), 1) }
+      const { players } = g.record(), gone = players.filter((p) => !p.stack), left = players.filter((p) => p.stack), entry = ({ seat }, place, equal) => ({ seat, you: over.you === true && seat === 0, place, shared: equal > 1, prize: sum(prizes.slice(place - 1, place - 1 + equal)) / equal })
+      for (const p of gone) { const equal = gone.filter((x) => x.before === p.before).length; all.push(entry(p, left.length + 1 + gone.filter((x) => x.before > p.before).length, equal)); shared += equal > 1 } together += gone.length > 1
+      if (left.length === 1) all.push(entry(left[0], 1, 1)); all.sort((a, b) => a.place - b.place || a.seat - b.seat); check()      // at once, before the end of the tournament is told
+      // a problem breaks the tournament off: what the user has got stays, and the winner of the one before does not stand beside it
+      if (over.you && !broken && won && result(all) && left.length > 1) { assert.notEqual(g.lastWinner, null); g.renew(); last = result(all); all = []; broken++; check(); assert.equal(g.view().tournament.lastWinner, null) }
+    }
+    assert.ok(won > 5, 'only ' + won + ' tournaments')
+  }
+  assert.ok(together > 20 && shared > 5 && broken === 1, [together, shared, broken].join()); for (const mode of ['cash', 'practice']) assert.equal(make({ mode }).view().tournament, null)
 })
 
 test('the view is complete, plain data at every moment', () => {

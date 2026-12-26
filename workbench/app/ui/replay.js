@@ -1,7 +1,8 @@
 // Finished hands once more, step by step: the list of the hands of a session, and beside it the player (player.js) with one of them.
 // A hand is asked for once and then belongs to this page, so it does not matter what the tables play meanwhile.
-import { DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, newest, get, post, press } from './kit.js'
+import { obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, newest, get, post, press } from './kit.js'
 import { KIND } from './setup.js'
+import { handText } from './table.js'
 import { createPlayer } from './player.js'
 import { hasLibrary } from './library.js'
 export { without } from './player.js'
@@ -68,7 +69,7 @@ export function createReplay({ online, tell, library }) {
   const entry = (h) => {
     const mine = num(h.you), button = el('button', { type: 'button', class: 'hand', 'data-key': keyOf(h), onclick: () => open({ session: about().id, table: h.table, hand: h.hand }) },
       el('span', { class: 'hand-head' }, el('b', {}, 'Hand ' + whole(h.hand)), num(h.table) !== null && num(about().tables) > 1 && el('span', {}, 'Table ' + h.table), el('span', { class: 'when' }, clock(h.endedAt).slice(0, 5))),
-      el('span', {}, str(h.text, DASH)),
+      el('span', {}, handText(h)),
       el('span', { class: 'hand-foot' }, arr(h.board).length > 0 && cardLine(h.board), el('span', {}, 'Pot ' + bb(h.pot, h.bb) + BB), el('span', {}, plural(h.players, 'player')), h.allIn === true && el('span', {}, 'all-in'), mine !== null && el('b', { 'data-tone': mine > 0 ? 'good' : null }, 'You ' + gain(mine, h.bb))))
     return { node: el('li', {}, button), button }
   }

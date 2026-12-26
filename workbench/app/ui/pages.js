@@ -1,7 +1,7 @@
 // The other pages: Performance, History, Bot platforms, Solver study, Check & repair, Help.
 import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, plural, BB, signed, two, gigabytes, duration, clock, moment, said, saidYou, cardLine, get, post, press, save, colourOf } from './kit.js'
 import { LineChart } from './charts.js'
-import { TableView, plan } from './table.js'
+import { TableView, plan, handText } from './table.js'
 import { choose } from './setup.js'
 import { createReplay } from './replay.js'
 import { NEWEST, besides, deciders, decidedBy, older, seating } from './opponents.js'
@@ -116,7 +116,7 @@ export function createHistory({ tell, online, library }) {
         return r
       })
       show(noHands, !done.length); show(hands.node, !!done.length)
-      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), where(h), num(h.table) === null ? whole(h.hand) : number(h), str(h.text, DASH), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
+      keyed(hands.body, done, (h) => [h.session, h.table, h.hand, h.endedAt].join(), (h) => { const r = cellRow(5); [clock(h.endedAt), where(h), num(h.table) === null ? whole(h.hand) : number(h), handText(h), cardLine(h.board)].forEach((x, i) => r.cells[i].append(x)); return r })
       const all = picked === '' || picked === 'platform', mine = all ? arr(stats.byPosition) : arr(stats.bySeat).filter((x) => x.table === Number(picked))
       put(playersTitle, all ? 'How the players play, by position' : 'How the players play at table ' + picked)
       show(noPlayers, !mine.length); show(players.node, !!mine.length)

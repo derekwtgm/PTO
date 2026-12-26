@@ -47,14 +47,26 @@ ui('Performance: whose times these are, as soon as it is not the newest solver a
 
 ui('during a test of this PC: whose numbers are these? The tiles belong to the test, the list and the last sentence to the session', { scene: 'check-after-play', tables: 4 }, async (d) => {
   const session = d.f.timing.view().p50, tiles = async () => (await d.page.locator('.tile b').allInnerTexts()).map(plain), TEST = 'The test of this PC is running. These four numbers belong to the test.', LIST = 'These numbers belong to the last session, not to the test.'
-  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. The number of its cards is \\d+\\.$'))
+  await d.says('#last-text', new RegExp('decisions were played, a typical decision took ' + session + ' ms\\. To play the same cards again '))
   await d.tab('performance'); assert.deepEqual(await tiles(), ['1,002 ms', '1,340 ms', '3,120 ms', '12']); await d.says('#p-performance > .tag', TEST); await d.says('.tile:nth-child(3)', 'in this test'); await d.says('.perf-main .panel', LIST); assert.equal((await rows(d.page, '.perf-main .panel')).length, 4); await d.clean('numbers of a test beside those of a session')
   // the test is over: every number belongs to the session again, and nobody says anything else
   d.f.check = { ...d.f.check, state: 'cancelled' }; d.f.push(); await d.says('.tile:nth-child(3)', 'in this session'); assert.equal((await tiles())[0], whole(session) + ' ms'); assert.equal(await d.page.locator('#p-performance', { hasText: /test/ }).locator('text=/belong to/').locator('visible=true').count(), 0)
   // a test without a session before it
   await d.scene('check-running'); await d.says('#p-performance > .tag', TEST); assert.equal(await d.page.locator('text=' + LIST).isVisible(), false); await d.says('.perf-main', 'The numbers of each table appear here while tables are open.')
   // an older app or a session without a decision: no number, no half sentence
-  for (const p50 of [null, undefined]) { d.f.scene('stopped', { tables: 2 }); d.f.patch = (s) => ({ ...s, session: { ...s.session, p50 } }); d.f.push(); await d.tab('play'); await d.says('#last-text', /decisions were played\. The number of its cards is \d+\.$/); d.f.patch = null }
+  for (const p50 of [null, undefined]) { d.f.scene('stopped', { tables: 2 }); d.f.patch = (s) => ({ ...s, session: { ...s.session, p50 } }); d.f.push(); await d.tab('play'); await d.says('#last-text', /decisions were played\. To play the same cards again /); d.f.patch = null }
+})
+
+ui('after Stop: how to play the same cards again works as it is said there, and the tournaments that were played to the end are counted', { scene: 'stopped', tables: 2, media: { reducedMotion: 'reduce' } }, async (d) => {
+  const AGAIN = / To play the same cards again from the first hand, make the same choices and enter (\d+) under "([^"]+)" in "([^"]+)"\.$/
+  const seed = d.f.state().session.config.seed, [, number, field, place] = AGAIN.exec(await d.text('#last-text')); assert.equal(Number(number), seed); assert.equal(await d.$('last-result').isVisible(), false, 'practice hands: nobody wins a tournament')
+  await d.page.click('summary:text-is("' + place + '")'); await d.page.getByLabel(field, { exact: true }).fill(number); await d.page.click('#setup-start'); await d.says('#run-step-text', 'Checking 1 table'); assert.equal(d.f.requests.find((r) => r.name === 'POST /api/session/start').body.config.seed, seed)
+  // several tables: each has winners of its own, so the page says only how many tournaments there were
+  d.f.scene('stopped', { tables: 3, mode: 'tournament' }); for (const [tournaments, words] of [[1, '1 tournament was played to the end.'], [1204, '1,204 tournaments were played to the end.']]) { d.f.patch = (s) => ({ ...s, session: { ...s.session, totals: { ...s.session.totals, tournaments } } }); d.f.push(); await d.says('#last-result', words); await d.clean(words) }
+  d.f.patch = null; d.f.push(); await d.drawn(); assert.equal(await d.$('last-result').isVisible(), false, 'no tournament has ended')
+  // a saved game went on from its 43rd hand: the form still shows the choices from before, so they are not the ones to keep, and the number begins with the first hand
+  await d.scene('saves'); await d.page.getByRole('button', { name: /^Continue: Tournament/ }).first().click(); await d.says('#s-play dd', 'You are playing'); d.f.stop(); d.f.push(); await d.says('#s-play dd', 'Stopped')
+  assert.match(await d.text('#last-text'), /^1 table with you in seat 1, tournament, 8 players, /); assert.match(await d.text('#setup-what'), /practice hands/); assert.match(await d.text('#last-text'), AGAIN)
 })
 
 ui('History: after Pause, Stop and an emergency stop the lists are complete', { scene: 'playing', tables: 4, setup: (f) => f.advance(20) }, async (d) => {

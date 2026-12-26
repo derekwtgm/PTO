@@ -363,6 +363,8 @@ takes is in no statistics.
 - Help and review come from the version of the game, but from 5.40 when that is 5.39 (it knows nothing of what happened in the hand).
 - `decision` stays `null` in the table view for the whole session: the user's own play is shown in `review`, that of the others in the replay.
 - Who is out of a tournament sees all cards from then on, and the others play on until one has all the chips. Then a new tournament starts.
+  The page tells place and prize as soon as the hand is over in which that is decided (`tournament.places`, section 6), and still in the next tournament and after Stop (`tournament.last`).
+- What the page says about a refused action or a wrong amount belongs to that turn. Only the reason why a press did not count (`stale`, no connection) stays 4 s when the next turn is there already; "not your turn" never does. When another window has paused the game in the same moment, the bar says "Paused" and nothing about the press, so nothing is left there when the game goes on.
 - With `you` the session has one table; the remembered settings keep the number the user had chosen.
 - After every action of the user the solver values it in the background (`also` = the amount of a raise). When the hand is over,
   `review` lists the user's decisions with the solver's choices, `learned`, and the estimated loss against the best one. With 5.41 also `noise`: how
@@ -391,7 +393,8 @@ hand all players start again with their buy-in and with new accounts, and the ev
 - `saves.js` keeps the last 20 games of the modes tournament and cash (a game that is continued stays the same entry) in `saves\<start>_<8 hex>.json`: configuration, seed and the state of
   every table between two hands. Written after a finished hand (at most every 2 s), at pause, stop, emergency stop and exit; written to a
   second file first, then swapped in. `POST /api/save/continue` starts a new session from it: the same cards follow as if it had
-  never stopped. A damaged file is refused with a sentence and nothing else happens.
+  never stopped. A damaged file is refused with a sentence and nothing else happens. `last` in the state of a table (what the user got in the tournament before) is there only when there is
+  something to tell; files without it are read as before.
 - The files have `version` 2, with `habits` (4.10) in the state of a table. Files of 6.13 (version 1) are read and go on as the same game with the version of the solver
   they were begun with; from the next writing on they have version 2, which 6.13 refuses with a sentence.
 - Saved settings: up to 30 names (1 to 40 characters, without spaces around them) with a configuration in `settings.json`. The same name,
@@ -486,7 +489,7 @@ else is left: nobody can play them again. The event `room` says that files were 
 ```jsonc
 {"kind":"session","id","source":"simulator"|"platform","startedAt","seed","config":{…},"build","part":1,"from":"id of the saved game"|undefined,"less":[0,1]|undefined}      // config as in 4.3; what an older version did not know is missing. less: 5.41 began this game with so many steps less than usual, because answers were too late before (4.2): [in general, on rivers between two players]
 {"kind":"hand","source","session","table","hand","startedAt","endedAt","mode":"practice|tournament|cash","sb","bb","ante","anteType":"each|big|none","straddle":0,
- "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
+ "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",     // pot: all chips that were paid in, also those that nobody called and that went back; what was played for is what the winners got and the rake
  "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
  "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}],
  "trust":{"z":1.5,"least":12},                                          // only in a game with a seat of the user: how soon the solver adjusted in it; a review counts with the same
@@ -609,9 +612,9 @@ and frees the solver, if nobody else needs the result. The answers and skips of 
 | `GET /api/saves`, `POST /api/save/continue` `{id}`, `POST /api/save/delete` `{id}` | saved games (4.8): `saves:[{id, savedAt, mode, tables, seats, hands, text}]`, newest first |
 | `POST /api/profile/save` `{name, config}`, `POST /api/profile/delete` `{name}` | saved settings with names |
 | `GET /api/sessions` | sessions whose hands can be replayed, newest first: `sessions:[{id, startedAt, source, mode, tables, seats, current}]` |
-| `GET /api/hands?session=&table=&limit=&offset=` | `{total, hands:[{table, hand, endedAt, players, pot, bb, board, text, allIn, you}]}`, newest first; `pot` in chips; `you`: the user's result in chips or `null` |
+| `GET /api/hands?session=&table=&limit=&offset=` | `{total, hands:[{table, hand, endedAt, players, pot, bb, board, text, allIn, you, places}]}`, newest first; `pot`: what the winners got and the rake, in chips, also for hands of older files (the `pot` of the record counts more, see 4.4); `you`: the user's result in chips or `null`; `places`: who went out of a tournament in this hand and who won it, as in section 6, worked out from the chips before and after the hand, so also for files of 6.13 |
 | `GET /api/replay?session=&table=&hand=` | `{title, frames:[table view of section 6 + "note"], previous, next}`; `previous` and `next` are hand numbers of the same table or `null` |
-| `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
+| `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands (records as in 4.4, with `places` as above). `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"\|"hours", goOn}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
 | `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides. The file is deleted only when the report is safely on the disk. Until then the test stays unfinished, also one that was played to its end, and the user can try again. Only a missing file means that there is no such test: one that cannot be opened is told (`canEnd`), tried again every few seconds and never written over, and what a new test finds there but cannot use it keeps as `pc-test-not-finished.earlier.json`. Its times are those of whole decisions (4.2), `never` counts decisions that had late answers when their game was ended. A test that an older version began goes on, but of its first part only the last tries are known: then `over` is `null`, and `lastTryOnly` says how many decisions that are |
@@ -676,7 +679,10 @@ it could take a press of Pause or Emergency stop with it.
     "actions":[ {"street","seat","position","type","amount","paid","allIn","ms"} ],       // this hand
     "result":{"text":"BTN wins 12.4 BB","showdown":true,"winners":[{"seat","position","amount","hand":"a flush"}]}|null,   // hand only at a showdown
     "stats":{"hands","decisions","late","refused","retries","p50","p95"},
-    "tournament":{"number","level","sb","bb","ante","handsToNextLevel":3|null,"left","players","lastWinner":"Seat 3"|null}|null } ],
+    "tournament":{"number","level","sb","bb","ante","handsToNextLevel":3|null,"left","players","lastWinner":"Seat 3"|null,
+                  "places":[{"seat","you":true,"place":3,"shared":false,"prize":20}],      // who is out, and at the end the winner, the best place first, from the end of the hand on in which it is decided. prize: percent of all prizes (the winner has 100 when only chips count).
+                                                                                           // Two who go out in the same hand: the larger stack before it has the better place; with equal stacks they share the places and the prizes for them
+                  "last":{…the place of the user in the tournament before…}|null}|null } ],      // lastWinner is null when a problem has broken that tournament off, because nobody has won it
   "platform": {"id":"openpoker","name":"Open Poker","verified":false,"status":"off|connecting|signed-in|waiting|playing|error",
                "text","hands","decisions","confirmed","table":<table as above>|null},
   "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null,
