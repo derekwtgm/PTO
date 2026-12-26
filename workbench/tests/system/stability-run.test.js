@@ -1,11 +1,11 @@
 'use strict'
-// The long run (stability.js) itself, two minutes long, with the real app and the real solver on Linux: interrupted three times at bad moments it
+// The long run (stability.js) itself, two minutes long, with the real app and the real solver on Linux: interrupted four times at bad moments it
 // goes on and knows everything; and an app that is ill on purpose (it stands still, does not answer, ends) is found out every time.
 //   EMW_INPUTS  folder with the pinned solver files; without it there is nothing to run
 // On a busy computer many answers come too late. Then the run rightly says "failed" for the limit of 99.9 %; these tests look at the other limits, and
 // then the first one plays one table with the solver version that needs the least work, and both get more time before something is called a standstill.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js')
+const { sessionsIn, auditFiles } = require('./audit.js'), { get } = require('./stability-files.js'), { progressOf } = require('./stability-result.js')
 
 const INPUTS = process.env.EMW_INPUTS, skip = !INPUTS && 'needs EMW_INPUTS', folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run (2) ')), RUN = path.join(__dirname, 'stability.js'), BUSY = ['time', 'unasked'], CROWDED = os.loadavg()[0] > 2 * os.availableParallelism()
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
@@ -24,18 +24,21 @@ const left = (work) => fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d) && 
 const app = (name) => { const dir = path.join(folder, name); require('../../tools/tree.js').build('linux', dir, INPUTS); return path.join(dir, 'app') }
 const verdicts = (r) => Object.fromEntries(r.limits.map((l) => [l.id, l.verdict]))
 
-test('ended by force twice and stopped once, always while something is being done: it goes on, and all of it is checked', { skip }, async () => {
+test('ended by force three times and stopped once, always while something is being done: it goes on, and all of it is checked', { skip }, async () => {
   const work = path.join(folder, 'run'), one = await start([app('good'), work, '--minutes', '2', '--tables', CROWDED ? '1' : '3', '--steps', 'pause,no-solver,hold,stop,kill-service', ...(CROWDED ? ['--slower', '4', '--solver', '5.39'] : [])], work, (l) => l.some((x) => x.t === 'step' && x.kind === 'no-solver')); assert.equal(one.signal, 'SIGKILL', one.text)
   // at this moment the solver program is not at its place, and the service may still play. A second run in the same folder is refused, whatever it wants.
   assert.notEqual(get(path.join(work, 'result.json'))?.complete, true); const other = await start([app('other'), work], work); assert.equal(other.code, 2); assert.match(other.text, /There is a run in this folder already\. Go on with it: --continue/)
   const two = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'sample')); assert.equal(two.signal, 'SIGKILL', two.text); fs.appendFileSync(path.join(work, 'journal.jsonl'), '{"t":"sample","at":17')      // and the last line was only half written
   const three = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'game'), 'SIGTERM'); assert.equal(three.code, 3, three.text); assert.deepEqual(left(work), [], 'a run that is stopped ends the app')
-  const four = await start([work, '--continue'], work); assert.ok([0, 1].includes(four.code), four.text); assert.deepEqual(left(work), [])
+  // and once more when the last game is over, but the program is still open and its hands are not checked yet (a quick computer may be finished by then)
+  const four = await start([work, '--continue'], work, (l) => l.some((x) => x.t === 'end')); assert.ok(lines(work).some((x) => x.t === 'end'), four.text); if (four.signal) assert.notEqual(get(path.join(work, 'state.json')).what, 'finished')
+  const five = await start([work, '--continue'], work); assert.ok([0, 1].includes(five.code), five.text); assert.deepEqual(left(work), [])
   const r = get(path.join(work, 'result.json')), v = verdicts(r), text = fs.readFileSync(path.join(work, 'result.txt'), 'utf8'); for (const id of ['crash', 'freeze', 'silent', 'twice', 'table', 'illegal', 'stale', 'records', 'recovery', 'length', 'checked']) assert.equal(v[id], 'passed', id + '\n' + text); assert.equal(v.memory, 'not tested', 'two minutes say nothing about memory')
-  assert.equal(four.code, BUSY.every((id) => v[id] === 'passed') ? 0 : 1); assert.deepEqual(r.interruptions.filter((x) => /cut off|on request/.test(x.why)).map((x) => x.why), ['the test was cut off', 'the test was cut off', 'the test was stopped on request']); assert.ok(r.playedMinutes >= 2 && r.playedMinutes < 2.5)
+  assert.equal(five.code, BUSY.every((id) => v[id] === 'passed') ? 0 : 1); assert.deepEqual(r.interruptions.filter((x) => /cut off|on request/.test(x.why)).map((x) => x.why), ['the test was cut off', 'the test was cut off', 'the test was stopped on request']); assert.ok(r.playedMinutes >= 2 && r.playedMinutes < 2.5)
+  assert.deepEqual(progressOf(get(path.join(work, 'plan.json')), lines(work)).torn, [], 'the computer did not begin anew, so nothing may be missing'); assert.deepEqual([r.lostHands, r.lostGames], [0, 0])
   // the history of the app, checked once more from the beginning, says the same, so nothing is missing; what was checked and had no fault is not kept a second time
   assert.deepEqual(fs.readdirSync(path.join(work, 'files')), []); const all = sessionsIn(path.join(work, 'data', 'history')); let hands = 0, decisions = 0; for (const s of all) { const a = await auditFiles(s.files); hands += a.counts.hands; decisions += a.counts.decisions } assert.deepEqual([r.hands, r.decisions], [hands, decisions]); assert.ok(hands > 20 && all.length >= 5)
-  const again = await start([work, '--continue'], work); assert.equal(again.code, 0, 'a finished run only shows its result'); assert.match(again.text, /Long run: /); assert.equal(get(path.join(work, 'state.json')).what, 'finished')
+  const again = await start([work, '--continue'], work); assert.equal(again.code, five.code, 'a finished run only shows its result'); assert.match(again.text, /Long run: /); assert.equal(get(path.join(work, 'state.json')).what, 'finished')
 })
 
 test('an app that stands still, that never hears from its solver, that ends by itself, and that lets one table stand still', { skip }, async () => {

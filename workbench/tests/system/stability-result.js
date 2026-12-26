@@ -8,20 +8,26 @@ const AFTER_MS = 1500                    // a step is over when all tables play 
 const one = (x) => Math.round(x * 10) / 10, mean = (list) => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null, most = (list) => list.length ? Math.max(...list) : null
 const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's')
 
+const TORN_MS = 60000
+/** Two beginnings of the test on the same computer, in the same folder, without a restart of the computer between them. */
+const sameLife = (a, b) => Boolean(a?.place) && a.place === b.place && Math.abs(a.at - a.upS * 1000 - b.at + b.upS * 1000) < 30000
 /** Puts the lines of the journal in order: how far each session of the plan has come, what was done to the app and when, and what went wrong. */
 function progressOf(plan, lines) {
-  const p = { startedAt: null, endedAt: null, gaveUp: null, sessions: plan.sessions.map(() => ({ played: 0, done: new Map(), game: null, finished: false })), windows: [], lives: [], problems: [], crashes: [], freezes: [], cuts: [], names: new Map(), killed: new Set(), torn: [], longest: {}, ranOn: null }
-  let open = null, last = null, life = null
+  const p = { startedAt: null, endedAt: null, gaveUp: null, sessions: plan.sessions.map(() => ({ played: 0, done: new Map(), game: null, finished: false })), windows: [], lives: [], problems: [], crashes: [], freezes: [], cuts: [], names: new Map(), killed: new Set(), torn: [], unsure: new Set(), longest: {}, ranOn: null }
+  let open = null, last = null, life = null, before = null; const games = []
   const end = (t) => { if (open) { open.to = t; open = null } }
   for (const x of lines) {
     const s = p.sessions[x.n]
     if (x.t === 'start') {
-      p.startedAt ??= x.at; p.ranOn = x.ranOn; end(x.at)
-      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : p.gaveUp ? 'the test had given up' : 'the test was cut off' }); if (last.t !== 'stopped' && !p.gaveUp && !(x.upS * 1000 > x.at - last.at)) p.torn.push(x.at); if (p.newest) p.killed.add(p.newest) }
-      life = null; p.gaveUp = null
+      p.startedAt ??= x.at; if (!p.endedAt) p.ranOn = x.ranOn; end(x.at)
+      if (last && !p.endedAt) { p.cuts.push({ from: last.at, to: x.at, ms: x.at - last.at, why: last.t === 'stopped' ? 'the test was stopped on request' : p.gaveUp ? 'the test had given up' : 'the test was cut off' }); if (games.length) p.killed.add(games.at(-1).name)
+        // Only on the same computer, in the same folder and without a restart everything is still there that the program has written. After a restart, or in a copy that was made while it played, the last lines may be missing.
+        if (last.t !== 'stopped' && !p.gaveUp && !sameLife(before, x)) { p.torn.push(x.at); for (const g of games.toReversed()) { p.killed.add(g.name); p.unsure.add(g.name); if (g.at < last.at - TORN_MS) break } }
+      }
+      life = null; p.gaveUp = null; before = x
     }
     if (x.t === 'life') p.lives.push(life = { life: p.lives.length + 1, at: x.at, how: x.how, samples: [] })
-    if (x.t === 'game') { p.names.set(x.name, x.n); p.newest = x.name; if (x.how !== 'seat' && x.saves) s.game ||= x.name }
+    if (x.t === 'game') { p.names.set(x.name, x.n); games.push(x); if (x.how !== 'seat' && x.saves) s.game ||= x.name }
     if (x.t === 'sample') { if (s) s.played = Math.max(s.played, x.played); life?.samples.push(x); for (const [k, v] of Object.entries(x.longest || {})) p.longest[k] = Math.max(p.longest[k] || 0, v) }
     if (x.t === 'step') p.windows.push(open = { n: x.n, i: x.i, kind: x.kind, from: x.at, to: null, ok: null })
     if (x.t === 'stepped') { Object.assign(open || {}, { ok: x.ok, notTested: x.notTested, error: x.error, backMs: x.backMs, told: x.told }); end(x.at + AFTER_MS); s.done.set(x.i, x) }
@@ -60,8 +66,9 @@ function memoryOf(lives) {
 }
 
 /** plan and lines: of the run. checked: the results of audit.js, each with its name and n, the number of its session in the plan. */
-function resultOf({ plan, lines, checked, program, unchecked = 0 }) {
-  const p = progressOf(plan, lines), all = joined(checked), { counts, classes, times, seen } = all, notes = notesOf(checked, p.windows), samples = p.lives.flatMap((l) => l.samples), memory = memoryOf(p.lives)
+/** unchecked: the names of recorded games that were not checked. */
+function resultOf({ plan, lines, checked, program, unchecked = [] }) {
+  const p = progressOf(plan, lines), absent = [...p.names.keys()].filter((name) => !unchecked.includes(name) && !checked.some((c) => c.name === name)), lostGames = absent.filter((name) => p.unsure.has(name)).length, gone = absent.length - lostGames, all = joined(checked), { counts, classes, times, seen } = all, notes = notesOf(checked, p.windows), samples = p.lives.flatMap((l) => l.samples), memory = memoryOf(p.lives)
   const played = one(p.playedMs / 60000), complete = Boolean(p.endedAt) && !p.gaveUp, silent = p.freezes.filter((x) => x.kinds.includes('silent')).length, stood = p.freezes.filter((x) => x.kinds.some((k) => k !== 'silent')).length      // when no table hears from the solver both are true
   const late = of(notes.outside, 'late'), lateAll = of(notes.outside, 'late') + of(notes.planned, 'late'), share = (n) => counts.decisions ? counts.decisions / (counts.decisions + n) : null, percent = (x) => x === null ? 'nothing was played' : Math.floor(x * 1e5) / 1e3 + ' %'
   const strange = Object.entries(notes.outside).filter(([code]) => !code.startsWith('late:') && code !== 'unread:late')
@@ -81,7 +88,7 @@ function resultOf({ plan, lines, checked, program, unchecked = 0 }) {
   limit('unasked', 'The app never pauses, holds a table or refuses an answer without a reason', strange.length || p.problems.length ? false : nothing ? null : true, strange.length || p.problems.length ? [...strange.map(([code, n]) => n + ' x ' + code), ...(p.problems.length ? [plural(p.problems.length, 'other problem')] : [])].join(', ') : 'never')
   limit('recovery', 'After everything that was done on purpose the tables play again', bad ? false : did ? true : null, did + ' of ' + (did + bad) + ' times' + (untried.length ? '; not tried: ' + untried.map((s) => s.text).join(', ') : ''))
   limit('length', plan.minutes + ' minutes with ' + plural(plan.tables, 'table') + ' at the same time', p.playedMs >= plan.minutes * 60000 - 1000 * plan.sessions.length, played + ' minutes')
-  limit('checked', 'All recorded hands were checked', unchecked ? false : nothing ? null : true, unchecked ? plural(unchecked, 'session') + ' not checked' : plural(all.sessions, 'session'))
+  limit('checked', 'All recorded hands were checked', unchecked.length || gone ? false : nothing ? null : true, [plural(all.sessions, 'session'), ...(unchecked.length ? [unchecked.length + ' not checked'] : []), ...(gone ? [gone + ' without any record'] : [])].join(', '))
   const failed = limits.filter((x) => x.verdict === 'failed'), open = limits.filter((x) => x.verdict === 'not tested')
 
   const cpu = samples.map((x) => x.cpu).filter(Number.isFinite), cards = samples.map((x) => x.gpu).filter(Boolean), used = samples.map((x) => x.usedMB).filter(Number.isFinite), solvers = samples.map((x) => x.solvers).filter(Boolean)
@@ -94,7 +101,7 @@ function resultOf({ plan, lines, checked, program, unchecked = 0 }) {
     shareInTime: { withoutFaults: percent(share(late)), withAll: percent(share(lateAll)) }, faults: { crashes: p.crashes.length, standstills: stood, silent, byClass: classes, byKind: all.found, examples: all.faults }, notes,
     processor: { averagePercent: cpu.length ? one(mean(cpu)) : null, mostPercent: most(cpu), serviceShareOfOneCore: rate('cpuS'), solverShareOfOneCore: rate('childrenS') }, memory: { service: memory, launcherMostMB: most(samples.map((x) => x.launcher?.memoryMB).filter(Number.isFinite)), solversMostMB: most(solvers.map((x) => x.memoryMB)), computerUsedMB: used.length ? { first: used[0], last: used.at(-1), most: most(used) } : null },
     graphicsCard: cards.length ? { name: cards[0].name, averagePercent: one(mean(cards.map((x) => x.percent).filter(Number.isFinite)) ?? 0), mostPercent: most(cards.map((x) => x.percent).filter(Number.isFinite)), mostMemoryMB: most(cards.map((x) => x.memoryUsedMB)), mostC: most(cards.map((x) => x.temperatureC).filter(Number.isFinite)) } : 'none was seen on this computer', longestWithoutDecisionMs: p.longest,
-    steps, restarts: p.lives.length ? p.lives.length - 1 : 0, interruptions: p.cuts, lostHands: counts.lost || 0, problems: p.problems.map(({ at, n, text, kind }) => ({ at: new Date(at).toISOString(), session: n, kind, text })), stoodStill: p.freezes.map(({ at, n, text, kinds }) => ({ at: new Date(at).toISOString(), session: n, kinds, text })), crashes: p.crashes.map(({ at, n, text, log }) => ({ at: new Date(at).toISOString(), session: n, text, log })),
+    steps, restarts: p.lives.length ? p.lives.length - 1 : 0, interruptions: p.cuts, lostHands: counts.lost || 0, lostGames, problems: p.problems.map(({ at, n, text, kind }) => ({ at: new Date(at).toISOString(), session: n, kind, text })), stoodStill: p.freezes.map(({ at, n, text, kinds }) => ({ at: new Date(at).toISOString(), session: n, kinds, text })), crashes: p.crashes.map(({ at, n, text, log }) => ({ at: new Date(at).toISOString(), session: n, text, log })),
     played: seen, games: plan.sessions.map((s, i) => { const mine = checked.filter((r) => r.n === i), sum = joined(mine); return { name: s.name, minutes: one(Math.min(p.sessions[i].played, s.ms) / 60000), of: one(s.ms / 60000), hands: sum.counts.hands || 0, decisions: sum.counts.decisions || 0, tournaments: sum.counts.tournaments || 0, median: sum.times.median ?? null, p95: sum.times.p95 ?? null, p99: sum.times.p99 ?? null, max: sum.times.max ?? null, late: sum.counts.late || 0, config: s.config } }),
   }
 }
@@ -108,7 +115,7 @@ function told(r) {
     'time of a decision: median ' + n(t.median) + ' ms, average ' + n(t.average) + ', 95 % within ' + n(t.p95) + ', 99 % within ' + n(t.p99) + ', longest ' + n(t.max) + '; later than 1,500 ms: ' + n(t.over) + ' played, ' + n(r.late.unasked) + ' answers not used',
     'processor of the computer: ' + n(r.processor.averagePercent) + ' % on average, at most ' + n(r.processor.mostPercent) + ' %; graphics card: ' + (typeof r.graphicsCard === 'string' ? r.graphicsCard : r.graphicsCard.averagePercent + ' % on average'),
     'done on purpose: ' + r.steps.filter((s) => s.done).map((s) => s.text + ' (' + s.ok + ' of ' + s.done + (s.backMs ? ', all tables played again after ' + n(s.backMs.most) + ' ms at most' : '') + ')').join('; '),
-    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands ? '; ' + plural(r.lostHands, 'hand') + ' of these moments never reached the disk' : '') : 'no interruptions', ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
+    r.interruptions.length ? 'interruptions that do not count: ' + r.interruptions.map((x) => x.why + ', ' + Math.round(x.ms / 1000) + ' s').join('; ') + (r.lostHands || r.lostGames ? '; ' + [r.lostHands ? plural(r.lostHands, 'hand') : '', r.lostGames ? 'the whole record of ' + plural(r.lostGames, 'game') : ''].filter(Boolean).join(' and ') + ' of these moments never reached the disk' : '') : 'no interruptions', ...r.steps.flatMap((x) => x.failed.map((e) => 'DID NOT WORK ' + x.text + ': ' + e)), ...r.steps.filter((x) => x.why).map((x) => 'NOT TESTED ' + x.text + ': ' + x.why), ...r.problems.slice(0, 20).map((x) => 'PROBLEM ' + x.at + ' ' + x.text), ...r.crashes.map((x) => 'ENDED BY ITSELF ' + x.at + ' ' + x.text), ...r.stoodStill.slice(0, 20).map((x) => 'STOOD STILL ' + x.at + ' ' + x.text), ...r.faults.examples.slice(0, 20).map((f) => 'FAULT ' + [f.session, 'table ' + f.table, 'hand ' + f.hand, f.kind, f.text].join(' | '))].join('\n')
 }
 
 module.exports = { progressOf, notesOf, memoryOf, resultOf, told }

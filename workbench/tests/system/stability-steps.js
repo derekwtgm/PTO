@@ -45,9 +45,9 @@ const steps = {
 
   async emergency(r, s) {
     const began = performance.now(); await r.post('/api/session/emergency'); const v = await r.state(), ms = Math.round(performance.now() - began); must(v.session.state === 'emergency', 'after the emergency stop the state is ' + v.session.state)
-    must(await sooner(async () => { const { solvers } = await r.host.processes(); return !solvers || !solvers.count }, 2000 * r.slower, 50), 'solver processes went on after the emergency stop')
+    let unseen = false; must(await sooner(async () => { const { solvers } = await r.host.processes(); unseen = !solvers; return unseen || !solvers.count }, 2000 * r.slower, 50), 'solver processes went on after the emergency stop')      // Windows: the helper that looks at processes may not answer
     must((await r.host.request('POST', '/api/session/start', { config: s.config })).status === 409, 'a game could begin although the emergency stop was active'); must((await r.state()).session.totals.decisions === v.session.totals.decisions, 'something went on after the emergency stop')
-    await r.post('/api/session/reset'); await r.kept(s, v); await r.begin(s); return { ms }
+    await r.post('/api/session/reset'); await r.kept(s, v); await r.begin(s); return { ms, ...(unseen ? { solverProcesses: 'could not be seen here' } : {}) }
   },
 
   async dashboard(r) {
