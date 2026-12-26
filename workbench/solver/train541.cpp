@@ -2,7 +2,7 @@
 // Runs only when a release is prepared, never on the user's PC.
 //   train541 tables <tables>                                                    strength of all hands on all kinds of flops and turns
 //   train541 train <tables> <equity> <memory> <minutes> chips|prizes            learn; goes on where the memory file ends, saves it every CHECK minutes (20) and at the end
-//   train541 write <tables> <equity> <memory chips> <memory prizes|-> <live541.dat> [least, .1] [lean, 200] [cut, 0] [grain, 1]      the file that is shipped (see write)
+//   train541 write <tables> <equity> <memory chips> <memory prizes|-> <live541.dat> [least, .1] [lean, 200] [cut, 0] [grain, 1] [room, 0]      the file that is shipped (see write)
 //   train541 show <memory>                                                      how far it is
 //   train541 parts <live541.dat> <tables> <equity>                              takes both tables out of a shipped file again
 // equity: who wins before the flop, made by equity541.cpp. THREADS, GIGABYTES (room for the memory, 9), BOARDS (complete boards prepared at a time, 150000)
@@ -94,34 +94,42 @@ struct Once {
   }
 };
 
-/** least: so many meetings with average weight a situation needs in all to be written. lean: so many meetings of its neighbours are added to what it has learned itself. cut: shares below this are left out,
- *  they are mostly what is left of the first rounds of learning. grain: shares are rounded to so many 250ths, for a smaller file. */
-static void write(const std::string& tables, const std::string& equity, const std::string& chips, const std::string& prizes, const std::string& out, double least, double lean, double cut, int grain) {
-  Tables t; if (!t.load(tables)) fail("cannot read " + tables); std::vector<uint8_t> wins(EQUITY_BYTES + 1); { FILE* f = std::fopen(equity.c_str(), "rb"); if (!f || std::fread(wins.data(), 1, wins.size(), f) != EQUITY_BYTES) fail("cannot read " + equity); std::fclose(f); } std::vector<int32_t> index(SITUATIONS, -1); std::vector<uint8_t> body; size_t kept = 0, empty = 0, all = 0; double minutes[2] = {};
+/** least: so many meetings with average weight a situation needs in all to count as learned. lean: so many meetings of its neighbours are added to what it has learned itself. cut: shares below this are left out,
+ *  they are mostly what is left of the first rounds of learning. grain: shares are rounded to so many 250ths, for a smaller file. room: megabytes for the shares, 0 = all that was learned.
+ *  When there is not room for all, those situations are kept whose loss would change the play most for each byte: how often each group of hands comes there, times how different its shares are from the ones that it
+ *  would borrow instead. This goes in rounds, because what can be borrowed depends on what is kept. */
+static void write(const std::string& tables, const std::string& equity, const std::string& chips, const std::string& prizes, const std::string& out, double least, double lean, double cut, int grain, double room) {
+  Tables t; if (!t.load(tables)) fail("cannot read " + tables); std::vector<uint8_t> wins(EQUITY_BYTES + 1); { FILE* f = std::fopen(equity.c_str(), "rb"); if (!f || std::fread(wins.data(), 1, wins.size(), f) != EQUITY_BYTES) fail("cannot read " + equity); std::fclose(f); } double minutes[2] = {};
   const Similar open_{ { ANTES, DEPTHS, PRE_SPOTS }, { 2, 1, 9 } }, pre{ { ANTES, DEPTHS, PRE_SPOTS, 2, 3 }, { 2, 1, 9, 2, 3 } }, two{ { ROOMS, TEXTURES, TWO_POTS, TWO_LEADS, FACING, TWO_PLACES, TWO_PARTS, DEEPS }, { 2, 3, 2, 3, 6, 5, 4, 1 }, RIVER_TWO },
     more{ { ROOMS, TEXTURES, MORE_POTS, MORE_LEADS, FACING, MORE_PLACES, MORE_PARTS, MORE_DEEPS }, { 2, 3, 3, 3, 6, 5, 8, 2 }, RIVER_MORE };
-  std::vector<double> others(size_t(CLASSES) * ACTIONS);
-  const auto around = [&](const Memory& m, int s) {      // what the neighbours do: the shares they have learned, the more similar ones count more
-    std::fill(others.begin(), others.end(), 0.); const uint8_t mask = choices(s); const int n = groupsIn(s) * bits(mask);
-    const auto take = [&](int e, int x) { const Block y = choices(x) == mask ? m.find(x) : Block(); if (!y) return; const double w = std::exp2(-double(e) / 2); const float* u = y.used(0); for (int i = 0; i < n; i++) others[size_t(i)] += w * u[i]; };
-    if (s < PRE_CHIPS) open_.steps(s, [&](int e, int x) { if (e < 9) take(e, x); });                                  // the number of the spot before the flop is no scale
-    else if (s < PRE) pre.steps(s - PRE_CHIPS, [&](int e, int x) { if (e < 9) take(e, x + PRE_CHIPS); });
+  /** All situations that are one step away: take(cost, situation). chips and prize money before the flop have their own numbering: class 0 is not a neighbour of the others. boards: after the flop also the same on all kinds of boards. risk: also with a little more or less risk. */
+  const auto near_ = [&](int s, bool boards, bool risk, auto take) {
+    if (s < PRE_CHIPS) open_.steps(s, take); else if (s < PRE) pre.steps(s - PRE_CHIPS, [&](int e, int x) { take(e, x + PRE_CHIPS); });
     else {
       const int y = (s - PRE) % POST_CHIPS, start = y < POST_TWO ? s - y : s - y + POST_TWO, in = s - start; (y < POST_TWO ? two : more).steps(in, [&](int e, int x) { take(e, x + start); });
-      const int look = in / ROOMS % TEXTURES; for (int k = 0; k < TEXTURES; k++) if (k != look) take((k / 4 != look / 4) * 2 + (k % 4 != look % 4) * 3, s + (k - look) * ROOMS);      // the same on all kinds of boards
+      if (boards) { const int look = in / ROOMS % TEXTURES; for (int k = 0; k < TEXTURES; k++) if (k != look) take((k / 4 != look / 4) * 2 + (k % 4 != look % 4) * 3, s + (k - look) * ROOMS); }
+      if (risk) { if (s >= PRE + POST_CHIPS) take(2, s - POST_CHIPS); if (s + POST_CHIPS < SITUATIONS) take(2, s + POST_CHIPS); }
     }
   };
+
+  // what was learned, as it can be written: the shares of each group of hands, and how often it came there (as a logarithm)
+  std::vector<int> number; std::vector<size_t> at, first; std::vector<uint8_t> body, often; size_t empty = 0, part2 = 0; std::vector<double> others(size_t(CLASSES) * ACTIONS);
+  const auto around = [&](const Memory& m, int s) {      // what the neighbours do: the shares they have learned, the more similar ones count more
+    std::fill(others.begin(), others.end(), 0.); const uint8_t mask = choices(s); const int n = groupsIn(s) * bits(mask);
+    near_(s, true, false, [&](int e, int x) { if (s < PRE && e >= 9) return; const Block y = choices(x) == mask ? m.find(x) : Block(); if (!y) return; const double w = std::exp2(-double(e) / 2); const float* u = y.used(0); for (int i = 0; i < n; i++) others[size_t(i)] += w * u[i]; });      // the number of the spot before the flop is no scale
+  };
   for (int part = 0; part < 2; part++) {
-    const std::string& name = part ? prizes : chips; if (name == "-") continue; Memory m; if (!m.load(name)) fail("cannot read " + name); minutes[part] = m.minutes;
+    const std::string& name = part ? prizes : chips; if (part) part2 = number.size(); if (name == "-") continue; Memory m; if (!m.load(name)) fail("cannot read " + name); minutes[part] = m.minutes;
     for (int s = 0; s < SITUATIONS; s++) {
       if ((s < PRE ? s >= PRE_CHIPS : s >= PRE + POST_CHIPS) != (part == 1)) continue; const Block n = m.find(s); if (!n) continue;
       double total = 0; for (int i = 0; i < n.groups * n.wide; i++) total += n.used(0)[i];
       if (total < least * m.minutes * groupsIn(s)) continue;
-      const uint8_t mask = choices(s); const int w = width(mask); if (!w) continue; index[size_t(s)] = int32_t(body.size()); kept++; if (body.size() > 2000000000) fail("the file would be too large");
+      const uint8_t mask = choices(s); const int w = width(mask); if (!w) continue; number.push_back(s); at.push_back(body.size()); first.push_back(often.size());
       if (lean > 0) around(m, s); const double unit = lean * m.minutes / 2 / groupsIn(s);
       for (int h = 0; h < groupsIn(s); h++) {
-        double used[ACTIONS] = {}, sum = 0, other = 0; for (int k = 0; k < n.wide; k++) other += others[size_t(h * n.wide + k)]; const double much = other > 0 ? std::min(unit, other) / other : 0;
-        for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) sum += used[a] = n.of(n.used(h), a) + much * others[size_t(h * n.wide + n.place(a))]; all++; uint8_t q[ACTIONS] = {}; int k = 0;
+        double used[ACTIONS] = {}, sum = 0, own = 0, other = 0; for (int k = 0; k < n.wide; k++) other += others[size_t(h * n.wide + k)]; const double much = other > 0 ? std::min(unit, other) / other : 0;
+        for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const double x = n.of(n.used(h), a); own += x; sum += used[a] = x + much * others[size_t(h * n.wide + n.place(a))]; } uint8_t q[ACTIONS] = {}; int k = 0;
+        often.push_back(own > 0 ? uint8_t(std::clamp(int(std::lround(7 * std::log2(own / m.minutes) + 80)), 1, 255)) : 0);
         if (sum <= least * m.minutes * .02) { q[0] = 255; empty++; }                                // never seen: marked, the live mode has a rule for it
         else {
           double most = 0, rest = 0; for (double x : used) most = std::max(most, x); for (double& x : used) { if (x < cut * sum && x < most) x = 0; rest += x; } sum = rest;
@@ -132,34 +140,62 @@ static void write(const std::string& tables, const std::string& equity, const st
       }
     }
   }
-  // borrow: a search from all learned situations at once, the most similar ones first
-  constexpr int FAR = 24; size_t borrowed = 0; std::vector<uint8_t> far(SITUATIONS, 255); std::vector<std::vector<int>> open(FAR + 1);
-  for (int s = 0; s < SITUATIONS; s++) if (index[size_t(s)] >= 0) { far[size_t(s)] = 0; open[0].push_back(s); }
-  for (int d = 0; d <= FAR; d++) {
-    for (size_t i = 0; i < open[size_t(d)].size(); i++) {
-      const int s = open[size_t(d)][i]; if (far[size_t(s)] != d) continue; const uint8_t mask = choices(s);
-      const auto take = [&](int e, int x) { const int n = d + e; if (n > FAR || n >= far[size_t(x)] || choices(x) != mask) return; borrowed += far[size_t(x)] == 255; far[size_t(x)] = uint8_t(n); index[size_t(x)] = index[size_t(s)]; open[size_t(n)].push_back(x); };
-      // chips and prize money before the flop have their own numbering: class 0 is not a neighbour of the others
-      if (s < PRE_CHIPS) open_.steps(s, take); else if (s < PRE) pre.steps(s - PRE_CHIPS, [&](int e, int x) { take(e, x + PRE_CHIPS); });
-      else {
-        const int y = (s - PRE) % POST_CHIPS, start = y < POST_TWO ? s - y : s - y + POST_TWO; (y < POST_TWO ? two : more).steps(s - start, [&](int e, int x) { take(e, x + start); });
-        if (s >= PRE + POST_CHIPS) take(2, s - POST_CHIPS); if (s + POST_CHIPS < SITUATIONS) take(2, s + POST_CHIPS);      // a little more or less risk
+  const size_t all = number.size(); if (part2 > all) part2 = all; if (!all) fail("nothing was learned");
+
+  // borrow: a search from all situations at once whose shares are written, the most similar ones first. source: whose shares (number in the list above) are played there.
+  constexpr int FAR = 24; std::vector<int32_t> source(SITUATIONS, -1); std::vector<char> kept(all, 1); size_t borrowed = 0;
+  const auto spread = [&] {
+    std::vector<uint8_t> far(SITUATIONS, 255); std::vector<std::vector<int>> open(FAR + 1); borrowed = 0; std::fill(source.begin(), source.end(), -1);
+    for (size_t i = 0; i < all; i++) if (kept[i]) { const int s = number[i]; source[size_t(s)] = int32_t(i); far[size_t(s)] = 0; open[0].push_back(s); } std::sort(open[0].begin(), open[0].end());
+    for (int d = 0; d <= FAR; d++) {
+      for (size_t i = 0; i < open[size_t(d)].size(); i++) {
+        const int s = open[size_t(d)][i]; if (far[size_t(s)] != d) continue; const uint8_t mask = choices(s);
+        near_(s, false, true, [&](int e, int x) { const int n = d + e; if (n > FAR || n >= far[size_t(x)] || choices(x) != mask) return; borrowed += far[size_t(x)] == 255; far[size_t(x)] = uint8_t(n); source[size_t(x)] = source[size_t(s)]; open[size_t(n)].push_back(x); });
       }
+      std::vector<int>().swap(open[size_t(d)]);
     }
-    std::vector<int>().swap(open[size_t(d)]);
+  };
+  std::array<double, 256> weight{}; for (int i = 1; i < 256; i++) weight[size_t(i)] = std::exp2((i - 80) / 7.); double sum[2] = {}; for (size_t i = 0; i < all; i++) for (size_t k = first[i]; k < (i + 1 < all ? first[i + 1] : often.size()); k++) sum[i >= part2] += weight[often[k]];
+  const auto bytes = [&](size_t i) { return (i + 1 < all ? at[i + 1] : body.size()) - at[i]; };
+  /** How much the play in situation i of the list changes when it uses the shares of j (-1: nobody's), of all play with chips or with prize money. */
+  const auto change = [&](size_t i, int j) {
+    const int s = number[i], w = width(choices(s)); const uint8_t *a = &body[at[i]], *b = j < 0 ? nullptr : &body[at[size_t(j)]], *o = &often[first[i]]; double lost = 0;
+    for (int h = 0; h < groupsIn(s); h++, a += w) { if (!o[h] || a[0] == 255) continue; const uint8_t* x = b ? b + h * w : nullptr; int d = 500; if (x && x[0] != 255) { int rest = 0; d = 0; for (int k = 0; k < w; k++) { const int y = int(a[k]) - int(x[k]); rest += y; d += y < 0 ? -y : y; } d += rest < 0 ? -rest : rest; } lost += weight[o[h]] * d; }
+    return lost / 500 / sum[i >= part2];
+  };
+  const size_t limit = room > 0 ? size_t(room * 1e6) : body.size(); double lost[2] = {};
+  if (limit >= body.size()) spread();
+  else {
+    constexpr int ROUNDS = 5; constexpr double NOTE = 17; std::fill(kept.begin(), kept.end(), 0); std::vector<double> value(all); std::vector<int> order(all); size_t full = 0; std::vector<int32_t> better(all);      // NOTE: another source than the nearest one takes about as much room in the packed file as so many bytes of shares
+    const auto each = [&](auto f) { std::atomic<size_t> next{0}; parallel([&](int) { for (size_t i; (i = next.fetch_add(4096)) < all;) for (size_t k = i; k < std::min(all, i + 4096); k++) if (!kept[k]) f(k); }); };
+    for (int round = 1; round <= ROUNDS; round++) {
+      each([&](size_t i) { value[i] = change(i, source[size_t(number[i])]) / double(bytes(i)); }); order.clear(); for (size_t i = 0; i < all; i++) if (!kept[i]) order.push_back(int(i));
+      std::sort(order.begin(), order.end(), [&](int x, int y) { return value[size_t(x)] != value[size_t(y)] ? value[size_t(x)] > value[size_t(y)] : x < y; });
+      double worth = 0; for (int i : order) { if (full + bytes(size_t(i)) > limit / ROUNDS * size_t(round)) break; full += bytes(size_t(i)); kept[size_t(i)] = 1; worth = value[size_t(i)]; }
+      spread(); const std::vector<int32_t> nearest = source;
+      for (int again = 0; again < 2; again++) {      // the most similar situation is not always the one that is played most alike: look what the neighbours borrow
+        each([&](size_t i) { const int s = number[i]; const int32_t plain = nearest[size_t(s)]; int32_t best = source[size_t(s)]; const auto cost = [&](int32_t y) { return change(i, y) + (y == plain ? 0 : worth * NOTE); }; double least_ = cost(best); const uint8_t mask = choices(s); int32_t seen[4] = { best, -1, -1, -1 }; int n = 1;
+          near_(s, true, true, [&](int, int x) { if (choices(x) != mask) return; const int32_t y = source[size_t(x)]; if (y < 0) return; for (int32_t k : seen) if (k == y) return; seen[n++ & 3] = y; const double z = cost(y); if (z < least_) { least_ = z; best = y; } }); better[i] = best; });
+        for (size_t i = 0; i < all; i++) if (!kept[i]) source[size_t(number[i])] = better[i];
+      }
+      lost[0] = lost[1] = 0; for (size_t i = 0; i < all; i++) if (!kept[i]) lost[i >= part2] += change(i, source[size_t(number[i])]);
+      std::printf("round %d: %.1f MB of shares kept, %.2f %% of the play changes with chips, %.2f %% with prize money\n", round, double(full) / 1e6, 100 * lost[0], 100 * lost[1]); std::fflush(stdout);
+    }
   }
+
   // Most dozens of situations are empty or like another one (all depths that nobody met borrow from the same one), and so are most pages of a dozen dozens: each is written once.
-  std::vector<int32_t> page(size_t(PAGES), -1); Once rows(ROW), paper(PAGE / ROW);
+  std::vector<int32_t> place(all, -1); std::vector<uint8_t> shares; size_t many = 0; for (size_t i = 0; i < all; i++) if (kept[i]) { place[i] = int32_t(shares.size()); if (shares.size() > 2000000000) fail("the file would be too large"); shares.insert(shares.end(), &body[at[i]], &body[at[i]] + bytes(i)); many++; }
+  const size_t groups = often.size(); std::vector<uint8_t>().swap(body); std::vector<int32_t> page(size_t(PAGES), -1); Once rows(ROW), paper(PAGE / ROW);
   for (int k = 0; k < PAGES; k++) {
-    int32_t line[ROW], leaf[PAGE / ROW]; for (int j = 0; j < PAGE / ROW; j++) { for (int i = 0; i < ROW; i++) { const int s = k * PAGE + j * ROW + i; line[i] = s < SITUATIONS ? index[size_t(s)] : -1; } leaf[j] = rows.add(line); }
+    int32_t line[ROW], leaf[PAGE / ROW]; for (int j = 0; j < PAGE / ROW; j++) { for (int i = 0; i < ROW; i++) { const int s = k * PAGE + j * ROW + i; line[i] = s < SITUATIONS && source[size_t(s)] >= 0 ? place[size_t(source[size_t(s)])] : -1; } leaf[j] = rows.add(line); }
     page[size_t(k)] = paper.add(leaf);
   }
-  FILE* f = std::fopen(out.c_str(), "wb"); if (!f) fail("cannot write " + out); const uint32_t head[4] = { uint32_t(SITUATIONS), uint32_t(body.size()), uint32_t(paper.count()), uint32_t(rows.count()) };
+  FILE* f = std::fopen(out.c_str(), "wb"); if (!f) fail("cannot write " + out); const uint32_t head[4] = { uint32_t(SITUATIONS), uint32_t(shares.size()), uint32_t(paper.count()), uint32_t(rows.count()) };
   bool ok = std::fwrite(MAGIC, 1, 8, f) == 8 && std::fwrite(head, 4, 4, f) == 4 && std::fwrite(page.data(), 4, page.size(), f) == page.size() && std::fwrite(paper.all.data(), 4, paper.all.size(), f) == paper.all.size() && std::fwrite(rows.all.data(), 4, rows.all.size(), f) == rows.all.size();
   ok = ok && std::fwrite(t.flopRow.data(), 2, FLOP_SETS, f) == FLOP_SETS && std::fwrite(t.turnRow.data(), 2, TURN_SETS, f) == TURN_SETS && std::fwrite(t.flop.data(), 1, t.flop.size(), f) == t.flop.size() && std::fwrite(t.turn.data(), 1, t.turn.size(), f) == t.turn.size();
-  if ((TABLE_BYTES + body.size()) & 1) body.push_back(0);      // the last part stands at an even place
-  ok = ok && std::fwrite(body.data(), 1, body.size(), f) == body.size() && std::fwrite(wins.data(), 1, EQUITY_BYTES, f) == EQUITY_BYTES; if (std::fclose(f) || !ok) fail("cannot write " + out);
-  std::printf("%zu situations learned, %zu borrowed, %zu groups (%zu never seen), %.1f MB; learned for %.0f minutes with chips and %.0f with prize money\n", kept, borrowed, all, empty, double(body.size() + (page.size() + paper.all.size() + rows.all.size()) * 4 + TABLE_BYTES + EQUITY_BYTES) / 1e6, minutes[0], minutes[1]);
+  if ((TABLE_BYTES + shares.size()) & 1) shares.push_back(0);      // the last part stands at an even place
+  ok = ok && std::fwrite(shares.data(), 1, shares.size(), f) == shares.size() && std::fwrite(wins.data(), 1, EQUITY_BYTES, f) == EQUITY_BYTES; if (std::fclose(f) || !ok) fail("cannot write " + out);
+  std::printf("%zu situations learned, %zu of them written, %zu borrowed, %zu groups (%zu never seen), %.1f MB; learned for %.0f minutes with chips and %.0f with prize money\n", all, many, borrowed, groups, empty, double(shares.size() + (page.size() + paper.all.size() + rows.all.size()) * 4 + TABLE_BYTES + EQUITY_BYTES) / 1e6, minutes[0], minutes[1]);
 }
 
 static void parts(const char* file, const std::string& tables, const std::string& equity) {
@@ -171,7 +207,7 @@ int main(int n, char** a) {
   const std::string what = n > 1 ? a[1] : "";
   if (what == "tables" && n == 3) makeTables(a[2]);
   else if (what == "train" && n == 7) train(a[2], a[3], a[4], std::atof(a[5]), std::string(a[6]) == "prizes");
-  else if (what == "write" && n >= 7) write(a[2], a[3], a[4], a[5], a[6], n > 7 ? std::atof(a[7]) : .1, n > 8 ? std::atof(a[8]) : 200, n > 9 ? std::atof(a[9]) : 0, n > 10 ? std::max(1, std::atoi(a[10])) : 1);
+  else if (what == "write" && n >= 7) write(a[2], a[3], a[4], a[5], a[6], n > 7 ? std::atof(a[7]) : .1, n > 8 ? std::atof(a[8]) : 200, n > 9 ? std::atof(a[9]) : 0, n > 10 ? std::max(1, std::atoi(a[10])) : 1, n > 11 ? std::atof(a[11]) : 0);
   else if (what == "show" && n == 3) { Memory m; if (!m.load(a[2])) fail("cannot read it"); std::printf("%.1f minutes, %.1f million deals, %.2f billion decisions, %.2f GB\n", m.minutes, m.deals / 1e6, m.visits / 1e9, m.gigabytes()); }
   else if (what == "parts" && n == 5) parts(a[2], a[3], a[4]);
   else { std::fprintf(stderr, "see the first lines of train541.cpp\n"); return 2; }
