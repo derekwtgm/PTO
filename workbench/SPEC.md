@@ -537,7 +537,7 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
 `resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
-`chart`, `import`, `training/start`): nothing starts behind the user's back.
+`chart`, `import`, `training/start`, `training/answer`, `training/skip`): nothing starts behind the user's back.
 What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
 it could take a press of Pause or Emergency stop with it.
 

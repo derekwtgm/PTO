@@ -10,6 +10,7 @@ const FAST = { tables: 2, mode: 'practice', seats: 4, stackBB: 20, speed: 'max' 
 
 /** The program with a library made of this text; without one it is not a part of the program yet. */
 const withLibrary = (text) => programFolder((a) => { withFakePlatform(a); const dir = path.join(a, 'service/library'); fs.rmSync(dir, { recursive: true, force: true }); if (text !== undefined) { fs.mkdirSync(dir); if (text !== null) fs.writeFileSync(path.join(dir, 'index.js'), text) } })
+const CALCULATIONS = ['answer', 'node', 'compare', 'review', 'chart', 'training/start', 'training/answer', 'training/skip']      // whatever makes the solver work
 const STAND_IN = `'use strict'
 const fs = require('node:fs'), path = require('node:path'), { EventEmitter } = require('node:events')
 exports.createLibrary = ({ dir, solver, history, session, log, UserError, ...more }) => {
@@ -22,6 +23,7 @@ exports.createLibrary = ({ dir, solver, history, session, log, UserError, ...mor
       'GET /api/library': () => ({ counts: { hands: 3 } }), 'GET /api/library/hands': (query) => ({ asked: query.get('text') }), 'POST /api/library/hand/change': count, 'POST /api/library/import': count,
       'POST /api/library/answer': async ({ ms = 0 }) => { note('answer'); await new Promise((r) => setTimeout(r, ms)); return {} }, 'POST /api/library/range/save': () => { throw new UserError('no-name', 'Give the range a name.') },
       'POST /api/library/review': () => { job = { id: 'aabbccdd', what: 'review', text: 'Reviewing a hand', progress: 0.5, cancel: true }; rev++; events.emit('change'); return { job: job.id } }, 'POST /api/library/hand/delete': () => { broken = true; return {} },
+      ...Object.fromEntries(['node', 'compare', 'chart', 'training/start', 'training/answer', 'training/skip'].map((x) => ['POST /api/library/' + x, () => { note(x); return {} }])),
       'GET /api/library/export': () => ({ download: { name: 'hands.txt', type: 'text/plain; charset=utf-8', data: 'a hand' } }), 'GET /api/state': () => ({ taken: true }),
     },
     halt() { note('halt'); job = null; events.emit('change'); return Promise.reject(new Error('a job did not end')) },
@@ -57,8 +59,9 @@ test('the emergency stop ends its work, and at the end of the program it can fin
 })
 
 test('a calculation is not begun for a page that has given up waiting', { skip: WINE ? 'only on Linux, where a program can be stopped for a moment' : false }, async () => {
-  const s = await start({ app }), socket = require('node:net').connect(s.port, '127.0.0.1'), send = (where) => socket.write('POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: 2\r\n\r\n{}'); await new Promise((r) => socket.on('connect', r)); await s.state()
-  s.child.kill('SIGSTOP'); send('/api/library/answer'); socket.end(); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300); assert.deepEqual(notes(s), []); assert.match(s.log, /given up waiting for an answer: \/api\/library\/answer/)
+  const s = await start({ app }), send = async (where) => { const socket = require('node:net').connect(s.port, '127.0.0.1'); await new Promise((r) => socket.on('connect', r)); return () => socket.end('POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: 2\r\n\r\n{}') }
+  const all = await Promise.all(CALCULATIONS.map((x) => send('/api/library/' + x))); await s.state()
+  s.child.kill('SIGSTOP'); for (const go of all) go(); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300); assert.deepEqual(notes(s), []); for (const x of CALCULATIONS) assert.ok(s.log.includes('given up waiting for an answer: /api/library/' + x + '\n'), x + ': ' + s.log)
   await s.good('/api/library/answer', {}); assert.deepEqual(notes(s), ['answer']); assert.ok(http)
 })
 
