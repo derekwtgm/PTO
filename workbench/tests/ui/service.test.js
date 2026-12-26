@@ -124,7 +124,7 @@ on('Bot platforms: refused, connected, playing with the real solver, disconnecte
   await d.tab('platform'); await d.page.fill('#pf-key', 'short'); await d.page.click('#pf-connect'); await d.says('#pf-problem', 'Paste the whole key that the platform gave you for your bot.')
   await d.page.fill('#pf-key', 'refuse-' + KEY); await d.page.click('#pf-test'); await d.says('#pf-problem', 'Open Poker did not accept the connection.'); await d.clean('a refused key')
   await d.page.fill('#pf-key', KEY); await d.page.click('#pf-test'); await d.says('#pf-fine', /./); await d.page.fill('#pf-key', KEY); await d.page.click('#pf-connect')
-  await d.says('#s-platform', /Signed in|Waiting|Playing/); const s = await until((x) => x.platform.decisions >= 4 && x.platform.table && x.platform.table.decision); await d.says('.platform-table .table-name', 'Open Poker table')
+  await d.says('#s-platform', /Signed in|Waiting|Playing/); const s = await until((x) => x.platform.decisions >= 4 && x.platform.table && x.platform.table.decision && x.platform.table.decision.board.length, 120000); await d.says('.platform-table .table-name', 'Open Poker table')
   for (const [name, size] of Object.entries(SIZES)) { await d.page.setViewportSize(size); await d.page.waitForTimeout(150); await d.clean('the table of the platform, ' + name) }
   assert.ok(s.platform.table.seats.filter((x) => x.cards.length).length <= 1, 'only our own cards are known')
   await d.says('#pf-stay', 'If you close this window, the bot leaves the platform and the program closes.'); await d.tab('play'); assert.equal(s.session.waits, CONNECTED); assert.equal(await d.text('#setup-what'), CONNECTED); assert.equal(await d.$('setup-start').isDisabled(), true); await d.tab('platform')
