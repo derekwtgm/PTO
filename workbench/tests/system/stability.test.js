@@ -3,7 +3,7 @@
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested } = require('./stability-steps.js'), { windowsName, inWine, claim, proc } = require('./stability-host.js')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc } = require('./stability-host.js')
 const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
@@ -219,7 +219,23 @@ test('a run that was cut off: the time between does not count, and every beginni
   const x = goodRun({ minutes: 4 }), { lines, plan } = x, full = progressOf(plan, lines); assert.equal(full.playedMs, 4 * MIN)
   for (let i = 0; i <= lines.length; i++) { const p = progressOf(plan, lines.slice(0, i)); assert.ok(p.playedMs <= full.playedMs); resultOf({ ...x, lines: lines.slice(0, i) }); const again = progressOf(plan, [...lines.slice(0, i), { t: 'start', at: T0 * 2 }]); assert.equal(again.playedMs, p.playedMs); if (i > 0 && i < lines.length) assert.equal(again.cuts.length, 1); assert.ok(!again.windows.some((w) => w.to === null)) }
   const at = lines.findIndex((l) => l.t === 'sample' && l.n === 1) + 1, p = progressOf(plan, [...lines.slice(0, at), { t: 'start', at: T0 + 9e6 }]); assert.deepEqual([...p.killed], ['game1']); assert.equal(p.sessions[1].game, 'game1'); assert.equal(p.sessions[0].finished, true); assert.equal(p.sessions[1].finished, false); assert.equal(p.sessions[1].played, 10000); assert.match(p.cuts[0].why, /cut off/); assert.deepEqual(p.torn, [T0 + 9e6])
+  // what was written is lost only when the computer itself has begun anew since then
+  for (const [upS, torn] of [[60, [T0 + 9e6]], [1e6, []]]) assert.deepEqual(progressOf(plan, [...lines.slice(0, at), { t: 'start', at: T0 + 9e6, upS }]).torn, torn)
   const asked = progressOf(plan, [...lines.slice(0, at), { t: 'stopped', at: T0 + 8e6 }, { t: 'start', at: T0 + 9e6 }]); assert.match(asked.cuts[0].why, /on request/); assert.equal(asked.cuts[0].ms, 1e6); assert.deepEqual(asked.torn, [])
+})
+
+test('the program that gives wrong answers spoils some of them, and takes the real solver with it when it is ended', { skip: process.platform !== 'linux' && 'the Windows half was tried in Wine' }, async (t) => {
+  const dir = place('liar'), pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)); let liar; fs.mkdirSync(dir); try { liar = buildLiar(dir, false) } catch (e) { if (e instanceof NotTested) return t.skip(e.message); throw e }
+  const real = liar + '-real', answer = '{"ok":true,"id":77,"build":"de035ef2115b6a7e","type":"call","amount":60,"roll":0.25}\n', script = (line) => { fs.writeFileSync(real, '#!/bin/sh\n' + line + '\n', { mode: 0o755 }) }
+  const start = () => { const c = spawn(liar, ['--live541'], { stdio: ['pipe', 'pipe', 'ignore'] }); c.stdin.on('error', () => {}); c.stdin.end('question 77\n'); return c }, over = (c) => new Promise((resolve) => { let s = ''; c.stdout.on('data', (d) => { s += d }); c.on('close', (code) => resolve({ code, s })) })
+  script('read q w; [ "$q $w $1" = "question 77 --live541" ] && printf %s\\\\n \'' + answer.trim() + '\'')
+  const kinds = { true: (x) => x === answer, other: (x) => x === answer.replace('77', '1'), build: (x) => x === answer.replace('de035ef2115b6a7e', '0'.repeat(16)), move: (x) => x === answer.replace('"call","amount":60', '"raise","amount":3'), two: (x) => x === answer + answer, half: (x) => x === answer.slice(0, Math.floor(answer.length / 2)), words: (x) => /^no answer\s$/.test(x), none: (x) => x === '' }, seen = {}
+  for (let i = 0; i < 2; i++) for (const { s } of await Promise.all(Array.from({ length: 80 }, () => over(start())))) { const kind = Object.keys(kinds).find((k) => kinds[k](s)); assert.ok(kind, 'an answer of an unknown kind: ' + s); seen[kind] = (seen[kind] || 0) + 1 }
+  assert.ok(seen.true > 80 && Object.keys(seen).length >= 5, JSON.stringify(seen))      // three in four are left alone
+  script('echo $$ > "' + dir + '/pid-$$"; exec sleep 60')
+  const list = Array.from({ length: 6 }, start), pids = () => fs.readdirSync(dir).filter((f) => f.startsWith('pid-')).map((f) => Number(f.slice(4))), alive = (pid) => { try { return !/\) Z /.test(fs.readFileSync('/proc/' + pid + '/stat', 'utf8')) } catch { return false } }
+  for (let i = 0; i < 100 && !pids().length; i++) await pause(50); await pause(200); const born = pids().filter(alive); assert.ok(born.length, 'the real solver was never started'); for (const c of list) c.kill('SIGKILL')
+  for (let i = 0; i < 60 && born.some(alive); i++) await pause(50); assert.deepEqual(born.filter(alive), [])
 })
 
 test('a Windows program is found in Wine by its name, however long the command lines of other programs are', () => {

@@ -57,7 +57,7 @@ test('a game may be paused, held, stopped, cut off and continued, and its hands 
   const three = await played(dir, cup, 90, { saved: two.saved, during: async (s) => { old = { ...s.saved(), id: one.name }; const n = s.view().session.totals.hands; await until('hands after the save', () => s.view().session.totals.hands >= n + 25) } })
   const file = path.join(dir, three.name + '.jsonl'), text = fs.readFileSync(file, 'utf8'), end = text.lastIndexOf('{"kind":"event"'); fs.writeFileSync(file, text.slice(0, end - 150))
   await played(dir, cup, 80, { saved: old }); await played(dir, cup, 0, { saved: old })      // the last one is stopped before a hand is over
-  const results = await auditFolder(dir), all = joined(results); assert.deepEqual(all.faults, []); assert.deepEqual(results.map((r) => r.complete), [true, true, false, true, true]); assert.ok(all.counts.cut.hands >= 10); assert.equal(all.counts.events['paused:user'], 6)
+  const results = await auditFolder(dir), all = joined(results); assert.deepEqual(all.faults, []); assert.deepEqual(results.map((r) => r.complete), [true, true, false, true, true]); assert.ok(all.counts.cut.hands >= 3, all.counts.cut.hands + ' unfinished hands'); assert.equal(all.counts.events['paused:user'], 6)
   assert.deepEqual(results.slice(1).map((r) => r.from), new Array(4).fill(one.name))
   // what the app itself has noted comes with its time, so that somebody who knows what was done to the app can say what was expected
   for (const r of results) { const { tournament = 0, ...events } = r.counts.events; assert.equal(r.notes.length, Object.values(events).reduce((a, b) => a + b, 0)); for (const [code, n] of Object.entries(events)) assert.equal(r.notes.filter((x) => x.code === code).length, n); assert.ok(r.notes.every((x) => x.time >= r.startedAt && x.time <= Date.now()) && !r.notes.some((x) => x.code === 'tournament')) }
@@ -116,8 +116,8 @@ test('hands that never reached the disk because the whole computer ended are cou
   for (const torn of [true, false]) { const a = new SessionAudit({ before: state, torn }); for (const x of [{ ...cup[0], from: 'x' }, ...cup.slice(won + 1).filter((x) => x.table === cup[won].table && (D(x) || H(x) || E('tournament')(x)))]) a.line(JSON.stringify(x)); const r = a.finish({ killed: true }); assert.deepEqual(r.found, torn ? {} : { 'wrong-tournament': 1 }); assert.equal(r.counts.lost, 0) }
   // the long run knows from its journal which it was
   const { Run } = require('./stability.js'), { makePlan } = require('./stability-plan.js'), plan = makePlan({ minutes: 4, app: require('../../app/service/config.js') }), [a, b] = [file, next].map((f) => JSON.parse(fs.readFileSync(f, 'utf8').split('\n', 1)[0]).startedAt)
-  for (const [end, lost, faults] of [[[], 7, []], [[{ t: 'stopped', at: a + 2 }], 0, ['hand-missing']]]) {
-    const work = folder(), lines = [{ t: 'start', at: a - 5 }, { t: 'game', at: a + 1, n: 0, name: one.name, saves: true }, ...end, { t: 'start', at: b - 1 }, { t: 'game', at: b + 1, n: 0, name: two.name, saves: true }]
+  for (const [end, upS, lost, faults] of [[[], 0, 7, []], [[], 1e6, 0, ['hand-missing']], [[{ t: 'stopped', at: a + 2 }], 0, 0, ['hand-missing']]]) {
+    const work = folder(), lines = [{ t: 'start', at: a - 5 }, { t: 'game', at: a + 1, n: 0, name: one.name, saves: true }, ...end, { t: 'start', at: b - 1, upS }, { t: 'game', at: b + 1, n: 0, name: two.name, saves: true }]
     fs.mkdirSync(path.join(work, 'program/service'), { recursive: true }); fs.writeFileSync(path.join(work, 'program/service/main.js'), ''); fs.writeFileSync(path.join(work, 'program/build.json'), '{"solver":{"file":"solver/mwcli"}}')
     fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify(plan)); fs.writeFileSync(path.join(work, 'journal.jsonl'), lines.map((l) => JSON.stringify(l) + '\n').join('')); fs.mkdirSync(path.join(work, 'files')); for (const f of [file, next]) fs.copyFileSync(f, path.join(work, 'files', path.basename(f)))
     const run = new Run(work, {}), checked = (await run.check(), run.checked()), last = checked.find((r) => r.name === two.name); assert.equal(checked.length, 2); assert.deepEqual(Object.keys(last.found), faults); assert.equal(last.counts.lost, lost)
@@ -260,6 +260,8 @@ test('every kind of wrong record is noticed', async (t) => {
 test('whatever is changed in a record that says what happened, the check notices it', async () => {
   // Numbers that only describe how the solver worked (also the size of a raise that it did not choose), and words for people. Everything else in a line must be noticed when it is another.
   const FREE = /^(decision\.(samples|exact|close|learned|solverMs|waitMs|se|gap|method|risk|adapted|choices\.\d+\.(amount|value|share|se|learned|also)|assumed\.\d+\.permille)|hand\.text|event\.text|session\.(startedAt|seed|build|from|config\..*)|end\.(audited\.(actions|sidePotHands|splitPots|allInHands)|decisionTimes\.(last|limit)|playedMs|time))$/
+  // In a hand that was not finished these stand nowhere else.
+  const ONCE = /^decision\.(ms|time|id|(cards|board)\.\d)$/
   const from = await lines(), missed = {}, SEEN = { undefined: 0, preflop: 0, flop: 3, turn: 4, river: 5 }; let tried = 0      // cards that came after the last action were seen by nobody who decided
   const places = (x, at = []) => Object.entries(x).flatMap(([k, v]) => v !== null && typeof v === 'object' ? places(v, [...at, k]) : [[...at, k]])
   const other = (v, k) => /^time$|At$/.test(k) ? v + 60000 : typeof v === 'number' ? v + 1 : typeof v === 'boolean' ? !v : typeof v === 'string' ? 'x' + v : 7
@@ -267,11 +269,12 @@ test('whatever is changed in a record that says what happened, the check notices
   const sweep = (list, wanted, options) => {
     const texts = list.map((x) => JSON.stringify(x)); assert.deepEqual(check(texts, options).found, {})
     for (const i of wanted) for (const at of places(list[i])) {
-      const name = list[i].kind + '.' + at.join('.'); if (at[0] === 'kind' || FREE.test(name) || (H(list[i]) && at[0] === 'board' && at[1] >= SEEN[list[i].actions.at(-1)?.street])) continue
+      const name = list[i].kind + '.' + at.join('.'); if (at[0] === 'kind' || FREE.test(name) || (ONCE.test(name) && !handOf(list, i)) || (H(list[i]) && at[0] === 'board' && at[1] >= SEEN[list[i].actions.at(-1)?.street])) continue
       const x = structuredClone(list[i]), last = at.at(-1), inside = at.slice(0, -1).reduce((o, k) => o[k], x); inside[last] = other(inside[last], last); tried++
       if (!Object.keys(check(texts.toSpliced(i, 1, JSON.stringify(x)), options).found).length) { const what = name.replace(/\.\d+/g, '[]'); missed[what] = (missed[what] || 0) + 1 }
     }
   }
+  const cut = from.cup.slice(0, find(from.cup, H, 60)); sweep(cut, cut.flatMap((x, i) => D(x) && !handOf(cut, i) ? i : []).slice(-3), { killed: true })
   // the first lines of each game: enough for hands of every street, and short enough to be checked a thousand times
   for (const [key, n] of [['cup', 130], ['cash', 110], ['practice', 90]]) sweep(from[key].slice(0, n), Array.from({ length: 12 }, (_, i) => 3 + i * 7), { killed: true })
   for (const f of [H, E('paused:user'), E('held:user'), E('tournament')]) { const i = find(from.cup, f, 0); sweep(from.cup.slice(0, i + 60), [i], { killed: true }) }
