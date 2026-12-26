@@ -6,7 +6,7 @@
 // what failed and why it stays open: { "<part>": "…" }. Then the reports print FAILED and these words.
 // --draft: what is missing or does not fit is told and left out.
 const fs = require('node:fs'), path = require('node:path'), { execFileSync } = require('node:child_process')
-const { num, range, table } = require('./parts.js'), { validation } = require('./of-validation.js'), { comparison } = require('./of-comparison.js'), { stability, samplesOf } = require('./of-stability.js')
+const { num, range, table } = require('./parts.js'), { validation } = require('./of-validation.js'), { comparison } = require('./of-comparison.js'), { stability, samplesOf, first } = require('./of-stability.js')
 
 const draft = process.argv.includes('--draft'), [evidence, release, out] = process.argv.slice(2).filter((x) => !x.startsWith('--'))
 if (!evidence || !release || !out) { console.error('node docs/report/values.js <evidence folder> <release folder> <output.json> [--draft]'); process.exit(2) }
@@ -62,6 +62,9 @@ function longRuns() {
   return list
 }
 const runs = attempt('long runs', longRuns), its = attempt('stability', () => stability(runs.map(([name, result, journal]) => ({ name, result, samples: fs.existsSync(journal) ? samplesOf(fs.readFileSync(journal, 'utf8')) : [] }))))
+/** The runs of the first files of this milestone (another build, told apart from the others). */
+const replaced = there('first-files') ? fs.readdirSync(at('first-files')).filter((d) => /^long-\d+$/.test(d) && there('first-files', d, 'long.json')).sort().map((d, i) => ({ name: 'Native Windows' + (i ? ', ' + (i + 1) : ''), result: json(at('first-files', d, 'long.json')) })) : []
+if (replaced.some((r) => r.result.program.build === identity.build)) wrong('first-files holds a run of this build')
 const long = Array.isArray(runs) ? runs : [], sum = (f) => long.reduce((a, [, r]) => a + f(r), 0), late = sum((r) => r.late.unasked), whole = long.every(([, r]) => r.over && !r.decisionTimes.lastTryOnly), slow = whole ? sum((r) => r.over.unasked + r.never.unasked) : 0, faults = sum((r) => Object.values(r.faults.byClass).reduce((a, x) => a + x, 0)), broken = sum((r) => r.faults.crashes + r.faults.standstills + r.faults.silent)
 const words = long.length ? 'All runs together: ' + num(sum((r) => r.decisions)) + ' decisions in ' + num(sum((r) => r.hands)) + ' hands, ' + (broken ? num(broken) + ' crashes, standstills or silent failures' : 'no crash, no standstill and no silent failure of the solver') + ', ' + (faults ? num(faults) + ' faults in the recorded hands' : 'no fault in the recorded hands') + ', and ' +
   (whole ? (slow ? num(slow) + (slow === 1 ? ' decision' : ' decisions') : 'no decision') + ' that took longer than 1.5 seconds or never came' + (late ? ' (' + num(late) + (late === 1 ? ' answer' : ' answers') + ' came too late)' : '') : late ? num(late) + (late === 1 ? ' answer' : ' answers') + ' later than 1.5 seconds' : 'no answer later than 1.5 seconds') + '. A late answer is never played: the question is asked again.' : ''      // whole: false for runs of an older version, which wrote down only the last try of each decision
@@ -91,7 +94,7 @@ const values = {
     'platform.words': p.platform ? 'With a stand-in for the platform ' + num(p.platform.passed) + ' of ' + num(p.platform.total) + ' tests passed.' : '',
     'size.setup': size(/-Setup\.exe$/), 'size.portable': size(/-portable\.zip$/), 'manual.pages': manual ? Number((/^Pages:\s+(\d+)/m.exec(execFileSync('pdfinfo', [path.join(release, manual)], { encoding: 'utf8' })) || [0, 0])[1]) : wrong('No manual in the release folder') || 0,
   },
-  validation: checked, comparison: compared, stability: { ...its, 'stability.words': words },
+  validation: checked, comparison: compared, stability: { ...its, 'stability.words': words, 'table.stability.first': first(replaced) },
 }
 fs.writeFileSync(out, JSON.stringify(values, null, 1) + '\n')
 console.log(out + ': ' + Object.entries(values).map(([k, v]) => k + ' ' + Object.keys(v).length).join(', ') + (troubles.length ? '\nDRAFT. Missing or not right:\n  ' + troubles.join('\n  ') : ''))

@@ -34,4 +34,13 @@ function stability(runs) {
     'table.stability.problems': trouble.length ? table({ head: ['Where', 'Time (UTC)', 'What'], left: 3, className: 'tight', rows: trouble }) : '<p>There were no problems and no interruptions.</p>',
   }
 }
-module.exports = { stability, samplesOf }
+/** The same test with the first files of this milestone, which were replaced because of a fault in the solver: runs of an earlier build must not get into the tables above. runs: [{ name, result }] */
+function first(runs) {
+  if (!runs.length) return ''
+  const row = (text, f) => [text, ...runs.map((r) => f(r.result))], t = (r) => r.decisionTimes, sum = (o) => Object.values(o).reduce((a, b) => a + b, 0)
+  return '<section><h2>The same test with the first files</h2><p>The first Setup and portable ZIP of this milestone (build ' + runs[0].result.program.build + ', sent on 26 December) had a fault in the solver and were replaced. The progress report tells of it. Their test on real Windows had begun before the fault was found, and it was not stopped: the tables, the service, the window and the start program are the same in both sets of files. So it says something about the app, but nothing about the corrected solver, and it is not part of the numbers above.</p>' +
+    table({ head: ['', ...runs.map((r) => r.name)], left: 1 + runs.length, className: 'tight', rows: [row('Played', (r) => num(r.playedMinutes, r.playedMinutes % 1 ? 1 : 0) + ' of ' + num(r.plannedMinutes) + ' minutes, ' + r.tables + ' tables'), row('Hands / decisions / finished tournaments', (r) => num(r.hands) + ' / ' + num(r.decisions) + ' / ' + num(r.tournaments)), row('Time of a decision: median / 95 % / 99 % / longest', (r) => [t(r).median, t(r).p95, t(r).p99, t(r).max].map((x) => num(x)).join(' / ') + ' ms'),
+      row('Decisions longer than 1,500 ms, or never', (r) => num(r.over.unasked + r.never.unasked) + (r.over.onPurpose + r.never.onPurpose ? ', and ' + num(r.over.onPurpose + r.never.onPurpose) + ' while something was done to the app on purpose' : '')), row('Crashes / standstills / silent failures', (r) => r.faults.crashes + ' / ' + r.faults.standstills + ' / ' + r.faults.silent), row('Faults in the recorded hands', (r) => num(sum(r.faults.byClass))),
+      row('Things done to the app on purpose that went well', (r) => num(r.steps.reduce((a, s) => a + (s.ok || 0), 0)) + ' of ' + num(r.steps.reduce((a, s) => a + (s.done || 0), 0))), row('Memory of the service, first third / last third', (r) => r.memory.service ? num(r.memory.service.firstThirdMB, 1) + ' / ' + num(r.memory.service.lastThirdMB, 1) + ' MB' : '–'), row('Result', (r) => ({ html: '<b class="' + (r.verdict === 'passed' ? 'done' : r.verdict === 'failed' ? 'not' : 'check') + '">' + r.verdict + '</b>' }))] }) + '</section>'
+}
+module.exports = { stability, samplesOf, first }
