@@ -142,6 +142,8 @@ const wellFormed = {
   event: (e) => typeof e.code === 'string' && Number.isFinite(e.time),
   end: (e) => e.totals && e.decisionTimes && Number.isFinite(e.playedMs) && Number.isFinite(e.time),
 }
+/** The seats of a hand in the order of their positions, the dealer first. */
+const around = (L, dealer) => L.participants.map((_, i, all) => all[(all.indexOf(dealer) + i) % all.length])
 /** Where decision and action of the table differ, in words. */
 const differs = (d, a) => ['seat', 'street', 'position', 'type', 'amount', 'paid', 'allIn', 'ms'].filter((k) => d[k] !== a[k])
 
@@ -364,7 +366,7 @@ class SessionAudit {
     const cards = [...h.players.flatMap((p) => p.cards), ...h.board]
     if (!h.players.every((p) => p.cards.length === 2) || !cards.every(isCard) || new Set(cards).size !== cards.length) stop('double-card', cards.join(' '))
 
-    const L = this.#ledger(h, before, stop), order = L.participants.map((_, i, all) => all[(all.indexOf(h.dealer) + i) % all.length])
+    const L = this.#ledger(h, before, stop), order = around(L, h.dealer)
     for (const [i, seat] of order.entries()) if (at.get(seat).position !== AROUND[order.length][i]) this.#fault('wrong-button', h, 'seat ' + (seat + 1) + ' is ' + at.get(seat).position + ' instead of ' + AROUND[order.length][i])
     if (h.players.some((p) => p.ante !== L.p[p.seat].antePaid || p.blind !== L.p[p.seat].bet) || h.straddle !== (L.straddleSeat >= 0 ? L.straddleAmount : 0)) stop('wrong-payment', 'blinds and antes ' + h.players.map((p) => p.ante + '+' + p.blind) + ', straddle ' + h.straddle)
     this.#play(L, h, h.actions, list, at, (n) => h.board.slice(0, n), stop)
@@ -495,7 +497,9 @@ class SessionAudit {
     const [{ sb, bb, ante }] = levels; if (levels.some((l) => l.sb !== sb || l.ante !== ante)) return
     try {
       const h = { table: t.id, hand: list.hand, dealer: want.dealer, sb, bb, ante }
-      this.#play(this.#ledger(h, want.chips, stop), h, list.all, list, at, (n) => boards.slice(0, n), stop)
+      const L = this.#ledger(h, want.chips, stop), order = around(L, h.dealer), name = (d) => AROUND[order.length][order.indexOf(d.seat)], d = list.all.find((x) => x.position !== name(x))
+      if (d) this.#fault('wrong-button', d, 'seat ' + (d.seat + 1) + ' is ' + d.position + ' instead of ' + name(d))
+      this.#play(L, h, list.all, list, at, (n) => boards.slice(0, n), stop)
     } catch (e) { this.#fault(e.kind || 'bad-record', { table: t.id, hand: list.hand }, e.message) }
   }
 
