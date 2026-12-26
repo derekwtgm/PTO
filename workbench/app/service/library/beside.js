@@ -48,7 +48,7 @@ const review = form({ version: label, build: label, at: time, seat: (x) => x ===
 /** What the history keeps of a decision at the table (SPEC.md 4.4), without the names of the session and the table. */
 const decisions = list(MOST.decisions, form({ time, id: count(), by: one('solver', 'you'), ...DECISION, cards: cards(2), board: cards(), paid: count(), allIn: flag, exact: flag, close: flag, utility: one('chips', 'ICM'), value: or(sum), solverMs: or(sum), waitMs: or(sum), tries: or(count()), lastMs: or(sum), less: count(), style: one(...Object.keys(STYLES)),
   choices: list(MOST.choices, form({ ...ACTION, value: or(sum), se: or(error), noise: or(error), share: or(permille), learned: or(permille), also: flag, rare: flag }, 'type', 'amount')), assumed: list(SEATS, form({ seat, permille }, 'seat', 'permille')),
-  best: or(action), loss: or(error), noise: or(error), counts: or(error), dear: flag, canCheck: flag }, 'seat', 'cards', 'board', 'choices'))
+  best: or(form({ ...ACTION, allIn: flag }, 'type', 'amount')), loss: or(error), noise: or(error), counts: or(error), dear: flag, canCheck: flag }, 'seat', 'cards', 'board', 'choices'))
 
 // ---- what text.js asks for
 

@@ -67,7 +67,7 @@ export class Choices {
       const name = el('span', { class: 'name' }), bar = el('i'), axis = el('u'), sure = el('s'), value = el('span', { class: 'value' }), share = el('span', { class: 'share' }), before = el('span', { class: 'share' }), tick = icon('check'), track = el('span', { class: 'track' }, axis, bar, sure)
       return { node: el('li', {}, tick, name, track, value, share, before), name, track, bar, axis, sure, value, share, before, tick }
     }, (row, c) => {
-      const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === top), name = choiceName(c, size, allIn, bet), n = num(c.share) === null ? null : times(c.share), short = (x) => (x ? x + '%' : 'never'), worth = plays ? n : c.ev, from = Math.min(0, worth)
+      const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === top), name = choiceName(c, size, allIn, bet, all), n = num(c.share) === null ? null : times(c.share), short = (x) => (x ? x + '%' : 'never'), worth = plays ? n : c.ev, from = Math.min(0, worth)
       put(row.name, name); put(row.value, plays ? '' : prize ? two(c.ev) : signed(c.ev)); show(row.value, !plays); put(row.share, n === null ? '' : n && this.full && !learned ? n + ' of 100 times' : short(n)); show(row.share, mixed); put(row.before, learned ? short(times(num(c.learned) ?? 0)) : ''); show(row.before, learned)
       attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-never', n === 0 && !c.chosen); attr(row.node, 'data-below', worth < 0)
       attr(row.node, 'aria-label', name + ': ' + (plays ? n ? n + ' of 100 times' : 'never' : (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (reach(c) >= 0.005 ? ', give or take ' + two(reach(c)) : '') + (n === null ? '' : n ? ', taken ' + n + ' of 100 times' : ', never taken') + (learned ? ', learned ' + times(num(c.learned) ?? 0) : '')) + (c.chosen ? ', ' + word : ''))
@@ -85,7 +85,7 @@ export class Choices {
   compare(d, list, size, prize, top = null) {
     const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
     if (!chosen || !next) return ['', 0]
-    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, next.type === 'raise' && (next.allIn === true || next.amount === top), unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0), why = unclear(d)
+    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, next.type === 'raise' && (next.allIn === true || next.amount === top), unbet(d), list).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0), why = unclear(d)
     return [(ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.')) + (ahead && canBeChance(by, noise) ? ' ' + why[0].toUpperCase() + why.slice(1) + '.' : ''), ahead]
   }
 }
@@ -117,7 +117,7 @@ export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
   if (loss === null || !best.type) return 'The solver has no estimate for this decision.'
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
-  const other = wouldDo(best, bigBlind, false, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
+  const other = wouldDo(best, bigBlind, best.allIn === true, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
   if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but ' + unclear(d) + '.' + (too ? ' The solver ' + too + '.' : '')
   if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (certain(d, loss, noise) ? '.' : ', but that is not certain.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'

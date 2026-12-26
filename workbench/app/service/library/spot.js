@@ -111,8 +111,8 @@ function check(s) {
   return { kind, sb, bb, ante: anteType === 'none' ? 0 : ante, anteType: ante ? anteType : 'none', straddle, rakePercent, rakeCapBB, prizes, others, dealer, stacks, hero, cards: own.length ? own.map(nameOf).join('') : null, board: board.map(nameOf).join(''), actions: steps, ranges, styles, ...(unknown.length ? { unknown } : {}) }
 }
 
-/** An action in words: "raises to 2.5 BB". open: nobody has bet on this street after the flop yet. */
-const told = (type, amount, paid, bb, open) => type === 'raise' ? (open ? 'bets ' : 'raises to ') + inBlinds(amount, bb) : type === 'call' ? 'calls ' + inBlinds(paid, bb) : type === 'check' ? 'checks' : 'folds'
+/** An action of the history in words: "raises to 2.5 BB", "goes all-in to 25.0 BB". open: nobody has bet on this street after the flop yet. */
+const told = ({ type, amount, paid, allIn }, bb, open) => type === 'raise' ? (allIn ? 'goes all-in to ' : open ? 'bets ' : 'raises to ') + inBlinds(amount, bb) : type === 'call' ? (allIn ? 'calls all-in with ' : 'calls ') + inBlinds(paid, bb) : type === 'check' ? 'checks' : 'folds'
 const cut = (legal) => legal && { canCheck: legal.canCheck, callAmount: legal.callAmount, canRaise: legal.canRaise, minRaiseTo: legal.canRaise ? legal.minRaiseTo : 0, maxRaiseTo: legal.canRaise ? legal.maxRaiseTo : 0 }
 
 /**
@@ -133,8 +133,8 @@ function play(situation) {
     const wrong = a.type === 'raise' ? !l.canRaise ? 'cannot raise here' : a.amount <= L.currentBet || a.amount > l.maxRaiseTo || (a.amount < l.fullMinRaiseTo && a.amount !== l.maxRaiseTo) ? 'can raise to ' + (l.minRaiseTo < l.maxRaiseTo ? 'between ' + inBlinds(l.minRaiseTo, bb) + ' and ' : '') + inBlinds(l.maxRaiseTo, bb) + ' here, not to ' + inBlinds(a.amount, bb) : null
       : a.type === 'check' ? !l.canCheck && 'cannot check, there is a bet to answer' : l.canCheck && 'has nothing to ' + (a.type === 'call' ? 'call' : 'fold to')
     if (wrong) no(step + ' is not possible: ' + who + ' ' + wrong + '.')
-    const entry = { step: i, seat: L.actor, position: who, street: L.streetName, type: a.type, amount: a.amount, pot: L.pot, toCall: l.callAmount, paid: a.type === 'call' ? l.callAmount : a.type === 'raise' ? a.amount - L.p[L.actor].bet : 0 }
-    entry.words = who + ' ' + told(a.type, a.amount, entry.paid, bb, l.canCheck && L.street > 0)
+    const { stack, bet } = L.p[L.actor], paid = a.type === 'call' ? l.callAmount : a.type === 'raise' ? a.amount - bet : 0, entry = { step: i, seat: L.actor, position: who, street: L.streetName, type: a.type, amount: a.amount, pot: L.pot, toCall: l.callAmount, paid, allIn: paid > 0 && paid === stack }
+    entry.words = who + ' ' + told(entry, bb, l.canCheck && L.street > 0)
     L.apply({ seat: L.actor, type: a.type, amount: a.amount }); history.push(entry); deal()
   })
 

@@ -39,6 +39,8 @@ test('another choice against the best one and against what was played, in senten
   assert.equal(says({ type: 'raise', amount: 900 }, { played: { type: 'raise', amount: 2000 } }), 'This is worth about 0.50 BB less than the best choice, to call. It is worth about 0.45 BB less than what was played, to raise to 20.0 BB.')
   assert.equal(says({ type: 'raise', amount: 900 }, { played: { type: 'raise', amount: 2000 } }, answer({ choices: answer().choices.map((c) => (c.amount ? { ...c, noise: 0.2 } : c)) })), 'This is worth about 0.50 BB less than the best choice, to call. There is no clear difference to what was played either.')
   assert.equal(says({ type: 'fold', amount: 0 }, { played: { type: 'call', amount: 0 }, bet: true, most: 2000 }, answer({ evUnit: 'prize', choices: [{ type: 'fold', amount: 0, ev: 0.1 }, { type: 'raise', amount: 2000, ev: 0.35 }] })), 'This is worth about 0.25 % of the prizes less than the best choice, to go all-in.'); assert.equal(says({ type: 'raise', amount: 800 }), 'The solver gave no value for this choice.'); assert.equal(plain(V.toDo({ type: 'raise', amount: 900 }, about)), 'to raise to 9.0 BB')
+  // a size that is only rounded in another way is the same bet as the one in the answer that shows as the same number
+  for (const amount of [896, 904]) assert.equal(says({ type: 'raise', amount }), says({ type: 'raise', amount: 900 }), String(amount)); assert.equal(says({ type: 'raise', amount: 1996 }, { played: { type: 'raise', amount: 896 } }), 'There is no clear difference to the best choice, to call. It is worth about 0.45 BB more than what was played, to raise to 9.0 BB.')
   // a bet that nobody can pay in full is the same as the largest one that can be paid
   assert.equal(says({ type: 'raise', amount: 5000 }), 'There is no clear difference to the best choice, to call. It is worth about 1.15 BB more than what was played, to fold.')
 })
@@ -50,6 +52,17 @@ ui('the versions side by side: a version that takes a slightly other size says s
     { answers: [answer('5.41'), answer('5.39', { notes: ['It sees only cards.'] })], says: ['They do the same.'], failed: [{ version: '5.39', text: 'Not every size could be calculated.' }, { version: '5.40', text: 'No result.' }],
       rows: [row(385, { '5.39': cell(-0.47, { size: 390 }), '5.41': cell(1, { share: 40, best: true }) }), row(580, { '5.39': cell(null, { share: 12, size: 640 }), '5.41': null }), { type: 'check', amount: 0, cells: { '5.39': cell(0), '5.41': cell(-0.2, { share: 0 }) }, chosen: true }] })
   assert.deepEqual(text, [[['Bet 3.9', '\u22120.47', '+1.00|40%|best'], ['Bet 5.8', '–|12%|with 6.4 BB', '–|no value'], ['Check|played', '0.00', '\u22120.20|never']], ['They do the same.', '5.39: Not every size could be calculated.', '5.40 gave no result: No result.'], ['Where a version has "with" and a size below its value, it uses that size itself. The value is the one of the size at the beginning of the row.', 'It sees only cards.']])
+})
+
+ui('the bars: two sizes that are not the same bet never look the same, and a raise that is not listed is explained', { scene: 'library' }, async (d) => {
+  const c = (type, amount, ev, share, more) => ({ type, amount, ev, noise: 0.1, share, ...more }), draw = (choices, about) => d.page.evaluate(async (x) => { const V = await import('/values.js'), v = new V.Values(); document.querySelector('main').append(v.node); v.update({ evUnit: 'bb', choices: x[0] }, V.aboutOf(x[1], 100, x[2])); const out = [[...v.node.querySelectorAll('.worth li')].map((li) => [li.querySelector('.name b').textContent.replace(/\u00a0/g, ' '), li.querySelector('small').textContent].join('|')), [...v.node.querySelectorAll('.unit')].slice(1).filter((p) => p.checkVisibility()).map((p) => p.textContent)]; v.node.remove(); return out }, [choices, ...about])
+  await d.tab('library'); const flop = { street: 'flop', legal: { canCheck: true, canRaise: true, maxRaiseTo: 5000 } }, small = [c('check', 0, 0.4, 60, { best: true }), c('raise', 105, 0.3, 40), c('raise', 112, 0.2, 0, { also: true }), c('raise', 600, 0.1, 0)]
+  assert.deepEqual(await draw(small, [flop, { played: { type: 'raise', amount: 112 } }]), [['Check|best', 'Bet 1.05|', 'Bet 1.12|played', 'Bet 6.0|'], []])
+  // the button of the page says 2.9 where the solver has 2.85: one line, and it is what was played
+  assert.deepEqual((await draw([c('check', 0, 0.4, 16), c('raise', 285, 0.9, 84, { best: true })], [flop, { played: { type: 'raise', amount: 290 } }]))[0], ['Check|', 'Bet 2.9|played · best'])
+  const none = (act) => 'No ' + act + ' is listed: the solver seldom or never ' + act + 's with this hand here, so what it is worth could only be guessed.', turn = { ...flop, legal: { ...flop.legal, canCheck: false } }, few = [c('fold', 0, 0, 100, { best: true }), c('call', 0, -1, 0)]
+  assert.deepEqual((await draw(few, [turn, {}]))[1], [none('raise')]); assert.deepEqual((await draw([c('check', 0, 0, 100)], [flop, {}]))[1], [none('bet')]); assert.deepEqual((await draw([...few, c('raise', 5000, -2, 0)], [turn, {}]))[1], [])
+  assert.deepEqual((await draw(few, [{ ...turn, legal: { ...turn.legal, canRaise: false } }, {}]))[1], [], 'where nobody can raise nothing is missing'); assert.deepEqual((await draw([], [turn, {}]))[1], [])
 })
 
 // ---- a hand on the table

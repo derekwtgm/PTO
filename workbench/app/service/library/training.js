@@ -7,12 +7,13 @@
 // is found again. Before the answer only this leaves the service: what study.here() gives, which the player at the table would see too, and how the others are known to play.
 const { createHash, randomInt } = require('node:crypto')
 const { UserError, Refusal } = require('../errors.js'), { STREETS } = require('../decision.js')
-const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), S = require('./scenarios.js'), P = require('./progress.js')
+const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), S = require('./scenarios.js'), P = require('./progress.js'), { made } = require('./study.js')
 
 const AHEAD = 3                          // so many questions are ready before they are asked for
 const SPOTS = 200, HANDS = 50000         // situations in one question to the solver, and how many hands it may play for them
 const TABLES = 40, LOOKS = 8             // so many tables are tried for one question, and so many fitting situations of each
 const CLOSE = [0.25, 0.04]               // a close decision: the best move of another kind is worth at most so many big blinds or this part of the pot less, whichever is more
+const SHORT = 10                         // with at most so many big blinds before the flop the question is whether to go all-in: see shove()
 const LIMITS = Object.freeze({ questions: 200, answers: 20000, wait: 8000, answer: 12000, judging: 60000, title: 120, note: 5000 })      // ms: wait, answer: how long a request waits, less than the page does; judging: how long a judgement may take at all
 const REST = 10                          // ms of work before the tables have their turn
 const isInt = Number.isSafeInteger, whole = (x, least, most) => isInt(x) && x >= least && x <= most, no = (code, message) => { throw new UserError(code, message) }
@@ -102,6 +103,8 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       }
     }
   }
+  /** Bets that are valued in any case. The solver leaves an all-in out of its list when it does not do that with this hand. With few chips before the flop everybody wants to know what it would have been worth, whatever they have done. */
+  const shove = ({ street, legal, bb }) => street === 'preflop' && legal.canRaise && legal.maxRaiseTo <= SHORT * bb ? [legal.maxRaiseTo] : []
   /** Is another kind of move worth almost as much as the best one? unsure: also when it only could be, by the chance error of the calculation. */
   async function isClose({ situation, p }, known, unsure = false) {
     const { choices } = known.answer, best = judging.bestOf(choices), others = choices.filter((x) => x.type !== best.type); if (!others.length) return false
@@ -110,7 +113,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   }
   /** What every choice of a question is worth. null: this cannot be asked, because there is no result, nothing to choose, or because it is not close and only close decisions are wanted. */
   async function solve(q, close, signal) {
-    const ask = (effort) => study.decision(q.situation, { effort, judge: true, signal })
+    const ask = (effort) => study.decision(q.situation, { effort, judge: true, also: shove(q.p), signal })
     try {
       if (close && !await isClose(q, await ask(1), true)) return null      // most of them are far from close, and that shows quickly
       const known = await ask(3); return known.answer.choices.length < 2 || (close && !await isClose(q, known)) ? null : known
@@ -215,14 +218,14 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
       if (question !== t.done + 1) no('not-open', 'This is not the question that is open now. Reload the page and go on there.')
       const q = await open(t, LIMITS.judging); if (!q) no(...(t.over ? ['ended', LAST] : ['late', 'The solver has not found this question again. Please try it again when fewer tables are playing.']))
       if (taken) try { spot.play({ ...q.situation, actions: [...q.situation.actions, taken] }) } catch (e) { throw e.name === 'UserError' ? new UserError(e.code, e.message.replace(/^Action \d+ is/, 'This is')) : e }
-      if (taken && !q.known.answer.choices.some((x) => sameMove(x, taken))) rest(t)      // this size has to be calculated: that comes before the questions ahead
-      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, hands: false, signal, ms: LIMITS.judging })
+      if (taken && !made(q.known, taken).answer.choices.some((x) => sameMove(x, taken))) rest(t)      // this size has to be calculated: that comes before the questions ahead
+      const best = judging.bestOf(q.known.answer.choices), judged = await study.weigh(q.situation, taken ?? { type: best.type, amount: best.amount }, { known: q.known, also: shove(q.p), hands: false, signal, ms: LIMITS.judging })
       // a question that was skipped has no judgement, only the values of all choices
       const judgement = taken ? judged : { ...judged, type: null, amount: 0, ev: null, word: null, sure: null, loss: null, noise: null, lossBB: null, lossPot: null, score: null, share: null, choices: judged.choices.map((x) => ({ ...x, chosen: false })),
-        words: 'You have skipped this question. By the calculation ' + judging.doing(best, q.p.bb, !q.p.view.currentBet) + ' is worth most here.' }
+        words: 'You have skipped this question. By the calculation ' + judging.doing(best, { bb: q.p.bb, open: !q.p.view.currentBet, allIn: q.p.legal.maxRaiseTo }) + ' is worth most here.' }
       if (t.gone) no('no-training', 'This training is not there any more.')
       const { kind, position, street, pot, stack } = q.facts, begun = t.shown.get(question)
-      answers.put({ id: key, session: id, question, at, ms: begun ? Math.max(0, at - begun) : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
+      answers.put({ id: key, session: id, question, at, ms: begun ? Math.max(0, at - begun) : null, facts: { kind, position, street, pot, stack, ...(taken?.type === 'raise' && taken.amount === q.p.legal.maxRaiseTo ? { allIn: true } : {}) }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
       t.ready.shift(); t.done++; t.held = false; if (t.done >= t.questions) finish(id); else go(t)
       return { session: lineOf(id), answer: told(answers.get(key)) }
     }), patience)

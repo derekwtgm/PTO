@@ -150,7 +150,7 @@ export function createSeat({ online, replay }) {
     keyed(seenList, list, (x) => [id, hand, x.n].join(), () => {
       const what = el('b'), think = el('span'), choices = new Choices(), facts = new Facts(...ORIGIN); return { node: el('li', {}, el('details', {}, el('summary', {}, what, ' ', think), choices.node, facts.node)), what, think, choices, facts }
     }, (v, x) => {
-      put(v.what, upper(STREET[x.street] || 'in this hand') + ': you ' + wouldDo(x, size, false, unbet(x)) + '.'); put(v.think, verdict(x, size)); v.facts.origin(x, namer(last.names))
+      put(v.what, upper(STREET[x.street] || 'in this hand') + ': you ' + wouldDo(x, size, x.allIn === true, unbet(x)) + '.'); put(v.think, verdict(x, size)); v.facts.origin(x, namer(last.names))
       v.choices.update({ ...x, bb: size, choices: arr(x.choices).map((c) => ({ ...obj(c), chosen: obj(c).yours === true })) }, table, { word: 'your choice' })
     })
   }

@@ -82,7 +82,18 @@ test('what is not claimed as a mistake costs nothing, and the worst decision is 
 test('a bet is called a bet, and a raise a raise', () => {
   const best = answer(0, { share: 1000, self: 1000 }); best.choices[1].value = -300; const word = (o) => judge({ answer: best, bb: 100, pot: 400, taken: { type: 'call', amount: 0 }, ...o }).words
   assert.match(word({ open: true }), /^Big mistake: betting 6\.0 BB is worth/); assert.match(word({ open: false }), /^Big mistake: raising to 6\.0 BB is worth/); assert.match(word({}), /raising to/, 'who has to call faces a bet')
+  // the whole stack is an all-in, also where nobody has bet yet; one chip less is not
+  assert.match(word({ allIn: 600 }), /^Big mistake: going all-in is worth about 13\.0 BB more\./); assert.match(word({ allIn: 600, open: true }), /going all-in/); assert.match(word({ allIn: 601 }), /raising to 6\.0 BB/)
   best.choices[1].type = 'check'; best.choices.shift(); assert.match(judge({ answer: best, bb: 100, pot: 400, taken: { type: 'check', amount: 0 } }).words, /betting 6\.0 BB/)
+})
+
+test('the best choice is one that the solver itself does not take: the page shows both, so the words say it', () => {
+  // the raise was only asked for: it is worth 60 or 300 chips more than calling, and the solver always calls
+  const at = (gain, taken, { share = 0, ...o } = {}, more) => { const a = answer(-gain, { share, noise: 5, ...more }); Object.assign(a.choices[2], { also: true }, o); return judge({ answer: a, bb: 100, pot: 400, allIn: 600, taken: { type: taken, amount: 0 } }).words }, NEVER = ' But the solver itself does not do that here, so take this with care.'
+  assert.equal(at(40, 'call'), 'Good: going all-in seems to be worth 0.4 BB more, but the solver itself does not do that here. The solver does the same in 100 of 100 cases.'); assert.match(at(40, 'call', { share: 100 }), /but the solver plays it both ways\./)
+  assert.equal(at(-900, 'fold').includes(NEVER), false, 'calling is best, and the solver calls'); assert.equal(at(300, 'fold'), 'Big mistake: going all-in is worth about 13.0 BB more. ' + SURE + NEVER)
+  // where the solver does what the user did, the sentence about that says enough; and how the others answer a raise that the solver never makes at all is only estimated, whoever thought of it
+  assert.equal(at(300, 'call', {}, { adapted: [2] }), 'Big mistake: going all-in is worth about 3.0 BB more. The solver does the same in 100 of 100 cases, but its own calculation speaks against it here. ' + SURE); assert.match(at(300, 'fold', { rare: true }), /^Big mistake: going all-in is worth about 13\.0 BB more\. This is likely, but not certain\. The solver never makes this raise itself and only estimates how the others would answer it, so take this with care\.$/)
 })
 
 test('with prizes the limits count in chips, and the loss is told in percent of the prizes', () => {

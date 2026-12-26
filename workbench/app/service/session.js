@@ -4,7 +4,7 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID, randomInt } = require('node:crypto')
 const { GameTable } = require('./table.js')
-const { LIMIT_MS, ASLEEP_MS, PRIZE_POOL, choicesShown, noiseOf, held, OFTEN, SMALL, calculated, inBlinds, unbet } = require('./decision.js'), { chipValue } = require('./worth.js')
+const { LIMIT_MS, ASLEEP_MS, PRIZE_POOL, choicesShown, noiseOf, held, asMade, OFTEN, SMALL, calculated, inBlinds, unbet } = require('./decision.js'), { chipValue } = require('./worth.js')
 const { READ, NEWEST } = require('./versions.js')
 const { PAUSES, defaults, validateConfig } = require('./config.js')
 const { UserError, Refusal, SyncError } = require('./errors.js')
@@ -542,16 +542,17 @@ function fits({ config, seed, hands, tables }, wanted) {
 /**
  * What the solver thinks of the decision d of the user. r: the checked answer to the question about the same place in which this action is valued too. Returns what the history keeps of it (kept) and what the
  * review shows (told). noise: how unsure the difference to the best choice is. A loss that is not clearly larger can be chance, and the replay of the hand has to say so too. dear: the solver often does the same,
- * but it costs more than a small mistake, so its own calculation counts more. The study library judges by the same rules (library/judge.js).
+ * but it costs more than a small mistake, so its own calculation counts more. A raise that is the same bet as one of the solver's own sizes counts as that one (asMade). The study library judges by the same rules (library/judge.js).
  */
-function reviewed(r, d, question) {
+function reviewed(answer, d, question) {
+  const r = d.type === 'raise' ? asMade(answer, d.amount, question.view) : answer, allIn = (x) => x.type === 'raise' && x.amount >= question.view.legal?.maxRaiseTo ? { allIn: true } : {}
   const best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), loss = Math.max(0, best.value - yours.value), unit = (x) => worth(x, d, d.bb)
-  const noise = noiseOf(r, best, yours), first = { type: best.type, amount: best.amount }, often = yours.share >= OFTEN || r.choices.every((x) => x.share <= yours.share)
+  const noise = noiseOf(r, best, yours), first = { type: best.type, amount: best.amount, ...allIn(best) }, often = yours.share >= OFTEN || r.choices.every((x) => x.share <= yours.share)
   const rate = r.method ? chipOf(question, d) : 1, counts = held(r, yours, loss, { bb: d.bb, pot: d.pot, rate }), some = counts < loss
   const dear = r.method && often && loss > 2 * noise && counts > Math.max(SMALL[0] * d.bb, SMALL[1] * d.pot) * rate ? { dear: true } : {}
   return {
     kept: { samples: r.samples, exact: r.exact, close: r.close, learned: r.learned, value: yours.value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: first, loss, ...(r.method ? { noise } : {}), ...(some ? { counts } : {}), ...dear },
-    told: { street: d.street, type: d.type, amount: d.amount, best: first, loss: unit(loss), ...(r.method ? { noise: unit(noise) } : {}), ...(some ? { counts: unit(counts) } : {}), ...dear, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, mode: r.mode, samples: r.samples, ...calculated(r), choices: choicesShown(r, unit).map((x, i) => r.choices[i] === yours ? { ...x, yours: true } : x) },
+    told: { street: d.street, type: d.type, amount: d.amount, ...allIn(d), best: first, loss: unit(loss), ...(r.method ? { noise: unit(noise) } : {}), ...(some ? { counts: unit(counts) } : {}), ...dear, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', learned: r.learned, mode: r.mode, samples: r.samples, ...calculated(r), choices: choicesShown(r, unit).map((x, i) => ({ ...x, ...allIn(x), ...(r.choices[i] === yours ? { yours: true } : {}) })) },
   }
 }
 

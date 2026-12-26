@@ -170,9 +170,21 @@ test('what the solver often does itself counts as a loss only when the loss is c
   assert.equal(dear(400, 10, 300), true); assert.equal(dear(400, 60, 300), false, 'it can be chance'); assert.equal(dear(460, 5, 300), false, 'less than half a big blind'); assert.equal(dear(400, 10, 300, 3000), false, 'less than 4 % of the pot'); assert.equal(dear(400, 10, 200), false, 'not often: a loss like any other')
 })
 
+test('the review: a bet that shows as the same number as a size of the solver is that size, and an all-in is told as one', () => {
+  const { reviewed } = require('../../app/service/session.js'), view = { seat: 0, bb: 100, currentBet: 0, rows: [[5000, 0, 0, 0], [4000, 0, 0, 0]], legal: { minRaiseTo: 100, maxRaiseTo: 5000 } }, x = { se: 9, noise: 9, share: 0, learned: 0 }
+  const of = (d, more) => reviewed({ method: 'played', gap: 0, adapted: [], samples: 1000, exact: false, close: false, learned: true, mode: '5.41', assumed: [], choices: [{ ...x, type: 'check', amount: 0, value: 0 }, { ...x, type: 'raise', amount: 285, value: 1596, noise: 0, share: 840, learned: 840 }, { ...x, type: 'raise', amount: 4000, value: 900, share: 160, learned: 160 }, ...more] }, { amount: 0, street: 'flop', bb: 100, pot: 570, utility: 'chips', ...d }, { view })
+  const lines = ({ told }) => told.choices.map((c) => [c.type, c.amount, c.ev, c.share, ...['also', 'yours', 'allIn'].filter((k) => c[k])])
+  // half the pot by the button is 290 chips, the solver bets 285: one line with its value and its share, and nothing is lost
+  const half = of({ type: 'raise', amount: 290 }, [{ ...x, type: 'raise', amount: 290, value: 1595, also: true }]); assert.deepEqual(lines(half), [['check', 0, 0, 0], ['raise', 290, 15.96, 84, 'yours'], ['raise', 4000, 9, 16]]); assert.deepEqual([half.told.best, half.told.loss, half.kept.loss, half.kept.choices.length, half.told.allIn], [{ type: 'raise', amount: 290 }, 0, 0, 3, undefined])
+  assert.deepEqual(lines(of({ type: 'raise', amount: 300 }, [{ ...x, type: 'raise', amount: 300, value: 1595, also: true }])).map((c) => c[1]), [0, 285, 4000, 300], 'a bet that differs more keeps its own line')
+  // nobody can match more than 4,000 chips, which is how the solver names an all-in; the user has put in 5,000
+  const all = of({ type: 'raise', amount: 5000 }, []); assert.deepEqual(lines(all).at(-1), ['raise', 5000, 9, 16, 'yours', 'allIn']); assert.equal(all.told.allIn, true); assert.deepEqual(all.kept.best, { type: 'raise', amount: 285 })
+  const missed = of({ type: 'check' }, [{ ...x, type: 'raise', amount: 5000, value: 2000, also: true }]); assert.deepEqual([missed.told.best, missed.kept.best], [{ type: 'raise', amount: 5000, allIn: true }, { type: 'raise', amount: 5000, allIn: true }])
+})
+
 test('the review: every decision of the user with its values, the best choice and the loss', async () => {
   const extra = new Set(), met = {}, taste = { often: 0, dear: 0, 'dear for prizes': 0, less: 0, 'less for prizes': 0 }        // extra: choices the solver would not have considered, but has valued for the review; met: how the answers were calculated; taste: how many choices that the solver often makes itself cost little, and too much, and of how many losses only a small mistake counts
-  let rich = 0
+  let rich = 0, allIn = 0
   for (const over of [{ ante: 'none' }, { mode: 'tournament', payouts: 'top3', ante: 'big' }, { ante: 'none', solver: '5.40' }, { stacks: [90, 20, 25] }]) {
     const { s, solver, history } = await sit(undefined, { ...over, seats: 3 }), prize = over.mode === 'tournament', newest = !over.solver; let rows = 0
     const reviews = new Map(); s.on('change', () => { const t = at(s); if (t.review) { assert.equal(t.status, 'result'); reviews.set(t.hand, t.review) } })
@@ -182,7 +194,7 @@ test('the review: every decision of the user with its values, the best choice an
         const { turn } = t, odd = hand % 5 === 0 ? turn.maxRaiseTo - 1 : Math.min(turn.maxRaiseTo - 1, turn.minRaiseTo + 7), type = turn.canRaise && odd > turn.minRaiseTo && !did.some((d) => d.type === 'raise') && hand % 4 ? 'raise' : turn.canCheck ? 'check' : 'call', amount = type === 'raise' ? odd : 0
         // what nobody at the table can match any more is no bigger bet: 5.41 is asked about the bet that somebody can still match, the user is told the own amount
         const most = newest ? Math.max(turn.minRaiseTo, ...t.seats.slice(1).filter((x) => !x.folded && !x.out && x.stack).map((x) => x.stack + x.bet)) : Infinity, also = type === 'raise' ? Math.min(odd, most) : type === 'call' ? 1 : 0; if (also > 1 && also < odd) rich++
-        const n = solver.log.length; move(s, type, amount); const { wire, version } = solver.log[n]; did.push({ type, amount, also, street: t.street, wire, version, bb: t.bb }); assert.equal(replay(wire).also, also)
+        const n = solver.log.length; move(s, type, amount); const { wire, version } = solver.log[n]; did.push({ type, amount, also, street: t.street, wire, version, bb: t.bb, all: turn.maxRaiseTo }); assert.equal(replay(wire).also, also)
       }
       const review = reviews.get(hand), records = history.decisions.filter((d) => d.hand === hand && d.by === 'you'); hand = at(s).hand
       if (!did.length) continue
@@ -192,17 +204,18 @@ test('the review: every decision of the user with its values, the best choice an
         const best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value, noise = newest ? unsure(r) : null, asked = replay(d.wire), pot = asked.rows.reduce((a, x) => a + x[2], 0), limit = newest ? Math.max(0.5 * d.bb, 0.04 * pot) * (prize ? chipOf(asked) : 1) : 0
         // what the learned strategy does itself in one of ten cases or more is no more than a small mistake; of a raise all its raises count
         const itself = !newest || !r.learned || r.adapted.length ? 0 : d.type === 'raise' ? r.choices.filter((c) => c.type === 'raise').reduce((a, c) => a + c.learned, 0) : yours.learned, less = itself >= 100 && loss > limit, counts = less ? { counts: limit / unit } : {}; if (less) taste[prize ? 'less for prizes' : 'less']++
+        const whole = (c) => c.type === 'raise' && c.amount === d.all ? { allIn: true } : {}, first = { type: best.type, amount: best.amount, ...whole(best) }; if (first.allIn) allIn++
         const dear = newest && !less && (yours.share >= 250 || r.choices.every((c) => c.share <= yours.share)) && loss > 2 * noise(yours) && loss > limit ? { dear: true } : {}; if (dear.dear) taste[prize ? 'dear for prizes' : 'dear']++; else if (newest && yours.share >= 250 && loss > 2 * noise(yours)) taste.often++
-        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, ...(newest ? { noise: noise(yours) / unit } : {}), ...counts, ...dear, evUnit: prize ? 'prize' : 'bb', ...calculated(r), choices: r.choices.map((c) => ({ ...told(c, unit, noise), ...(c === yours ? { yours: true } : {}) })) })
+        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: first, loss: loss / unit, ...(newest ? { noise: noise(yours) / unit } : {}), ...counts, ...dear, evUnit: prize ? 'prize' : 'bb', ...calculated(r), choices: r.choices.map((c) => ({ ...told(c, unit, noise), ...whole(c), ...(c === yours ? { yours: true } : {}) })) })
         const h = records[i], again = shown(h); assert.deepEqual([again.loss, again.noise, h.noise, again.dear, again.counts, h.counts], [review[i].loss, review[i].noise, newest ? noise(yours) : undefined, dear.dear, counts.counts, less ? limit : undefined], 'the replay knows as much as the review')
         if (yours !== best && noise?.(yours)) met[r.method + (prize ? ' for prizes' : '')] = (met[r.method + (prize ? ' for prizes' : '')] || 0) + 1
-        assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.version, h.method], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, over.solver || '5.41', over.solver || '5.41', r.method]); rows++
+        assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.version, h.method], [d.type, d.amount, first, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, over.solver || '5.41', over.solver || '5.41', r.method]); rows++
         assert.deepEqual(h.choices.map((c) => c.also === true), r.choices.map((c) => c.also === true)); if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
       })
     }
     assert.ok(rows >= 15, 'only ' + rows); s.stop(); orderly(history)
   }
-  assert.deepEqual([...extra].sort(), ['call', 'raise']); assert.ok(rich > 0, 'the user has bet more than anybody can match'); for (const how of ['played', 'solved']) for (const what of ['', ' for prizes']) assert.ok(met[how + what] > 0, how + what + ': ' + JSON.stringify(met)); assert.ok(Object.values(taste).every((n) => n > 0), JSON.stringify(taste))
+  assert.deepEqual([...extra].sort(), ['call', 'raise']); assert.ok(rich > 0, 'the user has bet more than anybody can match'); assert.ok(allIn > 0, 'to go all-in was best at least once'); for (const how of ['played', 'solved']) for (const what of ['', ' for prizes']) assert.ok(met[how + what] > 0, how + what + ': ' + JSON.stringify(met)); assert.ok(Object.values(taste).every((n) => n > 0), JSON.stringify(taste))
 })
 
 /** The user gives up or checks until the hand is over. Returns the number of the hand. */

@@ -154,8 +154,8 @@ test('the stand-in for the app in the other tests has the same fields and words 
   } finally { await f.close() }
   // What this run cannot see, or not every time, in the real app: the launcher, an NVIDIA card, a finished test of the PC,
   // reasons for a hold or a pause, the short moment in which the winner stands on the table of the platform, and in
-  // the short game of the user a player to whom the solver has adjusted already, a hand before which something was known, or a huge raise of the user.
-  const unseen = [/^platform\.table\.result\.winners\[\]/, /^files\./, /^performance\.gpu\./, /^check\.result\./, /^tables\[\]\.held\./, /^session\.reason\./, /^diagnostics\[\]\./, /^tables\[\]\.(review\[\]|turn\.hint)\.adapted\[\]/, /^tables\[\]\.review\[\]\.choices\[\]\.rare$/], unseenHistory = [/^hands\[\]\.seen\./, /^decisions\[\]\.choices\[\]\.rare$/], faults = []
+  // the short game of the user a player to whom the solver has adjusted already, a hand before which something was known, or a huge raise of the user and an all-in.
+  const unseen = [/^platform\.table\.result\.winners\[\]/, /^files\./, /^performance\.gpu\./, /^check\.result\./, /^tables\[\]\.held\./, /^session\.reason\./, /^diagnostics\[\]\./, /^tables\[\]\.(review\[\]|turn\.hint)\.adapted\[\]/, /^tables\[\]\.review\[\]\.(allIn|best\.allIn|choices\[\]\.(rare|allIn))$/], unseenHistory = [/^hands\[\]\.seen\./, /^decisions\[\]\.(best\.allIn|choices\[\]\.rare)$/], faults = []
   for (const part of ['state', 'history']) {
     const a = real[part], b = made[part]
     for (const [k, kinds] of a.kinds) if (!b.kinds.has(k)) faults.push('only in the real app: ' + part + ' ' + k); else for (const x of kinds) if (!b.kinds.get(k).has(x)) faults.push(part + ' ' + k + ' can be ' + x + ' in the real app')
