@@ -176,8 +176,10 @@ async function take(address) {
 
   /** The page "Check & repair" after a new look at everything. */
   const inOrder = async () => {
-    await calm(); await tab('repair'); const { files } = await state(); if (files && !files.ok) { await page.click('#fi-check'); await until((s) => s.files.state === 'done' && s.files.at !== files.at, LONG) }
-    await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); const bad = (await state()).diagnostics.filter((d) => d.status === 'fail'); if (bad.length) throw new Error('Not in order: ' + JSON.stringify(bad)); await wait(600)
+    const quiet = (s) => s.diagnostics.every((d) => d.status !== 'running')
+    await calm(); await tab('repair'); await until(quiet, LONG); const { files } = await state(); if (files && !files.ok) { await page.click('#fi-check'); await until((s) => s.files.state === 'done' && s.files.at !== files.at, LONG) }
+    await page.click('#dg-run'); await until((s) => !quiet(s)); await until(quiet, LONG)      // first that it has begun: right after the press the answers of the last look still stand there
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector('#p-repair').innerText)); const bad = (await state()).diagnostics.filter((d) => d.status === 'fail'); if (bad.length) throw new Error('Not in order: ' + JSON.stringify(bad)); await wait(600)
   }
 
   const scenes = {
@@ -233,9 +235,9 @@ async function take(address) {
     },
     async habits() {
       const CALLS = '#detail .known > li:nth-child(2) ul li:has-text("Calls more often")'
-      await view(1200, 1060); await play({ tables: 1, seats: 5, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'tight', 'wild', 'raises'] }); await openTable({ tables: 1 })
-      const enough = async () => { const { seats } = await api('GET', '/api/table/habits?table=1'); return seats.some((x) => x.seat && x.sure < x.needed) && seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length >= 3 }; await until((s) => s.tables[0].stats.hands >= 60, LONG)
-      for (const end = Date.now() + LONG; !await enough(); await wait(2000)) if (Date.now() > end) throw new Error('It never came that the solver knew something clear about three players and not enough about another one')
+      await view(1200, 1060); await play({ tables: 1, seats: 4, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'folds', 'wild'] }); await openTable({ tables: 1 })      // "Timid" plays much like the solver and is hardly ever noticed: the picture also shows somebody about whom not enough is known
+      const enough = async () => { const { seats } = await api('GET', '/api/table/habits?table=1'); return seats.some((x) => x.seat && x.sure < x.needed) && seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length >= 2 }; await until((s) => s.tables[0].stats.hands >= 60, LONG)
+      for (const end = Date.now() + LONG; !await enough(); await wait(2000)) if (Date.now() > end) throw new Error('It never came that the solver knew something clear about two players and not enough about another one')
       await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500)
       const top = () => page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await top(); const { y, height } = await box('#detail .known-box'); await view(1200, Math.max(1060, Math.min(1300, Math.ceil(y + height + 30)))); await top(); await wait(500)      // everybody in the list belongs to the picture
       await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2], yet: ['#detail .known p.hint:has-text("sure so far")', -0.045, 0.5] } })
@@ -303,7 +305,7 @@ async function take(address) {
       try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600)
         const low = await page.locator('#dg-list li').evaluateAll((all, end) => Math.min(end, ...all.map((x) => x.getBoundingClientRect()).filter((b) => b.bottom > end).map((b) => Math.floor(b.top))), size.height); await shot('missing-solver', { clip: { x: 0, y: 0, width: size.width, height: low } }) } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
-    async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.set('pc-test', 'pc-test') },
+    async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (!await page.locator('#pc-result').innerText().then((x) => /Passed\. This PC plays 10 tables/.test(x))) late.set('pc-test', 'pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
   const { solver } = await until((s) => s.solver.status !== 'starting'); if (solver.status !== 'ready') throw new Error('No pictures with this program: ' + solver.text)      // otherwise one scene after the other would fail
