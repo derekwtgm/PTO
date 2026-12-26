@@ -121,7 +121,7 @@ test('the plan is the one of the specification', () => {
 test('a short test with real tables: progress, result, report', async () => {
   const p = parts({ plan: { quick: [{ tables: 1, ms: 1200 }, { tables: 3, ms: 1500 }], long: [{ tables: 1, ms: 500 }] } }), seen = []
   p.pc.on('change', () => seen.push(p.pc.view()))
-  assert.throws(() => p.pc.start('huge'), { code: 'bad-length' }); await assert.rejects(p.pc.report(), { code: 'no-report', status: 404 })
+  assert.throws(() => p.pc.start('huge'), { code: 'bad-length', message: 'Choose one of the three tests.' }); await assert.rejects(p.pc.report(), { code: 'no-report', status: 404 })
   const done = p.pc.start('quick'); assert.throws(() => p.pc.start('quick'), { code: 'test-running' }); assert.equal(p.pc.running, true)
   await done
   assert.equal(p.pc.running, false)
@@ -206,6 +206,62 @@ test('an unexpected error in a test ends the test, not the program; a full disk 
   const broken = new PcTest({ ...p.pc.o, Session: class { start() { throw new TypeError('inner') } view() { return { session: { can: {} } } } } }); await broken.start('quick')
   assert.equal(broken.view().state, 'done'); assert.equal(broken.view().result, null); assert.match(broken.view().text, /try again\.$/); assert.match(p.log.join(), /inner/)
   fs.writeFileSync(path.join(p.data, 'reports'), 'a file in the way'); await p.pc.start('quick'); assert.match(p.pc.view().text, /could not be saved.*download/); assert.ok(JSON.parse((await p.pc.report()).data).ok)
+})
+
+// ---- the test of four hours, much shorter
+
+const HOURS = (ms, more = {}) => ({ quick: [{ tables: 1, ms: 200 }], hours: [{ tables: 1, ms: 300 }, { tables: 10, ms, endurance: true, keeps: true, gameMs: ms / 3, saveMs: 400, stillMs: 8000, ...more }] }), KEPT = 'pc-test-not-finished.json'
+// Six seconds are enough to try twelve things with real tables, but not on a computer that has far more to do than it can. There it may take longer, and one of them may be left out.
+const CROWDED = os.loadavg()[0] > 2 * os.availableParallelism(), SHORT = CROWDED ? 24 : 6
+
+test('the test of four hours: the plan, and a short one with real tables', async () => {
+  assert.deepEqual(PLAN.hours.slice(0, 6), PLAN.quick); assert.equal(PLAN.hours.length, 7); const { tables, ms, endurance, keeps, gameMs, saveMs } = PLAN.hours[6]; assert.deepEqual([tables, ms, endurance, keeps, gameMs, saveMs], [10, 4 * 3600000, true, true, 600000, 60000]); assert.equal(ms / gameMs % 8, 0, 'every kind of game gets the same time')
+  const p = parts({ plan: HOURS(SHORT * 1000) }), seen = [], file = path.join(p.data, 'reports', KEPT); let saved = null; p.pc.on('change', () => { seen.push(p.pc.view()); if (fs.existsSync(file)) saved = JSON.parse(fs.readFileSync(file, 'utf8')) })
+  assert.equal(p.pc.view().unfinished, null); await p.pc.start('hours')
+  const { state, text, result, unfinished } = p.pc.view(); assert.equal(state, 'done'); assert.equal(unfinished, null); assert.ok(saved.test.decisions === undefined && saved.test.played > 0, 'saved while it played'); assert.ok(seen.every((v) => v.state !== 'running' || v.unfinished === null))
+  const { hours } = result, row = result.rows[1]; assert.ok(!hours.wrong.twice && !hours.wrong.old && !hours.wrong.table && !hours.wrong.rules, JSON.stringify(hours.wrong)); assert.ok(hours.decisions > 30 && hours.hands > 3 && hours.stoodStill === 0 && hours.unexpectedEnds === 0); assert.equal(hours.complete, true)
+  assert.ok(hours.median > 0 && hours.median <= hours.p95 && hours.p95 <= hours.p99 && hours.p99 <= Math.round(hours.max) && hours.max <= 1500 && hours.average > 0); assert.deepEqual(hours.games.map((g) => g.name.split(',')[0]), ['Practice hands', 'Tournament', 'Cash game']); assert.ok(hours.tried.every((x) => (x.well === 3 || (CROWDED && x.well > 0)) && x.not === 0), JSON.stringify([hours.tried, hours.notes]))
+  assert.deepEqual([row.decisions, row.late, row.p50, row.endurance, row.tables], [hours.decisions, hours.late, hours.median, true, 1]); assert.equal(result.ok, hours.ok && result.rows[0].ok)
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i].progress >= seen[i - 1].progress && seen[i].progress <= 1, 'progress only grows'); assert.ok(seen.some((v) => /^Step 3 of 3: playing 1 table at full speed \(Cash game, 6 players, 100 BB, with a rake\), \d+ seconds? left\.$/.test(v.text)))
+  const files = fs.readdirSync(path.join(p.data, 'reports')); assert.deepEqual(files, [result.file], 'only the report is left'); assert.match(result.file, /-hours\.json$/); const { readable: lines } = JSON.parse((await p.pc.report()).data), all = lines.join('\n')
+  for (const x of ['RESULT: ' + text, 'THE LONG PART: ' + SHORT + ' seconds of ' + SHORT + ' seconds with 1 table', 'Hands: ', 'half within ' + hours.median + ' ms', '99 % within', 'Processor: 40 % on average', 'Memory of the program: 80 MB at the beginning, 80 MB at the end', 'Actions carried out twice: 0. For an older hand or too late: 0. At a wrong table: 0. Not confirmed by the check of the rules: 0.', 'emergency stop, reset and go on ' + hours.tried[2].well + ' time', 'Interruptions: none.']) assert.ok(all.includes(x), x + '\n' + all)
+  assert.ok(!/undefined|null|NaN|\[object/.test(all), all); assert.equal(p.history.counts.decisions, 0); await wait(300); assert.deepEqual(processes(p.exe), [])
+})
+
+test('the test of four hours goes on after it was cancelled, and after the program ended without warning; the user is asked', async () => {
+  const p = parts({ plan: HOURS(6000, { gameMs: 3000 }) }), file = path.join(p.data, 'reports', KEPT), played = (pc, n) => until('some hands of the long part', () => pc.running && pc.session && /at full speed \(/.test(pc.view().text) && pc.session.view().session.totals.decisions > n, 20000)
+  assert.throws(() => p.pc.start('hours', true), { code: 'no-test' }); await assert.rejects(p.pc.end(), { code: 'no-test' })
+  const first = p.pc.start('hours'); await played(p.pc, 8); await assert.rejects(p.pc.end(), { code: 'test-running' }); const { session } = p.pc; await p.pc.cancel(); await first
+  let v = p.pc.view(); assert.equal(session.playing, false); assert.deepEqual([v.state, v.text], ['cancelled', 'You cancelled the test. What was measured until then is kept.']); assert.deepEqual([v.unfinished.canGoOn, v.unfinished.minutes, v.unfinished.of], [true, 0, 0]); assert.match(v.unfinished.text, /^The test of 6 seconds is not finished\. Measured so far: \d seconds?\. You cancelled the test\. It can go on where it stopped\.$/)
+  const one = JSON.parse(fs.readFileSync(file, 'utf8')).test; assert.ok(one.hands >= 0 && one.times.length > 3 && one.stopped); assert.throws(() => p.pc.start('hours'), { code: 'test-unfinished' }); assert.equal(p.pc.running, false)
+  // other tests can be made meanwhile
+  await p.pc.start('quick'); assert.equal(p.pc.view().state, 'done'); assert.ok(p.pc.view().unfinished)
+  // the program was started again: it goes on, and then ends without warning: what is on the disk at that moment is all that is left
+  const second = new PcTest({ ...p.pc.o }); assert.deepEqual(second.view().unfinished, v.unfinished); assert.equal(second.view().state, 'idle'); const two = second.start('hours', true); assert.equal(second.view().unfinished, null); assert.ok(second.view().progress > 0); await played(second, 8); await wait(900)
+  const cut = fs.readFileSync(file); second.cancel('The program was closed. No report was saved.'); await two; await second.cancel(); assert.match(second.view().unfinished.text, / The program was closed\. It can/); fs.writeFileSync(file, cut)
+  const third = new PcTest({ ...p.pc.o }); assert.match(third.view().unfinished.text, / The program or the PC ended without warning\. It can go on where it stopped\.$/); const before = JSON.parse(cut).test; await third.start('hours', true)
+  const { result, text } = third.view(), h = result.hours; assert.equal(third.view().state, 'done'); assert.equal(h.unexpectedEnds, 1); assert.deepEqual(h.interruptions.map((x) => x.why), ['You cancelled the test.', 'The program or the PC ended without warning.']); assert.equal(result.ok, false); assert.match(text, /The long part was played for 6 seconds with 1 table and had problems: The program or the PC ended without warning 1 time\./)
+  assert.ok(h.hands >= before.hands && h.decisions >= before.times.reduce((a, x) => a + x[1], 0) && before.hands >= one.hands); assert.equal(h.complete, true); assert.equal(result.startedAt, new Date(before.startedAt).toISOString()); assert.equal(fs.existsSync(file), false); assert.equal(result.rows.length, 2); await wait(300); assert.deepEqual(processes(p.exe), [])
+})
+
+test('an unfinished test of four hours can be ended, also by another version of the program, which cannot go on with it', async () => {
+  const p = parts({ plan: HOURS(60000) }), first = p.pc.start('hours'); await until('the long part plays', () => /at full speed \(/.test(p.pc.view().text) && p.pc.session.view().session.totals.decisions > 5, 20000); await p.pc.cancel('The emergency stop ended the test. No report was saved.'); await first
+  const other = new PcTest({ ...p.pc.o, app: { ...p.pc.o.app, build: 'fedcba9876543210' } }), { unfinished } = other.view(); assert.equal(unfinished.canGoOn, false); assert.match(unfinished.text, /The emergency stop ended the test\. It was begun with another version of the program, so it cannot go on\.$/); assert.throws(() => other.start('hours', true), { code: 'no-test' }); assert.throws(() => other.start('hours'), { code: 'test-unfinished' })
+  await other.end(); const { state, text, result, unfinished: none } = other.view(); assert.deepEqual([state, none, result.ok, result.hours.complete], ['done', null, false, false]); assert.match(text, /Then the test was ended before its time\.$|had problems/); assert.deepEqual(fs.readdirSync(path.join(p.data, 'reports')), [result.file]); await assert.rejects(other.end(), { code: 'no-test' })
+  fs.writeFileSync(path.join(p.data, 'reports', KEPT), '{"half'); assert.equal(new PcTest({ ...p.pc.o }).view().unfinished, null, 'a damaged file is not offered')
+})
+
+test('the test of four hours without a solver: gone for a moment, gone for good, and back after a repair', async () => {
+  const p = parts({ plan: HOURS(4000, { gameMs: 4000, stillMs: 700 }) }), away = p.exe + '.away', later = () => until('actions', () => p.pc.session && /at full speed \(/.test(p.pc.view().text) && p.pc.session.view().session.totals.decisions > 4, 20000)
+  const first = p.pc.start('hours'); await later(); fs.renameSync(p.exe, away); await until('the tables are paused', () => p.pc.session.state === 'paused', 8000); await wait(300); fs.renameSync(away, p.exe); await until('they play again', () => p.pc.session?.state === 'running', 15000); assert.equal(p.pc.running, true)
+  fs.renameSync(p.exe, away); await first; const { state, text, unfinished } = p.pc.view(); assert.equal(state, 'cancelled'); assert.match(text, /^The solver program could not be used any more\. Look at the checks of the program and repair the files\. What was measured until then is kept\.$/); assert.equal(unfinished.canGoOn, true)
+  await p.pc.start('hours', true); assert.equal(p.pc.view().state, 'cancelled', 'still no solver'); assert.match(p.pc.view().text, /repair the files\. What was measured until then is kept\.$/); fs.renameSync(away, p.exe); await p.pc.start('hours', true)
+  const { result } = p.pc.view(); assert.equal(p.pc.view().state, 'done'); assert.ok(result.hours.solverGone >= 2); assert.deepEqual(result.hours.interruptions.map((x) => x.why), ['The solver program could not be used any more. Look at the checks of the program and repair the files.'], 'the second try was no new interruption'); assert.equal(result.hours.complete, true); assert.match(result.hours.trouble.join(' '), /solver could not be used/)
+})
+
+test('an error in the program ends the test of four hours, and what was measured is kept', async () => {
+  const p = parts({ plan: HOURS(60000) }); let n = 0; const broken = new PcTest({ ...p.pc.o, Session: class extends Session { constructor(o) { super(o); this.long = !(o.history instanceof History) } view() { if (this.long && ++n === 30) throw new TypeError('inner'); return super.view() } } })
+  await broken.start('hours'); assert.deepEqual([broken.view().state, broken.view().text], ['cancelled', 'An error in the program ended the test. What was measured until then is kept.']); assert.equal(broken.view().unfinished.canGoOn, true); assert.match(p.log.join(), /inner/); await wait(300); assert.deepEqual(processes(p.exe), [])
 })
 
 test('diagnostics and PC test at the same moment ask the solver once', async () => {

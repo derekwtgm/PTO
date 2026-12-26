@@ -4,6 +4,10 @@
 //   node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder> [part ...]
 // Parts: solver core service library dashboard platform browser launcher package windows faults (without a name: these eleven), and
 //        stability=<minutes>  ten tables with the real solver on Linux       windows-long=<minutes>  the same with the Windows files in Wine
+//        endurance=<minutes>  the long run of ten tables on Linux (240 minutes for a milestone): everything a user or a bad day can do to the app is done
+//                             to it, and every hand is checked afterwards     windows-endurance=<minutes>  the same with the Windows files in Wine
+//                             After an interruption of any kind the same call goes on with it, so its folder in --work must be left alone
+//        long-run             are the tools of these two right? wrong records, an app that is ill on purpose, a run that is ended by force
 //        style=<seconds>      how the solver plays, four settings, so many seconds for each and each way of deciding (nothing to pass)
 //        matches=<seconds>    the solver against others, eleven matches, so many seconds for each (nothing to pass)
 //        tuning=<seconds>     what its calculation at the table adds to the learned strategy, 16 series, so many seconds for each (nothing to pass)
@@ -89,6 +93,21 @@ const PARTS = {
     const dir = folder('stability'), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/soak.js', linuxTree(), path.join(dir, 'data'), String(minutes), '10', file]); keep('stability.txt', text); keep('stability.json', fs.readFileSync(file, 'utf8')); const r = json(file)
     return { about: 'Long run, ten tables with the real solver', where: LINUX, code, minutes: r.minutes, tables: r.tables, hands: r.totals.hands, decisions: r.totals.decisions, late: r.totals.late, problems: r.problems.length, decisionTimeMs: r.decisionTimeMs }
   },
+  endurance: (name, minutes) => endurance(name, minutes, linuxTree, LINUX),
+  'windows-endurance': (name, minutes) => endurance(name, minutes, () => path.join(build, 'program'), WINE),
+  async 'long-run'(name) {
+    const { code, text } = await run(process.execPath, ['--test', '--test-reporter=spec', '--test-concurrency=1', ...['audit', 'stability', 'stability-run'].map((f) => 'tests/system/' + f + '.test.js')], { EMW_TEST_DIR: folder(name) }); keep(name + '.txt', text)
+    return { about: 'The tools of the long run: wrong records, an app that is ill on purpose, a run that is ended by force', where: LINUX, code, passed: count(text, 'pass'), total: count(text, 'tests'), skipped: count(text, 'skipped') }
+  },
+}
+/** The long run (tests/system/stability.js). Its folder is never emptied here: what was played before an interruption counts. */
+async function endurance(name, minutes, program, where) {
+  const dir = path.join(work, name), begun = fs.existsSync(path.join(dir, 'plan.json')), its = path.join(dir, 'program'), app = path.join(its, 'app')
+  if (begun && fingerprint(fs.existsSync(app) ? app : its) !== fingerprint(path.join(ROOT, 'app'))) throw new Error('The run in ' + dir + ' was begun with another state of the app. Empty this folder to begin a new one.')
+  const { code, text } = await run(process.execPath, ['tests/system/stability.js', ...(begun ? [dir, '--continue'] : [program(), dir, '--minutes', String(minutes)])]); keep(name + '.log.txt', text)
+  const r = fs.existsSync(path.join(dir, 'result.json')) ? json(path.join(dir, 'result.json')) : null; if (!r || !(r.complete || r.gaveUp)) throw new Error('The long run is not finished' + (r ? ', ' + r.playedMinutes + ' of ' + r.plannedMinutes + ' minutes are played' : ': ' + text.trim().split('\n').at(-1)) + '. The same call goes on with it.')
+  keep(name + '.json', fs.readFileSync(path.join(dir, 'result.json'), 'utf8')); keep(name + '.txt', fs.readFileSync(path.join(dir, 'result.txt'), 'utf8'))
+  return { about: 'Long run, ' + r.tables + (r.tables === 1 ? ' table: ' : ' tables: ') + r.verdict, where, code, minutes: r.playedMinutes, tables: r.tables, hands: r.hands, decisions: r.decisions, late: r.late.unasked, verdict: r.verdict, limits: Object.fromEntries(r.limits.map((l) => [l.id, l.verdict])), decisionTimeMs: r.decisionTimes, memory: r.memory.service, interruptions: r.interruptions.length }
 }
 async function windows(name, more, about) {
   const dir = folder(name), file = path.join(dir, 'result.json'), { code, text } = await run(process.execPath, ['tests/system/windows.js', path.join(build, 'release'), path.join(dir, 'pc'), '--tables', '10', '--out', file, ...more]); keep(name + '.txt', text); keep(name + '.json', fs.readFileSync(file, 'utf8'))

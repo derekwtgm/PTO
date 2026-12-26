@@ -205,7 +205,7 @@ export function createRepair({ tell, online }) {
   const DO = { 'repair-files': ['Repair files', (b) => press(b, () => post('/api/files/repair'), tell)], 'check-files': ['Check files', (b) => press(b, () => post('/api/files/check'), tell)], 'open-windows-security': ['Open Windows Security', (b) => press(b, () => open('windows-security'), tell)], 'open-logs': ['Open log folder', (b) => press(b, () => open('logs'), tell)], 'run-check': ['Quick test', (b) => press(b, () => post('/api/check/run', { length: 'quick' }), tell)] }
   const on = (id, run) => $(id).addEventListener('click', () => press($(id), run, tell))
   on('dg-run', () => post('/api/diagnostics/run', {}, 60000)); on('fi-check', () => post('/api/files/check')); on('fi-repair', () => post('/api/files/repair')); on('fi-security', () => open('windows-security')); on('lo-open', () => open('logs'))
-  on('pc-quick', () => post('/api/check/run', { length: 'quick' })); on('pc-long', () => post('/api/check/run', { length: 'long' })); on('pc-cancel', () => post('/api/check/cancel')); on('pc-save', () => save('/api/check/report', 'EightMax-PC-test.json'))
+  on('pc-quick', () => post('/api/check/run', { length: 'quick' })); on('pc-long', () => post('/api/check/run', { length: 'long' })); on('pc-hours', () => post('/api/check/run', { length: 'hours' })); on('pc-go-on', () => post('/api/check/run', { length: 'hours', goOn: true })); on('pc-end', () => post('/api/check/end', {}, 20000)); on('pc-cancel', () => post('/api/check/cancel')); on('pc-save', () => save('/api/check/report', 'EightMax-PC-test.json'))
   const result = $('pc-result')
   let drawn = null
 
@@ -221,7 +221,18 @@ export function createRepair({ tell, online }) {
       t.body.append(el('tr', { 'data-more': !!reason }, first, played ? columns.map(([k, , format]) => el('td', {}, format(x[k]))) : el('td', { colspan: columns.length }), verdict))
       if (reason) t.body.append(el('tr', { class: 'reason' }, el('td', { colspan: columns.length + 2 }, reason)))
     }
-    result.replaceChildren(el('p', { class: 'verdict-line' }, words), ...(rows.length ? [el('div', { class: 'scroll' }, t.node)] : []))
+    result.replaceChildren(el('p', { class: 'verdict-line' }, words), ...(rows.length ? [el('div', { class: 'scroll' }, t.node)] : []), ...(r.hours ? longPart(obj(r.hours)) : []))
+  }
+
+  /** Everything that the four hours have measured. The file with the results has the same numbers and more. */
+  function longPart(h) {
+    const wrong = obj(h.wrong), memory = obj(h.memoryOfProgram), t = table('Numbers of the long part', 'What', 'Measured'), load = (x) => num(obj(x).average) === null ? 'not measured' : percent(obj(x).average) + ' on average, highest ' + percent(obj(x).highest), megabytes = (x) => whole(Math.round(x)) + ' MB', times = (n) => whole(n) + (n === 1 ? ' time' : ' times')
+    const lines = [['Played', duration(num(h.minutes) * 60000) + ' with ' + whole(h.tables) + (h.tables === 1 ? ' table' : ' tables')], ['Hands and decisions', whole(h.hands) + ' and ' + whole(h.decisions)], ['Finished tournaments', whole(h.tournaments)], ['Time of a decision', 'half within ' + ms(h.median) + ', average ' + ms(h.average)], ['95 and 99 of 100 within', ms(h.p95) + ' and ' + ms(h.p99)], ['Slowest', ms(h.max)],
+      ['Too late', whole(h.late) + ', none of them was used' + (num(h.inTimePercent) === null ? '' : '; ' + h.inTimePercent + '% came in time')], ['Not usable', whole(h.refused)], ['Processor', load(h.processor)], ['Memory of the PC', load(h.memoryOfPc)], ['Graphics card', load(h.graphicsCard)],
+      ['Memory of the program', num(memory.firstThirdMB) === null ? 'not measured' : megabytes(memory.firstThirdMB) + ' at the beginning, ' + megabytes(memory.lastThirdMB) + ' at the end'], ['Ended without warning', times(h.unexpectedEnds)], ['Stood still', times(h.stoodStill)], ['Tables on hold', times(h.held)], ['Solver not usable', times(h.solverGone)],
+      ['Carried out twice', times(wrong.twice)], ['Too old', times(wrong.old)], ['At a wrong table', times(wrong.table)], ['Against the rules', times(wrong.rules)], ['Tried on purpose', times(arr(h.tried).reduce((n, x) => n + x.well + x.not, 0)) + ', ' + times(arr(h.tried).reduce((n, x) => n + x.not, 0)) + ' with a problem'], ['Interrupted', times(arr(h.interruptions).length)]]
+    for (const [what, says] of lines) t.body.append(el('tr', {}, el('th', { scope: 'row' }, what), el('td', {}, says)))
+    return [el('h3', {}, 'The long part'), el('div', { class: 'scroll long-part' }, t.node)]
   }
 
   return {
@@ -239,10 +250,11 @@ export function createRepair({ tell, online }) {
       show($('fi-problems'), problems.length > 0 || restored.length > 0)
       keyed($('fi-problems'), [...problems.map((p) => ({ k: 'p' + p.path, text: str(p.text, 'This file is not in order.'), path: str(p.path) })), ...restored.map((p) => ({ k: 'r' + p, text: 'Replaced with the original.', path: str(p) }))], (x) => x.k, () => { const text = el('span'), path = el('span', { class: 'path' }); return { node: el('li', {}, text, path), text, path } }, (v, x) => { put(v.text, x.text); put(v.path, x.path) })
       show($('fi-security'), problems.length > 0 || f.antivirus === true || ['missing', 'blocked'].includes(obj(state.solver).status))
-      const running = c.state === 'running'
-      show($('pc-running'), running); show($('pc-cancel'), running); show($('pc-quick'), !running); show($('pc-long'), !running)
-      able($('pc-quick'), online() && !playing); able($('pc-long'), online() && !playing); able($('pc-cancel'), online())
-      if (running) { put($('pc-text'), str(c.text, 'The test is running') + '.'.repeat(/[.!]$/.test(str(c.text)) ? 0 : 1)); $('pc-progress').value = Math.round((num(c.progress) || 0) * 100); put($('pc-stay'), 'Keep this window open until the test is finished. If you close it, the test ends' + programCloses(state) + '.') }
+      const running = c.state === 'running', kept = running ? null : c.unfinished, hours = c.length === 'hours'
+      show($('pc-running'), running); show($('pc-cancel'), running); put($('pc-cancel').querySelector('.say'), hours ? 'Interrupt the test' : 'Cancel the test'); show($('pc-quick'), !running); show($('pc-long'), !running); show($('pc-hours'), !running && !kept)
+      for (const id of ['pc-quick', 'pc-long', 'pc-hours', 'pc-go-on']) able($(id), online() && !playing)
+      able($('pc-cancel'), online()); able($('pc-end'), online()); show($('pc-kept'), !!kept); if (kept) { put($('pc-kept-text'), str(kept.text)); show($('pc-go-on'), kept.canGoOn === true) }
+      if (running) { put($('pc-text'), str(c.text, 'The test is running') + '.'.repeat(/[.!]$/.test(str(c.text)) ? 0 : 1)); $('pc-progress').value = Math.round((num(c.progress) || 0) * 100); put($('pc-stay'), hours ? 'Keep this window open. If you close it, the test stops' + programCloses(state) + '. What was measured is kept, and the test can go on later.' : 'Keep this window open until the test is finished. If you close it, the test ends' + programCloses(state) + '.') }
       const done = c.state === 'done' && c.result
       show(result, c.state === 'done' || c.state === 'cancelled'); show($('pc-save'), !!done); const hint = running ? '' : playing ? 'Press Stop first. The test needs the whole PC.' : c.state === 'idle' ? str(c.text) : ''
       show($('pc-hint'), !!hint); put($('pc-hint'), hint)

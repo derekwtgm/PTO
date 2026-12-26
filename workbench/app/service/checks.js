@@ -2,7 +2,7 @@
 'use strict'
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { EventEmitter } = require('node:events'), { setTimeout: delay } = require('node:timers/promises')
-const { UserError } = require('./errors.js'), { refusal } = require('./http.js')
+const { UserError } = require('./errors.js'), { refusal } = require('./http.js'), { Endurance, endure } = require('./endurance.js')
 
 const GIB = 1024 ** 3, MIB = 1024 ** 2
 const ASLEEP_MS = 10000                  // longer than any busy PC lets a timer wait
@@ -170,7 +170,10 @@ class Diagnostics extends EventEmitter {
 // ------------------------------------------------------------------ test this PC
 
 const STEPS = [1, 2, 4, 6, 8, 10].map((tables) => ({ tables, ms: 12000 }))
-const PLAN = { quick: STEPS, long: [...STEPS, { tables: 10, ms: 30 * 60000, endurance: true }] }
+// The test of four hours can be interrupted and goes on later (`keeps`); the other times are explained in endurance.js.
+const HOURS = { tables: 10, ms: 240 * 60000, endurance: true, keeps: true, gameMs: 10 * 60000, saveMs: 60000, stillMs: 10000 }
+const PLAN = { quick: STEPS, long: [...STEPS, { tables: 10, ms: 30 * 60000, endurance: true }], hours: [...STEPS, HOURS] }
+const KEPT = 'pc-test-not-finished.json', NOTHING_SAVED = / No report was saved\..*$/
 const SEED = 612                       // the same cards on every PC, so that two reports can be compared
 const LIMIT_MS = 1500, LATE_SHARE = 0.05, OPENING_MS = 6000, STUCK_MS = 120000
 const HELD = {
@@ -179,7 +182,10 @@ const HELD = {
   sync: 'an action could not be confirmed at the table',
 }
 
-const duration = (ms) => (ms < 100000 ? plural(Math.max(0, Math.round(ms / 1000)), 'second') : plural(Math.round(ms / 60000), 'minute'))
+const duration = (ms) => {
+  const minutes = Math.round(ms / 60000)
+  return ms < 100000 ? plural(Math.max(0, Math.round(ms / 1000)), 'second') : minutes < 120 ? plural(minutes, 'minute') : plural(Math.floor(minutes / 60), 'hour') + (minutes % 60 ? ' ' + plural(minutes % 60, 'minute') : '')
+}
 /** Average and highest value of a measurement: { cpu: 40, cpuMax: 71 }, or nulls when nothing was measured. */
 const load = (name, samples) => {
   const values = samples.map((s) => s[name]).filter((x) => x !== null)
@@ -192,14 +198,17 @@ const two = (n) => String(n).padStart(2, '0')
 const stamp = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) }
 
 class PcTest extends EventEmitter {
-  #job = null                          // the test that is running: { length, plan, stop: AbortController, index, since, playing, session }
+  #job = null                          // the test that is running: { length, plan, stop: AbortController, index, since, playing, session, long: numbers of the test of four hours }
   #last = null                         // { file, data } of the newest report of this run of the program
+  #kept = null                         // the test of four hours that was interrupted and can go on
+  #saving = Promise.resolve()
 
   /** o: { Session, History, defaults, solver, solverCheck, monitor, study, dir (reports folder), app (name, version, milestone, build), log, plan } */
   constructor(o) {
     super()
     this.o = { plan: PLAN, ...o }
-    this.done = { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes.', result: null }
+    this.done = { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes, the longest one a little more than 4 hours.', result: null }
+    this.file = path.join(o.dir, KEPT); this.#kept = Endurance.read(this.file)
   }
 
   get running() { return this.#job !== null }
@@ -207,16 +216,32 @@ class PcTest extends EventEmitter {
   /** The session the test is playing at the moment, or null. */
   get session() { return this.#job && this.#job.session }
 
-  view() { return this.#job ? { state: 'running', length: this.#job.length, progress: this.#progress(), text: this.#text(), result: null } : this.done }
+  /** unfinished: the test of four hours that was interrupted, or null. The user decides whether it goes on. */
+  view() { return { ...(this.#job ? { state: 'running', length: this.#job.length, progress: this.#progress(), text: this.#text(), result: null } : this.done), unfinished: this.#unfinished() } }
 
-  start(length) {
-    if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose the quick or the long test.')
+  /** What a test must have been made with to go on: numbers of two programs do not belong into one report. */
+  #made() { const { version, build } = this.o.solver.status(); return { build: this.o.app.build, solver: version, solverBuild: build } }
+
+  #unfinished() {
+    const m = this.#kept; if (!m) return null
+    const canGoOn = JSON.stringify(m.made) === JSON.stringify(this.#made())
+    return { minutes: Math.floor(m.played / 60000), of: Math.round(m.wanted / 60000), canGoOn, text: 'The test of ' + duration(m.wanted) + ' is not finished. Measured so far: ' + duration(m.played) + '. ' + m.stopped.why + (canGoOn ? ' It can go on where it stopped.' : ' It was begun with another version of the program, so it cannot go on.') }
+  }
+
+  /** goOn: the interrupted test of four hours goes on. */
+  start(length, goOn = false) {
+    if (typeof length !== 'string' || !Object.hasOwn(this.o.plan, length)) throw refusal(400, 'bad-length', 'Choose one of the three tests.')
     if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
-    const job = this.#job = { length, plan: this.o.plan[length], stop: new AbortController(), index: -1, since: performance.now(), playing: false, session: null }
+    const keeps = this.o.plan[length].some((s) => s.keeps), kept = keeps ? this.#kept : null
+    if (goOn && !(kept && this.#unfinished().canGoOn)) throw new UserError('no-test', 'There is no test that can go on. Start a new one.')
+    if (kept && !goOn) throw new UserError('test-unfinished', 'A test of this length is not finished yet. Go on with it, or end it first.')
+    if (kept) this.#kept = null
+    const job = this.#job = { length, plan: this.o.plan[length], stop: new AbortController(), index: -1, since: performance.now(), playing: false, session: null, long: kept }
     const ticker = setInterval(() => this.emit('change'), 1000)
     this.emit('change')
     return this.#run(job).catch((e) => {
       this.o.log('The test of this PC failed: ' + (e && e.stack || e))
+      if (this.#job === job && job.long) this.cancel('An error in the program ended the test.')
       return { state: 'done', length, progress: 1, text: 'The test could not be finished because of an error in the program. Please try again.', result: null }
     }).then((done) => {
       clearInterval(ticker)
@@ -225,15 +250,36 @@ class PcTest extends EventEmitter {
     })
   }
 
-  /** Ends the test at once: when this returns, no table plays any more. */
+  /** Ends the test at once: when this returns, no table plays any more. What the test of four hours has measured is kept; the promise says when it is saved. */
   cancel(text = 'You cancelled the test. No report was saved.') {
-    const job = this.#job
-    if (!job) return
+    const job = this.#job, { long } = job || {}
+    if (!job) return this.#saving
     this.#job = null
+    if (long) {
+      text = text.replace(NOTHING_SAVED, ''); this.#kept = long
+      if (!long.stopped) { long.stop(text); this.#save(long) }      // it had not gone on yet: then the interruption is still the one before
+      text += ' What was measured until then is kept.'
+    }
     this.done = { state: 'cancelled', length: job.length, progress: 0, text, result: null }
     job.stop.abort()
     this.#stopTables(job)
     this.emit('change')
+    return this.#saving
+  }
+
+  /** Ends the interrupted test of four hours for good. Its report tells what was measured until then. */
+  async end() {
+    const m = this.#kept
+    if (this.#job) throw new UserError('test-running', 'The test of this PC is already running.')
+    if (!m) throw new UserError('no-test', 'There is no test that could be ended.')
+    this.#kept = null
+    this.done = await this.#finish('hours', m.startedAt, m.answer, [...m.rows, this.#rowOf(m)], m)
+    this.emit('change')
+  }
+
+  #save(m) {
+    const work = async () => { try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await m.save(this.file) } catch (e) { this.o.log('The numbers of the test could not be saved: ' + (e.code || e.message)) } }
+    return this.#saving = this.#saving.then(work)
   }
 
   #stopTables(job) {
@@ -243,44 +289,65 @@ class PcTest extends EventEmitter {
   }
 
   #progress() {
-    const { plan, index, since, playing } = this.#job, spent = performance.now() - since, whole = (s) => OPENING_MS + s.ms
+    const { plan, index, since, playing, long } = this.#job, spent = long ? long.played : performance.now() - since, whole = (s) => OPENING_MS + s.ms
     const total = plan.reduce((n, s) => n + whole(s), OPENING_MS)
-    if (index < 0) return Math.min(spent, OPENING_MS) / total
+    if (index < 0) return long ? long.played / total : Math.min(spent, OPENING_MS) / total
     const before = plan.slice(0, index).reduce((n, s) => n + whole(s), OPENING_MS)
-    return (before + (playing ? OPENING_MS + Math.min(spent, plan[index].ms) : Math.min(spent, OPENING_MS))) / total
+    return (before + (playing || long ? OPENING_MS + Math.min(spent, plan[index].ms) : Math.min(spent, OPENING_MS))) / total
   }
 
   #text() {
-    const { plan, index, since, playing, tables } = this.#job, head = 'Step ' + (index + 2) + ' of ' + (plan.length + 1) + ': '
+    const { plan, index, since, playing, tables, long, game } = this.#job, head = 'Step ' + (index + 2) + ' of ' + (plan.length + 1) + ': '
+    if (long && playing) return head + 'playing ' + plural(tables, 'table') + ' at full speed (' + game + '), ' + duration(long.wanted - long.played) + ' left.'
     if (index < 0) return head + 'checking the solver.'
     if (!playing) return head + 'opening ' + plural(tables, 'table') + '.'
     return head + 'playing ' + plural(tables, 'table') + ' at full speed, ' + duration(plan[index].ms - (performance.now() - since)) + ' left.'
   }
 
   async #run(job) {
-    const { length, plan, stop: { signal } } = job, startedAt = Date.now(), rows = [], answer = await this.o.solverCheck.run().answer
+    const { length, plan, stop: { signal } } = job, answer = await this.o.solverCheck.run().answer, startedAt = job.long ? job.long.startedAt : Date.now(), rows = job.long ? job.long.rows.slice() : []
     let skip = answer.ok ? '' : 'Not played, because the solver does not work.'
-    for (const [index, { tables: wanted, ms, endurance }] of plan.entries()) {
+    if (job.long && skip && !signal.aborted) { this.cancel('The solver does not work. Look at the checks of the program and repair the files.'); return null }
+    for (const [index, step] of plan.entries()) {
+      const { tables: wanted, ms, endurance } = step
       if (signal.aborted) return null
+      if (index < rows.length) continue                    // played before the test was interrupted
       // Half an hour of tables that are held at once would tell nothing: the long step plays the number that went well.
       const best = wentWell(rows).at(-1) || 0, tables = endurance ? best : wanted
       const why = endurance ? (best ? '' : skip || 'Not played, because no number of tables went well.') : skip
       if (why) { rows.push({ tables: wanted, ok: false, status: 'not-played', text: why, endurance: !!endurance }); continue }
       Object.assign(job, { index, tables, since: performance.now(), playing: false })
       this.emit('change')
+      if (step.keeps) {
+        const m = job.long ||= new Endurance({ startedAt, tables, wanted: ms, rows: rows.slice(), answer, made: this.#made() }), { Session, solver, monitor, defaults } = this.o
+        m.goOn(); this.#save(m)
+        const gone = await endure(m, step, { Session, solver, monitor, defaults, signal, seed: SEED, why: (table, code) => this.#why(table, code), save: () => this.#save(m),
+          again: async () => (await this.o.solverCheck.run().answer).ok, show: (session, game) => { Object.assign(job, { session, game: game.name, playing: true }); this.emit('change') } })
+        if (signal.aborted) return null
+        if (gone) { this.cancel(this.#why(null, gone)); return null }
+        job.session = null
+        rows.push(this.#rowOf(m)); continue
+      }
       const { opened, ...result } = await this.#play(job, tables, ms)
       if (signal.aborted) return null
       rows.push({ tables, ...result, endurance: !!endurance })
       if (!opened) skip = 'Not played, because ' + plural(tables, 'table') + ' could not be opened.'
     }
-    const report = this.#report(length, startedAt, answer, rows), data = JSON.stringify(report, null, 2) + '\n'
+    const done = await this.#finish(length, startedAt, answer, rows, job.long, signal)
+    return signal.aborted ? null : done
+  }
+
+  /** Writes the report and gives what the page shows of it. */
+  async #finish(length, startedAt, answer, rows, long, signal = null) {
+    const report = this.#report(length, startedAt, answer, rows, long), data = JSON.stringify(report, null, 2) + '\n'
     const file = 'pc-test-' + stamp(startedAt).replace(/\D+/g, '-') + '-' + length + '.json', target = path.join(this.o.dir, file)
     let note = ''
     try { await fs.promises.mkdir(this.o.dir, { recursive: true }); await fs.promises.writeFile(target, data) } catch (e) {
       this.o.log('The test report could not be saved: ' + (e.code || e.message))
       note = ' The report could not be saved on the disk, but you can download it now.'
     }
-    if (signal.aborted) { await fs.promises.unlink(target).catch(() => {}); return null }      // cancelled in this very moment: "No report was saved" must be true
+    if (signal?.aborted) { await fs.promises.unlink(target).catch(() => {}); return null }      // cancelled in this very moment: "No report was saved" must be true
+    if (long) { await this.#saving; await fs.promises.unlink(this.file).catch(() => {}) }
     this.#last = { file, data }
     const { readable, ...result } = report
     return { state: 'done', length, progress: 1, text: report.text + note, result: { ...result, file } }
@@ -328,6 +395,13 @@ class PcTest extends EventEmitter {
       ...load('cpu', samples), ...load('memory', samples), ...load('gpu', samples), ...load('appMB', samples), rulesCheck: view.session.audited || null, events }
   }
 
+  /** The line of the long part in the table of the report. */
+  #rowOf(m) {
+    const r = m.result(), c = r.processor, p = r.memoryOfPc, g = r.graphicsCard, a = r.memoryOfProgram
+    return { tables: m.tables, ok: r.ok, status: r.ok ? 'passed' : 'failed', text: r.ok ? 'Every action was correct, and ' + r.inTimePercent + ' % of the answers came in time.' : r.trouble.join(' '), code: r.ok ? null : 'long-test', seconds: Math.round(m.played / 100) / 10, hands: r.hands, decisions: r.decisions, confirmed: r.decisions, late: r.late, refused: r.refused, retries: r.retries, held: r.held,
+      decisionsPerSecond: m.played ? Math.round(r.decisions / m.played * 10000) / 10 : 0, p50: r.median, p95: r.p95, max: r.max === null ? null : Math.round(r.max), cpu: c && c.average, cpuMax: c && c.highest, memory: p && p.average, memoryMax: p && p.highest, gpu: g && g.average, gpuMax: g && g.highest, appMB: a && a.lastThirdMB, appMBMax: a && a.highestMB, rulesCheck: null, events: {}, endurance: true }
+  }
+
   /** The session's own sentences name buttons that a test does not have. */
   #why(held, code) {
     if (held) return 'Table ' + held.id + ' was stopped because ' + (HELD[code] || 'something unexpected happened in the program') + '.'
@@ -336,24 +410,25 @@ class PcTest extends EventEmitter {
     return 'The tables stopped unexpectedly.'
   }
 
-  #report(length, startedAt, answer, rows) {
+  #report(length, startedAt, answer, rows, hours = null) {
     const short = rows.filter((r) => !r.endurance), long = rows.find((r) => r.endurance && r.status !== 'not-played'), failed = short.find((r) => !r.ok)
     const went = wentWell(rows), good = went.at(-1) || 0, longTrouble = long && !long.ok
     const text = !answer.ok ? 'Not passed: the solver does not work. Look at the checks of the program and repair the files.'
       : !good ? 'Not passed. ' + failed.text + ' Close other programs and test again.'
         : (failed ? 'This PC plays up to ' + plural(good, 'table') + ' well at full speed. With ' + failed.tables + ' tables there was a problem: ' + failed.text : 'Passed. This PC plays ' + plural(good, 'table') + ' at full speed without problems.') +
-          (longTrouble ? ' In the long test ' + plural(long.tables, 'table') + ' had a problem: ' + long.text + ' Play fewer tables, or close other programs and test again.' : long ? ' ' + plural(long.tables, 'table') + ' also went well for ' + duration(long.seconds * 1000) + '.' : '')
+          (hours && longTrouble ? ' The long part was played for ' + duration(hours.played) + ' with ' + plural(long.tables, 'table') + ' and had problems: ' + long.text
+            : longTrouble ? ' In the long test ' + plural(long.tables, 'table') + ' had a problem: ' + long.text + ' Play fewer tables, or close other programs and test again.' : long ? ' ' + plural(long.tables, 'table') + ' also went well for ' + duration(long.seconds * 1000) + (hours && hours.played < hours.wanted ? '. Then the test was ended before its time' : '') + '.' : '')
     const { processor, card } = this.o.monitor, { name, build } = systemVersion(), { version, build: solverBuild } = this.o.solver.status()
-    const facts = { ok: rows.every((r) => r.ok), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
+    const facts = { ok: rows.every((r) => r.ok) && (!hours || hours.played >= hours.wanted), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
       pc: { processor: processor.name, logicalProcessors: processor.threads, memoryMB: Math.round(os.totalmem() / MIB), graphicsCard: card ? card.name : null, graphicsMemoryMB: card ? card.memoryTotalMB : null, system: name, systemBuild: build },
-      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', rows }
+      solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', rows, ...(hours ? { hours: hours.result() } : {}) }
     return { readable: readable(facts, startedAt), ...facts }
   }
 
   /** The newest report: from this run of the program, or else from the reports folder. */
   async report() {
     if (this.#last) return this.#last
-    const names = (await fs.promises.readdir(this.o.dir).catch(() => [])).filter((n) => /^pc-test-[\d-]+-(quick|long)\.json$/.test(n)).sort()
+    const names = (await fs.promises.readdir(this.o.dir).catch(() => [])).filter((n) => /^pc-test-[\d-]+-(quick|long|hours)\.json$/.test(n)).sort()
     if (!names.length) throw refusal(404, 'no-report', 'There is no report yet. Run "Test this PC" first.')
     return { file: names.at(-1), data: await fs.promises.readFile(path.join(this.o.dir, names.at(-1)), 'utf8') }
   }
@@ -372,9 +447,26 @@ function readable(f, startedAt) {
       : cell(r.tables, 6) + '  ' + r.status + cell(r.seconds, 9) + cell(r.hands, 7) + cell(r.decisions, 11) + cell(r.confirmed, 11) + cell(r.late, 6) + cell(r.refused, 9) + cell(r.retries, 9) + cell(r.held, 6) + cell(ms(r.p50), 13) + cell(ms(r.p95), 13) + cell(ms(r.max), 9))
   }
   lines.push('', ...played.map((r) => plural(r.tables, 'table') + ': ' + r.text + ' Processor ' + busy(r, 'cpu') + ', memory ' + busy(r, 'memory') + ', graphics card ' + busy(r, 'gpu') + '.'))
+  if (f.hours) lines.push('', ...hoursReadable(f.hours))
   if (f.solverStudyOpen) lines.push('', 'Solver study was open during the test. That can make the decisions slower.')
   return [...lines, '', 'Confirmed: the action was carried out and an independent check of the poker rules agreed.', 'Late: the answer took longer than 1.5 seconds. It was not used, and the solver was asked again.',
     'Refused: the answer was not usable. It was not used, and the solver was asked again.', 'Held: the table was stopped because something was not right.']
+}
+
+/** What the long part of the test of four hours has found, as lines. */
+function hoursReadable(h) {
+  const n = (x) => (x === null ? '-' : x.toLocaleString('en-US')), busy = (x, unit) => (x ? x.average + ' ' + unit + ' on average, highest ' + x.highest + ' ' + unit : 'not measured'), m = h.memoryOfProgram
+  return ['THE LONG PART: ' + duration(h.minutes * 60000) + ' of ' + duration(h.wantedMinutes * 60000) + ' with ' + plural(h.tables, 'table'),
+    'Hands: ' + n(h.hands) + '. Actions: ' + n(h.decisions) + '. Finished tournaments: ' + n(h.tournaments) + '.',
+    'Time of a decision: half within ' + n(h.median) + ' ms, average ' + n(h.average) + ' ms, 95 % within ' + n(h.p95) + ' ms, 99 % within ' + n(h.p99) + ' ms, longest ' + n(h.max) + ' ms.',
+    'Answers after ' + LIMIT_MS / 1000 + ' seconds: ' + n(h.late) + ', none of them was used. In time: ' + h.inTimePercent + ' %; the aim is 99.9 %. Unusable answers: ' + n(h.refused) + '.',
+    'Processor: ' + busy(h.processor, '%') + '. Memory of the PC: ' + busy(h.memoryOfPc, '%') + '. Graphics card: ' + busy(h.graphicsCard, '%') + '.',
+    'Memory of the program: ' + (m ? m.firstThirdMB + ' MB at the beginning, ' + m.lastThirdMB + ' MB at the end' + (m.ok === null ? ' (not judged, that needs half an hour without a break)' : ', up to ' + m.allowedMB + ' MB would be in order') : 'not measured') + '.',
+    'The program or the PC ended without warning: ' + plural(h.unexpectedEnds, 'time') + '. Play stood still: ' + plural(h.stoodStill, 'time') + '. Tables on hold: ' + n(h.held) + ', of these ' + n(h.recovered) + ' went on.',
+    'Actions carried out twice: ' + n(h.wrong.twice) + '. For an older hand or too late: ' + n(h.wrong.old) + '. At a wrong table: ' + n(h.wrong.table) + '. Not confirmed by the check of the rules: ' + n(h.wrong.rules) + '.',
+    'Tried on purpose: ' + h.tried.map((x) => x.what + ' ' + plural(x.well + x.not, 'time') + (x.not ? ', ' + x.not + ' of them with a problem' : '')).join('; ') + '.',
+    'Interruptions: ' + (h.interruptions.map((x) => stamp(x.from) + ' ' + x.why + ' (' + duration(x.ms) + ')').join('; ') || 'none') + '.', '',
+    'Minutes   Hands  Actions  Late  Game', ...h.games.map((g) => String(g.minutes).padStart(7) + String(g.hands).padStart(8) + String(g.decisions).padStart(9) + String(g.late).padStart(6) + '  ' + g.name), ...(h.notes.length ? ['', ...h.notes.map((x) => stamp(x.at) + ' ' + x.text)] : [])]
 }
 
 module.exports = { Diagnostics, PcTest, SolverCheck, PLAN, systemVersion, stamp }

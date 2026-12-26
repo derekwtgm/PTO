@@ -256,7 +256,7 @@ class Fixture {
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
       series: { everyMs: 2000, cpu: [], memory: [], gpu: [], p50: [], p95: [] }, load: 6,
       platform: { id: 'openpoker', name: 'Open Poker', verified: false, status: 'off', text: 'Not connected', hands: 0, decisions: 0, confirmed: 0, table: null },
-      check: { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes.', result: null }, diagnostics: DIAGNOSTICS.map((d) => ({ ...d })), fileState: { ...FILES_OK, at: Date.now() - 60000 }, platformTable: null, ours: null, study: { status: 'off', url: null, text: 'Solver study is not running.' } })
+      check: { state: 'idle', length: null, progress: 0, text: 'The quick test takes about 2 minutes, the long test about 33 minutes, the longest one a little more than 4 hours.', result: null, unfinished: null }, diagnostics: DIAGNOSTICS.map((d) => ({ ...d })), fileState: { ...FILES_OK, at: Date.now() - 60000 }, platformTable: null, ours: null, study: { status: 'off', url: null, text: 'Solver study is not running.' } })
     this.noise = new EM.RNG(this.seed)
     this.changed()
   }
@@ -479,6 +479,10 @@ class Fixture {
       'check-paused': () => { play(); this.pause(); test() },
       'check-done': () => { this.warmUp(60); this.check = { state: 'done', length: 'quick', progress: 1, ...checkResult() } },
       'check-problem': () => { this.warmUp(60); this.check = { state: 'done', length: 'long', progress: 1, ...checkResult(true) } },
+      'check-hours': () => { this.warmUp(30); test(); this.check = { ...this.check, length: 'hours', progress: 0.31, text: 'Step 8 of 8: playing 10 tables at full speed (Cash game, 6 players, 100 BB, with a rake), 2 hours 46 minutes left.' } },
+      'check-hours-done': () => { this.warmUp(60); this.check = { state: 'done', length: 'hours', progress: 1, unfinished: null, ...checkResult(false, true) } },
+      'check-unfinished': () => { this.warmUp(30); this.check = { ...this.check, unfinished: UNFINISHED } },
+      'check-unfinished-old': () => { this.warmUp(30); this.check = { ...this.check, unfinished: { ...UNFINISHED, canGoOn: false, text: 'The test of 4 hours is not finished. Measured so far: 74 minutes. The program was closed. It was begun with another version of the program, so it cannot go on.' } } },
       'check-cancelled': () => { this.warmUp(30); this.check = { state: 'cancelled', length: 'long', progress: 0, text: 'You cancelled the test. No report was saved.', result: null } },
       'study-starting': () => { this.warmUp(20); this.study = { status: 'starting', url: null, text: 'Solver study is starting…' } },
       'study-running': () => { this.warmUp(20); this.study = { status: 'running', url: this.studyUrl, text: 'Solver study is running. Large calculations use up to half of the processor and can slow down tables that are playing.' } },
@@ -602,8 +606,9 @@ class Fixture {
         case 'POST /api/table/hold': this.hold(data.table); break
         case 'POST /api/table/release': this.release(data.table); break
         case 'POST /api/settings': this.showCards = data.showCards; this.changed(); break
-        case 'POST /api/check/run': this.runCheck(data.length); break
-        case 'POST /api/check/cancel': clearInterval(this.checkTimer); this.check = { ...this.check, state: 'cancelled', progress: 0, text: 'You cancelled the test. No report was saved.' }; this.changed(); break
+        case 'POST /api/check/run': this.runCheck(data.length, data.goOn === true); break
+        case 'POST /api/check/cancel': clearInterval(this.checkTimer); this.check = this.check.length === 'hours' ? { ...this.check, state: 'cancelled', progress: 0, text: 'You cancelled the test. What was measured until then is kept.', unfinished: UNFINISHED } : { ...this.check, state: 'cancelled', progress: 0, text: 'You cancelled the test. No report was saved.' }; this.changed(); break
+        case 'POST /api/check/end': if (!this.check.unfinished) throw new UserError('no-test', 'There is no test that could be ended.'); this.check = { state: 'done', length: 'hours', progress: 1, unfinished: null, ...checkResult(false, true) }; this.changed(); break
         case 'POST /api/diagnostics/run': this.diagnostics = this.diagnostics.map((d) => ({ ...d, status: 'running', text: 'Checking' })); this.changed(); setTimeout(() => { this.diagnostics = DIAGNOSTICS.map((d) => ({ ...d })); this.changed() }, 500); break
         case 'POST /api/files/check': case 'POST /api/files/repair': this.fileState = { ...this.fileState, state: name.endsWith('repair') ? 'repairing' : 'checking', text: 'Checking the program files' }; this.changed(); setTimeout(() => { this.fileState = { ...FILES_OK, at: Date.now() }; this.changed() }, 500); break
         case 'POST /api/open': break
@@ -618,12 +623,13 @@ class Fixture {
     } catch (e) { if (!(e instanceof UserError)) throw e; json(409, { ok: false, code: e.code, message: e.message }) }
   }
 
-  runCheck(length) {
-    if (!['quick', 'long'].includes(length)) throw new UserError('bad-setting', 'Choose the quick or the long test.')
+  runCheck(length, goOn) {
+    if (!['quick', 'long', 'hours'].includes(length)) throw new UserError('bad-setting', 'Choose one of the three tests.')
     this.onlyOne()
+    const { unfinished = null } = this.check; if (length === 'hours' && !goOn !== !unfinished) throw goOn ? new UserError('no-test', 'There is no test that can go on. Start a new one.') : new UserError('test-unfinished', 'A test of this length is not finished yet. Go on with it, or end it first.')
     if (this.playing) throw new UserError('session-playing', 'Tables are playing in the simulator. Press Pause or Stop there first.')
-    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null }; this.testTiming = { ...new Timing().view(), over: 0 }; this.changed()
-    this.checkTimer = setInterval(() => { const p = Math.min(1, this.check.progress + 0.25); this.check = p >= 1 ? { state: 'done', length, progress: 1, ...checkResult() } : { ...this.check, progress: p, text: 'Step 3 of 7: playing 2 tables at full speed, 5 seconds left.' }; if (p >= 1) clearInterval(this.checkTimer); this.changed() }, 250)
+    this.check = { state: 'running', length, progress: 0, text: 'Step 1 of 7: checking the solver.', result: null, unfinished: length === 'hours' ? null : unfinished }; this.testTiming = { ...new Timing().view(), over: 0 }; this.changed()
+    this.checkTimer = setInterval(() => { const p = Math.min(1, this.check.progress + 0.25); this.check = p >= 1 ? { state: 'done', length, progress: 1, unfinished: this.check.unfinished, ...checkResult(false, length === 'hours') } : { ...this.check, progress: p, text: 'Step 3 of 7: playing 2 tables at full speed, 5 seconds left.' }; if (p >= 1) clearInterval(this.checkTimer); this.changed() }, 250)
   }
 
   stats() {
@@ -640,13 +646,24 @@ class Fixture {
 /** A saved game as the list shows it. */
 function savedGame(c, hands, savedAt) { return { savedAt, mode: c.mode, tables: c.tables, seats: c.seats, hands, text: (c.mode === 'tournament' ? 'Tournament' : 'Cash game') + ', ' + plural(c.tables, 'table') + ', ' + c.seats + ' players' + (c.tables > 1 ? ' each' : '') + ', ' + hands.toLocaleString('en-US') + (hands === 1 ? ' hand' : ' hands') + ' played', config: c } }
 
-/** { text, result } of a finished test, with the same fields as the app. problem: a slow PC, long test. */
-function checkResult(problem = false) {
+/** The test of four hours that was interrupted, as the app tells it. */
+const UNFINISHED = { minutes: 74, of: 240, canGoOn: true, text: 'The test of 4 hours is not finished. Measured so far: 74 minutes. The program or the PC ended without warning. It can go on where it stopped.' }
+/** What the test of four hours has measured, with the same fields as the app. */
+const HOURS = { tables: 10, minutes: 240, wantedMinutes: 240, hands: 128420, decisions: 1043117, tournaments: 812, median: 117, average: 131.4, p95: 236, p99: 341, max: 1391.2, late: 12, inTimePercent: 99.998, refused: 0, retries: 12, held: 0, recovered: 0, solverGone: 0, stoodStill: 0, unexpectedEnds: 0, wrong: { twice: 0, old: 0, table: 0, rules: 0 },
+  tried: [['pause and go on', 24], ['one table on hold and back', 24], ['emergency stop, reset and go on', 24], ['stop and go on with the saved game', 24]].map(([what, well]) => ({ what, well, not: 0 })), processor: { average: 58, highest: 97 }, memoryOfPc: { average: 31, highest: 33 }, graphicsCard: { average: 3, highest: 9 }, memoryOfProgram: { minutes: 166, firstThirdMB: 141.5, lastThirdMB: 152.2, allowedMB: 240.9, highestMB: 171, ok: true },
+  interruptions: [{ from: 1798220000000, ms: 6720000, why: 'You cancelled the test.' }], notes: [], games: [{ name: 'Practice hands, 8 players, 25 BB', ms: 1800000, hands: 16120, decisions: 131004, late: 1, minutes: 30 }], ok: true, complete: true, trouble: [] }
+
+/** { text, result } of a finished test, with the same fields as the app. problem: a slow PC, long test. hours: the test of four hours. */
+function checkResult(problem = false, hours = false) {
   const GOOD = 'Every action was correct and in time.', SLOW = 'Too many decisions took longer than 1.5 seconds.', load = { memory: 31, memoryMax: 32, gpu: 3, gpuMax: 6, appMB: 170, appMBMax: 181, rulesCheck: null, events: {} }
   const row = (tables, p50, p95, max, cpu, bad, more) => ({ tables, ok: !bad, status: bad ? 'failed' : 'passed', text: bad || GOOD, code: bad ? 'slow' : null, seconds: 12.1, hands: tables * 7, decisions: Math.round(tables * 12100 / p50), confirmed: Math.round(tables * 12100 / p50), late: bad ? 31 : 0, refused: 0, retries: bad ? 31 : 0, held: 0, decisionsPerSecond: Math.round(tables * 1000 / p50), p50, p95, max, cpu, cpuMax: Math.min(100, cpu + 9), ...load, endurance: false, ...more })
   const rows = !problem ? [row(1, 71, 104, 131, 9), row(2, 74, 118, 152, 14), row(4, 82, 141, 197, 27), row(6, 91, 166, 244, 38), row(8, 104, 201, 288, 49), row(10, 117, 236, 341, 58)]
     : [row(1, 310, 480, 702, 41), row(2, 420, 690, 1010, 74), row(4, 760, 1180, 1433, 98), row(6, 1120, 1498, 1499, 100, SLOW), row(8, 1290, 1499, 1500, 100, 'Table 3 was stopped because the solver was too slow three times in a row.'), { tables: 10, ok: false, status: 'not-played', text: 'Not played, because 8 tables could not be opened.', endurance: false }, row(4, 771, 1204, 1496, 97, null, { seconds: 1800.4, endurance: true })]
   const text = problem ? 'This PC plays up to 4 tables well at full speed. With 6 tables there was a problem: ' + SLOW + ' 4 tables also went well for 30 minutes.' : 'Passed. This PC plays 10 tables at full speed without problems.'
+  if (hours) {
+    const words = text + ' 10 tables also went well for 4 hours.', { median, p95, max, hands, decisions, late } = HOURS
+    return { text: words, result: { ok: true, text: words, recommended: 10, test: 'hours', solverStudyOpen: false, rows: [...rows, { ...row(10, median, p95, max, 58, null, { seconds: 14400, hands, decisions, confirmed: decisions, late, retries: late, endurance: true }), text: 'Every action was correct, and 99.998 % of the answers came in time.' }], hours: HOURS, file: 'pc-test-fixture.json' } }
+  }
   return { text, result: { ok: !problem, text, recommended: problem ? 4 : 10, test: problem ? 'long' : 'quick', solverStudyOpen: false, rows, file: 'pc-test-fixture.json' } }
 }
 
