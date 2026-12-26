@@ -2,11 +2,41 @@
 // The study library of the stand-in for the app (fixture.js): the addresses of docs/design-6.14.md 3.4. The hands were played by the stand-in
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
-const { UserError } = require('../../app/service/errors.js')
+const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
 const hex = (n) => (n >>> 0).toString(16).padStart(8, '0'), mixed = (n) => Math.imul(n ^ (n >>> 15), 0x9e3779b1) >>> 0, two = (x) => Math.round(x * 100) / 100
 const small = (text) => text[0].toLowerCase() + text.slice(1), plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), no = (code, text) => { throw new UserError(code, text) }
+
+// ---- hands and ranges: a small reader and writer of its own, for the usual texts (the real one is app/service/library/ranges.js)
+
+const RANKS = '23456789TJQKA', PAIRS = [], KINDS = Array.from({ length: 169 }, () => []); for (let x = 1; x < 52; x++) for (let y = 0; y < x; y++) { const a = Math.max(x >> 2, y >> 2), b = Math.min(x >> 2, y >> 2); KINDS[a === b || (x & 3) === (y & 3) ? a * 13 + b : b * 13 + a].push(PAIRS.length); PAIRS.push([x, y]) }
+const kindName = (h) => { const a = Math.floor(h / 13), b = h % 13; return RANKS[Math.max(a, b)] + RANKS[Math.min(a, b)] + (a === b ? '' : a > b ? 's' : 'o') }, cardOf = (t) => RANKS.indexOf(t[0].toUpperCase()) * 4 + 'cdhs'.indexOf(t[1].toLowerCase()), numberOf = (h, l, s) => (h === l || s === 's' ? h * 13 + l : l * 13 + h), cut = (x) => Math.round(x * 1000) / 1000
+/** Text -> { weights, classes, text, hands, percent } */
+function readRange(text) {
+  const weights = Array(1326).fill(0), bad = (piece, why) => no('bad-range', '"' + piece + '" ' + why), of = (c) => RANKS.indexOf(c.toUpperCase())
+  for (const [i, piece] of text.split(/[\s,;]+/).filter(Boolean).entries()) {
+    const [what, given] = piece.split(':'), weight = given === undefined ? 1 : parseFloat(given) / (given.endsWith('%') ? 100 : 1), at = '(piece ' + (i + 1) + ') '; let combos
+    if (!(weight >= 0 && weight <= 1)) bad(piece, at + 'has a wrong weight. Write a number from 0 to 1 behind the colon, like AKs:0.5, or a percentage, like AKs:50%.')
+    const two = /^([2-9tjqka][cdhs])([2-9tjqka][cdhs])$/i.exec(what), part = /^(\d+)%$/.exec(what), one = /^([2-9tjqka])([2-9tjqka])([so]?)(\+|-([2-9tjqka])([2-9tjqka])[so]?)?$/i.exec(what)
+    if (what === 'random') combos = PAIRS.map((_, c) => c)
+    else if (part) combos = Array.from({ length: 169 }, (_, h) => h).sort((a, b) => Math.floor(b / 13) + b % 13 + (b % 14 ? 0 : 9) - Math.floor(a / 13) - a % 13 - (a % 14 ? 0 : 9)).flatMap((h) => KINDS[h]).slice(0, Math.round(part[1] * 13.26))
+    else if (two) { const [x, y] = [cardOf(two[1]), cardOf(two[2])].sort((a, b) => b - a); combos = [x * (x - 1) / 2 + y] } else if (one) {
+      const high = Math.max(of(one[1]), of(one[2])), low = Math.min(of(one[1]), of(one[2])), end = one[5] ? Math.min(of(one[5]), of(one[6])) : low, list = []; if (high === low) for (let r = one[4] === '+' ? 12 : high; r >= end; r--) list.push([r, r]); else for (let l = one[4] === '+' ? high - 1 : low; l >= end; l--) list.push([high, l])
+      combos = list.flatMap(([h, l]) => (h === l ? [''] : one[3] ? [one[3].toLowerCase()] : ['s', 'o']).flatMap((s) => KINDS[numberOf(h, l, s || 's')]))
+    } else bad(piece, at + 'is no hand. Write hands like QQ+, AKs, AJo+, A5s-A2s, 76s-54s, AhKd or 30%, with commas between them.')
+    for (const c of combos) weights[c] = cut(weight)
+  }
+  const hands = weights.reduce((a, b) => a + b, 0); return { weights, classes: KINDS.map((list) => cut(list.reduce((n, c) => n + weights[c], 0) / list.length)), text: writeRange(weights), hands: cut(hands), percent: Math.round(hands / 13.26 * 10) / 10 }
+}
+function writeRange(weights) {
+  const out = [], single = [], add = (what, w) => { if (w) out.push(what + (w === 1 ? '' : ':' + w)) }, of = KINDS.map((list) => { if (list.every((c) => weights[c] === weights[list[0]])) return weights[list[0]]; for (const c of list) if (weights[c]) single.push([PAIRS[c].map((x) => RANKS[x >> 2] + 'cdhs'[x & 3]).join(''), weights[c]]); return 0 })
+  if (of.every((w) => w === 1)) return 'random'
+  const runs = (line) => { for (let i = 0, j; i < line.length; i = j) { for (j = i + 1; j < line.length && of[line[j]] === of[line[i]];) j++; const [a, b] = [kindName(line[i]), kindName(line[j - 1])]; add(j === i + 1 ? a : i ? a + '-' + b : b + '+', of[line[i]]) } }
+  runs(Array.from({ length: 13 }, (_, i) => (12 - i) * 14)); for (const s of ['s', 'o']) for (let h = 12; h > 0; h--) runs(Array.from({ length: h }, (_, i) => numberOf(h, h - 1 - i, s)))
+  for (const [what, w] of single) add(what, w); return out.join(', ')
+}
+const EXAMPLES = [['All pairs', '22+'], ['A careful first raise', '88+, ATs+, KQs, AJo+, KQo'], ['Strong hands and some bluffs', 'JJ+, AQs+, AKo, A5s-A2s:0.5, 76s:0.25']].map(([name, text], i) => { const r = readRange(text); return { id: 'ready-' + (i + 1), name, text: r.text, percent: r.percent, ready: true } })
 
 /** What a hand is found by. Only the simple marks: [id, name, group] */
 function marksOf(h) {
@@ -17,9 +47,9 @@ function marksOf(h) {
 
 class Library {
   /** played(options): hands with their decisions as a session of the stand-in has them; frames: the replay of a hand; shown: a decision in the form of the state. */
-  constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.clear() }
+  constructor(owner, { played, frames, shown }) { Object.assign(this, { owner, played, framesOf: frames, shown }); this.training = new Training(this); this.clear() }
 
-  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false }) }
+  clear() { clearInterval(this.timer); Object.assign(this, { hands: [], calculations: [], results: new Map(), broken: new Map(), rev: 1, number: 0, job: null, waiting: [], last: null, problem: null, pace: 0, refuse: {}, prize: false, unclear: null, missing: null, slow: false, ranges: [] }); this.training.clear() }
   changed() { this.rev++; this.owner.changed() }
   get marks() { const all = new Map(); for (const h of this.hands) for (const [id, name, group] of marksOf(h)) { const m = all.get(id) || { id, name, group, hands: 0 }; m.hands++; all.set(id, m) } return [...all.values()].sort((a, b) => a.group.localeCompare(b.group) || b.hands - a.hands) }
   view() { const { job, last } = this; return { hands: this.hands.length, calculations: this.calculations.length, rev: this.rev, job: job && { id: job.id, what: job.what, text: job.text, progress: job.progress, cancel: !job.ending, waiting: this.waiting.length }, last, problem: this.problem } }
@@ -67,7 +97,7 @@ class Library {
     const frames = this.frames(h)
     return h.actions.map((a, step) => {
       const f = frames.filter((x) => x.actions.length === step && x.status !== 'result').pop(), s = f.seats[a.seat], fresh = f.street !== a.street, top = fresh ? 0 : Math.max(...f.seats.map((x) => x.bet)), bet = fresh ? 0 : s.bet, all = s.stack + bet
-      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, paid: a.paid, allIn: a.allIn, pot: f.pot, toCall: Math.min(top - bet, s.stack), currentBet: top, bet, stack: s.stack, players: f.seats.filter((x) => !x.out && !x.folded).length, legal: { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
+      return { step, seat: a.seat, position: a.position, street: a.street, type: a.type, amount: a.amount, paid: a.paid, allIn: a.allIn, pot: f.pot, toCall: Math.min(top - bet, s.stack), currentBet: top, bet, stack: s.stack, players: f.seats.filter((x) => !x.out && !x.folded).length, legal: h.legal?.[step] || { canCheck: top === bet, callAmount: Math.min(top - bet, s.stack), canRaise: all > top, minRaiseTo: Math.min(all, Math.max(2 * top, top + h.bb)), maxRaiseTo: all } }
     })
   }
 
@@ -118,6 +148,32 @@ class Library {
   decision(h, step, version = '5.41', also = []) { const from = { hand: h.id, step }; return this.result('answer', { effort: 3, also, ...from }, { versions: [version], ...from, bb: h.bb, here: this.here(h, step), answers: [this.think(h, step, version, also)], notes: [] }) }
   comparison(h, step) { const from = { hand: h.id, step }; return this.result('compare', from, { ...from, bb: h.bb, ...this.compare(h, step) }) }
 
+  // ---- places in a hand: charts and the strategy for all hands (library-spots.js)
+
+  /** The place of a request: { spot }, or { id, step } for a decision of a hand; then the fields of spot take the place of those of the hand. */
+  place({ spot, id, step }) {
+    if (!id) return play(spot); const h = this.find(id), d = this.steps(h)[step] || no('no-step', 'This hand has no such step.'), own = h.players.find((p) => p.seat === d.seat).cards, name = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3], stacks = Array(8).fill(0); for (const p of h.players) stacks[p.seat] = p.before
+    return play({ kind: h.kind, sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType, dealer: h.dealer, stacks, hero: d.seat, cards: own ? own.map(name).join('') : null, board: h.board.slice(0, { preflop: 0, flop: 3, turn: 4, river: 5 }[d.street]).map(name).join(''), actions: h.actions.slice(0, step), ...spot })
+  }
+  node(b) {
+    const at = this.place(b), { here, spot } = at, version = b.version || '5.41', two = here.players.filter((p) => !p.folded).length === 2, solved = !!b.solved && here.street === 'river' && two && version === '5.41', given = {}, notes = []; if (here.status !== 'betting') no(here.missing ? 'needs-board' : 'hand-over', here.words)
+    for (const [seat, text] of Object.entries(spot.ranges)) { const p = here.players.find((x) => x.seat === Number(seat)); if (p.seat === here.actor) no('own-range', 'You gave hands to ' + p.position + ', who has to act here. That is possible only for the other players.'); if (p.folded) no('folded', p.position + ' has folded. Take the hands of this player out.'); given[seat] = readRange(text).weights }
+    if (version === '5.40') notes.push('What the players can hold comes from solver 5.41.'); const strategy = strategyOf(at, { version, solved, values: !!b.values && here.street === 'preflop' && version === '5.41', given, build: BUILD[version] }); if (strategy.unlearned) notes.push(strategy.unlearned + ' hands that ' + here.position + ' can hold here were never learned.')
+    return this.result('node', { solved, values: !!b.values, ...(b.id ? { hand: b.id, step: b.step } : {}) }, { versions: [version], bb: spot.bb, spot, here, strategy, notes })
+  }
+  chart(q) {
+    const at = chartSpot(q), { spot, here } = at, version = q.version || '5.41', push = /(^|, )push$/.test(q.facing), said = here.history.filter((a) => a.type !== 'fold').map((a) => a.words).join(', '), words = here.position + ': ' + (said || 'everybody before has folded') + (push ? ', only all-in or fold' : '') + ' (' + q.players + ' players, ' + Number(q.depthBB) + ' BB)'
+    let strategy = strategyOf(at, { version, build: BUILD[version] }), notes = version === '5.40' ? ['What the players can hold comes from solver 5.41.'] : version === '5.39' ? ['5.39 does not know what has happened in the hand. It sees only cards, chips and the pot.'] : []
+    if (version === '5.39') strategy = { ...strategy, method: 'played', ranges: null, players: [] }; else if (strategy.unlearned) { const played = strategy.shares[0].flatMap((x, h) => (x < 0 ? [h] : [])); strategy = { ...strategy, unlearned: 0, played, shares: strategy.shares.map((r, k) => r.map((x) => (x < 0 ? (k ? 0 : 1000) : x))) }; notes.push(played.length + ' starting hands were never learned by 5.41 in this situation. For them the best move was found by playing the hand out, which is less certain.') }
+    return this.result('chart', { ...q, players: Number(q.players), depthBB: Number(q.depthBB), version }, { versions: [version], bb: spot.bb, spot, here, strategy, notes, words })
+  }
+  /** One hand at a place that was built step by step, every choice with its value. */
+  single(b) {
+    const at = play(b.spot), { spot, here } = at, two = spot.cards?.match(/../g).map((c) => '23456789TJQKA'.indexOf(c[0]) * 4 + 'cdhs'.indexOf(c[1])).sort((x, y) => y - x) || no('needs-cards', 'The cards of ' + here.position + ' are missing. Choose two cards.'), i = here.street === 'preflop' ? COMBOS.find(([x, y]) => x === two[0] && y === two[1])[2] : two[0] * (two[0] - 1) / 2 + two[1]
+    const s = strategyOf(at, { version: b.version, values: true }), list = s.choices.map((c, k) => ({ type: c.type, amount: c.amount, ev: s.values[k][i] ?? 0, noise: 0.08, share: Math.max(0, s.shares[k][i]) / 10, learned: null })), best = list.reduce((x, y) => (y.ev > x.ev ? y : x)), main = list.reduce((x, y) => (y.share > x.share ? y : x)); best.best = true; best.noise = 0; main.main = main.chosen = true
+    return this.result('answer', { effort: b.effort, also: [] }, { versions: [b.version], bb: spot.bb, spot, here, answers: [{ version: b.version, build: BUILD[b.version], mode: b.version, method: 'played', samples: 65536, gap: 0, learned: true, unknown: 0, evUnit: 'bb', ms: 260, bb: spot.bb, type: main.type, amount: main.amount, ev: main.ev, adapted: [], choices: list, assumed: s.players.filter((p) => p.seat !== here.actor).map((p) => ({ ...p, likely: ['AA', 'KK'], cells: Array(169).fill(50) })) }], notes: [] })
+  }
+
   // ---- calculations that take their time: one at a time, the others wait
 
   add(what, text, run) {
@@ -134,7 +190,7 @@ class Library {
   // ---- the addresses
 
   answer(name, q, b) {
-    if (this.refuse[name]) no('refused', this.refuse[name])
+    if (this.refuse[name]) no('refused', this.refuse[name]); if (/library\/(scenario|training|progress)/.test(name)) return this.training.answer(name, q, b) ?? null
     switch (name) {
       case 'GET /api/library': { const tags = new Map(), number = (key) => Object.fromEntries([...new Set(this.hands.map((h) => h[key]))].map((v) => [v, this.hands.filter((h) => h[key] === v).length])); for (const h of this.hands) for (const t of h.tags) tags.set(t, (tags.get(t) || 0) + 1)
         return { counts: { hands: this.hands.length, reviewed: this.hands.filter((h) => h.review).length, star: this.hands.filter((h) => h.star).length, calculations: this.calculations.length, kind: number('kind'), origin: number('origin') }, tags: [...tags].map(([id, hands]) => ({ id, hands })), marks: this.marks, limits: { hands: 20000, calculations: 2000 } } }
@@ -149,7 +205,11 @@ class Library {
         return this.add('review', list.length === 1 ? 'Reviewing a hand' : 'Reviewing ' + plural(list.length, 'hand'), (id) => { for (const h of list) one(h); this.results.set(id, { what: 'review', words: plural(done.length, 'hand') + ' reviewed' + (skipped.length ? ', ' + skipped.length + ' left out' : '') + '.', at: Date.now(), versions: [b.version || '5.41'], ask: b, hands: done, skipped }) })
       }
       case 'POST /api/library/compare': { const h = this.find(b.id); this.think(h, b.step); return this.add('compare', 'Comparing the versions of the solver', (id) => this.results.set(id, this.comparison(h, b.step))) }
-      case 'POST /api/library/answer': { const c = this.decision(this.find(b.id), b.step, b.version, b.also); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } }
+      case 'POST /api/library/spot': return this.place(b)
+      case 'POST /api/library/node': { const c = this.node(b); return { calculation: c.id, ...c, kept: false } }
+      case 'GET /api/library/chart/options': return chartOptions(Object.fromEntries(q))
+      case 'GET /api/library/chart': { const o = Object.fromEntries(q), run = () => { const c = this.chart(o); return { calculation: c.id, ...c, kept: false } }; if (o.version !== '5.39' && !/push/.test(o.facing)) return run(); chartSpot(o); return this.add('chart', 'Making the chart for ' + o.position, (id) => this.results.set(id, { ...run(), id })) }
+      case 'POST /api/library/answer': if (!b.id) { const c = this.single(b); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } } else { const c = this.decision(this.find(b.id), b.step, b.version, b.also); return { calculation: c.id, ...c, kept: false, answer: c.answers[0] } }
       case 'GET /api/library/calculations': return { calculations: this.calculations.map(({ id, what, title, note = '', words, at, versions, build, hand, step, bb }) => ({ id, what, title, note, words, at, versions, build, hand, step, bb })) }
       case 'GET /api/library/calculation': {
         const id = q.get('id'), waits = this.job?.id === id ? 'running' : this.waiting.some((j) => j.id === id) ? 'waiting' : null; if (waits) return { id, job: { state: waits, text: '', progress: 0 } }
@@ -157,6 +217,13 @@ class Library {
       }
       case 'POST /api/library/calculation/keep': { const c = this.results.get(b.id) || this.calculations.find((x) => x.id === b.id) || no('no-calculation', 'This calculation is not there any more. Please calculate it again, then keep it.'); this.calculations = [{ ...c, title: b.title || c.title, note: b.note || '' }, ...this.calculations.filter((x) => x.id !== c.id)]; this.changed(); return { id: c.id } }
       case 'POST /api/library/calculation/delete': { const had = this.calculations.length; this.calculations = this.calculations.filter((c) => c.id !== b.id); this.changed(); return { deleted: had - this.calculations.length } }
+      case 'GET /api/library/ranges': return { ranges: [...this.ranges.slice().sort((a, b) => a.name.localeCompare(b.name)), ...EXAMPLES] }
+      case 'POST /api/library/range/read': return readRange(b.text)
+      case 'POST /api/library/range/save': {
+        const title = b.name.replace(/\s+/g, ' ').trim(), same = (r) => r.name.toLowerCase() === title.toLowerCase(); if (!title) no('no-name', 'Give this range a name.'); if (EXAMPLES.some(same)) no('ready-name', 'An example of the app has this name. Choose another one.')
+        const r = readRange(b.text), old = this.ranges.find(same), range = { id: old ? old.id : hex(mixed(++this.number * 53)), name: title, text: r.text, percent: r.percent, at: Date.now() }; if (!r.hands) no('bad-range', 'This range has no hands. Write hands like QQ+, AKs, AJo+, A5s-A2s, 76s-54s, AhKd or 30%, with commas between them.'); this.ranges = [...this.ranges.filter((x) => x !== old), range]; this.changed(); return { ...range, replaced: !!old }
+      }
+      case 'POST /api/library/range/delete': { const had = this.ranges.length; this.ranges = this.ranges.filter((r) => r.id !== b.id); this.changed(); return { deleted: had - this.ranges.length } }
       case 'POST /api/library/job/cancel': { const there = this.job?.id === b.id || this.waiting.some((j) => j.id === b.id); if (this.job?.id === b.id) { if (this.slow) Object.assign(this.job, { text: 'Cancelling', ending: true }), this.owner.changed(); else this.over(false, 'Cancelled: ' + small(this.job.title) + '.', true) } else this.waiting = this.waiting.filter((j) => j.id !== b.id); return { cancelled: there } }
     }
     return null
@@ -178,4 +245,4 @@ const until = async (f) => { for (const end = Date.now() + 15000; !f(); await ne
 /** Waits until the page "Study library" has written nothing for a moment, so that everything it has asked for has arrived, also on a slow machine. */
 const still = (d) => d.page.evaluate(() => new Promise((r) => { let timer; const done = () => { watch.disconnect(); r() }, again = () => { clearTimeout(timer); timer = setTimeout(done, 400) }, watch = new MutationObserver(again); watch.observe(document.querySelector('#p-library'), { subtree: true, childList: true, attributes: true, characterData: true }); again() }))
 
-module.exports = { Library, marksOf, until, still }
+module.exports = { Library, marksOf, readRange, until, still }
