@@ -61,4 +61,4 @@ function total(list) {
     worst: list.filter((x) => grave(x) > 1).reduce((a, x) => !a || grave(x) > grave(a) || (grave(x) === grave(a) && x.lossBB > a.lossBB) ? x : a, null) }
 }
 
-module.exports = { WORDS, TITLE, judge, total, bestOf, mainOf, prizeModel, chipValue, doing }
+module.exports = { WORDS, TITLE, LIMITS, judge, total, bestOf, mainOf, prizeModel, chipValue, doing }

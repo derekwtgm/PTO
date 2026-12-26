@@ -98,7 +98,7 @@ test('a user with more chips goes all-in: that is the all-in the solver consider
   }
   s.stop(); clean(game); let met = 0
   for (const { hand, amount, most, hint } of mine) {
-    const review = reviews.get(hand).find((n) => n.amount === amount), yours = review.choices.find((c) => c.yours), listed = hint.choices.some((c) => c.type === 'raise' && c.amount === most)
+    const review = reviews.get(hand).find((n) => n.amount === amount), yours = review.choices.find((c) => c.yours), listed = hint.choices.some((c) => c.type === 'raise' && c.amount >= most)      // the smallest raise that is allowed can already be more than the other one has
     if (listed) { met++; assert.equal(yours.allIn, true); sameBet(yours, hint, review); assert.equal(history.decisions.find((d) => d.hand === hand && d.amount === amount).choices.some((c) => c.also), false) } else assert.equal(yours.also, true)
   }
   assert.ok(met >= 3, 'only ' + met + ' of ' + mine.length)

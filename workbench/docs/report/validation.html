@@ -16,12 +16,12 @@
   <p>There are two kinds of results in this report, and they mean very different things.</p>
   <ul>
     <li><b>Known answers.</b> Where the right result is known, or can be counted in a second, independent way, the solver has to hit it. Sections 2 to 7 and 9 to 12 are of this kind. They can pass or fail.</li>
-    <li><b>Measurements.</b> For the whole game no exact solution is known, for more than two players there is not even a safe way to prove that a strategy is good. What can be measured is how much a player could still win against the learned strategy who knows it completely and searches for its mistakes. Section 8 does that. The number found is a <b>lower limit</b>: somebody who searches longer finds more.</li>
+    <li><b>Measurements.</b> For the whole game no exact solution is known, for more than two players there is not even a safe way to prove that a strategy is good. What can be measured is how much a player could still win against the learned strategy who knows it completely and searches for its mistakes. Section 8 does that. The number found is a <b>lower limit</b>: somebody who searches longer, or with more bet sizes, finds more.</li>
   </ul>
   <p>So nothing here says that the solver plays perfectly. It does not. [[best.words]]</p>
   <p class="caption">All checks at a glance</p>
   [[table.summary]]
-  <p>All checks ran on a computer with Linux, with the strategy file that is shipped (its checksum begins with [[data.sha]]). You can repeat them with the source code: <code>node tests/solver/validation.js</code>.</p>
+  <p>All checks ran on a computer with Linux, with the strategy file that is shipped (its checksum begins with [[data.sha]]). You can repeat them with the source code on a computer with Linux and the compiler g++: <code>node tests/solver/validation.js live541.dat live540.dat result.json</code>, with the program <code>mwcli</code> beside <code>live540.dat</code>. It takes about an hour and a half.</p>
 </section>
 
 <section>
@@ -40,7 +40,7 @@
 
 <section>
   <h2>The steps of the calculation at the table</h2>
-  <p>At a decision the solver first works out which hands the others can hold after everything that has happened. Then it deals such hands, plays them to the end with the learned strategy, and takes the averages. On the river between two players it solves the rest of the hand instead. Each step was compared with a count that does without it: whole hands are played from the deal on, and only those count in which everybody has done what happened here.</p>
+  <p>At a decision the solver first works out which hands the others can hold after everything that has happened. Then it deals such hands, plays them to the end with the learned strategy, and takes the averages. On the river between two players it solves the rest of the hand instead. The first three rows were compared with a count that does without this calculation: everybody is dealt cards, and each deal counts as much as it is likely that all would have done what happened here. For the other rows there is no such count. They were compared with many other draws of cards, or with a longer and fuller calculation of the solver itself. They show whether it says honestly how sure it is, not whether its picture of the others is right.</p>
   [[table.steps]]
   <p>A difference of up to two standard errors is chance in 95 of 100 cases. The solver treats the hands of players who have folded as independent of each other, which is not quite true; that is why a small difference stays there. On solved rivers the told error is not a chance error but what still changed near the end of the calculation, so it is a rule of thumb and not a guarantee.</p>
 </section>
@@ -49,6 +49,7 @@
   <h2>Prize money</h2>
   <p>In a tournament a chip is not worth the same to everybody. The solver uses the usual model (ICM): the chance to finish first is the share of all chips, then the same among the others for the second place, and so on. For a table of up to eight players it calculates this exactly. For players at other tables it uses a faster method, because thousands of players cannot be put into all possible orders.</p>
   [[table.prizes]]
+  <p>[[prizes.tiny]]</p>
 </section>
 
 <section>
@@ -67,12 +68,14 @@
 <section>
   <h2>The whole game: how much can still be won</h2>
   <p>Here a second learning program plays against the finished strategy, which does not change any more, and searches for the best answer to it. What it wins is a lower limit for what a perfect opponent would win. The same search was done against the strategy of the earlier version 5.40. <b>These numbers are about the learned strategy alone, without the calculation at the table and without adjusting to the opponent.</b></p>
+  <p>The search uses the same groups of hands and situations and the same bet sizes as 5.41. So it cannot find the mistakes that come from these, and 5.41 certainly has some. Against 5.40, which has others, it can. The two columns show that this search finds much less against 5.41, not by how much 5.41 is better. What happens when they play against each other stands in the comparison report.</p>
   [[table.best]]
   <p>A negative number means that the search found nothing that wins: the strategy may still have mistakes, but this search was too short to find them.</p>
   <p class="caption">While it learned: what could still be won, two players with 25 big blinds</p>
+  <p>Measured each time with everything that had been learned until then. The shipped file keeps a fifth of the situations; the others borrow the answers of a similar one. When the size of the file was decided, after 205 minutes, that made no difference larger than chance.</p>
   [[chart.curve]]
   <p>[[curve.words]]</p>
-  <p class="caption">The same search after the first and after the last part of the learning, at every kind of table where it was measured</p>
+  <p class="caption">The same search at every kind of table where it was measured, [[curve.when]]</p>
   [[table.curve]]
 </section>
 
@@ -82,7 +85,7 @@
   [[table.alarms]]
   <p>How many hands it took until the solver began to adjust to a player with a habit (the middle one of [[recognise.sessions]] sessions; six players with 50 big blinds, two players with 25):</p>
   [[table.noticed]]
-  <p>The player who "gives up a little more often" is the hardest one: they follow the learned strategy, but give up with most hands that are no clear case. In all that is a tenth to a quarter more often. The solver notices them late, or not at all within 300 hands, and plays its learned strategy against them until then.</p>
+  <p>The player who "gives up a little more often" is the hardest one: they follow the learned strategy, but give up with most hands that are no clear case. In all that is a tenth to a quarter more often. The solver notices them late, or not at all, and then plays its learned strategy against them. [[timid.words]]</p>
 </section>
 
 <section>
@@ -92,9 +95,10 @@
 
 <section>
   <h2>Every position before the flop</h2>
-  <p>The learned strategy was asked in [[positions.asked]] situations: every position at tables of 8, 6, 3 and 2 players, with 3 to 300 big blinds, and the big blind against a raise and against a call of every other position. Three kinds of contradictions would be faults: aces that are given up, a big blind that gives up although it costs nothing to stay, and a later position that opens clearly fewer hands than the one before it. [[positions.faults]]</p>
+  <p>The learned strategy was asked in [[positions.asked]] situations: every position at tables of 8, 6, 3 and 2 players, with 3 to 300 big blinds, and the big blind against a raise and against a call of every other position. Three kinds of contradictions would be faults: aces that are given up, a big blind that gives up although it costs nothing to stay, and a later position that opens clearly fewer hands than the one before it (the small blind does not count here, because it has to act first on every later street). A fourth question came in at the end: does somebody who may raise again after a small raise do that with some hands? [[positions.faults]] [[positions.again]]</p>
   <p class="caption">Hands that are played when everybody before has given up, table of 8, everybody pays an ante of 10 % of a big blind</p>
   [[table.opens]]
+  <p>[[opens.words]]</p>
   <p class="caption">Hands with which the big blind does not give up against a raise to 2.5 big blinds from this position, table of 8</p>
   [[table.defends]]
   <p class="caption">Smaller tables</p>
@@ -105,16 +109,21 @@
   [[table.aces]]
   <p>[[aces.rest]] At the table the solver calculates before it acts, and leaves out every choice whose share is below 5 % after that.</p>
   <h3>Raises of every size</h3>
-  <p>The learned strategy knows a few sizes of raises. At the table the others can raise to any amount. Here the button or the cutoff raised to 2.5 to 20 big blinds, everybody else gave up, and the solver decided in the big blind with each of the 169 kinds of hands, as it does at the table ([[sizes.decisions]] decisions). Three things would be faults: that it gives up clearly less often when the raise is larger, an all-in for more than three times the pot that the strategy never makes with this hand ([[sizes.never]] found), and a choice that loses for certain ([[sizes.loses]] found).</p>
-  <p class="caption">How many of all hands are given up / go all-in in the big blind, table of 6</p>
+  <p>The learned strategy knows a few sizes of raises. At the table the others can raise to any amount. Here the button or the cutoff raised to 2.5 to 20 big blinds, everybody else gave up, and the solver decided in the big blind with each of the 169 kinds of hands, as it does at the table ([[sizes.decisions]] decisions). Three things would be faults: that it gives up clearly less often when the raise is larger, an all-in for more than three times the pot that the strategy never makes with this hand ([[sizes.never]] found), and that it never raises again, with any hand (the smallest share of hands that do was [[sizes.again]]).</p>
+  <p class="caption">How many of all hands the big blind gives up / raises again, all-in included, table of 6</p>
   [[table.sizes]]
+  <h3>Small raises with short stacks</h3>
+  <p>With few big blinds the learned strategy often goes all-in and hardly ever makes a small raise. But an opponent may make one. Until the last independent check of this report, 5.41 answered such a raise like an all-in: it gave up or called, and never raised again, not even with two kings. A draft of this report said that no faults were found before the flop. That was true for the questions above, but nobody had asked this one. It is corrected, and since then it is a check of its own.</p>
+  <p>The solver was put into the seat of the opponent who makes such raises, with each of the 169 kinds of hands. It said what the raise is worth, and what its own best choice there is worth. Where the raise is worth more, somebody could take advantage of 5.41 with it. The check is passed when that brings less than 0.02 big blinds per hand, or 0.01 % of the prizes. [[small.words]]</p>
+  <p class="caption">What a small raise brings to the player who makes it, for each hand they are dealt</p>
+  [[table.small]]
 </section>
 
 <section>
   <h2>Plays from the textbooks</h2>
   <p>Does the study library teach the right things? [[textbook.plays]] plays about which the usual books on this game agree were put on a list, before the first result was seen. They are plays like "raise with two aces when nobody has raised yet" or "give up seven-two against a raise". Each was judged like a decision of yours. The check is passed when none of them is called a big mistake, and at most one in twenty a mistake.</p>
   [[table.textbook]]
-  <p>[[textbook.mistakes]]</p>
+  <p>[[textbook.mistakes]] [[textbook.rule]]</p>
   <p>Then the three versions of the solver were asked what they do there themselves, without a word about the books:</p>
   [[table.itself]]
   <p>[[textbook.rarely]] Books are not a proof. There can be more than one good play, so a lower number does not always mean a mistake. 5.39 tells only what it does this one time, so its numbers are coarser.</p>

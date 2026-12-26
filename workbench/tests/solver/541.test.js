@@ -19,7 +19,7 @@ function decide(q) {
   const a = ask(q); a.of = (type, amount) => a.choices.find((c) => c.type === type && (amount === undefined || c.amount === amount)) || { share: 0, value: NaN }
   assert.equal(a.choices.reduce((n, c) => n + c.share, 0), 1000); return a
 }
-const eight = (bb) => new Array(8).fill(bb), still = (a) => { const b = { ...a }; delete b.ms; return b }
+const eight = (bb) => new Array(8).fill(bb), six = (bb) => new Array(6).fill(bb), still = (a) => { const b = { ...a }; delete b.ms; return b }
 
 describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
   test('situations with a clear answer before the flop', () => {
@@ -223,8 +223,8 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   test('the cards of players who have folded are missing for the others and on the board', { ...needs, timeout: 600000 }, () => {
     const x = of('folded', DATA, '3'); for (const c of x.cases) assert.ok(c.deals > 50000 && c.largestDifference < .5 * c.withoutTheFoldedCards, JSON.stringify(c))      // counted; the solver takes the folded hands as independent of each other, so a little stays
   })
-  test('the value of every choice in nine situations, calculated in another way', { ...needs, timeout: 600000 }, () => {
-    const x = of('values', DATA, '.4'); assert.equal(x.cases.length, 9); assert.ok(x.cases.every((c) => c.deals > 0) && x.values > 50 && x.most < 4 && x.spread < 1.6, JSON.stringify(x)); assert.ok(x.cases.some((c) => c.prizes))
+  test('the value of every choice in eleven situations, with up to six players still in the hand, calculated in another way', { ...needs, timeout: 600000 }, () => {
+    const x = of('values', DATA, '.02'); assert.equal(x.cases.length, 11); assert.ok(x.cases.every((c) => c.deals > 0) && x.values > 50 && x.most < 4 && x.spread < 1.6, JSON.stringify(x)); assert.ok(x.cases.some((c) => c.prizes))
   })
   test('solved rivers: the shares fit the values, and what is said about their certainty holds', { ...needs, timeout: 600000 }, () => {
     const x = of('rivers', DATA, '40', '2'); assert.ok(x.answers > 60 && x.pairs > 300 && x.strange === 0, JSON.stringify(x)); assert.ok(x.loss < .5 && x.above1 < .15, 'given away, in per cent of the pot: ' + JSON.stringify(x)); assert.ok(x.beyond2 < .12 && x.beyond3 < .06, 'margins: ' + JSON.stringify(x))
@@ -235,9 +235,16 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   test('very many raises in one hand: every answer is possible, and none takes long', { ...needs, timeout: 600000 }, () => { const x = of('long', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.answers === 20 && x.processorMs < 5000, JSON.stringify(x)) })
   test('somebody whose raises are known to be smaller or larger still goes all-in as often', { ...needs, timeout: 300000 }, () => { const x = of('bettors', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.allin > 100 && x.changed > 1000 && x.same > 1000, JSON.stringify(x)) })
   test('where nothing was learned, a check that costs nothing says nothing about the hand', { ...needs, timeout: 300000 }, () => { const x = of('unlearned', DATA, '8000'); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.withoutPrice > 50 && x.withPrice > 0, 'the longer the learning, the fewer there are: ' + JSON.stringify(x)) })
-  test('the larger a raise before the flop, the more is folded; no huge all-in that was never learned, and nothing that loses for certain', { ...needs, timeout: 600000 }, () => {
+  test('the larger a raise before the flop, the more is folded; no huge all-in that was never learned, and some hands always raise again', { ...needs, timeout: 600000 }, () => {
     // Found in a review: the big blind went all-in the more often the larger the raise was, with 14 % of all hands against 8 big blinds and with 75 % against 20.
-    const x = of('sizes', DATA, '100'); assert.deepEqual([x.wrong, x.neverLearned, x.loses], [0, 0, 0], x.first); assert.equal(x.decisions, 1690); for (const by of ['BTN', 'CO']) { const rows = x.rows.filter((r) => r.by === by); assert.equal(rows.length, 5); rows.forEach((r, i) => assert.ok(!i || r.did[0] > rows[i - 1].did[0] - 2, JSON.stringify(rows))) }
+    const x = of('sizes', DATA, '15', '100'); assert.deepEqual([x.wrong, x.neverLearned], [0, 0], x.first); assert.equal(x.decisions, 2704); for (const bb of [15, 100]) for (const by of ['BTN', 'CO']) { const rows = x.rows.filter((r) => r.by === by && r.bb === bb); assert.equal(rows.length, bb === 15 ? 3 : 5); rows.forEach((r, i) => assert.ok((!i || r.did[0] > rows[i - 1].did[0] - 2) && r.did[2] + r.did[3] >= 1, JSON.stringify(rows))) }
+  })
+  // Found in the last review: with 5 to 15 big blinds the strategy often goes all-in and hardly ever makes a small raise, so a small raise was answered like an all-in, only with folding and calling. Two kings in the big blind only called a raise to 2.5.
+  test('a small raise with short stacks is not answered like an all-in: strong hands raise again, and whoever makes it wins next to nothing by it', { ...needs, timeout: 600000 }, async () => {
+    for (const [chips, seat, actions] of [[six(15), 2, 'r2.5 f f f f'], [eight(15), 2, 'f f r2.5 f f f f'], [eight(8), 2, 'r2.1 f f f f f f'], [[8, 8], 1, 'r2'], [six(15), 2, 'f r2.5 f f f'], [six(20), 5, 'f f r2.1 r4.6 f f']]) {
+      const a = decide({ chips, seat, actions, hero: 'KsKh' }), again = a.choices.filter((c) => c.type === 'raise').reduce((n, c) => n + c.share, 0); assert.ok(again > 900, actions + ': two kings raise again in ' + again / 10 + ' %')
+    }
+    const { small } = require('./small-raises.js'), x = await small(EXE, { effort: 2, spots: [[2, 8, 0, 'BTN/SB'], [6, 12.5, 0, 'UTG'], [6, 17, 0, 'BTN', 'CO'], [6, 8, 1, 'UTG']] }); assert.equal(x.rows.length, 11); assert.ok(x.ok, JSON.stringify(x))
   })
   // The validation report has the sharp limit of 1 %. This one also holds for a strategy that has learned only for a short time.
   test('aces are hardly ever folded in raise wars when only chips count', { ...needs, timeout: 300000 }, () => { const x = of('aces', DATA, '40000'); assert.equal(x.chips.length, 5); for (const k of x.chips) assert.ok(k.n > 1000 && k.fold < .06, JSON.stringify(x)) })

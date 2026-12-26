@@ -33,26 +33,26 @@ const PLAYS = [
   ['HJ AQo on Q83, two callers: bets two thirds', six, 4, 'AhQd', 'Qc8d3s', [...three, K], R(5.3)], ['BB 54s on Q83 folds to two thirds', six, 2, '5h4h', 'Qc8d3s', [...three, K, R(5.3), F], F],
 ]
 
-/** ask: a question of questions.js ({ args, wire, read }) to its answer. Returns { plays, count: { best, fine, small, mistake, big }, list: [{ name, word, sure, lossBB, score, best }] }. */
+/** ask: a question of questions.js ({ args, wire, read }) to its answer. Returns { plays, count: { best, fine, small, mistake, big }, list: [{ name, word, alone (the word without the learned strategy as a second witness), sure, lossBB, score, best }] }. */
 async function judged(ask, { effort = 3, plays = PLAYS } = {}) {
-  const list = []
+  const list = [], [blinds, part] = judging.LIMITS.mistake
   for (const [name, at, hero, cards, board, actions, take] of plays) {
     const also = take.type === 'raise' ? [take.amount] : take.type === 'call' ? [1] : [], q = spot.question({ ...at, hero, cards, board, actions }, { version: '5.41', also, effort, id: 5, seed: 1, roll: 500 }), p = q.at
     if (p.actor !== hero) throw new Error(name + ': it is the turn of ' + p.position)
     const j = judging.judge({ answer: q.read(await ask(q)), taken: { type: take.type, amount: take.amount || 0 }, bb: p.bb, pot: p.pot, most: p.cap || Infinity, open: !p.view.currentBet })
-    list.push({ name, word: j.word, sure: j.sure, lossBB: Math.round(j.lossBB * 100) / 100, calculatedBB: Math.round(j.loss * 100) / 100, score: Math.round(j.score), best: judging.doing(j.best, p.bb, !p.view.currentBet) })
+    list.push({ name, word: j.word, sure: j.sure, lossBB: Math.round(j.lossBB * 100) / 100, calculatedBB: Math.round(j.loss * 100) / 100, alone: !j.capped ? j.word : j.loss <= Math.max(blinds, part * p.pot / p.bb) ? 'mistake' : 'big', kind: take.type, bestKind: j.best.type, score: Math.round(j.score), best: judging.doing(j.best, { bb: p.bb, open: !p.view.currentBet, allIn: p.legal.maxRaiseTo }) })
   }
   return { plays: list.length, count: judging.total(list.map((x) => ({ ...x }))).count, list }
 }
 /**
  * What a version of the solver does itself in these situations, asked without a size of ours: how often it takes the same kind of action (folds, checks or calls, bets or raises) as the books. 5.39 tells only what it does this time.
- * Returns { plays, agrees: mean share in percent, mostly: plays in which it is every second case or more, list: [{ name, kind, share in percent }] }.
+ * Returns { plays, agrees: mean share in percent, mostly: plays in which it is every second case or more, list: [{ name, kind, share in percent, folds in percent }] }.
  */
 async function played(ask, { version = '5.41', effort = 2, plays = PLAYS } = {}) {
   const list = [], kind = (x) => x.type === 'check' ? 'call' : x.type
   for (const [name, at, hero, cards, board, actions, take] of plays) {
     const q = spot.question({ ...at, hero, cards, board, actions }, { version, effort, id: 5, seed: 1, roll: 500 }), a = q.read(await ask(q)), told = a.choices.some((x) => x.share !== null)
-    const share = told ? a.choices.reduce((n, x) => n + (kind(x) === kind(take) ? x.share || 0 : 0), 0) / 10 : kind(a) === kind(take) ? 100 : 0; list.push({ name, kind: kind(take), share: Math.round(share * 10) / 10 })
+    const share = told ? a.choices.reduce((n, x) => n + (kind(x) === kind(take) ? x.share || 0 : 0), 0) / 10 : kind(a) === kind(take) ? 100 : 0; list.push({ name, kind: kind(take), share: Math.round(share * 10) / 10, folds: told ? a.choices.reduce((n, x) => n + (x.type === 'fold' ? x.share || 0 : 0), 0) / 10 : a.type === 'fold' ? 100 : 0 })
   }
   return { plays: list.length, agrees: Math.round(10 * list.reduce((n, x) => n + x.share, 0) / list.length) / 10, mostly: list.filter((x) => x.share >= 50).length, list }
 }
