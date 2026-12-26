@@ -1,8 +1,8 @@
 'use strict'
-// The parts that are new in 6.13 on screens of 1280x720, 1366x768, 1920x1080 and 3840x2160 with the Windows scaling 100, 125,
+// The parts that are new in 6.13 and 6.14 on screens of 1280x720, 1366x768, 1920x1080 and 3840x2160 with the Windows scaling 100, 125,
 // 150 and 200 percent: every situation is looked at from the top to the end, with everything open, by the strict reader of audit.js.
 //   node --test tests/ui/sizes.test.js
-const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js')
+const assert = require('node:assert/strict'), { ui, FAILED_REQUEST } = require('./browser.js'), { MIXED } = require('./fixture.js')
 const SCREENS = [[1280, 720], [1366, 768], [1920, 1080], [3840, 2160]], TOUR = { mode: 'tournament', payouts: 'top3', blinds: 'rising' }, CASH = { mode: 'cash', stackBB: 100, straddle: true, rake: 5, rakeCap: 3 }
 
 /** The whole page has no faults: at the top, and after every scroll step of everything that scrolls. */
@@ -27,6 +27,13 @@ for (const scale of [1, 1.25, 1.5, 2]) {
     await d.page.selectOption('#profile', { index: 1 }); await d.page.click('#profile-drop'); await look(d, 'the question before a setting is deleted'); await d.page.keyboard.press('Escape'); await d.page.click('#games-list button:has-text("Delete") >> nth=0'); await look(d, 'the question before a game is deleted')
   })
 
+  ui(words + ': who sits where, how the solver adjusts, and the stage of a tournament, with everything open', { media, scene: 'idle' }, async (d) => {
+    const press = async (id) => { while (await d.$(id).isEnabled()) await d.page.click('#' + id) }, seen = async (...ids) => { for (const id of ids) assert.equal(await d.$(id).isVisible(), true, id) }
+    await d.page.click('#more > summary'); await d.page.click('.switch:has(#players-on)'); await d.page.click('#players-mixed'); await d.page.click('label:has(input[name=adapt][value=own])'); await d.page.selectOption('#stage', 'bubble'); await look(d, 'a mixed table on the bubble')
+    await d.page.selectOption('#stage', 'own'); await press('stage-add'); await press('group-add'); await seen('players', 'adapt-own', 'stage-own', 'stage-prize-20', 'stage-players-10'); await look(d, 'twenty prizes and ten groups of players')
+    for (const x of await d.page.locator('#stage-own input, #adapt-own input').all()) await x.fill('99999999'); await d.page.locator('#adapt-least').blur(); await seen('stage-problem', 'adapt-problem'); await look(d, 'every one of these entries is wrong')
+  })
+
   ui(words + ': the user plays a seat', { media, scene: 'your-turn', allow: FAILED_REQUEST }, async (d) => {
     /** With the table at the top of the window, as the page itself puts it, all buttons are in the window, and All-in stands apart. */
     const reach = async (at) => {
@@ -36,6 +43,10 @@ for (const scale of [1, 1.25, 1.5, 2]) {
     }
     for (const [scene, config] of [['your-turn', {}], ['your-check', TOUR], ['your-turn', { ...CASH, stackBB: 1000 }], ['your-turn', { ...TOUR, payouts: 'winner', seats: 2, stackBB: 1000 }], ['your-short-stack', {}], ['your-call-all-in', {}], ['your-wait', {}]]) { await d.scene(scene, config); await look(d, scene + ' ' + JSON.stringify(config), reach) }
     await d.scene('your-turn'); d.f.adviceMs = 0; await d.page.click('.move-head button'); await d.says('.detail-side', 'The solver would '); await look(d, 'with the answer of the solver', reach); d.f.refuse['POST /api/table/act'] = 'The hand has moved on. Look at the table again.'; await d.page.click('.move.call'); await d.says('.seat-bar', 'The hand has moved on.'); await look(d, 'a refused action', reach)
+    // after the flop, with ten parts of the pot, and every choice of the solver in the help and in the look back
+    await d.scene('your-check', { stackBB: 100, players: MIXED }); const t = d.f.tables[0], all = async (box) => { for (const x of await d.page.locator(box + ' .rest').all()) await x.click() }; t.many = 24; d.f.untilTurn((x) => x.sizes.length === 11); d.f.push(); await d.drawn(); assert.equal(await d.page.locator('.sizes button').count(), 10)
+    await d.page.click('.move-head button'); const HELP = 'section[aria-label="What the solver would do"]', LOOK = 'section[aria-label="Your decisions"]'; await d.says(HELP, 'Based on'); await all(HELP); assert.ok(await d.page.locator(HELP + ' .choices li').count() >= 20); await look(d, 'ten parts of the pot, eight different players, every choice of the solver', reach)
+    d.f.untilOver((x) => x.review.length > 1); d.f.push(); await d.says(LOOK, 'Your decisions in hand ' + t.handNo); for (const x of await d.page.locator(LOOK + ' summary').all()) await x.click(); await all(LOOK); await look(d, 'the look back with every choice')
     await d.scene('your-hand-over'); await look(d, 'the look back'); await d.scene('your-turn'); d.f.pause(); d.f.push(); await d.drawn(); await look(d, 'paused')
     await d.scene('your-turn'); d.f.tables[0].held = { code: 'sync', text: 'The table did not confirm an action. "Try again" starts this table with a new hand.', canRetry: true }; d.f.push(); await d.drawn(); await look(d, 'on hold')
   })
@@ -47,6 +58,14 @@ for (const scale of [1, 1.25, 1.5, 2]) {
 
   ui(words + ': one table to watch', { media, scene: 'playing', tables: 1 }, async (d) => {
     for (const config of [{}, { ...CASH, stackBB: 1000 }, { ...TOUR, ante: 'big' }, { solver: '5.39' }, { seats: 2, mode: 'cash' }]) { await d.scene('playing', { tables: 1, ...config }); if (config.mode === 'cash') { d.f.advance(120); d.f.push(); await d.drawn() } await look(d, 'one table ' + JSON.stringify(config)) }
+  })
+
+  ui(words + ': eight different players: the tables, what the solver knows about them, every choice, and who has decided in the history', { media, scene: 'playing', tables: 4, config: { players: MIXED } }, async (d) => {
+    // the lists beside the tables are not scrolled here: half a line at the edge of a list is no fault
+    for (const [w, h] of SCREENS) { await d.page.setViewportSize({ width: Math.round(w / scale), height: Math.round(h / scale) }); await d.page.waitForTimeout(100); await d.clean(w + 'x' + h + ' at ' + words + ', four tables') }
+    await d.scene('playing', { tables: 1, players: MIXED }); const t = d.f.tables[0]; t.many = 24; d.f.advance(300); const mine = () => t.decision && t.decision.choices.length >= 20; for (let i = 0; i < 2000 && !mine(); i++) d.f.advance(1); assert.ok(mine()); d.f.push(); await d.drawn()
+    await d.page.click('.detail .decision .rest'); await d.says('.detail .known-box', 'It adjusts to '); assert.ok(await d.page.locator('.detail .decision .choices li').count() >= 20); await look(d, 'every choice, and what is known about the players')
+    await d.tab('performance'); await look(d, 'whose times'); await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] .by').length > 20); await look(d, 'who has decided')
   })
 
   ui(words + ': History, step by step, and Help', { media, scene: 'history', allow: FAILED_REQUEST }, async (d) => {
