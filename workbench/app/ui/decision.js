@@ -1,6 +1,7 @@
 // What the solver thought about one decision: the value of every choice as a bar, how often it takes each of them, which
 // hands the others can still hold, and what all this is based on. Used at the tables, for the user's own seat and in the replay.
 import { DASH, STREET, obj, arr, num, str, el, icon, put, attr, show, keyed, whole, ms, bb, BB, signed, two, listed, said, saidYou, choiceName, colourOf, cardLine, unbet } from './kit.js'
+import { OPPONENTS, NEWEST, solverName, styleName } from './opponents.js'
 
 /** The last decision as a sentence without its time: "BTN raises to 2.5 BB" */
 export const sentence = (decision, table) => { const d = obj(decision), size = num(d.bb) ?? obj(table).bb; return d.by === 'you' ? 'You ' + saidYou(d, size) : str(d.position, 'A player') + ' ' + said(d, size) }
@@ -23,47 +24,66 @@ function allInOf(d, t) {
 /** How often a choice is taken, in whole times out of 100. What happens now and then is never rounded to "never" or "always". */
 export const times = (share) => (share <= 0 ? 0 : share >= 100 ? 100 : Math.min(99, Math.max(1, Math.round(share))))
 
+const ORDER = { fold: 0, check: 1, call: 1 }, FEW = 8      // FEW: so many rows have room beside a table (table.js, app.css)
+/** Folding, checking or calling, then the bets by their size. 5.41 itself lists the sizes first that it has learned. */
+const inOrder = (choices) => arr(choices).map(obj).sort((a, b) => (ORDER[a.type] ?? 2) - (ORDER[b.type] ?? 2) || (num(a.amount) ?? 0) - (num(b.amount) ?? 0))
+/** Of many choices the ones that matter, the most important first: the chosen one, what is taken most often, then the best estimate and what is no bet. */
+function foremost(list) {
+  const best = list.reduce((a, c) => (num(c.ev) !== null && (!a || c.ev > a.ev) ? c : a), null), rank = (c) => (c.chosen ? 3 : c.share > 0 ? 2 : c === best || c.type !== 'raise' ? 1 : 0)
+  return list.slice().sort((a, b) => rank(b) - rank(a) || (num(b.share) ?? 0) - (num(a.share) ?? 0) || (num(b.ev) ?? 0) - (num(a.ev) ?? 0)).slice(0, FEW)
+}
+/** Chance alone easily makes a difference of twice its standard error, seldom one of three times. The study library judges by the same rule. */
+const canBeChance = (by, noise) => noise > 0 && Math.abs(by) <= 2 * noise
+
 /**
  * Bars from the line that stands for zero. In big blinds zero is folding; with prizes the values are shares of the prize pool.
- * The name stands beside every bar, so the colour is never needed to tell them apart.
+ * The name stands beside every bar, so the colour is never needed to tell them apart. 5.41 also tells how sure each value is:
+ * a thin line over the end of its bar. A practice opponent has no values; its bars show how often it does what.
  */
 const OWN = 'Your choice is not one of those that the solver considers here. It was valued just for this comparison.'
 export class Choices {
   /** full: there is room for words: how often a choice is taken, how far away the next best one was, and why not always the best is taken */
   constructor(full = true) {
-    this.unit = el('p', { class: 'unit' }); this.rows = el('ul', { class: 'choices' }); this.note = el('p', { class: 'unit' }); this.mix = el('p', { class: 'unit' }); this.full = full
-    this.node = el('div', { class: 'why', 'data-full': full }, this.unit, this.rows, ...(full ? [this.note, this.mix] : []))
+    this.unit = el('p', { class: 'unit' }); this.rows = el('ul', { class: 'choices' }); this.note = el('p', { class: 'unit' }); this.mix = el('p', { class: 'unit' }); this.full = full; this.open = false; this.last = []
+    this.gain = el('span'); this.heads = el('div', { class: 'heads', 'aria-hidden': 'true', hidden: true }, el('span'), this.gain, el('span', {}, 'taken'), el('span', {}, 'learned'))
+    this.more = el('button', { type: 'button', class: 'btn quiet rest', 'aria-expanded': 'false', hidden: true, onclick: () => { this.open = !this.open; this.update(...this.last) } })
+    this.node = el('div', { class: 'why', 'data-full': full }, this.unit, ...(full ? [this.heads] : []), this.rows, ...(full ? [this.more, this.note, this.mix] : []))
   }
   /** allInAt: the whole bet that is all-in, when the caller knows it. word: what the tick stands for. */
   update(decision, table, { allInAt = null, word = 'chosen' } = {}) {
-    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, list = arr(d.choices).filter((c) => num(obj(c).ev) !== null), key = d.id + '|' + d.hand + '|' + list.map((c) => [c.type, c.amount, c.ev, c.share, c.chosen]).join()
+    const d = obj(decision), size = num(d.bb) ?? obj(table).bb, plays = !!d.style, all = inOrder(d.choices).filter((c) => num(plays ? c.share : c.ev) !== null), key = [d.id, d.hand, d.style, this.open].join('|') + '|' + all.map((c) => [c.type, c.amount, c.ev, c.share, c.learned, c.se, c.chosen]).join(); this.last = [decision, table, { allInAt, word }]
     if (key === this.key) return
     this.key = key
-    const prize = d.evUnit === 'prize', low = Math.min(0, ...list.map((c) => c.ev)), high = Math.max(0, ...list.map((c) => c.ev)), span = high - low || 1, zero = -low / span, mixed = list.some((c) => num(c.share) !== null)
-    put(this.unit, !list.length ? 'No values for this decision' : mixed && !this.full ? (prize ? 'Share of the prizes' : 'Expected gain in BB') + ', and how often taken' : (prize ? 'Expected share of the prize pool in percent' : 'Expected gain in big blinds, compared with folding') + (mixed ? ', and how often it is taken' : '')); attr(this.rows, 'data-shares', mixed)
+    const many = all.length > FEW, list = many && !(this.full && this.open) ? foremost(all) : all, prize = d.evUnit === 'prize', reach = (c) => num(c.se) ?? 0, low = plays ? 0 : Math.min(0, ...list.map((c) => c.ev - reach(c))), high = plays ? 100 : Math.max(0, ...list.map((c) => c.ev + reach(c))), span = high - low || 1, zero = -low / span, at = (x) => (x - low) / span * 100 + '%'
+    const mixed = plays || all.some((c) => num(c.share) !== null), learned = this.full && !plays && d.learned !== false && all.some((c) => num(c.learned) !== null)
+    put(this.unit, !list.length ? 'No values for this decision' : plays ? this.full ? 'This player does not calculate. How often it does each of these in such a place:' : 'Practice opponent: how often it does what'
+      : this.full ? (prize ? 'Expected share of the prize pool in percent' : 'Expected gain in big blinds, compared with folding') + (learned ? '. Taken: how often it chooses this now. Learned: how often it would by heart, before calculating.' : mixed ? ', and how often it is taken' : '')
+        : (many ? FEW + ' of ' + all.length + ' choices: ' + (prize ? 'share of the prizes' : 'gain in BB') : prize ? 'Share of the prizes' : 'Expected gain in BB') + (mixed ? many ? ', how often taken' : ', and how often taken' : ''))
+    attr(this.rows, 'data-shares', mixed); attr(this.rows, 'data-learned', learned); attr(this.rows, 'data-plays', plays); show(this.heads, learned); put(this.gain, prize ? '%' : 'BB'); show(this.more, many); attr(this.more, 'aria-expanded', String(this.open)); put(this.more, this.open ? 'Show only the most important ' + FEW : 'Show all ' + all.length + ' choices by size')
     const top = num(allInAt) ?? allInOf(d, obj(table)), bet = unbet(d)
     keyed(this.rows, list, (c) => c.type + c.amount, () => {
-      const name = el('span', { class: 'name' }), bar = el('i'), axis = el('u'), value = el('span', { class: 'value' }), share = el('span', { class: 'share' }), tick = icon('check'), track = el('span', { class: 'track' }, axis, bar)
-      return { node: el('li', {}, tick, name, track, value, share), name, bar, axis, value, share, tick }
+      const name = el('span', { class: 'name' }), bar = el('i'), axis = el('u'), sure = el('s'), value = el('span', { class: 'value' }), share = el('span', { class: 'share' }), before = el('span', { class: 'share' }), tick = icon('check'), track = el('span', { class: 'track' }, axis, bar, sure)
+      return { node: el('li', {}, tick, name, track, value, share, before), name, track, bar, axis, sure, value, share, before, tick }
     }, (row, c) => {
-      const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === top), from = c.ev >= 0 ? zero : zero + c.ev / span, name = choiceName(c, size, allIn, bet), n = num(c.share) === null ? null : times(c.share), often = n === null ? '' : n ? this.full ? n + ' of 100 times' : n + '%' : 'never'
-      put(row.name, name); put(row.value, prize ? two(c.ev) : signed(c.ev)); put(row.share, often); show(row.share, mixed)
-      attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-never', n === 0 && !c.chosen); attr(row.node, 'data-below', c.ev < 0); attr(row.node, 'aria-label', name + ': ' + (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (n === null ? '' : n ? ', taken ' + n + ' of 100 times' : ', never taken') + (c.chosen ? ', ' + word : ''))
-      row.bar.dataset.kind = colourOf(c, list); row.bar.style.left = from * 100 + '%'; row.bar.style.width = Math.abs(c.ev) / span * 100 + '%'; row.axis.style.left = zero * 100 + '%'
+      const allIn = c.type === 'raise' && (c.allIn === true || (c.chosen && d.allIn === true) || c.amount === top), name = choiceName(c, size, allIn, bet), n = num(c.share) === null ? null : times(c.share), short = (x) => (x ? x + '%' : 'never'), worth = plays ? n : c.ev, from = Math.min(0, worth)
+      put(row.name, name); put(row.value, plays ? '' : prize ? two(c.ev) : signed(c.ev)); show(row.value, !plays); put(row.share, n === null ? '' : n && this.full && !learned ? n + ' of 100 times' : short(n)); show(row.share, mixed); put(row.before, learned ? short(times(num(c.learned) ?? 0)) : ''); show(row.before, learned)
+      attr(row.node, 'data-chosen', !!c.chosen); attr(row.node, 'data-never', n === 0 && !c.chosen); attr(row.node, 'data-below', worth < 0)
+      attr(row.node, 'aria-label', name + ': ' + (plays ? n ? n + ' of 100 times' : 'never' : (prize ? two(c.ev) + ' percent' : signed(c.ev) + ' big blinds') + (reach(c) >= 0.005 ? ', give or take ' + two(reach(c)) : '') + (n === null ? '' : n ? ', taken ' + n + ' of 100 times' : ', never taken') + (learned ? ', learned ' + times(num(c.learned) ?? 0) : '')) + (c.chosen ? ', ' + word : ''))
+      row.bar.dataset.kind = colourOf(c, all); row.bar.style.left = at(from); row.bar.style.width = Math.abs(worth) / span * 100 + '%'; row.axis.style.left = zero * 100 + '%'; show(row.sure, !plays && reach(c) / span >= 0.01); row.sure.style.left = at(worth - reach(c)); row.sure.style.width = 2 * reach(c) / span * 100 + '%'; attr(row.track, 'title', row.sure.hidden ? null : 'The thin line: chance can easily move this estimate by ' + two(reach(c)) + (prize ? ' points' : BB) + ' up or down')
     })
     if (!this.full) return
-    const [note, ahead] = this.compare(d, list, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
-    // 5.40 only: what it mostly takes is not always the choice with the best number
-    const usual = usually(list), own = list.find((c) => c.also === true), behind = !!usual && list.some((c) => c !== own && c.ev > usual.ev + 0.005), known = d.learned !== false      // own: a size of the user that the solver never takes
-    const mixes = mixed && (list.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
+    const [note, ahead] = plays ? ['', 0] : this.compare(d, all, size, prize); put(this.note, note); show(this.note, !!note && word === 'chosen')
+    // 5.40 and 5.41: what they mostly take is not always the choice with the best number
+    const usual = usually(all), own = all.find((c) => c.also === true), behind = !!usual && all.some((c) => c !== own && c.ev > usual.ev + 0.005), known = d.learned !== false      // own: a size of the user that the solver never takes
+    const mixes = !plays && mixed && (all.filter((c) => c.share > 0).length > 1 || (known && (behind || (ahead < 0 && word === 'chosen')))); show(this.mix, mixes || !!own)
     put(this.mix, !mixes ? OWN : (own ? OWN + ' ' : '') + 'The solver mixes its play so that it cannot be read' + (known ? ', and it also follows what it has learned' : '') + '. So it does not always take the best estimate.')
   }
-  /** ["The next best choice, call, looked 0.80 BB worse.", 0.8] */
+  /** ["The next best choice, call, looked 0.80 BB worse.", 0.8]. With 5.41 also whether chance alone can explain it. */
   compare(d, list, size, prize) {
     const chosen = list.find((c) => c.chosen), next = list.filter((c) => c !== chosen).sort((a, b) => b.ev - a.ev)[0]
     if (!chosen || !next) return ['', 0]
-    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB)
-    return [ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.'), ahead]
+    const by = chosen.ev - next.ev, ahead = Math.abs(by) < 0.005 ? 0 : by, name = choiceName(next, size, false, unbet(d)).toLowerCase() + (next.type === 'raise' ? BB : ''), far = two(Math.abs(by)) + (prize ? ' points' : BB), noise = num((by < 0 ? chosen : next).noise) ?? Math.hypot(num(chosen.se) ?? 0, num(next.se) ?? 0)
+    return [(ahead < 0 ? 'By the estimate alone, ' + name + ' looked ' + far + ' better.' : 'The next best choice, ' + name + (ahead ? ', looked ' + far + ' worse.' : ', looked just as good.')) + (ahead && canBeChance(by, noise) ? ' Such a difference can be chance.' : ''), ahead]
   }
 }
 
@@ -78,7 +98,7 @@ export function wouldDo(choice, bigBlind, allIn, bet) {
   const c = obj(choice)
   return c.type === 'raise' ? allIn ? 'go all-in' : (bet ? 'bet ' : 'raise to ') + bb(c.amount, bigBlind) + BB : str(c.type, DASH)
 }
-/** The choice that 5.40 takes most often */
+/** The choice that 5.40 or 5.41 takes most often */
 const usually = (choices) => arr(choices).reduce((a, c) => (obj(c).share > (a ? a.share : 0) ? c : a), null)
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
@@ -87,8 +107,20 @@ export function verdict(x, bigBlind) {
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
   const other = wouldDo(best, bigBlind, false, unbet(d)), usual = usually(d.choices), same = !!usual && usual.type === d.type && (usual.amount || 0) === (d.amount || 0)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
-  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver takes your choice most often.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + two(loss) + (d.evUnit === 'prize' ? '% of the prizes.' : BB + '.')
+  const noise = num(d.noise) ?? 0, far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB); if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but such a difference can be chance.' + (same ? ' The solver takes your choice most often.' : '')
+  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver takes your choice most often.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? ', probably not by chance.' : '.')
 }
+
+/** How the numbers of a decision came about, in words. */
+function basisOf(d) {
+  const old = d.mode === '5.39', n = whole(d.samples), hands = n + ' calculated hands' + (old ? '' : ', each played to its end')
+  if (d.method === 'solved') return 'the river between two players, solved in ' + n + ' rounds for the hands that both can hold, ' + (num(d.gap) >= 0.0005 ? (d.gap * 100).toFixed(1) + '% of the pot' : 'less than 0.1% of the pot') + ' away from the exact solution'
+  if (d.method === 'exact') return 'every hand that the opponent can still hold, calculated exactly'
+  if (d.exact) return 'every possible hand of the opponent, ' + n + ' in all'
+  return num(d.samples) ? hands : d.by === 'you' && !arr(d.choices).length ? 'nothing, because the solver did not answer in time' : 'nothing to calculate, there was only one choice'
+}
+/** With prizes a lost chip counts more than a won one. */
+const riskOf = (x) => (x >= 1.005 ? 'a lost chip counts ' + two(x) + ' times as much as a won one, so the solver is more careful' : 'a lost chip counts as much as a won one')
 
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */
 export class DecisionView {
@@ -96,7 +128,7 @@ export class DecisionView {
     const tag = (title) => { const text = el('span'), node = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, title), text)); return { node, text } }
     this.headline = el('h2'); this.when = el('p', { class: 'when' }); this.choices = new Choices(); this.yours = tag('Your decision. '); this.close = tag('Close decision. '); this.rare = tag('Rare situation. ')
     this.list = el('dl', { class: 'facts' }); const fact = (name) => { const value = el('dd'), node = el('div', {}, el('dt', {}, name), value); this.list.append(node); return { node, value } }
-    this.time = fact('Decision time'); this.basis = fact('Based on'); this.others = fact('Others can hold'); this.more = more.map(fact); this.known = {}
+    this.player = fact('Player'); this.by = fact('Calculated by'); this.time = fact('Decision time'); this.basis = fact('Based on'); this.risk = fact('Risk'); this.adjusted = fact('Adjusted to'); this.others = fact('Others can hold'); this.more = more.map(fact); this.known = {}
     this.node = el('section', { class: 'decision' }, this.headline, this.when, this.choices.node, this.yours.node, this.close.node, this.rare.node, this.list)
   }
   update(decision, table, empty = 'No decision yet', explain = 'The values appear here after the first decision.') {
@@ -109,12 +141,13 @@ export class DecisionView {
       const id = d && [table.id, d.id].join(); if (d && id !== this.known.id) this.known = { id, names: before ? [] : arr(table.seats).map((s) => str(obj(s).position)) }
     }
     show(this.choices.node, !!d); show(this.list, !!d); if (!d) { for (const t of [this.yours, this.close, this.rare]) show(t.node, false); return }
-    const old = d.mode === '5.39', own = d.by === 'you', lines = holding(d.assumed, (seat) => this.known.names[seat] || 'Seat ' + (seat + 1)).join('\n')
+    const old = d.mode === '5.39', own = d.by === 'you', nameOf = (seat) => this.known.names[seat] || 'Seat ' + (seat + 1), lines = holding(d.assumed, nameOf).join('\n'), style = str(d.style), adapted = arr(d.adapted).filter((seat) => num(seat) !== null)
     this.choices.update(d, table, { word: own ? 'your choice' : 'chosen' })
-    show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
+    show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, d.mode === NEWEST ? 'The solver often takes more than one choice here, each at least 25 of 100 times.' : 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
     show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver met nothing like it while it learned, so only the estimates counted.')
     show(this.time.node, num(d.ms) !== null); put(this.time.value, ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
-    put(this.basis.value, d.exact ? 'every possible hand of the opponent, ' + whole(d.samples) + ' in all' : num(d.samples) ? whole(d.samples) + ' calculated hands' + (old ? '' : ', each played to its end') : own && !arr(d.choices).length ? 'nothing, because the solver did not answer in time' : 'nothing to calculate, there was only one choice')
+    show(this.player.node, !!style); put(this.player.value, styleName(style) ? styleName(style) + ', a practice opponent: ' + OPPONENTS[style][1] : 'a practice opponent'); show(this.by.node, !style && ['5.39', '5.40'].includes(d.mode)); put(this.by.value, solverName(d.mode))
+    show(this.basis.node, !style); put(this.basis.value, basisOf(d)); show(this.risk.node, num(d.risk) !== null); put(this.risk.value, num(d.risk) === null ? '' : riskOf(d.risk)); show(this.adjusted.node, adapted.length > 0); put(this.adjusted.value, listed(adapted.map(nameOf)))
     show(this.others.node, !!lines); put(this.others.value, lines)
   }
 }

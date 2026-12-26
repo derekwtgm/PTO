@@ -170,10 +170,11 @@ class SimTable {
   }
   /** What only 5.41 tells: how it calculated, what was learned beforehand, how sure each value is, to whom it adjusted. The learned sizes come first in its list. */
   explained(list, style, live, scale, prize, seat, r) {
-    const t = this.t, own = list.filter((c) => !c.also), raises = own.filter((c) => c.type === 'raise'), known = own.filter((c) => c.type !== 'raise' || c === raises.at(-1) || raises.indexOf(c) % Math.max(1, Math.round(raises.length / 3)) === 1), weights = known.map((c) => (c.chosen ? 1.5 : 0.4) * r()), all = sum(weights)
+    const t = this.t, own = list.filter((c) => !c.also), raises = own.filter((c) => c.type === 'raise'), known = own.filter((c) => c.type !== 'raise' || c.chosen || c === raises.at(-1) || raises.indexOf(c) % Math.max(1, Math.round(raises.length / 3)) === 1), weights = known.map((c) => (c.chosen ? 1.5 : 0.4) * r()), all = sum(weights)
     const method = style ? 'style' : own.length === 1 ? 'learned' : live === 2 && !raises.length ? 'exact' : live === 2 && t.board.length === 5 ? 'solved' : 'played', sure = method === 'played' ? 0.08 + 0.4 * r() : method === 'solved' ? 0.01 : 0
     known.forEach((c, i) => { c.learned = one(100 * weights[i] / all) }); if (known.length) known.at(-1).learned = one(100 - sum(known.slice(0, -1).map((c) => c.learned)))
     for (const c of list) { c.learned ??= 0; c.se = c.type === 'fold' || method === 'exact' ? 0 : scale * sure * (0.7 + 0.6 * r()); if (style) { c.ev = null; c.share = c.learned } }
+    if (style) list.splice(0, list.length, ...known)      // a practice opponent tells only what it can do
     list.sort((a, b) => (a.also ? 1 : 0) - (b.also ? 1 : 0) || known.includes(b) - known.includes(a) || (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount)
     const used = style ? [] : this.known().seats.filter((x) => x.used && x.seat !== seat && !t.players[x.seat].folded).map((x) => x.seat)
     return { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }

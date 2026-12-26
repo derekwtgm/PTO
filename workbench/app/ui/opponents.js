@@ -20,6 +20,7 @@ export const OPPONENTS = {
   raises: ['Pushy', 'raises far too often'],
 }
 const has = Object.hasOwn
+export const NEWEST = '5.41'
 /** The name of a practice opponent, or null. */
 export const styleName = (style) => has(OPPONENTS, style) ? OPPONENTS[style][0] : null
 /** A version of the solver by its name: "EightMax 5.41", "The old way, 5.39". */
@@ -33,7 +34,7 @@ export function playerAt(config, seat) {
 /** Does somebody at these tables watch the others and adjust? Only 5.41 can; also when it only helps the user. */
 export function adjusts(config) {
   const c = obj(config)
-  return c.adapt !== 'off' && Array.from({ length: num(c.seats) ?? 0 }, (_, i) => playerAt(c, i) ?? c.solver).includes('5.41')
+  return c.adapt !== 'off' && Array.from({ length: num(c.seats) ?? 0 }, (_, i) => playerAt(c, i) ?? c.solver).includes(NEWEST)
 }
 /** Who sits where, for the plates of a table: seat => { name, words, practice }, or null where everybody is the same. */
 export function seating(config) {
