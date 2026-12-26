@@ -1,7 +1,7 @@
 'use strict'
 // Places in a hand for the stand-in of the study library (library-service.js): a situation is played with the rules of the app itself, and the strategy for all hands is invented,
 // but always the same for the same question. The forms are those of app/service/library/spot.js and charts.js.
-const { HandLedger } = require('../../app/engine/hand-ledger.js'), { LABELS, assign } = require('../../app/engine/position-map.js'), { UserError } = require('../../app/service/errors.js')
+const { HandLedger } = require('../../app/engine/hand-ledger.js'), { LABELS, assign } = require('../../app/engine/position-map.js'), { UserError } = require('../../app/service/errors.js'), { money } = require('../../app/service/library/spot.js')      // what the app takes for prizes, and what it says about nonsense
 
 const no = (code, message) => { throw new UserError(code, message) }, cut = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n, sum = (l) => l.reduce((a, b) => a + b, 0), blinds = (x, bb) => cut(x / bb, 2).toFixed(1).replace(/(\d\.\d\d)\d+/, '$1') + ' BB'
 const RANKS = '23456789TJQKA', PAIRS = [], KINDS = Array.from({ length: 169 }, () => []); for (let x = 1; x < 52; x++) for (let y = 0; y < x; y++) { const a = Math.max(x >> 2, y >> 2), b = Math.min(x >> 2, y >> 2), h = a === b || (x & 3) === (y & 3) ? a * 13 + b : b * 13 + a; KINDS[h].push(PAIRS.length); PAIRS.push([x, y, h]) }
@@ -11,7 +11,7 @@ const STRENGTH = (() => { const worth = KINDS.map((_, h) => { const a = Math.flo
 
 /** Plays a situation: { spot (every field), here }. */
 function play(s) {
-  const spot = { kind: s.kind || 'cash', sb: s.sb, bb: s.bb, ante: s.ante || 0, anteType: s.ante ? s.anteType : 'none', straddle: s.straddle || 0, rakePercent: 0, rakeCapBB: 0, prizes: s.prizes ?? null, others: s.others ?? null, dealer: s.dealer, stacks: Array.from({ length: 8 }, (_, i) => s.stacks[i] || 0), hero: s.hero ?? null, cards: s.cards || null, board: s.board || '', actions: s.actions.map(({ type, amount = 0 }) => ({ type, amount })), ranges: s.ranges || {}, styles: s.styles || {} }
+  const spot = { kind: s.kind || 'cash', sb: s.sb, bb: s.bb, ante: s.ante || 0, anteType: s.ante ? s.anteType : 'none', straddle: s.straddle || 0, rakePercent: 0, rakeCapBB: 0, prizes: s.prizes ?? null, others: s.others ?? null, dealer: s.dealer, stacks: Array.from({ length: 8 }, (_, i) => s.stacks[i] || 0), hero: s.hero ?? null, cards: s.cards || null, board: s.board || '', actions: s.actions.map(({ type, amount = 0 }) => ({ type, amount })), ranges: s.ranges || {}, styles: s.styles || {}, ...(s.unknown && s.kind === 'tournament' && !s.prizes ? { unknown: s.unknown } : {}) }
   const { bb } = spot, all = cardsIn(spot.board), names = assign(spot.stacks.map((stack) => ({ occupied: stack > 0, stack })), spot.dealer).positionOf, L = new HandLedger({ seats: 8, button: spot.dealer, stacks: spot.stacks, sb: spot.sb, bb, ante: spot.ante, ...(spot.anteType === 'big' ? { anteType: 'big-blind' } : {}) }), history = [], deal = () => { while (L.status === 'awaiting-board') { const n = L.street === 0 ? 3 : 1, at = L.board.length; if (all.length < at + n) return; L.dealBoard(all.slice(at, at + n)) } }
   if (new Set([...all, ...cardsIn(spot.cards)]).size < all.length + cardsIn(spot.cards).length) no('bad-spot', 'The same card is there twice.')
   deal(); spot.actions.forEach((a, step) => {
@@ -45,9 +45,9 @@ function strategyOf({ here }, { version = '5.41', solved = false, values = false
 // ---- charts: the place where a position has to act before the flop
 
 /** The situation of a chart. facing: "nothing", "CO raise 2.5", "BTN raise, SB call", with ", push" behind it for all-in or fold. */
-function chartSpot({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', position, facing = 'nothing' }) {
+function chartSpot({ kind = 'cash', players = 6, depthBB = 100, ante = 'none', position, facing = 'nothing', prizes, others }) {
   const n = Number(players), names = LABELS[n]; if (!names?.includes(position)) no('bad-chart', 'Choose the position that has to act: ' + (names || []).join(', ') + '.')
-  const steps = facing.split(', ').filter((x) => !/^(nothing|push)$/.test(x)).map((x) => x.split(' ')), base = { kind, sb: 50, bb: 100, ante: ante === 'none' ? 0 : ante === 'big' ? 100 : 10, anteType: ante, dealer: 0, stacks: Array.from({ length: 8 }, (_, i) => (i < n ? Math.round(depthBB * 100) : 0)) }, actions = []
+  const steps = facing.split(', ').filter((x) => !/^(nothing|push)$/.test(x)).map((x) => x.split(' ')), base = { kind, ...money({ kind, bb: 100, prizes, others }), unknown: ['chips'], sb: 50, bb: 100, ante: ante === 'none' ? 0 : ante === 'big' ? 100 : 10, anteType: ante, dealer: 0, stacks: Array.from({ length: 8 }, (_, i) => (i < n ? Math.round(depthBB * 100) : 0)) }, actions = []
   for (let k = 0; k < 40; k++) {
     const at = play({ ...base, actions }), { here } = at, step = steps[0]; if (here.status !== 'betting' || here.street !== 'preflop') no('bad-chart', 'When everybody else folds, the big blind has won: there is nothing to decide.'); if (!step && here.position === position) return at
     if (step?.[0] !== here.position) { if (here.position === position) no('bad-chart', position + ' has to act before ' + step[0] + '.'); actions.push({ type: here.legal.canCheck ? 'check' : 'fold' }); continue } steps.shift()
