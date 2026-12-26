@@ -1,6 +1,6 @@
 // EightMax 5.41, live solver: the file with the learned strategy (live541.dat) and how it is asked.
 //   "EM541S3\n"  number of situations, bytes of shares, number of pages, number of rows | which page holds situations 0 to 143, 144 to 287 ... (-1: none of them was learned) | the pages: which rows hold its 12 dozens (-1 again) |
-//   the rows: position of the shares of each of 12 situations (-1: not learned; one that was hardly ever met has the position of the most similar one) |
+//   the rows: position of the shares of each of 12 situations (-1: no answer; one that was hardly ever met, or for which there was no room, has the position of a similar one with the same choices) |
 //   the four tables with the strength of all hands on flops and turns | shares: for each group one byte (0..250) for each choice but check/call, which has the rest |
 //   who wins before the flop (169 x 1,326 numbers of 16 bits: wins; the same: shares the pot), see equity.cpp
 #pragma once

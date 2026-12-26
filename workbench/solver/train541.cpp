@@ -142,8 +142,8 @@ static void write(const std::string& tables, const std::string& equity, const st
   }
   const size_t all = number.size(); if (part2 > all) part2 = all; if (!all) fail("nothing was learned");
 
-  // borrow: a search from all situations at once whose shares are written, the most similar ones first. source: whose shares (number in the list above) are played there.
-  constexpr int FAR = 24; std::vector<int32_t> source(SITUATIONS, -1); std::vector<char> kept(all, 1); size_t borrowed = 0;
+  // borrow: a search from all situations at once whose shares are written, the most similar ones first. source: whose shares (number in the list above) are played there. FAR: any learned answer is better than the rough rule that the live mode has without one.
+  constexpr int FAR = 250; std::vector<int32_t> source(SITUATIONS, -1); std::vector<char> kept(all, 1); size_t borrowed = 0;
   const auto spread = [&] {
     std::vector<uint8_t> far(SITUATIONS, 255); std::vector<std::vector<int>> open(FAR + 1); borrowed = 0; std::fill(source.begin(), source.end(), -1);
     for (size_t i = 0; i < all; i++) if (kept[i]) { const int s = number[i]; source[size_t(s)] = int32_t(i); far[size_t(s)] = 0; open[0].push_back(s); } std::sort(open[0].begin(), open[0].end());
@@ -168,6 +168,14 @@ static void write(const std::string& tables, const std::string& equity, const st
   else {
     constexpr int ROUNDS = 5; constexpr double NOTE = 17; std::fill(kept.begin(), kept.end(), 0); std::vector<double> value(all); std::vector<int> order(all); size_t full = 0; std::vector<int32_t> better(all);      // NOTE: another source than the nearest one takes about as much room in the packed file as so many bytes of shares
     const auto each = [&](auto f) { std::atomic<size_t> next{0}; parallel([&](int) { for (size_t i; (i = next.fetch_add(4096)) < all;) for (size_t k = i; k < std::min(all, i + 4096); k++) if (!kept[k]) f(k); }); };
+    // Some answer everywhere: of all situations that hang together by steps with the same choices, the one that was met most often is kept in any case. Without that, rare situations would have no answer at all.
+    std::vector<double> met(all, 0.); for (size_t i = 0; i < all; i++) for (size_t k = first[i]; k < (i + 1 < all ? first[i + 1] : often.size()); k++) if (often[k]) met[i] += weight[often[k]] / sum[i >= part2];
+    for (size_t i = 0; i < all; i++) order[i] = int(i); std::sort(order.begin(), order.end(), [&](int x, int y) { return met[size_t(x)] != met[size_t(y)] ? met[size_t(x)] > met[size_t(y)] : x < y; }); std::vector<char> reached(SITUATIONS, 0); std::vector<int> open; size_t islands = 0;
+    for (int i : order) {
+      if (reached[size_t(number[size_t(i)])]) continue; kept[size_t(i)] = 1; full += bytes(size_t(i)); islands++; open.assign(1, number[size_t(i)]); reached[size_t(open[0])] = 1;
+      while (!open.empty()) { const int s = open.back(); open.pop_back(); const uint8_t mask = choices(s); near_(s, false, true, [&](int, int x) { if (!reached[size_t(x)] && choices(x) == mask) { reached[size_t(x)] = 1; open.push_back(x); } }); }
+    }
+    std::vector<char>().swap(reached); spread(); std::printf("%zu groups of situations hang together: %.1f MB of shares for one of each\n", islands, double(full) / 1e6); std::fflush(stdout);
     for (int round = 1; round <= ROUNDS; round++) {
       each([&](size_t i) { value[i] = change(i, source[size_t(number[i])]) / double(bytes(i)); }); order.clear(); for (size_t i = 0; i < all; i++) if (!kept[i]) order.push_back(int(i));
       std::sort(order.begin(), order.end(), [&](int x, int y) { return value[size_t(x)] != value[size_t(y)] ? value[size_t(x)] > value[size_t(y)] : x < y; });

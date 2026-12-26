@@ -80,6 +80,15 @@ struct Seen {
   static constexpr int NUMBERS = 1 + 5 * KINDS * ACTS + 4 + 6 + WAYS;
   /** All numbers in one row, in thousandths, for the app that keeps them between the hands. */
   template <class F> void each(F f) { f(hands); for (auto* m : { did, usual, spread, shift, sure }) for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) f(m[k][a]); for (double& x : raises) f(x); for (double& x : size) f(x); for (double& x : cards) f(x); f(shown); for (double& x : proof) f(x); }
+  /** Can these numbers come from hands that were read? In a damaged file they need not. (The app keeps thousandths, so a little is lost with every hand.) */
+  bool sound() const {
+    const double some = .002 * (1 + hands); const auto in = [](double x, double low, double high) { return x >= low - .001 && x <= high + .001; }; if (!in(hands, 0, 1e7)) return false;
+    for (int k = 0; k < KINDS; k++) for (int a = 0; a < ACTS; a++) if (!in(did[k][a], 0, 1e9) || !in(usual[k][a], 0, 1e9) || !in(spread[k][a], 0, usual[k][a] + some) || !in(shift[k][a], -FAR, FAR) || !in(sure[k][a], 1, MOST)) return false;
+    for (int i = 0; i < 2; i++) if (!in(raises[i], 0, 1e9) || !in(size[i], -3 * raises[i] - some, 3 * raises[i] + some)) return false;
+    for (double x : cards) if (!in(x, -1e6, 1e6)) return false;
+    for (double x : proof) if (!in(x, -LEAST, PROVEN)) return false;
+    return in(shown, 0, 1e7);
+  }
   double count(int kind) const { double n = 0; for (double x : did[kind]) n += x; return n; }
   double count() const { double n = 0; for (int k = 0; k < KINDS; k++) n += count(k); return n; }
 

@@ -30,7 +30,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `prizes` | what the places still to be won pay, the first one first; may have decimals; any number of places. Without it chips count |
 | `field` | `(chips players)*`: the players at the other tables of the tournament, in groups (at most 300 groups) |
 | `adapt` | `on z least`: adjust to the opponents? `z` x 100: so many standard errors of a difference are not believed; `least`: so many decisions of a kind must have been seen before it counts at all |
-| `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known |
+| `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known. Numbers that no hands can lead to are refused (exit code 2) |
 | `also` | `amounts*` (at most 6): choices that are valued too but never taken: 1 = to call or check, else a raise to this bet |
 | `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever he did before. Not for the seat that acts |
 | `shown` | `(seat card card)*`: cards that everybody saw at the end; only for `--read541` |
@@ -53,18 +53,19 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 ```json
 {"build":"af3d…","mode":"5.41","id":1,"type":"raise","amount":460,"roll":500,"method":"solved","samples":118,"se":0,"gap":0.0026,"ms":140.1,
  "learned":true,"unknown":0,"utility":"chips",
- "choices":[{"type":"check","amount":0,"value":639.9,"se":0,"share":142,"learned":367},
-            {"type":"raise","amount":305,"value":633.9,"se":0,"share":177,"learned":136},
-            {"type":"raise","amount":185,"value":626.8,"se":0,"share":0,"learned":0}, …],
+ "choices":[{"type":"check","amount":0,"value":639.9,"se":0,"noise":0,"share":142,"learned":367},
+            {"type":"raise","amount":305,"value":633.9,"se":0,"noise":4.1,"share":177,"learned":136},
+            {"type":"raise","amount":185,"value":626.8,"se":0,"noise":3.7,"share":0,"learned":0}, …],
  "assumed":[506,-1,-1,-1,-1,-1,-1,-1],"adapted":[0]}
 ```
 
 - `type`: `fold`, `check`, `call`, `raise` (a bet is a raise too). `amount` of a raise = the whole bet of the round, else 0.
 - `choices`: 1 to 24, every legal choice at most once, in no special order (first the learned ones, then other sizes, then those of `also`, marked `"also":true`, share 0).
-  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `share` per mille, the sum is 1000; the chosen action is the one
+  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `noise`: standard error of the distance to the best choice (0 for the best one itself);
+  in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, if that is more. `share` per mille, the sum is 1000; the chosen action is the one
   that `roll` picks when the shares are added up in the order of the list. `learned`: share of the learned strategy alone, per mille (0 for sizes it does not know).
 - `method`: `learned` only one choice was possible, nothing was calculated; `exact` the value is exact for the assumed hands (a call that ends the betting);
-  `played` the hand was played to its end `samples` times; `solved` the river between two players was solved for the assumed hands, `samples` = rounds, `gap` = how far from the solution, as part of the pot;
+  `played` the hand was played to its end `samples` times; `solved` the river between two players was solved for the assumed hands, `samples` = rounds, `gap` = how far from the solution, as part of the pot (the average over all hands: for the certainty of one hand's values see `noise`);
   `style` a practice opponent.
 - `learned:false`: the strategy never met such a situation. `unknown`: share of the later decisions for which that was so.
 - `utility`: `ICM` with prizes, else `chips`. With prizes also `risk`: how much more a lost chip counts than a won one here (1 = the same).

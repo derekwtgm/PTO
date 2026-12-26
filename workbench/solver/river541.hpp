@@ -6,6 +6,7 @@
 #include "model541.hpp"
 namespace em541 {
 
+constexpr double NEAR = .11;      // two bets that are as good as the same: this difference between the powers of 2, about 8 %
 constexpr double SIZES[10] = { .2, .25, .33, .5, .66, .75, 1, 1.25, 1.5, 2 };      // bets in shares of the pot (for a raise: of the pot after the call)
 /** The bets and raises that are tried: whole bet of each, rising; the last one is all-in. wide: all ten sizes, else the three of the learned strategy. A bet that leaves less than a quarter of the chips behind is all-in. */
 inline void amounts(const Table& t, bool wide, std::vector<int>& to) {
@@ -18,17 +19,18 @@ inline void amounts(const Table& t, bool wide, std::vector<int>& to) {
 }
 
 struct River {
-  static constexpr int MOST = 13;      // fold, call, ten sizes, all-in
+  static constexpr int LARGEST = 800;      // decisions of a tree: usual ones have less than 300; only dozens of tiny raises make it larger, and then nothing is solved
+  static constexpr int MOST = 19;      // fold, call, ten sizes, all-in, six more that somebody asks for
   struct Side { int n = 0, seat = 0; std::vector<int16_t> combo; std::vector<uint8_t> a, b; std::vector<float> reach; std::vector<uint32_t> score; std::vector<int> low, high, twin; } side[2];      // hands from the weakest to the strongest; low, high: hands of the other one that are weaker, not stronger; twin: the same two cards
   struct Node { int8_t who = 0, n = 0; int path = -1; int child[MOST] = {}, act[MOST] = {}, to[MOST] = {}; float forced = 0; std::vector<float> regret, sum, habit; };
   struct End { bool shown = false; float u[2][3] = {}; };      // what each player has at the end when he is beaten, shares, wins
-  std::vector<Node> nodes; std::vector<End> ends; std::vector<float> pool; int here = -1, rounds = 0; double gap = 0;
+  std::vector<Node> nodes; std::vector<End> ends; std::vector<float> pool; int here = -1, rounds = 0, deep = 0, wide = 0; bool large = false;      // deep, wide: actions one after the other, choices of one player: so much room is needed
 
   using Worth = std::function<void(const Table&, bool, float (*)[3])>;                // fills End::u
   using Habit = std::function<float(const Table&, const Node&, int, std::vector<float>&)>;      // how a player is known to act at a node: share of it, and the shares of his choices for each of his hands
 
-  /** range: weights of the 1,326 hands of both players; start: the table when the river card lies there; path: what has happened on the river. */
-  void build(const Board& board, const Table& start, const int* seats, const float* const* range, const std::vector<std::pair<int, int>>& path, const Worth& worth, const Habit& habit) {
+  /** range: weights of the 1,326 hands of both players; start: the table when the river card lies there; path: what has happened on the river; also: bets that are looked at beside the usual ones at the decision that is asked for. */
+  void build(const Board& board, const Table& start, const int* seats, const float* const* range, const std::vector<std::pair<int, int>>& path, const Worth& worth, const Habit& habit, const std::vector<int>& also = {}) {
     for (int k = 0; k < 2; k++) {
       Side& s = side[k]; s = Side{}; s.seat = seats[k]; float top = 0; for (int h = 0; h < COMBOS; h++) top = std::max(top, range[k][h]); std::vector<std::pair<uint32_t, int>> order;
       for (int h = 0; h < COMBOS; h++) if (range[k][h] > 1e-5f * top && !(board.used >> T.first[h] & 1) && !(board.used >> T.second[h] & 1)) order.push_back({ board.of(T.first[h], T.second[h]), h });
@@ -39,13 +41,15 @@ struct River {
       Side& s = side[k]; const Side& o = side[1 - k]; std::vector<int> at(COMBOS, -1); for (int i = 0; i < o.n; i++) at[size_t(o.combo[size_t(i)])] = i;
       for (int i = 0; i < s.n; i++) { s.low.push_back(int(std::lower_bound(o.score.begin(), o.score.end(), s.score[size_t(i)]) - o.score.begin())); s.high.push_back(int(std::upper_bound(o.score.begin(), o.score.end(), s.score[size_t(i)]) - o.score.begin())); s.twin.push_back(at[size_t(s.combo[size_t(i)])]); }
     }
-    nodes.clear(); ends.clear(); here = -1; rounds = 0; grow(start, path, 0, worth, habit);
-    pool.assign(size_t(std::max(side[0].n, side[1].n) + 16) * size_t(3 * MOST + 4) * 12, 0.f);
+    nodes.clear(); ends.clear(); here = -1; rounds = deep = wide = 0; large = false; grow(start, path, 0, worth, habit, also, 1); if (large) { here = -1; return; }
+    pool.assign(size_t(std::max(side[0].n, side[1].n) + 1) * size_t(2 * (wide + 1)) * size_t(deep + 1), 0.f);
   }
 
-  int grow(const Table& t, const std::vector<std::pair<int, int>>& path, int step, const Worth& worth, const Habit& habit) {      // step: number of actions of the path so far, -1 beside it
+  int grow(const Table& t, const std::vector<std::pair<int, int>>& path, int step, const Worth& worth, const Habit& habit, const std::vector<int>& also, int level) {      // step: number of actions of the path so far, -1 beside it
     if (t.over) { End e; e.shown = t.over == 2; worth(t, e.shown, e.u); ends.push_back(e); return -int(ends.size()); }
-    const Legal l = t.legal(); Node k; k.who = int8_t(t.actor == side[0].seat ? 0 : 1); const bool now = step == int(path.size()), before = step >= 0 && !now; std::vector<int> to; amounts(t, now, to);
+    if (nodes.size() >= LARGEST) { large = true; return -1; }
+    const Legal l = t.legal(); Node k; k.who = int8_t(t.actor == side[0].seat ? 0 : 1); const bool now = step == int(path.size()), before = step >= 0 && !now; std::vector<int> to; amounts(t, now, to); deep = std::max(deep, level);
+    if (now && l.canRaise && !also.empty()) { for (int x : also) if (x > t.currentBet) { x = std::min(x, highest(t, l)); bool near = false; for (int y : to) near |= x == y || std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, y - t.currentBet))) < NEAR; if (!near) to.push_back(x); } std::sort(to.begin(), to.end()); }
     if (before && path[size_t(step)].first == 2 && l.canRaise) {      // the bet that was really made takes the place of the one that is nearest to it, all-in stays
       const int x = std::min(path[size_t(step)].second, highest(t, l)); size_t best = 0; double far = 1e9;
       for (size_t i = 0; i < to.size(); i++) { const double d = std::abs(log2of(double(std::max(1, x - t.currentBet)) / std::max(1, to[i] - t.currentBet))); if (d < far) { far = d; best = i; } }
@@ -56,9 +60,9 @@ struct River {
     add(CALL, 0); for (int x : to) if (k.n < MOST) add(ALLIN, x);
     if (before) { const auto& p = path[size_t(step)]; for (int i = 0; i < k.n; i++) if (p.first == 2 ? k.act[i] == ALLIN && k.to[i] == std::min(p.second, highest(t, l)) : k.act[i] == p.first) k.path = i; }
     const size_t n = size_t(side[k.who].n); const int me = int(nodes.size()); if (now) here = me;
-    k.regret.assign(n * size_t(k.n), 0.f); k.sum = k.regret; k.forced = habit(t, k, k.who, k.habit); if (k.forced <= 0) k.habit.clear();
+    wide = std::max(wide, int(k.n)); k.regret.assign(n * size_t(k.n), 0.f); k.sum = k.regret; k.forced = habit(t, k, k.who, k.habit); if (k.forced <= 0) k.habit.clear();
     nodes.push_back(std::move(k));
-    for (int i = 0; i < nodes[size_t(me)].n; i++) { Table u = t; u.act(nodes[size_t(me)].act[i], nodes[size_t(me)].to[i]); const int c = grow(u, path, step >= 0 && i == nodes[size_t(me)].path ? step + 1 : -1, worth, habit); nodes[size_t(me)].child[i] = c; }
+    for (int i = 0; i < nodes[size_t(me)].n; i++) { Table u = t; u.act(nodes[size_t(me)].act[i], nodes[size_t(me)].to[i]); const int c = grow(u, path, step >= 0 && i == nodes[size_t(me)].path ? step + 1 : -1, worth, habit, also, level + 1); nodes[size_t(me)].child[i] = c; }
     return me;
   }
 
@@ -101,7 +105,8 @@ struct River {
     }
     shares(k, mode != LEARN, s, mode == LEARN); w += n * (m + 1); float *v = w, *r = w + n * m; w += n * (m + 1);
     for (int a = 0; a < m; a++) {
-      const float* x = s + a * n; if (mode == LEARN) { if (k.forced > 0) { const float* f = &k.habit[size_t(a * n)]; for (int i = 0; i < n; i++) r[i] = mine[i] * ((1 - k.forced) * x[i] + k.forced * f[i]); } else for (int i = 0; i < n; i++) r[i] = mine[i] * x[i]; }
+      // For the average the hands go whole through what has really happened: also those that hardly ever do it must learn what comes after it.
+      const float* x = s + a * n; if (mode == LEARN) { if (k.path == a) for (int i = 0; i < n; i++) r[i] = mine[i]; else if (k.forced > 0) { const float* f = &k.habit[size_t(a * n)]; for (int i = 0; i < n; i++) r[i] = mine[i] * ((1 - k.forced) * x[i] + k.forced * f[i]); } else for (int i = 0; i < n; i++) r[i] = mine[i] * x[i]; }
       walk(k.child[a], me, r, theirs, v + a * n, w, mode);
     }
     if (mode == BEST) {
