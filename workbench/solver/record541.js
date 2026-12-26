@@ -11,11 +11,13 @@ const state = (x) => { const m = STATE.exec(x); return m && { minutes: Number(m[
 const saved = Object.fromEntries(['chips', 'prizes'].map((k) => [k, lines(k + '.log').map(state).filter(Boolean)])), last = (k) => saved[k].at(-1) || null
 if (!saved.chips.length) fail('No state was saved in ' + folder)
 
-// The measurements stand in the same order as the parts: two of them after learning for chips, one after learning for prize money.
-const parts = lines('chain.log').flatMap((x) => { const m = /phase (\d+) done: (chips|prizes) (\d+) minutes; (.*)$/.exec(x); return m ? [{ what: m[2], minutes: Number(m[3]), state: state(m[4]) }] : [] })
-const BEST = /^(\S+)\.mem, (\d+) players, ([\d.]+) BB(, prizes)?: the best answer found \(([\d.]+) billion decisions\) wins (-?[\d.]+) \+- ([\d.]+) (.+) per 100 hands/, found = lines('measure.log').map((x) => BEST.exec(x)).filter(Boolean), curve = []
-let at = 0; for (const p of parts) for (; at < found.length && found[at][1] === p.what && curve.filter((c) => c.part === p).length < (p.what === 'chips' ? 2 : 1); at++) { const m = found[at]; curve.push({ part: p, players: Number(m[2]), stackBB: Number(m[3]), wins: Number(m[6]), plusMinus: Number(m[7]), unit: m[8] }) }
-if (at < found.length) fail('A measurement does not belong to any part: ' + found[at][0])
+// After part number k (counted from 0) the strategy s<k>.dat was written and measured: for each table the best answer that a search finds against it.
+const parts = lines('chain.log').flatMap((x) => { const m = /phase (\d+) done: (chips|prizes) (\d+) minutes; (.*)$/.exec(x); return m ? [{ number: Number(m[1]), what: m[2], minutes: Number(m[3]), state: state(m[4]) }] : [] })
+const BEST = /^s(\d+)\.dat, (\d+) players, ([\d.]+) BB(, prizes)?: the best answer found \(([\d.]+) billion decisions\) wins (-?[\d.]+) \+- ([\d.]+) (.+) per 100 hands/, curve = []
+for (const m of lines('measure.log').map((x) => BEST.exec(x)).filter(Boolean)) {
+  const part = parts.find((p) => p.number === Number(m[1])) || fail('A measurement does not belong to any part: ' + m[0]), c = { part, players: Number(m[2]), stackBB: Number(m[3]), wins: Number(m[6]), plusMinus: Number(m[7]), unit: m[8] }
+  const again = curve.findIndex((x) => x.part === part && x.players === c.players && x.stackBB === c.stackBB); if (again >= 0) curve[again] = c; else curve.push(c)      // measured again after a cut: the last one counts
+}
 
 const bytes = fs.readFileSync(data), total = (k, f) => (last(k) ? last(k)[f] : 0)
 const record = {
