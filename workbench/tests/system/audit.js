@@ -229,7 +229,8 @@ class SessionAudit {
     if (e.code === 'tournament') {
       this.counts.tournaments++
       // A game that goes on from a save may be a little older than its history. Then only the next hand says which tournament has ended here.
-      if (t.again) t.news = e.text; else this.#won(t, e.text)
+      const wrong = t.again ? null : this.#notWon(t, e.text); if (t.again) t.news = e.text
+      if (wrong) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, wrong)
       t.told = true
     }
     return undefined
@@ -304,23 +305,34 @@ class SessionAudit {
 
   #by(h, f) { const out = new Array(SEATS).fill(0); for (const p of h.players) out[p.seat] = f(p); return out }
 
-  #won(t, text) {
+  /** The news that somebody has won a tournament: null when only that player has chips, else what is wrong with it. */
+  #notWon(t, text) {
     const left = (t.left || []).flatMap((x, i) => x > 0 ? i : []), [, seat] = /^Seat (\d) /.exec(text) || []
-    if (t.left && (left.length !== 1 || (seat !== undefined && Number(seat) - 1 !== left[0]))) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, text + '; players with chips: ' + (left.map((i) => i + 1).join(', ') || 'none'))
+    return t.left && (left.length !== 1 || (seat !== undefined && Number(seat) - 1 !== left[0])) ? text + '; players with chips: ' + (left.map((i) => i + 1).join(', ') || 'none') : null
+  }
+
+  /** Does this hand begin with what the hand before it has left? */
+  #fits(t, h) {
+    const want = this.#expected(t), l = want.game === null ? h : this.levels[levelAt(this.levels, want.game)]
+    return Boolean(h.players) && !(t.news && this.#notWon(t, t.news)) && (!want.chips || same(this.#by(h, (p) => p.before), want.chips)) && (want.dealer === null || h.dealer === want.dealer) && h.sb === l.sb && h.bb === l.bb && h.ante === l.ante
   }
 
   /** Is this the hand that had to come now? When a saved game goes on, the table is first put back to what it was before this hand. */
   #follows(t, h, cards) {
-    const old = t.again ? t.open?.hand === h.hand ? t.open : t.log.find((x) => x.hand === h.hand) : null
+    const old = t.again ? t.open?.hand === h.hand ? t.open : t.log.find((x) => x.hand === h.hand) : null, torn = t.again && this.#torn, gone = t.again && t.known ? Math.max(0, h.hand - t.hand - 1) : 0
     if (h.hand !== t.hand + 1) {
-      if (t.again && t.known && h.hand > t.hand && this.#torn) this.counts.lost += h.hand - t.hand - 1
-      else if (!t.again || (t.known && h.hand > t.hand)) this.#fault(h.hand > t.hand ? 'hand-missing' : 'hand-twice', h, 'the hand before was ' + t.hand)
+      if (!t.again || (gone && !torn)) this.#fault(h.hand > t.hand ? 'hand-missing' : 'hand-twice', h, 'the hand before was ' + t.hand)
       if (t.again) {
         const before = t.log.find((x) => x.hand === h.hand - 1), first = h.hand === 1 ? { stacks: null, dealer: -1, game: 0, level: 0 } : null, { stacks = null, dealer = -1, game = null, level = 0 } = before || first || {}
         Object.assign(t, { left: stacks, dealer, game, level, known: Boolean(before || first), told: true, log: t.log.filter((x) => x.hand < h.hand) }); t.over = isTournament(this.config) && stacks !== null && stacks.filter((x) => x > 0).length < 2      // what was played after the save never happened for the games that follow
       }
     }
-    if (t.news) { this.#won(t, t.news); t.news = null }
+    if (torn) {
+      // The save may be younger than all that is left of the history. A hand that does not go on from there says so, and nothing more can be said about it.
+      if (gone || !this.#fits(t, h)) { this.counts.lost += h.players ? Math.max(1, gone) : gone; Object.assign(t, { left: null, dealer: -1, game: null, level: 0, known: false, over: false, told: true, news: null, log: [] }); return }
+      t.told = true
+    }
+    if (t.news) { const wrong = this.#notWon(t, t.news); t.news = null; if (wrong) this.#fault('wrong-tournament', h, wrong) }
     // A hand that a stop has cut off, or that was played after the last save, is dealt again with the same cards.
     if (old && cards.some(([seat, ...two]) => { const was = old.cards.find((x) => x[0] === seat); return was && !same(was.slice(1), two) })) this.#fault('wrong-start', h, 'other cards than before the game was continued')
     if (t.over && !t.told && h.players) this.#fault('wrong-tournament', h, 'nothing was said about the end of the last tournament')
