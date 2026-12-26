@@ -305,7 +305,7 @@ function createAdder({ tell, online, done, leave }) {
       wrong(faults.join(' '), typed)
       const told = [sum.added && plural(sum.added, 'hand') + (sum.added === 1 ? ' was added' : ' were added'), sum.same && plural(sum.same, 'hand') + (sum.same === 1 ? ' was' : ' were') + ' in the library already', sum.left && plural(sum.left, 'part') + ' of the text could not be used'].filter(Boolean)
       put(result, told.length ? listed(told) + '.' : problem.textContent ? '' : 'No hand was found in this text.'); show(seeThem, sum.added > 0)
-      for (const [list, lines] of [[remarks, [...sum.notes.values()].map((x) => line(x, x.text + (x.hands > 1 ? ' This is about ' + plural(x.hands, 'hand') + '.' : '')))], [left, sum.skipped.map((x) => line(x, str(x.reason, 'This could not be read.')))]]) { list.replaceChildren(...lines); show(list, lines.length > 0) }
+      for (const [list, lines] of [[remarks, [...sum.notes.values()].map((x) => line(x, x.text + (x.hands > 1 ? ' This concerns ' + plural(x.hands, 'hand') + '.' : '')))], [left, sum.skipped.map((x) => line(x, str(x.reason, 'This could not be read.')))]]) { list.replaceChildren(...lines); show(list, lines.length > 0) }
       put(rest, sum.left > sum.skipped.length ? 'And ' + whole(sum.left - sum.skipped.length) + ' more.' : ''); show(rest, !!rest.textContent)
       if (sum.added) done()
     }
