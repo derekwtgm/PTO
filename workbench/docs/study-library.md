@@ -165,7 +165,7 @@ Refused, with the line and the reason: 9 or more players, shared cards dealt twi
 - **Other files of the app** that are read, each hand as it would be if it had been kept in the library at once:
   - what the page History saves (`eightmax-workbench-session`). Settings and decisions stand beside the hands there, so kind, prizes, rake, player and time are known, and a hand has the same id as with the button "Keep in the library". Such a file is one line, so it can have 4 MB, some 400 hands; keep single hands of a longer one with the button. The download of a bot platform is refused: it does not say what is needed to play its hands again.
   - the recorded hands of 6.4 to 6.6, one in each line of a `.jsonl` file (`eightmax-workbench-recorded-hand`, version 1; `recorded()`). Their winnings contain the chips that nobody had called; these are taken off. Prizes and players at other tables come from `tournamentContext`, the hero is the player whose decision the hand was made for.
-  - Every other form of the app (decision points and solver analyses of 6.4 and 6.5, replays and sessions of the first versions) holds no such hands. It is refused with its name.
+  - Other old files are not read, also when they show hands in another way. The replays of 0.1, the sessions of 0.2, and the decision points, analyses and reports of 6.4 and 6.5 are refused with their name; the lists of actions of 6.8 to 6.10 and the hands that 0.4 to 0.24 had saved only get "This is not a hand of the study library.".
 - **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
 
 ## 6. Ranges
