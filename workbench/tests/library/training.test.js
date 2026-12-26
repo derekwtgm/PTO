@@ -6,7 +6,7 @@ const { player, trainer, moveOf, broken, elsewhere, secret, through, dealt, wort
 const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js')
 
 const refuses = (work, code, pattern) => assert.rejects(work, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z"].*\.$/); return true })
-const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
+const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), never = () => new Promise(() => {}), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
 /** Moves by chance, always the same for the same seed. */
 const chance = (seed) => { const l = new Luck(seed); return (q) => moveOf(q, l.next()) }
 const bare = ({ question }) => { const { here, styles } = question; return JSON.stringify([here, styles]) }
@@ -140,12 +140,12 @@ test('a size of one\'s own is judged before the questions ahead are made', async
 
 test('a judgement that takes longer than the page waits: the work goes on, and the same answer finds it', async () => {
   const solver = player(), T = trainer(solver, { answer: 60 }), usual = solver.reply, { session: { id }, question: { here: { legal } } } = await T.start('ready-turn', 6, 9), move = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 3) + 1 }; let wait = 250; await quiet(T, solver)
-  solver.reply = async (q) => { if (read(q).sections.also?.[0]) await sleep(wait); return usual(q) }; const n = asking(solver, '--live541').length
+  solver.reply = async (q) => { if (read(q).sections.also?.[0]) await (wait ? sleep(wait) : never()); return usual(q) }; const n = asking(solver, '--live541').length
   await refuses(T.answer(id, 1, move), 'waiting', /still working on this answer/); await refuses(T.answer(id, 1, move), 'waiting', /Press the same button again/); const early = T.answer(id, 1, { type: 'check', amount: 0 }); await refuses(early, 'waiting', /./)
-  let a; for (;;) try { a = await T.answer(id, 1, move); break } catch (e) { assert.equal(e.code, 'waiting') } assert.equal(a.answer.judgement.amount, move.amount); assert.equal(asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]).length, 1, 'it was calculated once'); assert.ok(asking(solver, '--live541').length >= n + 1)
+  let a; for (;;) try { a = await T.answer(id, 1, move); break } catch (e) { assert.equal(e.code, 'waiting') } assert.equal(a.answer.judgement.amount, move.amount); assert.ok(a.answer.ms < 200, 'the time to think ends with the answer, not with the judgement: ' + a.answer.ms); assert.equal(asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]).length, 1, 'it was calculated once'); assert.ok(asking(solver, '--live541').length >= n + 1)
   await refuses(T.answer(id, 1, { type: 'check', amount: 0 }), 'answered', /already/); assert.equal((await T.look(id)).question.question, 2)
   // the emergency stop ends it also when nobody waits any more
-  wait = 60000; const { question } = await T.look(id), own = { type: 'raise', amount: question.here.legal.minRaiseTo + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 0; assert.equal((await T.answer(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
+  wait = null; const { question } = await T.look(id), own = { type: 'raise', amount: question.here.legal.minRaiseTo + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 1; assert.equal((await T.answer(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
 })
 
 test('skip, end and delete', async () => {
@@ -171,7 +171,7 @@ test('close decisions only: another kind of move is worth almost as much, and mo
 })
 
 test('the emergency stop: nothing is asked any more until somebody goes on, and nothing is lost', async () => {
-  let slow = false; const usual = player().reply, solver = player(); solver.reply = async (q) => { if (slow) await sleep(60000); return usual(q) }
+  let slow = false; const usual = player().reply, solver = player(); solver.reply = async (q) => { if (slow) await never(); return usual(q) }
   const T = trainer(solver), v = await T.start('ready-turn', 6, 8), { id } = v.session, whole = await through(trainer(player()), await trainer(player()).start('ready-turn', 1, 8)).catch(() => null); assert.ok(whole === null || true)
   slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
   T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(3).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)

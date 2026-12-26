@@ -205,7 +205,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   /** Ends an open question with a move of the user, or without one (skip). Returns what the page gets to see. */
   function settle(id, question, taken) {
     if (typeof id !== 'string' || !isInt(question)) wrong()
-    const key = id + '-' + question, old = () => { const a = answers.get(key); return a && (sameMove(a.taken, taken) ? { session: lineOf(id), answer: told(a) } : no('answered', a.taken ? 'You have answered this question already.' : 'You have skipped this question already.')) }
+    const at = Date.now(), key = id + '-' + question, old = () => { const a = answers.get(key); return a && (sameMove(a.taken, taken) ? { session: lineOf(id), answer: told(a) } : no('answered', a.taken ? 'You have answered this question already.' : 'You have skipped this question already.')) }
     const before = old(); if (before) return before
     const t = use(id); if (!t) no('ended', 'This training is over. Start a new one.')
     return within(turn(t, async (signal) => {
@@ -221,7 +221,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
         words: 'You have skipped this question. By the calculation ' + judging.doing(best, q.p.bb, !q.p.view.currentBet) + ' is worth most here.' }
       if (t.gone) no('no-training', 'This training is not there any more.')
       const { kind, position, street, pot, stack } = q.facts, begun = t.shown.get(question)
-      answers.put({ id: key, session: id, question, at: Date.now(), ms: begun ? Date.now() - begun : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
+      answers.put({ id: key, session: id, question, at, ms: begun ? Math.max(0, at - begun) : null, facts: { kind, position, street, pot, stack }, key: q.key, situation: q.situation, hands: q.hands, board: q.board, taken, judgement })
       t.ready.shift(); t.done++; t.held = false; if (t.done >= t.questions) finish(id); else go(t)
       return { session: lineOf(id), answer: told(answers.get(key)) }
     }), patience)
@@ -273,7 +273,7 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
     },
     /** { id, question }: this question is not judged. The reply shows what each choice would have been worth. */
     'POST /api/library/training/skip': ({ id, question }) => settle(id, question, null),
-    /** { id }: a training that nobody has answered a question of is not kept (session: null). */
+    /** { id }: a training without an answered or skipped question is not kept (session: null). */
     'POST /api/library/training/end': async ({ id }) => {
       const t = use(id); if (t) { rest(t); await turn(t, async () => { if (!sessions.get(id)?.ended) { if (doneOf(id).length) finish(id); else { forget(id); sessions.remove([id]) } } }) }
       return { session: sessions.get(id) ? lineOf(id) : null }
