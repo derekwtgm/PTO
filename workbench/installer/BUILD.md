@@ -151,4 +151,5 @@ command window in the folder `workbench`:
 ren tests\system\processes.ps1.txt processes.ps1
 ```
 
-A test that needs a script and does not find it stops at once and shows this command.
+A test that needs a script and does not find it stops at once and shows this command. On Linux two tests of the long run need the first
+script as well, with a stand-in for PowerShell. There the command is `mv tests/system/processes.ps1.txt tests/system/processes.ps1`.
