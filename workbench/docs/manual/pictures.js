@@ -137,12 +137,13 @@ async function take(address) {
     }
     await free(); await tab('library'); await wait(500); await said()
   }
-  /** The reviewed hand that shows most: many decisions, good ones and a mistake of a size that happens. */
+  /** The reviewed hand that shows most: many decisions, good ones and a mistake of a size that happens, if possible not one that the solver often makes itself. */
   const goodHand = async () => {
     const found = [], { hands } = await api('GET', '/api/library/hands?limit=200')
     for (const x of hands) {
       const { hand, review } = await api('GET', '/api/library/hand?id=' + x.id), all = review?.decisions || [], words = all.map((d) => d.word), worst = Math.max(0, ...all.map((d) => d.lossBB || 0))
-      if (all.length >= 4 && words.includes('best') && words.some((w) => w === 'mistake' || w === 'big') && worst < 15) found.push({ id: x.id, worth: new Set(words).size * 3 + Math.min(all.length, 6) + (hand.board.length === 5 ? 1 : 0) - worst / 5 })
+      const gravest = all.filter((d) => d.word === (words.includes('big') ? 'big' : 'mistake')).sort((a, b) => b.lossBB - a.lossBB)[0]      // the one that "Show the largest mistake" opens
+      if (all.length >= 4 && words.includes('best') && words.some((w) => w === 'mistake' || w === 'big') && worst < 15) found.push({ id: x.id, worth: new Set(words).size * 3 + Math.min(all.length, 6) + (hand.board.length === 5 ? 1 : 0) - worst / 5 - (gravest.share > 15 ? 8 : 0) })
     }
     if (!found.length) throw new Error('No hand of the library has four judged decisions with good ones and a mistake below 15 BB among them. Other seeds in library() help.')
     return found.sort((a, b) => b.worth - a.worth)[0].id
@@ -194,7 +195,7 @@ async function take(address) {
       await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
     },
     async review() {
-      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 4) })
+      let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 10) })
     },
     async 'saved-games'() {
       for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 12), LONG) }
@@ -274,10 +275,11 @@ async function take(address) {
       await view(1200, 1000); await part('training'); await page.waitForSelector('#train-start'); await page.locator('.choose-line', { hasText: 'Somebody bets on the flop' }).first().click(); await wait(500); await page.selectOption('#train-count', '20'); await page.click('#train-start')
       for (let n = 1; ; n++) {      // the page takes no press for an answer that comes too soon after a question has appeared
         await now(() => /Your turn/.test(document.querySelector('.training .move-head')?.textContent)); await wait(1200); await page.click('.train-moves .call'); await now(judged); await wait(700)
-        if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4) break
+        const itself = Number((await page.locator('.training .study-side').innerText()).match(/The solver does the same in (\d+) of 100 cases/)?.[1] || 0)      // a mistake that the solver often makes itself is a poor example, so it is taken only at the end
+        if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4 && (itself <= 15 || n > 17)) break
         if (n === 20) throw new Error('Twenty times a call was no small mistake'); await page.click('#train-next')
       }
-      await shot('question', { clip: await around('#p-library', 0), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
+      await shot('question', { clip: await around('#p-library', 8), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
     },
     async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.42, 0.06], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.2] } }) },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },
