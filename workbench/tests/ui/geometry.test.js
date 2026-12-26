@@ -124,6 +124,8 @@ test('actions and choices in words', () => {
   assert.deepEqual([could('check', 'flop'), could('check', 'river'), could('call', 'turn'), could('check', 'preflop'), could('check', 'flop', true)], ['bets 3.0 BB', 'bets 3.0 BB', 'raises to 3.0 BB', 'raises to 3.0 BB', 'goes all-in to 3.0 BB'])
   assert.deepEqual([K.choiceName({ type: 'raise', amount: 250 }, 100, false, true), K.choiceName({ type: 'raise', amount: 250 }, 100, true, true), K.choiceName({ type: 'check' }, 100, false, true)], ['Bet 2.5', 'All-in 2.5', 'Check'])
   assert.equal(K.choiceName({ type: 'raise', amount: 250 }, 100), 'Raise to 2.5'); assert.equal(K.choiceName({ type: 'raise', amount: 2500 }, 100, true), 'All-in 25.0')
+  // two sizes that are not the same bet and look the same with one decimal have two
+  assert.deepEqual([105, 112, 280].map((amount, i, l) => K.choiceName({ type: 'raise', amount }, 100, false, true, l.map((x) => ({ type: 'raise', amount: x })))), ['Bet 1.05', 'Bet 1.12', 'Bet 2.8']); assert.equal(K.choiceName({ type: 'raise', amount: 105 }, 100, false, true, [{ type: 'call', amount: 0 }, { type: 'raise', amount: 105 }]), 'Bet 1.1')
   const choices = [{ type: 'fold' }, { type: 'raise', amount: 200 }, { type: 'raise', amount: 2500 }]
   assert.deepEqual([K.colourOf({ type: 'fold' }), K.colourOf({ type: 'check' }), K.colourOf({ type: 'raise', amount: 200 }, choices), K.colourOf({ type: 'raise', amount: 2500 }, choices)], ['fold', 'call', 'small', 'raise'])
   assert.equal(K.cardWords(0), 'two of clubs'); assert.equal(K.cardWords(51), 'ace of spades'); assert.equal(K.cardWords(52), 'hidden card'); assert.equal(K.cardWords(null), 'hidden card')

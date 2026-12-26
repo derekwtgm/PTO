@@ -150,10 +150,10 @@ export function said(action, bigBlind, bet = unbet(action)) {
 }
 /** The same for the user, after "You": "raise to 2.5 BB", "go all-in to 25.0 BB" */
 export const saidYou = (action, bigBlind, bet = unbet(action)) => said(action, bigBlind, bet).replace(/^(goes|raises|bets|calls|folds|checks|acts)/, (word) => (word === 'goes' ? 'go' : word.slice(0, -1)))
-/** A choice the solver looked at: "Fold", "Call", "Raise to 2.5", "Bet 3.0", "All-in 25.0" */
-export function choiceName(choice, bigBlind, allIn, bet) {
-  const c = obj(choice)
-  if (c.type === 'raise') return (allIn ? 'All-in ' : bet ? 'Bet ' : 'Raise to ') + bb(c.amount, bigBlind)
+/** A choice the solver looked at: "Fold", "Call", "Raise to 2.5", "Bet 3.0", "All-in 25.0". among: the choices beside it. Where another size looks the same with one decimal, both have two. */
+export function choiceName(choice, bigBlind, allIn, bet, among = []) {
+  const c = obj(choice), size = bb(c.amount, bigBlind)
+  if (c.type === 'raise') return (allIn ? 'All-in ' : bet ? 'Bet ' : 'Raise to ') + (among.some((x) => x.type === 'raise' && x.amount !== c.amount && bb(x.amount, bigBlind) === size) ? two(c.amount / bigBlind) : size)
   return { fold: 'Fold', check: 'Check', call: 'Call' }[c.type] || str(c.type, DASH)
 }
 /** Which of the four action colours: fold, call (also check), small (a smaller raise), raise (the largest one). */

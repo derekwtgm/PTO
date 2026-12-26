@@ -11,8 +11,10 @@ before(async () => { O = await import('../../app/ui/opponents.js') })
 
 const plain = (x) => x.replace(/\u00a0/g, ' '), ASK = 'GET /api/table/habits'
 /** Six numbers of a player, as the app gives them: only what is named differs from the usual. */
-const traits = (own = {}) => ({ ...Object.fromEntries([['plays', 44], ['raises', 24], ['allin', 5], ['folds', 53], ['calls', 33], ['size', 100]].map(([k, usual]) => [k, { did: usual, usual, z: 0.1, counts: false }])), ...own })
+const traits = (own = {}) => ({ ...Object.fromEntries([['plays', 44], ['raises', 24], ['allin', 5], ['folds', 53], ['calls', 33], ['size', 100]].map(([k, usual]) => [k, { did: usual, usual, z: 0.1, counts: false, decisions: 40, most: 40 }])), ...own })
 const player = (seat, position, own = {}, more = {}) => ({ seat, position, hands: 40, decisions: 90, loose: 0.5, used: Object.values(own).some((x) => x.counts), sure: Object.values(own).some((x) => x.counts) ? 99.9 : 31.7, needed: 86.6, traits: traits(own), ...more })
+/** One of these numbers: did and usual in 100 decisions, so many standard errors apart. most: so many of the decisions are of the same kind. */
+const trait = (did, usual, z, counts = true, decisions = 40, most = decisions) => ({ did, usual, z, counts, decisions, most })
 
 // ---- the parts without a browser
 
@@ -49,20 +51,29 @@ test('the page knows exactly when the app watches the players', () => {
   for (let i = 0; i < 400; i++) {
     const seats = of([2, 3, 6, 8]), config = app.validateConfig({ tables: 1, seats, solver: of(app.SOLVERS), adapt: of(['off', 'careful', 'normal', 'quick', 'own']), you: r() < 0.4, players: r() < 0.3 ? null : Array.from({ length: seats }, () => of(WHO)) }), table = new GameTable({ id: 1, seed: i + 1, build: 'x', config })
     const watches = table.habits !== null; assert.equal(O.adjusts(config), watches, JSON.stringify(config)); count[+watches]++
+    // and for which seats: a player is told as used when somebody at another seat adjusts
+    if (watches) { table.habits.seats = Array.from({ length: 8 }, (_, s) => s < seats ? { used: true, hands: 1, seen: new Array(141).fill(0), traits: {} } : null); const who = O.adjusting(config); assert.deepEqual(table.view().habits.used, Array.from({ length: seats }, (_, s) => s).filter((s) => who.some((i) => i !== s)), JSON.stringify(config)) }
   }
   assert.ok(count[0] > 80 && count[1] > 80, String(count))
 })
 
 test('what a player does differently in words: the clearest first, and how sure it is', () => {
-  const says = (own) => O.differences(traits(own)).map((x) => [x.text, x.numbers, x.sure, x.used])
-  assert.deepEqual(says({}), []); assert.deepEqual(says({ plays: { did: 90, usual: 44, z: 6.31, counts: true }, folds: { did: 3, usual: 53, z: -8.2, counts: true }, size: { did: 177, usual: 100, z: 2.6, counts: false }, raises: { did: 30, usual: 24, z: 2.1, counts: false } }), [
-    ['Gives up less often against a bet', '3 of 100 times, usual 53', 'clear', true], ['Plays more hands', '90 of 100 times, usual 44', 'clear', true], ['Bets larger amounts', '177% of the usual size', 'probably not chance', false], ['Bets and raises more often', '30 of 100 times, usual 24', 'can be chance', false]])
+  const says = (own, sure = 99.9, least = 12) => O.differences({ sure, traits: traits(own) }, least).map((x) => [x.text, x.numbers, x.sure, x.used])
+  assert.deepEqual(says({}), []); assert.deepEqual(says({ plays: trait(90, 44, 6.31, true, 1234), folds: trait(3, 53, -8.2), size: trait(177, 100, 2.6, false, 6), raises: trait(30, 24, 2.1, false) }), [
+    ['Gives up less often against a bet', '3 of 100 times, usual 53, from 40 decisions', 'clear', true], ['Plays more hands', '90 of 100 times, usual 44, from 1,234 decisions', 'clear', true], ['Bets larger amounts', '177% of the usual size, from 6 bets', 'probably not chance', false], ['Bets and raises more often', '30 of 100 times, usual 24, from 40 decisions', 'can be chance', false]])
+  // one hand: an all-in was called, and the solver is 4% sure that this player plays differently. However far it is from the usual, it is not clear
+  assert.deepEqual(says({ folds: trait(0, 97, -5.7, false, 1), calls: trait(100, 3, 5.7, false, 1) }, 4.6), [['Gives up less often against a bet', '0 of 100 times, usual 97, from 1 decision', 'seen too seldom', false], ['Calls more often', '100 of 100 times, usual 3, from 1 decision', 'seen too seldom', false]])
+  // the solver asks for so many decisions of one kind: all kinds together can be more, and then the line says why it is not enough
+  assert.deepEqual(says({ calls: trait(100, 33, 9, false, 17, 9), size: trait(138, 100, 4.1, false, 8, 5), raises: trait(50, 14, 4.05, false, 11, 9) }).map(([, ...x]) => x), [['100 of 100 times, usual 33, from 17 decisions, at most 9 of one kind', 'seen too seldom', false], ['138% of the usual size, from 8 bets, at most 5 of one kind', 'seen too seldom', false], ['50 of 100 times, usual 14, from 11 decisions', 'seen too seldom', false]])
+  // and with many decisions it is as sure as the solver is of this player as a whole
+  const word = (z, sure, seen = 40, least = 12, key = 'calls') => says({ [key]: trait(60, 30, z, true, seen) }, sure, least)[0][2]; assert.deepEqual([[9, 100], [9, 95], [9, 94.9], [9, 80], [9, 79.9], [9, 0], [3.9, 100], [2.4, 100], [-9, 100]].map(([z, sure]) => word(z, sure)), ['clear', 'clear', 'probably not chance', 'probably not chance', 'can be chance', 'can be chance', 'probably not chance', 'can be chance', 'clear'])
+  assert.deepEqual([[12], [11], [5, 5], [4, 5], [30, 30], [29, 30]].map(([seen, least]) => word(9, 100, seen, least)), ['clear', 'seen too seldom', 'clear', 'seen too seldom', 'clear', 'seen too seldom']); assert.deepEqual([[6, 12], [5, 12], [3, 5], [2, 5], [15, 30], [14, 30]].map(([seen, least]) => word(9, 100, seen, least, 'size')), ['clear', 'seen too seldom', 'clear', 'seen too seldom', 'clear', 'seen too seldom'], 'half as many bets are enough for their size, at least three')
   // a small difference is only told when the solver uses it, and a tiny one never
-  assert.deepEqual(says({ allin: { did: 7, usual: 5, z: 1.4, counts: false } }), []); assert.equal(says({ allin: { did: 7, usual: 5, z: 1.4, counts: true } }).length, 1); assert.deepEqual(says({ allin: { did: 5.2, usual: 5, z: 0.4, counts: true } }), [])
-  assert.deepEqual(says({ allin: { did: 9, usual: 0.4, z: 5, counts: true } })[0], ['Goes all-in more often', '9 of 100 times, usual less than 1', 'clear', true])
-  assert.deepEqual([0, 2.4, 2.5, -3.9, 4, -12, null, 'x'].map(O.sureness), ['can be chance', 'can be chance', 'probably not chance', 'probably not chance', 'clear', 'clear', 'can be chance', 'can be chance'])
-  const words = new Set(); for (const z of [5, -5]) for (const k of Object.keys(traits())) words.add(says({ [k]: { did: 10, usual: 20, z, counts: true } })[0][0]); assert.equal(words.size, 12, 'more and less have words of their own for each of the six')
-  for (const odd of [null, undefined, 'x', {}, { plays: null, raises: 5 }, { plays: { z: 'x', did: 1, usual: 1 } }, { plays: { z: 9 } }]) assert.deepEqual(O.differences(odd), [])
+  assert.deepEqual(says({ allin: trait(7, 5, 1.4, false) }), []); assert.equal(says({ allin: trait(7, 5, 1.4) }).length, 1); assert.deepEqual(says({ allin: trait(5.2, 5, 0.4) }), [])
+  assert.deepEqual(says({ allin: trait(9, 0.4, 5) })[0], ['Goes all-in more often', '9 of 100 times, usual less than 1, from 40 decisions', 'clear', true])
+  assert.deepEqual([[0, 99], [2.5, 99], [4, 99], [4, null], [null, 99], ['x', 'x']].map((x) => O.sureness(...x)), ['can be chance', 'probably not chance', 'clear', 'can be chance', 'can be chance', 'can be chance'])
+  const words = new Set(); for (const z of [5, -5]) for (const k of Object.keys(traits())) words.add(says({ [k]: trait(10, 20, z) })[0][0]); assert.equal(words.size, 12, 'more and less have words of their own for each of the six')
+  for (const odd of [null, undefined, 'x', {}, { plays: null, raises: 5 }, { plays: { z: 'x', did: 1, usual: 1 } }, { plays: { z: 9 } }]) { assert.deepEqual(O.differences(odd), []); assert.deepEqual(O.differences({ sure: 'x', traits: odd }), []) }
 })
 
 // ---- at the tables
@@ -101,28 +112,36 @@ const rows = (d) => d.page.evaluate(() => [...document.querySelectorAll('.known 
 
 ui('the detail view tells what the solver knows about each player, and asks only when there is news', { scene: 'playing', tables: 4, config: { players: MIXED } }, async (d) => {
   const asked = () => d.f.requests.filter((r) => r.name === ASK), KNOWN = { hands: 40, z: 1.5, least: 12, seats: [
-    player(0, 'BTN', {}), player(1, 'SB', { plays: { did: 100, usual: 44, z: 6.3, counts: true }, folds: { did: 0, usual: 53, z: -10.6, counts: true } }), player(2, 'BB', { plays: { did: 12, usual: 48, z: -3.9, counts: true } }), player(3, 'UTG', { raises: { did: 60, usual: 24, z: 7, counts: true } }, { loose: 0.92 }),
-    player(4, null, { calls: { did: 41, usual: 33, z: 2.2, counts: false } }), player(5, 'MP', {}, { used: true }), player(6, 'HJ', { size: { did: 177, usual: 100, z: 4.5, counts: true } }), player(7, 'CO', {}, { hands: 1, sure: 86.58 })] }
+    player(0, 'BTN', {}), player(1, 'SB', { plays: trait(100, 44, 6.3), folds: trait(0, 53, -10.6) }), player(2, 'BB', { plays: trait(12, 48, -3.9) }), player(3, 'UTG', { raises: trait(60, 24, 7) }, { loose: 0.92 }),
+    player(4, null, { calls: trait(41, 33, 2.2, false) }), player(5, 'MP', {}, { used: true, sure: 86.9 }), player(6, 'HJ', { size: trait(177, 100, 4.5), allin: trait(60, 4, 6, false, 5), raises: trait(30, 24, 1.9) }), player(7, 'CO', {}, { hands: 1, decisions: 1, sure: 86.58 })] }
   d.f.advance(100); d.f.tables[1].known = () => KNOWN; d.f.push(); await d.drawn(); assert.equal(asked().length, 0, 'nothing is asked while no table is open in detail')
   await d.page.click('#grid .table-name >> nth=1'); await d.says('.known-box .hint', /^40 finished hands count\./); assert.deepEqual(asked().map((r) => r.query), [{ table: '2' }])
-  assert.equal(await d.text('.known-box .hint'), '40 finished hands count. Usual is what the solver has learned to do in the same places. It adjusts to 5 of 8 players. The setting is normal: it must be 87% sure that a player plays differently, and needs at least 12 decisions of a kind.')
-  const seats = d.f.state().tables[1].seats, name = (i) => 'Seat ' + (i + 1) + ' (' + seats[i].position + ')'; assert.deepEqual((await rows(d)).map((r) => ({ ...r, found: r.found.map(([a, ...b]) => [plain(a), ...b]) })), [
-    { who: name(0), kind: 'Solver 5.41', hands: '40 hands', found: [], note: 'Nothing stands out so far. The solver is 31% sure so far that this player plays differently. It adjusts from 87% on.' },
-    { who: name(1), kind: 'Caller', hands: '40 hands', found: [['Gives up less often against a bet: 0 of 100 times, usual 53', 'clear', true], ['Plays more hands: 100 of 100 times, usual 44', 'clear', true]], note: '' },
-    { who: name(2), kind: 'Picky', hands: '40 hands', found: [['Plays fewer hands: 12 of 100 times, usual 48', 'probably not chance', true]], note: '' },
-    { who: name(3), kind: 'Wild', hands: '40 hands', found: [['Bets and raises more often: 60 of 100 times, usual 24', 'clear', true]], note: 'What this player does says little about the cards.' },
-    { who: name(4), kind: 'Dice', hands: '40 hands', found: [['Calls more often: 41 of 100 times, usual 33', 'can be chance', false]], note: 'The solver is 31% sure so far that this player plays differently. It adjusts from 87% on.' },
-    { who: name(5), kind: 'Gambler', hands: '40 hands', found: [], note: 'Only small differences, and the solver uses them.' },
-    { who: name(6), kind: 'Big bets', hands: '40 hands', found: [['Bets larger amounts: 177% of the usual size', 'clear', true]], note: '' },
-    { who: name(7), kind: 'Solver 5.40', hands: '1 hand', found: [], note: 'Nothing stands out so far. The solver is 86% sure so far that this player plays differently. It adjusts from 87% on.' }])
+  assert.equal(await d.text('.known-box .hint'), '40 finished hands count. Usual is what the solver has learned to do in the same places. It adjusts to 5 of 7 opponents. The setting is normal: it must be 87% sure that a player plays differently, and needs at least 12 decisions of one kind, for example against a raise before the flop.')
+  const seats = d.f.state().tables[1].seats, name = (i) => 'Seat ' + (i + 1) + ' (' + seats[i].position + ')', many = '40 hands, 90 decisions counted', yes = 'The solver is more than 99% sure that this player plays differently. It adjusts from 87% on.'; assert.deepEqual((await rows(d)).map((r) => ({ ...r, found: r.found.map(([a, ...b]) => [plain(a), ...b]) })), [
+    { who: name(0), kind: 'Solver 5.41', hands: many, found: [], note: 'Nothing stands out so far. This is the solver itself, and nobody else here adjusts.' },
+    { who: name(1), kind: 'Caller', hands: many, found: [['Gives up less often against a bet: 0 of 100 times, usual 53, from 40 decisions', 'clear', true], ['Plays more hands: 100 of 100 times, usual 44, from 40 decisions', 'clear', true]], note: yes },
+    { who: name(2), kind: 'Picky', hands: many, found: [['Plays fewer hands: 12 of 100 times, usual 48, from 40 decisions', 'probably not chance', true]], note: yes },
+    { who: name(3), kind: 'Wild', hands: many, found: [['Bets and raises more often: 60 of 100 times, usual 24, from 40 decisions', 'clear', true]], note: 'What this player does says little about the cards. ' + yes },
+    { who: name(4), kind: 'Dice', hands: many, found: [['Calls more often: 41 of 100 times, usual 33, from 40 decisions', 'can be chance', false]], note: 'The solver is 31% sure so far that this player plays differently. It adjusts from 87% on.' },
+    { who: name(5), kind: 'Gambler', hands: many, found: [], note: 'Only small differences, and the solver uses them. The solver is 87% sure that this player plays differently. It adjusts from 87% on.' },
+    { who: name(6), kind: 'Big bets', hands: many, found: [['Goes all-in more often: 60 of 100 times, usual 4, from 5 decisions', 'seen too seldom', false], ['Bets larger amounts: 177% of the usual size, from 40 bets', 'clear', true], ['Bets and raises more often: 30 of 100 times, usual 24, from 40 decisions', 'can be chance', true]], note: 'What can be chance counts only in part. What has no sign is not used: it was seen too seldom, or the difference is too small. ' + yes },
+    { who: name(7), kind: 'Solver 5.40', hands: '1 hand, 1 decision counted', found: [], note: 'Nothing stands out so far. The solver is 86% sure so far that this player plays differently. It adjusts from 87% on.' }])
   await d.clean('the part about the players')
   // within a hand nothing new is known; after it the page asks once
   const table = d.f.tables[1]; while (table.t.status !== 'playing') table.step(); d.f.push(); await d.drawn(); const n = asked().length, hands = table.stats.hands; for (let i = 0; i < 3; i++) { table.step(); d.f.push(); await d.drawn() } if (table.stats.hands === hands) assert.equal(asked().length, n, 'nothing is asked in the middle of a hand')
   while (table.stats.hands === hands) table.step(); d.f.push(); await d.drawn(); assert.equal(asked().length, n + 1); d.f.rev++; d.f.push(); await d.drawn(); assert.equal(asked().length, n + 1)
   // another table: its own answer, never the one before
-  d.f.tables[2].known = () => ({ hands: 1, z: 2.5, least: 30, seats: [player(0, 'BTN', { plays: { did: 90, usual: 44, z: 5, counts: true } }, { hands: 1 })] }); await d.page.click('.others button >> nth=2'); await d.says('.known-box .hint', /^1 finished hand counts\./); assert.match(await d.text('.known-box .hint'), /It adjusts to all of them\./); assert.equal((await rows(d)).length, 1); assert.deepEqual(asked().at(-1).query, { table: '3' })
+  d.f.tables[2].known = () => ({ hands: 1, z: 2.5, least: 30, seats: [player(1, 'SB', { plays: trait(90, 44, 5) }, { hands: 1 })] }); d.f.push(); await d.drawn(); await d.page.click('.others button >> nth=2'); await d.says('.known-box .hint', /^1 finished hand counts\./); assert.match(await d.text('.known-box .hint'), /It adjusts to 1 of 1 opponent\./); assert.equal((await rows(d)).length, 1); assert.deepEqual(asked().at(-1).query, { table: '3' })
   // a page that is not visible asks nothing
   const m = asked().length; await d.tab('help'); while (d.f.tables[2].stats.hands < 60) d.f.tables[2].step(); d.f.push(); await d.drawn(); assert.equal(asked().length, m); await d.tab('play'); await d.page.waitForFunction(() => true); d.f.push(); await d.drawn(); assert.equal(asked().length, m + 1, 'and catches up afterwards')
+})
+
+ui('who adjusts to whom: only opponents are counted, and it says so when only the help for the user adjusts', { scene: 'your-turn', tables: 1, config: { seats: 3, players: ['solver', 'calls', 'shoves'] } }, async (d) => {
+  const known = (used, seats = ['BTN', 'SB', 'BB'].map((x, i) => player(i, x, {}, used.includes(i) ? { used: true, sure: 99.9 } : {}))) => ({ hands: 20, z: 1.5, least: 12, seats }), about = () => d.text('.known-box .hint'), look = async (config, used, seats) => { await d.scene('your-turn', { tables: 1, seats: 3, ...config }); d.f.tables[0].known = () => known(used, seats); d.f.tables[0].stats.hands++; d.f.push(); await d.says('.known-box .hint', /^20 finished hands count/); await d.drawn(); return (await rows(d)).map((r) => r.note) }
+  let notes = await look({ players: ['solver', 'calls', 'shoves'] }, [1]); assert.match(await about(), /No solver that adjusts plays here\. Only the help for you and the look back on your decisions use this: they adjust to 1 of 2 opponents\. The setting/); assert.equal(notes[0], 'Nothing stands out so far. No solver plays here that could adjust to you.'); assert.match(notes[2], /^Nothing stands out so far\. The solver is 31% sure so far/); await d.clean('only the help adjusts')
+  notes = await look({ players: ['solver', '5.41', 'shoves'] }, [0, 2]); assert.match(await about(), /same places\. It adjusts to 2 of 3 players\. The setting/); assert.match(notes[0], /The solver is more than 99% sure that this player plays differently/, 'a solver plays against the user and adjusts')
+  notes = await look({ players: ['solver', '5.41', 'shoves'] }, [], [player(2, 'BB', { calls: trait(100, 33, 6, false, 17, 9) }, { sure: 99.9 })]); assert.deepEqual([...(await rows(d))[0].found[0].slice(0, 2).map(plain), notes[0]], ['Calls more often: 100 of 100 times, usual 33, from 17 decisions, at most 9 of one kind', 'seen too seldom', 'The solver is sure enough that this player plays differently, but it does not use any habit yet: each was seen too seldom, or the difference is too small.'])
+  notes = await look({ solver: '5.40', players: ['solver', '5.41', 'shoves'] }, [2]); assert.match(await about(), /same places\. It adjusts to 1 of 2 opponents\. The setting/, 'an older solver helps, so only the one at the table adjusts'); assert.equal(notes[1], 'Nothing stands out so far. This is the solver itself, and nobody else here adjusts.')
 })
 
 ui('nothing known yet, a game without adjusting, an answer that fails, late or damaged answers', { scene: 'playing', tables: 1, config: { players: MIXED }, allow: [FAILED_REQUEST, /^warning: Could not show /] }, async (d) => {

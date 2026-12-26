@@ -10,6 +10,7 @@ const LIMITS = Object.freeze({ fine: [0.1, 0.01], small: SMALL, mistake: [2, 0.1
 const SOMETIMES = 50        // per mille: the solver itself takes it now and then. What it does often (OFTEN), or more often than anything else, is a matter of taste as long as it costs less than a mistake; above that its own calculation counts more
 const TITLE = Object.freeze({ best: 'Good', fine: 'Fine', small: 'Small mistake', mistake: 'Mistake', big: 'Big mistake' })
 const RARE = ' The solver never makes this raise itself and only estimates how the others would answer it, so take this with care.'
+const NEVER = ' But the solver itself does not do that here, so take this with care.'
 const SURE = Object.freeze({ sure: 'The calculation is clear about this, as long as the others play as it assumes.', likely: 'This is likely, but not certain.' })
 const EPS = 1e-9
 
@@ -20,11 +21,11 @@ const mainOf = (answer) => answer.choices.reduce((a, x) => (x.share ?? -1) > (a.
 
 /**
  * Judges the action that was taken. answer: in the common form, taken: { type, amount }, bb and pot in chips, rate: with prizes, what one chip is worth here in the unit of the answer (chipValue).
- * most: a raise above it is the same bet as this one (spot.play: cap). open: nobody has bet yet, so a raise is called a bet. given: somebody has said what the others can hold or how they play. Returns
+ * most: a raise above it is the same bet as this one (spot.play: cap). allIn: the whole bet that is all-in. open: nobody has bet yet, so a raise is called a bet. given: somebody has said what the others can hold or how they play. Returns
  *   word (best, fine, small, mistake, big), sure ('sure', 'likely', or null when no mistake is claimed), loss (as calculated, big blinds or percent of the prizes), noise (the same unit), lossBB (what of it counts, big
  *   blinds in any case), capped (true when only a part of the loss counts), lossPot (the same as part of the pot), score (0 to 100), best and taken (the choices of the answer), share (per mille, how often the solver does the same; null when it does not tell) and words.
  */
-function judge({ answer, taken, bb, pot, rate = 1, most = Infinity, open = answer.choices.some((x) => x.type === 'check'), given = false }) {
+function judge({ answer, taken, bb, pot, rate = 1, most = Infinity, allIn = Infinity, open = answer.choices.some((x) => x.type === 'check'), given = false }) {
   const same = (x) => x.type === taken.type && (x.type !== 'raise' || Math.min(x.amount, most) === Math.min(taken.amount, most)), prize = answer.unit === 'prize'
   const own = answer.choices.find(same); if (!own) throw new RangeError('The action to judge is not one of the choices')
   if (prize && !(rate > 0)) throw new RangeError('The value of a chip is missing')
@@ -33,18 +34,18 @@ function judge({ answer, taken, bb, pot, rate = 1, most = Infinity, open = answe
   const taste = upTo(LIMITS.small), word = own === best || lost <= 2 * noise + EPS || (taste && (share >= OFTEN || own === mainOf(answer))) ? 'best' : upTo(LIMITS.fine) || (taste && share >= SOMETIMES) ? 'fine' : upTo(LIMITS.small) ? 'small' : upTo(LIMITS.mistake) ? 'mistake' : 'big'
   const sure = word === 'best' ? null : isClear(answer, lost, noise, best, own) ? 'sure' : 'likely', unit = prize ? PRIZE_POOL / 100 : bb
   return { word, sure, loss: lost / unit, noise: noise / unit, lossBB: chips / bb, ...(counts < lost ? { capped: true } : {}), lossPot: pot > 0 ? chips / pot : 0, score: word === 'best' ? 100 : 100 * (1 - Math.min(1, chips / (bb + 0.25 * pot))), best, taken: own, share,
-    words: words({ word, sure, lost, noise, share, best: doing(best, bb, open), own: own === best, bb, prize, learned: answer.learned, rare: own.rare, self: counts < lost ? itself(answer, own, given) : 0, act: own.type === 'raise' ? (open ? 'bets' : 'raises') : own.type + 's' }) }
+    words: words({ word, sure, lost, noise, share, best: doing(best, { bb, open, allIn }), own: own === best, bb, prize, learned: answer.learned, rare: own.rare || best.rare, never: (best.share ?? 10) < 10, self: counts < lost ? itself(answer, own, given) : 0, act: own.type === 'raise' ? (open ? 'bets' : 'raises') : own.type + 's' }) }
 }
 
 const amount = (x, bb, prize) => prize ? (x / (PRIZE_POOL / 100)).toFixed(2) + ' % of the prizes' : inBlinds(x, bb)
-const doing = (x, bb, open) => x.type === 'raise' ? (open ? 'betting ' : 'raising to ') + inBlinds(x.amount, bb) : x.type === 'call' ? 'calling' : x.type === 'check' ? 'checking' : 'folding'
+const doing = (x, { bb, open, allIn }) => x.type === 'raise' ? x.amount >= allIn ? 'going all-in' : (open ? 'betting ' : 'raising to ') + inBlinds(x.amount, bb) : x.type === 'call' ? 'calling' : x.type === 'check' ? 'checking' : 'folding'
 
-/** The judgement in a sentence or two, for somebody who has just begun. */
-function words({ word, sure, lost, noise, share, best, own, bb, prize, learned, rare, self, act }) {
+/** The judgement in a sentence or two, for somebody who has just begun. never: the best choice is one that the solver itself does not take. The page shows both, so it has to be said. */
+function words({ word, sure, lost, noise, share, best, own, bb, prize, learned, rare, never, self, act }) {
   const often = share >= 10 ? ' The solver does the same in ' + Math.round(share / 10) + ' of 100 cases' + (['mistake', 'big'].includes(word) ? ', but its own calculation speaks against it here.' : '.') : '', doubt = learned === false ? ' The solver has never learned such a situation, so take this with care.' : rare ? RARE : ''
-  if (word === 'best') return (own ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' : 'Good: ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver plays it both ways.') + often + doubt
+  if (word === 'best') return (own ? 'Good: no other choice is worth more.' : lost <= 2 * noise + EPS ? 'Good: the calculation sees no clear difference to ' + best + '.' : 'Good: ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more, but the solver ' + (never ? 'itself does not do that here.' : 'plays it both ways.')) + often + doubt
   if (self) return TITLE[word] + ': ' + best + ' seems to be worth ' + amount(lost, bb, prize) + ' more. But the strategy that the solver has learned ' + act + ' here in ' + Math.round(self / 10) + ' of 100 cases itself, so no more than a small mistake is counted.' + doubt
-  return TITLE[word] + ': ' + best + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + doubt
+  return TITLE[word] + ': ' + best + ' is worth about ' + amount(lost, bb, prize) + ' more.' + often + ' ' + SURE[sure] + (doubt || (never && !often ? NEVER : ''))
 }
 
 /**

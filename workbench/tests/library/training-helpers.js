@@ -171,7 +171,7 @@ function elsewhere(reply) {
 }
 /** What may be in a reply with an open question, name by name. Anything else is a secret, or was forgotten here. */
 const MAY = { reply: ['state', 'text', 'session', 'scenario', 'question', 'answers'], question: ['question', 'here', 'styles'], here: ['words', 'status', 'missing', 'street', 'actor', 'position', 'bb', 'pot', 'toCall', 'legal', 'board', 'cards', 'players', 'history'], players: ['seat', 'position', 'stack', 'bet', 'total', 'folded'],
-  history: ['step', 'seat', 'position', 'street', 'type', 'amount', 'pot', 'toCall', 'paid', 'words'], styles: ['seat', 'position', 'style', 'name'], legal: ['canCheck', 'callAmount', 'canRaise', 'minRaiseTo', 'maxRaiseTo'] }
+  history: ['step', 'seat', 'position', 'street', 'type', 'amount', 'pot', 'toCall', 'paid', 'allIn', 'words'], styles: ['seat', 'position', 'style', 'name'], legal: ['canCheck', 'callAmount', 'canRaise', 'minRaiseTo', 'maxRaiseTo'] }
 /** Is there something in an open question that the player at the table does not see? Returns a sentence about it, or null. */
 function secret(view, seed) {
   const { question: q } = view, { here } = q, strange = (x, name) => Object.keys(x).filter((k) => !MAY[name].includes(k)).map((k) => name + '.' + k)

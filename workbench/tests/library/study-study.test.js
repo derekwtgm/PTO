@@ -177,6 +177,26 @@ test('sizes that only one version knows are asked from the others; almost equal 
   assert.equal(raises[1].cells['5.41'].share, 0); assert.equal(raises[1].cells['5.39'].main, true); await L.close()
 })
 
+test('a bet that is a size of the solver, only rounded in another way, stands once in every part, with the value and the share of the solver', async () => {
+  // on the flop the scripted solver bets 250 and thinks a little less of what it is only asked about
+  const value = (c) => c.type !== 'raise' ? 0 : c.amount === 250 ? 300 : 299, S = told(value), L = library(S, { hands: [HAND({ play: 'r250 f c k r253 c k k r600 c' })] }), at = { id: 'aaaaaaaa', step: 4 }, lines = (choices) => choices.filter((c) => c.type === 'raise').map((c) => [c.amount, c.ev, c.share, !!c.also, !!c.best])
+  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); const d = L.hand('aaaaaaaa').review.decisions[1], bets = [[100, 2.99, 0, false, false], [253, 3, 100, false, true], [9750, 2.99, 0, false, false]]
+  assert.deepEqual([d.street, d.amount, d.word, d.loss, d.share, d.best.amount, d.main.amount, d.words], ['flop', 253, 'best', 0, 100, 253, 253, 'Good: no other choice is worth more. The solver does the same in 100 of 100 cases.']); assert.deepEqual(lines(d.choices), bets)
+  // the same when somebody asks what it is worth, and beside the older versions; what differs more is a bet of its own
+  assert.deepEqual(lines((await L.call('POST /api/library/answer', { ...at, also: [253] })).answer.choices), bets); assert.deepEqual(lines((await L.call('POST /api/library/answer', { ...at, also: [260] })).answer.choices).map((x) => [x[0], x[3]]), [[100, false], [250, false], [260, true], [9750, false]])
+  const r = await L.finished(await L.call('POST /api/library/compare', at)), rows = r.rows.filter((x) => x.type === 'raise'); assert.deepEqual(rows.map((x) => [x.amount, x.chosen === true]), [[100, false], [253, true], [9750, false]]); assert.deepEqual(r.versions.slice(1).map((v) => [rows[1].cells[v].share, rows[1].cells[v].best, 'size' in rows[1].cells[v], 'also' in rows[1].cells[v]]), [[100, true, false, false], [100, true, false, false]])
+  await L.close()
+})
+
+test('an all-in is called all-in in every part, also when nobody can match all of it', async () => {
+  // the button has 30 BB, the others 20 and 25: what can be matched is 25 BB, and so 5.41 names its own all-in
+  const S = new Told((q) => { const a = invented(q, { value: (c) => c.type === 'raise' && c.amount >= 2500 ? 300 : 0 }); if (q.args[0] === '--live541') for (const x of [a, ...a.choices]) if (x.type === 'raise') x.amount = Math.min(x.amount, 2500); return a }), L = library(S, { hands: [HAND({ stacks: [3000, 2000, 2500], play: 'r3000 f f' }), HAND({ id: 'bbbbbbbb', stacks: [3000, 2000, 2500], play: 'c f k k k k k k k' })] })
+  await L.finished(await L.call('POST /api/library/review', { ids: ['aaaaaaaa', 'bbbbbbbb'] })); const [shoved, called] = ['aaaaaaaa', 'bbbbbbbb'].map((id) => L.hand(id).review.decisions[0]); assert.deepEqual([shoved.amount, shoved.word, shoved.best.amount, shoved.choices.filter((c) => c.amount >= 2500).map((c) => c.amount)], [3000, 'best', 3000, [3000]]); assert.match(called.words, /^Big mistake: raising to 25\.0 BB is worth about 3\.0 BB more\./, 'what can be matched is not all of it')
+  const r = await L.finished(await L.call('POST /api/library/compare', { id: 'aaaaaaaa', step: 0 })), row = r.rows.at(-1); assert.deepEqual([row.amount, row.chosen, Object.values(row.cells).every((c) => c.best)], [3000, true, true]); assert.deepEqual(r.says, ['5.41, 5.40 and 5.39 do the same: the solver goes all-in.'])
+  // the whole stack of the player, and nobody has less
+  const even = library(told((c) => c.type === 'raise' && c.amount === 3000 ? 300 : 0), { hands: [HAND({ stacks: [3000, 3000, 3000], play: 'c f k k k k k k k' })] }); await even.finished(await even.call('POST /api/library/review', { ids: ['aaaaaaaa'] })); assert.match(even.hand('aaaaaaaa').review.decisions[0].words, /^Big mistake: going all-in is worth about 3\.0 BB more\./); await even.close(); await L.close()
+})
+
 test('with prizes: values in percent, and beside them what they are in big blinds more than giving up', async () => {
   // with prizes the solver tells what the player can expect of all prizes (here 20 % and more), without them what he wins from now on
   const S = told((c, p) => (p?.prizes ? 2000 : 0) + (c.type === 'raise' ? 75 : 0)), rules = { prizes: [50, 30, 20], others: [{ players: 5, stackBB: 100 }] }, L = library(S, { hands: [HAND({ kind: 'tournament', rules })] })

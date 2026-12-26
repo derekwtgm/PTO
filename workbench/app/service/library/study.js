@@ -3,7 +3,7 @@
 // review of whole hands, and what the user keeps of all that. Every number says which version gave it, and how sure it is.
 // All questions go into the lane "study" of the solver, so tables that play never wait for them. What is finished is stored; what is cancelled leaves nothing half done.
 const { randomBytes } = require('node:crypto')
-const { UserError, Refusal } = require('../errors.js'), { ADAPT } = require('../config.js'), { PRIZE_POOL, inBlinds, illegal, noiseOf } = require('../decision.js')
+const { UserError, Refusal } = require('../errors.js'), { ADAPT } = require('../config.js'), { PRIZE_POOL, inBlinds, illegal, noiseOf, nearly, asMade } = require('../decision.js')
 const spot = require('./spot.js'), questions = require('./questions.js'), judging = require('./judge.js'), charts = require('./charts.js')
 
 const SEED = 20250601                    // the same question gets the same answer, today and in a year
@@ -66,6 +66,8 @@ function joined([first, ...more]) {
   return out
 }
 
+/** What decision() gives, with the raise that was made or asked about only once in it, see asMade() of decision.js. */
+const made = (x, taken) => taken?.type === 'raise' ? { ...x, answer: asMade(x.answer, taken.amount, x.at.view) } : x
 /** Does a raise that the solver never makes itself look better than all its own choices? */
 const unusual = (answer) => { const own = Math.max(...answer.choices.filter((c) => !c.also).map((c) => c.value)); return answer.choices.some((c) => c.rare && c.value > own) }
 
@@ -136,7 +138,7 @@ function create(ctx) {
   }
   /** The prizes that a player can expect when he gives up a hand in which he could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
   const givenUp = (p) => { const { worth } = modelOf(p), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => worth(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
-  const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet, given: [p.ranges, p.styles].some((x) => Object.keys(x || {}).length) })
+  const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, allIn: p.legal.maxRaiseTo, open: !p.view.currentBet, given: [p.ranges, p.styles].some((x) => Object.keys(x || {}).length) })
   /** A value or an error in the unit of an answer, in big blinds. */
   const inBB = (x, { answer, at }) => x * unitOf(answer, at.bb) / price(answer, at) / at.bb
 
@@ -153,15 +155,15 @@ function create(ctx) {
   }
 
   /**
-   * Judges an action in a situation: the heart of a review and of the training. o: { version, against ({ seat: way of playing or range }), adapt, seen, effort, signal, hands (false: without what the others can hold) }.
+   * Judges an action in a situation: the heart of a review and of the training. o: { version, against ({ seat: way of playing or range }), adapt, seen, effort, signal, hands (false: without what the others can hold), also (bets that are valued too) }.
    * Returns { seat, position, street, cards, pot, toCall, type, amount (what was done), ev, word, sure, loss, noise, lossBB, lossPot, score, share, words, best { type, amount, ev }, main { type, amount }, notes,
    * assumed: [{ seat, position, percent, likely (names of starting hands), cells (169 numbers 0 to 100) }], and everything else that shown() gives }.
    * known: what decision() has given for this situation before, with the same o. It is enough when the action is among its choices, because then the solver would calculate the same again.
    */
-  async function weigh(situation, taken, { version = '5.41', effort = 3, signal, hands = true, known = null, ...o } = {}) {
+  async function weigh(situation, taken, { version = '5.41', effort = 3, signal, hands = true, known = null, also: more = [], ...o } = {}) {
     if (version === '5.39') no('bad-version', '5.39 does not know what has happened in the hand, so it cannot judge a decision. Choose 5.41 or 5.40.')
-    const also = taken.type === 'raise' ? [taken.amount] : taken.type === 'call' ? [1] : [], had = known?.answer.choices.some(same(taken.type === 'raise' ? { ...taken, amount: Math.min(taken.amount, known.at.cap) } : taken, known.at))
-    const { answer, at: p, notes } = had ? { ...known, notes: known.notes.slice() } : await decision(situation, { ...o, version, effort, also, judge: true, signal })
+    const also = [...more, ...(taken.type === 'raise' ? [taken.amount] : taken.type === 'call' ? [1] : [])], old = known && made(known, taken), had = old?.answer.choices.some(same(taken.type === 'raise' ? { ...taken, amount: Math.min(taken.amount, old.at.cap) } : taken, old.at))
+    const { answer, at: p, notes } = had ? { ...old, notes: old.notes.slice() } : made(await decision(situation, { ...o, version, effort, also, judge: true, signal }), taken)
     const rate = price(answer, p), j = judged(answer, p, taken, rate), unit = unitOf(answer, p.bb), { type, amount, ev, assumed, ...rest } = shown(answer, p, j.taken)
     if (hands && assumed.length && !Object.keys(p.styles).length) {      // for a known way of playing the solver tells only how many hands are left
       const { answer: all } = await node(o.against ? spot.question(situation, { ...o, version, id: 1 }).at.situation : situation, { adapt: o.adapt, seen: o.seen, signal, ms: LIMITS.job })
@@ -193,11 +195,9 @@ function create(ctx) {
 
   // ------------------------------------------------------------------ the versions side by side
 
-  /** Two sizes that the versions only round in another way count as one: the bets differ by no more than a thirtieth. */
-  const near = (a, b, p) => a === b || (Math.abs(a - b) <= (Math.max(a, b) - p.view.currentBet) / 30 && Math.max(a, b) < p.legal.maxRaiseTo)
-  /** The bets that are looked at: what was done in the hand, everything a version takes or likes, and all sizes of the older versions. */
+  /** The bets that are looked at: what was done in the hand, everything a version takes or likes, and all sizes of the older versions. Two sizes that the versions only round in another way count as one. */
   function rowsOf(columns, taken, p) {
-    const sizes = [], add = (x) => { if (x?.type === 'raise') { const to = Math.min(x.amount, p.cap); if (!sizes.some((y) => near(y, to, p))) sizes.push(to) } }
+    const sizes = [], add = (x) => { if (x?.type === 'raise') { const to = Math.min(x.amount, p.cap); if (!sizes.some((y) => nearly(y, to, p.view))) sizes.push(to) } }
     add(taken)
     for (const { answer, version } of columns) for (const x of answer.choices) if (version !== '5.41' || x.share > 0 || x.learned > 0 || x === judging.bestOf(answer.choices)) add(x)
     return [...(p.legal.canCheck ? ['check'] : ['fold', 'call']).map((type) => ({ type, amount: 0 })), ...sizes.sort((a, b) => a - b).map((amount) => ({ type: 'raise', amount }))]
@@ -206,7 +206,7 @@ function create(ctx) {
   /** All versions on the same decision. taken: what was done in the hand, or null. Returns { here, taken, answers (the oldest version first), rows, views, judged, says, failed }. */
   async function compare(situation, { taken = null, signal, progress = () => {} } = {}) {
     const p = spot.ready(spot.play(situation), true), columns = [], failed = [], also = taken?.type === 'raise' ? [taken.amount] : taken?.type === 'call' ? [1] : []; let done = 0
-    const ask = (version, sizes) => decision(situation, { version, also: sizes, effort: 3, judge: true, signal }), open = (c, rows) => rows.filter((x) => ['call', 'raise'].includes(x.type) && !c.answer.choices.some(same(x, p))).map((x) => x.type === 'call' ? 1 : x.amount)
+    const ask = async (version, sizes) => made(await decision(situation, { version, also: sizes, effort: 3, judge: true, signal }), taken), open = (c, rows) => rows.filter((x) => ['call', 'raise'].includes(x.type) && !c.answer.choices.some(same(x, p))).map((x) => x.type === 'call' ? 1 : x.amount)
     for (const version of questions.VERSIONS) {
       progress(done++ / 6, 'Asking solver ' + version)
       try { columns.push({ version, ...await ask(version, also) }) } catch (e) { if (e.code === 'aborted' || STOPS.includes(e.code)) throw e; failed.push({ version, text: e.message }) }
@@ -238,7 +238,7 @@ function create(ctx) {
     }
     const lines = rows.map((row) => {
       const cells = Object.fromEntries(columns.map((c) => [c.version, cell(c, row)])), value = (c) => cells[c.version]?.evBB ?? null
-      return { ...row, cells, difference: Object.fromEntries(columns.slice(1).filter((c) => value(c) !== null && value(base) !== null).map((c) => [c.version, cut(value(c) - value(base))])), ...(taken && rowOf(taken) === row ? { chosen: true } : {}) }
+      return { ...row, cells, difference: Object.fromEntries(columns.slice(1).filter((c) => value(c) !== null && value(base) !== null).map((c) => [c.version, cut(value(c) - value(base))])), ...(taken && rowOf(taken) === row ? { chosen: true, amount: taken.type === 'raise' ? taken.amount : 0 } : {}) }
     })
     const short = (c, x) => { const { word, sure, loss, noise, lossBB, capped, score, words } = judged(c.answer, p, x, c.rate); return { word, sure, loss: cut(loss), noise: cut(noise), lossBB: cut(lossBB), ...(capped ? { capped } : {}), score: cut(score, 1), evUnit: c.answer.unit, words } }
     const views = columns.flatMap((c) => columns.filter((o) => o !== c).flatMap((o) => { const row = rowOf(o.main), x = c.answer.choices.find(same(row, p)); return x ? [{ by: c.version, about: o.version, type: row.type, amount: row.amount, ...short(c, x) }] : [] }))
@@ -248,7 +248,7 @@ function create(ctx) {
 
   /** Where the versions agree and where not, in sentences. Each number names the version it comes from. */
   function sentences(columns, views, rowOf, p) {
-    const doing = (x) => x.type === 'raise' ? (p.view.currentBet ? 'raises to ' : 'bets ') + inBlinds(x.amount, p.bb) : x.type + 's', groups = Map.groupBy(columns, (c) => rowOf(c.main)), out = []
+    const doing = (x) => x.type !== 'raise' ? x.type + 's' : x.amount >= p.legal.maxRaiseTo ? 'goes all-in' : (p.view.currentBet ? 'raises to ' : 'bets ') + inBlinds(x.amount, p.bb), groups = Map.groupBy(columns, (c) => rowOf(c.main)), out = []
     for (const list of groups.values()) {
       const [c] = list, { share } = c.main, names = list.map((x) => x.version)
       out.push((list.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' do the same: the solver ' : names[0] + ' ') + doing(c.main) + (share === null || share >= 995 ? '.' : ' most often (' + c.version + ': ' + Math.round(share / 10) + ' of 100 times).'))
@@ -375,7 +375,7 @@ function create(ctx) {
     'POST /api/library/answer': (body, left) => {
       const { effort = 3, also = [] } = body, version = versionOf(body.version), { situation, from } = asked(body); if (!whole(effort, 0, 4) || !Array.isArray(also) || also.length > 24 || !also.every((x) => whole(x, 1, 1e9))) wrong()
       return now(async (signal) => {
-        const { answer, at, notes } = await decision(situation, { version, effort, also, signal, ms: LIMITS.answer * (effort > 3 ? 4 : 1) }), one = shown(answer, at)
+        const { answer, at, notes } = also.reduce((x, amount) => amount > 1 ? made(x, { type: 'raise', amount }) : x, await decision(situation, { version, effort, also, signal, ms: LIMITS.answer * (effort > 3 ? 4 : 1) })), one = shown(answer, at)
         return { ...reply(result('answer', at.words, { effort, also, ...from }, { versions: [version], ...from, bb: at.bb, spot: at.situation, here: here(at), answers: [one], notes })), answer: one }
       }, left)
     },
@@ -415,4 +415,4 @@ function create(ctx) {
     close() { this.halt(); return kept.flush() } }
 }
 
-module.exports = { create, mean, joined, each }
+module.exports = { create, mean, joined, made, each }

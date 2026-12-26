@@ -208,6 +208,8 @@ also 1  amount    effort 1  3    style 1  0..8
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 1 = to call, else a raise
   (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched. The solver would value the two differently, so the
   question names the lower one, and in the decision the choice has the amount the user has bet.
+  A raise that is only rounded in another way than one of the solver's own sizes is that size: both show as the same number of big blinds and differ by no more than a thirtieth of the bet, or a twentieth of a big blind.
+  Then one line stands for both, with the solver's value and share under the amount that was asked about (`decision.asMade`). Going all-in is never such a size. The review of the own decisions, the review of hands and the training use this one rule.
 - `effort` is 2 at the tables (then the section is missing). After an answer that came too late, or none at all, the next try is asked with one less, down to 0, and so are all tables for a while (4.2); after one that was too poor to be used (`unsupported`), the next try is asked with one more. It is 3 for help and review (4.6).
 - `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the
   others and there is no `also` and no `effort`.
@@ -430,7 +432,7 @@ shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
 The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","sure","needed","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
-one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
+one entry for each player who was dealt in. `decisions`: only those count for which the strategy has learned what is usual, so there can be fewer of them than hands. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
 or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
 - Only when a seat is played by 5.41 (or 5.41 helps the user) and `adapt` is not `off`. All seats are learned, also that of the user and those of the practice opponents.
@@ -443,7 +445,11 @@ or the 141 numbers cannot come from hands (`decision.possible`, the twin of a ch
 
 `did` and `usual`: how often in 100 decisions a player did it, and how often the learned strategy would have (`size`: his bets in percent of the usual size); `z`: so many standard errors lie between them; `counts`: the calculation uses it.
 `loose` 0..1: 0.5 = nothing known, 1 = his cards hardly matter for what he does. `used`: something about this player counts.
-`sure` and `needed`, in percent: 100 minus the chance that somebody who plays like the learned strategy would ever look so different (an upper limit, however often one looks), and from where on that is enough: 98.8 (careful), 86.6 (normal), 54.7 (quick). Both must hold before anything counts: `sure` >= `needed` and, for a kind of decisions, a clear difference after `least` decisions. The page says it for every player it does not adjust to.
+`sure` and `needed`, in percent: 100 minus the chance that somebody who plays like the learned strategy would ever look so different (an upper limit, however often one looks), and from where on that is enough: 98.8 (careful), 86.6 (normal), 54.7 (quick). Both must hold before anything counts: `sure` >= `needed` and, for a kind of decisions, a clear difference after `least` decisions. The page says it for every player to whom somebody at another seat can adjust.
+`GET /api/table/habits` adds to every trait, counted from the 141 numbers (`decision.behind`): `decisions`, from how many decisions its number comes (`size`: from how many raises), and `most`, how many of them are of the same kind at most. The kinds: nobody has raised, one raise, more raises before the flop;
+no bet, a bet, a raise after it (`size`: before the flop, after it). The solver asks for `least` decisions of one kind (`size`: half as many raises, at least 3), so a trait that adds up several kinds can have more decisions than that and still not count.
+`used` and `counts` are true there only when 5.41 at another seat uses it, as a player or as the help of the user. Nobody adjusts to themselves, so the only solver at a table is never told as used.
+The page calls a difference clear from `z` 4 and `sure` 95 on, probably not chance from 2.5 and 80 on, else "can be chance", and "seen too seldom" when `most` is below what the solver asks for.
 
 ### 4.11 The study library in the service
 
@@ -665,10 +671,10 @@ it could take a press of Pause or Emergency stop with it.
     "turn":{"hand","revision","seat","canCheck","callAmount","canRaise","minRaiseTo","maxRaiseTo","currentBet","bet","pot",      // only when the user has to act
             "sizes":[{"label":"half the pot","to":650,"percent":50}],     // useful raises, rising, legal, without doubles; the last one is all-in. percent: after the flop, 20 25 33 50 66 75 100 125 150 200 % of the pot
             "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se","noise"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
-    "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
-                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly, "counts": what of the loss counts, where that is less (4.6)
+    "review":[ {"street","type","amount","allIn":true,"best":{"type","amount","allIn":true},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
+                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true,"allIn":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly, "counts": what of the loss counts, where that is less (4.6)
     "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
-    "habits":{"hands":12,"used":[seat]}|null,                             // hands that count in what is known about the players (4.10), and about whom something counts; null: nothing is learned here
+    "habits":{"hands":12,"used":[seat]}|null,                             // hands that count in what is known about the players (4.10), and the seats to whom somebody at another seat adjusts; null: nothing is learned here
     "dealer":3, "actor":4|-1,
     "seats":[ {"seat":0,"position":"UTG","stack":2400,"bet":0,"total":10,"folded":false,"allIn":false,"out":false,"cards":[12,25]|null,"last":{"type","amount"}|null} ],   // cards null: the user may not see them
     "decision": {"id","seat","position","street","cards":[…],"board":[…],"type":"fold|check|call|raise","amount","paid","allIn",
@@ -775,7 +781,7 @@ opened for the first time. It asks for data only while it can be seen, and again
 | `matrix.js` | the square of the 169 kinds of hands: how often each action is taken, weights, values; painting with the mouse and the keys; the same as a small picture. It asks for nothing |
 | `ranges.js` | the kept ranges, their text beside the square, and `createOpponents`: hands or ways of playing that the user gives the other players (explorer, review, "What if …") |
 | `explorer.js` | charts before the flop, the walk through a hand, groups of hands, what every player can have, one hand with its values, solved rivers |
-| `training.js` | scenarios, a training with one question at a time, its summary; the part Progress |
+| `training.js` | scenarios, a training with one question at a time, its summary; the part Progress, with one column for each day or, when that would be more than 92, for each week, month or year |
 
 Ways from part to part: `go('review', id)`, `go('review', { id, step })`, `go('review', { calculation })`, `go('explorer', { id, step })`, `go('explorer', { spot })`, `go('explorer', { calculation })`,
 `go('training', { scenario })` (it need not be a kept one), `go('training', { from: { id, step } })` (one like this decision), `go('training', { id })` (a training that was begun or is over).

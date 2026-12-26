@@ -27,10 +27,23 @@ test('after every hand the numbers of its players are read, for every later ques
   }
   // everything of it for the page, without the long list of numbers
   const { hands: all, z, least, seats } = g.known(); assert.deepEqual([all, z, least, seats.map((x) => x.seat), seats.map((x) => x.position)], [6, 0, 3, [0, 1, 2, 3], g.positions.slice(0, 4)])
-  for (const x of seats) { assert.deepEqual(Object.keys(x).sort(), ['decisions', 'hands', 'loose', 'needed', 'position', 'seat', 'sure', 'traits', 'used']); assert.deepEqual([x.sure, x.needed], [99.5, 86.6]); assert.deepEqual(Object.keys(x.traits), ['plays', 'raises', 'allin', 'folds', 'calls', 'size']); assert.deepEqual(Object.keys(x.traits.plays).sort(), ['counts', 'did', 'usual', 'z']) }
+  for (const x of seats) { assert.deepEqual(Object.keys(x).sort(), ['decisions', 'hands', 'loose', 'needed', 'position', 'seat', 'sure', 'traits', 'used']); assert.deepEqual([x.sure, x.needed], [99.5, 86.6]); assert.deepEqual(Object.keys(x.traits), ['plays', 'raises', 'allin', 'folds', 'calls', 'size']); assert.deepEqual(Object.keys(x.traits.plays).sort(), ['counts', 'decisions', 'did', 'most', 'usual', 'z']) }
   // in a tournament nothing is read about who is out, and a new tournament at the same table goes on with the same players
   const t = game({ mode: 'tournament', seats: 3, stackBB: 10, blinds: 'turbo', levelHands: 2 }, { seed: 3 }); let before = 0; hands(t, 60); assert.ok(t.round > 0); assert.equal(t.habits.hands, 60)
   const played = t.habits.seats.slice(0, 3).map((x) => x.hands); assert.ok(played.every((n) => n <= 60) && played.some((n) => n < 60) && Math.min(...played) > 10, played.join()); before = t.habits; t.renew(); assert.equal(t.habits, before)
+})
+
+test('only a player to whom somebody else adjusts is told as used: never the only solver itself, and never the user when only the help adjusts', () => {
+  const told = (config) => { const g = game({ seats: 4, adapt: 'own', adaptZ: 0, adaptLeast: 1, ...config }); hands(g, 3); assert.ok(g.habits.seats.slice(0, 4).every((x) => x.used), 'everybody is watched'); const { seats } = g.known(), used = seats.filter((x) => x.used).map((x) => x.seat); assert.deepEqual(g.view().habits.used, used); assert.deepEqual(seats.filter((x) => Object.values(x.traits).some((t) => t.counts)).map((x) => x.seat), used, 'and no number of the others counts'); return used }
+  assert.deepEqual(told({ players: ['solver', 'calls', 'wild', '5.40'] }), [1, 2, 3], 'one solver and three others'); assert.deepEqual(told({ solver: '5.40', players: ['wild', 'solver', '5.41', 'calls'] }), [0, 1, 3])
+  assert.deepEqual(told({ you: true, players: ['solver', 'calls', 'wild', '5.40'] }), [1, 2, 3], 'only the help for the user adjusts'); assert.deepEqual(told({ you: true, players: ['solver', 'solver', 'wild', 'calls'] }), [0, 1, 2, 3], 'the solver adjusts to the user'); assert.deepEqual(told({}), [0, 1, 2, 3], 'four solvers')
+})
+
+test('with every number stands how many decisions it comes from, and how many of them are of the same kind', () => {
+  // the first 24 numbers after the hands: for each of 6 kinds of decisions how often each of 4 things was done. Every kind has another sum here, so a wrong one shows
+  const seen = new Array(141).fill(0); [[1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 4, 0], [0, 0, 0, 8], [5, 5, 5, 1], [32, 0, 0, 0]].forEach((k, i) => k.forEach((n, a) => { seen[1 + 4 * i + a] = 1000 * n })); seen[121] = 3000; seen[122] = 9000
+  const all = { decisions: 63, most: 32 }, bet = { decisions: 54, most: 32 }, none = { decisions: 0, most: 0 }; assert.deepEqual(D.behind(seen), { plays: { decisions: 3, most: 2 }, raises: all, allin: all, folds: bet, calls: bet, size: { decisions: 12, most: 9 } }); assert.deepEqual(D.behind(new Array(141).fill(0)), { plays: none, raises: none, allin: none, folds: none, calls: none, size: none })
+  const g = game({ seats: 3 }); hands(g, 5); g.known().seats.forEach((x) => assert.deepEqual(Object.fromEntries(Object.entries(x.traits).map(([k, { decisions, most }]) => [k, { decisions, most }])), D.behind(g.habits.seats[x.seat].seen)))
 })
 
 test('nothing is asked where nobody adjusts: other versions, practice opponents, and "off"', () => {
@@ -62,7 +75,7 @@ test('an answer about the players is checked like every other', () => {
     ...[undefined, null, {}, 5].map((traits) => ['bad-reply', one({ traits })]), ...['did', 'usual', 'z'].flatMap((k) => [NaN, null, undefined, '1'].map((x) => ['bad-reply', trait({ [k]: x })])), ...[undefined, 1].map((counts) => ['bad-reply', trait({ counts })]),
   ]
   for (const [want, reply] of cases) { assert.equal(code(() => g.learn(q, reply)), want, JSON.stringify(reply).slice(0, 300)); assert.deepEqual(again(g.habits), was, 'nothing of a refused answer is kept') }
-  g.learn(q, { ...good, seats: good.seats.map((x) => ({ ...x, loose: 0.123456, traits: { ...x.traits, calls: { did: 71.26, usual: 40.04, z: -0.0001, counts: true } } })) }); const [x] = g.known().seats; assert.deepEqual([x.loose, x.traits.calls, Object.is(x.traits.calls.z, 0)], [0.123, { did: 71.3, usual: 40, z: 0, counts: true }, true])
+  g.learn(q, { ...good, seats: good.seats.map((x) => ({ ...x, loose: 0.123456, traits: { ...x.traits, calls: { did: 71.26, usual: 40.04, z: -0.0001, counts: true } } })) }); const [x] = g.habits.seats; assert.deepEqual([x.loose, x.traits.calls, Object.is(x.traits.calls.z, 0)], [0.123, { did: 71.3, usual: 40, z: 0, counts: true }, true])
 })
 
 test('in a session: what cannot be read does not count, is told in one line, and play goes on', async () => {
@@ -117,15 +130,19 @@ test('a game with "off" is the game in which nothing is known', needs, async () 
 })
 
 test('the real solver sees how somebody plays, and then adjusts to him', needs, async () => {
-  const solver = await realSolver(), g = game({ mode: 'practice', seats: 6, stackBB: 40, adapt: 'normal', players: ['solver', 'calls', 'shoves', 'folds', 'raises', 'random'] }, { seed: 9 }); g.build = solver.build; const deadline = () => performance.now() + 20000; let adapted = 0
+  const solver = await realSolver(), g = game({ mode: 'practice', seats: 6, stackBB: 40, adapt: 'normal', players: ['solver', 'calls', 'shoves', 'folds', 'raises', 'random'] }, { seed: 9 }); g.build = solver.build; const deadline = () => performance.now() + 20000; let adapted = 0, spread = 0
   while (g.handNo < 40) {
     g.deal(); while (g.playing) { const k = g.issue(++id, 0), { reply } = await solver.decide({ wire: k.wire, version: k.version, deadline: deadline() }), d = g.commit(k, { reply }, 1); if (d.adapted.length) adapted++ }
     const last = g.reading(++id); g.learn(last, await solver.ask({ args: ['--read541'], wire: last.wire, lane: 'play', deadline: deadline() }))
+    // it uses a number only when it has seen enough decisions of one kind, for the size half as many raises: all kinds together say nothing about that
+    for (const x of g.known().seats) for (const [name, t] of Object.entries(x.traits)) { const least = name === 'size' ? 6 : 12; assert.ok(t.most <= t.decisions && (!t.counts || t.most >= least), name + ' ' + JSON.stringify(t)); spread += x.sure >= x.needed && t.decisions >= least && t.most < least }
   }
-  const { seats } = g.known(), of = (seat) => seats.find((x) => x.seat === seat), told = JSON.stringify(seats.map(({ seat, used, traits }) => [seat, used, traits])); assert.ok(seats.every((x) => x.hands === 40), told)
+  assert.ok(spread > 10, 'enough decisions, but not of one kind: ' + spread); const { seats } = g.known(), of = (seat) => seats.find((x) => x.seat === seat), told = JSON.stringify(seats.map(({ seat, used, traits }) => [seat, used, traits])); assert.ok(seats.every((x) => x.hands === 40), told)
   // calls: stays in and never raises; shoves: all-in; folds: gives up; raises: raises more than usual
   assert.ok(of(1).traits.raises.did < of(1).traits.raises.usual && of(2).traits.allin.did > of(2).traits.allin.usual && of(3).traits.plays.did < of(3).traits.plays.usual && of(4).traits.raises.did > of(4).traits.raises.usual, told)
-  assert.ok(seats.filter((x) => x.used).length >= 3, told); assert.ok(adapted > 10, 'adjusted in ' + adapted + ' decisions'); assert.ok(g.view().habits.used.length >= 3); solver.killAll()
+  // how often each was seen: the solver counts the same decisions, and what somebody did is a whole number of them
+  for (const x of seats) { assert.equal(x.traits.raises.decisions, x.decisions); for (const [name, t] of Object.entries(x.traits)) if (name !== 'size') { const n = t.did * t.decisions / 100; assert.ok(t.decisions <= x.decisions && Math.abs(n - Math.round(n)) < 0.06, name + ' ' + JSON.stringify(t)) } }
+  assert.equal(of(0).used, false, 'the solver does not adjust to itself'); assert.ok(seats.filter((x) => x.used).length >= 3, told); assert.ok(adapted > 10, 'adjusted in ' + adapted + ' decisions'); assert.ok(g.view().habits.used.length >= 3); solver.killAll()
 })
 
 test('the app and the solver agree which numbers about a player cannot be', needs, async () => {

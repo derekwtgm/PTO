@@ -3,7 +3,7 @@
 // and everything that can happen between the first question and the last answer. The real program is in training-real.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { player, trainer, moveOf, broken, elsewhere, secret, through, dealt, worth, seen } = require('./training-helpers.js'), { read, Luck, refused, library, story } = require('./study-helpers.js')
-const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js')
+const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js'), { inBlinds } = require('../../app/service/decision.js')
 
 const refuses = (work, code, pattern) => assert.rejects(work, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z"].*\.$/); return true })
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), never = () => new Promise(() => {}), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
@@ -150,7 +150,7 @@ test('a judgement that takes longer than the page waits: the work goes on, and t
   const patient = async (...x) => { for (;;) try { return await T.answer(...x) } catch (e) { assert.equal(e.code, 'waiting', e.message) } }, a = await patient(id, 1, move); assert.equal(a.answer.judgement.amount, move.amount); assert.ok(a.answer.ms < thought + 200, 'the time to think ends with the answer, not with the judgement: ' + [a.answer.ms, thought]); assert.equal(asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]).length, 1, 'it was calculated once'); assert.ok(asking(solver, '--live541').length >= n + 1)
   await refuses(T.answer(id, 1, { type: 'check', amount: 0 }), 'answered', /already/); assert.equal((await T.look(id)).question.question, 2)
   // the emergency stop ends it also when nobody waits any more
-  wait = null; const { question } = await T.look(id), own = { type: 'raise', amount: question.here.legal.minRaiseTo + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 1; assert.equal((await patient(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
+  wait = null; const { question } = await T.look(id), own = { type: 'raise', amount: Math.round((question.here.legal.minRaiseTo + question.here.legal.maxRaiseTo) / 3) + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 1; assert.equal((await patient(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
 })
 
 test('skip, end and delete', async () => {
@@ -232,6 +232,33 @@ test('a tournament without prizes counts chips: every judgement says so, and so 
     const h = T.ctx.parts.hands.get((await T.call('POST training/keep', { id, question: 1 })).hand); assert.deepEqual(spot.untold(spot.fromHand(h, h.actions.length - 1)), want ?? [])
   }
   await T.close()
+})
+
+test('a bet as the buttons round it is the size of the solver: it stands once in the answer, with its value and its share, and the solver is not asked again', async () => {
+  // the stand-in always bets the size between the smallest one and all-in, and thinks a little less of every size that it is only asked about
+  const middle = ({ legal: l }) => Math.round((l.minRaiseTo + Math.min(l.maxRaiseTo, 4 * l.minRaiseTo)) / 2), solver = player({ value: (c, p) => c.type !== 'raise' ? 0 : c.amount === middle(p) ? 300 : 299, deal: { most: 200 } }), T = trainer(solver); let v = await T.start('ready-turn', 6, 9), n = 0; const { id } = v.session, asked = () => asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]?.[0])
+  for (; v.state !== 'over'; v = await T.look(id)) {
+    const { question, here: { legal, bb } } = v.question, own = middle({ legal }), amount = [own + 1, own - 1].find((x) => inBlinds(x, bb) === inBlinds(own, bb)); await quiet(T, solver); if (!legal.canRaise || own >= legal.maxRaiseTo) { await T.skip(id, question); continue }
+    const { answer: { judgement: j, taken } } = await T.answer(id, question, { type: 'raise', amount }), same = j.choices.filter((c) => c.type === 'raise' && inBlinds(c.amount, bb) === inBlinds(own, bb)); n++
+    assert.deepEqual(same.map((c) => [c.amount, c.ev, c.share, c.best, c.chosen, 'also' in c]), [[amount, 3, 100, true, true, false]]); assert.deepEqual([taken.amount, j.amount, j.best.amount, j.main.amount, j.word, j.loss, j.words], [amount, amount, amount, amount, 'best', 0, 'Good: no other choice is worth more. The solver does the same in 100 of 100 cases.'])
+  }
+  assert.ok(n > 2, 'only ' + n); assert.equal(asked().length, 0); await T.close()
+})
+
+test('with ten big blinds or fewer before the flop every answer says what the all-in is worth, although the solver leaves it out when it does not do that', async () => {
+  // the stand-in always gives up or checks. It names an all-in, the whole stack, only when it is asked about it, and it thinks it is worth 0.4 big blinds
+  const solver = player({ value: (c, p) => c.type === 'raise' && c.amount === p.legal.maxRaiseTo ? 40 : 0, share: (c) => ['fold', 'check'].includes(c.type) ? 1000 : 0 }), usual = solver.reply, T = trainer(solver)
+  solver.reply = async (q) => { const r = await usual(q); if (q.args[0] !== '--live541') return r; const { p, sections } = read(q), all = p.legal.maxRaiseTo, wants = sections.also?.[0]?.includes(all); return { ...r, choices: r.choices.filter((c) => c.amount !== all || wants).map((c) => c.amount === all ? { ...c, also: true } : c) } }
+  const { replies, end } = await through(T, await T.start('ready-short-stack', 8, 3), ({ here: { legal } }, n) => [null, { type: legal.canCheck ? 'check' : 'fold', amount: 0 }, { type: 'call', amount: 0 }, legal.canRaise ? { type: 'raise', amount: legal.maxRaiseTo } : null][n % 4]), words = { undefined: [], fold: [], call: [], raise: [] }
+  for (const { answer: { here: { legal, bb }, judgement: j, taken } } of replies) {
+    if (!legal.canRaise) continue; assert.ok(legal.maxRaiseTo <= 10 * bb); assert.deepEqual(j.choices.filter((c) => c.amount === legal.maxRaiseTo).map((c) => [c.ev, c.share, c.best, c.also]), [[0.4, 0, true, true]]); words[taken?.type].push(j.words)
+  }
+  const EITHER = ' The solver does the same in 100 of 100 cases.'; assert.ok(words.undefined.length && words.undefined.every((x) => x === 'You have skipped this question. By the calculation going all-in is worth most here.'), words.undefined.join()); assert.ok(words.fold.length && words.fold.every((x) => x === 'Good: going all-in seems to be worth 0.4 BB more, but the solver itself does not do that here.' + EITHER), words.fold.join())
+  assert.ok(words.call.length && words.call.every((x) => /^Small mistake: going all-in is worth about 0\.4 BB more\. .* But the solver itself does not do that here, so take this with care\.$/.test(x)), words.call.join()); assert.ok(words.raise.length && words.raise.every((x) => x === 'Good: no other choice is worth more.'), words.raise.join())
+  // the list of the answers calls it all-in as well, and only that
+  assert.deepEqual(end.answers.map((a) => a.allIn === true), replies.map(({ answer: { taken } }) => taken?.type === 'raise')); assert.ok(asking(solver, '--live541').length <= 12, 'nothing is calculated twice'); await T.close()
+  // with more chips, or after the flop, the all-in is one choice of many: only what the solver looks at by itself
+  const deep = player({ share: (c) => ['fold', 'check'].includes(c.type) ? 1000 : 0 }), U = trainer(deep); for (const id of ['ready-turn', 'ready-blind-defence']) await through(U, await U.start(id, 3, 3)); assert.ok(asking(deep, '--live541').length >= 6); assert.ok(asking(deep, '--live541').every((q) => !read(q).sections.also?.[0]?.[0])); await U.close()
 })
 
 test('a judgement with the values that are known already is the same as one that asks the solver', async () => {

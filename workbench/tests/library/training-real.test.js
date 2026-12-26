@@ -31,19 +31,21 @@ test('positions come evenly, also where the solver folds often', needs, async (t
 })
 
 test('whole trainings with the values of the real program: the same seed gives the same questions, and the judgement is that of the solver', needs, async (t) => {
-  const l = new Luck(4), runs = []; let most = 0, n = 0
-  for (const [id, questions] of [['ready-blind-defence', 3], ['ready-caller', 3], ['ready-bubble', 3]]) {
+  const l = new Luck(4), runs = []; let most = 0, n = 0, shoves = 0
+  for (const [id, questions] of [['ready-blind-defence', 3], ['ready-caller', 3], ['ready-bubble', 3], ['ready-short-stack', 6]]) {
     for (let k = 0; k < 2; k++) {
       const solver = new Real(), T = trainer(solver), v = await T.start(id, questions, 31), full = S.READY.find((x) => x.id === id), run = await through(T, v, (q) => moveOf(q, l.next())); runs.push(run.views.map(bare)); assert.equal(run.views.length, questions); assert.equal(run.end.session.answered, questions); assert.deepEqual(T.log, [])
       for (const { answer: a } of run.replies) {
         assert.equal(broken(full, a), null); const j = a.judgement; assert.ok(j.choices.length > 1 && j.choices.every((x) => Number.isFinite(x.ev))); assert.ok(j.score >= 0 && j.score <= 100 && j.lossBB >= 0); most = Math.max(most, j.ms); n++
-        if (k) { const alone = await T.study.weigh(a.spot, a.taken, { hands: false }); assert.deepEqual({ ...copy(alone), ms: 0 }, { ...j, ms: 0 }, 'the same as when the decision is judged alone') }
+        // with ten big blinds or fewer before the flop the all-in is valued as well, whether the solver does that or not
+        const { legal, street, bb } = a.here, short = street === 'preflop' && legal.canRaise && legal.maxRaiseTo <= 10 * bb; if (short) { shoves++; assert.equal(j.choices.filter((x) => x.amount === legal.maxRaiseTo).length, 1, JSON.stringify(j.choices)) }
+        if (k) { const alone = await T.study.weigh(a.spot, a.taken, { hands: false, also: short ? [legal.maxRaiseTo] : [] }); assert.deepEqual({ ...copy(alone), ms: 0 }, { ...j, ms: 0 }, 'the same as when the decision is judged alone') }
       }
       const live = solver.asked.filter((q) => q.args[0] === '--live541').map((q) => read(q).sections); assert.ok(live.length > 0 && live.every((x) => x.effort[0][0] === 3 && !!x.against === (id === 'ready-caller')), 'known ways of playing go to the solver'); assert.ok(solver.asked.every((q) => q.lane === 'study')); await T.close()
     }
     assert.deepEqual(runs.at(-1), runs.at(-2), id)
   }
-  t.diagnostic(n + ' answers; the longest calculation took ' + most + ' ms')
+  assert.ok(shoves >= 12, String(shoves)); t.diagnostic(n + ' answers; the longest calculation took ' + most + ' ms')
 })
 
 test('close decisions of the real program', needs, async () => {

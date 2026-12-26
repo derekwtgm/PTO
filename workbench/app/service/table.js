@@ -5,7 +5,7 @@ const ST = require('../engine/sim-tournament.js')
 const CS = require('../engine/sim-cash.js')
 const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
-const { LIMIT_MS, NO_PRIZES, SEATS, capture, wireRead, checkRead, possible, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
+const { LIMIT_MS, NO_PRIZES, SEATS, capture, wireRead, checkRead, behind, possible, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
 const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
 const { BLINDS, PRIZE_POOL, YOU, ANTES, STYLES, structureOf, stacksOf, payoutsOf, placesOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
@@ -153,11 +153,14 @@ class GameTable {
     if (Object.hasOwn(STYLES, who)) return { version: NEWEST, style: who }
     return { version: ableWith(who === 'solver' ? solver : who, this.t.bankroll) }
   }
-  /** Is there somebody at this table who adjusts to the others? Only 5.41 can, and practice opponents never do. */
-  #adjusts() {
+  /** The seats for which 5.41 adjusts to the others: where it plays, and that of the user, whom it helps. Older versions cannot, and practice opponents never do. */
+  #adjusting() {
     const { seats, solver, players } = this.config
-    return Array.from({ length: seats }, (_, i) => i === this.you || !players || players[i] === 'solver' ? solver : players[i]).includes(NEWEST)
+    return Array.from({ length: seats }, (_, i) => i).filter((i) => (i === this.you || !players || players[i] === 'solver' ? solver : players[i]) === NEWEST)
   }
+  #adjusts() { return this.#adjusting().length > 0 }
+  /** Does somebody adjust to this player? Everybody is watched, but nobody adjusts to themselves: what is known about the only 5.41 at a table is used by nobody. */
+  #used(seat) { return this.habits.seats[seat]?.used === true && this.#adjusting().some((i) => i !== seat) }
 
   /**
    * The question to the solver for the player to act. also: a choice that is valued too; effort: how much is calculated (decision.js, wire541).
@@ -191,7 +194,10 @@ class GameTable {
   /** Everything that is known, for the page. */
   known() {
     const { hands = 0, seats = [] } = this.habits || {}, { z, least } = (this.habits && this.#trust) || { z: null, least: null }
-    return { hands, z, least, seats: seats.flatMap((x, seat) => { if (!x) return []; const { seen, ...told } = x; return [{ seat, position: this.positions[seat] || null, ...told }] }) }
+    return { hands, z, least, seats: seats.flatMap((x, seat) => {
+      if (!x) return []; const { seen, traits, ...told } = x, used = this.#used(seat), from = behind(seen)
+      return [{ seat, position: this.positions[seat] || null, ...told, used, traits: Object.fromEntries(Object.entries(traits).map(([name, t]) => [name, { ...t, counts: used && t.counts, ...from[name] }])) }]
+    }) }
   }
 
   /** Is this a decision that 5.41 solves exactly, a river between two players? That takes several times as long as anything else. */
@@ -390,7 +396,7 @@ class GameTable {
       seats: t.players.slice(0, n).map((p, i) => ({ seat: i, position: positions[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0,
         out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: p.cards.length && hidden(p, i) ? null : p.cards.slice(), last: this.#last[i] })),
       decision: this.decision && this.you === null ? shown(this.decision) : null, actions: this.actions.map((a) => this.you !== null && playing ? { ...a, ms: null } : a),      // the time tells whether a decision was close
-      result: this.result, tournament: null, cash: null, habits: this.habits && { hands: this.habits.hands, used: this.habits.seats.flatMap((x, seat) => x?.used ? [seat] : []) } }
+      result: this.result, tournament: null, cash: null, habits: this.habits && { hands: this.habits.hands, used: this.habits.seats.flatMap((x, seat) => this.#used(seat) ? [seat] : []) } }
     if (this.#session) {
       const i = this.#session.info()
       v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : this.lastWinner === this.you ? 'You' : 'Seat ' + (this.lastWinner + 1), places: this.#places(), last: this.last }

@@ -13,6 +13,8 @@ const STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'])
 const STEP = Object.freeze({ fold: 0, check: 1, call: 1, raise: 2 })
 const KNOWN = 141                        // so many whole numbers of --read541 say what is known about a player
 const TRAITS = Object.freeze(['plays', 'raises', 'allin', 'folds', 'calls', 'size'])
+// Of which kinds of decisions they speak, as in solver/modes541.hpp: 0 to 2 before the flop (nobody has raised, one raise, more than that), 3 to 5 after it (no bet, a bet, a raise). The size speaks of the raises.
+const KINDS = Object.freeze({ plays: [0, 1], raises: [0, 1, 2, 3, 4, 5], allin: [0, 1, 2, 3, 4, 5], folds: [1, 2, 4, 5], calls: [1, 2, 4, 5] })
 const MOST_SAMPLES = Object.freeze([4096, 8192, 16384, 65536, 262144])      // 5.41: the most hands that are played out for one decision, by effort
 
 const isInt = Number.isSafeInteger
@@ -57,6 +59,18 @@ const habits = (trust, seen, own) => trust ? [['adapt', [1, Math.round(trust.z *
 const matched = (amount, c) => {
   const { minRaiseTo, maxRaiseTo } = c.legal, richest = Math.max(0, ...c.rows.map(([stack, bet, , out], seat) => out || !stack || seat === c.seat ? 0 : stack + bet))
   return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount
+}
+/** Two raises that are only rounded in another way: they differ by no more than a thirtieth, or by what the buttons of the page round (a twentieth of a big blind). To go all-in is never a rounded size. */
+const nearly = (a, b, c) => a === b || (Math.abs(a - b) <= Math.max((Math.max(a, b) - c.currentBet) / 30, c.bb / 20) && Math.max(a, b) < matched(c.legal.maxRaiseTo, c))
+/** The one rule for "this is the same bet": nobody can match more than the smaller one, or both are the same number of big blinds on the page and differ by next to nothing. a, b: raises, in chips; c: the view of the player to act. */
+const sameBet = (a, b, c) => matched(a, c) === matched(b, c) || (nearly(a, b, c) && inBlinds(a, c.bb) === inBlinds(b, c.bb))
+/**
+ * An answer in which a raise that somebody has made, or asked about, stands only once. When it is the same bet as one of the solver's own sizes, that choice counts, with its value and with how often the solver takes it, under the
+ * amount of this raise, and the line that was only valued goes. Else the page would say of one bet that it is the best choice and that it is never made.
+ */
+function asMade(answer, amount, c) {
+  const far = (x) => Math.abs(x.amount - amount), own = answer.choices.filter((x) => x.type === 'raise' && !x.also && sameBet(x.amount, amount, c)).sort((a, b) => far(a) - far(b))[0]; if (!own || !far(own)) return answer
+  const named = (x) => x.type === 'raise' && x.amount === own.amount ? { ...x, amount } : x; return { ...named(answer), choices: answer.choices.filter((x) => x.type !== 'raise' || x.amount !== amount).map(named) }
 }
 
 /**
@@ -220,6 +234,15 @@ function checkRead(reply, id, { build, players, seen }) {
   })
 }
 
+/**
+ * How many decisions stand behind each of the six numbers, and how many of them are of the same kind at most: { decisions, most }. seen: what is known about a player. "Calls 100 of 100 times" can come from a single one,
+ * and the solver uses a number only when it has seen enough decisions of one kind (Trust::least). So whoever shows these numbers must show this as well.
+ */
+const behind = (seen) => Object.fromEntries(TRAITS.map((name) => {
+  const all = (list) => list.reduce((n, x) => n + x, 0), kinds = KINDS[name] ? KINDS[name].map((k) => all(seen.slice(1 + 4 * k, 5 + 4 * k))) : seen.slice(121, 123)
+  return [name, { decisions: Math.round(all(kinds) / 1000), most: Math.round(Math.max(...kinds) / 1000) }]
+}))
+
 /** The same as check541() for an answer of solver 5.40. */
 function check(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0 }) {
   const chosen = sameQuestion(reply, id, c, build, prizes, ['se', 'ms', 'samples'])
@@ -278,4 +301,4 @@ const isClear = (d, lost, noise, ...choices) => lost > (d.method === 'solved' ? 
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, ASLEEP_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, ASLEEP_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, nearly, sameBet, asMade, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, behind, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
