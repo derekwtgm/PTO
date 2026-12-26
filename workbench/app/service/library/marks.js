@@ -140,7 +140,7 @@ function marksOf(h, steps, worst = null) {
     if (!bets && street === 'flop' && s.seat === last && mine) add('play', 'own-cbet')
     bets++; bettor = street === 'river' ? s : null
   }
-  // the last bet on the river was called, and the bettor turned out to have nothing of his own
+  // the last bet on the river was called, and the bettor turned out to have nothing of their own
   const cards = bettor && h.players.find((p) => p.seat === bettor.seat).cards
   if (cards && over && h.showdown && !h.winners.some((w) => w.seat === bettor.seat) && handOf(cards, h.board) === 'nothing') {
     add('play', 'bluff-caught'); if (bettor.seat === h.hero) add('play', 'own-bluff'); else if (steps.some((s) => s.step > bettor.step && s.seat === h.hero && s.type === 'call')) add('play', 'own-caught')

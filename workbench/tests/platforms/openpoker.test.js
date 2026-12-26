@@ -288,7 +288,7 @@ test('solver 5.41 cannot help: 5.40 is asked at once, and then 5.39, in the same
 })
 
 test('while solver 5.41 calculates the hand becomes uncertain: its answer is not used, and 5.39 decides', async () => {
-  // On the flop the turn wanders to the other player and back to us. The chips are the same, but has he checked?
+  // On the flop the turn wanders to the other player and back to us. The chips are the same, but have they checked?
   const wander = [{ ...say.flop(), actor_seat: 1 }, say.flop()]
   const r = await raised({ behave: (q) => !q.board.length ? { reply: answer('raise', 60) } : !whole(q) ? { reply: answer('check') } : { reply: answer('raise', 100), then: () => r.socket.say(...wander) } })
   r.socket.say(say.ack(r.socket.actions[0]), ...say.round(), say.flop(), say.flopTurn()); await settle(12)

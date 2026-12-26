@@ -220,7 +220,7 @@ test('values are rounded, never to minus zero, and the page gets them in its uni
   const d = g.commit(k, { reply: r, waitMs: 3 }, 20), s = D.shown(d); assert.ok(d.choices.every((x, i) => Object.is(x.value, [12.346, 0, 7][i % 3]) && x.se === 1.235 && x.noise === (i && 0.988))); assert.equal(d.risk, 1.235)
   assert.deepEqual([s.id, s.by, s.mode, s.ms, s.waitMs, s.solverMs, s.evUnit, s.method, s.samples, s.risk, s.adapted, s.gap], [9, 'solver', '5.41', 20, 3, 12.5, 'prize', 'played', r.samples, 1.235, r.adapted, 0]); assert.equal(s.ev, d.value / 100)
   assert.deepEqual(s.choices, d.choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 100, share: x.share / 10, learned: x.learned / 10, se: x.se / 100, noise: x.noise / 100, chosen: x.type === r.type && x.amount === r.amount }))); assert.equal(s.style, undefined)
-  // of a practice opponent only what he does and how often
+  // of a practice opponent only what they do and how often
   const w = facing({ players: new Array(6).fill('calls') }, () => true).g, t = w.issue(3, 0), o = D.shown(w.commit(t, { reply: think(t) }, 1)); assert.deepEqual([o.style, o.method, o.ev, o.choices.every((x) => x.ev === null && x.share > 0), o.assumed], ['calls', 'style', null, true, []])
 })
 

@@ -113,7 +113,7 @@ class BotTable {
     h.size = Math.max(2, ...[...this.#places.values()].map((place) => place + 1)); h.dealerPlace = dealer < 0 ? -1 : list[dealer].place
     // Two blinds, nobody has acted, and yet they are not beside the dealer: then the seat numbers do not follow the order of
     // play. The decisions do not depend on it, but the names of the positions do. So this table gets none. Two players have no
-    // order that could be wrong. There it only means that this dealer has the big blind, or, with any other bets, that he has raised.
+    // order that could be wrong. There it only means that this dealer has the big blind, or, with any other bets, that they have raised.
     const odd = !pair && button >= 0 && bets.length === 2 && bets[0] !== bets[1] && dealt.every((p) => p.dealtIn && !p.folded && p.stack + p.bet > 0) &&
       (n > 2 || (list[button].now.bet === less(list[button].now, h.blinds.bb) && list[1 - button].now.bet === h.blinds.sb))
     if (odd && n > 2) this.#unordered = true
@@ -185,7 +185,7 @@ class BotTable {
     const moved = s.actor !== was.actor || s.street !== was.street
     let high = Math.max(...order.map((p) => p.bet), was.street === 0 ? h.blinds.bb : 0)
     // Some platforms show the blinds one after the other. The second one is no action of its player. And when its player is still
-    // named after that, he has not checked: before the flop the big blind acts last.
+    // named after that, they have not checked: before the flop the big blind acts last.
     const { sb, bb } = h.blinds, quiet = was.street === 0 && !h.actions.length, early = order.every((p) => p.bet <= sb)
     const blind = (p, to) => quiet && p.bet === 0 && (p.position ? /SB/.test(p.position) ? to <= sb : p.position === 'BB' && to <= bb : early && to <= bb)
     let steps = 0
@@ -205,7 +205,7 @@ class BotTable {
       if (!p.folded && e) p.total = Math.max(p.total, p.start - e.stack)    // chips that a player buys after folding are not part of the hand
       if (gone) p.folded = true
       if (e || !here) { p.stack = e ? e.stack : 0; p.bet = e ? e.bet : 0 }
-      else if ((s.street ?? was.street) !== was.street) p.bet = 0      // folded and shown without chips: his bet went to the middle with all the others
+      else if ((s.street ?? was.street) !== was.street) p.bet = 0      // folded and shown without chips: their bet went to the middle with all the others
     }
     if (steps > 1) h.sure = false                      // pictures are missing in between: nobody can tell the order, or what else happened
   }
@@ -327,7 +327,7 @@ class BotTable {
   story(c) {
     const h = this.#hand, chips = new Array(SEATS).fill(0)
     if (!h.sure || !(h.whole || this.#tells) || h.dealerPlace < 0 || this.#unordered) return null
-    if ([...h.seen].some((x) => !h.players.has(x))) return null      // he has folded without our seeing it, or the first picture was wrong
+    if ([...h.seen].some((x) => !h.players.has(x))) return null      // they have folded without our seeing it, or the first picture was wrong
     for (const p of h.players.values()) chips[p.place] = p.start
     const start = { ...h.blinds, ante: h.ante, dealer: h.dealerPlace, chips }, now = replay(start, h.actions)
     // Of a player who has folded only the chips in the pot belong to the hand: the seat may be empty by now, or have new chips.

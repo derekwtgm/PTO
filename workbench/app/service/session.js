@@ -551,7 +551,7 @@ function reviewed(answer, d, question) {
 
 /** Chips as the page shows them: big blinds, or percent of the prizes. What is not known stays so. */
 const worth = (x, d, bb) => x === null ? null : d.utility === 'ICM' ? x / (PRIZE_POOL / 100) : x / bb
-/** What one chip of the user is worth in the unit of the values: 1, or with prizes his part of them. */
+/** What one chip of the user is worth in the unit of the values: 1, or with prizes their part of them. */
 const chipOf = ({ prizes, field, view: { rows, seat } }, { utility }) => utility !== 'ICM' ? 1 : chipValue({ prizes: prizes.filter((x) => x > 0), others: field.map(([chips, players]) => ({ chips, players })), chips: rows.map(([stack, , total]) => stack + total), seat }).value
 
 /** The same as said(), for the user: "You raise to 2.5 BB". */

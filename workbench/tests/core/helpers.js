@@ -201,7 +201,7 @@ function brain541(wire) {
     assumed: q.rows.map((r, i) => r[3] || i === q.seat || q.style !== null ? -1 : q.steps.length ? hash(h + ' ' + i) % 1001 : 1000), adapted: q.style === null ? counted(q).map(([seat]) => Number(seat)) : [] }
 }
 
-/** A well-formed answer of --read541 (docs/design-6.14.md 1.3): the hands of each player are counted, the other numbers follow from what he did. */
+/** A well-formed answer of --read541 (docs/design-6.14.md 1.3): the hands of each player are counted, the other numbers follow from what they did. */
 function readBrain(wire) {
   const q = replay(wire, true), least = 1000 * (q.adapt ? q.adapt[2] : 12), acted = (seat) => q.who.filter((x) => x === seat).length
   return { build: BUILD, mode: 'read541', id: q.id, ms: 0.34, seats: q.seats.map((seat) => {

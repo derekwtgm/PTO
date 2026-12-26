@@ -152,7 +152,7 @@ ui('up to 24 choices: the most important ones first, the others on request', { s
   // the bars use the space for what is shown: the smallest estimate among the eight is folding
   about((await drawing(d))[4].bar, [0, 3 / 3.1], 'the best estimate fills the space'); assert.equal((await notes(d))[1], 'By the estimate alone, raise to 20.0 BB looked 2.36 BB better.', 'said about all of them')
   await button.click(); const all = await names(); assert.deepEqual(all.map((x) => x.replace(/^(Raise to|All-in) /, '')), ['Fold', 'Call', ...order]); assert.equal(await button.innerText(), 'Show only the most important 8'); assert.equal(await button.getAttribute('aria-expanded'), 'true'); assert.equal(await d.page.evaluate(() => document.activeElement.className), 'btn quiet rest'); await d.clean('all of them')
-  // who wants to see all of them wants it at the next decision too, until he says otherwise
+  // who wants to see all of them wants it at the next decision too, until they say otherwise
   await next(); assert.equal((await names()).length, many.length); await button.click(); assert.deepEqual(await names(), few); await next(); assert.deepEqual(await names(), few)
   await next({ choices: many.slice(0, 8) }); assert.equal(await button.isVisible(), false); assert.deepEqual((await names()).slice(0, 2), ['Fold', 'Call']); assert.equal((await names()).length, 8); await next({ choices: many.slice(0, 9) }); assert.equal(await button.isVisible(), true)
   // it mixes, so what it did is not always what it mostly does: it stands first all the same

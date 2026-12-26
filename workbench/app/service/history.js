@@ -354,7 +354,7 @@ class History {
 
   /**
    * Makes room when the folder gets too big: the oldest files go first, but those with hands of the user, or of the bot platform, only when there is nothing else left. An hour of ten tables at top speed fills
-   * more than the whole room, and would else remove the few hands somebody has played himself. Touches only files this class has named. Runs before the next file is there.
+   * more than the whole room, and would else remove the few hands somebody has played on their own. Touches only files this class has named. Runs before the next file is there.
    */
   async #tidy() {
     await fs.promises.mkdir(this.#dir, { recursive: true })

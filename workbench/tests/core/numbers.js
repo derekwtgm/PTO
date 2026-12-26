@@ -4,7 +4,7 @@
 /** Somebody of whom nothing is known after so many hands. */
 const nobody = (hands = 0) => Array.from({ length: 141 }, (_, i) => i === 0 ? hands * 1000 : i > 96 && i < 121 ? 1000 : 0)
 
-/** The numbers after one more hand, in which he acted so many times (or some times). draw(i, n): a whole number from 0 up to n - 1 for the number i. */
+/** The numbers after one more hand, in which they acted so many times (or some times). draw(i, n): a whole number from 0 up to n - 1 for the number i. */
 function grown(old, draw, acted = null) {
   const x = old.slice(), move = (i, most, low, high) => { x[i] = Math.min(high, Math.max(low, x[i] + draw(i, 2 * most + 1) - most)) + 0 }      // + 0: never -0, which a line of text does not know
   x[0] += 1000

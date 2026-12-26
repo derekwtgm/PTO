@@ -72,7 +72,7 @@ class Endurance {
         const [group, why] = code.split(':')
         if (code === 'tournament') this.tournaments++
         if (group === 'late' || group === 'refused') { this[group]++; this.retries++; if (group === 'late') { own.late++; if (open.has(table)) open.get(table).late++ } }
-        if (code === 'held:too-slow' || code === 'held:solver') this.retries--                          // after the third time nobody asks again by himself
+        if (code === 'held:too-slow' || code === 'held:solver') this.retries--                          // after the third time nobody asks again unasked
         if (group === 'held' && (why === 'sync' || why === 'internal')) { wrong.rules++; const t = open.get(table); t.list = []; givenUp(t) }      // the program's own check of the rules did not agree; the table begins a new hand
       },
     }

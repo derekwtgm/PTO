@@ -95,11 +95,12 @@ function createDecisions({ tell, online, toStep, go }) {
   const entries = () => [...list.known?.values() ?? []].flatMap((s) => [...s.rows.known?.values() ?? []])
   /** The decision that belongs to the step on the table: the last one that has happened. */
   const current = () => rows.filter((d) => d.step <= now).at(-1)?.step ?? null, opened = () => entries().find((x) => x.d.step === current())
-  /** The decision that is open comes into view. asked: the user wants to see it, so where nothing but the page scrolls (in a low or narrow window) the page may do that. A step on the table leaves the table where it is. */
+  /** The decision that is open comes into view. asked: the user wants to see it, so where nothing but the page scrolls (in a low or narrow window) the page may do that. A step on the table leaves the table where it is. A decision that was pressed at the upper edge stays below the pointer: a second press there must not open its neighbour. */
   function look(asked) {
     const row = opened(), home = list.closest('.scroll'); missed = !list.checkVisibility(); if (!row || missed) return
     if (home.scrollHeight <= home.clientHeight + 1) { if (asked) row.node.scrollIntoView({ block: 'start' }); return }
-    const box = home.getBoundingClientRect(), { top } = row.node.getBoundingClientRect(); if (top < box.top + 40 || top > box.bottom - 200) home.scrollTop += top - box.top - 40
+    const box = home.getBoundingClientRect(), { top } = row.node.getBoundingClientRect(); if (top < box.top + 40 && top + row.deed.offsetHeight > box.top) { home.scrollTop += Math.min(0, top - box.top); return }
+    if (top < box.top + 40 || top > box.bottom - 200) home.scrollTop += top - box.top - 40
   }
   function bring(step) { toStep(step); draw(); if (closed === null) look(true) }
 
@@ -199,10 +200,10 @@ function createMore({ tell, online, go, hand, name }) {
     const { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), { rivals } = made.others2, given = rivals.value(), as = rivals.words(), got = obj(await post('/api/library/answer', { id: hand().id, step: d.step, version: NEWEST, effort: 3, also: [...new Set(also)], ...(as ? { spot: given } : {}) }, 60000, still))
     const on = { ...about, idea }, asked = toDo(idea, on).slice(3); made.other.update(got, on); put(made.otherName, 'What if: ' + asked); put(made.otherSays, as && 'Calculated with these others: ' + as + '.'); show(made.otherSays, !!as); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + asked + '. ' + (as && 'The others: ' + as + '. ') + compared(arr(got.answers)[0], on)); show(made.otherBox, true); bring(made.otherBox, true)
   }
-  /** What was asked for is there: as much of it as possible comes into view, and the keyboard goes to its heading. Who is writing keeps the field, and then only something they wait for at this moment (waits) moves the panel. */
+  /** What was asked for is there: as much of it as possible comes into view, its heading always, and the keyboard goes to its heading. Who is writing keeps the field, and then only something they wait for at this moment (waits) moves the panel. */
   function bring(box, waits) {
     const at = document.activeElement, free = at === document.body || (node.contains(at) && !at.matches('input, select, textarea')); late = box.checkVisibility() ? null : box; if (late || !(free || waits)) return
-    box.scrollIntoView({ block: 'nearest' }); if (free) box.firstChild.focus({ preventScroll: true })
+    for (const x of [box, box.firstChild]) x.scrollIntoView({ block: 'nearest' }); if (free) box.firstChild.focus({ preventScroll: true })
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
   async function fetchIt(key) {
@@ -328,7 +329,7 @@ function createKept({ tell, online, open: toHand, explore }) {
     v.reading = false; v.read = true; draw(); if (first) bring(v)
   }
   /** What was opened comes into view, at least its beginning. */
-  const bring = (v) => { if (opened === v.c.id && v.node.checkVisibility()) v.node.scrollIntoView({ block: 'nearest' }) }
+  const bring = (v) => { if (opened === v.c.id && v.node.checkVisibility()) for (const x of [v.node, v.deed]) x.scrollIntoView({ block: 'nearest' }) }
   function draw() {
     show(problem, !!problem.textContent); show(none, came && !list.length); show(all, !!own && list.length > 0); show(more, list.length > many)
     keyed(rows, sorted().slice(0, many), (c) => c.id, create, (v, c) => {

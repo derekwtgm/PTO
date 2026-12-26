@@ -1,5 +1,5 @@
 'use strict'
-// After a hand the table tells the user what the solver thought of his decisions, and the study library judges the same decisions when the hand is looked at again. The two must not contradict each other: what one calls
+// After a hand the table tells the user what the solver thought of their decisions, and the study library judges the same decisions when the hand is looked at again. The two must not contradict each other: what one calls
 // chance the other must not call a mistake. answers-5.41.json holds real answers of the solver at the effort that both use, with their questions ("mwcli --live541" answers them again): before the flop and on every street, two and
 // more players, no prizes, prizes, prizes with other tables, played with random cards, solved and counted exactly; in some of them the best choice is one that was only asked about. record-answers.js makes the file anew.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { registerHooks } = require('node:module')

@@ -188,7 +188,7 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
   drawn(own, chosen, luck)
   const assumed = holding(reply, c, !!style), { adapted } = reply
   if (!Array.isArray(adapted) || new Set(adapted).size !== adapted.length || !adapted.every((seat) => trust && !style && seen[seat] && assumed.some((x) => x.seat === seat))) bad('it adjusts to a player nobody knows')
-  // Nothing was calculated for a practice opponent, so his choices have no value. Close: two choices are about equally good, so both are really taken.
+  // Nothing was calculated for a practice opponent, so their choices have no value. Close: two choices are about equally good, so both are really taken.
   const value = (x) => style ? null : cut(x), close = !style && own.filter((x) => x.share >= 250).length > 1, named = (x) => to > 1 && x.type === 'raise' && x.amount === to ? also : x.amount      // the bet that was asked about has the amount it was asked with
   return { ...decided({ ...reply, amount: named(reply) }, c, chosen, close), value: value(chosen.value), se: cut(reply.se), exact: method === 'exact', mode: '5.41', learned: reply.learned,
     choices: choices.map((x) => ({ type: x.type, amount: named(x), value: value(x.value), share: x.share, learned: x.learned, se: cut(x.se), ...(x.noise === undefined ? {} : { noise: cut(x.noise) }), ...marks(x) })), assumed,
@@ -209,7 +209,7 @@ const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits + 0
 
 /**
  * Can these numbers, thousandths as --read541 tells them, come from hands that were read? The twin of Seen::sound() in solver/model541.hpp: the solver refuses others, so numbers from a damaged file would stop
- * the table at its next question. In this order: hands; for each of 6 kinds of decisions and 4 actions how often he did it, how often it was usual, the variance of that, how much more likely it is and how sure that is;
+ * the table at its next question. In this order: hands; for each of 6 kinds of decisions and 4 actions how often they did it, how often it was usual, the variance of that, how much more likely it is and how sure that is;
  * raises before and after the flop, and their sizes; what shown cards say (5), how many were shown; and the evidence (10).
  */
 function possible(x) {

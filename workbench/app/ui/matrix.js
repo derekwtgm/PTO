@@ -45,7 +45,7 @@ export function tones(choices) {
   const raises = arr(choices).filter((c) => c.type === 'raise').map((c) => c.amount).sort((a, b) => a - b)
   return arr(choices).map((c) => { if (c.type !== 'raise') return c.type === 'fold' ? { colour: dim('var(--fold)', 94), high: 0.2 } : { colour: dim('var(--call)', 74), high: 0.6 }; const x = raises.length > 1 ? raises.indexOf(c.amount) / (raises.length - 1) : 1; return { colour: dim(between('var(--small)', 'var(--raise)', x), 56 + 36 * x), high: 0.8 + 0.2 * x } })
 }
-const often = (share) => times(share * 100) + ' of 100 times', FADED = [100, 50, 18]      // what the player seldom has here is drawn paler, what he hardly ever has almost disappears
+const often = (share) => times(share * 100) + ' of 100 times', FADED = [100, 50, 18]      // what the player seldom has here is drawn paler, what they hardly ever have almost disappears
 /**
  * What is done with every hand. strategy: { choices, shares: for every choice the hands, in thousandths }, held: how much of each hand the player still has (as many numbers as there are hands) or null.
  * name(choice): its words. board: the shared cards. played: the kinds of hands whose moves were not learned but played out. unknown: what is said about a hand without numbers.

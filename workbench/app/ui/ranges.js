@@ -137,11 +137,11 @@ export function createRanges({ tell, online }) {
 
 /**
  * What the others are thought to hold, or how they play, as the user wants it: a line for every player. styles: ways of playing can be chosen too. changed(): something else was chosen.
- * Hands and ways of playing do not go together: when the solver is told how somebody plays, it finds out itself which hands he has then.
+ * Hands and ways of playing do not go together: when the solver is told how somebody plays, it finds out itself which hands they have then.
  * A chosen range can be deleted in the meantime, and a field can be empty. Then value() refuses, so that nothing is calculated without these hands behind the user's back.
  */
 export function createOpponents({ styles = true, changed = () => {} }) {
-  let players = [], actor = null, ranges = [], want = {}, said = ''      // want: seat -> { kind: 'range' | 'style' | 'text', value, name (of the range) }; actor: who has to act now, he gets no line; said: what value() gave last, in words
+  let players = [], actor = null, still = false, ranges = [], want = {}, said = []      // want: seat -> { kind: 'range' | 'style' | 'text', value, name (of the range) }; actor: who has to act now, they get no line; still: but this one does, because the range that was chosen for them is not there any more; said: what value() gave last, [seat, words] each
   const list = el('ul', { class: 'opponents' }), told = el('p', { class: 'hint', role: 'status', hidden: true }), lost = el('p', { class: 'problem', role: 'status', hidden: true }), node = el('div', { class: 'opponent-box' }, list, told, lost)
   const place = (seat) => str(obj(players.find((p) => String(p.seat) === String(seat))).position, 'the other player'), gone = (w) => w.kind === 'range' && !ranges.some((r) => r.id === w.value)
   /** What stands in the way: ranges that were chosen for these seats, and are not there any more. */
@@ -157,26 +157,26 @@ export function createOpponents({ styles = true, changed = () => {} }) {
   }
   const items = () => [['', 'As the solver sees it'], ...[['Your ranges', ranges.filter((r) => !r.ready).map((r) => ['range:' + r.id, r.name + ', ' + share(r.percent)])], ['Examples', ranges.filter((r) => r.ready).map((r) => ['range:' + r.id, r.name])], ['Ways of playing', styles ? STYLES.map(([word, name]) => ['style:' + word, name]) : []]].filter(([, x]) => x.length).map(([group, x]) => ({ group, items: x })), ['text:', 'Write the hands …']]
   function draw() {
-    const all = items()
-    keyed(list, players.filter((p) => p.seat !== actor), (p) => p.seat, (p) => {
+    const all = items(); still ||= !!want[actor] && gone(want[actor])
+    keyed(list, players.filter((p) => still || p.seat !== actor), (p) => p.seat, (p) => {
       const words = el('span'), box = el('select', { onchange: () => choose(v.p, box.value) }), field = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '4000', placeholder: 'for example QQ+, AKs, AJo+', oninput: () => { if (want[v.p.seat]) want[v.p.seat].value = field.value }, onchange: () => { if (want[v.p.seat]) changed() } }), v = { p, words, box, field, node: el('li', {}, el('label', { class: 'one' }, words, box), field) }; if (obj(want[p.seat]).kind === 'text') field.value = want[p.seat].value; return v
     }, (v, p) => { v.p = p; const w = want[p.seat], value = !w ? '' : w.kind === 'text' ? 'text:' : w.kind + ':' + w.value; put(v.words, str(p.position, 'Seat ' + (p.seat + 1))); options(v.box, w && gone(w) ? [...all, [value, w.name + ' (deleted)']] : all); if (v.box.value !== value) v.box.value = value; show(v.field, obj(w).kind === 'text'); attr(v.field, 'aria-label', 'The hands of ' + str(p.position)) })
-    show(told, !!told.textContent); put(lost, missing((seat) => seat !== actor)); show(lost, !!lost.textContent)
+    show(told, !!told.textContent); put(lost, missing()); show(lost, !!lost.textContent)
   }
   return {
     node,
     /** players: [{ seat, position }], in the order in which they are shown. What was chosen for a player who is not among them is forgotten. acts: the seat that has to act; what was chosen for it waits until it is another one's turn. */
-    set(next, acts = null) { players = arr(next); actor = acts; for (const seat of Object.keys(want)) if (!players.some((p) => String(p.seat) === seat)) delete want[seat]; draw() },
+    set(next, acts = null) { players = arr(next); if (acts !== actor) still = false; actor = acts; for (const seat of Object.keys(want)) if (!players.some((p) => String(p.seat) === seat)) delete want[seat]; draw() },
     async refresh(rev) { try { ranges = await rangeList(rev); draw() } catch (e) { if (!(e instanceof AppError)) console.error(e) } },
     /** What was chosen for the seats that fit, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. Refused when one of the ranges was deleted, and when hands are still to be written: then the field waits for them. */
     value(fits = () => true) {
       const why = missing(fits); if (why) throw new AppError('range-gone', why)
       const chosen = Object.entries(want).filter(([seat]) => fits(Number(seat))), [seat] = chosen.find(([, w]) => w.kind === 'text' && !w.value.trim()) || []
       if (seat) { const box = node.closest('details'); if (box) box.open = true; if (!node.contains(document.activeElement)) list.known.get(Number(seat)).field.focus(); throw new AppError('no-hands', 'Write the hands of ' + place(seat) + ', or choose "As the solver sees it".') }
-      said = chosen.map(([seat, w]) => place(seat) + ': ' + (w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? w.name : w.value.trim())).join('; '); const by = (kind) => Object.fromEntries(chosen.filter(([, w]) => (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)])), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {}
+      said = chosen.map(([seat, w]) => [Number(seat), place(seat) + ': ' + (w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? w.name : w.value.trim())]); const by = (kind) => Object.fromEntries(chosen.filter(([, w]) => (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)])), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {}
     },
-    /** What value() gave last, in words: "BTN: my range", for the note of a kept calculation. What is chosen after the question does not belong to its answer. */
-    words: () => said,
-    clear() { want = {}; said = ''; for (const v of list.known?.values() ?? []) v.field.value = ''; put(told, ''); draw() },
+    /** What value() gave last, in words: "BTN: my range", for the note of a kept calculation. What is chosen after the question does not belong to its answer. Only for the seats that fit. */
+    words: (fits = () => true) => said.filter(([seat]) => fits(seat)).map(([, words]) => words).join('; '),
+    clear() { want = {}; said = []; still = false; for (const v of list.known?.values() ?? []) v.field.value = ''; put(told, ''); draw() },
   }
 }
