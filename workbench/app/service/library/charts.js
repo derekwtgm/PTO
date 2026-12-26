@@ -10,6 +10,7 @@ const LIMITS = Object.freeze({ players: [2, SEATS], depthBB: [1, 1000], steps: 4
 const RUNS = Object.freeze({ values: 4, push: 16 })   // so often all hands are played out with other cards: the mean is better, and the spread tells how far it can be wrong
 const VERSIONS = Object.freeze(['5.41', '5.40', '5.39'])
 const QUICK = 40                         // so many hands are played out while the page waits; a chart that needs more of them becomes a job
+const ASKED = 0.05                       // this part of the bar belongs to the question about all hands at once, the rest to the hands that are played out one by one: that takes far longer
 const SHORT = 50                         // big blinds: up to here going all-in at once is one of the first moves that 5.41 has learned
 
 const sum = (list) => list.reduce((a, b) => a + b, 0), isInt = Number.isSafeInteger
@@ -215,9 +216,9 @@ function create({ node, decision, each, slots, job, result, now, here }) {
 
   /** The chart itself. Returns what is remembered and shown, or null when more than "most" hands would have to be played out for it. */
   async function make(o, { signal, progress = () => {}, most = Infinity }) {
-    const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = []
+    const { situation, steps, line, push } = await reach(o, signal), { version, effort, position, ask } = o, own = version === '5.41', notes = [], part = (from, to) => (x, text) => progress(from + x * (to - from), text)
     if (push && version === '5.40') no('no-values', '5.40 cannot say what every hand is worth, so it has no chart for all-in or fold. Choose 5.41 or 5.39.')
-    const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress, want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found
+    const found = version === '5.39' ? await byHand(situation, { signal, progress }) : await node(situation, { version, effort, signal, progress: part(0, push ? 1 : ASKED), want: push ? ['values'] : [], runs: push ? RUNS.push : 1 }), { at } = found
     let { answer } = found; const open = answer.shares[0].filter((x) => x < 0).length, one = open === 1
     if (version === '5.39') notes.push('5.39 does not know what has happened in the hand. It sees only cards, chips and the pot. The percentages count all starting hands, also those that ' + position + ' would not hold here any more.')
     if (version === '5.40') notes.push('What the players can hold comes from solver 5.41.')
@@ -226,7 +227,7 @@ function create({ node, decision, each, slots, job, result, now, here }) {
       notes.push('Only all-in and ' + answer.choices[0].type + ' are compared here.' + (own ? ' The values come from hands that were played out against players who play like the solver, so close ones can be wrong.' : ''))
     } else if (open) {
       if (own && open > most) return null
-      if (own) answer = await filled(answer, situation, { signal, progress })
+      if (own) answer = await filled(answer, situation, { signal, progress: part(ASKED, 1) })
       const found = answer.played?.length ?? 0, left = open - found
       notes.push((one ? 'One starting hand was' : open + ' starting hands were') + ' never learned by ' + version + ' in this situation.' + (found ? ' For ' + (one ? 'it' : 'them') + ' the best move was found by playing the hand out, which is less certain.' : '') + (own && left ? ' The solver found no result for ' + (one ? 'it' : left + ' of them') + '.' : ''))
     }

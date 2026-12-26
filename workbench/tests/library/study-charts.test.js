@@ -116,6 +116,14 @@ test('a chart for which many hands have to be played out becomes a job that says
   assert.equal(S.asked.length, 2 + open, 'the learned strategy twice, then each hand once'); assert.equal(L.jobs.state(job).progress, 1); await L.close()
 })
 
+test('the bar of such a chart grows with the hands that are played out, it is not full after the first question', async () => {
+  const L = library(new Told((q) => invented(q, { hand: (h, i) => h < 60 ? -1 : i === 0 ? 1000 : 0 }))), said = [], bar = async (o) => { said.length = 0; await L.study.chart(charts.wanted({ players: 6, position: 'CO', ...o }), { signal: new AbortController().signal, progress: (part, text) => said.push([part, text]) }); return said.map(([part]) => part) }
+  const parts = await bar({}); assert.equal(parts.length, 61); assert.ok(parts[0] > 0 && parts[0] <= 0.1, 'the question about all hands: ' + parts[0]); assert.deepEqual([3, 30, 60].map((k) => [Math.round(parts[k] * 1000), said[k][1]]), [[98, 'Playing out hand 3 of 60'], [525, 'Playing out hand 30 of 60'], [1000, 'Playing out hand 60 of 60']]); assert.ok(parts.every((x, i) => !i || x > parts[i - 1]))
+  // one kind of work has the whole bar
+  assert.deepEqual((await bar({ depthBB: 20, facing: 'push' })).map((x) => x * charts.RUNS.push), Array.from({ length: charts.RUNS.push }, (_, i) => i + 1)); const old = await bar({ version: '5.39' }); assert.equal(old.length, 169); assert.equal(old[0], 1 / 169); assert.equal(old.at(-1), 1)
+  await L.close()
+})
+
 test('the menu names every line, and only possible ones', async () => {
   const L = library(new Told((q) => invented(q))), menu = async (o) => L.call('GET /api/library/chart/options', o), ids = (m, id) => m.facing.find((g) => g.id === id)?.list.map((x) => x.id) || []
   const bb = await menu({ players: '6', depthBB: '100', position: 'BB' }); assert.deepEqual(bb.positions, LABELS[6]); assert.deepEqual(bb.facing.map((g) => g.id), ['limp', 'raise', 'all-in', 'squeeze', 'cold', '4-bet']); assert.equal(ids(bb, 'raise').length, 5 * 2); assert.deepEqual(ids(bb, 'all-in'), ['UTG', 'HJ', 'CO', 'BTN', 'SB'].map((x) => x + ' all-in')); assert.equal(ids(bb, 'squeeze').length, 10)
