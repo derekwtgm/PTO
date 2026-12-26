@@ -120,7 +120,7 @@ class Run {
   async go() {
     const lock = path.join(this.work, 'running.json'), other = await claim(lock); if (other) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock)
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { this.stopping = true })
-    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
+    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { upS: Math.round(os.uptime()), ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
     try {
       await this.host.tidy(); await this.check(true); if (this.sessions.some((s) => s.steps.some((x) => x.kind === 'lie'))) try { this.standIn() } catch { /* told when it is needed */ }
       await this.host.open(); this.watch.begin(); this.#timer = setInterval(() => this.#look(), LOOK_MS); await this.lives('the program was started')
