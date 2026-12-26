@@ -48,9 +48,9 @@ test('its requests have more room, and all others have as much as before', async
   const status = async (where, n) => { const r = await post(where, n); if (r.status === 413) { assert.equal(r.json.code, 'too-big'); assert.match(r.json.message, where.startsWith('/api/library/') ? /^This is too much at once\. Divide it, / : /Reload the page and try again\.$/) } else if (r.status === 200) assert.equal(r.json.size, n); return r.status }
   assert.deepEqual([await status('/api/library/hand/change', 64 * KB), await status('/api/library/hand/change', 64 * KB + 1)], [200, 413])
   assert.deepEqual([await status('/api/library/import', 64 * KB + 1), await status('/api/library/import', 8192 * KB), await status('/api/library/import', 8192 * KB + 1)], [200, 200, 413], 'a text of 4 MB fits, also when every sign of it needs two')
-  // the page can send a long text to its end, so it sees the answer; something without measure is refused before it is sent
+  // the page can send a long text to its end, so it sees the answer; something without measure is refused before it is sent, and at all other addresses everything that is too long, as before
   assert.deepEqual([await status('/api/library/import', 40000 * KB), await status('/api/library/hand/change', 500 * KB)], [413, 413])
-  const head = (where, n) => raw(s.port, 'POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: ' + n + '\r\n\r\n{'); for (const [where, n] of [['import', 65537 * KB], ['hand/change', 513 * KB]]) assert.match((await head('/api/library/' + where, n)).text, /^HTTP\/1\.1 413 /)
+  const head = (where, n) => raw(s.port, 'POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: ' + n + '\r\n\r\n{'); for (const [where, n] of [['library/import', 65537 * KB], ['library/hand/change', 513 * KB], ['session/start', 17 * KB], ['settings', 17 * KB]]) assert.match((await head('/api/' + where, n)).text, /^HTTP\/1\.1 413 /, where)
   for (const where of ['/api/session/start', '/api/table/hint', '/api/settings', '/api/profile/save']) assert.deepEqual([(await post(where, 16 * KB)).status !== 413, await status(where, 16 * KB + 1)], [true, 413], where)
   assert.equal((await s.state()).session.state, 'idle')
 })
