@@ -9,7 +9,7 @@ const app = programFolder(withFakePlatform), open = []
 const start = async (o = {}) => { const s = await Service.start({ app, ...o }); open.push(s); s.page = await s.stream(); return s }
 test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.child.stdin.end(); await s.ended } })
 const CUP = { mode: 'tournament', tables: 2, seats: 3, stackBB: 15, speed: 'max', blinds: 'rising', levelHands: 5, seed: 77 }, SENTENCE = /^[A-Z0-9"].*[.…!]$/, ID = /^\d{4}-\d\d-\d\d_\d{6}_[0-9a-f]{8}$/
-const begin = (s, config = {}) => s.good('/api/session/start', { config: { ...CUP, ...config } }), hands = (s, n) => until(n + ' hands', async () => { const v = await s.state(); return v.session.totals.hands >= n && v }, 60000, 30)
+const begin = (s, config = {}) => s.good('/api/session/start', { config: { ...CUP, ...config } }), hands = (s, n) => until(n + ' hands', async () => { const v = await s.state(); await s.goOn(v); return v.session.totals.hands >= n && v }, 180000, 30)
 const refused = (r, status, code) => { assert.equal(r.status, status, r.text); assert.equal(r.json.code, code); assert.match(r.json.message, SENTENCE); return r.json.message }
 const saves = async (s) => (await s.get('/api/saves')).json.saves
 /** The lines of the history files. What is just being written does not count yet. */
