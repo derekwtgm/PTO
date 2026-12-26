@@ -4,7 +4,8 @@
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto'), { EventEmitter } = require('node:events')
 const { UserError } = require('./errors.js'), { swapIn, patiently } = require('./settings.js')
 
-const GAMES = 20, GAP_MS = 2000, AGAIN_MS = 5000, VERSION = 1
+const GAMES = 20, GAP_MS = 2000, AGAIN_MS = 5000
+const VERSION = 2                        // of the files written here. 1: until 0.36; it had fewer settings and nothing about the players, and is still read
 const LARGEST = 16 * 1024 * 1024         // bytes; ten tables need about 50 KB
 const ID = /^\d{4}-\d\d-\d\d_\d{6}_[0-9a-f]{8}$/
 const BEGIN = '{"format":"eightmax-workbench-save","version":'

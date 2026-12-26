@@ -4,7 +4,8 @@
 // option or environment variable changes the address below. A table that seems to be for real money is left at once.
 const { EventEmitter } = require('node:events')
 const { randomInt, randomUUID } = require('node:crypto')
-const { LIMIT_MS, wire, wire539, check, check539, illegal, paidFor, shown } = require('../decision.js')
+const { LIMIT_MS, wire539, illegal, paidFor, shown, calculated } = require('../decision.js')
+const { NEWEST, ask, read: understand } = require('../versions.js')
 const { UserError, Refusal } = require('../errors.js')
 const { Timing, said } = require('../session.js')
 const { BotTable } = require('./bot-table.js')
@@ -166,11 +167,13 @@ function picture(link) {
   return read('picture', link.picture)
 }
 
-/** When solver 5.40 cannot help in a turn: why, for the history. The connection goes on with the old way of deciding. */
+/** Which version is asked when one cannot help in a turn. OLDEST needs only the chips on the table, the others the story of the whole hand. */
+const OLDER = { '5.41': '5.40', '5.40': '5.39' }, OLDEST = '5.39'
+/** Why a version could not help, for the history. The connection goes on with an older one. */
 const OLD_WAY = {
-  'refused-input': 'Solver 5.40 could not calculate this situation',
-  illegal: NAME + ' does not offer what solver 5.40 chose',
-  unclear: 'What happened before in this hand was no longer certain',
+  'refused-input': (version) => 'Solver ' + version + ' could not calculate this situation',
+  illegal: (version) => NAME + ' does not offer what solver ' + version + ' chose',
+  unclear: () => 'What happened before in this hand was no longer certain',
 }
 
 /**
@@ -230,7 +233,7 @@ class OpenPoker extends EventEmitter {
   view() {
     const p = this.#play, game = p && p.table.view(), time = p && p.timing.view()
     return { id: 'openpoker', name: NAME, verified: VERIFIED, status: this.#status, text: this.#text, hands: p ? p.stats.hands : 0, decisions: p ? p.sent : 0, confirmed: p ? p.stats.decisions : 0,
-      table: game ? { id: 1, status: p.status, text: p.text, held: null, ...game, turn: null, review: null, decision: p.decision, stats: { ...p.stats, p50: time.p50, p95: time.p95 }, tournament: null, cash: null } : null }
+      table: game ? { id: 1, status: p.status, text: p.text, held: null, ...game, turn: null, review: null, decision: p.decision, stats: { ...p.stats, p50: time.p50, p95: time.p95 }, tournament: null, cash: null, habits: null } : null }
   }
 
   // ---- opening and closing
@@ -457,17 +460,17 @@ class OpenPoker extends EventEmitter {
   // ---- our turn
 
   /**
-   * From "your turn" to the sent action. c: the question. Solver 5.40 needs the story of the whole hand. When it is not known, or
-   * when 5.40 cannot help here, the old way of deciding (5.39) is asked at once, in the time that is left: it needs only the chips
-   * on the table. Everything is looked at again right before sending.
+   * From "your turn" to the sent action. c: the question. Solver 5.41 is asked, and when it cannot help here 5.40, at once and in the time
+   * that is left. Both need the story of the whole hand. When that is not known, or when 5.40 cannot help either, 5.39 is asked: it needs
+   * only the chips on the table. Everything is looked at again right before sending. Nothing is kept about the other players here.
    */
   async #decide(link, turn, c) {
     const { table, stats } = this.#play
-    let began = this.#now(), story = table.story(c)
+    let began = this.#now(), story = table.story(c), version = story ? NEWEST : OLDEST
     for (let failures = 0; ;) {
-      const number = this.#lastId = this.#lastId % 2000000000 + 1, luck = { roll: randomInt(1000), seed: randomInt(2 ** 47) }, old = !story
-      const chips = wire539(number, c), asked = old ? chips : wire(number, c, story, { luck })
-      const a = await this.#ask(link, { id: number, wire: asked, old, deadline: began + LIMIT_MS })
+      const number = this.#lastId = this.#lastId % 2000000000 + 1, more = { luck: { roll: randomInt(1000), seed: randomInt(2 ** 47) }, build: this.#solver.status().build }
+      const chips = wire539(number, c), asked = ask(version, number, c, story, more).wire
+      const a = await this.#ask(link, { id: number, wire: asked, version, deadline: began + LIMIT_MS })
       // From here to the send nothing else can run: an emergency stop comes either before or after it.
       if (this.#link !== link) return
       const now = this.#now()
@@ -476,13 +479,14 @@ class OpenPoker extends EventEmitter {
       if (story) story = table.story(c)
       let trouble = a.error || null, d = null
       if (!trouble && now > began + LIMIT_MS) trouble = { code: 'late' }
-      if (!trouble && !old && !(story && wire(number, c, story, { luck }) === asked)) trouble = { code: 'unclear' }
-      if (!trouble) try { d = this.#understood(a.reply, number, c, story, luck) } catch (e) { if (!(e instanceof Refusal)) throw e; trouble = e }
+      if (!trouble && version !== OLDEST && !(story && ask(version, number, c, story, more).wire === asked)) trouble = { code: 'unclear' }
+      if (!trouble) try { d = this.#understood(a.reply, ask(version, number, c, story, more), story) } catch (e) { if (!(e instanceof Refusal)) throw e; trouble = e }
       if (d) return this.#send(link, turn, c, { ...d, id: number, waitMs: a.waitMs, ms: now - began })
       if (['missing', 'blocked', 'not-ready', 'aborted'].includes(trouble.code)) throw new Refusal('solver-' + trouble.code, trouble.code === 'aborted' ? 'The calculation was stopped.' : trouble.message)
-      if (!old && Object.hasOwn(OLD_WAY, trouble.code)) {      // still the same attempt with the same time limit, and the old way until this turn is over
-        story = null
-        this.#history.event({ source: 'openpoker', code: 'old-way:' + trouble.code, text: OLD_WAY[trouble.code] + ', so the old way of deciding (5.39) was asked.' })
+      if (version !== OLDEST && Object.hasOwn(OLD_WAY, trouble.code)) {      // still the same attempt with the same time limit, and no newer version until this turn is over
+        const why = OLD_WAY[trouble.code](version)
+        version = trouble.code === 'unclear' ? OLDEST : OLDER[version]; if (version === OLDEST) story = null
+        this.#history.event({ source: 'openpoker', code: 'old-way:' + trouble.code, text: why + ', so solver ' + version + ' was asked.' })
         continue
       }
       const late = trouble.code === 'late'
@@ -495,9 +499,9 @@ class OpenPoker extends EventEmitter {
   }
 
   /** The decision in an answer of the solver, or a Refusal. It has to follow the rules, as the solver knows only these, and then the offers of the platform. */
-  #understood(reply, number, c, story, luck) {
-    const [stack, bet] = c.rows[c.seat], rules = { ...c, legal: story ? story.legal : { ...c.legal, maxRaiseTo: stack + bet } }
-    return offered((story ? check : check539)(reply, number, rules, { build: this.#solver.status().build, luck }), c)
+  #understood(reply, q, story) {
+    const c = q.view, [stack, bet] = c.rows[c.seat], rules = { ...c, legal: story ? story.legal : { ...c.legal, maxRaiseTo: stack + bet } }
+    return offered(understand({ ...q, view: rules }, reply), c)
   }
 
   /** Asks the solver, but never waits longer than the deadline, whatever the solver does. Resolves to its answer or { error }. */
@@ -512,7 +516,7 @@ class OpenPoker extends EventEmitter {
     if (link.socket.readyState > 1) throw new Refusal('not-playing', 'The connection to ' + NAME + ' ended before the action could be sent.')
     const p = this.#play, { position } = p.table.acted(c, d, d.ms), hand = p.table.hand.number
     const decision = { id: d.id, street: c.street, seat: c.seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms: d.ms, by: 'solver', cards: c.hero, board: c.board, pot: c.pot, bb: c.bb,
-      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, choices: d.choices, assumed: d.assumed }
+      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, choices: d.choices, assumed: d.assumed, ...calculated(d) }
     const { raise } = turn.offers, name = d.type === 'raise' && !(raise && raise.min <= d.amount && d.amount <= raise.max) ? 'allIn' : d.type
     link.turn = null
     link.pending = { id: randomUUID(), hand: turn.hand, number: hand, decision, timer: setTimeout(() => this.#stop('error', NAME + ' did not answer the action within ' + CONFIRM_MS / 1000 + ' seconds, so the connection was closed.', 'unconfirmed'), CONFIRM_MS) }

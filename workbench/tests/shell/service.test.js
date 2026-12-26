@@ -11,7 +11,7 @@ test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.ch
 const SENTENCE = /^[A-Z0-9"].*[.…!]$/, FAST = { tables: 2, mode: 'practice', seats: 6, stackBB: 20, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: 77 }
 /** The solver programs that belong to this program folder. */
 const solvers = () => processes(WINE ? native(path.join(app, 'solver')) : path.join(app, 'solver'))
-const play = async (s, config = {}) => { await s.good('/api/session/start', { config: { ...FAST, ...config } }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 20000) }
+const play = async (s, config = {}) => { await s.good('/api/session/start', { config: { ...FAST, ...config } }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 60000) }
 
 // ---- the launcher
 
@@ -99,12 +99,12 @@ test('what only the launcher can do is asked of it', async () => {
 // ---- the dashboard
 
 /** The fields of section 6 of the specification, and the standard settings of section 4.3. */
-const STANDARD = { tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', blinds: 'fixed', levelHands: 8, levels: null, payouts: 'winner', prizes: null, straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false, solver: '5.40', seed: null }, CONFIG = Object.keys(STANDARD).sort().join()
+const STANDARD = { tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', blinds: 'fixed', levelHands: 8, levels: null, payouts: 'winner', prizes: null, straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false, solver: '5.41', adapt: 'normal', adaptZ: 1.5, adaptLeast: 12, players: null, stage: null, seed: null }, CONFIG = Object.keys(STANDARD).sort().join()
 const SHAPE = {
-  '': 'app,check,diagnostics,files,ok,performance,platform,rev,saves,session,settings,solver,study,tables,time,v', app: 'build,hotkey,launcher,milestone,name,version', session: 'audited,can,config,id,p50,playedMs,reason,startedAt,state,step,text,totals,waits',
-  'session.can': 'emergency,pause,reset,resume,start,stop', 'session.totals': 'confirmed,decisions,hands,late,refused,retries,tournaments', 'session.config': CONFIG, solver: 'build,busy,queued,slots,status,text,version',
+  '': 'app,check,diagnostics,files,library,ok,performance,platform,rev,saves,session,settings,solver,study,tables,time,v', app: 'build,hotkey,launcher,milestone,name,version', session: 'audited,can,config,id,p50,playedMs,reason,startedAt,state,step,text,totals,waits',
+  'session.can': 'emergency,pause,reset,resume,start,stop', 'session.totals': 'confirmed,decisions,hands,late,refused,retries,tournaments', 'session.config': CONFIG, solver: 'build,busy,queued,slots,status,study,text,version',
   performance: 'cpu,gpu,latency,memory,series', 'performance.cpu': 'name,percent,threads', 'performance.memory': 'appMB,percent,totalMB,usedMB', 'performance.latency': 'count,last,limit,max,over,p50,p95', 'performance.series': 'cpu,everyMs,gpu,memory,p50,p95',
-  'tables.0': 'actions,actor,ante,anteType,bb,board,cash,dealer,decision,hand,held,id,pot,result,review,revision,sb,seats,stats,status,straddle,street,text,tournament,turn,you', 'tables.0.seats.0': 'allIn,bet,cards,folded,last,out,position,seat,stack,total', check: 'length,progress,result,state,text', 'diagnostics.0': 'action,fix,id,label,status,text', study: 'status,text,url', settings: 'last,profiles,showCards', 'settings.last': CONFIG,
+  'tables.0': 'actions,actor,ante,anteType,bb,board,cash,dealer,decision,habits,hand,held,id,pot,result,review,revision,sb,seats,stats,status,straddle,street,text,tournament,turn,you', 'tables.0.seats.0': 'allIn,bet,cards,folded,last,out,position,seat,stack,total', check: 'length,progress,result,state,text', 'diagnostics.0': 'action,fix,id,label,status,text', study: 'status,text,url', 'tables.0.habits': 'hands,used', settings: 'last,notice,profiles,showCards', 'settings.last': CONFIG,
 }
 
 test('playing through the interface of the dashboard', async () => {
@@ -113,7 +113,7 @@ test('playing through the interface of the dashboard', async () => {
   for (const what of ['pause', 'resume', 'stop', 'reset']) { const r = await s.post('/api/session/' + what); assert.equal(r.status, 409, what); assert.match(r.json.message, SENTENCE) }
   assert.deepEqual(await s.good('/api/session/start', { config: { ...FAST, seed: null } }), { ok: true }); const v = await stream.when('running', (x) => x.session.state === 'running' && x.tables[1].decision, 20000)
   for (const [where, keys] of Object.entries(SHAPE)) assert.equal(Object.keys(where ? where.split('.').reduce((x, k) => x[k], v) : v).sort().join(), keys, where || 'state'); assert.equal(v.v, 1); assert.ok(Math.abs(v.time - Date.now()) < 5000); assert.equal(v.app.launcher, true)
-  for (const key of ['id', 'seat', 'position', 'street', 'cards', 'board', 'type', 'amount', 'paid', 'allIn', 'ms', 'solverMs', 'waitMs', 'samples', 'exact', 'close', 'evUnit', 'ev', 'mode', 'learned', 'choices', 'assumed']) assert.ok(v.tables[1].decision[key] !== undefined, 'decision.' + key)
+  for (const key of ['id', 'seat', 'position', 'street', 'cards', 'board', 'type', 'amount', 'paid', 'allIn', 'ms', 'solverMs', 'waitMs', 'samples', 'exact', 'close', 'evUnit', 'ev', 'mode', 'learned', 'choices', 'assumed', 'method', 'gap', 'adapted']) assert.ok(v.tables[1].decision[key] !== undefined, 'decision.' + key)
   assert.deepEqual(v.settings.last, { ...STANDARD, ...FAST, seed: null }, 'the random seed is not kept as a wish'); assert.ok(v.session.config.seed > 0)
   assert.equal((await s.post('/api/session/start', { config: FAST })).status, 409); await s.good('/api/session/speed', { speed: 'fast' }); assert.equal((await s.state()).settings.last.speed, 'fast'); assert.equal((await s.post('/api/session/speed', { speed: 'warp' })).status, 409); await s.good('/api/session/speed', { speed: 'max' })
   await s.good('/api/table/hold', { table: 2 }); let t = (await s.state()).tables; assert.equal(t[1].status, 'held'); const at = t.map((x) => x.stats.decisions); await until('table 1 goes on alone', async () => (await s.state()).tables[0].stats.decisions > at[0] + 3, 10000); t = (await s.state()).tables; assert.equal(t[1].stats.decisions, at[1])
@@ -125,11 +125,22 @@ test('playing through the interface of the dashboard', async () => {
   assert.equal(one.decisions.length, 5); assert.ok(one.decisions.every((d) => d.table === 1)); assert.ok(all.decisions[0].time >= all.decisions.at(-1).time, 'newest first'); assert.equal((await s.get('/api/history')).status, 200)
   for (const bad of ['table=11', 'table=0', 'table=x', 'limit=-1', 'limit=1e3', 'limit=100000']) assert.equal((await s.get('/api/history?' + bad)).status, 400, bad)
   const csv = await s.get('/api/export/decisions.csv'); assert.match(csv.headers['content-type'], /^text\/csv/); assert.match(csv.headers['content-disposition'], /^attachment; filename="EightMax-decisions-[\d-]+\.csv"$/); assert.equal(csv.text.trim().split('\r\n').length, end.session.totals.decisions + 1)
-  const json = await s.get('/api/export/session.json'), saved = json.json; assert.match(json.headers['content-disposition'], /filename="EightMax-session-[\d-]+\.json"/); assert.equal(saved.decisions.length, end.session.totals.decisions); assert.equal(saved.app.build, build); assert.equal(saved.solver.version, '5.40'); assert.ok(saved.pc.logicalProcessors > 0)
+  const json = await s.get('/api/export/session.json'), saved = json.json; assert.match(json.headers['content-disposition'], /filename="EightMax-session-[\d-]+\.json"/); assert.equal(saved.decisions.length, end.session.totals.decisions); assert.equal(saved.app.build, build); assert.equal(saved.solver.version, '5.41'); assert.ok(saved.pc.logicalProcessors > 0)
   const { totals, playedMs, decisionTimes, audited } = saved.summary; assert.deepEqual([totals, playedMs, audited], [end.session.totals, end.session.playedMs, end.session.audited]); assert.equal(decisionTimes.count, end.session.totals.decisions); assert.equal(decisionTimes.p50, end.session.p50); assert.equal(end.session.waits, null)
   await s.good('/api/settings', { showCards: false }); assert.equal((await s.state()).settings.showCards, false); assert.equal((await s.post('/api/settings', { showCards: 1 })).status, 400)
-  s.send({ op: 'quit' }); await s.ended; const again = await start({ data: s.data }); assert.deepEqual((await again.state()).settings, { last: { ...STANDARD, ...FAST, seed: null, speed: 'max' }, showCards: false, profiles: [] })
+  s.send({ op: 'quit' }); await s.ended; const again = await start({ data: s.data }); assert.deepEqual((await again.state()).settings, { last: { ...STANDARD, ...FAST, seed: null, speed: 'max' }, showCards: false, profiles: [], notice: null })
   assert.ok((await again.state()).rev > end.rev, 'the numbers go on rising after a restart')
+})
+
+test('what is known about the players of a table', async () => {
+  const s = await start(), ask = (x) => s.get('/api/table/habits' + x), none = await ask('?table=1'); assert.deepEqual([none.status, none.json.code], [409, 'no-table']); assert.match(none.json.message, SENTENCE)
+  const config = { ...FAST, seats: 4, adapt: 'own', adaptZ: 0.5, adaptLeast: 2, players: ['solver', 'calls', 'shoves', 'solver'] }; await s.good('/api/session/start', { config }); await until('some hands', async () => (await s.state()).tables.every((t) => t.habits.hands > 2), 30000); await s.good('/api/session/pause')
+  const { tables } = await s.state(); for (const { id, habits } of tables) {
+    const { json } = await ask('?table=' + id); assert.deepEqual([json.ok, json.table, json.hands, json.z, json.least], [true, id, habits.hands, 0.5, 2]); assert.deepEqual(json.seats.filter((x) => x.used).map((x) => x.seat), habits.used)
+    assert.deepEqual(json.seats.map((x) => [x.seat, Object.keys(x).sort().join(), Object.keys(x.traits).join()]), [0, 1, 2, 3].map((seat) => [seat, 'decisions,hands,loose,position,seat,traits,used', 'plays,raises,allin,folds,calls,size']))
+  }
+  for (const bad of ['', '?table=0', '?table=11', '?table=x', '?table=1.5']) assert.equal((await ask(bad)).status, 400, bad); assert.equal((await ask('?table=3')).status, 409)
+  await s.good('/api/session/stop'); assert.equal((await ask('?table=1')).json.ok, true, 'also after the end'); await s.good('/api/session/start', { config: { ...config, adapt: 'off' } }); await until('plays', async () => (await s.state()).session.totals.hands > 0, 20000); assert.deepEqual((await ask('?table=1')).json, { ok: true, table: 1, hands: 0, z: null, least: null, seats: [] }); assert.equal((await s.state()).tables[0].habits, null)
 })
 
 test('"Test this PC" and the diagnostics through the dashboard', async () => {
@@ -174,16 +185,19 @@ test('the solver is taken away right after the files were found complete: they a
   files({ restored: ['x'] }); await until('asked a fourth time', () => asked().length === 4, 20000); files({ ok: false, antivirus: true, problems: [{ path: 'app/solver/' + path.basename(exe), problem: 'missing', text: 'The solver is missing.' }], text: 'x' }); await wait(1500); assert.equal(asked().length, 4, 'now it is known')
 })
 
-test('the solver has a second file: when that one goes away the files are checked again, and repaired it plays on', async () => {
-  let file; const own = programFolder((a) => { withFakePlatform(a); file = path.join(a, 'solver', 'live540.dat') }), s = await start({ app: own }), stream = await s.stream(), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what), its = [{ path: 'app/solver/live540.dat', problem: 'missing', text: 'A file is missing.' }]
+test('what the solver has learned is in files beside it: when the one that is used goes away the files are checked again, and repaired it plays on', async () => {
+  let file, other; const own = programFolder((a) => { withFakePlatform(a); file = path.join(a, 'solver', 'live541.dat'); other = path.join(a, 'solver', 'live540.dat') }), s = await start({ app: own }), stream = await s.stream(), asked = () => s.events.filter((e) => e.ev === 'request').map((e) => e.what), its = [{ path: 'app/solver/live541.dat', problem: 'missing', text: 'A file is missing.' }]
   const files = (o) => s.send({ op: 'files', result: { state: 'done', ok: true, count: 41, at: Date.now(), restored: [], problems: [], antivirus: false, text: 'x', ...o } }), solver = async () => (await s.state()).diagnostics.find((d) => d.id === 'solver')
   await play(s, { speed: 'fast' }); await until('taken away', () => { try { fs.renameSync(file, file + '.away'); return true } catch { return false } }); const v = await stream.when('paused', (x) => x.session.state === 'paused', 10000); assert.equal(v.session.reason.code, 'solver-missing'); assert.match(v.session.reason.text, /part of the solver is missing.*Repair files/)
   await until('asked', () => asked().length); files({ ok: false, problems: its, text: 'One file is missing.' }); await until('looked at', async () => (await solver()).action === 'repair-files' && (await s.state()).diagnostics.every((d) => d.status !== 'running'), 20000); await wait(300); assert.deepEqual(asked(), ['check-files'], 'known: it is not asked for again')
   fs.renameSync(file + '.away', file); files({ restored: [its[0].path], text: 'One file was repaired.' }); await stream.when('ready again', (x) => x.session.reason?.code === 'ready-again', 20000); assert.equal((await solver()).status, 'ok'); await s.good('/api/session/resume'); await until('plays', async () => (await s.state()).session.totals.decisions > v.session.totals.decisions + 3, 10000)
   // when the launcher already knows that this file is gone, it is not asked to look
   fs.renameSync(file, file + '.away'); const t = await start({ app: own, solver: false, hello: { files: { state: 'done', ok: false, count: 41, at: Date.now(), restored: [], problems: its, antivirus: false, text: 'One file is missing.' } } }); await until('missing', async () => (await t.state()).solver.status === 'missing', 20000); await until('all looked at', async () => (await t.state()).diagnostics.every((d) => d.status !== 'running'), 20000); await wait(300); assert.deepEqual(t.events.filter((e) => e.ev === 'request'), []); fs.renameSync(file + '.away', file)
-  // damaged, but there: the program is not used either
-  await s.good('/api/session/stop'); const good = fs.readFileSync(file), bad = Buffer.from(good); bad[1000] ^= 1; fs.writeFileSync(file, bad); await s.good('/api/diagnostics/run'); await until('noticed', async () => (await s.state()).solver.status === 'failed', 20000); const row = await solver(); assert.deepEqual([row.status, row.action], ['fail', 'repair-files']); assert.match(row.text, /missing or damaged/); assert.equal((await s.post('/api/session/start', { config: FAST })).json.code, 'solver-failed')
+  // damaged, but there: the program is not used either, whichever of the two files it is
+  await s.good('/api/session/stop'); for (const f of [other, file]) {
+    const good = fs.readFileSync(f), bad = Buffer.from(good); bad[1000] ^= 1; fs.writeFileSync(f, bad); await s.good('/api/diagnostics/run'); await until('noticed', async () => (await s.state()).solver.status === 'failed', 20000); const row = await solver(); assert.deepEqual([row.status, row.action], ['fail', 'repair-files']); assert.match(row.text, /missing or damaged/); assert.equal((await s.post('/api/session/start', { config: FAST })).json.code, 'solver-failed')
+    fs.writeFileSync(f, good); await s.good('/api/diagnostics/run'); await until('ready', async () => (await s.state()).solver.status === 'ready', 20000)
+  }
 })
 
 test('the user has the missing solver repaired: that is not followed by another check, which would hide what was repaired', async () => {

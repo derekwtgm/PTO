@@ -1,7 +1,7 @@
 // "Solver study": the full EightMax solver, a program of its own with its own page. Started and ended from the dashboard.
 'use strict'
-const fs = require('node:fs'), os = require('node:os'), net = require('node:net'), http = require('node:http'), crypto = require('node:crypto')
-const { spawn } = require('node:child_process'), { EventEmitter } = require('node:events')
+const fs = require('node:fs'), os = require('node:os'), net = require('node:net'), http = require('node:http')
+const { spawn } = require('node:child_process'), { EventEmitter } = require('node:events'), { sha256Of } = require('./solver.js')
 
 const READY = /Open:\s+http:\/\/127\.0\.0\.1:(\d{1,5})\/\s/
 const REPAIR = 'Press "Check & repair" in the EightMax Workbench window, then start it again.'
@@ -25,11 +25,6 @@ const freePort = () => new Promise((resolve, reject) => {
   const probe = net.createServer()
   probe.once('error', reject)
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)) })
-})
-
-const sha256 = (file) => new Promise((resolve, reject) => {
-  const hash = crypto.createHash('sha256')
-  fs.createReadStream(file).on('error', reject).on('data', (d) => hash.update(d)).on('end', () => resolve(hash.digest('hex')))
 })
 
 const answers = (url) => new Promise((resolve) => {
@@ -61,7 +56,7 @@ class Study extends EventEmitter {
   async launch(run) {
     const current = () => run === this.run
     let hash
-    try { hash = await sha256(this.exe) } catch (e) { if (current()) this.fail(startProblem(e.code), e.code); return }
+    try { hash = await sha256Of(this.exe) } catch (e) { if (current()) this.fail(startProblem(e.code), e.code); return }
     if (!current()) return
     if (hash !== this.sha256) return this.fail('changed', 'wrong SHA-256')
     const port = await freePort()

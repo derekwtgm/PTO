@@ -3,7 +3,7 @@
 // with the independent rules of hand-ledger.js, which see nothing but the record of the finished hand (SPEC.md 4.4 and 4.9).
 const test = require('node:test'), assert = require('node:assert/strict')
 const { HandLedger } = require('../../app/engine/hand-ledger.js'), { inBlinds } = require('../../app/service/decision.js')
-const { choose, game, Luck, anything, proofs } = require('./helpers.js')
+const { choose, readBrain, game, Luck, anything, proofs } = require('./helpers.js')
 
 const LABELS = { 2: ['BTN/SB', 'BB'], 3: ['BTN', 'SB', 'BB'], 4: ['UTG', 'BTN', 'SB', 'BB'], 5: ['UTG', 'CO', 'BTN', 'SB', 'BB'], 6: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], 7: ['UTG', 'UTG+1', 'HJ', 'CO', 'BTN', 'SB', 'BB'], 8: ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB'] }
 const SEEN = { preflop: 0, flop: 3, turn: 4, river: 5 }, sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -26,10 +26,10 @@ function kind(cards) {
   return flush ? 'a flush' : run(cards.map((c) => c >> 2)) ? 'a straight' : count.includes(3) ? 'three of a kind' : pairs > 1 ? 'two pair' : pairs ? 'a pair' : 'a high card'
 }
 
-/** Reads the record of a finished hand as somebody who knows nothing else, and plays it again. seen: the chips at the table after every action but the last. */
-function reread(h, config, seen) {
+/** Reads the record of a finished hand as somebody who knows nothing else, and plays it again. seen: the chips at the table after every action but the last. known: what was known about the players before it. */
+function reread(h, config, seen, known) {
   const at = (seat) => h.players.find((p) => p.seat === seat), by = (f) => Array.from({ length: 8 }, (_, i) => { const p = at(i); return p ? f(p) : 0 }), what = JSON.stringify([config, h])
-  assert.deepEqual(Object.keys(h).sort(), ['actions', 'ante', 'anteType', 'bb', 'board', 'dealer', 'hand', 'mode', 'players', 'pot', 'rake', 'sb', 'showdown', 'straddle', 'table', 'text', 'winners', 'you'].sort())
+  assert.deepEqual(Object.keys(h).sort(), ['actions', 'ante', 'anteType', 'bb', 'board', 'dealer', 'hand', 'mode', 'players', 'pot', 'rake', 'sb', 'showdown', 'straddle', 'table', 'text', 'winners', 'you', ...(config.you ? ['seen'] : [])].sort()); if (config.you) assert.deepEqual(h.seen, known, 'for a later look at the decisions of the user')
   for (const p of h.players) assert.deepEqual(Object.keys(p), ['seat', 'position', 'cards', 'before', 'ante', 'blind', 'stack'])
   const cash = h.mode === 'cash', L = new HandLedger({ seats: 8, button: h.dealer, stacks: by((p) => p.before), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType === 'big' ? 'big-blind' : 'individual', straddle: h.straddle ? { amount: h.straddle } : undefined, rake: cash && config.rake ? { percent: config.rake, cap: Math.round((config.rakeCap || 0) * 100) } : undefined })
   // the forced bets
@@ -56,6 +56,7 @@ function reread(h, config, seen) {
   return { split: / share /.test(h.text), side: many && !/ share /.test(h.text), foldOut: !h.showdown, rake: h.rake }
 }
 
+const offered = new Set()
 /** What the user may do: possible, rising, without doubles, all-in last. */
 function buttons(turn, t) {
   const l = t.legal(), p = t.players[0], { sizes } = turn, what = JSON.stringify([turn, l])
@@ -63,6 +64,8 @@ function buttons(turn, t) {
   if (!l.canRaise) { assert.deepEqual([sizes, turn.minRaiseTo, turn.maxRaiseTo], [[], 0, 0], what); return }
   assert.deepEqual([turn.minRaiseTo, turn.maxRaiseTo], [Math.min(l.minRaiseTo, l.maxRaiseTo), p.stack + p.bet], what); assert.deepEqual(sizes.at(-1), { label: 'all-in', to: l.maxRaiseTo }, what)
   sizes.forEach((x, i) => { assert.ok(Number.isInteger(x.to) && (x.to >= l.minRaiseTo || x.to === l.maxRaiseTo) && x.to <= l.maxRaiseTo && (i === 0 || x.to > sizes[i - 1].to), what); assert.ok(typeof x.label === 'string' && x.label.length > 2 && !/NaN|undefined|null/.test(x.label), what) })
+  // after the flop each of them is a part of the pot, up to the rounding to a tenth of a big blind
+  const pot = t.pot() + l.toCall; for (const { percent, to } of sizes.slice(0, -1)) if (t.street === 'preflop') assert.equal(percent, undefined, what); else { offered.add(percent); assert.ok(Math.abs(to - t.currentBet - pot * percent / 100) <= 0.0067 * pot + Math.max(1, t.blinds.bb / 20) + 0.5, what) }
   assert.equal(new Set(sizes.map((x) => x.label)).size, sizes.length, what); return sizes.length
 }
 
@@ -75,9 +78,10 @@ for (const { own, ...base } of KINDS) test('two to eight players: ' + JSON.strin
   const met = { splits: 0, sides: 0, foldOuts: 0, rakes: 0, hands: 0, turns: 0, tournaments: 0, sizes: new Set(), dealt: new Set() }
   for (let seats = 2; seats <= 8; seats++) for (const you of [false, true]) {
     const config = { ...base, seats, you, ...(own ? { stacks: own.slice(0, seats) } : {}) }, g = game(config, { id: seats, seed: 40 + seats }), luck = new Luck(seats * 10 + you), stacks = () => g.t.players.map((p) => p.stack)
-    let inPlay = null
+    let inPlay = null, finished = false
     for (let hand = 1; hand <= 45; hand++) {
-      const was = stacks()
+      const q = g.reading(++id); assert.equal(q !== null, finished, 'a finished hand is read once, before the next one is dealt'); finished = false; if (q) g.learn(q, readBrain(q.wire))
+      const was = stacks(), known = Object.fromEntries(g.habits.seats.flatMap((x, seat) => x ? [[seat, x.seen]] : []))
       if (g.deal() === 'won') {
         assert.deepEqual([g.playing, was.filter((x) => x > 0).length, was[g.lastWinner]], [false, 1, sum(was)]); assert.equal(g.view().tournament.lastWinner, you && g.lastWinner === 0 ? 'You' : 'Seat ' + (g.lastWinner + 1))
         met.tournaments++; hand--; continue
@@ -90,7 +94,7 @@ for (const { own, ...base } of KINDS) test('two to eight players: ' + JSON.strin
         const d = k.by === 'you' ? g.play(k, a.type, a.amount, 1e9) : g.commit(k, { reply: choose(k, a.type, a.amount) }, 1); assert.equal(d.position, names.get(d.seat))
         if (g.playing) chips.push({ stacks: Array.from({ length: 8 }, (_, i) => g.t.players[i]?.stack || 0), pot: g.t.pot() })       // after the last action the winners have already been paid
       }
-      const h = g.record(), r = reread(h, config, chips), v = g.view(); met.hands++; met.splits += r.split; met.sides += r.side; met.foldOuts += r.foldOut; met.rakes += r.rake > 0
+      finished = true; const h = g.record(), r = reread(h, config, chips, known), v = g.view(); met.hands++; met.splits += r.split; met.sides += r.side; met.foldOuts += r.foldOut; met.rakes += r.rake > 0
       assert.deepEqual(h.players.map((p) => [p.seat, p.position]), dealt.map((i) => [i, names.get(i)])); assert.deepEqual([h.table, h.hand, h.mode, h.dealer, h.you, h.bb], [seats, hand, config.mode, g.t.dealer, you ? 0 : null, g.t.blinds.bb])
       assert.deepEqual([v.pot, v.result.text, v.actor, v.street], [h.pot, h.text, -1, ['preflop', 'flop', 'turn', 'river'][Math.max(0, h.board.length - 2)]]); assert.deepEqual(v.actions, h.actions)
       // nobody makes or loses chips: a tournament keeps those of its start, in the other games a hand keeps those it began with, less the rake
@@ -102,6 +106,8 @@ for (const { own, ...base } of KINDS) test('two to eight players: ' + JSON.strin
   assert.equal(met.hands, 45 * 14); assert.ok(met.foldOuts > 40 && met.splits + met.sides > 5 && met.turns > 300, what); assert.ok(base.rake ? met.rakes > 100 : met.rakes === 0, what); if (base.mode === 'tournament') assert.ok(met.tournaments > 3, what)
   assert.deepEqual([...met.dealt].sort(), [2, 3, 4, 5, 6, 7, 8]); assert.ok(met.sizes.has(undefined) && met.sizes.has(1) && (met.sizes.size > 2 || base.stackBB < 3), what)
 })
+
+test('the user is offered all ten parts of the pot after the flop', () => { assert.deepEqual([...offered].sort((a, b) => a - b), [20, 25, 33, 50, 66, 75, 100, 125, 150, 200]) })
 
 test('the best hand is named as a person would name it', () => {
   // seven cards, by rank and suit, and what they are

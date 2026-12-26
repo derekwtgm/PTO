@@ -2,15 +2,10 @@
 // One rare situation that the simulator of 6.6 cannot finish: when everybody else is all-in for fewer chips than the small blind has
 // already paid, a fold leaves chips in the pot that nobody can win. The old way of deciding never folds there, because a call costs
 // nothing: chips that nobody can answer come back. The tables of the app finish it too, whoever folds there: a user can.
-const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
+const test = require('node:test'), assert = require('node:assert/strict')
 const { Table } = require('../../app/engine/engine.js'), TS = require('../../app/engine/tournament-structure.js')
-const { SEATS, NO_PRIZES, capture, wire539, check, check539 } = require('../../app/service/decision.js')
-const { Solver } = require('../../app/service/solver.js'), { game, choose } = require('./helpers.js')
-const inputs = process.env.EMW_INPUTS, skip = inputs ? false : 'EMW_INPUTS is not set', pinned = require('../../tools/inputs.json'), { build } = pinned.solver
-async function real() {
-  const file = (name) => ({ file: path.join(inputs, 'linux', name), sha256: pinned.linux['solver/' + name].sha256 }), { file: exe, sha256 } = file('mwcli')
-  const solver = new Solver({ exe, sha256, build, data: file('live540.dat'), slots: 3 }); assert.equal((await solver.verify()).ok, true); assert.equal((await solver.selfTest()).ok, true); return solver
-}
+const { SEATS, NO_PRIZES, capture, wire539, check539 } = require('../../app/service/decision.js')
+const { game, choose, needs, realSolver } = require('./helpers.js'), { build } = require('../../tools/inputs.json').solver
 
 /** Three players, blinds 50/100, ante 10. The big blind and the dealer have fewer chips than the small blind has paid. */
 function situation(seed, stacks) {
@@ -49,15 +44,15 @@ for (const [mode, make] of Object.entries(HERE)) test('a table of the app finish
   assert.equal(folds, 80)
 })
 
-test('the old way calls there, whatever the cards are, for chips and for prizes', { skip }, async () => {
-  const solver = await real(), top3 = Object.freeze([...TS.prizeAmounts(TS.payoutPreset('top-3', 10000)), ...NO_PRIZES].slice(0, SEATS))
+test('the old way calls there, whatever the cards are, for chips and for prizes', needs, async () => {
+  const solver = await realSolver({ slots: 3 }), top3 = Object.freeze([...TS.prizeAmounts(TS.payoutPreset('top-3', 10000)), ...NO_PRIZES].slice(0, SEATS))
   const list = Array.from({ length: 160 }, (_, i) => i + 1); let asked = 0
   try {
     await Promise.all([0, 1, 2].map(async () => {
       for (let seed; (seed = list.pop());) {
         const t = situation(seed, [15 + seed % 40, 7430, 12 + seed % 45]), prizes = seed % 2 ? top3 : NO_PRIZES
         if (t.status !== 'playing' || t.actor !== 1 || t.legal().canCheck) continue
-        const c = capture(t), { reply } = await solver.decide({ id: seed, wire: wire539(seed, c, prizes), old: true, deadline: performance.now() + 5000 }), d = check539(reply, seed, c, { prizes, build }), fold = d.choices.find((x) => x.type === 'fold')
+        const c = capture(t), { reply } = await solver.decide({ id: seed, wire: wire539(seed, c, prizes), version: '5.39', deadline: performance.now() + 5000 }), d = check539(reply, seed, c, { prizes, build }), fold = d.choices.find((x) => x.type === 'fold')
         assert.notEqual(d.type, 'fold', 'seed ' + seed); if (fold) assert.ok(d.value > fold.value, 'seed ' + seed + ': ' + d.value + ' and ' + fold.value)
         t.execute(t.request(d.type, d.amount, 0), 0); assert.equal(t.status !== 'playing' || t.actor !== 1, true); asked++
       }
@@ -66,12 +61,13 @@ test('the old way calls there, whatever the cards are, for chips and for prizes'
   assert.ok(asked > 100, 'only ' + asked)
 })
 
-test('5.40 can be asked there too, and whatever it chooses the hand comes to its end', { skip }, async () => {
-  const solver = await real(); let asked = 0
+for (const version of ['5.41', '5.40']) test(version + ' can be asked there too, and whatever it chooses the hand comes to its end', needs, async () => {
+  const solver = await realSolver({ slots: 3 }); let asked = 0
   try {
     for (const make of Object.values(HERE)) for (let seed = 1; seed <= 12; seed++) {
-      const g = make(seed, false); g.build = build; const first = g.issue(1, 0); g.commit(first, { reply: { ...choose(first, 'call'), build } }, 1)
-      const q = g.question(2), k = g.issue(2, 0), { reply } = await solver.decide({ id: 2, wire: k.wire, deadline: performance.now() + 5000 }); check(reply, 2, q.view, q); g.commit(k, { reply }, 1); assert.equal(g.playing, false); asked++
+      const g = make(seed, false); g.config = { ...g.config, solver: version }; g.build = build; const first = g.issue(1, 0); g.commit(first, { reply: { ...choose(first, 'call'), build } }, 1)
+      const k = g.issue(2, 0), { reply } = await solver.decide({ id: 2, wire: k.wire, version: k.version, deadline: performance.now() + 5000 }); assert.deepEqual([k.version, reply.mode], [version, version]); g.commit(k, { reply }, 1); assert.equal(g.playing, false); asked++
+      const last = g.reading(3); if (version === '5.41') { g.learn(last, await solver.ask({ args: ['--read541'], wire: last.wire, lane: 'play', deadline: performance.now() + 5000 })); assert.equal(g.habits.unread, null) }
     }
   } finally { solver.killAll() }
   assert.equal(asked, 24)

@@ -76,7 +76,7 @@ test('damaged files: listed when they are ours, refused with a sentence, and nev
     fs.writeFileSync(file, text); const [entry, ...more] = await t.saves.list(); assert.equal(more.length, 0, what); assert.deepEqual([entry.id, entry.mode, entry.tables, entry.seats], [name(1), 'cash', 2, 6], what); if (!what.startsWith('no JSON')) assert.match(entry.text, /damaged and cannot be continued.*You can delete it\.$/)
     await assert.rejects(t.saves.open(name(1)), (e) => { assert.equal(e.code, 'bad-save'); assert.match(e.message, /^This saved game is damaged and cannot be continued\. Nothing was changed\. You can delete it\.$/); return true }, what)
   }
-  fs.writeFileSync(file, good.replace('"version":1', '"version":2')); const [newer] = await t.saves.list(); assert.match(newer.text, /newer version of EightMax Workbench/); await assert.rejects(t.saves.open(name(1)), { code: 'bad-save', message: /newer version.*Nothing was changed\.$/ })
+  fs.writeFileSync(file, good.replace('"version":2', '"version":3')); const [newer] = await t.saves.list(); assert.match(newer.text, /newer version of EightMax Workbench/); await assert.rejects(t.saves.open(name(1)), { code: 'bad-save', message: /newer version.*Nothing was changed\.$/ })
   fs.writeFileSync(file, good); assert.equal((await t.saves.list())[0].text, 'Cash game, 2 tables, 6 players each, 1 hand played'); await t.go(name(1)); await t.until(2); t.session.stop()
   // the sum is right, but the tables find something that cannot be: the core refuses, and nothing has changed
   const game = JSON.parse(good).game, wrong = { ...game, tables: [{ ...game.tables[0], handNo: 'x' }, game.tables[1]] }, s = new Saves({ dir, log() {}, take: () => wrong, busy: () => false }); s.begin(name(2)); s.touch(); await s.flush()

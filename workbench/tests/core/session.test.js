@@ -17,7 +17,7 @@ test('tables open step by step, each step only after the earlier tables have pro
 
 test('after Pause, Stop and Emergency stop nothing is carried out any more', async () => {
   for (const button of ['pause', 'stop', 'emergency']) for (let round = 0; round < 6; round++) {
-    const { s, solver } = session(() => ({ delay: rnd(4) })); s.start({ ...MAX, tables: 1 + rnd(10), solver: round < 4 ? '5.40' : '5.39', mode: ['practice', 'tournament', 'cash'][round % 3] }); await until(() => actions(s) > 5 + rnd(150))
+    const { s, solver } = session(() => ({ delay: rnd(4) })); s.start({ ...MAX, tables: 1 + rnd(10), solver: ['5.41', '5.40', '5.41', '5.39', '5.41', '5.39'][round], mode: ['practice', 'tournament', 'cash'][round % 3] }); await until(() => actions(s) > 5 + rnd(150))
     if (round % 2) await new Promise(setImmediate)
     const before = JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])); s[button](); assert.equal(solver.open.size, 0)
     await sleep(40); assert.equal(JSON.stringify(s.view().tables.map((t) => [t.hand, t.stats, t.seats, t.board, t.pot, t.actions])), before, button)
@@ -54,7 +54,7 @@ test('pressing buttons wildly never leads to a double action or a wrong one', as
 
 test('an answer for another table or an old question is never used', async () => {
   let last = null, swapped = 0; const once = new Set()      // no decision gets two wrong answers: after three in a row its table would rightly be held
-  const { s, history } = session((q, n) => ({ delay: rnd(3), reply: (good) => { const other = last, now = JSON.stringify([q.seat, q.hero, q.board, q.rows]); last = good; if (n % 5 || !other || other.id === good.id || once.has(now)) return good; once.add(now); swapped++; return other } }))
+  const { s, history } = session((q, n) => q.reading ? {} : ({ delay: rnd(3), reply: (good) => { const other = last, now = JSON.stringify([q.seat, q.hero, q.board, q.rows]); last = good; if (n % 5 || !other || other.id === good.id || once.has(now)) return good; once.add(now); swapped++; return other } }))
   s.start({ ...MAX, tables: 5 }); await until(() => swapped > 60 && state(s) === 'running', 20000); s.stop()
   assert.equal(s.view().session.totals.refused, swapped)
   const t = s.view().tables; assert.ok(t.every((x) => x.stats.refused > 0)); assert.ok(history.events.filter((e) => e.code === 'refused:wrong-solver').length === swapped)

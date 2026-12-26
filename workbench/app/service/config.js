@@ -9,8 +9,14 @@ const PRIZE_POOL = 10000                                                        
 const LIMITS = Object.freeze({ practice: [2.1, 10000], tournament: [10, 1000], cash: [5, 1000] })
 const ANTES = Object.freeze({ each: 'individual', big: 'big-blind', none: 'none' })
 const PRIZES = Object.freeze({ winner: [100], top2: [65, 35], top3: [50, 30, 20], top4: [40, 30, 20, 10] })
+const SOLVERS = Object.freeze(['5.41', '5.40', '5.39'])                           // what differs between them stands in versions.js
+// Practice opponents: 5.41 plays them with a fixed style and calculates nothing. The number is the name of the style in a question.
+const STYLES = Object.freeze({ learned: 0, calls: 1, tight: 2, wild: 3, random: 4, shoves: 5, folds: 6, raises: 7, big: 8 })
+// How soon 5.41 adjusts to a player. z: so many standard errors of a difference are not believed; least: so many decisions of a kind it must have seen.
+const ADAPT = Object.freeze({ careful: { z: 2.5, least: 30 }, normal: { z: 1.5, least: 12 }, quick: { z: 0.75, least: 5 } })
 // Fields that need another one come after it.
-const defaults = Object.freeze({ tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', levelHands: 8, levels: null, blinds: 'fixed', prizes: null, payouts: 'winner', straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false, solver: '5.40', seed: null })
+const defaults = Object.freeze({ tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', levelHands: 8, levels: null, blinds: 'fixed', prizes: null, payouts: 'winner', straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false,
+  solver: '5.41', adapt: 'normal', adaptZ: 1.5, adaptLeast: 12, players: null, stage: null, seed: null })
 
 const whole = (x, least, most) => Number.isInteger(x) && x >= least && x <= most
 const number = (x, least, most) => typeof x === 'number' && x >= least && x <= most
@@ -30,7 +36,8 @@ function validateConfig(input = {}) {
   oneOf('blinds', ['fixed', 'rising', 'turbo', 'own'], 'Choose how the blinds go up.')
   oneOf('payouts', [...Object.keys(PRIZES), 'own'], 'Choose who gets a prize.')
   oneOf('refill', ['broke', 'always'], 'Choose when players buy in again.')
-  oneOf('solver', ['5.40', '5.39'], 'Choose one of the two ways of deciding.')
+  oneOf('solver', SOLVERS, 'Choose one of the three solvers: 5.41, 5.40 or 5.39.')
+  oneOf('adapt', ['off', ...Object.keys(ADAPT), 'own'], 'Choose how soon the solver adjusts to the other players.')
   for (const k of ['straddle', 'you']) if (typeof c[k] !== 'boolean') no('The settings could not be read. Please choose them again.')
   const [least, most] = LIMITS[c.mode], range = ' from ' + least + ' to ' + most.toLocaleString('en-US') + ' big blinds.'
   if (!number(c.stackBB, least, most)) no('Choose a starting stack' + range)
@@ -60,8 +67,22 @@ function validateConfig(input = {}) {
   if (!number(c.rake, 0, 10)) no('Choose a rake from 0 to 10 percent.')
   if (!number(c.rakeCap, 0, 100)) no('Choose the most that is taken from one pot: 0 to 100 big blinds, 0 for no limit.')
   c.rake = cut(c.rake, 1); c.rakeCap = c.rakeCap && Math.max(0.01, cut(c.rakeCap, 2))      // a tiny limit must not become 0, which means none
+  if (!number(c.adaptZ, 0, 5)) no('Choose from 0 to 5 how clear a difference must be before the solver adjusts to a player.')
+  c.adaptZ = Math.round(c.adaptZ * 20) / 20
+  if (!whole(c.adaptLeast, 1, 1000)) no('Choose from 1 to 1,000 how many decisions of a player the solver must have seen before it adjusts to them.')
+  if (c.players !== null) {
+    if (!Array.isArray(c.players) || c.players.length !== c.seats || !c.players.every((x) => x === 'solver' || SOLVERS.includes(x) || Object.hasOwn(STYLES, x))) no('Choose for each of the ' + c.seats + ' seats who plays there.')
+    c.players = c.players.slice()
+  }
+  if (c.stage !== null) c.stage = stageIn(c.stage, no)
   if (c.seed !== null && !whole(c.seed, 1, 2 ** 32 - 1)) no('The number for repeating the same cards must be a whole number from 1 to 4,294,967,295.')
   // what belongs together
+  if (c.stage) {
+    if (c.mode !== 'practice') no('A stage of a larger tournament can be chosen only for practice hands.')
+    if (c.stage.prizes.length > c.seats + c.stage.others.reduce((a, x) => a + x.players, 0)) no('There are more prizes than players.')
+    const who = c.players ? c.players.slice(c.you ? 1 : 0) : ['solver']      // the older ones know neither other tables nor more than eight prizes; the user's help is the solver of the game
+    if (who.some((x) => x !== '5.41' && SOLVERS.includes(x)) || (c.solver !== '5.41' && (c.you || who.includes('solver')))) no('Only solver 5.41 can play at a stage of a larger tournament. Choose it for every seat that a solver plays.')
+  }
   if (c.mode === 'cash' && c.ante === 'big') no('In a cash game everybody pays the ante, or nobody does.')
   if (c.mode === 'tournament') {
     if (c.blinds === 'own' && !c.levels) no('Fill in your blind plan, or choose a ready one.')
@@ -76,6 +97,23 @@ function validateConfig(input = {}) {
   }
   return c
 }
+
+/** A stage of a larger tournament: what can still be won, and who sits at the other tables. */
+function stageIn(stage, no) {
+  const { prizes, others = [] } = stage, list = Array.isArray
+  if (!list(prizes) || !whole(prizes.length, 1, 20) || !prizes.every((x) => number(x, 0.01, 100))) no('Give between 1 and 20 prizes that can still be won, each more than 0 percent.')
+  if (!list(others) || others.length > 10 || !others.every((g) => g && whole(g.players, 1, 10000) && number(g.stackBB, 0.1, 10000))) no('Describe the players at the other tables in at most 10 groups: 1 to 10,000 players with 0.1 to 10,000 big blinds each.')
+  const clean = { prizes: prizes.map((x) => cut(x, 2)), others: others.map((g) => ({ players: g.players, stackBB: cut(g.stackBB, 2) })) }
+  if (clean.prizes.reduce((a, b) => a + b, 0) > 100.001) no('All prizes that can still be won must not be more than 100 percent together.')
+  if (clean.prizes.some((x, i) => i > 0 && x > clean.prizes[i - 1])) no('A lower place must not get more than a higher one.')
+  return clean
+}
+
+/** How soon the solver adjusts to the other players: { z, least }, or null when it does not. */
+const trustOf = (c) => c.adapt === 'off' ? null : c.adapt === 'own' ? { z: c.adaptZ, least: c.adaptLeast } : { ...ADAPT[c.adapt] }
+
+/** The stage of a tournament for the solver: the prizes in the unit of PRIZE_POOL, and the other players as [chips, how many]. Without a stage both are empty. */
+const stageOf = ({ stage }) => ({ prizes: stage ? stage.prizes.map((x) => Math.round(x * PRIZE_POOL / 100)) : [], field: stage ? stage.others.map((g) => [Math.max(1, Math.round(g.stackBB * BLINDS.bb)), g.players]) : [] })
 
 /** The blind plan of a tournament in the form of the engine. */
 function structureOf(c) {
@@ -99,4 +137,4 @@ function payoutsOf(c) {
   return list.length > 1 ? TS.payoutsFromPercent(list, PRIZE_POOL) : null
 }
 
-module.exports = { PAUSES, BLINDS, PRIZE_POOL, LIMITS, ANTES, PRIZES, defaults, validateConfig, structureOf, stacksOf, payoutsOf }
+module.exports = { PAUSES, BLINDS, PRIZE_POOL, LIMITS, ANTES, PRIZES, SOLVERS, STYLES, ADAPT, defaults, validateConfig, structureOf, stacksOf, payoutsOf, trustOf, stageOf }

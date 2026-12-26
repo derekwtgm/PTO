@@ -2,7 +2,7 @@
 // The user plays seat 1 (SPEC.md 4.6): waiting for the user, actions, help from the solver, and the review of the user's decisions.
 const test = require('node:test'), assert = require('node:assert/strict')
 const { GameTable } = require('../../app/service/table.js')
-const { proofs, unproved, brain540, until, sleep, session, code, state, table, MAX } = require('./helpers.js')
+const { proofs, unproved, replay, think, until, sleep, session, code, state, table, MAX } = require('./helpers.js')
 
 const at = (s) => table(s, 1), tick = () => new Promise(setImmediate)
 /** Waits for the next turn of the user. What a request has started goes on first, as between two requests of the page. */
@@ -20,6 +20,9 @@ async function reach(s, wanted) {
 }
 const askHint = (s) => { const { hand, revision } = at(s).turn; return s.hint({ table: 1, hand, revision }) }
 const refusal = async (fn) => { try { await fn() } catch (e) { return [e.name, e.code, e.message] } return ['accepted'] }
+/** What the page is told about an answer and its choices. unit: chips or prize units in one unit of the page. */
+const calculated = (r) => ({ learned: r.learned, mode: r.mode, samples: r.samples, ...(r.mode === '5.41' ? { method: r.method, gap: Math.max(0, r.gap), adapted: r.adapted, ...(r.risk ? { risk: r.risk } : {}) } : {}) })
+const told = (c, unit) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit }) })
 /** What an action would change. */
 const picture = ({ s, history, solver }) => { const v = s.view(); return JSON.stringify([v.tables.map(({ stats: { p50, p95, ...stats }, ...t }) => [t, stats]), v.session.totals, v.session.state, history.order.length, solver.asked]) }
 /** Waits until nothing moves any more: with several tables an answer can still be on its way when the solver stops answering. */
@@ -108,7 +111,7 @@ test('the time the user takes is in no statistics', async () => {
   const { s, history } = await sit(() => ({ delay: 2 }), { speed: 'max' })
   for (let i = 0; i < 6; i++) { await myTurn(s); await sleep(120); move(s, 'fold'); await until(() => at(s).status !== 'your-turn') }
   await myTurn(s); const { count, max } = s.latency, others = at(s).actions.filter((a) => a.seat).length; s.stop()
-  const mine = history.decisions.filter((d) => d.by === 'you'), theirs = history.decisions.filter((d) => d.by === 'solver'); assert.ok(mine.length >= 6 && mine.every((d) => d.ms === null && d.solverMs === null && d.waitMs === null && d.mode === '5.40')); assert.ok(theirs.every((d) => d.ms > 0))
+  const mine = history.decisions.filter((d) => d.by === 'you'), theirs = history.decisions.filter((d) => d.by === 'solver'); assert.ok(mine.length >= 6 && mine.every((d) => d.ms === null && d.solverMs === null && d.waitMs === null && d.mode === '5.41')); assert.ok(theirs.every((d) => d.ms > 0))
   assert.ok(others > 0); assert.equal(count, theirs.length, 'the times of the others are counted when the hand is over'); assert.ok(max < 110, 'the slowest took ' + max); assert.ok(history.hands.every((h) => h.actions.every((a) => (a.ms === null) === (a.seat === 0))))
   assert.equal(s.view().session.totals.confirmed, s.view().session.totals.decisions)
 })
@@ -116,12 +119,12 @@ test('the time the user takes is in no statistics', async () => {
 // ---- help
 
 test('help: the choice the solver takes most often, and all choices, from the same question as at any other seat', async () => {
-  for (const over of [{}, { mode: 'tournament', payouts: 'top3' }, { solver: '5.39' }]) {
-    const { s, solver } = await sit(({ seat, also, old }) => ({ delay: seat === 0 && !old ? 20 : 0 }), over); const before = solver.asked, t = at(s)
+  for (const over of [{}, { mode: 'tournament', payouts: 'top3' }, { solver: '5.40' }, { solver: '5.39' }, { solver: '5.39', players: ['wild', '5.41', ...new Array(6).fill('5.39')] }]) {
+    const { s, solver } = await sit(({ seat, reading, version }) => ({ delay: seat === 0 && !reading && version !== '5.39' ? 20 : 0 }), over); const before = solver.asked, t = at(s)
     const one = askHint(s); assert.deepEqual(at(s).turn.hint, { state: 'asking', text: 'The solver is thinking' }); const two = askHint(s); await Promise.all([one, two]); assert.equal(solver.asked, before + 1, 'asked twice')
-    const q = solver.log.at(-1), g = brain540(q.wire), { hint } = at(s).turn, prize = over.payouts === 'top3', unit = prize ? 100 : t.bb
-    assert.equal(q.old, false, 'help always comes from 5.40'); assert.equal(q.wire.split(' ')[31 + t.board.length], '0')
-    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', learned: g.learned, choices: g.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10 })) })
+    const q = solver.log.at(-1), g = think(q), asked = replay(q.wire), { hint } = at(s).turn, prize = over.payouts === 'top3', unit = prize ? 100 : t.bb
+    assert.equal(q.version, over.solver ? '5.40' : '5.41', 'help comes from the version that plays, or from 5.40 beside 5.39'); assert.equal(asked.also, 0); if (!over.solver) assert.deepEqual([asked.effort, asked.style, asked.seat], [3, null, 0], 'more is calculated for the user, whatever stands in the list of players for this seat')
+    const top = [...g.choices].sort((a, b) => b.share - a.share)[0]; assert.deepEqual(hint, { state: 'ready', text: '', type: top.type, amount: top.amount, evUnit: prize ? 'prize' : 'bb', ...calculated(g), choices: g.choices.map((c) => told(c, unit)) })
     await askHint(s); assert.equal(solver.asked, before + 1); assert.equal(at(s).decision, null); move(s, t.turn.canCheck ? 'check' : 'call'); assert.ok(!at(s).turn); await myTurn(s); assert.equal(at(s).turn.hint, null, 'help belongs to one turn'); s.stop()
   }
 })
@@ -145,28 +148,32 @@ test('help that fails or comes too late does no harm', async () => {
 
 test('the review: every decision of the user with its values, the best choice and the loss', async () => {
   const extra = new Set()        // choices the solver would not have considered, but has valued for the review
-  for (const over of [{ ante: 'none' }, { mode: 'tournament', payouts: 'top3', ante: 'big' }]) {
-    const { s, solver, history } = await sit(undefined, { ...over, seats: 3 }), prize = over.mode === 'tournament'; let rows = 0
+  let rich = 0
+  for (const over of [{ ante: 'none' }, { mode: 'tournament', payouts: 'top3', ante: 'big' }, { ante: 'none', solver: '5.40' }, { stacks: [90, 20, 25] }]) {
+    const { s, solver, history } = await sit(undefined, { ...over, seats: 3 }), prize = over.mode === 'tournament', newest = !over.solver; let rows = 0
     const reviews = new Map(); s.on('change', () => { const t = at(s); if (t.review) { assert.equal(t.status, 'result'); reviews.set(t.hand, t.review) } })
     for (let hand = at(s).hand; reviews.size < 12;) {
       const did = []
       for (let t; (t = await myTurn(s)).hand === hand;) {      // plays on in this hand; the first raise has an amount the solver would not think of
-        const { turn } = t, odd = Math.min(turn.maxRaiseTo - 1, turn.minRaiseTo + 7), type = turn.canRaise && odd > turn.minRaiseTo && !did.some((d) => d.type === 'raise') && hand % 4 ? 'raise' : turn.canCheck ? 'check' : 'call', amount = type === 'raise' ? odd : 0
-        const n = solver.log.length; move(s, type, amount); did.push({ type, amount, street: t.street, wire: solver.log[n].wire, old: solver.log[n].old, bb: t.bb }); assert.equal(solver.log[n].wire.split(' ')[31 + t.board.length], String(type === 'raise' ? odd : type === 'call' ? 1 : 0))
+        const { turn } = t, odd = hand % 5 === 0 ? turn.maxRaiseTo - 1 : Math.min(turn.maxRaiseTo - 1, turn.minRaiseTo + 7), type = turn.canRaise && odd > turn.minRaiseTo && !did.some((d) => d.type === 'raise') && hand % 4 ? 'raise' : turn.canCheck ? 'check' : 'call', amount = type === 'raise' ? odd : 0
+        // what nobody at the table can match any more is no bigger bet: 5.41 is asked about the bet that somebody can still match, the user is told the own amount
+        const most = newest ? Math.max(turn.minRaiseTo, ...t.seats.slice(1).filter((x) => !x.folded && !x.out && x.stack).map((x) => x.stack + x.bet)) : Infinity, also = type === 'raise' ? Math.min(odd, most) : type === 'call' ? 1 : 0; if (also > 1 && also < odd) rich++
+        const n = solver.log.length; move(s, type, amount); const { wire, version } = solver.log[n]; did.push({ type, amount, also, street: t.street, wire, version, bb: t.bb }); assert.equal(replay(wire).also, also)
       }
       const review = reviews.get(hand), records = history.decisions.filter((d) => d.hand === hand && d.by === 'you'); hand = at(s).hand
       if (!did.length) continue
       assert.deepEqual([review.length, records.length], [did.length, did.length])
       did.forEach((d, i) => {
-        const r = brain540(d.wire), best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value
-        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, evUnit: prize ? 'prize' : 'bb', learned: r.learned, choices: r.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share / 10, ...(c === yours ? { yours: true } : {}), ...(c.also ? { also: true } : {}) })) })
-        const h = records[i]; assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.old], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, '5.40', false]); rows++
+        const r = think(d); if (d.type === 'raise') r.choices.find((c) => c.type === 'raise' && c.amount === d.also).amount = d.amount
+        const best = r.choices.reduce((a, c) => c.value > a.value ? c : a), yours = r.choices.find((c) => c.type === d.type && c.amount === d.amount), unit = prize ? 100 : d.bb, loss = best.value - yours.value
+        assert.deepEqual(review[i], { street: d.street, type: d.type, amount: d.amount, best: { type: best.type, amount: best.amount }, loss: loss / unit, ...(newest ? { noise: Math.hypot(best.se, yours.se) / unit } : {}), evUnit: prize ? 'prize' : 'bb', ...calculated(r), choices: r.choices.map((c) => ({ ...told(c, unit), ...(c === yours ? { yours: true } : {}) })) })
+        const h = records[i]; assert.deepEqual([h.type, h.amount, h.best, h.loss, h.value, h.samples, h.learned, h.utility, h.choices.length, h.mode, d.version, h.method], [d.type, d.amount, { type: best.type, amount: best.amount }, loss, yours.value, r.samples, r.learned, prize ? 'ICM' : 'chips', r.choices.length, over.solver || '5.41', over.solver || '5.41', r.method]); rows++
         assert.deepEqual(h.choices.map((c) => c.also === true), r.choices.map((c) => c.also === true)); if (yours.also) { assert.equal(yours.share, 0); extra.add(d.type) }
       })
     }
     assert.ok(rows >= 15, 'only ' + rows); s.stop(); orderly(history)
   }
-  assert.deepEqual([...extra].sort(), ['call', 'raise'])
+  assert.deepEqual([...extra].sort(), ['call', 'raise']); assert.ok(rich > 0, 'the user has bet more than anybody can match')
 })
 
 /** The user gives up or checks until the hand is over. Returns the number of the hand. */
@@ -252,7 +259,7 @@ test('who has a single chip left can put it in, and is told what the solver thin
   // In the question 1 stands for "to call", so this raise cannot be asked for by its amount. The solver values going all-in anyway.
   const { s, solver, history } = await sit(undefined, { mode: 'tournament', seats: 2, ante: 'none', blinds: 'own', levels: [{ sb: 1, bb: 2, ante: 0, hands: 200 }], stacks: [10, 10] }); let n = 0
   for (; n < 5000 && !history.decisions.some((d) => d.by === 'you' && d.type === 'raise' && d.amount === 1); n++) {
-    const { turn } = await myTurn(s), one = turn.canRaise && turn.maxRaiseTo === 1; move(s, one ? 'raise' : turn.canCheck ? 'check' : turn.callAmount < at(s).seats[0].stack ? 'call' : 'fold', one ? 1 : 0); if (one) { assert.equal(solver.log.at(-1).wire.split(' ')[31 + at(s).board.length], '0'); await myTurn(s) }
+    const { turn } = await myTurn(s), one = turn.canRaise && turn.maxRaiseTo === 1; move(s, one ? 'raise' : turn.canCheck ? 'check' : turn.callAmount < at(s).seats[0].stack ? 'call' : 'fold', one ? 1 : 0); if (one) { assert.equal(replay(solver.log.at(-1).wire).also, 0); await myTurn(s) }
   }
   const d = history.decisions.find((x) => x.by === 'you' && x.type === 'raise' && x.amount === 1); assert.ok(d, 'it never came to that'); assert.deepEqual([d.allIn, d.paid, d.choices.length > 0, d.loss >= 0], [true, 1, true, true]); s.stop()
 })

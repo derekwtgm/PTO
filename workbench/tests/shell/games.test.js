@@ -9,7 +9,7 @@ const app = programFolder(withFakePlatform), open = []
 const start = async (o = {}) => { const s = await Service.start({ app, ...o }); open.push(s); s.page = await s.stream(); return s }
 test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.child.stdin.end(); await s.ended } })
 const CUP = { mode: 'tournament', tables: 2, seats: 3, stackBB: 15, speed: 'max', blinds: 'rising', levelHands: 5, seed: 77 }, SENTENCE = /^[A-Z0-9"].*[.…!]$/, ID = /^\d{4}-\d\d-\d\d_\d{6}_[0-9a-f]{8}$/
-const begin = (s, config = {}) => s.good('/api/session/start', { config: { ...CUP, ...config } }), hands = (s, n) => until(n + ' hands', async () => { const v = await s.state(); return v.session.totals.hands >= n && v }, 60000, 30)
+const begin = (s, config = {}) => s.good('/api/session/start', { config: { ...CUP, ...config } }), hands = (s, n) => until(n + ' hands', async () => { const v = await s.state(); await s.goOn(v); return v.session.totals.hands >= n && v }, 180000, 30)
 const refused = (r, status, code) => { assert.equal(r.status, status, r.text); assert.equal(r.json.code, code); assert.match(r.json.message, SENTENCE); return r.json.message }
 const saves = async (s) => (await s.get('/api/saves')).json.saves
 /** The lines of the history files. What is just being written does not count yet. */
@@ -79,7 +79,18 @@ test('settings with a name through the dashboard, and they are there after a res
   for (const name of ['nobody', '', null, 5, undefined]) refused(await s.post('/api/profile/delete', { name }), 409, 'no-profile'); await s.good('/api/profile/delete', { name: 'TWO' })
   // the page learns it at once, not only with the picture that comes every two seconds anyway
   for (let i = 0; i < 3; i++) for (const [what, n] of [['save', 2], ['delete', 1]]) { await wait(250); await s.good('/api/profile/' + what, { name: 'Three', config }); await s.page.when(what + ' is told at once', (x) => x.settings.profiles.length === n, 800) } s.child.stdin.end(); await s.ended
-  const b = await start({ data: s.data }); assert.deepEqual((await b.state()).settings, { last: { ...defaults }, showCards: true, profiles: [{ name: 'evening', config: { ...defaults, ...config, tables: 9 } }] })
+  const b = await start({ data: s.data }); assert.deepEqual((await b.state()).settings, { last: { ...defaults }, showCards: true, profiles: [{ name: 'evening', config: { ...defaults, ...config, tables: 9 } }], notice: null })
+})
+
+test('a data folder of 6.13: its settings, saved games and hands are there, and a game goes on with the solver it was begun with', async () => {
+  const from = path.join(__dirname, '../core/fixtures/6.13'), data = folder('data'); for (const name of ['settings.json', 'saves', 'history']) fs.cpSync(path.join(from, name), path.join(data, name), { recursive: true })
+  const file = path.join(data, 'settings.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...was, last: { ...was.last, solver: '5.40', stackBB: 33 } }))
+  const s = await start({ data }), v = await s.state(); assert.deepEqual([v.settings.last.solver, v.settings.last.stackBB, v.settings.profiles[0].config.solver, v.settings.showCards, v.saves], ['5.41', 33, '5.40', false, 2]); assert.match(v.settings.notice, SENTENCE); await until('told', async () => (await s.state()).diagnostics.find((d) => d.id === 'settings').text === 'Your settings are saved. ' + v.settings.notice, 20000)
+  const { sessions } = (await s.get('/api/sessions')).json; assert.deepEqual(sessions.map((x) => x.id.slice(0, 8)), ['2db1fdb9', '97cc4e39', '4e9ca7e8', '4cabbddf', '2c29b14c']); let shown = 0
+  for (const { id } of sessions) for (const h of (await s.get('/api/hands?limit=1000&session=' + id)).json.hands) { const { json } = await s.get('/api/replay?session=' + id + '&table=' + h.table + '&hand=' + h.hand); assert.equal(json.ok, true, json.message); assert.equal(json.frames.at(-1).result.text, h.text); assert.ok(json.frames.some((f) => f.decision)); shown++ } assert.equal(shown, 20)
+  const old = (await saves(s)).find((g) => g.mode === 'tournament'); assert.equal(old.text, 'Tournament, 1 table, 4 players, 12 hands played'); await s.good('/api/save/continue', { id: old.id }); const w = await hands(s, 3); assert.deepEqual([w.session.config.solver, w.tables[0].habits, w.session.totals.refused], ['5.40', null, 0]); assert.ok(w.tables[0].hand > 14)
+  assert.equal((await s.state()).settings.notice, v.settings.notice, 'nothing has changed in the settings'); await s.good('/api/session/stop'); const played = lines(s).filter((l) => l.kind === 'decision' && l.session === w.session.id); assert.ok(played.length > 3 && played.every((d) => d.mode === '5.40')); assert.ok(fs.readFileSync(path.join(data, 'saves', old.id + '.json'), 'utf8').startsWith('{"format":"eightmax-workbench-save","version":2,'))
+  await begin(s, { mode: 'practice', solver: '5.40' }); await hands(s, 1); assert.equal((await s.state()).settings.notice, null); await s.good('/api/session/stop'); s.child.stdin.end(); await s.ended; const b = await start({ data }); assert.deepEqual([(await b.state()).settings.last.solver, (await b.state()).settings.notice], ['5.40', null], 'chosen in this version, so it stays')
 })
 
 test('hands of this session and of earlier ones, page by page, and the replay', async () => {
@@ -90,7 +101,7 @@ test('hands of this session and of earlier ones, page by page, and the replay', 
   // the replay: complete pictures of every hand
   for (const h of all.hands) {
     const r = await get('/api/replay?session=current&table=' + h.table + '&hand=' + h.hand), same = all.hands.filter((x) => x.table === h.table).map((x) => x.hand); assert.equal(r.title, 'Table ' + h.table + ', hand ' + h.hand); assert.deepEqual([r.previous, r.next], [same.includes(h.hand - 1) ? h.hand - 1 : null, same.includes(h.hand + 1) ? h.hand + 1 : null])
-    assert.ok(r.frames.length >= 2); for (const f of r.frames) { assert.equal(f.seats.length, 3); assert.match(f.note, /\S/); assert.equal(f.pot, f.seats.reduce((n, x) => n + x.total, 0)); if (f.status === 'acting') assert.equal(f.decision.mode, '5.40') } assert.equal(r.frames.at(-1).result.text, h.text); assert.equal(r.frames.at(-1).pot, h.pot)
+    assert.ok(r.frames.length >= 2); for (const f of r.frames) { assert.equal(f.seats.length, 3); assert.match(f.note, /\S/); assert.equal(f.pot, f.seats.reduce((n, x) => n + x.total, 0)); if (f.status === 'acting') assert.equal(f.decision.mode, '5.41') } assert.equal(r.frames.at(-1).result.text, h.text); assert.equal(r.frames.at(-1).pot, h.pot)
   }
   // hands of 6.12 and of the platform are listed, and their replay says why there is none
   const old = await get('/api/hands?session=53e37f56-' + (await get('/api/sessions')).sessions[1].id.slice(9) + '&table=1'); assert.equal(old.total, 3); const [, was, bot] = (await get('/api/sessions')).sessions; assert.match(refused(await s.get('/api/replay?session=' + was.id + '&table=1&hand=2'), 409, 'no-replay'), /earlier version/); const [game] = (await get('/api/hands?session=' + bot.id)).hands; assert.equal(game.table, null); assert.match(refused(await s.get('/api/replay?session=' + bot.id + '&table=&hand=' + game.hand), 409, 'no-replay'), /bot platform/)

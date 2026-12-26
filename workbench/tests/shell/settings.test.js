@@ -10,7 +10,7 @@ const make = (content) => {
   return { dir, file, log, open: () => new Settings({ dir, defaults, validateConfig, log: (t) => log.push(t) }) }
 }
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
-const view = (last, more = {}) => ({ last: { ...defaults, ...last }, showCards: true, profiles: [], ...more })
+const view = (last, more = {}) => ({ last: { ...defaults, ...last }, showCards: true, profiles: [], notice: null, ...more })
 const OWN = { tables: 3, mode: 'tournament', seats: 4, stackBB: 20, stacks: [20, 30.5, 40, 50], ante: 'each', blinds: 'own', levels: [{ sb: 50, bb: 100, ante: 10, hands: 9 }, { sb: 100, bb: 200, ante: 0, hands: 20 }], payouts: 'own', prizes: [60, 30, 10], seed: 9 }      // fields that need each other
 
 test('a first start uses the standard settings and writes nothing', () => {
@@ -52,17 +52,17 @@ test('every field is judged alone', () => {
   assert.equal(make('{"last":{"stackBB":5000,"mode":"practice"}}').open().problem, null)
 })
 
-test('the settings of 6.12 are taken over without a word', async () => {
+test('the settings of 6.12 are taken over without a problem, and the user is told about the new solver', async () => {
   // every kind of file that 6.12 has written: the fields it had, with the limits it had
   for (const last of [{ tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null }, { tables: 10, mode: 'tournament', seats: 6, stackBB: 1000, speed: 'max', blinds: 'rising', payouts: 'top3', seed: 4294967295 }, { tables: 1, mode: 'practice', seats: 6, stackBB: 10000, speed: 'relaxed', blinds: 'rising', payouts: 'top3', seed: 1 }]) {
-    const m = make(JSON.stringify({ v: 1, last, showCards: false }, null, 2)), s = m.open(); assert.deepEqual(s.view(), view(last, { showCards: false })); assert.equal(s.problem, null); assert.deepEqual(m.log, [])
-    await s.update({}); assert.deepEqual(m.open().view(), view(last, { showCards: false }), 'and they stay when they are saved in the new form')
+    const m = make(JSON.stringify({ v: 1, last, showCards: false }, null, 2)), s = m.open(); assert.match(s.notice, /new solver 5\.41/); assert.deepEqual(s.view(), view(last, { showCards: false, notice: s.notice })); assert.equal(s.problem, null); assert.deepEqual(m.log, [])
+    await s.flush(); assert.equal(read(m.file).v, 2); assert.deepEqual(m.open().view(), view(last, { showCards: false }), 'and they stay when they are saved in the new form')
   }
 })
 
 test('fields that need each other come back together, and a wrong one takes only what depends on it with it', async () => {
   const m = make(), s = m.open(); await s.update({ last: validateConfig(OWN) }); assert.deepEqual(m.open().view(), view(validateConfig(OWN))); assert.equal(m.open().problem, null)
-  const back = (last) => { const x = make(JSON.stringify({ v: 1, last })), o = x.open(); return [o.view().last, (/value: (.*)/.exec(x.log.join()) || [])[1]] }, { levels, prizes, ...rest } = OWN
+  const back = (last) => { const x = make(JSON.stringify({ v: 2, last })), o = x.open(); return [o.view().last, (/value: (.*)/.exec(x.log.join()) || [])[1]] }, { levels, prizes, ...rest } = OWN
   assert.deepEqual(back({ ...OWN, levels: 'x' }), [validateConfig({ ...rest, prizes, blinds: 'fixed' }), 'levels, blinds']); assert.deepEqual(back({ ...OWN, prizes: [50] }), [validateConfig({ ...rest, levels, payouts: 'winner' }), 'prizes, payouts'])
   assert.deepEqual(back({ ...OWN, seats: 9 }), [validateConfig({ ...OWN, seats: 8, stacks: null }), 'seats, stacks']); assert.deepEqual(back({ ...OWN, mode: 'x', rake: -1 }), [validateConfig({ ...OWN, mode: 'practice' }), 'mode, rake'])
   // a whole that is allowed is taken as a whole, also when no field of it would be allowed alone
@@ -91,7 +91,7 @@ test('names and settings that cannot be saved are refused with a sentence, and n
 })
 
 test('damaged settings with a name are left out and told, and everything else stays', async () => {
-  const good = [{ name: 'A', config: { seats: 3 } }, { name: 'B', config: {} }], load = (profiles, last = { seats: 5 }) => { const m = make(JSON.stringify({ v: 1, last, showCards: false, profiles })); return { m, s: m.open() } }
+  const good = [{ name: 'A', config: { seats: 3 } }, { name: 'B', config: {} }], load = (profiles, last = { seats: 5 }) => { const m = make(JSON.stringify({ v: 2, last, showCards: false, profiles })); return { m, s: m.open() } }
   const wrong = [null, 7, 'x', [], {}, { name: 'C' }, { config: {} }, { name: '', config: {} }, { name: ' C', config: {} }, { name: 'x'.repeat(41), config: {} }, { name: 'C', config: { seats: 77 } }, { name: 'C', config: [] }, { name: 'C', config: null }, { name: 'a', config: {} }, { name: { toString: 'x' }, config: {} }]
   for (const p of wrong) { const { m, s } = load([good[0], p, good[1]]); assert.deepEqual(s.view(), view({ seats: 5 }, { showCards: false, profiles: [{ name: 'A', config: { ...defaults, seats: 3 } }, { name: 'B', config: { ...defaults } }] }), JSON.stringify(p)); assert.match(s.problem.text, /^Some of the settings that you saved with a name were damaged/); assert.match(s.problem.fix, /save those settings again\.$/); assert.match(m.log.join(), /left out: 1$/) }
   for (const p of [5, 'x', {}, null]) { const { s } = load(p); assert.deepEqual(s.view().profiles, []); assert.ok(s.problem); assert.equal(s.view().last.seats, 5) }

@@ -5,11 +5,11 @@ const { test } = require('node:test'), assert = require('node:assert/strict')
 const { Table, RNG, policy } = require('../../app/engine/engine.js')
 const PM = require('../../app/engine/position-map.js')
 const { BotTable } = require('../../app/service/platforms/bot-table.js')
-const { capture, wire, wire539 } = require('../../app/service/decision.js')
+const { capture, wire541, wire, wire539 } = require('../../app/service/decision.js')
 const { parse } = require('./helpers.js')
 
 const clone = (x) => JSON.parse(JSON.stringify(x))
-const asked = (c) => parse({ wire: wire539(1, c), old: true })
+const asked = (c) => parse({ wire: wire539(1, c), version: '5.39' })
 
 /**
  * Plays hands with the engine and shows every step to a BotTable. visit(table, picture, turn, engine, truth) at every turn of
@@ -446,7 +446,7 @@ test('pictures with holes never throw, whatever is missing', () => {
   }
 })
 
-// ---- the story of the hand, for solver 5.40
+// ---- the story of the hand, for the solvers 5.41 and 5.40
 
 /** A story from the dealer on, without empty seats: which number a seat has does not matter. */
 const told = ({ sb, bb, ante, dealer, chips, actions }) => ({ sb, bb, ante, chips: chips.map((_, i) => chips[(dealer + i) % chips.length]).filter((x) => x > 0), actions: actions.map((a) => [a.type, a.amount]) })
@@ -468,8 +468,8 @@ function stories(options) {
     n.turns++; assert.equal(JSON.stringify(b.view()), before); if (!story) return void (n.missed += tells)
     n.stories++
     assert.deepEqual(told(story), told(truth)); assert.deepEqual([story.bigBlindAnte, story.straddle, story.rake, story.rakeCap, story.legal], [false, 0, 0, 0, capture(t).legal])
-    const q = parse({ wire: wire(9, c, story, { luck: { roll: 500, seed: 7 } }), old: false }), left = ([stack, bet, total, folded]) => folded ? total : [stack, bet, total]
-    assert.deepEqual([q.rows.map(left), q.seat, q.target, q.hero, q.board], [c.rows.map(left), c.seat, c.currentBet, c.hero, c.board])
+    const more = { luck: { roll: 500, seed: 7 } }, q = parse({ wire: wire(9, c, story, more), version: '5.40' }), newest = parse({ wire: wire541(9, c, story, more), version: '5.41' }), left = ([stack, bet, total, folded]) => folded ? total : [stack, bet, total]
+    assert.deepEqual([q.rows.map(left), q.seat, q.target, q.hero, q.board], [c.rows.map(left), c.seat, c.currentBet, c.hero, c.board]); assert.deepEqual(newest, { ...q, version: '5.41' })
     const live = t.players.filter((p) => !p.folded), done = truth.actions, capped = live.filter((p) => p.stack === 0)
     if (capped.length) n.allIn++
     if (capped.some((p) => live.filter((q) => q.total > p.total).length > 1)) n.side++

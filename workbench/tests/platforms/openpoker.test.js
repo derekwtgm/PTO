@@ -30,8 +30,10 @@ async function raised(o = {}) { const r = await asked({ behave: () => ({ reply: 
 
 /** ... and every action of the others after that was shown. On the flop it is our turn again. behave says also what we do then. */
 async function round(o) { const r = await raised(o); r.socket.say(say.ack(r.socket.actions[0]), ...say.round(), say.flop(), say.flopTurn()); await settle(); return r }
-/** The ways in which the solver was asked: "new old" = first 5.40, then 5.39. */
-const ways = (r) => r.solver.asked.map((q) => q.old ? 'old' : 'new').join(' ')
+/** The versions of the solver that were asked, one after the other. */
+const ways = (r) => r.solver.asked.map((q) => q.version).join(' ')
+/** They have to know the whole hand. 5.39 needs only the chips on the table. */
+const whole = (q) => q.version !== '5.39'
 const oldWay = (r) => r.history.events.filter((e) => e.code.startsWith('old-way:'))
 
 /** The connection has ended by itself: closed, nothing more sent, a sentence for the user, remembered in the history. */
@@ -134,15 +136,15 @@ test('a hand from the first card to the result', async (t) => {
   v = r.p.view()
   assert.deepEqual([v.decisions, v.confirmed, v.table.text, v.table.decision.ms], [1, 1, 'Our seat (UTG) raises to 3.0 BB', 80])
   const { time, session, choices, close, samples, learned, assumed, ...d } = r.history.decisions[0]
-  assert.ok(Math.abs(time - Date.now()) < 5000 && /^[0-9a-f-]{36}$/.test(session) && samples === (close ? 16384 : 4096) && typeof learned === 'boolean' && choices.length > 1 && choices.every((x) => Object.keys(x).join() === 'type,amount,value,share'))
-  assert.deepEqual([choices.reduce((n, x) => n + x.share, 0), choices.at(-1), assumed.map((x) => x.seat)], [1000, { type: 'raise', amount: 60, value: 10, share: 1000 }, [0, 1, 2, 4, 5]]); assert.ok(assumed.every((x) => Object.keys(x).join() === 'seat,permille' && x.permille >= 0 && x.permille <= 1000))
-  assert.deepEqual(d, { source: 'openpoker', table: null, hand: 1, id: 1, street: 'preflop', seat: 3, position: 'UTG', type: 'raise', amount: 60, paid: 60, allIn: false, cards: [51, 46], board: [], pot: 30, bb: 20, by: 'solver', mode: '5.40', exact: false, utility: 'chips', value: 10, solverMs: 41.5, ms: 80, waitMs: 3 })
+  assert.ok(Math.abs(time - Date.now()) < 5000 && /^[0-9a-f-]{36}$/.test(session) && samples === 1024 && close === false && typeof learned === 'boolean' && choices.length > 1 && choices.every((x) => Object.keys(x).join() === 'type,amount,value,share,learned,se'))
+  assert.deepEqual([choices.reduce((n, x) => n + x.share, 0), choices.at(-1), assumed.map((x) => x.seat)], [1000, { type: 'raise', amount: 60, value: 10, share: 1000, learned: 400, se: 0.5 }, [0, 1, 2, 4, 5]]); assert.ok(assumed.every((x) => Object.keys(x).join() === 'seat,permille' && x.permille >= 0 && x.permille <= 1000))
+  assert.deepEqual(d, { source: 'openpoker', table: null, hand: 1, id: 1, street: 'preflop', seat: 3, position: 'UTG', type: 'raise', amount: 60, paid: 60, allIn: false, cards: [51, 46], board: [], pot: 30, bb: 20, by: 'solver', mode: '5.41', exact: false, utility: 'chips', value: 10, solverMs: 41.5, ms: 80, waitMs: 3, method: 'played', gap: 0, adapted: [] })
   // the dashboard shows the same decision, values in big blinds, and exactly one of the choices as the chosen one
   const { value, utility, ...record } = r.history.decisions[0], shown = clone(v.table.decision), best = shown.choices.filter((x) => x.chosen)
-  assert.deepEqual(shown, { ...Object.fromEntries(Object.entries(record).filter(([k]) => !['time', 'source', 'session', 'table', 'hand', 'pot'].includes(k))), evUnit: 'bb', ev: value / 20, choices: choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 20, share: x.share / 10, chosen: x.type === 'raise' && x.amount === 60 })), assumed: assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) })
+  assert.deepEqual(shown, { ...Object.fromEntries(Object.entries(record).filter(([k]) => !['time', 'source', 'session', 'table', 'hand', 'pot'].includes(k))), evUnit: 'bb', ev: value / 20, choices: choices.map((x) => ({ type: x.type, amount: x.amount, ev: x.value / 20, share: x.share / 10, learned: x.learned / 10, se: x.se / 20, chosen: x.type === 'raise' && x.amount === 60 })), assumed: assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) })
   assert.deepEqual([best.length, best[0].ev, best[0].share, shown.choices.length > 3], [1, 0.5, 100, true])
   r.socket.say(say.flop(), say.flopTurn()); await settle()
-  assert.deepEqual([r.socket.actions[1].action, 'amount' in r.socket.actions[1], r.socket.actions[1].turn_token], ['check', false, 'token-2']); assert.equal(ways(r), 'new old', 'five actions were not shown one by one')
+  assert.deepEqual([r.socket.actions[1].action, 'amount' in r.socket.actions[1], r.socket.actions[1].turn_token], ['check', false, 'token-2']); assert.equal(ways(r), '5.41 5.39', 'five actions were not shown one by one')
   assert.notEqual(r.socket.actions[1].client_action_id, first.client_action_id)
   r.socket.say(say.ack(r.socket.actions[1]), say.result())
   v = r.p.view()
@@ -165,7 +167,7 @@ test('a hand from the first card to the result', async (t) => {
 test('table and history record have exactly the fields of the simulator', async () => {
   const history = new FakeHistory()
   const s = new Session({ solver: new FakeSolver(), history }), complete = (x) => x.result && x.decision && x.actions.length
-  s.start({ speed: 'max', seed: 5 })
+  s.start({ speed: 'max', seed: 5, adapt: 'off' })      // nothing is known about anybody, as on the platform
   await until(() => s.view().tables.some(complete) && history.hands.length)
   const theirs = s.view().tables.find(complete)
   s.emergency('test')
@@ -217,27 +219,27 @@ test('no chips left: the connection ends and says how to go on', async () => {
   const w = await seated(); w.socket.say({ ...say.start(), hand_id: 'h-2' }, s); assert.deepEqual([w.p.playing, w.p.view().status, w.p.view().text], [true, 'waiting', 'We have a seat. This hand is played without us.'])
 })
 
-// ---- both ways of deciding: solver 5.40 with the whole hand, and the old way (5.39) with only the chips on the table
+// ---- the versions of the solver: 5.41 and 5.40 with the whole hand, 5.39 with only the chips on the table
 
-test('solver 5.40 hears the whole hand, the old way only what is on the table', async () => {
-  const r = await round({ behave: (q) => ({ reply: q.board.length ? answer('check') : answer('raise', 60) }) }), rest = (q) => q.wire.split(' ').slice(3).join(' ')
-  assert.equal(ways(r), 'new new'); assert.deepEqual(r.history.decisions.map((d) => d.mode), ['5.40'])
-  // blinds, ante, straddle, rake, dealer, our seat; the chips before the hand; our cards, the cards on the table; no prizes, nothing else to value; every action
-  assert.equal(rest(r.solver.asked[0]), '10 20 0 0 0 0 0 0 3 2000 2000 2000 2000 2000 2000 0 0 51 46 0 0 0 0 0 0 0 0 0 0 0')
-  assert.equal(rest(r.solver.asked[1]), '10 20 0 0 0 0 0 0 3 2000 2000 2000 2000 2000 2000 0 0 51 46 3 48 21 3 0 0 0 0 0 0 0 0 0 6 2 60 0 0 0 0 1 0 0 0 0 0')
+test('solver 5.41 hears the whole hand and nothing about how the others play, 5.39 only what is on the table', async () => {
+  const r = await round({ behave: (q) => ({ reply: q.board.length ? answer('check') : answer('raise', 60) }) }), rest = (q) => q.wire.replace(/^(hand \d+) \d+ \d+ \d+ /, '$1 : ')
+  assert.equal(ways(r), '5.41 5.41'); assert.deepEqual(r.history.decisions.map((d) => d.mode), ['5.41'])
+  // blinds, ante, straddle, rake, dealer, our seat; the chips before the hand; our cards, the cards on the table; every action. No other section: chips count, and nothing is known
+  assert.equal(rest(r.solver.asked[0]), 'hand 24 : 10 20 0 0 0 0 0 0 3 2000 2000 2000 2000 2000 2000 0 0 51 46 0 0')
+  assert.equal(rest(r.solver.asked[1]), 'hand 39 : 10 20 0 0 0 0 0 0 3 2000 2000 2000 2000 2000 2000 0 0 51 46 3 48 21 3 6 2 60 0 0 0 0 1 0 0 0 0 0')
   assert.deepEqual([r.socket.actions[1].action, oldWay(r)], ['check', []]); r.p.disconnect()
-  // the same hand told with a riddle: from the first turn on it is the old way, and nobody asks 5.40 in vain
+  // the same hand told with a riddle: from the first turn on 5.39 decides, and nobody asks the others in vain
   const q = await seated({ behave: (x) => ({ reply: x.board.length ? answer('check') : answer('raise', 60) }) }); q.socket.say(say.riddle(), say.state(), say.turn()); await settle(); q.socket.say(say.ack(q.socket.actions[0]), ...say.round(), say.flop(), say.flopTurn()); await settle()
-  assert.equal(ways(q), 'old old'); assert.deepEqual([q.socket.actions.map((a) => a.action), oldWay(q)], [['raise', 'check'], []])
+  assert.equal(ways(q), '5.39 5.39'); assert.deepEqual([q.socket.actions.map((a) => a.action), oldWay(q)], [['raise', 'check'], []])
   assert.equal(q.solver.asked[0].wire.split(' ').slice(1, 40).join(' '), '3 0 20 40 51 46 2000 0 0 0 1990 10 10 0 1980 20 20 0 2000 0 0 0 2000 0 0 0 2000 0 0 0 0 0 0 1 0 0 0 1 1'); q.p.disconnect()
 })
 
 test('an ante is told too, when everybody has paid it', async () => {
   const r = await seated({ behave: () => ({ reply: answer('call') }) }), s = say.state(), t = say.turn(); s.pot = t.pot = 60; for (const p of s.players) p.stack -= 5; t.valid_actions[2].max = 1995
-  r.socket.say(say.riddle(), s, t); await settle(); const q = parse(r.solver.asked[0]); assert.deepEqual([ways(r), q.ante, q.chips], ['new', 5, [2000, 2000, 2000, 2000, 2000, 2000, 0, 0]]); r.p.disconnect()
+  r.socket.say(say.riddle(), s, t); await settle(); const q = parse(r.solver.asked[0]); assert.deepEqual([ways(r), q.ante, q.chips], ['5.41', 5, [2000, 2000, 2000, 2000, 2000, 2000, 0, 0]]); r.p.disconnect()
 })
 
-test('somebody may have folded before the first picture: without a word about it the old way decides', async () => {
+test('somebody may have folded before the first picture: without a word about it 5.39 decides', async () => {
   // Seat 6 has the button, seats 1 and 2 the blinds. Nobody can see whether seat 3 sits out or has folded, unless the platform says it,
   // or has shown in an earlier hand that it says who has folded.
   const play = async (third, before = []) => {
@@ -245,8 +247,8 @@ test('somebody may have folded before the first picture: without a word about it
     s.players[2] = third; r.socket.say(...before, { ...say.start(), hand_id: 'h-3', dealer_seat: 6 }, { ...s, hand_id: 'h-3' }, { ...say.turn(), hand_id: 'h-3' }); await settle(); assert.equal(r.socket.actions.length, 1, r.p.view().text); r.p.disconnect(); return ways(r)
   }
   const bare = { seat: 3, in_hand: false }, shown = [say.start(), { ...say.state(), actor_seat: 3 }, { ...say.state(), actor_seat: 5, players: say.state().players.map((p) => p.seat === 4 ? p : { ...p, folded: p.seat === 6 }) }, say.result()]
-  assert.equal(await play(bare), 'old'); assert.equal(await play({ ...bare, folded: null }), 'old'); assert.equal(await play({ ...bare, folded: true }), 'old')
-  assert.equal(await play({ ...bare, folded: false }), 'new'); assert.equal(await play(bare, shown), 'new')
+  assert.equal(await play(bare), '5.39'); assert.equal(await play({ ...bare, folded: null }), '5.39'); assert.equal(await play({ ...bare, folded: true }), '5.39')
+  assert.equal(await play({ ...bare, folded: false }), '5.41'); assert.equal(await play(bare, shown), '5.41')
 })
 
 test('every question has luck of its own, and exactly what it picks is played', async () => {
@@ -262,85 +264,85 @@ test('every question has luck of its own, and exactly what it picks is played', 
   assert.ok(rolls.size > 300 && seeds.size === hands, rolls.size + ' rolls, ' + seeds.size + ' seeds')
   // each choice as often as it should be, with a margin that luck does not leave in a million runs
   assert.ok(shares.filter((x) => x.share > 0).length >= 3); for (const x of shares) { const p = x.share / 1000, n = drawn.get([x.type, x.amount].join(' ')) || 0; assert.ok(Math.abs(n - hands * p) <= 5.5 * Math.sqrt(hands * p * (1 - p)), JSON.stringify(x) + ' was played ' + n + ' times') }
-  assert.deepEqual([ways(r).includes('old'), r.p.view().confirmed, r.p.view().table.stats.refused], [false, hands, 0]); r.p.disconnect()
+  assert.deepEqual([r.solver.asked.some((q) => q.version !== '5.41'), r.p.view().confirmed, r.p.view().table.stats.refused], [false, hands, 0]); r.p.disconnect()
 })
 
-test('solver 5.40 cannot help: the old way is asked at once, in the same attempt and without a word about a mistake', async (t) => {
+test('solver 5.41 cannot help: 5.40 is asked at once, and then 5.39, in the same attempt and without a word about a mistake', async (t) => {
   const high = say.turn(); high.valid_actions[2].min = 60
   const poor = say.state(), only = say.turn(); poor.players[3].stack = 35; only.valid_actions.pop()
   const paid = say.state(), costly = say.turn(); paid.pot = costly.pot = 630; for (const p of paid.players) p.stack -= 100; costly.valid_actions[2].max = 1900
   for (const [name, messages, fresh, code, words] of [
-    ['it cannot calculate the question', [say.start(), say.state(), say.turn()], { error: 'refused-input' }, 'refused-input', /^Solver 5\.40 could not calculate this situation/],
-    ['the ante is higher than it can calculate with', [{ ...say.start(), blinds: { small_blind: 10, big_blind: 20, ante: 100 } }, paid, costly], {}, 'refused-input', /^Solver 5\.40 could not calculate this situation/],
-    ['the platform wants a higher raise', [say.start(), say.state(), high], { reply: answer('raise', 40) }, 'illegal', /^Open Poker does not offer what solver 5\.40 chose/],
-    ['the platform offers no raise', [say.start(), poor, only], { reply: answer('raise', 35) }, 'illegal', /^Open Poker does not offer what solver 5\.40 chose/],
-    ['it chooses against the rules', [say.start(), say.state(), say.turn()], { reply: answer('check') }, 'illegal', /^Open Poker does not offer what solver 5\.40 chose/],
-  ]) await t.test(name, async (tt) => {
-    const c = clock(tt), r = await seated({ now: c.now, behave: (q) => q.old ? { reply: answer('call'), then: () => c.skip(30) } : { ...fresh, then: () => c.skip(50) } }); r.socket.say(...messages); await settle(12)
-    assert.equal(ways(r), 'new old', r.p.view().text); assert.equal(r.solver.asked[0].deadline, r.solver.asked[1].deadline); assert.deepEqual(r.socket.actions.map((a) => a.action), ['call'])
-    r.socket.say(say.ack(r.socket.actions[0])); const [d] = r.history.decisions, { stats, decision } = r.p.view().table, [e, ...more] = oldWay(r)
-    assert.deepEqual([d.mode, d.by, d.type, d.assumed, d.id, d.ms, decision.mode], ['5.39', 'solver', 'call', [], 2, name.startsWith('the ante') ? 30 : 80, '5.39']); assert.deepEqual([stats.late, stats.refused, stats.retries, more.length], [0, 0, 0, 0])
-    assert.deepEqual([e.source, e.code], ['openpoker', 'old-way:' + code]); assert.match(e.text, words); assert.match(e.text, /, so the old way of deciding \(5\.39\) was asked\.$/)
+    ['it cannot calculate the question', [say.start(), say.state(), say.turn()], { error: 'refused-input' }, 'refused-input', (v) => 'Solver ' + v + ' could not calculate this situation'],
+    ['the ante is higher than it can calculate with', [{ ...say.start(), blinds: { small_blind: 10, big_blind: 20, ante: 100 } }, paid, costly], {}, 'refused-input', (v) => 'Solver ' + v + ' could not calculate this situation'],
+    ['the platform wants a higher raise', [say.start(), say.state(), high], { reply: answer('raise', 40) }, 'illegal', (v) => 'Open Poker does not offer what solver ' + v + ' chose'],
+    ['the platform offers no raise', [say.start(), poor, only], { reply: answer('raise', 35) }, 'illegal', (v) => 'Open Poker does not offer what solver ' + v + ' chose'],
+    ['it chooses against the rules', [say.start(), say.state(), say.turn()], { reply: answer('check') }, 'illegal', (v) => 'Open Poker does not offer what solver ' + v + ' chose'],
+  ]) for (const helps of name.startsWith('the ante') ? ['5.39'] : ['5.40', '5.39']) await t.test(name + (helps === '5.40' ? ', but 5.40 can' : ', and 5.40 neither'), async (tt) => {
+    const c = clock(tt), r = await seated({ now: c.now, behave: (q) => q.version === helps ? { reply: answer('call'), then: () => c.skip(30) } : { ...fresh, then: () => c.skip(50) } }); r.socket.say(...messages); await settle(16)
+    const before = helps === '5.40' ? ['5.41'] : ['5.41', '5.40'], asked = [...before, helps], n = before.length; assert.equal(ways(r), asked.join(' '), r.p.view().text); assert.equal(new Set(r.solver.asked.map((q) => q.deadline)).size, 1); assert.deepEqual(r.socket.actions.map((a) => a.action), ['call'])
+    r.socket.say(say.ack(r.socket.actions[0])); const [d] = r.history.decisions, { stats, decision } = r.p.view().table, events = oldWay(r)
+    assert.deepEqual([d.mode, d.by, d.type, d.assumed.length, d.id, d.ms, decision.mode], [helps, 'solver', 'call', helps === '5.40' ? 5 : 0, n + 1, name.startsWith('the ante') ? 30 : 30 + 50 * n, helps]); assert.deepEqual([stats.late, stats.refused, stats.retries], [0, 0, 0])
+    assert.deepEqual(events.map((e) => [e.source, e.code, e.text]), before.map((v, i) => ['openpoker', 'old-way:' + code, words(v) + ', so solver ' + asked[i + 1] + ' was asked.']))
     r.p.disconnect()
   })
 })
 
-test('while solver 5.40 calculates the hand becomes uncertain: its answer is not used, and the old way decides', async () => {
+test('while solver 5.41 calculates the hand becomes uncertain: its answer is not used, and 5.39 decides', async () => {
   // On the flop the turn wanders to the other player and back to us. The chips are the same, but has he checked?
   const wander = [{ ...say.flop(), actor_seat: 1 }, say.flop()]
-  const r = await raised({ behave: (q) => !q.board.length ? { reply: answer('raise', 60) } : q.old ? { reply: answer('check') } : { reply: answer('raise', 100), then: () => r.socket.say(...wander) } })
+  const r = await raised({ behave: (q) => !q.board.length ? { reply: answer('raise', 60) } : !whole(q) ? { reply: answer('check') } : { reply: answer('raise', 100), then: () => r.socket.say(...wander) } })
   r.socket.say(say.ack(r.socket.actions[0]), ...say.round(), say.flop(), say.flopTurn()); await settle(12)
-  assert.equal(ways(r), 'new new old'); assert.deepEqual(r.socket.actions.map((a) => a.action), ['raise', 'check'])
-  assert.deepEqual(oldWay(r).map((e) => [e.code, e.text]), [['old-way:unclear', 'What happened before in this hand was no longer certain, so the old way of deciding (5.39) was asked.']]); assert.equal(r.p.view().table.stats.refused, 0); r.p.disconnect()
+  assert.equal(ways(r), '5.41 5.41 5.39', '5.40 needs the whole hand as well'); assert.deepEqual(r.socket.actions.map((a) => a.action), ['raise', 'check'])
+  assert.deepEqual(oldWay(r).map((e) => [e.code, e.text]), [['old-way:unclear', 'What happened before in this hand was no longer certain, so solver 5.39 was asked.']]); assert.equal(r.p.view().table.stats.refused, 0); r.p.disconnect()
   // Before the flop nobody can check as the first one. There the same changes nothing.
   const q = await seated({ behave: () => ({ reply: answer('raise', 60), then: () => q.socket.say({ ...say.state(), actor_seat: 5 }, { ...say.state(), actor_seat: 3 }, say.state()) }) }); q.socket.say(say.start(), say.state(), say.turn()); await settle(12)
-  assert.equal(ways(q), 'new'); assert.equal(q.socket.actions.length, 1); q.p.disconnect()
+  assert.equal(ways(q), '5.41'); assert.equal(q.socket.actions.length, 1); q.p.disconnect()
 })
 
-test('both questions of an attempt share one time limit of 1,500 ms', async (t) => {
-  // 5.40 gives up after 1,400 ms: 100 ms are left for the old way
-  const plan = (c, rest) => (q, n) => n === 1 ? { error: 'refused-input', then: () => c.skip(1400) } : { reply: answer('raise', n === 2 ? 100 : 60), then: () => c.skip(n === 2 ? rest : 1500) }
-  await t.test('the old way answers in the last millisecond', async (tt) => {
-    const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => plan(c, 100)(q, n) }); await settle()
-    assert.deepEqual([ways(r), r.socket.actions[0].amount, r.p.view().table.decision.ms, r.p.view().table.stats.late], ['new old', 100, 1500, 0]); assert.equal(r.solver.asked[1].deadline, 5000 + 1500)
+test('all questions of an attempt share one time limit of 1,500 ms', async (t) => {
+  // 5.41 gives up after 1,000 ms and 5.40 after 400 more: 100 ms are left for 5.39
+  const plan = (c, rest) => (q, n) => n < 3 ? { error: 'refused-input', then: () => c.skip(n === 1 ? 1000 : 400) } : { reply: answer('raise', n === 3 ? 100 : 60), then: () => c.skip(n === 3 ? rest : 1500) }
+  await t.test('5.39 answers in the last millisecond', async (tt) => {
+    const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => plan(c, 100)(q, n) }); await settle(12)
+    assert.deepEqual([ways(r), r.socket.actions[0].amount, r.p.view().table.decision.ms, r.p.view().table.stats.late], ['5.41 5.40 5.39', 100, 1500, 0]); assert.deepEqual(r.solver.asked.map((q) => q.deadline), [6500, 6500, 6500])
   })
-  await t.test('one millisecond later it is too late, and the next try has the full time, still in the old way', async (tt) => {
-    const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => plan(c, 101)(q, n) }); await settle(12)
-    assert.deepEqual([ways(r), r.socket.actions.map((a) => a.amount), r.p.view().table.decision.ms, r.p.view().table.stats.late, r.p.view().table.stats.retries], ['new old old', [60], 1500, 1, 1]); assert.equal(r.solver.asked[2].deadline, 5000 + 1501 + 1500); assert.equal(oldWay(r).length, 1)
+  await t.test('one millisecond later it is too late, and the next try has the full time, still with 5.39', async (tt) => {
+    const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => plan(c, 101)(q, n) }); await settle(16)
+    assert.deepEqual([ways(r), r.socket.actions.map((a) => a.amount), r.p.view().table.decision.ms, r.p.view().table.stats.late, r.p.view().table.stats.retries], ['5.41 5.40 5.39 5.39', [60], 1500, 1, 1]); assert.equal(r.solver.asked[3].deadline, 5000 + 1501 + 1500); assert.equal(oldWay(r).length, 2)
   })
   await t.test('nobody waits longer for a silent solver', async (tt) => {
-    const c = clock(tt), r = await asked({ now: c.now, behave: (q) => q.old ? { never: true } : { error: 'refused-input', wait: 1400 } })
-    await c.pass(1399); assert.equal(ways(r), 'new'); await c.pass(1); assert.equal(ways(r), 'new old')
-    await c.pass(99); assert.equal(ways(r), 'new old'); await c.pass(1); assert.equal(ways(r), 'new old old')
-    await c.pass(1499); assert.equal(ways(r), 'new old old'); await c.pass(1); assert.equal(ways(r), 'new old old old'); await c.pass(1500)
+    const c = clock(tt), r = await asked({ now: c.now, behave: (q) => !whole(q) ? { never: true } : { error: 'refused-input', wait: 700 } })
+    await c.pass(699); assert.equal(ways(r), '5.41'); await c.pass(1); assert.equal(ways(r), '5.41 5.40'); await c.pass(699); assert.equal(ways(r), '5.41 5.40'); await c.pass(1); assert.equal(ways(r), '5.41 5.40 5.39')
+    await c.pass(99); assert.equal(ways(r), '5.41 5.40 5.39'); await c.pass(1); assert.equal(ways(r), '5.41 5.40 5.39 5.39')
+    await c.pass(1499); assert.equal(ways(r), '5.41 5.40 5.39 5.39'); await c.pass(1); assert.equal(ways(r), '5.41 5.40 5.39 5.39 5.39'); await c.pass(1500)
     ended(r, /too slow three times in a row/); assert.deepEqual([r.p.view().table.stats.late, r.p.view().table.stats.retries], [3, 2])
   })
-  await t.test('5.40 itself is too slow: that is a late answer, and it is asked again with new luck', async (tt) => {
+  await t.test('5.41 itself is too slow: that is a late answer, and it is asked again with new luck', async (tt) => {
     const c = clock(tt), r = await asked({ now: c.now, behave: (q, n) => n === 1 ? { never: true } : { reply: answer('call') } }); await c.pass(1500)
-    const [a, b] = r.solver.asked.map((q) => parse(q)); assert.equal(ways(r), 'new new'); assert.notEqual(a.seed, b.seed); assert.deepEqual([r.socket.actions.length, r.p.view().table.decision.mode, r.p.view().table.stats.late, oldWay(r).length], [1, '5.40', 1, 0])
+    const [a, b] = r.solver.asked.map((q) => parse(q)); assert.equal(ways(r), '5.41 5.41'); assert.notEqual(a.seed, b.seed); assert.deepEqual([r.socket.actions.length, r.p.view().table.decision.mode, r.p.view().table.stats.late, oldWay(r).length], [1, '5.41', 1, 0])
   })
 })
 
-test('a raise above what anybody can answer is sent as the highest one that is offered, in both ways of deciding', async () => {
+test('a raise above what anybody can answer is sent as the highest one that is offered, whichever version decides', async () => {
   // everybody else started with 800 chips, and the platform offers no more than that
-  const play = async (old, offers, reply, chips = 800) => {
-    const r = await seated({ behave: () => ({ reply }) }), s = say.state(), t = say.turn(); for (const p of s.players) if (p.seat !== 4) p.stack = chips - p.bet
-    Object.assign(t.valid_actions[2], offers); r.socket.say(old ? say.riddle() : say.start(), s, t); await settle(12); assert.equal(r.socket.actions.length, 1, r.p.view().text); r.socket.say(say.ack(r.socket.actions[0])); const [d] = r.history.decisions; r.p.disconnect()
+  const play = async (version, offers, reply, chips = 800) => {
+    const r = await seated({ behave: (q) => q.version === version ? { reply } : { error: 'refused-input' } }), s = say.state(), t = say.turn(); for (const p of s.players) if (p.seat !== 4) p.stack = chips - p.bet
+    Object.assign(t.valid_actions[2], offers); r.socket.say(version === '5.39' ? say.riddle() : say.start(), s, t); await settle(12); assert.equal(r.socket.actions.length, 1, r.p.view().text); r.socket.say(say.ack(r.socket.actions[0])); const [d] = r.history.decisions; r.p.disconnect()
     return { sent: r.socket.actions[0], d, ways: ways(r) }
   }
-  for (const old of [false, true]) {
+  for (const version of ['5.41', '5.40', '5.39']) {
     for (const [to, most, sent, allIn] of [[2000, 800, 800, false], [801, 800, 800, false], [800, 800, 800, false], [799, 800, 799, false], [2000, 2000, 2000, true]]) {
-      const x = await play(old, { max: most }, answer('raise', to)), name = JSON.stringify({ old, to, most })
-      assert.deepEqual([x.ways, x.sent.action, x.sent.amount], [old ? 'old' : 'new', 'raise', sent], name); assert.deepEqual([x.d.type, x.d.amount, x.d.paid, x.d.allIn, x.d.value], ['raise', sent, sent, allIn, 10], name)
-      const same = x.d.choices.filter((y) => y.type === 'raise' && y.amount === sent); assert.deepEqual([same.length, same[0].value, same[0].share], [1, 10, old ? null : 1000], name); assert.ok(x.d.choices.every((y) => y.type !== 'raise' || y.amount <= most), name)
+      const x = await play(version, { max: most }, answer('raise', to)), name = JSON.stringify({ version, to, most })
+      assert.deepEqual([x.ways, x.sent.action, x.sent.amount], [version === '5.40' ? '5.41 5.40' : version, 'raise', sent], name); assert.deepEqual([x.d.type, x.d.amount, x.d.paid, x.d.allIn, x.d.value], ['raise', sent, sent, allIn, 10], name)
+      const same = x.d.choices.filter((y) => y.type === 'raise' && y.amount === sent); assert.deepEqual([same.length, same[0].value, same[0].share], [1, 10, version === '5.39' ? null : 1000], name); assert.ok(x.d.choices.every((y) => y.type !== 'raise' || y.amount <= most), name)
     }
     // one chip more than the others have, and the platform offers all of ours: then it is sent as it is
-    assert.equal((await play(old, { max: 2000 }, answer('raise', 801))).sent.amount, 801)
+    assert.equal((await play(version, { max: 2000 }, answer('raise', 801))).sent.amount, 801)
   }
   // Two choices that mean the same are one, whichever of them the roll picks.
   const both = (g) => ({ ...g, type: 'raise', amount: g.roll < 300 ? 800 : 2000, samples: g.extended ? 16384 : 4096, choices: [['fold', 0, 0], ['call', 0, 0], ['raise', 800, 300], ['raise', 2000, 700]].map(([type, amount, share], i) => ({ type, amount, value: i, share })) })
   for (let i = 0; i < 12; i++) {
-    const { d, sent } = await play(false, { max: 800 }, both), last = d.choices.at(-1); assert.equal(sent.amount, 800)
+    const { d, sent } = await play('5.40', { max: 800 }, both), last = d.choices.at(-1); assert.equal(sent.amount, 800)
     assert.deepEqual([d.choices.map((x) => [x.type, x.amount, x.share]), last.value === d.value, [2, 3].includes(d.value)], [[['fold', 0, 0], ['call', 0, 0], ['raise', 800, 1000]], true, true])
   }
 })
@@ -563,7 +565,7 @@ test('a bet under another name, and our cards in another order', async () => {
 })
 
 test('too few chips for a full raise: the all-in is an offer of its own, and it is sent under its own name', async () => {
-  const short = (chips, valid, act = ['raise', 35], old = act) => seated({ behave: (q) => ({ reply: answer(...(q.old ? old : act)) }) }).then(async (r) => {
+  const short = (chips, valid, act = ['raise', 35], last = act) => seated({ behave: (q) => ({ reply: answer(...(whole(q) ? act : last)) }) }).then(async (r) => {
     const s = say.state(), t = say.turn(); s.players[3].stack = chips; t.valid_actions = [{ action: 'fold' }, { action: 'call', amount: Math.min(20, chips) }, ...valid]
     r.socket.say(say.start(), s, t); await settle(); return r
   })
@@ -575,9 +577,9 @@ test('too few chips for a full raise: the all-in is an offer of its own, and it 
   // the raise is offered as well and reaches our last chip: then it is a raise like every other one
   const both = await short(2000, [{ action: 'raise', min: 40, max: 2000 }, { action: 'all_in', amount: 2000 }], ['raise', 2000]); assert.deepEqual([both.socket.actions[0].action, both.socket.actions[0].amount], ['raise', 2000]); both.p.disconnect()
   // nothing of that kind is offered: then it is not played, and an offer under an unknown name is not passed over in silence
-  // By the rules it would be possible, so solver 5.40 may choose it. The old way hears that it is not offered.
-  for (const valid of [[], [{ action: 'raise', min: 40, max: 35 }]]) for (const [act, asked] of [[['call'], 'new'], [['raise', 35], 'new old']]) {
-    const r = await short(35, valid, act, ['call']); assert.equal(r.socket.actions[0].action, 'call'); assert.equal(ways(r), asked); assert.deepEqual(r.solver.asked.map((q) => parse(q).minimum), [35, 0].slice(0, r.solver.asked.length)); r.p.disconnect()
+  // By the rules it would be possible, so 5.41 and 5.40 may choose it. 5.39 hears that it is not offered.
+  for (const valid of [[], [{ action: 'raise', min: 40, max: 35 }]]) for (const [act, asked] of [[['call'], '5.41'], [['raise', 35], '5.41 5.40 5.39']]) {
+    const r = await short(35, valid, act, ['call']); assert.equal(r.socket.actions[0].action, 'call'); assert.equal(ways(r), asked); assert.deepEqual(r.solver.asked.map((q) => parse(q).minimum), [35, 35, 0].slice(0, r.solver.asked.length)); r.p.disconnect()
   }
   ended(await short(35, [{ action: 'shove', amount: 35 }]), /offers no raise, although one is allowed here\. It offers something that this program does not know: "shove"\./)
   ended(await short(35, [{ action: 'all_in', amount: 90 }]), /The all-in that Open Poker offers \(90 chips\) does not fit our 35 chips/)
@@ -643,22 +645,25 @@ test('a late answer to the first question cannot stop the time limit of the seco
 })
 
 test('unusable answers: two more tries, then the end without an action', async () => {
-  // possible: what is wrong with it is not the action. Otherwise the old way is asked first, still in the same try.
+  // possible: what is wrong with it is not the action. Otherwise the older versions are asked first, still in the same try.
   const possible = {
     'the program crashed': { error: 'crash' }, 'another question': { reply: (g) => ({ ...g, id: g.id + 1 }) }, 'another solver': { reply: (g) => ({ ...g, build: 'x' }) }, 'nothing': { reply: () => null },
-    'too few hands behind it': { reply: (g) => ({ ...g, samples: 100 }) }, 'not the choice of its own list': { reply: (g) => ({ ...answer('call')(g), type: 'fold' }) }, 'text instead of a number': { reply: (g) => ({ ...g, se: 'x' }) },
+    'too few hands behind it': { reply: (g) => ({ ...g, samples: g.mode === '5.41' ? 0 : 100 }) }, 'not the choice of its own list': { reply: (g) => ({ ...answer('call')(g), type: 'fold' }) }, 'text instead of a number': { reply: (g) => ({ ...g, se: 'x' }) },
   }
   const impossible = { 'an action that was not offered': { reply: (g) => answer('check')(g) }, 'more than we have': { reply: (g) => answer('raise', 2001)(g) }, 'below the minimum': { reply: (g) => answer('raise', 39)(g) } }
-  // only solver 5.40 says these things
+  // only 5.41 and 5.40 say these things
   const fresh = {
     'the draw of another question': { reply: (g) => ({ ...g, roll: (g.roll + 1) % 1000 }) }, 'shares that do not add up': { reply: (g) => { const a = answer('call')(g); a.choices.at(-1).share = 999; return a } }, 'nothing about the opponents': { reply: (g) => ({ ...g, assumed: undefined }) },
-    'the way of the other solver': { reply: (g) => ({ ...g, mode: '5.39' }) }, 'not a word whether it has learned this': { reply: (g) => ({ ...g, learned: undefined }) },
+    'the way of another version': { reply: (g) => ({ ...g, mode: g.mode === '5.41' ? '5.40' : '5.41' }) }, 'not a word whether it has learned this': { reply: (g) => ({ ...g, learned: undefined }) },
+    'it adjusts to somebody, although nothing is known here about anybody': { reply: (g) => g.mode === '5.41' ? { ...g, adapted: [0] } : { ...g, assumed: [] } },
     'not what the roll picks': { reply: (g) => { const a = answer('call')(g), last = a.choices.at(-1); a.choices[0].share = g.roll + 1; last.share = 999 - g.roll; return g.roll === 999 ? { ...g, roll: 0 } : a } },
   }
-  for (const old of [false, true]) for (const [name, b] of Object.entries(old ? { ...possible, ...impossible } : { ...possible, ...impossible, ...fresh })) {
-    const begin = async (behave) => { const r = await seated({ behave }); r.socket.say(old ? say.riddle() : say.start(), say.state(), say.turn()); await settle(16); return r }, first = old ? 'old' : 'new', change = !old && name in impossible
-    const r = await begin(() => b); ended(r, /no usable answer three times in a row/, { name }); assert.deepEqual([ways(r), r.p.view().table.stats.refused, r.p.view().table.stats.retries], [change ? 'new old old old' : [first, first, first].join(' '), 3, 2], name)
-    const q = await begin((_, n) => n < 3 ? b : { reply: answer('call') }); assert.deepEqual([q.socket.actions.length, q.p.playing, q.p.view().table.stats.retries], [1, true, change ? 1 : 2], name); q.p.disconnect()
+  for (const version of ['5.41', '5.40', '5.39']) for (const [name, b] of Object.entries(version === '5.39' ? { ...possible, ...impossible } : { ...possible, ...impossible, ...fresh })) {
+    // 5.40 has its turn only when 5.41 could not calculate the question
+    const skipped = version === '5.40' ? 1 : 0, begin = async (behave) => { const r = await seated({ behave: (q, n) => n <= skipped ? { error: 'refused-input' } : behave(q, n - skipped) }); r.socket.say(version === '5.39' ? say.riddle() : say.start(), say.state(), say.turn()); await settle(20); return r }
+    const later = { '5.41': ['5.40', '5.39'], '5.40': ['5.39'], '5.39': [] }[version], change = name in impossible ? later : []
+    const r = await begin(() => b); ended(r, /no usable answer three times in a row/, { name }); assert.deepEqual([ways(r), r.p.view().table.stats.refused, r.p.view().table.stats.retries], [[...(skipped ? ['5.41'] : []), ...(change.length ? [version, ...change, '5.39', '5.39'] : [version, version, version])].join(' '), 3, 2], version + ': ' + name)
+    const q = await begin((_, n) => n < 3 ? b : { reply: answer('call') }); assert.deepEqual([q.socket.actions.length, q.p.playing, q.p.view().table.stats.retries], [1, true, Math.max(0, 2 - change.length)], version + ': ' + name); q.p.disconnect()
   }
 })
 
@@ -712,7 +717,7 @@ test('emergency stop and disconnect at every stage: closed at once, nothing is s
     'signed in': async () => { const r = rig(); r.p.connect(KEY); r.socket.say(say.connected()); return r }, 'seated': () => seated(), 'a hand begins': async () => { const r = await seated(); r.socket.say(say.start()); return r },
     'somebody acts': async () => { const r = await seated(); r.socket.say(say.start(), { ...say.state(), actor_seat: 3 }); return r }, 'the solver calculates': () => asked({ behave: () => ({ wait: 5, reply: answer('call') }) }),
     'the solver has just answered': async () => { let r; r = await asked({ behave: () => ({ then: () => queueMicrotask(() => r.stop()), reply: answer('call') }) }); return Object.assign(r, { later: true }) },
-    'waiting for the second try': () => asked({ behave: (q, n) => n === 1 ? { error: 'crash' } : { wait: 5 } }), 'the old way is asked': async () => { const r = await asked({ behave: (q) => q.old ? { wait: 5 } : { error: 'refused-input' } }); await settle(2); assert.equal(ways(r), 'new old'); return r }, 'sent, not accepted': () => raised(), 'accepted': async () => { const r = await raised(); r.socket.say(say.ack(r.socket.actions[0])); return r },
+    'waiting for the second try': () => asked({ behave: (q, n) => n === 1 ? { error: 'crash' } : { wait: 5 } }), 'an older version is asked': async () => { const r = await asked({ behave: (q) => whole(q) ? { error: 'refused-input' } : { wait: 5 } }); await settle(4); assert.equal(ways(r), '5.41 5.40 5.39'); return r }, 'sent, not accepted': () => raised(), 'accepted': async () => { const r = await raised(); r.socket.say(say.ack(r.socket.actions[0])); return r },
     'the hand is over': async () => { const r = await raised(); r.socket.say(say.ack(r.socket.actions[0]), say.result()); return r },
   }
   const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length
@@ -735,7 +740,7 @@ test('emergency stop and disconnect at every stage: closed at once, nothing is s
 })
 
 test('emergency stop from a listener at every single change: nothing is sent after it', async () => {
-  /** Plays a hand with one failed calculation, a question that only the old way can answer, and two actions, and stops at change number k. */
+  /** Plays a hand with one failed calculation, a question that only the older versions can answer, and two actions, and stops at change number k. */
   const run = async (k) => {
     let changes = 0, sent = 0
     const behave = (q, n) => n === 1 ? { error: 'crash' } : n === 2 ? { error: 'refused-input' } : { reply: q.board.length ? answer('check') : answer('raise', 60) }
@@ -748,7 +753,7 @@ test('emergency stop from a listener at every single change: nothing is sent aft
     return { r, changes, sent }
   }
   const whole = await run(0)
-  assert.deepEqual([whole.r.p.playing, whole.r.p.view().confirmed, whole.r.p.view().hands, ways(whole.r)], [true, 2, 1, 'new new old old']); assert.ok(whole.changes >= 12, whole.changes + ' changes')
+  assert.deepEqual([whole.r.p.playing, whole.r.p.view().confirmed, whole.r.p.view().hands, ways(whole.r)], [true, 2, 1, '5.41 5.41 5.40 5.39']); assert.ok(whole.changes >= 12, whole.changes + ' changes')
   for (let k = 1; k <= whole.changes; k++) {
     const { r, sent } = await run(k), v = r.p.view()
     assert.deepEqual([r.p.playing, r.sockets.length, r.socket.closed, r.socket.sent.length], [false, 1, 1, sent], 'stopped at change ' + k)
@@ -831,7 +836,7 @@ test('there is no way to another address, and the files can do nothing but talk 
   const dir = path.join(__dirname, '../../app/service/platforms'), files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'))
   assert.deepEqual(files.sort(), ['bot-table.js', 'openpoker.js', 'real-money.js'])
   const code = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), used = [...code.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1])
-  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/engine.js'", "'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../session.js'", "'./bot-table.js'", "'./real-money.js'", "'node:crypto'", "'node:events'"])
+  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/engine.js'", "'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../session.js'", "'../versions.js'", "'./bot-table.js'", "'./real-money.js'", "'node:crypto'", "'node:events'"])
   assert.deepEqual([...code.matchAll(/\w+:\/\/[^\s'"`]+/g)].map((m) => m[0]), [ADDRESS])
   assert.deepEqual([...code.matchAll(/process\.\w+(\.\w+)?/g)].map((m) => m[0]), ['process.env.NODE_TLS_REJECT_UNAUTHORIZED'])
   assert.doesNotMatch(code, /console\.|\bimport\(|\beval\(|new Function|globalThis\.(?!WebSocket)|fetch\(/)

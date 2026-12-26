@@ -5,12 +5,21 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto')
 
 const ROOT = path.resolve(__dirname, '..')
-const IDENTITY = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.13' }
+const IDENTITY = { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.14' }
 const NODE = { name: 'Node.js', version: '22.23.5' }
 const STAMP = new Date('2026-12-24T00:00:00Z')      // every shipped file gets this time, so two builds are identical
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex')
 const fail = (text) => { console.error('tree: ' + text); process.exit(1) }
+
+/** The check sum of a file, read in pieces: a strategy file can have hundreds of megabytes. to: an open file that gets the same bytes. */
+function sumOf(file, to = null) {
+  const hash = crypto.createHash('sha256'), piece = Buffer.allocUnsafe(4 << 20), from = fs.openSync(file, 'r')
+  try {
+    for (let n; (n = fs.readSync(from, piece, 0, piece.length, null)) > 0;) { hash.update(piece.subarray(0, n)); if (to !== null) fs.writeFileSync(to, piece.subarray(0, n)) }
+  } finally { fs.closeSync(from) }
+  return hash.digest('hex')
+}
 
 /** Every file below dir as sorted forward-slash paths relative to dir (byte order). */
 function list(dir) {
@@ -29,7 +38,7 @@ function list(dir) {
 
 function checkEngine() {
   const want = fs.readFileSync(path.join(ROOT, 'app/engine/HASHES.txt'), 'utf8').trim().split('\n').map((l) => l.split(/\s+/))
-  for (const [hash, name] of want) if (sha256(fs.readFileSync(path.join(ROOT, 'app/engine', name))) !== hash) fail('app/engine/' + name + ' is not the unchanged 6.6 module')
+  for (const [hash, name] of want) if (sumOf(path.join(ROOT, 'app/engine', name)) !== hash) fail('app/engine/' + name + ' is not the unchanged 6.6 module')
 }
 
 function build(platform, out, inputs) {
@@ -38,10 +47,13 @@ function build(platform, out, inputs) {
   checkEngine()
   const app = path.join(out, 'app')
   if (fs.existsSync(app)) fail(app + ' already exists')
-  const put = (rel, data, mode = 0o644) => {
-    const to = path.join(app, rel)
+  /** Writes one file; from: another file to copy. Returns the check sum. */
+  const put = (rel, data, { mode = 0o644, from } = {}) => {
+    const to = path.join(app, rel); let sum
     fs.mkdirSync(path.dirname(to), { recursive: true })
-    fs.writeFileSync(to, data, { mode }); fs.utimesSync(to, STAMP, STAMP)
+    const file = fs.openSync(to, 'w', mode)
+    try { if (from) sum = sumOf(from, file); else fs.writeFileSync(file, data) } finally { fs.closeSync(file) }
+    fs.utimesSync(to, STAMP, STAMP); return sum
   }
   // package.json belongs to it: without one, Node.js takes the first one in a folder above the program, and a strange one there could keep the app from starting.
   for (const rel of list(path.join(ROOT, 'app'))) put(rel, fs.readFileSync(path.join(ROOT, 'app', rel)))
@@ -52,21 +64,22 @@ function build(platform, out, inputs) {
   for (const [rel, pin] of Object.entries(pins)) {
     const from = path.join(inputs, platform, pin.from)
     if (!fs.existsSync(from)) fail('the input file ' + from + ' is missing. docs/BUILD.md says where the inputs come from')
-    const data = fs.readFileSync(from)
-    if (sha256(data) !== pin.sha256) fail(pin.from + ' is not the pinned file (SHA-256 differs)')
-    put(rel, data, /\.exe$|solver\/[a-z]+$/.test(rel) ? 0o755 : 0o644)
+    if (put(rel, null, { from, mode: /\.exe$|solver\/[a-z]+$/.test(rel) ? 0o755 : 0o644 }) !== pin.sha256) fail(pin.from + ' is not the pinned file (SHA-256 differs)')
   }
-  const id = sha256(list(app).map((rel) => sha256(fs.readFileSync(path.join(app, rel))) + ' ' + rel + '\n').join('')).slice(0, 16)
+  const id = sha256(list(app).map((rel) => sumOf(path.join(app, rel)) + ' ' + rel + '\n').join('')).slice(0, 16)
   const program = (re) => { const file = Object.keys(pins).find((k) => re.test(k)); return { file, sha256: pins[file].sha256 } }
+  // what each version of the live solver has learned, the newest one first; the program checks these files at every start
+  const data = Object.entries(pins).filter(([, pin]) => pin.strategy).map(([file, pin]) => ({ version: pin.strategy, file, sha256: pin.sha256 }))
+  if (!data.length || data[0].version !== solver.version) fail('tools/inputs.json does not name the strategy file of solver ' + solver.version + ' first')
   const info = { ...IDENTITY, build: id,
-    solver: { ...solver, ...program(/mwcli/), data: program(/live540\.dat$/) },
+    solver: { ...solver, ...program(/mwcli/), data },
     study: { version: study.version, ...program(/eightmax/i) } }
   if (platform === 'windows') info.runtime = { ...NODE, ...program(/node\.exe$/) }
   put('build.json', JSON.stringify(info, null, 2) + '\n')
   return info
 }
 
-module.exports = { build, list, sha256, IDENTITY, STAMP }
+module.exports = { build, list, sha256, sumOf, IDENTITY, STAMP }
 
 if (require.main === module) {
   const args = process.argv.slice(2), at = args.indexOf('--inputs')

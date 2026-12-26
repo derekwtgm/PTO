@@ -46,15 +46,19 @@ function listFiles(dir) {
   return found
 }
 
-function readBody(req) {
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    const tooBig = () => reject(refusal(413, 'too-big', 'This request is too large. Reload the page and try again.'))
-    if (Number(req.headers['content-length']) > BODY_LIMIT) return tooBig()
+    const tooBig = () => reject(refusal(413, 'too-big', limit > BODY_LIMIT ? 'This is too much at once. Divide it, and add the parts one after the other.' : 'This request is too large. Reload the page and try again.'))
+    const gone = () => reject(refusal(400, 'gone', 'The request was not finished.')), length = Number(req.headers['content-length'])
+    req.on('error', gone); req.on('close', gone)
+    if (length > limit) {
+      // A browser that is cut off while it is still sending does not show the answer. So where long texts are expected, one that is too long may be sent to its end.
+      if (limit > BODY_LIMIT && length <= 8 * limit) req.on('end', tooBig).resume(); else tooBig()
+      return
+    }
     const parts = []
     let size = 0
-    req.on('data', (part) => { size += part.length; if (size > BODY_LIMIT) tooBig(); else parts.push(part) })
-    const gone = () => reject(refusal(400, 'gone', 'The request was not finished.'))
-    req.on('error', gone); req.on('close', gone)
+    req.on('data', (part) => { size += part.length; if (size > limit) tooBig(); else parts.push(part) })
     req.on('end', () => {
       const wrong = () => reject(refusal(400, 'bad-json', 'The program did not understand this request. Reload the page and try again.'))
       if (!size) return resolve({})
@@ -77,15 +81,16 @@ async function gaveUp(socket) {
 }
 
 /**
- * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, log, times }
+ * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, larger, log, times }
  * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }.
  * begins: the addresses of requests that begin something. They are not carried out for a page that has given up waiting.
+ * larger(address): how many bytes a request there may have when it can need more than the 16 KiB of all others, else undefined.
  * Emits 'dashboards' with the number of open streams.
  */
 class Dashboard extends EventEmitter {
   constructor(o) {
     super()
-    this.state = o.state; this.log = o.log; this.times = { ...TIMES, ...o.times }
+    this.state = o.state; this.log = o.log; this.times = { ...TIMES, ...o.times }; this.larger = o.larger || (() => undefined)
     this.expected = crypto.createHash('sha256').update('Bearer ' + o.token).digest()
     this.dir = o.dir; this.listFiles()
     this.routes = new Map(); this.begins = new Set(o.begins)
@@ -143,7 +148,7 @@ class Dashboard extends EventEmitter {
       if (!route) throw refusal(404, 'unknown', 'This page asked for something this version does not have. Reload the page.')
       if (req.method !== route.method) { res.setHeader('Allow', route.method); throw refusal(405, 'wrong-method', 'The program did not understand this request. Reload the page and try again.') }
       if (where === '/api/stream') return this.openStream(res)
-      const asked = route.method === 'POST' ? await readBody(req) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1))
+      const asked = route.method === 'POST' ? await readBody(req, this.larger(where) ?? BODY_LIMIT) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1))
       if (this.begins.has(where) && await gaveUp(req.socket)) { this.log('Not done, because the page has given up waiting for an answer: ' + where); return res.destroy() }
       const answer = await route.run(asked)
       if (answer && answer.download) {

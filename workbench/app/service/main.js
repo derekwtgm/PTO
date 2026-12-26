@@ -80,7 +80,7 @@ async function run(o) {
   const program = (file) => { const full = path.join(APP, ...file.split('/')); return full.length < 240 ? full : path.toNamespacedPath(full) }
   for (const name of ['history', 'saves', 'reports']) try { fs.mkdirSync(folder(name), { recursive: true }) } catch (e) { log('The folder "' + name + '" could not be made: ' + e.code) }
 
-  const { data } = info.solver, solver = new Solver({ exe: program(info.solver.file), sha256: info.solver.sha256, data: { file: program(data.file), sha256: data.sha256 }, build: info.solver.build, version: info.solver.version }), solverCheck = new SolverCheck(solver)
+  const solver = new Solver({ ...info.solver, exe: program(info.solver.file), data: info.solver.data.map((d) => ({ ...d, file: program(d.file) })), playing: () => playing(), log }), solverCheck = new SolverCheck(solver)
   const history = new History({ dir: folder('history'), build: info.build })
   // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
   const platformHistory = new History({ dir: folder('history'), build: info.build })
@@ -91,7 +91,7 @@ async function run(o) {
   const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, dir: folder('reports'), app, log })
   let files = o.files, hotkey = null      // hotkey: does Ctrl+Alt+F12 belong to us? The launcher tells.
   const diagnostics = new Diagnostics({ solver, solverCheck, monitor, settings, history: { get problem() { return [history.problem || platformHistory.problem, saves.problem].filter(Boolean).join(' ') || null } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
-  const platform = loadPlatform({ solver, history: platformHistory, UserError })
+  const platform = loadPlatform({ solver, history: platformHistory, UserError }), library = loadLibrary({ dir: folder('library'), solver, history, session, UserError })
 
   // ---- simulator, platform and test never play at the same time
 
@@ -117,18 +117,22 @@ async function run(o) {
 
   /** Emergency stop of everything that plays. Never refuses. */
   function halt(source) {
-    const parts = [() => session.emergency(source), () => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => solver.killAll()]
+    const parts = [() => session.emergency(source), () => platform.emergency(), () => test.cancel('The emergency stop ended the test. No report was saved.'), () => { ended(library.halt()) }, () => solver.killAll()]
     for (const stop of parts) try { stop() } catch (e) { log('A part did not stop cleanly: ' + (e && e.stack || e)) }
   }
 
+  /** A part that needs a moment to end. A failure is told in the log, it must not stop anything else. */
+  const ended = (work) => Promise.resolve(work).catch((e) => log('A part did not end cleanly: ' + (e && e.stack || e)))
+
   // ---- the dashboard
 
+  const libraryView = () => { try { return library.view() } catch (e) { log('The view of the study library failed: ' + (e && e.stack || e)); return NO_LIBRARY } }
   let rev = Date.now()                 // goes on rising after a restart of the service, so an open page never takes a new state for an old one
   function state() {
     const view = session.view(), waits = test.running ? TESTING : platformOn() ? CONNECTED : null      // why the simulator cannot start or go on now
     if (waits) Object.assign(view.session.can, { start: false, resume: false })
     return { v: 1, rev: ++rev, time: Date.now(), app: { ...app, launcher: o.launcher, hotkey }, session: { ...view.session, waits }, solver: solver.status(), performance: monitor.view(), tables: view.tables,
-      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), settings: settings.view(), saves: saves.count }
+      platform: platformView(), check: test.view(), diagnostics: diagnostics.view(), files, study: study.view(), library: libraryView(), settings: settings.view(), saves: saves.count }
   }
 
   /** What only the launcher can do: open folders, check files, end the app. */
@@ -181,6 +185,7 @@ async function run(o) {
   const today = () => stamp(Date.now()).slice(0, 16).replace(/\D/g, '-')
   const download = (name, type, data) => ({ download: { name, type: type + '; charset=utf-8', data } })
   const routes = {
+    ...library.routes,                   // all of them begin with /api/library, so none can take the place of one of these
     'POST /api/session/start': ({ config }) => {
       onlyOne('session')
       const wanted = validateConfig(settingsIn(config))
@@ -199,6 +204,7 @@ async function run(o) {
       session.act({ ...turn(at), type, amount: whole(amount, 0, MANY) })
     },
     'POST /api/table/hint': (at) => session.hint(turn(at)),
+    'GET /api/table/habits': (query) => session.habits(number(query, 'table', 1, TABLES)),
     'GET /api/saves': async () => ({ saves: await saves.list() }),
     'POST /api/save/continue': async ({ id }) => {
       const saved = await saves.open(saveId(id))
@@ -249,8 +255,11 @@ async function run(o) {
     'POST /api/settings': ({ showCards }) => { if (typeof showCards !== 'boolean') throw refusal(400, 'bad-request', 'The program did not understand this setting. Reload the page and try again.'); settings.update({ showCards }); changed() },
     'POST /api/exit': () => ask('exit'),
   }
-  const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'platform/test', 'platform/connect'].map((x) => '/api/' + x)
-  const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, log })
+  const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'platform/test', 'platform/connect',
+    ...['answer', 'node', 'compare', 'review', 'chart', 'import', 'training/start', 'training/answer', 'training/skip'].map((x) => 'library/' + x)].map((x) => '/api/' + x)
+  // A situation with ranges for eight players needs more room than a click; a text of 4 MB with hands is longer in a request, because every line break takes two signs there.
+  const larger = (where) => where === '/api/library/import' ? 8 * 1024 * 1024 : where.startsWith('/api/library/') ? 64 * 1024 : undefined
+  const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, larger, log })
 
   // ---- the launcher
 
@@ -266,13 +275,13 @@ async function run(o) {
     }, Math.max(0, STATUS_GAP_MS - (performance.now() - toldAt)))
   }
   function changed() { dashboard.push(); tell() }
-  for (const part of [session, settings, saves, study, test, diagnostics, platform]) if (part.on) part.on('change', changed)
+  for (const part of [session, settings, saves, study, test, diagnostics, platform, library]) if (part.on) part.on('change', changed)
   // A game is saved now and then while its tables play, and at once when they stop doing so for any reason. The last hand can be told after that.
   session.on('hand', () => { saves.touch(); if (!session.playing) saves.flush() })
   session.on('change', () => { if (!session.playing) saves.flush() })
   monitor.on('sample', () => dashboard.push())
   // The solver is gone, although the launcher had found its file: that is no longer true, so it looks again, once each time.
-  const ours = [info.solver.file, data.file].map((file) => 'app/' + file)
+  const ours = [info.solver, ...info.solver.data].map(({ file }) => 'app/' + file)
   let looked = false, unsure = 0      // unsure: so many answers of the launcher came after which the solver was not looked at yet
   function lookAgain() {
     if (unsure) return
@@ -307,7 +316,7 @@ async function run(o) {
     log('Closing: ' + why)
     const late = setTimeout(() => leave(code), CLOSE_MS), work = []
     clearInterval(watch); clearTimeout(telling)
-    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => solver.killAll(),
+    const steps = [() => { if (session.view().session.can.stop) session.stop('exit', 'The program was closed.') }, () => work.push(platform.disconnect('The program was closed.')), () => test.cancel(), () => work.push(ended(library.close())), () => solver.killAll(),
       () => work.push(study.stop()), () => monitor.stop(), () => dashboard.close(), () => work.push(saves.flush()), () => work.push(history.flush(), platformHistory.flush()), () => work.push(settings.flush())]
     for (const step of steps) try { step() } catch (e) { log('Closing a part failed: ' + (e && e.stack || e)) }
     await Promise.allSettled(work)
@@ -317,7 +326,7 @@ async function run(o) {
   service = {
     halt, close,
     /** After a crash: ends the other programs and saves what can be saved. */
-    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([saves.flush(), history.flush(), platformHistory.flush(), settings.flush()]) },
+    abandon() { study.stop(); monitor.stop(); return Promise.allSettled([saves.flush(), history.flush(), platformHistory.flush(), settings.flush(), library.close()]) },
     files(result) {
       const news = result.state === 'done' && !(files && files.state === 'done' && files.at === result.at)
       files = result; changed()
@@ -359,6 +368,15 @@ function loadPlatform({ solver, history, UserError }) {
     const refuse = async () => { throw new UserError('platform-broken', NO_PLATFORM.text) }
     return { playing: false, view: () => NO_PLATFORM, test: refuse, connect: refuse, disconnect() {}, emergency() {} }
   }
+}
+
+const NO_LIBRARY = { hands: 0, rev: 0, job: null, last: null, problem: 'The study library could not be loaded. Press "Repair files". The tables still work.' }
+
+/** The study library is a part of its own (docs/design-6.14.md 3). Without it, or when it is damaged, everything else works. */
+function loadLibrary(o) {
+  const dir = path.join(__dirname, 'library'), none = { routes: {}, view: () => null, halt() {}, close() {} }
+  if (!fs.existsSync(dir)) return none
+  try { return require(path.join(dir, 'index.js')).createLibrary({ ...o, log }) } catch (e) { log('The study library could not be loaded: ' + (e && e.stack || e)); return { ...none, view: () => NO_LIBRARY } }
 }
 
 // ------------------------------------------------------------------ start

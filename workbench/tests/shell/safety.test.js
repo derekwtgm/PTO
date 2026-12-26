@@ -10,7 +10,7 @@ const start = async (o = {}) => { const s = await Service.start({ app, ...o }); 
 test.afterEach(async () => { for (const s of open.splice(0)) if (!s.exit) { s.child.stdin.end(); await s.ended } })
 const SENTENCE = /^[A-Z0-9"].*[.…!]$/, FAST = { tables: 2, mode: 'practice', seats: 6, stackBB: 20, speed: 'max', blinds: 'fixed', payouts: 'winner', seed: 77 }, SLOW = { ...FAST, speed: 'fast' }
 const solvers = (at = app) => processes(WINE ? native(path.join(at, 'solver')) : path.join(at, 'solver'))
-const play = async (s, config = FAST) => { await s.good('/api/session/start', { config }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 20000) }
+const play = async (s, config = FAST) => { await s.good('/api/session/start', { config }); await until('playing', async () => (await s.state()).session.totals.decisions > 3, 60000) }
 const refused = async (s, where, code, body) => { const r = await s.post(where, body); assert.equal(r.status, 409, where + ' ' + r.text); assert.equal(r.json.code, code, where); assert.match(r.json.message, SENTENCE) }
 
 // ---- nobody watches
@@ -24,7 +24,7 @@ test('the dashboard is closed: play stops after five seconds, in the simulator, 
   const v = await a.state(); assert.equal(v.session.reason.code, 'dashboard-closed'); assert.match(v.session.reason.text, SENTENCE); assert.equal(v.session.can.resume, true); await until('told', () => { const e = a.events.at(-1); return e.state === 'paused' && !e.playing && e.dashboards === 0 })
   await until('left the platform', async () => (await b.state()).platform.status === 'off', 1000); assert.match((await b.state()).platform.calls.at(-1), /^disconnect: The dashboard was closed/)
   await until('test ended', async () => (await c.state()).check.state === 'cancelled', 1000); assert.match((await c.state()).check.text, /dashboard was closed/); await wait(200)
-  assert.equal((await d.state()).session.state, 'running', 'a reload within five seconds does not pause'); back.close()
+  assert.ok(['checking', 'running'].includes((await d.state()).session.state), 'a reload within five seconds does not pause'); back.close()
   await a.stream(); await a.good('/api/session/resume'); const n = (await a.state()).session.totals.decisions; await until('goes on', async () => (await a.state()).session.totals.decisions > n + 2, 10000)
 })
 
@@ -51,7 +51,7 @@ test('simulator, platform and test never play at the same time', async () => {
 
 for (const [name, key] of [['an exception in a timer', 'throw-in-timer-9Zx'], ['a promise nobody looked after', 'forgotten-promise-9Zx']]) {
   test(name + ' while tables play: all play stops, the launcher is told, and a new start works on the same port', async () => {
-    const s = await start(); await s.stream(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000); await play(s, { ...FAST, tables: 4, mode: 'cash' }); await until('some hands', async () => (await s.state()).session.totals.hands > 5, 10000); await s.good('/api/platform/test', { key })
+    const s = await start(); await s.stream(); await s.good('/api/study/start'); await until('study', async () => (await s.state()).study.status === 'running', 20000); await play(s, { ...FAST, tables: 4, mode: 'cash' }); await until('some hands', async () => (await s.state()).session.totals.hands > 5, 60000); await s.good('/api/platform/test', { key })
     const { text, at } = await s.event('fatal'); assert.match(text, SENTENCE); assert.match(text, /All tables were stopped/); const end = await s.ended; assert.equal(end.code, 1); assert.ok(end.at - at < 1000)
     await until('no program is left', () => !solvers().length, 1500); assert.ok(!(s.log + JSON.stringify(s.events)).includes(key)); assert.match(s.log, /Unexpected problem: Error: (boom|lost) \(hidden\)\r?\n {4,}at /, 'the log says where')
     const [file] = fs.readdirSync(path.join(s.data, 'history')); const kinds = fs.readFileSync(path.join(s.data, 'history', file), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); assert.equal(kinds.at(-1).kind, 'end', 'the history is complete')

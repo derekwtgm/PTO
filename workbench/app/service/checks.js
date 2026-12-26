@@ -162,8 +162,8 @@ class Diagnostics extends EventEmitter {
   }
 
   settingsNow() {
-    const { problem } = this.o.settings
-    return problem ? { status: 'warn', ...problem } : { status: 'ok', text: 'Your settings are saved.' }
+    const { problem, notice } = this.o.settings
+    return problem ? { status: 'warn', ...problem } : { status: 'ok', text: 'Your settings are saved.' + (notice ? ' ' + notice : '') }
   }
 }
 

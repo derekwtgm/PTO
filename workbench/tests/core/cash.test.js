@@ -57,6 +57,21 @@ test('more chips than the old way of deciding can calculate with: from then on t
   }
 })
 
+/** A saved cash game in which every player has this many chips. */
+const rich = (saved, chips) => ({ ...saved, cash: { ...saved.cash, stacks: new Array(8).fill(chips), rakeTotal: 0, accounts: saved.cash.accounts.map((a) => ({ ...a, rebuy: chips - a.buyIn, rebuys: 1 })) } })
+test('more chips than any solver can calculate with: everybody starts again with the chips of the beginning', async () => {
+  for (const solver of ['5.41', '5.40', '5.39']) {
+    const config = { mode: 'cash', seats: 8, stackBB: 100, solver }, luck = new Luck(5), first = game(config); hand(first, luck); const saved = first.save()
+    const g = game(config, { saved: rich(saved, 125000000) }); g.deal(); assert.equal(sum(g.t.players.map((p) => p.stack + p.total)), 1e9, 'a thousand million chips are still possible')
+    const h = game(config, { saved: rich(saved, 125000001) }), known = JSON.stringify(h.habits); assert.equal(h.deal(), 'full'); assert.deepEqual([h.playing, h.handNo, h.round], [false, 1, 1]); assert.equal(JSON.stringify(h.habits), known)
+    assert.equal(h.deal(), 'dealt'); assert.deepEqual([h.playing, h.handNo, sum(h.t.players.map((p) => p.stack + p.total))], [true, 2, 80000]); assert.ok(h.view().cash.seats.every((s) => s.boughtIn === 10000))
+  }
+  // the same in a game that goes on: the page is told, and nothing is refused or held
+  const one = session(); one.s.start({ ...MAX, mode: 'cash', tables: 1, refill: 'always' }); await until(() => one.history.hands.length); one.s.stop(); const saved = JSON.parse(JSON.stringify(one.s.saved())); Object.assign(saved.tables[0], rich(saved.tables[0], 125000001))
+  const two = session(); two.s.start(saved.config, saved); await until(() => two.history.hands.length > 1); two.s.stop(); const told = two.history.events.filter((e) => e.code === 'chips'); assert.equal(told.length, 1); assert.match(told[0].text, /^All players start again with the chips they had at the beginning/); assert.equal(two.s.view().session.totals.refused, 0)
+  assert.equal(sum(two.history.hands[0].players.map((p) => p.before)), 8 * 2500)
+})
+
 // what is changed, and who notices it: the rule check sees every chip at the table, the accounts what everybody has bought in
 const { CashSession } = require('../../app/engine/sim-cash.js')
 for (const [what, damage, why] of [['a chip of the rake', (x) => { x.t.rakeTotal++ }, /./], ['a chip that nobody bought', (x) => { x.accounts[0].buyIn++ }, /do not match what was bought in and won/]]) test('accounts that do not balance hold the table: ' + what, async () => {

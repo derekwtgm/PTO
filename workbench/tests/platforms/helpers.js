@@ -7,7 +7,7 @@ const BUILD = '5405405405405405'                        // made up; that of the 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; return Math.imul(h, 2246822519) >>> 0 }
 const add = (list) => list.reduce((a, b) => a + b, 0)
 
-// ---- the two kinds of questions, read as strictly as the real program does it
+// ---- the three kinds of questions, read as strictly as the real program does it
 
 const no = (why) => { throw Object.assign(new Error('The solver refused the input: ' + why), { code: 'refused-input' }) }
 const numbers = (line) => { const n = line.split(' ').map(Number); if (n.some((x) => !Number.isSafeInteger(x))) no('not a whole number'); return n }
@@ -26,7 +26,7 @@ function parse539(line) {
   if (folded || stack <= 0 || rows.filter((r) => !r[3]).length < 2) no('nothing to decide')
   if (minimum && (stack + bet <= target || !rows.some((r, i) => i !== seat && !r[3] && r[0] > 0))) no('nobody can be raised')
   if (n.slice(at + 32, at + 41).join() !== '1,0,0,0,0,0,0,0,0') no('prizes')
-  return { old: true, id, seat, target, minimum, hero, board, rows }
+  return { version: '5.39', id, seat, target, minimum, hero, board, rows }
 }
 
 /**
@@ -81,11 +81,21 @@ function parse540(line) {
   }
   if (who !== seat) no('another player has to act')
   if (board.length !== [0, 3, 4, 5][round]) no('the board does not fit the betting round')
-  return { old: false, id, roll, seed, sb, bb, ante, dealer, chips, steps, seat, target: level, minimum: mayRaise(seat) ? Math.min(level + step, left[seat] + bet[seat]) : 0, hero, board, rows: all.map((i) => [left[i], bet[i], put[i], out[i] ? 1 : 0]) }
+  return { version: '5.40', id, roll, seed, sb, bb, ante, dealer, chips, steps, seat, target: level, minimum: mayRaise(seat) ? Math.min(level + step, left[seat] + bet[seat]) : 0, hero, board, rows: all.map((i) => [left[i], bet[i], put[i], out[i] ? 1 : 0]) }
 }
 
-/** question: { wire, old } as the solver gets it. */
-const parse = ({ wire, old }) => (old ? parse539 : parse540)(wire)
+/**
+ * The line for "mwcli --live541": sections with a name and the count of their numbers. Here there is only one of them, the hand: chips count, and
+ * nobody knows anything about the other players. Its numbers are those of 5.40 without the prizes and the question about one more bet.
+ */
+function parse541(line) {
+  const [name, count, ...rest] = line.split(' '); if (name !== 'hand') no('a section that has no place here: ' + name)
+  const n = numbers(rest.join(' ')), at = 23 + n[22]; if (n.length !== Number(count) || !(at >= 23 && at < n.length)) no('length')
+  return { ...parse540([...n.slice(0, at), ...new Array(9).fill(0), ...n.slice(at)].join(' ')), version: '5.41' }
+}
+
+/** question: { wire, version } as the solver gets it. */
+const parse = ({ wire, version }) => ({ '5.41': parse541, '5.40': parse540, '5.39': parse539 })[version](wire)
 
 const STEP = { fold: 0, check: 1, call: 1, raise: 2 }
 /** What has happened in a hand, from the dealer on and without the empty seats: which number a seat has does not matter. */
@@ -94,17 +104,17 @@ const told = ({ sb, bb, ante, dealer, chips, actions, steps = actions.map((a) =>
 // ---- the answers
 
 /**
- * An answer as the real solver gives it. Everything in it depends only on the situation, except which choice is taken in the new
- * way: that is up to the roll. There the list can also have a raise that is more than anybody could answer.
+ * An answer as the real solver gives it. Everything in it depends only on the situation, except which choice is taken by 5.41 and 5.40: that is up to
+ * the roll. In the list of 5.40 there can also be a raise that is more than anybody could answer.
  */
 function brain(question) {
   const q = parse(question), [stack, bet] = q.rows[q.seat], call = Math.min(stack, q.target - bet), choices = call > 0 ? [['fold', 0], ['call', 0]] : [['check', 0]]
   const pot = q.rows.reduce((n, r) => n + r[2], 0) + call, most = stack + bet, cap = Math.min(most, Math.max(q.minimum, ...q.rows.filter((r, i) => i !== q.seat && !r[3]).map((r) => r[0] + r[1])))
-  const h = hash(question.wire.split(' ').slice(q.old ? 1 : 3).join(' ')), pick = (k, n) => hash(h + ' ' + k) % n
-  const raises = !q.minimum ? [] : [q.minimum, ...(q.old ? [pot / 3, pot / 2, pot] : [pot / 2, pot]).map((x) => q.target + Math.floor(x)), cap].map((x) => Math.min(cap, Math.max(q.minimum, x)))
-  for (const to of new Set(!q.old && raises.length && h % 3 === 0 ? [...raises.slice(0, -1), most] : raises)) choices.push(['raise', to])
+  const old = q.version === '5.39', newest = q.version === '5.41', h = hash(question.wire.split(' ').slice({ '5.41': 5, '5.40': 3, '5.39': 1 }[q.version]).join(' ')), pick = (k, n) => hash(h + ' ' + k) % n
+  const raises = !q.minimum ? [] : [q.minimum, ...{ '5.41': [pot / 5, pot / 3, pot / 2, pot, 1.5 * pot, 2 * pot], '5.40': [pot / 2, pot], '5.39': [pot / 3, pot / 2, pot] }[q.version].map((x) => q.target + Math.floor(x)), cap].map((x) => Math.min(cap, Math.max(q.minimum, x)))
+  for (const to of new Set(q.version === '5.40' && raises.length && h % 3 === 0 ? [...raises.slice(0, -1), most] : raises)) choices.push(['raise', to])
   const reply = { build: BUILD, id: q.id, se: 0.5, ms: 41.5, utility: 'chips' }
-  if (q.old) {
+  if (old) {
     const roll = h % 100, best = choices.length > 2 && roll < 34 ? (call > 0 ? 2 : 1) + (h >>> 8) % (choices.length - (call > 0 ? 2 : 1)) : call > 0 && roll < 48 ? 0 : call > 0 ? 1 : 0
     const exact = q.board.length === 5 && q.rows.filter((r) => !r[3]).length === 2, extended = !exact && h % 7 === 0
     return { ...reply, type: choices[best][0], amount: choices[best][1], samples: exact ? 990 : extended ? 32768 : 16384, continueEV: 1.5, se: exact ? 0 : 0.5, exact, extended, choices: choices.map(([type, amount], i) => ({ type, amount, value: i === best ? 50 : i - 10 })) }
@@ -112,30 +122,39 @@ function brain(question) {
   const weight = choices.map(([type], i) => pick(i, 4) * (type === 'fold' || type === 'raise' ? 1 : 6)), share = weight.map((x) => Math.floor(1000 * x / Math.max(1, add(weight)))), extended = choices.length > 1 && h % 7 === 0
   share[weight.indexOf(Math.max(...weight))] += 1000 - add(share)
   let left = q.roll; const taken = share.findIndex((x) => (left -= x) < 0)
+  if (newest) {
+    const two = q.rows.filter((r) => !r[3]).length === 2, method = choices.length < 2 ? 'learned' : two && !q.minimum && call > 0 && q.board.length < 5 ? 'exact' : two && q.board.length === 5 ? 'solved' : 'played', played = method === 'played'
+    return { ...reply, mode: '5.41', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, method, samples: played ? 1024 * 2 ** (h % 5) : method === 'solved' ? 120 : 0, se: played ? 0.5 : 0, gap: method === 'solved' ? 0.0026 : 0, learned: h % 11 > 0, unknown: 0.125, adapted: [],
+      choices: choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, se: played && type !== 'fold' ? 0.5 : 0, share: share[i], learned: type === 'raise' ? pick('learned' + i, 200) : 400 })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
+  }
   return { ...reply, mode: '5.40', type: choices[taken][0], amount: choices[taken][1], roll: q.roll, samples: choices.length < 2 ? 0 : extended ? 16384 : 4096, extended, close: extended && h % 3 > 0, learned: h % 11 > 0,
     choices: choices.map(([type, amount], i) => ({ type, amount, value: type === 'fold' ? 0 : pick('value' + i, 1000) / 10 - 40, share: share[i] })), assumed: q.rows.map((r, i) => r[3] || i === q.seat ? -1 : pick('hands' + i, 1001)) }
 }
 
-/** An answer of the solver with exactly this action: the best one in the old way, and in the new way the one that every roll picks. */
+/** An answer of the solver with exactly this action: the best one for 5.39, and for the others the one that every roll picks. */
 const answer = (type, amount = 0) => (good) => {
+  if (good.mode === '5.41') {
+    const choices = [...good.choices.filter((c) => c.type !== type || c.amount !== amount).map((c, i) => ({ ...c, value: -i, share: 0 })), { type, amount, value: 10, se: 0.5, share: 1000, learned: 400 }]
+    return { ...good, type, amount, choices, gap: 0, ...(choices.length < 2 ? { method: 'learned', samples: 0 } : { method: 'played', samples: 1024 }) }
+  }
   const fresh = good.mode === '5.40', choices = good.choices.filter((c) => c.type !== type || c.amount !== amount).map((c, i) => ({ ...c, value: -i, ...(fresh ? { share: 0 } : {}) }))
   choices.push({ type, amount, value: 10, ...(fresh ? { share: 1000 } : {}) })
   return { ...good, type, amount, choices, ...(fresh ? { samples: choices.length < 2 ? 0 : good.extended ? 16384 : 4096 } : {}) }
 }
 
 /**
- * Stands in for the Solver class. behave(question, number) says what happens: nothing special, or { reply(good) -> answer,
+ * Stands in for the Solver class. behave(what the question says, number) says what happens: nothing special, or { reply(good) -> answer,
  * error: code, never: true, wait: ms, then() -> called right before the answer }. asked: every question; refused: why some of them
  * could not be calculated.
  */
 class FakeSolver {
   constructor(behave = () => ({})) { this.behave = behave; this.asked = []; this.refused = []; this.open = new Set(); this.state = 'ready' }
-  status() { return { status: this.state, text: this.state === 'ready' ? 'Ready, EightMax 5.40' : 'The solver program is missing. Open "Check & repair" and choose "Repair files".', version: '5.40', build: BUILD } }
-  decide({ id, wire, old = false, signal, deadline }) {
+  status() { return { status: this.state, text: this.state === 'ready' ? 'Ready, EightMax 5.41' : 'The solver program is missing. Open "Check & repair" and choose "Repair files".', version: '5.41', build: BUILD, study: 0 } }
+  decide({ id, wire, version, signal, deadline }) {
     const fail = (code, message = 'The solver: ' + code) => Object.assign(new Error(message), { name: 'SolverError', code })
     if (this.state !== 'ready') return Promise.reject(fail(this.state, this.status().text))
     assert.ok(Number.isFinite(deadline), 'a question needs a deadline')
-    const question = { wire, old, deadline }
+    const question = { wire, version, deadline }
     this.asked.push(question)
     let q
     try { q = parse(question) } catch (e) { this.refused.push(e.message); return Promise.reject(fail(e.code, e.message)) }
@@ -201,7 +220,7 @@ const say = {
   joined: () => ({ type: 'table_joined', table_id: 't-1', seat: 4 }),
   start: () => ({ type: 'hand_start', hand_id: 'h-1', seat: 4, dealer_seat: 1, blinds: { small_blind: 10, big_blind: 20 } }),
   // The same start with a riddle: an ante is announced, and nobody has paid it. The chips on the table are the same, but nobody
-  // can tell the story of this hand. So all of it is decided in the old way.
+  // can tell the story of this hand. So all of it is decided by 5.39.
   riddle: () => ({ ...say.start(), blinds: { small_blind: 10, big_blind: 20, ante: 5 } }),
   state: () => ({ type: 'table_state', hand_id: 'h-1', table_id: 't-1', street: 'preflop', pot: 30, board: [], actor_seat: 4, hero: { seat: 4, hole_cards: ['As', 'Kh'] },
     players: [1, 2, 3, 4, 5, 6].map((seat) => ({ seat, stack: seat === 2 ? 1990 : seat === 3 ? 1980 : 2000, bet: seat === 2 ? 10 : seat === 3 ? 20 : 0, in_hand: true, folded: false })) }),

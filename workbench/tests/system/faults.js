@@ -4,7 +4,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const SRC = path.resolve(__dirname, '../..'), option = (name, otherwise) => { const i = process.argv.indexOf('--' + name); return i < 0 ? otherwise : process.argv[i + 1] }
 const only = option('only', null), parallel = Number(option('parallel', 2)), out = option('out', null)
-const FILES = ['errors', 'config', 'decision', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
+const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
 
 // [file, original text, broken text, tests that should notice]
 const FAULTS = [
@@ -17,7 +17,7 @@ const FAULTS = [
  ['table.js', "if (t.actor !== ticket.seat) no(", "if (false) no(", 'table'],
  ['table.js', "this.handNo !== ticket.hand || ", "", 'table'],
  ['table.js', "t.revision !== ticket.revision || ", "", 'table'],
- ['table.js', " || this.question(ticket.id, { old: ticket.old }).wire !== ticket.wire) no('stale'", ") no('stale'", 'table'],
+ ['table.js', " || this.question(q.id, q).wire !== ticket.wire) no('stale'", ") no('stale'", 'table'],
  ['table.js', "expires: mine ? Infinity : turnStarted + LIMIT_MS", "expires: mine ? Infinity : turnStarted + 2 * LIMIT_MS", 'table'],
  // the action is confirmed by the table and by the second calculation
  ['table.js', "note.message !== said || ", "", 'table'],
@@ -42,7 +42,7 @@ const FAULTS = [
  ['table.js', "straddle: cash && c.straddle ? 2 * blinds.bb : 0, rake:", "straddle: 0, rake:", 'table table-kinds cash'],
  ['table.js', "rake: cash ? Math.round(c.rake * 10) : 0", "rake: 0", 'decision'],
  ['table.js', "bigBlindAnte: this.t.anteType === 'big-blind'", "bigBlindAnte: false", 'table table-kinds cash'],
- ['table.js', "(p.stack > 0 && this.config.refill !== 'always')", "(p.stack > 0)", 'table table-kinds cash'],
+ ['table.js', "p.stack > 0 && this.config.refill !== 'always' ? p.stack", "p.stack > 0 ? p.stack", 'table table-kinds cash'],
  ['table.js', "structure.levels[0].ante = chips; if (levelIndex === 0) t.blinds = { ...t.blinds, ante: chips }", "structure.levels[0].ante = chips", 'table table-kinds cash'],
  // the seat of the user
  ['table.js', "const hidden = (p, i) => this.you !== null && i !== this.you &&", "const hidden = (p, i) => false &&", 'table table-kinds cash session your-seat your-seat-secret'],
@@ -64,7 +64,7 @@ const FAULTS = [
  ['decision.js', "if (own.find((x) => (left -= x.share) < 0) !== chosen)", "if (false)", 'decision'],
  ['decision.js', "if (extra.length > 1 || extra.some((x) => x.also !== true || x.share !== 0 || !asked(x)))", "if (false)", 'decision'],
  ['decision.js', "if (also && !reply.choices.some(asked))", "if (false)", 'decision'],
- ['decision.js', "c.rows[seat][3] || seat === c.seat ? permille !== -1 :", "false ? permille !== -1 :", 'decision'],
+ ['decision.js', "if (nobody || c.rows[seat][3] || seat === c.seat ? x !== -1 : !permille(x))", "if (!permille(x) && x !== -1)", 'decision'],
  ['decision.js', "if (!supported)", "if (false)", 'decision'],
  ['decision.js', "if (why) refuse(", "if (false) refuse(", 'decision'],
  ['decision.js', "if (seen.has(key)) bad(", "if (false) bad(", 'decision'],
@@ -75,8 +75,8 @@ const FAULTS = [
  ['decision.js', "if (reply.utility !== (prizes[0] > 0 ? 'ICM' : 'chips'))", "if (false)", 'decision'],
  ['decision.js', "hero: t.players[t.actor].cards.slice()", "hero: t.players[(t.actor + 1) % t.players.length].cards.slice()", 'decision'],
  ['decision.js', "exact = c.board.length === 5 && live === 2", "exact = false", 'decision'],
- ['decision.js', "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true", "close: false", 'table decision'],
- ['decision.js', "close: (reply.mode === '5.40' ? reply.close : reply.extended) === true", "close: reply.extended === true", 'table decision'],
+ ['decision.js', "decided(reply, c, chosen, reply.close)", "decided(reply, c, chosen, false)", 'table decision'],
+ ['decision.js', "decided(reply, c, chosen, reply.close)", "decided(reply, c, chosen, reply.extended)", 'table decision'],
  ['decision.js', "if (reply.close && !reply.extended)", "if (false)", 'decision'],
  // the session: pause, stop, hold, opening step by step
  ['session.js', "    if (abort.signal.aborted || run.over || !this.playing || t.held) return\n", "", 'session'],
@@ -86,7 +86,7 @@ const FAULTS = [
  ['session.js', "    this.#solver.killAll()\n", "", 'session'],
  ['session.js', "if (this.#state === 'emergency') throw new UserError('emergency'", "if (false) throw new UserError('emergency'", 'session'],
  ['session.js', "if (this.#state === 'checking') return this.pause('check-failed'", "if (false) return this.pause('check-failed'", 'session'],
- ['session.js', "if (code === 'missing' || code === 'blocked' || code === 'not-ready') return", "if (false) return", 'session'],
+ ['session.js', "if (GONE.includes(code)) return", "if (false) return", 'session'],
  ['session.js', "t.stats.hands >= 1 || (run.step > 0 && t.stats.decisions >= 2)", "t.stats.decisions >= 2", 'session'],
  ['session.js', "if (!run.tables.every((t) => t.step !== run.step || this.#stepDone(run, t))) return", "", 'session'],
  ['session.js', "t.renew ||= renew", "t.renew ||= false", 'session'],
@@ -109,15 +109,51 @@ const FAULTS = [
  ['solver.js', "if (!job.child || job.reaper || ", "if (!job.child || ", 'solver'],
  ['solver.js', "if (!job.test) job.fail", "job.fail", 'solver'],
  ['solver.js', "job.child.kill('SIGKILL')", "job.child.kill()", 'solver'],
- ['solver.js', "this.#active.size < this.slots", "true", 'solver'],
- ['solver.js', "if (out.length > MAX_REPLY) job.fail", "if (false) job.fail", 'solver'],
- ['solver.js', "Math.abs(tie.value('call') - 40) < 1e-9", "true", 'solver'],
- ['solver.js', "Math.abs(old.continueEV - 40) < 1e-9", "true", 'solver'],
- ['solver.js', "open.learned === true", "true", 'solver'],
+ ['solver.js', "active.size < this.#room(lane)", "true", 'solver'],
+ ['solver.js', "if (out.length > job.most) job.fail", "if (false) job.fail", 'solver'],
+ ['solver.js', "Math.abs(value('call') - 40) < 1e-9", "true", 'solver'],
+ ['solver.js', "Math.abs(x.continueEV - 40) < 1e-9", "true", 'solver'],
+ ['solver.js', "x.samples >= 4096 && x.learned === true", "x.samples >= 4096", 'solver'],
  ['solver.js', "!== sha256) return no(", "=== 'x') return no(", 'solver'],
  ['solver.js', "else if (code !== 0) job.fail", "else if (false) job.fail", 'solver'],
- ['solver.js', "else if (code === 4 && !job.old) {", "else if (false) {", 'solver'],
+ ['solver.js', "else if (code === 4) {", "else if (false) {", 'solver'],
+ // solver 5.41: its answer says what was asked, and how it was calculated
+ ['decision.js', "if (reply.mode !== '5.41' || reply.roll !== luck.roll)", "if (false)", 'newest'],
+ ['decision.js', "if (!fits || (method !== 'solved' && gap !== 0)", "if ((method !== 'solved' && gap !== 0)", 'newest'],
+ ['decision.js', "method === 'solved' ? two && c.board.length === 5 &&", "method === 'solved' ?", 'newest'],
+ ['decision.js', "reply.samples <= MOST_SAMPLES[effort]", "true", 'newest'],
+ ['decision.js', "trust && !style && seen[seat] && assumed.some((x) => x.seat === seat)", "true", 'newest'],
+ ['decision.js', "if (won ? !(Number.isFinite(reply.risk) && reply.risk > 0.999) : reply.risk !== undefined)", "if (false)", 'newest'],
+ ['decision.js', "if (!choices.every((x) => permille(x.learned) && Number.isFinite(x.se) && x.se >= 0))", "if (false)", 'newest'],
+ ['decision.js', "return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount", "return amount", 'newest'],
+ ['decision.js', "own.filter((x) => x.share >= 250).length > 1", "false", 'newest'],
+ // what is known about the players
+ ['decision.js', "x && seat !== own ? [['seen'", "x ? [['seen'", 'newest'],
+ ['decision.js', "!now.every(isInt) || now[0] !== hands * 1000 || ", "", 'habits'],
+ ['decision.js', "if (reply.build !== build || reply.id !== id || reply.mode !== 'read541')", "if (false)", 'habits'],
+ ['decision.js', "reply.seats.map((x) => x?.seat).join() !== players.join()", "false", 'habits'],
+ ['table.js', "this.#trust && this.#adjusts() ? {", "this.#trust ? {", 'habits newest'],
+ ['table.js', "this.habits.hands++; this.habits.unread = null }", "this.habits.unread = null }", 'habits'],
+ ['table.js', "shown: this.result.showdown ? t.players.flatMap((p, seat) => p.folded || !p.cards.length ?", "shown: true ? t.players.flatMap((p, seat) => !p.cards.length ?", 'habits'],
+ ['table.js', "...(this.you !== null && this.habits ? { seen: this.#seenNow() } : {})", "", 'habits'],
+ ['table.js', "if (this.habits && saved.habits !== undefined) this.#remember(saved.habits)", "", 'saved-games'],
+ ['table.js', "[2, 'twice the pot']", "[3, 'twice the pot']", 'table-kinds'],
+ ['session.js', "    if (t.game.habits?.unread) return this.#getToKnow(run, t)\n", "", 'habits'],
+ ['session.js', "      if (abort.signal.aborted) return                  // asked again when play goes on\n", "", 'habits'],
+ ['session.js', "      g.unlearned(); this.#history.event(", "      this.#history.event(", 'habits'],
+ ['session.js', "if (!abort.signal.aborted) t.saved = g.save()", "", 'habits'],
+ // the versions, and the two lanes of the solver
+ ['versions.js', "chips > VERSIONS[version].mostChips ? '5.40' : version", "version", 'versions table-kinds cash'],
+ ['versions.js', "version === '5.39' ? '5.40' : version", "version", 'versions your-seat'],
+ ['solver.js', "this.playing() ? 1 : Math.max(1, Math.floor(this.slots / 2))", "Math.max(1, Math.floor(this.slots / 2))", 'solver'],
+ ['solver.js', "if (lane === 'play') this.#makeRoom(); ", "", 'solver'],
+ ['solver.js', "for (const { waiting, active } of Object.values(this.#lanes)) for", "for (const { waiting, active } of [this.#lanes.play]) for", 'solver'],
+ ['solver.js', "if (job.again && code !== 0 && !job.done) waiting.unshift(job)\n      else if", "if", 'solver'],
  // the settings of a game
+ ['config.js', "if (c.mode !== 'practice') no('A stage", "if (false) no('A stage", 'config'],
+ ['config.js', "(c.solver !== '5.41' && (c.you || who.includes('solver')))", "false", 'config'],
+ ['config.js', "c.players.length !== c.seats || ", "", 'config'],
+ ['config.js', "if (clean.prizes.some((x, i) => i > 0 && x > clean.prizes[i - 1])) no(", "if (false) no(", 'config'],
  ['config.js', "if (Math.abs(c.prizes.reduce((a, b) => a + b, 0) - 100) > 0.001) no(", "if (false) no(", 'config'],
  ['config.js', "if (before && (bb < before.bb || sb < before.sb)) no(", "if (false) no(", 'config'],
  ['config.js', "if (c.mode === 'cash' && c.ante === 'big') no(", "if (false) no(", 'config'],

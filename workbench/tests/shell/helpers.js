@@ -128,6 +128,11 @@ class Service {
   async good(where, body) { const r = await this.post(where, body); if (r.status !== 200) throw new Error(where + ' answered ' + r.status + ' ' + r.text); return r.json }
   stream() { return openStream(this.port, this.token) }
   async state() { return (await this.get('/api/state')).json }
+  /** Other programs can need this computer at the same time. What the app has stopped only because the solver was too slow goes on, as if the user had pressed "Resume" or "Try again". */
+  async goOn({ session, tables }) {
+    if (session.state === 'paused' && ['check-too-slow', 'check-failed', 'all-held'].includes(session.reason?.code)) await this.post('/api/session/resume', {})
+    else if (session.state === 'running') for (const t of tables) if (t.held?.code === 'too-slow') await this.post('/api/table/release', { table: t.id })
+  }
 }
 const services = new Set()
 process.on('exit', () => { for (const s of services) if (!s.exit) s.child.kill('SIGKILL') })

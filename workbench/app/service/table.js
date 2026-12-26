@@ -5,13 +5,16 @@ const ST = require('../engine/sim-tournament.js')
 const CS = require('../engine/sim-cash.js')
 const TS = require('../engine/tournament-structure.js')
 const { TableAudit } = require('../engine/sim-audit.js')
-const { LIMIT_MS, NO_PRIZES, SEATS, capture, wire, wire539, check, check539, illegal, paidFor, shown, inBlinds } = require('./decision.js')
-const { BLINDS, PRIZE_POOL, ANTES, structureOf, stacksOf, payoutsOf } = require('./config.js')
+const { LIMIT_MS, NO_PRIZES, SEATS, KNOWN, capture, wireRead, checkRead, illegal, paidFor, shown, calculated, inBlinds } = require('./decision.js')
+const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
+const { BLINDS, PRIZE_POOL, ANTES, STYLES, structureOf, stacksOf, payoutsOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
 const YOU = 0                          // the seat of the user
-const OLD_CHIPS = 8000000              // 5.39 refuses to calculate with more chips at one table
+/** The bets and raises that are offered to him after the flop, as parts of the pot (after a call): the sizes that 5.41 looks at too. */
+const POT_SIZES = Object.freeze([[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'],
+  [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']])
 const isInt = Number.isSafeInteger
 
 /** Independent number stream per table, round and session (splitmix32). Depends on nothing else, so a table plays the same alone or among ten. */
@@ -23,7 +26,7 @@ function mixed(x) {
 }
 
 class GameTable {
-  #issued = new WeakMap(); #spent = new WeakSet(); #open = null; #audit; #session = null; #cash = null; #late = false; #last = []; #counted = null; #before = []
+  #issued = new WeakMap(); #spent = new WeakSet(); #open = null; #audit; #session = null; #cash = null; #late = false; #last = []; #counted = null; #before = []; #trust; #field
 
   /** build: of the solver whose answers are accepted. saved: what save() of a table with the same settings gave. */
   constructor({ id, config, seed, build, saved = null }) {
@@ -32,12 +35,15 @@ class GameTable {
     this.handNo = 0                     // counts through tournaments; the engine starts again at 1
     this.audited = { hands: 0, actions: 0, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 }
     this.lastWinner = null; this.you = config.you ? YOU : null
+    // What 5.41 knows about the players: for each seat what --read541 said last, or null. It stays when a new tournament begins at this table. unread: the last hand, until it was read.
+    this.#trust = trustOf(config); this.habits = this.#trust && this.#adjusts() ? { hands: 0, seats: new Array(SEATS).fill(null), unread: null } : null
     if (saved) this.#restore(saved); else this.#setUp()
   }
 
   #setUp(saved = null) {
     const c = this.config, seed = tableSeed(this.seed, this.id, this.round), size = c.seats > 6 ? 8 : 6, label = 'table ' + this.id
-    this.prizes = NO_PRIZES; this.stacks = stacksOf(c); this.#session = this.#cash = null
+    const stage = stageOf(c)             // practice hands can be played as at a stage of a larger tournament
+    this.prizes = stage.prizes.length ? Object.freeze(stage.prizes) : NO_PRIZES; this.#field = stage.field; this.stacks = stacksOf(c); this.#session = this.#cash = null
     const all = [...this.stacks, ...new Array(size - c.seats).fill(0)]        // the engine knows tables for six and for eight; the other chairs stay empty
     if (c.mode === 'tournament') {
       const payouts = payoutsOf(c), structure = structureOf(c)
@@ -79,11 +85,11 @@ class GameTable {
   get positions() { return this.#audit ? this.#audit.positions() || [] : [] }
   position(seat) { return this.positions[seat] || 'Seat ' + (seat + 1) }
 
-  /** Deals the next hand. Returns 'dealt', or 'won' when the tournament just ended (the next call starts a new one). */
+  /** Deals the next hand. Returns 'dealt', or 'won' when the tournament just ended (the next call starts a new one), or 'full' (see #dealCash). */
   deal() {
     if (this.playing) throw new SyncError('A new hand was asked for while one is being played')
     const now = this.#session ? this.#dealTournament() : this.#cash ? this.#dealCash() : this.#dealPractice()
-    if (now === 'won') return now
+    if (now) return now
     this.#mustAgree()
     this.handNo++; this.result = null; this.actions = []; this.decision = null; this.#last.fill(null)
     // Everybody can be all-in from the blinds alone. The engine has then paid out already, so the bets follow from the stacks.
@@ -112,14 +118,15 @@ class GameTable {
     if (now !== 'started') throw new SyncError('The next hand could not be dealt (' + now + ')')
   }
 
-  /** Who is broke buys in again for the own starting stack; with "always" everybody who has less than that. */
+  /**
+   * Who is broke buys in again for the own starting stack; with "always" everybody who has less than that. So the chips at the table only become more. Returns 'full'
+   * when they are more than any solver can calculate with: nothing is dealt, and all players have again what they had at the beginning.
+   */
   #dealCash() {
-    this.#before = this.t.players.map((p, seat) => {
-      const missing = (this.stacks[seat] || 0) - p.stack
-      if (missing <= 0 || (p.stack > 0 && this.config.refill !== 'always')) return p.stack
-      this.#cash.request({ kind: 'rebuy', seat, chips: missing })
-      return p.stack + missing
-    })
+    const chips = this.t.players.map((p, seat) => p.stack > 0 && this.config.refill !== 'always' ? p.stack : Math.max(p.stack, this.stacks[seat] || 0))
+    if (chips.reduce((a, b) => a + b, 0) > MOST_CHIPS) { this.renew(); return 'full' }
+    chips.forEach((to, seat) => { const { stack } = this.t.players[seat]; if (to > stack) this.#cash.request({ kind: 'rebuy', seat, chips: to - stack }) })
+    this.#before = chips
     if (!this.#cash.nextHand()) throw new SyncError('The next hand could not be dealt')
   }
 
@@ -131,23 +138,58 @@ class GameTable {
     return { ...blinds, bigBlindAnte: this.t.anteType === 'big-blind', straddle: cash && c.straddle ? 2 * blinds.bb : 0, rake: cash ? Math.round(c.rake * 10) : 0, rakeCap: cash ? Math.round(c.rakeCap * blinds.bb) : 0, dealer, chips: this.#before, actions: this.actions }
   }
 
+  /** Who decides for a seat: { version } of the solver, for a practice opponent { version, style }. For the seat of the user it is the solver that helps. */
+  sits(seat) {
+    const { solver, players } = this.config, who = players ? players[seat] : 'solver'
+    if (seat === this.you) return { version: helperOf(solver) }
+    if (Object.hasOwn(STYLES, who)) return { version: NEWEST, style: who }
+    return { version: ableWith(who === 'solver' ? solver : who, this.t.bankroll) }
+  }
+  /** Is there somebody at this table who adjusts to the others? Only 5.41 can, and practice opponents never do. */
+  #adjusts() {
+    const { seats, solver, players } = this.config
+    return Array.from({ length: seats }, (_, i) => i === this.you || !players || players[i] === 'solver' ? solver : players[i]).includes(NEWEST)
+  }
+
   /**
-   * The question to the solver for the player to act. also: a choice that is valued too (decision.js, wire).
+   * The question to the solver for the player to act. also: a choice that is valued too; effort: how much is calculated (decision.js, wire541).
    * Its chance follows from the seed, the hand and the number of actions before it, so the same table always plays the same.
    */
-  question(id, { also = 0, old = false } = {}) {
+  question(id, { also = 0, effort = 2, version, style = null } = {}) {
     const view = capture(this.t), at = mixed(tableSeed(this.seed, this.id, this.round) ^ Math.imul(this.handNo, 0x9e3779b1)), luck = { roll: mixed(at ^ (this.actions.length * 2 + 1)) % 1000, seed: mixed(at ^ (this.actions.length * 2 + 0x10000)) }
-    return { id, view, luck, also, old, prizes: this.prizes, build: this.build, wire: old ? wire539(id, view, this.prizes) : wire(id, view, this.#hand(), { prizes: this.prizes, luck, also }) }
+    if (!version) ({ version, style = null } = this.sits(view.seat))
+    return ask(version, id, view, this.#hand(), { luck, also, effort, style, prizes: this.prizes, field: this.#field, ...this.#known(), build: this.build })
   }
 
   /** Checks an answer to a question of this table. Throws a Refusal, or returns the decision. */
-  read(q, reply) { return (q.old ? check539 : check)(reply, q.id, q.view, q) }
+  read(q, reply) { return read(q, reply) }
+
+  // ---- what is known about the players
+
+  /** For a question: how soon the solver adjusts, and the numbers of each seat. */
+  #known() { return this.habits ? { trust: this.#trust, seen: this.habits.seats.map((x) => x && x.seen) } : { trust: null, seen: [] } }
+
+  /** The question what the last hand says about the players, or null when it was read already. The next hand is dealt only after that, so the same game always knows the same. */
+  reading(id) {
+    if (!this.habits?.unread) return null
+    const { hand, board, shown } = this.habits.unread, { trust, seen } = this.#known()
+    return { id, build: this.build, seen, players: hand.chips.flatMap((x, seat) => x > 0 ? [seat] : []), wire: wireRead(id, hand, { board, shown, prizes: this.prizes, field: this.#field, trust, seen }) }
+  }
+  /** Takes over the answer to it. Throws a Refusal when it is not usable. */
+  learn(q, reply) { for (const { seat, ...x } of checkRead(reply, q.id, q)) this.habits.seats[seat] = x; this.habits.hands++; this.habits.unread = null }
+  /** The hand cannot be read. What was known stays, and the hand does not count. */
+  unlearned() { this.habits.unread = null }
+
+  /** Everything that is known, for the page. */
+  known() {
+    const { hands = 0, seats = [] } = this.habits || {}, { z, least } = (this.habits && this.#trust) || { z: null, least: null }
+    return { hands, z, least, seats: seats.flatMap((x, seat) => { if (!x) return []; const { seen, ...told } = x; return [{ seat, position: this.positions[seat] || null, ...told }] }) }
+  }
 
   /** One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit. */
   issue(id, turnStarted) {
-    // A long cash game can have more chips at the table than the old way calculates with. From then on the new way decides.
-    const q = this.question(id, { old: this.config.solver === '5.39' && this.t.bankroll <= OLD_CHIPS }), mine = this.yours
-    const ticket = Object.freeze({ id, table: this.id, hand: this.handNo, revision: this.t.revision, seat: q.view.seat, wire: q.wire, old: q.old, by: mine ? 'you' : 'solver', turnStarted, expires: mine ? Infinity : turnStarted + LIMIT_MS })
+    const q = this.question(id), mine = this.yours
+    const ticket = Object.freeze({ id, table: this.id, hand: this.handNo, revision: this.t.revision, seat: q.view.seat, wire: q.wire, version: q.version, by: mine ? 'you' : 'solver', turnStarted, expires: mine ? Infinity : turnStarted + LIMIT_MS })
     this.#issued.set(ticket, q); this.#open = ticket
     return ticket
   }
@@ -165,8 +207,9 @@ class GameTable {
     if (!(now <= ticket.expires)) no('expired', 'The decision came too late')
     if (!this.playing) no('not-playing', 'No hand is being played')
     if (t.actor !== ticket.seat) no('wrong-seat', 'Another player has to act')
-    if (this.handNo !== ticket.hand || t.revision !== ticket.revision || this.question(ticket.id, { old: ticket.old }).wire !== ticket.wire) no('stale', 'The table has moved on')
-    return this.#issued.get(ticket)
+    const q = this.#issued.get(ticket)
+    if (this.handNo !== ticket.hand || t.revision !== ticket.revision || this.question(q.id, q).wire !== ticket.wire) no('stale', 'The table has moved on')
+    return q
   }
 
   /**
@@ -180,9 +223,9 @@ class GameTable {
 
   /** Carries out what the user has chosen, in the same way. */
   play(ticket, type, amount, now) {
-    const { view } = this.#usable(ticket, 'you', now), why = illegal(type, amount, view), paid = paidFor(type, amount, view)
+    const { view, version } = this.#usable(ticket, 'you', now), why = illegal(type, amount, view), paid = paidFor(type, amount, view)
     if (why) throw new Refusal('illegal', 'This is not possible now: ' + why)
-    return this.#carryOut(ticket, view, { type, amount, paid, allIn: paid > 0 && paid === view.rows[view.seat][0], samples: 0, exact: false, close: false, value: null, solverMs: null, utility: this.prizes[0] > 0 ? 'ICM' : 'chips', mode: '5.40', learned: true, choices: [], assumed: [] }, now, { ms: null, waitMs: null })
+    return this.#carryOut(ticket, view, { type, amount, paid, allIn: paid > 0 && paid === view.rows[view.seat][0], samples: 0, exact: false, close: false, value: null, solverMs: null, utility: this.prizes[0] > 0 ? 'ICM' : 'chips', mode: version, learned: true, choices: [], assumed: [] }, now, { ms: null, waitMs: null })
   }
 
   #carryOut(ticket, view, d, now, { ms, waitMs }) {
@@ -200,7 +243,7 @@ class GameTable {
     const done = { street: view.street, seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms }
     this.actions.push(done); this.#last[seat] = { type: d.type, amount: d.amount }
     this.decision = { id: ticket.id, ...done, by: ticket.by, cards: view.hero, board: view.board, pot: view.pot, bb: view.bb, samples: d.samples, exact: d.exact, close: d.close,
-      mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs, choices: d.choices, assumed: d.assumed, ...(ticket.by === 'you' ? { best: null, loss: null, canCheck: view.legal.canCheck } : {}) }
+      mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs, choices: d.choices, assumed: d.assumed, ...calculated(d), ...(ticket.by === 'you' ? { best: null, loss: null, canCheck: view.legal.canCheck } : {}) }
     if (!this.playing) this.#finished(before.totals)
     return this.decision
   }
@@ -228,6 +271,7 @@ class GameTable {
     for (const k of Object.keys(now)) this.audited[k] += now[k] - (this.#counted ? this.#counted[k] : 0)
     this.#counted = t.audit ? now : null         // the audit of a tournament or a cash game counts all its hands, a practice audit only one
     this.result = this.#describe(totals)
+    if (this.habits) this.habits.unread = { hand: { ...this.#hand(), chips: this.#before.slice(), actions: this.actions.map(({ type, amount }) => ({ type, amount })) }, board: t.board.slice(), shown: this.result.showdown ? t.players.flatMap((p, seat) => p.folded || !p.cards.length ? [] : [[seat, ...p.cards]]) : [] }
     if (this.#session && t.players.filter((p) => p.stack > 0).length < 2) this.lastWinner = t.players.findIndex((p) => p.stack > 0)
   }
 
@@ -256,8 +300,10 @@ class GameTable {
     return { table: this.id, hand: this.handNo, mode: c.mode, sb, bb, ante, anteType: { individual: 'each', 'big-blind': 'big', none: 'none' }[t.anteType || (ante ? 'individual' : 'none')], straddle: this.#straddle, dealer: t.dealer, you: this.you,
       board: t.board.slice(), pot: this.pot, rake: this.#rake(),
       players: t.players.map((p, seat) => ({ seat, position: this.positions[seat] || null, cards: p.cards.slice(), before: this.#before[seat], ...forced[seat], stack: p.stack })).filter((p) => p.cards.length),
-      actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text }
+      actions: this.actions.map((a) => ({ ...a })), winners: this.result.winners, showdown: this.result.showdown, text: this.result.text, ...(this.you !== null && this.habits ? { seen: this.#seenNow() } : {}) }
   }
+  /** What was known about the players in this hand, for a later review of a game of the user: { "<seat>": numbers }. */
+  #seenNow() { return Object.fromEntries(this.habits.seats.flatMap((x, seat) => x ? [[seat, x.seen]] : [])) }
 
   /** What each player had to pay before the first action: { ante, blind }. */
   #forced() {
@@ -273,10 +319,10 @@ class GameTable {
   /** Everything needed to go on after the last finished hand, as plain data. Practice hands need none. */
   save() {
     if (this.playing) throw new SyncError('A table is saved only between two hands')
-    const t = this.t, base = { round: this.round, handNo: this.handNo, lastWinner: this.lastWinner, audited: { ...this.audited } }
-    if (this.#session) { this.#firstAnte(1); const tournament = this.#session.save(); this.#firstAnte(0); return { ...base, tournament } }
+    const t = this.t, base = { round: this.round, handNo: this.handNo, lastWinner: this.lastWinner, audited: { ...this.audited } }, habits = this.habits ? { habits: { ...this.habits, seats: this.habits.seats.slice() } } : {}
+    if (this.#session) { this.#firstAnte(1); const tournament = this.#session.save(); this.#firstAnte(0); return { ...base, tournament, ...habits } }
     if (!this.#cash) return null
-    return { ...base, cash: { hand: t.hand, dealer: t.dealer, stacks: t.players.map((p) => p.stack), rng: t.rng.state, completed: t.completed, actions: t.actions, rakeTotal: t.rakeTotal, accounts: this.#cash.accounts.map((a) => ({ ...a })), handsPlayed: this.#cash.handsPlayed } }
+    return { ...base, ...habits, cash: { hand: t.hand, dealer: t.dealer, stacks: t.players.map((p) => p.stack), rng: t.rng.state, completed: t.completed, actions: t.actions, rakeTotal: t.rakeTotal, accounts: this.#cash.accounts.map((a) => ({ ...a })), handsPlayed: this.#cash.handsPlayed } }
   }
 
   #restore(saved) {
@@ -287,6 +333,15 @@ class GameTable {
     if (saved.handNo < this.t.hand) throw new Error('The saved table has more hands than it counts')
     this.handNo = saved.handNo; this.lastWinner = saved.lastWinner; this.audited = Object.fromEntries(Object.keys(this.audited).map((k) => [k, saved.audited[k]]))
     if (this.t.audit) { const { showdowns, sidePotHands, splitPots, allInHands } = this.#audit.stats; this.#counted = { showdowns, sidePotHands, splitPots, allInHands } }
+    if (this.habits && saved.habits !== undefined) this.#remember(saved.habits)      // a game of 6.13 has none: then the solver gets to know its players from now on
+  }
+
+  /** Takes over what was known about the players when the game was saved. */
+  #remember({ hands, seats, unread }) {
+    const no = () => { throw new Error('What the saved table knows about its players is not complete') }, count = (x) => isInt(x) && x >= 0
+    if (!count(hands) || !Array.isArray(seats) || seats.length !== SEATS || !seats.every((x) => x === null || (Array.isArray(x.seen) && x.seen.length === KNOWN && x.seen.every(isInt) && count(x.hands) && x.seen[0] === x.hands * 1000 && typeof x.used === 'boolean' && x.traits && typeof x.traits === 'object'))) no()
+    Object.assign(this.habits, { hands, seats: seats.slice(), unread })
+    if (unread !== null && !/^hand( -?\d+)+( (prizes|field|adapt|seen|shown)( -?\d+)+)*$/.test(this.reading(1).wire)) no()
   }
 
   /** The loaded tournament must be the one that the settings describe, with the cards of this table. */
@@ -318,7 +373,7 @@ class GameTable {
       seats: t.players.slice(0, n).map((p, i) => ({ seat: i, position: positions[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0,
         out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: p.cards.length && hidden(p, i) ? null : p.cards.slice(), last: this.#last[i] })),
       decision: this.decision && this.you === null ? shown(this.decision) : null, actions: this.actions.map((a) => this.you !== null && playing ? { ...a, ms: null } : a),      // the time tells whether a decision was close
-      result: this.result, tournament: null, cash: null }
+      result: this.result, tournament: null, cash: null, habits: this.habits && { hands: this.habits.hands, used: this.habits.seats.flatMap((x, seat) => x?.used ? [seat] : []) } }
     if (this.#session) {
       const i = this.#session.info()
       v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : this.lastWinner === this.you ? 'You' : 'Seat ' + (this.lastWinner + 1) }
@@ -338,12 +393,12 @@ class GameTable {
   #sizes(l) {
     const t = this.t, { bb } = t.blinds, unit = Math.max(1, Math.round(bb / 10)), first = t.street === 'preflop' && t.currentBet <= Math.max(bb, this.#straddle), pot = t.pot() + l.toCall
     const wanted = first ? [2, 2.5, 3, 4].map((x) => [t.currentBet * x, null]) : t.street === 'preflop' ? [2.5, 3, 4].map((x) => [t.currentBet * x, x + ' times the bet'])
-      : [[1 / 3, 'a third of the pot'], [1 / 2, 'half the pot'], [3 / 4, 'three quarters of the pot'], [1, 'the pot']].map(([x, label]) => [t.currentBet + pot * x, label])
+      : POT_SIZES.map(([x, label]) => [t.currentBet + pot * x, label, Math.floor(x * 100)])
     const out = []
-    for (const [to, label] of wanted) {
+    for (const [to, label, percent] of wanted) {
       const x = Math.round(to / unit) * unit
       if (x < l.minRaiseTo || x > l.maxRaiseTo * 0.9 || (out.length && x <= out.at(-1).to)) continue
-      out.push({ label: label || inBlinds(x, bb), to: x })
+      out.push({ label: label || inBlinds(x, bb), to: x, ...(percent ? { percent } : {}) })
     }
     return [...out, { label: 'all-in', to: l.maxRaiseTo }]
   }
