@@ -38,7 +38,7 @@ struct Question {
 };
 struct Choice {
   const char* type; int act, to; float learned = 0; bool also = false, leads = false; int kin = -1;      // learned: how often the strategy makes it, 0 for a size that it does not have; kin: the learned choice it belongs to; leads: stands for this choice
-  double value = 0, error = 0, gap = 0, noise = 0; int share = 0;                                          // gap: behind the best value; noise: standard error of that
+  double value = 0, error = 0, gap = 0, noise = 0, doubt = 0; int share = 0;                               // gap: behind the best value; noise: standard error of that; doubt: the same for whoever judges it, see Live::tryOut
   bool fresh = false, known = false, rare = false, vague = false, asked = false; double use = 0; float mine = 0, start = 0;              // raises: fresh: the strategy does not have this size; use, mine: how often it makes it here, with all its hands and with ours, or the size next to it; known: see Live::answered; rare: see Live::rare; vague: a rare one, and how the others would answer it is only estimated; asked: somebody wants its value; start: the share with which the mixing begins, that of the learned choice it stands for
 };
 struct Answer {
@@ -570,7 +570,14 @@ struct Live {
     now = &last; out.deals = done; out.method = "played"; const double base = money.on ? 0 : table.stack[h]; const auto& b = lines[top[best]].v; double mean = 0; for (double x : b) mean += x; mean /= double(b.size());
     for (size_t k = 0; k < m; k++) { Choice& c = out.choices[k]; const Line& x = lines[top[k]]; c.gap = k == best ? 0 : compare(lines[top[best]], x, c.noise); if (!money.on && c.act == FOLD && k != best) { c.gap = mean - base; c.noise = off(b.size(), [&](size_t i) { return (b[i] - mean) / double(b.size()); }); } c.value = mean - c.gap - base;
       // The value comes from the best choice (all hands) and from the distance to it (the hands until this choice was left), so both can be off.
-      const size_t n = std::min(b.size(), x.v.size()); c.error = !money.on && c.act == FOLD ? 0 : off(b.size(), [&](size_t i) { return (b[i] - mean) / double(b.size()) - (k != best && i < n ? (b[i] - x.v[i] - c.gap) / double(n) : 0); });
+      const auto unsure = [&](const Line& y, double far) { const size_t n = std::min(b.size(), y.v.size()); return off(b.size(), [&](size_t i) { return (b[i] - mean) / double(b.size()) - (&y != &lines[top[best]] && i < n ? (b[i] - y.v[i] - far) / double(n) : 0); }); };
+      c.doubt = c.noise; c.error = !money.on && c.act == FOLD ? 0 : unsure(x, c.gap);
+      // The best way to play on was picked with the same cards, so another one can just have had bad luck. Then the errors of the picked way alone say too little. For whoever reads the numbers, every way counts that is not clearly
+      // worse than the picked one: for the distance the one by which it is least sure that this choice is behind, for the value the one that reaches highest (two standard errors above its value).
+      for (const Line& y : lines) if (&y != &x && y.choice == k && y.v.size() == x.v.size()) {
+        double apart, own; const double less = compare(x, y, apart); if (less > 3 * apart) continue;
+        const double far = compare(lines[top[best]], y, own); c.error = std::max(c.error, unsure(y, far) - less / 2); if (k != best) c.doubt = std::max(c.doubt, c.gap > 0 && far > 0 ? own * c.gap / far : own);
+      }
     }
     return true;
   }

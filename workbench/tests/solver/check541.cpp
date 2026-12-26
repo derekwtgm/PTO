@@ -15,6 +15,7 @@
 //   check541 long <live541.dat>             very many raises in one hand: every answer possible, and none that takes long
 //   check541 unlearned <live541.dat> <hands> situations that were never learned: a check that costs nothing must say nothing about the hand
 //   check541 errors <live541.dat> <seeds>   the same question with other random cards: do the values differ as much as the errors say, also when the hands of the others are drawn one after the other
+//   check541 doubts <live541.dat> <hands> <seeds> <effort>   ordinary decisions, each with many other random cards of the calculation: when an answer says that a choice is clearly behind, is it?
 //   check541 aces <live541.dat> <hands>     raise wars before the flop between players who act at random: how often does the learned strategy fold aces, which is always a mistake when only chips count
 //   check541 sizes <live541.dat> <bb> ...    raises of every size before the flop: all 169 hands in the big blind, as at the table. The larger the raise, the more is folded; no all-in for more than three pots that was never learned; nothing that loses for sure
 //   check541 bettors <live541.dat>          somebody whose raises are smaller or larger than usual: his all-in stays an all-in, the rest changes its size and nothing else
@@ -414,6 +415,35 @@ static int errors(const char* file, int seeds) {
   std::printf("]}\n"); return 0;
 }
 
+/** How sure is it that a choice is behind the best one? Ordinary decisions with random cards, as the review of a hand asks them, each with many other random cards of the calculation. What all answers say together counts as the truth.
+ *  pairs: an answer, and one choice of it that is not its best one. beyond2, beyond3: how often the told distance is larger than the true one by more than two and three times what the answer says about its error (by chance 2.3 and .13 of 100,
+ *  a little more because the best choice was picked with the same cards). likely, clear: how often an answer says that a choice is behind, by more than two and three times that error; wrong: in truth it is not behind at all; real: how much
+ *  of the told distance is there. Counted twice: with the error as it is told, and with that of the picked way to play on alone (see Live::tryOut). */
+static int doubts(const char* file, int hands, int seeds, int effort) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; }
+  struct Place { std::vector<double> chips; const char *board, *actions; int also; std::vector<double> prize; }; const std::vector<double> six(6, 100.), two(2, 25.), three(3, 15.);
+  const std::vector<Place> places = { { six, "", "f f f", 250, {} }, { six, "", "f f f r2.5 f", 1000, {} }, { six, "Ks8h3d", "f f f r2.5 f c c", 180, {} }, { six, "Ks8h3d", "f f f r2.5 f c c r1.8", 600, {} }, { six, "Ks8h3d6c", "f f f r2.5 f c c c c", 400, {} }, { two, "", "", 250, {} }, { two, "", "r2.1", 600, {} }, { three, "", "", 200, { .5, .3, .2 } } };
+  struct Sum { long pairs = 0, two = 0, three = 0, claims[2] = {}, wrong[2] = {}; double square = 0, said[2] = {}, real[2] = {}; } all[2]; std::mutex lock; std::atomic<int> next{0}, used{0}; std::atomic<bool> failed{false};
+  parallel([&](int) { for (int h; !failed && (h = next++) < hands;) {
+    const Place& p = places[size_t(h) % places.size()]; Rng r(uint64_t(31 + h)); Question q = asked(p.chips, 0, "", p.board, p.actions, 0, false, 0, p.prize); q.effort = effort; q.also = { p.also };
+    uint64_t dead = 0; for (int i = 0; i < q.n; i++) dead |= 1ull << q.board[i]; for (int& c : q.card) { do c = r.below(52); while (dead >> c & 1); dead |= 1ull << c; }
+    std::vector<Answer> list; for (int k = 0; k < seeds; k++) { q.seed = uint64_t(5000 + 77 * k); Live live(policy, Tuning{}, q); if (!live.replay()) { failed = true; return; } list.push_back(live.decide()); if (list.back().choices.size() != list[0].choices.size() || !list.back().choices.size()) { failed = true; return; } }
+    const size_t m = list[0].choices.size(); if (m < 2 || std::strcmp(list[0].method, "played")) continue; std::vector<double> mean(m, 0.); for (const auto& x : list) for (size_t c = 0; c < m; c++) mean[c] += x.choices[c].value / seeds;
+    Sum own[2]; for (const auto& x : list) {
+      size_t b = 0; for (size_t c = 1; c < m; c++) if (x.choices[c].value > x.choices[b].value) b = c;
+      for (size_t c = 0; c < m; c++) if (c != b) for (int way = 0; way < 2; way++) {
+        const auto told = [&](const Choice& y) { return way ? y.noise : std::max(y.noise, y.doubt); }; const double noise = std::hypot(told(x.choices[b]), told(x.choices[c])), gap = x.choices[b].value - x.choices[c].value, truth = mean[b] - mean[c]; if (noise <= 0) continue; Sum& s = own[way]; const double z = (gap - truth) / noise;
+        s.pairs++; s.square += z * z; s.two += z > 2; s.three += z > 3; for (int i = 0; i < 2; i++) if (gap > (2 + i) * noise) { s.claims[i]++; s.wrong[i] += truth <= 0; s.said[i] += gap; s.real[i] += truth; }
+      }
+    }
+    std::lock_guard<std::mutex> g(lock); used++; for (int w = 0; w < 2; w++) { Sum &a = all[w], &b = own[w]; a.pairs += b.pairs; a.two += b.two; a.three += b.three; a.square += b.square; for (int i = 0; i < 2; i++) { a.claims[i] += b.claims[i]; a.wrong[i] += b.wrong[i]; a.said[i] += b.said[i]; a.real[i] += b.real[i]; } }
+  } });
+  if (failed || !all[0].pairs) { std::fprintf(stderr, "refused\n"); return 1; } std::printf("{\"hands\":%d,\"seeds\":%d,\"effort\":%d", used.load(), seeds, effort);
+  for (int w = 0; w < 2; w++) { const Sum& s = all[w]; const double n = double(s.pairs); std::printf(",\"%s\":{\"pairs\":%ld,\"spread\":%.3f,\"beyond2\":%.5f,\"beyond3\":%.5f", w ? "pickedWayAlone" : "told", s.pairs, std::sqrt(s.square / n), double(s.two) / n, double(s.three) / n);
+    for (int i = 0; i < 2; i++) { const double k = double(std::max(1l, s.claims[i])); std::printf(",\"%s\":{\"claims\":%ld,\"wrong\":%.5f,\"real\":%.4f}", i ? "clear" : "likely", s.claims[i], double(s.wrong[i]) / k, s.said[i] > 0 ? s.real[i] / s.said[i] : 0); } std::printf("}"); }
+  std::printf("}\n"); return 0;
+}
+
 /** Somebody whose raises are known to be smaller or larger than usual, against the same player without that: with the same luck he does the same, all-in stays all-in, and every other raise has the other size. */
 static int bettors(const char* file) {
   Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } long same = 0, wrong = 0, allin = 0, changed = 0;
@@ -466,6 +496,7 @@ int main(int n, char** a) {
   if (what == "unlearned" && n == 4) return unlearned(a[2], std::atoi(a[3]));
   if (what == "errors" && n == 4) return errors(a[2], std::atoi(a[3]));
   if (what == "aces" && n == 4) return aces(a[2], std::atoi(a[3]));
+  if (what == "doubts" && n == 6) return doubts(a[2], std::atoi(a[3]), std::atoi(a[4]), std::atoi(a[5]));
   if (what == "ranges" && n == 4) return ranges(a[2], std::atof(a[3]));
   if (what == "folded" && n == 4) return folded(a[2], std::atof(a[3]));
   if (what == "values" && n == 4) return values(a[2], std::atof(a[3]));
