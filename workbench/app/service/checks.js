@@ -315,10 +315,10 @@ class PcTest extends EventEmitter {
     return this.#saving = this.#saving.then(work)
   }
 
-  /** The report is on the disk, so the numbers are not needed any more. */
+  /** The report is on the disk, so the numbers are not needed any more. As long as nothing of this test could be saved, the file that stands there is an older one and stays. */
   #drop() {
     this.#kept = null
-    this.#saving = this.#saving.then(() => patiently(() => fs.promises.unlink(this.file))).catch((e) => { if (e.code !== 'ENOENT') this.o.log('The file of the finished test could not be deleted: ' + e.code) }).then(() => { this.#unsaved = false })
+    this.#saving = this.#saving.then(() => this.#fresh ? null : patiently(() => fs.promises.unlink(this.file))).catch((e) => { if (e.code !== 'ENOENT') this.o.log('The file of the finished test could not be deleted: ' + e.code) }).then(() => { this.#unsaved = false })
   }
 
   #stopTables(job) {
