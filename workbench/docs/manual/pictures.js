@@ -143,14 +143,14 @@ async function take(address) {
   }
   /**
    * The reviewed hand that shows most: four or five judged decisions, so that the picture has room for all of them, good ones among them, and a mistake of a size that happens.
-   * That one, which "Show the largest mistake" opens, should have several choices, and the solver should not often make it itself.
+   * That one, which "Show the largest mistake" opens, should have several choices, the solver should not often make it itself, and anybody should understand it: money was paid although folding was better.
    */
   const goodHand = async () => {
     const found = [], { hands } = await api('GET', '/api/library/hands?limit=200')
     for (const x of hands) {
       const { hand, review } = await api('GET', '/api/library/hand?id=' + x.id), all = review?.decisions || [], words = all.map((d) => d.word), gravest = all.filter((d) => d.word === (words.includes('big') ? 'big' : 'mistake')).sort((a, b) => b.lossBB - a.lossBB)[0]
       if (all.length < 4 || !words.includes('best') || !gravest || gravest.lossBB > 15) continue
-      found.push({ id: x.id, worth: new Set(words).size * 3 + (hand.board.length === 5 ? 1 : 0) - 2 * Math.max(0, all.length - 5) - Math.max(0, gravest.lossBB - 3) - (gravest.choices.length < 4 ? 6 : 0) - (gravest.share > 15 ? 8 : 0) })
+      found.push({ id: x.id, worth: new Set(words).size * 3 + (hand.board.length === 5 ? 1 : 0) - 2 * Math.max(0, all.length - 5) - Math.max(0, gravest.lossBB - 3) - (gravest.choices.length < 4 ? 6 : 0) - (gravest.share > 15 ? 8 : 0) - (gravest.choices.some((c) => c.best && c.type === 'fold') ? 0 : 6) })
     }
     if (!found.length) throw new Error('No hand of the library has four judged decisions with good ones and a mistake below 15 BB among them. Other seeds in hands.js help.')
     return found.sort((a, b) => b.worth - a.worth)[0].id
@@ -198,7 +198,8 @@ async function take(address) {
       await shot('stage', { clip: await around('.entry:has(#stage)'), places: { stage: ['#stage', 1.12], prizes: ['#stage-prizes', 0.95, 0.5], others: ['#stage-groups li button', 1.7] } }); await setup(false)
     },
     async 'your-turn'() {
-      await sit(20, (t) => t.turn && t.board.length === 3 && t.turn.canRaise && t.seats.filter((x) => !x.folded).length >= 2); await page.click('#detail button:has-text("What would the solver do?")'); await until((s) => s.tables[0].turn?.hint?.state === 'ready')
+      await sit(20, (t) => t.turn && t.board.length === 3 && t.turn.canCheck && t.turn.canRaise && t.seats.filter((x) => !x.folded).length >= 2);      // against a bet the solver often looks at nothing but fold and call
+      await page.click('#detail button:has-text("What would the solver do?")'); await until((s) => s.tables[0].turn?.hint?.state === 'ready')
       await page.waitForSelector('section[aria-label="What the solver would do"] .choices li'); await wait(500); await shot('your-turn')
     },
     async review() {
@@ -232,10 +233,11 @@ async function take(address) {
     },
     async habits() {
       const CALLS = '#detail .known > li:nth-child(2) ul li:has-text("Calls more often")'
-      await view(1200, 1060); await play({ tables: 1, seats: 6, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'tight', 'wild', 'folds', 'raises'] }); await openTable({ tables: 1 })
+      await view(1200, 1060); await play({ tables: 1, seats: 5, stackBB: 50, speed: 'max', seed: 614, players: ['solver', 'calls', 'tight', 'wild', 'raises'] }); await openTable({ tables: 1 })
       const enough = async () => { const { seats } = await api('GET', '/api/table/habits?table=1'); return seats.some((x) => !x.used) && seats.filter((x) => x.used && Object.values(x.traits).some((v) => Math.abs(v.z) >= 4)).length >= 3 }; await until((s) => s.tables[0].stats.hands >= 60, LONG)
       for (const end = Date.now() + LONG; !await enough(); await wait(2000)) if (Date.now() > end) throw new Error('It never came that the solver knew something clear about three players and not enough about another one')
-      await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500); await page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await wait(500)
+      await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500)
+      const top = () => page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await top(); const { y, height } = await box('#detail .known-box'); await view(1200, Math.max(1060, Math.min(1300, Math.ceil(y + height + 30)))); await top(); await wait(500)      // everybody in the list belongs to the picture
       await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2], yet: ['#detail .known p.hint:has-text("The solver is ")', -0.045, 0.5] } })
     },
     async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running', LONG); await tab('performance'); const end = Date.now() + (only ? 45000 : 60000); await until(() => Date.now() > end, LONG); await shot('performance') },
@@ -281,14 +283,14 @@ async function take(address) {
     },
     async question() {
       const now = (test) => page.waitForFunction(test, null, { timeout: LONG }), judged = () => { const b = document.querySelector('#train-next'); return !!b && b.checkVisibility() && !document.querySelector('.train-moves').checkVisibility() }
-      await view(1200, 1000); await part('training'); await page.waitForSelector('#train-start'); await page.locator('.choose-line', { hasText: 'Somebody bets on the flop' }).first().click(); await wait(500); await page.selectOption('#train-count', '20'); await page.click('#train-start')
+      await view(1200, 1000); await part('training'); await page.waitForSelector('#train-start'); await page.locator('.choose-line', { hasText: 'Somebody bets on the flop' }).first().click(); await wait(500); await page.selectOption('#train-count', '50'); await page.click('#train-start')
       for (let n = 1; ; n++) {      // the page takes no press for an answer that comes too soon after a question has appeared
-        await now(() => /Your turn/.test(document.querySelector('.training .move-head')?.textContent)); await wait(1200); await page.click('.train-moves .call'); await now(judged); await wait(700)
-        const itself = Number((await page.locator('.training .study-side').innerText()).match(/The solver does the same in (\d+) of 100 cases/)?.[1] || 0)      // a mistake that the solver often makes itself is a poor example, so it is taken only at the end
-        if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4 && (itself <= 15 || n > 17)) break
-        if (n === 20) throw new Error('Twenty times a call was no small mistake'); await page.click('#train-next')
+        await now(() => /Your turn/.test(document.querySelector('.training .move-head')?.textContent)); await wait(1200); await page.click('.train-moves .fold'); await now(judged); await wait(700)
+        const said = await page.locator('.training .study-side').innerText(), clear = !/ of 100 cases/.test(said)      // it always gives up. The best example: a call was better, and the solver never folds here itself. After 25 questions another clear mistake will do, at the end any
+        if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4 && ((clear && (n > 25 || /Calling is worth/.test(said))) || n > 45)) break
+        if (n === 50) throw new Error('Fifty times it was no mistake to fold, or a big one'); await page.click('#train-next')
       }
-      await shot('question', { clip: await around('#p-library', 8), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
+      await shot('question', { clip: await around('#p-library', 8), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.5], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
     },
     async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.42, 0.06], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.2] } }) },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },

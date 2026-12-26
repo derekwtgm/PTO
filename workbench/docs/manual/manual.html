@@ -197,8 +197,8 @@
   <table class="plain-table">
     <tr><td><b>BB</b></td><td>What the choice brings on average, compared with giving up the hand. The unit is the big blind (BB). If "Call" says +0.80 and "Raise to 2.5" says +1.10, the solver expects a little more from the raise.</td></tr>
     <tr><td><b>taken</b></td><td>How often it would take this choice now, after calculating, if it were in the same place 100 times.</td></tr>
-    <tr><td><b>learned</b></td><td>How often it would have taken it by heart, before calculating anything. If these numbers make less than 100 together, a raise is missing: the solver left it out, because its worth could only have been guessed.</td></tr>
-    <tr><td>The thin line in a bar</td><td>How far chance can easily move the number. Where the lines of two choices mostly cover each other, nobody can tell which one is better.</td></tr>
+    <tr><td><b>learned</b></td><td>How often it would have taken it by heart. If these make less than 100 together, the solver has left out a raise that it could only have guessed.</td></tr>
+    <tr><td>The thin line in a bar</td><td>How far chance can easily move the number (<a href="#solver"></a>).</td></tr>
   </table>
   <p>In a tournament with several prizes the first number means something else. <a href="#prizes"></a> explains it.</p>
   <h3>Why does it not always take the best number?</h3>
@@ -243,7 +243,7 @@
     <li>It has learned with a few amounts only. Another amount counts like the most similar ones.</li>
     <li>It can only estimate how others answer a raise that it hardly ever makes itself, and such a number can be too high. So it leaves most of these raises out.</li>
     <li>It expects everybody to play like itself, until their hands show something else (<a href="#players"></a>).</li>
-    <li>Most numbers come from cards dealt by chance. So each has a <b>chance error</b>, shown as a thin line or with the sign ±.</li>
+    <li>Most numbers come from cards dealt by chance. So each has a <b>chance error</b>, shown as a thin line or with the sign ±. Where the lines of two choices mostly cover each other, nobody can tell which one is better.</li>
   </ul>
   <p>The solver has been compared with its own earlier versions and with simple opponents, not with strong players. Its answers are a good start for thinking. They are not a proof.</p>
   <h3>Two players on the river</h3>
@@ -369,7 +369,7 @@
     <tr><td>Dice</td><td>Acts by chance.</td><td>What this player does says nothing about the cards.</td></tr>
     <tr><td>Gambler</td><td>Goes all-in or folds.</td><td>Which hands are good enough to call an all-in?</td></tr>
     <tr><td>Big bets</td><td>Bets twice as much.</td><td>Answer large bets.</td></tr>
-    <tr><td>Timid</td><td>Gives up a little too often. The solver hardly ever notices it.</td><td>Bet a little more often, also without a good hand.</td></tr>
+    <tr><td>Timid</td><td>Gives up a little too often.</td><td>Bluff a little more often.</td></tr>
     <tr><td>Pushy</td><td>Raises far too often.</td><td>Call more, and raise again with good hands.</td></tr>
   </table>
   <p>You can also put solvers of different versions at one table. To play yourself against such a table, switch on <b>I want to play myself</b> as well.</p>
@@ -388,19 +388,20 @@
   <ol class="steps">
     <li>All decisions of this player together make the solver sure enough that they play differently.</li>
     <li>Enough decisions of the kind have been seen.</li>
-    <li>The difference is larger than what chance alone explains. Only the part above that counts.</li>
+    <li>The difference is large enough. The solver puts a part of it down to chance, and only the rest counts.</li>
   </ol>
+  <p>Two of the practice opponents, By heart and Timid, play much like the solver itself. So it hardly ever adjusts to them.</p>
   <p>The solver can still be wrong. "87% sure" means: of 100 players who play just like the solver itself, at most 13 would ever look so different, only by chance. With "Careful" it is about 1 of 100, with "Quick" up to 45.</p>
   <p>It never changes its play in the middle of a hand. What it knows is saved with the game and stays for the next tournament at this table. In a new game it begins with nothing.</p>
   <h3 class="new-page">What the solver knows about the players</h3>
   <p>Click a table and scroll down in the column on the right. There you find what the solver has noticed about every seat:</p>
-  <figure><img src="pictures/habits.png" alt="What the solver knows about the players" data-marks="habits"><figcaption>One solver and five practice opponents after many hands.</figcaption></figure>
+  <figure><img src="pictures/habits.png" alt="What the solver knows about the players" data-marks="habits"><figcaption>One solver and four practice opponents after many hands.</figcaption></figure>
   <ol class="legend" data-legend="habits">
     <li data-mark="name">Who plays this seat.</li>
     <li data-mark="sign">Two small sliders: the solver plays differently against this player.</li>
     <li data-mark="known">How many finished hands count, to how many players the solver adjusts, and what the setting asks for.</li>
     <li data-mark="numbers">A habit: what this player does, how often, and how often is <b>usual</b>. "Usual" is what the solver has learned to do in the same places.</li>
-    <li data-mark="sure">How sure this is: "clear", "probably not chance", or "can be chance".</li>
+    <li data-mark="sure">How sure this habit is by itself: "clear", "probably not chance", or "can be chance". When the solver is sure of the player as a whole, it uses small differences too, but they change little.</li>
     <li data-mark="yet">The solver does not adjust to this player. Here it says how sure it is so far, and what is missing.</li>
   </ol>
   <p>Below some seats stands "What this player does says little about the cards." Such a player does much the same with good and with bad cards. So a bet from this seat tells the solver less than a bet from others.</p>
@@ -602,6 +603,7 @@
     <figure><img src="pictures/compare.png" alt="Three versions side by side"></figure>
     <div>
       <p>Press <b>Compare the solvers</b>. The same decision is then given to 5.39, 5.40 and 5.41, and you see the three answers side by side, together with what was played.</p>
+      <p>Below each value stands how often this version does it. If its own bet is a little smaller or larger, that is named too, such as "with 2.0 BB".</p>
       <p>If they agree, you can be a little more certain. If they do not, that alone does not say who is right. The older versions know less. But the new one can be wrong too.</p>
     </div>
   </div>
@@ -783,18 +785,20 @@
   <p>Some poker platforms are made for bots. They have an official interface through which a program plays with virtual chips, and they give you a key for your bot. The app can connect to such a platform: <b>Open Poker</b>.</p>
   <div class="beside">
     <figure><img src="pictures/platform.png" alt="The page Bot platforms"><figcaption>The page Bot platforms.</figcaption></figure>
-    <ol class="steps">
-      <li>Register your bot on the platform's own web page. The platform gives you a key.</li>
-      <li>Paste the key and press <b>Test connection</b>. Nothing is played yet.</li>
-      <li>Paste the key again and press <b>Connect</b>. The bot takes a seat when the platform gives it one.</li>
-      <li>Press <b>Disconnect</b> or the emergency stop to leave. If you close the dashboard, the bot leaves too, and the app closes.</li>
-    </ol>
+    <div>
+      <ol class="steps">
+        <li>Register your bot on the platform's own web page. The platform gives you a key.</li>
+        <li>Paste the key and press <b>Test connection</b>. Nothing is played yet.</li>
+        <li>Paste the key again and press <b>Connect</b>. The bot takes a seat when the platform gives it one.</li>
+        <li>Press <b>Disconnect</b> or the emergency stop to leave. If you close the dashboard, the bot leaves too, and the app closes.</li>
+      </ol>
+      <p>The key is never saved, so you paste it again for every connection. Simulator and platform never play at the same time.</p>
+    </div>
   </div>
   <div class="note warn">
     <p><b>Not yet verified with the live service.</b> This connection was tested only with a stand-in for the platform. Watch the first hands closely, and please report what you see.</p>
   </div>
   <p><b>Use only a key for virtual chips.</b> According to its own documentation, Open Poker is played with virtual chips. The best bots of a season can win prizes that sponsors pay. The app leaves a table that says it is for real money, but it cannot check more than the platform tells it.</p>
-  <p>The key is never saved, so you paste it again for every connection. Simulator and platform never play at the same time.</p>
   <p>The bot sits down with 2,000 virtual chips. When they are used up, the app leaves and tells you. It also leaves, and says why, when the messages of the platform do not fit together, when an action is not confirmed, or when the connection breaks. It never connects again by itself.</p>
   <p><b>Which solver decides there?</b> EightMax 5.41, as long as the platform tells the whole hand. If something is not certain, for example who had folded before the first message, an older solver decides, which needs to know less. The download for Excel (<a href="#history"></a>) says for every decision which one it was. On a platform the solver plays the same against everybody. It adjusts to players only in the simulator.</p>
   <p><b>Why only this way?</b> The app cannot tell whether the window of another poker program shows play money or real money, or whether bots are allowed there. So it does not read or operate such windows at all. A platform that gives you a key for a bot has decided that itself.</p>
