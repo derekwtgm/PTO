@@ -77,7 +77,7 @@ export class Judgement {
     const said = str(d.words), rest = said.startsWith(word + ': ') ? said.slice(word.length + 2) : said      // the word stands above the sentence already
     put(this.words, rest ? rest[0].toUpperCase() + rest.slice(1) : !known ? 'The solver found no result for this decision.' : d.word === 'best' ? 'The calculation sees nothing that is clearly better.' : SURE[d.sure] || 'How sure this is was not told.')
     const free = d.word === 'best' && lost >= 0.005; put(this.facts.Lost.title, free ? 'Difference' : 'Lost')      // what a good decision differs by is chance or taste, and the sums leave it out as well
-    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (d.capped === true && blinds !== null ? ', ' + two(blinds) + BB + ' counted' : prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
+    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (d.capped === true ? free || blinds === null ? '' : ', ' + two(blinds) + BB + ' counted' : prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
   }
 }
 
