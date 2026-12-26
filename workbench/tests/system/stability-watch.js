@@ -34,6 +34,8 @@ class Watch {
   #tell(kind, text, table = null) { const key = kind + ':' + table; if (this.#told.has(key)) return null; this.#told.add(key); return { kind, text, ...(table ? { table } : {}) } }
 
   see(v) {
+    // Two ways lead here: the stream, and a single question of the test. What was sent first can come second; it says nothing about now. A new service counts from the beginning, but later.
+    if (this.#last && v.rev < this.#last.rev && v.time <= this.#last.time) return
     const t = this.now(), { session, tables } = v
     if (this.#last) this.longest.state = Math.max(this.longest.state, t - this.#seen)
     this.states++; this.#seen = t; this.#last = v

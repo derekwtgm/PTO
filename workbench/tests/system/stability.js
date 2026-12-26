@@ -174,7 +174,7 @@ class Run {
       if (state === 'running' && v.session.config.tables !== this.tables) await press('/api/session/stop')      // another game than the planned one, after a step that went wrong
       else if (state === 'running') {
         for (const g of v.tables) if (g.held) await press('/api/table/release', { table: g.id })      // one that has already played since then counts all the same
-        first ??= new Map(v.tables.map((g) => [g.id, g.stats.decisions])); if (v.tables.length === this.tables && v.tables.every((g) => g.stats.decisions > first.get(g.id))) return undefined
+        first ??= new Map(v.tables.map((g) => [g.id, g.stats.decisions])); if (v.tables.length === this.tables && v.tables.every((g) => g.stats.decisions > first.get(g.id))) { this.watch.see(v); return undefined }      // the stream may still be some moments behind, and then the watcher would take the pause for a new one
       } else { first = null; if (v.solver.status !== 'ready') { if (performance.now() - repaired > 15000) { repaired = performance.now(); this.host.repair() } } else if (state === 'paused') { if (can.resume) await press('/api/session/resume') } else if (state === 'emergency') await press('/api/session/reset'); else if (state !== 'checking') await this.safely(s, () => this.begin(s)) }
     }
     this.stuck(s, { kind: 'freeze', text: 'the tables did not play again within ' + 60 * this.slower + ' s' }, v); return this.restart(s)

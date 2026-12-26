@@ -4,7 +4,7 @@
 // is in stability-run.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc } = require('./stability-host.js')
-const { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
+const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
@@ -117,6 +117,12 @@ test('a file that a solver process uses is taken away while nothing plays; one t
   const b = windows({ stuck: true }); await assert.rejects(steps['no-solver'](b.r), NotTested); assert.deepEqual(b.x.log, ['pause', 'take', 'resume']); assert.equal(b.x.state, 'running')
 })
 
+test('emergency stop: a solver process that goes on is a fault, and where processes cannot be seen that is told', async () => {
+  const run = async (solvers, more = {}) => { const log = [], s = { config: {} }, r = { slower: 0.1, state: async () => ({ session: { state: 'emergency', totals: { decisions: 9 } }, ...more }), post: async (url) => { log.push(url.split('/').at(-1)) }, kept: async () => log.push('kept'), begin: async () => log.push('begin'), host: { processes: async () => ({ solvers: solvers.length > 1 ? solvers.shift() : solvers[0] }), request: async () => ({ status: 409 }) } }; return { told: await steps.emergency(r, s), log } }
+  const good = await run([{ count: 2 }, { count: 1 }, { count: 0 }]); assert.deepEqual(good.log, ['emergency', 'reset', 'kept', 'begin']); assert.deepEqual(Object.keys(good.told), ['ms'])
+  await assert.rejects(run([{ count: 1 }]), /went on after the emergency stop/); await assert.rejects(run([{ count: 0 }], { session: { state: 'running', totals: { decisions: 9 } } }), /the state is running/); assert.match((await run([null])).told.solverProcesses, /could not be seen/)
+})
+
 // ---- watcher
 
 /** A game of three tables on a clock of its own. play(ms): so long everything is fine; state(change): the states come, but with this change. */
@@ -140,6 +146,16 @@ test('what stands still is noticed once: all tables, one table, the solver, the 
   x = watched(); x.play(5000); x.play(2250, [x.v.tables[0], x.v.tables[1]]); assert.deepEqual(kinds(x), []); x.play(30000, [x.v.tables[0], x.v.tables[1]]); assert.deepEqual(x.found.map((f) => [f.kind, f.table]), [['silent', 3]], 'asked, and neither answered nor late')
   x = watched(); x.play(5000); x.silence(4750); assert.deepEqual(kinds(x), []); x.silence(20000); assert.deepEqual(kinds(x), ['stream']); assert.equal(x.w.played, 8000)
   x = watched({ slower: 3 }); x.play(5000); for (const g of x.v.tables) g.status = 'result'; x.state(8000); assert.deepEqual(kinds(x), []); x.state(5000); assert.deepEqual(kinds(x).slice(0, 1), ['freeze'])
+})
+
+test('a state that was sent before the tables played again says nothing about now', async () => {
+  const x = watched(), state = (rev, time, state) => x.w.see({ ...plain(x.v), rev, time, session: { ...plain(x.v.session), state, reason: state === 'paused' ? { code: 'user', text: 'x' } : null } }), now = () => x.jump(250)
+  state(5, 100, 'paused'); x.w.expect(false); state(9, 200, 'running'); x.w.expect(true); now(); state(6, 150, 'paused'); now(); assert.deepEqual(x.found, []); state(10, 210, 'running'); now(); assert.deepEqual(x.found, [])
+  state(3, 900, 'paused'); now(); assert.deepEqual(kinds(x), ['paused'], 'the service began anew and is paused now'); const y = watched(); y.w.see({ ...plain(y.v), rev: 7, time: 900 }); y.w.see({ ...plain(y.v), rev: 8, time: 500, session: { ...plain(y.v.session), state: 'paused' } }); y.jump(250); assert.deepEqual(kinds(y), ['paused'], 'the clock was set back')
+  // the long run asks the app itself whether all tables play again, and the watcher learns it at the same moment
+  const work = place('again'); fs.mkdirSync(path.join(work, 'program/service'), { recursive: true }); fs.writeFileSync(path.join(work, 'program/service/main.js'), ''); fs.writeFileSync(path.join(work, 'program/build.json'), '{"solver":{"file":"solver/mwcli"}}'); fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify({ ...makePlan({ minutes: 1, tables: 1, app: config }), slower: 1 }))
+  const run = new Run(work, {}), view = (rev, state) => ({ rev, time: rev, session: { id: 'a', state, text: '', reason: state === 'paused' ? { code: 'ready-again', text: 'x' } : null, can: {}, config: { tables: 1 }, totals: { decisions: rev, confirmed: rev } }, solver: { status: 'ready' }, tables: [{ id: 1, hand: 1, revision: rev, status: 'thinking', held: null, board: [], seats: [], stats: { decisions: rev, late: 0, refused: 0 } }] }); let rev = 1
+  run.watch.begin(); run.watch.see(view(1, 'paused')); run.state = async () => view(++rev, 'running'); await run.playing(run.sessions[0]); run.watch.expect(true); assert.deepEqual(run.watch.look(), []); run.watch.see(view(++rev, 'paused')); assert.deepEqual(run.watch.look().map((f) => f.kind), ['paused'])
 })
 
 test('answers that are late and counted are no silent failure, whatever else they are', () => {
