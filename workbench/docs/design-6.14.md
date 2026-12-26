@@ -156,7 +156,7 @@ Long work is a job: one at a time, more wait in a row; `POST /api/library/job/ca
 ### 3.1 A hand in the library
 
 The hand record of the history (SPEC 4.4) with these additions; everything that a foreign hand may not know can be missing:
-`id` (8 hex digits), `origin` (`simulator` `you` `import` `training` `platform`), `title`, `note`, `tags` (own words), `star`, `addedAt`, `playedAt`, `kind` (`cash` or `tournament`), `rules` (`{ rakePercent, rakeCapBB, prizes, others }`),
+`id` (8 hex digits), `origin` (`simulator` `you` `import` `training` `platform`), `title`, `note`, `tags` (own words), `star`, `addedAt`, `playedAt`, `kind` (`cash` or `tournament`), `rules` (`{ rakePercent, rakeCapBB, prizes, others }`), `posts` (blinds that were paid out of turn),
 `players[].cards` may be `null` (not known), `players[].name` (only for imported hands; the page can hide names), `hero` (seat or `null`), `marks` (found by the app, section 3.3), `review` (section 3.5) and `decisions` (those of the game, when it was one).
 
 ### 3.2 Situations
@@ -171,7 +171,7 @@ Everything that asks a solver outside a running game starts from one form, a *si
 ```
 
 `spot.js` checks it, plays it through `HandLedger` (so only legal steps are possible), knows what is legal at every step, names it in words, and writes the question for each version and mode. The rules of the game stand in the app's engine only once.
-A situation of a hand from a text can have one more field, `"unknown": ["rake"]` or `["prizes"]`: the text does not say how the rake was found, or what was played for. Nothing is counted for it then, and every answer (`notes`), a review, and a scenario made from such a hand say so. The field goes away by itself as soon as the rake or the prizes are filled in.
+A situation of a hand from a text can have one more field, `"unknown": ["rake"]` or `["prizes"]`: the text does not say how the rake was found, or what was played for. Nothing is counted for it then, and every answer (`notes`), a review, and a scenario made from such a hand say so. The field goes away by itself as soon as the rake or the prizes are filled in. `["chips"]` is the same for a chart or a scenario of a tournament without prizes: "Counted in chips, because no prizes are given."
 
 ### 3.3 Marks (hand classification)
 
@@ -184,19 +184,19 @@ hero's part (opened, called, 3-bet, defended, folded); last street; heads-up or 
 |---|---|---|
 | GET `/api/library` | | `{ counts, tags, marks (for the filters, with numbers), limits }` |
 | GET `/api/library/hands` | `text= mark= tag= origin= kind= star= from= to= loss= sort= limit= offset=` (marks and tags several, separated by commas) | `{ total, hands: [{ id, title, playedAt, origin, kind, hero: {seat, position, cards, resultBB} , players, potBB, board, marks, tags, star, loss, text }] }` |
-| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review, notes? }`; `notes`: sentences about the hand, when its text can be meant in more than one way |
+| GET `/api/library/hand` | `id=` | `{ hand, frames, decisions: [{ step, seat, street, … legal actions }], review, notes? }`; `notes`: sentences about the hand, when its text can be meant in more than one way or somebody has paid a blind out of turn |
 | POST `/api/library/hand/keep` | `{ session, table, hand }` from the history | `{ id }` (the same hand twice: the same id) |
-| POST `/api/library/hand/change` | `{ id, title?, note?, tags?, star?, hero? }` | |
+| POST `/api/library/hand/change` | `{ id, title?, note?, tags?, star?, hero?, rules?: { prizes?, others?, rakePercent?, rakeCapBB? } }`; `rules` only for hands from a text or a file, as numbers or as written by the user | `{ hand, rules?, dropped? }`; `rules`: as they are now; `dropped`: the review is gone, because it did not count them. A field that a hand does not have is refused |
 | POST `/api/library/hand/delete` | `{ ids }` | `{ deleted }` |
-| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `over`: the rest was not read, and more of the same file is of no use (the library is full, or it is another kind of file); `notes`: `[{ about, text, hands, line }]`, what the user must know about hands that were read, once for each kind (`raises`, `zone`: the time zone, `order`: of a date) |
+| POST `/api/library/import` | `{ text }` (up to 4 MB) | `{ added, same, skipped: [{ line, reason }], ids, notes?, over? }`; `over`: the rest was not read, and more of the same file is of no use (the library is full, or it is another kind of file); `notes`: `[{ about, text, hands, line }]`, what the user must know about hands that were read, once for each kind (`raises`, `zone`: the time zone, `order`: of a date, `late`: a blind that was paid out of turn) |
 | GET `/api/library/export` | `ids=` or the filters of the list, `form=json\|text\|csv` | a file, made while it is sent |
 | POST `/api/library/review` | `{ ids, seat?: 'hero'\|'all', version?, against?: { seat: style \| range text } }` | `{ job }`, result in the hand: one entry for each decision (section 3.5), sums, and `notes` about the whole review when there are any. A range in `against` counts at every decision of the hand, whatever the player did before; the page says so |
 | POST `/api/library/compare` | `{ spot }` or `{ id, step }` | `{ job }`, calculation with one column per version 5.39, 5.40, 5.41 |
 | POST `/api/library/answer` | `{ spot, version?, effort?, also? }` | the values and shares of one decision (up to 5 s) |
 | POST `/api/library/spot` | `{ spot }` or `{ id, step }` | the situation put in order, who is to act and what is allowed: `{ spot, here, taken, … }`; nothing is calculated |
 | POST `/api/library/node` | `{ spot, solved?, values?, version? }` | strategy for all hands and the ranges (up to 10 s) |
-| GET `/api/library/calculations`, GET `/api/library/calculation?id=`, POST `/api/library/calculation/keep` `{ title, … }`, POST `…/delete` `{ id }` | | saved calculations: question, answer, version and build of the solver, time |
-| GET `/api/library/chart` | players, depth, position, what happened before, version | the chart of a place before the flop, or `{ job }` when hands must be played out |
+| GET `/api/library/calculations`, GET `/api/library/calculation?id=`, POST `/api/library/calculation/keep` `{ title, … }`, POST `…/delete` `{ id }` | | saved calculations: question, answer, version and build of the solver, time; `changed`: a sentence, when its hand has other prizes or another rake by now |
+| GET `/api/library/chart` | `kind= players= depthBB= ante= position= facing= from= toBB= version=`, for a tournament also `prizes=50,30,20` and `others=12x25,3x8.5` (players x big blinds), checked as in a situation | the chart of a place before the flop, or `{ job }` when hands must be played out |
 | GET `/api/library/chart/options` | the same | the menus: depths, positions, and the usual bets after what is chosen already |
 | GET `/api/library/ranges`, POST `/api/library/range/save` `{ name, text }`, POST `…/delete` `{ id }`, POST `/api/library/range/read` `{ text }` | | `range/read` turns text into 169 and 1,326 weights and back into tidy text |
 | GET `/api/library/scenarios`, POST `/api/library/scenario/save`, POST `…/delete`, POST `…/from` `{ id, step }` (made from a decision of a hand, not saved) | | section 3.6 |
