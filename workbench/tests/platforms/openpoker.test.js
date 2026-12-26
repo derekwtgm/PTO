@@ -629,6 +629,20 @@ test('late answers are thrown away: two more tries, then the end without an acti
   }
 })
 
+test('on a computer that is too slow 5.41 calculates less, for the next tries and for the next decisions, and the pace is the one of the other tables', async (t) => {
+  const { Pace } = require('../../app/service/pace.js'), c = clock(t), pace = new Pace([3, 24]), efforts = (r) => r.solver.asked.map((q) => q.version === '5.41' ? parse(q).effort ?? 2 : q.version)
+  let most = 1; const r = await asked({ now: c.now, pace, behave: (q) => (q.effort ?? 2) > most ? { never: true } : { reply: answer(q.board.length ? 'check' : 'raise', q.board.length ? 0 : 60) } })
+  await c.pass(1500); assert.deepEqual([efforts(r), pace.view(), r.p.view().table.decision.less, r.p.view().table.decision.tries], [[2, 1], [1, 0], 1, 2]); r.socket.say(say.ack(r.socket.actions[0])); assert.equal(r.history.decisions[0].less, 1)
+  r.socket.say(...say.round(), say.flop(), say.flopTurn()); await settle(); assert.deepEqual([efforts(r), r.socket.actions.length], [[2, 1, 1], 2], 'the next decision does not wait for the same late answer again'); r.socket.say(say.ack(r.socket.actions[1])); r.p.disconnect()
+  pace.inTime(); assert.deepEqual(pace.view(), [0, 0], 'two decisions here and one at another table: three in time')
+  // everything is too much: the third try is the lightest there is, and the next connection begins with that
+  most = -1; const s = await asked({ now: c.now, pace, behave: () => ({ never: true }) }); for (let i = 0; i < 3; i++) await c.pass(1500); ended(s, /too slow three times in a row/); assert.deepEqual([efforts(s), pace.view()], [[2, 1, 0], [2, 0]])
+  const x = await asked({ now: c.now, pace, behave: () => ({ reply: answer('call') }) }); await settle(); assert.deepEqual([efforts(x), x.p.view().table.decision.less], [[0], 2]); x.p.disconnect()
+  // an answer that is not good enough is asked for again with more; 5.40 and 5.39 know no such thing
+  const y = await asked({ now: c.now, pace, behave: (q) => ({ reply: (good) => ({ ...answer('call')(good), gap: q.effort === undefined ? 0 : 1.5 }) }) }); await settle(12); assert.deepEqual([efforts(y), y.p.view().table.decision.less, y.p.view().table.stats.refused], [[0, 1, 2], undefined, 2]); y.p.disconnect()
+  const z = await asked({ now: c.now, pace, behave: (q) => q.version === '5.41' ? { error: 'refused-input' } : { reply: answer('call') } }); await settle(12); assert.deepEqual([efforts(z), z.p.view().table.decision.mode, z.p.view().table.decision.less], [[0, '5.40'], '5.40', undefined]); z.p.disconnect()
+})
+
 test('an answer that comes one millisecond too late is not used, a second try is', async (t) => {
   const c = clock(t), r = await asked({ now: c.now, behave: (q, n) => ({ reply: answer('raise', n === 1 ? 100 : 60), then: () => c.skip(n === 1 ? 1501 : 1500) }) })
   await settle()
@@ -837,7 +851,7 @@ test('there is no way to another address, and the files can do nothing but talk 
   const dir = path.join(__dirname, '../../app/service/platforms'), files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'))
   assert.deepEqual(files.sort(), ['bot-table.js', 'openpoker.js', 'real-money.js'])
   const code = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), used = [...code.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1])
-  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/engine.js'", "'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../session.js'", "'../versions.js'", "'./bot-table.js'", "'./real-money.js'", "'node:crypto'", "'node:events'"])
+  assert.deepEqual([...new Set(used)].sort(), ["'../../engine/engine.js'", "'../../engine/position-map.js'", "'../decision.js'", "'../errors.js'", "'../pace.js'", "'../session.js'", "'../versions.js'", "'./bot-table.js'", "'./real-money.js'", "'node:crypto'", "'node:events'"])
   assert.deepEqual([...code.matchAll(/\w+:\/\/[^\s'"`]+/g)].map((m) => m[0]), [ADDRESS])
   assert.deepEqual([...code.matchAll(/process\.\w+(\.\w+)?/g)].map((m) => m[0]), ['process.env.NODE_TLS_REJECT_UNAUTHORIZED'])
   assert.doesNotMatch(code, /console\.|\bimport\(|\beval\(|new Function|globalThis\.(?!WebSocket)|fetch\(/)

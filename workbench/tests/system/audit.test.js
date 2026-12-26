@@ -247,6 +247,7 @@ const CASES = [
   ['too-late', 'cup', 'the same in a history of an older version', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 1600; l[i].ms = 1600; for (const x of l) { delete x.tries; delete x.lastMs } }],
   ['wrong-wait', 'cup', 'a table that waited longer than its only try took', (l) => { const i = find(l, D), h = handOf(l, i); h.actions.find((a) => a.ms === l[i].ms).ms = 900; l[i].ms = 900 }],
   ['wrong-wait', 'cup', 'less was calculated, but no answer was too late', (l) => { l[find(l, D)].less = 1 }],
+  ['bad-record', 'cup', 'a game that began with less than there is', (l) => { l[0].less = [0, 3] }],
   ['wrong-wait', 'cup', 'three tries, but no answer was refused', (l) => { l[find(l, D)].tries = 3 }],
   ['wrong-wait', 'cup', 'an answer that came too late is noted, but the decision has only one try', (l) => { const i = find(l, D); l.splice(i, 0, { kind: 'event', time: l[i].time, code: 'late:late', table: l[i].table, text: 'The solver was too slow' }) }],
   ['out-of-turn', 'cup', 'two players acted in the wrong order', (l) => { const { actions: a } = l[find(l, (x) => H(x) && x.actions.length > 4)];[a[1], a[2]] = [a[2], a[1]] }],

@@ -195,12 +195,14 @@ class SessionAudit {
   #begin(x) {
     this.#part = x.part; this.#line = 1
     if (this.head) { if (x.id !== this.head.id || JSON.stringify(x.config) !== JSON.stringify(this.head.config)) this.#fault('foreign-line', null, 'part ' + x.part + ' belongs to another session'); return }
+    if (x.less !== undefined && !(isList(x.less) && x.less.length === 2 && x.less.every((n) => isCount(n) && n <= 2) && x.less.some(Boolean))) this.#fault('bad-record', null, 'less: ' + JSON.stringify(x.less))
+    this.slow = x.less !== undefined                                  // an answer was too late before, in this game or in an earlier one on the same computer
     this.head = x; const c = this.config = x.config; this.levels = levelsOf(c); this.start = startOf(c)
     if (x.part !== 1) this.#fault('lost-lines', null, 'the first file of the session is missing')
     for (let id = 1; id <= c.tables; id++) {
       // left: chips after the last finished hand. game: its number in the tournament, null when it is not known. again: a finished game goes on here, so its last hands may come again.
       const old = this.#before?.[id - 1], fresh = { hand: 0, left: null, dealer: -1, game: 0, level: 0, over: false, told: true, log: [], open: null }
-      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null, slow: false, ...NO_WAIT, since: x.startedAt, still: null })
+      this.#tables.set(id, { id, ...(old ? structuredClone(old) : fresh), again: Boolean(x.from), known: Boolean(old) || !x.from, news: null, held: false, renewed: false, lastId: 0, endedAt: -Infinity, list: null, stray: null, ...NO_WAIT, since: x.startedAt, still: null })
     }
   }
 
@@ -262,7 +264,7 @@ class SessionAudit {
     if (e.code !== 'tournament' && this.notes.length < NOTES) this.notes.push({ time: e.time, code: e.code, ...(e.table === undefined ? {} : { table: e.table }) })
     if (group === 'late' || group === 'refused') this.counts[group]++
     if (e.table !== undefined && !t) return this.#fault('no-table', e, 'table ' + e.table)
-    if (t && (group === 'late' || group === 'refused')) { t[group]++; t.slow = true; t.first ??= e.time - (group === 'late' ? LIMIT_MS : 0); t.last = e.time }
+    if (t && (group === 'late' || group === 'refused')) { t[group]++; this.slow = true; t.first ??= e.time - (group === 'late' ? LIMIT_MS : 0); t.last = e.time }
     // a pause needs a game that plays, Resume a pause, "Try again" a table on hold
     const odd = { paused: this.#halted, resumed: this.#halted !== 'paused', held: t?.held || this.#halted === 'stopped', released: !t?.held || this.#halted === 'stopped', stopped: this.#halted === 'stopped', emergency: this.#halted === 'stopped' }[group]
     if (odd) this.#fault('wrong-event', e, e.code + ' while the ' + (this.#halted ? 'game was ' + this.#halted : 'game played') + (t ? ', table ' + t.id + (t.held ? ' on hold' : ' not on hold') : ''))
@@ -293,7 +295,7 @@ class SessionAudit {
     if (!t) return this.#fault('no-table', d, 'table ' + d.table)
     if (d.id < t.lastId) this.#fault('wrong-table', d, 'decision ' + d.id + ' is older than ' + t.lastId + ', which this table had before')
     t.lastId = Math.max(t.lastId, d.id)
-    if (d.less) { this.seen.lighter++; if (!t.slow) this.#fault('wrong-wait', d, 'less was calculated, but no answer at this table was too late before') }
+    if (d.less) { this.seen.lighter++; if (!this.slow) this.#fault('wrong-wait', d, 'less was calculated, but no answer was too late before') }
     if ((this.#halted && !this.#earlier(d.time, this.#haltedAt)) || (t.held && !this.#earlier(d.time, t.heldAt))) this.#fault('not-playing', d, 'the ' + (this.#halted ? 'game was ' + this.#halted : 'table was on hold'))
     if (d.ms !== null) this.#waited(t, d); else if (d.by !== 'you') this.#fault('bad-record', d, 'a decision without a time')
     if (!this.config.you) this.#anew(t, d.time)

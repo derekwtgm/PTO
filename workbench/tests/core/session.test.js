@@ -1,7 +1,11 @@
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict')
 const { validateConfig, defaults, STEPS, Timing } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal, SyncError } = require('../../app/service/errors.js')
+const { Pace } = require('../../app/service/pace.js')
 const { FakeSolver, proofs, until, sleep, session, code, state, table, actions, MAX, rnd, replay } = require('./helpers.js')
+
+/** An answer that folds. When everybody does, there is only one kind of decision, the one before the flop. */
+const fold = (r) => { const x = r.choices.find((c) => c.type === 'fold'); return { ...r, type: 'fold', amount: 0, method: 'learned', samples: 0, gap: 0, choices: [{ ...x, share: 1000 }] } }
 
 test('tables open step by step, each step only after the earlier tables have proved themselves', async () => {
   for (const [n, want] of [[1, [1]], [2, [1, 2]], [3, [1, 2, 3]], [7, [1, 2, 4, 6, 7]], [10, STEPS]]) {
@@ -74,11 +78,21 @@ test('a table whose solver is too slow is tried three times and then waits, the 
 
 test('after an answer that came too late less is calculated, now and for the next decisions, so a busy computer does not put the table on hold', async () => {
   const asked = []; let slow = false
-  const { s, history } = session((q) => { if (q.reading) return {}; asked.push([slow, q.effort]); return { delay: 1, never: slow && q.effort > 0 } })
+  const { s, history } = session((q) => { if (q.reading) return {}; asked.push([slow, q.effort]); return { delay: 1, never: slow && q.effort > 0, reply: fold } }, { pace: new Pace([20, 160]) })
   s.start({ ...MAX, tables: 1 }); await until(() => actions(s) > 30); assert.ok(asked.every(([, effort]) => effort === 2), 'the usual effort'); slow = true
   await until(() => s.view().session.totals.late >= 3, 15000); slow = false; const n = actions(s); await until(() => actions(s) > n + 150); const v = s.view(); s.stop()
   assert.ok(!history.events.some((e) => e.code.startsWith('held')), 'the table never waited for the user'); assert.equal(v.tables[0].held, null)
   const then = asked.filter(([x]) => x).map(([, effort]) => effort); assert.deepEqual(then.slice(0, 23), [2, 1, ...new Array(20).fill(0), 1], 'less each time, the next decisions begin with what was in time, and after 20 of them more is tried'); assert.ok(asked.slice(-10).every(([, effort]) => effort === 2), 'the usual effort again')
+})
+
+test('an answer that is not good enough after less was calculated: the next try calculates more, so the table never waits for ever', async () => {
+  const asked = []; let slow = 0
+  const { s, history } = session((q) => { if (q.reading) return {}; asked.push(q.effort); const never = slow > 0; if (never) slow--; return { delay: 1, never, reply: (r) => ({ ...fold(r), gap: q.effort < 2 ? 1.5 : 0 }) } })
+  s.start({ ...MAX, tables: 1 }); await until(() => actions(s) > 5); asked.length = 0; slow = 1; await until(() => asked.length > 12, 15000); const from = asked.indexOf(1) - 1
+  assert.deepEqual(asked.slice(from, from + 6), [2, 1, 2, 1, 2, 1], 'too late, then not good enough, then the usual amount; the next decisions begin with less again, and none of them waits'); assert.equal(table(s, 1).held, null); assert.ok(!history.events.some((e) => e.code.startsWith('held')))
+  // late answers and one that is not good enough: now the table waits, but one "Try again" is enough
+  slow = 2; await until(() => table(s, 1).held, 15000); assert.equal(table(s, 1).held.code, 'solver'); const n = actions(s), m = asked.length; if (state(s) === 'paused') s.resume(); else s.release(1)
+  await until(() => actions(s) > n + 5); assert.deepEqual(asked.slice(m, m + 3), [0, 1, 2]); assert.equal(table(s, 1).held, null); s.stop()
 })
 
 test('unusable answers hold the table; if every table is held, play pauses; Resume tries them all again', async () => {
@@ -119,7 +133,7 @@ test('typical and slow decision times are those of the whole session, not of its
  * A session with a clock that only the test moves, so that every time is exact. The question of a table waits until the test lets its answer come, or lets it be too late or unusable, so many milliseconds later.
  * After free(true) all answers come at once and take no time. times(): [ms, tries, lastMs] of the newest decision of a table.
  */
-function byHand(config) {
+function byHand(config, pace = new Pace(), behave = () => ({})) {
   const by = { now: 5000, free: false }, asked = new Map(), efforts = [], free = (on) => { by.free = on; if (on) { for (const q of asked.values()) q.come(); asked.clear() } }
   class ByHand extends FakeSolver {
     decide(q) {
@@ -128,7 +142,7 @@ function byHand(config) {
       return new Promise((resolve, reject) => { const no = (why) => reject(new Refusal(why, 'by hand: ' + why)); q.signal.addEventListener('abort', () => { asked.delete(id); no('aborted') }); efforts.push(effort); asked.set(id, { come: () => resolve(real), no }) })
     }
   }
-  const { s, history, solver } = session(null, { solver: new ByHand(), now: () => by.now }), waits = (id) => until(() => asked.has(id), 10000, 'a question of table ' + id)
+  const { s, history, solver } = session(null, { solver: new ByHand((q) => q.reading ? {} : behave(q)), now: () => by.now, pace }), waits = (id) => until(() => asked.has(id), 10000, 'a question of table ' + id)
   const after = async (id, ms, end) => { await waits(id); by.now += ms; const q = asked.get(id); asked.delete(id); end(q) }, of = (id) => history.decisions.filter((d) => d.table === id)
   s.start({ ...MAX, ...config })
   return { s, history, solver, by, free, waits, efforts, late: (id, ms) => after(id, ms, (q) => q.no('late')), wrong: (id, ms) => after(id, ms, (q) => q.no('crash')),
@@ -146,15 +160,15 @@ test('the time of a decision runs from the first question to the action, through
   assert.deepEqual(history.hands[0].actions.slice(0, 4).map((a) => a.ms), [3340, 200, 350, 1501], 'the record of the hand says the same'); const { totals, decisionTimes: t } = history.ended[0]; assert.deepEqual([t.over, t.late, t.max, totals.late], [2, 3, 3340, 3])
 })
 
-test('a table where answers come too late calculates less for a while; it tries more again after 20 decisions in time, and waits twice as long each time that was too early', async () => {
-  const { s, history, late, times, waits, efforts } = byHand({ tables: 1 }), inTime = async (n) => { for (let i = 0; i < n; i++) await times(1, 300) }, since = async () => { await waits(1); return efforts.splice(0) }, all = (n, x) => new Array(n).fill(x)
+test('after an answer that came too late less is calculated for a while; it tries more again after some decisions in time, here 20, and waits twice as long each time that was too early', async () => {
+  const { s, history, late, times, waits, efforts } = byHand({ tables: 1 }, new Pace([20, 160]), () => ({ reply: fold })), inTime = async (n) => { for (let i = 0; i < n; i++) await times(1, 300) }, since = async () => { await waits(1); return efforts.splice(0) }, all = (n, x) => new Array(n).fill(x)
   await inTime(3); await late(1, 1500); await inTime(20); assert.deepEqual(await since(), [2, 2, 2, 2, ...all(20, 1), 2], 'the decision itself and 19 more with less, then the usual again')
   await late(1, 1500); await inTime(40); assert.deepEqual(await since(), [...all(40, 1), 2], 'it was too early'); await late(1, 1500); await inTime(80); assert.deepEqual(await since(), [...all(80, 1), 2])
-  await inTime(80); await late(1, 1500); await inTime(20); assert.deepEqual(await since(), [...all(80, 2), ...all(20, 1), 2], 'after a long time in time it begins from the beginning')
+  await inTime(80); await late(1, 1500); await inTime(40); assert.deepEqual(await since(), [...all(80, 2), ...all(40, 1), 2], 'it went well as long as that, so the next time it waits half as long')
   // three late answers in a row: the table waits for the user, then it begins with the least and comes back step by step
   await inTime(20); assert.deepEqual(await since(), all(20, 2)); for (let i = 0; i < 3; i++) await late(1, 1500); await until(() => table(s, 1).held); assert.equal(table(s, 1).held.code, 'too-slow'); s.resume()
-  await inTime(20); assert.deepEqual(await since(), [1, 0, ...all(20, 0), 1]); await inTime(20); assert.deepEqual(await since(), [...all(19, 1), 2])
-  const less = history.decisions.map((d) => d.less); assert.deepEqual([less.filter((x) => x === 1).length, less.filter((x) => x === 2).length], [20 + 40 + 80 + 20 + 20, 20]); assert.equal(s.latency.lighter, 200); s.stop(); assert.equal(history.ended[0].decisionTimes.lighter, 200)
+  await inTime(80); assert.deepEqual(await since(), [1, 0, ...all(80, 0), 1]); await inTime(80); assert.deepEqual(await since(), [...all(79, 1), 2])
+  const less = history.decisions.map((d) => d.less); assert.deepEqual([less.filter((x) => x === 1).length, less.filter((x) => x === 2).length], [20 + 40 + 80 + 40 + 80, 80]); assert.equal(s.latency.lighter, 340); s.stop(); assert.equal(history.ended[0].decisionTimes.lighter, 340)
 })
 
 test('while play stands still, the clock of a decision stands still too: pause, a lost solver, a table on hold', async () => {

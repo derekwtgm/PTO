@@ -85,13 +85,15 @@ function parse540(line) {
 }
 
 /**
- * The line for "mwcli --live541": sections with a name and the count of their numbers. Here there is only one of them, the hand: chips count, and
- * nobody knows anything about the other players. Its numbers are those of 5.40 without the prizes and the question about one more bet.
+ * The line for "mwcli --live541": sections with a name and the count of their numbers. Here there is the hand: chips count, and nobody knows
+ * anything about the other players. Its numbers are those of 5.40 without the prizes and the question about one more bet. After it there can
+ * only be how much is calculated, when that is less than usual (2).
  */
 function parse541(line) {
-  const [name, count, ...rest] = line.split(' '); if (name !== 'hand') no('a section that has no place here: ' + name)
+  const [, all, less] = /^(.*?)(?: effort 1 ([01]))?$/.exec(line)
+  const [name, count, ...rest] = all.split(' '); if (name !== 'hand') no('a section that has no place here: ' + name)
   const n = numbers(rest.join(' ')), at = 23 + n[22]; if (n.length !== Number(count) || !(at >= 23 && at < n.length)) no('length')
-  return { ...parse540([...n.slice(0, at), ...new Array(9).fill(0), ...n.slice(at)].join(' ')), version: '5.41' }
+  return { ...parse540([...n.slice(0, at), ...new Array(9).fill(0), ...n.slice(at)].join(' ')), version: '5.41', ...(less === undefined ? {} : { effort: Number(less) }) }
 }
 
 /** question: { wire, version } as the solver gets it. */
@@ -206,7 +208,7 @@ require('node:test').afterEach(() => { for (const p of open.splice(0)) p.emergen
 /** A connector with stand-ins for everything around it. */
 function rig(o = {}) {
   const sockets = [], solver = o.solver || new FakeSolver(o.behave), history = new FakeHistory(), changes = []
-  const p = new OpenPoker({ solver, history, WebSocketClass: fakeSocket(sockets, o), ...(o.now ? { now: o.now } : {}) })
+  const p = new OpenPoker({ solver, history, WebSocketClass: fakeSocket(sockets, o), ...(o.now ? { now: o.now } : {}), ...(o.pace ? { pace: o.pace } : {}) })
   open.push(p)
   p.on('change', () => { const v = p.view(); changes.push(v); if (o.onChange) o.onChange(v, p) })
   return { p, solver, history, sockets, changes, get socket() { return sockets[sockets.length - 1] } }

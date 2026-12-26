@@ -2,7 +2,7 @@
 'use strict'
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { EventEmitter } = require('node:events'), { setTimeout: delay } = require('node:timers/promises')
-const { LIMIT_MS, ASLEEP_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { refusal } = require('./http.js'), { patiently } = require('./settings.js'), { Endurance, endure } = require('./endurance.js')
+const { LIMIT_MS, ASLEEP_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { refusal } = require('./http.js'), { patiently } = require('./settings.js'), { Endurance, endure, HEAVIEST } = require('./endurance.js')
 
 const GIB = 1024 ** 3, MIB = 1024 ** 2
 const gigabytes = (bytes) => (bytes / GIB).toFixed(bytes < 100 * GIB ? 1 : 0) + ' GB'
@@ -138,7 +138,7 @@ class Diagnostics extends EventEmitter {
     const s = await fs.promises.statfs(this.o.data), free = s.bavail * s.bsize, fix = 'Empty the recycle bin or delete files you do not need, then run the checks again.'
     if (free < 200 * MIB) return { status: 'fail', text: 'The disk is almost full: only ' + Math.round(free / MIB) + ' MB are free. History, saved games and reports may be lost.', fix }
     if (free < 2 * GIB) return { status: 'warn', text: 'Only ' + gigabytes(free) + ' are free on the disk.', fix }
-    return { status: 'ok', text: gigabytes(free) + ' are free. The program needs less than 1 GB.' }
+    return { status: 'ok', text: gigabytes(free) + ' are free. What the program saves can grow to about 1 GB over time.' }
   }
 
   async checkMemory() {
@@ -193,6 +193,8 @@ const load = (name, samples) => {
   const values = samples.map((s) => s[name]).filter((x) => x !== null)
   return { [name]: values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null, [name + 'Max']: values.length ? Math.max(...values) : null }
 }
+/** What was not as it should be although every action was right, in words: decisions that took too long, and those for which the solver then calculated less. '' when there was nothing of the kind. */
+const strain = ({ over, lighter }) => { const decisions = (n) => n.toLocaleString('en-US') + (n === 1 ? ' decision' : ' decisions'); return [over ? decisions(over) + ' took longer than ' + LIMIT_MS / 1000 + ' seconds' : '', lighter ? 'for ' + decisions(lighter) + ' the solver calculated less, so that its answers came in time' : ''].filter(Boolean).join(', and ') }
 /** The numbers of tables that went well, up to the first one that did not. */
 const wentWell = (rows) => { const short = rows.filter((r) => !r.endurance), bad = short.findIndex((r) => !r.ok); return (bad < 0 ? short : short.slice(0, bad)).map((r) => r.tables) }
 const two = (n) => String(n).padStart(2, '0')
@@ -401,7 +403,7 @@ class PcTest extends EventEmitter {
     let opened = false, problem = null, code = null, view, end = Infinity, looked = performance.now()
     this.o.monitor.on('sample', take)
     try {
-      session.start({ ...this.o.defaults, tables, speed: 'max', seed: SEED })
+      session.start({ ...this.o.defaults, ...HEAVIEST.config, tables, speed: 'max', seed: SEED })
       while (performance.now() < end) {
         await delay(100, undefined, { signal }).catch(() => {})
         // The clock goes on while the PC sleeps. That is no time in which tables have played well.
@@ -423,14 +425,14 @@ class PcTest extends EventEmitter {
       this.#stopTables(job)
     }
     view = session.view()
-    const { hands, decisions, confirmed, late, refused, retries } = view.session.totals, { p50, p95, max, over } = session.latency, seconds = Math.round(view.session.playedMs / 100) / 10
+    const { hands, decisions, confirmed, late, refused, retries } = view.session.totals, { p50, p95, max, over, lighter } = session.latency, seconds = Math.round(view.session.playedMs / 100) / 10
     const held = view.tables.filter((t) => t.held).length, events = {}
     for (const e of history.events.all()) if (/^(late|refused|held|paused):/.test(e.code)) events[e.code] = (events[e.code] || 0) + 1
     if (!problem && !confirmed) problem = 'No action was played.'
     // The times are those of whole decisions, with all their tries: 95 of 100 must be within the limit. And the answers that came too late, which were never used, must not reach 5 of 100.
     if (!problem && (!(p95 < LIMIT_MS) || late >= LATE_SHARE * (decisions + late))) { code = 'slow'; problem = 'Too many decisions took longer than ' + LIMIT_MS / 1000 + ' seconds.' }
     const whole = (x) => (x === null ? null : Math.round(x))
-    return { opened, ok: !problem, status: problem ? 'failed' : 'passed', text: problem || (over ? 'Every action was correct, but ' + plural(over, 'decision') + ' took longer than ' + LIMIT_MS / 1000 + ' seconds.' : 'Every action was correct and in time.'), code, seconds, hands, decisions, confirmed, over, late, refused, retries, held,
+    return { opened, ok: !problem, status: problem ? 'failed' : 'passed', text: problem || (strain({ over, lighter }) ? 'Every action was correct, but ' + strain({ over, lighter }) + '.' : 'Every action was correct and in time.'), code, seconds, hands, decisions, confirmed, over, late, lighter, refused, retries, held,
       decisionsPerSecond: seconds ? Math.round(decisions / seconds * 10) / 10 : 0, p50: whole(p50), p95: whole(p95), max: whole(max),
       ...load('cpu', samples), ...load('memory', samples), ...load('gpu', samples), ...load('appMB', samples), rulesCheck: view.session.audited || null, events }
   }
@@ -438,7 +440,7 @@ class PcTest extends EventEmitter {
   /** The line of the long part in the table of the report. */
   #rowOf(m) {
     const r = m.result(), c = r.processor, p = r.memoryOfPc, g = r.graphicsCard, a = r.memoryOfProgram
-    return { tables: m.tables, ok: r.ok, status: r.ok ? 'passed' : 'failed', text: r.ok ? 'Every action was correct, and ' + r.inTimePercent + ' % of the ' + (r.over === null ? 'answers came' : 'decisions were made') + ' in time.' : r.trouble.join(' '), code: r.ok ? null : 'long-test', seconds: Math.round(m.played / 100) / 10, hands: r.hands, decisions: r.decisions, confirmed: r.decisions, over: r.over, late: r.late, refused: r.refused, retries: r.retries, held: r.held,
+    return { tables: m.tables, ok: r.ok, status: r.ok ? 'passed' : 'failed', text: r.ok ? 'Every action was correct, and ' + r.inTimePercent + ' % of the ' + (r.over === null ? 'answers came' : 'decisions were made') + ' in time.' + (r.lighter ? ' ' + strain({ lighter: r.lighter }).replace('for', 'For') + '.' : '') : r.trouble.join(' '), code: r.ok ? null : 'long-test', seconds: Math.round(m.played / 100) / 10, hands: r.hands, decisions: r.decisions, confirmed: r.decisions, over: r.over, late: r.late, lighter: r.lighter, refused: r.refused, retries: r.retries, held: r.held,
       decisionsPerSecond: m.played ? Math.round(r.decisions / m.played * 10000) / 10 : 0, p50: r.median, p95: r.p95, max: r.max === null ? null : Math.round(r.max), cpu: c && c.average, cpuMax: c && c.highest, memory: p && p.average, memoryMax: p && p.highest, gpu: g && g.average, gpuMax: g && g.highest, appMB: a && a.lastThirdMB, appMBMax: a && a.highestMB, rulesCheck: null, events: {}, endurance: true }
   }
 
@@ -453,13 +455,15 @@ class PcTest extends EventEmitter {
   #report(length, startedAt, answer, rows, hours = null) {
     const short = rows.filter((r) => !r.endurance), long = rows.find((r) => r.endurance && r.status !== 'not-played'), failed = short.find((r) => !r.ok)
     const went = wentWell(rows), good = went.at(-1) || 0, longTrouble = long && !long.ok
+    // Every action was right with so many tables. But a PC on which decisions came late, or were calculated with less, has no room left: then the highest number without that is recommended.
+    const tight = good ? strain(short.find((r) => r.tables === good)) : '', easy = short.filter((r) => went.includes(r.tables) && !strain(r)).map((r) => r.tables).at(-1) || 0, but = tight && ', but ' + tight + '.' + (easy ? ' With ' + plural(easy, 'table') + ' that did not happen.' : '')
     const text = !answer.ok ? 'Not passed: the solver does not work. Look at the checks of the program and repair the files.'
       : !good ? 'Not passed. ' + failed.text + ' Close other programs and test again.'
-        : (failed ? 'This PC plays up to ' + plural(good, 'table') + ' well at full speed. With ' + failed.tables + ' tables there was a problem: ' + failed.text : 'Passed. This PC plays ' + plural(good, 'table') + ' at full speed without problems.') +
+        : (failed ? 'This PC plays up to ' + plural(good, 'table') + (but ? ' at full speed' + but : ' well at full speed.') + ' With ' + failed.tables + ' tables there was a problem: ' + failed.text : 'Passed. This PC plays ' + plural(good, 'table') + ' at full speed' + (but || ' without problems.')) +
           (hours && longTrouble ? ' The long part was played for ' + duration(hours.played) + ' with ' + plural(long.tables, 'table') + ' and had problems: ' + long.text
-            : longTrouble ? ' In the long test ' + plural(long.tables, 'table') + ' had a problem: ' + long.text + ' Play fewer tables, or close other programs and test again.' : long ? ' ' + plural(long.tables, 'table') + ' also went well for ' + duration(long.seconds * 1000) + (hours && hours.played < hours.wanted ? '. Then the test was ended before its time' : '') + '.' : '')
+            : longTrouble ? ' In the long test ' + plural(long.tables, 'table') + ' had a problem: ' + long.text + ' Play fewer tables, or close other programs and test again.' : long ? ' ' + plural(long.tables, 'table') + ' also went well for ' + duration(long.seconds * 1000) + (hours && hours.played < hours.wanted ? '. Then the test was ended before its time' : !hours && strain(long) ? ', but ' + strain(long) : '') + '.' : '')
     const { processor, card } = this.o.monitor, { name, build } = systemVersion(), { version, build: solverBuild } = this.o.solver.status()
-    const facts = { ok: rows.every((r) => r.ok) && (!hours || hours.played >= hours.wanted), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
+    const facts = { ok: rows.every((r) => r.ok) && (!hours || hours.played >= hours.wanted), text, recommended: longTrouble ? Math.max(0, ...went.filter((n) => n < long.tables)) : easy || good, test: length, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), app: this.o.app,
       pc: { processor: processor.name, logicalProcessors: processor.threads, memoryMB: Math.round(os.totalmem() / MIB), graphicsCard: card ? card.name : null, graphicsMemoryMB: card ? card.memoryTotalMB : null, system: name, systemBuild: build },
       solver: { version, build: solverBuild, ok: answer.ok, ms: answer.ms, text: answer.text }, solverStudyOpen: this.o.study.view().status === 'running', graphicsComparison: comparison(this.o.graphics?.view().result), rows, ...(hours ? { hours: hours.result() } : {}) }
     return { readable: readable(facts, startedAt), ...facts }
@@ -485,15 +489,15 @@ function readable(f, startedAt) {
     'Graphics card:  ' + (f.pc.graphicsCard ? f.pc.graphicsCard + ', ' + (f.pc.graphicsMemoryMB / 1024).toFixed(1) + ' GB' : 'no NVIDIA card found') + ' (the live solver does not use it)',
     'Comparison:     graphics card and processor ' + (c ? 'compared ' + stamp(Date.parse(c.at)) + (c.card ? ', ' + c.card : '') + '. ' + c.text + (c.detail ? ' (' + c.detail + ')' : '') : 'not compared yet'),
     'System:         ' + f.pc.system + ', build ' + f.pc.systemBuild, 'Solver:         EightMax ' + f.solver.version + ', build ' + f.solver.build + '. ' + f.solver.text, '',
-    'Tables  Result  Seconds  Hands  Decisions  Confirmed  Late  Refused  Retries  Held  Half within  95 % within  Longest  Over 1.5 s']
+    'Tables  Result  Seconds  Hands  Decisions  Confirmed  Late  Refused  Retries  Held  Half within  95 % within  Longest  Over 1.5 s  With less']
   for (const r of f.rows) {
     lines.push(r.status === 'not-played' ? cell(r.tables, 6) + '  ' + r.text
-      : cell(r.tables, 6) + '  ' + r.status + cell(r.seconds, 9) + cell(r.hands, 7) + cell(r.decisions, 11) + cell(r.confirmed, 11) + cell(r.late, 6) + cell(r.refused, 9) + cell(r.retries, 9) + cell(r.held, 6) + cell(ms(r.p50), 13) + cell(ms(r.p95), 13) + cell(ms(r.max), 9) + cell(r.over, 12))
+      : cell(r.tables, 6) + '  ' + r.status + cell(r.seconds, 9) + cell(r.hands, 7) + cell(r.decisions, 11) + cell(r.confirmed, 11) + cell(r.late, 6) + cell(r.refused, 9) + cell(r.retries, 9) + cell(r.held, 6) + cell(ms(r.p50), 13) + cell(ms(r.p95), 13) + cell(ms(r.max), 9) + cell(r.over, 12) + cell(r.lighter, 11))
   }
   lines.push('', ...played.map((r) => plural(r.tables, 'table') + ': ' + r.text + ' Processor ' + busy(r, 'cpu') + ', memory ' + busy(r, 'memory') + ', graphics card ' + busy(r, 'gpu') + '.'))
   if (f.hours) lines.push('', ...hoursReadable(f.hours))
   if (f.solverStudyOpen) lines.push('', 'Solver study was open during the test. That can make the decisions slower.')
-  return [...lines, '', 'Confirmed: the action was carried out and an independent check of the poker rules agreed.', 'Half within, 95 % within, longest: how long the tables had to wait for a decision, with all its tries, until its action was carried out. Over 1.5 s: how many decisions took longer than that.', 'Late: the answer took longer than 1.5 seconds. It was not used, and the solver was asked again.',
+  return [...lines, '', 'Played with: ' + HEAVIEST.name + ', prizes for the first three. It takes the most calculation for each decision.' + (f.hours ? ' The long part plays other games too.' : ''), 'Confirmed: the action was carried out and an independent check of the poker rules agreed.', 'Half within, 95 % within, longest: how long the tables had to wait for a decision, with all its tries, until its action was carried out. Over 1.5 s: how many decisions took longer than that.', 'With less: decisions for which the solver calculated less than usual, because an answer had come too late before. They come in time then, but are less certain.', 'Late: the answer took longer than 1.5 seconds. It was not used, and the solver was asked again.',
     'Refused: the answer was not usable. It was not used, and the solver was asked again.', 'Held: the table was stopped because something was not right.']
 }
 
@@ -505,9 +509,9 @@ function hoursReadable(h) {
     'Time of a decision' + (h.over === null ? '' : ', with all its tries') + ': half within ' + n(h.median) + ' ms, average ' + n(h.average) + ' ms, 95 % within ' + n(h.p95) + ' ms, 99 % within ' + n(h.p99) + ' ms, longest ' + n(h.max) + ' ms.',
     ...(h.over === null ? ['The test was begun with an older version of the program. Of each decision it had written down only the last try, so the times of the tries before are missing here.', 'Answers within ' + limit + ': ' + h.inTimePercent + ' %; the aim is 99.9 %.']
       : ['Decisions that took longer than ' + limit + ': ' + n(h.over) + (h.never ? ', and ' + n(h.never) + ' more never came, because their game was ended before' : '') + '. In time: ' + h.inTimePercent + ' %; the aim is 99.9 %.']),
-    'Answers after ' + limit + ': ' + n(h.late) + ', none of them was used. Unusable answers: ' + n(h.refused) + '.',
+    'Answers after ' + limit + ': ' + n(h.late) + ', none of them was used. Decisions for which the solver then calculated less, so that its answers came in time: ' + n(h.lighter) + '. Unusable answers: ' + n(h.refused) + '.',
     'Processor: ' + busy(h.processor, '%') + '. Memory of the PC: ' + busy(h.memoryOfPc, '%') + '. Graphics card: ' + busy(h.graphicsCard, '%') + '.',
-    'Memory of the program: ' + (m ? m.firstThirdMB + ' MB at the beginning, ' + m.lastThirdMB + ' MB at the end' + (m.ok === null ? ' (not judged, that needs half an hour without a break)' : ', up to ' + m.allowedMB + ' MB would be in order') : 'not measured') + '.',
+    'Memory of the app, without its window and the solver: ' + (m ? m.firstThirdMB + ' MB at the beginning, ' + m.lastThirdMB + ' MB at the end' + (m.ok === null ? ' (not judged, that needs half an hour without a break)' : ', up to ' + m.allowedMB + ' MB would be in order') : 'not measured') + '.',
     'The program or the PC ended without warning: ' + plural(h.unexpectedEnds, 'time') + '. Play stood still: ' + plural(h.stoodStill, 'time') + '. Tables on hold: ' + n(h.held) + ', of these ' + n(h.recovered) + ' went on.',
     'Actions carried out twice: ' + n(h.wrong.twice) + '. For an older hand or too late: ' + n(h.wrong.old) + '. At a wrong table: ' + n(h.wrong.table) + '. Not confirmed by the check of the rules: ' + n(h.wrong.rules) + '.',
     'Tried on purpose: ' + h.tried.map((x) => x.what + ' ' + plural(x.well + x.not, 'time') + (x.not ? ', ' + x.not + ' of them with a problem' : '')).join('; ') + '.',

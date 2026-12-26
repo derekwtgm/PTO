@@ -249,7 +249,7 @@ function check539(reply, id, c, { build, prizes = NO_PRIZES }) {
 function shown(d) {
   const prize = d.utility === 'ICM', unit = (x) => x === null || x === undefined ? null : prize ? x / (PRIZE_POOL / 100) : x / d.bb
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
-    ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, ...(d.tries ? { tries: d.tries, lastMs: d.lastMs } : {}), samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
+    ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, ...(d.tries ? { tries: d.tries, lastMs: d.lastMs } : {}), ...(d.less ? { less: d.less } : {}), samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
     choices: choicesShown(d, unit).map((x) => ({ ...x, chosen: x.type === d.type && x.amount === d.amount })),
     assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }), ...(d.counts === undefined ? {} : { counts: unit(d.counts) }), ...(d.dear ? { dear: true } : {}) } : {}) }
 }

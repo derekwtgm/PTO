@@ -105,11 +105,11 @@ ui('the line on top keeps its height, whatever its numbers are', { size: 'laptop
   d.f.series.cpu = d.f.series.cpu.fill(20); d.f.push(); await d.page.waitForFunction(() => document.querySelector('#s-pc .mark').dataset.mark === 'good'); assert.deepEqual(await line(), calm)
 })
 
-ui('History in a low window: the page ends where its lists end', { size: { width: 911, height: 512 }, media: STILL, scene: 'playing', tables: 4, setup: (f) => f.advance(160) }, async (d) => {
+ui('History in a low window: the page ends below its lists, with the line about the room', { size: { width: 911, height: 512 }, media: STILL, scene: 'playing', tables: 4, setup: (f) => f.advance(160) }, async (d) => {
   await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length === 100)
   for (const [width, height] of [[911, 512], [683, 467], [1024, 700], [1366, 600]]) {
-    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); const v = await d.page.evaluate(() => { const page = document.scrollingElement, main = document.getElementById('main'), end = document.querySelector('.history').getBoundingClientRect().bottom; return { page: page.scrollHeight - page.scrollTop - end, main: main.scrollHeight - main.scrollTop + main.getBoundingClientRect().top - end } })
-    assert.ok(v.page < 60 && v.main < 60, width + 'x' + height + ': ' + Math.max(v.page, v.main).toFixed(0) + ' px of nothing below the lists'); if (width > 760) await d.clean(width + 'x' + height + ', history')      // in a narrower window the widest list scrolls sideways in its own box
+    await d.page.setViewportSize({ width, height }); await d.page.waitForTimeout(80); const v = await d.page.evaluate(() => { const page = document.scrollingElement, main = document.getElementById('main'), end = document.getElementById('history-room').getBoundingClientRect().bottom; return { page: page.scrollHeight - page.scrollTop - end, main: main.scrollHeight - main.scrollTop + main.getBoundingClientRect().top - end } })
+    assert.ok(v.page < 60 && v.main < 60, width + 'x' + height + ': ' + Math.max(v.page, v.main).toFixed(0) + ' px of nothing below the last line'); if (width > 760) await d.clean(width + 'x' + height + ', history')      // in a narrower window the widest list scrolls sideways in its own box
   }
 })
 

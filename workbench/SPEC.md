@@ -208,7 +208,7 @@ also 1  amount    effort 1  3    style 1  0..8
 - `also`: a choice that is valued too but never chosen, for the review of the user's own play: 1 = to call, else a raise
   (whole bet). A raise to more than anybody can match is the same bet as one to all that can be matched. The solver would value the two differently, so the
   question names the lower one, and in the decision the choice has the amount the user has bet.
-- `effort` is 2 at the tables (then the section is missing), 1 for the second and 0 for the third try when an answer to the same decision could not be used (it came too late, for example), 1 or 0 from the first try on at a table where answers came too late (4.2), and 3 for help and review (4.6).
+- `effort` is 2 at the tables (then the section is missing). After an answer that came too late, or none at all, the next try is asked with one less, down to 0, and so are all tables for a while (4.2); after one that was too poor to be used (`unsupported`), the next try is asked with one more. It is 3 for help and review (4.6).
 - `style`: a practice opponent acts (0 `learned`, 1 `calls`, 2 `tight`, 3 `wild`, 4 `random`, 5 `shoves`, 6 `folds`, 7 `raises`, 8 `big`). Nothing is calculated, so he is told nothing about the
   others and there is no `also` and no `effort`.
 - the actions of the hand so far in order: 0 fold, 1 check or call, 2 raise to `to`. The solver replays the hand with the rules of
@@ -224,7 +224,8 @@ The answer is one JSON object:
 ```
 
 `value`: estimated result in chips compared with folding now, or the expected prize; `se` its standard error. `noise`: the standard error of its difference to the best
-choice of the solver, 0 for that one. All choices are played with the same cards, so `noise` is far smaller than the `se` of the two suggest (4.6). On a solved river, where
+choice of the solver, 0 for that one. All choices are played with the same cards, so `noise` is far smaller than the `se` of the two suggest (4.6). For each choice
+several ways of playing on are tried and the best one counts; both errors count every way that can still be the best one, not only the one that looks best with these cards. On a solved river, where
 nothing is left to chance, both say how far a value and a difference still were from settled. `share`: how often this choice is taken,
 per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
 list, exceed `roll`. `learned` of a choice: its share in the learned strategy alone. `assumed`: per seat how many of all hands without a card known to us the opponent can effectively still hold,
@@ -276,9 +277,13 @@ reason and a `Try again` button. Other tables go on. If the solver program is mi
 session pauses, and each time this happens, also right after the start, the launcher is asked once to check the files
 (`check-files`), so that the page can say what happened to them. Files can be repaired as often as it takes. Once the solver is ready again the session stays paused and the reason changes to `ready-again`: press Resume.
 
-**A computer that is too slow.** After an answer that came too late, 5.41 calculates one step less at this table (at most two), and the next decisions begin with that too: otherwise each of them would wait for the
-same late answer again, and `Try again` would begin with the calculation that was too slow three times. After 20 decisions in time it calculates one step more again. If that is too much again, it waits twice as long
-before it tries the next time (40, 80 … at most 640 decisions). A decision that was calculated with less has `less` (1 or 2 steps), and `lighter` counts them. Nothing changes at the other tables, for help and review,
+**A computer that is too slow** (`app/service/pace.js`). After an answer that came too late, 5.41 calculates one step less (at most two), and the next decisions begin with that too: otherwise each of them would wait
+for the same late answer again, and `Try again` would begin with the calculation that was too slow three times. There is one pace for all tables and for one game after the other, because the computer is the same. Only a river
+between two players, which 5.41 solves exactly and which takes several times as long as anything else, has a pace of its own: one heavy river makes the other decisions no less certain. Answers that were asked for
+before the first of them was too late count once. After 1,000 decisions in time, of all tables together, it calculates one step more again. If that was too much, it waits twice as long before it tries the next time
+(2,000, 4,000, at most 8,000 decisions), and half as long again when it went well. The pace begins anew with every start of the program. "Test this PC" has its own.
+The other way round, when an answer that was calculated with less is not good enough to be used (`unsupported`), the next try of this decision calculates one step more, so that no table waits for ever.
+A decision that was calculated with less has `less` (1 or 2 steps), and `lighter` counts them. A game that begins with less than usual says so in the first line of its history. Nothing changes for help and review,
 for practice opponents and for the older solvers. Such a session plays differently from one on a faster computer, also with the same `seed`.
 
 **The time of a decision** (`ms`) is how long its table had to wait for it: from the first question to the solver until the action was checked and carried out, through all tries (answers that came
@@ -475,10 +480,11 @@ tables never use a card, so the result changes nothing for them. The part "Multi
 `history\<date>_<time>_<8 hex>.jsonl`, one JSON object per line: `kind` = `session` (first line: settings, seed, `part`),
 `decision`, `hand`, `event`, `note`, `end` (last line: totals, times, checks). At 100 MB the session goes on in
 `…-2.jsonl`, `…-3.jsonl` and so on, each beginning with a `session` line. All files together stay below 300 MB; the oldest
-are removed first, and only files with such names.
+are removed first, and only files with such names. Those with hands of the user (`you`) or of a bot platform are removed only when nothing
+else is left: nobody can play them again. The event `room` says that files were removed.
 
 ```jsonc
-{"kind":"session","id","source":"simulator"|"platform","startedAt","seed","config":{…},"build","part":1,"from":"id of the saved game"|undefined}      // config as in 4.3; what an older version did not know is missing
+{"kind":"session","id","source":"simulator"|"platform","startedAt","seed","config":{…},"build","part":1,"from":"id of the saved game"|undefined,"less":[0,1]|undefined}      // config as in 4.3; what an older version did not know is missing. less: 5.41 began this game with so many steps less than usual, because answers were too late before (4.2): [in general, on rivers between two players]
 {"kind":"hand","source","session","table","hand","startedAt","endedAt","mode":"practice|tournament|cash","sb","bb","ante","anteType":"each|big|none","straddle":0,
  "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
  "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
@@ -498,7 +504,7 @@ The decisions of a hand come before its `hand` line. (On a bot platform the last
 In the last line `decisionTimes` is `{count, p50, p95, max, last, over, late, lighter, limit}` as in `s.latency`; one without `late` was written by an older version, and there `over` counts the late answers.
 
 Events of the core (`code`): `checked`, `stopped`, `emergency`, `paused:<reason>`, `resumed`, `held:<reason>`, `released`, `tournament`, `chips` (4.7), `late:<code>` and `refused:<code>` (a question that
-brought no action), `asleep` (4.2), `unread:<code>` (4.10); on a bot platform also `old-way:<code>`: one version could not help, so an older one was asked.
+brought no action), `asleep` (4.2), `unread:<code>` (4.10), `room` (files of the history were removed); on a bot platform also `old-way:<code>`: one version could not help, so an older one was asked.
 
 The table of all decisions (CSV) ends with seven columns that only 5.41 fills, and with `Tries` (empty when only the time of the last try was written down): `Calculation` (`hands played to their end`, `river solved`, `exact`, `only one choice`, `none` for a practice opponent), `Standard error`, `Distance from the solution (% of pot)`,
 `In the learned strategy (%)`, `Adjusted to seats` (numbers from 1), `Risk with prizes`, `Practice opponent`.

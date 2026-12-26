@@ -2,7 +2,7 @@
 // The long part of the test of four hours ("Test this PC"): what it plays, what it counts, and the file from which it goes on after the program
 // or the PC was restarted. When it begins and ends, and what the page shows of it, stands in checks.js.
 const fs = require('node:fs'), { setTimeout: delay } = require('node:timers/promises')
-const { LIMIT_MS, ASLEEP_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { swapIn, patientlySync } = require('./settings.js')
+const { LIMIT_MS, ASLEEP_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { Pace } = require('./pace.js'), { swapIn, patientlySync } = require('./settings.js')
 
 // Eight kinds of games, one after the other, then again from the first one. What is not named has its usual value.
 const GAMES = Object.freeze([
@@ -15,6 +15,8 @@ const GAMES = Object.freeze([
   { name: 'Practice hands, 5 players, 200 BB', config: { seats: 5, stackBB: 200, ante: 'none' } },
   { name: 'Tournament, 4 players, 15 BB', config: { mode: 'tournament', seats: 4, stackBB: 15, payouts: 'top2' } },
 ])
+// It takes the most calculation for each decision, so a PC that is fast enough for it is fast enough for the others. The short steps of the test and its half hour play it.
+const HEAVIEST = GAMES[1]
 // What is tried on purpose during every game, in this order.
 const TRIED = Object.freeze({ pause: 'pause and go on', hold: 'one table on hold and back', emergency: 'emergency stop, reset and go on', save: 'stop and go on with the saved game' })
 const IN_TIME = 0.999, GROWTH = 0.25, GROWTH_MB = 64, LEAST_MINUTES = 30      // the limits. Memory is only compared when the program ran for half an hour without a break
@@ -30,7 +32,7 @@ const many = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? ''
  */
 class Endurance {
   constructor(o) {
-    Object.assign(this, { played: 0, hands: 0, tournaments: 0, sum: 0, max: 0, never: 0, older: null, late: 0, refused: 0, retries: 0, held: 0, recovered: 0, gone: 0, stoodStill: 0, ended: 0, wrong: { twice: 0, old: 0, table: 0, rules: 0 }, tried: Object.fromEntries(Object.keys(TRIED).map((k) => [k, { well: 0, not: 0 }])),
+    Object.assign(this, { played: 0, hands: 0, tournaments: 0, sum: 0, max: 0, never: 0, lighter: 0, older: null, late: 0, refused: 0, retries: 0, held: 0, recovered: 0, gone: 0, stoodStill: 0, ended: 0, wrong: { twice: 0, old: 0, table: 0, rules: 0 }, tried: Object.fromEntries(Object.keys(TRIED).map((k) => [k, { well: 0, not: 0 }])),
       games: GAMES.map(() => ({ ms: 0, hands: 0, decisions: 0, over: 0, late: 0 })), minutes: [], life: 0, breaks: [], notes: [], stopped: null }, o)
     this.times = new Map(o.times); this.decisions = 0; for (const n of this.times.values()) this.decisions += n
   }
@@ -53,7 +55,7 @@ class Endurance {
     return {
       begin: () => {}, end: () => open.forEach(givenUp),
       add: (d) => {
-        const ms = Math.max(0, Math.round(d.ms)), t = open.get(d.table); this.times.set(ms, (this.times.get(ms) || 0) + 1); this.decisions++; own.decisions++; this.sum += d.ms; this.max = Math.max(this.max, d.ms); if (ms > LIMIT_MS) own.over++
+        const ms = Math.max(0, Math.round(d.ms)), t = open.get(d.table); this.times.set(ms, (this.times.get(ms) || 0) + 1); this.decisions++; own.decisions++; this.sum += d.ms; this.max = Math.max(this.max, d.ms); if (ms > LIMIT_MS) own.over++; if (d.less) this.lighter++
         if (t) t.late = 0
         if (ids.has(d.id)) { wrong.twice++; return }
         ids.add(d.id)
@@ -103,7 +105,8 @@ class Endurance {
     try {
       const { format, version, savedAt, test: t } = JSON.parse(text), whole = (n) => Number.isFinite(n) && n >= 0
       if (version === 1) { t.never = 0; t.older = { decisions: t.times.reduce((n, x) => n + x[1], 0), late: t.late }; for (const g of t.games) g.over = 0; if (!t.times.every(([ms]) => ms <= LIMIT_MS)) return null }
-      const numbers = [savedAt, ...['startedAt', 'tables', 'wanted', 'played', 'hands', 'tournaments', 'sum', 'max', 'never', 'late', 'refused', 'retries', 'held', 'recovered', 'gone', 'stoodStill', 'ended', 'life'].map((k) => t[k]), ...Object.values(t.wrong), ...Object.values(t.tried).flatMap((x) => [x.well, x.not]), ...t.games.flatMap((g) => [g.ms, g.hands, g.decisions, g.over, g.late]), ...t.times.flat(), ...(t.older ? [t.older.decisions, t.older.late] : [])]
+      t.lighter ??= 0
+      const numbers = [savedAt, ...['startedAt', 'tables', 'wanted', 'played', 'hands', 'tournaments', 'sum', 'max', 'never', 'lighter', 'late', 'refused', 'retries', 'held', 'recovered', 'gone', 'stoodStill', 'ended', 'life'].map((k) => t[k]), ...Object.values(t.wrong), ...Object.values(t.tried).flatMap((x) => [x.well, x.not]), ...t.games.flatMap((g) => [g.ms, g.hands, g.decisions, g.over, g.late]), ...t.times.flat(), ...(t.older ? [t.older.decisions, t.older.late] : [])]
       if (format !== FORMAT || ![1, VERSION].includes(version) || !numbers.every(whole) || t.games.length !== GAMES.length || Object.keys(t.tried).join() !== Object.keys(TRIED).join() || t.times.some((x) => x.length !== 2) || ![t.rows, t.minutes, t.breaks, t.notes].every(Array.isArray) || !t.made || !t.answer) return null
       const m = new Endurance({ ...t, savedAt }); if (!m.stopped) m.cutOff(); return m
     } catch { return null }
@@ -126,7 +129,7 @@ class Endurance {
     // In time is a decision that was made within the limit, with all its tries. One that never came was not. Of an older file every late answer counts as one that was not, as it did then.
     const { decisions, never, older, late, wrong } = this, over = this.#sorted().reduce((n, [ms, x]) => ms > LIMIT_MS ? n + x : n, 0), all = decisions + never + (older ? older.late : 0), inTime = all ? (decisions - over) / all : 0, load = (i, j) => { const [a, b] = [i, j].map((k) => this.minutes.map((m) => m[k]).filter(given)); return a.length ? { average: Math.round(mean(a)), highest: most(b) } : null }
     const r = { tables: this.tables, minutes: tenth(this.played / 60000), wantedMinutes: tenth(this.wanted / 60000), hands: this.hands, decisions, tournaments: this.tournaments, median: this.within(0.5), average: decisions ? tenth(this.sum / decisions) : null, p95: this.within(0.95), p99: this.within(0.99), max: decisions ? tenth(this.max) : null,
-      over: older ? null : over, never, late, inTimePercent: all ? Math.floor(inTime * 1e5) / 1e3 : null, ...(older ? { lastTryOnly: older.decisions } : {}), refused: this.refused, retries: this.retries, held: this.held, recovered: this.recovered, solverGone: this.gone, stoodStill: this.stoodStill, unexpectedEnds: this.ended, wrong: { ...wrong }, tried: Object.entries(this.tried).map(([k, x]) => ({ what: TRIED[k], ...x })),
+      over: older ? null : over, never, late, lighter: this.lighter, inTimePercent: all ? Math.floor(inTime * 1e5) / 1e3 : null, ...(older ? { lastTryOnly: older.decisions } : {}), refused: this.refused, retries: this.retries, held: this.held, recovered: this.recovered, solverGone: this.gone, stoodStill: this.stoodStill, unexpectedEnds: this.ended, wrong: { ...wrong }, tried: Object.entries(this.tried).map(([k, x]) => ({ what: TRIED[k], ...x })),
       processor: load(1, 2), memoryOfPc: load(3, 3), graphicsCard: load(4, 5), memoryOfProgram: this.memory(), interruptions: this.breaks, notes: this.notes, games: GAMES.map(({ name }, i) => ({ name, ...this.games[i], ...(older ? { over: null } : {}), minutes: tenth(this.games[i].ms / 60000) })).filter((g) => g.ms > 0) }
     const trouble = [], says = (n, text) => { if (n) trouble.push(text(n)) }, times = (n) => many(n, 'time'), memory = r.memoryOfProgram
     says(this.ended, (n) => 'The program or the PC ended without warning ' + times(n) + '.'); says(this.stoodStill, (n) => 'Play stood still ' + times(n) + '.'); says(this.gone, (n) => 'The solver could not be used for a while ' + times(n) + '.')
@@ -147,6 +150,7 @@ class Endurance {
 async function endure(m, { gameMs, saveMs, stillMs }, o) {
   const { solver, signal } = o, kinds = Object.keys(TRIED), samples = [], take = (s) => samples.push(s), nap = (ms) => delay(ms, undefined, { signal })      // nap throws when the signal comes
   const held = new Map()                 // number of a table on hold -> { at: since when, n: how many actions it had }
+  const pace = new Pace()                // of this computer, so it stays the same from game to game
   let game = null, session = null, opened = 0, todo = [], trial = null, answers = 0, actions = 0, saved = performance.now(), looked, moved, acted      // moved: the last answer of any kind. acted: the last action
   const fresh = () => { looked = moved = acted = performance.now() }, numbers = () => session.view().tables.map((t) => t.stats.decisions)
 
@@ -154,7 +158,7 @@ async function endure(m, { gameMs, saveMs, stillMs }, o) {
   const works = async () => { for (let i = 0; i < 7; i++) { if (i) await nap(stillMs); if (solver.status().status === 'ready' || (await o.again())) return true } return false }
   /** kept: that game goes on. A new one has other cards every time. */
   const open = (kept = null) => {
-    session = new o.Session({ solver, history: m.recorder(m.tables, game.index) }); o.show(session, game); answers = actions = 0; held.clear()
+    session = new o.Session({ solver, history: m.recorder(m.tables, game.index), pace }); o.show(session, game); answers = actions = 0; held.clear()
     session.start(kept ? kept.config : { ...o.defaults, ...game.config, tables: m.tables, speed: 'max', seed: o.seed + 1000 * game.n + ++opened }, kept)
   }
   /** Ends the game that is played. Returns what can go on: null for practice hands. */
@@ -223,4 +227,4 @@ async function endure(m, { gameMs, saveMs, stillMs }, o) {
   }
 }
 
-module.exports = { Endurance, endure, GAMES, TRIED }
+module.exports = { Endurance, endure, GAMES, TRIED, HEAVIEST }

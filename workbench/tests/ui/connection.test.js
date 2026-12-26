@@ -84,7 +84,7 @@ ui('an app that does not come back: a clear word after 15 seconds, and "Try agai
 })
 
 ui('Close the app: asks first, then says that it is closed', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
-  await d.page.click('#leave-ask'); await d.says('#leave-box', 'Close EightMax Workbench? Play stops and this window closes. Your history is kept.'); await d.page.click('#leave-no'); assert.equal(await d.$('leave-box').isVisible(), false); assert.deepEqual(d.posts(), [])
+  await d.page.click('#leave-ask'); await d.says('#leave-box', 'Close EightMax Workbench? Play stops and this window closes. The history and your saved games stay on this PC.'); await d.page.click('#leave-no'); assert.equal(await d.$('leave-box').isVisible(), false); assert.deepEqual(d.posts(), [])
   await d.page.click('#leave-ask'); await d.page.mouse.click(700, 700); assert.equal(await d.$('leave-box').isVisible(), false); if (await d.$('detail').isVisible()) await d.page.click('.detail-back')
   // the page tries to close its window; Chromium allows that only for windows opened by a program
   await d.page.evaluate(() => { window.close = () => { document.documentElement.dataset.shut = 'yes' } })

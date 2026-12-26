@@ -71,7 +71,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
 async function run(o) {
   const { UserError } = require('./errors.js'), { Dashboard, refusal } = require('./http.js'), { Settings } = require('./settings.js'), { Monitor } = require('./monitor.js')
   const { Diagnostics, PcTest, SolverCheck, stamp } = require('./checks.js'), { Study } = require('./study.js'), { Comparison } = require('./graphics.js')
-  const { Solver } = require('./solver.js'), { History, nameOf } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js'), { Saves, isId } = require('./saves.js'), { frames } = require('./replay.js')
+  const { Solver } = require('./solver.js'), { History, nameOf } = require('./history.js'), { Session, defaults, validateConfig } = require('./session.js'), { Saves, isId } = require('./saves.js'), { Pace } = require('./pace.js'), { frames } = require('./replay.js')
 
   const info = JSON.parse(fs.readFileSync(path.join(APP, 'build.json'), 'utf8'))
   const app = { name: info.name, version: info.version, milestone: info.milestone, build: info.build }
@@ -84,7 +84,7 @@ async function run(o) {
   const history = new History({ dir: folder('history'), build: info.build })
   // The bot platform has a list and files of its own: what it does belongs to no session of the simulator, which may only be paused.
   const platformHistory = new History({ dir: folder('history'), build: info.build })
-  const session = new Session({ solver, history }), saves = new Saves({ dir: folder('saves'), log, take: () => session.saved(), busy: () => session.playing || session.state === 'paused', before: () => history.flush() })
+  const pace = new Pace(), session = new Session({ solver, history, pace }), saves = new Saves({ dir: folder('saves'), log, take: () => session.saved(), busy: () => session.playing || session.state === 'paused', before: () => history.flush() })
   const settings = new Settings({ dir: o.data, defaults, validateConfig, log })
   const study = new Study({ exe: program(info.study.file), sha256: info.study.sha256, dir: o.data, log })
   const monitor = new Monitor({ latency: () => { const of = test.session || session; return { of, ...of.latency } }, log })
@@ -93,7 +93,7 @@ async function run(o) {
   const test = new PcTest({ Session, History, defaults, solver, solverCheck, monitor, study, graphics, dir: folder('reports'), app, log })
   let files = o.files, hotkey = null      // hotkey: does Ctrl+Alt+F12 belong to us? The launcher tells.
   const diagnostics = new Diagnostics({ solver, solverCheck, monitor, graphics, settings, history: { get problem() { return [history.problem || platformHistory.problem, saves.problem].filter(Boolean).join(' ') || null } }, data: o.data, files: () => files, hotkey: () => hotkey, launcher: o.launcher, restarted: o.restarted, log })
-  const platform = loadPlatform({ solver, history: platformHistory, UserError }), library = loadLibrary({ dir: folder('library'), solver, history, session, UserError })
+  const platform = loadPlatform({ solver, history: platformHistory, pace, UserError }), library = loadLibrary({ dir: folder('library'), solver, history, session, UserError })
 
   // ---- simulator, platform and test never play at the same time
 
@@ -381,8 +381,8 @@ async function listen(dashboard, port) {
 
 const NO_PLATFORM = { id: 'openpoker', name: 'Open Poker', verified: false, status: 'error', text: 'This part of the program could not be loaded. Press "Repair files". The simulator still works.', hands: 0, decisions: 0, confirmed: 0, table: null }
 
-function loadPlatform({ solver, history, UserError }) {
-  try { const { OpenPoker } = require('./platforms/openpoker.js'); return new OpenPoker({ solver, history }) } catch (e) {
+function loadPlatform({ solver, history, pace, UserError }) {
+  try { const { OpenPoker } = require('./platforms/openpoker.js'); return new OpenPoker({ solver, history, pace }) } catch (e) {
     log('The platform part could not be loaded: ' + (e && e.stack || e))
     const refuse = async () => { throw new UserError('platform-broken', NO_PLATFORM.text) }
     return { playing: false, view: () => NO_PLATFORM, test: refuse, connect: refuse, disconnect() {}, emergency() {} }

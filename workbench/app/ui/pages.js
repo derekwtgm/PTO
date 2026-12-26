@@ -26,7 +26,7 @@ export function createPerformance() {
   const testing = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, 'The test of this PC is running. '), 'These four numbers belong to the test.')), before = el('p', { class: 'hint', hidden: true }, 'These numbers belong to the last session, not to the test.')
   const awaySay = el('span'), away = el('p', { class: 'tag', hidden: true }, icon('info'), awaySay)      // the numbers of a bot platform; everything below belongs to the simulator
   $('p-performance').append(testing, away, el('div', { class: 'tiles' }, typical.node, slow.node, slowest.node, over.node),
-    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again. After a late answer solver ' + NEWEST + ' calculates less at this table for a while, so its estimates are less certain then.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
+    el('div', { class: 'perf' }, el('div', { class: 'perf-main' }, time.node, el('section', { class: 'panel' }, el('h3', {}, 'Each table'), el('p', { class: 'hint' }, 'An answer that is too late or not usable is thrown away, and the solver is asked again. After a late answer solver ' + NEWEST + ' calculates less for a while, so its estimates are less certain then.'), before, el('div', { class: 'scroll' }, per.node), perEmpty)), el('div', { class: 'perf-side' }, cpu.node, memory.node, gpu.node)))
   return {
     update(state) {
       const p = obj(state.performance), l = obj(p.latency), s = obj(p.series), c = obj(p.cpu), m = obj(p.memory), g = obj(p.gpu), test = obj(state.check).state === 'running'
@@ -40,7 +40,7 @@ export function createPerformance() {
       time.update({ p50: arr(s.p50), p95: arr(s.p95) }, s.everyMs)
       cpu.update({ v: arr(s.cpu) }, s.everyMs); memory.update({ v: arr(s.memory) }, s.everyMs)
       put(cpuNote, [str(c.name), num(c.threads) ? whole(c.threads) + ' threads' : ''].filter(Boolean).join(', '))
-      put(memoryNote, num(m.totalMB) ? gigabytes(m.usedMB) + ' of ' + gigabytes(m.totalMB) + ' in use' + (num(m.appMB) !== null ? ', this app ' + gigabytes(m.appMB) : '') : '')
+      put(memoryNote, num(m.totalMB) ? gigabytes(m.usedMB) + ' of ' + gigabytes(m.totalMB) + ' in use' + (num(m.appMB) !== null ? '. The app itself has ' + gigabytes(m.appMB) + ' of it; its window and the solver are not counted here.' : '') : '')
       const has = g.available === true
       show(gpu.box, has); show(gpu.details, has); if (has) gpu.update({ v: arr(s.gpu) }, s.everyMs); else put(gpu.now, '')
       put(gpuText, has ? [str(g.name), num(g.memoryTotalMB) ? gigabytes(g.memoryUsedMB) + ' of ' + gigabytes(g.memoryTotalMB) : '', num(g.temperatureC) !== null ? whole(g.temperatureC) + ' °C' : ''].filter(Boolean).join(', ') : str(g.text, 'No graphics card is measured. Playing does not need one.'))
@@ -64,7 +64,8 @@ export function createHistory({ tell, online, library }) {
   const files = el('div', { class: 'row' }, el('span', { class: 'label' }, 'Save as a file'), csv, json), lists = el('div', { class: 'history' }, el('section', { class: 'panel wide' }, el('h2', {}, 'Recent decisions'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Recent decisions' }, list.node), none),
     el('div', { class: 'history-side' }, el('section', { class: 'panel' }, el('h2', {}, 'Finished hands'), el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'Finished hands' }, hands.node), noHands),
       el('section', { class: 'panel' }, playersTitle, el('p', { class: 'hint' }, '"Plays": paid to see the hand. "Raises": raised before the flop. "Raises again": raised after another raise.'), mixed, el('div', { class: 'scroll' }, players.node), noPlayers)))
-  $('p-history').append(el('div', { class: 'toolbar' }, el('fieldset', { class: 'opt inline', 'aria-label': 'What to show' }, ways), box, files, again.choice, saved), lists, again.node)
+  $('p-history').append(el('div', { class: 'toolbar' }, el('fieldset', { class: 'opt inline', 'aria-label': 'What to show' }, ways), box, files, again.choice, saved), lists, again.node,
+    el('p', { class: 'hint', id: 'history-room' }, 'The app keeps up to 300 MB of what was played. When there is no more room, the oldest games that it played by itself are removed first, and your own hands last. Hands in the study library always stay.'))
   list.node.dataset.kind = 'decisions'; hands.node.dataset.kind = 'hands'
   // picked: '' = all tables of the simulator, a table number, or 'platform' = the bot platform, which has records of its own
   // due: something has changed since the lists were asked for
@@ -227,9 +228,9 @@ export function createRepair({ tell, online }) {
   function drawResult(r, words) {
     const text = JSON.stringify([r, words]); if (text === drawn) return
     drawn = text
-    const rows = arr(r.rows).map(obj), columns = [['decisions', 'Decisions', whole], ['p50', 'Typical', ms], ['p95', '95 of 100 under', ms], ['max', 'Slowest', ms], ['over', 'Over 1,500 ms', whole], ['late', 'Late answers', whole], ['cpu', 'Processor', percent]], t = table('Results of the test', 'Tables', ...columns.map((c) => c[1]), 'Result')
+    const rows = arr(r.rows).map(obj), columns = [['decisions', 'Decisions', whole], ['p50', 'Typical', ms], ['p95', '95 of 100 under', ms], ['max', 'Slowest', ms], ['over', 'Over 1,500 ms', whole], ['late', 'Late answers', whole], ['lighter', 'With less', whole], ['cpu', 'Processor', percent]], t = table('Results of the test', 'Tables', ...columns.map((c) => c[1]), 'Result')
     for (const x of rows) {
-      const [mark, word] = VERDICT[x.status] || VERDICT[x.ok === false ? 'failed' : 'passed'], played = x.status !== 'not-played', reason = mark !== 'good' && str(x.text)
+      const [mark, word] = VERDICT[x.status] || VERDICT[x.ok === false ? 'failed' : 'passed'], played = x.status !== 'not-played', reason = (mark !== 'good' || num(x.over) || num(x.lighter)) && str(x.text)      // also when it went well, but not quite
       const verdict = el('td', {}, el('span', { class: 'verdict' }, icon(mark, 'mark is-' + mark), word)), first = el('th', { scope: 'row' }, whole(x.tables), x.endurance ? el('span', { class: 'hint' }, num(x.seconds) ? ' for ' + duration(x.seconds * 1000) : ' for a long time') : null)
       t.body.append(el('tr', { 'data-more': !!reason }, first, played ? columns.map(([k, , format]) => el('td', {}, format(x[k]))) : el('td', { colspan: columns.length }), verdict))
       if (reason) t.body.append(el('tr', { class: 'reason' }, el('td', { colspan: columns.length + 2 }, reason)))
@@ -241,8 +242,8 @@ export function createRepair({ tell, online }) {
   function longPart(h) {
     const wrong = obj(h.wrong), memory = obj(h.memoryOfProgram), t = table('Numbers of the long part', 'What', 'Measured'), load = (x) => num(obj(x).average) === null ? 'not measured' : percent(obj(x).average) + ' on average, highest ' + percent(obj(x).highest), megabytes = (x) => whole(Math.round(x)) + ' MB', times = (n) => plural(n, 'time')
     const lines = [['Played', duration(num(h.minutes) * 60000) + ' with ' + plural(h.tables, 'table')], ['Hands and decisions', whole(h.hands) + ' and ' + whole(h.decisions)], ['Finished tournaments', whole(h.tournaments)], ['Time of a decision', 'half within ' + ms(h.median) + ', average ' + ms(h.average)], ['95 and 99 of 100 within', ms(h.p95) + ' and ' + ms(h.p99)], ['Slowest', ms(h.max)],
-      ['Over 1,500 ms', num(h.over) === null ? 'not known, an older version began this test' : plural(h.over, 'decision') + (h.never ? ', and ' + whole(h.never) + ' never came' : '') + (num(h.inTimePercent) === null ? '' : '; ' + h.inTimePercent + '% were in time')], ['Late answers', whole(h.late) + ', none of them was used'], ['Not usable', whole(h.refused)], ['Processor', load(h.processor)], ['Memory of the PC', load(h.memoryOfPc)], ['Graphics card', load(h.graphicsCard)],
-      ['Memory of the program', num(memory.firstThirdMB) === null ? 'not measured' : megabytes(memory.firstThirdMB) + ' at the beginning, ' + megabytes(memory.lastThirdMB) + ' at the end'], ['Ended without warning', times(h.unexpectedEnds)], ['Stood still', times(h.stoodStill)], ['Tables on hold', times(h.held)], ['Solver not usable', times(h.solverGone)],
+      ['Over 1,500 ms', num(h.over) === null ? 'not known, an older version began this test' : plural(h.over, 'decision') + (h.never ? ', and ' + whole(h.never) + ' never came' : '') + (num(h.inTimePercent) === null ? '' : '; ' + h.inTimePercent + '% were in time')], ['Late answers', whole(h.late) + ', none of them was used'], ['With less calculation', plural(num(h.lighter) || 0, 'decision') + (num(h.lighter) ? ', so that the answers came in time' : '')], ['Not usable', whole(h.refused)], ['Processor', load(h.processor)], ['Memory of the PC', load(h.memoryOfPc)], ['Graphics card', load(h.graphicsCard)],
+      ['Memory of the app', num(memory.firstThirdMB) === null ? 'not measured' : megabytes(memory.firstThirdMB) + ' at the beginning, ' + megabytes(memory.lastThirdMB) + ' at the end, without its window and the solver'], ['Ended without warning', times(h.unexpectedEnds)], ['Stood still', times(h.stoodStill)], ['Tables on hold', times(h.held)], ['Solver not usable', times(h.solverGone)],
       ['Carried out twice', times(wrong.twice)], ['Too old', times(wrong.old)], ['At a wrong table', times(wrong.table)], ['Against the rules', times(wrong.rules)], ['Tried on purpose', times(arr(h.tried).reduce((n, x) => n + x.well + x.not, 0)) + ', ' + times(arr(h.tried).reduce((n, x) => n + x.not, 0)) + ' with a problem'], ['Interrupted', times(arr(h.interruptions).length)]]
     for (const [what, says] of lines) t.body.append(el('tr', {}, el('th', { scope: 'row' }, what), el('td', {}, says)))
     return [el('h3', {}, 'The long part'), el('div', { class: 'scroll long-part' }, t.node)]

@@ -8,6 +8,7 @@ const { LIMIT_MS, wire539, illegal, paidFor, shown, calculated } = require('../d
 const { NEWEST, ask, read: understand } = require('../versions.js')
 const { UserError, Refusal } = require('../errors.js')
 const { Timing, said } = require('../session.js')
+const { Pace, USUAL } = require('../pace.js')
 const { BotTable } = require('./bot-table.js')
 const { realMoney } = require('./real-money.js')
 
@@ -195,15 +196,15 @@ function offered(d, c) {
 }
 
 class OpenPoker extends EventEmitter {
-  #solver; #history; #Socket; #now
+  #solver; #history; #Socket; #now; #pace
   #link = null                                         // everything that belongs to one connection; null = not connected
   #play = null                                         // what the dashboard shows of the last connection that played
   #status = 'off'; #text = 'Not connected'; #lastId = 0
 
-  /** WebSocketClass exists for the tests, which have to answer in place of the platform. The program never passes it. */
-  constructor({ solver, history, WebSocketClass = globalThis.WebSocket, now = () => performance.now() }) {
+  /** pace: how much 5.41 calculates on this computer, the same as at the other tables. WebSocketClass exists for the tests, which have to answer in place of the platform. The program never passes it. */
+  constructor({ solver, history, WebSocketClass = globalThis.WebSocket, now = () => performance.now(), pace = new Pace() }) {
     super()
-    this.#solver = solver; this.#history = history; this.#Socket = WebSocketClass; this.#now = now
+    this.#solver = solver; this.#history = history; this.#Socket = WebSocketClass; this.#now = now; this.#pace = pace
   }
 
   /** True from connect() until the connection has ended. */
@@ -463,12 +464,13 @@ class OpenPoker extends EventEmitter {
    * From "your turn" to the sent action. c: the question. Solver 5.41 is asked, and when it cannot help here 5.40, at once and in the time
    * that is left. Both need the story of the whole hand. When that is not known, or when 5.40 cannot help either, 5.39 is asked: it needs
    * only the chips on the table. Everything is looked at again right before sending. Nothing is kept about the other players here.
+   * After an answer that came too late 5.41 calculates less, for the next try and for a while after it (pace.js).
    */
   async #decide(link, turn, c) {
-    const { table, stats } = this.#play
-    const first = this.#now(); let began = first, story = table.story(c), version = story ? NEWEST : OLDEST      // the time limit is that of one try; the time of the decision goes through all of them
+    const { table, stats } = this.#play, solves = c.board.length === 5 && c.rows.filter((r) => !r[3]).length === 2
+    const first = this.#now(); let began = first, less = this.#pace.less(solves), story = table.story(c), version = story ? NEWEST : OLDEST      // the time limit is that of one try; the time of the decision goes through all of them
     for (let failures = 0; ;) {
-      const number = this.#lastId = this.#lastId % 2000000000 + 1, more = { luck: { roll: randomInt(1000), seed: randomInt(2 ** 47) }, build: this.#solver.status().build }
+      const number = this.#lastId = this.#lastId % 2000000000 + 1, more = { luck: { roll: randomInt(1000), seed: randomInt(2 ** 47) }, build: this.#solver.status().build, effort: USUAL - less }
       const chips = wire539(number, c), asked = ask(version, number, c, story, more).wire
       const a = await this.#ask(link, { id: number, wire: asked, version, deadline: began + LIMIT_MS })
       // From here to the send nothing else can run: an emergency stop comes either before or after it.
@@ -481,7 +483,10 @@ class OpenPoker extends EventEmitter {
       if (!trouble && now > began + LIMIT_MS) trouble = { code: 'late' }
       if (!trouble && version !== OLDEST && !(story && ask(version, number, c, story, more).wire === asked)) trouble = { code: 'unclear' }
       if (!trouble) try { d = this.#understood(a.reply, ask(version, number, c, story, more), story) } catch (e) { if (!(e instanceof Refusal)) throw e; trouble = e }
-      if (d) return this.#send(link, turn, c, { ...d, id: number, waitMs: a.waitMs, ms: now - first, tries: failures + 1, lastMs: now - began })
+      if (d) {
+        const mine = version === NEWEST; if (mine) this.#pace.inTime()
+        return this.#send(link, turn, c, { ...d, id: number, waitMs: a.waitMs, ms: now - first, tries: failures + 1, lastMs: now - began, ...(mine && less ? { less } : {}) })
+      }
       if (['missing', 'blocked', 'not-ready', 'aborted'].includes(trouble.code)) throw new Refusal('solver-' + trouble.code, trouble.code === 'aborted' ? 'The calculation was stopped.' : trouble.message)
       if (version !== OLDEST && Object.hasOwn(OLD_WAY, trouble.code)) {      // still the same attempt with the same time limit, and no newer version until this turn is over
         const why = OLD_WAY[trouble.code](version)
@@ -489,7 +494,7 @@ class OpenPoker extends EventEmitter {
         this.#history.event({ source: 'openpoker', code: 'old-way:' + trouble.code, text: why + ', so solver ' + version + ' was asked.' })
         continue
       }
-      const late = trouble.code === 'late'
+      const late = trouble.code === 'late'; if (version === NEWEST) less = this.#pace.next(solves, less, trouble.code)
       stats[late ? 'late' : 'refused']++
       this.#history.event({ source: 'openpoker', code: (late ? 'late:' : 'refused:') + trouble.code, text: late ? 'The solver did not answer in time' : trouble.message })
       if (++failures > RETRIES) throw new Refusal('solver', late ? 'The solver was too slow three times in a row. Close other programs, then connect again.' : 'The solver gave no usable answer three times in a row (' + trouble.message + ').')
@@ -516,7 +521,7 @@ class OpenPoker extends EventEmitter {
     if (link.socket.readyState > 1) throw new Refusal('not-playing', 'The connection to ' + NAME + ' ended before the action could be sent.')
     const p = this.#play, { position } = p.table.acted(c, d, d.ms), hand = p.table.hand.number
     const decision = { id: d.id, street: c.street, seat: c.seat, position, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, ms: d.ms, by: 'solver', cards: c.hero, board: c.board, pot: c.pot, bb: c.bb,
-      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, tries: d.tries, lastMs: d.lastMs, choices: d.choices, assumed: d.assumed, ...calculated(d) }
+      samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, utility: d.utility, value: d.value, solverMs: d.solverMs, waitMs: d.waitMs, tries: d.tries, lastMs: d.lastMs, choices: d.choices, assumed: d.assumed, ...calculated(d), ...(d.less ? { less: d.less } : {}) }
     const { raise } = turn.offers, name = d.type === 'raise' && !(raise && raise.min <= d.amount && d.amount <= raise.max) ? 'allIn' : d.type
     link.turn = null
     link.pending = { id: randomUUID(), hand: turn.hand, number: hand, decision, timer: setTimeout(() => this.#stop('error', NAME + ' did not answer the action within ' + CONFIRM_MS / 1000 + ' seconds, so the connection was closed.', 'unconfirmed'), CONFIRM_MS) }

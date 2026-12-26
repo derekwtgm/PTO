@@ -130,6 +130,16 @@ test('the oldest files make room, and nothing else in the folder is touched', as
   const h = new History({ dir, limits: { file: 20000, folder: 24500 } }); begin(h); record(h, 1, 1, 8, { solver: '5.40' }); await h.flush(); const left = fs.readdirSync(dir); assert.deepEqual(left.filter((f) => f.startsWith('2026-01') && f.endsWith('.jsonl')).sort(), ours.slice(-4)); for (const f of foreign) assert.ok(left.includes(f)); assert.equal(left.length, 8)
 })
 
+test('what the user has played, or a bot on its platform, stays when the app fills the whole room with games it plays by itself; only when nothing else is left do the oldest of them go', async () => {
+  const dir = folder(), h = new History({ dir, limits: { file: 40000, folder: 240000 } }), game = (n, over) => { begin(h, { id: 'ab12cd3' + n + '-0000-4000-8000-000000000000', startedAt: Date.parse('2026-12-0' + n + 'T10:00:00Z'), ...over }) }, MINE = { config: { tables: 1, you: true } }
+  const left = async () => (await h.sessions()).map((s) => Number(s.id[7])).sort().join(''), room = () => h.events.all().filter((e) => e.code === 'room').map((e) => e.text), fill = async (n, parts) => { while (!fs.readdirSync(dir).some((f) => f.endsWith(n + '-' + parts + '.jsonl'))) { record(h, 1); await h.flush() } }
+  fs.mkdirSync(dir); game(1, MINE); record(h, 1); game(2, { source: 'platform', config: undefined }); record(h, 1); game(3); record(h, 1); game(4); await fill(4, 2); assert.equal(await left(), '1234'); assert.deepEqual(room(), [])
+  await fill(4, 9); h.end({}); await h.flush(); assert.equal(await left(), '124', 'what the app had played by itself makes room'); const said = room(); assert.ok(said.length >= 4, said.join(' ')); for (const x of said) assert.match(x, /^To make room, (an older file|\d older files) of the history (was|were) removed\. The app had played those hands by itself\.$/)
+  assert.ok(lines(dir).some((x) => x.kind === 'event' && x.code === 'room'), 'the files say it too'); assert.equal(h.problem, null)
+  // now the user plays that much: nothing of the app is left, and then the oldest hands of the user go
+  game(5, MINE); await fill(5, 9); h.end({}); await h.flush(); assert.equal(await left(), '5'); assert.match(room().at(-1), /removed, also with hands of your own or of the bot platform\.$/); assert.ok(fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0) <= 240000)
+})
+
 test('when nothing can be written, play goes on and the reason can be shown', async () => {
   const dir = folder(); fs.writeFileSync(dir, 'a file where the folder should be'); const h = new History({ dir }); begin(h); const all = record(h, 3); await h.flush(); assert.match(h.problem, /could not be saved .* Play goes on\./); assert.equal(h.counts.decisions, all.length)
   fs.rmSync(dir); h.event({ code: 'later', text: 'works again' }); await h.flush(); assert.equal(h.problem, null); assert.equal(lines(dir).at(-1).code, 'later')

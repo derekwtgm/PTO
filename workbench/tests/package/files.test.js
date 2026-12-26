@@ -127,7 +127,7 @@ test('READ ME FIRST.txt is readable everywhere, true, and promises nothing', () 
   for (const name of ['Check & repair', 'Bot platforms', 'Help', 'Open log folder', 'Start']) { assert.ok(text.includes(name), name); assert.ok(page.includes(name), 'the dashboard has "' + name + '"') }
   // Setup unpacks everything into a second place first, with 20 MB to spare in both (setup.nsi, CheckFolder); the manual says the same number (docs/manual/build.js)
   const onDisk = Object.keys(inProgram).reduce((sum, rel) => sum + fs.statSync(path.join(program, rel)).size, 0), room = Math.ceil(2 * (onDisk / 1e6 + 20) / 1000)
-  assert.ok(text.includes('about ' + room + ' GB of free space'), 'Setup needs ' + room + ' GB, and the text says it'); assert.ok(onDisk < 1e9, 'Check & repair says: less than 1 GB')
+  assert.ok(text.includes('about ' + room + ' GB of free space'), 'Setup needs ' + room + ' GB, and the text says it'); assert.ok(onDisk < 1e9, 'the program folder stays below 1 GB: ' + onDisk)
   for (const rel of ['READ ME FIRST.txt', ...Object.keys(inProgram).filter((r) => /^app\/ui\//.test(r))]) assert.doesNotMatch(read(program, rel).toString(), /\bGTO\b|\boptimal\b|\bunbeatable\b|\bguaranteed? (win|profit)/i, rel)
 })
 

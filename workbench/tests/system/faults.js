@@ -4,7 +4,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const SRC = path.resolve(__dirname, '../..'), option = (name, otherwise) => { const i = process.argv.indexOf('--' + name); return i < 0 ? otherwise : process.argv[i + 1] }
 const only = option('only', null), parallel = Number(option('parallel', 2)), out = option('out', null)
-const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'app/service/worth.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
+const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'pace', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'app/service/worth.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
 
 // [file, original text, broken text, tests that should notice]
 const FAULTS = [
@@ -109,10 +109,15 @@ const FAULTS = [
  ['session.js', "Object.assign(t, { wait: null, kept: []", "Object.assign(t, { kept: []", 'session'],
  ['session.js', "over: timing.over, late: totals.late, lighter, limit", "over: totals.late, late: totals.late, lighter, limit", 'session'],
  ['session.js', "if (left > short) return this.#long[left - short - 1]", "if (left > short) return LIMIT_MS", 'session'],
- // a table whose answers come too late calculates less for a while, and more again when that is in time
- ['session.js', "Math.max(t.failures, t.pace.less)", "t.failures", 'session'],
- ['session.js', "p.calm = 0; if (p.less) { p.less--; p.tried = true }", "p.calm = 0; if (false) { p.less--; p.tried = true }", 'session'],
- ['session.js', "if (p.tried) p.after = Math.min(CALM[1], 2 * p.after); ", "", 'session'],
+ // after answers that come too late less is calculated for a while, and more again when that is in time
+ ['session.js', "wait.less ?? this.#pace.less(g.solves)", "wait.less ?? 0", 'session pace'],
+ ['session.js', "less = wait.less ?? this.#pace.less(g.solves)", "less = this.#pace.less(g.solves)", 'session pace'],
+ ['pace.js', "if (code === 'unsupported') return Math.max(0, less - 1)\n", "\n", 'session'],
+ ['session.js', "this.#pace.next(t.game.solves, t.wait.less, code)", "this.#pace.next(false, t.wait.less, code)", 'pace'],
+ ['session.js', "{ less: this.#pace.view() }", "{}", 'pace'],
+ ['pace.js', "p.calm = 0; if (p.less) { p.less--; p.tried = true }", "p.calm = 0; if (false) { p.less--; p.tried = true }", 'pace session'],
+ ['pace.js', "    if (p.tried) p.after = Math.min(this.#most[1], 2 * p.after)\n", "", 'pace session'],
+ ['pace.js', "if (less < p.less) return\n", "\n", 'pace'],
  ['session.js', "if (d.less) run.lighter++; ", "", 'session'],
  ['table.js', "...(less ? { less } : {})", "", 'session'],
  // the session: the user's seat and saved games
@@ -203,6 +208,9 @@ const FAULTS = [
  ['history.js', "let sum = this.#limits.file ", "let sum = 0 ", 'history'],
  ['history.js', "if (sum > this.#limits.folder) await", "if (sum > this.#limits.folder + this.#limits.file) await", 'history'],
  ['history.js', "part.padStart(4, '0')", "part", 'history'],
+ ['history.js', "a.again !== b.again ? Number(a.again) - Number(b.again) : ", "", 'history'],
+ ['history.js', "Number(a.again) - Number(b.again)", "Number(b.again) - Number(a.again)", 'history'],
+ ['history.js', "s !== null && s.source === 'simulator' && s.config?.you !== true", "s !== null && s.config?.you !== true", 'history'],
  ['history.js', "await fs.promises.truncate(file, size).catch(() => {}); ", "", 'history'],
  ['history.js', "entry.text = text + entry.text; ", "", 'history'],
  ['history.js', "this.#timer ??= setTimeout(() => this.flush(), this.againMs).unref()", "", 'history'],

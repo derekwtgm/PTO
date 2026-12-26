@@ -9,10 +9,10 @@ const { LIMIT_MS, NO_PRIZES, SEATS, capture, wireRead, checkRead, possible, ille
 const { NEWEST, MOST_CHIPS, helperOf, ableWith, ask, read } = require('./versions.js')
 const { BLINDS, PRIZE_POOL, ANTES, STYLES, structureOf, stacksOf, payoutsOf, trustOf, stageOf } = require('./config.js')
 const { Refusal, SyncError } = require('./errors.js')
+const { USUAL } = require('./pace.js')
 
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
 const YOU = 0                          // the seat of the user
-const USUAL = 2                        // so much 5.41 calculates for a decision at a table (0 to 4, see wire541)
 /** The bets and raises that are offered to him after the flop, as parts of the pot (after a call): the sizes that 5.41 looks at too. */
 const POT_SIZES = Object.freeze([[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'],
   [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']])
@@ -186,6 +186,9 @@ class GameTable {
     const { hands = 0, seats = [] } = this.habits || {}, { z, least } = (this.habits && this.#trust) || { z: null, least: null }
     return { hands, z, least, seats: seats.flatMap((x, seat) => { if (!x) return []; const { seen, ...told } = x; return [{ seat, position: this.positions[seat] || null, ...told }] }) }
   }
+
+  /** Is this a decision that 5.41 solves exactly, a river between two players? That takes several times as long as anything else. */
+  get solves() { return this.t.board.length === 5 && this.t.players.filter((p) => !p.folded).length === 2 }
 
   /**
    * One ticket for the player to act: at most one action, within the time limit. An older ticket of this table becomes worthless. The user has no limit.

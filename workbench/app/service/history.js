@@ -139,6 +139,11 @@ class Archive {
     return null
   }
 
+  /**
+   * Did nobody but the app itself play here? Then the same can be played again. What the user has played, or a bot on its platform, comes only once. So does a file that cannot be read: nobody knows whose it is.
+   */
+  async replaceable(file) { const s = await this.#about(new Map([[1, file]])); return s !== null && s.source === 'simulator' && s.config?.you !== true }
+
   /** The first lines of all sessions. */
   async sessions() {
     const left = [...(await this.#files()).values()], out = []
@@ -331,18 +336,22 @@ class History {
     return this.#writing
   }
 
-  /** Oldest files go first when the folder gets too big. Touches only files this class has named. Runs before the next file is there. */
+  /**
+   * Makes room when the folder gets too big: the oldest files go first, but those with hands of the user, or of the bot platform, only when there is nothing else left. An hour of ten tables at top speed fills
+   * more than the whole room, and would else remove the few hands somebody has played himself. Touches only files this class has named. Runs before the next file is there.
+   */
   async #tidy() {
     await fs.promises.mkdir(this.#dir, { recursive: true })
-    const files = []
-    for (const name of await fs.promises.readdir(this.#dir)) if (NAME.test(name)) files.push({ name, size: await fs.promises.stat(path.join(this.#dir, name)).then((s) => s.size, () => 0) })
-    files.sort((a, b) => age(a.name) < age(b.name) ? 1 : -1)
+    const files = [], removed = []
+    for (const name of await fs.promises.readdir(this.#dir)) if (NAME.test(name)) files.push({ name, size: await fs.promises.stat(path.join(this.#dir, name)).then((s) => s.size, () => 0), again: await this.#archive.replaceable(name) })
+    files.sort((a, b) => a.again !== b.again ? Number(a.again) - Number(b.again) : age(a.name) < age(b.name) ? 1 : -1)
     let sum = this.#limits.file          // the next file gets its whole room now
     for (const entry of this.#waiting) if (entry.file !== this.#file) sum += entry.text.length      // the end of the file before it is not on the disk yet
     for (const f of files) {
       sum += f.size
-      if (sum > this.#limits.folder) await fs.promises.rm(path.join(this.#dir, f.name), { force: true }).catch(() => { /* in use: next time */ })
+      if (sum > this.#limits.folder) await fs.promises.rm(path.join(this.#dir, f.name), { force: true }).then(() => removed.push(f), () => { /* in use: next time */ })
     }
+    if (removed.length) this.event({ code: 'room', text: 'To make room, ' + (removed.length === 1 ? 'an older file of the history was removed' : removed.length + ' older files of the history were removed') + (removed.every((f) => f.again) ? '. The app had played those hands by itself.' : ', also with hands of your own or of the bot platform.') })
   }
 }
 
