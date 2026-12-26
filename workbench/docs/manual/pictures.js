@@ -21,6 +21,7 @@ async function startProgram() {
 }
 
 async function main() {
+  const [load] = os.loadavg(), has = os.cpus().length; if (load > has) console.log('This computer is busy: load ' + load.toFixed(1) + ' with ' + has + ' processors. Everything takes longer then, and pictures can show answers that came too late. Better wait until it is quiet.')
   const own = alone ? await startProgram() : null, address = own ? own.address : given
   try { await take(address) } finally { if (own) await own.end() }
 }
@@ -28,18 +29,21 @@ async function main() {
 async function take(address) {
   const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], late = new Map(), token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
   page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { const from = (m.location().url || '').split('#')[0]; if (m.type() === 'error' && !(/ERR_CONNECTION_REFUSED/.test(m.text()) && from && !from.startsWith(origin))) complaints.push(m.text() + ' ' + from) })      // the page inside Solver study asks its own server once more while it is being closed
-  await page.goto(address)
   // The app asks for digits of equal width. Segoe UI on Windows changes only the digits, the Inter of this computer also the hyphen in "all-in".
-  await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' })
+  const fresh = async () => { await page.goto('about:blank'); await page.goto(address); await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' }) }; await fresh()
   const ask = (method, where, body) => page.request.fetch(origin + where, { method, headers: { Authorization: 'Bearer ' + token }, data: body, timeout: 120000 })
   const api = async (method, where, body) => { const j = await (await ask(method, where, body)).json(); if (!j.ok) throw new Error(where + ': ' + j.message); return j }
-  const state = () => api('GET', '/api/state'), slow = (t) => t.held?.code === 'too-slow'
-  /** Waits for something. A table that waits because its answers came too late on a busy computer goes on, as if somebody had pressed "Try again" or "Resume". */
+  const state = () => api('GET', '/api/state'); let released = 0, turns = 0
+  /**
+   * Waits for something. A table that waits because its answers came too late on a busy computer goes on, as if somebody had pressed "Try again" (and "Resume", when all of them wait).
+   * One after the other, two seconds apart: all at once they would only make each other late again, above all on the river between two players, which takes the most work.
+   */
   const until = async (fits, ms = 60000) => {
     for (const end = Date.now() + ms; ; await wait(100)) {
-      const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('Not reached: ' + fits + ' ' + JSON.stringify(s.session))
-      if (s.session.state === 'running') for (const t of s.tables.filter(slow)) await api('POST', '/api/table/release', { table: t.id }).catch(() => {})
-      if (s.session.state === 'paused' && s.tables.some(slow) && ['check-failed', 'all-held'].includes(s.session.reason?.code)) await api('POST', '/api/session/resume').catch(() => {})
+      const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('This did not come in ' + ms / 1000 + ' s: ' + fits + '. The app says: ' + s.session.text + ', ' + JSON.stringify(s.session.totals))
+      const late = s.tables.filter((t) => t.held?.code === 'too-slow'), stopped = s.session.state === 'paused' && ['check-failed', 'all-held'].includes(s.session.reason?.code)
+      if (!late.length || Date.now() < released + 2000 || !(stopped || s.session.state === 'running')) continue
+      released = Date.now(); await api('POST', '/api/table/release', { table: late[turns++ % late.length].id }).catch(() => {}); if (stopped) await api('POST', '/api/session/resume').catch(() => {})
     }
   }
   const tab = (id) => page.click('#t-' + id), view = async (width, height) => { size = { width, height }; await page.setViewportSize(size); await wait(200) }
@@ -67,7 +71,7 @@ async function take(address) {
       if (off[0] || off[1]) { x.style.clipPath = 'inset(' + off[0] + 'px 0 ' + off[1] + 'px 0)'; x.setAttribute('data-half', '') }
     }
   }, part)
-  /** One picture: the whole window or the part `clip`. places: where the numbered circles go, { key: [selector, across, down] }, measured in the thing itself; they are kept in percent of the picture. */
+  /** One picture: the whole window or the part `clip`. Returns the state right after it. places: where the numbered circles go, { key: [selector, across, down] }, measured in the thing itself; they are kept in percent of the picture. */
   const shot = async (name, { clip = null, places = null } = {}) => {
     await page.mouse.move(size.width - 3, size.height - 3); await page.evaluate(() => document.activeElement?.blur()); const c = clip || { x: 0, y: 0, ...size }
     if (!(c.width >= 200 && c.height >= 100)) throw new Error('The picture ' + name + ' would be only ' + c.width + ' x ' + c.height + ' large')
@@ -76,9 +80,10 @@ async function take(address) {
       const out = Object.entries(at).find(([, p]) => p.x < 0 || p.x > 100 || p.y < 0 || p.y > 100); if (out) throw new Error('This circle of ' + name + ' is outside the picture: ' + out[0] + ' ' + JSON.stringify(out[1]))
       fs.writeFileSync(marksFile, JSON.stringify({ ...marks(), [name]: at }, null, 1) + '\n')
     }
-    await leaveOutHalfLines(c); await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) }); await leaveOutHalfLines(null)
-    const { count, over } = (await state()).performance.latency, thrown = await page.locator('#detail .facts dd:visible', { hasText: 'thrown away' }).count() > 0
-    late.delete(name); if (c.y === 0 && over > count / 100) late.set(name, name + ' (' + over + ' of ' + count + ')'); else if (thrown) late.set(name, name + ' ("thrown away")')
+    await leaveOutHalfLines(c); await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) }); const after = await state(); await leaveOutHalfLines(null)
+    const { count, over } = after.performance.latency, thrown = await page.locator('#detail .facts dd:visible', { hasText: 'thrown away' }).count() > 0
+    late.delete(name); if (c.y === 0 && over > (count + over) / 100) late.set(name, name + ' (' + over + ' of ' + (count + over) + ')'); else if (thrown) late.set(name, name + ' ("thrown away")')
+    return after
   }
 
   // ---- playing
@@ -112,7 +117,7 @@ async function take(address) {
     while (Date.now() < start + LONG) {
       const t = (await until(good, LONG)).tables[0], d = t.decision, still = async () => (await state()).tables[0].decision?.id === d.id; if (hold) await api('POST', '/api/table/hold', { table: t.id }).catch(() => {})
       const seen = await page.waitForFunction((words) => document.querySelector('#detail .decision .facts')?.innerText.replace(/\s+/g, ' ').includes(words), whole(d.ms) + ', of which the solver needed ' + whole(d.solverMs), { timeout: 3000 }).then(() => true, () => false)
-      if (seen && await still()) { if (hold) await wait(500); await take(t); if (await still()) return }
+      if (seen && await still()) { if (hold) await wait(500); if ((await take(t)).tables[0].decision?.id === d.id) return }
       if (hold) await api('POST', (await state()).session.state === 'paused' ? '/api/session/resume' : '/api/table/release', { table: t.id }).catch(() => {})      // when no table is left to play, the hold has paused the session
     }
     throw new Error('The table always went on before the picture was finished')
@@ -120,13 +125,14 @@ async function take(address) {
 
   // ---- the study library
   const OPEN = '.deed-more:not([hidden])'      // the decision of a review that is opened
-  const free = () => until((s) => !s.library.job, LONG), said = () => page.evaluate(() => { for (const b of document.querySelectorAll('.library-status button')) if (b.offsetParent) b.click() })
+  const free = () => until((s) => !s.library.job, 3 * LONG), said = () => page.evaluate(() => { for (const b of document.querySelectorAll('.library-status button')) if (b.offsetParent) b.click() })
   const part = async (value) => { await tab('library'); await pick('library-view', value); await wait(700); await said() }
   /** Hands for the library. A practice opponent plays in the place of the reader: first one who calls everything, then a timid one, and at last one who knows by heart what the solver has learned. They are spread over the last weeks. */
   const library = async () => {
     if ((await state()).library.hands < 60) {
       for (const [n, who] of ['calls', 'folds', 'learned'].entries()) {
-        await play({ mode: 'cash', tables: 6, seats: 6, stackBB: 100, ante: 'none', speed: 'max', refill: 'always', players: [who, 'solver', 'solver', 'solver', 'solver', 'solver'], seed: 6141 + n }); const { session } = await until((s) => s.session.totals.hands >= 42, LONG); await calm()
+        // two tables only: on a busy computer more of them would make each other late, again and again
+        await play({ mode: 'cash', tables: 2, seats: 6, stackBB: 100, ante: 'none', speed: 'max', refill: 'always', players: [who, 'solver', 'solver', 'solver', 'solver', 'solver'], seed: 6141 + n }); const { session } = await until((s) => s.session.totals.hands >= 42, 3 * LONG); await calm()
         for (const h of (await api('GET', '/api/hands?session=' + session.id + '&limit=100')).hands) await api('POST', '/api/library/hand/keep', { session: session.id, table: h.table, hand: h.hand })
       }
       const hands = (await (await ask('GET', '/api/library/export?form=json')).json()).hands.sort((a, b) => a.startedAt - b.startedAt); await api('POST', '/api/library/hand/delete', { ids: hands.map((h) => h.id) })
@@ -198,7 +204,7 @@ async function take(address) {
       let last; await sit(613, (t) => { if (t.review && t.result && t.review.length >= 3) last = t.hand; return last && t.hand === last }); await page.waitForSelector('section[aria-label="Your decisions"] .seen li'); await api('POST', '/api/session/pause'); await wait(500); await shot('review', { clip: await around(['#detail .detail-stage', 'section[aria-label="Your decisions"]'], 10) })
     },
     async 'saved-games'() {
-      for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 12), LONG) }
+      for (const config of [{ mode: 'cash', tables: 1, seats: 6, stackBB: 100, seed: 5 }, { mode: 'tournament', tables: 2, blinds: 'rising', payouts: 'top3', seed: 6 }]) { await play({ speed: 'max', ...config }); await until((s) => s.tables.length === (config.tables) && s.tables.every((t) => t.hand > 6), LONG) }
       await view(1200, 1100); await setup(false); await page.waitForSelector('#games-list li:nth-child(2)'); await wait(400); await shot('saved-games', { clip: await around(['#last-session', '#games']) })
     },
     async replay() {
@@ -294,8 +300,14 @@ async function take(address) {
     async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.set('pc-test', 'pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
-  for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run().catch((e) => { e.message = name + ': ' + e.message; throw e }); await view(SIZE.width, SIZE.height); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
+  const missing = []; for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) {
+    // a scene that did not work out does not cost the others: they begin with a fresh page, and the old picture stays
+    const t = Date.now(), took = () => ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s'
+    try { await run(); console.log(name + took()) } catch (e) { missing.push(name); console.log(name + took() + ', NOT TAKEN. ' + e.message); await calm().then(fresh).catch(() => {}) }
+    await view(SIZE.width, SIZE.height)
+  }
   if (late.size) console.log('The computer was too busy. Late answers can be seen in: ' + [...late.values()].join(', ') + '. Take these scenes once more when it is quiet.')
+  if (missing.length) { console.log('Not taken: ' + missing.join(', ') + '. Take only these again: node docs/manual/pictures.js ' + (alone ? args[0] : '<address> <program folder> <solver file>') + ' ' + missing.join(',')); process.exitCode = 1 }
   await browser.close(); if (complaints.length) { console.log('The page complained: ' + complaints.join(' | ')); process.exitCode = 1 }
 }
 
