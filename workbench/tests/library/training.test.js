@@ -23,7 +23,7 @@ test('a training from the first question to the last one: the judgement, everybo
     // the same decision, judged without the training
     const alone = copy(await T.study.weigh(a.spot, a.taken, { hands: false })); assert.deepEqual({ ...j, ms: 0 }, { ...alone, ms: 0 }); scores.push(j.score)
     assert.equal(j.choices.filter((x) => x.chosen).length, 1); assert.ok(j.choices.every((x) => Number.isFinite(x.ev))); assert.ok(judging.WORDS.includes(j.word)); assert.ok(a.ms >= 0 && a.at >= before - 5 && a.at <= Date.now())
-    assert.deepEqual(a.cards.map((x) => x.seat), [0, 1, 2, 3, 4, 5]); assert.deepEqual(a.cards.find((x) => x.seat === 0).cards, a.here.cards); assert.equal(new Set([...a.board, ...a.cards.flatMap((x) => x.cards)]).size, 17); assert.deepEqual(a.board.slice(0, 4), a.here.board); assert.deepEqual(a.cards.filter((x) => !x.folded).map((x) => x.seat), p.live)
+    assert.deepEqual(a.cards.map((x) => x.seat), [0, 1, 2, 3, 4, 5]); assert.deepEqual(a.cards.find((x) => x.seat === 0).cards, a.here.cards); assert.equal(new Set([...a.board, ...a.cards.flatMap((x) => x.cards)]).size, 17); assert.deepEqual(a.board.slice(0, 4), a.here.board); assert.equal(a.spot.board, a.here.board.map(hex).join(''), 'the situation holds only what was known'); assert.deepEqual(a.cards.filter((x) => !x.folded).map((x) => x.seat), p.live)
     assert.equal(session.answered, i + 1); assert.equal(session.score, Math.round(10 * scores.reduce((x, y) => x + y) / scores.length) / 10); assert.equal(Object.values(session.count).reduce((x, y) => x + y), i + 1); assert.equal(!!session.ended, i === 5, 'it ends by itself after the last question')
     assert.deepEqual(await T.look(id, i + 1), { session: (await T.look(id)).session, answer: a }, 'it can be looked at again')
   }
@@ -72,6 +72,13 @@ function sameness({ here, styles }) {
   for (const order of [[0, 1], [1, 0]]) for (const flop of here.board.length ? [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] : [[]]) { names.clear(); shapes.push([...order.map((i) => here.cards[i]), ...flop.map((i) => here.board[i]), ...here.board.slice(3)].map((c) => hex(c)[0] + suit(hex(c)[1])).join('')) }
   return [here.position, shapes.sort()[0], here.history.map((h) => h.type + Math.round(h.amount / here.bb)).join(), styles.map((x) => x.position + x.style).sort().join(), Math.round(Math.log2((here.players[0].stack + here.players[0].total) / here.bb) * 3)].join(' ')
 }
+
+test('which questions are the same for somebody who learns', () => {
+  const base = { stacks: [10000, 10000, 10000, 10000], dealer: 3, cards: 'AhKh', board: '7h8c2dTs', actions: [['call'], ['fold'], ['raise', 300], ['fold'], ['call'], ['check'], ['raise', 400], ['call']].map(([type, amount = 0]) => ({ type, amount })), hero: null }, key = (x) => training.keyOf(spot.play({ ...base, ...x })), raise = (i, amount) => ({ actions: base.actions.map((a, k) => k === i ? { ...a, amount } : a) }), first = key({})
+  for (const [what, x] of [['other suits', { cards: 'AcKc', board: '7c8d2sTh' }], ['other suits', { cards: 'AsKs', board: '7s8h2cTd' }], ['another order', { cards: 'KhAh', board: '2d7h8cTs' }], ['almost the same bet', raise(2, 310)], ['almost the same stacks', { stacks: [10300, 10300, 10300, 10300] }]]) assert.equal(key(x), first, what)
+  const others = [['two suits', { cards: 'AhKd' }], ['another card', { cards: 'AhQh' }], ['another flop', { board: '7h9c2dTs' }], ['a flop with two hearts', { board: '7h8h2dTs' }], ['the turn is a card of the flop', { board: 'Ts8c2d7h' }], ['another bet', raise(2, 400)], ['another bet later', raise(6, 700)], ['shorter stacks', { stacks: [5000, 5000, 5000, 5000] }], ['a wild player', { styles: { 1: 'wild' } }], ['a wild player at another seat', { styles: { 2: 'wild' } }], ['a tight player', { styles: { 1: 'tight' } }]].map(([what, x]) => [what, key(x)])
+  const early = { board: '', actions: [] }; assert.equal(key({ dealer: 2 }), first, 'the seat does not matter, only the position'); others.push(['before the flop', key(early)], ['another position', key({ ...early, stacks: [10000, 10000, 10000], dealer: 0 })]); assert.equal(new Set([first, ...others.map(([, k]) => k)]).size, others.length + 1, JSON.stringify(others))
+})
 
 test('no question comes twice, and a training ends with a sentence when nothing new is left', async () => {
   const T = trainer(player({ deal: { most: 200 } })), long = await through(T, await T.start('ready-short-stack', 200, 21)); assert.equal(long.views.length, 200)
