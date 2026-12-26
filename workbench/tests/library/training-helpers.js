@@ -161,6 +161,24 @@ function broken({ situation: g, position, street, filters, styles }, { here, sty
   if (want ? is.sort().join() !== want.sort().join() : is.length !== 1 || known[0].style !== styles.one || !known[0].seat) return 'ways of playing ' + is
   return styles && !known.some((x) => !here.players.find((y) => y.seat === x.seat).folded) ? 'whoever plays in a known way has folded' : null
 }
+/** The same situations with other cards for the opponents and another future of the board: everything that the user must not know is different. */
+function elsewhere(reply) {
+  reply.spots?.forEach((x, n) => {
+    const l = new Luck(n + 5), open = [...x.cards, ...x.board.slice(0, x.known)], rest = Array.from({ length: 52 }, (_, c) => c).filter((c) => !open.includes(c)), card = () => rest.splice(l.below(rest.length), 1)[0]
+    x.hands = x.hands.map((h, seat) => h && (seat ? [card(), card()] : h)); x.board = x.board.map((c, i) => i < x.known ? c : card()); x.learned = x.learned.map((y) => ({ ...y, share: 7 }))
+  })
+  return reply
+}
+/** What may be in a reply with an open question, name by name. Anything else is a secret, or was forgotten here. */
+const MAY = { reply: ['state', 'text', 'session', 'scenario', 'question', 'answers'], question: ['question', 'here', 'styles'], here: ['words', 'status', 'missing', 'street', 'actor', 'position', 'bb', 'pot', 'toCall', 'legal', 'board', 'cards', 'players', 'history'], players: ['seat', 'position', 'stack', 'bet', 'total', 'folded'],
+  history: ['step', 'seat', 'position', 'street', 'type', 'amount', 'pot', 'toCall', 'paid', 'words'], styles: ['seat', 'position', 'style', 'name'], legal: ['canCheck', 'callAmount', 'canRaise', 'minRaiseTo', 'maxRaiseTo'] }
+/** Is there something in an open question that the player at the table does not see? Returns a sentence about it, or null. */
+function secret(view, seed) {
+  const { question: q } = view, { here } = q, strange = (x, name) => Object.keys(x).filter((k) => !MAY[name].includes(k)).map((k) => name + '.' + k)
+  const all = [...strange(view, 'reply'), ...strange(q, 'question'), ...strange(here, 'here'), ...strange(here.legal, 'legal'), ...here.players.flatMap((x) => strange(x, 'players')), ...here.history.flatMap((x) => strange(x, 'history')), ...q.styles.flatMap((x) => strange(x, 'styles'))]
+  if (all.length) return all.join(); if (here.cards.length !== 2 || here.board.length !== { preflop: 0, flop: 3, turn: 4, river: 5 }[here.street]) return 'too many cards'
+  return seed !== undefined && JSON.stringify(view).includes(seed) ? 'the seed' : null
+}
 /** Goes through a training until it is over. move(question, n) gives the answer, null skips. Returns every reply with an open question, every reply to an answer, and the last view. */
 async function through(T, view, move = () => null) {
   const views = [], replies = [], { id } = view.session
@@ -172,4 +190,4 @@ async function through(T, view, move = () => null) {
   return { id, views, replies, end: view }
 }
 
-module.exports = { APP, names, five, best, rank, suit, seen, dealt, worth, player, trainer, moveOf, broken, through, has }
+module.exports = { APP, names, five, best, rank, suit, seen, dealt, worth, player, trainer, moveOf, broken, elsewhere, secret, through, has }

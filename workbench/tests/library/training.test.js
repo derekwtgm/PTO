@@ -2,10 +2,10 @@
 // Trainings with a solver that makes situations and values by chance: what a question shows and what not, whether it keeps the promises of its scenario, that none comes twice, that the same seed gives the same ones,
 // and everything that can happen between the first question and the last answer. The real program is in training-real.test.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { player, trainer, moveOf, broken, through, dealt, worth, seen, APP } = require('./training-helpers.js'), { read, invented, Told, Luck, refused, library, story } = require('./study-helpers.js')
-const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js'), { Ledger } = require('../../app/service/decision.js')
+const { player, trainer, moveOf, broken, elsewhere, secret, through, dealt, worth, seen } = require('./training-helpers.js'), { read, Luck, refused, library, story } = require('./study-helpers.js')
+const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js')
 
-const refuses = (work, code, pattern) => assert.rejects(work, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z].*\.$/); return true })
+const refuses = (work, code, pattern) => assert.rejects(work, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z"].*\.$/); return true })
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
 /** Moves by chance, always the same for the same seed. */
 const chance = (seed) => { const l = new Luck(seed); return (q) => moveOf(q, l.next()) }
@@ -32,26 +32,15 @@ test('a training from the first question to the last one: the judgement, everybo
   await refuses(T.answer(id, 7, { type: 'check', amount: 0 }), 'ended', /training is over/); await T.close()
 })
 
-/** The same situations with other cards for the opponents and another future of the board: everything that the user must not know is different. */
-const hiddenElsewhere = (reply) => { reply.spots?.forEach((x, n) => {
-  const l = new Luck(n + 5), open = [...x.cards, ...x.board.slice(0, x.known)], rest = Array.from({ length: 52 }, (_, c) => c).filter((c) => !open.includes(c)), card = () => rest.splice(l.below(rest.length), 1)[0]
-  x.hands = x.hands.map((h, seat) => h && (seat ? [card(), card()] : h)); x.board = x.board.map((c, i) => i < x.known ? c : card()); x.learned = x.learned.map((y) => ({ ...y, share: 7 }))
-}); return reply }
-const MAY = { reply: ['state', 'text', 'session', 'scenario', 'question', 'answers'], question: ['question', 'here', 'styles'], here: ['words', 'status', 'missing', 'street', 'actor', 'position', 'bb', 'pot', 'toCall', 'legal', 'board', 'cards', 'players', 'history'], player: ['seat', 'position', 'stack', 'bet', 'total', 'folded'],
-  step: ['step', 'seat', 'position', 'street', 'type', 'amount', 'pot', 'toCall', 'paid', 'words'], style: ['seat', 'position', 'style', 'name'] }
-
 test('before the answer nothing leaves the service that the player at the table would not see', async () => {
-  const within = (x, names, what) => assert.deepEqual(Object.keys(x).filter((k) => !names.includes(k)), [], what), SEED = 987654321; let n = 0
+  const SEED = 987654321; let n = 0
   for (const [i, id] of ['ready-flop-bet', 'ready-wild-player', 'ready-final-table', 'ready-multiway'].entries()) {
     // two solvers that differ in everything hidden: the cards of the others, the cards that are still to come, and what each choice is worth
-    const other = player({ value: (c, p) => worth({ ...c, amount: c.amount + 1 }, p) }), T = [trainer(player()), trainer(Object.assign(other, { reply: ((reply) => async (q) => hiddenElsewhere(await reply(q)))(other.reply) }))]
+    const other = player({ value: (c, p) => worth({ ...c, amount: c.amount + 1 }, p) }), T = [trainer(player()), trainer(Object.assign(other, { reply: ((reply) => async (q) => elsewhere(await reply(q)))(other.reply) }))]
     const runs = []; for (const t of T) runs.push(await through(t, await t.start(id, 12, SEED + i)))      // every question is skipped: a score would tell the two apart
     const plain = (v) => JSON.stringify(v, (k, x) => ['at', 'id'].includes(k) ? 0 : x); assert.equal(runs[0].views.length, 12); assert.deepEqual(runs[0].views.map(plain), runs[1].views.map(plain)); n += 12
     assert.notDeepEqual(runs[0].replies.map((r) => r.answer.cards), runs[1].replies.map((r) => r.answer.cards)); assert.notDeepEqual(runs[0].replies.map((r) => r.answer.judgement.choices.map((x) => x.ev)), runs[1].replies.map((r) => r.answer.judgement.choices.map((x) => x.ev)))
-    for (const v of runs[0].views) {
-      const { here, styles } = v.question; within(v, MAY.reply, 'reply'); within(v.question, MAY.question, 'question'); within(here, MAY.here, 'here'); here.players.forEach((x) => within(x, MAY.player, 'player')); here.history.forEach((x) => within(x, MAY.step, 'step')); styles.forEach((x) => within(x, MAY.style, 'style'))
-      assert.equal(here.cards.length, 2); assert.equal(here.board.length, { preflop: 0, flop: 3, turn: 4, river: 5 }[here.street]); assert.ok(!JSON.stringify(v).includes(SEED + i), 'the seed is not told before the end')
-    }
+    for (const [k, v] of runs[0].views.entries()) assert.equal(secret(v, SEED + i), null, 'question ' + (k + 1))
     for (const t of T) await t.close()
   }
   assert.equal(n, 48)
