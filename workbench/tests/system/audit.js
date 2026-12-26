@@ -230,7 +230,7 @@ class SessionAudit {
       const [, seat] = /^Seat (\d) /.exec(e.text) || [], having = (chips) => chips.flatMap((x, i) => x > 0 ? i : []), won = (chips) => { const left = having(chips); return left.length === 1 && (seat === undefined || Number(seat) - 1 === left[0]) }
       // A save can be from the moment between the last hand of a tournament and the news of its end, and a little older than the history: then the table goes back to that moment.
       const old = t.again && t.left && !won(t.left) ? t.log.findLast((x) => won(x.stacks)) : null
-      if (old) Object.assign(t, { hand: old.hand, left: old.stacks, dealer: old.dealer, game: old.game, level: old.level, over: true })
+      if (old) Object.assign(t, { hand: old.hand, left: old.stacks, dealer: old.dealer, game: old.game, level: old.level, over: true, log: t.log.filter((x) => x.hand <= old.hand) })
       if (t.left && !won(t.left)) this.#fault('wrong-tournament', { table: t.id, hand: t.hand }, e.text + '; players with chips: ' + (having(t.left).map((i) => i + 1).join(', ') || 'none'))
       t.told = true
     }
@@ -310,7 +310,7 @@ class SessionAudit {
       if (!t.again || (t.known && h.hand > t.hand)) this.#fault(h.hand > t.hand ? 'hand-missing' : 'hand-twice', h, 'the hand before was ' + t.hand)
       if (t.again) {
         const before = t.log.find((x) => x.hand === h.hand - 1), first = h.hand === 1 ? { stacks: null, dealer: -1, game: 0, level: 0 } : null, { stacks = null, dealer = -1, game = null, level = 0 } = before || first || {}
-        Object.assign(t, { left: stacks, dealer, game, level, known: Boolean(before || first), told: true }); t.over = isTournament(this.config) && stacks !== null && stacks.filter((x) => x > 0).length < 2
+        Object.assign(t, { left: stacks, dealer, game, level, known: Boolean(before || first), told: true, log: t.log.filter((x) => x.hand < h.hand) }); t.over = isTournament(this.config) && stacks !== null && stacks.filter((x) => x > 0).length < 2      // what was played after the save never happened for the games that follow
       }
     }
     // A hand that a stop has cut off, or that was played after the last save, is dealt again with the same cards.

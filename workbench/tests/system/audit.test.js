@@ -84,6 +84,18 @@ test('a save from the moment in which a tournament was won: its end is told agai
   assert.ok(second((l) => { const h = l.find(H); h.players[0].cards.reverse() })['wrong-start'], 'other cards than the first time')
 })
 
+test('a game that is ended by force again and again, each time goes on from an older save and is played differently: that is no fault', async () => {
+  for (const config of [{ mode: 'tournament', tables: 2, seats: 3, stackBB: 12, blinds: 'turbo', levelHands: 3, seed: 31 }, { mode: 'cash', tables: 2, seats: 4, stackBB: 40, straddle: true, seed: 32 }]) {
+    const dir = folder(), first = new Map(); let saved = null, from = null, again = 0, other = 0
+    for (let n = 0; n < 5; n++) {
+      const { name } = await played(dir, config, 4, { saved, style: ['usual', 'wild', 'calm'][n % 3], during: async (s) => { const { hands } = s.view().session.totals; saved = s.saved(); await until('hands after the save', () => s.view().session.totals.hands >= hands + 14) } })
+      saved = { ...saved, id: from ??= name }; const file = path.join(dir, name + '.jsonl'), list = fs.readFileSync(file, 'utf8').split('\n'), end = list.findLastIndex((l) => l.startsWith('{"kind":"hand"')); fs.writeFileSync(file, list.slice(0, end + 1).join('\n') + '\n')
+      for (const h of list.slice(0, end + 1).map((l) => JSON.parse(l)).filter(H)) { const key = h.table + '/' + h.hand, how = JSON.stringify([h.players, h.actions]); if (first.has(key)) { again++; if (first.get(key) !== how) other++ } first.set(key, how) }
+    }
+    const all = joined(await auditFolder(dir)); assert.equal(all.sessions, 5); assert.deepEqual(all.faults, []); assert.ok(again > 20 && other > 10, again + ' hands were dealt again, ' + other + ' of them went differently')
+  }
+})
+
 test('a table of a cash game that has too many chips for the solver begins again, and only then', async () => {
   const dir = folder(), config = { mode: 'cash', tables: 1, seats: 4, stackBB: 60, ante: 'none' }, read = async (seed) => { const { name } = await played(dir, { ...config, seed }, 30); return fs.readFileSync(path.join(dir, name + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) }
   // the same table with other cards from its first hand on, as if the app had begun it again after hand 30
