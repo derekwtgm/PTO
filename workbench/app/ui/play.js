@@ -94,7 +94,7 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
     if (!ended) return
     const t = obj(s.totals), seed = num(obj(s.config).seed), over = num(t.tournaments), all = arr(state.tables), result = all.length === 1 ? results(all[0]) : over ? plural(over, 'tournament') + (over === 1 ? ' was' : ' were') + ' played to the end.' : ''
     put($('last-result'), result); show($('last-result'), !!result)
-    put($('last-text'), describe(s.config) + '. ' + whole(t.hands) + (t.hands === 1 ? ' hand' : ' hands') + ' and ' + whole(t.decisions) + ' decisions were played' + (num(s.p50) !== null ? ', a typical decision took ' + ms(s.p50) : '') + '.' + (seed === null ? '' : ' To play the same cards again, keep the same choices and enter ' + seed + ' under "Same cards again" in "More choices".'))
+    put($('last-text'), describe(s.config) + '. ' + whole(t.hands) + (t.hands === 1 ? ' hand' : ' hands') + ' and ' + whole(t.decisions) + ' decisions were played' + (num(s.p50) !== null ? ', a typical decision took ' + ms(s.p50) : '') + '.' + (seed === null ? '' : ' To play the same cards again from the first hand, make the same choices and enter ' + seed + ' under "Same cards again" in "More choices".'))
     put($('last-tables'), lastShown ? 'Hide its tables' : 'Show its tables'); attr($('last-tables'), 'aria-expanded', String(lastShown))
   }
 
