@@ -136,7 +136,9 @@ function create(ctx) {
   }
   /** The prizes that a player can expect when he gives up a hand in which he could check: no version is asked for that. The pot goes to one of the others, to each of them equally often. */
   const givenUp = (p) => { const { worth } = modelOf(p), left = p.ledger.p.map((x) => x.stack); return avg(p.live.filter((i) => i !== p.actor).map((i) => worth(left.map((x, k) => k === i ? x + p.pot : x), p.actor, p.hand.chips))) }
-  const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet })
+  const judged = (answer, p, taken, rate = price(answer, p)) => judging.judge({ answer, taken, bb: p.bb, pot: p.pot, rate, most: p.cap || Infinity, open: !p.view.currentBet, given: [p.ranges, p.styles].some((x) => Object.keys(x || {}).length) })
+  /** A value or an error in the unit of an answer, in big blinds. */
+  const inBB = (x, { answer, at }) => x * unitOf(answer, at.bb) / price(answer, at) / at.bb
 
   /**
    * An answer for the page, like shown() in decision.js: values as "ev" in big blinds or percent of the prizes (evUnit), shares in percent, choices from fold to all-in. type, amount, ev: what the solver does
@@ -166,7 +168,7 @@ function create(ctx) {
       for (const x of assumed) { const range = all.ranges[x.seat]; Object.assign(x, { likely: charts.likely(range, p.board), cells: charts.cells(range, p.board) }, version !== '5.41' && { percent: charts.percent(range, p.board) }) }
       if (version !== '5.41') notes.push('What the others can hold here comes from solver 5.41.')
     }
-    return { seat: p.actor, position: p.position, street: p.street, cards: p.cards, pot: p.pot, toCall: p.toCall, type: taken.type, amount: taken.type === 'raise' ? taken.amount : 0, ev: cut(j.taken.value / unit), word: j.word, sure: j.sure, loss: cut(j.loss), noise: cut(j.noise), lossBB: cut(j.lossBB), lossPot: cut(j.lossPot), score: cut(j.score, 1),
+    return { seat: p.actor, position: p.position, street: p.street, cards: p.cards, pot: p.pot, toCall: p.toCall, type: taken.type, amount: taken.type === 'raise' ? taken.amount : 0, ev: cut(j.taken.value / unit), word: j.word, sure: j.sure, loss: cut(j.loss), noise: cut(j.noise), lossBB: cut(j.lossBB), ...(j.capped ? { capped: true } : {}), lossPot: cut(j.lossPot), score: cut(j.score, 1),
       share: j.share === null ? null : cut(j.share / 10, 1), words: j.words, best: { type: j.best.type, amount: j.best.amount, ev: cut(j.best.value / unit) }, main: { type, amount }, assumed, ...rest, ...(notes.length ? { notes } : {}) }
   }
 
@@ -238,7 +240,7 @@ function create(ctx) {
       const cells = Object.fromEntries(columns.map((c) => [c.version, cell(c, row)])), value = (c) => cells[c.version]?.evBB ?? null
       return { ...row, cells, difference: Object.fromEntries(columns.slice(1).filter((c) => value(c) !== null && value(base) !== null).map((c) => [c.version, cut(value(c) - value(base))])), ...(taken && rowOf(taken) === row ? { chosen: true } : {}) }
     })
-    const short = (c, x) => { const { word, sure, loss, noise, lossBB, score, words } = judged(c.answer, p, x, c.rate); return { word, sure, loss: cut(loss), noise: cut(noise), lossBB: cut(lossBB), score: cut(score, 1), evUnit: c.answer.unit, words } }
+    const short = (c, x) => { const { word, sure, loss, noise, lossBB, capped, score, words } = judged(c.answer, p, x, c.rate); return { word, sure, loss: cut(loss), noise: cut(noise), lossBB: cut(lossBB), ...(capped ? { capped } : {}), score: cut(score, 1), evUnit: c.answer.unit, words } }
     const views = columns.flatMap((c) => columns.filter((o) => o !== c).flatMap((o) => { const row = rowOf(o.main), x = c.answer.choices.find(same(row, p)); return x ? [{ by: c.version, about: o.version, type: row.type, amount: row.amount, ...short(c, x) }] : [] }))
     return { versions: columns.map((c) => c.version).reverse(), answers: columns.map((c) => ({ ...shown(c.answer, p, taken && c.answer.choices.find(same(taken.type === 'raise' ? { ...taken, amount: Math.min(taken.amount, p.cap) } : taken, p))), notes: c.notes })).reverse(), rows: lines, views,
       judged: taken ? columns.filter((c) => c.version !== '5.39').map((c) => ({ by: c.version, ...short(c, taken) })) : [], says: sentences(columns, views, rowOf, p) }
@@ -252,7 +254,7 @@ function create(ctx) {
       out.push((list.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' do the same: the solver ' : names[0] + ' ') + doing(c.main) + (share === null || share >= 995 ? '.' : ' most often (' + c.version + ': ' + Math.round(share / 10) + ' of 100 times).'))
     }
     if (groups.size > 1) for (const v of views) if (v.by === columns[0].version && rowOf(columns.find((c) => c.version === v.about).main) !== rowOf(columns[0].main)) {
-      const amount = v.evUnit === 'prize' ? v.loss.toFixed(2) + ' % of the prizes' : inBlinds(Math.round(v.lossBB * p.bb), p.bb)
+      const amount = v.evUnit === 'prize' ? v.loss.toFixed(2) + ' % of the prizes' : inBlinds(Math.round(v.loss * p.bb), p.bb)
       out.push('By the numbers of ' + v.by + ', ' + (v.loss > 2 * v.noise ? 'what ' + v.about + ' does is worth about ' + amount + ' less than its best choice.' : 'there is no clear difference to what ' + v.about + ' does.'))
     }
     return out
@@ -397,7 +399,7 @@ function create(ctx) {
     'POST /api/library/calculation/delete': ({ id }) => { if (typeof id !== 'string') wrong(); return { deleted: kept.remove([id]) } },
   }
 
-  return { routes, ask: put, decision, node, weigh, reviewHand, compare, chart: maker.make, here, shown, each, slots,
+  return { routes, ask: put, decision, node, weigh, inBlinds: inBB, reviewHand, compare, chart: maker.make, here, shown, each, slots,
     /** The small part of the state. */
     view: () => ({ calculations: kept.count }),
     /** The emergency stop: nothing of the study library calculates any more. Jobs are ended by the row of jobs. */

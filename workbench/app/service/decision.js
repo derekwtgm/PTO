@@ -181,6 +181,14 @@ function check541(reply, id, c, { build, prizes = NO_PRIZES, luck, also = 0, eff
 }
 /** What the solver itself does so often (per mille), or more often than anything else, is a matter of taste as long as it costs no more than a small mistake: so many big blinds or this part of the pot, whichever is more. */
 const OFTEN = 250, SMALL = Object.freeze([0.5, 0.04])
+/**
+ * Two witnesses are heard before a play is called a mistake: the calculation, and the strategy that 5.41 has learned. itself(): how often that strategy does the same, per mille. A raise counts as the same whatever its size, as long
+ * as the strategy really makes such raises here: how much more one size wins than another hangs on how often the others pay it, and that is only assumed. The strategy is no witness (0) where it has never learned the situation,
+ * or where the calculation knows more about the others than it does: when it has adjusted to one of them, or when their hands or ways of playing were given.
+ */
+const itself = (d, own, given = false) => !d.learned || given || d.adapted?.length ? 0 : own.type !== 'raise' ? own.learned || 0 : own.rare ? 0 : d.choices.reduce((n, x) => n + (x.type === 'raise' && !x.rare ? x.learned || 0 : 0), 0)
+/** What of a loss counts: a play that the learned strategy makes itself in one of ten cases or more costs no more than a small mistake, whatever the calculation says. lost: in the unit of the answer; rate: what a chip is worth in that unit. */
+const SELF = 100, held = (d, own, lost, { bb, pot, rate = 1, given = false }) => itself(d, own, given) >= SELF ? Math.min(lost, Math.max(SMALL[0] * bb, SMALL[1] * pot) * rate) : lost
 /** Three digits after the point say more than a value is good for, and the history stays small. Never -0: a file does not know it. The study library rounds the same way, else the two could disagree at a limit. */
 const cut = (x, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits + 0
 
@@ -242,7 +250,7 @@ function shown(d) {
   return { id: d.id, by: d.by, seat: d.seat, position: d.position, street: d.street, cards: d.cards, board: d.board, type: d.type, amount: d.amount, paid: d.paid, allIn: d.allIn, bb: d.bb,
     ms: d.ms, solverMs: d.solverMs, waitMs: d.waitMs, samples: d.samples, exact: d.exact, close: d.close, mode: d.mode, learned: d.learned, evUnit: prize ? 'prize' : 'bb', ev: unit(d.value),
     choices: choicesShown(d, unit).map((x) => ({ ...x, chosen: x.type === d.type && x.amount === d.amount })),
-    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }), ...(d.dear ? { dear: true } : {}) } : {}) }
+    assumed: (d.assumed || []).map((x) => ({ seat: x.seat, percent: x.permille / 10 })), ...calculated(d), ...(d.by === 'you' ? { best: d.best, loss: unit(d.loss), ...(d.noise === undefined ? {} : { noise: unit(d.noise) }), ...(d.counts === undefined ? {} : { counts: unit(d.counts) }), ...(d.dear ? { dear: true } : {}) } : {}) }
 }
 /**
  * The choices of a decision in the units of the page: values in big blinds or percent of the prizes, shares in percent. Only 5.41 says what it had learned (learned), how sure a value is (se), and how sure
@@ -269,4 +277,4 @@ const isClear = (d, lost, noise, ...choices) => lost > (d.method === 'solved' ? 
 /** How 5.41 came to its answer. Records of the older solvers have nothing of it. */
 const calculated = (d) => d.method === undefined ? {} : { method: d.method, gap: d.gap, adapted: d.adapted, ...(d.risk === undefined ? {} : { risk: d.risk }), ...(d.style ? { style: d.style } : {}) }
 
-module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }
+module.exports = { LIMIT_MS, SEATS, WEIGHTS, NO_PRIZES, STREETS, PRIZE_POOL, KNOWN, TRAITS, capture, wire541, wire, wire539, wireRead, illegal, paidFor, check541, check, check539, checkRead, possible, shown, choicesShown, noiseOf, isClear, itself, held, marks, markedRight, OFTEN, SMALL, cut, calculated, inBlinds, unbet }

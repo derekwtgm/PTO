@@ -107,10 +107,13 @@ What is seen counts only when three conditions hold; how strict they are can be 
    The stake is shared out from the start: half of it on what has been learned about this player so far, the rest on nine common habits (gives up too often or hardly ever, raises too often or hardly ever, all-in too often, plays too few or too many
    hands, bets too much or too little). Each part is a fair bet of its own, so the limit stays the same, and a common habit is noticed earlier. Where a forecast says the same as the strategy, nothing is staked.
 2. Enough decisions of the kind were seen.
-3. The difference is larger than what chance alone explains. Only the part beyond that counts.
+3. The difference is larger than what chance alone explains. Half of so many standard errors as the setting names are not believed, only the part beyond that counts.
 
-How that changes what is expected of him (`Model::apply`): what he does less often than usual he does less often with every hand alike. So his rare all-in says as much about his hand as before, and somebody who calls everything is not taken for a player who goes all-in with
-anything. Instead he does what he does more often than usual, or checks and calls when nothing is known about that. What he does more often than usual he also does with hands that the strategy never does it with.
+How that changes what is expected of a player (`Model::apply`) follows from two questions. **How often do they give up?** Somebody who gives up more often gives up the weakest of the hands that the strategy goes on with, and somebody who gives up less often goes on with the next best ones; the
+border is soft, and the cards that they had to show say how much their cards matter to them at all. So a raise of a player who hardly ever plays a hand says a lot about it. **How do they go on?** What they do less often than usual they do less often with every hand alike: the rare all-in of somebody
+who only calls says as much as anybody's. The hands that they play in addition go to what they do more often than usual. `gain541 guess` measures how well that describes players whose way of playing is known: how much more probability the solver gives to their cards and to their next action after some hands.
+
+A raise of a size that the strategy never learned looks good only as long as the answers to it are guessed. Against somebody who is known, such raises are taken when it is known how this player answers raises at this point; that they give up much elsewhere is not enough (`Live::answered`).
 
 So after a few hands nothing changes, and against somebody who plays like the strategy nothing changes later either. Switched off, the baseline strategy stays as it is.
 
@@ -122,11 +125,13 @@ So after a few hands nothing changes, and against somebody who plays like the st
 - **What somebody can hold** (`check541 ranges`, `folded`): the hands after given actions against a count over played hands, and the cards that are missing because players with other cards folded.
 - **The values in another way** (`check541 values`): every choice in nine situations, valued with any cards for everybody, each deal weighed by the chance that all would have acted as they did.
 - **Solved rivers** (`check541 rivers`): whether the shares fit the values, and whether what is said about their certainty holds after 3,000 more rounds.
-- **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly.
+- **What the calculation adds** (`gain541.cpp`): the calculated decision against the learned one, decision by decision, against opponents whose style is known exactly. `run` measures it with nobody known, or with what a file of `watch` says about them; with `SESSION=100` it plays whole sessions of 100 hands in which nobody is known at the beginning, as at a table of the app.
+  Two things exist only for these programs: the style `waits` (all-in with the best five of 100 hands, gives up all others), and `OTHERS`, the weight of the weaker hands in a huge all-in of somebody unknown (1).
 - **Noticing how somebody plays** (`recognise541.cpp`): after how many hands the solver begins to adjust to a player, and how often it does so with somebody who plays exactly like itself. For that second number there is a mathematical limit.
 - **Every position before the flop** (`tests/solver/positions.js`): 2 to 8 players, 3 to 300 big blinds, the big blind against raises and calls of every other position; it looks for contradictions such as aces that are given up.
 - **Raise wars** (`check541 aces`): players who act at random raise again and again before the flop, and the learned strategy is asked with aces. When only chips count, giving them up is always a mistake.
 - **Raises of every size** (`check541 sizes`): the whole decision in the big blind with all 169 hands against raises to 2.5, 4.5, 8, 12 and 20 big blinds: the larger the raise, the more is folded, no huge all-in that was never learned, and nothing that loses for certain.
+- **Plays from the textbooks** (`tests/library/textbook.js`): 65 plays about which the usual books agree, fixed before the first result was seen: how the study library judges them, and what each version of the solver does there itself.
 - **Matches** (`match541.cpp`): against 5.40, 5.39 and simple styles; every deal is played twice with changed seats. A match shows who wins between these two, not how good a player is.
 - **Settings** (`tune541.cpp`): how strictly the values count in step 6 was chosen from recorded decisions and confirmed with new ones.
 

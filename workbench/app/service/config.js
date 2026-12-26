@@ -12,7 +12,7 @@ const PRIZES = Object.freeze({ winner: [100], top2: [65, 35], top3: [50, 30, 20]
 const SOLVERS = Object.freeze(['5.41', '5.40', '5.39'])                           // what differs between them stands in versions.js
 // Practice opponents: 5.41 plays them with a fixed style and calculates nothing. The number is the name of the style in a question.
 const STYLES = Object.freeze({ learned: 0, calls: 1, tight: 2, wild: 3, random: 4, shoves: 5, folds: 6, raises: 7, big: 8 })
-// How soon 5.41 adjusts to a player. z: so many standard errors of a difference are not believed; least: so many decisions of a kind it must have seen.
+// How soon 5.41 adjusts to a player. z: how strong the evidence must be, and half of so many standard errors of a difference are not believed; least: so many decisions of a kind it must have seen.
 const ADAPT = Object.freeze({ careful: { z: 2.5, least: 30 }, normal: { z: 1.5, least: 12 }, quick: { z: 0.75, least: 5 } })
 // Fields that need another one come after it.
 const defaults = Object.freeze({ tables: 4, mode: 'practice', seats: 8, stackBB: 25, stacks: null, speed: 'normal', ante: 'each', levelHands: 8, levels: null, blinds: 'fixed', prizes: null, payouts: 'winner', straddle: false, rake: 0, rakeCap: 0, refill: 'broke', you: false,

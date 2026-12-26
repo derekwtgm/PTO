@@ -71,11 +71,11 @@ connector now; a second one also needs a choice on the page "Bot platforms".
 
 These are not suggestions. Each one has a test for `openpoker.js`, and a new connector needs the same tests.
 
-Which solver decides: 5.40 needs the whole hand, that is the chips before it, blinds, ante and every action in order.
-`BotTable.story()` puts that together from the pictures and plays the hand once more by the rules. It is used only when the
-table then looks exactly like the newest picture. When anything is not beyond doubt, for example who had folded before the
-first picture, or when 5.40 cannot answer, the old way (5.39) decides. It needs only the chips on the table, and it goes
-all-in far too often. `mode` in every decision says which one it was.
+Which solver decides: 5.41, and when it cannot answer 5.40. Both need the whole hand, that is the chips before it, blinds,
+ante and every action in order. `BotTable.story()` puts that together from the pictures and plays the hand once more by the
+rules. It is used only when the table then looks exactly like the newest picture. When anything is not beyond doubt, for
+example who had folded before the first picture, or when neither can answer, the old way (5.39) decides. It needs only the
+chips on the table, and it goes all-in far too often. `mode` in every decision says which one it was.
 
 1. **Every chip is accounted for, or nothing is done.** `BotTable` checks that the chips in the pot are exactly what the
    players put in since the start of the hand. Without the start of a hand nobody can know the side pots, so a hand that

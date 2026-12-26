@@ -136,6 +136,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     assert.notEqual(go().status, 0, 'missing'); const fd = fs.openSync(DATA, 'r'), head = Buffer.alloc(1 << 20); fs.readSync(fd, head); fs.closeSync(fd); fs.writeFileSync(file, head); assert.notEqual(go().status, 0, 'short')
     head.write('EM999', 0); fs.writeFileSync(file, head); assert.notEqual(go().status, 0, 'another kind of file'); fs.rmSync(file); fs.symlinkSync(DATA, file); assert.equal(go().status, 0, 'complete')
   })
+  test('raises that were never learned are taken against a known player only when it is known how that player answers raises', () => {
+    // Found while measuring: tight players were known for folding much in general, which says nothing about how they answer a raise. Re-raises of a size that the strategy never makes then looked good and lost.
+    const known = (actions, hands = 60) => { let seen; for (let i = 0; i < hands; i++) seen = ask({ chips: [50, 50], actions, board: '9h8h2c5sKd', hero: '', more: { adapt: [1, 150, 12], ...(seen ? { seen } : {}) } }, '--read541').seats.map((x) => [x.seat, ...x.seen]); return seen[1] }
+    const q = { chips: [50, 50], seat: 0, hero: 'AsAh' }, sizes = (a) => a.choices.filter((c) => c.type === 'raise' && !c.also).map((c) => c.amount), learned = sizes(decide(q)), at = (seen) => { const a = decide({ ...q, more: { adapt: [1, 150, 12], seen: [seen] } }); assert.deepEqual(a.adapted, [1]); return sizes(a) }
+    // one who bets three quarters of the pot on every street, but has never had to answer a raise before the flop; and one who has called sixty of them
+    assert.deepEqual(at(known('c c r1.5 c r3.8 c r9.4 c')), learned); assert.ok(at(known('r2.5 c c r3 c c r7 c c r15 c')).length > learned.length)
+  })
   test('a finished hand is read, the numbers can be given back, and they change the answer only when that is switched on', () => {
     const hand = { chips: [50, 50], actions: 'r2.5 c c r4 c c r12 c c r31.4 c', board: '9h8h2c5sKd', hero: '' }; let seen = { 0: undefined, 1: undefined }
     for (let i = 0; i < 40; i++) { const more = { shown: [0, ...cards('7s6s')], ...(seen[0] ? { seen: [[0, ...seen[0]], [1, ...seen[1]]] } : {}) }, a = ask({ ...hand, more }, '--read541'); seen = Object.fromEntries(a.seats.map((x) => [x.seat, x.seen])) }

@@ -7,7 +7,7 @@ import { EXPLAINED, Matrix, picture, shaded } from './matrix.js'
 export const ORIGIN = { simulator: 'Simulator', you: 'Played by you', import: 'Added from a text', training: 'Training', platform: 'Bot platform' }, GAME = { cash: 'Cash game', tournament: 'Tournament' }
 /** A judgement: [its word, the sign beside it] */
 export const JUDGED = { best: ['Good', 'good'], fine: ['Fine', 'good'], small: ['Small mistake', 'info'], mistake: ['Mistake', 'warn'], big: ['Big mistake', 'bad'] }
-const SURE = { sure: 'The calculation is clear about this.', likely: 'This is likely, but not certain.' }
+const SURE = { sure: 'The calculation is clear about this, as long as the others play as it assumes.', likely: 'This is likely, but not certain.' }
 
 /** The marks and tags of the library with their numbers: [{ id, name, group, hands }] */
 export const counted = (list) => arr(list).map((x) => (typeof x === 'string' ? { id: x } : obj(x))).map((x) => ({ id: str(x.id, str(x.name)), name: str(x.name, str(x.id)), group: str(x.group), hands: num(x.hands) })).filter((x) => x.id)
@@ -73,7 +73,7 @@ export class Judgement {
     const said = str(d.words), rest = said.startsWith(word + ': ') ? said.slice(word.length + 2) : said      // the word stands above the sentence already
     put(this.words, rest ? rest[0].toUpperCase() + rest.slice(1) : !known ? 'The solver found no result for this decision.' : d.word === 'best' ? 'The calculation sees nothing that is clearly better.' : SURE[d.sure] || 'How sure this is was not told.')
     const free = d.word === 'best' && lost >= 0.005; put(this.facts.Lost.title, free ? 'Difference' : 'Lost')      // what a good decision differs by is chance or taste, and the sums leave it out as well
-    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
+    for (const [name, text] of [['Lost', !known || lost === null ? '' : lost < 0.005 ? 'nothing' : two(lost) + unitOf(prize) + (d.capped === true && blinds !== null ? ', ' + two(blinds) + BB + ' counted' : prize && blinds !== null ? ' (' + two(blinds) + BB + ')' : '') + (free ? ', not counted' : '')], ['Chance error', known && num(d.noise) ? '±' + two(d.noise) + unitOf(prize) : ''], ['Score', known && num(d.score) !== null ? whole(d.score) + ' of 100' : '']]) { put(this.facts[name].text, text); show(this.facts[name].node, !!text) }
   }
 }
 

@@ -309,7 +309,7 @@ Config (`config.js`: `defaults`, `validateConfig`; a field that is missing gets 
 | `you` | boolean | `false` | the user plays seat 1 (index 0) of table 1; `tables` is then 1 |
 | `solver` | `5.41` `5.40` `5.39` | `5.41` | the version that decides; the older ones are for comparison |
 | `adapt` | `off` `careful` `normal` `quick` `own` | `normal` | how soon 5.41 adjusts to the other players (4.10): not at all; 2.5 / 30; 1.5 / 12; 0.75 / 5; own numbers. No effect on the older versions and on practice opponents |
-| `adaptZ`, `adaptLeast` | 0..5 in steps of 0.05; 1..1000 | 1.5, 12 | with `adapt:"own"`: so many standard errors of a difference are not believed; so many decisions of a kind must have been seen |
+| `adaptZ`, `adaptLeast` | 0..5 in steps of 0.05; 1..1000 | 1.5, 12 | with `adapt:"own"`: how strong the evidence must be (1.5: at most 13.4 % false alarms, 2.5: at most 1.2 %; half of so many standard errors of a difference are not believed even then); so many decisions of a kind must have been seen |
 | `players` | `null` or one entry for each seat: `solver` `5.41` `5.40` `5.39` `learned` `calls` `tight` `wild` `random` `shoves` `folds` `raises` `big` | `null` | who plays there; `solver` = the version in `solver`, and so for all with `null`. With `you` the entry of seat 1 has no effect |
 | `stage` | `null` or `{prizes:[percent, 1 to 20], others:[{players: 1..10,000, stackBB: 0.1..10,000}, up to 10]}` | `null` | practice hands only: they are played as at this stage of a larger tournament. `prizes`: what the places still to be won pay, falling or equal, together at most 100; not more places than players still in the tournament; `others`: the players at the other tables, may be missing |
 | `seed` | `null` or 1..2^32-1 | `null` | the same number deals the same cards |
@@ -345,6 +345,10 @@ takes is in no statistics.
   only where it does not tell that. Up to twice this error a difference can be chance (`solved`: the solution is not exact enough to tell) and is not counted as a loss; up to three times, the page says that it is not certain.
 - What the solver itself does at least 25 of 100 times, or more often than anything else, is not counted as a loss either, as long as it costs no more than a small mistake (0.5 BB or 4 % of the pot, whichever is more;
   with prizes a chip counts what it is worth to the player, `service/worth.js`). Above that the review says `dear`: its own calculation counts more. The library judges by the same limits.
+- Two witnesses are heard before a play is called a mistake: the calculation, and the strategy that 5.41 has learned (`decision.itself`, `decision.held`). A play that this strategy makes itself in at least 10 of 100 cases costs no more than a
+  small mistake, whatever the calculation says: `loss` stays as calculated, `counts` tells what of it counts (`capped` and `lossBB` in the library). A raise counts as the same whatever its size, as long as the strategy really makes such raises here:
+  how much more one size wins than another hangs on how often the others pay it, and that is only assumed. The strategy is no witness where it never learned the situation, where the solver has adjusted to somebody, and where the hands or
+  ways of playing of the others were given. `tests/library/textbook.js` is a fixed list of plays about which the usual books agree; it tells how many of them are called a mistake.
 
 ### 4.7 Cash games
 
@@ -459,7 +463,7 @@ are removed first, and only files with such names.
  "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
  "method","gap","adapted":[seat],"risk":only with prizes,"style":"wild",      // only with 5.41 (4.1); style: only for a practice opponent
- "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake
+ "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake. "counts": what of the loss counts, where that is less (4.6)
 ```
 
 `value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
@@ -617,7 +621,7 @@ it could take a press of Pause or Emergency stop with it.
             "sizes":[{"label":"half the pot","to":650,"percent":50}],     // useful raises, rising, legal, without doubles; the last one is all-in. percent: after the flop, 20 25 33 50 66 75 100 125 150 200 % of the pot
             "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se","noise"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
     "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
-                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly (4.6)
+                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly, "counts": what of the loss counts, where that is less (4.6)
     "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
     "habits":{"hands":12,"used":[seat]}|null,                             // hands that count in what is known about the players (4.10), and about whom something counts; null: nothing is learned here
     "dealer":3, "actor":4|-1,

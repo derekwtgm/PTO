@@ -29,7 +29,7 @@ function kind(cards) {
 /** Reads the record of a finished hand as somebody who knows nothing else, and plays it again. seen: the chips at the table after every action but the last. known: what was known about the players before it. */
 function reread(h, config, seen, known) {
   const at = (seat) => h.players.find((p) => p.seat === seat), by = (f) => Array.from({ length: 8 }, (_, i) => { const p = at(i); return p ? f(p) : 0 }), what = JSON.stringify([config, h])
-  assert.deepEqual(Object.keys(h).sort(), ['actions', 'ante', 'anteType', 'bb', 'board', 'dealer', 'hand', 'mode', 'players', 'pot', 'rake', 'sb', 'showdown', 'straddle', 'table', 'text', 'winners', 'you', ...(config.you ? ['seen'] : [])].sort()); if (config.you) assert.deepEqual(h.seen, known, 'for a later look at the decisions of the user')
+  assert.deepEqual(Object.keys(h).sort(), ['actions', 'ante', 'anteType', 'bb', 'board', 'dealer', 'hand', 'mode', 'players', 'pot', 'rake', 'sb', 'showdown', 'straddle', 'table', 'text', 'winners', 'you', ...(config.you ? ['seen', 'trust'] : [])].sort()); if (config.you) assert.deepEqual([h.seen, h.trust], [known, { z: 1.5, least: 12 }], 'for a later look at the decisions of the user')
   for (const p of h.players) assert.deepEqual(Object.keys(p), ['seat', 'position', 'cards', 'before', 'ante', 'blind', 'stack'])
   const cash = h.mode === 'cash', L = new HandLedger({ seats: 8, button: h.dealer, stacks: by((p) => p.before), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType === 'big' ? 'big-blind' : 'individual', straddle: h.straddle ? { amount: h.straddle } : undefined, rake: cash && config.rake ? { percent: config.rake, cap: Math.round((config.rakeCap || 0) * 100) } : undefined })
   // the forced bets

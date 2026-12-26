@@ -21,11 +21,12 @@ class SolverError extends Refusal { constructor(code, message, reason = '') { su
 
 // Questions with known answers, each version once. ACES: four aces on the turn against an all-in, which nobody can beat any more, so a call wins the
 // whole pot of 1,080 chips. TIE: the board is a royal flush and both players split, so calling 100 into 180 returns 140 of 280, a gain of exactly
-// 40 chips. OPEN: an ordinary first decision, to see that what was learned is there.
+// 40 chips. OPEN: an ordinary first decision with two aces, to see that what was learned is there: to go on with them is worth more than to fold. Whether 5.41
+// calls or raises does not matter here, and a raise that its strategy never makes is not even listed.
 const FLAT = new Array(32).fill(1).join(' '), NO_PRIZE = '0 0 0 0 0 0 0 0', FIRST = '500 1 50 100 10 0 0 0 0 0 3 2500 2500 2500 2500 2500 2500 2500 2500 50 49 0'
 const KNOWN = [
   ['5.41', 'hand 38 1 0 1 20 40 0 0 0 0 0 0 0 1040 1040 0 0 0 0 0 0 50 51 4 48 49 47 2 5 1 0 1 0 1 0 1 0 2 1000', (x, value) => x.method === 'exact' && value('call') === 1080 && value('fold') === 0],
-  ['5.41', 'hand 24 2 ' + FIRST + ' 0', (x, value) => x.method === 'played' && x.learned === true && x.samples > 0 && Number.isFinite(value('raise'))],
+  ['5.41', 'hand 24 2 ' + FIRST + ' 0', (x, value) => x.method === 'played' && x.learned === true && x.samples > 0 && Math.max(value('raise') ?? -1, value('call') ?? -1) > 0],
   ['5.40', '3 0 1 20 40 0 0 0 0 0 0 0 1040 1040 0 0 0 0 0 0 0 1 5 32 36 40 44 48 ' + NO_PRIZE + ' 0 7 1 0 1 0 1 0 1 0 1 0 1 0 2 100', (x, value) => Math.abs(value('call') - 40) < 1e-9 && value('fold') === 0],
   ['5.40', '4 ' + FIRST + ' ' + NO_PRIZE + ' 0 0', (x, value) => x.samples >= 4096 && x.learned === true && Number.isFinite(value('raise'))],
   ['5.39', '5 0 5 100 0 0 1 32 36 40 44 48 1000 0 10 0 900 100 110 0 ' + new Array(6).fill('0 0 10 1').join(' ') + ' 0 ' + NO_PRIZE + ' ' + FLAT, (x) => x.exact === true && x.type === 'call' && Math.abs(x.continueEV - 40) < 1e-9],
