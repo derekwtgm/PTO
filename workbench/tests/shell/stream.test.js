@@ -2,7 +2,7 @@
 // Live states: pace, slow readers, dead connections. (Linux, web server alone)
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), net = require('node:net')
 const { SERVICE, folder, openStream, request, wait, until } = require('./helpers.js')
-const { Dashboard } = require(path.join(SERVICE, 'http.js'))
+const { Dashboard, MAX_STREAMS } = require(path.join(SERVICE, 'http.js'))
 
 const token = 'd1'.repeat(32)
 let rev = 0, built = 0, padding = ''
@@ -77,12 +77,12 @@ test('closed, cut and half-closed connections are noticed at once', async () => 
   }
 })
 
-test('eight dashboards at most, places become free again', async () => {
-  const all = []
-  for (let i = 0; i < 8; i++) all.push(await openStream(port, token))
-  assert.equal(dashboard.dashboards, 8)
-  const r = await request(port, '/api/stream', { token }); assert.equal(r.status, 429); assert.match(r.json.message, /Close the ones/); assert.equal(dashboard.dashboards, 8)
-  all[0].close(); await until('one left', () => dashboard.dashboards === 7)
+test('three dashboards at most, places become free again', async () => {
+  assert.ok(MAX_STREAMS < 6, 'a browser opens six connections at most, and one must be free for "Stop"'); const all = []
+  for (let i = 0; i < MAX_STREAMS; i++) all.push(await openStream(port, token))
+  assert.equal(dashboard.dashboards, 3)
+  const r = await request(port, '/api/stream', { token }); assert.equal(r.status, 429); assert.match(r.json.message, /Close the ones/); assert.equal(dashboard.dashboards, 3)
+  all[0].close(); await until('one left', () => dashboard.dashboards === 2)
   all.push(await openStream(port, token)); assert.equal(all.at(-1).status, 200)
   dashboard.close()
   await until('all ended', () => all.every((s) => s.ended), 1000)

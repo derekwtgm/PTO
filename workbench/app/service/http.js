@@ -4,7 +4,10 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 const { EventEmitter } = require('node:events')
 const { UserError } = require('./errors.js')
 
-const BODY_LIMIT = 16 * 1024, MAX_STREAMS = 8, MAX_CONNECTIONS = 64
+// A browser opens at most six connections to one address, for all of its windows together. Every window of the dashboard keeps one for its stream, so there must be fewer windows than that:
+// else none is left for a press of "Stop", and a window too many could not even be told so.
+const BODY_LIMIT = 16 * 1024, MAX_STREAMS = 3
+const MAX_CONNECTIONS = 64
 const TIMES = { gapMs: 200, beatMs: 2000, headersMs: 5000, requestMs: 10000 }
 const HEADERS = Object.freeze({
   'Cache-Control': 'no-store',
@@ -81,7 +84,8 @@ async function gaveUp(socket) {
 }
 
 /**
- * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, larger, log, times }
+ * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body, left) => fields | download, 'GET /api/…': (query, left) => … }, begins, larger, log, times }
+ * left: a signal that the page has closed the connection before the answer was there. A long calculation ends then, when nobody else needs it.
  * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }; data: all of it, or an async generator that makes a large file piece by piece.
  * begins: the addresses of requests that begin something. They are not carried out for a page that has given up waiting.
  * larger(address): how many bytes a request there may have when it can need more than the 16 KiB of all others, else undefined.
@@ -137,7 +141,8 @@ class Dashboard extends EventEmitter {
   // ------------------------------------------------------------------ requests
 
   async handle(req, res) {
-    const at = req.url.indexOf('?'), where = at < 0 ? req.url : req.url.slice(0, at), api = where.startsWith('/api/')
+    const at = req.url.indexOf('?'), where = at < 0 ? req.url : req.url.slice(0, at), api = where.startsWith('/api/'), left = new AbortController()
+    res.on('close', () => { if (!res.writableFinished) left.abort() })
     let known = false                    // somebody else does not keep a connection: all of them together could shut the dashboard out
     try {
       this.checkSender(req)
@@ -150,7 +155,7 @@ class Dashboard extends EventEmitter {
       if (where === '/api/stream') return this.openStream(res)
       const asked = route.method === 'POST' ? await readBody(req, this.larger(where) ?? BODY_LIMIT) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1))
       if (this.begins.has(where) && await gaveUp(req.socket)) { this.log('Not done, because the page has given up waiting for an answer: ' + where); return res.destroy() }
-      const answer = await route.run(asked)
+      const answer = await route.run(asked, left.signal)
       if (answer && answer.download) {
         const { name, type, data } = answer.download, headers = { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + name + '"' }
         return data[Symbol.asyncIterator] ? await this.sendPieces(res, headers, data, where) : this.send(req, res, 200, headers, data)
@@ -270,4 +275,4 @@ class Dashboard extends EventEmitter {
   }
 }
 
-module.exports = { Dashboard, refusal, HEADERS, BODY_LIMIT }
+module.exports = { Dashboard, refusal, HEADERS, BODY_LIMIT, MAX_STREAMS }

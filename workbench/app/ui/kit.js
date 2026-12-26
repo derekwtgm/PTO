@@ -205,20 +205,34 @@ export const authorized = () => ({ Authorization: 'Bearer ' + token })
 export class AppError extends Error { constructor(code, message) { super(message); this.code = code } }
 export const NO_ANSWER = 'The app did not answer. Please try again in a moment.'
 
-async function ask(method, path, body, wait) {
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), wait)
-  try {
-    const res = await fetch(path, { method, cache: 'no-store', signal: stop.signal, headers: method === 'POST' ? { ...authorized(), 'Content-Type': 'application/json' } : authorized(), body: method === 'POST' ? JSON.stringify(body || {}) : undefined })
-    if (res.ok) return { res, data: /json/.test(res.headers.get('Content-Type') || '') && !res.headers.get('Content-Disposition') ? await res.json() : await res.blob() }
-    const problem = obj(await res.json().catch(() => null))
-    throw new AppError(str(problem.code, 'http-' + res.status), str(problem.message, res.status === 404 ? 'This version of the app cannot do that yet.' : 'The app could not do that. Please try again.'))
-  } catch (e) {
-    throw e instanceof AppError ? e : new AppError('no-answer', NO_ANSWER)
-  } finally { clearTimeout(timer) }
+// A browser opens at most six connections to one address, for all of its windows together. Every window keeps one for the state, and an answer about a hand can take half a minute.
+// So all windows share five places. Long questions never take the last one, and what stops or steers play needs none: the sixth connection is always free for it.
+export const STATE = ['d', 'e', 'c']      // a third window takes one of the places of the questions
+const LONG = ['a', 'b'], QUICK = ['c', ...LONG], AT_ONCE = /^\/api\/(session\/|exit)|\/(act|hold|release|cancel|stop|disconnect)$/
+/** Runs work() as soon as one of the places is free, and keeps the place until it is done. */
+export const placed = (places, work, signal) => new Promise((done, fail) => {
+  const found = new AbortController(), go = () => { if (found.signal.aborted) return; found.abort(); const run = work(); done(run); return run.catch(() => {}) }, end = () => { found.abort(); fail(signal.reason) }
+  if (signal?.aborted) return end(); signal?.addEventListener('abort', end); if (!navigator.locks) return go()
+  for (const p of places) navigator.locks.request('eightmax-workbench-' + p, { signal: found.signal }, go).catch(go)
+})
+/** Where only the newest question counts: every call ends the question before, and the app stops calculating for it. */
+export const newest = () => { let stop; return () => { stop?.abort(); return (stop = new AbortController()).signal } }
+
+async function ask(method, path, body, wait, signal) {
+  const run = async () => {
+    const stop = new AbortController(), end = () => stop.abort(), timer = setTimeout(end, wait); signal?.addEventListener('abort', end)
+    try {
+      const res = await fetch(path, { method, cache: 'no-store', signal: stop.signal, headers: method === 'POST' ? { ...authorized(), 'Content-Type': 'application/json' } : authorized(), body: method === 'POST' ? JSON.stringify(body || {}) : undefined })
+      if (res.ok) return { res, data: /json/.test(res.headers.get('Content-Type') || '') && !res.headers.get('Content-Disposition') ? await res.json() : await res.blob() }
+      const problem = obj(await res.json().catch(() => null))
+      throw new AppError(str(problem.code, 'http-' + res.status), str(problem.message, res.status === 404 ? 'This version of the app cannot do that yet.' : 'The app could not do that. Please try again.'))
+    } finally { clearTimeout(timer) }
+  }
+  try { const got = await (AT_ONCE.test(path) ? run() : placed(wait > 15000 ? LONG : QUICK, run, signal)); signal?.throwIfAborted(); return got } catch (e) { throw signal?.aborted ? new AppError('replaced', '') : e instanceof AppError ? e : new AppError('no-answer', NO_ANSWER) }
 }
 function agreed(data) { if (obj(data).ok === false) throw new AppError(str(data.code, 'no'), str(data.message, 'The app could not do that. Please try again.')); return data }
-export const get = async (path, wait = 10000) => agreed((await ask('GET', path, null, wait)).data)
-export const post = async (path, body, wait = 15000) => agreed((await ask('POST', path, body, wait)).data)
+export const get = async (path, wait = 10000, signal) => agreed((await ask('GET', path, null, wait, signal)).data)
+export const post = async (path, body, wait = 15000, signal) => agreed((await ask('POST', path, body, wait, signal)).data)
 /** post() for a button that is gone or switched off afterwards. The app answers first, and the new state follows up to 200 ms later: until the page shows it, the button stays busy, because a second press would only be refused. */
 export async function settle(button, path, body) { await post(path, body); for (let i = 0; i < 40 && button.checkVisibility() && !button.disabled; i++) await new Promise((r) => setTimeout(r, 25)) }
 
@@ -243,7 +257,7 @@ export async function save(path, name, wait = 60000) {
 export async function press(button, work, tell) {
   if (button.hasAttribute('aria-busy')) return undefined
   button.setAttribute('aria-busy', 'true'); tell('')
-  try { return await work() } catch (e) { tell(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); return undefined } finally { button.removeAttribute('aria-busy') }
+  try { return await work() } catch (e) { if (e.code !== 'replaced') tell(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); return undefined } finally { button.removeAttribute('aria-busy') }
 }
 
 /** A button for something that cannot be taken back. It asks once: in its place stand the question, the same word again and "Keep". run gets the pressed button. */

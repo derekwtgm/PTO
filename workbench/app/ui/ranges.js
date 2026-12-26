@@ -1,6 +1,6 @@
 // Ranges: which hands a player can have, and how much each of them counts. A range stands in the square (matrix.js) and as text beside it, and both can be changed.
 // The app reads the text and writes it tidily (app/service/library/ranges.js), so there is only one place that knows how hands are written.
-import { obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, whole, AppError, get, post, press, asking } from './kit.js'
+import { obj, arr, num, str, el, put, attr, show, able, keyed, segment, walkable, whole, AppError, newest, get, post, press, asking } from './kit.js'
 import { KINDS, COMBOS, GROUPS, Matrix, cardName, percentOf, shaded } from './matrix.js'
 
 const TYPED_MS = 400, SOON_MS = 300, AGAIN_MS = 2500, STEPS = 50      // a text is read when no key was pressed for so long; how soon the list is asked for again after a change and after a failure; so many changes can be taken back
@@ -19,7 +19,7 @@ export async function rangeList(rev) {
 }
 
 export function createRanges({ tell, online }) {
-  let weights = Array(1326).fill(0), text = '', was = '', from = null, back = [], fresh = true, stale = false, writing = 0, asked = 0, typing = null      // was: the text of the range that was opened (from); back: what stood here before; stale: the square has changed, and the app has not written its text yet; writing: when it was asked for that (0: it is not being asked)
+  const asked = newest(); let weights = Array(1326).fill(0), text = '', was = '', from = null, back = [], fresh = true, stale = false, writing = 0, typing = null      // was: the text of the range that was opened (from); back: what stood here before; stale: the square has changed, and the app has not written its text yet; writing: when it was asked for that (0: it is not being asked)
   let list = [], had = null, visible = false, busy = false, last = 0, pause = 0, came = false
   const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
 
@@ -31,7 +31,7 @@ export function createRanges({ tell, online }) {
   brushes.addEventListener('change', () => { own.value = '' }); own.addEventListener('input', () => { const mine = ownBrush() !== null; for (const box of brushes.querySelectorAll('input')) box.checked = !mine && box.value === '1' })
   const matrix = new Matrix({ label: 'The hands of the range', edit: { weight: brush, level, paint(hands, weight) { remember(); for (const h of hands) for (const c of KINDS[h].combos) weights[c] = weight; draw() }, done() { fresh = true; write() } } })
   const all = (words, id, fits) => button(words, () => matrix.all(KINDS.filter(({ h }) => fits(h)).map(({ h }) => h)), { id }), helpers = el('div', { class: 'row', role: 'group', 'aria-label': 'Many hands at once' }, all('Pairs', 'range-pairs', GROUPS.pairs), all('Suited', 'range-suited', GROUPS.suited), all('Offsuit', 'range-offsuit', GROUPS.offsuit), all('All hands', 'range-all', () => true))
-  const undo = button('Take back', () => { const before = back.pop(); if (!before) return; asked++; clearTimeout(typing); stale = false; ({ weights, text, was, from } = before); field.value = text; name.value = before.name; say(''); draw() }, { id: 'range-back' }), clear = button('Empty', () => begin(null), { id: 'range-new' })
+  const undo = button('Take back', () => { const before = back.pop(); if (!before) return; asked(); clearTimeout(typing); stale = false; ({ weights, text, was, from } = before); field.value = text; name.value = before.name; say(''); draw() }, { id: 'range-back' }), clear = button('Empty', () => begin(null), { id: 'range-new' })
 
   // ---- text, name, keeping
 
@@ -59,7 +59,7 @@ export function createRanges({ tell, online }) {
   function remember() { if (!fresh) return; fresh = false; back.push({ weights: weights.slice(), text, was, from, name: name.value }); if (back.length > STEPS) back.shift(); put(told, '') }
   /** Another range, or none, takes the place of this one. */
   function begin(range) {
-    remember(); fresh = true; asked++; clearTimeout(typing); from = range && !range.ready ? { id: range.id, name: range.name } : null; name.value = from ? from.name : ''; field.value = text = was = str(obj(range).text); say('')
+    remember(); fresh = true; asked(); clearTimeout(typing); from = range && !range.ready ? { id: range.id, name: range.name } : null; name.value = from ? from.name : ''; field.value = text = was = str(obj(range).text); say('')
     if (text) read(true); else { weights = Array(1326).fill(0); draw() }
   }
   /** The range as a plain text, every kind of hand by itself. The app makes the short one from it. */
@@ -69,18 +69,18 @@ export function createRanges({ tell, online }) {
   }
   /** The square was changed: the app writes the text. */
   async function write() {
-    const mine = ++asked; stale = true; clearTimeout(typing); draw(); if (!online()) return; writing = Date.now()
-    try { const got = obj(await post('/api/library/range/read', { text: raw() })); if (mine !== asked) return; stale = false; field.value = text = str(got.text); say('') } catch (e) { if (mine !== asked) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
+    const now = asked(); stale = true; clearTimeout(typing); draw(); if (!online()) return; writing = Date.now()
+    try { const got = obj(await post('/api/library/range/read', { text: raw() }, undefined, now)); stale = false; field.value = text = str(got.text); say('') } catch (e) { if (now.aborted) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
     draw()
   }
   /** The text was changed: the app reads it. tidy: nobody writes in the field any more, so the tidy text can take its place. */
   async function read(tidy = false) {
-    if (field.value === text && arr(weights).some((w) => w) && !tidy) return; const mine = ++asked, typed = field.value
+    if (field.value === text && arr(weights).some((w) => w) && !tidy) return; const now = asked(), typed = field.value
     try {
-      const got = obj(await post('/api/library/range/read', { text: typed })), next = arr(got.weights); if (mine !== asked) return; if (next.length !== 1326) throw new AppError('no-range', 'The app could not read this range.')
+      const got = obj(await post('/api/library/range/read', { text: typed }, undefined, now)), next = arr(got.weights); if (next.length !== 1326) throw new AppError('no-range', 'The app could not read this range.')
       if (next.some((w, c) => w !== weights[c])) { remember(); fresh = true; weights = next.slice() }
       stale = false; text = str(got.text); if (tidy) field.value = text; if (was && tidy && typed === was) was = text; say('')
-    } catch (e) { if (mine !== asked) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
+    } catch (e) { if (now.aborted) return; say(e.message); if (!(e instanceof AppError)) console.error(e) }
     draw()
   }
   async function load() {

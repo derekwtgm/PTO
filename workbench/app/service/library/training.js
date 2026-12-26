@@ -130,10 +130,11 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   }
   /** Ends what is being made. What is ready stays, and go() can begin anew at once. */
   const rest = (t) => { t.stop?.abort(); t.work = t.stop = null }
-  /** The question that is open now. It is usually ready; else it is waited for. null: it takes longer than ms, or there is none (t.over). */
-  async function open(t, ms) {
-    let timer; const late = new Promise((go) => { timer = setTimeout(go, Math.max(0, ms), 'late') }); t.waiting++
+  /** The question that is open now. It is usually ready; else it is waited for. null: it takes longer than ms, or there is none (t.over). left: the page has closed the connection; when nobody else waits, the search ends. */
+  async function open(t, ms, left) {
+    let timer; const late = new Promise((go) => { timer = setTimeout(go, Math.max(0, ms), 'late'); left?.addEventListener('abort', () => go('late')) }); t.waiting++
     try { while (!t.ready.length && t.done < t.questions && !t.over && !t.gone) if (await Promise.race([go(t), late]) === 'late') break } catch (e) { throw said(e) } finally { clearTimeout(timer); t.waiting-- }
+    if (left?.aborted) { if (!t.waiting) rest(t); left.throwIfAborted() }
     return t.ready[0] ?? null
   }
   /** Only the training that is used prepares questions, and those that somebody waits for. */
@@ -183,12 +184,12 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   const nothing = ({ difficulty }) => no('nothing-found', 'The solver has played many hands and found ' + (difficulty === 'close' ? 'no close decision' : 'no situation') + ' that fits this scenario. Take out some of the filters.')
   /**
    * Where a training stands. state: "question" (question is there), "searching" (it takes longer; ask again), "stopped" (text says why there is no question; asking again tries it again), "over".
-   * ms: how long a question may be waited for.
+   * ms: how long a question may be waited for. left: see open().
    */
-  async function view(id, ms = wait) {
+  async function view(id, ms = wait, left) {
     const t = use(id); let q = null, state = 'over', text = null
     if (t) {
-      try { q = await open(t, ms); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING; if (!t.held) go(t) } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
+      try { q = await open(t, ms, left); state = q ? 'question' : 'searching'; text = q ? null : SEARCHING; if (!t.held) go(t) } catch (e) { if (e.name !== 'UserError') throw e; state = 'stopped'; text = e.message }
       if (state === 'searching' && t.over && !t.done) { forget(id); sessions.remove([id]); nothing(t.scenario) }
       if (state === 'searching' && (t.over || t.done >= t.questions) && !t.gone) finish(id, t.over ? LAST : null)
     }
@@ -245,22 +246,22 @@ function create(ctx, { wait = LIMITS.wait, answer: patience = LIMITS.answer } = 
   const routes = {
     ...scenarios.routes, ...progress.routes,
     /** { scenario (its id, or a scenario itself), questions (1 to 200, usually 20), seed? }. The same seed gives the same questions. Returns what GET training?id= gives. */
-    'POST /api/library/training/start': async ({ scenario: wanted, questions: number = 20, seed }) => {
+    'POST /api/library/training/start': async ({ scenario: wanted, questions: number = 20, seed }, left) => {
       const scenario = scenarios.wanted(wanted), end = performance.now() + wait; seed ??= randomInt(1, 2 ** 31)
       if (!whole(number, 1, LIMITS.questions)) no('bad-number', 'Choose 1 to ' + LIMITS.questions + ' questions.'); if (!whole(seed, 0, Number.MAX_SAFE_INTEGER)) wrong()
       const record = { name: scenario.name || 'Own scenario', kind: scenario.kind, at: Date.now(), ended: null, questions: number, seed, scenario }, t = begin(record); let id
       first(t); starting.add(t)
       try {
-        if (!await open(t, wait) && t.over) nothing(scenario)
+        if (!await open(t, wait, left) && t.over) nothing(scenario)
         live.set(id = sessions.put(record), t)
       } catch (e) { t.gone = true; rest(t); throw e } finally { starting.delete(t) }      // nothing is kept of a training that cannot begin
-      return view(id, end - performance.now())
+      return view(id, end - performance.now(), left)
     },
     /** Without an id: all trainings, the newest first. With id: where it stands (state "question", "searching" or "over"), its open question, and what was answered. With id and question: an answered question again. */
-    'GET /api/library/training': (query) => {
+    'GET /api/library/training': (query, left) => {
       const id = query.get('id'), question = query.get('question')
       if (!id) { const by = Map.groupBy(answers.list(), (a) => a.session); return { sessions: sessions.list().map((x) => lineOf(x.id, by.get(x.id) || [])) } }
-      if (!question) return view(id)
+      if (!question) return view(id, wait, left)
       const a = answers.get(id + '-' + question) ?? no('no-question', 'This question was not answered yet, or its training was deleted.'); return { session: lineOf(id), answer: told(a) }
     },
     /**

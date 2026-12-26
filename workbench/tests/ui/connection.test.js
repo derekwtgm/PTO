@@ -3,7 +3,7 @@
 // rules of the page, and the files themselves.
 //   node --test tests/ui/connection.test.js
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { ui, open, FAILED_REQUEST } = require('./browser.js')
-const { FILES } = require('./fixture.js'), UI = path.resolve(__dirname, '../../app/ui')
+const { FILES } = require('./fixture.js'), { MAX_STREAMS } = require('../../app/service/http.js'), UI = path.resolve(__dirname, '../../app/ui')
 const enabled = (page) => page.evaluate(() => ['start', 'pause', 'resume', 'stop', 'emergency'].filter((k) => !document.getElementById('do-' + k).disabled))
 
 ui('the key disappears from the address at once and works until the window is closed', { scene: 'playing', tables: 2 }, async (d) => {
@@ -91,9 +91,48 @@ ui('Close the app: asks first, then says that it is closed', { scene: 'playing',
 })
 
 ui('the window holds a lock so that the browser does not put it to sleep, and two windows work side by side', { scene: 'playing', tables: 2 }, async (d) => {
-  assert.deepEqual(await d.page.evaluate(async () => (await navigator.locks.query()).held.map((l) => [l.name, l.mode])), [['eightmax-workbench-dashboard', 'shared']])
+  // the other lock is its place among the connections (kit.js). Places a, b and c belong to single requests and come and go
+  const locks = async () => (await d.page.evaluate(async () => (await navigator.locks.query()).held.map((l) => [l.name, l.mode]))).filter(([name]) => !/-[abc]$/.test(name)).sort(), awake = ['eightmax-workbench-dashboard', 'shared'], place = (x) => ['eightmax-workbench-' + x, 'exclusive']
+  assert.deepEqual(await locks(), [place('d'), awake])
   const second = await d.context.newPage(); await second.goto(d.f.url); await second.waitForFunction(() => document.documentElement.dataset.link === 'on'); await second.click('#do-pause'); await d.says('#s-play dd', 'Paused'); assert.equal(d.f.streams.size, 2)
-  assert.equal(await d.page.evaluate(async () => (await navigator.locks.query()).held.length), 2); await second.close()
+  assert.deepEqual(await locks(), [place('d'), awake, awake, place('e')]); await second.close()
+})
+
+// ---- six connections are all that a browser opens to the app, for all windows together
+
+const link = (page, x) => page.waitForFunction((y) => document.documentElement.dataset.link === y, x), soon = async (check, ms = 1000) => { const end = performance.now() + ms; while (!check()) { if (performance.now() > end) return false; await new Promise((r) => setTimeout(r, 5)) } return true }
+/** The charts of the study library in a window, with one hand chosen. */
+const charts = async (page) => { await page.click('#t-library'); await page.click('label:has(input[name=library-view][value=explorer])'); await page.locator('.next-move').first().waitFor(); await page.click('.explorer-square .combo[data-h="168"]') }
+/** Six actions, pressed one after the other, and the calculation of one hand: with d.f.hold none of these questions is answered. */
+const askMuch = async (page) => { for (let i = 0; i < 6; i++) await page.locator('.next-move').nth(i % 3).click(); await page.click('#explorer-hand') }
+
+for (const [what, press, name, words] of [['the red button', (d) => d.page.click('#do-emergency'), 'emergency', 'Emergency stop'], ['Esc', (d) => d.page.keyboard.press('Escape'), 'emergency', 'Emergency stop'], ['Pause', (d) => d.page.click('#do-pause'), 'pause', 'Paused'], ['Stop', (d) => d.page.click('#do-stop'), 'stop', 'Stopped']]) ui(what + ' is heard at once, whatever waits for an answer', { scene: 'playing', tables: 2 }, async (d) => {
+  await charts(d.page); d.f.hold = /library\/(node|answer)$/; await askMuch(d.page); d.f.hold = /library/; await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.waitForTimeout(300); const n = d.posts().length
+  await press(d); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/' + name)), 'nothing was heard while ' + d.f.held.size + ' questions had no answer'); await d.says('#s-play dd', words)
+  // the newest action, the hand, and one of the two lists: the other list waits in the window. The five questions before the newest one are ended
+  assert.deepEqual([...d.f.held].map((h) => h.name.replace(/hands\?.*|library$/, '…')).sort(), ['GET /api/…', 'POST /api/library/answer', 'POST /api/library/node']); assert.deepEqual(d.f.left, Array(5).fill('POST /api/library/node'))
+})
+
+ui('what stops or steers play waits for nothing; everything else shares three places', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
+  const post = (list) => d.page.evaluate(async (l) => { const K = await import('/kit.js'); for (const x of l) K.post('/api/' + x, {}, x === 'library/node' ? 60000 : undefined).catch(() => {}) }, list), heard = () => d.posts().map((x) => x.slice(5))
+  d.f.hold = /library\/(node|spot)|hint/; await post(['library/node', 'library/node', 'library/node', 'library/spot', 'library/spot', 'table/hint']); await d.page.waitForTimeout(300); assert.deepEqual(heard().sort(), ['library/node', 'library/node', 'library/spot'], 'long questions leave one place for the short ones')
+  const AT_ONCE = ['session/pause', 'session/resume', 'session/stop', 'session/emergency', 'session/reset', 'session/speed', 'table/act', 'table/hold', 'table/release', 'check/cancel', 'study/stop', 'graphics/stop', 'platform/disconnect', 'library/job/cancel']
+  for (const x of AT_ONCE) { await post([x]); assert.ok(await soon(() => heard().at(-1) === x), x) } assert.equal(d.f.held.size, 3)
+  d.f.let(); assert.ok(await soon(() => heard().length === 6 + AT_ONCE.length), 'the others have their turn as soon as a place is free')
+  d.f.hold = /library/; await post(Array(5).fill('library/spot')); await d.page.waitForTimeout(300); assert.equal(d.f.held.size, 3); await post(['exit']); assert.ok(await soon(() => heard().at(-1) === 'exit'), 'exit')
+})
+
+ui('three windows work at once; a fourth one says so and goes on by itself; the red button is heard in every window', { scene: 'playing', tables: 2 }, async (d) => {
+  const more = async () => { const p = await d.context.newPage(); p.setDefaultTimeout(10000); await p.goto(d.f.url); return p }, all = [d.page, await more(), await more()]; for (const p of all) await link(p, 'on')
+  const four = await more(); await link(four, 'many'); assert.match(await four.locator('#away').innerText(), /^Too many windows of the dashboard are open\s+Three can work at the same time\. Close one that you do not need, and this window goes on by itself\.$/); assert.equal(await four.locator('#away-again').isVisible(), false); assert.equal(d.f.streams.size, 3); assert.deepEqual([MAX_STREAMS, await d.page.evaluate(async () => (await import('/kit.js')).STATE.length)], [3, 3], 'the page, its words and the service agree')
+  for (const p of all) await charts(p); d.f.hold = /library\/(node|answer)$/; for (const p of all) await askMuch(p)
+  for (const [i, p] of all.entries()) { d.f.scene('playing', { tables: 2 }); d.f.push(); await p.waitForFunction(() => !document.getElementById('do-pause').disabled); const n = d.posts().length; await p.click('#do-emergency'); assert.ok(await soon(() => d.posts().slice(n).includes('/api/session/emergency')), 'window ' + (i + 1)) }
+  assert.ok(d.f.held.size <= 2, 'five connections at most, so the sixth is free'); d.f.let(); await all[1].close(); await link(four, 'on'); assert.equal(await four.locator('#away').isVisible(), false); await four.waitForFunction(() => document.querySelector('#s-play dd').innerText.includes('Emergency stop')); assert.equal(d.f.streams.size, 3)
+})
+
+ui('windows of another browser count as well', { scene: 'playing', tables: 2 }, async (d) => {
+  const other = await d.context.browser().newContext(), more = async () => { const p = await other.newPage(); p.setDefaultTimeout(10000); await p.goto(d.f.url); return p }
+  try { const two = await more(), three = await more(); await link(two, 'on'); await link(three, 'on'); const four = await more(); await link(four, 'many'); await d.page.waitForTimeout(2500); assert.equal(await four.evaluate(() => document.documentElement.dataset.link), 'many'); await two.close(); await link(four, 'on'); assert.equal(d.f.streams.size, 3) } finally { await other.close() }
 })
 
 test('the security rules are really in force: foreign and inline code does not run', async () => {

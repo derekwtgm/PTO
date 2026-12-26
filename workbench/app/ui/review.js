@@ -1,6 +1,6 @@
 // One hand of the study library: the replay, and beside it what the solver thinks of every decision, the hand so far, the notes of the user, and the calculations
 // that were kept. The step on the table and the decision that stands open beside it always belong together.
-import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, get, post, press, asking } from './kit.js'
+import { BB, DASH, STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, bb, gain, plural, moment, listed, said, saidYou, comma, AppError, newest, get, post, press, asking } from './kit.js'
 import { stakes } from './table.js'
 import { createPlayer, without } from './player.js'
 import { createOpponents } from './ranges.js'
@@ -9,6 +9,7 @@ import { ORIGIN, GAME, JUDGED, counted, lay, aboutOf, toDo, compared, Values, Ju
 
 const VIEWS = { review: 'Review', story: 'Story', notes: 'Notes', calculations: 'Calculations' }, STREETS = Object.keys(STREET)
 const SOON_MS = 300, AGAIN_MS = 2500, QUIET_MS = 2000, MANY = 50      // how soon a hand is asked for again after a change and after a failure; after this time without a key a note is saved; so many kept calculations are listed at first
+const elsewhere = newest(); let still = elsewhere()      // still: ends what was asked for a hand that is not looked at any more
 const button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words))
 const field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
 /** What a hand is called: its title, or where it was played. */
@@ -16,7 +17,7 @@ export const nameOf = (hand) => { const h = obj(hand); return str(h.title) || (n
 
 /** frame: what library.js gives to every part. open(id), open({ id, step }) or open({ calculation }) */
 export function createReview({ tell, online, go, part }) {
-  let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, asked = 0, last = 0, pause = 0      // id: the hand that was asked for; data: the one on the table
+  const asked = newest(); let id = null, data = null, drawn = '', wanted = null, view = 'review', visible = false, library = {}, had = null, due = false, busy = false, last = 0, pause = 0      // id: the hand that was asked for; data: the one on the table
   const player = createPlayer({ id: 'study', other: (way) => { const to = part('hands')?.beside(obj(data?.hand).id)[way]; if (to) open(to) }, stepped: (frame) => decisions.at(arr(frame.actions).length - 1), silent })
   const decisions = createDecisions({ tell, online, toStep, go }), notes = createNotes({ tell, online, renew, gone: () => { leave(); go('hands') } }), kept = createKept({ tell, online, open, explore: (what) => go('explorer', what) })
   const views = { review: decisions.node, story: el('div', { class: 'study-view' }, player.decision, player.story), notes: notes.node, calculations: kept.node }, tabs = segment('study-view', Object.entries(VIEWS), view, 'What to show beside the table')
@@ -31,7 +32,7 @@ export function createReview({ tell, online, go, part }) {
   function toStep(step) { const at = player.hand ? player.hand.frames.findIndex((f) => arr(f.actions).length === step + 1) : -1; if (at >= 0) player.go(at) }
   /** Something was changed here. What was asked for before that is old now, and would show for a moment what was there before. */
   function renew(of) { if (busy && of === id) load() }
-  function leave() { asked++; id = null; data = null; drawn = ''; busy = false; player.set(null); draw() }
+  function leave() { asked(); still = elsewhere(); id = null; data = null; drawn = ''; busy = false; player.set(null); draw() }
 
   function open(what) {
     const { id: to, step, calculation } = typeof what === 'string' ? { id: what } : obj(what)
@@ -42,16 +43,16 @@ export function createReview({ tell, online, go, part }) {
 
   /** The hand is asked for again when the state says that something has changed. Its step stays then. */
   async function load() {
-    const mine = ++asked, newest = () => mine === asked, want = id; busy = true; due = false
+    const now = asked(), want = id; busy = true; due = false
     try {
-      const got = obj(await get('/api/library/hand?' + new URLSearchParams({ id: want }))); if (!newest()) return
+      const got = obj(await get('/api/library/hand?' + new URLSearchParams({ id: want }), undefined, now))
       const hand = { ...obj(got.hand), id: want }, frames = arr(got.frames).map(obj).map((f) => ({ ...f, hand: num(f.hand) > 0 ? f.hand : 1 })), key = JSON.stringify([want, frames, nameOf(hand)]), fresh = obj(data?.hand).id !== want      // a hand from a text can have no number, but the table lays cards only for one that has
       if (!frames.length) throw new AppError('no-frames', 'This hand cannot be shown step by step.')
-      data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, '')
+      data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, ''); if (fresh) still = elsewhere()
       decisions.set(data, fresh); notes.set(hand, fresh)
       if (key !== drawn) { const { at } = player; drawn = key; player.set({ title: nameOf(hand), frames, label: num(hand.table) && num(hand.hand) ? null : GAME[hand.kind] || 'Hand' }); if (!fresh && at) player.go(at) }
       if (wanted !== null) { toStep(wanted); wanted = null }
-    } catch (e) { if (!newest()) return; pause = AGAIN_MS; due = e.code !== 'no-hand'; if (e.code === 'no-hand') leave(); put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
+    } catch (e) { if (now.aborted) return; pause = AGAIN_MS; due = e.code !== 'no-hand'; if (e.code === 'no-hand') leave(); put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
     busy = false; last = Date.now(); draw()
   }
 
@@ -186,8 +187,7 @@ function createMore({ tell, online, go, hand, name }) {
   async function ask() {
     const idea = chosen(); if (typeof idea === 'string') { made.say(idea); made.size.focus(); return }
     // what was played is valued too, so that both can be compared. 1 stands for a call
-    const step = d.step, id = hand().id, { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), { rivals } = made.others2, given = rivals.value(), as = rivals.words(), got = obj(await post('/api/library/answer', { id, step, version: NEWEST, effort: 3, also: [...new Set(also)], ...(as ? { spot: given } : {}) }))
-    if (hand().id !== id || d.step !== step) return
+    const { played } = about, also = [idea, played].flatMap((a) => (a.type === 'raise' ? [a.amount] : a.type === 'call' ? [1] : [])), { rivals } = made.others2, given = rivals.value(), as = rivals.words(), got = obj(await post('/api/library/answer', { id: hand().id, step: d.step, version: NEWEST, effort: 3, also: [...new Set(also)], ...(as ? { spot: given } : {}) }, 60000, still))
     const on = { ...about, idea }; made.other.update(got, on); put(made.otherSays, as && 'Calculated with these others: ' + as + '.'); show(made.otherSays, !!as); made.otherKeep.set(got, 'What if: ' + name(), 'Asked for: ' + toDo(idea, on).slice(3) + '. ' + (as && 'The others: ' + as + '. ') + compared(arr(got.answers)[0], on)); show(made.otherBox, true)
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
