@@ -2,7 +2,7 @@
 'use strict'
 // Runs the test groups on a finished build, one after the other, and keeps what they print as evidence:
 //   node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder> [part ...]
-// Parts: solver core service dashboard platform browser launcher package windows faults (without a name: these ten), and
+// Parts: solver core service library dashboard platform browser launcher package windows faults (without a name: these eleven), and
 //        stability=<minutes>  ten tables with the real solver on Linux       windows-long=<minutes>  the same with the Windows files in Wine
 //        style=<seconds>      how the solver plays, four settings, so many seconds for each and each way of deciding (nothing to pass)
 //        matches=<seconds>    the solver against others, eleven matches, so many seconds for each (nothing to pass)
@@ -50,6 +50,7 @@ const PARTS = {
   solver: group('Live solver 5.40: rules, a game with a known solution, spots with a clear answer', 'solver'),
   core: group('Decisions, tables, session, history, solver connection', 'core'),
   service: group('Service, self-checks, settings, security of the connection', 'shell'),
+  library: group('Study library: files on the disk, hands, marks, texts, ranges', 'library'),
   dashboard: group('Pages of the dashboard, most of them with a stand-in for the service', 'ui'),
   platform: group('Bot interface with a stand-in for the platform, not the real service', 'platforms'),
   async browser() {
@@ -99,7 +100,7 @@ async function windows(name, more, about) {
   const source = fingerprint(path.join(ROOT, 'app')), built = fingerprint(path.join(build, 'program/app')), info = json(path.join(build, 'program/app/build.json')), file = path.join(evidence, 'results.json')
   if (source !== built) throw new Error('The build was made from another state of the source. Build again first.')
   let bad = 0; fs.mkdirSync(evidence, { recursive: true })
-  for (const part of parts.length ? parts : ['solver', 'core', 'service', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows', 'faults']) {
+  for (const part of parts.length ? parts : ['solver', 'core', 'service', 'library', 'dashboard', 'platform', 'browser', 'launcher', 'package', 'windows', 'faults']) {
     const [name, minutes] = part.split('='), what = PARTS[name]; if (!what) throw new Error('Unknown part: ' + name)
     const began = Date.now(); console.log(new Date().toISOString().slice(11, 19) + ' ' + name + ' ...'); const { code, ...r } = await what(name, Number(minutes)), ok = code === 0 && !(r.problems > 0)
     const all = fs.existsSync(file) ? json(file) : {}; all[name] = { ...r, ok, seconds: Math.round((Date.now() - began) / 1000), when: new Date(began).toISOString().slice(0, 16) + 'Z', build: info.build, app: source }

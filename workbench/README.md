@@ -29,7 +29,7 @@ See `docs/BUILD.md` (in the Git repository: `installer/BUILD.md`). In short, on 
 
     node tests/record.js --inputs <folder> --build <output of tools/build.sh> --evidence <folder> --work <empty folder>
 
-This runs ten groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
+This runs eleven groups one after the other, on Linux and with Wine. The first lines of `tests/record.js` name them, and
 what can be added: two long runs, a measurement of how the solver plays, and matches against other players. The tests of
 the earlier versions have a program of their own, `tests/regression/run.js`. The tests of the dashboard also need
 Playwright with its Chromium (used here: 1.63), found through `NODE_PATH`; the app itself does not.

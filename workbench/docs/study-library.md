@@ -1,0 +1,178 @@
+# The study library: files and forms
+
+For somebody who maintains the app. How the parts fit together and what the page asks for is in `docs/design-6.14.md`, chapter 3; this file says how the data look: on the disk, in memory, and in the files a user exchanges.
+Cards are numbers from 0 to 51 (rank x 4 + suit, ranks `2` to `A`, suits `c d h s`), seats 0 to 7, amounts whole chips, times milliseconds since 1970.
+
+| File in `app/service/library/` | What it does |
+|---|---|
+| `index.js` | puts the parts together: `createLibrary({ dir, solver, history, session, log, UserError })` gives `{ routes, view(), halt(), close(), on('change', f) }` |
+| `store.js` | one list on the disk, see 1 |
+| `jobs.js` | long calculations, one after the other |
+| `hands.js` | the hands: taking in, changing, finding, showing, texts and files in and out |
+| `walk.js` | plays a hand again through `app/engine/hand-ledger.js`: what it needs, every step, the pictures of the replay, the sentence about the result |
+| `marks.js` | what a hand can be found by, see 3 |
+| `text.js` | hands as text, as the app's own file, and as a table, see 4 and 5 |
+| `ranges.js` | ranges as text and as numbers, see 6; also the numbers and names of cards and hands |
+
+## 1. The files
+
+Folder `library\` in the data folder of the app: `hands.jsonl`, `ranges.jsonl`, `calculations.jsonl`, `training.jsonl`. A file is made when the first entry comes. Nothing here is ever deleted by itself.
+One line for each change, the newest at the end; the last line of an entry counts:
+
+```
+{"crc":"xxxxxxxx","format":"eightmax-workbench-library","version":1,"store":"hands"}
+{"crc":"xxxxxxxx","id":"0a1b2c3d","form":1,"size":812,"short":{…},"record":{…}}
+{"crc":"xxxxxxxx","gone":["0a1b2c3d"]}
+```
+
+- `crc`: check sum (CRC-32, 8 hex digits) of everything behind it in the line, so that a single wrong character is noticed. `short`: what stays in memory (the line of the list, and what a hand is searched by), `size` its length in bytes, `form` the number of its kind.
+- Only `short` is kept in memory. The whole `record` is read from the file when somebody asks for it. A start reads the file once and looks into no record.
+- New lines are written together after 0.3 s and are on the disk before they count as saved. When more than 1 MB and more than half of a file is out of date, it is written anew beside the old one (`hands.jsonl.new`) and then swapped.
+- **An end in the middle of a write** costs at most the last change, and the user is told. **A damaged line** is left out, copied to `hands.damaged.jsonl`, and told in `view().problem`; only after that the file is written without it.
+- **To mend a line by hand**, put the record alone into a line, `{"record":{"id":"0a1b2c3d", … }}`, without a check sum. It is accepted, and gets one when the file is written anew. `{"gone":["…"]}` deletes an entry.
+- **A full or locked disk**: everything stays in memory, the user is told, and it is tried again every 5 s. With more than 64 MB waiting, nothing new is taken in (`library-not-saved`); deleting is always possible.
+- **A file of a newer version** is not touched, and the list is closed until the newer program is back (`library-newer`).
+- Room: 20,000 hands, 2,000 calculations, 1,000 training sessions, 500 ranges (`LIMITS` in `index.js`); then `library-full`. One entry can have 16 MB.
+
+A change of the form of `short` (or of the marks): raise `FORM` in `hands.js`. The next start reads every record once, finds everything again, and writes the file anew. A change that an older version could not read: raise `VERSION` in `store.js`.
+
+## 2. A hand
+
+The record of the history (`SPEC.md` 4.4) and what is known besides. Everything below `text` can be missing.
+
+| Field | |
+|---|---|
+| `id`, `key` | `key` is a check sum (SHA-256) of what was played: blinds, seats, chips, cards, actions, and `ref`. The size of a chip and the order of the two own cards do not matter. `id` is its first 8 digits, so the same hand has the same id on every PC, and cannot be added twice |
+| `origin` | `simulator`, `you` (a hand of the user), `import`, `training`, `platform` |
+| `kind`, `rules` | `cash` or `tournament`; `{ rakePercent, rakeCapBB, prizes, others, straddle }`. The rake is `null` when nobody knows how it was found (cash games from texts) |
+| `title`, `note`, `tags`, `star` | the words of the user: 120 and 5,000 letters, 20 tags with 40 letters each, no comma in a tag |
+| `playedAt`, `addedAt` | when it was played (whole seconds, because a text knows no more), when it came into the library |
+| `hero` | the seat this hand is about, or `null` |
+| `sb bb ante anteType straddle dealer you board pot rake winners showdown` | as in the history |
+| `players` | `{ seat, position, name?, cards, before, ante, blind, stack }`; `cards` is `null` when nobody has seen them; `name` only in hands from a text |
+| `actions` | `{ street, seat, position, type, amount, paid, allIn, ms? }`; `amount` of a raise is the new bet of this street |
+| `text` | what happened at the end, in one sentence |
+| `marks` | see 3 |
+| `review` | what `study.js` has found, or `null` |
+| `decisions` | what the solver had said during the game (only hands of the simulator) |
+| `ref` | the number of the hand in the text it came from |
+| `unit` | the money of a text: `factor` chips are one unit of money, `sign` stands before a sum, `grain` is the smallest sum in chips |
+| `unfinished` | `true`: the hand stops at a question, without a result |
+| `source session table hand startedAt endedAt mode seen` | where a hand of the simulator comes from |
+
+**Only what can have happened gets in.** `complete()` in `walk.js` plays every hand through the rules of the app, whatever it comes from, works out positions, bets, pots and stacks itself, and compares. Chips that cannot be divided may be off by one smallest unit for each seat.
+
+`steps(hand)`: one entry for each action, `{ step, seat, position, street, pot, toCall, currentBet, bet, stack, players, legal: { canCheck, callAmount, canRaise, minRaiseTo, maxRaiseTo }, type, amount, paid, allIn }`, everything as it was before the action. `step` is the number of the action, and of the picture before it in `frames(hand)`.
+`frames(hand)`: the pictures of `app/service/replay.js`; unknown cards are `null`; a hand without an end has no picture of the result, and its last one says who has to act.
+
+## 3. Marks
+
+Found by `marks.js` when a hand comes in or is changed. A mark is `group:name`. Of the groups with a star a hand can have several marks, of all others one at most.
+
+| Group | Names |
+|---|---|
+| `position` | `UTG` `UTG+1` `MP` `HJ` `CO` `BTN` `SB` `BB` `BTN/SB` |
+| `cards` | `big-pair` (TT+) `middle-pair` (66 to 99) `small-pair` `high-suited` `high` (both T or higher) `ace-suited` `ace` `connectors` `gappers` (76s, 86s) `suited` `other` |
+| `stack` | what the hero had before the hand, in big blinds: `0-10` `10-20` `20-40` `40-80` `80-150` `150+`; a limit belongs to the class above it |
+| `players`, `flop` | how many were dealt in, and how many saw the flop: `2` to `8` |
+| `pot` | `walk` `limped` `raised` `3bet` `4bet` `5bet` |
+| `before`* | `all-in` `squeeze` `isolation` `defence` before the flop, by anybody |
+| `own`* | what the hero did: `open` `limp` `isolate` `call` `3bet` `4bet` `squeeze` `defend` `check` `fold` |
+| `way` | `heads-up` `multiway` after the flop |
+| `suits`, `high`, `form`* | the flop: `three` `two` `one` suits; `A` `K` `Q` `JT` `low`; `pair` `connected` |
+| `hand-flop` `hand-turn` `hand-river` | what the own cards add to the shared ones: `nothing` `low-pair` `top-pair` `overpair` `two-pair` `three` `straight` `flush` `full-house` `four` |
+| `draw-flop`* `draw-turn`* | `flush` `straight` `gutshot` |
+| `play`* | `check-raise` `overbet` `bluff-caught`, and of the hero `own-check-raise` `own-overbet` `own-cbet` `own-caught` `own-bluff` |
+| `street`, `end`, `result` | the last street; `showdown` `fold`; `won` `lost` `even` |
+| `size` | the pot in big blinds: `0-10` `10-25` `25-50` `50-100` `100+` |
+| `review` | `none` `clean` `small` `mistake` `big`: the largest mistake of the hero |
+
+In the filter `mark=` any of the chosen marks of one group is enough when a hand can have only one of them (`position:BTN,position:CO`); all of the others must be there.
+
+## 4. Hands as text
+
+`POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids }`; `ids` are those of the added hands. What cannot be used costs only the hand it is in. At most 5,000 reasons are given.
+The form is recognised by its lines, never by who has written it. What the app writes itself:
+
+```
+Hand #169552700: Hold'em No Limit (50/100) - 2026/12/24 20:15:30 UTC
+Table 'Study library' 8-max Seat #3 is the button
+Seat 1: Player 1 (10000 in chips)
+Seat 2: Player 2 (10000 in chips)
+Seat 3: Player 3 (10000 in chips)
+Player 1: posts small blind 50
+Player 2: posts big blind 100
+*** HOLE CARDS ***
+Dealt to Player 3 [Ah Kd]
+Player 3: raises 150 to 250
+Player 1: folds
+Player 2: calls 150
+*** FLOP *** [7c 8h Ks]
+Player 2: checks
+Player 3: bets 300
+Player 2: folds
+Uncalled bet (300) returned to Player 3
+Player 3 collected 550 from pot
+*** SUMMARY ***
+Total pot 550 | Rake 0
+Board [7c 8h Ks]
+…
+```
+
+Reading that gives the same hand with the same id. The number behind `Hand #` is `ref`, or the id as a decimal number. Without a name a player is `Player 1` to `Player 8`; the names of a text are written only with `names=1`. Cards of others stand where they folded (`folds [Qc Qs]`) or showed them.
+An unfinished hand ends with `*** NOT FINISHED ***`; before that, whoever had no turn yet has a line `… has not acted yet`.
+
+What the reader understands besides:
+
+- **First line**: `Hand #`, `Game ID:`, `Hand History for …`, `NLHE`, `(50/100)`, `$0.50/$1.00`, `(ante/small/big)`, `(50/100 ante 10)`. A text that names another game, or a limit, is refused; one that says nothing about a limit is taken for no-limit.
+- **Money**: currency signs before or behind, `1,234.50`, `1.234,50`, `1 234`, `1'234`. All sums of a hand are multiplied by one factor (a power of ten) until they are whole and a big blind has at least 20 chips.
+- **Raises**: `raises 200 to 300`, `raises to 300`, and a single number, which some programs use for what is added, for the new bet, or for what is on top. The reading that can have happened counts; when several can, that of the other hands in the same text.
+- **Time**: six usual forms, with the usual zones (or the clock of this PC when there is none).
+- **Who the hand is about**: `[ME]`, or the only player whose cards are open, or somebody called `Hero`.
+- Marks at the start of a file, line ends of Windows, letters of two bytes, signs of the suits, chat, players who come and go, a summary that tells the cards, several hands in one text, tables with 9 and 10 seats when no more than 8 play.
+
+Refused, with the line and the reason: 9 or more players, missed blinds, shared cards dealt twice, a small blind that is missing, the same card twice, somebody who acts out of turn, sums that do not add up, and everything else the rules do not allow. To see why a text is refused, begin with the line that is named.
+
+`text.js` has three steps: `split()` finds the hands, `gather()` sorts the lines of one hand without judging, `readLines()` plays them. A new wording usually needs a word in `ACTION` and in `act()`, and a seventh form in `tests/library/forms.js`.
+
+## 5. The app's own file, and the table
+
+`GET /api/library/export` with `ids=` or the filters of the list, `form=json`, `text` or `csv`. It writes all hands that fit, not one page of them.
+
+- **JSON** has everything, also names, notes and reviews (`names=0` leaves the names out). One hand in each line, so that a damaged line costs one hand:
+
+  ```
+  {"format":"eightmax-workbench-hands","version":1,"hands":[
+  {"id":"0a1b2c3d", … },
+  {"id":"4e5f6a7b", … }
+  ]}
+  ```
+
+  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so some 300 of them can already be larger than the 4 MB of one import. The page cuts a larger file by itself where a hand begins (`cut()` in `app/ui/library.js`), and sends the parts one after the other.
+- **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
+
+## 6. Ranges
+
+Pieces with commas or spaces between them: `QQ+`, `AKs`, `AJo+`, `KQ` (both kinds), `99-66`, `A5s-A2s`, `76s-54s`, `AhKd`, `30%`, `random`; a weight behind a colon, `AKs:0.5` or `AKs:50%`. A later piece counts more than an earlier one.
+`76s+` means 76s, 87s, 98s and so on, because the lower card cannot go up alone. `30%` takes the kinds of hands that win most often against any other hand (`ORDER`, exact, from `solver/equity541.cpp`). It says nothing about how to play them.
+
+`readRange(text)` gives `{ weights, classes, text, hands, percent }`: 1,326 weights with three digits (number of two cards x > y: `x*(x-1)/2 + y`), their means for the 169 kinds (`high*13 + low` for pairs and one suit, `low*13 + high` for two suits), and the tidy text, which `readRange` turns into the same weights again. What is wrong is told with the piece and its number (`bad-range`).
+
+## 7. Errors
+
+A refusal has a code for the page and one sentence for the user.
+
+| Code | |
+|---|---|
+| `library-full` `library-not-saved` `library-newer` `library-closed` `library-read` `library-ending` | see 1; `library-closed`: the file could not be opened, `library-read`: an entry could not be read, `library-ending`: the program ends |
+| `no-hand` `no-hands` `no-seat` `no-chips` | 404, 404, 400, 409: a hand of a version before 6.13 has no chips of the players and cannot be kept |
+| `too-large` `no-text` `too-long` `too-many-tags` `bad-request` | a text over 4 MB (413), an empty one, and wrong fields |
+| `impossible` | inside only: `complete()` says what cannot have happened, with `step` |
+| `bad-range` `no-name` `ready-name` `ready` | ranges; the examples of the app cannot be replaced or deleted (409) |
+| `stopping` `too-many` `job-failed` | long calculations: the program ends, 20 wait already, a fault |
+
+## 8. Tests
+
+    node --test tests/library/*.test.js
+
+`EMW_TEST_DIR` can name the folder for their files. They use the real rules of the app: thousands of hands that the table itself has played, compared with a second way to find every simple mark, and written in six wordings that were made without the code of the app.
