@@ -219,6 +219,12 @@ class Launcher {
   get key() { return sha256(Buffer.from(win(this.data).toUpperCase(), 'utf16le')).slice(0, 16) }
   log() { return read(path.join(this.data, 'logs/launcher.log')) }
   serviceLog() { return read(path.join(this.data, 'logs/service.log')) }
+  /** The ms between two notes in the log of the launcher, the first one at its last place. Unlike a clock of the test, this does not count how long a busy computer needs to look. */
+  between(first, then) {
+    const lines = this.log().split('\n'), a = lines.findLastIndex((l) => l.includes(first)), b = lines.findIndex((l, i) => i > a && l.includes(then)), at = (l) => Date.parse(l.slice(0, 23).replace(' ', 'T'))
+    if (a < 0 || b < 0) throw new Error('Not in the log: ' + first + ', then ' + then + '\n' + this.log())
+    return at(lines[b]) - at(lines[a])
+  }
   /** What each start of the fake service has left behind. */
   services() { return lines(path.join(this.data, 'fake-service.jsonl')) }
   async ready(limit = 20000) {

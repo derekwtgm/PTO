@@ -1,7 +1,7 @@
 // The dashboard window: which browser, how it is called, and what happens when it is closed. The browsers are stand-ins.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, WIN, tools, place, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
+const { EXE, WIN, SLOWER, tools, place, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
 
 const APPS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\'
 /** Installs a stand-in under the name of a browser. Its folder has a space and brackets, like the real ones. */
@@ -59,7 +59,7 @@ module.exports = [
   ['the dashboard is closed and nothing plays', async (t) => {
     const edge = await browser(t, 'msedge'); await edge.register(); const l = t.start(await t.folder(), []); await l.ready(); await connected(l)
     const from = performance.now(); await probe('close-browser', edge.calls()[0].process); assert.equal(await l.end(9000), 0); const took = performance.now() - from
-    assert.ok(took > 4900 && took < 7500, took + ' ms'); assert.match(l.log(), /Closing: the dashboard was closed/); assert.deepEqual(processesOf(t.home).map((p) => p.line), [])
+    assert.ok(took > 4900 && took < 7500 * SLOWER, took + ' ms'); assert.match(l.log(), /Closing: the dashboard was closed/); assert.deepEqual(processesOf(t.home).map((p) => p.line), [])
     return 'the program ended after ' + (took / 1000).toFixed(1) + ' s'
   }],
 

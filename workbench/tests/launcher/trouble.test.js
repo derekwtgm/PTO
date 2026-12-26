@@ -56,7 +56,7 @@ module.exports = [
     await l.until('ended by force', (w) => w.headline === 'Emergency stop: all play has stopped' && /did not answer, so it was ended by force/.test(w.body), 6000)
     assert.equal(processesOf(t.home).filter((p) => p.line.includes('node.exe')).length, 0); assert.equal(l.services().length, 1, 'no restart by itself')
     await l.click('retry'); await until('started', 15000, () => l.services().length === 2); await l.until('running', (w) => w.all.includes('Poker service\nRunning'))
-    const from = performance.now(); await l.click('exit'); assert.equal(await l.end(9000), 0); const took = performance.now() - from
+    await l.click('exit'); assert.equal(await l.end(9000), 0); const took = l.between('Closing: the user clicked Exit', 'Closed')
     assert.ok(took > 3500 && took < 6000, took + ' ms'); await gone(t, { ...l, url: l.url, log: () => l.log(), serviceLog: () => l.serviceLog() })
     return 'closed after ' + Math.round(took) + ' ms'
   }],
