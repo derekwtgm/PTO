@@ -153,7 +153,7 @@ export function createOpponents({ styles = true, changed = () => {} }) {
     /** What was chosen for the seats that fit, as a situation takes it: { ranges: { seat: text } }, { styles: { seat: word } } or nothing. */
     value(fits = () => true) { const by = (kind) => Object.fromEntries(Object.entries(want).filter(([seat, w]) => fits(Number(seat)) && (w.kind === 'style') === (kind === 'style')).map(([seat, w]) => [seat, w.kind === 'style' ? w.value : textOf(w)]).filter(([, x]) => x)), ranged = by('range'), styled = by('style'); return Object.keys(styled).length ? { styles: styled } : Object.keys(ranged).length ? { ranges: ranged } : {} },
     /** The same in words: "BTN: my range", for the note of a kept calculation. */
-    words: () => Object.entries(want).map(([seat, w]) => { const name = w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? obj(ranges.find((r) => r.id === w.value)).name : w.value; return name ? str(obj(players.find((p) => String(p.seat) === seat)).position) + ': ' + name : '' }).filter(Boolean).join('; '),
+    words: (fits = () => true) => Object.entries(want).filter(([seat]) => fits(Number(seat))).map(([seat, w]) => { const name = w.kind === 'style' ? STYLES.find(([x]) => x === w.value)?.[1] : w.kind === 'range' ? obj(ranges.find((r) => r.id === w.value)).name : w.value; return name ? str(obj(players.find((p) => String(p.seat) === seat)).position) + ': ' + name : '' }).filter(Boolean).join('; '),
     clear() { want = {}; put(told, ''); draw() },
   }
 }

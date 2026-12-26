@@ -7,7 +7,7 @@ import { KINDS, COMBOS, Matrix, byKind, cardName, kindOf, mixed, shaded, valued,
 import { createOpponents, options } from './ranges.js'
 import { createKeeper } from './review.js'
 
-const SOON_MS = 300, LONG_MS = 60000, NEWEST = '5.41', LEARNED = ['5.41', '5.40'], CARDS = { preflop: 0, flop: 3, turn: 4, river: 5 }      // a word about waiting comes only after so long; what every hand is worth can take this long on a busy computer; the versions that have a strategy for all hands; so many shared cards lie on the table
+const SOON_MS = 300, LONG_MS = 60000, NEWEST = '5.41', LEARNED = ['5.41', '5.40'], CARDS = { preflop: 0, flop: 3, turn: 4, river: 5 }, SEATS = { 2: 'BTN/SB BB', 3: 'BTN SB BB', 4: 'UTG BTN SB BB', 5: 'UTG CO BTN SB BB', 6: 'UTG HJ CO BTN SB BB', 7: 'UTG UTG+1 HJ CO BTN SB BB', 8: 'UTG UTG+1 MP HJ CO BTN SB BB' }      // a word about waiting comes only after so long; what every hand is worth can take this long on a busy computer; the versions that have a strategy for all hands; so many shared cards lie on the table; who sits there, in the order in which they act before the flop
 const sum = (list) => list.reduce((a, b) => a + b, 0), button = (words, run, more = {}) => el('button', { type: 'button', class: 'btn', onclick: run, ...more }, el('span', { class: 'say' }, words)), field = (label, node) => el('label', { class: 'one' }, el('span', {}, label), node)
 
 // ---- groups of hands: what two cards make together with the shared ones. The names and the borders are those of app/service/library/marks.js
@@ -74,12 +74,12 @@ export function createExplorer({ tell, online, goTo }) {
   /** Only the newest question counts. A chart that is still being made for an older one is no longer wanted. work(): { strategy, … }, a place without a decision, or { job } */
   async function ask(work, then = take, slow = 'The solver is asked …') {
     const now = ++asked; say(''); clearTimeout(waiting); waiting = setTimeout(() => put(wait, slow), SOON_MS); if (job) { const { id } = job; job = null; if (online()) post('/api/library/job/cancel', { id }).catch(() => {}) }
-    try { const got = obj(await work(now)); if (now !== asked) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); return true } then(got) } catch (e) { if (now !== asked) return false; say(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); clearTimeout(waiting); put(wait, ''); return false }
+    try { const got = obj(await work(now)); if (now !== asked) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now !== asked) return false; say(e instanceof AppError ? e.message : 'Something went wrong in this window. Please press F5 and try again.'); if (!(e instanceof AppError)) console.error(e); clearTimeout(waiting); put(wait, ''); return false }
     clearTimeout(waiting); put(wait, ''); return true
   }
   async function follow(library) {
     if (!job || job.busy || obj(library.job).id === job.id || !online()) return; const key = obj(library.job).id + '|' + obj(library.last).id, mine = job; if (key === looked) return; looked = key; mine.busy = true
-    try { const got = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: mine.id }))); if (job !== mine || got.job) return; job = null; put(wait, ''); mine.then(got) } catch (e) { if (job !== mine) return; if (e.code === 'no-answer') looked = null; else { job = null; put(wait, ''); if (e.code !== 'cancelled') say(e.message) } } finally { mine.busy = false }
+    try { const got = obj(await get('/api/library/calculation?' + new URLSearchParams({ id: mine.id }))); if (job !== mine || got.job) return; job = null; put(wait, ''); mine.then(got) } catch (e) { if (job !== mine) return; if (e.code === 'no-answer') looked = null; else { job = null; put(wait, ''); if (e.code !== 'cancelled') say(e.message) } } finally { mine.busy = false; enable() }
   }
   const version = () => (LEARNED.includes(want.version) ? want.version : NEWEST), free = (here) => (seat) => seat !== here.actor && arr(here.players).some((p) => p.seat === seat && !p.folded)
   /** The strategy at a place of a hand, with the hands that the user gave the others there. */
@@ -92,7 +92,7 @@ export function createExplorer({ tell, online, goTo }) {
     fill(lists); if (slow()) return { form: true }
     const got = obj(await get('/api/library/chart?' + new URLSearchParams(want), LONG_MS)), given = got.here && Object.keys(opponents.value(free(got.here))).length; return given ? node(got.spot, got.here) : got
   })
-  function take(got) { if (got.form) { draw(); return } if (!got.here) return; const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick &&= { h: pick.h, c: null }; if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), ''); draw() }
+  function take(got) { if (got.form) { draw(); return } if (!got.here) return; const s = obj(got.strategy).shares ? got.strategy : null; shown = { ...got, strategy: s }; cached = {}; other = null; group = null; picked = []; pick = pick || mine !== null ? { h: pick?.h ?? mine, c: null } : null; show(result.node, false); if (!s || (/^worth/.test(view) && !s.values) || (/^range/.test(view) && !obj(s.ranges)[view.slice(6)]) || view === 'other') view = 'do'; if (s) keeper.set(got, str(got.words, 'Strategy'), opponents.words(free(got.here))); draw() }
 
   // ---- the form for a chart
 
@@ -102,8 +102,8 @@ export function createExplorer({ tell, online, goTo }) {
   const slow = () => want.version === '5.39' || /(^|, )push$/.test(want.facing)
   function change() {
     const n = Number(depth.value.replace(',', '.')), good = n >= 1 && n <= 1000; attr(depth, 'aria-invalid', good ? null : 'true'); if (!good) { say('Write a stack from 1 to 1,000 big blinds.'); return }
-    if (Number(players.value) !== want.players) opponents.clear(); Object.assign(want, { kind: kind.value, players: Number(players.value), depthBB: n, ante: ante.value, position: position.value || want.position, facing: before.value || want.facing })
-    chart()
+    const now = Number(players.value), of = (x) => SEATS[x].split(' '), seats = of(now), at = position.value || want.position, late = of(want.players).reverse().indexOf(at); if (now !== want.players) opponents.clear()
+    Object.assign(want, { kind: kind.value, players: now, depthBB: n, ante: ante.value, position: seats.includes(at) ? at : seats[Math.max(0, seats.length - 1 - late)], facing: before.value || want.facing }); chart()      // a position that is not there any more: the one that acts as late
   }
   form.addEventListener('change', (e) => { if (e.target !== solver) { change(); return } want.version = solver.value; if (shown && arr(shown.spot?.actions).length && shown.walked && LEARNED.includes(want.version)) walk(shown.spot, (got) => { take(got); shown.walked = true }); else chart() })
   /** The lists of the form. What was chosen stays when it still exists; else the nearest is taken. */
@@ -116,7 +116,7 @@ export function createExplorer({ tell, online, goTo }) {
   // ---- the middle: where the hand stands, the way to it, the square, and the actions to go on with
 
   const heading = el('h2'), chips = el('p', { class: 'meta' }), source = el('p', { class: 'source' }), meaning = el('p', { class: 'hint', id: 'explorer-meaning' }), sees = el('select', { id: 'explorer-view', onchange: () => look(sees.value) }), way = el('ol', { class: 'way', 'aria-label': 'What has happened. A press goes back to the time before it.' }), back = button('One step back', () => walk(until(arr(shown.here.history).length - 1), walked), { id: 'explorer-back' })
-  const matrix = new Matrix({ label: 'All hands', pick: (h) => { pick = pick?.h === h ? null : { h, c: null }; if (pick) result.node.hidden = true; draw() } }), next = el('ul', { class: 'next-moves', 'aria-label': 'Press an action to go on' }), amount = el('input', { type: 'text', id: 'explorer-amount', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), amountName = el('span')
+  const matrix = new Matrix({ label: 'All hands', pick: (h) => { pick = pick?.h !== h ? { h, c: null } : mine !== null && mine !== h ? { h: mine, c: null } : null; show(result.node, false); draw() } }), next = el('ul', { class: 'next-moves', 'aria-label': 'Press an action to go on' }), amount = el('input', { type: 'text', id: 'explorer-amount', inputmode: 'decimal', autocomplete: 'off', maxlength: '9' }), amountName = el('span')
   const own = el('form', { class: 'own-move', onsubmit: (e) => { e.preventDefault(); if (!send.disabled) send.click() } }, el('label', { class: 'own' }, amountName, amount, 'BB')), send = button('Go on', () => { const to = sized(); if (to) { amount.value = ''; walk(after({ type: 'raise', amount: to }), walked) } }, { id: 'explorer-send' }), onward = el('div', { class: 'onward' }, next, own), wayLine = el('div', { class: 'way-line' }, way, back), ended = el('p', { class: 'empty' }); own.append(send); comma(amount)
   const deck = el('div', { class: 'deck', role: 'group', 'aria-label': 'All cards' }, [3, 2, 1, 0].map((suit) => el('div', {}, Array.from({ length: 13 }, (_, i) => (12 - i) * 4 + suit).map((c) => { const view = new Card(); view.set(c, 'light'); return el('button', { type: 'button', class: 'deck-card', 'data-card': c, 'aria-label': cardWords(c), onclick: () => lift(c) }, view.node) })))), stops = walkable(deck, 'div', 'button')
   const chance = button('Random cards', () => { const left = [...deck.querySelectorAll('.deck-card:not(:disabled)')].map((b) => Number(b.dataset.card)).filter((c) => !picked.includes(c)); while (picked.length < shown.here.missing) picked.push(...left.splice(Math.floor(Math.random() * left.length), 1)); dealt() }, { id: 'explorer-random' }), choose = el('div', { class: 'choose-cards', hidden: true }, el('div', { class: 'row' }, el('p', { id: 'explorer-missing' }), chance), deck)
@@ -140,17 +140,17 @@ export function createExplorer({ tell, online, goTo }) {
 
   // ---- the side: one hand, the groups, the players
 
-  const handHead = el('div', { class: 'one-kind' }), handTitle = el('h3'), handWords = el('span', { class: 'hint' }), own1 = button('This is my hand', () => { mine = mine === pick.h ? null : pick.h; draw() }, { 'aria-pressed': 'false', id: 'explorer-mine' }), handRows = el('ul', { class: 'hand-shares' }), cardsList = el('ul', { class: 'pairs-of-cards', 'aria-label': 'The pairs of cards of this hand' }), result = new Result(), calculate = button('Calculate this hand', () => press(calculate, one, say), { 'data-busy': 'Calculating', id: 'explorer-hand' }), handHint = el('p', { class: 'hint' }), handBox = el('section', { class: 'this-hand', 'aria-label': 'One hand' }, handHead, handHint, handRows, cardsList, el('div', { class: 'row' }, calculate, own1), result.node)
+  const handHead = el('div', { class: 'one-kind' }), handTitle = el('h3'), handWords = el('span', { class: 'hint' }), isMine = button('This is my hand', () => { mine = mine === pick.h ? null : pick.h; draw() }, { 'aria-pressed': 'false', id: 'explorer-mine' }), handRows = el('ul', { class: 'hand-shares' }), cardsList = el('ul', { class: 'pairs-of-cards', 'aria-label': 'The pairs of cards of this hand' }), result = new Result(), calculate = button('Calculate this hand', () => press(calculate, one, say), { 'data-busy': 'Calculating', id: 'explorer-hand' }), handHint = el('p', { class: 'hint' }), handBox = el('section', { class: 'this-hand', 'aria-label': 'One hand' }, handHead, handHint, handRows, cardsList, el('div', { class: 'row' }, calculate, isMine), result.node)
   handHead.append(handTitle, handWords)
   const groups = el('ul', { class: 'groups', 'aria-label': 'Groups of hands' }), people = el('ul', { class: 'holders', 'aria-label': 'What the players can have' }), opponents = createOpponents({ styles: false, changed: () => { const { walked: far } = shown; walk(shown.spot, (got) => { take(got); shown.walked = far }) } }), given = el('details', { class: 'as-table' }, el('summary', {}, 'Give the others hands of your choice'), opponents.node)
   const solve = button('Solve this river', () => ask(() => node(shown.spot, shown.here, { solved: true, values: true }), walked, 'The river is solved …'), { id: 'explorer-solve', class: 'btn go' }), solveHint = el('p', { class: 'hint' }), study = button('Open "Solver study"', () => goTo('study'), { id: 'explorer-study' }), full = el('div', { class: 'river-box' }, solveHint, el('div', { class: 'row' }, solve, study)), why = el('p', { class: 'hint' }), notes = el('p', { class: 'hint' }), keeper = createKeeper({ tell, online, where: 'It is kept. You find it in the part "Review", under "Calculations".' })
   const side = el('section', { class: 'panel explorer-side', 'aria-label': 'About this place' }, el('div', { class: 'scroll' }, handBox, full, el('section', {}, el('h3', {}, 'Groups of hands'), groups), el('section', {}, el('h3', {}, 'What the players can have'), people, given), el('section', {}, el('h3', {}, 'Where the numbers come from'), why, notes, keeper.node)))
   const seesLine = el('div', { class: 'explorer-head' }, source, el('label', { class: 'own' }, 'The square shows', sees)), middle = el('section', { class: 'panel explorer-square', 'aria-label': 'The strategy' }, el('div', { class: 'scroll' }, el('div', { class: 'range-head' }, heading, chips), wayLine, problem, wait, onward, seesLine, meaning, matrix.node, choose, ended))
-  const node_ = el('div', { class: 'explorer-part' }, el('section', { class: 'panel explorer-form', 'aria-label': 'Choose a chart' }, el('div', { class: 'scroll' }, el('h3', {}, 'Charts before the flop'), form)), middle, side)
+  const part = el('div', { class: 'explorer-part' }, el('section', { class: 'panel explorer-form', 'aria-label': 'Choose a chart' }, el('div', { class: 'scroll' }, el('h3', {}, 'Charts before the flop'), form)), middle, side)
   /** The solver takes its time for one hand: every choice with its value. */
   async function one() {
-    const { h, c } = pick, there = cards(h), pair = COMBOS[c ?? there[0]], got = obj(await post('/api/library/answer', { spot: { ...shown.spot, ranges: {}, styles: {}, ...opponents.value(free(shown.here)), hero: shown.here.actor, cards: pair.map(cardName).join('') }, version: version(), effort: 3 }))
-    if (pick?.h !== h || pick.c !== c) return; result.update(got); show(result.node, true)
+    const { h, c } = pick, at = shown, there = cards(h), pair = COMBOS[c ?? there[0]], got = obj(await post('/api/library/answer', { spot: { ...shown.spot, ranges: {}, styles: {}, ...opponents.value(free(shown.here)), hero: shown.here.actor, cards: pair.map(cardName).join('') }, version: version(), effort: 3 }))
+    if (shown !== at || pick?.h !== h || pick.c !== c) return; result.update(got); show(result.node, true)
   }
   const cards = (h) => { const board = arr(shown.here.board); return KINDS[h].combos.filter((c) => !COMBOS[c].some((x) => board.includes(x))) }
 
@@ -205,9 +205,9 @@ export function createExplorer({ tell, online, goTo }) {
     put(meaning, says); show(meaning, !!says); matrix.name(label); matrix.update(cells, { chosen: pick?.h ?? null, mine: mine === null ? [] : [mine] })
   }
   function drawHand(s, here, name, tone) {
-    const h = pick?.h ?? mine, prize = s.evUnit === 'prize'; show(handTitle.parentNode, h !== null && h !== undefined); show(handHint, h === null || h === undefined); put(handHint, 'Press a field of the square to look at one hand.'); const has = h !== null && h !== undefined, there = has ? cards(h) : [], held = obj(s.ranges)[s.actor], kinds = s.hands === 169; for (const x of [handRows, calculate.parentNode]) show(x, has && there.length > 0); show(cardsList, has && !kinds && there.length > 0); if (!has) { show(result.node, false); return }
-    if (!pick) pick = { h, c: null }; const c = pick.c, at = (list, known) => (kinds ? list[h] : c !== null ? list[c] : byKind(list, held, known)[h]), rows = s.choices.map((x, i) => ({ x, i, share: at(s.shares[i]), worth: s.values ? at(s.values[i], (y) => y !== null) : null, noise: s.noise ? at(s.noise[i], (y) => y !== null) : null })), known = rows.some((r) => r.share > 0)
-    put(handTitle, KINDS[h].name); put(handWords, KINDS[h].words + (c === null ? '' : ', ' + COMBOS[c].map(cardWords).join(' and ')) + (there.length ? '' : '. The cards lie on the table, so nobody can have it.')); attr(own1, 'aria-pressed', String(mine === h)); put(own1.firstChild, mine === h ? 'My hand, marked' : 'This is my hand')
+    const has = !!pick, h = pick?.h, prize = s.evUnit === 'prize'; show(handHead, has); show(handHint, !has); put(handHint, 'Press a field of the square to look at one hand.'); const there = has ? cards(h) : [], held = obj(s.ranges)[s.actor], kinds = s.hands === 169; for (const x of [handRows, calculate.parentNode]) show(x, has && there.length > 0); show(cardsList, has && !kinds && there.length > 0); if (!has) { show(result.node, false); return }
+    const c = pick.c, at = (list, known) => (kinds ? list[h] : c !== null ? list[c] : byKind(list, held, known)[h]), rows = s.choices.map((x, i) => ({ x, i, share: at(s.shares[i]), worth: s.values ? at(s.values[i], (y) => y !== null) : null, noise: s.noise ? at(s.noise[i], (y) => y !== null) : null })), known = rows.some((r) => r.share > 0)
+    put(handTitle, KINDS[h].name); put(handWords, KINDS[h].words + (c === null ? '' : ', ' + COMBOS[c].map(cardWords).join(' and ')) + (there.length ? '' : '. The cards lie on the table, so nobody can have it.')); attr(isMine, 'aria-pressed', String(mine === h)); put(isMine.firstChild, mine === h ? 'My hand, marked' : 'This is my hand')
     if (there.length && !known) { put(handHint, 'The solver has never learned what to do with this hand here. "Calculate this hand" plays it out.'); show(handHint, true) }
     keyed(handRows, known ? rows.filter((r) => r.share > 0 || num(r.worth) !== null) : [], (r) => r.x.type + r.x.amount, () => { const level = el('i'), text = el('b'), often = el('span', { class: 'often' }), worth = el('span', { class: 'worth-of' }); return { level, text, often, worth, node: el('li', {}, el('span', { class: 'level' }, level), text, often, worth) } }, (v, r) => { v.level.style.background = tone[r.i].colour; v.level.style.height = tone[r.i].high * 100 + '%'; const n = times(r.share / 10); put(v.text, name(r.x)); put(v.often, n ? n + '%' : 'never'); put(v.worth, num(r.worth) === null ? '' : signed(r.worth) + (num(r.noise) ? ' ±' + two(r.noise) : '') + (prize ? '%' : BB)) })
     keyed(cardsList, kinds ? [] : there, (x) => x, (x) => { const mix = el('span', { class: 'mix' }), text = el('span', { class: 'does' }), go = el('button', { type: 'button', class: 'pair-row', onclick: () => { pick = { h: pick.h, c: pick.c === x ? null : x }; show(result.node, false); draw() } }, cardLine(COMBOS[x]), el('span', { class: 'bar-of' }, mix), text); return { go, mix, text, node: el('li', {}, go) } }, (v, x) => {
@@ -230,13 +230,13 @@ export function createExplorer({ tell, online, goTo }) {
     })
   }
   function enable() {
-    const yes = online(); able(form, yes); able(make, yes && !job); able(back, yes); able(solve, yes); able(send, yes); able(calculate, yes); able(sees, yes); able(chance, yes); for (const b of deck.querySelectorAll('button')) able(b, yes && !b.taken)
+    const yes = online(); able(form, yes); able(make, yes && !job); able(back, yes); able(solve, yes); able(send, yes); able(amount, yes); able(calculate, yes); able(sees, yes); able(chance, yes); for (const b of deck.querySelectorAll('button')) able(b, yes && !b.taken)
     for (const v of next.known?.values() ?? []) able(v.go, yes); for (const b of way.querySelectorAll('button')) able(b, yes); for (const v of people.known?.values() ?? []) able(v.go, v.known); for (const x of opponents.node.querySelectorAll('select, input')) able(x, yes); keeper.enable()
   }
   reset(); fill({ positions: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], position: 'BTN', facing: [] }); draw()
 
   return {
-    node: node_,
+    node: part,
     /** { calculation }: a chart or a strategy that was kept. { id, step }: a decision of a hand in the library. { spot }: any place of a hand. */
     open(what) {
       const { calculation, id, step, spot } = obj(what); started = true; view = 'do'
