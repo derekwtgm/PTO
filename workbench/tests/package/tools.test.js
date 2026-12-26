@@ -74,14 +74,6 @@ test('tree.js stops at a wrong or missing input file', () => {
   assert.notEqual(r.status, 0); assert.match(r.stderr, /mwcli\.exe is missing\. docs\/BUILD\.md/)
 })
 
-test('setup.nsi: the same Setup from a copy of the source with other file times', () => {
-  const copy = file('a copy (2)'), launcher = Buffer.from('MZ')
-  for (const rel of ['tools', 'installer', 'launcher/icon.ico', 'app/engine/HASHES.txt']) fs.cpSync(path.join(SOURCE, rel), path.join(copy, rel), { recursive: true })
-  for (const rel of h.list(copy)) fs.utimesSync(path.join(copy, rel), new Date(2001, 1, 3), new Date(2001, 1, 3))
-  const one = h.small('one', { version: '1.2.3', launcher }), two = h.small('two', { version: '1.2.3', launcher, source: copy })
-  assert.equal(sha256(fs.readFileSync(one.setup)), sha256(fs.readFileSync(two.setup)))
-})
-
 // The box in the uninstaller says that everything saved goes. A new folder or file of the app needs its line in un.DeleteData, and its name in SPEC.md.
 test('setup.nsi: the uninstaller knows everything that the app writes into its data folder, and nothing else', () => {
   const read = (rel) => fs.readFileSync(path.join(SOURCE, rel), 'utf8'), all = (text, what) => [...new Set([...text.matchAll(what)].map((m) => m[1]))].sort(), part = /\nFunction un\.DeleteData\r?\n([^]*?)\nFunctionEnd/.exec(read('installer/setup.nsi'))[1]
@@ -92,6 +84,14 @@ test('setup.nsi: the uninstaller knows everything that the app writes into its d
   for (const name of ['settings.json', 'settings.json.new', 'settings.damaged.json', 'settings.newer-2026-12-26.json', 'settings.not-opened-2026-12-26-2.json', 'write-test.tmp']) assert.ok(goes(name), name)
   for (const name of ['settings.txt', 'my settings.json', 'settings of a friend.json', 'notes.txt', 'hands.jsonl']) assert.ok(!goes(name), name)
   const settings = read('app/service/settings.js'), names = all(settings, /'(settings\.[\w.-]*)'/g); assert.deepEqual(names, ['settings.', 'settings.damaged.json', 'settings.json'], 'a new name in settings.js: does the uninstaller know it?'); assert.match(settings, /const KEPT = \/\^settings\\\.\(not-opened\|newer\)-/)
+})
+
+test('setup.nsi: the same Setup from a copy of the source with other file times', () => {
+  const copy = file('a copy (2)'), launcher = Buffer.from('MZ')
+  for (const rel of ['tools', 'installer', 'launcher/icon.ico', 'app/engine/HASHES.txt']) fs.cpSync(path.join(SOURCE, rel), path.join(copy, rel), { recursive: true })
+  for (const rel of h.list(copy)) fs.utimesSync(path.join(copy, rel), new Date(2001, 1, 3), new Date(2001, 1, 3))
+  const one = h.small('one', { version: '1.2.3', launcher }), two = h.small('two', { version: '1.2.3', launcher, source: copy })
+  assert.equal(sha256(fs.readFileSync(one.setup)), sha256(fs.readFileSync(two.setup)))
 })
 
 test('release.js source: no strategy files, no test results, no scripts for Windows, nothing a build made', () => {

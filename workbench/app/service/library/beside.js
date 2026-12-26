@@ -37,7 +37,7 @@ const DECISION = { seat, position: or(label), street: or(one(...STREETS)), ...AC
 /** What study.js writes: reviewHand(), and for each decision weigh(). */
 const TOTAL = { judged: count(), score: or(percent), loss: error, count: each(WORDS, count()) }, total = form(TOTAL)
 const JUDGED = {
-  step: count(), ...DECISION, cards: cards(2), toCall: count(), ev: or(sum), word: or(one(...WORDS)), sure: or(one('sure', 'likely')), loss: error, noise: or(error), lossBB: error, lossPot: or(error), score: or(percent), share: or(percent), words: text(LONG.sentence),
+  step: count(), ...DECISION, cards: cards(2), toCall: count(), ev: or(sum), word: or(one(...WORDS)), sure: or(one('sure', 'likely')), loss: error, noise: or(error), lossBB: error, capped: flag, lossPot: or(error), score: or(percent), share: or(percent), words: text(LONG.sentence),
   best: form({ ...ACTION, ev: or(sum) }, 'type', 'amount'), main: action, version: label, build: label, evUnit: one('bb', 'prize'), unknown: or(sum), notes,
   assumed: list(SEATS, form({ seat, position: or(label), percent, likely: list(20, label), cells: list(169, percent, 169) }, 'seat', 'percent')),
   choices: list(MOST.choices, form({ ...ACTION, ev: or(sum), se: or(error), noise: or(error), share: or(percent), learned: or(percent), also: flag, rare: flag, best: flag, main: flag, chosen: flag }, 'type', 'amount')),
@@ -46,9 +46,9 @@ const review = form({ version: label, build: label, at: time, seat: (x) => x ===
   streets: each(STREETS, total), seats: each(PLACES, total), notes, decisions: list(MOST.judged, form(JUDGED, 'step', 'seat', 'word')) }, 'decisions')
 
 /** What the history keeps of a decision at the table (SPEC.md 4.4), without the names of the session and the table. */
-const decisions = list(MOST.decisions, form({ time, id: count(), by: one('solver', 'you'), ...DECISION, cards: cards(2), board: cards(), paid: count(), allIn: flag, exact: flag, close: flag, utility: one('chips', 'ICM'), value: or(sum), solverMs: or(sum), waitMs: or(sum), style: one(...Object.keys(STYLES)),
+const decisions = list(MOST.decisions, form({ time, id: count(), by: one('solver', 'you'), ...DECISION, cards: cards(2), board: cards(), paid: count(), allIn: flag, exact: flag, close: flag, utility: one('chips', 'ICM'), value: or(sum), solverMs: or(sum), waitMs: or(sum), tries: or(count()), lastMs: or(sum), less: count(), style: one(...Object.keys(STYLES)),
   choices: list(MOST.choices, form({ ...ACTION, value: or(sum), se: or(error), noise: or(error), share: or(permille), learned: or(permille), also: flag, rare: flag }, 'type', 'amount')), assumed: list(SEATS, form({ seat, permille }, 'seat', 'permille')),
-  best: or(action), loss: or(error), noise: or(error), dear: flag, canCheck: flag }, 'seat', 'cards', 'board', 'choices'))
+  best: or(action), loss: or(error), noise: or(error), counts: or(error), dear: flag, canCheck: flag }, 'seat', 'cards', 'board', 'choices'))
 
 // ---- what text.js asks for
 

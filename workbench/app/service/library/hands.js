@@ -1,9 +1,9 @@
 'use strict'
 // The hands of the study library (docs/design-6.14.md 3.1, 3.3, 3.4): taking them in, changing, finding and showing them. Every hand is played
 // again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
-const { createHash } = require('node:crypto')
+const { createHash } = require('node:crypto'), { visible } = require('./beside.js')
 const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
-const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js'), { visible } = require('./beside.js')
+const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js')
 
 const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
 const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
