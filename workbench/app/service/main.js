@@ -287,7 +287,7 @@ async function run(o) {
     telling = setTimeout(() => {
       telling = null
       const { state: now, text } = session.view().session
-      const line = JSON.stringify({ ev: 'status', state: now, text: test.running ? test.view().text : graphics.running ? 'Testing the graphics card' : platformOn() ? platformView().text : text, dashboards: dashboard.dashboards, playing: playing() })
+      const line = JSON.stringify({ ev: 'status', state: now, text: test.running ? test.view().text : graphics.running ? 'Testing the graphics card' : platformOn() ? platformView().text : text, dashboards: dashboard.dashboards, playing: playing() || graphics.running })      // playing: the launcher keeps the PC awake
       if (line === told) return
       told = line; toldAt = performance.now(); process.stdout.write(line + '\n')
     }, Math.max(0, STATUS_GAP_MS - (performance.now() - toldAt)))

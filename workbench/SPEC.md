@@ -36,7 +36,7 @@ Source (this folder, `workbench/`), with one owner per part:
 |---|---|---|
 | `app/engine/` | eight table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
 | `app/service/decision.js versions.js solver.js table.js session.js config.js errors.js` | the core | core |
-| `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
+| `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js graphics.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
 | `app/service/platforms/` | bot-platform connectors | platform |
 | `app/service/library/` | the study library (docs/design-6.14.md 3) | library |
 | `app/ui/` | dashboard (`index.html app.css app.js` and further files), except `icon.svg` | ui |
@@ -114,11 +114,11 @@ While running:
 - `Ctrl+Alt+F12` anywhere in Windows is the emergency stop (`RegisterHotKey`). If another program owns that key, say so
   here and tell the service, so that the dashboard does not promise it. Try to get it again when the window is activated
   and at the start of every session.
-- Keep the PC awake while tables are playing (`SetThreadExecutionState`), and only then.
+- Keep the PC awake while tables are playing or graphics card and processor are compared (`playing` in the status of the service, `SetThreadExecutionState`), and only then.
 - If the service ends unexpectedly: restart it with the same port and token, at most 3 times in 10 minutes, tell the
   user, then stop trying and offer `Try again`, `Check & repair` and `Open log folder`.
 - Dashboard closed (no dashboard connected for 5 s after one had been connected): if no session is running or paused,
-  exit completely; this also ends a test of this PC and leaves a bot platform, and the dashboard says so beforehand.
+  exit completely; this also ends a test of this PC or a comparison of graphics card and processor and leaves a bot platform, and the dashboard says so beforehand.
   Otherwise show the window: play was paused, `Open dashboard` or `Exit`.
 - `Exit` or closing the window: send `quit`, wait up to 4 s, end the job, close the dashboard window it opened, exit 0.
 - Logs: `logs\launcher.log`, `logs\service.log` (the service's stderr), each rotated once at 2 MB.
@@ -399,6 +399,33 @@ one entry for each player who was dealt in. `checkRead` refuses it when it does 
 `routes` (merged into its own; an address of `main.js` cannot be replaced), `view()` (`state.library`), `on('change')`, `halt()` at every emergency stop, `close()` at the end, for which the service waits as for the saved games.
 Without that folder the app works, `library` is `null` and its addresses do not exist. When it cannot be loaded, or its view fails, `library.problem` holds a sentence, the log the reason, and the tables still work.
 
+### 4.12 The comparison of graphics card and processor
+
+`graphics.js` runs the self test of the full solver (`EightMax.exe --gpu-test`, 5.39), the program behind "Solver study". It solves the same situations with the
+processor alone and with the help of the card, looks at a turn whether both come to the same result, and measures the time of a large flop. The live solver and the
+tables never use a card, so the result changes nothing for them.
+
+- The file is compared with the SHA-256 in `build.json` before every start. No window, no shell, no input; as many threads as Solver study gets; variables that are meant for trying
+  out the solver are left out. At most 64 KB of its output are read. It says nothing before its end, so the page only tells how long it has been running. After 20 minutes it is
+  ended. When the PC was asleep meanwhile, the times would be wrong, and there is no result.
+- It starts only while nothing else plays or calculates: no tables, no bot platform, no test of this PC, no Solver study (`study-running`), no calculation of the study library (`library-busy`), no
+  emergency stop. The reason stands in `graphics.waits` before anybody presses the button. While it runs, everything that would begin something else is refused with `comparing`, also calculations of
+  the library, which are allowed beside everything else: the measured times would be wrong. The emergency stop, the end of the program and a closed dashboard (as in 4.3) end it.
+- All lines of the output must fit together, or there is no result. `kind` says what came out. Only `measured` has numbers, and only when both came to the same result:
+
+| `kind` | Meaning |
+|---|---|
+| `measured` | `times` = time of the processor alone / time with the card, for one round of the large calculation. Below 1 the card is slower |
+| `differs` | the card came to another result than the processor: a warning in the list of checks |
+| `unused` | small calculations agreed, but the large one did not run on the card, so there is no time |
+| `broke` | the card gave up in the middle, and the processor went on alone (it would have been compared with itself) |
+| `none` `driver` `unfit` | no card; no driver for calculations; a card on which the solver cannot calculate |
+| `memory` `crashed` `slow` `unclear` | not enough memory; ended unexpectedly; not finished after 20 minutes; an answer that cannot be understood |
+
+- The solver takes the card that reports the most memory. When this is not the NVIDIA card of the PC, `instead` has the name of the one that was not used, and the sentence says so.
+- The last comparison that came to an end by itself is kept in `reports\graphics-comparison.json`: only the facts, the sentences are made anew. It counts for this program file only. A comparison that was
+  stopped or could not start does not replace it. It is told in the state, in the line "Graphics card" of the checks and in the report of "Test this PC" (`graphicsComparison`, `null` = not compared yet).
+
 ### 4.4 History files
 
 `history\<date>_<time>_<8 hex>.jsonl`, one JSON object per line: `kind` = `session` (first line: settings, seed, `part`),
@@ -530,6 +557,7 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `POST /api/files/check` `repair` | through the launcher |
 | `POST /api/open` `{what:"logs"\|"reports"\|"manual"\|"windows-security"}` | through the launcher |
 | `POST /api/study/start` `stop` | the full solver app |
+| `POST /api/graphics/run` `stop` | "Compare graphics card and processor" (4.12) |
 | `POST /api/platform/test` `connect` `{key}`, `POST /api/platform/disconnect` | official bot interface; the key is used once and never stored or logged |
 | `POST /api/settings` `{showCards}` | remember whether all cards are shown; the last choices are remembered at each start by themselves |
 | `… /api/library…` | the study library (4.11), its routes are in docs/design-6.14.md 3.4 |
@@ -539,7 +567,7 @@ Success: `200 {"ok":true,…}`. Failure: `4xx {"ok":false,"code":"…","message"
 
 The page waits up to 15 s for an answer, then says that the app did not answer and closes the connection. If the service could
 not run for that long and finds such a request only later, it does not carry out what would begin something (`start`,
-`resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
+`resume`, `release`, `act`, `save/continue`, `check/run`, `study/start`, `graphics/run`, `platform/test`, `platform/connect`, and `library/` `answer`, `node`, `compare`, `review`,
 `chart`, `import`, `training/start`, `training/answer`, `training/skip`): nothing starts behind the user's back.
 What ends or holds something is carried out also then. For this an idle connection stays open for 10 minutes: closed earlier,
 it could take a press of Pause or Emergency stop with it.
@@ -553,7 +581,7 @@ it could take a press of Pause or Emergency stop with it.
     "state":"idle|checking|running|paused|stopped|emergency", "text":"10 tables playing",
     "reason":{"code","text"}|null,
     "can":{"start","pause","resume","stop","emergency","reset"},          // booleans for the buttons
-    "waits":"sentence"|null,                                              // why nothing can start now although no table plays here: a bot platform is connected, or this PC is being tested
+    "waits":"sentence"|null,                                              // why nothing can start now although no table plays here: a bot platform is connected, this PC is being tested, or graphics card and processor are being compared
     "id":"…"|null, "config":{…section 4.3, seed = the one really used…}|null, "step":{"open":2,"next":4,"target":10,"text":"Checking 2 tables before opening more"}|null,
     "startedAt":ms|null, "playedMs":0, "p50":ms|null,                     // typical decision time of this session
     "totals":{"hands","decisions","confirmed","late","refused","retries","tournaments"},
@@ -595,6 +623,8 @@ it could take a press of Pause or Emergency stop with it.
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
   "study": {"status":"off|starting|running|failed","url":null,"text"},
+  "graphics": {"status":"off|running|done|stopped|failed","text","waits":"sentence"|null,               // 4.12; waits: why no comparison can start now
+               "result":{"at":ms,"seconds","threads","kind","card","memoryMB","processorSeconds","cardSeconds","times","agreed","instead","detail","text","meaning"}|null},   // the last one that came to an end by itself; null for what is not known
   "settings": {"last":{…config…},"showCards":true,"profiles":[{"name","config"}],"notice":"sentence"|null},      // notice: something about the settings has changed with this version (4.8)
   "library": {"hands","rev","job":{"id","what","text","progress","cancel"}|null,"last":{"id","what","ok","text"}|null,"problem":"sentence"|null}|null,      // 4.11
   "saves": 3 }                                                             // number of saved games; the list comes from GET /api/saves

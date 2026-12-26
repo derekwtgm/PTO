@@ -254,11 +254,11 @@ ui('Test this PC for four hours: it can be interrupted, goes on when the user sa
 
 // ---- "Compare graphics card and processor"
 
-const HELPS = 'The graphics card helps: with it a large calculation on the flop was 6.2 times as fast as with the processor alone. Both came to the same result.', RUNS = /^The comparison has been running for \d+ seconds?\. How long it takes is different on every PC\. After 20 minutes it ends by itself\.$/
+const STILL = { reducedMotion: 'reduce' }, HELPS = 'The graphics card helps: with it a large calculation on the flop was 6.2 times as fast as with the processor alone. Both came to the same result.', RUNS = /^The comparison has been running for \d+ seconds?\. How long it takes is different on every PC\. After 20 minutes it ends by itself\.$/
 /** Which parts of the comparison are on the screen. */
 const parts = async (d) => { await d.drawn(); const out = []; for (const id of ['run', 'stop', 'hint', 'running', 'result']) if (await d.$('gc-' + id).isVisible()) out.push(id); return out.join(' ') }
 
-ui('Does the graphics card help? The button, what is told while it runs, Stop, the result, and once more', { scene: 'idle' }, async (d) => {
+ui('Does the graphics card help? The button, what is told while it runs, Stop, the result, and once more', { scene: 'idle', media: STILL }, async (d) => {
   const sent = () => { const { name, query, body } = d.f.requests.at(-1); return [name, query, body] }, start = async () => { await d.page.click('#gc-run'); await d.says('#gc-text', RUNS); assert.equal(await parts(d), 'stop running'); assert.deepEqual(sent(), ['POST /api/graphics/run', {}, {}]) }
   await d.tab('repair'); assert.equal(await parts(d), 'run'); assert.equal(await d.text('#gc-run'), 'Compare graphics card and processor'); await d.says('#dg-list > li:last-child', 'Graphics card and processor were not compared yet.')
   d.f.compareMs = 1e9; await start(); await d.says('#gc-text', 'running for 1 second.'); await d.says('#s-play dd', 'Testing the graphics card'); assert.equal(await d.page.title(), 'Testing the graphics card - EightMax Workbench'); await d.clean('the comparison runs')
@@ -271,7 +271,7 @@ ui('Does the graphics card help? The button, what is told while it runs, Stop, t
   await start(); await d.page.keyboard.press('Escape'); await d.says('#gc-result', 'The emergency stop ended the comparison, so it has no result.'); assert.equal(await parts(d), 'run hint result'); assert.equal(await d.text('#gc-hint'), 'The emergency stop is still active. Press Reset first.'); assert.equal(await d.$('gc-run').isDisabled(), true)
 })
 
-ui('Does the graphics card help? Every end of a comparison in its own words, and numbers only where something was measured', { scene: 'idle', size: 'laptop' }, async (d) => {
+ui('Does the graphics card help? Every end of a comparison in its own words, and numbers only where something was measured', { scene: 'idle', size: 'laptop', media: STILL }, async (d) => {
   await d.tab('repair'); const THREADS = 'Threads of the processor', ALL = ['Graphics card', 'One round, processor alone', 'One round, with the card', 'Results', THREADS, 'Compared'], OTHER = { card: 'Intel(R) UHD Graphics 770', memoryMB: 12999, instead: 'NVIDIA GeForce RTX 4060 Ti', processorSeconds: 2, cardSeconds: 5, times: 0.4 }
   for (const [result, mark, names, words] of [
     [{}, 'good', ALL, HELPS], [{ processorSeconds: 1.1, cardSeconds: 1, times: 1.1 }, 'good', ALL, 'helps a little: with it a large calculation on the flop was 1.1 times as fast'], [{ processorSeconds: 1, cardSeconds: 1, times: 1 }, 'good', ALL, 'makes no difference'],
@@ -289,7 +289,7 @@ ui('Does the graphics card help? Every end of a comparison in its own words, and
   await d.scene('graphics-failed', { before: true }); assert.ok((await d.text('#gc-result')).startsWith(COMPARISON.missing + ' The comparison before ' + HELPS))
 })
 
-ui('Does the graphics card help? The name of a card is only text, however long it is and whatever stands in it', { scene: 'idle', media: { reducedMotion: 'reduce' } }, async (d) => {
+ui('Does the graphics card help? The name of a card is only text, however long it is and whatever stands in it', { scene: 'idle', media: STILL }, async (d) => {
   await d.tab('repair'); const LONG = 'NVIDIA GeForce RTX 4060 Ti SUPER OC Founders Edition 16 GB with a name of eighty', names = [LONG.slice(0, 80), 'X'.repeat(80), '<img src=x onerror="document.title=1"> & <b>"bold"</b>', '<script>document.title=2</script>&lt;i&gt;', "{{7*7}} ${1} 'quoted' \\ %s"]
   for (const [width, height] of [[1920, 1080], [1366, 768], [1093, 614], [760, 700], [480, 700]]) {
     await d.page.setViewportSize({ width, height })
@@ -301,7 +301,7 @@ ui('Does the graphics card help? The name of a card is only text, however long i
   assert.match(await d.page.title(), /^Ready to start - EightMax Workbench$/)
 })
 
-ui('Does the graphics card help? The button is off with the reason beside it when the app would refuse, and while it runs nothing else can start', { scene: 'playing', tables: 2, allow: FAILED_REQUEST }, async (d) => {
+ui('Does the graphics card help? The button is off with the reason beside it when the app would refuse, and while it runs nothing else can start', { scene: 'playing', tables: 2, allow: FAILED_REQUEST, media: STILL }, async (d) => {
   const RUNNING = 'Graphics card and processor are being compared. Wait until that is finished, or press "Stop the comparison" on the page "Check & repair" first.', STUDY = 'Solver study is open, and it uses the graphics card and the processor too. Press "Close the study" on the page "Solver study" first.'
   const is = async (words, where) => { assert.equal(await parts(d), words ? 'run hint' : 'run', where); assert.equal(await d.$('gc-run').isDisabled(), !!words, where); if (words) assert.equal(await d.text('#gc-hint'), words, where); await d.clean('the button, ' + where) }
   await d.tab('repair'); await is('Tables are playing in the simulator. Press Pause or Stop there first.', 'tables play')
