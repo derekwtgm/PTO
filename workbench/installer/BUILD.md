@@ -78,7 +78,7 @@ build, use the `User Manual.pdf` of that release.
 | Setup | `installer/setup.nsi` | `...-Setup.exe` with a solid LZMA archive. Installs for one user, without administrator rights |
 | Portable ZIP | `tools/zip.js` | `...-portable.zip` with one folder, `EightMax Workbench` |
 | Texts to read first | `tools/build.sh` | the manual and `READ ME FIRST.txt` once more beside the packages, because they explain how to install |
-| Source ZIP | `tools/release.js source` | `...-source.zip`: this folder without anything a build made, and without the test results, which have a ZIP of their own |
+| Source ZIP | `tools/release.js source` | `...-source.zip`: this folder without anything a build made, and without the test results, which have a ZIP of their own. The PowerShell scripts of the tests are in it as text, with `.txt` added to their names (chapter 6) |
 | Build record | `tools/release.js identity` | `BUILD-IDENTITY.json`: versions, tools, and size and SHA-256 of every program, input and release file |
 | Check sums | `tools/release.js sums` | `SHA256SUMS.txt` over all release files |
 
@@ -130,3 +130,25 @@ node tools/strategy.js unpack strategy/live540 <inputs>/windows/live540.dat
 Server 2022 and 2025: Setup, the app with ten tables, repair and uninstallation, the portable ZIP, a scan with Microsoft Defender,
 and the long run. `tests/windows/run.js`, `long.js` and `read.js` explain in their first lines how it is started and read.
 `tests/windows/in-wine.sh` runs the same test programs in Wine first; that proves the test programs, not Windows.
+
+### The four PowerShell scripts
+
+Four small scripts help the tests on Windows. A virus scanner may not like a ZIP with scripts in it, so this source package holds them
+as text: each one has `.txt` added to its name. In the Git repository of the project they have their own names.
+
+| Script | What it is for |
+|---|---|
+| `tests/system/processes.ps1` | The long run on a Windows PC (`tests/system/stability.js`): lists the processes of the tested program, ends a solver process or lets one stand still. It touches nothing else |
+| `tests/windows/machine.ps1` | Writes down what kind of computer the tests ran on. On GitHub it also switches the virus protection on |
+| `tests/windows/display.ps1` | Sets the size of the screen and of the letters, for the tests at 125 % |
+| `tests/windows/defender.ps1` | The scan with Microsoft Defender. It changes the settings of the virus protection |
+
+Only the first one is for your own PC. The other three change settings of Windows; they are made for a computer of GitHub that is
+thrown away after the test. To use a script, give it its own name again. Windows Explorer may hide the added `.txt`, so type this into a
+command window in the folder `workbench`:
+
+```
+ren tests\system\processes.ps1.txt processes.ps1
+```
+
+A test that needs a script and does not find it stops at once and shows this command.

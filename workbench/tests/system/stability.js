@@ -6,11 +6,11 @@
 //   node tests/system/stability.js <program folder> <work folder> [--minutes 240] [--tables 10] [--solver 5.40] [--settings '{"adapt":"off"}'] [--steps all|none|pause,stop,...]
 //   node tests/system/stability.js <work folder> --continue       goes on after it was stopped or cut off
 //   node tests/system/stability.js <work folder> --look           tells how far it is, and what has been found
-// The program folder: the app built for Linux, or the Windows program with "EightMax Workbench.exe" (in Windows, or in Wine on Linux). It is copied;
-// the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
+// The program folder: the app built for Linux (what tools/tree.js has made, or the folder "app" in it), or the Windows program with "EightMax Workbench.exe"
+// (in Windows, or in Wine on Linux). It is copied; the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
 // More options: --display :96 (Wine), --slower 3 (everything may take so many times as long; 3 for Wine), --liar <file> (lying-solver.cpp as a program).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { createHash } = require('node:crypto')
-const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, claim, sooner, wait, EXE } = require('./stability-host.js')
+const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, suitable, claim, sooner, wait, EXE } = require('./stability-host.js')
 const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
 
 const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
@@ -199,13 +199,16 @@ class Run {
     this.dead = null; this.enough(); await this.lives('the ' + d.who + ' had ended by itself'); await this.safely(s, () => this.begin(s)); await this.playing(s); this.wrong.length = 0; this.watch.expect(true)
   }
 }
-/** Prepares a new run: a copy of the program, and the plan. */
+/** Does folder a lie in folder b, or is it the same one? */
+const within = (a, b) => { const way = path.relative(path.resolve(b), path.resolve(a)); return way.split(path.sep)[0] !== '..' && !path.isAbsolute(way) }
+/** Prepares a new run: a copy of the program, and the plan. What cannot work is said before anything is copied or cleared away. */
 function prepare(program, work, o) {
   if (fs.existsSync(path.join(work, 'plan.json'))) throw new Error('There is a run in this folder already. Go on with it: --continue, or give an empty folder')
   if (fs.existsSync(work) && fs.readdirSync(work).some((x) => x !== 'program')) throw new Error('The work folder must be empty: ' + work)
-  fs.rmSync(path.join(work, 'program'), { recursive: true, force: true })      // a copy that was cut off: the plan comes last
-  const app = path.join(program, fs.existsSync(path.join(program, 'app')) ? 'app' : '.'), info = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), wine = process.platform !== 'win32' && fs.existsSync(path.join(program, EXE))
-  const plan = makePlan({ ...o, app: require(path.resolve(app, 'service', 'config.js')) }); fs.mkdirSync(work, { recursive: true }); copy(program, path.join(work, 'program'))
+  const { app, windows } = suitable(program), info = JSON.parse(fs.readFileSync(path.join(app, 'build.json'), 'utf8')), wine = process.platform !== 'win32' && windows
+  if (within(work, program) || within(program, work)) throw new Error('The work folder gets a copy of the program folder, so neither of them can lie in the other one: ' + program + ' and ' + work)
+  const plan = makePlan({ ...o, app: require(path.resolve(app, 'service', 'config.js')) }); fs.rmSync(path.join(work, 'program'), { recursive: true, force: true })      // a copy that was cut off: the plan comes last
+  fs.mkdirSync(work, { recursive: true }); copy(program, path.join(work, 'program'))
   Object.assign(plan, { slower: o.slower || (wine ? 3 : 1), program: { name: info.name, version: info.version, milestone: info.milestone, build: info.build, solver: info.solver.version, solverBuild: info.solver.build } }); put(path.join(work, 'plan.json'), plan); return plan
 }
 

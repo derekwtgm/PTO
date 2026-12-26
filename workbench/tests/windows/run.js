@@ -35,7 +35,7 @@ function run(name, file, args, { minutes = MINUTES, env = {}, cwd = BIG } = {}) 
     child.on('error', (e) => { fs.writeSync(to, String(e)); done(null) }); child.on('exit', done)
   })
 }
-const powershell = (name, script, args, options) => run(name, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, script), ...args], options)
+const powershell = (name, script, args, options) => run(name, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', native.script(path.join(__dirname, script)), ...args], options)
 /** The portable program as a user unpacks it. */
 const portable = (at) => { native.unzip(released(/portable.*\.zip$/i), at); return path.join(at, NAME) }
 
@@ -81,9 +81,9 @@ const parts = {
     fs.copyFileSync(path.join(work, 'results.json'), path.join(OUT, 'launcher.json')); const bad = x.results.filter((t) => !t.ok), left = x.results.filter((t) => t.skipped), strange = left.filter((t) => !known(t.title))
     return { passed: x.results.length - bad.length - left.length, failed: bad.length + strange.length, skipped: left.length, late: r.late, reasons: [...bad.map((t) => t.group + ', ' + t.title + ': ' + short(t.error)), ...strange.map((t) => t.group + ', skipped: ' + t.title)] }
   },
-  /** Microsoft Defender looks at Setup, ZIP and the unpacked program: defender.ps1. */
+  /** Microsoft Defender looks at Setup, ZIP, the unpacked program and the source ZIP, which holds the PowerShell scripts of the tests as text: defender.ps1. */
   async defender() {
-    const r = await powershell('defender', 'defender.ps1', ['-Setup', released(/-Setup\.exe$/), '-Zip', released(/portable.*\.zip$/i), '-Out', OUT]), x = json(path.join(OUT, 'defender-scan.json')); if (!x) return lost(r)
+    const r = await powershell('defender', 'defender.ps1', ['-Setup', released(/-Setup\.exe$/), '-Zip', released(/portable.*\.zip$/i), '-Source', released(/-source\.zip$/i), '-Out', OUT]), x = json(path.join(OUT, 'defender-scan.json')); if (!x) return lost(r)
     const list = (v) => (v ? [].concat(v) : []), scans = list(x.scans), saves = list(x.attachment), found = scans.filter((s) => s.exit !== 0 || s.threatsFound !== 0), gone = saves.filter((s) => !s.presentAfterWrite || !s.presentAfterSave || !/^0x0000000/.test(s.saveHresult || '')), detections = list(x.detections)
     return { passed: scans.length + saves.length - found.length - gone.length, failed: found.length + gone.length + detections.length + (scans.length ? 0 : 1), skipped: 0, late: r.late,
       reasons: [...found.map((s) => 'pass ' + s.pass + ', ' + s.target + ': ' + (list(s.threats).join(', ') || 'no clear answer') + ' (exit code ' + s.exit + ')'), ...gone.map((s) => 'saved like a download, ' + s.file + ': ' + (s.saveHresult || s.saveError || 'taken away')), ...detections.map((d) => 'detected: ' + d.threat)] }

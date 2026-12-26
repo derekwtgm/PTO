@@ -92,17 +92,19 @@ function lists(program, out) {
 // ---- source ----
 
 // Not in the source package: the test results and the progress report are made after it and delivered beside it; the packed strategy files are
-// inputs with their own places (docs/BUILD.md); the PowerShell scripts of the tests only work on Windows, and a virus scanner may not like them.
-const LATER = new Set(['evidence', 'docs/report', 'strategy']), ELSEWHERE = /^tests\/.*\.ps1$/
+// inputs with their own places (docs/BUILD.md). The PowerShell scripts of the tests are in it as text, with ".txt" after their names: a virus scanner
+// may not like an archive with scripts, and nobody starts one by accident. docs/BUILD.md says how they get their names back.
+const LATER = new Set(['evidence', 'docs/report', 'strategy']), SCRIPT = /\.ps1$/i, TEXT = '.txt'
 const MADE = { folders: new Set(['.git', '.idea', '.vscode', '__pycache__', 'build', 'dist', 'node_modules', 'obj', 'out']),
   files: /(\.(o|obj|res|exe|dll|pdb|pyc|log|tmp|swp|bak|zip)|~)$|^(\.DS_Store|Thumbs\.db)$/i }
 
 function source(out) {
   const kept = [], left = []
   const walk = (rel) => {
-    for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
+    const here = fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true }), twice = (name) => name.endsWith(TEXT) && SCRIPT.test(name.slice(0, -TEXT.length)) && here.some((e) => e.name === name.slice(0, -TEXT.length))      // in an unpacked source package: the script has its name again, and the text is still there
+    for (const e of here) {
       const at = rel ? rel + '/' + e.name : e.name
-      if (LATER.has(at) || ELSEWHERE.test(at) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
+      if (LATER.has(at) || twice(e.name) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
       else if (e.isDirectory()) walk(at)
       else kept.push(at)
     }
@@ -112,7 +114,7 @@ function source(out) {
   if (guide && !kept.includes(guide)) fail('BUILD.md is missing: the source package must say how to build')
   fs.writeFileSync(out, zip(kept.map((rel) => {
     const data = fs.readFileSync(path.join(ROOT, rel))
-    return { name: 'workbench/' + (rel === guide ? 'docs/BUILD.md' : rel), data, mode: data.toString('latin1', 0, 2) === '#!' ? 0o755 : 0o644 }
+    return { name: 'workbench/' + (rel === guide ? 'docs/BUILD.md' : SCRIPT.test(rel) ? rel + TEXT : rel), data, mode: data.toString('latin1', 0, 2) === '#!' ? 0o755 : 0o644 }
   })))
   console.log('source: ' + kept.length + ' files' + (left.length ? '; left out: ' + left.sort().join(', ') : ''))
 }

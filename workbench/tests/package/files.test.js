@@ -100,8 +100,10 @@ test('the source package is complete and says how to build', () => {
   const at = path.join(unpacked.source, 'workbench'), have = list(at)
   for (const rel of ['SPEC.md', 'docs/BUILD.md', 'tools/build.sh', 'tools/inputs.json', 'solver/build.sh', 'solver/live541.hpp', 'solver/live540.hpp', 'installer/setup.nsi', 'launcher/build.sh', 'app/service/main.js', 'app/ui/index.html', 'tests/package/run.sh']) assert.ok(have.includes(rel), rel)
   for (const rel of have) assert.ok(!/\.(exe|dll|o|obj|zip|log)$/i.test(rel), rel + ' was made by a build')
+  const script = /\.ps1(\.txt)?$/i, its = have.filter((rel) => script.test(rel)); assert.ok(its.length >= 4); assert.deepEqual(its.sort(), [...new Set(list(SOURCE).filter((rel) => script.test(rel)).map((rel) => rel.replace(/(\.txt)?$/i, '.txt')))].sort(), 'the PowerShell scripts are there as text')
   for (const rel of Object.keys(inProgram).filter((r) => /^app\/((engine|service|ui)\/|package\.json$)/.test(r))) assert.equal(sha256(read(at, rel)), inProgram[rel], rel + ' is the shipped file')
   const guide = read(at, 'docs/BUILD.md').toString()
+  for (const rel of its) assert.ok(guide.includes(rel.replace(/\.txt$/, '')), 'BUILD.md names ' + rel)
   for (const word of ['nodejs.org', 'eightmax-5.39', 'solver/build.sh', 'live541.dat', 'live540.dat', 'tools/build.sh', 'mingw-w64', 'nsis']) assert.ok(guide.includes(word), 'BUILD.md names ' + word)
 })
 

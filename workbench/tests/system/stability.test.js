@@ -2,13 +2,55 @@
 // The parts of the long run (stability.js): its files survive every kind of interruption, its plan contains what it must, its watcher notices
 // what stands still, and its result never says "passed" about something that went wrong or was not tried. Nothing is started here; a short real run
 // is in stability-run.test.js.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
-const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, WindowsHost } = require('./stability-host.js')
-const { Run } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js'), REPORT = path.join(__dirname, '../../docs/report/of-stability.js')
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
+const { Journal, put, get, hold, copy } = require('./stability-files.js'), { GAMES, STEPS, makePlan, allows } = require('./stability-plan.js'), { Watch } = require('./stability-watch.js'), { progressOf, notesOf, memoryOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar } = require('./stability-steps.js'), { windowsName, inWine, claim, proc, hostFor, suitable, LinuxHost, WineHost, WindowsHost, EXE } = require('./stability-host.js')
+const { Run, prepare } = require('./stability.js'), { Times, CLASSES } = require('./audit.js'), config = require('../../app/service/config.js'), REPORT = path.join(__dirname, '../../docs/report/of-stability.js')
 
 const folder = fs.mkdtempSync(path.join(process.env.EMW_TEST_DIR || os.tmpdir(), 'long run & test ')), place = (name) => path.join(folder, name)
 test.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
 const plain = (x) => JSON.parse(JSON.stringify(x))
+
+// ---- the program folder
+
+/** A small program folder: with the app in its folder "app", as in the finished program, or directly in it. without: this file is missing. */
+function tree(name, { inside = 'app', exe = false, without = '' } = {}) {
+  const at = place(name), info = { name: 'EightMax Workbench', version: '1.2.3', milestone: 'x', build: 'b', solver: { file: 'solver/mwcli', version: '5.41', build: 's' } }
+  for (const [rel, text] of [['service/main.js', ''], ['service/config.js', 'module.exports = require(' + JSON.stringify(require.resolve('../../app/service/config.js')) + ')'], ['build.json', JSON.stringify(info)], ['solver/mwcli', 'x']]) if (rel !== without) { const f = path.join(at, inside, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text) }
+  if (exe) fs.writeFileSync(path.join(at, EXE), ''); return at
+}
+const PLAY = { minutes: 1, tables: 1, steps: [] }, everything = (at) => fs.readdirSync(at, { recursive: true }).sort()
+
+test('every form of the program folder is accepted from the beginning to the end', { skip: process.platform !== 'linux' && 'two of these folders are for Linux' }, () => {
+  // what tools/tree.js makes, the folder "app" in it, and the Windows program
+  for (const [name, form, kind] of [['tree', {}, LinuxHost], ['app itself', { inside: '.' }, LinuxHost], ['Windows program', { exe: true }, WineHost]]) {
+    const from = tree(name, form), work = place(name + ' run'); assert.equal(prepare(from, work, PLAY).program.version, '1.2.3'); assert.deepEqual(everything(path.join(work, 'program')), everything(from))
+    const host = hostFor({ program: path.join(work, 'program'), work }); assert.equal(host.constructor, kind, name); assert.equal(host.app, path.join(work, 'program', form.inside || 'app')); assert.ok(fs.existsSync(host.solver))
+  }
+})
+
+test('a wrong folder is refused in plain words before anything is copied or cleared away', () => {
+  const good = tree('good'), none = place('nothing here'), says = (folder, rel) => (e) => e.message.startsWith('This is no program folder: ' + folder + '. There is no ' + path.normalize(rel) + ' in it.')
+  for (const [from, rel] of [[tree('a', { without: 'service/main.js' }), 'app/service/main.js'], [tree('b', { without: 'build.json' }), 'app/build.json'], [tree('c', { inside: '.', without: 'build.json' }), 'build.json'], [none, 'service/main.js']]) {
+    const work = place('run of ' + path.basename(from)), half = path.join(work, 'program', 'half'); assert.throws(() => prepare(from, work, PLAY), says(from, rel)); assert.ok(!fs.existsSync(work)); assert.throws(() => hostFor({ program: from, work }), says(from, rel))
+    // what an earlier start has begun to copy stays, too, until there is something better
+    fs.mkdirSync(path.dirname(half), { recursive: true }); fs.writeFileSync(half, ''); assert.throws(() => prepare(from, work, PLAY), says(from, rel)); assert.ok(fs.existsSync(half))
+  }
+  assert.throws(() => suitable(good, 'win32'), (e) => e.message === 'On Windows the folder with "' + EXE + '" is needed. There is none in ' + good)
+  // The run copies the program into its work folder and empties the place first. One folder inside the other would mean a copy without an end, or no program any more.
+  const outer = place('outer'), inner = tree('outer/program'), before = everything(outer); for (const [program, work] of [[inner, outer], [inner, path.join(inner, 'run')], [good, path.join(good, 'app', 'run')]]) assert.throws(() => prepare(program, work, PLAY), /neither of them can lie in the other one/)
+  assert.deepEqual(everything(outer), before); assert.ok(!fs.existsSync(path.join(good, 'app', 'run')))
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'stability.js'), none, place('never')], { encoding: 'utf8' }); assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /^This is no program folder: .*nothing here\. /); assert.ok(!fs.existsSync(place('never')))
+})
+
+test('without the script that looks for processes in Windows the run does not begin, and says how to get it', () => {
+  // as in the source package, which holds this script as text (tools/release.js)
+  const its = (rel) => place('source/tests/' + rel), script = its('system/processes.ps1'), program = tree('Windows program 2', { exe: true }), work = place('source run'); for (const rel of ['system/stability-host.js', 'system/stability-files.js', 'system/service.js', 'windows/native.js']) { fs.mkdirSync(path.dirname(its(rel)), { recursive: true }); fs.copyFileSync(path.join(__dirname, '..', rel), its(rel)) }
+  const host = require(its('system/stability-host.js')); for (const ask of [() => host.suitable(program, 'win32'), () => new host.WindowsHost({ program, work })]) {
+    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here, and it is not there. It is a part of the source')); fs.writeFileSync(script + '.txt', 'x')
+    assert.throws(ask, (e) => e.message.startsWith('The PowerShell script ' + script + ' is needed here') && e.message.endsWith('\n  ren "' + script + '.txt" processes.ps1')); fs.renameSync(script + '.txt', script); ask(); fs.rmSync(script)
+  }
+  host.suitable(program, 'linux')      // the Windows program in Wine: there Linux itself is asked
+})
 
 // ---- files
 
@@ -336,6 +378,21 @@ test('in Windows one PowerShell program answers the questions about processes; o
     const seen = await host.processes(); assert.deepEqual([seen.service.pid, seen.service.memoryMB, seen.service.ownMB, seen.launcher.pid, seen.solvers], [1, 100, 1.5, 2, { count: 2, memoryMB: 42 }])
     fs.writeFileSync(heard + '.end', ''); assert.deepEqual(await host.processes(), { service: null, launcher: null, solvers: null }, 'nothing is made up'); assert.equal((await host.processes()).service.pid, 1); await host.leave(); for (let i = 0; i < 100 && said().at(-1) !== 'ends'; i++) await new Promise((r) => setTimeout(r, 50))
     const start = 'starts processes.ps1 for ' + program; assert.deepEqual(said(), [start, '1 end-solver', '2 freeze-solver', '3 freeze-solver', '4 freeze-solver', '5 list', '6 list', start, '7 list', 'ends'])
+  } finally { if (before === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = before }
+})
+
+test('in Windows: when nobody can look for processes, that is the reason that is told, and not that there was no solver process', { skip: process.platform !== 'linux' && 'its stand-in is a script for Linux' }, async () => {
+  const root = place('pc 2'), shell = path.join(root, 'System32/WindowsPowerShell/v1.0/powershell.exe'), work = place('pc 2 work'), program = tree('Windows program 3', { exe: true }), log = []; fs.mkdirSync(path.dirname(shell), { recursive: true }); fs.mkdirSync(work)
+  const before = process.env.SystemRoot, is = (text) => { fs.rmSync(shell, { force: true }); if (text) fs.writeFileSync(shell, text, { mode: 0o755 }) }; process.env.SystemRoot = root
+  try {
+    const host = new WindowsHost({ program, work }), r = { host, slower: 1, state: async () => ({ session: { totals: { late: 0, refused: 0 } } }), close: () => log.push('close'), open: async () => { log.push('open') }, cut: () => log.push('cut') }
+    const reason = async (...kinds) => { for (const kind of kinds) await assert.rejects(steps[kind](r, {}), (e) => { assert.ok(e instanceof NotTested, kind + ': ' + e.message); r.why = e.message; return true }); return r.why }, all = ['kill-solver', 'freeze-solver', 'kill-service']
+    for (const kind of all) assert.equal(await reason(kind), 'PowerShell, which looks for the processes, did not start (ENOENT)', kind); assert.deepEqual([log, r.expected], [['close', 'open'], false], 'the dashboard is open again, and what ends now has ended by itself')
+    is('#!/bin/sh\nexit 1\n'); for (const kind of all) assert.equal(await reason(kind), 'the script that looks for the processes ended by itself (code 1)', kind)
+    is('#!/bin/sh\nexec sleep 20\n'); host.patience = 200; assert.equal(await reason('kill-solver'), 'the script that looks for the processes gave no answer in 0.2 seconds'); await host.leave()
+    // one that answers: then it is true that there was none, and a service that cannot be ended is a fault
+    const eyes = new WindowsHost({ program, work }); r.host = eyes; is('#!' + process.execPath + "\nrequire('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const [id, what] = l.split(' '); console.log(JSON.stringify({ id: Number(id), ...(what === 'list' ? { processes: [] } : { ended: 0, frozen: 0 }) })) })\n")
+    assert.equal(await reason('kill-solver', 'freeze-solver'), 'no solver process could be caught while it was calculating'); await assert.rejects(steps['kill-service'](r, {}), (e) => !(e instanceof NotTested) && /the service could not be ended/.test(e.message)); await eyes.leave()
   } finally { if (before === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = before }
 })
 

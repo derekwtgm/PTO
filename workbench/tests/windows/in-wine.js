@@ -19,7 +19,7 @@ function shell(args, env) {
   else if (script === 'machine.ps1') put(out, { system: 'Wine', processor: 'not asked' })
   else if (script === 'display.ps1') put(out, { requested: {}, before: {}, after: {}, scaleResult: [] })
   else if (script === 'processes.ps1') return answer(env.EMW_FOLDER)
-  else if (script === 'defender.ps1') put(path.join(out, 'defender-scan.json'), { scans: ['A', 'B'].flatMap((pass) => ['Setup', 'ZIP', 'unpacked program'].map((target) => ({ pass, target, exit: 0, threatsFound: 0, threats: [] }))), attachment: [{ file: 'Setup.exe', presentAfterWrite: true, presentAfterSave: true, saveHresult: '0x00000000' }], detections: [] })
+  else if (script === 'defender.ps1') put(path.join(out, 'defender-scan.json'), { scans: ['A', 'B'].flatMap((pass) => ['Setup', 'ZIP', 'source ZIP', 'unpacked program'].map((target) => ({ pass, target, exit: 0, threatsFound: 0, threats: [] }))), attachment: [{ file: 'Setup.exe', presentAfterWrite: true, presentAfterSave: true, saveHresult: '0x00000000' }], detections: [] })
   else throw new Error('in-wine.js does not know this: powershell ' + args.join(' '))
   return false
 }

@@ -16,7 +16,7 @@ No real money and no other people. If you only want to use the app, you need the
 | `launcher` | `EightMax Workbench.exe`: starts the service, checks and repairs the files, emergency stop key |
 | `installer` | The Setup program, `READ ME FIRST.txt` and the build guide |
 | `tools` | `build.sh` makes every file of a release |
-| `tests` | `record.js` runs everything and keeps the results |
+| `tests` | `record.js` runs everything and keeps the results. In the source package four PowerShell scripts for Windows are here as text, with `.txt` added to their names; chapter 6 of `docs/BUILD.md` names them and says how to use them |
 | `docs` | Manual and reports, with the scripts that print them, the plan and the records of this milestone (`design-6.14.md`, `records`), `bot-platforms.md`, and `BUILD.md` in the source package |
 
 The app needs no package from the internet: `app` uses only Node.js, `launcher` only Windows itself.
