@@ -191,7 +191,7 @@ hand <24+n+2m>  id roll seed  sb bb ante kind straddle  rake cap  dealer seat  c
 prizes <k>  what the places still to be won pay, the first one first                only when prizes count
 field <2g>  (chips players)×g: the players at the other tables of the tournament    only at a stage (4.3)
 adapt 3  1 z×100 least                                                              4.10; adapt and seen only when something is known
-seen 132  seat numbers×131                                                          once for each other player who is in the hand and known
+seen 142  seat numbers×141                                                          once for each other player who is in the hand and known
 also 1  amount    effort 1  3    style 1  0..8
 ```
 
@@ -370,12 +370,12 @@ Records are read from memory for the present session and from the files for earl
 
 ### 4.10 What is known about the players
 
-Each table keeps for each seat 131 whole numbers that `mwcli --read541` has made from the hands so far, or nothing. Only public things go in: actions, and cards that were
+Each table keeps for each seat 141 whole numbers that `mwcli --read541` has made from the hands so far, or nothing. Only public things go in: actions, and cards that were
 shown at the end. After every hand, before the next one is dealt, the table asks (lane `play`, at most 5 s):
 
 ```
 hand …   the whole hand as in 4.1, id 0 0 as roll and seed, seat = dealer, cards -1 -1, the board as far as it was dealt
-prizes, field   as in 4.1      adapt 3  1 z×100 least      seen 132  seat numbers×131   for each player of the hand who is known
+prizes, field   as in 4.1      adapt 3  1 z×100 least      seen 142  seat numbers×141   for each player of the hand who is known
 shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
@@ -412,7 +412,7 @@ are removed first, and only files with such names.
  "dealer":3,"you":0|null,"board":[…],"pot","rake":0,"winners":[{"seat","position","amount","hand"}],"showdown":true,"text",
  "players":[{"seat","position","cards":[…],"before":2500,"ante":10,"blind":50,"stack":2440}],     // before: chips before the hand; ante, blind (small, big or straddle): paid by force; stack: after the hand
  "actions":[{"street","seat","position","type","amount","paid","allIn","ms":null for the user}],
- "seen":{"<seat>":[131 numbers]}}                                       // only in a game with a seat of the user: what was known about the players before this hand (4.10)
+ "seen":{"<seat>":[141 numbers]}}                                       // only in a game with a seat of the user: what was known about the players before this hand (4.10)
 {"kind":"decision","time","source","session","table","hand","id","street","seat","position","type","amount","paid","allIn","cards","board","pot","bb",
  "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se"}],"assumed":[{"seat","permille"}],      // learned, se: only with 5.41

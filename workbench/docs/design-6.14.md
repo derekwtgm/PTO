@@ -30,7 +30,7 @@ except `seen` and `range` (once per seat). Unknown names, wrong counts and impos
 | `prizes` | what the places still to be won pay, the first one first; may have decimals; any number of places. Without it chips count |
 | `field` | `(chips players)*`: the players at the other tables of the tournament, in groups (at most 300 groups) |
 | `adapt` | `on z least`: adjust to the opponents? `z` x 100: so many standard errors of a difference are not believed; `least`: so many decisions of a kind must have been seen before it counts at all |
-| `seen` | `seat numbers*131`: what is known about this player, as `--read541` gave it. Without it nothing is known |
+| `seen` | `seat numbers*141`: what is known about this player, as `--read541` gave it. Without it nothing is known |
 | `also` | `amounts*` (at most 6): choices that are valued too but never taken: 1 = to call or check, else a raise to this bet |
 | `range` | `seat weights*1326` (0..1000): this player holds these hands at this decision, whatever he did before. Not for the seat that acts |
 | `shown` | `(seat card card)*`: cards that everybody saw at the end; only for `--read541` |
@@ -77,7 +77,7 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 ```json
 {"build":"…","mode":"read541","id":1,"ms":0.34,"seats":[{"seat":0,"hands":1,"decisions":4,"loose":0.498,"used":false,
   "traits":{"plays":{"did":100,"usual":68,"z":0.47,"counts":false},"raises":{…},"allin":{…},"folds":{…},"calls":{…},"size":{…}},
-  "seen":[131 whole numbers]}, …]}
+  "seen":[141 whole numbers]}, …]}
 ```
 
 `did`, `usual`: how often in 100 decisions he did it, and how often the learned strategy would have; `z`: standard errors between them; `counts`: the calculation uses it (with the `adapt` of the question).
@@ -120,12 +120,12 @@ A missing field gets its default, so saved games of 6.13 stay the same game (`ad
 
 ### 2.3 What is known about the players
 
-- Each table keeps for each seat the 131 numbers of `--read541` (or nothing). After every finished hand, before the next one is dealt, the service asks `--read541` and takes over the new numbers. Nothing changes during a hand.
+- Each table keeps for each seat the 141 numbers of `--read541` (or nothing). After every finished hand, before the next one is dealt, the service asks `--read541` and takes over the new numbers. Nothing changes during a hand.
 - Only when the game uses 5.41 anywhere and `adapt` is not `off`. The seat of the user is learned like any other.
 - Only public information goes in: actions, and cards that were shown at the end.
 - When the reading fails (time, crash) the old numbers stay, the hand is not counted, an event is noted; the game goes on.
 - The numbers are saved with the game and come back when it is continued. A new tournament at the same table keeps them, a new game starts from nothing.
-- Hand records of games with a seat of the user keep the numbers from before the hand (`seen`: `{ "<seat>": [131 numbers] }`, after the other fields), so a later review can use them. Other records keep only what stands in the decisions (`adapted`).
+- Hand records of games with a seat of the user keep the numbers from before the hand (`seen`: `{ "<seat>": [141 numbers] }`, after the other fields), so a later review can use them. Other records keep only what stands in the decisions (`adapted`).
 - The state for the page carries only `habits: { hands, used: [seats] }` for each table; `GET /api/table/habits?table=N` gives everything: `{ ok, z, least, seats: [{ seat, position, hands, decisions, loose, used, traits }] }`.
 
 ### 2.4 Records

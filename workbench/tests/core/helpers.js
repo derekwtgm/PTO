@@ -20,7 +20,7 @@ function parts(wire, no = (why) => { throw new Error(why + ': ' + wire) }) {
   for (let at = 0; at < words.length;) {
     const name = words[at++], count = words[at++], list = words.slice(at, at += Number(count)).map(Number)
     if (!/^[a-z]+$/.test(name) || !/^[1-9]\d*$/.test(count) || list.length !== Number(count) || !list.every(Number.isSafeInteger)) no('the part "' + name + '" is not complete')
-    if (name === 'seen') { if (out.seen[list[0]] || list.length !== 132) no('what is known about a player is wrong'); out.seen[list[0]] = list.slice(1) } else { if (out[name]) no('the part "' + name + '" comes twice'); out[name] = list }
+    if (name === 'seen') { if (out.seen[list[0]] || list.length !== 142) no('what is known about a player is wrong'); out.seen[list[0]] = list.slice(1) } else { if (out[name]) no('the part "' + name + '" comes twice'); out[name] = list }
   }
   return out
 }
@@ -203,7 +203,7 @@ function brain541(wire) {
 function readBrain(wire) {
   const q = replay(wire, true), least = 1000 * (q.adapt ? q.adapt[2] : 12), acted = (seat) => q.who.filter((x) => x === seat).length
   return { build: BUILD, mode: 'read541', id: q.id, ms: 0.34, seats: q.seats.map((seat) => {
-    const old = q.seen[seat] || new Array(131).fill(0), h = hash([seat, q.steps, q.board, q.shown].join()), seen = old.map((x, i) => i === 0 ? x + 1000 : i === 1 ? x + 1000 * acted(seat) : x + hash(h + ' ' + i) % 2001 - 1000), used = seen[0] >= least
+    const old = q.seen[seat] || new Array(141).fill(0), h = hash([seat, q.steps, q.board, q.shown].join()), seen = old.map((x, i) => i === 0 ? x + 1000 : i === 1 ? x + 1000 * acted(seat) : x + hash(h + ' ' + i) % 2001 - 1000), used = seen[0] >= least
     const trait = (i) => ({ did: 10 + (seen[i] & 63), usual: 40.25, z: seen[i + 1] % 5000 / 1000, counts: used && i % 2 > 0 })
     return { seat, hands: seen[0] / 1000, decisions: seen[1] / 1000, loose: 0.5 + (seen[2] % 400) / 1000, used, traits: { plays: trait(3), raises: trait(4), allin: trait(5), folds: trait(6), calls: trait(7), size: trait(8) }, seen }
   }) }

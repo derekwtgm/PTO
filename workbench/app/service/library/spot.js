@@ -182,7 +182,7 @@ function gaps(p, version) {
 
 /**
  * The question to a solver. o: { version ('5.41'), seat, also (bets that are valued too, 1: to call), effort (0 to 4), seed, roll, id, adapt ({ z, least } or null),
- * seen ({ seat: 131 numbers }), against ({ seat: a way of playing or the text of a range }), want ('node', or a list of 'values', 'solved', '5.40' for the strategy of all hands) }.
+ * seen ({ seat: 141 numbers }), against ({ seat: a way of playing or the text of a range }), want ('node', or a list of 'values', 'solved', '5.40' for the strategy of all hands) }.
  * Returns { version, args, wire, read(reply, build) -> the checked answer in the common form, at (what play() gave), missing (sentences: what this version does not know) }.
  */
 function question(situation, { version = '5.41', seat, against = null, want = null, ...o } = {}) {

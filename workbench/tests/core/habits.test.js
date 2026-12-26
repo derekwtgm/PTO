@@ -22,7 +22,7 @@ test('after every hand the numbers of its players are read, for every later ques
   const g = game({ seats: 4, adapt: 'own', adaptZ: 0, adaptLeast: 3 }); assert.deepEqual(g.habits, { hands: 0, seats: new Array(8).fill(null), unread: null }); assert.equal(g.reading(1), null, 'nothing was played yet')
   for (let n = 1; n <= 6; n++) {
     hands(g, 1); if (n < 6) assert.equal(g.reading(9), null, 'read once')
-    assert.equal(g.habits.hands, n); assert.deepEqual(g.habits.seats.map((x) => x && x.hands), [n, n, n, n, null, null, null, null]); g.habits.seats.slice(0, 4).forEach((x) => { assert.equal(x.seen.length, 131); assert.equal(x.seen[0], 1000 * n); assert.equal(x.used, n >= 3) })
+    assert.equal(g.habits.hands, n); assert.deepEqual(g.habits.seats.map((x) => x && x.hands), [n, n, n, n, null, null, null, null]); g.habits.seats.slice(0, 4).forEach((x) => { assert.equal(x.seen.length, D.KNOWN); assert.equal(x.seen[0], 1000 * n); assert.equal(x.used, n >= 3) })
     assert.deepEqual(g.view().habits, { hands: n, used: n >= 3 ? [0, 1, 2, 3] : [] })
   }
   // everything of it for the page, without the long list of numbers
@@ -129,5 +129,5 @@ test('the real solver sees how somebody plays, and then adjusts to him', needs, 
 test('what is told to the solver about the players is what it said about them, seat by seat', () => {
   const g = game({ mode: 'cash', seats: 6, adapt: 'quick', players: ['solver', ...Object.keys(STYLES).slice(1, 6)] }), luck = new Luck(5); hands(g, 8, (t) => anything(t, luck)); g.deal(); let looked = 0
   while (g.playing) { const k = g.issue(++id, 0); if (g.t.actor === 0) { const { seen } = parts(k.wire); assert.deepEqual(Object.entries(seen), [1, 2, 3, 4, 5].map((seat) => [String(seat), g.habits.seats[seat].seen])); looked++ } g.commit(k, { reply: think(k) }, 1) }
-  assert.ok(looked > 0); assert.equal(D.KNOWN, 131); assert.equal(BUILD.length, 16); assert.ok(actions)
+  assert.ok(looked > 0); assert.equal(D.KNOWN, 141); assert.equal(BUILD.length, 16); assert.ok(actions)
 })

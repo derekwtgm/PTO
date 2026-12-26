@@ -46,7 +46,7 @@ function answer(q, luck, style = 'usual') {
 /** What a finished hand says about its players, as "mwcli --read541" would write it. q: reading() of a table. */
 function readAnswer(q, luck) {
   return { build: q.build, mode: 'read541', id: q.id, ms: 0.3, seats: q.players.map((seat) => {
-    const seen = (q.seen[seat] || new Array(131).fill(0)).map((x, i) => i ? x + luck.below(3001) - 1000 : x + 1000), trait = () => ({ did: luck.below(1000) / 10, usual: luck.below(1000) / 10, z: luck.below(600) / 100 - 3, counts: luck.below(3) === 0 })
+    const seen = (q.seen[seat] || new Array(141).fill(0)).map((x, i) => i ? x + luck.below(3001) - 1000 : x + 1000), trait = () => ({ did: luck.below(1000) / 10, usual: luck.below(1000) / 10, z: luck.below(600) / 100 - 3, counts: luck.below(3) === 0 })
     return { seat, hands: seen[0] / 1000, decisions: seen[0] / 250, loose: luck.below(1001) / 1000, used: seen[0] > 5000, traits: { plays: trait(), raises: trait(), allin: trait(), folds: trait(), calls: trait(), size: trait() }, seen }
   }) }
 }

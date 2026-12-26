@@ -83,10 +83,10 @@ test('a hand gives only what the player could know, and names what is missing', 
 })
 
 test('prizes, other tables and what is known about the others stand in the question as each version wants them', () => {
-  const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: new Array(131).fill(4), 1: new Array(131).fill(5), 2: new Array(131).fill(6) }
+  const stage = { ...BASE, kind: 'tournament', prizes: [50.5, 29.25, 20.25], others: [{ players: 12, stackBB: 30.5 }, { players: 3, stackBB: 8 }] }, seen = { 0: new Array(141).fill(4), 1: new Array(141).fill(5), 2: new Array(141).fill(6) }
   const ask = (s, o) => { const q = spot.question(s, o); return { ...q, sections: o?.version === '5.39' ? null : read(q).sections, numbers: q.wire.split(' ').map(Number) } }, plain = ask(BASE).sections
   assert.deepEqual(Object.keys(plain), ['hand', 'effort']); assert.deepEqual(plain.effort, [[3]]); const s = ask(stage, { effort: 4, also: [300, 100, 700], adapt: { z: 1.96, least: 30 }, seen, against: { 0: 'shoves' } }).sections
-  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 132, 4], [2, 132, 6]], 'never of the one who acts')
+  assert.deepEqual([s.prizes, s.field, s.adapt, s.also, s.effort, s.against], [[[5050, 2925, 2025]], [[3050, 12, 800, 3]], [[1, 196, 30]], [[300, 100, 700]], [[4]], [[0, 5]]]); assert.deepEqual(s.seen.map((x) => [x[0], x.length, x[1]]), [[0, 142, 4], [2, 142, 6]], 'never of the one who acts')
   const range = ask(BASE, { against: { 0: 'AA, KK:0.25' } }).sections.range; assert.equal(range.length, 1); assert.equal(range[0].length, 1327); assert.equal(range[0].slice(1).reduce((a, b) => a + b), 6 * 1000 + 6 * 250)
   // when the winner takes everything, a chip is always worth the same: chips are counted, and big blinds shown
   for (const prizes of [[100], [100, 0, 0]]) { assert.equal(ask({ ...stage, prizes }).sections.prizes, undefined); assert.equal(ask({ ...stage, prizes }).sections.field, undefined); assert.equal(spot.play({ ...stage, prizes }).prizes, null) }

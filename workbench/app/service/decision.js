@@ -10,7 +10,7 @@ const WEIGHTS = [100, 85, 65, 40]        // 5.39: how often opponents hold stron
 const NO_PRIZES = Object.freeze(new Array(SEATS).fill(0))
 const STREETS = Object.freeze(['preflop', 'flop', 'turn', 'river'])
 const STEP = Object.freeze({ fold: 0, check: 1, call: 1, raise: 2 })
-const KNOWN = 131                        // so many whole numbers of --read541 say what is known about a player
+const KNOWN = 141                        // so many whole numbers of --read541 say what is known about a player
 const TRAITS = Object.freeze(['plays', 'raises', 'allin', 'folds', 'calls', 'size'])
 const MOST_SAMPLES = Object.freeze([4096, 8192, 16384, 65536, 262144])      // 5.41: the most hands that are played out for one decision, by effort
 
