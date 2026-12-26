@@ -48,9 +48,9 @@ test('its requests have more room, and all others have as much as before', async
   const status = async (where, n) => { const r = await post(where, n); if (r.status === 413) { assert.equal(r.json.code, 'too-big'); assert.match(r.json.message, where.startsWith('/api/library/') ? /^This is too much at once\. Divide it, / : /Reload the page and try again\.$/) } else if (r.status === 200) assert.equal(r.json.size, n); return r.status }
   assert.deepEqual([await status('/api/library/hand/change', 64 * KB), await status('/api/library/hand/change', 64 * KB + 1)], [200, 413])
   assert.deepEqual([await status('/api/library/import', 64 * KB + 1), await status('/api/library/import', 8192 * KB), await status('/api/library/import', 8192 * KB + 1)], [200, 200, 413], 'a text of 4 MB fits, also when every sign of it needs two')
-  // the page can send a long text to its end, so it sees the answer; something without measure is refused before it is sent
+  // the page can send a long text to its end, so it sees the answer; something without measure is refused before it is sent, and at all other addresses everything that is too long, as before
   assert.deepEqual([await status('/api/library/import', 40000 * KB), await status('/api/library/hand/change', 500 * KB)], [413, 413])
-  const head = (where, n) => raw(s.port, 'POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: ' + n + '\r\n\r\n{'); for (const [where, n] of [['import', 65537 * KB], ['hand/change', 513 * KB]]) assert.match((await head('/api/library/' + where, n)).text, /^HTTP\/1\.1 413 /)
+  const head = (where, n) => raw(s.port, 'POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: ' + n + '\r\n\r\n{'); for (const [where, n] of [['library/import', 65537 * KB], ['library/hand/change', 513 * KB], ['session/start', 17 * KB], ['settings', 17 * KB]]) assert.match((await head('/api/' + where, n)).text, /^HTTP\/1\.1 413 /, where)
   for (const where of ['/api/session/start', '/api/table/hint', '/api/settings', '/api/profile/save']) assert.deepEqual([(await post(where, 16 * KB)).status !== 413, await status(where, 16 * KB + 1)], [true, 413], where)
   assert.equal((await s.state()).session.state, 'idle')
 })
@@ -64,15 +64,15 @@ test('the emergency stop ends its work, and at the end of the program it can fin
 test('a calculation is not begun for a page that has given up waiting', { skip: WINE ? 'only on Linux, where a program can be stopped for a moment' : false }, async () => {
   const s = await start({ app }), send = async (where) => { const socket = require('node:net').connect(s.port, '127.0.0.1'); await new Promise((r) => socket.on('connect', r)); return () => socket.end('POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: 2\r\n\r\n{}') }
   const all = await Promise.all(CALCULATIONS.map((x) => send('/api/library/' + x))); await s.state()
-  s.child.kill('SIGSTOP'); for (const go of all) go(); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300); assert.deepEqual(notes(s), []); for (const x of CALCULATIONS) assert.ok(s.log.includes('given up waiting for an answer: /api/library/' + x + '\n'), x + ': ' + s.log)
+  s.child.kill('SIGSTOP'); for (const go of all) go(); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300); assert.deepEqual(notes(s), []); for (const x of CALCULATIONS) await until('told in the log: ' + x, () => s.log.includes('given up waiting for an answer: /api/library/' + x + '\n'))
   await s.good('/api/library/answer', {}); assert.deepEqual(notes(s), ['answer']); assert.ok(http)
 })
 
 test('without the library, or with a damaged one, everything else works and the page can say why', async () => {
   const s = await start({ app: withLibrary(undefined) }); assert.equal((await s.state()).library, null); assert.equal((await s.get('/api/library')).status, 404); assert.doesNotMatch(s.log, /library/); await s.good('/api/session/start', { config: FAST }); s.send({ op: 'quit' }); assert.equal((await s.ended).code, 0)
   for (const [name, text] of [['its first file is missing', null], ['its first file is cut off', STAND_IN.slice(0, 900)], ['it does not start', 'exports.createLibrary = () => { throw new Error("no") }']]) {
-    const x = await start({ app: withLibrary(text) }), { library } = await x.state(); assert.deepEqual(library, { hands: 0, rev: 0, job: null, last: null, problem: 'The study library could not be loaded. Press "Repair files". The tables still work.' }, name); assert.match(x.log, /The study library could not be loaded: /); await x.stream(); await x.good('/api/session/start', { config: FAST }); await until('plays', async () => (await x.state()).session.totals.decisions > 2, 20000)
+    const x = await start({ app: withLibrary(text) }), { library } = await x.state(); assert.deepEqual(library, { hands: 0, rev: 0, job: null, last: null, problem: 'The study library could not be loaded. Press "Repair files". The tables still work.' }, name); await until('told in the log', () => /The study library could not be loaded: /.test(x.log)); await x.stream(); await x.good('/api/session/start', { config: FAST }); await until('plays', async () => (await x.state()).session.totals.decisions > 2, 20000)
     await x.good('/api/session/emergency'); x.send({ op: 'quit' }); assert.equal((await x.ended).code, 0); if (WINE) break
   }
-  const y = await start({ app }); await y.post('/api/library/hand/delete', {}); const v = await y.state(); assert.match(v.library.problem, /could not be loaded/); assert.equal(v.session.state, 'idle'); assert.match(y.log, /The view of the study library failed: Error: no view/)
+  const y = await start({ app }); await y.post('/api/library/hand/delete', {}); const v = await y.state(); assert.match(v.library.problem, /could not be loaded/); assert.equal(v.session.state, 'idle'); await until('told in the log', () => /The view of the study library failed: Error: no view/.test(y.log))
 })

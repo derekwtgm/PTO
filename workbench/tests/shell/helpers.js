@@ -33,9 +33,10 @@ function runtime(app) {
   if (!relay) {
     relay = path.join(folder('relay'), 'relay.exe')
     execFileSync('x86_64-w64-mingw32-g++-posix', ['-municode', '-O2', '-static', '-o', relay, path.join(__dirname, 'relay.cpp')])
-    // The first program starts Wine's own services. They stay, and must not keep the pipes of this test open.
-    execFileSync(WINE, ['cmd', '/c', 'exit'], { stdio: 'ignore' })
   }
+  // The first program starts Wine's own services. They must not keep the pipes of this test open. Not only once: they end a few seconds after the last program,
+  // and copying the program folder with its large files can take longer than that.
+  execFileSync(WINE, ['cmd', '/c', 'exit'], { stdio: 'ignore' })
   return [WINE, relay, native(path.join(app, 'runtime/node.exe'))]
 }
 
