@@ -50,7 +50,7 @@ const hands = {}, ill = () => Object.values(hands).filter((n) => n > 2).length =
 module.exports = { deal: (t) => { hands[t.id] = (hands[t.id] || 0) + 1; if (ill() && kind === 'end') process.exit(7); return ill() && (kind === 'all' || (kind === 'one' && t.id === 2)) ? never() : null }, ask: () => ill() && kind === 'silent' ? never() : null }`)
   change('session.js', 'async #deal(run, t) {', "async #deal(run, t) { await require('./illness.js').deal(t)"); change('session.js', 'try { answer = await this.#solver.decide({', "try { await require('./illness.js').ask(); answer = await this.#solver.decide({")
   // The solver of the tests answers at once, so that nothing but the illness makes the tables wait, whatever else this computer has to do.
-  fs.writeFileSync(path.join(service, 'standin.js'), fs.readFileSync(path.join(__dirname, '../core/hands.js'), 'utf8').replaceAll('../../app/service/', './')); fs.appendFileSync(path.join(service, 'solver.js'), `
+  for (const [from, to] of [['hands.js', 'standin.js'], ['numbers.js', 'numbers.js']]) fs.writeFileSync(path.join(service, to), fs.readFileSync(path.join(__dirname, '../core', from), 'utf8').replaceAll('../../app/service/', './')); fs.appendFileSync(path.join(service, 'solver.js'), `
 const { StandIn } = require('./standin.js'), quick = new StandIn({ delay: 30 })
 module.exports.Solver = class extends module.exports.Solver { status() { return { ...super.status(), build: quick.status().build } } decide(q) { return quick.decide(q) } ask(q) { return quick.ask(q) } }
 `)
