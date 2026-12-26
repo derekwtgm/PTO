@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Tests of the Windows launcher. They run the real "EightMax Workbench.exe" in Wine, not in Windows.
+// Tests of the Windows launcher. They run the real "EightMax Workbench.exe": on Linux in Wine, on Windows (tests/windows/run.js) in Windows.
 //   node tests/launcher/run.js [group | "group:words of a title" ...] [--shots <folder>]
 // Groups run two at a time; "keys" and "looks" need the screen for themselves and come last.
-// Environment: EMW_INPUTS (pinned input files), EMW_WORK (scratch folder), EMW_WINEPREFIX, EMW_DISPLAY (default :91), EMW_KEEP=1 keeps the folders.
+// Environment: EMW_INPUTS (pinned input files), EMW_WORK (scratch folder), EMW_WINEPREFIX, EMW_DISPLAY (default :91), EMW_KEEP=1 keeps the folders,
+// EMW_SLOWER=3: a busy computer, so wait three times as long.
 'use strict'
 const fs = require('node:fs'), path = require('node:path')
 const bench = require('./bench.js')
@@ -20,12 +21,13 @@ async function group(name) {
 
 async function one(name, [title, run]) {
   const test = new bench.Test(name, title), began = performance.now()
-  let error = null, detail = ''
-  try { detail = (await run(test)) || '' } catch (e) { error = e }
+  let error = null, detail = '', skipped
+  try { detail = (await run(test)) || ''; if (detail.skipped) { skipped = detail.skipped; detail = '' } } catch (e) { error = e }
   try { await test.clean() } catch (e) { error ??= e }
   const seconds = ((performance.now() - began) / 1000).toFixed(1)
-  results.push({ group: name, title, ok: !error, seconds: Number(seconds), detail })
-  console.log((error ? 'FAIL  ' : 'ok    ') + name.padEnd(8) + title + ' (' + seconds + ' s)' + (detail ? '  ' + detail : ''))
+  // A test that this system cannot run says { skipped: reason }. It is no failure, and it is never counted as passed.
+  results.push({ group: name, title, ok: !error, seconds: Number(seconds), detail, ...(error ? { error: String(error.stack || error).slice(0, 3000) } : skipped ? { skipped } : {}) })
+  console.log((error ? 'FAIL  ' : skipped ? 'skip  ' : 'ok    ') + name.padEnd(8) + title + ' (' + seconds + ' s)' + (detail || skipped ? '  ' + (detail || skipped) : ''))
   if (error) console.log(String(error.stack || error).split('\n').slice(0, 40).map((l) => '          ' + l).join('\n'))
 }
 
@@ -40,9 +42,9 @@ async function main() {
   await Promise.all([lane(), lane()])
   for (const g of ALONE.filter(asked)) await group(g)
   bench.closeScreen()
-  const failed = results.filter((r) => !r.ok)
-  fs.writeFileSync(path.join(bench.WORK, 'results.json'), JSON.stringify({ environment: 'Wine on Linux', results }, null, 1))
-  console.log((failed.length ? failed.length + ' of ' + results.length + ' tests FAILED' : 'All ' + results.length + ' tests passed') + ' in ' + Math.round((performance.now() - began) / 1000) + ' s (Wine, not Windows)')
+  const failed = results.filter((r) => !r.ok), left = results.filter((r) => r.skipped).length
+  fs.writeFileSync(path.join(bench.WORK, 'results.json'), JSON.stringify({ environment: bench.WHERE, results }, null, 1))
+  console.log((failed.length ? failed.length + ' of ' + results.length + ' tests FAILED' : 'All ' + (results.length - left) + ' tests passed') + (left ? ', ' + left + ' not possible here' : '') + ' in ' + Math.round((performance.now() - began) / 1000) + ' s (' + bench.WHERE + ')')
   process.exit(failed.length || !results.length ? 1 : 0)
 }
 

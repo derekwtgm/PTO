@@ -1,0 +1,234 @@
+name: M6.14 on Windows
+# Tests the app on Windows itself, on the free computers of GitHub. One round starts when a push to the working branch changes the file
+# m614-windows-request.json, which says what is tested; nothing else starts it. This workflow only reads the repository.
+# What came out, also without a sign-in:  node workbench/tests/windows/read.js        More: workbench/docs/records/6.14-windows.md
+on:
+  push:
+    branches: [claude/eloquent-mendel-0yv73h]
+    paths: [m614-windows-request.json]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # What does the request ask for?
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tests: ${{ steps.plan.outputs.tests }}
+      long: ${{ steps.plan.outputs.long }}
+      legs: ${{ steps.plan.outputs.legs }}
+      names: ${{ steps.plan.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - id: plan
+        run: node workbench/tests/windows/plan.js jobs m614-windows-request.json | tee -a "$GITHUB_OUTPUT"
+
+  # Are the test programs themselves in order? Nothing waits for this job, but the verdict does.
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - name: Can PowerShell read its scripts
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($file in Get-ChildItem workbench/tests -Recurse -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { $bad++; "::error title=$($file.Name), line $($e.Extent.StartLineNumber)::$($e.Message)" }
+          }
+          if ($bad) { exit 1 }
+      - name: Tests of the test programs
+        run: |
+          for file in workbench/tests/windows/*.sh; do bash -n "$file"; done
+          node --test --test-reporter=tap workbench/tests/windows/*.test.js
+
+  # The release and the test programs, from the source. Both solver programs are built here, too, and every input is compared with its check sum.
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - name: Compiler for Windows programs and NSIS
+        run: |
+          sudo apt-get update -q
+          with="sudo apt-get install -y -q --no-install-recommends"
+          $with g++-mingw-w64-x86-64-posix=13.2.0-6ubuntu1+26.1 binutils-mingw-w64-x86-64=2.41.90.20240122-1ubuntu1+11.4 mingw-w64-x86-64-dev=11.0.1-3build1 libz-mingw-w64-dev=1.3.1+dfsg-1 nsis=3.09-4ubuntu1 unzip python3 ||
+            { echo "::warning title=packages::The exact versions are no longer there. The newest ones are used, and the build may get other bytes."; $with g++-mingw-w64-x86-64-posix mingw-w64-x86-64-dev libz-mingw-w64-dev nsis unzip python3; }
+      - name: Release and test programs
+        run: bash workbench/tests/windows/build.sh "$RUNNER_TEMP/build" m614-windows-request.json
+      - name: Results in notices
+        if: ${{ always() }}
+        run: node workbench/tests/windows/report.js notices main "$RUNNER_TEMP/build/results"
+      - name: Texts in notices
+        if: ${{ always() }}
+        run: node workbench/tests/windows/report.js notices texts "$RUNNER_TEMP/build/results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with: { name: results-build, path: '${{ runner.temp }}/build/results', retention-days: 30 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: '${{ runner.temp }}/build/out/release', if-no-files-found: error, compression-level: 0, retention-days: 30 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: tools, path: '${{ runner.temp }}/build/tools', if-no-files-found: error, retention-days: 5 }
+
+  # One computer for each test of the request.
+  windows:
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.tests != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(needs.plan.outputs.tests) }}
+    name: ${{ matrix.test.id }}
+    runs-on: ${{ matrix.test.runner }}
+    timeout-minutes: ${{ matrix.test.limit }}
+    steps:
+      - name: Files exactly as they are in the repository
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: '${{ runner.temp }}/release' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: tools, path: '${{ runner.temp }}/tools' }
+      - name: What steers Microsoft Edge
+        working-directory: workbench/tests/windows/browser
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Screen, protection, and which computer this is
+        run: node workbench/tests/windows/run.js machine --out "$RUNNER_TEMP/results" --scale ${{ matrix.test.scale }} --guard ${{ matrix.test.guard }}
+      - name: The test
+        if: ${{ !cancelled() }}      # also when the screen could not be set
+        env:
+          NODE_PATH: ${{ github.workspace }}/workbench/tests/windows/browser/node_modules
+        run: >-
+          node workbench/tests/windows/run.js ${{ matrix.test.part }} --release "$RUNNER_TEMP/release" --tools "$RUNNER_TEMP/tools" --out "$RUNNER_TEMP/results"
+          --minutes ${{ matrix.test.minutes }} --tables ${{ matrix.test.tables }}
+      - name: Results in notices
+        if: ${{ always() }}
+        run: node workbench/tests/windows/report.js notices main "$RUNNER_TEMP/results"
+      - name: Texts in notices
+        if: ${{ always() }}
+        run: node workbench/tests/windows/report.js notices texts "$RUNNER_TEMP/results"
+      - name: Everything in the log
+        if: ${{ always() }}
+        run: node workbench/tests/windows/report.js log "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with: { name: 'results-${{ matrix.test.id }}', path: '${{ runner.temp }}/results', retention-days: 30 }
+
+  # The long run. It plays in a process of its own while twelve steps after each other wait and tell. When one job is not enough, or its computer
+  # was lost, the next job goes on from the saved state; when the first one has reached the end, the second one has nothing to do.
+  long:
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.legs != '[]' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.legs) }}
+    name: long-${{ matrix.leg }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.long).runner }}
+    timeout-minutes: 355
+    steps:
+      - name: Files exactly as they are in the repository
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: '${{ runner.temp }}/release' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: tools, path: '${{ runner.temp }}/tools' }
+      - name: States that an earlier job has saved, if there are any
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with: { pattern: long-state-*, path: '${{ runner.temp }}/states' }
+      - id: start
+        name: The run begins, or goes on
+        run: >-
+          node workbench/tests/windows/long.js start --at "$RUNNER_TEMP/long" --release "$RUNNER_TEMP/release" --tools "$RUNNER_TEMP/tools" --state "$RUNNER_TEMP/states"
+          --minutes ${{ fromJSON(needs.plan.outputs.long).minutes }} --tables ${{ fromJSON(needs.plan.outputs.long).tables }}
+      - name: Protection, and which computer this is
+        if: ${{ steps.start.outputs.finished == 'false' }}
+        run: node workbench/tests/windows/run.js machine --out "$RUNNER_TEMP/results" --guard ${{ fromJSON(needs.plan.outputs.long).guard }}
+      - { id: w1, name: Part 1 of 12, if: "${{ !cancelled() && steps.start.outputs.finished == 'false' }}", run: node workbench/tests/windows/long.js watch 1 --at "$RUNNER_TEMP/long" }
+      - { id: w2, name: "Part 2 of 12 (before: ${{ steps.w1.outputs.now }})", if: "${{ !cancelled() && steps.w1.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 2 --at "$RUNNER_TEMP/long" }
+      - { id: w3, name: "Part 3 of 12 (before: ${{ steps.w2.outputs.now }})", if: "${{ !cancelled() && steps.w2.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 3 --at "$RUNNER_TEMP/long" }
+      - { id: s3, name: Save the state, if: "${{ !cancelled() && steps.w3.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js save --at "$RUNNER_TEMP/long" --to "$RUNNER_TEMP/state-3" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.s3.outcome == 'success' }}
+        with: { name: 'long-state-${{ matrix.leg }}-3', path: '${{ runner.temp }}/state-3', retention-days: 3 }
+      - { id: w4, name: "Part 4 of 12 (before: ${{ steps.w3.outputs.now }})", if: "${{ !cancelled() && steps.w3.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 4 --at "$RUNNER_TEMP/long" }
+      - { id: w5, name: "Part 5 of 12 (before: ${{ steps.w4.outputs.now }})", if: "${{ !cancelled() && steps.w4.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 5 --at "$RUNNER_TEMP/long" }
+      - { id: w6, name: "Part 6 of 12 (before: ${{ steps.w5.outputs.now }})", if: "${{ !cancelled() && steps.w5.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 6 --at "$RUNNER_TEMP/long" }
+      - { id: s6, name: Save the state, if: "${{ !cancelled() && steps.w6.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js save --at "$RUNNER_TEMP/long" --to "$RUNNER_TEMP/state-6" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.s6.outcome == 'success' }}
+        with: { name: 'long-state-${{ matrix.leg }}-6', path: '${{ runner.temp }}/state-6', retention-days: 3 }
+      - { id: w7, name: "Part 7 of 12 (before: ${{ steps.w6.outputs.now }})", if: "${{ !cancelled() && steps.w6.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 7 --at "$RUNNER_TEMP/long" }
+      - { id: w8, name: "Part 8 of 12 (before: ${{ steps.w7.outputs.now }})", if: "${{ !cancelled() && steps.w7.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 8 --at "$RUNNER_TEMP/long" }
+      - { id: w9, name: "Part 9 of 12 (before: ${{ steps.w8.outputs.now }})", if: "${{ !cancelled() && steps.w8.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 9 --at "$RUNNER_TEMP/long" }
+      - { id: s9, name: Save the state, if: "${{ !cancelled() && steps.w9.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js save --at "$RUNNER_TEMP/long" --to "$RUNNER_TEMP/state-9" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.s9.outcome == 'success' }}
+        with: { name: 'long-state-${{ matrix.leg }}-9', path: '${{ runner.temp }}/state-9', retention-days: 3 }
+      - { id: w10, name: "Part 10 of 12 (before: ${{ steps.w9.outputs.now }})", if: "${{ !cancelled() && steps.w9.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 10 --at "$RUNNER_TEMP/long" }
+      - { id: w11, name: "Part 11 of 12 (before: ${{ steps.w10.outputs.now }})", if: "${{ !cancelled() && steps.w10.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 11 --at "$RUNNER_TEMP/long" }
+      - { id: w12, name: "Part 12 of 12 (before: ${{ steps.w11.outputs.now }})", if: "${{ !cancelled() && steps.w11.outputs.running == 'true' }}", run: node workbench/tests/windows/long.js watch 12 --at "$RUNNER_TEMP/long" }
+      - id: finish
+        name: The end of the run
+        if: ${{ !cancelled() && steps.start.outputs.finished == 'false' }}
+        run: node workbench/tests/windows/long.js finish --at "$RUNNER_TEMP/long" --out "$RUNNER_TEMP/results"
+      - { id: last, name: Save the state for the next job, if: "${{ !cancelled() && steps.finish.outputs.left == 'true' }}", run: node workbench/tests/windows/long.js save --at "$RUNNER_TEMP/long" --to "$RUNNER_TEMP/state-end" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.last.outcome == 'success' }}
+        with: { name: 'long-state-${{ matrix.leg }}-end', path: '${{ runner.temp }}/state-end', retention-days: 3 }
+      - name: Results in notices
+        if: ${{ always() && steps.start.outputs.finished != 'true' }}
+        run: node workbench/tests/windows/report.js notices main "$RUNNER_TEMP/results"
+      - name: Texts in notices
+        if: ${{ always() && steps.start.outputs.finished != 'true' }}
+        run: node workbench/tests/windows/report.js notices texts "$RUNNER_TEMP/results"
+      - name: Everything in the log
+        if: ${{ always() && steps.start.outputs.finished != 'true' }}
+        run: node workbench/tests/windows/report.js log "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && steps.start.outputs.finished != 'true' }}
+        with: { name: 'results-long-${{ matrix.leg }}', path: '${{ runner.temp }}/results', retention-days: 30 }
+
+  # One line for each part that was asked for. Only a result that says PASS counts as one.
+  verdict:
+    needs: [plan, programs, build, windows, long]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with: { pattern: results-*, path: '${{ runner.temp }}/results' }
+      - name: Verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node workbench/tests/windows/plan.js verdict "$RUNNER_TEMP/results"

@@ -1,17 +1,19 @@
 // The dashboard window: which browser, how it is called, and what happens when it is closed. The browsers are stand-ins.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, tools, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
+const { EXE, WIN, SLOWER, tools, place, sleep, until, win, wine, read, probe, registry, processesOf } = require('./bench.js')
 
 const APPS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\'
 /** Installs a stand-in under the name of a browser. Its folder has a space and brackets, like the real ones. */
 async function browser(t, name, { mode = '', works = true } = {}) {
   const folder = path.join(t.home, 'Program Files (x86)', name), exe = path.join(folder, name + '.exe'); fs.mkdirSync(folder, { recursive: true })
-  if (works) fs.linkSync(path.join(tools, 'fake-browser.exe'), exe); else fs.writeFileSync(exe, 'no program')
+  if (works) place(path.join(tools, 'fake-browser.exe'), exe); else fs.writeFileSync(exe, 'no program')
   if (mode) fs.writeFileSync(exe + '.mode', mode)
   return { exe, calls: () => read(exe + '.log').split('\n').filter(Boolean).map((l) => ({ process: Number(l.slice(0, l.indexOf(' '))), line: l.slice(l.indexOf(' ') + 1) })), register: () => registry(t, APPS + name + '.exe', null, '"' + win(exe) + '"') }
 }
 const BESIDES = ' --no-first-run --no-default-browser-check --disable-component-update --disable-sync --disable-features=AutofillServerCommunication,AimEnabled,Prewarm'
+/** How the launcher hands over the folder for the data of the browser: in quotes when there is a space in it. */
+const store = (t, name) => { const a = '--user-data-dir=' + win(path.join(t.data, 'browser', name)); return ' ' + (a.includes(' ') ? '"' + a + '"' : a) }
 const open = async () => (await probe('browsers')).json
 const connected = (l) => l.until('the dashboard is there and the window out of the way', (w) => w.minimised && /Dashboard\nOpen/.test(w.all))
 
@@ -22,7 +24,7 @@ module.exports = [
     assert.match(v.all, /Dashboard\nOpen in Microsoft Edge\n/); assert.equal(chrome.calls().length, 0)
     assert.deepEqual(l.received().map((m) => m.op || 'a dashboard'), ['hello', 'hotkey', 'a dashboard'], 'the first dashboard already knows whether the key works')
     const [call] = edge.calls(); assert.equal(edge.calls().length, 1)
-    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + ' --user-data-dir=' + win(path.join(t.data, 'browser/edge')) + BESIDES)
+    assert.equal(call.line, '"' + win(edge.exe) + '" --app=' + read(l.urlFile) + store(t, 'edge') + BESIDES)
     assert.doesNotMatch(BESIDES, /sandbox|web-security|certificate|isolation|safe-?browsing|background-networking|proxy|remote-debugging/i, 'every protection of the browser stays on')
     assert.deepEqual(await open(), [call.process]); assert.ok(!l.log().includes(l.url.hash.slice(1)), 'the address is in no log')
     await sleep(2700); assert.ok(!read(path.join(t.data, 'browser/dashboard.json')).includes('#') && JSON.parse(read(path.join(t.data, 'browser/dashboard.json'))).process === call.process)
@@ -31,15 +33,18 @@ module.exports = [
   }],
 
   ['Google Chrome when Edge is missing or does not start', async (t) => {
-    const chrome = await browser(t, 'chrome'); await chrome.register()
-    const l = t.start(await t.folder(), []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
-    assert.ok(chrome.calls()[0].line.endsWith(' --user-data-dir=' + win(path.join(t.data, 'browser/chrome')) + BESIDES)); await l.close(); await l.end()
-    const edge = await browser(t, 'msedge', { works: false }); await edge.register(); fs.rmSync(l.urlFile)
-    const again = t.start(path.join(t.home, 'EightMax Workbench'), []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)
+    const chrome = await browser(t, 'chrome'); await chrome.register(); const folder = await t.folder()
+    if (!WIN) {                                                                // Windows always has the real Edge
+      const l = t.start(folder, []); await l.ready(); assert.match((await connected(l)).all, /Open in Google Chrome/)
+      assert.ok(chrome.calls()[0].line.endsWith(store(t, 'chrome') + BESIDES)); await l.close(); await l.end(); fs.rmSync(l.urlFile)
+    }
+    const edge = await browser(t, 'msedge', { works: false }); await edge.register()
+    const again = t.start(folder, []); await again.ready(); assert.match((await connected(again)).all, /Open in Google Chrome/); assert.match(again.log(), /Microsoft Edge did not start/)
     await again.close(); assert.equal(await again.end(), 0)
   }],
 
   ['the standard browser when neither is there, and none at all', async (t) => {
+    if (WIN) return { skipped: 'Microsoft Edge and Google Chrome are installed here' }
     const other = await browser(t, 'other'), key = 'HKLM\\Software\\Classes\\http\\shell\\open\\command', before = /REG_\w+\s+(.*\S)/.exec((await wine('reg', ['query', key, '/ve'])).out)?.[1]
     await registry(t, key, null, '"' + win(other.exe) + '" "%1"'); if (before) t.after.unshift(() => wine('reg', ['add', key, '/ve', '/d', before, '/f']))     // Wine looks only here
     const l = t.start(await t.folder(), []); await l.ready(); const v = await connected(l); assert.match(v.all, /Open in your browser/)
@@ -54,7 +59,7 @@ module.exports = [
   ['the dashboard is closed and nothing plays', async (t) => {
     const edge = await browser(t, 'msedge'); await edge.register(); const l = t.start(await t.folder(), []); await l.ready(); await connected(l)
     const from = performance.now(); await probe('close-browser', edge.calls()[0].process); assert.equal(await l.end(9000), 0); const took = performance.now() - from
-    assert.ok(took > 4900 && took < 7500, took + ' ms'); assert.match(l.log(), /Closing: the dashboard was closed/); assert.deepEqual(processesOf(t.home).map((p) => p.line), [])
+    assert.ok(took > 4900 && took < 7500 * SLOWER, took + ' ms'); assert.match(l.log(), /Closing: the dashboard was closed/); assert.deepEqual(processesOf(t.home).map((p) => p.line), [])
     return 'the program ended after ' + (took / 1000).toFixed(1) + ' s'
   }],
 

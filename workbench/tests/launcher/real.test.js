@@ -1,12 +1,13 @@
-// The launcher with the real program: everything from tools/tree.js, the real service and the real solver. (Wine)
+// The launcher with the real program: everything from tools/tree.js, the real service and the real solver. With EMW_PROGRAM the
+// program folder of a finished release, which on Windows is the only way.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http')
-const { execFileSync } = require('node:child_process')
-const { ROOT, WORK, INPUTS, NAME, EXE, sleep, until, win, sha256, read, finishProgram, processesOf } = require('./bench.js')
+const { ROOT, WORK, INPUTS, NAME, EXE, takeAway, sleep, until, win, sha256, read, finishProgram, processesOf } = require('./bench.js')
 
-const real = path.join(WORK, 'real', NAME)
+const real = process.env.EMW_PROGRAM || path.join(WORK, 'real', NAME)
 /** The real program folder, made again when one of its sources has changed. */
 async function program() {
+  if (process.env.EMW_PROGRAM) return
   if (!fs.existsSync(path.join(ROOT, 'app/service/main.js'))) throw new Error('app/service/main.js does not exist yet')
   const { build, list } = require(path.join(ROOT, 'tools/tree.js')), of = (dir) => list(dir).map((f) => f + sha256(fs.readFileSync(path.join(dir, f)))).join()
   const stamp = sha256(['app', 'launcher', 'tools', 'installer'].map((d) => of(path.join(ROOT, d))).join())
@@ -63,7 +64,7 @@ module.exports = [
   ['the solver program is taken away while it plays', async (t) => {
     await program(); const folder = await t.folder(NAME, real), solver = path.join(folder, 'app/solver/mwcli.exe'), l = t.start(folder); await l.ready(30000); const page = await dashboard(l); await until('the solver is ready', 20000, () => page.state.session.can.start)
     assert.equal((await call(l, 'POST', '/api/session/start', { config: { ...page.state.settings.last, tables: 2 } })).status, 200); await until('decisions', 40000, () => page.state.session.totals.decisions >= 4)
-    fs.rmSync(solver); for (const p of processesOf(folder)) if (p.line.includes('mwcli.exe')) process.kill(p.id, 'SIGKILL')
+    takeAway(solver, () => processesOf(folder).filter((p) => p.line.includes('mwcli.exe')))
     await until('the service has asked for a check by itself', 30000, () => page.state.files.state === 'done' && page.state.files.problems.some((p) => p.path === 'app/solver/mwcli.exe' && p.problem === 'missing')); assert.equal(page.state.session.state, 'paused')
     const v = await l.until('the window says so too', (w) => w.headline === 'A program file is missing or damaged'); assert.ok(v.minimised, 'and stays out of the way'); await sleep(1000)
     assert.equal((await call(l, 'POST', '/api/files/repair')).status, 200); await until('it is back', 20000, () => page.state.files.ok && page.state.solver.status === 'ready' && page.state.session.can.resume); assert.deepEqual(page.state.files.restored, ['app/solver/mwcli.exe'])

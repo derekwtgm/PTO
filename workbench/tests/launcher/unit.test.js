@@ -2,7 +2,10 @@
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const { execFile, execFileSync } = require('node:child_process'), { promisify } = require('node:util')
-const { ROOT, WORK, EXE, tools, template, win, wine, sha256, read } = require('./bench.js')
+const { ROOT, WORK, EXE, WIN, tools, template, win, wine, sha256, read } = require('./bench.js')
+
+/** What the build produces is looked at where it is built. */
+const onLinux = ([title, run]) => [title, WIN ? () => ({ skipped: 'needs the compiler of the Linux build' }) : run]
 
 module.exports = [
   ['building blocks', async (t) => {
@@ -12,7 +15,7 @@ module.exports = [
     return r.out.trim()
   }],
 
-  ['two builds are identical, whatever the folder', async (t) => {
+  onLinux(['two builds are identical, whatever the folder', async (t) => {
     const folder = await t.folder(), list = path.join(t.home, 'list.txt'), out = path.join(t.home, 'other folder', 'x.exe')
     fs.writeFileSync(list, require(path.join(ROOT, 'tools/pack.js')).manifest(folder))
     const temporary = path.join(t.home, 'tmp'); fs.mkdirSync(temporary)
@@ -20,9 +23,9 @@ module.exports = [
     assert.deepEqual(said, { stdout: '', stderr: '' }); assert.deepEqual(fs.readdirSync(temporary), [])
     assert.equal(sha256(fs.readFileSync(out)), sha256(fs.readFileSync(path.join(template, EXE))))
     return Math.round(fs.statSync(out).size / 1024) + ' KB, SHA-256 ' + sha256(fs.readFileSync(out)).slice(0, 16)
-  }],
+  }]),
 
-  ['the program file', () => {
+  onLinux(['the program file', () => {
     const exe = fs.readFileSync(path.join(template, EXE)), pe = exe.readUInt32LE(0x3c), optional = pe + 24
     assert.equal(exe.toString('latin1', pe, pe + 4), 'PE\0\0')
     assert.equal(exe.readUInt16LE(pe + 4), 0x8664, 'x64')
@@ -38,7 +41,7 @@ module.exports = [
     for (const word of [ROOT, WORK, '/home/', '/tmp/', 'C:\\Users']) assert.ok(!text.includes(word) && !text.includes(Buffer.from(word, 'utf16le').toString('latin1')), 'a path of the building computer: ' + word)
     const manifest = text.slice(text.indexOf('<assembly'), text.indexOf('</assembly>'))
     for (const word of ['asInvoker', 'PerMonitorV2', '{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}', 'longPathAware', 'Common-Controls']) assert.ok(manifest.includes(word), word)
-  }],
+  }]),
 
   ['one version everywhere', () => {
     const { IDENTITY } = require(path.join(ROOT, 'tools/tree.js')), header = read(path.join(ROOT, 'launcher/src/version.h')), exe = fs.readFileSync(path.join(template, EXE)).toString('utf16le')

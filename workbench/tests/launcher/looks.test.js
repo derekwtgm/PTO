@@ -2,8 +2,7 @@
 // top of something else, and the keyboard is on the main button. With --shots <folder> it also takes pictures to look at.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { execFileSync } = require('node:child_process')
-const bench = require('./bench.js'), { EXE, BUTTON, SCREEN, template, sleep, until, win, wine, probe, probeStart } = bench
+const { shot } = require('../windows/native.js'), bench = require('./bench.js'), { EXE, BUTTON, SCREEN, WIN, template, place, sleep, until, win, wine, probe, probeStart } = bench
 
 const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
 const apart = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
@@ -21,17 +20,14 @@ async function look(l, name, main, scalings = [96, 144, 192, 288]) {
     const margin = Math.round(dpi / 24), solid = v.shown.map((p) => (p.id ? [p.rect[0] + margin, p.rect[1] + margin, p.rect[2] - margin, p.rect[3] - margin] : p.rect))
     solid.forEach((a, i) => solid.slice(0, i).forEach((b, k) => assert.ok(apart(a, b), where + ': "' + v.shown[i].text + '" lies on "' + v.shown[k].text + '"')))
     if (main) assert.equal(v.shown.find((p) => p.focus)?.id, BUTTON[main], where + ': the keyboard')
-    if (bench.shots) {
-      const [x, y, right, bottom] = v.rect, file = path.join(bench.shots, name + '-' + dpi + '.png')
-      execFileSync('import', ['-display', SCREEN, '-window', 'root', '-crop', (right - x) + 'x' + (bottom - y) + '+' + x + '+' + y, '+repage', file])
-    }
+    if (bench.shots) shot(path.join(bench.shots, name + '-' + dpi + '.png'), v.rect, SCREEN)
   }
 }
 const finish = async (l) => { await l.close(); assert.equal(await l.end(9000), 0) }
 const running = async (t, args) => { const l = t.start(await t.folder(), args); await l.ready(); return l }
 
 module.exports = [
-  ['zip', async (t) => { const folder = path.join(t.home, 'zip'); fs.mkdirSync(folder); fs.linkSync(path.join(template, EXE), path.join(folder, EXE)); const l = t.start(folder, []); await until('the message', 8000, () => l.view('Incomplete')); await look(l, 'zip', 'exit') }],
+  ['zip', async (t) => { const folder = path.join(t.home, 'zip'); fs.mkdirSync(folder); place(path.join(template, EXE), path.join(folder, EXE)); const l = t.start(folder, []); await until('the message', 8000, () => l.view('Incomplete')); await look(l, 'zip', 'exit') }],
 
   ['ready, playing, emergency stop, closed in play', async (t) => {
     const l = await running(t); await l.until('ready', (w) => w.headline === 'Ready'); await look(l, 'ready', 'open')
@@ -68,6 +64,7 @@ module.exports = [
   }],
 
   ['a small screen with large letters', async (t) => {
+    if (WIN) return { skipped: 'needs a screen of 1600 x 1300 points' }
     // 1600 x 1300 points at 400 % leave as little room as 400 x 325 at 100 %.
     const folder = await t.folder(), solver = path.join(folder, 'app/solver/mwcli.exe'); fs.rmSync(solver); const scanner = await probeStart('eat', win(solver), 5000), l = t.start(folder)
     await l.until('the explanation', (w) => /probably removed/.test(w.headline)); await look(l, 'small-screen', 'security', [384]); const v = await l.view(); assert.ok(inside(v.rect, [0, 0, 1600, 1300]), JSON.stringify(v.rect)); await scanner.ended; await finish(l)

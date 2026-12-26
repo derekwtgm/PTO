@@ -2,12 +2,14 @@
 // Long run of the complete service with the real solver: one session over a third of the time, then many short ones of every
 // kind of game, saved games that go on, and tables with a (simulated) user. Everything the dashboard receives is checked while it
 // runs, buttons are pressed all the time, and after each session its history files are read and compared with the totals.
-//   node tests/system/soak.js <built app folder> <empty data folder> [minutes] [tables] [result.json]
+//   node tests/system/soak.js <built app folder> <empty data folder> [minutes] [tables] [result.json] [--attach <file of --url-file> --exe <EightMax Workbench.exe>]
+// --attach: the launcher has started the program already, as on Windows itself. Memory and handles are not measured then.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict')
-const { Service } = require('./service.js')
+const { Service, Attached } = require('./service.js')
 
-const [app, data, minutes = '1', tables = '10', out] = process.argv.slice(2), T = Number(tables), END = Date.now() + Number(minutes) * 60000
-if (fs.existsSync(data) && fs.readdirSync(data).length) throw new Error('The data folder must be empty: ' + data)
+const args = process.argv.slice(2), option = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1] }, note = option('--attach'), exe = option('--exe')
+const [app, data, minutes = '1', tables = '10', out] = args, T = Number(tables), END = Date.now() + Number(minutes) * 60000
+if (fs.existsSync(note ? path.join(data, 'history') : data) && fs.readdirSync(note ? path.join(data, 'history') : data).length) throw new Error('The data folder must be empty: ' + data)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), pick = (list) => list[Math.floor(Math.random() * list.length)]
 const problems = [], problem = (text) => { if (problems.length < 100) problems.push(new Date().toISOString() + ' ' + text); console.log('PROBLEM', text) }
 
@@ -82,16 +84,16 @@ async function user(s, until, counts) {
 const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/status', 'utf8'), kids = fs.readFileSync('/proc/' + pid + '/task/' + pid + '/children', 'utf8').trim().split(' ').filter(Boolean).length; return { rssMB: Math.round(/VmRSS:\s+(\d+)/.exec(st)[1] / 1024), files: fs.readdirSync('/proc/' + pid + '/fd').length, children: kids } } catch { return null } }
 
 ;(async () => {
-  const s = await new Service(app, { data }).start(), stream = await s.stream(inspect), rounds = [], samples = []; let again = null
+  const s = await (note ? new Attached(app, { data, note, exe }) : new Service(app, { data })).start(), stream = await s.stream(inspect), rounds = [], samples = []; let again = null
   await s.until((v) => v.solver.status === 'ready')
   const began = Date.now(), totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, audited = {}, presses = { pause: 0, hold: 0, emergency: 0, stop: 0, speed: 0, continued: 0, acts: 0, hints: 0, twice: 0 }; let worst = { p95: 0, max: 0, over: 0 }, round = Number(process.env.EMW_ROUND) || 0      // EMW_ROUND=4: begins with the seat of the user
-  const sampler = setInterval(() => { const p = proc(s.child.pid); if (p) samples.push({ minute: +((Date.now() - began) / 60000).toFixed(1), ...p }) }, Math.min(30000, Number(minutes) * 60000 / 12))
+  const sampler = setInterval(() => { const p = s.child && proc(s.child.pid); if (p) samples.push({ minute: +((Date.now() - began) / 60000).toFixed(1), ...p }) }, Math.min(30000, Number(minutes) * 60000 / 12))
   while (Date.now() < END) {
     // Sometimes the game of the last round goes on, sometimes the user plays one table, else something new begins.
     const goOn = again, you = !goOn && round % 5 === 4, config = goOn ? goOn.config : you ? { ...draw(round), tables: 1, you: true } : draw(round); again = null
     if (goOn) { await s.post('/api/save/continue', { id: goOn.id }); presses.continued++ } else await s.post('/api/session/start', { config })
     settings.set((await s.state()).session.id, config)
-    const left = END - Date.now(), until = Date.now() + Math.min(left, round ? Math.max(15000, Math.min(150000, left / 2)) : left / 3)
+    const left = END - Date.now(), until = Date.now() + Math.min(left, round ? Math.max(15000, Math.min(150000, left / 2)) : Math.min(left / 3, 30 * 60000))      // more than half an hour in one session only makes check() slow
     await s.until((v) => v.session.state === 'running', 90000)
     if (you) await user(s, Math.min(until, Date.now() + 20000), presses)
     while (!you && Date.now() < until) {
@@ -113,7 +115,8 @@ const proc = (pid) => { try { const st = fs.readFileSync('/proc/' + pid + '/stat
     for (const k of Object.keys(totals)) totals[k] += v.session.totals[k]
     for (const [k, n] of Object.entries(v.session.audited)) audited[k] = (audited[k] || 0) + n - (goOn ? goOn.audited[k] : 0)      // a game that goes on also has the counts of its first part
     const l = v.performance.latency; worst = { p95: Math.max(worst.p95, l.p95), max: Math.max(worst.max, l.max), over: worst.over + l.over }; rounds.push({ mode: config.mode, ...(you ? { you } : {}), ...(goOn ? { goesOn: true } : {}), seats: config.seats, stackBB: config.stackBB, blinds: config.blinds, payouts: config.payouts, seconds: Math.round(v.session.playedMs / 1000), hands: v.session.totals.hands, decisions: v.session.totals.decisions, late: v.session.totals.late, p50: Math.round(l.p50), p95: Math.round(l.p95), max: Math.round(l.max) })
-    console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), JSON.stringify(proc(s.child.pid)))
+    console.log(new Date().toISOString(), JSON.stringify(rounds.at(-1)), s.child ? JSON.stringify(proc(s.child.pid)) : '')
+    if (out) fs.writeFileSync(out + '.progress', JSON.stringify({ at: new Date().toISOString(), minutes: +((Date.now() - began) / 60000).toFixed(1), totals, worst, rounds: rounds.length, last: rounds.at(-1), problems }) + '\n')      // what is left when the computer is lost
     // Who played has not seen the end of a hand that Stop has cut off, so its decisions stay out of the files.
     await check(rounds.at(-1), goOn, you && v.tables[0].actor >= 0 ? v.tables[0].actions.length : 0); if (how === 'emergency') await s.post('/api/session/reset'); round++
   }

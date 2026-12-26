@@ -1,7 +1,7 @@
-// Shared by the package tests. run.sh prepares the folders and passes them in the environment.
+// Shared by the package tests. run.sh (on Windows: tests/windows/run.js) prepares the folders and passes them in the environment.
 'use strict'
 const fs = require('node:fs'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process')
-const tree = require('../../tools/tree.js'), pack = require('../../tools/pack.js')
+const tree = require('../../tools/tree.js'), pack = require('../../tools/pack.js'), native = require('../windows/native.js'), { WIN, WHERE } = native, { SMALLS } = require('./smalls.js')
 
 const SOURCE = path.resolve(__dirname, '../..')
 const need = (name) => process.env[name] || (() => { throw new Error(name + ' is not set: start these tests with tests/package/run.sh') })()
@@ -14,7 +14,7 @@ const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Eigh
 /** A new empty folder in the work folder. */
 function folder(name) {
   const at = path.join(WORK, name)
-  fs.rmSync(at, { recursive: true, force: true })
+  native.remove(at)
   fs.mkdirSync(at, { recursive: true })
   return at
 }
@@ -34,27 +34,28 @@ function released(ending) {
   return path.join(BUILD, 'release', names[0])
 }
 
-// ---- Wine ----
+// ---- Wine, or Windows itself ----
 
 const PREFIX = process.env.PACKAGE_PREFIX
-const environment = () => ({ HOME: process.env.HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WINEPREFIX: PREFIX, WINEDEBUG: '-all',
+const environment = () => native.environment({}, { HOME: process.env.HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WINEPREFIX: PREFIX, WINEDEBUG: '-all',
   WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d', DISPLAY: process.env.PACKAGE_DISPLAY || '' })
 const WINE = process.env.PACKAGE_WINE || '/usr/lib/wine/wine64'
-const wine = (args, options = {}) => { const from = performance.now(), r = run(WINE, args, { env: environment(), timeout: 120000, ...options }); return { ...r, ms: Math.round(performance.now() - from) } }
+const wine = ([program, ...args], options = {}) => { const from = performance.now(), r = run(...native.command(WINE, program, args), { env: environment(), timeout: 120000, ...options }); return { ...r, ms: Math.round(performance.now() - from) } }
 const helper = (...args) => wine([path.join(WORK, 'helper.exe'), ...args])
 /** Starts a Windows program and does not wait. `ended` is the promise of its exit code. */
-function start(args) {
-  const p = spawn(WINE, args, { env: environment(), stdio: 'ignore' })
+function start([program, ...args]) {
+  const p = spawn(...native.command(WINE, program, args), { env: environment(), stdio: 'ignore' })
   return { ended: new Promise((done) => p.on('exit', done)) }
 }
-const windowsPath = (file) => file.startsWith(PREFIX + '/drive_c/') ? 'C:\\' + file.slice((PREFIX + '/drive_c/').length).replaceAll('/', '\\') : 'Z:' + file.replaceAll('/', '\\')
-const linuxPath = (file) => file.startsWith('C:\\') ? path.join(PREFIX, 'drive_c', file.slice(3).replaceAll('\\', '/')) : file.slice(2).replaceAll('\\', '/')
+const windowsPath = WIN ? (file) => path.resolve(file) : (file) => file.startsWith(PREFIX + '/drive_c/') ? 'C:\\' + file.slice((PREFIX + '/drive_c/').length).replaceAll('/', '\\') : 'Z:' + file.replaceAll('/', '\\')
+/** Where the tests themselves find a file with this Windows path. */
+const linuxPath = WIN ? (file) => file : (file) => file.startsWith('C:\\') ? path.join(PREFIX, 'drive_c', file.slice(3).replaceAll('\\', '/')) : file.slice(2).replaceAll('\\', '/')
 
 let places = null
-/** The folders of the Wine user, as Linux paths. */
+/** The folders of the user, as the tests themselves find them. */
 function user() {
   if (places) return places
-  const [local, roaming, profile] = wine(['cmd', '/c', 'echo %LOCALAPPDATA%& echo %APPDATA%& echo %USERPROFILE%']).stdout.split(/\r?\n/).map((l) => l.trim())
+  const [local, roaming, profile] = WIN ? [process.env.LOCALAPPDATA, process.env.APPDATA, process.env.USERPROFILE] : wine(['cmd', '/c', 'echo %LOCALAPPDATA%& echo %APPDATA%& echo %USERPROFILE%']).stdout.split(/\r?\n/).map((l) => l.trim())
   return places = { local: linuxPath(local), program: path.join(linuxPath(local), 'Programs', APP), data: path.join(linuxPath(local), APP),
     menu: path.join(linuxPath(roaming), 'Microsoft/Windows/Start Menu/Programs', APP + '.lnk'), desktop: path.join(linuxPath(profile), 'Desktop', APP + '.lnk') }
 }
@@ -81,12 +82,13 @@ function uninstall(program) {
 }
 /** Without the copy: then its exit code can be seen, but Uninstall.exe itself stays. */
 const uninstallInPlace = (program) => line('"' + windowsPath(program) + '\\Uninstall.exe" /S _?=' + windowsPath(program))
-/** Nothing of the app is installed, running or saved any more. Only for the Wine prefix of these tests. */
+/** Nothing of the app is installed, running or saved any more. Only for the Wine prefix of these tests, or a computer that is thrown away. */
 function clean() {
+  if (WIN && process.env.GITHUB_ACTIONS !== 'true') throw new Error('These tests delete the installed app with its settings and history')
   for (const name of ['Un.exe', 'helper.exe', ...smalls]) wine(['taskkill', '/f', '/im', name])      // after a failed test
   fs.rmSync(path.join(user().program, 'stuck.txt'), { force: true })
   wine([path.join(WORK, 'standin.exe'), '--quit'])
-  for (const at of [user().program, user().data]) fs.rmSync(at, { recursive: true, force: true })
+  for (const at of [user().program, user().data]) native.remove(at)
   for (const at of [user().menu, user().desktop]) fs.rmSync(at, { force: true })
   wine(['reg', 'delete', KEY, '/f'])
 }
@@ -95,8 +97,10 @@ function clean() {
 
 const file = (at, rel, data) => { const to = path.join(at, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data); fs.utimesSync(to, tree.STAMP, tree.STAMP) }
 const smalls = []
-/** o: {version, files: {path: text}, launcher: bytes, source: another copy of this source, mb: the size this Setup believes in}. Returns {program, setup}: the program folder and its Setup. */
-function small(name, o) {
+/** o: {version, files: {path: text}, launcher: bytes, source: another copy of this source, mb: the size this Setup believes in}; without it the one of smalls.js.
+    Returns {program, setup}: the program folder and its Setup. */
+function small(name, o = SMALLS[name]) {
+  if (process.env.PACKAGE_SMALLS) { const ready = path.join(process.env.PACKAGE_SMALLS, name); smalls.push(name + '-Setup.exe'); return { program: path.join(ready, 'program'), setup: path.join(ready, name + '-Setup.exe') } }
   const at = folder(name), source = o.source || SOURCE, program = path.join(at, 'program'), lists = path.join(at, 'lists')
   smalls.push(name + '-Setup.exe')
   fs.mkdirSync(lists, { recursive: true })
@@ -114,5 +118,8 @@ function small(name, o) {
   return { program, setup: out }
 }
 
-module.exports = { SOURCE, WORK, BUILD, PREFIX, IDENTITY, APP, EXE, KEY, tree, pack, sha256, list, folder, run, must, node, sums, released,
-  wine, start, helper, line, windowsPath, linuxPath, user, entry, shortcut, setup, uninstall, uninstallInPlace, clean, small }
+/** A picture of the whole screen. */
+const picture = (file) => native.shot(file, null, process.env.PACKAGE_DISPLAY)
+
+module.exports = { WIN, WHERE, SOURCE, WORK, BUILD, PREFIX, IDENTITY, APP, EXE, KEY, tree, pack, sha256, list, folder, run, must, node, sums, released,
+  wine, start, helper, line, windowsPath, linuxPath, user, entry, shortcut, setup, uninstall, uninstallInPlace, clean, small, picture }

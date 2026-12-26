@@ -1,7 +1,7 @@
-// The real Setup program of the release: install, use, install again while the app runs, uninstall. Runs under Wine, not under Windows.
+// The real Setup program of the release: install, use, install again while the app runs, uninstall. On Linux it runs under Wine.
 'use strict'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const h = require('./helpers.js'), privacy = require('./private.js')
+const h = require('./helpers.js'), privacy = require('./private.js'), { page } = require('../windows/native.js')
 const { APP, EXE, BUILD } = h
 
 const SETUP = h.released('-Setup.exe'), shipped = h.sums(path.join(BUILD, 'program')), work = h.folder('setup')
@@ -33,18 +33,18 @@ async function startApp(folder) {
   const app = h.start([path.join(folder, EXE), '--no-browser', '--url-file', h.windowsPath(file)])
   for (let i = 0; i < 600 && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('#')); i++) await pause(100)
   const address = new URL(fs.readFileSync(file, 'utf8').trim())
-  const answers = () => fetch(address.origin + '/').then((r) => r.ok, () => false)
+  const answers = () => page(address.origin + '/').then((r) => r.status === 200, () => false)
   assert.ok(await answers(), 'the dashboard answers at ' + address.origin)
   return { ...app, answers }
 }
 
 test.before(() => h.clean())
-test.after(() => { h.wine([path.join(home, EXE), '--quit']); h.clean() })
+test.after(() => { if (fs.existsSync(path.join(home, EXE))) h.wine([path.join(home, EXE), '--quit']); h.clean() })
 
 test('silent installation into the normal folder', (t) => {
   const r = h.setup(SETUP)
   assert.equal(r.status, 0)
-  t.diagnostic('Setup took ' + (r.ms / 1000).toFixed(1) + ' s under Wine')
+  t.diagnostic('Setup took ' + (r.ms / 1000).toFixed(1) + ' s (' + h.WHERE + ')')
   complete(home)
   const e = h.entry(), where = h.windowsPath(home), size = Object.keys(shipped).reduce((sum, rel) => sum + fs.statSync(path.join(home, rel)).size, 0) / 1024
   assert.ok(Math.abs(e.EstimatedSize - size) < 2)
@@ -55,7 +55,7 @@ test('silent installation into the normal folder', (t) => {
   assert.ok(!fs.existsSync(data), 'Setup writes nothing into the data folder')
 })
 
-test('the installed uninstaller holds nothing private', () => {
+test('the installed uninstaller holds nothing private', { skip: h.WIN && 'the same file is looked at on Linux' }, () => {
   const words = privacy.words({ source: h.SOURCE, folders: [h.WORK, BUILD, process.env.EMW_INPUTS || h.SOURCE] }), all = [...words.personal, ...words.tools, ...words.inPrograms]
   h.must('python3', ['-I', path.join(__dirname, 'unpack.py'), path.join(home, 'Uninstall.exe'), path.join(work, 'uninstaller')])
   const parts = [path.join(home, 'Uninstall.exe'), ...h.list(path.join(work, 'uninstaller')).map((n) => path.join(work, 'uninstaller', n))]

@@ -108,3 +108,23 @@ bash tests/package/run.sh --inputs <folder that contains "windows"> [group ...]
 The groups are `tools`, `files`, `repeat`, `setup`, `upgrade` and `windows`; without a name all of them run. The last three run
 the real Setup and uninstaller under Wine, not under Windows, and also need the packages `wine64`, `xvfb` and
 `imagemagick`. The first lines of `tests/package/run.sh` explain the options.
+
+## 6. The tests on Windows itself
+
+```
+bash tests/windows/build.sh <new folder> <m614-windows-request.json>
+```
+
+makes a release from nothing but the Git repository of the project and nodejs.org: it takes `node.exe` from there, compiles both
+solver programs, and puts the learned strategy files together. In the repository they lie packed below `strategy`, in parts of less
+than 50 MB with a list of check sums. This source package does not have that folder; its strategy files are in the portable ZIP. The two directions:
+
+```
+node tools/strategy.js pack <inputs>/windows/live540.dat strategy/live540
+node tools/strategy.js unpack strategy/live540 <inputs>/windows/live540.dat
+```
+
+`.github/workflows/m614-windows.yml` of the repository does the same on a computer of GitHub and then tests the release on Windows
+Server 2022 and 2025: Setup, the app with ten tables, repair and uninstallation, the portable ZIP, a scan with Microsoft Defender,
+and the long run. `tests/windows/run.js`, `long.js` and `read.js` explain in their first lines how it is started and read.
+`tests/windows/in-wine.sh` runs the same test programs in Wine first; that proves the test programs, not Windows.

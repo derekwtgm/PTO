@@ -1,7 +1,7 @@
 // The launcher with a fake service that misbehaves.
 'use strict'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { EXE, BUTTON, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf } = require('./bench.js')
+const { EXE, BUTTON, SLOWER, template, sleep, until, win, sha256, read, probe, probeStart, type, processesOf, memoryOf } = require('./bench.js')
 
 const gone = async (t, l) => { await sleep(100); assert.deepEqual(processesOf(t.home).map((p) => p.line), [], 'no process is left'); assert.ok(!l.log().includes(l.url.hash.slice(1)) && !l.serviceLog().includes(l.url.hash.slice(1)), 'the secret is in no log') }
 const running = async (t, options) => { const folder = await t.folder(), l = t.start(folder, ['--no-browser'], options); await l.ready(); return l }
@@ -27,7 +27,7 @@ module.exports = [
     for (let i = 0; i < 10; i++) await l.say('{"ev":"status","state":"dancing","text":"' + 'x'.repeat(500) + '","dashboards":0}\nnonsense\n'.repeat(500))
     await l.say('z'.repeat(5e6)); await l.say('\n{"ev":"status","state":"stopped","text":"Fine\\n again \\u202e","dashboards":1,"playing":false}\n')
     const after = await l.until('messages still arrive', (w) => w.headline === 'Fine again')
-    const memory = Number(/VmRSS:\s+(\d+)/.exec(read('/proc/' + processesOf(l.folder).find((p) => p.line.includes(EXE)).id + '/status'))[1]) >> 10
+    const memory = memoryOf(processesOf(l.folder).find((p) => p.line.includes(EXE)).id)
     assert.ok(memory < 120, memory + ' MB'); assert.ok(after && l.log().length < 6000, 'the log stays short: ' + l.log().length)
     await l.close(); assert.equal(await l.end(), 0); assert.match(l.log(), /Ignored from the service: \d+ unknown lines, 3 lines that were too long/); await gone(t, l)
     return memory + ' MB of memory afterwards'
@@ -56,7 +56,7 @@ module.exports = [
     await l.until('ended by force', (w) => w.headline === 'Emergency stop: all play has stopped' && /did not answer, so it was ended by force/.test(w.body), 6000)
     assert.equal(processesOf(t.home).filter((p) => p.line.includes('node.exe')).length, 0); assert.equal(l.services().length, 1, 'no restart by itself')
     await l.click('retry'); await until('started', 15000, () => l.services().length === 2); await l.until('running', (w) => w.all.includes('Poker service\nRunning'))
-    const from = performance.now(); await l.click('exit'); assert.equal(await l.end(9000), 0); const took = performance.now() - from
+    await l.click('exit'); assert.equal(await l.end(9000), 0); const took = l.between('Closing: the user clicked Exit', 'Closed')
     assert.ok(took > 3500 && took < 6000, took + ' ms'); await gone(t, { ...l, url: l.url, log: () => l.log(), serviceLog: () => l.serviceLog() })
     return 'closed after ' + Math.round(took) + ' ms'
   }],
@@ -72,7 +72,7 @@ module.exports = [
 
   ['a file that cannot stay, asked for again and again', async (t) => {
     const l = await running(t), solver = path.join(l.folder, 'app/solver/mwcli.exe'); fs.rmSync(solver)
-    const scanner = await probeStart('eat', win(solver), 26000)
+    const scanner = await probeStart('eat', win(solver), 12000 * SLOWER)      // longer than one round can take
     for (let i = 1; i <= 6; i++) {
       await l.say({ ev: 'request', what: 'repair-files' })
       await until('answer ' + i, 9000, () => l.received('files').filter((m) => m.result.state === 'done').length === i); await sleep(1050)

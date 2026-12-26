@@ -91,7 +91,9 @@ function lists(program, out) {
 
 // ---- source ----
 
-const LATER = new Set(['evidence', 'docs/report'])        // the test results and the progress report are made after this package and delivered beside it
+// Not in the source package: the test results and the progress report are made after it and delivered beside it; the packed strategy files are
+// inputs with their own places (docs/BUILD.md); the PowerShell scripts of the tests only work on Windows, and a virus scanner may not like them.
+const LATER = new Set(['evidence', 'docs/report', 'strategy']), ELSEWHERE = /^tests\/.*\.ps1$/
 const MADE = { folders: new Set(['.git', '.idea', '.vscode', '__pycache__', 'build', 'dist', 'node_modules', 'obj', 'out']),
   files: /(\.(o|obj|res|exe|dll|pdb|pyc|log|tmp|swp|bak|zip)|~)$|^(\.DS_Store|Thumbs\.db)$/i }
 
@@ -100,7 +102,7 @@ function source(out) {
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
       const at = rel ? rel + '/' + e.name : e.name
-      if (LATER.has(at) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
+      if (LATER.has(at) || ELSEWHERE.test(at) || (e.isDirectory() ? MADE.folders.has(e.name) : MADE.files.test(e.name) || !e.isFile())) left.push(at)
       else if (e.isDirectory()) walk(at)
       else kept.push(at)
     }
