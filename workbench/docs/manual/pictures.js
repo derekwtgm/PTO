@@ -26,14 +26,22 @@ async function main() {
 }
 
 async function take(address) {
-  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], late = [], token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
+  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], late = new Map(), token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
   page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { const from = (m.location().url || '').split('#')[0]; if (m.type() === 'error' && !(/ERR_CONNECTION_REFUSED/.test(m.text()) && from && !from.startsWith(origin))) complaints.push(m.text() + ' ' + from) })      // the page inside Solver study asks its own server once more while it is being closed
   await page.goto(address)
   // The app asks for digits of equal width. Segoe UI on Windows changes only the digits, the Inter of this computer also the hyphen in "all-in".
   await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' })
   const ask = (method, where, body) => page.request.fetch(origin + where, { method, headers: { Authorization: 'Bearer ' + token }, data: body, timeout: 120000 })
   const api = async (method, where, body) => { const j = await (await ask(method, where, body)).json(); if (!j.ok) throw new Error(where + ': ' + j.message); return j }
-  const state = () => api('GET', '/api/state'), until = async (fits, ms = 60000) => { const end = Date.now() + ms; for (;;) { const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('Not reached: ' + fits + ' ' + JSON.stringify(s.session)); await wait(100) } }
+  const state = () => api('GET', '/api/state'), slow = (t) => t.held?.code === 'too-slow'
+  /** Waits for something. A table that waits because its answers came too late on a busy computer goes on, as if somebody had pressed "Try again" or "Resume". */
+  const until = async (fits, ms = 60000) => {
+    for (const end = Date.now() + ms; ; await wait(100)) {
+      const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('Not reached: ' + fits + ' ' + JSON.stringify(s.session))
+      if (s.session.state === 'running') for (const t of s.tables.filter(slow)) await api('POST', '/api/table/release', { table: t.id }).catch(() => {})
+      if (s.session.state === 'paused' && s.tables.some(slow) && ['check-failed', 'all-held'].includes(s.session.reason?.code)) await api('POST', '/api/session/resume').catch(() => {})
+    }
+  }
   const tab = (id) => page.click('#t-' + id), view = async (width, height) => { size = { width, height }; await page.setViewportSize(size); await wait(200) }
   const box = async (selector) => { const b = await page.locator(selector).first().boundingBox(); if (!b) throw new Error('Nothing to see: ' + selector); return b }
   /** The part of the window with all these things in it and a little room around them. */
@@ -54,7 +62,7 @@ async function take(address) {
     }
     for (const x of document.body.querySelectorAll('*')) {
       const box = x.getBoundingClientRect(), [high, low] = edges(x.parentElement), under = (b) => b.top < low && b.bottom > low + 1, above = (b) => b.bottom > high && b.top < high - 1; if ((!under(box) && !above(box)) || !x.checkVisibility({ checkVisibilityCSS: true })) continue
-      if (box.height <= 64) { x.style.visibility = 'hidden'; x.setAttribute('data-half', ''); continue }
+      if (box.height <= 64) { x.style.visibility = 'hidden'; x.style.clipPath = 'inset(100%)'; x.setAttribute('data-half', ''); continue }      // clipped too: an icon in it can have a visibility of its own
       const lines = [...x.childNodes].filter((c) => c.nodeType === 3 && c.data.trim()).flatMap((c) => { const r = document.createRange(); r.selectNodeContents(c); return [...r.getClientRects()] }), off = [Math.max(0, ...lines.filter(above).map((b) => b.bottom - box.top)), Math.max(0, ...lines.filter(under).map((b) => box.bottom - b.top))]
       if (off[0] || off[1]) { x.style.clipPath = 'inset(' + off[0] + 'px 0 ' + off[1] + 'px 0)'; x.setAttribute('data-half', '') }
     }
@@ -62,13 +70,15 @@ async function take(address) {
   /** One picture: the whole window or the part `clip`. places: where the numbered circles go, { key: [selector, across, down] }, measured in the thing itself; they are kept in percent of the picture. */
   const shot = async (name, { clip = null, places = null } = {}) => {
     await page.mouse.move(size.width - 3, size.height - 3); await page.evaluate(() => document.activeElement?.blur()); const c = clip || { x: 0, y: 0, ...size }
+    if (!(c.width >= 200 && c.height >= 100)) throw new Error('The picture ' + name + ' would be only ' + c.width + ' x ' + c.height + ' large')
     if (places) {
       const at = {}; for (const [key, [selector, dx = 0, dy = 0.5]] of Object.entries(places)) { const b = await box(selector); at[key] = { x: +((b.x + b.width * dx - c.x) / c.width * 100).toFixed(2), y: +((b.y + b.height * dy - c.y) / c.height * 100).toFixed(2) } }
       const out = Object.entries(at).find(([, p]) => p.x < 0 || p.x > 100 || p.y < 0 || p.y > 100); if (out) throw new Error('This circle of ' + name + ' is outside the picture: ' + out[0] + ' ' + JSON.stringify(out[1]))
       fs.writeFileSync(marksFile, JSON.stringify({ ...marks(), [name]: at }, null, 1) + '\n')
     }
     await leaveOutHalfLines(c); await page.screenshot({ path: path.join(OUT, name + '.png'), ...(clip ? { clip } : {}) }); await leaveOutHalfLines(null)
-    const { count, over } = (await state()).performance.latency; if (c.y === 0 && over > count / 100) late.push(name + ' (' + over + ' of ' + count + ')')
+    const { count, over } = (await state()).performance.latency, thrown = await page.locator('#detail .facts dd:visible', { hasText: 'thrown away' }).count() > 0
+    late.delete(name); if (c.y === 0 && over > count / 100) late.set(name, name + ' (' + over + ' of ' + count + ')'); else if (thrown) late.set(name, name + ' ("thrown away")')
   }
 
   // ---- playing
@@ -91,10 +101,21 @@ async function take(address) {
     throw new Error('Such a hand of the user never came: ' + fits)
   }
   const openTable = async ({ tables }) => { if (tables > 1) await page.locator('#grid .table-name').first().click(); await page.waitForSelector('#detail:not([hidden])') }      // a single table is shown in detail by itself
-  /** Table 1 in detail, at a decision of the solver for which fits(table, decision) is true. nice(table, decision): what is wished besides; after a minute and a half it is not asked for any more. */
-  const detail = async (config, fits, nice = () => true) => {
-    await play(config); await until((s) => s.session.state === 'running', LONG); await openTable(config); const patient = Date.now() + 90000
-    return (await until((s) => { const t = s.tables[0], d = t.decision; return d && t.status !== 'result' && d.street === t.street && !d.style && fits(t, d) && (Date.now() > patient || nice(t, d)) }, LONG)).tables[0]
+  /**
+   * Table 1 in detail, at a decision of the solver for which fits(table, decision) is true; take(table) then makes the picture of it.
+   * hold: the table waits there. nice(table, decision): what is wished besides; after a minute and a half it is not asked for any more.
+   * Otherwise the table plays on meanwhile. So the page must show this very decision first, and it must still be the last one afterwards; if not, the next one that fits is taken.
+   */
+  const detail = async (config, fits, take, { nice = () => true, hold = false } = {}) => {
+    await play(config); await until((s) => s.session.state === 'running', LONG); await openTable(config)
+    const start = Date.now(), whole = (x) => Math.round(x).toLocaleString('en-US') + ' ms', good = (s) => { const t = s.tables[0], d = t.decision; return d && t.status !== 'result' && d.street === t.street && !d.style && fits(t, d) && (Date.now() > start + 90000 || nice(t, d)) }
+    while (Date.now() < start + LONG) {
+      const t = (await until(good, LONG)).tables[0], d = t.decision, still = async () => (await state()).tables[0].decision?.id === d.id; if (hold) await api('POST', '/api/table/hold', { table: t.id }).catch(() => {})
+      const seen = await page.waitForFunction((words) => document.querySelector('#detail .decision .facts')?.innerText.replace(/\s+/g, ' ').includes(words), whole(d.ms) + ', of which the solver needed ' + whole(d.solverMs), { timeout: 3000 }).then(() => true, () => false)
+      if (seen && await still()) { if (hold) await wait(500); await take(t); if (await still()) return }
+      if (hold) await api('POST', (await state()).session.state === 'paused' ? '/api/session/resume' : '/api/table/release', { table: t.id }).catch(() => {})      // when no table is left to play, the hold has paused the session
+    }
+    throw new Error('The table always went on before the picture was finished')
   }
 
   // ---- the study library
@@ -188,16 +209,17 @@ async function take(address) {
     async opening() { await play({ tables: 10, speed: 'normal', seed: 613 }); await until((s) => s.session.step && s.session.step.open >= 4 && s.tables.filter((t) => t.hand).length >= 4); await wait(500); await shot('opening') },
     async 'running-10'() { await play({ tables: 10, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.filter((t) => t.board.length >= 3).length >= 3 && s.tables.every((t) => t.stats.hands), LONG); await shot('running-10') },
     async 'table-detail'() {
-      const t = await detail({ tables: 4, speed: 'normal', seed: 7, stackBB: 50 }, (t, d) => t.board.length >= 3 && d.choices.length >= 4, (t, d) => d.learned !== false); await page.waitForSelector('#detail .detail-side .choices li')
-      await shot('table-detail', { places: { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + t.decision.position + ':"]', -0.04, 0.5], decision: ['#detail .decision h2', 0.36, 0.5], choices: ['#detail .detail-side .choices li', 0.26], time: ['#detail .decision .facts', 0.93, 0.13] } }); await page.keyboard.press('Escape')
+      const take = (t) => shot('table-detail', { places: { board: ['#detail .board .card', -0.75, 0.5], seat: ['#detail .seat[title^="' + t.decision.position + ':"]', -0.04, 0.5], decision: ['#detail .decision h2', 0.62, 0.5], choices: ['#detail .detail-side .choices li', 0.26], time: ['#detail .decision .facts', 0.93, 0.13] } })
+      await detail({ tables: 4, speed: 'relaxed', seed: 7, stackBB: 50 }, (t, d) => t.board.length >= 3 && d.choices.length >= 4, take, { nice: (t, d) => d.learned !== false }); await page.keyboard.press('Escape')
     },
     async risk() {
-      await view(1200, 1300); const t = await detail({ tables: 1, seats: 8, stackBB: 25, speed: 'normal', seed: 614, stage: { prizes: PRIZES_15, others: [{ players: 8, stackBB: 25 }] } }, (t, d) => d.risk >= 1.1 && d.choices.length >= 4 && d.type !== 'fold', (t, d) => d.learned !== false); await api('POST', '/api/table/hold', { table: t.id }).catch(() => {}); await wait(500)
-      await shot('risk', { clip: await around(['#detail .decision h2', '#detail .decision .facts'], 14), places: { unit: ['#detail .detail-side .unit', 0.975], risk: ['#detail .decision .facts dt:text-is("Risk")', 0.72] } }); await page.keyboard.press('Escape')
+      const game = { tables: 1, seats: 8, stackBB: 25, speed: 'normal', seed: 614, stage: { prizes: PRIZES_15, others: [{ players: 8, stackBB: 25 }] } }, fits = (t, d) => d.risk >= 1.1 && d.choices.length >= 4 && d.type !== 'fold' && d.learned !== false && d.choices.some((c) => Number.isFinite(c.learned))
+      const take = async () => shot('risk', { clip: await around(['#detail .decision h2', '#detail .decision .facts'], 14), places: { unit: ['#detail .detail-side .heads span:nth-child(2)', 0.1, 0.62], risk: ['#detail .decision .facts dt:text-is("Risk")', 0.72] } })
+      await view(1200, 1300); await detail(game, fits, take, { hold: true }); await page.keyboard.press('Escape')
     },
     async solved() {
-      await view(1200, 1300); await detail({ tables: 1, seats: 2, stackBB: 50, speed: 'normal', seed: 614 }, (t, d) => d.method === 'solved' && d.choices.length >= 4 && d.type !== 'fold'); await api('POST', '/api/table/hold', { table: 1 }).catch(() => {}); await wait(500)
-      await shot('solved', { clip: await around(['#detail .decision h2', '#detail .decision .facts'], 14) })
+      const take = async () => shot('solved', { clip: await around(['#detail .decision h2', '#detail .decision .facts'], 14) })
+      await view(1200, 1300); await detail({ tables: 1, seats: 2, stackBB: 50, speed: 'normal', seed: 614 }, (t, d) => d.method === 'solved' && d.choices.length >= 4 && d.type !== 'fold', take, { hold: true })
     },
     async habits() {
       const CALLS = '#detail .known > li:nth-child(2) ul li:has-text("Calls more often")'
@@ -207,7 +229,7 @@ async function take(address) {
       await api('POST', '/api/session/pause'); await until((s) => s.session.state === 'paused'); await wait(1500); await page.locator('#detail h3:has-text("What the solver knows")').evaluate((x) => x.scrollIntoView({ block: 'start' })); await wait(500)
       await shot('habits', { clip: await around('#detail', 8), places: { name: ['#detail .seat:has-text("Caller")', -0.03, 0.87], sign: ['#detail .seat:has-text("Caller")', 1.04, 0.87], known: ['#detail .known-box .hint', 0.66, 1], numbers: [CALLS, -0.045], sure: [CALLS + ' .sure', -1.3, 0.2] } })
     },
-    async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running', LONG); await tab('performance'); await wait(only ? 45000 : 60000); await shot('performance') },
+    async performance() { await play({ tables: 10, speed: 'max', seed: 613 }); await until((s) => s.session.state === 'running', LONG); await tab('performance'); const end = Date.now() + (only ? 45000 : 60000); await until(() => Date.now() > end, LONG); await shot('performance') },
     async history() { await tab('history'); await pick('history-view', 'lists'); await wait(1200); await shot('history') },
     async library() {
       await library(); await view(1200, 1000); await part('hands'); await page.selectOption('#library-sort', 'newest'); await wait(900)
@@ -215,7 +237,8 @@ async function take(address) {
     },
     async 'add-hands'() {
       await library(); await view(1200, 1000); const { hands } = await api('GET', '/api/library/hands?limit=200'), text = await (await ask('GET', '/api/library/export?form=text&ids=' + hands.find((h) => h.board.length >= 3).id)).text()
-      await part('hands'); await page.click('#library-add'); await page.fill('#add-text', text.trim()); await page.locator('#add-text').evaluate((x) => { x.scrollTop = 0; x.blur() }); await wait(300); await shot('add-hands', { clip: await around('.library-add') }); await page.click('#add-back')
+      await part('hands'); await page.click('#library-add'); await page.fill('#add-text', text.trim()); await page.locator('#add-text').evaluate((x) => { x.scrollTop = 0; x.blur(); const look = getComputedStyle(x), line = parseFloat(look.lineHeight), above = parseFloat(look.paddingTop); if (!(line > 0)) throw new Error('The height of a line in the text field is not known'); x.style.height = x.offsetHeight - x.clientHeight + above + Math.floor((x.clientHeight - above) / line) * line + 'px' }); await wait(300);      // whole lines only
+      await shot('add-hands', { clip: await around('.library-add') }); await page.click('#add-back')
     },
     async 'hand-review'() {
       await library(); await view(1200, 1000); await openHand(await goodHand()); await worst(); await page.evaluate(() => { for (let x = document.querySelector('#review-worst'); x; x = x.parentElement) x.scrollTop = 0 }); await wait(300)
@@ -254,23 +277,23 @@ async function take(address) {
         if (/^(Small mistake|Mistake)/.test(await page.locator('.training .move-head').first().innerText()) && await page.locator('.training .study-side .choices li').count() >= 4) break
         if (n === 20) throw new Error('Twenty times a call was no small mistake'); await page.click('#train-next')
       }
-      await shot('question', { clip: await around('#p-library', 0), places: { cards: ['.training .table .board', 1.09], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.02, -0.15], next: ['#train-next', 1.12] } }); await page.click('#train-end')
+      await shot('question', { clip: await around('#p-library', 0), places: { cards: ['.training .table .board', 0.5, -0.45], word: ['.training .study-side .judged-word', 0.36], come: ['.training .would-come', 0.72], hands: ['#train-explore', -0.04, 0.5], next: ['#train-next', 1.12] } }); await page.click('#train-end')
     },
     async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.42, 0.06], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.2] } }) },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
     async check() { await inOrder(); await shot('check') },
-    async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); const row = await page.locator('#p-play .seats .seat').evaluateAll((all) => Math.min(...all.map((x) => x.getBoundingClientRect().bottom))); await shot('emergency', { clip: { x: 0, y: 0, width: SIZE.width, height: Math.ceil(row) + 8 } }); await calm() },
+    async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); const row = await page.locator('#p-play .seats .seat:visible').evaluateAll((all) => Math.min(...all.map((x) => x.getBoundingClientRect().bottom))); await shot('emergency', { clip: { x: 0, y: 0, width: SIZE.width, height: Math.ceil(row) + 8 } }); await calm() },
     async 'missing-solver'() {
       await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); fs.renameSync(solverFile, solverFile + '.away')
       try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600)
         const low = await page.locator('#dg-list li').evaluateAll((all, end) => Math.min(end, ...all.map((x) => x.getBoundingClientRect()).filter((b) => b.bottom > end).map((b) => Math.floor(b.top))), size.height); await shot('missing-solver', { clip: { x: 0, y: 0, width: size.width, height: low } }) } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
-    async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.push('pc-test') },
+    async 'pc-test'() { await inOrder(); await view(SIZE.width, 1400); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await page.waitForSelector('#pc-result:not([hidden])'); await wait(600); await shot('pc-test', { clip: await around('#p-repair .tests', 14) }); if (await page.locator('#pc-result').innerText().then((x) => /problem/.test(x))) late.set('pc-test', 'pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
   for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run().catch((e) => { e.message = name + ': ' + e.message; throw e }); await view(SIZE.width, SIZE.height); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }
-  if (late.length) console.log('The computer was too busy. Late answers can be seen in: ' + late.join(', ') + '. Take these scenes once more when it is quiet.')
+  if (late.size) console.log('The computer was too busy. Late answers can be seen in: ' + [...late.values()].join(', ') + '. Take these scenes once more when it is quiet.')
   await browser.close(); if (complaints.length) { console.log('The page complained: ' + complaints.join(' | ')); process.exitCode = 1 }
 }
 

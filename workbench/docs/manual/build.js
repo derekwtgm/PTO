@@ -1,11 +1,13 @@
 'use strict'
 // Makes "User Manual.pdf" from manual.html and the pictures.   node docs/manual/build.js <output.pdf> [--draft]
 // Whatever is missing stops the build: a picture, the place of a circle, the numbers of solver/learned541.json. With --draft grey boxes and the @@NAMES@@ stand there instead.
+// A page with only a few lines is a sign that something before it has become too long: the PDF is written, but the last line names that page, and the build ends with 1.
 // In manual.html an <h2 id="stop"> begins a chapter, <section data-part="Play"> begins a part of the table of contents, and a link without words, <a href="#stop"></a>, becomes "chapter 7" (class="n": only "7").
 const fs = require('node:fs'), path = require('node:path'), { execFileSync } = require('node:child_process'), { pathToFileURL } = require('node:url')
 const { chromium } = require('playwright')
 
-const out = process.argv[2], draft = process.argv.includes('--draft'), marksFile = path.join(__dirname, 'pictures/marks.json'), learnedFile = path.join(__dirname, '../../solver/learned541.json')
+const FEW = 350      // so many letters stand on every page that is as it should be, except the first
+const out = process.argv[2], draft = process.argv.includes('--draft'), marksFile = path.join(__dirname, 'pictures/marks.json'), learnedFile = path.join(__dirname, '../../solver/learned541.json'), pinsFile = path.join(__dirname, '../../tools/inputs.json')
 if (!out || out.startsWith('--')) { console.error('node docs/manual/build.js <output.pdf> [--draft]'); process.exit(2) }
 
 /** How much the solver has learned, for the @@NAMES@@ of the text; what is not known stays out. */
@@ -13,6 +15,7 @@ function learned(missing) {
   if (!fs.existsSync(learnedFile)) { missing.push('solver/learned541.json (written by solver/record541.js)'); return {} }
   const j = JSON.parse(fs.readFileSync(learnedFile, 'utf8')), words = {}
   for (const [name, x] of [['HOURS', j.hours], ['DEALS', j.millionDeals], ['DECISIONS', j.billionDecisions]]) if (x > 0) words[name] = x.toLocaleString('en-US', { maximumFractionDigits: x < 20 ? 1 : 0 })
+  const shipped = JSON.parse(fs.readFileSync(pinsFile, 'utf8')).windows['solver/live541.dat'].sha256; if (j.sha256 !== shipped) missing.push('the record of the strategy ' + shipped.slice(0, 8) + ' that tools/inputs.json names (solver/learned541.json tells of ' + String(j.sha256).slice(0, 8) + ')')
   for (const what of ['chips', 'prizes']) if (!(j.parts || []).some((p) => p.what === what)) missing.push('the learning for ' + what + ' in solver/learned541.json')
   return words
 }
@@ -62,4 +65,5 @@ function learned(missing) {
   fs.writeFileSync(out, await print())
   await browser.close()
   console.log(out + ': ' + (pages.length - 1) + ' pages, ' + Math.round(fs.statSync(out).size / 1024) + ' KB' + (missing.length ? ', DRAFT, missing: ' + [...new Set(missing)].join(', ') : ''))
+  const thin = pages.slice(1, -1).flatMap((p, i) => (p.replace(/\s/g, '').length < FEW ? [i + 2] : [])); if (thin.length) { console.log('Nearly empty: page ' + thin.join(', ') + '. Something before it has become too long: take fewer words or a smaller picture there.'); if (!draft) process.exitCode = 1 }
 })().catch((e) => { console.error(e); process.exit(1) })
