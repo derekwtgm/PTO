@@ -42,7 +42,7 @@ export function createReview({ tell, online, go, part }) {
 
   /** The hand is asked for again when the state says that something has changed. Its step stays then. */
   async function load() {
-    const now = asked(), want = id; busy = true; due = false
+    const now = asked(), want = id; let far = false; busy = true; due = false      // far: a certain step was asked for, from another place
     try {
       const got = obj(await get('/api/library/hand?' + new URLSearchParams({ id: want }), undefined, now))
       const hand = { ...obj(got.hand), id: want }, frames = arr(got.frames).map(obj).map((f) => ({ ...f, hand: num(f.hand) > 0 ? f.hand : 1 })), key = JSON.stringify([want, frames, nameOf(hand)]), fresh = obj(data?.hand).id !== want      // a hand from a text can have no number, but the table lays cards only for one that has
@@ -50,9 +50,9 @@ export function createReview({ tell, online, go, part }) {
       data = { hand, notes: arr(got.notes).filter((x) => str(x)), review: got.review ?? hand.review ?? null, decisions: arr(got.decisions).map((d) => ({ ...obj(arr(hand.actions)[obj(d).step]), ...obj(d) })).filter((d) => num(d.step) !== null && num(d.seat) !== null) }; pause = SOON_MS; put(problem, ''); if (fresh) { still = elsewhere(); tops = {}; scroll.scrollTop = 0 }
       decisions.set(data, fresh); notes.set(hand, fresh)
       if (key !== drawn) { const { at } = player; drawn = key; player.set({ title: nameOf(hand), frames, label: num(hand.table) && num(hand.hand) ? null : GAME[hand.kind] || 'Hand' }); if (!fresh && at) player.go(at) }
-      if (wanted !== null) { toStep(wanted); wanted = null }
+      if (wanted !== null) { toStep(wanted); wanted = null; far = true }
     } catch (e) { if (now.aborted) return; pause = AGAIN_MS; due = e.code !== 'no-hand'; if (e.code === 'no-hand') leave(); put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
-    busy = false; last = Date.now(); draw()
+    busy = false; last = Date.now(); draw(); if (far) node.scrollIntoView({ block: 'start' })
   }
 
   function draw() {
@@ -61,14 +61,14 @@ export function createReview({ tell, online, go, part }) {
     show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === now)
     for (const box of tabs.querySelectorAll('input')) { const yes = box.value === view; if (box.checked !== yes) box.checked = yes }
     if (has) { player.reach({ previous: !!beside.previous, next: !!beside.next }); const yes = data.hand.star === true; setIcon(star.firstChild, yes ? 'starred' : 'star'); attr(star, 'aria-pressed', String(yes)); attr(star, 'aria-label', 'Star: ' + nameOf(data.hand)) }
-    enable(); kept.of(has ? data.hand.id : null); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0 } if (now === 'review') decisions.shown()
+    enable(); kept.of(has ? data.hand.id : null); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0; if (now === 'review') decisions.shown() }
   }
   function enable() { able(star, online()); decisions.enable(); notes.enable(); kept.enable() }
   draw()
 
   return {
     node, open,
-    show(yes) { visible = yes; player.show(yes); if (yes) { if (id && (due || !data)) load(); draw() } },
+    show(yes) { visible = yes; player.show(yes); if (yes) { if (id && (due || !data)) load(); draw(); decisions.shown() } },
     /** Esc: a question, or the field for another choice */
     close() { return dismiss(node) || (!!data && view === 'review' && decisions.close()) },
     update(state) {
@@ -152,7 +152,8 @@ function createDecisions({ tell, online, toStep, go }) {
       if (had && row && !row.node.contains(document.activeElement)) row.deed.focus({ preventScroll: true })
       look()
     },
-    shown() { if (missed) look() },
+    /** The decisions can be seen again: what has happened meanwhile comes into view. */
+    shown() { if (missed) look(); for (const row of entries()) row.more.shown() },
     follow(library) { others.follow(library); const { last } = library; if (job && obj(library.job).id !== job && (obj(last).id === job || !library.job)) { job = null; enable() } for (const row of entries()) row.more.follow(library) },
     close: () => entries().some((row) => row.more.close()),
   }
@@ -166,7 +167,7 @@ function createOthers(hint = '', changed) {
 
 /** What stands below a decision when it is open: the judgement, the values, what the others can hold, the versions side by side, and another choice. */
 function createMore({ tell, online, go, hand, name }) {
-  let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false      // made: the elements, made when the decision is opened for the first time
+  let d = null, judged = null, about = null, made = null, job = null, looked = null, fetching = false, late = null      // made: the elements, made when the decision is opened for the first time; late: a result that came while nobody could see it
   const node = el('div', { class: 'deed-more', hidden: true })
 
   function make() {
@@ -200,7 +201,7 @@ function createMore({ tell, online, go, hand, name }) {
   }
   /** What was asked for is there: as much of it as possible comes into view, and the keyboard goes to its heading. Who is writing keeps the field, and then only something they wait for at this moment (waits) moves the panel. */
   function bring(box, waits) {
-    const at = document.activeElement, free = at === document.body || (node.contains(at) && !at.matches('input, select, textarea')); if (!box.checkVisibility() || !(free || waits)) return
+    const at = document.activeElement, free = at === document.body || (node.contains(at) && !at.matches('input, select, textarea')); late = box.checkVisibility() ? null : box; if (late || !(free || waits)) return
     box.scrollIntoView({ block: 'nearest' }); if (free) box.firstChild.focus({ preventScroll: true })
   }
   /** The comparison is asked for when it can be ready: when the state no longer shows it as running and something has changed since the last question. */
@@ -228,6 +229,7 @@ function createMore({ tell, online, go, hand, name }) {
       const notes = has ? arr(judged.notes).filter((x) => str(x)).join(' ') : ''; put(made.notes, notes); show(made.notes, !!notes)
       draw()
     },
+    shown() { if (late?.checkVisibility()) bring(late, true) },
     follow(library) { made?.others2.follow(library); if (!job || fetching || obj(library.job).id === job || !online()) return; const key = obj(library.job).id + '|' + obj(library.last).id; if (key !== looked) fetchIt(key) },
     close() { if (!made || node.hidden) return false; if (made.others.close()) return true; if (made.form.hidden) return false; const had = made.form.contains(document.activeElement); show(made.form, false); attr(made.what, 'aria-expanded', 'false'); if (had) made.what.focus(); return true },
   }

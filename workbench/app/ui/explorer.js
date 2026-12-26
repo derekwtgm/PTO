@@ -73,7 +73,7 @@ export function createExplorer({ tell, online, goTo }) {
   // ---- what the solver is asked
 
   const wait = el('p', { class: 'hint', role: 'status' }), problem = el('p', { class: 'problem', role: 'alert', hidden: true }), say = (words) => { put(problem, words); show(problem, !!words) }
-  /** Only the newest question counts: the one before is ended, and so is a chart that is still being made for it. work(signal): { strategy, … }, a place without a decision, or { job }. Hands that are missing for a player are asked for here, where his line can be seen. */
+  /** Only the newest question counts: the one before is ended, and so is a chart that is still being made for it. work(signal): { strategy, … }, a place without a decision, or { job }. Hands that are missing for a player are asked for here, where the line of this player can be seen. */
   async function ask(work, then = take, slow = 'The solver is asked …') {
     const now = asked(); say(''); clearTimeout(waiting); waiting = setTimeout(() => put(wait, slow), SOON_MS); if (job) { const { id } = job; job = null; if (online()) post('/api/library/job/cancel', { id }).catch(() => {}) }
     try { if (shown?.strategy) opponents.value(free(shown.here)); const got = obj(await work(now)); if (now.aborted) return false; if (str(got.job)) { job = { id: got.job, then }; looked = null; clearTimeout(waiting); put(wait, 'This takes longer. How far it is stands at the top.'); enable(); return true } then(got) } catch (e) { if (now.aborted) return false; say(told(e)); clearTimeout(waiting); put(wait, ''); return false }
