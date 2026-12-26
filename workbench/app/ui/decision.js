@@ -27,10 +27,10 @@ export const times = (share) => (share <= 0 ? 0 : share >= 100 ? 100 : Math.min(
 const ORDER = { fold: 0, check: 1, call: 1 }, FEW = 8      // FEW: so many rows have room beside a table (table.js, app.css)
 /** Folding, checking or calling, then the bets by their size. 5.41 itself lists the sizes first that it has learned. */
 const inOrder = (choices) => arr(choices).map(obj).sort((a, b) => (ORDER[a.type] ?? 2) - (ORDER[b.type] ?? 2) || (num(a.amount) ?? 0) - (num(b.amount) ?? 0))
-/** Of many choices the ones that matter, the most important first: the chosen one, what is taken most often, then the best estimate and what is no bet. */
+/** Of many choices the ones that matter: the chosen one, the best estimate, what is taken most often, and what is no bet. The chosen one stands first, then what is taken most often, then the better estimate. */
 function foremost(list) {
-  const best = list.reduce((a, c) => (num(c.ev) !== null && (!a || c.ev > a.ev) ? c : a), null), rank = (c) => (c.chosen ? 3 : c.share > 0 ? 2 : c === best || c.type !== 'raise' ? 1 : 0)
-  return list.slice().sort((a, b) => rank(b) - rank(a) || (num(b.share) ?? 0) - (num(a.share) ?? 0) || (num(b.ev) ?? 0) - (num(a.ev) ?? 0)).slice(0, FEW)
+  const best = list.reduce((a, c) => (num(c.ev) !== null && (!a || c.ev > a.ev) ? c : a), null), by = (rank) => (a, b) => rank(b) - rank(a) || (num(b.share) ?? 0) - (num(a.share) ?? 0) || (num(b.ev) ?? 0) - (num(a.ev) ?? 0)
+  return list.slice().sort(by((c) => (c.chosen ? 4 : c === best ? 3 : c.share > 0 ? 2 : c.type !== 'raise' ? 1 : 0))).slice(0, FEW).sort(by((c) => (c.chosen ? 1 : 0)))
 }
 /** Chance alone easily makes a difference of twice its standard error, seldom one of three times. The study library judges by the same rule. */
 const canBeChance = (by, noise) => noise > 0 && Math.abs(by) <= 2 * noise
@@ -100,15 +100,23 @@ export function wouldDo(choice, bigBlind, allIn, bet) {
 }
 /** The choice that 5.40 or 5.41 takes most often */
 const usually = (choices) => arr(choices).reduce((a, c) => (obj(c).share > (a ? a.share : 0) ? c : a), null)
+/** How often the solver itself takes what the user did: most often, often (25 of 100 times or more), or null. */
+function habit(d) {
+  const own = arr(d.choices).map(obj).find((c) => c.type === d.type && (c.amount || 0) === (d.amount || 0))
+  return !own ? null : own === usually(d.choices) ? 'takes your choice most often' : own.share >= 25 ? 'often takes your choice too' : null
+}
+/** The loss that is really held against a decision. 5.41 also says how sure it is: what can be chance and what it often does itself is no mistake, as in the study library. */
+export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || habit(d)) ? 0 : loss }
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
   if (loss === null || !best.type) return 'The solver has no estimate for this decision.'
   if (best.type === d.type && (best.amount || 0) === (d.amount || 0)) return 'The solver saw nothing better.'
-  const other = wouldDo(best, bigBlind, false, unbet(d)), usual = usually(d.choices), same = !!usual && usual.type === d.type && (usual.amount || 0) === (d.amount || 0)
+  const other = wouldDo(best, bigBlind, false, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
-  const noise = num(d.noise) ?? 0, far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB); if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but such a difference can be chance.' + (same ? ' The solver takes your choice most often.' : '')
-  return (same ? 'By the estimate alone, to ' + other + ' looked better. But the solver takes your choice most often.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? ', probably not by chance.' : '.')
+  if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but such a difference can be chance.' + (too ? ' The solver ' + too + '.' : '')
+  if (noise !== null && too) return 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
+  return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? ', probably not by chance.' : '.')
 }
 
 /** How the numbers of a decision came about, in words. */
@@ -122,14 +130,25 @@ function basisOf(d) {
 /** With prizes a lost chip counts more than a won one. */
 const riskOf = (x) => (x >= 1.005 ? 'a lost chip counts ' + two(x) + ' times as much as a won one, so the solver is more careful' : 'a lost chip counts as much as a won one')
 
+/** A list of facts, each with its name in front. What has no words is not shown. */
+export class Facts {
+  constructor(...names) { this.node = el('dl', { class: 'facts' }); this.lines = {}; for (const name of names) this.add(name) }
+  add(name) { const value = el('dd'), node = el('div', {}, el('dt', {}, name), value); this.node.append(node); return this.lines[name] = { node, value } }
+  tell(name, words) { const { node, value } = this.lines[name]; show(node, !!words); put(value, words || '') }
+  /** How the numbers of a decision came about. The solver is named when it was an older one: the newest one stands in the line at the top. nameOf(seat) */
+  origin(d, nameOf) {
+    this.tell('Calculated by', !d.style && ['5.39', '5.40'].includes(d.mode) && solverName(d.mode)); this.tell('Based on', !d.style && basisOf(d))
+    this.tell('Risk', num(d.risk) !== null && riskOf(d.risk)); this.tell('Adjusted to', listed(arr(d.adapted).filter((seat) => num(seat) !== null).map(nameOf)))
+  }
+}
+
 /** Everything about one decision. facts: more lines for the list at the end, [name, ...] */
 export class DecisionView {
   constructor(more = []) {
     const tag = (title) => { const text = el('span'), node = el('p', { class: 'tag', hidden: true }, icon('info'), el('span', {}, el('b', {}, title), text)); return { node, text } }
     this.headline = el('h2'); this.when = el('p', { class: 'when' }); this.choices = new Choices(); this.yours = tag('Your decision. '); this.close = tag('Close decision. '); this.rare = tag('Rare situation. ')
-    this.list = el('dl', { class: 'facts' }); const fact = (name) => { const value = el('dd'), node = el('div', {}, el('dt', {}, name), value); this.list.append(node); return { node, value } }
-    this.player = fact('Player'); this.by = fact('Calculated by'); this.time = fact('Decision time'); this.basis = fact('Based on'); this.risk = fact('Risk'); this.adjusted = fact('Adjusted to'); this.others = fact('Others can hold'); this.more = more.map(fact); this.known = {}
-    this.node = el('section', { class: 'decision' }, this.headline, this.when, this.choices.node, this.yours.node, this.close.node, this.rare.node, this.list)
+    this.facts = new Facts('Player', 'Calculated by', 'Decision time', 'Based on', 'Risk', 'Adjusted to', 'Others can hold'); this.more = more.map((name) => this.facts.add(name)); this.known = {}
+    this.node = el('section', { class: 'decision' }, this.headline, this.when, this.choices.node, this.yours.node, this.close.node, this.rare.node, this.facts.node)
   }
   update(decision, table, empty = 'No decision yet', explain = 'The values appear here after the first decision.') {
     const d = decision ? obj(decision) : null, before = !!d && earlier(d, table), key = d ? [d.id, table.id, d.street, before].join() : empty
@@ -140,14 +159,12 @@ export class DecisionView {
       // after the next deal the players sit in other positions: their names are kept from when the decision was made
       const id = d && [table.id, d.id].join(); if (d && id !== this.known.id) this.known = { id, names: before ? [] : arr(table.seats).map((s) => str(obj(s).position)) }
     }
-    show(this.choices.node, !!d); show(this.list, !!d); if (!d) { for (const t of [this.yours, this.close, this.rare]) show(t.node, false); return }
-    const old = d.mode === '5.39', own = d.by === 'you', nameOf = (seat) => this.known.names[seat] || 'Seat ' + (seat + 1), lines = holding(d.assumed, nameOf).join('\n'), style = str(d.style), adapted = arr(d.adapted).filter((seat) => num(seat) !== null)
+    show(this.choices.node, !!d); show(this.facts.node, !!d); if (!d) { for (const t of [this.yours, this.close, this.rare]) show(t.node, false); return }
+    const old = d.mode === '5.39', own = d.by === 'you', { facts } = this, nameOf = (seat) => this.known.names[seat] || 'Seat ' + (seat + 1), style = str(d.style)
     this.choices.update(d, table, { word: own ? 'your choice' : 'chosen' })
     show(this.yours.node, own); put(this.yours.text, own ? verdict(d, num(d.bb) ?? table.bb) : ''); show(this.close.node, !!d.close); put(this.close.text, d.mode === NEWEST ? 'The solver often takes more than one choice here, each at least 25 of 100 times.' : 'At first it was not clear which choice is best, so the solver calculated ' + (old ? 'twice' : 'four times') + ' as many hands.')
     show(this.rare.node, d.learned === false); put(this.rare.text, 'The solver met nothing like it while it learned, so only the estimates counted.')
-    show(this.time.node, num(d.ms) !== null); put(this.time.value, ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
-    show(this.player.node, !!style); put(this.player.value, styleName(style) ? styleName(style) + ', a practice opponent: ' + OPPONENTS[style][1] : 'a practice opponent'); show(this.by.node, !style && ['5.39', '5.40'].includes(d.mode)); put(this.by.value, solverName(d.mode))
-    show(this.basis.node, !style); put(this.basis.value, basisOf(d)); show(this.risk.node, num(d.risk) !== null); put(this.risk.value, num(d.risk) === null ? '' : riskOf(d.risk)); show(this.adjusted.node, adapted.length > 0); put(this.adjusted.value, listed(adapted.map(nameOf)))
-    show(this.others.node, !!lines); put(this.others.value, lines)
+    facts.tell('Player', style && (styleName(style) ? styleName(style) + ', a practice opponent: ' + OPPONENTS[style][1] : 'a practice opponent')); facts.origin(d, nameOf); facts.tell('Others can hold', holding(d.assumed, nameOf).join('\n'))
+    facts.tell('Decision time', num(d.ms) !== null && ms(d.ms) + (num(d.solverMs) !== null ? ', of which the solver needed ' + ms(d.solverMs) : '') + (num(d.waitMs) >= 1 ? ' and waiting ' + ms(d.waitMs) : ''))
   }
 }
