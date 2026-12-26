@@ -15,7 +15,8 @@ async function everywhere(d, where) {
 for (const scale of [1, 1.25, 1.5, 2]) {
   const words = scale * 100 + ' %', media = { deviceScaleFactor: scale, reducedMotion: 'reduce' }
   /** Looks at the present situation on all four screens. */
-  const look = async (d, where, more) => { for (const [w, h] of SCREENS) { await d.page.setViewportSize({ width: Math.round(w / scale), height: Math.round(h / scale) }); await d.page.waitForTimeout(60); const at = w + 'x' + h + ' at ' + words + ', ' + where; await everywhere(d, at); await more?.(at, w / scale, h / scale) } }
+  const look = async (d, where, more) => { for (const [w, h] of SCREENS) { await d.page.setViewportSize({ width: Math.round(w / scale), height: Math.round(h / scale) }); await d.page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 60))); const at =      // the seats move with the next picture of the window, which can take longer on a busy computer
+      w + 'x' + h + ' at ' + words + ', ' + where; await everywhere(d, at); await more?.(at, w / scale, h / scale) } }
 
   ui(words + ': the set-up, with everything open, wrong entries, saved games and settings', { media, scene: 'idle' }, async (d) => {
     const pick = (name, value) => d.page.click('label:has(input[name=' + name + '][value="' + value + '"])'), seen = async (...ids) => { for (const id of ids) assert.equal(await d.$(id).isVisible(), true, id) }; await look(d, 'set-up')

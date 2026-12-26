@@ -208,7 +208,7 @@ ui('Check & repair: every finding with what to do, and every button', { scene: '
   await d.scene('files-restored'); await d.says('#fi-problems', 'Replaced with the original.'); await d.scene('no-launcher'); await d.says('#fi-text', 'The program files are checked by the small EightMax window')
 })
 
-ui('Check & repair: the way to Windows Security is open whenever a file or the solver is in trouble', { scene: 'idle' }, async (d) => {
+ui('Check & repair: the way to Windows Security is open whenever a file or the solver is in trouble', { scene: 'idle', media: { reducedMotion: 'reduce' } }, async (d) => {      // without movement: the colours of a button must not be measured in the middle of its change
   await d.tab('repair'); const there = () => d.$('fi-security').isVisible(), damaged = (problem) => ({ state: 'done', ok: false, count: 41, at: 1, restored: [], antivirus: false, text: 'One file is not in order.', problems: [{ path: 'app/solver/mwcli.exe', problem, text: 'The poker solver (mwcli.exe) is not in order.' }] })
   assert.equal(await there(), false, 'nothing is wrong')
   for (const problem of ['missing', 'changed', 'unreadable', 'removed-again', 'repair-failed']) { d.f.scene('idle'); d.f.fileState = damaged(problem); d.f.push(); await d.drawn(); assert.equal(await there(), true, problem) }

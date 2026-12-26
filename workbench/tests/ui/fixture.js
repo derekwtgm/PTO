@@ -211,10 +211,10 @@ class SimTable {
 
   /** The user's own action. The solver values it, and the answer waits for the end of the hand. */
   actYou({ type, amount = 0 }) {
-    const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0, huge = paid > 3 * t.pot()
-    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.noise === null ? { noise: 5 * d.gap } : {}), ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true, ...(huge ? { rare: true } : {}) } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0], lost = { loss: best.ev - did.ev, ...(d.method ? { noise: did.noise } : {}) }
+    const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0, guess = d.street === 'preflop' || paid > 3 * t.pot()      // a size that the solver never takes itself: before the flop every one that is not in its list, later a huge one
+    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.noise === null ? { noise: 5 * d.gap } : {}), ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true, ...(guess ? { rare: true } : {}) } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0], lost = { loss: best.ev - did.ev, ...(d.method ? { noise: did.noise } : {}) }
     this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, ...lost, evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
-    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, tries: undefined, lastMs: undefined, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, ...lost }, 'you')
+    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, tries: null, lastMs: null, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, ...lost }, 'you')
   }
 
   finished(totals) {
@@ -282,7 +282,7 @@ function played(options, n) {
 /** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
 function shownAgain(d) {
   const prize = d.utility === 'ICM', unit = prize ? 100 : d.bb, best = d.choices.reduce((a, c) => (c.value > a.value ? c : a), d.choices[0]), noise = (c) => (c === best ? 0 : d.method !== 'solved' ? c.noise / unit : prize ? null : d.gap * d.pot / unit)
-  return { ...d, ...(d.by === 'you' ? { loss: d.loss / unit, ...(d.noise === undefined ? {} : { noise: d.noise / unit }) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit, noise: noise(c) }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
+  return { ...d, ...(d.tries ? {} : { tries: undefined, lastMs: undefined }), ...(d.by === 'you' ? { loss: d.loss / unit, ...(d.noise === undefined ? {} : { noise: d.noise / unit }) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit, noise: noise(c) }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
 }
 
 const TEXT = {
