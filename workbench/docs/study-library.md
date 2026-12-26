@@ -57,6 +57,7 @@ The record of the history (`SPEC.md` 4.4) and what is known besides. Everything 
 | `decisions` | what the solver had said during the game (only hands of the simulator) |
 | `ref` | the number of the hand in the text it came from |
 | `unit` | the money of a text: `factor` chips are one unit of money, `sign` stands before a sum, `grain` is the smallest sum in chips |
+| `unsure` | `true`: the raises in its text can be meant in more than one way, and nothing in this text has shown which one is right |
 | `unfinished` | `true`: the hand stops at a question, without a result |
 | `source session table hand startedAt endedAt mode seen` | where a hand of the simulator comes from |
 
@@ -91,7 +92,9 @@ In the filter `mark=` any of the chosen marks of one group is enough when a hand
 
 ## 4. Hands as text
 
-`POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids }`; `ids` are those of the added hands. What cannot be used costs only the hand it is in. At most 5,000 reasons are given.
+`POST /api/library/import { text }` takes a text of up to 4 MB with any number of hands, and gives back `{ added, same, skipped: [{ line, reason }], ids, notes? }`; `ids` are those of the added hands. At most 5,000 reasons are given.
+**What cannot be used costs only the hand it is in**, also a fault of the program that nobody has expected: this hand gets the reason "This hand cannot be read. The details are in the log.", the log gets the line and the error, and the hands behind it are read.
+`notes` are there only when the user must know something about hands that were read: `[{ text, hands, line }]`, one entry for each kind, with the number of hands it is about and the line of the first one. The kinds: raises that can be meant in more than one way (this sentence is also in `notes` of `GET /api/library/hand`), a time zone that is not known, a date that can be two days.
 The form is recognised by its lines, never by who has written it. What the app writes itself:
 
 ```
@@ -124,16 +127,18 @@ An unfinished hand ends with `*** NOT FINISHED ***`; before that, whoever had no
 
 What the reader understands besides:
 
-- **First line**: `Hand #`, `Game ID:`, `Hand History for …`, `NLHE`, `(50/100)`, `$0.50/$1.00`, `(ante/small/big)`, `(50/100 ante 10)`. A text that names another game, or a limit, is refused; one that says nothing about a limit is taken for no-limit.
+- **First line**: `Hand #`, `Game ID:`, `Hand History for …`, `NLHE`, `(50/100)`, `$0.50/$1.00`, `(ante/small/big)`, `(50/100 ante 10)`. Both blinds can be equal, `(50/50)`, when no other numbers there look like blinds and nobody has paid another one. A text that names another game, or a limit, is refused; one that says nothing about a limit is taken for no-limit.
 - **Money**: currency signs before or behind, `1,234.50`, `1.234,50`, `1 234`, `1'234`. All sums of a hand are multiplied by one factor (a power of ten) until they are whole and a big blind has at least 20 chips.
-- **Raises**: `raises 200 to 300`, `raises to 300`, and a single number, which some programs use for what is added, for the new bet, or for what is on top. The reading that can have happened counts; when several can, that of the other hands in the same text.
-- **Time**: six usual forms, with the usual zones (or the clock of this PC when there is none).
+- **Raises**: `raises 200 to 300`, `raises to 300`, and a single number, which some programs use for what is added, for the new bet, or for what is on top. The reading that can have happened counts; when several can, that of the other hands in the same text. When these do not show it either, or do not agree, the likeliest one is taken, and the hand is marked with `unsure`.
+- **Time**: six usual forms, with the letters of the usual zones (`ZONES`), with `UTC+2`, or as in `2024-01-15T20:15:30+02:00`. When the zone is not known and the same moment stands in brackets behind it in a known one, that one counts; else it is the clock of this PC, and that is told. `03/04/2023` is read like the other dates of the text; when they do not show which number is the day, it is the first one, and that is told.
 - **Who the hand is about**: `[ME]`, or the only player whose cards are open, or somebody called `Hero`.
 - Marks at the start of a file, line ends of Windows, letters of two bytes, signs of the suits, chat, players who come and go, a summary that tells the cards, several hands in one text, tables with 9 and 10 seats when no more than 8 play.
 
-Refused, with the line and the reason: 9 or more players, missed blinds, shared cards dealt twice, a small blind that is missing, the same card twice, somebody who acts out of turn, sums that do not add up, and everything else the rules do not allow. To see why a text is refused, begin with the line that is named.
+Refused, with the line and the reason: 9 or more players, missed blinds, shared cards dealt twice, a small blind that is missing, the same card twice, somebody who acts out of turn or folds although checking is free, sums that do not add up or cannot be read, and everything else the rules do not allow. To see why a text is refused, begin with the line that is named.
 
 `text.js` has three steps: `split()` finds the hands, `gather()` sorts the lines of one hand without judging, `readLines()` plays them. A new wording usually needs a word in `ACTION` and in `act()`, and a seventh form in `tests/library/forms.js`.
+
+**Reading must never take long**, because the tables wait meanwhile: a text can be made for that on purpose. `pieces()` gives `null` where its caller can rest, no expression may begin its search again at every letter (`\[[^\]]*\]` does, `\[[^\][]*\]` does not), a hand has limits (`MOST`: 200,000 letters, 1,000 actions), and `tests/library/crafted.test.js` measures the processor time of each piece with the worst texts of 4 MB. Put a new kind of line there too.
 
 ## 5. The app's own file, and the table
 

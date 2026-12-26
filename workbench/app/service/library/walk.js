@@ -61,6 +61,7 @@ function walk(h) {
     const seat = L.actor, legal = L.legal(), p = L.p[seat], bet = p.bet, stack = p.stack
     if (a.seat !== seat) no('It is the turn of ' + who(seat) + ' here, not of ' + who(a.seat) + '.', step)
     const { canCheck, canRaise, callAmount, minRaiseTo, maxRaiseTo } = legal, raise = a.type === 'raise'
+    if (a.type === 'fold' && canCheck) no('Somebody folds here although checking is free. Such a hand cannot be replayed.', step)
     if (a.type === 'check' && !canCheck) no(who(seat) + ' cannot check here: ' + chips(callAmount) + ' must be called.', step)
     if (a.type === 'call' && canCheck) no(who(seat) + ' cannot call here: there is no bet.', step)
     if (raise && !canRaise) no(who(seat) + ' cannot raise here.', step)

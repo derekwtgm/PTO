@@ -7,10 +7,10 @@ const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS,
 
 const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
 const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
-/** What else is kept of a hand when it is known: where it comes from, and what the simulator knew about the players at that time. */
-const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'unit']
+/** What else is kept of a hand when it is known: where it comes from, what the simulator knew about the players at that time, and whether its text can be meant in more than one way. */
+const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'unit', 'unsure']
 const LONG = { title: 120, note: 5000, tag: 40, tags: 20 }, LIMIT = 50, MOST_LISTED = 500
-const LARGEST = 4e6, LEFT_OUT = 5000, SLICE = 10      // bytes of a text; reasons in one answer; milliseconds of reading or writing before other work has its turn
+const LARGEST = 4e6, LEFT_OUT = 5000, SLICE = 10, LOGGED = 5      // bytes of a text; reasons in one answer; milliseconds of reading or writing before other work has its turn; faults of one text that are written into the log
 const FORMS = { text: ['txt', 'text/plain; charset=utf-8'], csv: ['csv', 'text/csv; charset=utf-8'], json: ['json', 'application/json; charset=utf-8'] }
 const ORIGIN = { simulator: 'Simulator', you: 'Played by you', import: 'Added from a text', training: 'Training', platform: 'Bot platform' }, KIND = { cash: 'Cash game', tournament: 'Tournament' }
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), two = (x) => Math.round(x * 100) / 100
@@ -90,7 +90,7 @@ function fromHistory({ hand, decisions, config }) {
 // ---- the hands
 
 function create(ctx) {
-  const store = ctx.store('hands', { most: MOST, what: 'hands', form: FORM, short: shortOf, wake }), { changed = () => {} } = ctx
+  const store = ctx.store('hands', { most: MOST, what: 'hands', form: FORM, short: shortOf, wake }), { changed = () => {}, log = () => {} } = ctx
   const get = (id) => (typeof id === 'string' ? store.get(id) : null), need = (id) => get(id) || no('no-hand', 'This hand is not in the library any more.', 404)
   let counted = null                      // the numbers of the overview, until something changes
   const moved = () => { counted = null; changed() }
@@ -160,24 +160,31 @@ function create(ctx) {
   function breather() { let since = performance.now(); return async () => { if (performance.now() - since > SLICE) { await new Promise(setImmediate); since = performance.now() } } }
 
   /**
-   * Adds the hands of a text (text.js): { added, same (were there already), skipped: [{ line, reason }], ids (of the added ones) }. When there is no room for
-   * more, the first ones that fitted stay.
+   * Adds the hands of a text (text.js): { added, same (were there already), skipped: [{ line, reason }], ids (of the added ones), notes: [{ text, hands (so many it is about), line (of the first one) }]
+   * (what the user must know about hands that were read; missing when there is nothing) }. When there is no room for more, the first ones that fitted stay.
    */
   async function read(text) {
     if (typeof text !== 'string') badRequest()
     if (Buffer.byteLength(text) > LARGEST) no('too-large', 'This text is larger than 4 MB. Divide it, and add the parts one after the other.', 413)
     if (!text.trim()) no('no-text', 'There is no text here. Paste the text of a finished hand, or choose a file.')
-    const out = { added: 0, same: 0, skipped: [], ids: [] }, rest = breather(); let more = 0, last = 0
-    for (const x of T.read(text)) {
-      let { reason } = x, over = false
-      if (x.made) try { const { id, fresh } = take(x.about, x.made); if (fresh) { out.added++; out.ids.push(id) } else out.same++ } catch (e) {
-        if (e.name !== 'UserError') throw e
-        over = e.code.startsWith('library-'); reason = e.message + (over ? ' The hands of this text from here on were not added.' : '')      // the library is full, or nothing more can be saved
+    const out = { added: 0, same: 0, skipped: [], ids: [] }, rest = breather(), notes = new Map(); let more = 0, last = 0, faults = 0
+    const fault = (line, e) => { if (++faults <= LOGGED) log('A hand of a text could not be read (line ' + line + '): ' + String(e?.stack || e).slice(0, 2000)) }
+    for (const x of T.pieces(text)) {
+      if (!x) { await rest(); continue }
+      let { reason } = x, over = false; if (x.error) fault(x.line, x.error)
+      if (x.made) try {
+        const { id, fresh } = take(x.about, x.made); if (fresh) { out.added++; out.ids.push(id) } else out.same++
+        for (const [about, words] of x.notes) if (notes.has(about)) notes.get(about).hands++; else notes.set(about, { text: words, hands: 1, line: x.line })
+      } catch (e) {
+        over = e.name === 'UserError' && e.code.startsWith('library-')      // the library is full, or nothing more can be saved
+        if (e.name === 'UserError') reason = e.message + (over ? ' The hands of this text from here on were not added.' : ''); else { fault(x.line, e); reason = 'This hand could not be added. The details are in the log.' }
       }
       if (reason) { last = x.line; if (out.skipped.length < LEFT_OUT) out.skipped.push({ line: x.line, reason }); else more++ }
       if (over) break; await rest()
     }
     if (more) out.skipped.push({ line: last, reason: 'There were ' + more.toLocaleString('en-US') + ' more parts that could not be used. This is the last one.' })
+    if (faults > LOGGED) log('There were ' + (faults - LOGGED) + ' more hands like this in the same text')
+    if (notes.size) out.notes = [...notes.values()]
     return out
   }
 
@@ -198,7 +205,7 @@ function create(ctx) {
   const count = (x, least, most, other) => { const n = Number(x); return x !== null && x !== '' && Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : other }
   const routes = {
     'GET /api/library/hands': (q) => { const list = find(q), offset = count(q.get('offset'), 0, 1e9, 0); return { total: list.length, hands: list.slice(offset, offset + count(q.get('limit'), 1, MOST_LISTED, LIMIT)).map(lineOf) } },
-    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review } },
+    'GET /api/library/hand': (q) => { const h = need(q.get('id')), { key, decisions, review, ...hand } = h; return { hand, frames: frames(h), decisions: steps(h), review, ...(h.unsure && { notes: [T.RAISES] }) } },
     'POST /api/library/hand/keep': async ({ session = 'current', table = null, hand }) => {
       if (typeof session !== 'string' || !whole(hand, 1) || (table !== null && !whole(table, 1))) badRequest()
       const found = await ctx.history.record({ session, table, hand }); if (!found) no('no-hand', 'This hand is not in the history any more. Choose another one.', 404)
