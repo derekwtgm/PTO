@@ -2,7 +2,7 @@
 // The long part of the test of four hours ("Test this PC"): what it plays, what it counts, and the file from which it goes on after the program
 // or the PC was restarted. When it begins and ends, and what the page shows of it, stands in checks.js.
 const fs = require('node:fs'), { setTimeout: delay } = require('node:timers/promises')
-const { LIMIT_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { swapIn } = require('./settings.js')
+const { LIMIT_MS } = require('./decision.js'), { UserError } = require('./errors.js'), { swapIn, patientlySync } = require('./settings.js')
 
 // Eight kinds of games, one after the other, then again from the first one. What is not named has its usual value.
 const GAMES = Object.freeze([
@@ -88,11 +88,14 @@ class Endurance {
   // ---- the file
 
   text() { const { times, decisions, ...rest } = this; return JSON.stringify({ format: FORMAT, version: 1, savedAt: Date.now(), test: { ...rest, times: times.flatMap((n, ms) => n ? [[ms, n]] : []) } }) }
-  save(file) { return swapIn(file, this.text()) }
-  /** The test in this file, or null when there is none or it cannot be read. */
-  static read(file) {
+  /** aside: the path under which a file is kept that stands there already. */
+  save(file, aside = null) { return swapIn(file, this.text(), aside) }
+  /** The test in this file, or null when there is none or nothing can be done with what stands in it. Throws when the file is there but cannot be opened (patient: after some tries): then nobody knows what was measured. */
+  static read(file, patient = true) {
+    const open = () => fs.readFileSync(file, 'utf8'); let text
+    try { text = patient ? patientlySync(open) : open() } catch (e) { if (e.code === 'ENOENT') return null; throw e }
     try {
-      const { format, version, savedAt, test: t } = JSON.parse(fs.readFileSync(file, 'utf8')), whole = (n) => Number.isFinite(n) && n >= 0
+      const { format, version, savedAt, test: t } = JSON.parse(text), whole = (n) => Number.isFinite(n) && n >= 0
       const numbers = [savedAt, ...['startedAt', 'tables', 'wanted', 'played', 'hands', 'tournaments', 'sum', 'max', 'late', 'refused', 'retries', 'held', 'recovered', 'gone', 'stoodStill', 'ended', 'life'].map((k) => t[k]), ...Object.values(t.wrong), ...Object.values(t.tried).flatMap((x) => [x.well, x.not]), ...t.games.flatMap((g) => [g.ms, g.hands, g.decisions, g.late]), ...t.times.flat()]
       if (format !== FORMAT || version !== 1 || !numbers.every(whole) || t.games.length !== GAMES.length || Object.keys(t.tried).join() !== Object.keys(TRIED).join() || !t.times.every(([ms]) => ms <= LIMIT_MS) || ![t.rows, t.minutes, t.breaks, t.notes].every(Array.isArray) || !t.made || !t.answer) return null
       const m = new Endurance({ ...t, savedAt }); if (!m.stopped) m.cutOff(); return m

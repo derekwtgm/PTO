@@ -535,7 +535,7 @@ The dashboard address is `http://127.0.0.1:<port>/#<token>`. The page takes the 
 | `GET /api/history?table=&limit=&source=` | recent decisions, newest first, and finished hands. `source=platform`: those of the bot platform, which has records and files of its own |
 | `GET /api/export/decisions.csv`, `GET /api/export/session.json` | downloads, also with `?source=platform` |
 | `POST /api/check/run` `{length:"quick"\|"long"\|"hours", goOn}`, `POST /api/check/cancel`, `GET /api/check/report` | "Test this PC" |
-| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides |
+| `POST /api/check/end` | ends an unfinished test of four hours (`hours`) for good and writes its report. It is unfinished when it was cancelled, or when the dashboard, the program or the PC ended while it played: its numbers are in `reports\pc-test-not-finished.json`, written every minute. `goOn:true` goes on with it; without that a new one is refused (`test-unfinished`), so the user always decides. The file is deleted only when the report is safely on the disk. Until then the test stays unfinished, also one that was played to its end, and the user can try again. Only a missing file means that there is no such test: one that cannot be opened is told (`canEnd`), tried again every few seconds and never written over, and what a new test finds there but cannot use it keeps as `pc-test-not-finished.earlier.json` |
 | `POST /api/diagnostics/run` | run the checks again |
 | `POST /api/files/check` `repair` | through the launcher |
 | `POST /api/open` `{what:"logs"\|"reports"\|"manual"\|"windows-security"}` | through the launcher |
@@ -600,7 +600,8 @@ it could take a press of Pause or Emergency stop with it.
   "platform": {"id":"openpoker","name":"Open Poker","verified":false,"status":"off|connecting|signed-in|waiting|playing|error",
                "text","hands","decisions","confirmed","table":<table as above>|null},
   "check": {"state":"idle|running|done|cancelled","length","progress":0..1,"text","result":{…}|null,
-            "unfinished":{"minutes","of","canGoOn":true,"text"}|null},           // a test of four hours that was interrupted; canGoOn: false when it was begun with another build
+            "unfinished":{"minutes","of","canGoOn":true,"text"}|null},           // a test of four hours that was interrupted, or whose report is not on the disk yet; canGoOn: false when it was begun with another build or is played to its end
+                                // with "canEnd":false, and null for the two numbers: its file is there but cannot be opened at the moment
   "diagnostics":[ {"id","label","status":"ok|warn|fail|running","text","fix":"sentence"|null,"action":"repair-files|open-windows-security|…"|null} ],
                                 // always: files solver solver-answer data-folder disk memory processor system settings graphics; only when there is something to tell: key restart history
   "files": <files result of section 3> | null,
