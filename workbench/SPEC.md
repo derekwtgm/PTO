@@ -403,7 +403,7 @@ Without that folder the app works, `library` is `null` and its addresses do not 
 
 `graphics.js` runs the self test of the full solver (`EightMax.exe --gpu-test`, 5.39), the program behind "Solver study". It solves the same situations with the
 processor alone and with the help of the card, looks at a turn whether both come to the same result, and measures the time of a large flop. The live solver and the
-tables never use a card, so the result changes nothing for them.
+tables never use a card, so the result changes nothing for them. For three or more players Solver study has another way to an NVIDIA card (CUDA). This test does not look at that one.
 
 - The file is compared with the SHA-256 in `build.json` before every start. No window, no shell, no input; as many threads as Solver study gets; variables that are meant for trying
   out the solver are left out. At most 64 KB of its output are read. It says nothing before its end, so the page only tells how long it has been running. After 20 minutes it is

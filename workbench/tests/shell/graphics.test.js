@@ -6,7 +6,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { SERVICE, INPUTS, ROOT, folder, until, wait, processes, programFolder, withFakePlatform, Service } = require('./helpers.js')
 const { Comparison, TEXT, understand, told, NOTHING } = require(path.join(SERVICE, 'graphics.js'))
 
-const SENTENCE = /^[A-Z0-9"].*[.…]$/, USES = 'Solver study uses a graphics card only for calculations on the flop and the turn between two players. The live solver and the tables never use it.'
+const SENTENCE = /^[A-Z0-9"].*[.…]$/, USES = 'Solver study can use a graphics card for calculations on the flop and the turn between two players. The live solver and the tables never use one.'
 const PIN = require(path.join(ROOT, 'tools/inputs.json')).linux['solver/eightmax'].sha256, alive = (pid) => fs.existsSync('/proc/' + pid), sum = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 // ---- what the program prints, as its source has it (native/selftest.c)
