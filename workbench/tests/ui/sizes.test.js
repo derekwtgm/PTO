@@ -68,6 +68,11 @@ for (const scale of [1, 1.25, 1.5, 2]) {
     await d.tab('performance'); await look(d, 'whose times'); await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] .by').length > 20); await look(d, 'who has decided')
   })
 
+  ui(words + ': Check & repair, with the comparison of graphics card and processor', { media, scene: 'idle' }, async (d) => {
+    await d.tab('repair'); await look(d, 'not compared yet'); const OTHER = { card: 'Intel(R) UHD Graphics 770', memoryMB: 12999, instead: 'NVIDIA GeForce RTX 4060 Ti', processorSeconds: 2, cardSeconds: 5, times: 0.4 }
+    for (const [scene, config] of [['graphics-running', { before: true }], ['graphics-done', {}], ['graphics-done', { result: OTHER }], ['graphics-done', { result: { kind: 'differs' } }], ['graphics-failed', { why: 'changed', before: true }]]) { await d.scene(scene, config); await look(d, scene + ' ' + JSON.stringify(config)) }
+  })
+
   ui(words + ': History, step by step, and Help', { media, scene: 'history', allow: FAILED_REQUEST }, async (d) => {
     await d.tab('help'); await look(d, 'help'); d.f.advance(60); d.f.push(); await d.tab('history'); await d.page.waitForFunction(() => document.querySelectorAll('[data-kind=decisions] tbody tr').length > 20); const narrow = (at, w) => w < 900; for (const [w, h] of SCREENS) if (!narrow('', w / scale)) { await d.page.setViewportSize({ width: Math.round(w / scale), height: Math.round(h / scale) }); await d.page.waitForTimeout(60); await everywhere(d, w + 'x' + h + ' at ' + words + ', overview') }
     await d.page.click('label:has(input[name=history-view][value=replay])'); await d.page.waitForFunction(() => document.querySelectorAll('.hands .hand').length > 5); await look(d, 'the list of hands')
