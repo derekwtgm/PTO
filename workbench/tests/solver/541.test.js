@@ -35,6 +35,13 @@ describe('solver 5.41 as the app asks it', { ...needs, concurrency: 2 }, () => {
     assert.equal(decide({ ...bet, hero: 'AsAd' }).of('fold').share, 0); assert.equal(decide({ ...bet, hero: '5h3d' }).of('fold').share, 0, 'the straight five to ace'); assert.ok(decide({ ...bet, hero: '5d3h' }).of('fold').share === 0)
     const low = decide({ ...bet, hero: '6s5s' }); assert.ok(low.of('call').share <= 20, 'six high does not call: ' + low.of('call').share); assert.ok(decide({ ...at, hero: 'AsAd' }).choices.length > 5, 'many sizes are valued')
   })
+  test('a river that begins with several players: the game of two begins when the last of the others folds', () => {
+    // Found on real Windows: folded players were taken for the opponent, the answer was wrong and took up to 17 s. Here only "fold" and "call" are left, so nothing is left to learn.
+    const at = { chips: [500, 300, 500, 500], seat: 1, board: '5dKc3c7d4d', actions: 'c c c c  c c c c  c c c c  c r498 f f' }, a = decide({ ...at, hero: '9s8c' }), b = decide({ ...at, hero: '6d2d' })
+    for (const x of [a, b]) { assert.equal(x.method, 'solved'); assert.ok(x.gap < 1e-4, 'nothing is missing: ' + x.gap); assert.ok(x.ms < 5000, x.ms + ' ms') }
+    assert.ok(a.of('fold').share >= 990 && b.of('fold').share === 0, 'nine high folds, the flush calls'); assert.ok(b.of('call').value > 25000, 'nearly always the best hand: ' + b.of('call').value)
+    const bet = decide({ ...at, actions: 'c c c c  c c c c  c c c c  c r3 f f', hero: '6d2d' }); assert.equal(bet.method, 'solved'); assert.ok(bet.gap < .02, 'nearly solved: ' + bet.gap); assert.ok(bet.choices.length > 8, 'all sizes'); assert.equal(bet.of('fold').share, 0)
+  })
   test('all sizes that are asked for exist after the flop where the rules allow them', () => {
     const a = decide({ chips: [200, 200], seat: 1, hero: 'QsJh', board: 'Tc7d2h', actions: 'r2.5 c' }), pot = 5.2, has = (f) => a.choices.some((c) => c.type === 'raise' && Math.abs(c.amount / 100 - f * pot) < .06)
     for (const f of [.2, .25, .33, .5, .66, .75, 1, 1.25, 1.5, 2]) assert.ok(has(f) || f * pot < 1, 'a bet of ' + f + ' pots: ' + a.choices.map((c) => c.amount))

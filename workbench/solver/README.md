@@ -25,6 +25,8 @@ By playing against itself: external-sampling Monte Carlo CFR, in which later rou
 What the shipped file has behind it (deals, hours, number of situations, its checksum) is written in `solver/learned541.json`.
 
 - **Tables:** 2 to 8 players, 1 to 300 big blinds, equal and different stacks, individual ante, big blind ante or none.
+- **Depth:** 19 fixed depths from 1 to 300 big blinds, each learned by itself. This matters more than anything else: learned for all depths together, the strategy was the average of several right ones and fitted none (the trials stand in `docs/records/6.14.md`).
+  A depth between two of them is mixed from both. After the flop there are 14 depths for two players and 4 for more, and while it learns only the nearest one counts there, which fits better than learning the mixture. A table where only two were dealt in is also kept apart from the two blinds of a full table.
 - **Two strategies in one file:** one for chips, and one for prize money. The second was learned at tables with random numbers of places and prizes (from "the winner takes all" to a satellite), random stacks and
   random players elsewhere. A situation there also says how much more a lost chip costs than a won one brings, for the player and for the opponent.
 - **Sizes it knows.** Before the flop: three sizes to open, two for each of the next two raises, one after that, and all-in. After the flop: a third, three quarters and one and a half of the pot, two sizes for a raise, and all-in.
