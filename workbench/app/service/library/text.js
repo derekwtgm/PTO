@@ -2,7 +2,7 @@
 // Hands as text: reading the line-by-line form in which many poker programs write finished hands, and writing it; the app's own complete form
 // (JSON), and a table for a spreadsheet. The form is recognised by its lines, not by who has written it. Every hand that is read is played
 // again through the rules of the app, and what does not add up is refused with its line and the reason (docs/study-library.md).
-const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js')
+const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js'), { visible, reviewOf, decisionsOf } = require('./beside.js')
 
 const FORMAT = 'eightmax-workbench-hands', VERSION = 1
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -305,7 +305,7 @@ function readLines(lines, from, to, number, habit = habits(), first = null) {
   return { made, about, unsure, reading: fits[0], notes: [...(when && !when.zone ? [['zone', CLOCKS]] : []), ...(when?.order ? [['order', when.order]] : [])] }
 }
 /** The name of a player, tidy. "Player 3" is what the app itself writes for somebody without a name. */
-const nameIn = (x) => { const name = x.replace(/\s+/g, ' ').trim().slice(0, 60).trim(); return name && !/^player \d$/i.test(name) ? { name } : {} }
+const nameIn = (x) => { const name = visible(x).replace(/\s+/g, ' ').trim().slice(0, 60).trim(); return name && !/^player \d$/i.test(name) ? { name } : {} }
 
 // ---------------------------------------------------------------- a whole text
 
@@ -368,7 +368,7 @@ function* readJson(text) {
   const lines = text.split('\n'), newer = 'This file was written by a newer version of EightMax Workbench.', filled = lines.filter((x) => x.trim()).length
   let all; try { all = JSON.parse(text) } catch { all = null }
   if (all !== null) {
-    if (isObject(all) && Array.isArray(all.hands) && all.version > VERSION) { yield { line: 1, reason: newer, over: true }; return }
+    if (isObject(all) && Array.isArray(all.hands) && typeof all.version === 'number' && all.version > VERSION) { yield { line: 1, reason: newer, over: true }; return }
     const list = Array.isArray(all) ? all : Array.isArray(all.hands) ? all.hands : [all]; if (!list.length) yield { line: 1, reason: 'There is no hand in this file.' }
     for (const [i, x] of list.entries()) yield one(x, filled === list.length + 2 ? i + 2 : 1)
     return
@@ -387,7 +387,7 @@ function* readJson(text) {
 function one(x, line) { try { const raw = fromJson(x); return { line, made: complete(raw), about: raw, notes: raw.unsure ? [['raises', RAISES]] : [] } } catch (e) { return { ...refused(e, line), line } } }
 
 const number = (x, least, most) => typeof x === 'number' && x >= least && x <= most, words = (x, most) => typeof x === 'string' && x.length <= most, listOf = (x, most, fine) => Array.isArray(x) && x.length <= most && x.every(fine)
-const JUDGED = ['best', 'fine', 'small', 'mistake', 'big'], DEEPEST = 40
+const DEEPEST = 40
 /** Do lists lie inside each other more than so many times? Whatever writes them down again would not come to an end. */
 const deeper = (x, left) => x !== null && typeof x === 'object' && (left === 0 || Object.values(x).some((y) => deeper(y, left - 1)))
 /** A hand from a file can be anything. What is needed must be right; what only stands beside it is left out when it is not. */
@@ -401,15 +401,14 @@ function fromJson(x) {
   if (!x.players.every((p) => p.cards === null || p.cards === undefined || isCards(p.cards, 2)) || !isCards(x.board)) bad('The cards of this hand cannot be read.')
   if (x.unfinished !== true && !listOf(x.winners, SEATS, (w) => isObject(w) && whole(w.amount))) bad('The result of this hand cannot be read.')
   const r = isObject(x.rules) ? x.rules : {}, keep = (from, names, fine) => Object.fromEntries(names.filter((k) => fine(from[k])).map((k) => [k, from[k]])), time = (y) => Number.isSafeInteger(y) && y > 0
-  const unit = isObject(x.unit) && whole(x.unit.factor, 1) && /^10{0,9}$/.test(String(x.unit.factor)) && words(x.unit.sign, 4) ? { factor: x.unit.factor, sign: x.unit.sign, grain: whole(x.unit.grain, 1) && x.unit.factor % x.unit.grain === 0 ? x.unit.grain : 1 } : null, prizes = listOf(r.prizes, 20, (y) => number(y, 0, 100)) && r.prizes.length ? r.prizes : null
+  const unit = isObject(x.unit) && whole(x.unit.factor, 1) && /^10{0,9}$/.test(String(x.unit.factor)) && typeof x.unit.sign === 'string' && /^(?:\p{Sc}|[A-Z]{1,3}\$)?$/u.test(x.unit.sign) ? { factor: x.unit.factor, sign: x.unit.sign, grain: whole(x.unit.grain, 1) && x.unit.factor % x.unit.grain === 0 ? x.unit.grain : 1 } : null, prizes = listOf(r.prizes, 20, (y) => number(y, 0, 100)) && r.prizes.length ? r.prizes : null
   const others = listOf(r.others, 10, (g) => isObject(g) && whole(g.players, 1) && number(g.stackBB, 0, 1e6)) && r.others.length ? r.others.map(({ players, stackBB }) => ({ players, stackBB })) : null, seen = isObject(x.seen) && Object.entries(x.seen).every(([s, list]) => /^[0-7]$/.test(s) && possible(list)), trust = seen && isObject(x.trust) && number(x.trust.z, 0, 5) && whole(x.trust.least, 1) && x.trust.least <= 1000 ? { z: x.trust.z, least: x.trust.least } : null
-  const decision = (d) => isObject(d) && whole(d.seat) && ['cards', 'board', 'choices'].every((k) => Array.isArray(d[k])) && d.choices.every(isObject), judged = (d) => isObject(d) && whole(d.step) && d.step < x.actions.length && whole(d.seat) && (d.word === null || (JUDGED.includes(d.word) && [d.loss, d.lossBB].every((y) => y === undefined || number(y, 0, 1e9))))
   return {
     sb: x.sb, bb: x.bb, ante: x.ante, anteType: x.anteType, straddle: x.straddle, dealer: x.dealer, you: whole(x.you) ? x.you : null, board: x.board, rake: x.rake, ...(x.unfinished === true ? { unfinished: true } : { winners: x.winners.length ? x.winners.map(({ seat, amount }) => ({ seat, amount })) : null }), ...(unit && { unit }),
     players: x.players.map((p) => ({ seat: p.seat, before: p.before, cards: p.cards ?? null, ...(words(p.name, 200) && nameIn(p.name)) })), actions: x.actions.map((a) => ({ seat: a.seat, type: a.type, amount: a.type === 'raise' ? a.amount : 0, ...('ms' in a && { ms: a.ms }) })),
     origin: x.origin, hero: x.hero, kind: x.kind, rules: { rakePercent: null, rakeCapBB: null, ...keep(r, ['rakePercent'], (y) => number(y, 0, 100)), ...keep(r, ['rakeCapBB', 'straddle'], (y) => number(y, 0, 1e9)), prizes, others },
     ...keep(x, ['title', 'note'], (y) => words(y, 5000)), tags: Array.isArray(x.tags) ? x.tags.filter((y) => words(y, 200)).slice(0, 20) : [], star: x.star === true, ...keep(x, ['addedAt', 'playedAt', 'startedAt', 'endedAt'], time), ...keep(x, ['source', 'session', 'mode'], (y) => words(y, 60)), ...keep(x, ['table', 'hand'], (y) => y === null || whole(y)),
-    ...(x.unsure === true && { unsure: true }), ...(words(x.ref, 40) && /^[A-Z]{0,4}\d[\d-]*$/i.test(x.ref) && { ref: x.ref }), ...(seen && { seen: x.seen }), ...(trust && { trust }), decisions: listOf(x.decisions, 500, decision) ? x.decisions : [], review: isObject(x.review) && listOf(x.review.decisions, 2000, judged) ? x.review : null,
+    ...(x.unsure === true && { unsure: true }), ...(words(x.ref, 40) && /^[A-Z]{0,4}\d[\d-]*$/i.test(x.ref) && { ref: x.ref }), ...(seen && { seen: x.seen }), ...(trust && { trust }), decisions: decisionsOf(x.decisions), review: reviewOf(x.review, x.actions),
   }
 }
 
@@ -458,9 +457,12 @@ function writeText(h, number, { names = false } = {}) {
 const COLUMNS = ['Time (UTC)', 'Id', 'Title', 'From', 'Game', 'Position', 'Own cards', 'Shared cards', 'Players', 'Pot (BB)', 'Result (BB)', 'Largest mistake (BB)', 'How it ended', 'Star', 'Tags', 'Note']
 /** On a PC that writes "0,5", the spreadsheet programs expect a semicolon between the columns, and otherwise put a whole line into one cell. */
 const HALF = (0.5).toLocaleString() === '0,5'
-/** A table for a spreadsheet: head() and line(h, note), h as it stands in the list. A cell that begins like a formula gets a mark, because the words of the user must stay words. */
+/**
+ * A table for a spreadsheet: head() and line(h, note), h as it stands in the list. A cell that begins like a formula gets a mark, because the words of the user must stay words. Blanks and signs that nobody
+ * can see are no beginning, because a spreadsheet passes over them too, and some of them know the signs of a formula also in double width.
+ */
 function csv({ comma = HALF, origins = {}, kinds = {} } = {}) {
-  const between = comma ? ';' : ',', cell = (x) => { const s = x === null || x === undefined ? '' : typeof x === 'number' ? String(x).replace('.', comma ? ',' : '.') : /^[=+\-@\t\r]/.test(x) ? "'" + x : x; return /[",;\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s }, line = (list) => list.map(cell).join(between) + '\r\n', cards = (list) => list?.map(nameOfCard).join(' ')
+  const between = comma ? ';' : ',', cell = (x) => { const s = x === null || x === undefined ? '' : typeof x === 'number' ? String(x).replace('.', comma ? ',' : '.') : /^(?:[\t\r]|[\s\p{C}]*[=+\-@\uff0b\uff0d\uff1d\uff20])/u.test(x) ? "'" + x : x; return /[",;\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s }, line = (list) => list.map(cell).join(between) + '\r\n', cards = (list) => list?.map(nameOfCard).join(' ')
   return { head: () => '\ufeff' + line(COLUMNS), line: (h, note) => line([new Date(h.playedAt).toISOString().slice(0, 19).replace('T', ' '), h.id, h.title, origins[h.origin] || h.origin, kinds[h.kind] || h.kind, h.hero?.position, cards(h.hero?.cards), cards(h.board), h.players, h.potBB, h.hero?.resultBB, h.loss, h.text, h.star ? 'yes' : '', h.tags.join('; '), note]) }
 }
 

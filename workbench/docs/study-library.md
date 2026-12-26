@@ -12,6 +12,7 @@ Cards are numbers from 0 to 51 (rank x 4 + suit, ranks `2` to `A`, suits `c d h 
 | `walk.js` | plays a hand again through `app/engine/hand-ledger.js`: what it needs, every step, the pictures of the replay, the sentence about the result |
 | `marks.js` | what a hand can be found by, see 3 |
 | `text.js` | hands as text, as the app's own file, and as a table, see 4 and 5 |
+| `beside.js` | what can stand beside a hand in a file: words, a review, the kept decisions, see 5 |
 | `ranges.js` | ranges as text and as numbers, see 6; also the numbers and names of cards and hands |
 
 ## 1. The files
@@ -153,8 +154,8 @@ Refused, with the line and the reason: 9 or more players, missed blinds, shared 
   ]}
   ```
 
-  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so 20,000 of them make a file of 160 to 320 MB, far more than the 4 MB of one import. So the page reads every file piece by piece (`partsOf()` in `app/ui/library.js`): 1 MB at a time, cut where a hand begins, and each part of up to 2 MB is sent and forgotten before the next one is made. One hand can have 4 MB; a file with a larger piece without the beginning of a hand is read up to there, and the line is told. After five parts without any hand the page stops and says so. It refuses only files above 2 GB. The letters can be UTF-8, UTF-16, or those of older Windows versions; `lettersOf()` looks at the whole file once before.
-- **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe.
+  Read again are whole files, parts of them cut at any line end, single hands, and lists of hands. Everything is checked; what only stands beside the hand (a review, tags, times) is left out when it is wrong. A review and the kept decisions are built anew from the fields that the app writes itself, each with its kind and its limits (`beside.js`): fields that nobody knows are left behind, and when one does not fit, the whole review goes, or all of the kept decisions. So a new field of a review needs its place there; the tests of the study part fail without it. Signs that nobody can see (control characters, marks for the direction of writing) are taken out of titles, notes, tags and names, also when the user changes them. A hand of the simulator takes 6 to 16 kB, because what the solver had said is in it, so 20,000 of them make a file of 160 to 320 MB, far more than the 4 MB of one import. So the page reads every file piece by piece (`partsOf()` in `app/ui/library.js`): 1 MB at a time, cut where a hand begins, and each part of up to 2 MB is sent and forgotten before the next one is made. One hand can have 4 MB; a file with a larger piece without the beginning of a hand is read up to there, and the line is told. After five parts without any hand the page stops and says so. It refuses only files above 2 GB. The letters can be UTF-8, UTF-16, or those of older Windows versions; `lettersOf()` looks at the whole file once before.
+- **CSV** has the columns of the list for a spreadsheet, without names. On a PC that writes `0,5` it uses semicolons and decimal commas. A cell that begins like a formula gets an apostrophe, also when blanks or signs that nobody can see stand before it.
 
 ## 6. Ranges
 
