@@ -107,8 +107,8 @@ function habit(d) {
   const own = arr(d.choices).map(obj).find((c) => c.type === d.type && (c.amount || 0) === (d.amount || 0))
   return !own ? null : own === usually(d.choices) ? 'takes your choice most often' : own.share >= 25 ? 'often takes your choice too' : null
 }
-/** The loss that is really held against a decision. 5.41 also says how sure it is: what can be chance and what it often does itself is no mistake. The study library is stricter: there the second counts only as long as it costs less than a mistake. */
-export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || habit(d)) ? 0 : loss }
+/** The loss that is really held against a decision, by the same rules as in the study library. 5.41 also says how sure it is: what can be chance is no mistake, and neither is what it often does itself, unless that costs more than a small mistake (dear). */
+export const lossOf = (x) => { const d = obj(x), loss = num(d.loss) ?? 0; return num(d.noise) !== null && (canBeChance(loss, d.noise) || (habit(d) && d.dear !== true)) ? 0 : loss }
 /** What the solver thinks of a decision of the user, in calm words. x: an entry of "review", or a decision "by you" */
 export function verdict(x, bigBlind) {
   const d = obj(x), best = obj(d.best), loss = num(d.loss)
@@ -117,7 +117,7 @@ export function verdict(x, bigBlind) {
   const other = wouldDo(best, bigBlind, false, unbet(d)), too = habit(d), far = two(loss) + (d.evUnit === 'prize' ? '% of the prizes' : BB), noise = num(d.noise)
   if (loss < 0.005) return 'To ' + other + ' looked just as good to the solver.'
   if (canBeChance(loss, noise)) return 'To ' + other + ' looked ' + far + ' better, but ' + unclear(d) + '.' + (too ? ' The solver ' + too + '.' : '')
-  if (noise !== null && too) return 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
+  if (noise !== null && too) return d.dear === true ? 'To ' + other + ' looked better to the solver. Estimated loss: ' + far + (loss <= 3 * noise ? ', but that is not certain.' : '.') + ' The solver ' + too + ', but here its own calculation speaks against it.' : 'By the estimate alone, to ' + other + ' looked ' + far + ' better. But the solver ' + too + '.'
   return (too ? 'By the estimate alone, to ' + other + ' looked better. But the solver ' + too + '.' : 'To ' + other + ' looked better to the solver.') + ' Estimated loss: ' + far + (loss <= 3 * noise ? d.method === 'solved' ? ', but that is not certain.' : ', probably not by chance.' : '.')
 }
 

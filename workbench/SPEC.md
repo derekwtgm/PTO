@@ -35,7 +35,7 @@ Source (this folder, `workbench/`), with one owner per part:
 | Path | Content | Owner |
 |---|---|---|
 | `app/engine/` | eight table-rule modules, byte for byte from the 6.6 release (`HASHES.txt`). Never edited | lead |
-| `app/service/decision.js versions.js solver.js table.js session.js config.js errors.js` | the core | core |
+| `app/service/decision.js versions.js solver.js table.js session.js config.js errors.js worth.js` | the core | core |
 | `app/service/main.js http.js settings.js monitor.js checks.js endurance.js study.js graphics.js history.js stats.js saves.js replay.js` | the shell around the core | shell |
 | `app/service/platforms/` | bot-platform connectors | platform |
 | `app/service/library/` | the study library (docs/design-6.14.md 3) | library |
@@ -220,7 +220,8 @@ The answer is one JSON object:
 ```
 
 `value`: estimated result in chips compared with folding now, or the expected prize; `se` its standard error. `noise`: the standard error of its difference to the best
-choice of the solver, 0 for that one. All choices are played with the same cards, so `noise` is far smaller than the `se` of the two suggest (4.6). `share`: how often this choice is taken,
+choice of the solver, 0 for that one. All choices are played with the same cards, so `noise` is far smaller than the `se` of the two suggest (4.6). On a solved river, where
+nothing is left to chance, both say how far a value and a difference still were from settled. `share`: how often this choice is taken,
 per mille; the shares add up to exactly 1000. The chosen action is the first one whose shares, added up in the order of the
 list, exceed `roll`. `learned` of a choice: its share in the learned strategy alone. `assumed`: per seat how many of all hands without a card known to us the opponent can effectively still hold,
 per mille (1000 = nothing known yet, -1 = not in the hand or our own seat). `adapted`: the seats whose numbers (4.10) have changed something. A choice from `also` that the
@@ -340,9 +341,10 @@ takes is in no statistics.
   the user did, `also` a size that the solver itself does not consider. A review that fails, or is not there 3 s after the end of the hand,
   is left out.
 - How unsure a difference is follows the same rule everywhere (`decision.noiseOf`): in the help, the review, the replay and beside a decision (`noise` of a choice there: against the best one of the list), and in the
-  study library (`library/judge.js`); a test compares the two with recorded answers. `exact`: 0. `solved`: `gap` × the pot, and with prizes × what one chip is worth to the player; only the study library can work that
-  out, and it is asked for the user's own help and review alone, else `noise` is `null`, not known, and nothing is said about it. Otherwise `hypot` of what the solver tells for the two choices as `noise`; of their `se`
+  study library (`library/judge.js` uses the same function); a test compares what the two say about recorded answers. `exact`: 0. Otherwise `hypot` of what the solver tells for the two choices as `noise`; of their `se`
   only where it does not tell that. Up to twice this error a difference can be chance (`solved`: the solution is not exact enough to tell) and is not counted as a loss; up to three times, the page says that it is not certain.
+- What the solver itself does at least 25 of 100 times, or more often than anything else, is not counted as a loss either, as long as it costs no more than a small mistake (0.5 BB or 4 % of the pot, whichever is more;
+  with prizes a chip counts what it is worth to the player, `service/worth.js`). Above that the review says `dear`: its own calculation counts more. The library judges by the same limits.
 
 ### 4.7 Cash games
 
@@ -389,8 +391,9 @@ prizes, field   as in 4.1      adapt 3  1 z×100 least      seen 142  seat numbe
 shown <3k>  (seat card card)×k   everybody whose cards were seen at the end
 ```
 
-The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…131]}]}`,
-one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing or the hands do not count one more than before.
+The answer has the new numbers and in plain values what stands out: `{"build","mode":"read541","id","ms","seats":[{"seat","hands","decisions","loose","used","traits":{"plays":{"did","usual","z","counts"},"raises","allin","folds","calls","size"},"seen":[…141]}]}`,
+one entry for each player who was dealt in. `checkRead` refuses it when it does not name exactly these players, a number is missing, the hands do not count one more than before,
+or the 141 numbers cannot come from hands (`decision.possible`, the twin of a check in the solver, which refuses such numbers in a question). A saved game with impossible numbers is not loaded; the study library leaves them out of a hand that it reads from a file.
 
 - Only when a seat is played by 5.41 (or 5.41 helps the user) and `adapt` is not `off`. All seats are learned, also that of the user and those of the practice opponents.
 - Nothing changes during a hand. The question of a player holds the numbers of the others who are still in the hand and were known before it, never his own.
@@ -454,7 +457,7 @@ are removed first, and only files with such names.
  "by":"solver"|"you","mode":"5.41"|"5.40"|"5.39","learned":true,"ms","solverMs","waitMs","samples","exact","close","utility":"chips"|"ICM","value":null for a practice opponent,
  "choices":[{"type","amount","value","share":0..1000|null,"also":true,"learned":0..1000,"se","noise"}],"assumed":[{"seat","permille"}],      // learned, se, noise: only with 5.41, as in its answer (4.1)
  "method","gap","adapted":[seat],"risk":only with prizes,"style":"wild",      // only with 5.41 (4.1); style: only for a practice opponent
- "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41
+ "best":{"type","amount"}|null,"loss":0,"noise":0}                    // only with "by":"you". noise: how unsure loss is (4.6), only with 5.41. "dear":true: the solver often does the same, but it costs more than a small mistake
 ```
 
 `value`, `se`, `noise` and `loss` are in chips, or in 0.01 % of the prize pool with `utility` `ICM`. With `by:"you"` the three times are `null`; the solver's
@@ -612,7 +615,7 @@ it could take a press of Pause or Emergency stop with it.
             "sizes":[{"label":"half the pot","to":650,"percent":50}],     // useful raises, rising, legal, without doubles; the last one is all-in. percent: after the flop, 20 25 33 50 66 75 100 125 150 200 % of the pot
             "hint":{"state":"asking"|"ready"|"failed","text","type","amount","choices":[{"type","amount","ev","share","learned","se","noise"}],"evUnit","learned":true,"mode","samples","method","gap","adapted","risk"}|null}|null,
     "review":[ {"street","type","amount","best":{"type","amount"},"loss":0.4,"noise":0.1,"evUnit":"bb"|"prize","learned":true,"mode","samples","method","gap","adapted","risk",
-                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is (4.6), null when not known
+                "choices":[{"type","amount","ev","share","learned","se","noise","yours":true,"also":true}]} ]|null,   // the user's decisions in the last finished hand; loss 0 = the best choice; noise: how unsure loss is, "dear":true: often done by the solver, but too costly (4.6)
     "cash":{"rake":chips,"seats":[{"seat","boughtIn","result"}]}|null,
     "habits":{"hands":12,"used":[seat]}|null,                             // hands that count in what is known about the players (4.10), and about whom something counts; null: nothing is learned here
     "dealer":3, "actor":4|-1,
@@ -621,7 +624,7 @@ it could take a press of Pause or Emergency stop with it.
                  "ms","solverMs","waitMs","samples","exact","close","evUnit":"bb"|"prize","ev":null for a practice opponent,"mode":"5.41"|"5.40"|"5.39","learned":true,
                  "choices":[{"type","amount","ev","share":0..100|null,"chosen","also":true,"learned":0..100,"se","noise"}],  // share: how often this choice is taken, percent; null with 5.39. also: only valued, because the user did it
                  "assumed":[{"seat","percent":21.2}],                       // how many of all hands the opponents can still hold; empty with 5.39 and for a practice opponent
-                 "method","gap","adapted":[seat],"risk","style"} | null,    // as in the record (4.4): only with 5.41. So are learned, se and noise of a choice; se and noise in the unit of ev, noise null when not known (4.6)
+                 "method","gap","adapted":[seat],"risk","style"} | null,    // as in the record (4.4): only with 5.41. So are learned, se and noise of a choice; se and noise in the unit of ev (4.6)
     "actions":[ {"street","seat","position","type","amount","paid","allIn","ms"} ],       // this hand
     "result":{"text":"BTN wins 12.4 BB","showdown":true,"winners":[{"seat","position","amount","hand":"a flush"}]}|null,   // hand only at a showdown
     "stats":{"hands","decisions","late","refused","retries","p50","p95"},

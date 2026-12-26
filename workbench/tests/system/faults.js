@@ -4,7 +4,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn } = require('node:child_process')
 const SRC = path.resolve(__dirname, '../..'), option = (name, otherwise) => { const i = process.argv.indexOf('--' + name); return i < 0 ? otherwise : process.argv[i + 1] }
 const only = option('only', null), parallel = Number(option('parallel', 2)), out = option('out', null)
-const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'app/service/library/judge.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
+const FILES = ['errors', 'config', 'decision', 'versions', 'solver', 'table', 'session', 'history', 'stats'], PARTS = ['app/engine', 'app/ui/kit.js', 'app/service/worth.js', 'tests/core', 'tools/inputs.json', ...FILES.map((f) => 'app/service/' + f + '.js')]
 
 // [file, original text, broken text, tests that should notice]
 const FAULTS = [
@@ -127,15 +127,20 @@ const FAULTS = [
  ['decision.js', "if (!choices.every((x) => permille(x.learned) && isError(x.se) && (x.noise === undefined || isError(x.noise))))", "if (false)", 'newest'],
  ['decision.js', " && (x.noise === undefined || isError(x.noise))", "", 'newest'],
  // how unsure a difference is: the table must say the same as the study library
- ['decision.js', "return a.noise !== undefined && b.noise !== undefined ? Math.hypot(a.noise, b.noise) : ", "return ", 'your-seat'],
- ['decision.js', "if (d.method === 'solved') return ", "if (false) return ", 'your-seat'],
- ['session.js', "chip = chipOf(question, r)", "chip = 1", 'your-seat'],
+ ['decision.js', "return Number.isFinite(a.noise) && Number.isFinite(b.noise) ? Math.hypot(a.noise, b.noise) : ", "return ", 'your-seat'],
+ ['decision.js', "if (a === b || d.method === 'exact') return 0", "if (a === b) return 0", 'your-seat'],
+ ['session.js', "SMALL[1] * d.pot) * chipOf(question, d)", "SMALL[1] * d.pot)", 'your-seat'],
+ ['session.js', "const dear = r.method && often && ", "const dear = r.method && ", 'your-seat'],
+ ['session.js', "loss > 2 * noise && loss > Math.max(", "loss > Math.max(", 'your-seat'],
+ ['decision.js', "...(d.dear ? { dear: true } : {}) } : {}) }", "} : {}) }", 'your-seat'],
  ['session.js', "best: first, loss, ...(r.method ? { noise } : {})", "best: first, loss", 'your-seat'],
  ['decision.js', "return amount > 1 ? Math.min(amount, maxRaiseTo, Math.max(minRaiseTo, richest)) : amount", "return amount", 'newest'],
  ['decision.js', "own.filter((x) => x.share >= 250).length > 1", "false", 'newest'],
  // what is known about the players
  ['decision.js', "x && seat !== own ? [['seen'", "x ? [['seen'", 'newest'],
- ['decision.js', "!now.every(isInt) || now[0] !== hands * 1000 || ", "", 'habits'],
+ ['decision.js', "if (!possible(now) || now[0] !== hands * 1000 || ", "if (!Array.isArray(now) || now[0] !== hands * 1000 || ", 'habits'],
+ ['decision.js', "!possible(now) || now[0] !== hands * 1000 || ", "!possible(now) || ", 'habits'],
+ ['table.js', "(possible(x.seen) && count(x.hands)", "(count(x.hands)", 'saved-games'],
  ['decision.js', "if (reply.build !== build || reply.id !== id || reply.mode !== 'read541')", "if (false)", 'habits'],
  ['decision.js', "reply.seats.map((x) => x?.seat).join() !== players.join()", "false", 'habits'],
  ['table.js', "this.#trust && this.#adjusts() ? {", "this.#trust ? {", 'habits newest'],

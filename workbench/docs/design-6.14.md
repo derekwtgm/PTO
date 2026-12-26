@@ -51,18 +51,18 @@ Styles: 0 the learned strategy without calculation, 1 calls everything, 2 tight,
 ### 1.2 The answer of `--live541`
 
 ```json
-{"build":"af3d…","mode":"5.41","id":1,"type":"raise","amount":460,"roll":500,"method":"solved","samples":118,"se":0,"gap":0.0026,"ms":140.1,
+{"build":"b163…","mode":"5.41","id":7,"type":"check","amount":0,"roll":849,"method":"solved","samples":360,"se":5.2,"gap":0.0026,"ms":1195.8,
  "learned":true,"unknown":0,"utility":"chips",
- "choices":[{"type":"check","amount":0,"value":639.9,"se":0,"noise":0,"share":142,"learned":367},
-            {"type":"raise","amount":305,"value":633.9,"se":0,"noise":4.1,"share":177,"learned":136},
-            {"type":"raise","amount":185,"value":626.8,"se":0,"noise":3.7,"share":0,"learned":0}, …],
- "assumed":[506,-1,-1,-1,-1,-1,-1,-1],"adapted":[0]}
+ "choices":[{"type":"check","amount":0,"value":285.1,"se":5.2,"noise":0,"share":913,"learned":151},
+            {"type":"raise","amount":100,"value":282.5,"se":5.7,"noise":10.9,"share":87,"learned":316},
+            {"type":"raise","amount":165,"value":278.8,"se":2.5,"noise":6.3,"share":0,"learned":242}, …],
+ "assumed":[454,-1,-1,-1,-1,-1,-1,-1],"adapted":[]}
 ```
 
 - `type`: `fold`, `check`, `call`, `raise` (a bet is a raise too). `amount` of a raise = the whole bet of the round, else 0.
 - `choices`: 1 to 24, every legal choice at most once, in no special order (first the learned ones, then other sizes, then those of `also`, marked `"also":true`, share 0).
-  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact or solved). `noise`: standard error of the distance to the best choice that is not from `also` (0 for the best one itself);
-  in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, if that is more. `share` per mille, the sum is 1000; the chosen action is the one
+  `value`: chips more than after folding now, or the expected prize in the unit of `prizes`. `se`: standard error of the value (0: exact; on a solved river how far the value was from settled, reckoned like `noise`). `noise`: standard error of the distance to the best choice that is not from `also` (0 for the best one itself);
+  in a solved river it is one and a half times what this distance still changed in the second half of the rounds, or what the distances of all hands changed on average, or `gap` in the unit of the values, whichever is most. `share` per mille, the sum is 1000; the chosen action is the one
   that `roll` picks when the shares are added up in the order of the list. `learned`: share of the learned strategy alone, per mille (0 for sizes it does not know).
 - `method`: `learned` only one choice was possible, nothing was calculated; `exact` the value is exact for the assumed hands (a call that ends the betting);
   `played` the hand was played to its end `samples` times; `solved` the river between two players was solved for the assumed hands, `samples` = rounds, `gap` = how far from the solution, as part of the pot (the average over all hands: for the certainty of one hand's values see `noise`);
@@ -207,7 +207,7 @@ For each decision of the seat the solver values all choices and the one that was
 
 | Word | When |
 |---|---|
-| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases* |
+| `best` | it is the best choice, or `loss` is not larger than 2 x `noise`, or the solver itself takes it in at least 25 % of the cases or more often than anything else* |
 | `fine` | `loss` up to 0.1 BB or 1 % of the pot (whichever is larger), or the solver takes it in at least 5 %* |
 | `small` | up to 0.5 BB or 4 % of the pot |
 | `mistake` | up to 2 BB or 12 % of the pot |

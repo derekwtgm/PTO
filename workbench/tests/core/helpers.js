@@ -1,7 +1,7 @@
 'use strict'
 // What the tests of the core share: a replay of the questions of the solvers 5.41 and 5.40, stand-ins for the solver and the history, and small tools.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), os = require('node:os'), { EventEmitter } = require('node:events')
-const { Session, validateConfig } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal } = require('../../app/service/errors.js')
+const { Session, validateConfig } = require('../../app/service/session.js'), { GameTable } = require('../../app/service/table.js'), { Refusal } = require('../../app/service/errors.js'), { nobody, grown } = require('./numbers.js')
 
 const BUILD = '0123456789abcdef'         // of the stand-in solver
 const STREETS = ['preflop', 'flop', 'turn', 'river']
@@ -195,7 +195,7 @@ function brain541(wire) {
   const samples = method === 'played' ? 1024 * 2 ** (h % 5) * [0.25, 0.5, 1, 4, 16][q.effort] : method === 'solved' ? 60 + h % 100 : 0
   // noise: how unsure the difference to its own best choice is, far less than the errors of the two values say
   const top = own.reduce((a, x) => x.value > a.value ? x : a)
-  if (method === 'played') list.forEach((x, i) => { x.se = x.type === 'fold' && !q.prizes.length ? 0 : 3.5; x.noise = x === top ? 0 : 1.25 + i / 8 })
+  if (method === 'played' || method === 'solved') list.forEach((x, i) => { x.se = x.type === 'fold' && !q.prizes.length ? 0 : method === 'solved' ? 1.5 : 3.5; x.noise = x === top ? 0 : 1.25 + i / 8 })
   return { build: BUILD, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.roll, method, samples, se: list.find((x) => x.type === chosen.type && x.amount === chosen.amount).se, gap: method === 'solved' ? (h % 9 - 1) / 1e5 : 0, ms: 12.5, learned: q.style !== null || h % 5 > 0, unknown: 0.125,
     utility: q.prizes.length ? 'ICM' : 'chips', ...(q.prizes.length ? { risk: q.style === null ? 1.25 : 1 } : {}), choices: list,
     assumed: q.rows.map((r, i) => r[3] || i === q.seat || q.style !== null ? -1 : q.steps.length ? hash(h + ' ' + i) % 1001 : 1000), adapted: q.style === null ? counted(q).map(([seat]) => Number(seat)) : [] }
@@ -205,7 +205,7 @@ function brain541(wire) {
 function readBrain(wire) {
   const q = replay(wire, true), least = 1000 * (q.adapt ? q.adapt[2] : 12), acted = (seat) => q.who.filter((x) => x === seat).length
   return { build: BUILD, mode: 'read541', id: q.id, ms: 0.34, seats: q.seats.map((seat) => {
-    const old = q.seen[seat] || new Array(141).fill(0), h = hash([seat, q.steps, q.board, q.shown].join()), seen = old.map((x, i) => i === 0 ? x + 1000 : i === 1 ? x + 1000 * acted(seat) : x + hash(h + ' ' + i) % 2001 - 1000), used = seen[0] >= least
+    const h = hash([seat, q.steps, q.board, q.shown].join()), seen = grown(q.seen[seat] || nobody(), (i, n) => hash(h + ' ' + i) % n, acted(seat)), used = seen[0] >= least
     const trait = (i) => ({ did: 10 + (seen[i] & 63), usual: 40.25, z: seen[i + 1] % 5000 / 1000, counts: used && i % 2 > 0 })
     return { seat, hands: seen[0] / 1000, decisions: seen[1] / 1000, loose: 0.5 + (seen[2] % 400) / 1000, used, traits: { plays: trait(3), raises: trait(4), allin: trait(5), folds: trait(6), calls: trait(7), size: trait(8) }, seen }
   }) }

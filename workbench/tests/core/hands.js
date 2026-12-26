@@ -2,7 +2,7 @@
 // Real hands for the tests of the history, the saved games and the replay: the tables of the simulator, played by a stand-in for the solver whose answers have the
 // right form and random contents. The same numbers give the same hands.
 const { EventEmitter } = require('node:events')
-const { GameTable } = require('../../app/service/table.js'), { validateConfig } = require('../../app/service/session.js'), { calculated, noiseOf } = require('../../app/service/decision.js'), { Refusal } = require('../../app/service/errors.js')
+const { GameTable } = require('../../app/service/table.js'), { validateConfig } = require('../../app/service/session.js'), { calculated, noiseOf } = require('../../app/service/decision.js'), { Refusal } = require('../../app/service/errors.js'), { nobody, grown } = require('./numbers.js')
 
 const BUILD = '0123456789abcdef'
 
@@ -37,8 +37,8 @@ function answer(q, luck, style = 'usual') {
   if (also && !choices.some((x) => x.type === 'raise' && x.amount === also)) choices.push({ type: 'raise', amount: also, value: value(), share: 0, also: true })
   if (q.version === '5.41') {
     const top = choices.filter((x) => !x.also).reduce((a, x) => x.value > a.value ? x : a), method = q.style ? 'style' : choices.length === 1 ? 'learned' : live === 2 && c.board.length === 5 ? 'solved' : live === 2 && choices.every((x) => x.type === 'fold' || x.type === 'call') ? 'exact' : 'played', known = c.rows.flatMap((r, seat) => !r[3] && seat !== c.seat && q.seen[seat] ? [seat] : [])
-    return { build: q.build, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.luck.roll, method, samples: { played: 1024 << luck.below(5), solved: 60 + luck.below(190) }[method] || 0, se: method === 'played' ? 2.5 : 0, gap: method === 'solved' ? luck.below(90) / 1e4 : 0, ms: base.ms, learned: !!q.style || luck.below(20) > 0, unknown: 0, utility, ...(utility === 'ICM' ? { risk: q.style ? 1 : 1.2 } : {}),
-      choices: choices.map((x) => ({ ...x, ...(q.style ? { value: 0 } : {}), se: method === 'played' ? 2.5 : 0, noise: method === 'played' && x !== top ? 0.75 : 0, learned: x.also ? 0 : q.style ? x.share : luck.below(400) })), assumed: c.rows.map((r, seat) => q.style || r[3] || seat === c.seat ? -1 : luck.below(1001)), adapted: q.style || !q.trust ? [] : known.filter(() => luck.below(2)) }
+    return { build: q.build, mode: '5.41', id: q.id, type: chosen.type, amount: chosen.amount, roll: q.luck.roll, method, samples: { played: 1024 << luck.below(5), solved: 60 + luck.below(190) }[method] || 0, se: method === 'played' ? 2.5 : method === 'solved' ? 0.5 : 0, gap: method === 'solved' ? luck.below(90) / 1e4 : 0, ms: base.ms, learned: !!q.style || luck.below(20) > 0, unknown: 0, utility, ...(utility === 'ICM' ? { risk: q.style ? 1 : 1.2 } : {}),
+      choices: choices.map((x) => ({ ...x, ...(q.style ? { value: 0 } : {}), se: method === 'played' ? 2.5 : method === 'solved' ? 0.5 : 0, noise: method === 'played' && x !== top ? 0.75 : method === 'solved' && x !== top ? 0.25 : 0, learned: x.also ? 0 : q.style ? x.share : luck.below(400) })), assumed: c.rows.map((r, seat) => q.style || r[3] || seat === c.seat ? -1 : luck.below(1001)), adapted: q.style || !q.trust ? [] : known.filter(() => luck.below(2)) }
   }
   return { ...base, close: base.extended && luck.below(5) > 0, mode: '5.40', type: chosen.type, amount: chosen.amount, roll: q.luck.roll, samples: choices.length === 1 ? 0 : base.extended ? 16384 : 4096, learned: luck.below(20) > 0, choices, assumed: c.rows.map((r, seat) => r[3] || seat === c.seat ? -1 : luck.below(1001)) }
 }
@@ -46,7 +46,7 @@ function answer(q, luck, style = 'usual') {
 /** What a finished hand says about its players, as "mwcli --read541" would write it. q: reading() of a table. */
 function readAnswer(q, luck) {
   return { build: q.build, mode: 'read541', id: q.id, ms: 0.3, seats: q.players.map((seat) => {
-    const seen = (q.seen[seat] || new Array(141).fill(0)).map((x, i) => i ? x + luck.below(3001) - 1000 : x + 1000), trait = () => ({ did: luck.below(1000) / 10, usual: luck.below(1000) / 10, z: luck.below(600) / 100 - 3, counts: luck.below(3) === 0 })
+    const seen = grown(q.seen[seat] || nobody(), (i, n) => luck.below(n)), trait = () => ({ did: luck.below(1000) / 10, usual: luck.below(1000) / 10, z: luck.below(600) / 100 - 3, counts: luck.below(3) === 0 })
     return { seat, hands: seen[0] / 1000, decisions: seen[0] / 250, loose: luck.below(1001) / 1000, used: seen[0] > 5000, traits: { plays: trait(), raises: trait(), allin: trait(), folds: trait(), calls: trait(), size: trait() }, seen }
   }) }
 }
@@ -93,7 +93,7 @@ function play(o, fn) {
       watch(g)
       if (luck.below(4)) {
         const r = g.read(review, answer(review, luck, style)), best = r.choices.reduce((a, x) => x.value > a.value ? x : a), yours = r.choices.find((x) => x.type === d.type && x.amount === d.amount), { value } = yours
-        Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: { type: best.type, amount: best.amount }, loss: Math.max(0, best.value - value), ...(r.method ? { noise: noiseOf(r, best, yours, d.pot) } : {}) })
+        Object.assign(d, { samples: r.samples, close: r.close, learned: r.learned, value, choices: r.choices, assumed: r.assumed, ...calculated(r), best: { type: best.type, amount: best.amount }, loss: Math.max(0, best.value - value), ...(r.method ? { noise: noiseOf(r, best, yours) } : {}) })
       }
       decisions.push({ ...entry, ...d })
     }

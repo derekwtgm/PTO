@@ -2,7 +2,7 @@
 // The hands of the library: kept from the history, changed, deleted, found again with every filter and order; step by step and with all that
 // was possible at each step, also when cards are not known and when a hand is not finished.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { play } = require('../core/hands.js'), { History } = require('../../app/service/history.js'), { frames: replay } = require('../../app/service/replay.js')
+const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { play } = require('../core/hands.js'), { nobody } = require('../core/numbers.js'), { History } = require('../../app/service/history.js'), { frames: replay } = require('../../app/service/replay.js')
 const { createLibrary } = require(path.join(LIBRARY, 'index.js')), { keyOf, idsOf } = require(path.join(LIBRARY, 'hands.js')), { complete, frames, steps } = require(path.join(LIBRARY, 'walk.js')), { MARKS } = require(path.join(LIBRARY, 'marks.js'))
 
 const open = (o = {}) => { const log = [], lib = createLibrary({ dir: folder('library'), log: (t) => log.push(t), ...o }); return Object.assign(lib, { log, hands: lib.parts.hands, ask: (address, x) => lib.routes[address](typeof x === 'string' ? new URLSearchParams(x) : x) }) }
@@ -35,7 +35,7 @@ test('a hand of the history is kept as it was played, once, and is still there a
 })
 
 test('a stage of a larger tournament, and a hand of an old version without the chips', async () => {
-  const [{ hand: h, decisions }] = (await history(2)).sessions[2].hands, stage = { prizes: [30, 20, 10], others: [{ players: 12, stackBB: 30 }] }, seen = { 1: Array(141).fill(7) }; let answer = { hand: { ...h, seen }, decisions, config: { mode: 'practice', stage } }; const lib = open({ history: { record: async () => answer } })
+  const [{ hand: h, decisions }] = (await history(2)).sessions[2].hands, stage = { prizes: [30, 20, 10], others: [{ players: 12, stackBB: 30 }] }, seen = { 1: nobody(7) }; let answer = { hand: { ...h, seen }, decisions, config: { mode: 'practice', stage } }; const lib = open({ history: { record: async () => answer } })
   const { id } = await lib.ask('POST /api/library/hand/keep', { hand: 1 }), kept = lib.hands.get(id); assert.equal(kept.kind, 'tournament'); assert.deepEqual([kept.rules.prizes, kept.rules.others], [[30, 20, 10], stage.others]); assert.deepEqual(kept.seen, seen)
   answer = { hand: h, decisions, config: { mode: 'tournament', payouts: 'winner', rake: 5, rakeCap: 3, straddle: true } }; const other = open({ history: { record: async () => answer } }), { id: first } = await other.ask('POST /api/library/hand/keep', { hand: 1 }); assert.deepEqual([other.hands.get(first).kind, other.hands.get(first).rules], ['tournament', { rakePercent: 0, rakeCapBB: 0, prizes: null, others: null, straddle: 0 }], 'what is only for cash games does not count')
   answer = { hand: { ...h, players: h.players.map(({ before, ...p }) => p) }, decisions, config: null }; await assert.rejects(lib.ask('POST /api/library/hand/keep', { hand: 1 }), told('no-chips'))

@@ -2,7 +2,7 @@
 // Hands as text: reading the line-by-line form in which many poker programs write finished hands, and writing it; the app's own complete form
 // (JSON), and a table for a spreadsheet. The form is recognised by its lines, not by who has written it. Every hand that is read is played
 // again through the rules of the app, and what does not add up is refused with its line and the reason (docs/study-library.md).
-const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { KNOWN } = require('../decision.js')
+const { complete, begin, strength, madeOf, shown, isCards, whole, STREETS, CARDS, SEATS } = require('./walk.js'), { cardOf, nameOfCard } = require('./ranges.js'), { possible } = require('../decision.js')
 
 const FORMAT = 'eightmax-workbench-hands', VERSION = 1
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), sum = (list) => list.reduce((a, b) => a + b, 0)
@@ -402,7 +402,7 @@ function fromJson(x) {
   if (x.unfinished !== true && !listOf(x.winners, SEATS, (w) => isObject(w) && whole(w.amount))) bad('The result of this hand cannot be read.')
   const r = isObject(x.rules) ? x.rules : {}, keep = (from, names, fine) => Object.fromEntries(names.filter((k) => fine(from[k])).map((k) => [k, from[k]])), time = (y) => Number.isSafeInteger(y) && y > 0
   const unit = isObject(x.unit) && whole(x.unit.factor, 1) && /^10{0,9}$/.test(String(x.unit.factor)) && words(x.unit.sign, 4) ? { factor: x.unit.factor, sign: x.unit.sign, grain: whole(x.unit.grain, 1) && x.unit.factor % x.unit.grain === 0 ? x.unit.grain : 1 } : null, prizes = listOf(r.prizes, 20, (y) => number(y, 0, 100)) && r.prizes.length ? r.prizes : null
-  const others = listOf(r.others, 10, (g) => isObject(g) && whole(g.players, 1) && number(g.stackBB, 0, 1e6)) && r.others.length ? r.others.map(({ players, stackBB }) => ({ players, stackBB })) : null, seen = isObject(x.seen) && Object.entries(x.seen).every(([s, list]) => /^[0-7]$/.test(s) && listOf(list, KNOWN, Number.isSafeInteger) && list.length === KNOWN)
+  const others = listOf(r.others, 10, (g) => isObject(g) && whole(g.players, 1) && number(g.stackBB, 0, 1e6)) && r.others.length ? r.others.map(({ players, stackBB }) => ({ players, stackBB })) : null, seen = isObject(x.seen) && Object.entries(x.seen).every(([s, list]) => /^[0-7]$/.test(s) && possible(list))
   const decision = (d) => isObject(d) && whole(d.seat) && ['cards', 'board', 'choices'].every((k) => Array.isArray(d[k])) && d.choices.every(isObject), judged = (d) => isObject(d) && whole(d.step) && d.step < x.actions.length && whole(d.seat) && (d.word === null || (JUDGED.includes(d.word) && [d.loss, d.lossBB].every((y) => y === undefined || number(y, 0, 1e9))))
   return {
     sb: x.sb, bb: x.bb, ante: x.ante, anteType: x.anteType, straddle: x.straddle, dealer: x.dealer, you: whole(x.you) ? x.you : null, board: x.board, rake: x.rake, ...(x.unfinished === true ? { unfinished: true } : { winners: x.winners.length ? x.winners.map(({ seat, amount }) => ({ seat, amount })) : null }), ...(unit && { unit }),

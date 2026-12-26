@@ -76,7 +76,7 @@ How much a smaller file costs is measured with the best answer (below); the tabl
    For our own later turns three ways are tried: after the learned strategy, without another chip, and without folding again. The best one counts.
 5. With prizes, chips count by the usual model for the chance of each place (Malmuth-Harville), with the players at other tables.
 6. The share of each choice is its learned share, made smaller the more its value is behind the best. A distance that can be chance is not punished much. Every choice says how far its distance to the best one can be chance (`noise`), a solved one, too:
-   there it is what still changed in the second half of the calculation. A number from the app (0 to 999) then picks one.
+   there it is what still changed in the second half of the calculation, or what is missing to the solution on average, whichever is more. A number from the app (0 to 999) then picks one.
    The same question always gets the same answer: the amount of work depends on the question, never on the clock.
 
 ## Opponents who play differently

@@ -13,6 +13,8 @@
 //   check541 values <live541.dat> <million deals>   the value of every choice in nine situations, calculated in another way: any cards for everybody, each deal weighed by the chance that all would have acted as they did
 //   check541 rivers <live541.dat> <rivers> <effort> solved rivers, also after unusual bets: do the shares fit the values, and how sure are the values (against 3,000 more rounds)
 //   check541 long <live541.dat>             very many raises in one hand: every answer possible, and none that takes long
+//   check541 unlearned <live541.dat> <hands> situations that were never learned: a check that costs nothing must say nothing about the hand
+//   check541 errors <live541.dat> <seeds>   the same question with other random cards: do the values differ as much as the errors say, also when the hands of the others are drawn one after the other
 //   check541 bettors <live541.dat>          somebody whose raises are smaller or larger than usual: his all-in stays an all-in, the rest changes its size and nothing else
 #include <cstdio>
 #include <ctime>
@@ -355,6 +357,38 @@ static int longest(const char* file) {
   std::printf("{\"answers\":%ld,\"wrong\":%ld,\"processorMs\":%.0f,\"where\":%d}\n", answers, wrong, most, where); return 0;
 }
 
+/** Random hands with all sizes. Where nothing was learned, a rough rule says how likely somebody calls or raises with which hands, by the price; a check has no price, so it must leave all hands as likely as they were. */
+static int unlearned(const char* file, int hands) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } Rng r(1); long unmet = 0, frees = 0, wrong = 0, priced = 0;
+  for (int k = 0; k < hands; k++) {
+    const Setup s = r.real() < .3 ? prizeTable(r) : anyTable(r); Question q; q.stakes = s.stakes; q.dealer = s.dealer; for (int i = 0; i < SEATS; i++) q.chips[i] = s.chips[i]; if (s.places > 0) q.prize.assign(s.prize, s.prize + s.places); uint8_t deck[52]; for (int i = 0; i < 52; i++) deck[i] = uint8_t(i); for (int i = 0; i < 5; i++) { std::swap(deck[i], deck[i + r.below(52 - i)]); q.board[i] = deck[i]; } q.n = 5;
+    Live live(policy, Tuning{}, q); if (!live.open(true)) continue;
+    while (!live.table.over) {
+      const Legal l = live.table.legal(); const double x = r.real(); const int seat = live.table.actor; Question::Step a = l.canCheck ? Question::Step{ x < .5 || !l.canRaise ? 1 : 2, 0 } : Question::Step{ x < .3 ? 0 : x < .7 || !l.canRaise ? 1 : 2, 0 }; if (a.action == 2) a.to = r.real() < .15 ? l.maxRaiseTo : std::min(l.maxRaiseTo, std::max(l.minRaiseTo, int(live.table.currentBet + (live.table.pot() + l.callAmount) * (.2 + 1.3 * r.real()))));
+      if (a.action) {
+        const auto before = live.range[seat]; Live::Acts u; live.study(seat, a.action, a.to, live.model[seat], u); live.note(seat, u);
+        if (!u.met) { unmet++; float low = 1e9f, high = 0; for (int h = 0; h < COMBOS; h++) if (before[size_t(h)] > 0) { const float y = live.range[seat][size_t(h)] / before[size_t(h)]; low = std::min(low, y); high = std::max(high, y); } const bool moved = high > low * 1.0001f; if (l.canCheck) { frees++; wrong += moved; } else priced += moved; }
+      }
+      live.advance(a);
+    }
+  }
+  std::printf("{\"unlearned\":%ld,\"withoutPrice\":%ld,\"wrong\":%ld,\"withPrice\":%ld}\n", unmet, frees, wrong, priced); return 0;
+}
+
+/** Five players, three questions: ordinary hands; four opponents of whom each holds aces, kings or queens; four with any two high cards. In the last two the hands are drawn one after the other. */
+static int errors(const char* file, int seeds) {
+  Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } std::printf("{\"seeds\":%d,\"ways\":[", seeds);
+  for (int way = 0; way < 3; way++) {
+    const Question base = asked({ 60, 60, 60, 60, 60 }, 0, way ? "JhJd" : "QhQd", "", way ? "c c" : "r2.5 c"); std::vector<std::vector<Answer>> all(static_cast<size_t>(seeds)); std::atomic<int> next{0}; std::atomic<bool> failed{false}, chained{false};
+    parallel([&](int) { for (int k; (k = next++) < seeds;) {
+      Question q = base; q.seed = uint64_t(1000 + 77 * k); if (way) for (int s = 0; s < 5; s++) if (s != q.seat) { q.given[s].assign(COMBOS, 0.f); for (int h = 0; h < COMBOS; h++) { const int a = T.first[h] >> 2, b = T.second[h] >> 2; q.given[s][size_t(h)] = way == 1 ? (a == b && a >= 10 ? 1000.f : 0.f) : a >= 10 && b >= 10 ? 1000.f : 0.f; } }
+      Live live(policy, Tuning{}, q); if (!live.replay()) { failed = true; return; } all[size_t(k)].push_back(live.decide()); if (live.chained) chained = true; } });
+    if (failed) { std::fprintf(stderr, "refused\n"); return 1; } const size_t m = all[0][0].choices.size(); double sum = 0, most = 0; int n = 0; for (size_t c = 0; c < m; c++) { double a = 0, b = 0, e = 0; for (const auto& x : all) { const Choice& y = x[0].choices[c]; a += y.value; b += y.value * y.value; e += y.error * y.error; } if (e <= 0) continue; a /= seeds; const double ratio = std::sqrt(std::max(0., b / seeds - a * a) * seeds / (seeds - 1) / (e / seeds)); sum += ratio; most = std::max(most, ratio); n++; }
+    std::printf("%s{\"oneAfterTheOther\":%s,\"choices\":%d,\"ratio\":%.3f,\"most\":%.3f}", way ? "," : "", chained ? "true" : "false", n, n ? sum / n : 0, most);
+  }
+  std::printf("]}\n"); return 0;
+}
+
 /** Somebody whose raises are known to be smaller or larger than usual, against the same player without that: with the same luck he does the same, all-in stays all-in, and every other raise has the other size. */
 static int bettors(const char* file) {
   Policy policy; if (!policy.open(file)) { std::fprintf(stderr, "no strategy\n"); return 2; } long same = 0, wrong = 0, allin = 0, changed = 0;
@@ -385,6 +419,8 @@ int main(int n, char** a) {
   if (what == "rivers" && n == 5) return rivers(a[2], std::atoi(a[3]), std::atoi(a[4]));
   if (what == "long" && n == 3) return longest(a[2]);
   if (what == "bettors" && n == 3) return bettors(a[2]);
+  if (what == "unlearned" && n == 4) return unlearned(a[2], std::atoi(a[3]));
+  if (what == "errors" && n == 4) return errors(a[2], std::atoi(a[3]));
   if (what == "ranges" && n == 4) return ranges(a[2], std::atof(a[3]));
   if (what == "folded" && n == 4) return folded(a[2], std::atof(a[3]));
   if (what == "values" && n == 4) return values(a[2], std::atof(a[3]));

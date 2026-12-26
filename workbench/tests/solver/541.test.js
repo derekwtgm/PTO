@@ -173,6 +173,10 @@ describe('solver 5.41 from the inside', { concurrency: 2 }, () => {
   })
   test('very many raises in one hand: every answer is possible, and none takes long', { ...needs, timeout: 600000 }, () => { const x = of('long', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.answers === 20 && x.processorMs < 5000, JSON.stringify(x)) })
   test('somebody whose raises are known to be smaller or larger still goes all-in as often', { ...needs, timeout: 300000 }, () => { const x = of('bettors', DATA); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.allin > 100 && x.changed > 1000 && x.same > 1000, JSON.stringify(x)) })
+  test('where nothing was learned, a check that costs nothing says nothing about the hand', { ...needs, timeout: 300000 }, () => { const x = of('unlearned', DATA, '4000'); assert.equal(x.wrong, 0, JSON.stringify(x)); assert.ok(x.withoutPrice > 100 && x.withPrice > 10, JSON.stringify(x)) })
+  test('with other random cards the values differ as much as their errors say, also when the hands of the others hardly fit together', { ...needs, timeout: 600000 }, () => {
+    const x = of('errors', DATA, '80'); assert.deepEqual(x.ways.map((w) => w.oneAfterTheOther), [false, true, true], JSON.stringify(x)); for (const w of x.ways) assert.ok(w.choices > 4 && w.ratio > .7 && w.ratio < 1.15, JSON.stringify(x))
+  })
   test('nothing is read or written beside its place: random hands, rivers and very long betting in a memory-checked build', { ...needs, timeout: 900000 }, () => {
     const out = path.join(dir, 'checked'), c = spawnSync('g++', ['-std=c++20', '-O1', '-g', '-march=x86-64-v2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', path.join(__dirname, 'check541.cpp'), '-o', out, '-lpthread'], { encoding: 'utf8' }); assert.equal(c.status, 0, c.stderr)
     for (const a of [['play', DATA, '6'], ['long', DATA], ['clashes', DATA, '2000']]) { const r = spawnSync(out, a, { encoding: 'utf8', timeout: 600000 }); assert.equal(r.status, 0, a[0] + ': ' + r.stderr.slice(0, 2000)) }

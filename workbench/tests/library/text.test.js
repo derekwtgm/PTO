@@ -2,7 +2,7 @@
 // Hands from texts: the line-by-line form of many poker programs, in six wordings and with everything that can stand in between; what cannot be used is refused
 // with its line and the reason. Hands as texts, as the app's own file and as a table, and all of that read again.
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path')
-const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { FORMS, money } = require('./forms.js'), { play } = require('../core/hands.js')
+const { LIBRARY, folder, Luck, hand, cards, plain, SENTENCE } = require('./helpers.js'), { FORMS, money } = require('./forms.js'), { play } = require('../core/hands.js'), { nobody } = require('../core/numbers.js')
 const T = require(path.join(LIBRARY, 'text.js')), H = require(path.join(LIBRARY, 'hands.js')), { Store } = require(path.join(LIBRARY, 'store.js')), { complete } = require(path.join(LIBRARY, 'walk.js')), { createLibrary } = require(path.join(LIBRARY, 'index.js'))
 
 const read = (text) => [...T.read(text)], one = (text) => { const list = read(text); assert.equal(list.length, 1, JSON.stringify(list.map((x) => x.reason))); assert.ok(list[0].made, 'line ' + list[0].line + ': ' + list[0].reason); return { ...list[0].made.hand, ...list[0].about, line: list[0].line } }
@@ -306,7 +306,7 @@ test('as a text and back: the same hand, for hands of every kind; the same id, a
 })
 
 test('the app\'s own file has everything, and a damaged line costs one hand', async () => {
-  const lib = open(), all = engine(4); for (const { hand: h, decisions, config } of all) lib.hands.put({ ...H.fromHistory({ hand: { ...h, seen: { [h.players[0].seat]: Array(141).fill(3) } }, decisions, config }) })
+  const lib = open(), all = engine(4); for (const { hand: h, decisions, config } of all) lib.hands.put({ ...H.fromHistory({ hand: { ...h, seen: { [h.players[0].seat]: nobody(3) } }, decisions, config }) })
   const a = lib.hands.list().map((h) => h.id).find((id) => lib.hands.get(id).actions.length), review = (h) => ({ version: '5.41', build: 'x', at: 5, seat: h.actions[0].seat, decisions: [{ step: 0, seat: h.actions[0].seat, word: 'mistake', loss: 1.5, lossBB: 1.5, words: 'x' }] })
   lib.hands.change(a, { title: 'Über "=1+1"', note: 'line 1\nline 2 ♥', tags: ['bluff', 'river'], star: true, hero: lib.hands.get(a).actions[0].seat }); lib.hands.change(a, { review: review(lib.hands.get(a)) }); lib.hands.put({ ...all[0].hand, origin: 'import', ref: '99', unit: { factor: 100, sign: '€', grain: 1 }, players: all[0].hand.players.map((p, i) => ({ ...p, name: 'name ' + i, cards: null })) })
   const file = await saved(lib, ''), { text } = file, lines = text.split('\n'), count = lib.hands.count; assert.equal(file.type, 'application/json; charset=utf-8'); assert.equal(JSON.parse(text).hands.length, count); assert.deepEqual([JSON.parse(text).format, JSON.parse(text).version, lines.length], ['eightmax-workbench-hands', 1, count + 3])
