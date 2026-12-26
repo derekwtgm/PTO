@@ -131,28 +131,52 @@ struct Trust { bool on = false; double z = 1.5; int least = 12; };
 /** How often somebody who plays like the learned strategy would ever look so different, at most (1: nothing is proven). */
 inline double chanceOf(const Seen& s) { const double n = s.count(); if (n <= 0) return 1; double all = .5 / n; for (int i = 0; i < WAYS; i++) all += WAY[i].part * expOf(s.proof[i]); return std::min(1., 1 / all); }
 
-constexpr double EXTRA = .02;      // so much room has every hand for what the learned strategy never does with it
+constexpr double EXTRA = .02;      // so much room there is for what the learned strategy never does, see Model::room
 /** What counts of all that, ready for use. */
 struct Model {
-  bool on = false, use[KINDS] = {}; float factor[KINDS][ACTS], loose = .5f, size[2] = { 0, 0 };
+  static constexpr double SOFT = .12, DOUBTED = .5;      // SOFT: how soft the border between his hands is; DOUBTED: so much of z standard errors of a difference is not believed. Both were chosen by measuring how much more probability the model gives to the cards that somebody really holds (gain541 guess)
+  bool on = false, use[KINDS] = {}; float factor[KINDS][ACTS], usual[KINDS][ACTS] = {}, loose = .5f, size[2] = { 0, 0 };      // usual: how often the strategy did each of the four things where he had to decide
   static double looseOf(const Seen& s) { double top = -1e9, all = 0, sum = 0; for (double x : s.cards) top = std::max(top, x); for (int i = 0; i < 5; i++) { const double p = expOf(s.cards[i] - top); all += p; sum += p * i / 4; } return sum / all; }
   /** all: also what is not certain yet (used only to learn from the next decision). */
   static Model of(const Seen& s, const Trust& t, bool all = false) {
     Model m; for (auto& k : m.factor) for (float& x : k) x = 1; if (!t.on && !all) return m; m.loose = float(looseOf(s));
     if (!all && t.z > 0 && chanceOf(s) > beyondOf(t.z)) return m;      // nothing is proven
     for (int k = 0; k < KINDS; k++) {
-      if (!all && s.count(k) < t.least) continue;
-      for (int a = 0; a < ACTS; a++) { const double x = s.shift[k][a], part = all ? std::abs(x) : std::max(0., std::abs(x) - t.z / std::sqrt(s.sure[k][a])); if (part > 0) { m.factor[k][a] = float(expOf(x < 0 ? -part : part)); m.use[k] = m.on = true; } }
+      if (!all && s.count(k) < t.least) continue; double n = 0; for (double x : s.usual[k]) n += x; for (int a = 0; a < ACTS; a++) m.usual[k][a] = n > 0 ? float(s.usual[k][a] / n) : 0;
+      for (int a = 0; a < ACTS; a++) { const double x = s.shift[k][a], part = all ? std::abs(x) : std::max(0., std::abs(x) - DOUBTED * t.z / std::sqrt(s.sure[k][a])); if (part > 0) { m.factor[k][a] = float(expOf(x < 0 ? -part : part)); m.use[k] = m.on = true; } }
     }
     for (int i = 0; i < 2; i++) if (s.raises[i] >= (all ? 1 : std::max(3, t.least / 2))) { const double x = s.larger(i); if (std::abs(x) > (all ? .25 : std::max(.25, .6 * t.z / std::sqrt(s.raises[i])))) { m.size[i] = float(x); m.on = true; } }      // .6: about the usual spread
     return m;
   }
-  /** Changes the shares of one group of hands. With loose = 1 his cards do not matter for what he does beyond the learned strategy, with 0 he does it with the next best hands. */
-  void apply(int kind, int street, int group, uint8_t mask, const int* to, int cap, float* x) const {
-    if (!use[kind]) return; const float r = better(street, group); int ways[ACTS] = {}; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) ways[actOf(a, to[a], cap)]++;
-    const auto near = [](float d) { return float(6.015 * expOf(-6 * double(d))); }; const float high = loose + (1 - loose) * near(r), low = loose + (1 - loose) * near(1 - r); float sum = 0;
-    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const int k = actOf(a, to[a], cap); x[a] = (x[a] + float(EXTRA) * (k == 0 ? low : k == 1 ? 1 : high) / float(ways[k])) * factor[kind][k]; sum += x[a]; }
-    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) x[a] /= sum;
+  /** So much does he do of what the strategy never does here: only what he does more often than usual, and all of it from twice as often on. */
+  float room(int kind, int act) const { return float(EXTRA * std::clamp(log2of(double(factor[kind][act])), 0., 1.)); }
+  /** Of all hands, sorted from the best to the worst, the part k is to stay. How often does the hand at this place (0: the best, 1: the worst) stay? The border between them is soft; the average over all places is exactly k. */
+  static float stays(float place, float k) {
+    static const double END = expOf(1 / SOFT); if (k >= 1) return 1; if (k <= 0) return 0;
+    const double out = expOf((1 - double(k)) / SOFT), at = (END - out) / (out - 1); return float(1 / (1 + expOf(double(place) / SOFT) / at));
+  }
+  /** Changes the shares x of one group of hands from what the learned strategy does to what is expected of him.
+   *  rate: how often the strategy does each of the four things here with all the hands that he can hold; place: which part of these hands is better than this group.
+   *  First: how often does he give up? The factors change the rate of all his hands together. Somebody who gives up more often gives up the weakest of the hands that the strategy goes on with; somebody who gives up less
+   *  often goes on with the next best ones. With loose = 1 his cards do not matter for the difference, and it is the same part of every hand.
+   *  Then: how does he go on? What he does less often than usual he does less often with every hand alike, so it says as much about his hand as before. The hands that he adds go to what he does more often than usual:
+   *  somebody who calls nearly everything still goes all-in with the hands that the strategy does it with. */
+  void apply(int kind, const float* rate, float place, uint8_t mask, const int* to, int cap, float* x) const {
+    if (!use[kind]) return; int ways[ACTS] = {}, of[ACTIONS] = {}; float has[ACTS] = {}, was[ACTS] = {}, is[ACTS] = {}, all = 0, sum = 0;
+    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { of[a] = actOf(a, to[a], cap); ways[of[a]]++; has[of[a]] += x[a]; }
+    for (int k = 0; k < ACTS; k++) if (ways[k]) all += was[k] = rate[k] + room(kind, k); if (!(all > 0)) return;
+    for (int k = 0; k < ACTS; k++) sum += is[k] = (was[k] /= all) * factor[kind][k]; if (!(sum > 0)) return; for (float& y : is) y /= sum;
+    const float went = 1 - was[0], goes = 1 - is[0], whole = 1 - has[0]; float on = whole, added = 0;      // of all his hands: how many the strategy goes on with, how many he does; of this group the same, and what he adds
+    if (ways[0] && goes < went) { const float k = goes / went; on *= loose * k + (1 - loose) * stays(std::min(1.f, place / went), k); }
+    else if (ways[0] && was[0] > 0) { const float k = is[0] / was[0]; added = has[0] * (1 - loose * k - (1 - loose) * stays(std::min(1.f, (1 - place) / was[0]), k)); }
+    float part[ACTS] = {}, grows[ACTS] = {}, joins[ACTS] = {}, left = 0, up = 0, in = 0;
+    for (int k = 1; k < ACTS; k++) if (ways[k]) {
+      const float before = went > 0 ? was[k] / went : 0, now = goes > 0 ? is[k] / goes : 0, own = whole > 1e-6f ? has[k] / whole : before, less = before > 0 ? std::min(1.f, now / before) : 1;
+      part[k] = own * less; left += own - part[k]; up += grows[k] = std::max(0.f, now - before); in += joins[k] = factor[kind][k] > 1 ? std::max(0.f, is[k] - was[k]) : 0;
+    }
+    if (!(in > 0)) for (int k = 1; k < ACTS; k++) if (ways[k]) in += joins[k] = is[k];
+    if (mask & 1) x[0] = 1 - on - added;
+    for (int a = 1; a < ACTIONS; a++) if (mask >> a & 1) { const int k = of[a]; x[a] = (on * (part[k] + (up > 0 ? left * grows[k] / up : 0)) + (in > 0 ? added * joins[k] / in : 0)) * (has[k] > 1e-6f ? x[a] / has[k] : 1.f / float(ways[k])); }
   }
 };
 

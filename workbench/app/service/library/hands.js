@@ -7,8 +7,8 @@ const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS,
 
 const MOST = 20000, FORM = 1              // FORM: raise it when shortOf() or the marks change, then the marks of all hands are found again
 const ORIGINS = ['simulator', 'you', 'import', 'training', 'platform'], WORDS = ['clean', 'small', 'mistake', 'big']
-/** What else is kept of a hand when it is known: where it comes from, what the simulator knew about the players at that time, and whether its text can be meant in more than one way. */
-const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'unit', 'unsure']
+/** What else is kept of a hand when it is known: where it comes from, what the simulator knew about the players at that time and how soon it adjusted, and whether its text can be meant in more than one way. */
+const KEPT = ['source', 'session', 'startedAt', 'endedAt', 'table', 'hand', 'mode', 'seen', 'trust', 'unit', 'unsure']
 const LONG = { title: 120, note: 5000, tag: 40, tags: 20 }, LIMIT = 50, MOST_LISTED = 500
 const LARGEST = 4e6, LEFT_OUT = 5000, SLICE = 10, LOGGED = 5      // bytes of a text; reasons in one answer; milliseconds of reading or writing before other work has its turn; faults of one text that are written into the log
 const FORMS = { text: ['txt', 'text/plain; charset=utf-8'], csv: ['csv', 'text/csv; charset=utf-8'], json: ['json', 'application/json; charset=utf-8'] }

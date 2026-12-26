@@ -81,7 +81,7 @@ const stamp = require('../../tools/tree.js').STAMP
 const values = {
   common: { date: new Date(stamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), build: identity.build, 'solver.build': identity.solver.build },
   report: {
-    'learned.decisions': num(learned.billionDecisions || 0), 'learned.hours': num(learned.hours || 0, 1), 'learned.times': num((learned.billionDecisions || 0) / 25.326), 'learned.megabytes': num(learned.megabytes || 0),
+    'learned.decisions': num(learned.billionDecisions || 0), 'learned.deals': num(learned.millionDeals || 0), 'learned.hours': num(learned.hours || 0, 1), 'learned.times': num((learned.billionDecisions || 0) / 25.326), 'learned.megabytes': num(learned.megabytes || 0),
     'best.541': wins(best('5.41', 2, 25)), 'best.540': wins(best('5.40', 2, 25)), 'best.words': checked['best.words'] || '', 'table.short': compared['table.short'] || '', 'table.versions': compared['table.versions'] || '', 'compare.words': compared['compare.words'] || '', 'layers.words': compared['layers.words'] || '', 'reference.words': compared['reference.words'] || '', 'table.worse': compared['table.worse'] || '',
     'table.plays': plays, 'table.tests': table({ head: ['Test', 'Passed', 'Where'], left: 3, className: 'tests', rows: tests }), 'table.long': its['table.stability.short'] || '', 'table.limits': its['table.stability.limits'] || '', 'long.words': words,
     'table.open': Object.keys(open).length ? table({ head: ['Test', 'What failed, and why it stays open'], left: 2, className: 'tight', rows: Object.entries(open) }) : '<p>No test of this build failed in the end.</p>',

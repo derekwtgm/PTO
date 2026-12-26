@@ -3,30 +3,35 @@
 //   wild     raises every second time          random   fold, call or raise by the dice          shoves  all-in with nearly every second hand
 //   folds    the learned strategy, but gives up far too often when somebody bets               raises  the learned strategy, but raises far too often
 //   big      the learned strategy with bets of twice the usual size                             old     the learned strategy of 5.40 (only for measuring)
+//   waits    all-in with the best 5 of 100 hands, gives up all others (only for measuring)
 #pragma once
 #include "live541.hpp"
 namespace em541 {
 
-enum Style { S_LEARNED, S_CALLS, S_TIGHT, S_WILD, S_RANDOM, S_SHOVES, S_FOLDS, S_RAISES, S_BIG, S_OLD, STYLES };
-inline const char* const STYLE[STYLES] = { "learned", "calls", "tight", "wild", "random", "shoves", "folds", "raises", "big", "old" };
+enum Style { S_LEARNED, S_CALLS, S_TIGHT, S_WILD, S_RANDOM, S_SHOVES, S_FOLDS, S_RAISES, S_BIG, S_OLD, S_WAITS, STYLES };
+inline const char* const STYLE[STYLES] = { "learned", "calls", "tight", "wild", "random", "shoves", "folds", "raises", "big", "old", "waits" };
 inline int styleOf(const std::string& s) { for (int i = 0; i < STYLES; i++) if (s == STYLE[i]) return i; return -1; }
-/** The changed forms of the learned strategy, written as what the opponent model would find out about them. */
-inline Model habitsOf(int style) {
-  Model m; for (auto& k : m.factor) for (float& x : k) x = 1; if (style != S_FOLDS && style != S_RAISES && style != S_BIG) return m; m.on = true; m.loose = .5f;
-  for (int k = 0; k < KINDS; k++) { m.use[k] = style != S_BIG; if (style == S_FOLDS && k != 0 && k != 3) m.factor[k][0] = 5; if (style == S_RAISES) { m.factor[k][2] = 5; m.factor[k][3] = 3; } }
-  if (style == S_BIG) m.size[0] = m.size[1] = 1; return m;
-}
+/** The changed forms of the learned strategy: how many times as often as the strategy they do something with a hand. Half of what the strategy never does with it depends on the cards: the weakest hands give up first, the best raise first. */
+struct Habit {
+  bool on = false; float factor[KINDS][ACTS], size = 0;
+  explicit Habit(int style = 0) { for (auto& k : factor) for (float& x : k) x = 1; on = style == S_FOLDS || style == S_RAISES; if (style == S_BIG) size = 1; for (int k = 0; k < KINDS; k++) { if (style == S_FOLDS && k != 0 && k != 3) factor[k][0] = 5; if (style == S_RAISES) { factor[k][2] = 5; factor[k][3] = 3; } } }
+  void apply(int kind, int street, int group, uint8_t mask, const int* to, int cap, float* x) const {
+    const float r = better(street, group); const auto first = [](float d) { return .5f + .5f * float(6.015 * expOf(-6 * double(d))); }; int ways[ACTS] = {}; float sum = 0; for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) ways[actOf(a, to[a], cap)]++;
+    for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) { const int k = actOf(a, to[a], cap); const float f = factor[kind][k], extra = f > 1 ? float(EXTRA * std::min(1., log2of(double(f)))) * (k == 0 ? first(1 - r) : k == 1 ? 1 : first(r)) / float(ways[k]) : 0; sum += x[a] = (x[a] + extra) * f; }
+    if (sum > 0) for (int a = 0; a < ACTIONS; a++) if (mask >> a & 1) x[a] /= sum;
+  }
+};
 
 struct Move { int act, to; double p; };
 /** The live calculation, but the others play a known style and not what is expected: what their hands and the results really are (up to the number of deals). */
 struct Truth : Live {
-  const int* style; Model habit[SEATS]; const em540::Policy* past = nullptr; std::vector<float> good[3]; std::vector<uint8_t> pastGroup; uint8_t pastForm[3] = {}; Ranker rank[3]; long ranked[3] = { -1, -1, -1 };
-  Truth(const Policy& p, const Tuning& t, const Question& question, const int* styles, const em540::Policy* old = nullptr) : Live(p, t, question), style(styles), past(old) { for (int i = 0; i < SEATS; i++) habit[i] = habitsOf(style[i]); }
+  const int* style; Habit habit[SEATS]; const em540::Policy* past = nullptr; std::vector<float> good[3]; std::vector<uint8_t> pastGroup; uint8_t pastForm[3] = {}; Ranker rank[3]; long ranked[3] = { -1, -1, -1 };
+  Truth(const Policy& p, const Tuning& t, const Question& question, const int* styles, const em540::Policy* old = nullptr) : Live(p, t, question), style(styles), past(old) { for (int i = 0; i < SEATS; i++) habit[i] = Habit(style[i]); }
 
   /** How good a hand is, for the simple styles: before the flop about .84 for ace king, later the share of worse hands. */
   static double goodPre(int k) { const int hi = std::max(k / 13, k % 13), lo = std::min(k / 13, k % 13); return hi == lo ? .62 + hi * .03 : hi * .045 + lo * .025 + (k / 13 > k % 13 ? .04 : 0); }
   static double goodOn(const Board& b, const Ranker& r, int x, int y) { const uint32_t s = b.of(x, y); return 1 - r.better(s) + (b.draw(x, y, s) >= 2 ? .1 : 0); }
-  static bool simple(int s) { return s == S_TIGHT || s == S_SHOVES; }
+  static bool simple(int s) { return s == S_TIGHT || s == S_SHOVES || s == S_WAITS; }
 
   /** The moves of the simple styles (good: strength of the hand). */
   static int moves(int s, const Table& t, double good_, Move* m) {
@@ -34,7 +39,7 @@ struct Truth : Live {
     if (s == S_CALLS) add(CALL, 0, 1);
     else if (s == S_RANDOM) { add(FOLD, 0, 1. / 3); add(CALL, 0, 1. / 3); for (int k = 0; k < 4; k++) add(ALLIN, l.minRaiseTo + t.pot() * k / 2, 1. / 12); }
     else if (s == S_WILD) { add(ALLIN, t.currentBet + t.pot(), .35); add(ALLIN, l.maxRaiseTo, .15); add(CALL, 0, .375); add(FOLD, 0, .125); }
-    else if (s == S_SHOVES) { if (good_ <= (t.street ? .6 : .53)) add(FOLD, 0, 1); else add(ALLIN, l.maxRaiseTo, 1); }
+    else if (s == S_SHOVES || s == S_WAITS) { if (good_ <= (s == S_WAITS ? t.street ? .9 : .8 : t.street ? .6 : .53)) add(FOLD, 0, 1); else add(ALLIN, l.maxRaiseTo, 1); }
     else {      // tight
       const double price = double(l.callAmount) / (t.pot(t.actor) + l.callAmount);
       if (!t.street) { if (good_ > (t.raises > 1 ? .9 : t.raises ? .82 : .70) && l.canRaise) add(ALLIN, 3 * t.currentBet, 1); else if (good_ > .7) add(CALL, 0, 1); else add(FOLD, 0, 1); }
@@ -44,9 +49,9 @@ struct Truth : Live {
   }
   /** The moves of a learned style for one fixed point of the situation and one group of hands. */
   int learnedMoves(int p, const Table& t, int at, int g, Move* m) {
-    const uint8_t mask_ = choices(at); const Options o = options(t, mask_); float x[ACTIONS]; int n = 0; if (!policy.shares(at, g, x)) rule(t, mask_, g, x); const Model& h = habit[p];
+    const uint8_t mask_ = choices(at); const Options o = options(t, mask_); float x[ACTIONS]; int n = 0; if (!policy.shares(at, g, x)) rule(t, mask_, g, x); const Habit& h = habit[p];
     if (h.on) { const Legal l = t.legal(); h.apply(kindOf(t), t.street, g, mask_, o.to, l.canRaise ? highest(t, l) : l.maxRaiseTo, x); }
-    for (int a = 0; a < ACTIONS; a++) if ((mask_ >> a & 1) && x[a] > 0) m[n++] = { a <= CALL ? a : int(ALLIN), a <= CALL ? 0 : h.size[t.street > 0] != 0 ? resized(t, o.to[a], h.size[t.street > 0]) : o.to[a], x[a] };
+    for (int a = 0; a < ACTIONS; a++) if ((mask_ >> a & 1) && x[a] > 0) m[n++] = { a <= CALL ? a : int(ALLIN), a <= CALL ? 0 : h.size != 0 ? resized(t, o.to[a], h.size) : o.to[a], x[a] };
     return n;
   }
   /** The strategy of 5.40, mixed over its fixed points. */
@@ -82,7 +87,8 @@ struct Truth : Live {
   bool replayReally() {
     if (!open(false)) return false; ready();
     for (const auto& step : q.steps) { if (!possible(step)) return false; if (table.actor != q.seat) really(table.actor, step.action, step.to); advance(step); }
-    if (table.over || table.actor != q.seat) return false; thin(); return true;
+    if (table.over || table.actor != q.seat) return false; if (q.n != (table.street ? table.street + 2 : 0)) return fail("board and actions do not match");
+    for (const auto& g : q.given) if (!g.empty()) return fail("hands and a way of playing at once"); thin(); return true;
   }
 
   double goodIn(Deal& d, int street, int p) {

@@ -16,7 +16,7 @@ export const OPPONENTS = {
   random: ['Dice', 'acts by chance'],
   shoves: ['Gambler', 'goes all-in or folds'],
   big: ['Big bets', 'bets twice as much'],
-  folds: ['Timid', 'gives up far too often'],
+  folds: ['Timid', 'gives up a little too often, the solver hardly ever notices it'],
   raises: ['Pushy', 'raises far too often'],
 }
 const has = Object.hasOwn
@@ -81,6 +81,14 @@ export function differences(traits) {
   }).sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
 }
 
+/** From how many percent on the solver is sure enough of a player to adjust to them. */
+const needed = (x) => num(x.needed) === null ? null : Math.ceil(x.needed)
+/** Why the solver does not adjust to a player, although something may stand out; '' when it does. */
+const notYet = (x) => {
+  if (x.used === true || num(x.sure) === null || needed(x) === null) return ''
+  return x.sure < x.needed ? 'The solver is ' + Math.min(Math.floor(x.sure), needed(x) - 1) + '% sure so far that this player plays differently. It adjusts from ' + needed(x) + '% on.' : 'The solver is sure enough that this player plays differently, but it has not seen any habit often enough to use it.'
+}
+
 const HOW = { careful: 'careful', normal: 'normal', quick: 'quick', own: 'your own numbers' }
 
 /** The part "What the solver knows about the players" of one table. It asks the app only while it can be seen, and only when a hand more is known. */
@@ -104,10 +112,10 @@ export class Known {
     this.draw()
   }
   draw() {
-    const d = obj(this.data), hands = num(d.hands) ?? 0, seats = arr(d.seats).map(obj).filter((x) => num(x.seat) !== null), used = seats.filter((x) => x.used === true).length, least = num(d.least)
+    const d = obj(this.data), hands = num(d.hands) ?? 0, seats = arr(d.seats).map(obj).filter((x) => num(x.seat) !== null), used = seats.filter((x) => x.used === true).length, least = num(d.least), from = seats.map(needed).find((x) => x !== null) ?? null
     show(this.problem, this.failed === true); put(this.problem, this.failed ? 'This could not be read. The app tries again after the next hand.' : '')
     put(this.about, !this.data ? '' : !hands ? 'Nothing yet. The solver looks at every finished hand.' : plural(hands, 'finished hand') + (hands === 1 ? ' counts' : ' count') + '. Usual is what the solver has learned to do in the same places. It adjusts to ' + (used ? used === seats.length ? 'all of them' : used + ' of ' + seats.length + ' players' : 'nobody yet')
-      + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it needs at least ' + plural(least, 'decision') + ' of a kind') + '.')
+      + (least === null ? '' : '. The setting is ' + (HOW[this.config.adapt] || 'normal') + ': it ' + (from === null ? '' : 'must be ' + from + '% sure that a player plays differently, and ') + 'needs at least ' + plural(least, 'decision') + ' of a kind') + '.')
     keyed(this.list, seats, (x) => x.seat, () => {
       const name = el('b'), kind = el('span'), count = el('span', { class: 'many' }), note = el('p', { class: 'hint' }), list = el('ul')
       return { node: el('li', {}, el('div', { class: 'who' }, name, kind, count), list, note), name, kind, count, note, list }
@@ -117,7 +125,7 @@ export class Known {
       keyed(v.list, all, (f) => f.key, () => { const sign = icon('adjust', 'adjusted'), text = el('b'), numbers = el('span'), sure = el('span', { class: 'sure' }), sr = el('span', { class: 'sr' }); return { node: el('li', {}, sign, el('span', {}, text, ' ', numbers), sure, sr), text, numbers, sure, sr } },
         (f, { text, numbers, sure, used }) => { put(f.text, text + ':'); put(f.numbers, numbers); put(f.sure, sure); attr(f.node, 'data-used', used); put(f.sr, used ? ', the solver uses this' : '') })
       show(v.list, all.length > 0)
-      const words = [!all.length && (x.used === true ? 'Only small differences, and the solver uses them.' : 'Nothing stands out so far.'), num(x.loose) >= ANY_CARDS && 'What this player does says little about the cards.'].filter(Boolean); put(v.note, words.join(' ')); show(v.note, words.length > 0)
+      const words = [!all.length && (x.used === true ? 'Only small differences, and the solver uses them.' : 'Nothing stands out so far.'), num(x.loose) >= ANY_CARDS && 'What this player does says little about the cards.', notYet(x)].filter(Boolean); put(v.note, words.join(' ')); show(v.note, words.length > 0)
     })
   }
 }

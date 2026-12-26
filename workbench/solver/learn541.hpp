@@ -57,11 +57,11 @@ struct Memory {
   float* where(int64_t piece) const { return cell + piece * UNIT; }
   Block block(int s) { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return { where(v >= 0 ? v : add(s, 0)), s }; }
   /** The same with patience. nothing: a place for one situation, with a copy of what is played there until it has room. What is written there does not count. weight: of this visit. */
-  Block block(int s, float* nothing, float weight, uint64_t& bare) {
+  Block block(int s, float* nothing, float weight, uint64_t& bare, int more = 1) {      // more: so many times as patient
     const int32_t v = at[size_t(s)].load(std::memory_order_acquire); if (v >= 0) return { where(v), s };
-    const int64_t left = most - count.load(std::memory_order_relaxed); const int need = left > most / 2 ? patience : left > most / 4 ? patience * 4 : left > most / 10 ? patience * 16 : patience * 64;
+    const int64_t left = most - count.load(std::memory_order_relaxed); const int need = more * (left > most / 2 ? patience : left > most / 4 ? patience * 4 : left > most / 10 ? patience * 16 : patience * 64);
     if (-1 - v >= need && left > 64 * LARGEST / UNIT) return { where(add(s, weight)), s };
-    int32_t was = v; at[size_t(s)].compare_exchange_strong(was, v - 1); bare++; const Block b(nothing, s); std::memset(nothing, 0, size_t(2 * b.groups * b.wide) * sizeof(float));
+    int32_t was = v; at[size_t(s)].compare_exchange_strong(was, v - 1); bare += more == 1; const Block b(nothing, s); std::memset(nothing, 0, size_t(2 * b.groups * b.wide) * sizeof(float));
     if (const Block y = similar(s, b.mask)) std::memcpy(nothing, y.x, size_t(b.groups * b.wide) * sizeof(float)); return b;
   }
   Block find(int s) const { const int32_t v = at[size_t(s)].load(std::memory_order_acquire); return v >= 0 ? Block{ where(v), s } : Block{}; }
@@ -93,12 +93,13 @@ struct Memory {
     if (turn(FORMS * pots, leads) || turn(parts, two ? TWO_PARTS : MORE_PARTS, two ? RIVER_TWO : RIVER_MORE) || turn(parts / (two ? TWO_PLACES : MORE_PLACES), two ? TWO_PLACES : MORE_PLACES)) return b;
     return b;
   }
-  /** Forgets the situations that were met least, until the memory is no fuller than this, but none that would be shipped (least: see "write" in train541.cpp). Only while nobody learns. */
+  /** Forgets the situations after the flop that were met least, until the memory is no fuller than this, but none that would be shipped (least: see "write" in train541.cpp). Only while nobody learns.
+   *  Before the flop there are few situations, and the rarest of them are the raise wars that wild tables are for (see Learner::wild): they all stay. */
   int64_t tidy(double full = .6, double least = .1) {
     struct One { int32_t from, s; float often; }; std::vector<One> v; for (int s = 0; s < SITUATIONS; s++) if (const int32_t x = at[size_t(s)]; x >= 0) { const Block b(where(x), s); double sum = 0; const float* u = b.used(0); for (int i = 0; i < b.groups * b.wide; i++) sum += u[i]; v.push_back({ x, s, float(sum / b.groups / std::max(minutes, 1e-9)) }); }
-    std::vector<std::pair<float, int>> rare; for (const One& x : v) if (x.often < least) rare.push_back({ x.often, size(x.s) }); std::sort(rare.begin(), rare.end()); int64_t keep = count; float cut = 0; for (const auto& x : rare) { if (double(keep) <= full * double(most)) break; keep -= x.second; cut = x.first; } if (cut <= 0 && double(keep) >= double(count)) return 0;
+    std::vector<std::pair<float, int>> rare; for (const One& x : v) if (x.s >= PRE && x.often < least) rare.push_back({ x.often, size(x.s) }); std::sort(rare.begin(), rare.end()); int64_t keep = count; float cut = 0; for (const auto& x : rare) { if (double(keep) <= full * double(most)) break; keep -= x.second; cut = x.first; } if (cut <= 0 && double(keep) >= double(count)) return 0;
     std::sort(v.begin(), v.end(), [](const One& a, const One& b) { return a.from < b.from; }); int64_t to = 0, gone = 0;
-    for (const One& x : v) { if (x.often <= cut) { at[size_t(x.s)] = -1; gone++; continue; } const int n = size(x.s); if (to != x.from) std::memmove(where(to), where(x.from), bytes(n)); at[size_t(x.s)] = int32_t(to); to += n; }
+    for (const One& x : v) { if (x.s >= PRE && x.often <= cut) { at[size_t(x.s)] = -1; gone++; continue; } const int n = size(x.s); if (to != x.from) std::memmove(where(to), where(x.from), bytes(n)); at[size_t(x.s)] = int32_t(to); to += n; }
     const int64_t old = count, page = int64_t(2) << 20, a = int64_t(bytes(to)), z = int64_t(bytes(old + 1)), up = std::min(z, (a + page - 1) / page * page), down = std::max(up, z / page * page); char* base = reinterpret_cast<char*>(cell);
     std::memset(base + a, 0, size_t(up - a)); if (down > up) madvise(base + up, size_t(down - up), MADV_DONTNEED); std::memset(base + down, 0, size_t(z - down)); count = to; return gone;      // what is free again must be zero
   }
@@ -219,6 +220,11 @@ struct Learner {
   Memory& m; const Boards* boards; const Equity* equity; Rng r; float weight = 1; uint64_t visits = 0;
   uint8_t group[4][SEATS], hole[SEATS][2]; uint32_t score[SEATS]; uint64_t dealt = 0; const uint8_t *form, *card; uint64_t blur[SEATS][4]; int board = 0;
   uint64_t luck = 0;      // the others: one number for each player, round and number of raises, so that all choices that are compared meet the same luck
+  /** How often each player does something at random. Usually once in a hundred decisions. At a wild table it is up to seven of ten before the flop: there the answers to raise wars with several players are learned, which hardly ever come up
+   *  when everybody plays well. What happens at such a table counts only WILD as much as elsewhere. So it says what to do where nothing else is known, and changes next to nothing where the usual play leads. */
+  static constexpr float WILD = .05f; float slip[SEATS] = { .01f, .01f, .01f, .01f, .01f, .01f, .01f, .01f }; bool wild = false;
+  void tame() { wild = false; for (float& x : slip) x = .01f; }
+  void unleash() { static constexpr float RATE[4] = { .01f, .15f, .4f, .7f }; wild = true; for (float& x : slip) x = RATE[r.below(4)]; }
   const Setup* setup = nullptr; Risk risk; double rate[SEATS], before[SEATS]; bool money = false;
   std::unique_ptr<float[]> nothing{ new float[Memory::LARGEST + 8] }; uint64_t bare = 0;                           // see Memory::block; bare: visits to situations without room
   std::vector<Hands> set{ size_t(SEATS) }; alignas(64) float likely[SEATS][HANDS];                                  // hands of each player, and how likely each is after what he has done so far (sum 1)
@@ -261,18 +267,18 @@ struct Learner {
         rule->shares(t, board, set[size_t(p)], z, o, sig); float y = float(z >> 40) * 0x1p-24f; for (int k = 0; k < ACTIONS; k++) if ((o.mask >> k & 1) && sig[k][0] > 0) { a = k; if (y < sig[k][0]) break; y -= sig[k][0]; }
         to = o.to[a];
       } else {
-        const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare); o = onlyAllIn ? allIn(t) : options(t, block.mask); if (o.mask & ~block.mask) fail("this small game needs a choice that the situation does not have"); const uint8_t* g = set[size_t(p)].group[q]; visits += HANDS;
+        const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare, wild ? 4 : 1); o = onlyAllIn ? allIn(t) : options(t, block.mask); if (o.mask & ~block.mask) fail("this small game needs a choice that the situation does not have"); const uint8_t* g = set[size_t(p)].group[q]; visits += HANDS;
         shares(block, g, o.mask, sig, nullptr, 0); const Lanes w = none + weight; add(block, block.used(0), g, [&](int k, int i) { return o.mask >> k & 1 ? lanes(&sig[k][i]) * lanes(mine + i) * w : none; });
         float y = float(z >> 40) * 0x1p-24f; for (int k = 0; k < ACTIONS; k++) if ((o.mask >> k & 1) && sig[k][0] > 0) { a = k; if (y < sig[k][0]) break; y -= sig[k][0]; }
-        slips = onlyAllIn ? 0.f : .01f; if (!onlyAllIn && int((z & 0xfffff) * 200 >> 20) < 2) do a = r.below(ACTIONS); while (!(o.mask >> a & 1));                       // rare slips, so that the answers to unusual play are learned too
-        if (a > CALL) to = a == ALLIN ? o.to[a] : otherSize(t, o.to[a], float(z >> 20 & 0xfffff) * 0x1p-20f);
+        slips = onlyAllIn ? 0.f : q ? std::min(slip[p], .05f) : slip[p]; const bool slip_ = float(z & 0xfffff) * 0x1p-20f < slips; if (slip_) { uint64_t y = z; do { y = Rng::mix(y); a = int(y % ACTIONS); } while (!(o.mask >> a & 1)); }      // so that the answers to unusual play are learned too
+        if (a > CALL) { const float u = float(z >> 20 & 0xfffff) * 0x1p-20f; to = a == ALLIN ? o.to[a] : slip_ && wild ? wildSize(t, o.to[a], u) : otherSize(t, o.to[a], u); }
       }
       const bool strange = odd || (a > CALL && to != o.to[a]); Table u = t; u.act(a, to); if (a == FOLD) return walk(u, me, reach, out, strange, q);
       std::memcpy(saved, mine, sizeof saved); const float base = slips / float(bits(o.mask)); float sum = 0; for (int i = 0; i < HANDS; i++) { mine[i] = saved[i] * ((1 - slips) * sig[a][i] + base); sum += mine[i]; }
       if (sum > 0) { sum = 1 / sum; for (int i = 0; i < HANDS; i++) mine[i] *= sum; } else { std::memset(mine, 0, sizeof saved); mine[0] = 1; }
       walk(u, me, reach, out, strange, q); std::memcpy(mine, saved, sizeof saved); return;
     }
-    const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare); const uint8_t* const mine = set[size_t(me)].group[q];
+    const Block block = m.block(here(t).pick(blur[p][q]), nothing.get(), weight, bare, wild ? 4 : 1); const uint8_t* const mine = set[size_t(me)].group[q];
     const Options o = onlyAllIn ? allIn(t) : options(t, block.mask); visits += HANDS; alignas(64) float v[8][HANDS]; Lanes hope[ACTIONS] = {}; shares(block, mine, o.mask, sig, hope, -60 * weight);
     // What the shares are averages of is noted when somebody else learns. But with two players left the answer to something odd is only met by the one who learns.
     if (odd && !rule) { const Lanes w = none + weight / HANDS; add(block, block.used(0), mine, [&](int a, int i) { return o.mask >> a & 1 ? lanes(&sig[a][i]) * lanes(reach + i) * w : none; }); }
@@ -296,6 +302,12 @@ struct Learner {
     if (chance < .98f) x = int((t.currentBet + (to - t.currentBet) * .7 * std::pow(3.2, (chance - .8) / .18)) / unit + .5) * unit;
     else { const double low = std::max(1, l.minRaiseTo - t.currentBet), high = std::max<double>(low, l.maxRaiseTo - t.currentBet); x = int((t.currentBet + low * std::pow(high / low, (chance - .98) / .02)) / unit + .5) * unit; }
     return std::min(l.maxRaiseTo, std::max(l.minRaiseTo, x));
+  }
+
+  /** The raise of somebody who plays at random: this size, the smallest possible one, or any. */
+  static int wildSize(const Table& t, int to, float chance) {
+    if (chance < .35f) return to; const Legal l = t.legal(); if (chance < .6f) return l.minRaiseTo; const int unit = std::max(1, t.bb / 20); const double low = std::max(1, l.minRaiseTo - t.currentBet), high = std::max<double>(low, l.maxRaiseTo - t.currentBet);
+    return std::min(l.maxRaiseTo, std::max(l.minRaiseTo, int((t.currentBet + low * std::pow(high / low, (chance - .6) / .4)) / unit + .5) * unit));
   }
 
   // ---------------------------------------------------------------- the end of a hand

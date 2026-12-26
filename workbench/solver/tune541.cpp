@@ -19,8 +19,9 @@ static bool load(const char* name, File& f) {
   while (std::fscanf(in, " %c", &tag) == 1) {
     if (tag == 'N') { long n; if (std::fscanf(in, "%ld", &n) != 1) return false; f.hands += double(n); base += top + 1; top = 0; continue; }
     Row r; int met, adapted, prize, plain; size_t m; if (tag != 'D' || std::fscanf(in, "%ld %d %d %d %d %d %d %d %lf %lf %zu", &r.hand, &r.w.street, &r.kind, &r.live, &met, &adapted, &prize, &plain, &r.w.pot, &r.w.bb, &m) != 11 || m > 64) return false;
-    top = std::max(top, r.hand); r.hand += base; r.w.met = met; r.w.adapted = adapted; r.w.prize = prize; r.w.plain = plain; r.w.unit = 1; r.c.resize(m); r.plain.resize(m); r.truth.resize(m); r.share.resize(m);
-    for (size_t k = 0; k < m; k++) { Choice& c = r.c[k]; int also, leads, share; if (std::fscanf(in, "%d %d %f %d %d %d %f %lf %lf %d %f", &c.act, &c.to, &r.plain[k], &c.kin, &also, &leads, &c.learned, &c.value, &c.noise, &share, &r.truth[k]) != 11) return false; c.also = also; c.leads = leads; r.share[k] = float(share) / 1000; }
+    top = std::max(top, r.hand); r.hand += base; r.w.met = met; r.w.adapted = adapted; r.w.prize = prize; r.w.plain = plain; r.w.unit = r.w.bb / 100; r.w.pot /= r.w.unit; r.w.bb = 100; r.c.resize(m); r.plain.resize(m); r.truth.resize(m); r.share.resize(m);
+    for (size_t k = 0; k < m; k++) { Choice& c = r.c[k]; int also, leads, share; if (std::fscanf(in, "%d %d %f %d %d %d %f %lf %lf %d %f %lf %f", &c.act, &c.to, &r.plain[k], &c.kin, &also, &leads, &c.learned, &c.value, &c.noise, &share, &r.truth[k], &c.use, &c.mine) != 13) return false; c.also = also & 1; c.fresh = also >> 1 & 1; c.known = also >> 2 & 1; c.leads = leads; r.share[k] = float(share) / 1000; }
+    r.w.sure = r.kind == 1; r.w.raises = 0; for (size_t k = 0; k < m; k++) { if (r.c[k].act == ALLIN) r.w.raises += double(r.plain[k]); else if (r.c[k].act == FOLD) r.w.bet = r.w.street > 0; }
     double most = -1e30, plain_ = 0; for (size_t k = 0; k < m; k++) { most = std::max(most, double(r.truth[k])); plain_ += double(r.plain[k]) * r.truth[k]; } f.best += most - plain_; f.rows.push_back(std::move(r));
   }
   std::fclose(in); if (f.hands > 0) f.best /= f.hands; return f.hands > 0;
@@ -28,12 +29,12 @@ static bool load(const char* name, File& f) {
 static Result count(const File& f, const Tuning& u) {
   std::map<long, double> hand; Result out; std::vector<double> x;
   for (const Row& r : f.rows) {
-    double g = 0; if (r.kind == 3) for (size_t k = 0; k < r.c.size(); k++) g += (r.share[k] - r.plain[k]) * r.truth[k]; else { std::vector<Choice> c = r.c; Live::weigh(u, r.w, c, x); for (size_t k = 0; k < c.size(); k++) g += (x[k] - r.plain[k]) * r.truth[k]; }
+    double g = 0; if (r.kind == 3) for (size_t k = 0; k < r.c.size(); k++) g += (r.share[k] - r.plain[k]) * r.truth[k]; else { std::vector<Choice> c = r.c; for (size_t k = 0; k < c.size(); k++) { c[k].share = int(k); g -= double(r.plain[k]) * r.truth[k]; } Live::usual(u, r.w, c); Live::weigh(u, r.w, c, x); for (size_t k = 0; k < c.size(); k++) g += x[k] * r.truth[size_t(c[k].share)]; }
     hand[r.hand] += g; out.street[r.w.street] += g; out.kind[r.kind] += g;
   }
   double s = 0, q = 0; for (const auto& h : hand) { s += h.second; q += h.second * h.second; } out.mean = s / f.hands; out.error = std::sqrt(std::max(0., q / f.hands - out.mean * out.mean) / f.hands); for (int i = 0; i < 4; i++) { out.street[i] /= f.hands; out.kind[i] /= f.hands; } return out;
 }
-static std::map<std::string, double*> names(Tuning& u) { return { { "calm", &u.calm }, { "small", &u.small }, { "noise", &u.noise }, { "floor", &u.floor }, { "least", &u.least }, { "early", &u.early }, { "prized", &u.prized }, { "adapted", &u.adapted }, { "unmet", &u.unmet } }; }
+static std::map<std::string, double*> names(Tuning& u) { return { { "calm", &u.calm }, { "small", &u.small }, { "noise", &u.noise }, { "floor", &u.floor }, { "least", &u.least }, { "early", &u.early }, { "prized", &u.prized }, { "adapted", &u.adapted }, { "unmet", &u.unmet }, { "seldom", &u.seldom }, { "much", &u.much }, { "bluff", &u.bluff } }; }
 static void print(const std::vector<File>& all, const std::vector<std::pair<std::string, Tuning>>& list) {
   for (const File& f : all) {
     std::printf("%-34s %8.0f hands, best possible %+8.1f\n", f.name.c_str(), f.hands, f.best);

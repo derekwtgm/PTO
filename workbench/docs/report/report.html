@@ -41,13 +41,13 @@
 
     <tr class="head"><td colspan="3">2. Wider and more exact strategy: before the flop</td></tr>
     <tr><td>Stacks from 1 to more than 200 big blinds</td><td class="done">Done</td><td>1 to 300, learned at 19 depths. In between, the two nearest are mixed.</td></tr>
-    <tr><td>More sizes to open, 3-bet, 4-bet, 5-bet</td><td class="done">Done</td><td>Learned: three sizes to open, two for each of the next two raises, one after that, and all-in. At the table more sizes are valued.</td></tr>
+    <tr><td>More sizes to open, 3-bet, 4-bet, 5-bet</td><td class="done">Done</td><td>Learned: three sizes to open, two for each of the next two raises, one after that, and all-in. The others may raise to any amount, and the study library gives a value for any size you ask for. The solver itself raises only to learned sizes there, because with others it did worse.</td></tr>
     <tr><td>Limped pots, squeezes, raises against limpers, defence of the blinds</td><td class="done">Done</td><td>Who has called, who has raised, how much, and who still acts are all part of the situation.</td></tr>
     <tr><td>Different stacks, weighted ranges</td><td class="done">Done</td><td>Different stacks also in the learning. Own weights for what somebody holds: in the study library.</td></tr>
-    <tr><td>Every position checked, also the big blind</td><td class="done">Done</td><td>Tables of 2, 3, 6 and 8 players, 3 to 300 big blinds: no contradiction.</td></tr>
+    <tr><td>Every position checked, also the big blind</td><td class="done">Done</td><td>Tables of 2, 3, 6 and 8 players, 3 to 300 big blinds, and the big blind against raises to 2.5 to 20 big blinds: no contradiction.</td></tr>
 
     <tr class="head"><td colspan="3">2. After the flop</td></tr>
-    <tr><td>Bets of 20 to 200 % of the pot and all-in</td><td class="done">Done</td><td>All eleven are valued at the table where the rules allow them. Learned beforehand are a third, three quarters and one and a half of the pot, and all-in.</td></tr>
+    <tr><td>Bets of 20 to 200 % of the pot and all-in</td><td class="done">Done</td><td>All eleven are valued at the table, for bets and for raises, where the rules allow them. Learned beforehand are a third, three quarters and one and a half of the pot, and all-in. Huge bets that the solver practically never makes with a hand are left out: their value can only be guessed.</td></tr>
     <tr><td>Up to six players in a pot</td><td class="check">Partly</td><td>Up to eight work. With three and more players the learned strategy is coarser, and no method can prove that it is good.</td></tr>
     <tr><td>Check-raises, raises again, large bets, planning ahead</td><td class="done">Done</td><td>One strategy was learned over all four streets. On the river between two players the rest of the hand is solved.</td></tr>
     <tr><td>Hand groups, boards, blockers, chances</td><td class="done">Done</td><td>Hands count with what they can still become on all boards to come. Blockers count exactly on the river, and as a group of their own while learning.</td></tr>
@@ -60,7 +60,7 @@
     <tr><td>Ante from everybody, or from the big blind</td><td class="done">Done</td><td>Both, or none.</td></tr>
 
     <tr class="head"><td colspan="3">2. Learning</td></tr>
-    <tr><td>Much more than 5.40, saved states, going on later</td><td class="done">Done</td><td>5.40 learned from 548 million deals, but a deal now teaches 64 hands of every player at once. So decisions are compared: 25 billion then, [[learned.decisions]] billion now.</td></tr>
+    <tr><td>Much more than 5.40, saved states, going on later</td><td class="done">Done</td><td>5.40 learned from 548 million deals. 5.41 was dealt fewer, [[learned.deals]] million, but each of them now teaches 64 hands of every player at once. So decisions are the fair measure: 25 billion then, [[learned.decisions]] billion now.</td></tr>
     <tr><td>Quality measured while it learned, against fixed opponents and known solutions</td><td class="done">Done</td><td>In the validation report. What got worse is told in section 3.</td></tr>
     <tr><td>No claim of perfect play without proof</td><td class="done">Done</td><td>Nothing here or in the app claims it.</td></tr>
 
@@ -125,7 +125,12 @@
     <li><b>More learning did not help.</b> After 45 minutes, the best opponent that a search could find won 69 big blinds per 100 hands against the new strategy. After 105 minutes it was still 68. One way of playing had been shared by stacks that are too different. Now 19 stack sizes from 1 to 300 big blinds are kept apart, and the learning began again from zero.</li>
     <li><b>Real Windows showed what Linux and Wine had not.</b> In the first round one river question took 13 to 17 seconds and got a wrong answer, because two players who had folded still counted as opponents. Only 99.84 % of the answers came in time. The uninstaller also cut off long folder names. After the corrections the second round passed completely.</li>
     <li><b>Known habits had no effect.</b> "This player calls everything" changed none of the values of 5.41, because one line of the program had slipped into a comment. A new test found it.</li>
-    <li><b>Independent checks.</b> Separate AI reviewers, who had not written the code, went through the learning, the calculation at the table, the study library and the service with programs of their own. The faults they could show are corrected, with tests. Some of them: careless answers on the river after unusual bets; cards of players who had folded were taken as unknown; one odd hand in a text ended the whole import; the review called clear mistakes "can be chance".</li>
+    <li><b>The calculation was worse than the learned strategy.</b> It could choose raises that the strategy never makes itself, up to all-ins for thirty times the pot. How others answer them had been learned only from rare slips, so they looked far better than they are. Before the flop they cost about 7 big blinds per 100 hands against the learned strategy of 5.40. Now others are expected to answer such a raise as strictly as its price demands, and the solver leaves out raises whose value can only be guessed, unless it knows how somebody plays.</li>
+    <li><b>The larger the raise, the more all-ins against it.</b> Against a raise to 20 big blinds the big blind went all-in with three quarters of all hands. Now it folds more the larger the raise is, at every stack size that was checked, and the validation tests that.</li>
+    <li><b>The adjusting went the wrong way for players who only call.</b> The more somebody had called, the weaker the solver took the first all-in of this player, and it called with nearly anything. Now a rare all-in stays as strong as it is.</li>
+    <li><b>Choices that lose for certain.</b> Before the flop the solver tolerated large differences, because its values there are estimates. It did so even where the value was exact, and called an all-in with king and nine that it knew would lose. Corrected.</li>
+    <li><b>Aces were thrown away.</b> After two or three all-ins before the flop, the learned strategy itself folded two aces in up to 47 of 100 cases when prizes counted, because such hands hardly ever came up while it learned. Now one deal of eight is learned at a table with wild players, and a check looks at it.</li>
+    <li><b>Independent checks.</b> Separate AI reviewers, who had not written the code, went through the learning, the calculation at the table, the study library and the service with programs of their own. The faults they could show are corrected, with tests. Besides the points above: careless answers on the river after unusual bets; cards of players who had folded were taken as unknown; one odd hand in a text ended the whole import; the review called clear mistakes "can be chance".</li>
   </ul>
 </section>
 
@@ -147,6 +152,8 @@
   <h2>Remaining limits</h2>
   <ul>
     <li><b>The solver</b> is measured, not proven. It puts similar hands and situations together, and that alone leaves mistakes that more learning does not remove. With three and more players nobody has a proof.</li>
+    <li><b>It likes to just call</b> the big blind when it is the first to play a hand, where most strong players raise. What that costs is not known on its own; it is part of the numbers in section 3.</li>
+    <li><b>Somebody who only gives up a little too often</b> is hardly ever noticed within 300 hands. The solver then plays its usual strategy against such a player.</li>
     <li><b>Never tested on your PC:</b> Windows 11, the SmartScreen message, the RTX 4060 Ti, a 4K display, 24 processor cores.</li>
     <li><b>The bot interface</b> (Open Poker, virtual chips) was never connected to the real service. [[platform.words]]</li>
     <li><b>Reading and clicking other windows is not built.</b> A program that reads any poker window, asks a solver and clicks the answer is a poker bot. It cannot tell whether people sit at the other seats or whether real money is at stake. In its place there are the simulator and the interface to a platform that offers one for bots.</li>
@@ -162,6 +169,7 @@
   <ol class="steps">
     <li><b>Confirm 6.14 on your PC</b> with the steps above and correct what they show. Nothing else should come first.</li>
     <li><b>Flop and turn between two players solved at the table</b>, as the river is now. That is where the learned strategy is coarsest compared with what your PC could calculate, and it would replace the last work of 5.39.</li>
+    <li><b>Learn large raises before the flop as real choices.</b> While 5.41 learned, a raise to 7 or 12 big blinds came up only as a slip, so its hands are not better than those of a small one. The calculation at the table makes up for it; learning it would be better.</li>
     <li><b>Let it learn on.</b> The saved states go on where they ended. The validation report shows where more learning still helped.</li>
     <li><b>Finer pots with three and more players</b>, and who raised before the flop kept apart on turn and river.</li>
     <li><b>Verify the bot interface</b> with a key of your own from Open Poker, one table, watched. Only then can the label "not verified" go.</li>

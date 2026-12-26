@@ -36,12 +36,15 @@ test('no mistake is claimed within the chance error of the calculation', () => {
   // without the error of the difference, that of the two values counts: 12 and 9 give 15
   const old = (loss) => { const a = answer(loss); for (const x of a.choices) delete x.noise; const j = judge({ answer: a, ...small }); return [j.word, j.sure, j.noise] }
   assert.deepEqual([old(30), old(30.1), old(45), old(45.1)], [['best', null, 0.15], ['small', 'likely', 0.15], ['small', 'likely', 0.15], ['small', 'sure', 0.15]])
+  // how the others answer a raise that the solver never makes itself is only estimated, so nothing is clear about it
+  const rare = (loss) => { const a = answer(loss); Object.assign(a.choices[2], { also: true, rare: true }); return judge({ answer: a, ...small }) }, care = 'The solver never makes this raise itself and only estimates how the others would answer it, so take this with care.'
+  assert.deepEqual([rare(300).word, rare(300).sure, rare(-20).word], ['big', 'likely', 'best']); assert.equal(rare(300).words, 'Big mistake: calling is worth about 3.0 BB more. This is likely, but not certain. ' + care); assert.equal(rare(-20).words, 'Good: no other choice is worth more. ' + care)
   // the best one can be a size that was only asked for: its own error against the best choice of the solver counts too
   const asked = answer(30, { noise: 9 }); asked.choices.push({ type: 'raise', amount: 900, value: 1010, se: 20, noise: 12, share: 0, learned: 0, also: true }); assert.equal(judge({ answer: asked, ...small }).noise, 0.15)
-  // exact: nothing by chance. On a solved river the solver tells how far each difference is from settled
+  // exact: nothing by chance. On a solved river the solver tells how far each difference is from settled; it is not followed to its very end, and there large errors are more frequent than chance makes them: clear only from five times the error on
   assert.equal(judge({ answer: answer(30, { method: 'exact', noise: 99 }), ...small }).noise, 0)
   const solved = (loss) => { const j = judge({ answer: answer(loss, { method: 'solved', gap: 0.004, noise: 100 }), ...large }); return [j.word, j.sure, j.noise] }
-  assert.deepEqual([solved(200), solved(201), solved(301)], [['best', null, 1], ['small', 'likely', 1], ['small', 'sure', 1]])
+  assert.deepEqual([solved(200), solved(201), solved(500), solved(501)], [['best', null, 1], ['small', 'likely', 1], ['mistake', 'likely', 1], ['mistake', 'sure', 1]])
 })
 
 test('the score falls with the loss, and only that of a good decision is 100', () => {

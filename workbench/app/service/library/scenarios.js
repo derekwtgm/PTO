@@ -78,6 +78,9 @@ function factsOf(p) {
   return { ...out, suits: ['one', 'two', 'three'][new Set(flop.map((c) => c & 3)).size - 1], high: high === 12 ? 'A' : high === 11 ? 'K' : high === 10 ? 'Q' : high >= 8 ? 'JT' : 'low',
     form: ranks.length < 3 ? ['pair'] : high - ranks[0] <= 4 || (high === 12 && ranks[1] <= 3) ? ['connected'] : [], hand: cards && handOf(cards, board), draw: draws ? draws.length ? draws : ['none'] : [] }
 }
+const RAISES = { unopened: [0, 0], limped: [0, 0], raised: [1, 1], '3bet': [2, 2], '4bet': [3, 3], '5bet': [4, 400] }
+/** [least, most] raises before the flop in the chosen kinds of pot, null when any will do. The solver then looks for them itself: a decision after four raises comes up once in one or two thousand. */
+const raisesOf = ({ pot }) => pot ? [Math.min(...pot.map((x) => RAISES[x][0])), Math.max(...pot.map((x) => RAISES[x][1]))] : null
 /** Does a decision with these names fit? */
 const fits = (filters, facts) => Object.entries(filters).every(([name, values]) => [].concat(facts[name]).some((x) => values.includes(x)))
 
@@ -227,4 +230,4 @@ function create(ctx) {
   return { routes, get, wanted }
 }
 
-module.exports = { create, check, factsOf, beforeFlop, fits, tableOf, placesOf, fromHand, isBlind, depthOf, READY, CHOICES, FILTERS, STYLES, nameOf }
+module.exports = { create, check, factsOf, beforeFlop, fits, raisesOf, tableOf, placesOf, fromHand, isBlind, depthOf, READY, CHOICES, FILTERS, STYLES, nameOf }

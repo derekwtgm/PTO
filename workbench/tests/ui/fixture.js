@@ -144,7 +144,8 @@ class SimTable {
         const unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
         return [name, { did, usual, z, counts: strange && Math.abs(z) > trust.z && decisions >= trust.least }]
       }))
-      return { seat, position: this.positions[seat] || null, hands, decisions, loose: { wild: 0.92, random: 0.95 }[style] ?? 0.48, used: Object.values(traits).some((x) => x.counts), traits }
+      const used = Object.values(traits).some((x) => x.counts), needed = { 2.5: 98.8, 1.5: 86.6, 0.75: 54.7 }[trust.z] ?? 86.6
+      return { seat, position: this.positions[seat] || null, hands, decisions, loose: { wild: 0.92, random: 0.95 }[style] ?? 0.48, used, sure: used ? 99.9 : one(needed * (strange ? decisions / (decisions + 20) : 0.1)), needed, traits }
     }) }
   }
 

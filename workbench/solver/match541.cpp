@@ -5,6 +5,8 @@
 //        learned  the learned strategy of 5.41 alone
 //        live540, learned540   the same of 5.40 (OLD=<live540.dat>)        old   5.39
 //        calls, tight, wild, random, shoves   simple players, the same as in match540.cpp
+//        every    like live, but it also takes raises that the learned strategy hardly ever makes (Live::rare)
+//        other    like live, but with the numbers in OTHER="early=5 much=9" (names as in Tuning)
 // The cards are those of match540.cpp with the same seed. Every deal is played twice with the same cards; the second time the two kinds have exchanged their seats, so most luck cancels out.
 // The chips at the start are the same for all players. Result: big blinds won by kind A per 100 hands of one player, +- 1.96 standard errors.
 // SESSION=300: after so many deals (each played twice) new players sit down, about whom nothing is known.
@@ -33,19 +35,19 @@ int liveScore538(const int* board, int a, int b) { em540::Board x; uint8_t c[5];
 #endif
 using namespace em541;
 
-enum Kind { LIVE, ADAPT, LEARNED, LIVE540, LEARNED540, OLD, CALLS, TIGHT, WILD, RANDOM, SHOVES, KINDS_ };
-static int kindOf(const std::string& s) { static const char* n[] = { "live", "adapt", "learned", "live540", "learned540", "old", "calls", "tight", "wild", "random", "shoves" }; for (int i = 0; i < KINDS_; i++) if (s == n[i]) return i; return -1; }
+enum Kind { LIVE, ADAPT, LEARNED, LIVE540, LEARNED540, OLD, CALLS, TIGHT, WILD, RANDOM, SHOVES, EVERY_SIZE, OTHER, KINDS_ };
+static int kindOf(const std::string& s) { static const char* n[] = { "live", "adapt", "learned", "live540", "learned540", "old", "calls", "tight", "wild", "random", "shoves", "every", "other" }; for (int i = 0; i < KINDS_; i++) if (s == n[i]) return i; return -1; }
 
 struct Stats { double hands = 0, plays = 0, raises = 0, allin = 0, shown = 0, decisions = 0, ms = 0, slow = 0, sum = 0, square = 0, deals = 0, extended = 0, unknown = 0, adapted = 0, part[4] = {}, partSquare[4] = {}, partDeals[4] = {}; };
 constexpr int FIELDS = sizeof(Stats) / sizeof(double); static const int MARK[4] = { 30, 100, 300, 1 << 30 };
 
 struct Match {
-  Policy policy; em540::Policy past; em540::Strategy strategy{ past }; Stats stats[2]; Tuning tuning; Trust trust; double prize[SEATS] = {}; bool money = false; Seen seen[2][SEATS];
+  Policy policy; em540::Policy past; em540::Strategy strategy{ past }; Stats stats[2]; Tuning tuning, other; Trust trust; double prize[SEATS] = {}; bool money = false; Seen seen[2][SEATS];
 
   void choose(const Question& q, const Table& t, int kind, Rng& r, Stats& s, int& action, int& to) {
     const Legal l = t.legal(); const auto say = [&](int a, int x) { action = a; to = a == 2 ? x : 0; };
-    if (kind <= LEARNED) {
-      Tuning u = tuning; if (kind == LEARNED) { u.solve = u.play = u.exact = u.sizes = false; u.floor = 1e-9; }
+    if (kind <= LEARNED || kind >= EVERY_SIZE) {
+      Tuning u = tuning; if (kind == LEARNED) { u.solve = u.play = u.exact = false; u.sizes = 0; u.floor = 1e-9; } if (kind == EVERY_SIZE) u.sizes = 2; if (kind == OTHER) u = other;
       Question x = q; if (kind != ADAPT) { x.trust.on = false; for (bool& k : x.known) k = false; }
       Live g(policy, u, x); if (!g.replay()) { std::fprintf(stderr, "refused: %s\n", g.wrong); std::exit(1); }
       const Answer a = g.decide(); const Choice& c = a.choices[size_t(a.chosen)]; s.decisions++; s.ms += a.ms; s.slow = std::max(s.slow, a.ms); s.extended += a.method[0] != 'l'; s.unknown += !a.met; bool any = false; for (bool k : a.adapted) any |= k; s.adapted += any;
@@ -124,8 +126,10 @@ int main(int n, char** a) {
   if (seats < 2 || seats > 8 || kinds[0] < 0 || kinds[1] < 0) return 2;
   for (int k : kinds) if (k == LIVE540 || k == LEARNED540) { const char* o = std::getenv("OLD"); if (!m.past.data && (!o || !m.past.open(o))) { std::fprintf(stderr, "OLD=<live540.dat>\n"); return 2; } em540::flops(); }
   Stakes k; const std::string ante = a[5]; k.ante = ante == "each" ? 10 : ante == "big" ? 100 : 0; k.bigBlindAnte = ante == "big"; int chips[SEATS] = {}; for (int i = 0; i < seats; i++) chips[i] = int(std::atof(a[4]) * 100);
-  const auto set = [](const char* name, double& x) { if (const char* e = std::getenv(name)) x = std::atof(e); }; Tuning& u = m.tuning;
-  set("CALM", u.calm); set("NOISE", u.noise); set("DOUBT", u.doubt); set("LEAST", u.least); set("FLOOR", u.floor); set("SMALL", u.small); set("EARLY", u.early); set("PRIZED", u.prized); set("ADAPTED", u.adapted); set("UNMET", u.unmet); set("HABIT", u.habit); set("WORK", u.work);
+  const std::vector<std::pair<std::string, double Tuning::*>> names{ { "calm", &Tuning::calm }, { "noise", &Tuning::noise }, { "doubt", &Tuning::doubt }, { "least", &Tuning::least }, { "floor", &Tuning::floor }, { "small", &Tuning::small }, { "early", &Tuning::early }, { "prized", &Tuning::prized },
+    { "adapted", &Tuning::adapted }, { "unmet", &Tuning::unmet }, { "seldom", &Tuning::seldom }, { "much", &Tuning::much }, { "bluff", &Tuning::bluff }, { "habit", &Tuning::habit }, { "work", &Tuning::work } };
+  for (const auto& x : names) { std::string big = x.first; for (char& c : big) c = char(std::toupper(c)); if (const char* e = std::getenv(big.c_str())) m.tuning.*x.second = std::atof(e); } m.other = m.tuning;
+  if (const char* e = std::getenv("OTHER")) { std::istringstream in(e); std::string w; while (in >> w) { const size_t cut = w.find('='); bool known = false; for (const auto& x : names) if (cut != std::string::npos && x.first == w.substr(0, cut)) { m.other.*x.second = std::atof(w.c_str() + cut + 1); known = true; } if (!known) { std::fprintf(stderr, "unknown: %s\n", w.c_str()); return 2; } } }
   if (const char* e = std::getenv("ADAPT")) std::sscanf(e, "%lf %d", &m.trust.z, &m.trust.least);
   if (const char* e = std::getenv("PRIZES")) { std::istringstream in(e); for (int i = 0; i < SEATS && in >> m.prize[i]; i++) m.money = true; }
   const int session = std::getenv("SESSION") ? std::max(1, std::atoi(std::getenv("SESSION"))) : 300; const bool watch = kinds[0] == ADAPT || kinds[1] == ADAPT;

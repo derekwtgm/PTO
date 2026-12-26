@@ -60,6 +60,9 @@ test('the names of a decision: thousands of decisions of played hands, found in 
     const p = spot.play(spot.fromHand(hand, step)), facts = S.factsOf(p), other = seen(hereOf(p)); n++
     for (const [name, values] of Object.entries(other)) { const mine = [].concat(facts[name]).filter((x) => x !== null); assert.deepEqual(mine.sort(), values.slice().sort(), name + ' ' + p.words + ' ' + p.history.map((h) => h.words).join(', ')); for (const v of values) count[name + ':' + v] = (count[name + ':' + v] || 0) + 1 }
     assert.equal(facts.kind, hand.kind); assert.equal(facts.position, hand.actions[step].position); assert.equal(facts.street, hand.actions[step].street)
+    // the solver is asked for as many raises as the kind of pot has, and for no more than the chosen kinds need
+    const raises = p.history.filter((h) => h.street === 'preflop' && h.type === 'raise').length, [least, most] = S.raisesOf({ pot: [facts.pot] }), both = S.raisesOf({ pot: ['3bet', facts.pot] })
+    assert.ok(raises >= least && raises <= most && (facts.pot === '5bet' || least === most), facts.pot + ' ' + raises); assert.deepEqual(both, [Math.min(2, least), Math.max(2, most)]); assert.equal(S.raisesOf({ left: ['2'] }), null)
     // a filter with one of its names lets it through, one with only other names does not
     for (const [name, , values] of S.FILTERS) { const fit = other[name], rest = values.map(([v]) => v).filter((v) => !fit.includes(v)); for (const v of fit) assert.equal(S.fits({ [name]: [v, rest[0]] }, facts), true); assert.equal(S.fits({ [name]: rest }, facts), false) }
   }

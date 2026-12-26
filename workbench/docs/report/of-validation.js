@@ -2,16 +2,17 @@
 // The numbers and tables of validation.html, from the results of tests/solver/validation.js and the record of the learning (solver/learned541.json).
 const { num, signed, range, table, lines } = require('./parts.js')
 const RANK = '23456789TJQKA', SUIT = ['♣', '♦', '♥', '♠'], card = (c) => RANK[c >> 2] + SUIT[c & 3], fail = (text) => { throw new Error(text) }
-const chips = (list) => list.map((x) => num(x, x % 1 ? 1 : 0)).join(' / ')
+const chips = (list) => list.map((x) => num(x, x % 1 ? 1 : 0)).join(' / '), unique = (list) => [...new Set(list)]
 
 const DEPTHS = [10, 25, 60, 100, 200, 300], plays = (first, names, of) => table({ head: [first, ...names], className: 'tight', rows: DEPTHS.map((bb) => [num(bb), ...names.map((x) => num(of(bb, x).plays) + ' %')]) })
 
 function validation(v, learned) {
-  const p = v.parts, need = ['chances', 'calls', 'clashes', 'ranges', 'folded', 'values', 'errors', 'unlearned', 'rivers', 'prizes', 'river', 'situations', 'positions', 'known', 'recognise', 'best']; for (const k of need) if (!p[k]) fail('validation.json has no part ' + k)
+  const p = v.parts, need = ['chances', 'calls', 'clashes', 'ranges', 'folded', 'values', 'errors', 'unlearned', 'rivers', 'aces', 'sizes', 'prizes', 'river', 'situations', 'positions', 'known', 'recognise', 'best']; for (const k of need) if (!p[k]) fail('validation.json has no part ' + k)
   if (v.files['live541.dat'] !== learned.sha256) fail('The mathematical checks were made with another strategy file than the one that is shipped')
   const state = (ok) => ok ? 'passed' : 'FAILED', known = p.known.list, worst = (unit) => Math.max(...known.filter((x) => x.unit === unit).map((x) => x.learned.stillToWinPer100)), alarms = p.recognise.list.flatMap((x) => x.rows).filter((x) => x.style === 'learned'), habits = p.recognise.list.flatMap((x) => x.rows).filter((x) => x.style !== 'learned')
   const best = p.best.list, of = (solver, x) => best.find((y) => y.solver === solver && y.players === x.players && y.bb === x.bb && (y.prizes || '') === (x.prizes || '')) || fail('No best answer for ' + JSON.stringify(x)), kinds = best.filter((x) => x.solver === '5.41'), pair = kinds.find((x) => x.players === 2 && x.bb === 25), again = of('5.40', pair)
   const curve = learned.curve.filter((x) => x.what === 'chips' && x.players === 2 && x.stackBB === 25)
+  const aces = (list) => list.reduce((s, x) => s + x.fold * x.n, 0) / list.reduce((n, x) => n + x.n, 0)
   const names = { calls: 'calls every bet', wild: 'raises every second time', shoves: 'all-in with nearly every second hand', raises: 'raises far too often', tight: 'plays few hands', folds: 'gives up about half as often again', random: 'plays by the dice', big: 'bets of twice the usual size' }
   return {
     'data.sha': learned.sha256.slice(0, 12),
@@ -26,6 +27,8 @@ function validation(v, learned) {
       ['Noticing how somebody plays', 'a mathematical limit for false alarms', 'normal setting: ' + num(100 * Math.max(...alarms.filter((x) => x.setting === 'normal').map((x) => x.ever)), 1) + ' % (limit: ' + num(100 * alarms.find((x) => x.setting === 'normal').atMost, 1) + ' %)', state(p.recognise.ok)],
       ['Legal answers', 'the rules of the game', num(p.situations.decisions) + ' decisions, ' + num(p.situations.faults) + ' faults', state(p.situations.ok)],
       ['Every position before the flop', 'contradictions in the strategy', num(p.positions.asked) + ' situations, ' + num(p.positions.faults.length) + ' faults', state(p.positions.ok)],
+      ['Aces in raise wars before the flop', 'a proven mistake: folding them', 'folded in ' + num(100 * aces(p.aces.chips), 2) + ' % of ' + num(p.aces.chips.reduce((n, x) => n + x.n, 0)) + ' random situations', state(p.aces.ok)],
+      ['Raises of every size before the flop', 'the larger the raise, the more is folded', num(p.sizes.decisions) + ' decisions in the big blind, ' + num(p.sizes.wrong + p.sizes.neverLearned + p.sizes.loses) + ' faults', state(p.sizes.ok)],
       ['The whole game', 'no exact solution exists', 'measured only, see section 8', 'measured'],
     ] }),
     'chances.pairs': num(p.chances.pairs.length), 'chances.compared': num(p.chances.compared), 'chances.other': num(p.chances.otherWinner), 'chances.difference': (p.chances.largestDifference * 100).toFixed(5) + ' %',
@@ -54,6 +57,9 @@ function validation(v, learned) {
     'table.opens': plays('Big blinds each', ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB'], (bb, x) => p.positions.opens.find((y) => y.players === 8 && y.bb === bb && y.position === x)),
     'table.defends': plays('Big blinds each', ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB'], (bb, x) => p.positions.bigBlind.find((y) => y.players === 8 && y.bb === bb && y.against === x && y.after === 'raise')),
     'table.few': table({ head: ['Big blinds each', '6 players: UTG', 'HJ', 'CO', 'BTN', 'SB', '3 players: BTN', 'SB', '2 players: BTN/SB', 'its BB against a raise'], className: 'wide free', rows: DEPTHS.map((bb) => [num(bb), ...[[6, 'UTG'], [6, 'HJ'], [6, 'CO'], [6, 'BTN'], [6, 'SB'], [3, 'BTN'], [3, 'SB'], [2, 'BTN/SB']].map(([n, x]) => num(p.positions.opens.find((y) => y.players === n && y.bb === bb && y.position === x).plays) + ' %'), num(p.positions.bigBlind.find((y) => y.players === 2 && y.bb === bb && y.after === 'raise').plays) + ' %']) }),
+    'table.aces': table({ head: ['Raises before', 'Chips only: situations', 'aces folded', 'most in one of them', 'With prize money: situations', 'aces folded'], className: 'wide free', rows: p.aces.chips.map((x, i) => [i < 4 ? num(i + 1) : '5 or more', num(x.n), num(100 * x.fold, 2) + ' %', num(100 * x.most, 1) + ' %', num(p.aces.prizes[i].n), num(100 * p.aces.prizes[i].fold, 2) + ' %']) }),
+    'sizes.decisions': num(p.sizes.decisions), 'sizes.never': num(p.sizes.neverLearned), 'sizes.loses': num(p.sizes.loses),
+    'table.sizes': table({ head: ['Big blinds each', 'Raise from', ...unique(p.sizes.rows.map((r) => r.to)).map((to) => 'to ' + num(to, to % 1 ? 1 : 0) + ' BB')], left: 2, className: 'wide free', rows: unique(p.sizes.rows.map((r) => r.bb + ' ' + r.by)).map((k) => { const list = p.sizes.rows.filter((r) => r.bb + ' ' + r.by === k), of = (to) => list.find((r) => r.to === to); return [num(list[0].bb), list[0].by, ...unique(p.sizes.rows.map((r) => r.to)).map((to) => of(to) ? num(of(to).did[0]) + ' / ' + num(of(to).did[3]) + ' %' : '–')] }) }),
     'recognise.hands': num(300), 'recognise.sessions': num(habits[0].sessions),
     'table.alarms': table({ head: ['Setting', 'Players', 'Big blinds', 'Sessions', 'Adjusted at any time', 'Mathematical limit'], className: 'tight', rows: alarms.map((x) => [x.setting, num(x.players), num(x.stackBB), num(x.sessions), num(100 * x.ever, 1) + ' %', num(100 * x.atMost, 1) + ' %']) }),
     'table.noticed': table({ head: ['The player', '6 players: careful', 'normal', 'quick', '2 players: careful', 'normal', 'quick', 'Noticed at all (normal, 6 / 2 players)'], className: 'wide free', rows: [...new Set(habits.map((x) => x.style))].map((s) => { const at = (n, k) => habits.find((x) => x.style === s && x.setting === k && x.players === n) || fail('No result for ' + s + ', ' + n + ' players'); return [names[s] || s, ...[6, 2].flatMap((n) => ['careful', 'normal', 'quick'].map((k) => at(n, k).firstHand === null ? 'more than ' + num(at(n, k).hands) : num(at(n, k).firstHand))), num(100 * at(6, 'normal').ever) + ' / ' + num(100 * at(2, 'normal').ever) + ' %'] }) }),

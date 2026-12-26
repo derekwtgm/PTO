@@ -97,15 +97,15 @@ function seen(here) {
  * What --spot541 answers: hands played by chance until this seat has to decide on this street, one of its decisions there. The same question gives the same answer. trick changes a situation before it is sent.
  */
 function dealt(q, { most = 40, build = 'told', trick = (x) => x, ...more } = {}) {
-  const { id, seed, sections, p } = read(q), [street, number, tries] = sections.pick[0], seat = sections.hand[0][11], given = sections.against?.[0] || [], style = {}, l = new Luck(seed % 2 ** 31 + 1), spots = []; let tried = 0
+  const { id, seed, sections, p } = read(q), [street, number, tries, least = 0, most_ = 400] = sections.pick[0], seat = sections.hand[0][11], given = sections.against?.[0] || [], style = {}, l = new Luck(seed % 2 ** 31 + 1), spots = []; let tried = 0
   for (let i = 0; i < given.length; i += 2) style[given[i]] = given[i + 1]
   while (spots.length < Math.min(number, most) && tried < Math.min(tries, 3000)) {
-    const deck = Array.from({ length: 52 }, (_, c) => c), card = () => deck.splice(l.below(deck.length), 1)[0], hands = p.hand.chips.map((c) => c ? [card(), card()] : null), board = Array.from({ length: 5 }, card), L = p.ledger.clone(), steps = [], ours = []; tried++
+    const deck = Array.from({ length: 52 }, (_, c) => c), card = () => deck.splice(l.below(deck.length), 1)[0], hands = p.hand.chips.map((c) => c ? [card(), card()] : null), board = Array.from({ length: 5 }, card), L = p.ledger.clone(), steps = [], ours = []; let raises = 0; tried++
     while (L.live.includes(seat) && (L.status === 'betting' || (L.status === 'awaiting-board' && L.street < street))) {
       if (L.status === 'awaiting-board') { L.dealBoard(L.board.length ? [board[L.board.length]] : board.slice(0, 3)); continue }
-      const legal = L.legal(), who = L.actor, x = l.next(), bold = { 1: 0, 3: 0.5 }[style[who]] ?? 0.22; if (who === seat && L.street === street) ours.push(steps.length)
+      const legal = L.legal(), who = L.actor, x = l.next(), bold = { 1: 0, 3: 0.5 }[style[who]] ?? 0.22; if (who === seat && L.street === street && raises >= least && raises <= most_) ours.push(steps.length)
       const raise = x < bold && legal.canRaise, fold = !raise && !legal.canCheck && x > (style[who] === 1 ? 2 : 0.75), size = Math.round(legal.minRaiseTo + l.next() ** 3 * L.pot * 2), to = raise ? l.below(9) ? Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, size)) : legal.maxRaiseTo : 0
-      steps.push([raise ? 2 : fold ? 0 : 1, to]); L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
+      steps.push([raise ? 2 : fold ? 0 : 1, to]); if (raise && L.street === 'preflop') raises++; L.apply({ seat: who, type: raise ? 'raise' : fold ? 'fold' : legal.canCheck ? 'check' : 'call', amount: to })
     }
     if (ours.length) spots.push(trick({ steps: steps.slice(0, ours[l.below(ours.length)]), street, cards: hands[seat].slice(), board, known: [0, 3, 4, 5][street], hands, learned: [{ type: 'fold', amount: 0, share: l.below(1001) }] }, spots.length))
   }

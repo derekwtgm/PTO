@@ -150,9 +150,9 @@ const RULE = {
     '5.39': 'Only for comparison. It looks at one round of betting only and goes all-in far too often.',
   },
   adapt: {
-    off: 'It plays the same against everybody.', careful: 'It must have seen 30 decisions of a kind and a very clear difference. Chance seldom fools it, but it needs many hands.',
-    normal: 'It compares what each player does with what is usual, and uses a clear difference after 12 decisions of a kind.',
-    quick: 'After 5 decisions of a kind it uses even a small difference. It adjusts soon, but chance fools it more often.',
+    off: 'It plays the same against everybody.', careful: 'It must be 99% sure that a player plays differently from what it has learned, and it must have seen 30 decisions of a kind. Chance seldom fools it, but it needs many hands.',
+    normal: 'It must be 87% sure that a player plays differently from what it has learned, and it must have seen 12 decisions of a kind.',
+    quick: 'It needs to be only 55% sure that a player plays differently, and 5 decisions of a kind are enough. It adjusts soon, but chance fools it more often.',
     own: 'How many decisions of a kind it must have seen, and how clear a difference must be: 0 believes every difference, 0.75 is quick, 1.5 normal and 2.5 careful. With low numbers it adjusts sooner, but chance fools it more often.',
   },
   stage: {
