@@ -4,6 +4,7 @@ import { COUNTS, choose, createSetup, describe } from './setup.js'
 import { DecisionView } from './decision.js'
 import { TableView, Story, plan, fitted, stakes, isYou, againWord } from './table.js'
 import { createSeat } from './seat.js'
+import { Known, seating } from './opponents.js'
 
 /** changed: called when a table is opened or closed in detail, because the messages above depend on it. online(): is there a connection to the app? replay(hand): shows a finished hand on the page "History" */
 export function createPlay({ tell, goTo, changed, online, replay }) {
@@ -47,24 +48,26 @@ export function createPlay({ tell, goTo, changed, online, replay }) {
   }
 
   let planned = '', current = null
-  function arrange(count, seats) {
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), w = grid.clientWidth, h = grid.clientHeight, key = [count, seats, w, h, rem].join()
+  function arrange(count, seats, names) {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), w = grid.clientWidth, h = grid.clientHeight, key = [count, seats, w, h, rem, names].join()
     if (!w || !h || !count || key === planned) return
     planned = key
-    const p = plan(count, seats, w, h, rem, current && current.count === count && current.seats === seats ? current : null); current = { ...p, count, seats }
+    const p = plan(count, seats, w, h, rem, current && current.count === count && current.seats === seats ? current : null, names); current = { ...p, count, seats }
     grid.style.gridTemplateColumns = 'repeat(' + p.cols + ', minmax(0, 1fr))'
     grid.style.gridTemplateRows = p.height ? 'none' : 'repeat(' + p.rows + ', minmax(0, 1fr))'
     grid.style.gridAutoRows = p.height ? p.height.toFixed(0) + 'px' : ''
     attr(grid, 'data-scrolls', !!p.height)
     for (const v of views.values()) v.layout(p)
   }
-  new ResizeObserver(() => { const t = arr(state.tables); if (!grid.hidden) arrange(t.length, seatsOf(t)) }).observe(grid)
+  new ResizeObserver(() => { const t = arr(state.tables); if (!grid.hidden) arrange(t.length, seatsOf(t), !!named()) }).observe(grid)
+  /** Who sits where, when the players were chosen one by one. */
+  const named = () => seating(obj(state.session).config)
   const seatsOf = (tables) => Math.max(2, ...tables.map((t) => arr(obj(t).seats).length))
 
   function drawTables(tables) {
-    const known = keyed(grid, tables, (t) => t.id, (t) => { const v = new TableView({ onOpen: (id) => open(id), onRelease: release }); views.set(t.id, v); planned = ''; return v }, (v, t) => v.update(t, { showCards, free: free() }))
+    const who = named(), known = keyed(grid, tables, (t) => t.id, (t) => { const v = new TableView({ onOpen: (id) => open(id), onRelease: release }); views.set(t.id, v); planned = ''; return v }, (v, t) => v.update(t, { showCards, free: free(), who }))
     if (views.size !== known.size) { for (const id of [...views.keys()]) if (!known.has(id)) views.delete(id); planned = '' }
-    arrange(tables.length, seatsOf(tables))
+    arrange(tables.length, seatsOf(tables), !!who)
   }
 
   // ---- one table in detail
@@ -118,7 +121,8 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
   const held = el('div', { class: 'held', hidden: true }), heldText = el('p'), againSay = el('span', { class: 'say' }, 'Try again'), again = el('button', { type: 'button', class: 'btn go', 'data-busy': 'Trying', onclick: () => release(id, again) }, againSay); held.append(el('b', {}, 'This table is on hold'), heldText, again)
   const hold = el('button', { type: 'button', class: 'btn', 'data-busy': 'Holding', onclick: () => press(hold, () => settle(hold, '/api/table/hold', { table: id }), tell) }, icon('pause'), el('span', { class: 'say' }, 'Hold this table')), holdRow = el('div', { class: 'row holdrow' }, hold, el('p', { class: 'hint' }, 'Hold stops only this table, so that you can read in peace.'))
   const story = new Story(), bets = el('p', { class: 'tour' }), money = new Accounts(), judged = section('The last decision', decision.node)
-  const side = el('div', { class: 'detail-side' }, held, judged, ...seat.sides, section('This hand', holdRow, bets, money.node, el('h3', {}, 'What happened in this hand'), story.node))
+  const KNOWN = 'What the solver knows about the players', known = new Known(), players = section(KNOWN, el('h3', {}, KNOWN), known.node)
+  const side = el('div', { class: 'detail-side' }, held, judged, ...seat.sides, section('This hand', holdRow, bets, money.node, el('h3', {}, 'What happened in this hand'), story.node), players)
   box.append(top, el('div', { class: 'detail-left' }, stage, seat.bar), side)
   const fit = fitted(stage, view); let id = null
 
@@ -130,7 +134,7 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
       if (!single) keyed(others, all, (x) => x.id, (x) => { const b = el('button', { type: 'button', class: 'pick', onclick: () => open(x.id) }, String(x.id)); return { node: b } }, (v, x) => { attr(v.node, 'aria-pressed', String(x.id === id)); attr(v.node, 'data-held', !!x.held); attr(v.node, 'aria-label', 'Table ' + x.id + (x.held ? ', on hold' : '')) })
       if (fresh) side.scrollTop = 0
       seat.update(table, session); attr(box, 'data-you', !seat.bar.hidden)
-      view.update({ ...table, held: null, status: table.held ? 'held' : table.status }, { showCards: showCards || playing }); fit()
+      const who = seating(session.config); view.update({ ...table, held: null, status: table.held ? 'held' : table.status }, { showCards: showCards || playing, who }); fit()
       show(held, !!table.held); if (table.held) { put(heldText, str(obj(table.held).text, 'Choose "Try again" to continue.')); put(againSay, againWord(table.held)); show(again, obj(table.held).canRetry !== false && session.state !== 'stopped' && session.state !== 'emergency') }
       // who plays alone at the only table needs no "Hold": Pause does the same
       able(again, free()); show(holdRow, !table.held && !playing); able(hold, online() && session.state === 'running')
@@ -139,7 +143,7 @@ function createDetail({ close, open, release, free, online, tell, replay }) {
       show(judged, !playing); if (!playing) decision.update(table.decision, table)
       put(about.value, whole(stats.hands) + (stats.hands === 1 ? ' hand, ' : ' hands, ') + whole(stats.decisions) + ' decisions' + (num(stats.p50) !== null ? ', typical ' + ms(stats.p50) : '') + ((n) => n ? ', ' + whole(n) + (n === 1 ? ' answer' : ' answers') + ' thrown away' : '')((num(stats.late) || 0) + (num(stats.refused) || 0)))
       put(bets, (t ? 'Tournament ' + whole(t.number) + ', level ' + whole(t.level) + '. ' : '') + stakes(table) + '.' + (t ? ' ' + whole(t.left) + ' of ' + whole(t.players) + ' players left.' + (num(t.handsToNextLevel) === null ? '' : t.handsToNextLevel === 0 ? ' The blinds go up with the next hand.' : ' The blinds go up in ' + t.handsToNextLevel + (t.handsToNextLevel === 1 ? ' hand.' : ' hands.')) + (t.lastWinner ? ' Last winner: ' + t.lastWinner + '.' : '') : ''))
-      money.update(table); story.update(table)
+      money.update(table); story.update(table); show(players, !!table.habits); if (table.habits) known.update(table, session.config, who)
     },
   }
 }

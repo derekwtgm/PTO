@@ -29,6 +29,8 @@
   <symbol id="i-next" viewBox="0 0 16 16"><path d="M5.4 2.2 11.2 8l-5.8 5.8-1.5-1.5L8.2 8 3.9 3.7z"/></symbol>
   <symbol id="i-first" viewBox="0 0 16 16"><path d="M2.4 2.5h2.1v11H2.4zM12.1 2.2 6.3 8l5.8 5.8 1.5-1.5L9.3 8l4.3-4.3z"/></symbol>
   <symbol id="i-last" viewBox="0 0 16 16"><path d="M11.5 2.5h2.1v11h-2.1zM3.9 2.2 9.7 8l-5.8 5.8-1.5-1.5L6.7 8 2.4 3.7z"/></symbol>
+  <symbol id="i-adjust" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 3.6h6.2a2.6 2.6 0 0 1 5 0H15v1.8h-2.8a2.6 2.6 0 0 1-5 0H1zM9.7 3.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM1 10.6h2.8a2.6 2.6 0 0 1 5 0H15v1.8H8.8a2.6 2.6 0 0 1-5 0H1zm5.3-.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></symbol>
+  <symbol id="i-pawn" viewBox="0 0 16 16"><path d="M8 1.2a3.1 3.1 0 0 1 2 5.5h1.4v1.7H9.9c.2 2 .9 3.4 2.2 4.5h.8v2H3.1v-2h.8c1.3-1.1 2-2.5 2.2-4.5H4.6V6.7H6a3.1 3.1 0 0 1 2-5.5z"/></symbol>
   <symbol id="i-save" viewBox="0 0 16 16"><path d="M7 1.5h2v6.2h3.2L8 12 3.8 7.7H7zM2 13h12v1.8H2z"/></symbol>
   <symbol id="i-s" viewBox="0 0 16 16"><path d="M8 .8C5.2 4.2 1.4 6.4 1.4 9.7a3.2 3.2 0 0 0 5.8 1.8c0 1.5-.6 2.7-1.7 3.7h5c-1.1-1-1.7-2.2-1.7-3.7a3.2 3.2 0 0 0 5.8-1.8C14.6 6.4 10.8 4.2 8 .8z"/></symbol>
   <symbol id="i-h" viewBox="0 0 16 16"><path d="M8 14.9C3.3 11.3 1 8.4 1 5.4a3.7 3.7 0 0 1 7-1.7 3.7 3.7 0 0 1 7 1.7c0 3-2.3 5.9-7 9.5z"/></symbol>
@@ -144,9 +146,22 @@
               <fieldset class="entry" data-only="cash"><legend>Buy in again</legend><div class="seg">
                 <label><input type="radio" name="refill" value="broke"><span>When all chips are lost</span></label><label><input type="radio" name="refill" value="always"><span>Before every hand</span></label></div>
                 <p class="hint" id="refill-hint"></p></fieldset>
+              <div class="entry" data-only="practice"><label class="name" for="stage">Stage of a tournament</label><select id="stage" aria-describedby="stage-hint stage-problem">
+                <option value="none">None</option><option value="near">Near the prizes</option><option value="bubble">One before the prizes (bubble)</option><option value="final">Final table</option><option value="short">Final table with short stacks</option><option value="satellite">Satellite, all prizes the same</option><option value="own">Own numbers</option></select>
+                <p class="hint" id="stage-hint"></p>
+                <div class="plan" id="stage-own" hidden><div class="cells" id="stage-prizes"></div><div class="row"><button type="button" class="btn" id="stage-add">Add a prize</button><button type="button" class="btn" id="stage-less">Remove the last</button><b id="stage-sum" role="status"></b></div>
+                  <h3>At other tables</h3><ul id="stage-groups"></ul><p class="hint" id="groups-hint"></p><div class="row"><button type="button" class="btn" id="group-add">Add players</button></div></div>
+                <p class="problem" id="stage-problem" role="alert" hidden></p></div>
+              <fieldset class="entry"><legend>Who sits where</legend><label class="switch"><input type="checkbox" role="switch" id="players-on" aria-describedby="players-hint"><i aria-hidden="true"></i><span>Choose who plays each seat</span></label>
+                <p class="hint" id="players-hint"></p><div class="lineup" id="players"></div><div class="row" id="players-tools"><button type="button" class="btn" id="players-mixed">Mixed table</button><button type="button" class="btn" id="players-same">All like the first</button></div></fieldset>
               <fieldset class="entry"><legend>Way of deciding</legend><div class="seg">
-                <label><input type="radio" name="solver" value="5.40"><span>EightMax 5.40</span></label><label><input type="radio" name="solver" value="5.39"><span>The old way, 5.39</span></label></div>
+                <label><input type="radio" name="solver" value="5.41"><span>EightMax 5.41</span></label><label><input type="radio" name="solver" value="5.40"><span>EightMax 5.40</span></label><label><input type="radio" name="solver" value="5.39"><span>The old way, 5.39</span></label></div>
                 <p class="hint" id="solver-hint"></p></fieldset>
+              <fieldset class="entry" id="adapt-line"><legend>Adjust to the players</legend><div class="seg">
+                <label><input type="radio" name="adapt" value="off"><span>Off</span></label><label><input type="radio" name="adapt" value="careful"><span>Careful</span></label><label><input type="radio" name="adapt" value="normal"><span>Normal</span></label><label><input type="radio" name="adapt" value="quick"><span>Quick</span></label><label><input type="radio" name="adapt" value="own"><span>Own numbers</span></label></div>
+                <p class="hint" id="adapt-hint"></p>
+                <div class="with-own" id="adapt-own"><label class="own">Decisions seen <input type="number" id="adapt-least" min="1" max="1000" step="1" inputmode="numeric" aria-describedby="adapt-hint adapt-problem"></label><label class="own">How clear, 0 to 5 <input type="number" id="adapt-z" min="0" max="5" step="any" inputmode="decimal" aria-describedby="adapt-hint adapt-problem"></label></div>
+                <p class="problem" id="adapt-problem" role="alert" hidden></p></fieldset>
               <div class="entry"><label class="name" for="seed">Same cards again</label><input type="number" id="seed" min="1" max="4294967295" step="1" inputmode="numeric" placeholder="new cards" aria-describedby="seed-problem seed-hint">
                 <p class="hint" id="seed-hint">The same number deals the same cards. Leave it empty for new cards.</p><p class="problem" id="seed-problem" role="alert" hidden></p></div>
             </div>
@@ -178,10 +193,10 @@
           <section id="what-next">
             <h2>What happens when you press Start</h2>
             <ol>
-              <li data-you="no">One table opens. The solver plays every player, each one knowing only their own two cards.</li>
+              <li data-you="no" id="next-first"></li>
               <li id="next-open">When a whole hand was played without a problem, the other tables open step by step.</li>
               <li data-you="no">You watch. Choose a table to see how good each choice looked to the solver.</li>
-              <li data-you="yes">One table opens. You sit at the bottom, in seat 1. The solver plays the others, each one knowing only their own two cards.</li>
+              <li data-you="yes" id="next-yours"></li>
               <li data-you="yes">When it is your turn, large buttons appear. Take as much time as you like. You can also ask what the solver would do.</li>
               <li data-you="yes">After the hand you see how good your decisions looked to the solver.</li>
               <li>Pause, Stop and the red emergency button work at any time.</li>

@@ -153,6 +153,7 @@ function messages(s) {
   if (failed.length && page !== 'repair') out.push({ key: 'check' + failed[0].id, tone: 'warn', text: str(failed[0].label, 'A check') + ': ' + str(failed[0].text) + ' ' + str(failed[0].fix), acts: [goRepair] })
   // things that happened on their own and that nobody would look for under "Check & repair"
   for (const d of checks) if (d.status === 'warn' && (['history', 'key'].includes(d.id) || (d.id === 'restart' && session.state === 'idle')) && !putAway.has(d.id + d.text)) out.push({ key: d.id + d.text, tone: 'warn', text: str(d.text) + ' ' + str(d.fix), puts: d.id + d.text })
+  const notice = str(obj(s.settings).notice); if (notice && !putAway.has(notice)) out.push({ key: 'notice', tone: 'info', text: notice, puts: notice })      // what changed in the settings of an earlier version
   if (obj(s.platform).status === 'error' && page !== 'platform') out.push({ key: 'platform', tone: 'warn', text: str(s.platform.text, 'There is a problem with the bot platform.'), acts: [{ name: 'Open "Bot platforms"', run: () => goTo('platform') }] })
   return out
 }

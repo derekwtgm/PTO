@@ -9,17 +9,25 @@ const EM = require('../../app/engine/engine.js')
 const ST = require('../../app/engine/sim-tournament.js')
 const SC = require('../../app/engine/sim-cash.js')
 const PM = require('../../app/engine/position-map.js')
-const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, validateConfig, structureOf, stacksOf, payoutsOf } = require('../../app/service/config.js')
+const { defaults: DEFAULTS, PAUSES, BLINDS, ANTES, STYLES, validateConfig, structureOf, stacksOf, payoutsOf, trustOf } = require('../../app/service/config.js')
 const { UserError } = require('../../app/service/errors.js')
 
 const UI = path.resolve(__dirname, '../../app/ui')
-const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'icon.svg']
+const FILES = ['index.html', 'app.css', 'app.js', 'kit.js', 'charts.js', 'decision.js', 'table.js', 'opponents.js', 'play.js', 'setup.js', 'seat.js', 'pages.js', 'replay.js', 'icon.svg']
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' }
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP }
 const STEPS = [1, 2, 4, 6, 8, 10], LIMIT = 1500, STREETS = ['preflop', 'flop', 'turn', 'river'], SEEN = { preflop: 0, flop: 3, turn: 4, river: 5 }
 const RANKING = ['a high card', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush']
-const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), sum = (list) => list.reduce((a, b) => a + b, 0), one = (x) => Math.round(x * 10) / 10
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's'), sum = (list) => list.reduce((a, b) => a + b, 0), one = (x) => Math.round(x * 10) / 10, two = (x) => Math.round(x * 100) / 100
+/** The bets that are offered to the user after the flop. A test compares them with those of the service. */
+const POT_SIZES = [[0.2, '20 % of the pot'], [0.25, 'a quarter of the pot'], [1 / 3, 'a third of the pot'], [0.5, 'half the pot'], [2 / 3, 'two thirds of the pot'], [0.75, 'three quarters of the pot'], [1, 'the pot'], [1.25, '125 % of the pot'], [1.5, 'one and a half times the pot'], [2, 'twice the pot']]
+/** One of every kind, with the solver and a solver of the version before. */
+const MIXED = ['solver', 'calls', 'tight', 'wild', 'random', 'shoves', 'big', '5.40']
+// What the solver finds out about them after many hands (of 100 decisions, the size in percent of the usual one), and what is usual. Measured once with the real one, rounded.
+const USUAL = { plays: 44, raises: 24, allin: 4.6, folds: 53, calls: 33, size: 100 }
+const MANNER = { calls: { plays: 100, raises: 0, allin: 0, folds: 0, calls: 100 }, tight: { plays: 14, raises: 7, allin: 1.4, folds: 73, calls: 24 }, wild: { plays: 85, raises: 49, allin: 14, folds: 11, calls: 40, size: 121 }, random: { plays: 67, raises: 33, allin: 11, folds: 34, calls: 33, size: 138 },
+  shoves: { plays: 48, raises: 41, allin: 41, folds: 57, calls: 4 }, folds: { plays: 41, folds: 86, calls: 11 }, raises: { plays: 52, raises: 57, allin: 12, folds: 42 }, big: { size: 186 }, learned: {}, '5.40': { plays: 39, raises: 19, folds: 59 }, '5.39': { plays: 61, allin: 22, folds: 36 } }
 
 function said(d) {
   const bb = (x) => (x / d.bb).toFixed(1) + ' BB'
@@ -30,6 +38,9 @@ function said(d) {
 }
 /** The same for the user: "You raise to 2.5 BB". */
 const saidYou = (d) => 'You ' + said(d).replace(/^(goes|raises|bets|calls|folds|checks)/, (word) => word === 'goes' ? 'go' : word.slice(0, -1))
+
+/** How 5.41 came to its answer. The older ones tell nothing of it. */
+const calculated = ({ method, gap, adapted, risk, style }) => method === undefined ? {} : { method, gap, adapted, ...(risk === undefined ? {} : { risk }), ...(style ? { style } : {}) }
 
 class Timing {
   constructor() { this.count = 0; this.last = null; this.max = null; this.recent = [] }
@@ -102,31 +113,81 @@ class SimTable {
   sizes(l = this.t.legal()) {
     if (!l.canRaise) return []
     const t = this.t, { bb } = t.blinds, unit = Math.max(1, Math.round(bb / 10)), start = Math.max(bb, t.straddleSeat >= 0 ? t.straddleAmount : 0), pot = t.pot() + l.toCall, out = []
-    const wanted = t.street !== 'preflop' ? [[1 / 3, 'a third of the pot'], [1 / 2, 'half the pot'], [3 / 4, 'three quarters of the pot'], [1, 'the pot']].map(([x, label]) => [t.currentBet + pot * x, label]) : t.currentBet > start ? [2.5, 3, 4].map((x) => [t.currentBet * x, x + ' times the bet']) : [2, 2.5, 3, 4].map((x) => [t.currentBet * x, null])
-    for (const [to, label] of wanted) { const x = Math.round(to / unit) * unit; if (x >= l.minRaiseTo && x <= l.maxRaiseTo * 0.9 && !(out.length && x <= out.at(-1).to)) out.push({ label: label || (x / bb).toFixed(1) + ' BB', to: x }) }
+    const wanted = t.street !== 'preflop' ? POT_SIZES.map(([x, label]) => [t.currentBet + pot * x, label, Math.floor(x * 100)]) : t.currentBet > start ? [2.5, 3, 4].map((x) => [t.currentBet * x, x + ' times the bet']) : [2, 2.5, 3, 4].map((x) => [t.currentBet * x, null])
+    for (const [to, label, percent] of wanted) { const x = Math.round(to / unit) * unit; if (x >= l.minRaiseTo && x <= l.maxRaiseTo * 0.9 && !(out.length && x <= out.at(-1).to)) out.push({ label: label || (x / bb).toFixed(1) + ' BB', to: x, ...(percent ? { percent } : {}) }) }
     return [...out, { label: 'all-in', to: l.maxRaiseTo }]
+  }
+  /** Every raise that 5.41 looks at: more than the user is offered before the flop. most: so many choices a decision has at least, where the chips allow it. */
+  raises(l) {
+    if (!l.canRaise) return []
+    const t = this.t, { bb } = t.blinds, top = l.maxRaiseTo, list = new Set(this.sizes(l).map((x) => x.to)), put = (x) => { const y = Math.round(x / 10) * 10; if (y >= l.minRaiseTo && y <= top * 0.9) list.add(y) }
+    if (t.street === 'preflop') for (const x of t.currentBet > bb ? [2.2, 2.6, 3.5, 5] : [2.2, 3.5, 5, 6]) put(x * t.currentBet)
+    for (let i = 1; this.many && i < 400 && list.size < this.many - 2; i++) put(l.minRaiseTo + i * Math.max(10, (top * 0.9 - l.minRaiseTo) / this.many))
+    return [...list].sort((a, b) => a - b)
+  }
+
+  /** Who sits there: the version of the solver, and for a practice opponent its style. The user is helped by the solver of the game, which is never 5.39. */
+  sits(seat) {
+    const { solver, players, you } = this.config, who = you && seat === 0 ? solver === '5.39' ? '5.40' : solver : players && players[seat] !== 'solver' ? players[seat] : solver
+    return who in STYLES ? { version: '5.41', style: who } : { version: who, style: null }
+  }
+  /** Only 5.41 watches the players, and only when it is asked to and plays somewhere. */
+  get watches() { const { seats, solver, players, you } = this.config; return !!trustOf(this.config) && Array.from({ length: seats }, (_, i) => (you && i === 0) || !players || players[i] === 'solver' ? solver : players[i]).includes('5.41') }
+  /** What is known about the players, as the solver tells it: the typical numbers of their style, less sure after few hands. */
+  known() {
+    const hands = this.stats.hands, trust = this.watches ? trustOf(this.config) : null; if (!trust || !hands) return { hands: 0, z: trust && trust.z, least: trust && trust.least, seats: [] }
+    return { hands, ...trust, seats: this.t.players.slice(0, this.config.seats).map((p, seat) => {
+      const { version, style } = this.sits(seat), manner = this.config.you && seat === 0 ? { plays: 58, folds: 41 } : MANNER[style || version] || {}, decisions = Math.round(hands * 1.7) + seat, strange = Object.keys(manner).length > 0
+      const traits = Object.fromEntries(Object.entries(USUAL).map(([name, usual], k) => {
+        const unsure = (name === 'size' ? 210 : name === 'allin' ? 21 : 46) / Math.sqrt(decisions), did = Math.min(name === 'size' ? 400 : 100, Math.max(0, one((manner[name] ?? usual) + ((seat * 7 + k * 5) % 9 - 4) / 5 * unsure))), z = two((did - usual) / unsure)
+        return [name, { did, usual, z, counts: strange && Math.abs(z) > trust.z && decisions >= trust.least }]
+      }))
+      return { seat, position: this.positions[seat] || null, hands, decisions, loose: { wild: 0.92, random: 0.95 }[style] ?? 0.48, used: Object.values(traits).some((x) => x.counts), traits }
+    }) }
   }
 
   /** The invented answer for the player who has to act. wish: what the test policy would do; own: what the user did, which is valued but not chosen. */
   weigh(rng, wish, own = null) {
-    const t = this.t, seat = t.actor, p = t.players[seat], l = t.legal(), street = t.street, r = () => rng.next(), old = this.config.solver === '5.39', sizes = this.sizes(l).map((x) => x.to), live = t.players.filter((x) => !x.folded).length
+    const t = this.t, seat = t.actor, p = t.players[seat], l = t.legal(), street = t.street, r = () => rng.next(), { version, style } = this.sits(seat), old = version === '5.39', latest = version === '5.41', live = t.players.filter((x) => !x.folded).length
+    const sizes = latest ? this.raises(l) : this.sizes(l).filter((x) => !x.percent || [33, 50, 75, 100].includes(x.percent)).map((x) => x.to); if (style) wish = this.manner(style, wish, l, r())
     const near = (to) => sizes.reduce((best, x) => Math.abs(x - to) < Math.abs(best - to) ? x : best), d = { type: wish.type, amount: wish.type === 'raise' ? near(wish.amount) : 0 }, same = (c, x) => c.type === x.type && c.amount === (x.amount || 0)
-    const prize = this.config.mode === 'tournament' && this.config.payouts !== 'winner', exact = old && t.board.length === 5 && live === 2
+    const prize = (this.config.mode === 'tournament' && this.config.payouts !== 'winner') || !!this.config.stage, exact = old && t.board.length === 5 && live === 2
     // folding is worth 0 in big blinds, a share of the prizes otherwise
     const best = d.type === 'fold' ? 0 : 0.15 + r() * (street === 'preflop' ? 3 : 7), base = prize ? 8 + r() * 14 : 0, scale = prize ? 0.4 : 1
     let close = r() < 0.18, k = 0
     const list = [...(l.canCheck ? [['check', 0]] : [['fold', 0], ['call', 0]]), ...sizes.map((x) => ['raise', x])].map(([type, amount]) => ({ type, amount, ev: type === 'fold' ? base : base + scale * (same({ type, amount }, d) ? best : best - (close && !k++ ? 0.02 : 0.25 + r() * (type === 'raise' ? 2.6 : 1.4))) }))
     if (d.type !== 'fold' && !l.canCheck && best < 0.02) list[0].ev = base - 0.1
     if (own && own.type === 'raise' && !list.some((c) => same(c, own))) { list.push({ type: 'raise', amount: own.amount, ev: base + scale * (best - 0.1 - r()), also: true }); list.sort((a, b) => (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount) }
-    // 5.40 mixes: the chosen one is taken most often, one other now and then, and sometimes that one has the higher estimate. The old way takes the best, always.
+    // 5.41 and 5.40 mix: the chosen one is taken most often, one other now and then, and sometimes that one has the higher estimate. The old way takes the best, always.
     const learned = old || r() > 0.1, rival = list.filter((c) => !same(c, d) && !c.also && c.type !== 'fold')[Math.floor(r() * 3)], often = learned && rival ? one(38 + r() * 62) : 100
     if (!old && learned && rival && often < 90 && r() < 0.4) rival.ev = list.find((c) => same(c, d)).ev + scale * (0.05 + r() * 0.4)
     for (const c of list) { c.chosen = same(c, d); c.share = old ? null : c.chosen ? often : c === rival ? one(100 - often) : 0 }
-    const [first, second] = list.map((c) => c.ev).sort((a, b) => b - a); close = close || (list.length > 1 && first - second < 0.03 * scale)
-    const paid = d.type === 'call' ? l.callAmount : d.type === 'raise' ? d.amount - p.bet : 0, wait = r() < 0.3 ? Math.round(r() * 60) : 0, solverMs = Math.round(62 + 45 * r() + 90 * r() ** 4 + (close ? 55 : 0))
-    return { id: ++this.lastId, seat, position: this.position(seat), street, cards: p.cards.slice(), board: t.board.slice(), type: d.type, amount: d.amount, paid, allIn: paid > 0 && paid === p.stack, bb: t.blinds.bb, ms: solverMs + wait + 5 + Math.round(r() * 6), solverMs, waitMs: wait,
-      samples: old ? exact ? 990 : close ? 32768 : 16384 : close ? 16384 : 4096, exact, close: !exact && close, evUnit: prize ? 'prize' : 'bb', ev: list.find((c) => c.chosen).ev, mode: old ? '5.39' : '5.40', learned, choices: list.map(({ also, ...c }) => c),
-      assumed: old ? [] : t.players.map((x, i) => ({ seat: i, percent: this.range[i] })).filter((x) => x.seat !== seat && !t.players[x.seat].folded) }
+    const [first, second] = list.map((c) => c.ev).sort((a, b) => b - a); close = latest ? !style && list.filter((c) => c.share >= 25).length > 1 : close || (list.length > 1 && first - second < 0.03 * scale)
+    const paid = d.type === 'call' ? l.callAmount : d.type === 'raise' ? d.amount - p.bet : 0, wait = r() < 0.3 ? Math.round(r() * 60) : 0, solverMs = style ? 0.04 : Math.round(62 + 45 * r() + 90 * r() ** 4 + (close ? 55 : 0)), how = latest ? this.explained(list, style, live, scale, prize, seat, r) : {}
+    return { id: ++this.lastId, seat, position: this.position(seat), street, cards: p.cards.slice(), board: t.board.slice(), type: d.type, amount: d.amount, paid, allIn: paid > 0 && paid === p.stack, bb: t.blinds.bb, ms: Math.round(solverMs) + wait + 5 + Math.round(r() * 6), solverMs, waitMs: wait,
+      samples: old ? exact ? 990 : close ? 32768 : 16384 : close ? 16384 : 4096, exact: exact || how.method === 'exact', close: !exact && close, evUnit: prize ? 'prize' : 'bb', ev: list.find((c) => c.chosen).ev, mode: version, learned, choices: list.map(({ also, ...c }) => c),
+      assumed: old || style ? [] : t.players.map((x, i) => ({ seat: i, percent: this.range[i] })).filter((x) => x.seat !== seat && !t.players[x.seat].folded), ...how }
+  }
+  /** What only 5.41 tells: how it calculated, what was learned beforehand, how sure each value is, to whom it adjusted. The learned sizes come first in its list. */
+  explained(list, style, live, scale, prize, seat, r) {
+    const t = this.t, own = list.filter((c) => !c.also), raises = own.filter((c) => c.type === 'raise'), known = own.filter((c) => c.type !== 'raise' || c === raises.at(-1) || raises.indexOf(c) % Math.max(1, Math.round(raises.length / 3)) === 1), weights = known.map((c) => (c.chosen ? 1.5 : 0.4) * r()), all = sum(weights)
+    const method = style ? 'style' : own.length === 1 ? 'learned' : live === 2 && !raises.length ? 'exact' : live === 2 && t.board.length === 5 ? 'solved' : 'played', sure = method === 'played' ? 0.08 + 0.4 * r() : method === 'solved' ? 0.01 : 0
+    known.forEach((c, i) => { c.learned = one(100 * weights[i] / all) }); if (known.length) known.at(-1).learned = one(100 - sum(known.slice(0, -1).map((c) => c.learned)))
+    for (const c of list) { c.learned ??= 0; c.se = c.type === 'fold' || method === 'exact' ? 0 : scale * sure * (0.7 + 0.6 * r()); if (style) { c.ev = null; c.share = c.learned } }
+    list.sort((a, b) => (a.also ? 1 : 0) - (b.also ? 1 : 0) || known.includes(b) - known.includes(a) || (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount)
+    const used = style ? [] : this.known().seats.filter((x) => x.used && x.seat !== seat && !t.players[x.seat].folded).map((x) => x.seat)
+    return { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }
+  }
+  /** What a practice opponent does instead of the test policy. x: a number from 0 to 1. */
+  manner(style, wish, l, x) {
+    const pass = { type: l.canCheck ? 'check' : 'fold' }, call = { type: l.canCheck ? 'check' : 'call' }, raise = (amount) => l.canRaise ? { type: 'raise', amount } : call
+    if (style === 'calls') return call
+    if (style === 'tight') return x < 0.7 ? pass : wish
+    if (style === 'wild') return x < 0.35 ? raise(l.minRaiseTo + 3 * this.t.blinds.bb) : x < 0.5 ? raise(l.maxRaiseTo) : x < 0.88 ? call : pass
+    if (style === 'random') return x < 0.33 ? pass : x < 0.67 ? call : raise(l.minRaiseTo + 2 * this.t.blinds.bb)
+    if (style === 'shoves') return x < 0.45 ? raise(l.maxRaiseTo) : pass
+    if (style === 'folds') return x < 0.5 ? pass : wish
+    return style === 'big' && wish.type === 'raise' ? { type: 'raise', amount: 2 * wish.amount } : style === 'raises' && x < 0.5 ? raise(l.minRaiseTo) : wish
   }
 
   /** Carries a decision out and writes it down. */
@@ -144,8 +205,8 @@ class SimTable {
   /** The user's own action. The solver values it, and the answer waits for the end of the hand. */
   actYou({ type, amount = 0 }) {
     const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0
-    const choices = d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.ev, share: c.share, ...(c.type === type && c.amount === amount ? { yours: true } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
-    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, evUnit: d.evUnit, learned: d.learned, choices })
+    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
+    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, ...(d.method ? { noise: Math.hypot(best.se, did.se) } : {}), evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
     return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, ev: did.ev, choices: d.choices.map((c) => ({ ...c, chosen: c.type === type && c.amount === amount })), best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev }, 'you')
   }
 
@@ -178,7 +239,7 @@ class SimTable {
       turn: l && { hand: this.handNo, revision: t.revision, seat: 0, canCheck: l.canCheck, callAmount: l.callAmount, canRaise: l.canRaise, minRaiseTo: l.canRaise ? Math.min(l.minRaiseTo, l.maxRaiseTo) : 0, maxRaiseTo: l.canRaise ? l.maxRaiseTo : 0, currentBet: t.currentBet, bet: t.players[0].bet, pot: t.pot(), sizes: this.sizes(l), hint: this.hint },
       review: this.review, cash: this.bought && { rake: t.rakeTotal, seats: this.bought.map((x, i) => ({ seat: i, boughtIn: x, result: t.players[i].stack + t.players[i].total - x })) },
       seats: t.players.slice(0, this.config.seats).map((p, i) => ({ seat: i, position: pos[i] || null, stack: p.stack, bet: p.bet, total: p.total, folded: p.folded && p.cards.length > 0, allIn: playing && !p.folded && p.stack === 0 && p.total > 0, out: this.handNo > 0 && p.cards.length === 0 && p.stack === 0, cards: sees(p, i) ? p.cards.slice() : null, last: this.last[i] })),
-      decision: you ? null : this.decision, actions: this.actions, result: this.result, tournament: null, stats: { ...this.stats, p50: time.p50, p95: time.p95 } }
+      decision: you ? null : this.decision, actions: this.actions, result: this.result, tournament: null, habits: this.watches ? { hands: this.stats.hands, used: this.known().seats.filter((x) => x.used).map((x) => x.seat) } : null, stats: { ...this.stats, p50: time.p50, p95: time.p95 } }
     if (this.session) { const i = this.session.info(); v.tournament = { number: this.round + 1, level: i.level, sb: i.sb, bb: i.bb, ante: i.ante, handsToNextLevel: i.levelHandsLeft, left: i.playersLeft, players: i.startPlayers, lastWinner: this.lastWinner === null ? null : you && !this.lastWinner ? 'You' : 'Seat ' + (this.lastWinner + 1) } }
     return v
   }
@@ -188,7 +249,7 @@ class SimTable {
 function framesOf(h, decisions, size) {
   const all = Math.max(size, ...h.players.map((p) => p.seat + 1)), frames = []
   const seats = Array.from({ length: all }, (_, seat) => { const p = h.players.find((x) => x.seat === seat); return p ? { seat, position: p.position, stack: p.before - p.ante - p.blind, bet: p.blind, total: p.ante + p.blind, folded: false, cards: p.cards, last: null, allIn: p.before === p.ante + p.blind, out: false } : { seat, position: null, stack: 0, bet: 0, total: 0, folded: false, cards: [], last: null, allIn: false, out: true } })
-  const frame = (at, status, text, k, more) => frames.push({ id: h.table, status, text, note: text, held: null, hand: h.hand, revision: frames.length, street: at, board: h.board.slice(0, SEEN[at]), pot: sum(seats.map((s) => s.total)), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType, straddle: h.straddle, you: h.you, turn: null, review: null, cash: null, dealer: h.dealer, actor: -1, seats: seats.map((s) => ({ ...s })), decision: null, actions: h.actions.slice(0, k), result: null, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0, p50: null, p95: null }, tournament: null, ...more })
+  const frame = (at, status, text, k, more) => frames.push({ id: h.table, status, text, note: text, held: null, hand: h.hand, revision: frames.length, street: at, board: h.board.slice(0, SEEN[at]), pot: sum(seats.map((s) => s.total)), sb: h.sb, bb: h.bb, ante: h.ante, anteType: h.anteType, straddle: h.straddle, you: h.you, turn: null, review: null, cash: null, habits: null, dealer: h.dealer, actor: -1, seats: seats.map((s) => ({ ...s })), decision: null, actions: h.actions.slice(0, k), result: null, stats: { hands: 0, decisions: 0, late: 0, refused: 0, retries: 0, p50: null, p95: null }, tournament: null, ...more })
   let street = 'preflop'
   frame(street, 'dealing', 'The cards are dealt, ' + (h.ante ? 'blinds and antes' : 'the blinds') + ' are paid', 0, { actor: h.actions.length ? h.actions[0].seat : -1 })
   h.actions.forEach((a, i) => {
@@ -206,7 +267,7 @@ function framesOf(h, decisions, size) {
 /** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
 function shownAgain(d) {
   const unit = d.utility === 'ICM' ? 100 : d.bb
-  return { ...d, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value / unit, share: c.share === null ? null : c.share / 10, chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
+  return { ...d, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
 }
 
 const TEXT = {
@@ -227,7 +288,7 @@ const REPAIR = 'Press "Repair files". If the same file disappears again, open Wi
 const FILES_OK = { state: 'done', ok: true, count: 41, at: 0, restored: [], problems: [], antivirus: false, text: 'All 41 program files are complete.' }
 const ALLOW = 'Open Windows Security, look under "Protection history" and allow the file. Then press "Repair files".', USE = 'This is only information: the live solver runs on the processor. Solver study can use the graphics card for some calculations.'
 const DIAGNOSTICS = [
-  ['files', 'Program files', 'All 41 program files are complete.'], ['solver', 'Live solver', 'The solver program is the released EightMax 5.40.'], ['solver-answer', 'Answer of the solver', 'The solver answers correctly. One decision took 74 ms.'],
+  ['files', 'Program files', 'All 41 program files are complete.'], ['solver', 'Live solver', 'The solver program is the released EightMax 5.41.'], ['solver-answer', 'Answer of the solver', 'The solver answers correctly. One decision took 74 ms.'],
   ['data-folder', 'Data folder', 'Settings, history and reports can be saved.'], ['disk', 'Free disk space', '214 GB are free. The program needs less than 1 GB.'], ['memory', 'Free memory', '44.0 GB of 63.7 GB are free.'],
   ['processor', 'Processor', 'AMD Ryzen 9 9950X3D 16-Core Processor, 32 logical processors.'], ['system', 'Windows version', 'Windows 11 Pro, build 10.0.26200.'], ['settings', 'Saved settings', 'Your settings are saved.'],
   ['graphics', 'Graphics card', 'NVIDIA GeForce RTX 5080, 16.0 GB. ' + USE],
@@ -243,7 +304,7 @@ class Fixture {
   reset() {
     this.halt()
     Object.assign(this, { past: [], secret: [], saved: [], gameId: null, profiles: [], refuse: {}, adviceMs: 120, adviceFails: false, state_: 'idle', reason: null, config: null, stepAt: -1, tables: [], totals: { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }, timing: new Timing(), testTiming: null, startedAt: null, playedMs: 0, decisions: [], hands: [], last: { ...DEFAULTS }, live: false, hotkey: null,
-      solver: { status: 'ready', text: 'Ready, EightMax 5.40', version: '5.40', build: '4c1d0e7fa2b98356', busy: 0, queued: 0, slots: 10 },
+      solver: { status: 'ready', text: 'Ready, EightMax 5.41', version: '5.41', build: '4c1d0e7fa2b98356', busy: 0, queued: 0, slots: 10, study: 0 }, notice: null,
       gpu: { available: true, name: 'NVIDIA GeForce RTX 5080', percent: 3, memoryUsedMB: 1840, memoryTotalMB: 16384, temperatureC: 41, text: USE },
       series: { everyMs: 2000, cpu: [], memory: [], gpu: [], p50: [], p95: [] }, load: 6,
       platform: { id: 'openpoker', name: 'Open Poker', verified: false, status: 'off', text: 'Not connected', hands: 0, decisions: 0, confirmed: 0, table: null },
@@ -268,7 +329,7 @@ class Fixture {
     if (this.playing || this.state_ === 'paused') throw new UserError('already-playing', 'Tables are already open. Press Stop first if you want to start again.')
     if (this.solver.status !== 'ready') throw new UserError('solver-' + this.solver.status, this.solver.text)
     const last = validateConfig(config), c = last.you ? { ...last, tables: 1 } : last
-    this.archive(); this.number++; this.gameId = from ? from.id : 'game-' + this.number
+    this.archive(); this.number++; this.notice = null; this.gameId = from ? from.id : 'game-' + this.number
     this.config = { ...c, seed: c.seed ?? this.seed }; this.last = last; this.reason = null; this.state_ = c.you ? 'running' : 'checking'; this.stepAt = 0; this.startedAt = Date.now(); this.playedMs = 0; this.decisions = []; this.hands = []; this.secret = []
     this.totals = { hands: 0, decisions: 0, confirmed: 0, late: 0, refused: 0, retries: 0, tournaments: 0 }; this.timing = new Timing()
     this.tables = from && from.state || Array.from({ length: c.tables }, (_, i) => new SimTable(i + 1, this.config, this.config.seed))
@@ -288,7 +349,7 @@ class Fixture {
   /** Writes the decision into the history, in chips and per mille like the app. While the user plays, it waits there until the hand is over. */
   remember(t, where) {
     const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb, list = this.config && this.config.you && where.source === 'simulator' ? this.secret : this.decisions
-    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit } : {}), ev: undefined, evUnit: undefined })
+    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev === null ? null : d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev === null ? null : c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10), ...(c.learned === undefined ? {} : { learned: Math.round(c.learned * 10), se: c.se * unit }) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit } : {}), ev: undefined, evUnit: undefined })
     if (this.decisions.length > 3000) this.decisions.shift()
   }
   /** What was played before stays in the files. */
@@ -355,7 +416,7 @@ class Fixture {
     this.changed(); await new Promise((r) => setTimeout(r, this.adviceMs))
     if (t.hint !== hint) return
     if (this.adviceFails) t.hint = { state: 'failed', text: TEXT.noAdvice }
-    else { const d = t.weigh(t.side, t.adviser.decide(t.t)), best = [...d.choices].sort((a, b) => b.share - a.share)[0]; t.hint = { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.evUnit, learned: d.learned, choices: d.choices.map(({ chosen, ...c }) => c) } }
+    else { const d = t.weigh(t.side, t.adviser.decide(t.t)), best = [...d.choices].sort((a, b) => b.share - a.share)[0]; t.hint = { state: 'ready', text: '', type: best.type, amount: best.amount, evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices: d.choices.map(({ chosen, ...c }) => c) } }
     this.changed()
   }
 
@@ -508,13 +569,13 @@ class Fixture {
   }
   state() {
     const s = this.state_, open = this.playing || s === 'paused', ready = this.solver.status === 'ready', quiet = s === 'paused' ? 'paused' : this.playing ? null : 'stopped', last = (k) => this.series[k][this.series[k].length - 1] ?? null, thinking = this.tables.filter((t) => t.status === 'thinking' && this.playing).length, { waits } = this
-    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.13', build: '0123456789abcdef', launcher: true, hotkey: this.hotkey },
+    const out = { ok: true, v: 1, rev: this.rev, time: Date.now(), app: { name: 'EightMax Workbench', version: '0.37.0', milestone: '6.14', build: '0123456789abcdef', launcher: true, hotkey: this.hotkey },
       session: { id: this.config ? this.id : null, state: s, text: this.text(), reason: s === 'paused' && ready && /^solver-/.test(this.reason.code) ? READY_AGAIN : this.reason, waits: waits && waits[1], can: { start: ready && !open && s !== 'emergency' && !waits, pause: this.playing, resume: s === 'paused' && ready && !waits, stop: open, emergency: s !== 'emergency', reset: s === 'emergency' },
         config: this.config, step: this.step(), startedAt: this.startedAt, playedMs: this.playedMs || (this.startedAt ? Date.now() - this.startedAt : 0), totals: { ...this.totals }, p50: this.config ? this.timing.view().p50 : null, audited: this.config ? { hands: this.totals.hands, actions: this.totals.decisions, showdowns: 0, sidePotHands: 0, splitPots: 0, allInHands: 0 } : null },
       solver: { ...this.solver, busy: Math.min(thinking, this.solver.slots), queued: Math.max(0, thinking - this.solver.slots) },
       performance: { cpu: { percent: last('cpu'), name: 'AMD Ryzen 9 9950X3D 16-Core Processor', threads: 32 }, memory: { percent: last('memory'), usedMB: 20214, totalMB: 65192, appMB: 164 }, gpu: this.gpu.available ? { ...this.gpu, percent: last('gpu') } : this.gpu, latency: { ...(this.check.state === 'running' && this.testTiming || { ...this.timing.view(), over: this.totals.late }), limit: LIMIT }, series: this.series },
       tables: this.tables.map((t) => t.view(quiet)), platform: { ...this.platform, table: this.platform.status === 'playing' && this.platformTable ? this.platformView() : this.platform.table },
-      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles }, saves: this.saved.length }
+      check: this.check, diagnostics: this.hotkey === false ? this.diagnostics.toSpliced(9, 0, KEY_TAKEN) : this.diagnostics, files: this.fileState, study: this.study, settings: { last: this.last, showCards: this.showCards !== false, profiles: this.profiles, notice: this.notice }, saves: this.saved.length, library: null }
     return this.patch ? this.patch(out) || out : out
   }
 
@@ -563,6 +624,7 @@ class Fixture {
     try {
       switch (name) {
         case 'GET /api/state': return json(200, { ok: true, ...this.state() })
+        case 'GET /api/table/habits': { const id = Number(t); if (!Number.isInteger(id) || id < 1) return json(400, { ok: false, code: 'bad-request', message: 'The program did not understand this request. Reload the page and try again.' }); if (!this.tables[id - 1]) throw new UserError('no-table', 'This table is not open.'); return json(200, { ok: true, table: id, ...this.tables[id - 1].known() }) }
         case 'GET /api/saves': return json(200, { ok: true, saves: this.saved.map(({ id, savedAt, mode, tables, seats, hands, text }) => ({ id, savedAt, mode, tables, seats, hands, text })) })
         case 'GET /api/sessions': return json(200, { ok: true, sessions: this.sessions().map((s) => ({ id: s.id, startedAt: s.startedAt, source: s.source, mode: s.config.mode, tables: s.config.tables, seats: s.config.seats, current: !!s.current })) })
         case 'GET /api/hands': return json(200, { ok: true, ...this.pastHands(url.searchParams) })
@@ -635,7 +697,7 @@ function checkResult(problem = false) {
   return { text, result: { ok: !problem, text, recommended: problem ? 4 : 10, test: problem ? 'long' : 'quick', solverStudyOpen: false, rows, file: 'pc-test-fixture.json' } }
 }
 
-module.exports = { Fixture, SimTable, said, FILES, HEADERS, DEFAULTS }
+module.exports = { Fixture, SimTable, said, FILES, HEADERS, DEFAULTS, MIXED, POT_SIZES }
 
 if (require.main === module) {
   const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1] }

@@ -150,6 +150,9 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .cells { display: flex; flex-wrap: wrap; gap: .5rem; }
 .cell { display: grid; gap: .15rem; color: var(--muted); font-size: .85rem; } .cell input { width: 4.8rem; padding-inline: .6rem 0; color: var(--text); font-size: 1rem; }
 .plan { display: grid; gap: .6rem; }
+.plan h3 { margin-top: .4rem; } .plan .own + .own { margin-top: .4rem; }
+/* who sits where: the names begin below each other, and a description that is too long ends in dots */
+.lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .5rem 1.2rem; width: 100%; margin-block: .2rem .3rem; } .lineup .cell { grid-template-columns: 3.4rem minmax(0, 1fr); align-items: center; font-size: .925rem; } .lineup select { width: 100%; color: var(--text); font-size: .95rem; text-overflow: ellipsis; }
 .plan .data { width: auto; } .plan .data :is(th, td) { padding: .2rem .35rem; border: 0; text-align: left; background: none; } .plan input { width: 6.4rem; } .plan .btn.quiet { min-height: 2rem; padding: .2rem .5rem; } .plan .btn.quiet .icon { margin: 0; }
 .plan[data-ante='none'] :is(th, td):nth-child(4) { display: none; }
 #prizes-sum { font-weight: 600; }
@@ -216,6 +219,10 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .seat.full { padding-inline: .25em; }      /* two players left: "BTN/SB", the button and the chips need every bit of the plate */
 .pos { font-weight: 700; }
 .dealer { flex: none; display: grid; place-items: center; width: 1.2em; height: 1.2em; margin: 0 auto 0 .3em; border-radius: 50%; background: #f4f1ea; color: #1b2130; font-size: .9em; font-style: normal; font-weight: 700; line-height: 1; }
+.signs { flex: 1 1 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .3em; height: 1em; margin-inline: .25em; overflow: hidden; color: #b4bed0; } .signs .icon, .who .icon { width: .95em; height: .95em; }
+.signs [data-off], .who [data-off] { display: none; } .adjusted { color: #7fb2f0; }
+/* the line with the name of the player, where the table has room for it */
+.seat .who { display: none; } [data-named] .seat { height: 4.85em; grid-template-rows: 1fr auto auto; padding-bottom: .2em; } [data-named] .signs { display: none; } [data-named] .seat .who { display: flex; font-size: max(.8em, 9.6px); line-height: 1.35; color: #b4bed0; } [data-named] .seat[data-tone='quiet'] .who { color: var(--muted); }
 .hole { display: inline-flex; gap: .14em; }
 .does { display: grid; justify-items: end; font-size: .9em; line-height: 1.06; color: var(--muted); }
 .does .amount { color: var(--text); font-weight: 600; }
@@ -303,6 +310,10 @@ button.table-name:hover { text-decoration: underline; text-underline-offset: .2e
 .street li { display: flex; align-items: center; gap: .6rem; line-height: 1.6; }
 .street li b { font-weight: 600; }
 .outcome { color: var(--good); font-weight: 600; }
+/* what is known about each player: the name in a line of its own, below it what is different */
+.known-box { display: grid; gap: .8rem; } .known { display: grid; gap: .9rem; } .known > li { display: grid; gap: .15rem; }
+.known .who { display: flex; align-items: baseline; gap: .6rem; } .known .many { margin-left: auto; color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.known ul li { display: grid; grid-template-columns: .9rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .5rem; color: #b4bed0; line-height: 1.5; } .known ul b { font-weight: 400; color: var(--text); } .known ul .icon { width: .85rem; height: .85rem; visibility: hidden; transform: translateY(.1rem); } .known ul [data-used] .icon { visibility: visible; } .known .sure { color: var(--muted); font-size: .9rem; white-space: nowrap; }
 .accounts { display: grid; gap: .4rem; } .accounts .data :is(th, td) { padding: .2rem .7rem; background: none; } .accounts .data tr > :first-child { padding-left: 0; } .accounts .data tr > :last-child { padding-right: 0; } .accounts .data tbody th { text-align: left; } .accounts [data-tone='good'] { color: var(--good); }
 
 /* ---- the seat of the user: every line keeps its height, so that the table above never jumps */
