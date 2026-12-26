@@ -9,12 +9,13 @@
 // The program folder: the app built for Linux, or the Windows program with "EightMax Workbench.exe" (in Windows, or in Wine on Linux). It is copied;
 // the original is never touched. In the work folder: state.json (every minute), result.json and result.txt (after every session), journal.jsonl.
 // More options: --display :96 (Wine), --slower 3 (everything may take so many times as long; 3 for Wine), --liar <file> (lying-solver.cpp as a program).
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { createHash } = require('node:crypto')
 const { auditFiles, sessionsIn } = require('./audit.js'), { Journal, put, get, hold, copy } = require('./stability-files.js'), { hostFor, claim, sooner, wait, EXE } = require('./stability-host.js')
 const { makePlan, STEPS, MINUTES } = require('./stability-plan.js'), { progressOf, resultOf, told } = require('./stability-result.js'), { steps, NotTested, buildLiar, must } = require('./stability-steps.js'), { Watch } = require('./stability-watch.js')
 
 const SAMPLE_MS = 10000, STATE_MS = 60000, LOOK_MS = 250, FALLS = 12      // after so many standstills and crashes going on makes no sense
 class Stopped extends Error {}
+const score = (r) => (r.verdict.startsWith('passed') ? 0 : 1)
 
 class Run {
   watch = null; falls = 0; count = 0; expected = false; stopping = false; #stream = null; #timer = null; #sampledAt = 0; #sampling = null; #toldAt = 0; #lastCpu = null; #now = null; #before = 0; #lifeStarted = 0
@@ -111,7 +112,7 @@ class Run {
   }
   checked() { return fs.readdirSync(this.checkedAt).filter((f) => f.endsWith('.json')).sort().map((f) => get(path.join(this.checkedAt, f))).filter(Boolean) }
   result() {
-    const checked = this.checked(), r = resultOf({ plan: this.plan, lines: this.journal.lines, checked, program: this.plan.program, unchecked: sessionsIn(this.files).filter((x) => !checked.some((c) => c.name === x.name)).length })
+    this.link(); const checked = this.checked(), r = resultOf({ plan: this.plan, lines: this.journal.lines, checked, program: this.plan.program, unchecked: sessionsIn(this.files).map((x) => x.name).filter((name) => !checked.some((c) => c.name === name)) })
     put(path.join(this.work, 'result.json'), r); put(path.join(this.work, 'result.txt'), told(r) + '\n'); return r
   }
 
@@ -120,7 +121,15 @@ class Run {
   async go() {
     const lock = path.join(this.work, 'running.json'), other = await claim(lock); if (other) throw new Error('This run goes on already, in process ' + other.pid + '. If that is something else, delete ' + lock)
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { this.stopping = true })
-    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { upS: Math.round(os.uptime()), ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
+    const { how } = this.host, old = this.journal.lines.length; this.journal.add('start', { upS: Math.round(os.uptime()), place: createHash('sha256').update(os.hostname() + '\n' + this.work).digest('hex').slice(0, 12), ranOn: { how, ...this.host.describe() } }); this.say((old ? 'goes on: ' : 'begins: ') + how + (this.journal.broken ? ' (the last line of the journal was only half written; nothing depends on it)' : '')); this.wrong = []
+    // Ended by force after its last game: only what is left of the program and the last check are missing.
+    if (this.progress.endedAt) await this.tidy(); else await this.play()
+    if (this.stopping) { this.journal.add('stopped'); this.tell('stopped'); this.result(); return 3 }
+    await this.check(); const r = this.result(); this.tell('finished'); this.say('\n' + told(r)); this.journal.close(); fs.rmSync(lock, { force: true }); return score(r)
+  }
+  async tidy() { try { await this.host.tidy(); await this.host.leave() } catch (e) { this.say('could not tidy up: ' + e.message) } }
+
+  async play() {
     try {
       await this.host.tidy(); await this.check(true); if (this.sessions.some((s) => s.steps.some((x) => x.kind === 'lie'))) try { this.standIn() } catch { /* told when it is needed */ }
       await this.host.open(); this.watch.begin(); this.#timer = setInterval(() => this.#look(), LOOK_MS); await this.lives('the program was started')
@@ -130,10 +139,8 @@ class Run {
       if (!(e instanceof Stopped)) { this.journal.add('gave-up', { text: e.message.slice(0, 1000) }); this.say('The run cannot go on: ' + e.stack) } else this.say('stopped on request')
     } finally {
       this.expected = true; clearInterval(this.#timer); await this.#sampling; this.close(); try { await this.host.shut() } catch (e) { if (!this.stopping) this.problem('end', 'the program did not end as it should: ' + e.message) }
-      try { await this.host.tidy(); await this.host.leave() } catch (e) { this.say('could not tidy up: ' + e.message) }
+      await this.tidy()
     }
-    if (this.stopping) { this.journal.add('stopped'); this.tell('stopped'); this.result(); return 3 }
-    await this.check(); const r = this.result(); this.tell('finished'); this.say('\n' + told(r)); this.journal.close(); fs.rmSync(lock, { force: true }); return r.verdict.startsWith('passed') ? 0 : 1
   }
 
   async session(s) {
@@ -205,11 +212,14 @@ function prepare(program, work, o) {
 async function main(args) {
   const option = (name, value) => { const i = args.indexOf('--' + name); if (i < 0) return value; const [, v] = args.splice(i, value === false ? 1 : 2); return value === false ? true : v }
   const goOn = option('continue', false), look = option('look', false), o = { minutes: Number(option('minutes', MINUTES)), tables: Number(option('tables', 10)), solver: option('solver', null), settings: JSON.parse(option('settings', '{}')), slower: Number(option('slower', 0)) || undefined }, list = option('steps', option('faults', 'all')), more = { display: option('display', undefined), liar: option('liar', undefined), slower: o.slower }
-  const places = args.map((x) => path.resolve(x)), work = places.at(-1); o.steps = list === 'all' ? Object.keys(STEPS) : list === 'none' ? [] : list.split(',')
+  const places = args.map((x) => path.resolve(x)); let work = places.at(-1); o.steps = list === 'all' ? Object.keys(STEPS) : list === 'none' ? [] : list.split(',')
   const unknown = o.steps.filter((x) => !STEPS[x]); if (args.some((x) => x.startsWith('--')) || places.length !== (goOn || look ? 1 : 2) || !(o.minutes > 0) || !(o.tables >= 1 && o.tables <= 10) || unknown.length) { console.error(unknown.length ? 'Unknown steps: ' + unknown + '. There are: ' + Object.keys(STEPS) : fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 11).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); return 2 }
   if (look) { const s = get(path.join(work, 'state.json')); console.log(s ? JSON.stringify(s, null, 1) : 'no state yet'); if (fs.existsSync(path.join(work, 'result.txt'))) console.log('\nAfter the last finished session:\n' + fs.readFileSync(path.join(work, 'result.txt'), 'utf8')); return 0 }
   if (goOn && !get(path.join(work, 'plan.json'))) throw new Error('There is no run in this folder: ' + work)
-  if (!goOn) prepare(places[0], work, o); const run = new Run(work, more); if (goOn && run.progress.endedAt) { console.log(told(run.result())); return 0 }
+  if (!goOn) prepare(places[0], work, o)
+  // Windows can give one folder two names, a short one (RUNNER~1) and a long one. The processes of the program are found by the long one.
+  if (process.platform === 'win32') work = fs.realpathSync.native(work)
+  const run = new Run(work, more); if (goOn && run.progress.endedAt && get(path.join(work, 'state.json'))?.what === 'finished') { const r = run.result(); console.log(told(r)); return score(r) }
   return run.go()
 }
 
