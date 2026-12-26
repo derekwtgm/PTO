@@ -1,8 +1,8 @@
 'use strict'
 // The library as a whole: its parts and their addresses, the overview, the small part of the state of the app, faults in one part, the end of the
 // program and a new start; and that twenty thousand hands do not make it slow.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const { LIBRARY, folder, Luck, hand, until, SENTENCE } = require('./helpers.js'), { play } = require('../core/hands.js'), { createLibrary, LIMITS } = require(path.join(LIBRARY, 'index.js')), { fromHistory } = require(path.join(LIBRARY, 'hands.js'))
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), http = require('node:http'), path = require('node:path')
+const { LIBRARY, folder, wait, Luck, hand, until, SENTENCE } = require('./helpers.js'), { player } = require('./training-helpers.js'), { Dashboard } = require('../../app/service/http.js'), { play } = require('../core/hands.js'), { createLibrary, LIMITS } = require(path.join(LIBRARY, 'index.js')), { fromHistory } = require(path.join(LIBRARY, 'hands.js'))
 
 const open = (o = {}) => { const log = [], events = [], lib = createLibrary({ dir: folder('library'), log: (t) => log.push(t), ...o }).on('change', () => events.push(lib_.view())), lib_ = lib; return Object.assign(lib, { log, events, hands: lib.parts.hands, ask: (address, x) => lib.routes[address](typeof x === 'string' ? new URLSearchParams(x) : x) }) }
 const told = (code) => (e) => e.name === 'UserError' && e.code === code && SENTENCE.test(e.message), some = (o) => ({ ...hand({ play: 'UTG f, HJ r250, CO f, BTN f, SB f, BB c | 7h6c2h | BB x, HJ r400, BB f', hero: 'HJ', cards: { HJ: 'AhKd' }, ...o }), ...o })
@@ -33,6 +33,24 @@ test('long work: one after the other, seen in the state, ended by the user or wi
   assert.equal(more.view().studying, 1); assert.equal(more.view().hands, 0, 'a part cannot change what belongs to the others'); assert.deepEqual(more.ask('POST /api/library/job/cancel', { id: first }), { cancelled: true }); assert.deepEqual(more.ask('POST /api/library/job/cancel', { id: 'nobody' }), { cancelled: false }); await until('the second one is finished', () => more.view().last?.id === second); assert.equal(more.view().last.ok, true)
   assert.ok(more.events.some((v) => v.job?.id === first && v.job.progress === 0.5) && more.events.some((v) => v.last?.id === second && !v.job), 'the page is told when a job begins, goes on and ends')
   more.ask('POST /api/library/x', { n: 3 }); more.ask('POST /api/library/x', { n: 4 }); await until('it begins', () => more.view().job); await more.halt(); assert.equal(more.view().job, null); assert.equal(more.parts.study.ctx.halted, true); await more.close(); assert.equal(more.parts.study.ctx.closed, true); assert.throws(() => more.ask('POST /api/library/x', { n: 5 }), told('stopping'))
+})
+
+test('the page closes the connection: the calculation ends and the solver is free; what is kept, or what another window waits for, goes on', async (t) => {
+  const usual = player().reply, solver = player(), lib = open({ solver }), token = 'ab'.repeat(32), dashboard = new Dashboard({ token, dir: folder('ui'), log: (t) => lib.log.push(t), state: () => ({}), routes: lib.routes, larger: () => 65536 }), port = await dashboard.listen(0); let go, gate; t.after(async () => { dashboard.close(); await lib.close() })
+  const shut = () => { gate = new Promise((yes) => { go = yes }) }, works = () => until('the solver works', () => solver.open > 0), free = (what) => until('the solver is free: ' + what, () => solver.open === 0, 2000); shut(); solver.reply = async (q) => { await gate; return usual(q) }
+  /** A question of the page, with a connection of its own that destroy() closes. answer: what came back, or null. */
+  const ask = (how, what, x) => { const get = how === 'GET', r = http.request({ host: '127.0.0.1', port, agent: false, method: how, path: '/api/library/' + what + (get && x ? '?' + new URLSearchParams(x) : ''), headers: { Authorization: 'Bearer ' + token } }); r.answer = new Promise((done) => { r.on('error', () => done(null)); r.on('response', async (res) => { let s = ''; for await (const c of res) s += c; done(JSON.parse(s)) }) }); r.end(get ? '' : JSON.stringify(x)); return r }
+  const s = { stacks: [10000, 10000], cards: 'AhKd' }, set = { scenario: 'ready-turn', questions: 12, seed: 7 }
+  for (const question of [['POST', 'answer', { spot: s }], ['POST', 'node', { spot: s }], ['GET', 'chart', { position: 'CO' }], ['GET', 'chart/options', { position: 'CO' }], ['POST', 'training/start', set]]) { const q = ask(...question); await works(); await wait(30); assert.ok(solver.open > 0); q.destroy(); await free(question[1]) }
+  assert.deepEqual((await ask('GET', 'training').answer).sessions, [], 'a training that nobody has seen is not kept')
+  // work with a number of its own goes on, whoever has asked for it, until somebody cancels it
+  const { job } = await ask('POST', 'compare', { spot: s }).answer; await works(); await wait(100); assert.ok(solver.open > 0); assert.equal((await ask('POST', 'job/cancel', { id: job }).answer).cancelled, true); await free('cancelled')
+  // two windows wait for the same question: it is looked for until the second one has gone as well
+  go(); const { session: { id }, question: { here: { legal } } } = await ask('POST', 'training/start', set).answer; await lib.parts.training.idle(); shut()
+  const own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, left = ask('POST', 'training/answer', { id, question: 1, ...own }); await works(); left.destroy(); await wait(100); assert.ok(solver.open > 0); go(); await until('an answer of the user is judged and kept, also when the page has gone', () => lib.store('answers').count === 1)
+  await lib.parts.training.idle(); shut(); let n = 2, one; for (;; n++) { one = ask('GET', 'training', { id }); const v = await Promise.race([one.answer, wait(1500)]); if (!v) break; assert.equal(v.question.question, n); await ask('POST', 'training/skip', { id, question: n }).answer }
+  const two = ask('GET', 'training', { id }); await wait(100); one.destroy(); await wait(100); assert.ok(solver.open > 0, 'the second window still waits'); two.destroy(); await free('nobody waits any more'); go(); assert.equal((await ask('GET', 'training', { id }).answer).question.question, n, 'nothing is lost')
+  assert.deepEqual(lib.log, [], 'a page that has gone is not a fault')
 })
 
 test('a part that is missing or broken does not take the others with it', async () => {

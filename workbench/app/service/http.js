@@ -4,7 +4,11 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 const { EventEmitter } = require('node:events')
 const { UserError } = require('./errors.js')
 
-const BODY_LIMIT = 16 * 1024, MAX_STREAMS = 8, MAX_CONNECTIONS = 64
+// A browser opens at most six connections to one address, for all of its windows together. Every window of the dashboard keeps one for its stream, so there must be fewer windows than that:
+// else none is left for a press of "Stop", and a window too many could not even be told so.
+const BODY_LIMIT = 16 * 1024, MAX_STREAMS = 3
+// Half of all connections at most may belong to somebody who has not shown the key, so that no other program and no web page can shut the dashboard out.
+const MAX_CONNECTIONS = 64, MAX_STRANGERS = 32
 const TIMES = { gapMs: 200, beatMs: 2000, headersMs: 5000, requestMs: 10000 }
 const HEADERS = Object.freeze({
   'Cache-Control': 'no-store',
@@ -81,7 +85,8 @@ async function gaveUp(socket) {
 }
 
 /**
- * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body) => fields | download, 'GET /api/…': (query) => … }, begins, larger, log, times }
+ * o: { token, dir (the ui folder), state() -> object, routes: { 'POST /api/…': (body, left) => fields | download, 'GET /api/…': (query, left) => … }, begins, larger, log, times }
+ * left: a signal that the page has closed the connection before the answer was there. A long calculation ends then, when nobody else needs it.
  * A route answers with the fields to send beside ok:true, or with { download: { name, type, data } }; data: all of it, or an async generator that makes a large file piece by piece.
  * begins: the addresses of requests that begin something. They are not carried out for a page that has given up waiting.
  * larger(address): how many bytes a request there may have when it can need more than the 16 KiB of all others, else undefined.
@@ -103,7 +108,11 @@ class Dashboard extends EventEmitter {
     this.server = http.createServer({ maxHeaderSize: 16 * 1024, headersTimeout: this.times.headersMs, requestTimeout: this.times.requestMs,
       connectionsCheckingInterval: Math.min(1000, this.times.headersMs / 2), keepAliveTimeout: 600000, requireHostHeader: false, noDelay: true },
     (req, res) => this.handle(req, res).catch((e) => { this.log('A request could not be answered: ' + (e && e.stack || e)); res.destroy() }))
-    this.server.maxConnections = MAX_CONNECTIONS
+    this.server.maxConnections = MAX_CONNECTIONS; this.strangers = new Set(); this.served = new WeakSet()      // served: connections that end with the answer that is on its way
+    this.server.on('connection', (socket) => {
+      this.strangers.add(socket); socket.on('close', () => this.strangers.delete(socket))
+      if (this.strangers.size > MAX_STRANGERS) for (const oldest of this.strangers) { oldest.destroy(); break }      // the oldest one goes: the newest could be the dashboard
+    })
     this.server.on('clientError', (e, socket) => this.badClient(e, socket))
   }
 
@@ -137,12 +146,15 @@ class Dashboard extends EventEmitter {
   // ------------------------------------------------------------------ requests
 
   async handle(req, res) {
-    const at = req.url.indexOf('?'), where = at < 0 ? req.url : req.url.slice(0, at), api = where.startsWith('/api/')
-    let known = false                    // somebody else does not keep a connection: all of them together could shut the dashboard out
+    if (this.served.has(req.socket)) return      // many requests at once without the key: only the first one is work for this program, so that the others cannot keep it from hearing the dashboard
+    const at = req.url.indexOf('?'), where = at < 0 ? req.url : req.url.slice(0, at), api = where.startsWith('/api/'), left = new AbortController()
+    res.on('close', () => { if (!res.writableFinished) left.abort() })
+    let known = false                    // somebody else does not keep a connection. The files of the page need no key, but a browser that loads them is told as well that each connection ends with its file
     try {
       this.checkSender(req)
-      known = !api || this.hasToken(req)
-      if (!api) return await this.sendFile(req, res, where)
+      known = this.hasToken(req)
+      if (known) this.strangers.delete(req.socket)
+      if (!api) { if (!known) this.last(req, res); return await this.sendFile(req, res, where) }
       if (!known) throw refusal(401, 'not-connected', 'This page is no longer connected to the program. Close it, then press "Open dashboard" in the EightMax Workbench window.')
       const route = this.routes.get(where)
       if (!route) throw refusal(404, 'unknown', 'This page asked for something this version does not have. Reload the page.')
@@ -150,7 +162,7 @@ class Dashboard extends EventEmitter {
       if (where === '/api/stream') return this.openStream(res)
       const asked = route.method === 'POST' ? await readBody(req, this.larger(where) ?? BODY_LIMIT) : new URLSearchParams(at < 0 ? '' : req.url.slice(at + 1))
       if (this.begins.has(where) && await gaveUp(req.socket)) { this.log('Not done, because the page has given up waiting for an answer: ' + where); return res.destroy() }
-      const answer = await route.run(asked)
+      const answer = await route.run(asked, left.signal)
       if (answer && answer.download) {
         const { name, type, data } = answer.download, headers = { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + name + '"' }
         return data[Symbol.asyncIterator] ? await this.sendPieces(res, headers, data, where) : this.send(req, res, 200, headers, data)
@@ -158,7 +170,7 @@ class Dashboard extends EventEmitter {
       this.sendJson(req, res, 200, { ok: true, ...answer })
     } catch (e) {
       if (res.headersSent || res.destroyed) return res.destroy()
-      if (!known) res.setHeader('Connection', 'close')
+      if (!known) this.last(req, res)
       const told = e instanceof UserError
       if (!told) this.log('The request ' + req.method + ' ' + where.slice(0, 100) + ' failed: ' + (e && e.stack || e))
       const status = told ? e.status || 409 : 500, code = told ? e.code : 'internal'
@@ -167,6 +179,9 @@ class Dashboard extends EventEmitter {
       else this.send(req, res, status, { 'Content-Type': 'text/plain; charset=utf-8' }, message + '\n')
     }
   }
+
+  /** This connection ends with this answer. */
+  last(req, res) { this.served.add(req.socket); res.setHeader('Connection', 'close') }
 
   checkSender(req) {
     const count = {}
@@ -270,4 +285,4 @@ class Dashboard extends EventEmitter {
   }
 }
 
-module.exports = { Dashboard, refusal, HEADERS, BODY_LIMIT }
+module.exports = { Dashboard, refusal, HEADERS, BODY_LIMIT, MAX_STREAMS }

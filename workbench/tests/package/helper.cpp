@@ -8,7 +8,7 @@
 //   helper.exe entry <key below HKEY_CURRENT_USER>          every value: name|S or D|text or number
 //   helper.exe link  <file.lnk>                             target|arguments|working folder|description
 //   helper.exe ended <program.exe> <seconds>                waits until no program of this name runs
-//   helper.exe hold  <file> <seconds>                       keeps a file open and shares it with nobody
+//   helper.exe hold  <file> <seconds> [write]               keeps a file open and shares it with nobody. write: others may change it, but not delete it
 //   helper.exe stay  -                                      an invisible window that stays, see run.sh
 //   helper.exe run   <text file>                            starts the command line in this file as it is, waits, passes the
 //                                                           exit code on. For /D= and _?=, which must not stand in quotes
@@ -162,7 +162,7 @@ int wmain(int n, wchar_t** a) {
     return 0;
   }
   if (what == L"hold" && n > 3) {
-    HANDLE file = CreateFileW(a[2], GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE file = CreateFileW(a[2], GENERIC_READ, n > 4 ? FILE_SHARE_READ | FILE_SHARE_WRITE : 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (file == INVALID_HANDLE_VALUE) return fail("the file cannot be opened");
     print(L"holding\n");
     Sleep(_wtoi(a[3]) * 1000);

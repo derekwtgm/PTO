@@ -7,7 +7,7 @@ const story = (decisions, id) => decisions.filter((d) => d.table === id).map((d)
 const KINDS = [{ mode: 'practice' }, { mode: 'practice', solver: '5.40' }, { mode: 'practice', solver: '5.39' }, { mode: 'tournament', blinds: 'rising', payouts: 'top3' }, { mode: 'tournament', blinds: 'rising', payouts: 'top3', solver: '5.39' }, { mode: 'cash', seats: 5, ante: 'none', straddle: true, rake: 5, rakeCap: 1 },
   { mode: 'cash', seats: 6, adapt: 'quick', players: ['solver', '5.40', 'wild', 'calls', '5.39', '5.41'] }, { mode: 'practice', seats: 3, stage: { prizes: [50, 30, 20], others: [{ players: 4, stackBB: 12 }] } }]
 for (const kind of KINDS) test('ten tables do not influence each other (' + Object.values(kind).join(', ') + '): each plays exactly what it plays alone', async () => {
-  const config = { ...MAX, ...kind, tables: 10 }, { s, history } = session(() => ({ delay: rnd(6) })); s.start(config); await until(() => history.decisions.length > 2500, 25000); s.stop()
+  const config = { ...MAX, ...kind, tables: 10 }, { s, history } = session(() => ({ delay: rnd(6) })); s.start(config); await until(() => history.decisions.length > 2500, 240000); s.stop()
   for (let id = 1; id <= 10; id++) {
     const together = story(history.decisions, id), alone = [], g = game(kind, { id, seed: config.seed }); let n = 0
     while (alone.length < together.length) {

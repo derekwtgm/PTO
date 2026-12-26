@@ -52,6 +52,22 @@ test('every field is judged alone', () => {
   assert.equal(make('{"last":{"stackBB":5000,"mode":"practice"}}').open().problem, null)
 })
 
+test('nothing that stands in the file can stop the start', async (t) => {
+  // what cannot be turned into a number or a text makes an error of every comparison
+  const odd = [null, true, -1, 0.5, 'x', '', [], {}, { toString: 1 }, { toString: 1, valueOf: 1 }, [{ toString: 1 }], { length: 5 }, { toJSON: 1 }], places = (x, at = []) => Object.keys(x).flatMap((k) => [[...at, k], ...(x[k] !== null && typeof x[k] === 'object' ? places(x[k], [...at, k]) : [])]); let tried = 0
+  const full = { v: 2, last: { ...defaults, ...OWN, players: ['solver', 'wild', '5.40', 'learned'] }, showCards: false, profiles: [{ name: 'A', config: { ...defaults, mode: 'practice', stage: { prizes: [50, 30], others: [{ players: 3, stackBB: 20 }] } } }], news: { solver: '5.41', kept: 'settings.newer-2026-01-01.json' } }
+  { const { last, profiles } = make(JSON.stringify(full)).open().view(); assert.deepEqual([last, profiles], [full.last, full.profiles]) }
+  for (const at of places(full)) for (const x of odd) {
+    const file = structuredClone(full), last = at.at(-1); at.slice(0, -1).reduce((o, k) => o[k], file)[last] = x
+    const m = make(JSON.stringify(file)), what = at.join('.') + ' = ' + JSON.stringify(x), s = m.open(), all = [s.view().last, ...s.view().profiles.map((p) => p.config)]; await s.flush(); tried++
+    assert.deepEqual(all.map(validateConfig), all, what); assert.ok(!fs.existsSync(path.join(m.dir, 'settings.damaged.json')), what + ': the rest of the file is still good')
+  }
+  assert.ok(tried > 500, String(tried)); assert.equal(make('{"v":{"toString":1},"last":{"tables":4}}').open().view().last.tables, 4)
+  // when something fails that nobody has thought of, the file counts as damaged
+  const m = make(JSON.stringify(full)); t.mock.method(Settings.prototype, 'recall', () => { throw new TypeError('nobody has thought of this') }); const s = m.open(); assert.deepEqual(s.view(), view())
+  assert.match(s.problem.text, /damaged.*settings\.damaged\.json/); assert.deepEqual(read(path.join(m.dir, 'settings.damaged.json')), full); assert.match(m.log[0], /^settings\.json could not be taken over: TypeError: nobody has thought of this/)
+})
+
 test('the settings of 6.12 are taken over without a problem, and the user is told about the new solver', async () => {
   // every kind of file that 6.12 has written: the fields it had, with the limits it had
   for (const last of [{ tables: 4, mode: 'practice', seats: 8, stackBB: 25, speed: 'normal', blinds: 'fixed', payouts: 'winner', seed: null }, { tables: 10, mode: 'tournament', seats: 6, stackBB: 1000, speed: 'max', blinds: 'rising', payouts: 'top3', seed: 4294967295 }, { tables: 1, mode: 'practice', seats: 6, stackBB: 10000, speed: 'relaxed', blinds: 'rising', payouts: 'top3', seed: 1 }]) {

@@ -3,7 +3,7 @@
 // and small stand-ins for the parts of the library that belong to others (store, jobs, hands, ranges). Their forms are those of the agreement between the parts.
 const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const { GameTable } = require('../../app/service/table.js'), { payoutsOf, PRIZES } = require('../../app/service/config.js'), { UserError, Refusal } = require('../../app/service/errors.js')
-const { play, Luck } = require('../core/hands.js'), spot = require('../../app/service/library/spot.js')
+const { play, Luck } = require('../core/hands.js'), spot = require('../../app/service/library/spot.js'), { reviewOf } = require('../../app/service/library/beside.js'), assert = require('node:assert/strict')
 
 const inputs = process.env.EMW_INPUTS, windows = process.platform === 'win32'
 const needs = { skip: inputs ? false : 'EMW_INPUTS is not set' }
@@ -184,7 +184,7 @@ function library(solver, { hands = [], most, log = [], dir = fs.mkdtempSync(path
   const { Jobs } = real('jobs.js', { Jobs: Row }), stores = [], jobs = new Jobs()
   const store = (name, o) => { const { Store } = real('store.js', { Store: Shelf }), s = new Store({ dir, name, ...o, ...(most ? { most } : {}) }); stores.push(s); return s }
   const list = new Map(hands.map((h) => [h.id, h])), changed = []
-  const ctx = { dir, solver, jobs, store, UserError, log: (x) => log.push(x), changed() {}, parts: { ranges: { readRange }, hands: { get: (id) => list.has(id) ? copy(list.get(id)) : null, change: (id, fields) => { changed.push([id, copy(fields)]); list.set(id, { ...list.get(id), ...copy(fields) }); return copy(list.get(id)) } } } }
+  const ctx = { dir, solver, jobs, store, UserError, log: (x) => log.push(x), changed() {}, parts: { ranges: { readRange }, hands: { get: (id) => list.has(id) ? copy(list.get(id)) : null, change: (id, fields) => { changed.push([id, copy(fields)]); if (fields.review) assert.deepEqual(reviewOf(copy(fields.review), list.get(id).actions), copy(fields.review), 'a file with this hand brings the whole review back: a new field needs its place in beside.js'); list.set(id, { ...list.get(id), ...copy(fields) }); return copy(list.get(id)) } } } }
   const study = require('../../app/service/library/study.js').create(ctx); ctx.parts.study = study
   const call = async (name, body = {}) => study.routes[name](name.startsWith('GET') ? new URLSearchParams(body) : body)
   /** Waits for a job and returns what it found, as the page would see it. */

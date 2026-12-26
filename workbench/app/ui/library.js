@@ -1,11 +1,11 @@
 // The page "Study library": the frame with its six parts, the line that says what is being calculated for it, and the first part, the list of the hands.
 // A part is made when it is opened for the first time. It asks for data only while it can be seen, and again when the state says that something has changed (library.rev).
-import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, AppError, get, post, save, press, asking } from './kit.js'
+import { $, DASH, BB, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, segment, walkable, whole, two, signed, plural, moment, listed, AppError, newest, get, post, save, press, asking, dismiss } from './kit.js'
 import { choose } from './setup.js'
 import { ORIGIN, GAME, counted, lay } from './values.js'
 import { createReview } from './review.js'
 import { createExplorer } from './explorer.js'
-import { createRanges } from './ranges.js'
+import { createRanges, options } from './ranges.js'
 import { createTraining, createProgress } from './training.js'
 
 const PARTS = {
@@ -91,15 +91,11 @@ const PERIODS = [['', 'At any time'], ['1', 'Today'], ['7', 'In the last 7 days'
 const withNumber = (words, n) => words + (num(n) === null ? '' : ' (' + whole(n) + ')')
 /** The moment at which the first of so many days began, today is the last of them. Counted in days of the calendar: where the clocks change, a day has 23 or 25 hours. */
 export const since = (days, now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime()
-/** The options of a box in step with a list: [value, words] or { group, items: [[value, words], …] } */
-function options(box, items) {
-  keyed(box, items, (x) => x.group ?? 'o' + x[0], (x) => ({ node: x.group ? el('optgroup', { label: x.group }) : el('option', { value: x[0] }) }), (v, x) => { if (x.group) options(v.node, x.items); else put(v.node, x[1]) })
-}
 
 function createHands({ tell, online, goTo, go }) {
   const blank = () => ({ text: '', marks: [], tags: [], kind: '', origin: '', days: '', loss: '', star: false })
   let want = blank(), sort = 'newest', page = 0, hands = [], total = 0, about = {}, chosen = new Set()
-  let visible = false, had = null, due = true, busy = false, asked = 0, last = 0, pause = 0, typing = null, stored = null, adding = false      // stored: how many hands the library has, from the state
+  const asked = newest(); let visible = false, had = null, due = true, busy = false, last = 0, pause = 0, typing = null, stored = null, adding = false      // stored: how many hands the library has, from the state
 
   // ---- the filters
 
@@ -155,14 +151,14 @@ function createHands({ tell, online, goTo, go }) {
   function turn(yes) { adding = yes; draw(); if (yes) adder.begin(); else { (listing.hidden ? begin : add).focus(); if (due && online()) load() } }
 
   async function load() {
-    const mine = ++asked, newest = () => mine === asked, q = query(); q.set('limit', PAGE); if (page) q.set('offset', page * PAGE)
+    const now = asked(), q = query(); q.set('limit', PAGE); if (page) q.set('offset', page * PAGE)
     busy = true; due = false
     try {
-      const [overview, data] = (await Promise.all([get('/api/library'), get('/api/library/hands?' + q)])).map(obj); if (!newest()) return
+      const [overview, data] = (await Promise.all(['', '/hands?' + q].map((x) => get('/api/library' + x, undefined, now)))).map(obj)
       about = overview; hands = arr(data.hands).map(obj).filter((h) => str(h.id)); total = num(data.total) ?? hands.length; pause = SOON_MS; put(problem, '')
       if (!hands.length && page && total) { page = Math.ceil(total / PAGE) - 1; return load() }      // the last page is gone, because its hands were deleted
       const still = new Set(hands.map((h) => h.id)); for (const id of chosen) if (!still.has(id)) chosen.delete(id)
-    } catch (e) { if (!newest()) return; due = true; pause = AGAIN_MS; put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
+    } catch (e) { if (now.aborted) return; due = true; pause = AGAIN_MS; put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
     busy = false; last = Date.now(); draw()
   }
 
@@ -216,11 +212,7 @@ function createHands({ tell, online, goTo, go }) {
     /** 'add': the text with hands; anything else: only the list. */
     open(what) { if (what === 'add') turn(true) },
     show(yes) { visible = yes; if (yes && (due || !last)) load() },
-    close() {
-      const question = node.querySelector('.asking:not([hidden])'); question?.dispatchEvent(new Event('keep'))
-      if (!question && adding) turn(false); else return !!question
-      return true
-    },
+    close() { if (dismiss(node)) return true; if (adding) { turn(false); return true } return false },
     /** The hands before and after this one in the list, for the buttons of the replay. */
     beside(id) { const at = hands.findIndex((h) => h.id === id); return { previous: at < 1 ? null : hands[at - 1].id, next: at < 0 || at + 1 >= hands.length ? null : hands[at + 1].id } },
     update(state) {

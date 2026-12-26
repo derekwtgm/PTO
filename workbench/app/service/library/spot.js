@@ -65,6 +65,8 @@ const useRanges = (read) => { readRange = read }
 
 const either = (ranges, styles) => { if (ranges && styles) no('Choose either hands of your own or a known way of playing for the other players. The solver cannot use both in one calculation.') }
 
+const blinds = (sb, bb) => { if (!whole(bb, 1, LIMITS.bb) || !whole(sb, 1, bb)) no('The blinds must be whole numbers of chips, and the small blind not larger than the big blind.') }
+
 /**
  * Checks a situation from the page, a file or another part of the app. Returns a tidy copy in which nothing is missing, or throws a
  * UserError that says what has to be changed. Whether the actions are possible shows play().
@@ -73,7 +75,7 @@ function check(s) {
   if (!plain(s)) no('There is no situation to look at.')
   const { kind = 'cash', sb = 50, bb = 100, ante = 0, straddle = 0, dealer = 0 } = s, anteType = s.anteType ?? (ante ? 'each' : 'none')
   if (!['cash', 'tournament'].includes(kind)) no('Choose a cash game or a tournament.')
-  if (!whole(bb, 1, LIMITS.bb) || !whole(sb, 1, bb)) no('The blinds must be whole numbers of chips, and the small blind not larger than the big blind.')
+  blinds(sb, bb)
   if (!ANTES.includes(anteType)) no('Choose who pays the ante: everybody, only the big blind, or nobody.')
   if (!whole(ante, 0, 4 * bb)) no('The ante must be a whole number of chips, at most four big blinds.')
   if (straddle !== 0 && !whole(straddle, 2 * bb, LIMITS.chips)) no('A straddle is at least two big blinds.')
@@ -228,4 +230,4 @@ function question(situation, { version = '5.41', seat, against = null, want = nu
   return { ...questions.live(p, { ...o, version }), at: p, missing }
 }
 
-module.exports = { check, money, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES, LATE }
+module.exports = { blinds, check, money, play, question, fromHand, untold, ready, useRanges, either, cardsIn, nameOf, told, LIMITS, STYLES, LATE }

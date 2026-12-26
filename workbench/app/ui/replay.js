@@ -1,6 +1,6 @@
 // Finished hands once more, step by step: the list of the hands of a session, and beside it the player (player.js) with one of them.
 // A hand is asked for once and then belongs to this page, so it does not matter what the tables play meanwhile.
-import { DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, get, post, press } from './kit.js'
+import { DASH, obj, arr, num, str, el, icon, put, attr, show, able, keyed, whole, plural, bb, BB, gain, clock, moment, cardLine, intoView, AppError, newest, get, post, press } from './kit.js'
 import { KIND } from './setup.js'
 import { createPlayer } from './player.js'
 import { hasLibrary } from './library.js'
@@ -19,8 +19,9 @@ const keyOf = (h) => h.table + '/' + h.hand, asText = (hand) => '/api/replay?ses
 /** The part of the page "History" that shows hands again: { choice, node, show(yes), open({ session, table, hand }), update(state) }. online(): is there a connection to the app? library(id): shows a hand that was kept in the study library. */
 export function createReplay({ online, tell, library }) {
   let sessions = [], picked = null, tableNo = 0, hands = [], total = 0, wanted = PAGE      // the list. picked: an earlier session that you chose; null stands for the present one
-  let visible = false, asked = 0, asking = false, last = 0, was = null, due = true         // asked: only the answer to the newest question counts. due: there may be a new session
-  let wish = 0, chosen = null                                                              // chosen: the hand you asked for. The player has the one that is there already
+  let visible = false, asking = false, last = 0, was = null, due = true                    // due: there may be a new session
+  let chosen = null                                                                        // the hand you asked for. The player has the one that is there already
+  const asked = newest(), wish = newest()
 
   // ---- the parts
 
@@ -46,15 +47,15 @@ export function createReplay({ online, tell, library }) {
   function anew() { hands = []; total = 0; wanted = PAGE; scroll.scrollTop = 0; drawChoice(); load() }
 
   async function load() {
-    const mine = ++asked, newest = () => mine === asked, all = due
+    const now = asked(), all = due
     asking = true; if (!hands.length) drawList()
     try {
-      if (all) { const found = arr(obj(await get('/api/sessions')).sessions).filter((s) => str(obj(s).id)); if (!newest()) return; sessions = found; due = false; if (about().current) picked = null; drawChoice() }
-      const { id } = about(), data = id ? obj(await get('/api/hands?session=' + encodeURIComponent(id) + (tableNo ? '&table=' + tableNo : '') + '&limit=' + wanted)) : {}; if (!newest()) return
+      if (all) { sessions = arr(obj(await get('/api/sessions', undefined, now)).sessions).filter((s) => str(obj(s).id)); due = false; if (about().current) picked = null; drawChoice() }
+      const { id } = about(), data = id ? obj(await get('/api/hands?session=' + encodeURIComponent(id) + (tableNo ? '&table=' + tableNo : '') + '&limit=' + wanted, undefined, now)) : {}
       const got = arr(data.hands).map(obj).filter((h) => num(h.hand) !== null), used = document.activeElement?.dataset.key
       if (!list.contains(document.activeElement) || got.some((h) => keyOf(h) === used)) hands = got      // the entry with the keyboard on it never goes away
       total = num(data.total) ?? got.length; put(problem, '')
-    } catch (e) { if (!newest()) return; put(problem, e.message); due ||= all }
+    } catch (e) { if (now.aborted) return; put(problem, e.message); due ||= all }
     asking = false; last = Date.now(); attr(more, 'aria-busy', null); drawList()
   }
 
@@ -93,9 +94,8 @@ export function createReplay({ online, tell, library }) {
 
   /** Until the new hand is there, the one before stays on the page. */
   async function open(hand) {
-    const mine = ++wish; player.stop(); chosen = hand; mark(); attr(node, 'aria-busy', 'true'); let found = null
-    try { found = obj(await get(asText(hand))); if (!arr(found.frames).length) throw new Error('This hand could not be shown. Choose another one.') } catch (e) { found = null; if (mine === wish) put(refused, e.message) }
-    if (mine !== wish) return
+    const now = wish(); player.stop(); chosen = hand; mark(); attr(node, 'aria-busy', 'true'); let found = null
+    try { found = obj(await get(asText(hand), undefined, now)); if (!arr(found.frames).length) throw new Error('This hand could not be shown. Choose another one.') } catch (e) { if (now.aborted) return; found = null; put(refused, e.message) }
     attr(node, 'aria-busy', null); player.set(found && { ...hand, frames: found.frames, title: str(found.title, 'Hand ' + whole(hand.hand)), previous: num(found.previous), next: num(found.next) }); if (found) put(refused, '')
     draw(); intoView(found ? player.node : empty)
   }

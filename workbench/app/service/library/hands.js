@@ -1,7 +1,7 @@
 'use strict'
 // The hands of the study library (docs/design-6.14.md 3.1, 3.3, 3.4): taking them in, changing, finding and showing them. Every hand is played
 // again through the rules of the app before it is taken (walk.js), so what stands in the library can have happened.
-const { createHash } = require('node:crypto')
+const { createHash } = require('node:crypto'), { visible } = require('./beside.js')
 const { refusal } = require('../http.js'), { PRIZES } = require('../config.js')
 const { complete, frames, steps, whole, SEATS } = require('./walk.js'), { MARKS, marksOf, wonOf } = require('./marks.js'), T = require('./text.js'), { money, LATE } = require('./spot.js'), { inBlinds } = require('../decision.js')
 
@@ -60,11 +60,11 @@ const once = (word) => { if (shared.size > 50000) shared.clear(); if (!shared.ha
 function wake({ more, ...h }) { h.marks = h.marks.map(once); h.tags = h.tags.map(once); h.find = [h.title, h.text, ...h.tags, more].join('\n').toLowerCase(); return h }
 
 /** The words of the user, tidy. A tag cannot have a comma, because commas stand between the tags. */
-const line = (x, most) => x.replace(/\s+/g, ' ').trim().slice(0, most).trim()
+const line = (x, most) => visible(x).replace(/\s+/g, ' ').trim().slice(0, most).trim()
 function fieldsOf(x, h) {
   const out = {}
   if (x.title !== undefined) { if (typeof x.title !== 'string') badRequest(); out.title = line(x.title, LONG.title) }
-  if (x.note !== undefined) { if (typeof x.note !== 'string') badRequest(); if (x.note.length > LONG.note) no('too-long', 'This note is too long: ' + LONG.note.toLocaleString('en-US') + ' letters are possible.'); out.note = x.note.replace(/\r\n?/g, '\n').trimEnd() }
+  if (x.note !== undefined) { if (typeof x.note !== 'string') badRequest(); if (x.note.length > LONG.note) no('too-long', 'This note is too long: ' + LONG.note.toLocaleString('en-US') + ' letters are possible.'); out.note = visible(x.note).trimEnd() }
   if (x.tags !== undefined) {
     if (!Array.isArray(x.tags) || !x.tags.every((t) => typeof t === 'string')) badRequest()
     const tags = new Map(); for (const t of x.tags.map((t) => line(t.replaceAll(',', ' '), LONG.tag))) if (t && !tags.has(t.toLowerCase())) tags.set(t.toLowerCase(), t)

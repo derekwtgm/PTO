@@ -2,7 +2,7 @@
 // The web server alone: who gets in, what every answer looks like, and what happens with bad, slow or huge requests. (Linux)
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), net = require('node:net')
 const { spawn } = require('node:child_process')
-const { SERVICE, folder, request, raw, wait } = require('./helpers.js')
+const { SERVICE, folder, request, raw, openStream, wait, until } = require('./helpers.js')
 const { Dashboard, HEADERS, BODY_LIMIT } = require(path.join(SERVICE, 'http.js')), { UserError } = require(path.join(SERVICE, 'errors.js'))
 
 const token = 'c0'.repeat(32), logged = [], got = []
@@ -77,12 +77,13 @@ test('only our own address and our own page', async () => {
 test('somebody else does not keep a connection, the dashboard does', async () => {
   const own = 'Host: 127.0.0.1:' + port + '\r\n', auth = 'Authorization: Bearer ' + token + '\r\n', ask = (where, headers) => 'GET ' + where + ' HTTP/1.1\r\n' + headers + '\r\n'
   // names below .localhost lead to this PC without any DNS, and a page may ask six times under each of them
-  for (const [what, bytes, status] of [['another name', ask('/', 'Host: h1.localhost:' + port + '\r\n'), 403], ['another page', ask('/api/state', own + 'Origin: http://evil.example\r\n'), 403], ['no token', ask('/api/state', own), 401], ['a wrong token', ask('/api/stream', own + 'Authorization: Bearer x\r\n'), 401], ['two hosts', ask('/', own + own), 400]]) {
+  for (const [what, bytes, status] of [['another name', ask('/', 'Host: h1.localhost:' + port + '\r\n'), 403], ['another page', ask('/api/state', own + 'Origin: http://evil.example\r\n'), 403], ['no token', ask('/api/state', own), 401], ['a wrong token', ask('/api/stream', own + 'Authorization: Bearer x\r\n'), 401], ['two hosts', ask('/', own + own), 400], ['a file of the page', ask('/kit.js', own), 200], ['a file of the page, with a wrong token', ask('/', own + 'Authorization: Bearer x\r\n'), 200]]) {
     const r = parsed(await raw(port, bytes, { limit: 1500 })); assert.equal(r.status, status, what); assert.equal(r.headers.connection, 'close', what); assert.ok(r.ms < 1000, what); proper(r, what)
   }
+  for (const where of ['/kit.js', '/api/state']) assert.equal((await raw(port, ask(where, own).repeat(9), { limit: 1500 })).text.split('HTTP/1.1 ').length, 2, 'many questions at once get one answer, and no work is done for the others')
   for (let round = 0; round < 3; round++) await Promise.all(Array.from({ length: 60 }, (_, i) => raw(port, ask('/api/state', 'Host: h' + i + '.localhost:' + port + '\r\n'), { limit: 3000 })))
   assert.equal((await call('/api/state')).status, 200)
-  await assert.rejects(raw(port, ask('/api/state', own + auth), { limit: 700 }), /kept the connection open.*200 OK/s, 'a second question of the dashboard needs no new connection')
+  for (const where of ['/api/state', '/kit.js']) await assert.rejects(raw(port, ask(where, own + auth), { limit: 700 }), /kept the connection open.*200 OK/s, 'a second question of the dashboard needs no new connection')
 })
 
 test('missing and doubled headers are refused', async () => {
@@ -200,6 +201,17 @@ test('a file that is made while it is sent: whole and in its order, no faster th
 test('listens only on this PC and survives many connections', async () => {
   assert.equal(dashboard.server.address().address, '127.0.0.1')
   const open = Array.from({ length: 100 }, () => net.connect(port, '127.0.0.1').on('error', () => {}))
-  await wait(300); open.forEach((s) => s.destroy()); await wait(50)
+  await wait(300); assert.equal((await call('/api/state')).status, 200, 'while a hundred others say nothing'); open.forEach((s) => s.destroy()); await wait(50)
   assert.equal((await call('/api/state')).status, 200)
+})
+
+test('without the key nobody uses up the connections: files of the page, half a request, answers that are not read', async () => {
+  const own = 'GET /kit.js HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\n', stream = await openStream(port, token), socket = net.connect(port, '127.0.0.1'); let said = ''; socket.on('data', (d) => { said += d })
+  /** The connection of the dashboard on which it stops play. It was there first, and it is quiet meanwhile. */
+  const ask = async () => { said = ''; socket.write('GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nAuthorization: Bearer ' + token + '\r\n\r\n'); await until('the dashboard is heard', () => /200 OK/.test(said) && said.endsWith('}'), 5000) }; await ask()
+  for (const [what, bytes] of [['files', own + '\r\n'], ['half a request', own], ['answers that are not read', (own + '\r\n').repeat(60)]]) for (let round = 0; round < 2; round++) {
+    const open = Array.from({ length: 80 }, () => { const s = net.connect(port, '127.0.0.1').on('error', () => {}); s.pause(); s.write(bytes); return s }); await wait(150)
+    assert.equal((await call('/api/state')).status, 200, what); await ask(); assert.ok(dashboard.server._connections <= 40, what + ': ' + dashboard.server._connections); assert.equal(dashboard.dashboards, 1); open.forEach((s) => s.destroy()); await wait(20)
+  }
+  stream.close(); socket.destroy()
 })

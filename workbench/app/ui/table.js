@@ -1,5 +1,5 @@
 // One poker table: where the seats go, how big everything can be, and the drawing itself.
-import { STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, said, saidYou, colourOf, handWords, cardLine, POSITION, Card } from './kit.js'
+import { STREET, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, bb, BB, said, saidYou, colourOf, handWords, cardLine, POSITION, Card, letter } from './kit.js'
 import { Choices, sentence, earlier } from './decision.js'
 
 // ---- sizes. All in "em" of the table's own letter size, so one number makes a table bigger or smaller.
@@ -69,7 +69,7 @@ export function fitted(box, view) {
   const fit = () => {
     const w = box.clientWidth, h = box.clientHeight, seats = Math.max(2, view.seats.length); if (!w || !h) return
     // the user and one other player: one sits at the bottom, the other one opposite
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), size = (shape, named = false) => { const n = needs(shape, seats, false, named); return Math.min(1.7 * rem, w / n.w, h / n.h) }, shape = seats > 8 || (size('wide') >= size('tall') && !(view.turned && seats === 2)) ? 'wide' : 'tall'
+    const rem = letter(), size = (shape, named = false) => { const n = needs(shape, seats, false, named); return Math.min(1.7 * rem, w / n.w, h / n.h) }, shape = seats > 8 || (size('wide') >= size('tall') && !(view.turned && seats === 2)) ? 'wide' : 'tall'
     const named = view.names && size(shape, true) >= LEAST * (view.named ? 1 : ROOM); view.layout({ em: Math.max(LEAST, size(shape, named)), shape, named })
   }
   new ResizeObserver(fit).observe(box); return fit

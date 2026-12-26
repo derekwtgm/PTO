@@ -121,25 +121,39 @@ test('a file cannot be written: Setup says what to do and does not claim success
 })
 
 test('the uninstaller keeps or deletes the saved data, as the person chooses', async () => {
-  const own = ['browser/edge/Local State', 'history/a.jsonl', 'logs/launcher.log', 'reports/r.json', 'settings.json', 'settings.json.new', 'settings.damaged.json']
-  for (const remove of [false, true]) {
+  const own = ['browser/edge/Local State', 'history/a.jsonl', 'library/calculations.jsonl', 'library/hands.damaged.jsonl', 'library/hands.jsonl', 'library/hands.jsonl.new', 'library/ranges.jsonl', 'library/training.jsonl', 'logs/launcher.log', 'reports/r.json',
+    'saves/a.json', 'saves/a.json.new', 'settings.json', 'settings.json.new', 'settings.damaged.json', 'settings.newer-2026-12-26.json', 'settings.not-opened-2026-12-26-2.json', 'write-test.tmp']
+  for (const [remove, foreign] of [[false, ['my file.txt']], [true, ['my file.txt', 'settings.txt']], [true, []]]) {
     h.setup(now.setup)
     for (const rel of own) write(path.join(data, rel), 'saved')
-    write(path.join(data, 'my file.txt'), 'mine')
+    for (const rel of foreign) write(path.join(data, rel), 'mine')
     write(path.join(WORK, 'linked/kept.txt'), 'mine')
     const s = startUninstaller()
-    const page = see(REMOVE, 'Click Uninstall to remove the program', 'remove-1')
-    assert.ok(page.some((c) => c.text.startsWith('&Also delete my settings') && !c.ticked), 'nothing is deleted unless the person says so')
+    const box = see(REMOVE, 'Click Uninstall to remove the program', 'remove-1').find((c) => c.text.startsWith('&Also delete my settings'))
+    assert.ok(box && !box.ticked, 'nothing is deleted unless the person says so'); for (const what of ['saved games', 'study library', 'history', 'reports', 'logs']) assert.ok(box.text.includes(what), 'the box names what goes: ' + what)
     if (remove) assert.equal(h.helper('tick', REMOVE, '&Also delete', '1').status, 0)
     press(REMOVE, 'Uninstall')
-    see(REMOVE, 'was removed', remove ? 'remove-3' : 'remove-2')
-    see(REMOVE, remove ? 'Thank you for trying it' : h.windowsPath(data))
+    see(REMOVE, 'was removed', !remove ? 'remove-2' : foreign.length ? 'remove-8' : 'remove-3')
+    const last = see(REMOVE, remove && !foreign.length ? 'Thank you for trying it' : h.windowsPath(data))
+    assert.equal(last.some((c) => c.text.includes('it also contains files that the program does not know')), remove && foreign.length > 0, 'the last page says why the folder is still there')
     press(REMOVE, 'Close')
     assert.equal(await s.ended, DONE)
-    assert.deepEqual(h.list(data), remove ? ['my file.txt'] : [...own, 'my file.txt'].sort())
+    assert.deepEqual(fs.existsSync(data) ? h.list(data) : 'nothing', !remove ? [...own, ...foreign].sort() : foreign.length ? foreign : 'nothing')
     assert.equal(h.entry(), null)
-    fs.rmSync(home, { recursive: true, force: true })
+    for (const folder of [home, data]) fs.rmSync(folder, { recursive: true, force: true })
   }
+})
+
+test('what another program holds stays there, and the last page names each folder and says what to do', async () => {
+  h.setup(now.setup); for (const rel of ['library/hands.jsonl', 'library/ranges.jsonl', 'saves/a.json']) write(path.join(data, rel), 'saved')
+  const hold = (file, ...more) => h.start([path.join(WORK, 'helper.exe'), 'hold', h.windowsPath(file), '90', ...more]), holders = [hold(path.join(data, 'library/hands.jsonl')), hold(at('User Manual.pdf'), 'write')]
+  await pause(1000)
+  const s = startUninstaller(); see(REMOVE, 'Click Uninstall to remove the program'); assert.equal(h.helper('tick', REMOVE, '&Also delete', '1').status, 0); press(REMOVE, 'Uninstall')
+  const last = see(REMOVE, 'Some of your saved data is still in use', 'remove-9', 60).map((c) => c.text).join(' ')
+  for (const part of [h.windowsPath(data), 'Some files of the program are still in use', h.windowsPath(home)]) assert.ok(last.includes(part), part)
+  assert.deepEqual([h.list(data), fs.existsSync(at('User Manual.pdf'))], [['library/hands.jsonl'], true])
+  press(REMOVE, 'Close'); assert.equal(await s.ended, DONE)
+  h.wine(['taskkill', '/f', '/im', 'helper.exe']); await Promise.all(holders.map((x) => x.ended))
 })
 
 test('the uninstaller does not ask about data that is not there, and says which folder it left', async () => {

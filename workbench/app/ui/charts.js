@@ -1,6 +1,6 @@
 // A line chart over the last minutes: thin lines, one axis, a hair line that finds the nearest moment (mouse or arrow
 // keys), the limit as a dashed line, and the same numbers as a table.
-import { DASH, arr, num, el, svg, put, attr, show, whole } from './kit.js'
+import { DASH, arr, num, el, svg, put, attr, show, whole, letter } from './kit.js'
 
 let count = 0
 
@@ -51,7 +51,7 @@ export class LineChart {
   draw() {
     const w = this.box.clientWidth, h = this.box.clientHeight, n = this.length(), o = this.o
     if (!w || !h) return
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), size = 0.75 * rem, seen = o.series.flatMap((s) => arr(this.values[s.key])).filter((x) => num(x) !== null)
+    const rem = letter(), size = 0.75 * rem, seen = o.series.flatMap((s) => arr(this.values[s.key])).filter((x) => num(x) !== null)
     show(this.empty, !seen.length)
     // the axis grows only when a value does not fit; the limit always stays visible
     let top = o.top, ticks = o.ticks
@@ -89,7 +89,7 @@ export class LineChart {
   point(i) {
     this.at = i
     if (i === null || i < 0 || !this.X) { this.at = null; this.marks.replaceChildren(); show(this.tip, false); return }
-    const o = this.o, h = this.box.clientHeight, w = this.box.clientWidth, rem = parseFloat(getComputedStyle(document.documentElement).fontSize), x = this.X(i)
+    const o = this.o, h = this.box.clientHeight, w = this.box.clientWidth, rem = letter(), x = this.X(i)
     const rows = o.series.map((s) => ({ s, v: num(arr(this.values[s.key])[i]) }))
     this.marks.replaceChildren(svg('line', { class: 'cross', x1: x, x2: x, y1: 0.8 * rem, y2: h - 1.5 * rem }), ...rows.filter((r) => r.v !== null).map((r) => { const dot = svg('circle', { class: 'dot', cx: x, cy: this.Y(r.v), r: 4.5 }); dot.style.fill = r.s.color; return dot }))
     this.tip.replaceChildren(el('p', {}, this.ago(i)), ...rows.map((r) => { const line = el('i'); line.style.background = r.s.color; return el('p', {}, line, el('b', {}, this.text(r.v)), ' ' + r.s.name.toLowerCase()) }), ...(o.limit ? [el('p', {}, o.limit.name)] : []))

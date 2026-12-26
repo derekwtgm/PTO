@@ -73,7 +73,7 @@ ui('a hand from the list: the replay, and beside it the decisions of the user, s
 ui('from hand to hand in the order of the list; the newest wish counts', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
   const list = d.f.library.hands, [a, b, c] = list; await open(d, a); assert.equal(await d.$('study-earlier').getAttribute('aria-disabled'), 'true'); await d.page.click('#study-later'); await shown(d, b); await d.page.click('#study-earlier'); await shown(d, a)
   const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (req.url.includes('hand?id=' + b.id)) await gate; return real(req, res) }      // the answer comes when the newer hand has long been there
-  await d.page.click('#study-later'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + c.id + '"] .open'); await shown(d, c); const late = d.page.waitForResponse((r) => r.url().includes('hand?id=' + b.id)); free(); await (await late).finished(); await still(d); await shown(d, c)
+  const older = d.page.waitForEvent('requestfailed', (r) => r.url().includes('hand?id=' + b.id)); await d.page.click('#study-later'); await d.page.click('label:has(input[name=library-view][value=hands])'); await d.page.click('.hand-list li[data-key="' + c.id + '"] .open'); await shown(d, c); await older; free(); await still(d); await shown(d, c)
   // the hand is deleted in another window: it is gone here too, and the page says so
   d.f.library.hands = list.filter((h) => h !== c); d.f.library.changed(); d.f.push(); await d.says('.one-hand .problem', 'This hand is not in the library any more.'); await d.says('.study-none', 'No hand is open'); await d.clean('the hand is gone')
 })
@@ -307,11 +307,11 @@ ui('damaged answers of calculations never break the page', { scene: 'library' },
 })
 ui('what was asked for before a change does not bring back what was there: the star, the player, the note', { scene: 'library', allow: FAILED_REQUEST }, async (d) => {
   const { library } = d.f, [h] = library.hands, real = d.f.answer.bind(d.f), gate = () => { let open; const shut = new Promise((r) => { open = r }); return { open, hold: (res) => { const end = res.end.bind(res); res.end = (x) => { shut.then(() => end(x)) } } } }
-  /** Something is asked for (what), then changed. The first answer was written before the change, and arrives before or after the word that the change was saved. */
+  /** Something is asked for (what), then changed. The first answer was written before the change, and arrives before the word that the change was saved, or after it. (After it the page may have ended the question already, so no answer arrives.) */
   const round = async (what, first, change, saved) => {
     const old = gate(), word = gate(); let held = false; d.f.answer = async (req, res) => { if (!held && req.url.includes(what)) { held = true; old.hold(res) } else if (req.url.endsWith('/hand/change')) word.hold(res); return real(req, res) }
     const question = d.page.waitForRequest((r) => r.url().includes(what)); library.changed(); d.f.push(); const asked = await question; await until(() => held); const told = d.page.waitForResponse((r) => r.url().endsWith('/hand/change')); await change(); await until(saved)
-    const steps = [async () => { old.open(); await (await asked.response()).finished() }, async () => { word.open(); await (await told).finished() }]; for (const step of first ? steps : steps.reverse()) { await step(); await still(d) } d.f.answer = real
+    const steps = [async () => { old.open(); await (await asked.response())?.finished() }, async () => { word.open(); await (await told).finished() }]; for (const step of first ? steps : steps.reverse()) { await step(); await still(d) } d.f.answer = real
   }
   await open(d, h); await view(d, 'notes'); await still(d); const pressed = (sel) => d.page.locator(sel).getAttribute('aria-pressed'), star = '.hand-list li[data-key="' + h.id + '"] .star', seats = h.players.map((p) => p.seat)
   for (const first of [false, true]) {

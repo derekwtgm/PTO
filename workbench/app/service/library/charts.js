@@ -238,19 +238,19 @@ function create({ node, decision, each, slots, job, result, now, here }) {
     return result(words, { ...ask, facing: line }, version, { bb: at.bb, spot: at.situation, here: here(at), strategy: strategy(answer, at), notes })
   }
 
-  /** The reply to GET /api/library/chart: the chart, or { job } when it takes longer. */
-  async function chart(body) {
+  /** The reply to GET /api/library/chart: the chart, or { job } when it takes longer. left: the page does not wait any more. */
+  async function chart(body, left) {
     const o = wanted(body), { push } = readLine(o.line, o.names), quick = o.version === '5.40' || (o.version === '5.41' && !push)
-    return (quick && await now((signal) => make(o, { signal, most: QUICK }))) || job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))
+    return (quick && await now((signal) => make(o, { signal, most: QUICK }), left)) || job('chart', 'Making the chart for ' + o.position, (x) => make(o, x))
   }
 
   /**
    * What can have happened before a position has to act, for the menus of the page: { positions, position, versions, limits, facing: [{ id, name, list: [{ id (what "facing" wants), words }] }] }.
    * The sizes of a first raise are those that the solver uses itself. Any other one can be asked for as well.
    */
-  async function options(query) {
+  async function options(query, left) {
     const o = wanted({ ...query, facing: 'nothing' }), { names, position, base } = o, at = names.indexOf(position), before = names.slice(0, at), after = names.slice(at + 1), pairs = before.flatMap((x, i) => before.slice(i + 1).map((y) => [x, y])), able = (line) => possible(base, readLine(line, names).steps, position)
-    const first = before.filter((x) => able(x + ' raise')), sizes = await now((signal) => each(first, slots(), signal, async (who, stop) => { const { situation } = await reach({ ...o, position: who, line: 'nothing' }, stop); return (await sizesAt(situation, o.version, stop)).filter((to) => to < base.stacks[0]).sort((a, b) => a - b) }))
+    const first = before.filter((x) => able(x + ' raise')), sizes = await now((signal) => each(first, slots(), signal, async (who, stop) => { const { situation } = await reach({ ...o, position: who, line: 'nothing' }, stop); return (await sizesAt(situation, o.version, stop)).filter((to) => to < base.stacks[0]).sort((a, b) => a - b) }), left)
     const group = (id, name, list) => { const good = [...new Set(list)].filter(able); return good.length ? [{ id, name, list: good.map((x) => ({ id: x, words: x === 'nothing' ? 'Everybody before has folded' : x === 'push' ? 'Everybody before has folded; only all-in or fold' : phrase(readLine(x, names).steps) })) }] : [] }
     return { positions: names, position, versions: VERSIONS, limits: { players: LIMITS.players, depthBB: LIMITS.depthBB }, facing: [
       ...group('first', 'Nobody has bet before', ['nothing', ...(o.version === '5.40' || base.stacks[0] > SHORT * BB || base.stacks[0] <= BB ? [] : ['push'])]), ...group('limp', 'Somebody has only called the big blind', before.map((x) => x + ' limp')),

@@ -21,7 +21,7 @@ exports.createLibrary = ({ dir, solver, history, session, log, UserError, ...mor
     view() { if (broken) throw new Error('no view'); return { hands: 3, rev, job, last: null, problem: null } },
     routes: {
       'GET /api/library': () => ({ counts: { hands: 3 } }), 'GET /api/library/hands': (query) => ({ asked: query.get('text') }), 'POST /api/library/hand/change': count, 'POST /api/library/import': count,
-      'POST /api/library/answer': async ({ ms = 0 }) => { note('answer'); await new Promise((r) => setTimeout(r, ms)); return {} }, 'POST /api/library/range/save': () => { throw new UserError('no-name', 'Give the range a name.') },
+      'POST /api/library/answer': async ({ ms = 0 }, left) => { note('answer'); left.addEventListener('abort', () => note('left')); await new Promise((r) => setTimeout(r, ms)); return {} }, 'POST /api/library/range/save': () => { throw new UserError('no-name', 'Give the range a name.') },
       'POST /api/library/review': () => { job = { id: 'aabbccdd', what: 'review', text: 'Reviewing a hand', progress: 0.5, cancel: true }; rev++; events.emit('change'); return { job: job.id } }, 'POST /api/library/hand/delete': () => { broken = true; return {} },
       ...Object.fromEntries(['node', 'compare', 'chart', 'training/start', 'training/answer', 'training/skip'].map((x) => ['POST /api/library/' + x, () => { note(x); return {} }])),
       'GET /api/library/export': () => ({ download: { name: 'hands.txt', type: 'text/plain; charset=utf-8', data: 'a hand' } }), 'GET /api/state': () => ({ taken: true }),
@@ -65,7 +65,12 @@ test('a calculation is not begun for a page that has given up waiting', { skip: 
   const s = await start({ app }), send = async (where) => { const socket = require('node:net').connect(s.port, '127.0.0.1'); await new Promise((r) => socket.on('connect', r)); return () => socket.end('POST ' + where + ' HTTP/1.1\r\nHost: 127.0.0.1:' + s.port + '\r\nAuthorization: Bearer ' + s.token + '\r\nContent-Length: 2\r\n\r\n{}') }
   const all = await Promise.all(CALCULATIONS.map((x) => send('/api/library/' + x))); await s.state()
   s.child.kill('SIGSTOP'); for (const go of all) go(); await wait(300); s.child.kill('SIGCONT'); await s.state(); await wait(300); assert.deepEqual(notes(s), []); for (const x of CALCULATIONS) await until('told in the log: ' + x, () => s.log.includes('given up waiting for an answer: /api/library/' + x + '\n'))
-  await s.good('/api/library/answer', {}); assert.deepEqual(notes(s), ['answer']); assert.ok(http)
+  await s.good('/api/library/answer', {}); assert.deepEqual(notes(s), ['answer'])
+})
+
+test('when the page closes the connection, the library hears it at once and can end the calculation', async () => {
+  const s = await start({ app }), asked = http.request({ host: '127.0.0.1', port: s.port, path: '/api/library/answer', method: 'POST', headers: { Authorization: 'Bearer ' + s.token } }).on('error', () => {}); asked.end('{"ms":60000}')
+  await until('begun', () => notes(s).length === 1); asked.destroy(); await until('heard', () => notes(s).length === 2, 2000); await s.good('/api/library/answer', {}); await wait(100); assert.deepEqual(notes(s), ['answer', 'left', 'answer'], 'an answer that has arrived is no reason')
 })
 
 test('without the library, or with a damaged one, everything else works and the page can say why', async () => {

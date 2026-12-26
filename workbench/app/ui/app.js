@@ -1,5 +1,5 @@
 // The frame of the dashboard: key, connection, the five buttons, the state in words, messages, pages, the Esc key.
-import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, listed, takeToken, authorized, post, settle, press, NO_ANSWER } from './kit.js'
+import { $, DASH, obj, arr, num, str, el, icon, setIcon, put, attr, show, able, keyed, whole, ms, percent, listed, takeToken, authorized, STATE, placed, post, settle, press, NO_ANSWER } from './kit.js'
 import { createPlay } from './play.js'
 import { createPerformance, createHistory, createPlatform, createStudy, createRepair, createHelp, platformWords } from './pages.js'
 import { createLibrary } from './library.js'
@@ -7,6 +7,7 @@ import { NEWEST } from './opponents.js'
 
 const SILENCE = 7000        // the app sends something every 2 s; longer silence means that the connection is dead
 const GONE = 15000          // after this time without a connection the app is regarded as closed
+const CROWDED = 4000        // no place for this window after this time: too many are open
 const PAGES = ['play', 'performance', 'history', 'library', 'platform', 'study', 'repair', 'help']
 
 for (const x of document.querySelectorAll('[data-newest]')) put(x, NEWEST)
@@ -36,24 +37,25 @@ const send = (name) => (button) => press(button, () => settle(button, '/api/sess
 act('do-start', (b) => play.start(b)); act('do-pause', send('pause')); act('do-resume', send('resume')); act('do-stop', send('stop'))
 
 /** Every press sends its own request: nothing may stand between the button and the stop. */
-let unheard = ''            // what was told after an emergency stop without an answer
+let unheard = '', byEsc = ''   // what was told after an emergency stop without an answer; what came of Esc in a window that is one too many
 async function emergency() {
-  stopping++; tell('')
+  stopping++; tell(''); let came = 'All play was stopped.'
   try { await post('/api/session/emergency', {}, 5000) } catch (e) {
-    tell(unheard = e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
-  } finally { stopping--; schedule() }
+    tell(came = unheard = e.message === NO_ANSWER ? 'The app did not answer, so this window could not stop it. Press ' + (keyWorks() ? 'Ctrl+Alt+F12, or press ' : '') + '"Emergency stop" in the small EightMax Workbench window.' : e.message)
+  } finally { stopping--; if (link === 'many') byEsc = came; schedule() }
 }
 /** The app is there again. What was told while it was not is out of date; a stop that it has not carried out yet is not. */
 function backAgain() {
   const still = own.has(unheard) && playsOn(state)
-  own.clear(); if (still) own.set(unheard, { tone: 'bad', at: Date.now() })
+  byEsc = ''; own.clear(); if (still) own.set(unheard, { tone: 'bad', at: Date.now() })
 }
 $('do-emergency').addEventListener('click', emergency)
 const canStop = () => obj(obj(state && state.session).can).emergency === true && !['closed', 'refused', 'no-key', 'opening'].includes(link)
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.repeat || e.isComposing) return
-  if (!$('leave-box').hidden) leaveBox(false)
+  if (link === 'many') emergency()      // nothing else can be seen, and play goes on
+  else if (!$('leave-box').hidden) leaveBox(false)
   else if (page === 'play' && play.close()) { /* the table in detail is closed */ }
   else if (page === 'library' && pages.library.close()) { /* a question or a part of the page is closed */ }
   else if (canStop()) emergency()
@@ -182,11 +184,12 @@ const AWAY = {
   'no-key': ['Please open this page from the app', 'Choose "Open dashboard" in the small EightMax Workbench window. If there is no such window, start EightMax Workbench again.'],
   refused: ['This window belongs to an earlier start of the app', 'Please close this window. Then choose "Open dashboard" in the small EightMax Workbench window.'],
   gone: ['The app does not answer any more', 'It was closed or has stopped, so nothing is being played. Start EightMax Workbench again, for example with its symbol on the desktop. You can close this window.'],
+  many: ['Too many windows of the dashboard are open', 'Three can work at the same time. Close one that you do not need, and this window goes on by itself. '],
   closed: ['EightMax Workbench is closed', 'Nothing is being played any more. You can close this window.'],
 }
 function drawAway() {
   const away = AWAY[link], box = $('away')
-  if (away) { put($('away-title'), away[0]); put($('away-text'), away[1]); show($('away-again'), link === 'gone') }
+  if (away) { put($('away-title'), away[0]); put($('away-text'), away[1] + (link === 'many' ? byEsc || 'The key Esc stops all play from here as well.' : '')); show($('away-again'), link === 'gone') }
   if (box.hidden === !!away) { show(box, !!away); $('app').querySelectorAll(':scope > :not(#away)').forEach((n) => { n.inert = !!away }); (away ? $('away-title') : $('t-' + page)).focus() }
 }
 $('away-again').addEventListener('click', () => { link = 'lost'; lostAt = Date.now(); render(); wake() })
@@ -221,11 +224,14 @@ const rest = (time) => new Promise((done) => { const timer = setTimeout(done, ti
 
 async function listen() {
   const stop = new AbortController(); current = stop
-  let heard = Date.now()
-  const watch = setInterval(() => { if (Date.now() - heard > SILENCE) stop.abort() }, 1000)
-  try {
+  let heard = Infinity
+  const full = () => { link = 'many'; lostAt = Date.now(); schedule() }, watch = setInterval(() => { if (Date.now() - heard > SILENCE) stop.abort() }, 1000), late = setTimeout(full, CROWDED)
+  try { await placed(STATE, stream, stop.signal) } catch { /* the loop below connects again */ } finally { clearInterval(watch); clearTimeout(late); stop.abort() }
+  async function stream() {
+    clearTimeout(late); heard = Date.now(); if (link === 'many') { link = 'lost'; lostAt = heard }
     const res = await fetch('/api/stream', { headers: authorized(), cache: 'no-store', signal: stop.signal })
     if (res.status === 401 || res.status === 403) { link = 'refused'; return }
+    if (res.status === 429) full()      // the other windows belong to another browser
     if (!res.ok || !res.body) return
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
     let rest = ''
@@ -241,7 +247,7 @@ async function listen() {
       state = next; if (link !== 'on') { link = 'on'; backAgain() }
       moveOn(next); schedule()
     }
-  } catch { /* the loop below connects again */ } finally { clearInterval(watch); stop.abort() }
+  }
 }
 
 async function stayConnected() {

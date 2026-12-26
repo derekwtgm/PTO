@@ -93,7 +93,7 @@ ui('a kept chart for prizes opens with its prizes, those of the list as well as 
 
 ui('only the newest question counts: the answer to an older one does not take its place', {}, async (d) => {
   await open(d); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/chart\?.*position=CO/.test(req.url)) await gate; return real(req, res) }
-  await d.page.selectOption('#chart-position', 'CO'); await d.says('.explorer-square [role=status]', 'The solver is asked'); await d.page.selectOption('#chart-position', 'SB'); await d.page.waitForFunction(() => document.querySelector('.explorer-square h2').textContent.includes('SB has to act')); const late = d.page.waitForResponse((r) => /chart\?.*position=CO/.test(r.url())); free(); await (await late).finished(); await still(d)
+  await d.page.selectOption('#chart-position', 'CO'); await d.says('.explorer-square [role=status]', 'The solver is asked'); const older = d.page.waitForEvent('requestfailed', (r) => /chart\?.*position=CO/.test(r.url())); await d.page.selectOption('#chart-position', 'SB'); await d.page.waitForFunction(() => document.querySelector('.explorer-square h2').textContent.includes('SB has to act')); assert.equal((await older).failure().errorText, 'net::ERR_ABORTED'); free(); await still(d)
   assert.equal(await heading(d), 'Before the flop: SB has to act'); assert.equal(await d.$('chart-position').inputValue(), 'SB'); assert.equal(await d.text('.explorer-square [role=status]'), '')
 })
 
@@ -141,8 +141,10 @@ ui('one hand: its actions, each pair of cards, the own hand is marked, and a cal
   await field(d, 'KQs').click(); await d.says('.one-kind', 'KQs'); assert.equal(await d.text('#explorer-mine'), 'This is my hand'); await field(d, 'KQs').click(); await d.says('.one-kind', 'A5s'); await d.page.click('#explorer-mine'); assert.doesNotMatch(await says(d, 'A5s'), /your hand/)
 })
 
-ui('a late calculation of one hand is not shown at another place', {}, async (d) => {
-  await open(d); await field(d, 'A5s').click(); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/library\/answer/.test(req.url)) await gate; return real(req, res) }; await d.page.click('#explorer-hand'); await go(d, 'Raise to 2.5'); const late = d.page.waitForResponse((r) => /library\/answer/.test(r.url())); free(); await (await late).finished(); await still(d); assert.equal(await d.page.locator('.this-hand .worth').isVisible(), false)
+ui('a calculation of one hand is ended and not shown when another hand or another place is looked at, and the button is free again', {}, async (d) => {
+  await open(d); await field(d, 'A5s').click(); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/library\/answer/.test(req.url)) await gate; return real(req, res) }; const ended = () => d.page.waitForEvent('requestfailed', (r) => /library\/answer/.test(r.url())), quiet = async () => { assert.equal(await d.$('explorer-hand').getAttribute('aria-busy'), null); assert.equal(await d.page.locator('.this-hand .worth').isVisible(), false); assert.equal(await d.page.locator('.explorer-square .problem').isVisible(), false) }
+  await d.page.click('#explorer-hand'); let older = ended(); await go(d, 'Raise to 2.5'); await older; await quiet(); await d.page.click('#explorer-hand'); older = ended(); await field(d, 'A4s').click(); await older; await quiet(); free(); await still(d); await quiet()
+  await d.page.click('#explorer-hand'); await d.page.locator('.this-hand .worth').first().waitFor()
 })
 
 // ---- other things to see in the square

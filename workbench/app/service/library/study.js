@@ -182,9 +182,9 @@ function create(ctx) {
     return record
   }
   const reply = (record) => ({ calculation: record.id, ...record, kept: false })
-  /** Something the page waits for. It ends when everything is stopped. */
-  async function now(work) {
-    const stop = new AbortController(); running.add(stop)
+  /** Something the page waits for. It ends when everything is stopped, and when the page does not wait any more (left: it has closed the connection). */
+  async function now(work, left) {
+    const stop = new AbortController(), end = () => stop.abort(); running.add(stop); if (left?.aborted) end(); left?.addEventListener('abort', end)
     try { return await work(stop.signal) } catch (e) { throw stopped(e) } finally { running.delete(stop) }
   }
   /** The emergency stop withdraws the questions; that is no fault, and the user has to know why there is no answer. */
@@ -372,14 +372,14 @@ function create(ctx) {
   const routes = {
     /** Checks a situation without calculating: who has to act, what is possible, what it is called. For building one step by step. */
     'POST /api/library/spot': (body) => { const { situation, taken, from } = asked(body), p = spot.play(situation); return { spot: p.situation, here: here(p), taken, ...from } },
-    'POST /api/library/answer': (body) => {
+    'POST /api/library/answer': (body, left) => {
       const { effort = 3, also = [] } = body, version = versionOf(body.version), { situation, from } = asked(body); if (!whole(effort, 0, 4) || !Array.isArray(also) || also.length > 24 || !also.every((x) => whole(x, 1, 1e9))) wrong()
       return now(async (signal) => {
         const { answer, at, notes } = await decision(situation, { version, effort, also, signal, ms: LIMITS.answer * (effort > 3 ? 4 : 1) }), one = shown(answer, at)
         return { ...reply(result('answer', at.words, { effort, also, ...from }, { versions: [version], ...from, bb: at.bb, spot: at.situation, here: here(at), answers: [one], notes })), answer: one }
-      })
+      }, left)
     },
-    'POST /api/library/node': (body) => now(async (signal) => reply(await strategy(body, signal))),
+    'POST /api/library/node': (body, left) => now(async (signal) => reply(await strategy(body, signal)), left),
     'POST /api/library/compare': (body) => {
       const { situation, taken, from } = asked(body), p = spot.ready(spot.play(situation), true)
       return job('compare', 'Comparing the versions of the solver', async (o) => { const found = await compare(situation, { ...o, taken }); return result('compare', p.words, from, { ...from, bb: p.bb, spot: p.situation, ...found }) })
@@ -389,8 +389,8 @@ function create(ctx) {
       const o = { seat, version: versionOf(version, ['5.41', '5.40']), against: againstOf(against) }, list = [...new Set(ids)]
       return job('review', list.length > 1 ? 'Reviewing ' + list.length + ' hands' : 'Reviewing a hand', (x) => review(list, o, x))
     },
-    'GET /api/library/chart': async (query) => { const x = await maker.chart(Object.fromEntries(query)); return x.job ? x : reply(x) },
-    'GET /api/library/chart/options': (query) => maker.options(Object.fromEntries(query)),
+    'GET /api/library/chart': async (query, left) => { const x = await maker.chart(Object.fromEntries(query), left); return x.job ? x : reply(x) },
+    'GET /api/library/chart/options': (query, left) => maker.options(Object.fromEntries(query), left),
     'GET /api/library/calculations': () => ({ calculations: kept.list().map(lineOf) }),
     'GET /api/library/calculation': (query) => {
       const id = query.get('id') || '', state = jobs.state?.(id) ?? null

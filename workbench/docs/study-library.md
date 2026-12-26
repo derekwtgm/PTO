@@ -13,6 +13,7 @@ Cards are numbers from 0 to 51 (rank x 4 + suit, ranks `2` to `A`, suits `c d h 
 | `marks.js` | what a hand can be found by, see 3 |
 | `text.js` | hands as text, as the app's own files (also older ones), and as a table, see 4 and 5 |
 | `ranges.js` | ranges as text and as numbers, see 6; also the numbers and names of cards and hands |
+| `beside.js` | what can stand beside a hand in a file: words, a review, the kept decisions, see 5 |
 
 ## 1. The files
 
@@ -151,6 +152,8 @@ Refused, with the line and the reason: 9 or more players, shared cards dealt twi
 ## 5. The app's own file, and the table
 
 `GET /api/library/export` with `ids=` or the filters of the list, `form=json`, `text` or `csv`. It writes all hands that fit, not one page of them. The answer is a `download` whose `data` is a generator of texts of about 1 MB: `http.js` sends each of them when the one before has gone out, so a full library, a file of some 350 MB, never stands in memory as a whole. A fault after the first piece cuts the connection, so half a file is never taken for a whole one.
+
+What stands beside a hand in a file is not taken over as it is there. A review and the kept decisions are built anew from the fields that the app writes itself, each with its kind and its limits (`beside.js`): fields that nobody knows are left behind, and when one does not fit, the whole review goes, or all of the kept decisions. So a new field of a review needs its place there; the tests of the study part fail without it. Signs that nobody can see (control characters, marks for the direction of writing) are taken out of titles, notes, tags and names, also when the user changes them. In the table they hide no formula: a cell gets its apostrophe also when blanks or such signs stand before it.
 
 - **JSON** has everything, also names, notes and reviews (`names=0` leaves the names out). One hand in each line, so that a damaged line costs one hand:
 

@@ -274,7 +274,7 @@ async function run(o) {
   const begins = ['session/start', 'session/resume', 'table/release', 'table/act', 'save/continue', 'check/run', 'study/start', 'graphics/run', 'platform/test', 'platform/connect',
     ...['answer', 'node', 'compare', 'review', 'chart', 'import', 'training/start', 'training/answer', 'training/skip'].map((x) => 'library/' + x)].map((x) => '/api/' + x)
   // The study library may calculate beside everything else, but not beside a measurement of time.
-  for (const [address, run] of Object.entries(library.routes)) if (begins.includes(address.split(' ')[1])) routes[address] = (asked) => { if (graphics.running) onlyOne('library'); return run(asked) }
+  for (const [address, run] of Object.entries(library.routes)) if (begins.includes(address.split(' ')[1])) routes[address] = (asked, left) => { if (graphics.running) onlyOne('library'); return run(asked, left) }
   // A situation with ranges for eight players needs more room than a click; a text of 4 MB with hands is longer in a request, because every line break takes two signs there.
   const larger = (where) => where === '/api/library/import' ? 8 * 1024 * 1024 : where.startsWith('/api/library/') ? 64 * 1024 : undefined
   const dashboard = new Dashboard({ token: o.token, dir: path.join(APP, 'ui'), state, routes, begins, larger, log })
