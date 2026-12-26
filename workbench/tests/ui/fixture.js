@@ -178,7 +178,10 @@ class SimTable {
     if (style) list.splice(0, list.length, ...known)      // a practice opponent tells only what it can do
     list.sort((a, b) => (a.also ? 1 : 0) - (b.also ? 1 : 0) || known.includes(b) - known.includes(a) || (a.type === 'raise') - (b.type === 'raise') || a.amount - b.amount)
     const used = style ? [] : this.known().seats.filter((x) => x.used && x.seat !== seat && !t.players[x.seat].folded).map((x) => x.seat)
-    return { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }
+    const how = { method, samples: method === 'played' ? 1024 * 2 ** Math.floor(r() * 5) : method === 'solved' ? 200 + Math.floor(r() * 1800) : 0, gap: method === 'solved' ? 0.0004 + 0.004 * r() : 0, adapted: used, ...(prize ? { risk: 1 + 0.6 * r() } : {}), ...(style ? { style } : {}) }, best = list.reduce((a, c) => (c.ev > a.ev ? c : a))
+    // How unsure the difference to the best choice is: far less than the errors of the two values say. On a solved river it is a part of the pot, and what that is worth in prizes is told only for the user's own decisions
+    for (const c of list) c.noise = c === best ? 0 : method === 'solved' ? (prize ? null : how.gap * t.pot() / t.blinds.bb) : 0.4 * Math.hypot(c.se, best.se)
+    return how
   }
   /** What a practice opponent does instead of the test policy. x: a number from 0 to 1. */
   manner(style, wish, l, x) {
@@ -207,9 +210,9 @@ class SimTable {
   /** The user's own action. The solver values it, and the answer waits for the end of the hand. */
   actYou({ type, amount = 0 }) {
     const t = this.t, l = t.legal(), p = t.players[0], d = this.weigh(this.side, this.adviser.decide(t), { type, amount }), paid = type === 'call' ? l.callAmount : type === 'raise' ? amount - p.bet : 0
-    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0]
-    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev, ...(d.method ? { noise: Math.hypot(best.se, did.se) } : {}), evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
-    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, loss: best.ev - did.ev }, 'you')
+    const choices = d.choices.map(({ chosen, ...c }) => ({ ...c, ...(c.noise === null ? { noise: 5 * d.gap } : {}), ...(c.type === type && c.amount === amount ? { yours: true, ...(type === 'raise' && c.share === 0 && !c.learned ? { also: true } : {}) } : {}) })), best = choices.reduce((a, b) => b.ev > a.ev ? b : a), did = choices.find((c) => c.yours) || choices[0], lost = { loss: best.ev - did.ev, ...(d.method ? { noise: did.noise } : {}) }
+    this.mine.push({ street: d.street, type, amount, best: { type: best.type, amount: best.amount }, ...lost, evUnit: d.evUnit, learned: d.learned, mode: d.mode, samples: d.samples, ...calculated(d), choices })
+    return this.act({ ...d, type, amount, paid, allIn: paid > 0 && paid === p.stack, ms: null, solverMs: null, waitMs: null, canCheck: l.canCheck, ev: did.ev, choices: choices.map(({ yours, ...c }) => ({ ...c, chosen: yours === true })), best: { type: best.type, amount: best.amount }, ...lost }, 'you')
   }
 
   finished(totals) {
@@ -276,8 +279,8 @@ function played(options, n) {
 }
 /** A decision from the history (chips, shares per mille) in the form of the state (big blinds, percent). */
 function shownAgain(d) {
-  const unit = d.utility === 'ICM' ? 100 : d.bb
-  return { ...d, evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
+  const prize = d.utility === 'ICM', unit = prize ? 100 : d.bb, best = d.choices.reduce((a, c) => (c.value > a.value ? c : a), d.choices[0]), noise = (c) => (c === best ? 0 : d.method !== 'solved' ? c.noise / unit : prize ? null : d.gap * d.pot / unit)
+  return { ...d, ...(d.by === 'you' ? { loss: d.loss / unit, ...(d.noise === undefined ? {} : { noise: d.noise / unit }) } : {}), evUnit: d.utility === 'ICM' ? 'prize' : 'bb', ev: d.value === null ? null : d.value / unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, ev: c.value === null ? null : c.value / unit, share: c.share === null ? null : c.share / 10, ...(c.learned === undefined ? {} : { learned: c.learned / 10, se: c.se / unit, noise: noise(c) }), chosen: c.type === d.type && c.amount === d.amount })), assumed: d.assumed.map((x) => ({ seat: x.seat, percent: x.permille / 10 })) }
 }
 
 const TEXT = {
@@ -360,7 +363,7 @@ class Fixture {
   /** Writes the decision into the history, in chips and per mille like the app. While the user plays, it waits there until the hand is over. */
   remember(t, where) {
     const d = t.decision, unit = d.evUnit === 'prize' ? 100 : d.bb, list = this.config && this.config.you && where.source === 'simulator' ? this.secret : this.decisions
-    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev === null ? null : d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev === null ? null : c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10), ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: Math.round(c.learned * 10), se: c.se * unit }) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit, canCheck: d.canCheck } : {}), ev: undefined, evUnit: undefined })
+    list.push({ time: Date.now(), ...where, hand: t.handNo, pot: t.pot0, ...d, utility: d.evUnit === 'prize' ? 'ICM' : 'chips', value: d.ev === null ? null : d.ev * unit, choices: d.choices.map((c) => ({ type: c.type, amount: c.amount, value: c.ev === null ? null : c.ev * unit, share: c.share === null ? null : Math.round(c.share * 10), ...(c.also ? { also: true } : {}), ...(c.learned === undefined ? {} : { learned: Math.round(c.learned * 10), se: c.se * unit, noise: d.method === 'played' ? c.noise * unit : 0 }) })), assumed: d.assumed.map((x) => ({ seat: x.seat, permille: Math.round(x.percent * 10) })), ...(d.by === 'you' ? { loss: d.loss * unit, ...(d.noise === undefined ? {} : { noise: d.noise * unit }), canCheck: d.canCheck } : {}), ev: undefined, evUnit: undefined })
     if (this.decisions.length > 3000) this.decisions.shift()
   }
   /** What was played before stays in the files. */
