@@ -46,9 +46,11 @@ async function show(f, { scene = 'idle', tables = 4, config = {}, size = 'desk',
       await page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 60)))
     },
     posts: () => f.requests.filter((r) => r.name.startsWith('POST')).map((r) => r.name.slice(5)),
-    audit: (o) => page.evaluate(audit, o),
+    /** Colours that change fade over .12 seconds, the background of a button for example, while its text changes at once. What is measured in between is no fault. */
+    still: () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null))).then(() => null)),
+    audit: async (o) => { await d.still(); return page.evaluate(audit, o) },
     /** The page as a reader sees it has no faults. */
-    clean: async (where, o) => { const found = await page.evaluate(audit, o); assert.deepEqual(found, [], where) },
+    clean: async (where, o) => { const found = await d.audit(o); assert.deepEqual(found, [], where) },
     close: async () => { await context.close(); await f?.close() },
   }
   return d
