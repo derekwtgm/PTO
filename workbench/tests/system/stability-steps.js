@@ -2,7 +2,7 @@
 // What the long run does to the app while tables play: buttons, several requests at once, and faults on purpose (the names are those of STEPS in
 // stability-plan.js). Each one gets the run r and the session s, checks at once that the app reacts as it should, and throws when it does not. It
 // gives back what is worth knowing. After each one the run itself makes sure that all tables play again, and measures how long that took.
-const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process')
+const fs = require('node:fs'), http = require('node:http'), path = require('node:path'), { spawnSync } = require('node:child_process')
 const { sooner, wait } = require('./stability-host.js'), { atTheEdge } = require('./stability-plan.js')
 
 const must = (right, text) => { if (!right) throw new Error(text) }
@@ -29,14 +29,14 @@ const steps = {
     const other = s.config.speed === 'normal' ? 'fast' : 'normal'; await r.post('/api/session/speed', { speed: other }); await wait(1500); const v = await r.state(); must(v.session.config.speed === other, 'the speed is ' + v.session.config.speed); await r.post('/api/session/speed', { speed: s.config.speed })
   },
 
-  /** Forty requests at the same moment, right and wrong ones. Each must get its answer at once, and no table may do what it should not. */
+  /** Forty requests at the same moment, right and wrong ones, each in a new connection, 24 at a time. Each must get its answer at once, and no table may do what it should not. More than 32 connections that have not shown the key yet are not allowed, and a browser opens six. */
   async burst(r, s) {
     const { hand } = at(await r.state(), 1), act = (body) => ['POST', '/api/table/act', { table: 1, hand, revision: 1, type: 'call', amount: 0, ...body }, 409], list = []
     for (let i = 0; i < 5; i++) {
       list.push(['GET', '/api/state', undefined, 200], ['GET', '/api/saves', undefined, 200], ['POST', '/api/session/speed', { speed: s.config.speed }, 200], ['POST', '/api/session/start', { config: s.config }, 409],      // it plays already
         act({}), act({ amount: 1.5, table: 11 }).with(3, 400), ['GET', '/api/nothing', undefined, 404], ['GET', '/api/state', undefined, 401, 'x'.repeat(64)])      // nobody plays a seat, no such table, no such page, a wrong key
     }
-    const answers = await Promise.all(list.map(([method, url, body, , token]) => r.host.request(method, url, body, token ? { token } : {}))), wrong = answers.map((a, i) => [a.status, list[i]]).filter(([status, x]) => status !== x[3])
+    const agent = new http.Agent({ keepAlive: false, maxSockets: 24 }), answers = await Promise.all(list.map(([method, url, body, , token]) => r.host.request(method, url, body, { agent, ...(token ? { token } : {}) }))).finally(() => agent.destroy()), wrong = answers.map((a, i) => [a.status, list[i]]).filter(([status, x]) => status !== x[3])
     must(!wrong.length, 'unexpected answers: ' + JSON.stringify(wrong.slice(0, 3)).slice(0, 400)); return { requests: list.length, slowestMs: Math.round(Math.max(...answers.map((a) => a.ms))) }
   },
 

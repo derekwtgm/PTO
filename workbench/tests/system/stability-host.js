@@ -36,10 +36,10 @@ class Host {
   strategy(version) { const x = [this.info.solver.data].flat().find((d) => d && d.file.includes(version.replace('.', ''))); return x ? path.join(this.app, x.file) : null }
 
   /** One request. Rejects when there is no answer in time; an answer that says no is an answer. */
-  request(method, url, body, { ms = 10000, token = this.token } = {}) {
+  request(method, url, body, { ms = 10000, token = this.token, agent } = {}) {
     return new Promise((resolve, reject) => {
       const data = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body), began = performance.now()
-      const q = http.request({ host: '127.0.0.1', port: this.port, method, path: url, headers: { Authorization: 'Bearer ' + token, ...(data === null ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }) } }, (r) => {
+      const q = http.request({ host: '127.0.0.1', port: this.port, method, path: url, agent, headers: { Authorization: 'Bearer ' + token, ...(data === null ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }) } }, (r) => {
         let text = ''; r.setEncoding('utf8').on('data', (t) => { text += t }).on('error', no).on('close', () => {
           clearTimeout(timer); if (!r.complete) return no(new Error(url + ': the answer was cut off'))
           let json = null; try { json = JSON.parse(text) } catch { /* a page or a file */ } resolve({ status: r.statusCode, json, text, ms: performance.now() - began })
