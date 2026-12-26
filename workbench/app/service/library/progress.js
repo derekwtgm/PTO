@@ -25,25 +25,28 @@ function ofHand(hand) {
   const own = hand.players.find((p) => p.seat === hand.hero), blind = own && S.isBlind(own.position); if (!own || !Array.isArray(hand.review?.decisions)) return []
   return hand.review.decisions.filter((d) => d.seat === hand.hero && hand.actions[d.step] && d.word && Number.isFinite(d.score) && Number.isFinite(d.lossBB)).map(({ step, word, score, lossBB }) => {
     const { street } = hand.actions[step], { pot } = S.beforeFlop(hand.actions.slice(0, step).filter((a) => a.street === 'preflop'), hand.hero, { blind, early: street === 'preflop' })
-    return { at: hand.playedAt, kind: hand.kind, position: own.position, street, stack: S.depthOf(own.before, hand.bb), pot, word, score, lossBB, source: 'hands' }
+    return { at: hand.playedAt, kind: hand.kind, position: own.position, street, stack: S.depthOf(own.before, hand.bb), pot, word, score, lossBB }
   })
 }
 
 /** The parts in which the user is clearly weaker than in all others, the weakest first. By the score, because it counts what was lost against the size of the pot: on the river pots are larger, and so is what can be lost. */
 function weakest(list) {
-  const of = (l) => { const m = l.reduce((a, d) => a + d.score, 0) / l.length; return { n: l.length, mean: m, part: l.reduce((a, d) => a + (d.score - m) ** 2, 0) / Math.max(1, l.length - 1) / l.length } }, out = []
-  for (const [part, , values] of PARTS) for (const [id, name] of values) {
-    const here = list.filter((d) => d[part] === id), rest = list.filter((d) => d[part] !== id); if (here.length < ENOUGH || rest.length < ENOUGH) continue
-    const a = of(here), b = of(rest), worse = b.mean - a.mean, chance = Math.sqrt(a.part + b.part)
-    if (worse > CLEAR * chance && worse >= 1) out.push({ part, id, name, decisions: here.length, score: cut(a.mean), rest: cut(b.mean), sure: worse / (chance || 1e-9), here })
+  const add = (a, d) => { a.n++; a.x += d.score; a.xx += d.score ** 2; return a }, sums = () => ({ n: 0, x: 0, xx: 0 }), all = list.reduce(add, sums()), out = []
+  const of = ({ n, x, xx }) => ({ mean: x / n, chance: Math.max(0, xx / n - (x / n) ** 2) / Math.max(1, n - 1) })      // chance: the square of the standard error of the mean
+  for (const [part, , values] of PARTS) {
+    const by = new Map(values.map(([id]) => [id, sums()])); for (const d of list) if (by.has(d[part])) add(by.get(d[part]), d)
+    for (const [id, name] of values) {
+      const own = by.get(id), others = { n: all.n - own.n, x: all.x - own.x, xx: all.xx - own.xx }; if (own.n < ENOUGH || others.n < ENOUGH) continue
+      const a = of(own), b = of(others), worse = b.mean - a.mean; if (worse > CLEAR * Math.sqrt(a.chance + b.chance) && worse >= 1) out.push({ part, id, name, decisions: own.n, score: cut(a.mean), rest: cut(b.mean) })
+    }
   }
   return out.sort((x, y) => (x.score - x.rest) - (y.score - y.rest)).slice(0, WEAKEST)
 }
 
 const DEPTH = { '0-10': [3, 10], '10-20': [10, 20], '20-40': [20, 40], '40-80': [40, 80], '80-150': [80, 150], '150+': [150, 250] }
-/** A scenario for practising one part, in the kind of game and with the stacks that were most common in it. */
-function proposal({ part, id, name, here }) {
-  const most = (key) => [...Map.groupBy(here, (d) => d[key])].sort((a, b) => b[1].length - a[1].length)[0][0], kind = part === 'kind' ? id : most('kind'), depth = DEPTH[part === 'stack' ? id : most('stack')]
+/** A scenario for practising one part, in the kind of game and with the stacks that were most common in it. list: the decisions of this part. */
+function proposal({ part, id, name }, list) {
+  const most = (key) => [...Map.groupBy(list, (d) => d[key])].sort((a, b) => b[1].length - a[1].length)[0][0], kind = part === 'kind' ? id : most('kind'), depth = DEPTH[part === 'stack' ? id : most('stack')]
   const usual = kind === 'cash' ? 6 : 8, players = part === 'position' && !LABELS[usual].includes(id) ? (id === 'BTN/SB' ? 2 : 8) : usual, game = kind === 'cash' ? { rakePercent: 5, rakeCapBB: 3 } : { ante: 100, anteType: 'big' }
   return S.check({ name: 'To practise: ' + name, text: 'A proposal from your progress, for the part "' + name + '".', kind, situation: { ...game, players, depthBB: depth }, ...(part === 'street' ? { street: id } : {}), ...(part === 'position' ? { position: id } : {}), ...(part === 'pot' ? { filters: { pot: id } } : {}) })
 }
@@ -51,15 +54,17 @@ function proposal({ part, id, name, here }) {
 function create(ctx, { answers }) {
   const known = new WeakMap()            // what the library has in memory of a hand -> its decisions. It is another object after every change of the hand
 
-  /** All judged decisions from a moment on, the oldest first. */
-  async function decisions(from, kind) {
-    const out = answers.list().filter((a) => a.word && a.at >= from && (!kind || a.kind === kind)).map((a) => ({ ...a, source: 'training' })), { hands } = ctx.parts; let since = performance.now()
+  /** Lets the tables have their turn now and then. */
+  const breather = () => { let since = performance.now(); return async () => { if (performance.now() - since > REST) { await new Promise(setImmediate); since = performance.now() } } }
+  /** All judged decisions from a moment on, the oldest first, and how many of them come from trainings. */
+  async function decisions(from, kind, pause) {
+    const list = answers.list().filter((a) => a.word && a.at >= from && (!kind || a.kind === kind)), training = list.length, { hands } = ctx.parts; await pause()
     for (const short of hands?.list() ?? []) {
       if (!OWN.includes(short.origin) || !short.hero || short.loss === null || short.playedAt < from || (kind && short.kind !== kind)) continue
       if (!known.has(short)) { const hand = hands.get(short.id); known.set(short, hand ? ofHand(hand) : []) }
-      out.push(...known.get(short)); if (performance.now() - since > REST) { await new Promise(setImmediate); since = performance.now() }
+      list.push(...known.get(short)); await pause()
     }
-    return out.sort((a, b) => a.at - b.at)
+    return { list: list.sort((a, b) => a.at - b.at), training }
   }
 
   const routes = {
@@ -72,10 +77,16 @@ function create(ctx, { answers }) {
     'GET /api/library/progress': async (query) => {
       const days = query.get('days') ? Number(query.get('days')) : null, kind = query.get('kind') || null, today = new Date(); today.setHours(0, 0, 0, 0)
       if ((days !== null && !(Number.isSafeInteger(days) && days >= 1 && days <= 36500)) || (kind && !['cash', 'tournament'].includes(kind))) throw new UserError('bad-request', 'The program did not understand this request. Reload the page and try again.')
-      const from = days === null ? 0 : new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1).getTime(), list = await decisions(from, kind), missing = Math.max(0, 2 * ENOUGH - list.length), weak = missing ? [] : weakest(list)
-      return { days, kind, total: numbers(list), from: { training: list.filter((d) => d.source === 'training').length, hands: list.filter((d) => d.source === 'hands').length }, byDay: [...Map.groupBy(list, (d) => dayOf(d.at))].map(([day, l]) => ({ day, ...numbers(l) })),
-        parts: PARTS.map(([id, name, values]) => ({ id, name, values: values.map(([value, title]) => [value, title, list.filter((d) => d[id] === value)]).filter(([, , l]) => l.length).map(([value, title, l]) => ({ id: value, name: title, ...numbers(l), missing: Math.max(0, ENOUGH - l.length) })) })),
-        enough: ENOUGH, weak: weak.map(({ here, sure, ...x }) => ({ ...x, text: x.name + ': your score is ' + x.score.toFixed(0) + ' of 100 here, and ' + x.rest.toFixed(0) + ' in all other decisions.', scenario: proposal({ ...x, here }) })),
+      const from = days === null ? 0 : new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1).getTime(), pause = breather(), { list, training } = await decisions(from, kind, pause); await pause()
+      const byDay = [], parts = []; let end = -Infinity
+      for (const d of list) { if (d.at >= end) { byDay.push([dayOf(d.at), []]); end = new Date(d.at).setHours(24, 0, 0, 0) } byDay.at(-1)[1].push(d) } await pause()
+      for (const [id, name, values] of PARTS) {
+        const by = Map.groupBy(list, (d) => d[id]); await pause()
+        parts.push({ id, name, values: values.filter(([value]) => by.has(value)).map(([value, title]) => { const own = by.get(value); return { id: value, name: title, ...numbers(own), missing: Math.max(0, ENOUGH - own.length) } }) }); await pause()
+      }
+      const missing = Math.max(0, 2 * ENOUGH - list.length), weak = missing ? [] : weakest(list)
+      return { days, kind, total: numbers(list), from: { training, hands: list.length - training }, byDay: byDay.map(([day, own]) => ({ day, ...numbers(own) })), parts, enough: ENOUGH,
+        weak: weak.map((x) => ({ ...x, text: x.name + ': your score is ' + x.score.toFixed(0) + ' of 100 here, and ' + x.rest.toFixed(0) + ' in all other decisions.', scenario: proposal(x, list.filter((d) => d[x.part] === x.id)) })),
         text: missing ? (list.length ? 'There ' + (list.length === 1 ? 'is 1 judged decision' : 'are ' + list.length + ' judged decisions') : 'There are no judged decisions') + '. To see where you are weaker, at least ' + 2 * ENOUGH + ' are needed: ' + missing + (missing === 1 ? ' is' : ' are') + ' missing.'
           : weak.length ? 'Here you were weaker than elsewhere, by more than chance usually explains.' : 'No part is clearly weaker than the others. More decisions can show smaller differences.' }
     },

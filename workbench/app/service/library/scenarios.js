@@ -98,7 +98,7 @@ function check(x) {
   const players = stacksBB ? stacksBB.length : g.players ?? 6, depth = [].concat(g.depthBB ?? 100), [from, to = from] = depth
   if (!whole(players, 2, SEATS)) no('Choose 2 to 8 players.')
   if (depth.length > 2 || !number(from, ...DEPTH) || !number(to, ...DEPTH) || from > to) no('The stacks must be between ' + DEPTH[0] + ' and ' + DEPTH[1].toLocaleString('en-US') + ' big blinds, the smaller number first.')
-  if (typeof mixed !== 'boolean' || !Object.fromEntries(DIFFICULTIES)[difficulty]) wrong()
+  if (typeof mixed !== 'boolean' || !DIFFICULTIES.some(([id]) => id === difficulty)) wrong()
   const situation = { sb, bb, ante, anteType, straddle, rakePercent, rakeCapBB, prizes, others, players, depthBB: [from, to], mixed, stacksBB: stacksBB && stacksBB.slice() }, names = LABELS[players], filters = {}
   for (const [name, values] of Object.entries(x.filters ?? {})) {
     const known = VALUES.get(name); if (!known) wrong()

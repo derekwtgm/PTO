@@ -9,11 +9,11 @@ const refuses = (work, pattern) => assert.rejects(work, (e) => { assert.equal(e.
 /** A judged decision with these numbers for the review of a hand. */
 const judged = (step, seat, word, score, lossBB) => ({ step, seat, word, score, lossBB })
 /** Some judgement that fits together, by chance. */
-const some = (l) => { const w = l.below(5); return { word: WORDS[w], score: w ? 100 - 20 * w - l.below(100) / 10 : 100, lossBB: w ? l.below(300) / 100 : 0 } }
-/** The numbers of a list, counted slowly. */
+const some = (l) => { const w = l.below(5); return { word: WORDS[w], score: w ? 100 - 20 * w - l.below(100) / 10 : 100, lossBB: w ? l.below(300) / 100 : l.below(3) / 50 } }
+/** The numbers of a list, counted slowly. What a good decision seems to lose is chance, so it is not counted. */
 function counted(list) {
   const n = list.length, out = { decisions: n, score: null, loss: null, count: {}, share: {} }; for (const w of WORDS) { out.count[w] = list.filter((d) => d.word === w).length; out.share[w] = n ? 100 * out.count[w] / n : 0 }
-  if (n) { out.score = list.map((d) => d.score).reduce((a, b) => a + b) / n; out.loss = 100 * list.map((d) => d.lossBB).reduce((a, b) => a + b) / n } return out
+  if (n) { out.score = list.map((d) => d.score).reduce((a, b) => a + b) / n; out.loss = 100 * list.map((d) => d.word === 'best' ? 0 : d.lossBB).reduce((a, b) => a + b) / n } return out
 }
 const equal = (is, want, what) => { assert.equal(is.decisions, want.decisions, what); assert.deepEqual(is.count, want.count, what); near(is.score, want.score, what); near(is.loss, want.loss, what); for (const w of WORDS) near(is.share[w], want.share[w], what) }
 
@@ -63,10 +63,18 @@ function decisions(n, l, bad = () => 0) {
     d.score = Math.max(0, (x < 0.55 ? 100 : x < 0.75 ? 80 + 20 * l.next() : x < 0.9 ? 40 + 40 * l.next() : 40 * l.next()) - 2 * l.next() * bad(d)); d.lossBB = (100 - d.score) / 30; d.word = WORDS[Math.min(4, Math.ceil((100 - d.score) / 25))]; return d })
 }
 
+/** The same as P.weakest(), counted slowly. */
+function weakSlowly(list) {
+  const of = (l) => { const n = l.length, mean = l.reduce((a, d) => a + d.score, 0) / n; return { n, mean, chance: l.reduce((a, d) => a + (d.score - mean) ** 2, 0) / (n - 1) / n } }
+  return P.PARTS.flatMap(([part, , values]) => values.map(([id]) => ({ id, own: of(list.filter((d) => d[part] === id)), rest: of(list.filter((d) => d[part] !== id)) }))).filter(({ own, rest }) => own.n >= 30 && rest.n >= 30 && rest.mean - own.mean > 3 * Math.sqrt(own.chance + rest.chance)).sort((a, b) => (b.rest.mean - b.own.mean) - (a.rest.mean - a.own.mean)).slice(0, 3).map(({ id, own }) => [id, own.n])
+}
+
 test('a part is called weak only when chance hardly explains it', () => {
-  const l = new Luck(12); let alarms = 0, found = 0, others = 0
+  const l = new Luck(12); let some = 0; for (let i = 0; i < 100; i++) { const list = decisions(400, l, (d) => d.street === 'river' ? 14 : 0), found = P.weakest(list).map((x) => [x.id, x.decisions]); assert.deepEqual(found, weakSlowly(list)); some += found.length > 0 } assert.ok(some > 20 && some < 95, 'found in ' + some + ' of 100')
+  let alarms = 0, found = 0, others = 0
   for (let i = 0; i < 300; i++) alarms += P.weakest(decisions(500, l)).length > 0; assert.ok(alarms <= 12, alarms + ' of 300 without any difference')
   for (let i = 0; i < 100; i++) { const w = P.weakest(decisions(500, l, (d) => d.position === 'BB' ? 25 : 0)); found += w[0]?.id === 'BB'; others += w.some((x) => x.id !== 'BB'); assert.ok(w.length <= 3) } assert.ok(found > 90 && others < 10, found + ' ' + others)
+  const two = P.weakest(decisions(3000, l, (d) => d.street === 'river' ? 40 : d.position === 'BB' ? 20 : 0)); assert.deepEqual(two.slice(0, 2).map((x) => x.id), ['river', 'BB'], 'the weakest first')
   const few = decisions(300, l, (d) => d.street === 'river' ? 60 : 0), river = few.filter((d) => d.street === 'river'); assert.equal(P.weakest(few).some((x) => x.id === 'river'), true); assert.equal(P.weakest([...few.filter((d) => d.street !== 'river'), ...river.slice(0, P.ENOUGH - 1)]).some((x) => x.id === 'river'), false, 'too few decisions to say something')
   // everybody plays every hand of one kind only: there is nothing to compare with
   assert.deepEqual(P.weakest(few.map((d) => ({ ...d, street: 'river', position: 'BB', pot: 'raised', stack: '0-10', kind: 'cash' }))), []); const same = few.map((d) => ({ ...d, score: 70 })); assert.deepEqual(P.weakest(same), [])
@@ -76,8 +84,9 @@ test('the weakest parts: how many decisions are missing, then a sentence and a s
   const T = trainer(player()), l = new Luck(3), { id } = (await through(T, await T.start('ready-turn', 1, 1), (q) => moveOf(q, 0))), store = T.stores.find((s) => s.has(id + '-1')), one = store.get(id + '-1'), put = (list, from) => list.forEach((d, i) => store.put({ ...one, id: id + '-' + (from + i), question: from + i, at: d.at, facts: { kind: d.kind, position: d.position, street: d.street, pot: d.pot, stack: d.stack }, judgement: { ...one.judgement, word: d.word, score: d.score, lossBB: d.lossBB } }))
   const first = await T.call('GET progress'); assert.equal(first.text, 'There is 1 judged decision. To see where you are weaker, at least 60 are needed: 59 are missing.'); assert.equal(first.enough, 30)
   put(decisions(58, l, (d) => d.street === 'river' ? 80 : 0), 2); const more = await T.call('GET progress'); assert.match(more.text, /^There are 59 judged decisions\. .*: 1 is missing\.$/); assert.deepEqual(more.weak, [])
-  put(decisions(341, l, (d) => d.street === 'river' ? 60 : 0), 60); const { weak, text, total } = await T.call('GET progress'); assert.equal(total.decisions, 400); assert.equal(text, 'Here you were weaker than elsewhere, by more than chance usually explains.')
-  const [w] = weak; assert.deepEqual([w.part, w.id, w.name], ['street', 'river', 'River']); assert.ok(w.score < w.rest && w.decisions >= 30); assert.match(w.text, /^River: your score is \d+ of 100 here, and \d+ in all other decisions\.$/); assert.deepEqual(w.scenario.street, ['river']); assert.equal(w.scenario.name, 'To practise: River')
+  // most decisions on the river come from tournaments with short stacks, all others from a cash game with deep ones: so does the proposal
+  put(decisions(341, l, (d) => d.street === 'river' ? 60 : 0).map((d, i) => ({ ...d, ...(d.street === 'river' && i % 3 ? { kind: 'tournament', stack: '10-20' } : { kind: 'cash', stack: '80-150' }) })), 60); const { weak, text, total } = await T.call('GET progress'); assert.equal(total.decisions, 400); assert.equal(text, 'Here you were weaker than elsewhere, by more than chance usually explains.')
+  const [w] = weak; assert.deepEqual([w.part, w.id, w.name], ['street', 'river', 'River']); assert.ok(w.score < w.rest && w.decisions >= 30); assert.match(w.text, /^River: your score is \d+ of 100 here, and \d+ in all other decisions\.$/); assert.deepEqual(w.scenario.street, ['river']); assert.equal(w.scenario.name, 'To practise: River'); assert.deepEqual([w.scenario.kind, w.scenario.situation.depthBB], ['tournament', [10, 20]])
   const { views } = await through(T, await T.start(w.scenario, 3, 1)); for (const { question } of views) assert.equal(broken(w.scenario, question), null); assert.equal((await T.call('POST scenario/save', { scenario: w.scenario })).scenario.name, w.scenario.name)
   const good = trainer(player()); assert.equal((await good.call('GET progress')).weak.length, 0); await good.close(); await T.close()
 })
@@ -86,7 +95,7 @@ test('for every part there is a scenario, in both kinds of game, and the solver 
   const T = trainer(player({ deal: { most: 200 } })); let n = 0
   for (const kind of ['cash', 'tournament']) for (const [part, , values] of P.PARTS) for (const [id, name] of values) {
     if (part === 'kind' && id !== kind) continue
-    const x = P.proposal({ part, id, name, here: [{ kind, stack: '20-40' }, { kind, stack: '20-40' }, { kind, stack: '0-10' }] }), { question: q } = await T.start(x, 1, 4); assert.equal(broken(x, q), null, part + ' ' + id); assert.equal(x.kind, kind); n++
+    const x = P.proposal({ part, id, name }, [{ kind, stack: '20-40' }, { kind, stack: '20-40' }, { kind, stack: '0-10' }]), { question: q } = await T.start(x, 1, 4); assert.equal(broken(x, q), null, part + ' ' + id); assert.equal(x.kind, kind); assert.deepEqual([x.situation.rakePercent, x.situation.anteType], kind === 'cash' ? [5, 'none'] : [0, 'big'], 'the usual rules of this kind of game'); n++
     const f = S.factsOf(spot.play({ ...(await T.skip((await T.call('GET training')).sessions[0].id, 1)).answer.spot })); assert.equal(f[part], id, part + ' ' + id); if (part !== 'stack') assert.equal(['20-40', '40-80'].includes(f.stack), true, f.stack); assert.equal(f.kind, kind)
   }
   assert.ok(n > 45, String(n)); await T.close()

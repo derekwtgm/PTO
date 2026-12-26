@@ -6,7 +6,7 @@ const { player, trainer, moveOf, broken, elsewhere, secret, through, dealt, wort
 const S = require('../../app/service/library/scenarios.js'), training = require('../../app/service/library/training.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js')
 
 const refuses = (work, code, pattern) => assert.rejects(work, (e) => { assert.equal(e.name, 'UserError', e.stack); assert.equal(e.code, code, e.message); assert.match(e.message, pattern); assert.match(e.message, /^[A-Z"].*\.$/); return true })
-const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
+const sleep = (ms) => new Promise((go) => setTimeout(go, ms)), never = () => new Promise(() => {}), copy = (x) => JSON.parse(JSON.stringify(x)), hex = (c) => '23456789TJQKA'[c >> 2] + 'cdhs'[c & 3]
 /** Moves by chance, always the same for the same seed. */
 const chance = (seed) => { const l = new Luck(seed); return (q) => moveOf(q, l.next()) }
 const bare = ({ question }) => { const { here, styles } = question; return JSON.stringify([here, styles]) }
@@ -23,7 +23,7 @@ test('a training from the first question to the last one: the judgement, everybo
     // the same decision, judged without the training
     const alone = copy(await T.study.weigh(a.spot, a.taken, { hands: false })); assert.deepEqual({ ...j, ms: 0 }, { ...alone, ms: 0 }); scores.push(j.score)
     assert.equal(j.choices.filter((x) => x.chosen).length, 1); assert.ok(j.choices.every((x) => Number.isFinite(x.ev))); assert.ok(judging.WORDS.includes(j.word)); assert.ok(a.ms >= 0 && a.at >= before - 5 && a.at <= Date.now())
-    assert.deepEqual(a.cards.map((x) => x.seat), [0, 1, 2, 3, 4, 5]); assert.deepEqual(a.cards.find((x) => x.seat === 0).cards, a.here.cards); assert.equal(new Set([...a.board, ...a.cards.flatMap((x) => x.cards)]).size, 17); assert.deepEqual(a.board.slice(0, 4), a.here.board); assert.deepEqual(a.cards.filter((x) => !x.folded).map((x) => x.seat), p.live)
+    assert.deepEqual(a.cards.map((x) => x.seat), [0, 1, 2, 3, 4, 5]); assert.deepEqual(a.cards.find((x) => x.seat === 0).cards, a.here.cards); assert.equal(new Set([...a.board, ...a.cards.flatMap((x) => x.cards)]).size, 17); assert.deepEqual(a.board.slice(0, 4), a.here.board); assert.equal(a.spot.board, a.here.board.map(hex).join(''), 'the situation holds only what was known'); assert.deepEqual(a.cards.filter((x) => !x.folded).map((x) => x.seat), p.live)
     assert.equal(session.answered, i + 1); assert.equal(session.score, Math.round(10 * scores.reduce((x, y) => x + y) / scores.length) / 10); assert.equal(Object.values(session.count).reduce((x, y) => x + y), i + 1); assert.equal(!!session.ended, i === 5, 'it ends by itself after the last question')
     assert.deepEqual(await T.look(id, i + 1), { session: (await T.look(id)).session, answer: a }, 'it can be looked at again')
   }
@@ -73,12 +73,23 @@ function sameness({ here, styles }) {
   return [here.position, shapes.sort()[0], here.history.map((h) => h.type + Math.round(h.amount / here.bb)).join(), styles.map((x) => x.position + x.style).sort().join(), Math.round(Math.log2((here.players[0].stack + here.players[0].total) / here.bb) * 3)].join(' ')
 }
 
+test('which questions are the same for somebody who learns', () => {
+  const base = { stacks: [10000, 10000, 10000, 10000], dealer: 3, cards: 'AhKh', board: '7h8c2dTs', actions: [['call'], ['fold'], ['raise', 300], ['fold'], ['call'], ['check'], ['raise', 400], ['call']].map(([type, amount = 0]) => ({ type, amount })), hero: null }, key = (x) => training.keyOf(spot.play({ ...base, ...x })), raise = (i, amount) => ({ actions: base.actions.map((a, k) => k === i ? { ...a, amount } : a) }), first = key({})
+  for (const [what, x] of [['other suits', { cards: 'AcKc', board: '7c8d2sTh' }], ['other suits', { cards: 'AsKs', board: '7s8h2cTd' }], ['another order', { cards: 'KhAh', board: '2d7h8cTs' }], ['almost the same bet', raise(2, 310)], ['almost the same stacks', { stacks: [10300, 10300, 10300, 10300] }]]) assert.equal(key(x), first, what)
+  const others = [['two suits', { cards: 'AhKd' }], ['another card', { cards: 'AhQh' }], ['another flop', { board: '7h9c2dTs' }], ['a flop with two hearts', { board: '7h8h2dTs' }], ['the turn is a card of the flop', { board: 'Ts8c2d7h' }], ['another bet', raise(2, 400)], ['another bet later', raise(6, 700)], ['shorter stacks', { stacks: [5000, 5000, 5000, 5000] }], ['a wild player', { styles: { 1: 'wild' } }], ['a wild player at another seat', { styles: { 2: 'wild' } }], ['a tight player', { styles: { 1: 'tight' } }]].map(([what, x]) => [what, key(x)])
+  const early = { board: '', actions: [] }; assert.equal(key({ dealer: 2 }), first, 'the seat does not matter, only the position'); others.push(['before the flop', key(early)], ['another position', key({ ...early, stacks: [10000, 10000, 10000], dealer: 0 })]); assert.equal(new Set([first, ...others.map(([, k]) => k)]).size, others.length + 1, JSON.stringify(others))
+})
+
 test('no question comes twice, and a training ends with a sentence when nothing new is left', async () => {
   const T = trainer(player({ deal: { most: 200 } })), long = await through(T, await T.start('ready-short-stack', 200, 21)); assert.equal(long.views.length, 200)
   const names = long.views.map((v) => sameness(v.question)); assert.equal(new Set(names).size, 200); assert.equal(new Set(long.views.map((v) => v.question.here.cards.join())).size > 100, true)
   // two players, one raise possible, only pairs of one group: there are few different questions
   const few = { situation: { players: 2, depthBB: 2 }, position: 'BTN/SB', filters: { pot: 'unopened', cards: 'big-pair' } }, all = await through(T, await T.start(few, 50, 1)); assert.equal(all.views.length, 5, 'TT, JJ, QQ, KK and AA'); assert.deepEqual(all.views.map((v) => hex(v.question.here.cards[0])[0]).sort(), ['A', 'J', 'K', 'Q', 'T'])
   assert.equal(all.end.state, 'over'); assert.match(all.end.text, /^No other situation was found .*new in this training\.$/); assert.equal(all.end.session.why, all.end.text); assert.ok(all.end.session.ended); assert.equal(all.end.session.skipped, 5)
+  // the same when the app is started again after every question
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eightmax-training-')), parts = []; let id
+  for (let n = 1; n <= 5; n++) { const U = trainer(player(), { dir, keep: n < 5 }), v = id ? await U.look(id) : await U.start(few, 50, 1); id ??= v.session.id; parts.push(sameness(v.question)); await U.call('POST training/skip', { id, question: n }); await U.close() }
+  assert.deepEqual(parts, all.views.map((v) => sameness(v.question)))
   // with two big blinds nobody can raise twice. Of a training without a question nothing stays, also when it takes longer than the page waits
   await T.close(); const never = { ...few, filters: { ...few.filters, pot: '3bet' } }, says = /no situation that fits this scenario\. Take out some of the filters\.$/
   for (const wait of [undefined, 20]) {
@@ -131,6 +142,16 @@ test('a size of one\'s own is judged before the questions ahead are made', async
   broken = true; await T.answer(id, 3, { type: 'check', amount: 0 }); const next = await T.look(id), n = order.length; await refuses(T.answer(id, 4, own(next)), 'late', /took too long/); await quiet(T, solver); assert.equal(order.length, n + 1); assert.equal(bare(await T.look(id)), bare(next)); await quiet(T, solver); assert.ok(order.length > n + 1); await T.close()
 })
 
+test('a judgement that takes longer than the page waits: the work goes on, and the same answer finds it', async () => {
+  const solver = player(), T = trainer(solver, { answer: 60 }), usual = solver.reply, { session: { id }, question: { here: { legal } } } = await T.start('ready-turn', 6, 9), move = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 3) + 1 }; let wait = 250; await quiet(T, solver)
+  solver.reply = async (q) => { if (read(q).sections.also?.[0]) await (wait ? sleep(wait) : never()); return usual(q) }; const n = asking(solver, '--live541').length
+  await refuses(T.answer(id, 1, move), 'waiting', /still working on this answer/); await refuses(T.answer(id, 1, move), 'waiting', /Press the same button again/); const early = T.answer(id, 1, { type: 'check', amount: 0 }); await refuses(early, 'waiting', /./)
+  let a; for (;;) try { a = await T.answer(id, 1, move); break } catch (e) { assert.equal(e.code, 'waiting') } assert.equal(a.answer.judgement.amount, move.amount); assert.ok(a.answer.ms < 200, 'the time to think ends with the answer, not with the judgement: ' + a.answer.ms); assert.equal(asking(solver, '--live541').filter((q) => read(q).sections.also?.[0]).length, 1, 'it was calculated once'); assert.ok(asking(solver, '--live541').length >= n + 1)
+  await refuses(T.answer(id, 1, { type: 'check', amount: 0 }), 'answered', /already/); assert.equal((await T.look(id)).question.question, 2)
+  // the emergency stop ends it also when nobody waits any more
+  wait = null; const { question } = await T.look(id), own = { type: 'raise', amount: question.here.legal.minRaiseTo + 1 }; await refuses(T.answer(id, 2, own), 'waiting', /./); T.training.halt(); await sleep(20); assert.equal(solver.open, 0); wait = 1; assert.equal((await T.answer(id, 2, own)).session.answered, 2); assert.deepEqual(T.log, []); await T.close()
+})
+
 test('skip, end and delete', async () => {
   const T = trainer(player()), v = await T.start('ready-flop-bet', 5, 6), { id } = v.session, { answer: a, session } = await T.skip(id, 1), best = judging.bestOf(a.judgement.choices.map((x) => ({ ...x, value: x.ev })))
   assert.deepEqual([a.taken, a.judgement.word, a.judgement.score, a.judgement.type, a.judgement.lossBB], [null, null, null, null, null]); assert.ok(a.judgement.choices.length > 1 && a.judgement.choices.every((x) => Number.isFinite(x.ev) && !x.chosen)); assert.match(a.judgement.words, /^You have skipped this question\. By the calculation (folding|calling|raising to [\d.]+ BB) is worth most here\.$/); assert.ok(a.judgement.words.includes(best.type.slice(0, 4)))
@@ -154,12 +175,14 @@ test('close decisions only: another kind of move is worth almost as much, and mo
 })
 
 test('the emergency stop: nothing is asked any more until somebody goes on, and nothing is lost', async () => {
-  let slow = false; const usual = player().reply, solver = player(); solver.reply = async (q) => { if (slow) await sleep(60000); return usual(q) }
-  const T = trainer(solver), v = await T.start('ready-turn', 6, 8), { id } = v.session, whole = await through(trainer(player()), await trainer(player()).start('ready-turn', 1, 8)).catch(() => null); assert.ok(whole === null || true)
-  slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
-  T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(3).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)
+  let slow = false; const usual = player().reply, solver = player(); solver.reply = async (q) => { if (slow) await never(); return usual(q) }
+  const T = trainer(solver), v = await T.start('ready-turn', 6, 8), { id } = v.session
+  slow = true; const { legal } = v.question.here, own = { type: 'raise', amount: Math.round((legal.minRaiseTo + legal.maxRaiseTo) / 2) + 7 }, waiting = [T.answer(id, 1, own), T.answer(id, 1, own), T.skip(id, 1), T.start('ready-flop-bet', 3, 1)].map((x) => x.then(() => 'done', (e) => e)); await sleep(50)
+  T.training.halt(); const out = await Promise.all(waiting); assert.deepEqual(out.map((e) => [e.name, e.code]), Array(4).fill(['UserError', 'aborted'])); assert.match(out[0].message, /^The calculation was stopped\. Nothing of this training is lost/)
   await T.training.idle(); const had = solver.asked.length; await sleep(80); assert.equal(solver.asked.length, had, 'silence'); assert.equal(solver.open, 0); assert.equal((await T.call('GET training')).sessions.length, 1, 'the training that had not begun is not kept')
-  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); await sleep(50); assert.equal(solver.asked.length, had, 'to look at the open question starts nothing'); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault'); await T.close()
+  slow = false; const on = await T.look(id); assert.equal(on.question.question, 1); assert.equal(bare(on), bare(v)); await sleep(50); assert.equal(solver.asked.length, had, 'to look at the open question starts nothing'); const a = await T.answer(id, 1, own); assert.equal(a.answer.judgement.amount, own.amount); assert.deepEqual(T.log, [], 'a stop is not a fault')
+  // somebody has gone on, so the next questions are prepared again, also after a look at another training in between
+  await T.look(id); await T.start('ready-flop-bet', 1, 1); const then = await quiet(T, solver); await T.look(id); assert.ok(await quiet(T, solver) > then); await T.close()
 })
 
 test('faults of the solver: a sentence, nothing lost, and the same question when it works again', async () => {
@@ -204,7 +227,9 @@ test('a question becomes a hand of the library: all cards, the move of the user 
 test('a judgement with the values that are known already is the same as one that asks the solver', async () => {
   const solver = player(), L = library(solver), h = story({ stacks: [10000, 4000, 10000], play: 'r250 f c k r300 r900 c', cards: { 0: 'AhKd', 2: '9h9d' } }), s = spot.fromHand(h, 5), known = await L.study.decision(s, { effort: 3, judge: true }), { legal } = spot.play(s), had = solver.asked.length
   for (const { type, amount } of known.answer.choices) assert.deepEqual(await L.study.weigh(s, { type, amount }, { known, hands: false }), await L.study.weigh(s, { type, amount }, { hands: false })); assert.equal(solver.asked.length, had + known.answer.choices.length, 'only those without the values ask'); assert.deepEqual(known.notes, [])
-  const n = solver.asked.length; await L.study.weigh(s, { type: 'raise', amount: legal.minRaiseTo + 33 }, { known, hands: false }); assert.equal(solver.asked.length, n + 1, 'another size is asked for'); assert.deepEqual(read(solver.asked.at(-1)).sections.also[0], [legal.minRaiseTo + 33]); await L.close()
+  const n = solver.asked.length; await L.study.weigh(s, { type: 'raise', amount: legal.minRaiseTo + 33 }, { known, hands: false }); assert.equal(solver.asked.length, n + 1, 'another size is asked for'); assert.deepEqual(read(solver.asked.at(-1)).sections.also[0], [legal.minRaiseTo + 33])
+  // what is known already is used again and again, so a judgement must not write into it
+  const old = await L.study.decision(s, { version: '5.40', effort: 3, judge: true }), was = structuredClone(old.notes), { type, amount } = old.answer.choices[0]; for (let i = 0; i < 2; i++) assert.ok((await L.study.weigh(s, { type, amount }, { version: '5.40', known: old })).notes.length > was.length); assert.deepEqual(old.notes, was); await L.close()
 })
 
 test('two trainings side by side: the one that is used prepares its questions, and nobody who waits is stopped', async () => {
@@ -224,5 +249,5 @@ test('requests that make no sense are refused with a sentence, and a full librar
   for (const n of [0, 201, 1.5, -1]) await refuses(T.start('ready-turn', n), 'bad-number', /1 to 200/); await refuses(T.start('nobody'), 'no-scenario', /not there any more/); await refuses(T.start(7), bad, /./); await refuses(T.start(), bad, /./); await refuses(T.start({ street: 'x' }), 'bad-scenario', /"x"/); await refuses(T.look('nobody'), 'no-training', /./); await refuses(T.look(id, 'x'), 'no-question', /./)
   for (const [name, x] of [['title', 5], ['note', {}]]) await refuses(T.call('POST training/keep', { id, question: 1, [name]: x }), bad, /./)
   assert.equal(bare(await T.look(id)), bare(v)); await T.close()
-  const solver = player(), U = trainer(solver, { most: 1 }), one = await U.start('ready-turn', 5, 1); await refuses(U.start('ready-turn', 5, 2), 'library-full', /full/); const had = await quiet(U, solver); await sleep(40); assert.equal(solver.asked.length, had); await U.skip(one.session.id, 1); await refuses(U.skip(one.session.id, 2), 'library-full', /full/); assert.equal((await U.look(one.session.id)).question.question, 2, 'what could not be written down stays open'); await U.close()
+  const solver = player(), U = trainer(solver, { most: 1 }), one = await U.start('ready-turn', 5, 1); await refuses(U.start('ready-turn', 5, 2), 'library-full', /full/); const had = solver.asked.length; assert.ok(await quiet(U, solver) <= had + 1, 'no more questions are made for a training that could not begin'); await U.skip(one.session.id, 1); await refuses(U.skip(one.session.id, 2), 'library-full', /full/); assert.equal((await U.look(one.session.id)).question.question, 2, 'what could not be written down stays open'); await U.close()
 })
