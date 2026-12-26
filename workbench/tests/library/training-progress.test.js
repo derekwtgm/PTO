@@ -1,7 +1,7 @@
 'use strict'
 // Progress: the numbers against a second way of counting them, whose decisions count and whose not, when something is called weak, and whether the proposed scenarios lead to questions of that kind.
 const test = require('node:test'), assert = require('node:assert/strict')
-const { player, trainer, moveOf, broken, through } = require('./training-helpers.js'), { games, Luck } = require('./study-helpers.js')
+const { player, trainer, moveOf, broken, through } = require('./training-helpers.js'), { games, story, Luck } = require('./study-helpers.js')
 const S = require('../../app/service/library/scenarios.js'), P = require('../../app/service/library/progress.js'), judging = require('../../app/service/library/judge.js'), spot = require('../../app/service/library/spot.js')
 
 const DAY = 86400000, WORDS = judging.WORDS, near = (a, b, what) => assert.ok(a === b || Math.abs(a - b) <= 0.051, what + ': ' + a + ' ' + b)
@@ -23,6 +23,8 @@ test('the decisions of a reviewed hand have the names that the training gives th
     const l = new Luck(++n), h = { ...hand, hero: seat, review: { seat: 'all', decisions: hand.actions.map((a, step) => ({ step, seat: a.seat, ...(l.below(6) ? some(l) : { word: null, score: null, lossBB: null }) })) } }, own = P.ofHand(h), steps = h.review.decisions.filter((d) => d.seat === seat && d.word)
     assert.equal(own.length, steps.length); for (const [i, d] of own.entries()) { const f = S.factsOf(spot.play(spot.fromHand(h, steps[i].step))); assert.deepEqual([d.street, d.position, d.pot, d.stack, d.kind, d.at], [f.street, f.position, f.pot, f.stack, f.kind, h.playedAt]); assert.deepEqual([d.word, d.score, d.lossBB], [steps[i].word, steps[i].score, steps[i].lossBB]); met.add(d.street + d.pot) }
   }
+  // with two equal blinds the flop can come although nobody has called or raised
+  const even = story({ sb: 100, hero: 1, cards: { 1: 'AhKd' }, play: 'f k k k' }); assert.deepEqual(P.ofHand({ ...even, review: { decisions: [{ step: 3, seat: 1, ...some(new Luck(1)) }] } }).map((d) => [d.street, d.pot]), [['flop', S.factsOf(spot.play(spot.fromHand(even, 3))).pot]])
   assert.ok(met.size > 14, String(met.size)); for (const x of [{ hero: null }, { review: null }, { review: {} }, { review: { decisions: [] } }]) assert.deepEqual(P.ofHand({ ...games('5.40', 1, 1)[0].hand, ...x }), [])
 })
 
