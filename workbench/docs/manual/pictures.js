@@ -26,11 +26,11 @@ async function main() {
 }
 
 async function take(address) {
-  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = []; let size = SIZE
-  page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') complaints.push(m.text()) })
+  const browser = await chromium.launch(), page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 2 }), complaints = [], token = new URL(address).hash.slice(1), origin = new URL(address).origin; let size = SIZE
+  page.on('pageerror', (e) => complaints.push(e.message)); page.on('console', (m) => { const from = (m.location().url || '').split('#')[0]; if (m.type() === 'error' && !(/ERR_CONNECTION_REFUSED/.test(m.text()) && from && !from.startsWith(origin))) complaints.push(m.text() + ' ' + from) })      // the page inside Solver study asks its own server once more while it is being closed
   await page.goto(address)
   // The app asks for digits of equal width. Segoe UI on Windows changes only the digits, the Inter of this computer also the hyphen in "all-in".
-  await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' }); const token = new URL(address).hash.slice(1), origin = new URL(address).origin
+  await page.evaluate(() => { document.body.style.fontVariantNumeric = 'normal' })
   const ask = (method, where, body) => page.request.fetch(origin + where, { method, headers: { Authorization: 'Bearer ' + token }, data: body, timeout: 120000 })
   const api = async (method, where, body) => { const j = await (await ask(method, where, body)).json(); if (!j.ok) throw new Error(where + ': ' + j.message); return j }
   const state = () => api('GET', '/api/state'), until = async (fits, ms = 60000) => { const end = Date.now() + ms; for (;;) { const s = await state(); if (fits(s)) return s; if (Date.now() > end) throw new Error('Not reached: ' + fits + ' ' + JSON.stringify(s.session)); await wait(100) } }
@@ -127,6 +127,12 @@ async function take(address) {
   /** From the first chart (six players, 100 BB, the button) to the flop: a raise, a call of the big blind, three cards, and the button has to act. */
   const toFlop = async (flop) => { await part('explorer'); await page.selectOption('#chart-players', '6'); await page.fill('#chart-depth', '100'); await page.keyboard.press('Enter'); await page.selectOption('#chart-position', { label: 'BTN' }); await wait(1500); await next('Raise'); await next('Fold'); await next('Call'); await deal(flop); await next('Check') }
 
+  /** The page "Check & repair" after a new look at everything. "Check again" leaves out the program files; they have a button of their own. */
+  const inOrder = async () => {
+    await calm(); await tab('repair'); const { files } = await state(); if (files && !files.ok) { await page.click('#fi-check'); await until((s) => s.files.state === 'done' && s.files.at !== files.at, LONG) }
+    await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); const bad = (await state()).diagnostics.filter((d) => d.status === 'fail'); if (bad.length) throw new Error('Not in order: ' + JSON.stringify(bad)); await wait(600)
+  }
+
   const scenes = {
     async 'start-page'() {
       await setup(false); await page.check('input[name=tables][value="10"]', { force: true }); await wait(400)
@@ -199,7 +205,7 @@ async function take(address) {
     },
     async decision() {
       await library(); await view(1200, 1900); await openHand(await goodHand()); await worst(); const c = await around(OPEN, 30), last = await box(OPEN + ' > .row'); c.y += 32; c.height = Math.ceil(last.y + last.height + 14) - c.y      // room for the circles at the left
-      await shot('decision', { clip: c, places: { word: [OPEN + ' .judged-word', -0.055], lost: [OPEN + ' .figures', -0.055], choices: [OPEN + ' .choices', -0.055, 0.2], others: [OPEN + ' .can-hold', -0.055, 0.6], on: [OPEN + ' > .row', -0.055, 0.25] } })
+      await shot('decision', { clip: c, places: { word: [OPEN + ' .judged-word', -0.047], lost: [OPEN + ' .figures', -0.047], choices: [OPEN + ' .choices', -0.047, 0.2], others: [OPEN + ' .can-hold', -0.047, 0.6], on: [OPEN + ' > .row', -0.047, 0.25] } })
     },
     async compare() {
       await library(); await view(1200, 2300); await openHand(await goodHand()); await worst(); await page.click(OPEN + ' button:has-text("Compare the solvers")'); await until((s) => !s.library.job && s.library.last?.what === 'compare', LONG); await said(); await wait(900); await shot('compare', { clip: await around([OPEN + ' h4:has-text("side by side")', OPEN + ' table', OPEN + ' table + *'], 14) })
@@ -214,7 +220,7 @@ async function take(address) {
     },
     async river() {
       await view(1200, 1500); await toFlop('Kh 7d 2c'); await next('Bet'); await next('Call'); await deal('9s'); await next('Check'); await next('Check'); await deal('4h'); await next('Check'); await page.click('#explorer-solve')
-      await page.waitForFunction(() => /solved for this river/.test(document.querySelector('.source').textContent), null, { timeout: LONG }); await page.selectOption('#explorer-view', 'worth'); await wait(700); await shot('river', { clip: await around(['.explorer-head', '.explorer-square .matrix-box']) })
+      await page.waitForFunction(() => /solved for this river/.test(document.querySelector('.source').textContent), null, { timeout: LONG }); await page.selectOption('#explorer-view', 'worth'); await wait(700); const c = await around(['.explorer-head', '.explorer-square .matrix-box']); await shot('river', { clip: { ...c, y: c.y + 6, height: c.height - 6 } })      // without the lower edge of the buttons above
     },
     async ranges() {
       await view(1200, 1080); await part('ranges'); await page.waitForSelector('#range-text'); await page.fill('#range-text', 'QQ+, AKs, AQs-AJs, AKo, JJ-88:0.5, KQs:0.5, A5s-A2s:0.25'); await page.fill('#range-name', 'Careful player raises again'); await page.locator('#range-name').evaluate((x) => x.blur()); await wait(900); await shot('ranges', { clip: await around('#p-library', 0) })
@@ -235,13 +241,13 @@ async function take(address) {
     async progress() { await library(); await view(1200, 1080); await part('progress'); await wait(900); await shot('progress', { clip: await around('#p-library', 0), places: { figures: ['.progress-head .figures', 0.62], days: ['.progress-charts figcaption', 0.42, 0.06], next: ['.progress-more h3', 0.4], parts: ['#progress-part', 1.2] } }) },
     async platform() { await calm(); await tab('platform'); await wait(400); await shot('platform', { clip: await around(['#pf-name', '#pf-key-hint', '#pf-connect'], 16) }) },
     async study() { await calm(); await tab('study'); await page.click('#st-start'); await until((s) => s.study.status === 'running', 60000); await wait(5000); await shot('study'); await page.click('#st-stop'); await until((s) => s.study.status === 'off') },
-    async check() { await calm(); await tab('repair'); await page.click('#dg-run'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('check') },
-    async 'pc-test'() { await calm(); await tab('repair'); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', 240000); await wait(600); await page.locator('#pc-result').scrollIntoViewIfNeeded(); await shot('pc-test') },
+    async check() { await inOrder(); await shot('check') },
     async emergency() { await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); await page.click('#do-emergency'); await until((s) => s.session.state === 'emergency'); await wait(500); await shot('emergency', { clip: { x: 0, y: 0, width: SIZE.width, height: 420 } }); await calm() },
     async 'missing-solver'() {
-      await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3)); fs.renameSync(solverFile, solverFile + '.away')
+      await play({ tables: 6, speed: 'normal', seed: 613 }); await until((s) => s.session.state === 'running' && s.tables.some((t) => t.board.length >= 3), LONG); fs.renameSync(solverFile, solverFile + '.away')
       try { await until((s) => s.session.state === 'paused'); await tab('repair'); await page.waitForSelector('text=One file is not in order'); await until((s) => s.diagnostics.every((d) => d.status !== 'running')); await wait(600); await shot('missing-solver') } finally { fs.renameSync(solverFile + '.away', solverFile) }
     },
+    async 'pc-test'() { await inOrder(); await page.click('#pc-quick'); await until((s) => s.check.state === 'done', LONG); await wait(600); await page.locator('#pc-result').scrollIntoViewIfNeeded(); await shot('pc-test') },
   }
   const unknown = only ? only.split(',').filter((name) => !scenes[name]) : []; if (unknown.length) throw new Error('No such scene: ' + unknown.join(', ') + '. There are: ' + Object.keys(scenes).join(', '))
   for (const [name, run] of Object.entries(scenes)) if (only ? only.split(',').includes(name) : IN_WINDOWS.includes(name) === windows) { const t = Date.now(); await run().catch((e) => { e.message = name + ': ' + e.message; throw e }); await view(SIZE.width, SIZE.height); console.log(name + ' ' + ((Date.now() - t) / 1000).toFixed(1) + ' s') }

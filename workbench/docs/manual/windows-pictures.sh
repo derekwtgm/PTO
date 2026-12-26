@@ -20,16 +20,27 @@ wine reg add 'HKCU\Software\Wine\Fonts' /v LogPixels /t REG_DWORD /d 192 /f >/de
 wine reg add 'HKCU\Software\Wine\Fonts\Replacements' /v 'Segoe UI' /d 'Liberation Sans' /f >/dev/null 2>&1
 server -k || true; sleep 1; { server -p600 >/dev/null 2>&1 || true; }
 
-# The window on the black screen: cut off everything black around it, then a thin border.
-shot() { import -window root -display $screen "$work/all.png"; convert "$work/all.png" -trim +repage -bordercolor '#aab3c4' -border 1 "$here/pictures/$1.png"; identify "$here/pictures/$1.png"; }
+# The window on the black screen: wait until it has its full size and stands still, cut off everything black around it, then a thin border.
+shot() {
+  local last= now= wide= still=0
+  for _ in $(seq 90); do
+    import -window root -display $screen "$work/all.png"; convert "$work/all.png" -trim +repage "$work/window.png" 2>/dev/null || true
+    now=$(convert "$work/window.png" rgb:- | sha256sum) wide=$(identify -format %w "$work/window.png")
+    if [ "$now" = "$last" ] && [ "$wide" -ge 900 ]; then still=$((still + 1)); else still=0; fi
+    if [ $still -ge 2 ]; then convert "$work/window.png" -bordercolor '#aab3c4' -border 1 "$here/pictures/$1.png"; identify "$here/pictures/$1.png"; return; fi
+    last=$now; sleep 1
+  done
+  echo "The window for the picture $1 did not come" >&2; exit 1
+}
 
-wine "$(win "$setup")" >/dev/null 2>&1 & sleep 6; shot setup
+wine "$(win "$setup")" >/dev/null 2>&1 & shot setup
 server -k || true; sleep 1; { server -p600 >/dev/null 2>&1 || true; }
 wine "$(win "$setup")" /S >/dev/null 2>&1
 program="$work/prefix/drive_c/users/You/AppData/Local/Programs/EightMax Workbench"
 [ -f "$program/EightMax Workbench.exe" ] || { echo "Setup has not installed the program" >&2; exit 1; }
 exe='C:\users\You\AppData\Local\Programs\EightMax Workbench\EightMax Workbench.exe'
-wine "$exe" --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 & sleep 9
+wine "$exe" --no-browser --url-file "$(win "$work/address.txt")" >/dev/null 2>&1 &
+for _ in $(seq 120); do [ -s "$work/address.txt" ] && break; sleep 1; done; [ -s "$work/address.txt" ] || { echo "The program has not started" >&2; exit 1; }; sleep 3
 # There is no Edge in Wine. This connection stands for the open dashboard, and the second start brings the window back from the
 # taskbar, so that it says what it says on a real PC.
 address=$(cat "$work/address.txt"); curl -sN -H "Authorization: Bearer ${address#*#}" "${address%%#*}api/stream" >/dev/null & dashboard=$!
