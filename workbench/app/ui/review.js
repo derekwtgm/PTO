@@ -61,7 +61,7 @@ export function createReview({ tell, online, go, part }) {
     show(tabs, has); show(star, has); show(heading, !has); for (const [name, x] of Object.entries(views)) show(x, name === now)
     for (const box of tabs.querySelectorAll('input')) { const yes = box.value === view; if (box.checked !== yes) box.checked = yes }
     if (has) { player.reach({ previous: !!beside.previous, next: !!beside.next }); const yes = data.hand.star === true; setIcon(star.firstChild, yes ? 'starred' : 'star'); attr(star, 'aria-pressed', String(yes)); attr(star, 'aria-label', 'Star: ' + nameOf(data.hand)) }
-    enable(); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0 } if (now === 'review') decisions.shown()
+    enable(); kept.of(has ? data.hand.id : null); if (now !== seen) { seen = now; scroll.scrollTop = tops[now] ?? 0 } if (now === 'review') decisions.shown()
   }
   function enable() { able(star, online()); decisions.enable(); notes.enable(); kept.enable() }
   draw()
@@ -306,8 +306,8 @@ function createNotes({ tell, online, renew, gone }) {
 
 /** open({ id, step }): shows the hand of a calculation; explore(what): the charts show what this part cannot show. */
 function createKept({ tell, online, open: toHand, explore }) {
-  let list = [], had = null, busy = false, asked = 0, many = MANY, opened = null, last = 0, came = false      // opened: the calculation that stands open
-  const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), none = el('p', { class: 'empty', hidden: true }, 'No calculation was kept yet. Open a decision of a hand, compare the solvers or ask "What if", and press "Keep this calculation".'), rows = el('ul', { class: 'calculations', 'aria-label': 'Kept calculations' }), more = button('Show more', () => { many += MANY; draw() }, { id: 'kept-more', hidden: true }), node = el('div', { class: 'study-view' }, problem, none, rows, more)
+  let list = [], own = null, had = null, busy = false, asked = 0, many = MANY, opened = null, last = 0, came = false      // own: the hand on the table; opened: the calculation that stands open
+  const problem = el('p', { class: 'problem', role: 'alert', hidden: true }), none = el('p', { class: 'empty', hidden: true }, 'No calculation was kept yet. Open a decision of a hand, compare the solvers or ask "What if", and press "Keep this calculation".'), all = el('p', { class: 'hint', hidden: true }, 'These are all calculations that you kept, also those of other hands and of the charts. Those of this hand come first.'), rows = el('ul', { class: 'calculations', 'aria-label': 'Kept calculations' }), more = button('Show more', () => { many += MANY; draw() }, { id: 'kept-more', hidden: true }), node = el('div', { class: 'study-view' }, problem, none, all, rows, more), sorted = () => (own ? [...list].sort((a, b) => (b.hand === own) - (a.hand === own)) : list)
   async function load(rev) {
     const mine = ++asked; busy = true
     try { const got = obj(await get('/api/library/calculations')); if (mine !== asked) return; list = arr(got.calculations).map(obj).filter((c) => str(c.id)); had = rev; came = true; put(problem, '') } catch (e) { if (mine !== asked) return; put(problem, e.message); if (!(e instanceof AppError)) console.error(e) }
@@ -328,14 +328,14 @@ function createKept({ tell, online, open: toHand, explore }) {
   /** What was opened comes into view, at least its beginning. */
   const bring = (v) => { if (opened === v.c.id && v.node.checkVisibility()) v.node.scrollIntoView({ block: 'nearest' }) }
   function draw() {
-    show(problem, !!problem.textContent); show(none, came && !list.length); show(more, list.length > many)
-    keyed(rows, list.slice(0, many), (c) => c.id, create, (v, c) => {
-      const open = c.id === opened; v.c = c; put(v.title, str(c.title, 'A calculation')); put(v.meta, [moment(c.at), str(c.words), arr(c.versions).length && 'solver ' + arr(c.versions).map((x) => str(x)).join(', ')].filter((x) => x && x !== DASH).join(' · ')); attr(v.deed, 'aria-expanded', String(open)); show(v.box, open); if (!open) return
+    show(problem, !!problem.textContent); show(none, came && !list.length); show(all, !!own && list.length > 0); show(more, list.length > many)
+    keyed(rows, sorted().slice(0, many), (c) => c.id, create, (v, c) => {
+      const open = c.id === opened; v.c = c; put(v.title, str(c.title, 'A calculation')); put(v.meta, [moment(c.at), !!own && c.hand === own && 'this hand', c.words !== c.title && str(c.words), arr(c.versions).length && 'solver ' + arr(c.versions).map((x) => str(x)).join(', ')].filter((x) => x && x !== DASH).join(' · ')); attr(v.deed, 'aria-expanded', String(open)); show(v.box, open); if (!open) return
       if (!v.reading && !v.read) read(v)
       const whole = obj(v.whole), known = !!v.whole && v.result.update(whole); show(v.result.node, known); show(v.wrong, !!v.wrong.textContent); show(v.charts, !!v.whole && !known); show(v.hand, !!str(c.hand)); put(v.about, [str(whole.changed), str(c.note)].filter(Boolean).join(' ')); show(v.about, !!v.about.textContent)
     })
     enable()
   }
   const enable = () => { for (const v of rows.known?.values() ?? []) v.drop.able(online()) }
-  return { node, enable, open(id) { opened = id; const v = rows.known?.get(id); if (v) v.read = false; many = Math.max(many, list.findIndex((c) => c.id === id) + 1); draw() }, update(rev, visible) { if (visible && !busy && online() && (rev !== had || !came) && Date.now() - last > (problem.textContent ? AGAIN_MS : SOON_MS)) load(rev) } }
+  return { node, enable, open(id) { opened = id; const v = rows.known?.get(id); if (v) v.read = false; many = Math.max(many, sorted().findIndex((c) => c.id === id) + 1); draw() }, of(id) { if (id !== own) { own = id; draw() } }, update(rev, visible) { if (visible && !busy && online() && (rev !== had || !came) && Date.now() - last > (problem.textContent ? AGAIN_MS : SOON_MS)) load(rev) } }
 }

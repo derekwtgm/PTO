@@ -37,7 +37,7 @@ const refuses = (change, pattern, code = 'bad-situation') => assert.throws(() =>
 
 test('a situation is played step by step and told in words', () => {
   const p = spot.play(BASE)
-  assert.equal(p.words, 'Turn: SB has to act against BTN, pot 13.5 BB, nothing to call'); assert.deepEqual(p.legal, { canCheck: true, callAmount: 0, canRaise: true, minRaiseTo: 100, maxRaiseTo: 9450 })
+  assert.equal(p.words, 'Turn 7♣ 8♥ 9♠ 10♦: SB has to act against BTN, pot 13.5 BB, nothing to call'); assert.deepEqual(p.legal, { canCheck: true, callAmount: 0, canRaise: true, minRaiseTo: 100, maxRaiseTo: 9450 })
   assert.deepEqual(p.history.map((x) => x.words), ['BTN raises to 2.5 BB', 'SB calls 2.0 BB', 'BB calls 1.5 BB', 'SB checks', 'BB checks', 'BTN bets 3.0 BB', 'SB calls 3.0 BB', 'BB folds']); assert.deepEqual(p.history[5], { step: 5, seat: 0, position: 'BTN', street: 'flop', type: 'raise', amount: 300, pot: 750, toCall: 0, paid: 300, words: 'BTN bets 3.0 BB' })
   assert.deepEqual([p.status, p.actor, p.position, p.street, p.pot, p.toCall, p.missing, p.live, p.positions], ['betting', 1, 'SB', 'turn', 1350, 0, 0, [0, 1], { 0: 'BTN', 1: 'SB', 2: 'BB' }]); assert.deepEqual(p.board, [20, 26, 31, 33]); assert.deepEqual(p.cards, [50, 45])
   // cards that are still to come are asked for, and cards that are not on the table yet are not used

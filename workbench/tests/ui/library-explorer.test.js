@@ -91,6 +91,12 @@ ui('a kept chart for prizes opens with its prizes, those of the list as well as 
   assert.equal(await d.$('chart-own-others').inputValue(), '7 x 30')
 })
 
+ui('a place that is kept has its shared cards in the title, so two boards can be told apart, and no sentence stands in the list twice', {}, async (d) => {
+  await open(d); const { library } = d.f, title = d.page.locator('.explorer-side input[type=text]').last(), keep = async () => { const n = library.calculations.length; await d.page.click('.explorer-side .btn:has-text("Keep this calculation")'); await until(() => library.calculations.length === n + 1) }, words = (cards) => 'Flop ' + cards + ': BB has to act against BTN, pot 5.5 BB, nothing to call'
+  await toFlop(d); assert.equal(plain(await title.inputValue()), words('7♣ 8♥ 9♠')); await keep(); await d.page.click('.way button:has-text("Flop")'); await still(d); await deal(d, 'ThTdAc'); assert.equal(plain(await title.inputValue()), words('10♥ 10♦ A♣')); await keep()
+  d.f.push(); await d.page.click('label:has(input[name=library-view][value=review])'); const list = d.page.locator('.calculation'); await list.nth(1).waitFor(); const lines = (await list.allInnerTexts()).map(plain); assert.equal(lines.length, 2); for (const [i, cards] of ['10♥ 10♦ A♣', '7♣ 8♥ 9♠'].entries()) assert.match(lines[i], new RegExp('^' + words(cards) + ' today, \\d\\d:\\d\\d · solver 5\\.41$'))
+})
+
 ui('only the newest question counts: the answer to an older one does not take its place', {}, async (d) => {
   await open(d); const real = d.f.answer.bind(d.f); let free; const gate = new Promise((r) => { free = r }); d.f.answer = async (req, res) => { if (/chart\?.*position=CO/.test(req.url)) await gate; return real(req, res) }
   await d.page.selectOption('#chart-position', 'CO'); await d.says('.explorer-square [role=status]', 'The solver is asked'); const older = d.page.waitForEvent('requestfailed', (r) => /chart\?.*position=CO/.test(r.url())); await d.page.selectOption('#chart-position', 'SB'); await d.page.waitForFunction(() => document.querySelector('.explorer-square h2').textContent.includes('SB has to act')); assert.equal((await older).failure().errorText, 'net::ERR_ABORTED'); free(); await still(d)

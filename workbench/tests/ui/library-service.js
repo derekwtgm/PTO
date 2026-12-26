@@ -2,7 +2,7 @@
 // The study library of the stand-in for the app (fixture.js): the addresses of docs/design-6.14.md 3.4. The hands were played by the stand-in
 // itself, so every one of them could have happened; what the solver says about them is invented. A calculation goes on only when a test says so:
 // work(0.5) moves it on, finish() ends it, fail(text) breaks it. slow: a calculation that is cancelled takes its time to end. With pace (milliseconds) it goes on by itself, for a look by hand.
-const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
+const { UserError } = require('../../app/service/errors.js'), { PAIRS: COMBOS, drawn, play, strategyOf, chartSpot, chartOptions } = require('./library-spots.js'), { Training } = require('./library-training.js')
 const { untold, STYLES, LATE } = require('../../app/service/library/spot.js'), { RAISES } = require('../../app/service/library/text.js'), { filledIn } = require('../../app/service/library/hands.js')      // what the app says about a hand from a text
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'], VERSIONS = ['5.41', '5.40', '5.39'], BUILD = { '5.41': 'b41c0de5a1e77001', '5.40': '4c1d0e7fa2b98356', '5.39': '9e1dfa7fa1cbd35c' }
@@ -135,7 +135,7 @@ class Library {
     return h.review
   }
   /** Where a decision is, as the service describes it with every calculation. */
-  here(h, step) { const d = this.steps(h)[step]; return { words: { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[d.street] + ': ' + d.position + ' has to act, pot ' + (d.pot / h.bb).toFixed(1) + ' BB', status: 'betting', missing: 0, street: d.street, actor: d.seat, position: d.position, bb: h.bb, pot: d.pot, toCall: d.toCall, legal: d.legal, cards: h.players.find((p) => p.seat === d.seat).cards } }
+  here(h, step) { const d = this.steps(h)[step]; return { words: { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' }[d.street] + drawn(h.board.slice(0, { preflop: 0, flop: 3, turn: 4, river: 5 }[d.street])) + ': ' + d.position + ' has to act, pot ' + (d.pot / h.bb).toFixed(1) + ' BB', status: 'betting', missing: 0, street: d.street, actor: d.seat, position: d.position, bb: h.bb, pot: d.pot, toCall: d.toCall, legal: d.legal, cards: h.players.find((p) => p.seat === d.seat).cards } }
   /** The versions side by side: a row for each bet that was made, that a version likes, or that an older one knows. */
   compare(h, step) {
     const d = this.steps(h)[step], taken = { type: d.type, amount: d.type === 'raise' ? d.amount : 0 }, bets = (a) => a.choices.filter((c) => c.type === 'raise' && (a.version !== '5.41' || c.share > 0 || c.best || c.amount === taken.amount)).map((c) => c.amount), sizes = [...new Set([...VERSIONS.flatMap((v) => bets(this.think(h, step, v))), ...(taken.amount ? [taken.amount] : [])])].sort((a, b) => a - b)
